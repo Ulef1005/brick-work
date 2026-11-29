@@ -183,3 +183,20 @@ def test_owners_have_their_own_column_and_the_item_number_is_the_number(app4, co
     mine = [r for r in rows if r['Owners'] == 'Alex']
     assert mine and 'Alex' not in mine[0]['Tags/flags'] and 'Gift' in mine[0]['Tags/flags']
     assert all(' · ' not in r['Item number'] and r['Item number'] for r in rows)
+
+
+def test_the_export_command_works_on_a_read_only_instance_and_writes_nothing(app4, world, capsys, monkeypatch):
+    """#470: 'works on a read-only instance' for the command (the API routes are in test_api2_reads' read-only case)."""
+    import hashlib
+    from brickwork.web import admin_ops
+    from brickwork.web.cli import main
+    with app4.app_context():
+        path = admin_ops.brickwork_path()
+    def state():  # the file and its write-ahead log, so a write that stays in the WAL is seen too
+        return [hashlib.sha256(f.read_bytes()).hexdigest() if f.exists() else None for f in (path, path.with_name(path.name + '-wal'))]
+    before = state()
+    monkeypatch.setenv('BW_READ_ONLY', '1')
+    for fmt in ('csv', 'bricklink', 'rebrickable'):
+        assert main(['export', 'set', '--format', fmt]) == 0
+        assert capsys.readouterr().out.strip()
+    assert state() == before

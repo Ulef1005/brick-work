@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Lot Sorter and Order missing parts match their frames** (#739). The filter selects are plain, the filter row follows the frame's order, a set row shows its copy number, and the order list names its sources inline.
+- **Order missing parts matches its frame** (#739). The filter row follows the frame's order with each switch before its label, a set row shows its copy number, and an order line names the sets it is for on its own line ("for 7213-1 ×2", with the copy where the list holds two of that set). The selects there and on the Lot Sorter's pull list are plain boxes.
 
 - **Sync comes first on the Workbench** (#731). The Workbench row now reads Sync, Set Inspector, Part Spotter, Lot Sorter, Part Runner, Matchmaker, Build Scout, Orders, Storage, on the phone too, and the jump search finds the Sync page by name. The Workbench tab now opens Sync, its first entry (it opened Part Spotter).
 

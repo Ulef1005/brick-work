@@ -93,7 +93,7 @@ def test_each_line_names_its_sources_and_the_rest_folds(coll, client):
     soup = page(client)
     first = soup.select('.oo-line')[0]
     assert '×4' in first.select_one('.oo-qty').text
-    assert [x.text for x in first.select('.oo-src')] == ['1000-1 · Copy 1 ×2', '1000-1 · Copy 2 ×1', '1000-2 ×1']
+    assert [x.text for x in first.select('.oo-src')] == ['1000-1 · Copy 1 ×2', '1000-1 · Copy 2 ×1', '1000-2 · Copy 1 ×1']
     assert not soup.select('.oo-more')                                                       # 2 lines: nothing to fold
     assert s
 

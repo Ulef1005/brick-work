@@ -118,7 +118,7 @@ def test_workbench_nav_lists_sync_and_marks_it_current(app4, client, remote):
             groups = dict(ui.navigation())
             workbench = groups['Workbench']
             titles = [link['title'] for link in workbench]
-            assert titles.index('Sync') == titles.index('Storage') + 1
+            assert titles[0] == 'Sync'   # design R-01 (#731)
             sync_link = next(link for link in workbench if link['title'] == 'Sync')
             assert sync_link['active'] is True and sync_link['url'].endswith('/workbench/sync')
 

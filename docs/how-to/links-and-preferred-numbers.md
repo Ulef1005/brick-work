@@ -3,7 +3,7 @@ audience: user
 verified: 1.0
 ---
 
-# See an item's links and choose the preferred number
+# See an item's links and its preferred number
 
 *Since 0.6.0.*
 

@@ -126,6 +126,10 @@ def test_the_site_builds_with_every_tool(tmp_path):
     assert 'id="get-itemsid"' in api and 'exec-1' not in api and 'docs_reference' not in api
     assert 'flag imported from &lt;site&gt;' in api   # a summary's placeholder is text, not a raw HTML tag
     assert 'href="../docs/developer/api-v2-reference/"' in (site / 'changelog/index.html').read_text()
+    schemas = (site / 'docs/developer/api-v2-schemas/index.html').read_text()   # the shared schemas on their own page, each under 2 MB (#786)
+    assert 'Components' in schemas and 'exec-1' not in schemas and 'href="../api-v2-schemas/"' in api
+    from scripts.build_site import MAX_HTML
+    assert max(page.stat().st_size for page in (site / 'docs').rglob('*.html')) <= MAX_HTML
     mcp = (site / 'docs/developer/mcp-reference/index.html').read_text()
     for name in Adapter(client=None).tools:
         assert f'<code>{name}</code>' in mcp, name

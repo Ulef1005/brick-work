@@ -3,7 +3,7 @@ audience: user
 verified: 1.0
 ---
 
-# Identify a loose piece and find where it belongs
+# Identify a loose piece and where it belongs
 
 You hold a loose minifigure or part and do not know where it came from. In this tutorial you photograph a figure, open its page and follow one of its parts to the sets that contain it. Then you do the same with a loose part and end on a set you own.
 

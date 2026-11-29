@@ -417,6 +417,9 @@ def stub(title, target):
                 1, current=None, head=f'<link rel="canonical" href="{origin()}{site_base()}{target}"><meta http-equiv="refresh" content="0; url=../{target}">')
 
 
+MAX_HTML = 2_000_000
+
+
 def build_docs(out):
     """Zensical takes its output directory only from the config and keeps it inside the project root, and it keeps its cache (`.cache`, cleared
     by `--clean`) beside the config file. So the config goes into a temporary folder of its own in the repo, with a copy of the docs folder, and the site and the cache are built there and the result copied out: builds that run at the same
@@ -448,6 +451,9 @@ def build_docs(out):
         subprocess.run((str(zensical) if zensical.exists() else 'zensical', 'build', '--strict', '--clean',
                         '--config-file', str(path)), check=True, cwd=ROOT, env={**os.environ, 'PYTHONPATH': pythonpath})
         shutil.copytree(Path(tmp) / 'site', out)
+    too_big = [f'{page.relative_to(out)} ({page.stat().st_size:,} bytes)' for page in Path(out).rglob('*.html') if page.stat().st_size > MAX_HTML]
+    if too_big:   # Googlebot reads only the first 2 MB of an HTML file (#786)
+        raise SystemExit('Docs pages over 2 MB: ' + ', '.join(too_big))
 
 
 def mermaid_to_link(text, resolved):

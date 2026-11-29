@@ -1,6 +1,6 @@
 # API v2 reference
 
-Every operation of the REST API at `/api/v2`, generated when the site is built from [the OpenAPI contract](../brickwork/openapi-v2.yaml), the file the app itself checks its routes against. Authentication, tokens and worked examples are in the [API v2 contract](../brickwork/api-v2.md) guide.
+Every operation of the REST API at `/api/v2`, generated when the site is built from [the OpenAPI contract](../brickwork/openapi-v2.yaml), the file the app itself checks its routes against. Authentication, tokens and worked examples are in the [API v2 contract](../brickwork/api-v2.md) guide. The shared schemas the operations refer to are in [API v2 schemas](api-v2-schemas.md).
 
 ## Part membership
 

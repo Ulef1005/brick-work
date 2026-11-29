@@ -9,7 +9,8 @@
   var scanned = window.location.href;
   var scan = root.querySelector('[data-bs-scan]');
   var form = root.querySelector('form.bs-filters');
-  if (scan && form) scan.addEventListener('click', function (event) {
+  if (scan && form) root.addEventListener('click', function (event) {      // the filter row's Start scan and, on a phone, the card's
+    if (!event.target.closest('[data-bs-scan]')) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;      // a new tab keeps the plain link
     var changed = [].some.call(form.elements, function (field) {
       if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked;

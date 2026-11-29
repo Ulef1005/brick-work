@@ -70,7 +70,7 @@
 #bw-pull:not(#_):not(#_):not(#_):not(#_) .bp-search {flex:1 1 100%}
 #bw-pull:not(#_):not(#_):not(#_):not(#_) .bp-sel {flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:0;border:0;background:none;font:500 13px var(--tw-font);color:var(--tw-text-2)}
 #bw-pull:not(#_):not(#_):not(#_):not(#_) .bp-sel .bp-sel-name {display:block}
-#bw-pull:not(#_):not(#_):not(#_):not(#_) .bp-sel select {width:100%;height:40px;min-height:0;padding:0 12px;border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background-color:var(--tw-field);color:var(--tw-text);font:400 15px var(--tw-font)}
+#bw-pull:not(#_):not(#_):not(#_):not(#_) .bp-sel select {width:100%;height:40px;min-height:0;padding:0 12px;border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background-color:var(--tw-field);color:var(--tw-text);font:400 15px var(--tw-font);appearance:none;-webkit-appearance:none}
 #bw-pull:not(#_):not(#_):not(#_):not(#_) .bp-apply {height:40px;min-height:0;padding:0 14px;border:0;background:transparent;box-shadow:inset 0 0 0 1.5px var(--tw-text);color:var(--tw-text);font:600 14px var(--tw-font)}
 #bw-pull:not(#_):not(#_):not(#_):not(#_) .bp-lines {flex:0 0 100%}
 #bw-pull:not(#_):not(#_):not(#_):not(#_) .bw-sec-tools {justify-content:flex-start;margin:0 0 10px;font:400 13px/1.45 var(--tw-font);color:var(--tw-accent-text)}

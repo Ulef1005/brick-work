@@ -19,8 +19,8 @@ def test_the_page_lists_every_copy_with_a_gap_and_ticks_them_by_default(coll, cl
     assert soup.select_one('h1').text == 'Order missing parts'
     assert soup.select_one('[data-oo-summary]').text == '4 sets have gaps · 4 in the list'
     assert soup.select_one('[data-oo-total]').text == '2 lines · 5 pieces from 4 sets'
-    names = [n.text for n in soup.select('.oo-name')]
-    assert '1000-1 · Set 1' in names[0] or any('1000-1 · Set 2' in n for n in names)
+    rows = [c.find_parent('label').text for c in soup.select('[data-oo-copy]')]
+    assert any('1000-1' in r and 'Copy 1' in r for r in rows) and any('Copy 2' in r for r in rows)
     r = client.get(URL)
     assert r.headers['Cache-Control'] == 'no-store'
     assert 'href="/planning/complete-sets"' in r.get_data(as_text=True)
@@ -93,7 +93,7 @@ def test_each_line_names_its_sources_and_the_rest_folds(coll, client):
     soup = page(client)
     first = soup.select('.oo-line')[0]
     assert '×4' in first.select_one('.oo-qty').text
-    assert [x.text for x in first.select('.oo-src')] == ['1000-1 · Set 1 ×2', '1000-1 · Set 2 ×1', '1000-2 · Set 1 ×1']
+    assert [x.text for x in first.select('.oo-src')] == ['1000-1 · Copy 1 ×2', '1000-1 · Copy 2 ×1', '1000-2 ×1']
     assert not soup.select('.oo-more')                                                       # 2 lines: nothing to fold
     assert s
 

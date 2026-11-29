@@ -24,8 +24,8 @@
 <div class="oo-more-controls">
 
 <label class="oo-select"><span>Theme</span><select name="theme"><option value="">All</option>{% for t in page.themes %}<option value="{{ t }}" {% if t==choice.theme %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
-<label class="oo-switch"><input type="hidden" name="sell" value="0"><span class="oo-switch-text">Leave out sets to sell or part out</span><span class="bk-switch"><input type="checkbox" role="switch" name="sell" value="1" {% if choice.sell %}checked{% endif %}><span class="bk-track"></span></span></label>
-<label class="oo-switch"><input type="hidden" name="gain" value="0"><span class="oo-switch-text">Only sets that gain value</span><span class="bk-switch"><input type="checkbox" role="switch" name="gain" value="1" {% if choice.gain %}checked{% endif %}><span class="bk-track"></span></span></label>
+<label class="oo-switch"><input type="hidden" name="sell" value="0"><span class="bk-switch"><input type="checkbox" role="switch" name="sell" value="1" {% if choice.sell %}checked{% endif %}><span class="bk-track"></span></span><span class="oo-switch-text">Leave out sets to sell or part out</span></label>
+<label class="oo-switch"><input type="hidden" name="gain" value="0"><span class="bk-switch"><input type="checkbox" role="switch" name="gain" value="1" {% if choice.gain %}checked{% endif %}><span class="bk-track"></span></span><span class="oo-switch-text">Only sets that gain value</span></label>
 <label class="oo-select"><span>Sort</span><select name="sort">{% for key,name in page.sorts %}<option value="{{ key }}" {% if key==choice.sort %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
 <button type="submit" class="oo-update" data-oo-update>Update list</button>
 </div></details></div>
@@ -38,8 +38,8 @@
 <label class="oo-row {% if left %}oo-out{% endif %}">
 <input type="checkbox" name="copy" value="{{ r.id }}" {% if r.id in page.ticked %}checked{% endif %} data-oo-copy><span class="oo-box" aria-hidden="true"></span>
 <span class="bc-picture" data-item-no="{{ r.item_no }}">{% if r.image %}<img {{ bw_picture_attrs(r.image) }} alt="" loading="lazy">{% else %}<span class="mono">{{ r.number_text or r.name }}</span>{% endif %}</span>
-<span class="oo-who"><span class="oo-name"><span class="mono">{{ r.number_text or r.item_no }}{% if r.show_label %} · {{ r.label }}{% endif %}</span> <strong>{{ toni_nowrap_tail(r.name or r.item_no) }}</strong></span>
-<span class="oo-meta">{{ r.theme or r.category or '' }}{% if (r.theme or r.category) and r.year %} · {% endif %}{{ r.year or '' }}{% if r.checking %} <span class="bc-status incomplete">Check in progress</span>{% endif %}{% if why %} <span class="bc-status unknown">{{ why }}</span>{% if left %} left out{% endif %}{% endif %}</span>
+<span class="oo-who"><span class="oo-name"><span class="mono">{{ r.number_text or r.item_no }}</span> <strong>{{ toni_nowrap_tail(r.name or r.item_no) }}</strong></span>
+<span class="oo-meta">{{ [r.theme or r.category, r.year, 'Copy ' ~ r.copy_no]|select|join(' · ') }}{% if r.checking %} <span class="bc-status incomplete">Check in progress</span>{% endif %}{% if why %} <span class="bc-status unknown">{{ why }}</span>{% if left %} left out{% endif %}{% endif %}</span>
 {% if r.size %}{% set pct=100*r.parts/r.size if r.parts else 0 %}<span class="oo-bar-scale" aria-hidden="true"><i class="oo-found" style="flex:1"></i>{% if r.parts or r.figures %}<i class="oo-gone" style="width:{{ [pct,1.5]|max|round(1) }}%"></i>{% endif %}</span>{% endif %}
 <span class="oo-num"><span class="mono">{% if r.parts or not r.figures %}<span class="oo-gap"><b>{{ r.parts }}</b> {{ 'part' if r.parts==1 else 'parts' }} missing</span>{% endif %}{% if r.figures %}<span class="oo-gap"><b>{{ r.figures }}</b> {{ 'figure' if r.figures==1 else 'figures' }} missing</span>{% endif %}</span>
 <span class="oo-sub mono">{% if left %}not in the list{% elif r.gain %}gain +{{ amount(r.gain,settings.bricklink_currency) }}{% endif %}</span></span></span>
@@ -67,8 +67,8 @@
 {% else %}<span class="oo-sc dis"><b>Pick a Brick</b><i>no element id</i></span>{% endif %}{% endmacro %}
 {% macro line(l) %}<li class="oo-line"><span class="bc-picture oo-tile" data-item-no="{{ l.number_text }}">{% if l.image %}<img {{ bw_picture_attrs(l.image) }} alt="" loading="lazy">{% else %}<span class="mono">{{ l.number_text or '' }}</span>{% endif %}</span>
 <span class="oo-what"><strong>{{ toni_nowrap_tail(l.name or l.number_text or 'Unnamed item') }}</strong>
-<span class="oo-id">{% if l.color_id is not none %}<span class="bc-colour" {% if l.rgb %}style="background:#{{ l.rgb }};color:{{ l.ink }}"{% endif %}>{{ l.color_name or 'Unknown colour' }}</span> {% endif %}<span class="mono">{{ l.number_text }} · {{ 'new' if l.condition=='N' else 'used' }}</span></span>
-<span class="oo-srcs">{% for s in l.sources %}<span class="oo-src mono">{{ s.label }} ×{{ s.quantity }}</span>{% endfor %}</span></span>
+<span class="oo-id">{% if l.color_id is not none %}<span class="bc-colour" {% if l.rgb %}style="background:#{{ l.rgb }};color:{{ l.ink }}"{% endif %}>{{ l.color_name or 'Unknown colour' }}</span> {% endif %}<span class="mono">{{ l.number_text }} · {{ 'new' if l.condition=='N' else 'used' }}{% for s in l.sources %}{{ ' · for ' if loop.first else ', ' }}<span class="oo-src mono">{{ s.short }} ×{{ s.quantity }}</span>{% endfor %}</span></span>
+</span>
 <span class="oo-qty mono">×{{ l.quantity }}</span>
 {% if l.key %}<span class="oo-pick">{{ chip(l,'bl') }}{{ chip(l,'pab') }}</span>{% endif %}</li>{% endmacro %}
 {% if tabbed %}{% if page.grouping!='none' %}{% set outside,secs=page.sections(tabbed) %}{# #315: the lines under their part groups, all open (every line is open work); a long section folds the rest behind Show all #}

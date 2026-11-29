@@ -23,3 +23,14 @@ assert.equal(tabs[2].getAttribute('aria-pressed'),'true');assert.equal(tabs[0].g
 tabs[0].events.click();search.value='castle';search.events.input();
 assert.deepEqual(rows.map(r=>r.hidden),[true,false,true,false]);
 console.log('Sync plan: tabs, search, tick count and conflict card passed');
+const boSends=[new Node({syCalls:'1'}),new Node({syLookup:'4'}),new Node()];
+boSends[0].checked=true;boSends[1].checked=true;
+const boRequests=new Node(),boReads=new Node(),boSendsTotal=new Node(),boForm=new Node();
+boForm.dataset.syDirection='run';
+boForm.querySelectorAll=s=>({'[data-sy-row]':[],'[data-sy-tab]':[],'[data-sy-tick]:checked':[],'[data-sy-listpick]':[],'[data-sy-send]:checked':boSends.filter(b=>b.checked)})[s]||[];
+boForm.querySelector=s=>({'[data-sy-search]':null,'[data-sy-submit]':null,'[data-sy-total]':null,'[data-sy-requests]':boRequests,'[data-sy-reads]':boReads,'[data-sy-sends]':boSendsTotal,'[data-sy-calls]':boSends[0]})[s]||null;
+vm.runInNewContext(fs.readFileSync('static/web/toni/bw-sync.js','utf8'),{document:{querySelectorAll:s=>s==='[data-sy-plan]'?[boForm]:[]},setTimeout});
+assert.equal(boRequests.textContent,'5');assert.equal(boReads.textContent,'4');assert.equal(boSendsTotal.textContent,'1');
+boSends[1].checked=false;boForm.events.change();
+assert.equal(boRequests.textContent,'1');assert.equal(boReads.textContent,'0');assert.equal(boSendsTotal.textContent,'1');
+console.log('Brick Owl calls: lookup and call weighting passed');

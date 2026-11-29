@@ -13,6 +13,7 @@ from brickwork.core.connect import connect
 from brickwork.core.sources import base
 from brickwork.core.sync import adapters
 from brickwork.core.sync import run as sync_run
+from brickwork.core.sync import run_job
 from tests.app4 import Coll, app4, client, pair  # noqa: F401
 from tests.sources4 import keyed, unkeyed
 from tests.test_bw_sync import EXTRA
@@ -76,6 +77,33 @@ def start(client, csrf, **changes):
 
 def text(node):
     return ' '.join(node.get_text(' ', strip=True).split())
+
+
+def form_of(page, action):
+    form = page.select_one(f'form[action$="{action}"]')
+    assert form is not None, action
+    data = {}
+    for field in form.select('input[name], select[name]'):
+        if field.name == 'select':
+            option = field.select_one('option[selected]') or field.select_one('option')
+            data[field['name']] = option.get('value', '') if option else ''
+        elif field.get('type') in ('checkbox', 'radio'):
+            if field.has_attr('checked'):
+                data[field['name']] = field.get('value', 'on')
+        elif field.get('type') != 'submit':
+            data[field['name']] = field.get('value', '')
+    return data
+
+
+def preview_apply(client, remote, pair, run_id, csrf):
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    data = form_of(page, '/run')
+    data['csrf_token'] = csrf
+    response = client.post(f'{BASE}/run/{run_id}/run', data=data)
+    with db_of(pair) as db:
+        run_job.drain(db)
+    client.get(response.location)
+    return run_id
 
 
 # --- the hub and the old routes -------------------------------------------------------------------------------------------
@@ -440,3 +468,68 @@ def test_a_test_of_the_key_while_brick_owl_is_away_names_it_in_words(client, rem
     client.post(BASE + '/key', data={'csrf_token': csrf, 'action': 'test', 'next': 'site'})
     page = text(soup(client.get(BASE)))
     assert 'Brick Owl could not be reached' in page and 'brickowl could' not in page
+
+
+def test_a_brick_owl_run_sends_what_the_preview_showed(client, remote, pair):
+    remote.minimum_spacing = 0
+    csrf = token(client)
+    run_id = preview_apply(client, remote, pair, start(client, csrf), csrf)
+    creates = [form for path, form in remote.calls if path == 'collection/create_lot']
+    assert [form['boid'] for form in creates] == ['920701']
+    assert remote.held('owned', '2070-1') == 1
+
+
+def test_a_brick_owl_run_ends_on_the_result_page(client, remote, pair):
+    remote.minimum_spacing = 0
+    csrf = token(client)
+    run_id = preview_apply(client, remote, pair, start(client, csrf), csrf)
+    page = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    words = text(page)
+    assert 'At Brick Owl' in words and 'Here in Brick Work' in words
+    assert re.search(r'\d+ of \d+ done', words)
+
+
+def test_a_create_of_three_is_two_calls_and_two_requests(client, remote, pair):
+    with db_of(pair) as db:
+        coll = Coll(db)
+        coll.add_copy('2070-1')
+        coll.add_copy('2070-1')
+        db.commit()
+    csrf = token(client)
+    run_id = start(client, csrf, owned_dir='to', wishlist_dir='off')
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        row = next(r for r in sync_run.rows(db, run, plans) if r['number'] == '2070-1')
+        assert row['calls'] == 2
+    assert soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('[data-sy-requests]').get_text(strip=True) == '2'
+
+
+def test_a_blocked_conflict_shows_its_reason_in_the_preview(client, remote, pair):
+    remote.lots = {'owned': [], 'wanted': []}
+    with db_of(pair) as db:
+        coll = Coll(db)
+        first = coll.local('gear', 'Syn first', born_key='5555-1')
+        coll.add_stock('gear', first)
+        db.commit()
+        remote.boids['5555-1'] = '955551'
+        sync.apply_send(db, sync.plan_send(db, 'brickowl')['id'])
+        coll.sql('UPDATE main.stock SET quantity=2 WHERE item_id=?', (first,))
+        coll.local('book', 'Syn second', born_key='5555-1')
+        db.commit()
+        remote.lots['owned'] = []
+    csrf = token(client)
+    run_id = start(client, csrf, owned_dir='to', wishlist_dir='off')
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        reason = next(r['reason'] for r in sync_run.rows(db, run, plans) if r['item_id'] == first)
+    assert reason
+    rows = [text(r) for r in soup(client.get(f'{BASE}/run/{run_id}/preview')).select('[data-sy-row]')]
+    assert any(reason in row for row in rows)
+
+
+def test_the_plan_summary_counts_send_side_unmatched_rows(remote, pair):
+    del remote.boids['2070-1']
+    remote.lots = {'owned': [], 'wanted': []}
+    with db_of(pair) as db:
+        plan = sync.plan_send(db, 'brickowl')
+    assert plan['summary']['owned']['unmatched'] == 1

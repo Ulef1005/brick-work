@@ -110,6 +110,18 @@ def lot_changes(lots, target):
     return changes
 
 
+def row_calls(lots, target):
+    """The Brick Owl write calls a send of `target` to a set with these lots makes: one per delete or update, one per create (two above quantity 1: create, then update)."""
+    return sum(2 if step[0] == 'create' and step[2] > 1 else 1 for step in lot_changes(lots, target))
+
+
+def needs_lookup(lots, target, number, ids):
+    """1 when a send of `target` creates a lot and the set's Brick Owl id is not in `ids` (one id lookup read first), else 0."""
+    if number in (ids or {}):
+        return 0
+    return 1 if any(step[0] == 'create' for step in lot_changes(lots, target)) else 0
+
+
 class BrickOwlUser(BrickOwl):
     """Brick Owl sync adapter for collection and wishlist sets."""
 

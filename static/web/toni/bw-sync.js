@@ -8,6 +8,9 @@
     const submit = form.querySelector('[data-sy-submit]');
     const total = form.querySelector('[data-sy-total]');
     const requests = form.querySelector('[data-sy-requests]');
+    const reads = form.querySelector('[data-sy-reads]');
+    const sendCount = form.querySelector('[data-sy-sends]');
+    const hasCalls = form.querySelector('[data-sy-calls]');
     let tab = 'all';
     const hasConflictTab = tabs.some((b) => b.dataset.syTab === 'conflict');
     const inTab = (row) => tab === 'all' || row.dataset.state === tab || (row.dataset.also || '').split(' ').includes(tab);
@@ -30,7 +33,17 @@
         submit.textContent = ticked ? verb + ' ' + ticked + ('syPlain' in submit.dataset ? '' : ticked === 1 ? ' change' : ' changes') : verb;
         submit.disabled = ticked === 0 && !('syMarks' in submit.dataset);   // #531: rows that already match are still to be recorded
       }
-      if (requests) {
+      if (hasCalls) {
+        // Brick Owl: each checked send box costs its calls plus lookups
+        let calls = 0, lookups = 0;
+        form.querySelectorAll('[data-sy-send]:checked').forEach((box) => {
+          calls += Number(box.dataset.syCalls) || 0;
+          lookups += Number(box.dataset.syLookup) || 0;
+        });
+        if (requests) requests.textContent = String(calls + lookups);
+        if (reads) reads.textContent = String(lookups);
+        if (sendCount) sendCount.textContent = String(calls);
+      } else if (requests) {
         // Brickset takes one call per set: rows that carry the same data-sy-set (an owned and a wanted row of one set) are one request
         const sends = [...form.querySelectorAll('[data-sy-send]:checked')].map((box, i) => (box.dataset && box.dataset.sySet) || 'row' + i);
         requests.textContent = String(form.dataset.syDirection === 'run' ? new Set(sends).size : ticked);

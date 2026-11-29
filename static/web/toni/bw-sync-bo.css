@@ -1,0 +1,19 @@
+/* Brick Owl preview and result (screens-b 72 and 73): only what bw-sync-rb.css lacks. Tokens only. */
+/* Frame 72: the tick, identity, state chip and action share one row; the action sits at the far right. */
+.sb-bo-preview .sr-prow { grid-template-columns: 24px minmax(0, 1fr) auto auto; }
+.sb-bo-preview .sr-prow > .sr-rowid { grid-column: 2; }
+.sb-bo-preview .sr-rowdo { grid-column: 4; }
+.sb-bo-preview .sr-prow:has(.sr-choice) { grid-template-columns: minmax(0, 1fr) auto; }
+.sb-bo-preview .sr-conflict .sr-choice { margin-top: 2px; }
+/* Frame 73: the two cards side by side, the skipped card full width, the numbers in a mono key/value list. */
+.sb-bo-result .sr-kv dd.mono { font-family: var(--tw-mono, monospace); font-variant-numeric: tabular-nums; }
+.sb-bo-result .sr-card .bk-btn { align-self: flex-start; }
+@media (max-width: 767px) {
+  .sb-bo-preview .sr-prow { grid-template-columns: 24px minmax(0, 1fr); }
+  .sb-bo-preview .sr-rowid { grid-column: 2; flex-wrap: wrap; }
+  .sb-bo-preview .sr-rowdo { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
+  .sb-bo-preview .sr-rowdo .sr-tag { order: 0; }
+}
+@media (prefers-color-scheme: dark) {
+  .sb-bo-preview .sr-reason, .sb-bo-result .sr-note { color: var(--tw-text-2); }
+}

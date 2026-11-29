@@ -69,7 +69,7 @@
 <div class="field bs-f-years"><span>Years</span><span class="input bs-input-wrap bs-range"><input type="number" name="year_from" value="{{ f.year_from or '' }}" placeholder="any" aria-label="From year"><span class="muted">–</span><input type="number" name="year_to" value="{{ f.year_to or '' }}" placeholder="any" aria-label="To year"></span></div>
 <div class="field bs-f-size"><span>Size</span><span class="input bs-input-wrap bs-range"><input type="number" name="size_from" min="0" value="{{ f.size_from or '' }}" placeholder="any" aria-label="Fewest parts"><span class="muted">–</span><input type="number" name="size_to" min="0" value="{{ f.size_to or '' }}" placeholder="any" aria-label="Most parts"></span></div>
 <div class="field bs-f-sort"><span>Sort</span><span class="input bs-sort">% available</span></div>
-{% if shown.idle %}<a class="btn sm bs-start-btn" href="{{ url_for('web.bw_build_scout') }}?{{ query(params, scan=1) }}" data-bs-scan>Start scan</a>{% else %}<button class="btn sec sm" type="submit">Apply</button>{% endif %}
+{% if shown.idle %}<button class="btn sm bs-start-btn" type="submit" data-bs-scan>Start scan</button>{% else %}<button class="btn sec sm" type="submit">Apply</button>{% endif %}
 {% if a %}<p class="cap2">{{ number(a.total) }} of {{ number(a.catalogue.sets) }} sets · {{ number(a.input.pieces) }} loose pieces counted · figures shown separately · swaps listed in the set, never in the %</p>{% endif %}
 </div></details>
 </form>

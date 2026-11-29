@@ -43,10 +43,12 @@ def test_opening_build_scout_starts_no_scan(client, world, monkeypatch):
     page = soup(client, PATH)
     assert not page.select('a.bs-row') and page.select_one('[data-bs-panel]') is None and page.select_one('.cap2') is None
     assert page.select_one('.bs-pop-summary').get_text(strip=True) and page.select_one('form.bs-filters input[type=hidden][name=scan]')['value'] == '1'
-    assert [a.get_text(strip=True) for a in page.select('a[data-bs-scan]')] == ['Start scan', 'Start scan']      # #733: in the filter row and, on a phone, in the card
-    assert all(a['href'] == f'{PATH}?scan=1' for a in page.select('a[data-bs-scan]')) and page.select_one('form.bs-filters a.bs-start-btn') and page.select_one('.bs-start a.bs-scan')
+    assert [a.get_text(strip=True) for a in page.select('[data-bs-scan]')] == ['Start scan', 'Start scan']      # #733: in the filter row and, on a phone, in the card
+    row = page.select_one('form.bs-filters button.bs-start-btn')
+    assert row and row['type'] == 'submit'      # submits the typed filters with scan=1, also without the script
+    assert page.select_one('.bs-start a.bs-scan')['href'] == f'{PATH}?scan=1'
     assert page.select_one('.bs-start h2').get_text(strip=True) == 'No scan yet' and 'Set your filters, then start a scan.' in page.select_one('.bs-start p').get_text()
-    assert not page.select('.bs-fields > button')      # no Apply button before a scan
+    assert [b.get_text(strip=True) for b in page.select('.bs-fields > button')] == ['Start scan']      # no Apply button before a scan
 
 
 def test_the_scan_button_starts_the_scan(client, world):

@@ -86,7 +86,8 @@ def test_stock_only_run_pick_preview_result_and_undo(client, remote, pair, monke
     applied = client.post(f'{BASE}/run/{run_id}/run', data={'csrf_token': csrf, 'lot:1001': 'add'})
     assert applied.status_code == 302 and applied.location.endswith(f'/run/{run_id}/result')
     result = soup(client.get(applied.location))
-    assert 'Loose stock: 1 added.' in result.get_text(' ', strip=True)
+    assert '1 lot of loose stock added: Brick 2 x 4 · Red, 340 pieces.' in result.get_text(' ', strip=True)
+    assert 'Finished ' in result.select_one('.sr-headrow p').get_text(' ', strip=True) and '1 of 1 done' in result.select_one('.sr-headrow p').get_text(' ', strip=True)
     remote_box = result.select_one('[data-bl-remote]')
     assert remote_box is not None
     remote_text = remote_box.get_text(' ', strip=True)
@@ -156,7 +157,7 @@ def test_mixed_run_counts_preview_summary_and_undo(client, remote, pair, monkeyp
     })
     assert applied.status_code == 302 and applied.location.endswith(f'/run/{run_id}/result')
     result = soup(client.get(applied.location))
-    assert '1 order pulled into Orders. Loose stock: 1 added.' in result.get_text(' ', strip=True)
+    assert '1 order pulled into Orders (' in result.get_text(' ', strip=True) and ' · 1 lot of loose stock added: ' in result.get_text(' ', strip=True)
     event = result.select_one('form[action$="/undo"] input[name=event]')['value']
 
     undone = client.post(BASE + '/undo', data={'csrf_token': csrf, 'event': event})

@@ -16,31 +16,47 @@ from .sync_views import _db, _event_id, _unavailable
 from .views import web_page
 
 
-def _result_summary(pulled, failed, lots_added=0, lots_updated=0, lots_removed=0, orders_on=True):
-    """One-sentence result summary covering pulled orders, failed imports and changed loose stock."""
-    changed = lots_added or lots_updated or lots_removed
-    sentence = None
-    if pulled and failed:
-        sentence = f"{pulled} {'order' if pulled == 1 else 'orders'} pulled into Orders, {failed} failed."
-    elif pulled:
-        sentence = f"{pulled} {'order' if pulled == 1 else 'orders'} pulled into Orders."
-    elif failed:
-        sentence = f"{failed} {'order' if failed == 1 else 'orders'} could not be imported."
-    elif orders_on and not changed:
-        sentence = 'No orders were pulled in this run.'
+def _result_summary(placed_lots, failed, lot_results, orders_on=True):
+    """One-sentence result summary covering pulled orders, failed imports, changed loose stock and kept lots."""
     parts = []
-    if lots_added:
-        parts.append(f'{lots_added} added')
-    if lots_updated:
-        parts.append(f'{lots_updated} updated')
-    if lots_removed:
-        parts.append(f'{lots_removed} removed')
-    if parts:
-        stock = 'Loose stock: ' + ', '.join(parts) + '.'
-        return f'{sentence} {stock}' if sentence else stock
-    if sentence is None:
-        return 'Nothing was changed in this run.'
-    return sentence
+    if placed_lots:
+        count = len(placed_lots)
+        if count == 1:
+            lots_text = str(placed_lots[0])
+        elif count == 2:
+            lots_text = f'{placed_lots[0]} and {placed_lots[1]}'
+        else:
+            lots_text = ', '.join(str(n) for n in placed_lots[:-1]) + f' and {placed_lots[-1]}'
+        word = 'lot' if placed_lots == [1] else 'lots'
+        parts.append(f"{count} {'order' if count == 1 else 'orders'} pulled into Orders ({lots_text} {word})")
+    if failed:
+        parts.append(f"{failed} {'order' if failed == 1 else 'orders'} could not be imported")
+    done = [r for r in lot_results if r['status'] == 'done' and r['action'] in ('add', 'take', 'remove')]
+    details_on = len(done) <= 3
+    for action, verb in (('add', 'added'), ('take', 'updated'), ('remove', 'removed')):
+        rows = [r for r in done if r['action'] == action]
+        if not rows:
+            continue
+        k = len(rows)
+        part = f"{k} {'lot' if k == 1 else 'lots'} of loose stock {verb}"
+        if details_on:
+            if action == 'add':
+                details = [f"{r['label']}, {r['remote']} pieces" for r in rows]
+            elif action == 'take':
+                details = [f"{r['label']}, {r['here']} to {r['remote']} pieces" for r in rows]
+            else:
+                details = [r['label'] for r in rows]
+            part += ': ' + ' · '.join(details)
+        parts.append(part)
+    failed_lots = sum(1 for r in lot_results if r['status'] == 'failed')
+    if failed_lots:
+        parts.append(f"{failed_lots} {'lot' if failed_lots == 1 else 'lots'} could not be changed")
+    kept = [r for r in lot_results if r['status'] == 'done' and r['action'] == 'keep']
+    for row in kept[:3]:
+        parts.append(f"{row['label']} kept here")
+    if not parts:
+        return 'No orders were pulled in this run.' if orders_on else 'Nothing was changed in this run.'
+    return ' · '.join(parts) + '.'
 
 
 @_route('get', '/run/<run_id>/pick', True)
@@ -98,6 +114,27 @@ def step_pick_save(run_id):
     return redirect(url_for('web.bw_sync_bl_preview', run_id=run_id))
 
 
+def _preview_summary(new_orders, lot_rows):
+    """'2 come in, 1 differs and 1 is gone at BrickLink. A lot gone there is never removed here unless you tick it.'"""
+    comes = new_orders + sum(1 for r in lot_rows if r['state'] == 'new')
+    differs = sum(1 for r in lot_rows if r['state'] == 'differs')
+    gone = sum(1 for r in lot_rows if r['state'] == 'gone')
+    parts = []
+    if comes:
+        parts.append(f'{comes} come in' if comes != 1 else '1 comes in')
+    if differs:
+        parts.append(f'{differs} differs' if differs == 1 else f'{differs} differ')
+    if gone:
+        parts.append(f'{gone} is gone at BrickLink' if gone == 1 else f'{gone} are gone at BrickLink')
+    if not parts:
+        return ''
+    text = parts[0] if len(parts) == 1 else ', '.join(parts[:-1]) + ' and ' + parts[-1]
+    text += '.'
+    if gone:
+        text += ' A lot gone there is never removed here unless you tick it.'
+    return text
+
+
 @_route('get', '/run/<run_id>/preview', True)
 def step_preview(run_id):
     """Frame 31: show which picked orders will be pulled into Orders before anything changes."""
@@ -114,6 +151,7 @@ def step_preview(run_id):
     diff_count = new_count + len(lot_rows)
     return _render(
         screen='preview', title=LABEL, subtitle='Review what this run will pull into Orders. Nothing has changed yet.',
+        preview_summary=_preview_summary(new_count, lot_rows),
         run=run, rows=rows, new_count=new_count, lot_rows=lot_rows, diff_count=diff_count, **_steps(4),
     )
 
@@ -149,7 +187,7 @@ def step_result(run_id):
             return redirect(url_for('web.bw_sync_bl_site'))
         if not run.get('applied'):
             return redirect(url_for('web.bw_sync_bl_preview', run_id=run['id']))
-        _, events, _ = _run_audit(db, run['id'])
+        _, events, finished_at = _run_audit(db, run['id'])
         undone = bool(events) and all(
             db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
             for e in events
@@ -186,6 +224,8 @@ def step_result(run_id):
                 text = 'Added as loose stock'
             elif action == 'take':
                 text = f"Updated to {lot['remote']} pieces"
+            elif action in ('keep', 'skip'):
+                text = 'Kept here' if action == 'keep' else 'Skipped'
             else:
                 text = 'Removed here'
         else:
@@ -194,6 +234,8 @@ def step_result(run_id):
             label=lot.get('label'),
             status='done' if done else 'failed',
             action=action,
+            here=lot.get('here'),
+            remote=lot.get('remote'),
             message=stage.get('message'),
             text=text,
         ))
@@ -216,15 +258,23 @@ def step_result(run_id):
     calls_total = (1 if orders_on else 0) + order_calls + (1 if stock_on else 0)
     calls_text = f"{calls_total}: {', '.join(parts)}"
     undo_event = events[0] if (changed_count and events and not undone) else None
+    attempted = pulled_count + failed_count + sum(1 for r in lot_results if r['action'] in ('add', 'take', 'remove'))
     return _render(
-        screen='result', title=LABEL, subtitle='Review what this run changed in Orders.',
+        screen='result', title=LABEL, subtitle=_finished_subtitle(finished_at, changed_count, attempted),
         run=run, results=results, pulled_count=pulled_count, failed_count=failed_count,
         lot_results=lot_results, lots_added=lots_added, lots_updated=lots_updated, lots_removed=lots_removed,
         lot_done=lot_done, changed_count=changed_count,
-        summary=_result_summary(pulled_count, failed_count, lots_added, lots_updated, lots_removed, orders_on=orders_on and not stock_on),
+        summary=_result_summary([row['placed'] + row['unplaced'] for row in results if row['status'] == 'done'], failed_count, lot_results, orders_on=orders_on and not stock_on),
         undo_event=undo_event, undone=undone, orders_on=orders_on, stock_on=stock_on,
         calls_text=calls_text, budget=budget, **_steps(6),
     )
+
+
+def _finished_subtitle(finished_at, done, attempted):
+    """'Finished 24 Nov, 18:20 · 3 of 3 done' for the result page."""
+    from .sync_views import stamp
+    when = stamp(finished_at).replace(' · ', ', ') if finished_at else 'just now'
+    return f'Finished {when} · {done} of {attempted} done'
 
 
 @_route('post', '/undo', False)
@@ -257,7 +307,7 @@ def _wanted_args(db):
     include = request.args.get('include', 'all')
     if include not in ('all', 'sets', 'parts'):
         include = 'all'
-    condition = request.args.get('condition', '')
+    condition = request.args.get('condition', 'new')
     if condition not in ('', 'new', 'used'):
         condition = ''
     wanted = request.args.get('list')

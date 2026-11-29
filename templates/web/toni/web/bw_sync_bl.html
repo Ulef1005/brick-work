@@ -10,6 +10,7 @@
 <script src="{{ bw_static('web/toni/bw-sync.js') }}" defer></script>
 <script src="{{ bw_static('web/toni/bw-sync-rb.js') }}" defer></script>
 <script src="{{ bw_static('web/toni/bw-sync-bl.js') }}" defer></script>
+<script src="{{ bw_static('web/toni/bw-sync-bl-rows.js') }}" defer></script>
 {% endblock %}
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
 {% macro flashes() %}{% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="{{ 'alert' if tone == 'warning' else 'status' }}">{{ text }}</p>{% endfor %}{% endmacro %}
@@ -34,11 +35,11 @@
 <section class="sr-card" data-rb-account><h2>Your BrickLink account {{ tag('Connected') if connected else tag('Not connected', true) }}</h2>
 <dl class="sr-kv">
 <dt>Key</dt><dd>{% if not connected %}Not set{% elif key.origin == 'env' %}Set in the environment{% else %}Set{% if key_day %} · checked {{ key_day }}{% endif %}{% endif %}</dd>
-{% if budget %}<dt>Today's budget</dt><dd class="mono">{{ budget.used }} of {{ budget.budget }} calls</dd>{% endif %}
+{% if budget %}<dt>Today's budget</dt><dd>{{ '{:,}'.format(budget.used) }} of {{ '{:,}'.format(budget.budget) }} calls</dd>{% endif %}
 </dl>
 <div class="sr-actions">{% if connected and can_edit %}<form method="post" action="{{ url_for('web.bw_sync_bl_key') }}">{{ csrf() }}<input type="hidden" name="action" value="test"><input type="hidden" name="next" value="site"><button class="bk-btn bk-outline">Test</button></form>{% endif %}
-<a class="bk-btn bk-quiet" href="{{ url_for('web.bw_sync_bl_connect') }}">{{ 'Change' if connected else 'Connect' }}</a>
-{% if connected and can_edit and key.origin != 'env' %}<form method="post" action="{{ url_for('web.bw_sync_bl_key') }}">{{ csrf() }}<input type="hidden" name="action" value="remove"><input type="hidden" name="next" value="site"><button class="bk-btn bk-quiet">Remove</button></form>{% endif %}</div></section>
+<a class="sr-link" href="{{ url_for('web.bw_sync_bl_connect') }}">{{ 'Change' if connected else 'Connect' }}</a>
+{% if connected and can_edit and key.origin != 'env' %}<form method="post" action="{{ url_for('web.bw_sync_bl_key') }}">{{ csrf() }}<input type="hidden" name="action" value="remove"><input type="hidden" name="next" value="site"><button class="sr-link sr-linkbtn">Remove</button></form>{% endif %}</div></section>
 <section class="sr-card" data-rb-runs><h2>Last runs</h2>
 {% for r in runs %}<div class="sr-run"><div class="sr-runid"><b>Run · {{ stamp(r.at) }}</b><span>{{ r.what }}</span></div>
 {{ tag('Done') }}
@@ -66,7 +67,7 @@
 {% if connected %}
 <div class="bk-field"><span>API key</span><input class="sr-masked" value="••••••••••••" readonly aria-label="BrickLink key, set"></div>
 {% if can_edit %}<div class="sr-actions"><form method="post" action="{{ url_for('web.bw_sync_bl_key') }}">{{ csrf() }}<input type="hidden" name="action" value="test"><button class="bk-btn bk-outline">Test</button></form>
-<form method="post" action="{{ url_for('web.bw_sync_bl_key') }}">{{ csrf() }}<input type="hidden" name="action" value="remove"><button class="bk-btn bk-quiet">Remove</button></form></div>{% endif %}
+<form method="post" action="{{ url_for('web.bw_sync_bl_key') }}">{{ csrf() }}<input type="hidden" name="action" value="remove"><button class="sr-link sr-linkbtn">Remove</button></form></div>{% endif %}
 {% endif %}
 {% if can_edit %}<form method="post" action="{{ url_for('web.bw_sync_bl_key') }}" autocomplete="off">{{ csrf() }}<input type="hidden" name="action" value="save">
 <div class="sr-two">{% for field, field_label in key_fields %}<label class="bk-field">{{ field_label }}<input name="key:{{ field }}" type="password" autocomplete="off" required></label>{% endfor %}</div>
@@ -87,15 +88,14 @@
 <label><input type="radio" name="orders_dir" value="into" {{ 'checked' if choices.orders == 'into' }}><span>Into Brick Work</span></label>
 <label><input type="radio" name="orders_dir" value="off" {{ 'checked' if choices.orders == 'off' }}><span>Off</span></label>
 </div>
-<label class="sr-check"><input type="checkbox" name="since_on" value="1" {{ 'checked' if choices.since_on }}><span>Orders since</span></label>
-<label class="bk-field"><span class="bc-visually-hidden">Orders since date</span><input type="date" name="since" value="{{ choices.since or '' }}"></label>
+<label class="sr-check"><input type="checkbox" name="since_on" value="1" {{ 'checked' if choices.since_on }}><span>Orders since</span><input type="date" name="since" class="sr-date" aria-label="Orders since date" value="{{ choices.since or '' }}"></label>
 <label class="bk-field">Orders to pull<select name="status">{% for value, text, _ in statuses %}<option value="{{ value }}" {{ 'selected' if choices.status == value }}>{{ text }}</option>{% endfor %}</select></label></section>
-</div>
-<div class="sr-col">
 <section class="sr-card" data-bl-price><h2>Price guide</h2>
 <label class="bk-field">Region<select name="region"{% if region_locked %} disabled{% endif %}>{% for value, text in regions %}<option value="{{ value }}" {{ 'selected' if region == value }}>{{ text }}</option>{% endfor %}</select></label>
 {% if region_locked %}<p class="sr-note">The region is locked by this installation. Whoever runs Brick Work can change it with BW_PRICE_SETTINGS_LOCK.</p>{% endif %}
 <p class="sr-note">The price guide is read when prices are asked for.</p></section>
+</div>
+<div class="sr-col">
 <section class="sr-card" data-bl-stock><h2>Loose stock on BrickLink</h2>
 <div class="sr-seg" role="radiogroup" aria-label="Direction for loose stock">
 <label><input type="radio" name="stock_dir" value="into" {{ 'checked' if choices.stock == 'into' }}><span>Into Brick Work</span></label>
@@ -108,7 +108,7 @@
 <div class="bk-field"><span>BrickLink lots come in as</span><span class="sr-fixed">One lot per BrickLink lot</span></div></section>
 <p class="sr-info">BrickLink's API offers no wanted lists and no personal collection, so neither is synced. Wanted lists go by file instead.</p>
 </div></div>
-<div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_bl_connect') }}">‹ Back</a><span class="sr-foot-actions">{% if can_edit %}<button class="bk-btn bk-quiet" name="start" value="0">Save</button><button class="bk-btn bk-outline" data-busy-label="Checking {{ label }}">Next: pick lots</button>{% endif %}</span></div>
+<div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_bl_connect') }}">‹ Back</a><span class="sr-foot-actions">{% if can_edit %}<button class="bk-btn bk-outline" data-busy-label="Checking {{ label }}">Next: pick lots</button>{% endif %}</span></div>
 </form>
 
 {% elif screen == 'pick' %}
@@ -147,6 +147,7 @@
 {{ flashes() }}
 <form method="post" class="sr-preview" data-sy-plan data-sy-direction="run" action="{{ url_for('web.bw_sync_bl_apply', run_id=run.id) }}" data-sy-busy>{{ csrf() }}
 <section class="sr-card" data-rb-changes><h2>{{ diff_count }} {{ 'difference' if diff_count == 1 else 'differences' }}</h2>
+{% if preview_summary %}<p class="sr-lede">{{ preview_summary }}</p>{% endif %}
 <div class="sr-rows">{% for r in rows %}
 <div class="sr-prow" data-sy-row data-state="into" data-name="{{ r.label }} {{ r.detail }}">
 {% if r.state == 'new' %}<label class="sr-tickbox"><input type="checkbox" name="{{ r.key }}" value="pull" {{ 'checked' if r.default == 'pull' }} data-sy-tick><span class="bc-visually-hidden">Pull in</span></label>
@@ -155,7 +156,7 @@
 <div class="sr-rowdo">{% if r.state == 'new' %}{{ tag('New at BrickLink') }}<span>Pull in</span>{% else %}{{ tag('Imported', true) }}<span>Already in Orders</span>{% endif %}</div></div>
 {% endfor %}
 {% if not rows and not lot_rows %}<p class="bk-text">No orders picked.</p>{% endif %}
-{% for r in lot_rows %}<div class="sr-prow" data-sy-row data-state="into" data-name="{{ r.label }} {{ r.detail }}"><span class="sr-tickbox"></span><div class="sr-rowid"><span><b>{{ r.label }}</b><span>{{ r.note or r.detail }}</span></span></div><div class="sr-rowdo">{% if r.state == 'new' %}{{ tag('New at BrickLink') }}{% elif r.state == 'differs' %}{{ tag('Differs', true) }}{% elif r.state == 'gone' %}{{ tag('Gone at BrickLink', false, true) }}{% elif r.state == 'unmatched' %}{{ tag('Not matched', true) }}{% endif %}{% if r.options %}<select name="{{ r.key }}" class="sr-select" aria-label="Action for {{ r.label }}" data-sy-listpick>{% for o in r.options %}<option value="{{ o.id }}" {{ 'selected' if o.id == r.default }}>{{ o.label }}</option>{% endfor %}</select>{% endif %}</div></div>{% endfor %}</div></section>
+{% for r in lot_rows %}{% set act = (r.options|rejectattr('id', 'in', ['keep', 'skip'])|list|first).id if r.options else '' %}{% set rest = (r.options|selectattr('id', 'in', ['keep', 'skip'])|list|first).id if r.options else '' %}<div class="sr-prow" data-sy-row data-state="into" data-name="{{ r.label }} {{ r.detail }}"><label class="sr-tickbox">{% if r.options %}<input type="checkbox" {{ 'checked' if r.default != rest }} data-bl-tick data-bl-act="{{ act }}" data-bl-rest="{{ rest }}"><span class="bc-visually-hidden">Apply {{ r.label }}</span>{% endif %}</label><div class="sr-rowid"><span><b>{{ r.label }}</b><span>{{ r.note or r.detail }}</span></span></div><div class="sr-rowdo">{% if r.state == 'new' %}{{ tag('New at BrickLink') }}{% elif r.state == 'differs' %}{{ tag('Differs', true) }}{% elif r.state == 'gone' %}{{ tag('Gone at BrickLink', false, true) }}{% elif r.state == 'unmatched' %}{{ tag('Not matched', true) }}{% endif %}{% if r.options %}<select name="{{ r.key }}" class="sr-select sr-bare" aria-label="Action for {{ r.label }}" data-sy-listpick>{% for o in r.options %}<option value="{{ o.id }}" {{ 'selected' if o.id == r.default }}>{{ o.label }}</option>{% endfor %}</select>{% endif %}</div></div>{% endfor %}</div></section>
 <p class="sr-info">One Undo for the whole run.</p>
 <div class="sr-foot sy-footer"><a class="sr-link" href="{{ url_for('web.bw_sync_bl_pick', run_id=run.id) }}">‹ Back</a><p class="mono sy-total" data-sy-total data-sy-of="{{ diff_count }}" role="status" aria-live="polite"></p>
 {% if can_edit %}<button class="bk-btn bk-primary bk-lg" data-sy-submit data-sy-verb="Next: run" data-busy-label="Running changes">Next: run</button>{% endif %}</div>
@@ -181,7 +182,7 @@
 {% if stock_on %}<p class="sr-info">{{ tag('Unverified', true) }} Which fields of a BrickLink store lot can be changed through the API is not confirmed. Sending lot changes stays off until the first live write shows it.</p>{% endif %}
 <dl class="sr-kv"><dt>Calls this run</dt><dd class="mono">{{ calls_text }}</dd>{% if budget %}<dt>Budget today</dt><dd class="mono">{{ '{:,}'.format(budget.used) }} / {{ '{:,}'.format(budget.budget) }}</dd>{% endif %}</dl></section>
 </div></div>
-<section class="sr-card" data-bl-unchanged><h2>Not changed</h2><p class="sr-lede">Wanted lists never sync: BrickLink's API has none. The price guide is read when prices are asked for.</p></section>
+<section class="sr-card" data-bl-unchanged><h2>Not changed</h2><p class="sr-lede">Wanted lists never sync: BrickLink's API has none. The price guide was not part of this run.</p></section>
 <div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_hub') }}#sy-log-title">Open sync log</a><a class="bk-btn bk-outline" href="{{ url_for('web.bw_sync_bl_site') }}">Done</a></div>
 {% elif screen == 'wanted' %}
 {{ head(subtitle, 'BrickLink · Wanted lists by file') }}

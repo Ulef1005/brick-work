@@ -129,7 +129,7 @@ def test_the_site_builds_with_every_tool(tmp_path):
     schemas = (site / 'docs/developer/api-v2-schemas/index.html').read_text()   # the shared schemas on their own page, each under 2 MB (#786)
     assert 'Components' in schemas and 'exec-1' not in schemas and 'href="../api-v2-schemas/"' in api
     from scripts.build_site import MAX_HTML
-    assert max(page.stat().st_size for page in (site / 'docs').rglob('*.html')) <= MAX_HTML
+    assert max(page.stat().st_size for page in site.rglob('*.html')) <= MAX_HTML
     mcp = (site / 'docs/developer/mcp-reference/index.html').read_text()
     for name in Adapter(client=None).tools:
         assert f'<code>{name}</code>' in mcp, name

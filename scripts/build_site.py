@@ -451,9 +451,6 @@ def build_docs(out):
         subprocess.run((str(zensical) if zensical.exists() else 'zensical', 'build', '--strict', '--clean',
                         '--config-file', str(path)), check=True, cwd=ROOT, env={**os.environ, 'PYTHONPATH': pythonpath})
         shutil.copytree(Path(tmp) / 'site', out)
-    too_big = [f'{page.relative_to(out)} ({page.stat().st_size:,} bytes)' for page in Path(out).rglob('*.html') if page.stat().st_size > MAX_HTML]
-    if too_big:   # Googlebot reads only the first 2 MB of an HTML file (#786)
-        raise SystemExit('Docs pages over 2 MB: ' + ', '.join(too_big))
 
 
 def mermaid_to_link(text, resolved):
@@ -707,7 +704,21 @@ def build(out):
     (out / 'llms-full.txt').write_text(llms_full())
     build_seo_files(out)
     (out / '.nojekyll').write_text('')
+    check_published(out)
     return out
+
+
+HIDDEN = {'.nojekyll', '.well-known/security.txt'}   # Pages publishes hidden files (include-hidden-files, #786): only these
+
+
+def check_published(out):
+    """The finished site, as Pages uploads it: no HTML page over 2 MB (Googlebot reads only the first 2 MB) and no hidden file but HIDDEN."""
+    too_big = [f'{page.relative_to(out)} ({page.stat().st_size:,} bytes)' for page in out.rglob('*.html') if page.stat().st_size > MAX_HTML]
+    if too_big:
+        raise SystemExit('Pages over 2 MB: ' + ', '.join(too_big))
+    hidden = {f.relative_to(out).as_posix() for f in out.rglob('*') if f.is_file() and any(part.startswith('.') for part in f.relative_to(out).parts)}
+    if hidden - HIDDEN:
+        raise SystemExit('Hidden files the site must not publish: ' + ', '.join(sorted(hidden - HIDDEN)))
 
 
 def main(argv=None):

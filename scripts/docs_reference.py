@@ -1,6 +1,6 @@
 """The generated reference pages of the docs site's Developers tab (App Docs Standard, B1b of doc-standard-v1).
 
-docs/developer/api-v2-reference.md and docs/developer/mcp-reference.md each hold one markdown-exec block that prints one of
+docs/developer/api-v2-reference.md, docs/developer/api-v2-schemas.md and docs/developer/mcp-reference.md each hold one markdown-exec block that prints one of
 the functions below while Zensical builds the site. Both read their source when the site is built and copy nothing from it:
 the API reference reads docs/brickwork/openapi-v2.yaml, and the MCP tables read the adapter the MCP server itself uses. A
 change to the contract or to the server is therefore on the site at the next build, with nothing to keep in step by hand.

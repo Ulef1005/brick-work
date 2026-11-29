@@ -84,7 +84,7 @@ def test_visibility_links_and_auth(app):
     assert titles and 'Sets' not in titles and 'Set Inspector' not in titles
     tabs = BeautifulSoup(html, 'html.parser').select('nav.tabs a.tab')
     assert [t.text for t in tabs] == ['Collection', 'Workbench', 'Planning', 'Manage']
-    assert tabs[0]['href'] != '/collection/sets' and tabs[1]['href'] == '/workbench/part-to-inventory'     # a tab follows the first entry still shown
+    assert tabs[0]['href'] != '/collection/sets' and tabs[1]['href'] == '/workbench/sync'     # a tab follows the first entry still shown
     assert not BeautifulSoup(html, 'html.parser').select('a.shell-add, a.add-icon')     # the Add button is hidden too
     app.config['LOGIN_DISABLED'] = True
 

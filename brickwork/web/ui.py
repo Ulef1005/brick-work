@@ -162,9 +162,10 @@ def passthrough_args(*route_params):
 
 # The Workbench workflows the jump search lists by name. The old names stay as aliases so that a user who knows "Matcher" or "Part Picker"
 # still finds the page (#204); the URLs, routes and endpoints keep their old names.
-WORKFLOW_PAGES = (
-    ('Part Spotter', 'web.bw_inventory', ('Part to Inventory',)),
+WORKFLOW_PAGES = (   # the Workbench rail's order (design R-01, #731)
+    ('Sync', 'web.bw_sync_hub', ()),
     ('Set Inspector', 'web.bw_check_parts', ('Check Set Parts',)),
+    ('Part Spotter', 'web.bw_inventory', ('Part to Inventory',)),
     ('Lot Sorter', 'web.bw_lot_sorter', ()),
     ('Part Runner', 'web.bw_picker', ('Part Picker',)),
     ('Matchmaker', 'web.bw_matcher', ('Matcher',)),
@@ -198,14 +199,14 @@ def navigation():
             ('Instructions', 'web.bw_collection', 'instr', (), {'kind':'I'}),
             ('Boxes', 'web.bw_collection', 'box', (), {'kind':'O'})]),
         ('Workbench', [
+            ('Sync', 'web.bw_sync_hub', 'match', (), {}),
             ('Part Spotter', 'web.bw_inventory', 'scan', (), {}),
             ('Lot Sorter', 'web.bw_lot_sorter', 'lot-sorter', (), {}),
             ('Part Runner', 'web.bw_picker', 'pick', (), {}),
             ('Matchmaker', 'web.bw_matcher', 'match', (), {}),
             ('Build Scout', 'web.bw_build_scout', 'scout', (), {}),
             ('Orders', 'web.bw_orders', 'orders', (), {}),
-            ('Storage', 'web.bw_storages', 'storage', ('HIDE_ALL_STORAGES',), {}),
-            ('Sync', 'web.bw_sync_hub', 'match', (), {})]),
+            ('Storage', 'web.bw_storages', 'storage', ('HIDE_ALL_STORAGES',), {})]),
         ('Planning', [
             ('Wishlist', 'web.bw_planning', 'wish', ('HIDE_WISHES',), {'screen':'wishlist'}),
             ('Prices', 'web.bw_planning', 'price', (), {'screen':'prices'}),
@@ -281,7 +282,9 @@ def navigation():
     for group, definitions in groups:
         links = _links(definitions)
         if group == 'Workbench' and not current_app.config.get('HIDE_ALL_SETS'):
-            links.insert(1, dict(title='Set Inspector', endpoint='web.bw_check_parts',
+            # after Sync and before Part Spotter (design R-01, #731)
+            at = 1 if links and links[0]['title'] == 'Sync' else 0
+            links.insert(at, dict(title='Set Inspector', endpoint='web.bw_check_parts',
                                 url=url_for('web.bw_check_parts'), icon='check'))
         for link in links:
             link['count'] = counts.get(link['title'])

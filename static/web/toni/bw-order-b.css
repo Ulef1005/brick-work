@@ -6,8 +6,10 @@
   body:has(#bw-planning[data-screen=order]) .layout>main {padding:0}
   #bw-planning[data-screen=order] {padding:17px 32px 40px;max-width:none;box-sizing:border-box}
   #bw-planning[data-screen=order] .oo-choose>.oo-crumb {margin-top:5px}
-  #bw-planning[data-screen=order] .oo-filter-box {flex:1 1 0}
-  #bw-planning[data-screen=order] .oo-more-controls {gap:10px 14px}
+  #bw-planning[data-screen=order] .oo-controls {align-items:center;gap:10px 14px}
+  #bw-planning[data-screen=order] .oo-filter-box,
+  #bw-planning[data-screen=order] .oo-more-controls {display:contents}
+  #bw-planning[data-screen=order] .oo-filter-box::details-content {display:contents}
   #bw-planning[data-screen=order] .oo-search {flex:none;width:240px;max-width:240px}
 }
 @media(min-width:1280px) {#bw-planning[data-screen=order] {grid-template-columns:minmax(0,1fr) 560px}}
@@ -19,12 +21,12 @@
 @media(max-width:1023.98px) {#bw-planning[data-screen=order][data-step=review] .oo-back {display:flex;align-items:center;height:auto;min-height:44px;margin:0}}
 #bw-planning[data-screen=order] h1 {font:600 30px/36px var(--tw-font);letter-spacing:-.015em;margin:0}
 #bw-planning[data-screen=order] .oo-choose>.bp-subtitle {margin:2px 0 0;padding-bottom:14px;border-bottom:1.5px solid var(--tw-rule);font:400 14px/20px var(--tw-font);color:var(--tw-text-2)}
-#bw-planning[data-screen=order] .oo-controls {margin:14px 0 14px;gap:10px}
+#bw-planning[data-screen=order] .oo-controls {margin:14px 0 14px;gap:10px 14px}
 #bw-planning[data-screen=order] .oo-search input {height:38px;min-height:38px;padding-left:36px;border:1.5px solid var(--tw-text);border-radius:3px;background:var(--tw-surface);font:400 15px var(--tw-font)}
 #bw-planning[data-screen=order] .oo-search svg {top:11px}
 #bw-planning[data-screen=order] .oo-select,#bw-planning[data-screen=order] .oo-switch {min-height:0;padding:0;border:0;border-radius:0;background:none;gap:8px;font:400 14px var(--tw-font)}
 #bw-planning[data-screen=order] .oo-select>span {font:500 13px var(--tw-font);color:var(--tw-text-2)}
-#bw-planning[data-screen=order] .oo-select select {width:120px;height:38px;min-height:38px;padding:0 10px;border:1.5px solid var(--tw-text);border-radius:3px;background:var(--tw-surface);font:400 15px var(--tw-font)}
+#bw-planning[data-screen=order] .oo-select select {width:120px;height:38px;min-height:38px;padding:0 10px;border:1.5px solid var(--tw-text);border-radius:3px;background:var(--tw-surface);font:400 15px var(--tw-font);appearance:none;-webkit-appearance:none}
 #bw-planning[data-screen=order] .oo-switch .bk-switch {min-width:40px;min-height:24px}
 #bw-planning[data-screen=order] .oo-switch .bk-track,#bw-planning[data-screen=order] .oo-prefer .bk-track {width:40px;height:24px;border:1.5px solid var(--tw-text);border-radius:12px;background:var(--tw-surface)}
 #bw-planning[data-screen=order] .oo-switch .bk-track::after,#bw-planning[data-screen=order] .oo-prefer .bk-track::after {top:3px;left:3px;width:15px;height:15px;background:var(--tw-text);box-shadow:none}
@@ -90,6 +92,8 @@
 #bw-planning[data-screen=order] .oo-sc.on b {color:var(--tw-accent-text)}
 #bw-planning[data-screen=order] .oo-sc.on b::before {content:none}
 #bw-planning[data-screen=order] .oo-sc.dis {border-style:solid;background:none}
+#bw-planning[data-screen=order] .oo-sc,
+#bw-planning[data-screen=order] a.oo-sc {align-items:flex-start;text-align:left}
 @media(max-width:1023.98px) {
   #bw-planning[data-screen=order] h1 {font-size:26px;line-height:36px}
   #bw-planning[data-screen=order] .oo-filter-box>summary {min-height:0;height:38px;padding:0 14px;border:1.5px solid var(--tw-text);border-radius:3px;background:none;font:600 14px var(--tw-font)}

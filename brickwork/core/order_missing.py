@@ -46,6 +46,8 @@ def candidates(db):
         r['to_sell'] = next((n for n in flags[r['id']] if sell_flag(n)), None)
         r['checking'] = r['id'] in checking
     for r in rows:
+        number = re.search(r'Set\s+(\d+)', r['label'] or '')                            # the "Set N" label carries the copy's number
+        r['copy_no'] = int(number.group(1)) if number else 1
         r['show_label'] = sets[r['item_no']] > 1 or r['label'] != 'Set 1'               # "Set 2" says which copy, as Complete sets does
         r['source_label'] = (r['number_text'] or r['item_no'] or r['name'] or '') + (f' · {r["label"]}' if r['show_label'] else '')
     return sorted(rows, key=lambda r: (r['set_num'], r['id']))
@@ -64,7 +66,7 @@ def visible(rows, *, query='', theme=''):
     """The rows the search and the theme leave on the screen."""
     needle = query.strip().lower()
     return [r for r in rows if (not theme or (r['theme'] or '') == theme)
-            and (not needle or needle in ' '.join(str(x or '') for x in (r['item_no'], r['number_text'], r['name'], r['label'])).lower())]
+            and (not needle or needle in ' '.join(str(x or '') for x in (r['item_no'], r['number_text'], r['name'], r['label'], f"Copy {r.get('copy_no', '')}")).lower())]
 
 
 def ordered(rows, sort):
@@ -113,6 +115,9 @@ def order_list(db, rows, chosen):
     total, sources = combine(rows, chosen, quotes)
     lines, skipped = gaps.named_lines(db, total)
     by_copy = {r['id']: r for r in rows}
+    copies = defaultdict(int)
+    for r in rows:
+        copies[r['item_id']] += 1
     key = lambda line: (line['item_id'], line['color_id'], line['condition'])           # noqa: E731
     shown = collection.decorate(db, [dict(item_id=l['item_id'], color_id=l['color_id']) for l in lines + skipped])
     names = {(s['item_id'], s['color_id']): s for s in shown}
@@ -120,6 +125,9 @@ def order_list(db, rows, chosen):
         line['quote'] = quotes.get(key(line))
         line.update(sources=[dict(copy_id=c, label=by_copy[c]['source_label'], quantity=q)
                              for c, q in sorted(sources[key(line)], key=lambda s: (-s[1], by_copy[s[0]]['source_label']))])
+        for source in line['sources']:                                                   # "for 7213-1 ×2" (frame 15); the copy where the list holds two of that set
+            row = by_copy[source['copy_id']]
+            source['short'] = (row['number_text'] or row['item_no'] or row['name'] or '') + (f' · Copy {row["copy_no"]}' if copies[row['item_id']] > 1 else '')
         shown_line = names[line['item_id'], line['color_id']]
         line.update({k: shown_line.get(k) for k in ('number_text', 'image', 'rgb', 'ink', 'item_type')})
     lines.sort(key=lambda l: (-l['quantity'], l['number_text'] or l['name'] or '', l['color_id'] or 0, l['condition']))

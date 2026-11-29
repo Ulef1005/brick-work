@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Order missing parts matches its frame** (#739). The filter row follows the frame's order with each switch before its label, a set row shows its copy number, and an order line names the sets it is for on its own line ("for 7213-1 ×2", with the copy where the list holds two of that set). The selects there and on the Lot Sorter's pull list are plain boxes.
+
 - **Sync comes first on the Workbench** (#731). The Workbench row now reads Sync, Set Inspector, Part Spotter, Lot Sorter, Part Runner, Matchmaker, Build Scout, Orders, Storage, on the phone too, and the jump search finds the Sync page by name. The Workbench tab now opens Sync, its first entry (it opened Part Spotter).
 
 - **The Brick Owl sync page, up to the pick step** (#522). **Workbench → Sync → Brick Owl** shows your key, the one daily budget, what syncs and, after a first run, the last runs. **Start a sync** takes you through connect (the API key alone), choose what (a direction for owned and for wanted sets, one Brick Owl wishlist and the wishlist here) and pick sets. A wishlist read that fails shows why and keeps your link. Preview, run and result are the shared steps; their Brick Owl details follow. See [A Brick Owl run](docs/how-to/sync-collection.md#a-brick-owl-run).

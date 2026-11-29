@@ -3,6 +3,9 @@
 (() => {
   'use strict';
   const narrow = window.matchMedia('(max-width: 1023.98px)');
+  narrow.addEventListener('change', (event) => {   // desktop shows no summary to reopen a filter box closed at phone width (#739)
+    if (!event.matches) document.querySelectorAll('#bw-planning[data-screen=order] [data-oo-filters]').forEach((box) => { box.open = true; });
+  });
   let latest = 0;                                                    // the newest request wins: an older answer is dropped
   function setup() {
     const root = document.querySelector('#bw-planning[data-screen=order]');

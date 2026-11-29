@@ -5,21 +5,24 @@
     const rows = [...form.querySelectorAll('[data-sr-row]')];
     const chips = [...form.querySelectorAll('[data-sr-chip]')];
     const search = form.querySelector('[data-sr-search]');
-    const shown = form.querySelector('[data-sr-picked]');
+    const shown = form.querySelectorAll('[data-sr-picked]');
     const keysOf = (row) => (row.dataset.keys || '').split('|').filter(Boolean);
     const boxOf = (row) => row.querySelector('[data-sr-item]');
     const sync = () => {
-      const on = rows.filter((row) => boxOf(row).checked);
-      if (shown) shown.textContent = String(on.length);
+      const on = rows.filter((row) => { const box = boxOf(row); return box && box.checked; });
+      shown.forEach((el) => {
+        const kind = el.dataset.srPicked;
+        el.textContent = String(kind ? on.filter((row) => row.dataset.srKind === kind).length : on.length);
+      });
       chips.forEach((chip) => {
         const mine = rows.filter((row) => keysOf(row).includes(chip.dataset.srChip));
-        chip.setAttribute('aria-pressed', String(mine.length > 0 && mine.every((row) => boxOf(row).checked)));
+        chip.setAttribute('aria-pressed', String(mine.length > 0 && mine.every((row) => { const box = boxOf(row); return box && box.checked; })));
       });
     };
     chips.forEach((chip) => chip.addEventListener('click', () => {
       const mine = rows.filter((row) => keysOf(row).includes(chip.dataset.srChip));
-      const all = mine.every((row) => boxOf(row).checked);
-      mine.forEach((row) => { boxOf(row).checked = !all; });
+      const all = mine.every((row) => { const box = boxOf(row); return box && box.checked; });
+      mine.forEach((row) => { const box = boxOf(row); if (box) box.checked = !all; });
       sync();
     }));
     form.addEventListener('change', sync);

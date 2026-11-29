@@ -28,6 +28,17 @@ def listing(db, *, archived=False):
         WHERE (? OR l.archived_at IS NULL) GROUP BY l.id ORDER BY l.sort,l.name,l.id''', (archived,))]
 
 
+def counts(db):
+    """`{wishlist id: dict(sets, parts)}`: the live wishes of every active list, grouped by kind."""
+    found = {}
+    for r in db.execute('''SELECT w.wishlist_id,w.kind,count(*) AS count FROM wish w
+        JOIN wishlist l ON l.id=w.wishlist_id
+        WHERE l.archived_at IS NULL AND w.archived_at IS NULL
+        GROUP BY w.wishlist_id,w.kind'''):
+        found.setdefault(r['wishlist_id'], dict(sets=0, parts=0))['sets' if r['kind'] == 'set' else 'parts'] = r['count']
+    return found
+
+
 def require(db, identifier=DEFAULT):
     row = db.execute('SELECT * FROM wishlist WHERE id=? AND archived_at IS NULL', (identifier,)).fetchone()
     if not row:
@@ -153,16 +164,19 @@ def _rebrickable_colours(db, color_ids):
     return {**linked, **found}
 
 
-def export(db, identifier='all', *, format='bricklink', kind='parts'):
+def export(db, identifier='all', *, format='bricklink', kind='parts', include='all', condition=None):
     """`dict(content, summary, filename, mimetype)`: the live wishes of one list (or all active lists) as a BrickLink wanted list (XML) or a
     Rebrickable CSV of parts or sets. `summary` says how many rows were exported, which were left out and why, and which limits were dropped."""
-    if format not in ('bricklink', 'rebrickable') or kind not in ('sets', 'parts'):
+    if format not in ('bricklink', 'rebrickable') or kind not in ('sets', 'parts') or include not in ('all', 'sets', 'parts') or condition not in (None, 'new', 'used'):
         raise ValueError('Choose an export format and kind')
     if identifier != 'all':
         require(db, identifier)
     rows = [dict(r) for r in db.execute('''SELECT w.*,l.bricklink_id AS list_bricklink_id,i.name,i.born_key FROM wish w
         JOIN wishlist l ON l.id=w.wishlist_id JOIN item i ON i.id=w.item_id WHERE w.archived_at IS NULL AND l.archived_at IS NULL
         AND (?='all' OR w.wishlist_id=?) ORDER BY l.sort,l.id,w.kind,i.born_key,i.id,w.color_id,w.id''', (identifier, identifier))]
+    if format == 'bricklink' and include != 'all':
+        want = 'set' if include == 'sets' else 'part'
+        rows = [r for r in rows if r['kind'] == want]
     from . import wish_progress
     wish_progress.annotate(db, rows)
     summary = dict(exported=0, omitted=[], notes=[])
@@ -199,6 +213,8 @@ def export(db, identifier='all', *, format='bricklink', kind='parts'):
                     summary['notes'].append(dict(id=r['id'], item_no=named(r), reason='MAXPRICE omitted: currency differs or limit is zero'))
             if r['condition'] in ('new', 'used'):
                 fields['CONDITION'] = {'new': 'N', 'used': 'U'}[r['condition']]
+            elif condition in ('new', 'used'):
+                fields['CONDITION'] = {'new': 'N', 'used': 'U'}[condition]
             if r.get('qty_filled'):
                 fields['QTYFILLED'] = str(min(r['qty_filled'], r['quantity']))
             fields.update(REMARKS=r['note'] or '', NOTIFY='N')

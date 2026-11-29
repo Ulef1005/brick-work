@@ -45,6 +45,8 @@ def _route(method, path, unavailable):
 
 
 def _render(source, **context):
+    if source == 'brickowl' and 'steps' in context:
+        context['steps'] = tuple('Pick lots' if name == 'Pick sets' else name for name in context['steps'])
     return _page(TEMPLATE, source=source, label=LABEL[source], pre=PREFIX[source], **context)
 
 
@@ -408,12 +410,15 @@ def step_preview(source, run_id):
         status = sync.status(db, source)
         parts = decorate(db, sync_run.part_rows(plans))      # #471, frame 22: a loose row names its part and colour
         matching = sync_run.marked_rows(db, run, plans)      # #531: Run has something to record even with nothing ticked
+        send_state = ((plans['send'] or {}).get('state') or {})
+        bo_lots = send_state.get('lots') or {}
+        wish_max = {r[0]: (r[1], r[2]) for r in db.execute("SELECT item_id, max_price, max_price_currency FROM main.wish WHERE archived_at IS NULL AND max_price IS NOT NULL")}
     lost_in = sync_run.lost_in(run, plans)
     lost_out = sync_run.lost_out(run)
     lines = ((plans['pull'] or {}).get('lists') or {}).get('preview', ())
     changed_lines = [line for line in lines]
     conflicts = [r for r in rows if r['state'] == 'conflict']
-    main = [r for r in rows if r['state'] != 'conflict']
+    main = sorted((r for r in rows if r['state'] != 'conflict'), key=lambda r: r['state'] == 'unmatched')
     lost_rows = (len((lost_in or {}).get('sets', ())) + len((lost_in or {}).get('unmatched_sets', ()))) if lost_in and lost_in.get('status') == 'read' else 0
     lost_send_rows = [r for r in (lost_out or {}).get('rows', ())]
     counts = dict(all=len(rows) + lost_rows + len(lost_send_rows) + len(parts), into=sum(1 for r in rows if r['group'] == 'into') + lost_rows + len(parts), to=sum(1 for r in rows if r['group'] == 'to') + len(lost_send_rows),
@@ -430,7 +435,7 @@ def step_preview(source, run_id):
         send_requests = reads + sends
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
-                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, lines=changed_lines,
+                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, wish_max=wish_max, lines=changed_lines,
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=len(run['candidates']),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else run['candidates']),
@@ -594,6 +599,9 @@ def step_result(source, run_id):
         rows = {r['key']: r for r in sync_run.rows(db, run, plans)}
         calls_made = db.execute('SELECT COUNT(*) FROM source_record WHERE source=? AND fetched_at>=?', (source, run['created_at'])).fetchone()[0]
         skipped = [r for r in rows.values() if r['state'] == 'unmatched']
+        send_state = (plans['send'] or {}).get('state') or {}
+        bo_lots = send_state.get('lots') or {}
+        wish_max = {r[0]: (r[1], r[2]) for r in db.execute("SELECT item_id, max_price, max_price_currency FROM main.wish WHERE archived_at IS NULL AND max_price IS NOT NULL")}
         undone = False
         events = run['applied']['events']
         if events:      # a run has up to two pulls; with one still there it is not undone (Undo skips the one that is)
@@ -604,6 +612,10 @@ def step_result(source, run_id):
     stages = run['stages']
     send = stages.get('send') or {}
     failed_rows = [dict(rows.get(r['key'], {}), result=r) for r in send.get('results', ()) if r['result'] not in ('sent', 'unchanged')]
+    sent_keys = {r['key'] for r in (stages.get('send') or {}).get('results', ()) if r['result'] == 'sent'}
+    sent_rows = [r for r in rows.values() if r['key'] in sent_keys]
+    pulled_rows = [r for r in rows.values() if r.get('default') == 'pull']
+    sent_calls = sum(r.get('calls') or 0 for r in sent_rows)
     counts = send.get('counts') or {}
     lost = stages.get('lost_out') or {}
     lost_counts = lost.get('counts') or {}
@@ -616,7 +628,7 @@ def step_result(source, run_id):
             + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
-                 calls_made=calls_made, skipped=skipped,
+                 calls_made=calls_made, skipped=skipped, bo_lots=bo_lots, wish_max=wish_max, sent_rows=sent_rows, pulled_rows=pulled_rows, sent_calls=sent_calls,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], **_steps(6))
 
 

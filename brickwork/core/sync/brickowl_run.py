@@ -55,6 +55,11 @@ def _lot_sort_key(lot):
     return (0, int(lot_id)) if _INT_PATTERN.fullmatch(lot_id) else (1, lot_id)
 
 
+def _condition_text(lot):
+    text = lot.get('full_con')
+    return text.strip() if isinstance(text, str) and text.strip() else None
+
+
 def _collect_sets(reply, ids, unreadable=None):
     counts, lots = {}, {}
     for lot in _require_list(reply):
@@ -72,7 +77,7 @@ def _collect_sets(reply, ids, unreadable=None):
                 unreadable.append(raw_id)
             continue
         counts[number] = counts.get(number, 0) + qty
-        lots.setdefault(number, []).append(dict(lot_id=str(raw_id).strip(), qty=qty))
+        lots.setdefault(number, []).append(dict(lot_id=str(raw_id).strip(), qty=qty, con=_condition_text(lot), name=lot.get('name') if isinstance(lot.get('name'), str) else None))
         boid = lot.get('boid')
         if isinstance(boid, (str, int)) and not isinstance(boid, bool) and str(boid).strip():
             ids[number] = str(boid).strip()

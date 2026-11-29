@@ -5,12 +5,13 @@ and a collection that holds what this one holds, except the differences frame 72
 account of frame 72, and the result is applied here through `core.sync.run.apply` against write-recording transport. Every run keeps a fixed id,
 so each page has a fixed path."""
 from contextlib import contextmanager
+import copy
 import datetime as dt
 import os
 import sqlite3
 from urllib.parse import parse_qs, urlparse
 
-from . import clock
+from . import clock, frames, real
 
 RUN_ID = '5220' * 8
 RUN_PREVIEW = '5221' * 8
@@ -23,8 +24,9 @@ WANTED = {'6542-1': dict(qty=1, condition='Used', completeness='Complete')}
 # there, 7213-1 has one used complete copy against two here, and lot 4417829 cannot be placed. The one wish (6542-1, Wanted) is already here, so it is
 # not a difference; 8043-1 is only in Brick Work's wishlist.
 PREVIEW_COLLECTION = {
-    '31109-1': dict(qty=1, condition='New', completeness='Sealed'),
-    '7213-1': dict(qty=1, condition='Used', completeness='Complete'),
+    '31109-1': dict(qty=1, condition='New', completeness='Sealed', full_con='New, Sealed'),
+    '7213-1': dict(qty=1, condition='Used', completeness='Complete', full_con='Used, Complete'),
+    '8043-1': dict(qty=1),
     '7938-1': dict(qty=1),
     '10254-1': dict(qty=1),
     '10210-1': dict(qty=1),
@@ -35,10 +37,12 @@ PREVIEW_COLLECTION = {
 PREVIEW_WANTED = WANTED
 WRITES = []
 _ACCOUNT = 'pick'
+_BOIDS = {}
+_STATE = {'collection': {}, 'wanted': {}}
 
 
 def _account_data():
-    return (PREVIEW_COLLECTION, PREVIEW_WANTED) if _ACCOUNT == 'preview' else (COLLECTION, {})
+    return (_STATE['collection'], _STATE['wanted']) if _ACCOUNT == 'preview' else (COLLECTION, {})
 
 
 def _lots(collection, wishlist_id=None):
@@ -47,15 +51,51 @@ def _lots(collection, wishlist_id=None):
         fields = value if isinstance(value, dict) else {'qty': value}
         lot_id = str(fields.get('lot_id', n))
         row = dict(lot_id=lot_id, boid=str(fields.get('boid', '9' + lot_id)), type='Set', qty=str(fields.get('qty', 1)),
-                   ids=fields.get('ids', [dict(id=number, type='set_number')]))
+                   ids=fields.get('ids', [dict(id=fields.get('number', number), type='set_number')]))
         if 'name' in fields:
             row['name'] = fields['name']
-        for key in ('condition', 'completeness', 'new_or_used'):
+        for key in ('condition', 'completeness', 'new_or_used', 'full_con'):
             if key in fields:
                 row[key] = fields[key]
         if wishlist_id is not None:
             row['wishlist_id'] = wishlist_id
         yield row
+
+
+def _find(mapping, lot_id):
+    """The key of the entry whose lot id is `lot_id`, or None."""
+    for position, (key, value) in enumerate(mapping.items(), 1):
+        found = str(value.get('lot_id', position)) if isinstance(value, dict) else str(position)
+        if found == str(lot_id):
+            return key
+    return None
+
+
+def _apply_write(path, params, new_id):
+    """Apply one recorded write to the preview account's collection or wishlist."""
+    if path.startswith('wishlist/'):
+        target, field = _STATE['wanted'], 'minimum_quantity'
+    else:
+        target, field = _STATE['collection'], 'quantity'
+    if path.endswith('/create_lot'):
+        boid = params['boid'][0]
+        number = _BOIDS.get(boid)
+        if number is None:
+            return
+        key = number if number not in target else number + '#' + new_id
+        target[key] = dict(qty=1, lot_id=new_id, boid=boid, number=number)
+    elif path.endswith('/update'):
+        key = _find(target, params['lot_id'][0])
+        if key is not None:
+            value = target[key]
+            if isinstance(value, dict):
+                value['qty'] = int(params[field][0])
+            else:
+                target[key] = dict(qty=int(params[field][0]))
+    elif path.endswith('/delete_lot'):
+        key = _find(target, params['lot_id'][0])
+        if key is not None:
+            del target[key]
 
 
 def transport(request):
@@ -67,7 +107,9 @@ def transport(request):
         if isinstance(body, bytes):
             body = body.decode('utf-8', 'replace')
         WRITES.append(dict(method=method, path=path, body=body))
-        return dict(status='ok', success=True, lot_id=str(9000 + len(WRITES)))
+        if _ACCOUNT == 'preview':
+            _apply_write(path, parse_qs(body or url.query), str(9000 + len(WRITES)))
+        return dict(status='Success', lot_id=str(9000 + len(WRITES)))
     collection, wanted = _account_data()
     if path == 'wishlist/lists':
         return [dict(wishlist_id=i, name=name, lot_count=str(lots)) for i, name, lots in WISHLISTS]
@@ -77,7 +119,10 @@ def transport(request):
         wishlist_id = (parse_qs(url.query).get('wishlist_id') or [WISHLISTS[0][0]])[0]
         return list(_lots(wanted, wishlist_id=wishlist_id)) if wishlist_id == WISHLISTS[0][0] else []
     if path == 'catalog/id_lookup':
-        return {'boids': ['9' + parse_qs(url.query)['id'][0].replace('-', '')]}
+        number = parse_qs(url.query)['id'][0]
+        boid = '9' + number.replace('-', '')
+        _BOIDS[boid] = number
+        return {'boids': [boid]}
     if path == 'user/details':
         return {'username': 'invented'}
     raise ValueError('the invented Brick Owl has no ' + path)
@@ -166,6 +211,17 @@ def _restamp(db, sync_run):
     sync._store_plan(db, run)
 
 
+def _wish_8043(db):
+    """Frame 72: 8043-1 is a wish here with a maximum price of 40 euro, and not on Brick Owl's wishlist."""
+    from ..core import items
+    from ..core.transaction import transaction
+    from . import dataset
+    with transaction(db):
+        item = items.ensure(db, dataset.item_by(db, 'sets', '8043-1'))
+        db.execute('''INSERT OR IGNORE INTO wish(id, wishlist_id, kind, item_id, color_id, quantity, condition, max_price, max_price_currency, added_at, updated_at)
+                      VALUES('wish-8043-1', 'default', 'set', ?, NULL, 1, 'any', '40.00', 'EUR', ?, ?)''', (item, dataset.STAMP, dataset.STAMP))
+
+
 def stage(store):
     """Link the first wishlist and stage the world's runs, at the demo's own now: `RUN_ID` for the pick step (frames 31, 32 and 71), `RUN_PREVIEW` for
     frame 72 and `RUN_RESULT` for frame 73. The preview and result runs use the invented account of frame 72; the result is applied through the run
@@ -177,9 +233,13 @@ def stage(store):
     from ..core.sync import run as sync_run
     patched = clock.freeze_clock()
     WRITES.clear()
+    _BOIDS.clear()
+    _STATE['collection'] = copy.deepcopy(PREVIEW_COLLECTION)
+    _STATE['wanted'] = copy.deepcopy(PREVIEW_WANTED)
     try:
         with seams(), database(store) as db:
             sync.link(db, 'brickowl', {'wishlist_id': WISHLISTS[0][0], 'wish_list': 'default'})
+            _wish_8043(db)
             for run_id, account in ((RUN_ID, 'pick'), (RUN_PREVIEW, 'preview'), (RUN_RESULT, 'preview')):
                 _clear_source_records(db)
                 _store_run(db, sync_run, run_id, account)
@@ -188,3 +248,15 @@ def stage(store):
     finally:
         _ACCOUNT = 'preview'
         clock.thaw_clock(patched)
+
+
+class Layer(frames.Layer):
+    """The frames collection plus the catalogue entry of 31109-1 Pirate Ship (frame 72's new set at Brick Owl; no copy is owned)."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        first = self.catalogue[0]
+        self.catalogue.append(dict(set='31109-1', name='Pirate Ship', year=2022, theme_id=first['theme_id'], theme_path=first['theme_path'], parts=1264))
+
+
+def layer(folder=real.FOLDER, pictures=False):
+    return Layer(folder, pictures, runner=True)

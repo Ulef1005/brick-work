@@ -237,7 +237,7 @@ def test_test_and_remove_on_the_page_act_on_the_api_key_and_come_back(client, re
 def test_connect_is_the_api_key_alone_and_never_shows_it(client, remote, pair, monkeypatch):
     monkeypatch.delenv('BW_BRICKOWL_API_KEY')
     page = soup(client.get(BASE + '/connect'))
-    assert [text(li) for li in page.select('.sr-steps li')] == ['1 Connect', '2 Choose what', '3 Pick sets', '4 Preview', '5 Run', '6 Result']
+    assert [text(li) for li in page.select('.sr-steps li')] == ['1 Connect', '2 Choose what', '3 Pick lots', '4 Preview', '5 Run', '6 Result']
     assert [c.has_attr('data-rb-key') for c in page.select('.sr-card')] == [True]
     assert page.select_one('[data-rb-key] .sr-tag').get_text(strip=True) == 'Not set'
     assert page.select_one('[data-rb-key] form input[name="key:key"][type=password]')
@@ -336,7 +336,7 @@ def test_pick_lists_the_sets_of_the_run_with_their_counts(client, remote, pair):
     remote.calls.clear()
     page = soup(client.get(f'{BASE}/run/{run_id}/pick'))
     assert remote.calls == []
-    assert [text(li) for li in page.select('.sr-steps li')][2] == '3 Pick sets'
+    assert [text(li) for li in page.select('.sr-steps li')][2] == '3 Pick lots'
     rows = {text(r.select_one('b')).split(' ')[0]: [text(s) for s in r.select('.sr-pickid > span')] for r in page.select('[data-sr-row]')}
     assert rows['1000-1'] == ['Set · 2 at Brick Owl · not here yet']
     assert rows['2070-1'] == ['Set · not at Brick Owl · 1 here']
@@ -487,6 +487,32 @@ def test_a_brick_owl_run_ends_on_the_result_page(client, remote, pair):
     words = text(page)
     assert 'At Brick Owl' in words and 'Here in Brick Work' in words
     assert re.search(r'\d+ of \d+ done', words)
+
+
+def test_the_brick_owl_preview_uses_the_frame_wording(client, remote, pair):
+    run_id = start(client, token(client))
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    words = text(page)
+    assert 'Preview of what the run would change.' in words
+    assert 'Pick lots' in text(page.select_one('.sr-steps'))
+    rows = page.select('[data-sy-row]')
+    add = next((row for row in rows
+                if 'add' in (row.get('data-state') or row.get('data-sy-state') or '')
+                or 'sy-add' in (row.get('class') or [])
+                or row.select_one('[data-state=add], .sy-add') is not None), None)
+    if add is not None:
+        assert 'Add here' in words
+
+
+def test_the_result_names_what_was_sent_and_the_calls(client, remote, pair):
+    remote.minimum_spacing = 0
+    csrf = token(client)
+    run_id = preview_apply(client, remote, pair, start(client, csrf), csrf)
+    page = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    there = text(page.select_one('[data-rb-there]'))
+    assert any(phrase in there.lower() for phrase in ('set to quantity', 'added to the wishlist', 'maximum price')), there
+    words = text(page)
+    assert re.search(r'Calls this run[^.]*sent', words), words
 
 
 def test_a_create_of_three_is_two_calls_and_two_requests(client, remote, pair):

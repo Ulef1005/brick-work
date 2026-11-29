@@ -237,7 +237,7 @@
 </form>
 
 {% elif screen == 'preview' and source == 'brickowl' %}
-{{ head(('' if matching and not compared else (compared|string) ~ ' sets compared · ') ~ 'checked ' ~ stamp(checked) ~ ((' · last run ' ~ stamp(last_run)) if last_run else '')) }}
+{{ head('Preview of what the run would change.') }}
 {{ stepbar() }}
 {{ flashes() }}
 {% include 'web/toni/web/bw_sync_bo_preview.html' %}
@@ -333,7 +333,7 @@
 {% if applying %}{# frame 94: the run, then the pull and the sends beside it #}
 <section class="sr-card" data-rb-run><h2>Running {{ '{:,}'.format(info.total) }} changes</h2>
 {% if info.state == 'waiting_for_budget' %}<p class="sr-meta mono">waiting for the daily budget{% if info.retry_at %}, tries again {{ stamp(info.retry_at) }}{% endif %}</p>
-{% elif sends %}<p class="sr-meta mono">about 1 request a second for the sends{% if info.budget %} · budget today {{ '{:,}'.format(info.budget.used) }} / {{ '{:,}'.format(info.budget.budget) }}{% endif %}</p>{% endif %}
+{% elif sends %}<p class="sr-meta mono">{{ 'the sends' if source == 'brickowl' else 'about 1 request a second for the sends' }}{% if info.budget %} · budget today {{ '{:,}'.format(info.budget.used) }} / {{ '{:,}'.format(info.budget.budget) }}{% endif %}</p>{% endif %}
 <p class="sr-lede">You can leave this page. The run goes on and shows in Jobs. The pull is applied in one step, so it cannot be stopped halfway; Stop after this one works on the sends.</p>
 <div class="sr-actions">{% if can_edit %}<form method="post" action="{{ url_for('web.bw_sync_' ~ pre ~ '_stop', run_id=run.id) }}">{{ csrf() }}<button class="bk-btn bk-outline"{% if info.stop_requested or info.state == 'running' %} disabled{% endif %}>{{ 'Stopping after this one' if info.stop_requested else 'Stop after this one' }}</button></form>{% endif %}</div></section>
 <div class="sr-two">
@@ -343,7 +343,7 @@
 {% if sends %}<section class="sr-card" data-rb-send><h2>To {{ label }}</h2>
 <p class="sr-meta mono">{{ sent_done }} of {{ '{:,}'.format(sent_all) }} sent</p>
 <div class="sr-bar" role="progressbar" aria-label="Sent" aria-valuemin="0" aria-valuemax="{{ sent_all }}" aria-valuenow="{{ sent_done }}"><span style="width:0%"></span></div>
-<p class="sr-lede">Sends and Lost Parts start when the pull is applied, one request each.</p></section>{% endif %}
+<p class="sr-lede">{{ 'Sends start when the pull is applied, one request each.' if source == 'brickowl' else 'Sends and Lost Parts start when the pull is applied, one request each.' }}</p></section>{% endif %}
 </div>
 {% else %}
 {% if pulls %}<section class="sr-card" data-rb-pull>

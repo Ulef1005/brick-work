@@ -65,6 +65,8 @@
 .bw-sync-export-page .se-segment span { display: inline-flex; align-items: center; min-height: 38px; padding: 0 12px; font: 600 12px var(--tw-font-label, var(--tw-font)); letter-spacing: .08em; text-transform: uppercase; color: var(--tw-text); }
 .bw-sync-export-page .se-segment input:checked + span { background: var(--tw-text); color: var(--tw-bg); }
 .bw-sync-export-page .se-segment input:focus-visible + span { outline: 2px solid var(--tw-focus-color, var(--tw-accent)); outline-offset: -4px; }
+.bw-sync-export-page .se-segment.se-locked { cursor: not-allowed; }
+.bw-sync-export-page .se-segment.se-locked span { color: var(--tw-text-muted); }
 .bw-sync-export-page .se-rowtext { display: flex; flex-direction: column; gap: 1px; }
 .bw-sync-export-page .se-rowtext b { font-weight: 600; }
 .bw-sync-export-page .se-rowcount { font-size: 13px; color: var(--tw-text-2); }

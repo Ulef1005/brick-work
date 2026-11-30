@@ -12,7 +12,7 @@
 {% macro flashes() %}{% if error %}<p class="bk-banner bk-warning" role="alert">{{ error }}</p>{% endif %}{% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="{{ 'alert' if tone == 'warning' else 'status' }}">{{ text }}</p>{% endfor %}{% endmacro %}
 {% macro tag(text, dash=false) %}<span class="sr-tag{{ ' sr-dash' if dash }}">{{ text }}</span>{% endmacro %}
 {% macro filesize(n) %}About {{ [1, (n / 1024)|round|int]|max }} KB{% endmacro %}
-{% macro export_url(endpoint) %}{{ url_for(endpoint, kind=kind, format=fmt, name=name, **({'list': choice} if kind == 'wishlist' else dict({'scope': scope}, **({'copy': choice} if choice is not none and choice != '' else {})) if kind == 'missing' else {'pick': pick, 'copy': copies} if kind == 'orders' and pick == 'runner' else {'pick': pick, 'order': choice} if kind == 'orders' and choice is not none and choice != '' else {'pick': pick} if kind == 'orders' else {'price': '0'} if kind == 'insurance' and not price else {})) }}{% endmacro %}
+{% macro export_url(endpoint) %}{{ url_for(endpoint, kind=kind, format=fmt, name=name, **({'table': choice} if kind in ('own_csv', 'formats') else {'list': choice} if kind == 'wishlist' else dict({'scope': scope}, **({'copy': choice} if choice is not none and choice != '' else {})) if kind == 'missing' else {'pick': pick, 'copy': copies} if kind == 'orders' and pick == 'runner' else {'pick': pick, 'order': choice} if kind == 'orders' and choice is not none and choice != '' else {'pick': pick} if kind == 'orders' else {'price': '0'} if kind == 'insurance' and not price else {})) }}{% endmacro %}
 {% macro pdf_button() %}<a class="bk-btn bk-primary" href="{{ url_for('web.bw_insurance_report', print=1, **({} if price else {'price': '0'})) }}">Print or save as PDF</a>{% endmacro %}
 {% macro db_facts(built) %}
 <p class="sr-note">Sets and copies: {{ built.sets_and_copies }}</p>
@@ -185,6 +185,64 @@
 </dl>{% endif %}
 </section>
 </div>
+{% elif kind == 'own_csv' %}
+<div class="sr-grid si-grid">
+<section class="sr-card si-card" data-export-card="what">
+<h2>1 · Which table</h2>
+{% for entry in choices %}
+{% set unit = entry.unit if entry.count == 1 else ('copies' if entry.unit == 'copy' else entry.unit ~ 's') %}
+<label class="si-carry sr-check se-row">
+<input type="radio" name="table" value="{{ entry.id }}"{{ ' checked' if entry.id == choice }}>
+<span class="se-rowtext"><b>{{ entry.name }}</b><span class="se-rowcount">{{ '{:,}'.format(entry.count) }} {{ unit }}</span></span>
+</label>
+{% endfor %}
+<div class="si-carry sr-check" data-export-wishes>
+<span aria-hidden="true"></span>
+<span class="se-rowtext"><a href="{{ url_for('web.bw_export_choose', kind='wishlist') }}"><b>Wishes</b></a><span class="se-rowcount">{{ wish_count }} list{{ '' if wish_count == 1 else 's' }} · in Wishlist</span></span>
+</div>
+</section>
+<section class="sr-card si-card" data-export-card="format">
+<h2>2 · The file</h2>
+<div class="se-segments" role="radiogroup" aria-label="Format">{% for key in kinds[kind].formats %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
+<p class="sr-note">{{ kinds[kind].format_note }}</p>
+<label class="si-field" for="se-name">Name
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120"><input type="hidden" name="auto_name" value="{{ auto_name }}">
+</label>
+{% if built %}<dl class="sr-kv si-kv">
+<dt>Rows</dt><dd class="mono">{{ built.count }}</dd>
+<dt>Size</dt><dd>{{ filesize(built.content|length) }}</dd>
+</dl>{% endif %}
+</section>
+</div>
+{% elif kind == 'formats' %}
+<div class="sr-grid si-grid">
+<section class="sr-card si-card" data-export-card="what">
+<h2>1 · What to export</h2>
+{% for entry in choices %}
+{% set unit = entry.unit if entry.count == 1 else ('copies' if entry.unit == 'copy' else entry.unit ~ 's') %}
+<label class="si-carry sr-check se-row">
+<input type="radio" name="table" value="{{ entry.id }}"{{ ' checked' if entry.id == choice }}>
+<span>{{ entry.name }}</span>
+<span class="si-count">{{ '{:,}'.format(entry.count) }}{{ ' ' ~ unit if entry.unit != 'set' }}</span>
+</label>
+{% endfor %}
+<label class="si-carry sr-check se-row se-locked"><input type="checkbox" disabled aria-disabled="true"><span>Several in one file</span> <span class="sr-note">not built yet</span></label>
+<div class="si-carry sr-check" data-export-wanted><span aria-hidden="true"></span><span><a href="{{ url_for('web.bw_export_choose', kind='wishlist') }}">Sets wanted</a></span><span class="sr-note">in Wishlist</span></div>
+</section>
+<section class="sr-card si-card" data-export-card="format">
+<h2>2 · Another tool’s format</h2>
+<div class="se-segments" role="radiogroup" aria-label="Format">{% for key in kinds[kind].formats %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}<span class="se-segment se-locked" aria-disabled="true" title="Not built yet (#824)"><span>Brickset CSV</span></span></div>
+<p class="sr-note">{{ kinds[kind].format_note }}</p>
+<label class="si-field" for="se-name">Name
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120"><input type="hidden" name="auto_name" value="{{ auto_name }}">
+</label>
+{% if built %}<dl class="sr-kv si-kv">
+<dt>Rows</dt><dd class="mono">{{ built.count }}</dd>
+<dt>Left out</dt><dd>notes, storage, checks</dd>
+{% if built.omitted %}<dt>Not written</dt><dd>{{ built.omitted|length }} row{{ 's' if built.omitted|length != 1 }}</dd>{% endif %}
+</dl>{% endif %}
+</section>
+</div>
 {% elif choices %}
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">
@@ -234,6 +292,19 @@
 </table>
 {% endif %}
 {% if built.worth is not none %}<p class="sr-note">Total value: {{ built.worth }} {{ built.currency }}</p>{% endif %}
+{% endif %}
+{% elif kind in ('own_csv', 'formats') %}
+<p class="sr-lede">{{ '{:,}'.format(built.count) }} row{{ 's' if built.count != 1 }} in all</p>
+{% if not built.count %}<p class="sr-note" data-export-empty>The file would be empty.</p>{% endif %}
+{% if built.rows %}
+<table class="sr-table si-table">
+<thead><tr>{% for column in built.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in built.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% if built.omitted %}
+<p class="sr-note" data-export-omitted>{{ built.omitted|length }} row{{ 's' if built.omitted|length != 1 }} not written:</p>
+<ul class="sr-note">{% for entry in built.omitted[:20] %}<li><span class="mono">{{ entry.item_no }}</span> · {{ entry.reason }}</li>{% endfor %}{% if built.omitted|length > 20 %}<li>and {{ built.omitted|length - 20 }} more</li>{% endif %}</ul>
 {% endif %}
 {% else %}
 <p class="sr-lede">{{ built.count }} items in all</p>

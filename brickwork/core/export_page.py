@@ -7,11 +7,12 @@ service's stripped snapshot. Only the file route builds a file — the screens r
 """
 import csv
 import io
+import itertools
 import re
 from collections import OrderedDict
 from datetime import date
 
-from . import errors, gaps, items, list_exports, planning, wishlists
+from . import collection, collection_export, errors, gaps, items, list_exports, planning, wishlists
 
 EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv', 'sqlite': 'sqlite'}
 
@@ -72,7 +73,49 @@ KINDS = OrderedDict([
         extensions={'csv': 'csv', 'bricklink_xml': 'xml'},
         link_formats=[],
     )),
+    ('own_csv', dict(
+        label='Brick Work CSV',
+        lede='One table in Brick Work’s own columns.',
+        formats=('csv',),
+        format_labels={'csv': 'CSV'},
+        format_note='Brick Work’s own columns.',
+        choice_param='table',
+        default_stem='brick-work',
+        extensions={'csv': 'csv'},
+        default_table='part',
+        link_formats=[],
+    )),
+    ('formats', dict(
+        label='Collection in another format',
+        lede='Take your collection to another tool.',
+        formats=('rebrickable_csv', 'bricklink_xml'),
+        format_labels={'rebrickable_csv': 'Rebrickable CSV', 'bricklink_xml': 'BrickLink XML'},
+        format_note='Rebrickable CSV is the file Rebrickable reads when you import. BrickLink XML is BrickLink’s '
+                    'wanted-list format: Rebrickable and Brick Work read it as your items; BrickLink opens it as a '
+                    'wanted list. Only what the format carries is written.',
+        choice_param='table',
+        default_stem='collection',
+        extensions={'rebrickable_csv': 'csv', 'bricklink_xml': 'xml'},
+        default_table='set',
+        link_formats=[],
+    )),
 ])
+# Whole-collection tables: (id, label, unit on one row). Sets count copies for the Brick Work CSV and distinct
+# sets for another format; the other two count the quantity on each row (#523 slice 3). Rows on the card is
+# the file's own count, which for BrickLink XML also splits a set by condition.
+TABLES = {
+    'own_csv': (
+        ('part', 'Loose stock', 'part'),
+        ('set', 'Sets and copies', 'copy'),
+        ('minifigure', 'Minifigures', 'figure'),
+    ),
+    'formats': (
+        ('set', 'Sets owned', 'set'),
+        ('minifigure', 'Minifigures', 'figure'),
+        ('part', 'Loose stock', 'part'),
+    ),
+}
+STEMS = {'part': 'loose-stock', 'set': 'sets', 'minifigure': 'minifigures'}
 PREVIEW = 20
 MAX_NAME = 80
 PRICE_COLUMNS = ('Price paid', 'Price paid currency')
@@ -111,8 +154,19 @@ def orders_choices(db):
 
 
 def choices(db, kind):
-    """The live wishlists, copies with missing parts or saved orders, with their live set and part counts."""
+    """The live wishlists, copies with missing parts, saved orders or whole tables, with their live counts."""
     _kind(kind)
+    if kind in TABLES:
+        out = []
+        for ident, name, unit in TABLES[kind]:
+            rows = collection.instances(db, ident)
+            if ident == 'set' and kind == 'formats':        # distinct sets, not copies
+                count = len({row['item_id'] for row in rows})
+            else:
+                count = len(rows) if ident == 'set' else sum(
+                    1 if row.get('quantity') is None else int(row['quantity']) for row in rows)
+            out.append(dict(id=ident, name=name, count=count, unit=unit))
+        return out
     if kind == 'missing':
         out = []
         for row in planning.ranking(db)['rows']:
@@ -147,6 +201,13 @@ def default_name(kind, fmt, choice, today):
             return 'part-runner-' + when + '.csv'
         label = str(choice if choice is not None else '')
         return info['default_stem'] + '-' + (label or when) + '.' + info['extensions'][fmt]
+    if kind == 'own_csv':
+        stem = STEMS.get(str(choice), STEMS['part'])
+        return stem + '-' + when + '.csv'
+    if kind == 'formats':
+        stem = STEMS.get(str(choice), STEMS['set'])
+        middle = 'rebrickable' if fmt == 'rebrickable_csv' else 'bricklink'
+        return stem + '-' + middle + '-' + when + '.' + info['extensions'][fmt]
     return info['default_stem'] + '-' + when + '.' + info['extensions'][fmt]
 
 
@@ -345,6 +406,68 @@ def _orders(db, choice, fmt):
                 pieces=sum(r['qty'] or 0 for r in rows), omitted=[])
 
 
+def _csv_preview(text, fallback):
+    """The header and the first rows of a CSV, in the order the file writes them."""
+    reader = csv.reader(io.StringIO(text.lstrip('\ufeff')))
+    header = next(reader, None)                      # only the preview rows are parsed, not the whole file
+    return (header if header else list(fallback)), list(itertools.islice(reader, PREVIEW))
+
+
+def _xml_preview(content):
+    """One row per ITEM of a BrickLink XML, with only the tags the file actually carries, under their own names
+    (the collection core writes MINQTY, a wanted-list quantity). Parsing stops after the preview rows."""
+    from xml.etree import ElementTree as ET
+    fields = ('ITEMTYPE', 'ITEMID', 'COLOR', 'QTY', 'MINQTY', 'CONDITION')
+    rows = []
+    data = content.encode('utf-8') if isinstance(content, str) else content
+    for _event, item in ET.iterparse(io.BytesIO(data)):
+        if item.tag != 'ITEM':
+            continue
+        row = {name: item.findtext(name) or '' for name in fields}
+        item.clear()
+        if any(row.values()):
+            rows.append(row)
+            if len(rows) == PREVIEW:
+                break
+    columns = [name for name in fields if any(row[name] for row in rows)]
+    return columns, [[row[name] for name in columns] for row in rows]
+
+
+def _collection_omitted(skipped):
+    """The core's `{name, why}` skipped rows in the shape the Preview screen shows."""
+    return [dict(item_no=entry.get('name') or '',
+                 reason=(entry['why'][0].upper() + entry['why'][1:]) if entry.get('why') else '')
+            for entry in skipped]
+
+
+def _collection_export(db, kind, choice, fmt):
+    """A whole table from `core.collection_export`: file bytes, preview, row count and what it left out.
+
+    `to_xml` already returns bytes while both CSV writers return text, so the file is only encoded when it
+    is text. Nothing is written here: the core reads the live collection and returns the file in memory.
+    """
+    table = str(choice if choice is not None else '')
+    if table not in collection_export.KINDS:
+        raise ValueError('Choose what to export')
+    if kind == 'own_csv':
+        result = collection_export.to_csv(db, table)
+        columns, rows = _csv_preview(result['content'], collection_export.OWN_COLUMNS)
+        mimetype = 'text/csv'
+    elif fmt == 'rebrickable_csv':
+        result = collection_export.to_rebrickable_csv(db, table)
+        columns, rows = _csv_preview(result['content'], collection_export.REBRICKABLE_COLUMNS[table])
+        mimetype = 'text/csv'
+    else:
+        result = collection_export.to_xml(db, table)
+        columns, rows = _xml_preview(result['content'])
+        mimetype = 'application/xml'
+    content = result['content']
+    if isinstance(content, str):
+        content = content.encode('utf-8')
+    return dict(content=content, mimetype=mimetype, columns=columns, rows=rows,
+                count=result['rows'], omitted=_collection_omitted(result['skipped']))
+
+
 def build(db, kind, choice, fmt, price=True):
     """`dict(content: bytes, mimetype, rows, count, omitted)`: the file, its preview, how many rows it carries and
     the wishes it left out with the reason (`wishlists.export`'s summary).
@@ -354,6 +477,8 @@ def build(db, kind, choice, fmt, price=True):
     `wishlists.require`, so a bad link cannot read an old list.
     """
     _format(kind, fmt)
+    if kind in ('own_csv', 'formats'):
+        return _collection_export(db, kind, choice, fmt)
     if kind == 'database':
         from ..web.admin_ops import tools_export
         return dict(content=tools_export(), mimetype='application/vnd.sqlite3', count=None, rows=[], omitted=[])

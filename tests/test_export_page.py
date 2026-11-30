@@ -10,7 +10,7 @@ import re
 import pytest
 from flask import url_for
 
-from brickwork.core import export_page, gaps, list_exports, order_exports, orders, planning, valuation, wishlists
+from brickwork.core import collection_export, export_page, gaps, list_exports, order_exports, orders, planning, valuation, wishlists
 from tests.api2 import call, v2  # noqa: F401 (fixtures)
 from tests.app4 import app4, client, coll, pair, world  # noqa: F401 (fixtures)
 from tests.test_bw_orders_storage import inventory, line_of, saved
@@ -980,3 +980,215 @@ def test_missing_links_never_carry_copy_none(client, coll):
     assert export_page.choices(coll.db, 'missing') == []
     text = client.get('/workbench/sync/export/missing/preview', query_string={'scope': 'all', 'format': 'csv'}).get_data(as_text=True)
     assert 'copy=None' not in text and 'copy=' not in text
+
+
+def core_file_bytes(content):
+    """The core writes CSVs as text and BrickLink XML as bytes; downloads are always bytes."""
+    return content.encode('utf-8') if isinstance(content, str) else content
+
+
+def test_own_csv_choose_shows_the_tables_counts_and_the_wishes_link(client, coll, monkeypatch):
+    original = export_page.choices
+    wish_count = len(original(coll.db, 'wishlist'))               # the real count, before the table swap
+    tables = [dict(id='part', name='Loose stock', count=1, unit='part'),
+              dict(id='set', name='Sets and copies', count=2, unit='copy'),
+              dict(id='minifigure', name='Minifigures', count=3, unit='figure')]
+
+    def with_tables(db, kind):
+        return tables if kind == 'own_csv' else original(db, kind)
+
+    monkeypatch.setattr(export_page, 'choices', with_tables)
+    page = client.get('/workbench/sync/export/own_csv')
+    assert page.status_code == 200, page.get_data(as_text=True)
+    text = page.get_data(as_text=True)
+    assert 'data-screen="choose"' in text and 'data-export-step="1"' in text
+    grid = re.search(r'<div class="sr-grid si-grid">(.*?)</section>\s*</div>', text, re.S)
+    assert grid
+    inside = grid.group(1)
+    assert inside.count('<section class="sr-card si-card"') == 2
+    assert 'data-export-card="what"' in inside and 'data-export-card="format"' in inside
+    assert '<h2>1 · Which table</h2>' in inside and '<h2>2 · The file</h2>' in inside
+    for value, label in (('part', 'Loose stock'), ('set', 'Sets and copies'), ('minifigure', 'Minifigures')):
+        assert f'name="table" value="{value}"' in inside and label in inside
+    assert 'name="table" value="part" checked' in inside
+    assert '1 part' in inside and '2 copies' in inside and '3 figures' in inside
+    assert '1 parts' not in inside and '2 copys' not in inside
+    assert 'href="/workbench/sync/export/wishlist"' in text
+    unit = 'list' if wish_count == 1 else 'lists'
+    assert 'Wishes' in text and 'in Wishlist' in text and f'{wish_count} {unit}' in text
+    assert 'Brick Work’s own columns.' in inside and 'name="format" value="csv" checked' in inside
+    assert re.search(r'name="name" value="loose-stock-\d{4}-\d{2}-\d{2}\.csv"', inside)
+    assert '<dt>Rows</dt>' in inside and '<dt>Size</dt>' in inside and 'About ' in inside
+
+
+@pytest.mark.parametrize('table,stem', [('part', 'loose-stock'), ('set', 'sets'), ('minifigure', 'minifigures')])
+def test_own_csv_file_is_the_core_csv_with_a_table_name(client, coll, table, stem):
+    expected = collection_export.to_csv(coll.db, table)['content'].encode('utf-8')
+    page = client.get('/workbench/sync/export/own_csv/file', query_string={'table': table})
+    assert page.status_code == 200, page.get_data(as_text=True)
+    assert page.data == expected and page.mimetype == 'text/csv'
+    assert page.headers['Cache-Control'] == 'no-store'
+    assert re.fullmatch(r'attachment; filename=' + stem + r'-\d{4}-\d{2}-\d{2}\.csv',
+                        page.headers['Content-Disposition'])
+    choose = client.get('/workbench/sync/export/own_csv', query_string={'table': table}).get_data(as_text=True)
+    assert f'name="table" value="{table}" checked' in choose
+    assert re.search(r'value="' + stem + r'-\d{4}-\d{2}-\d{2}\.csv"', choose)
+
+
+def test_own_csv_preview_shows_the_core_header_and_rows(client, coll, monkeypatch):
+    original = collection_export.to_csv
+
+    def with_a_row(db, kind, ids=None):
+        result = original(db, kind, ids)
+        stream = io.StringIO(newline='')
+        csv.writer(stream).writerow(['part', '3001', 'Brick', 'Blue', '4', '2'] + [''] * 11)
+        result['content'] += stream.getvalue()
+        result['rows'] += 1
+        return result
+
+    monkeypatch.setattr(collection_export, 'to_csv', with_a_row)
+    page = client.get('/workbench/sync/export/own_csv/preview', query_string={'table': 'part'})
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert 'data-export-step="3"' in text and ' in all' in text
+    assert '<th>Kind</th>' in text and '<th>Item number</th>' in text and '<th>Quantity</th>' in text
+    assert '<td>part</td>' in text and '<td>3001</td>' in text
+
+
+def test_formats_choose_locks_brickset_and_the_combined_file(client, coll):
+    page = client.get('/workbench/sync/export/formats')
+    assert page.status_code == 200, page.get_data(as_text=True)
+    text = page.get_data(as_text=True)
+    assert 'data-screen="choose"' in text and 'data-export-step="1"' in text
+    grid = re.search(r'<div class="sr-grid si-grid">(.*?)</section>\s*</div>', text, re.S)
+    assert grid
+    inside = grid.group(1)
+    assert inside.count('<section class="sr-card si-card"') == 2
+    assert '<h2>1 · What to export</h2>' in inside
+    assert '<h2>2 · Another tool’s format</h2>' in inside
+    for value, label in (('set', 'Sets owned'), ('minifigure', 'Minifigures'), ('part', 'Loose stock')):
+        assert f'name="table" value="{value}"' in inside and label in inside
+    assert 'name="table" value="set" checked' in inside
+    assert re.search(r'<input[^>]*disabled[^>]*>\s*<span>Several in one file', inside)
+    assert 'not built yet' in inside
+    assert 'href="/workbench/sync/export/wishlist"' in text
+    assert 'Sets wanted' in text and 'in Wishlist' in text
+    assert 'name="format" value="rebrickable_csv" checked' in inside
+    assert 'name="format" value="bricklink_xml"' in inside
+    assert 'Brickset CSV' in inside and 'aria-disabled="true"' in inside
+    assert 'title="Not built yet (#824)"' in inside and 'name="format" value="brickset_csv"' not in inside
+    assert 'Unverified' not in text and 'Brickset’s import columns' not in text
+    assert '<dt>Rows</dt>' in inside and '<dt>Left out</dt><dd>notes, storage, checks</dd>' in inside
+    assert re.search(r'value="sets-rebrickable-\d{4}-\d{2}-\d{2}\.csv"', inside)
+
+
+def test_formats_files_are_the_core_outputs(client, coll):
+    csv_page = client.get('/workbench/sync/export/formats/file',
+                          query_string={'table': 'set', 'format': 'rebrickable_csv'})
+    assert csv_page.status_code == 200, csv_page.get_data(as_text=True)
+    assert csv_page.data == core_file_bytes(collection_export.to_rebrickable_csv(coll.db, 'set')['content'])
+    assert csv_page.mimetype == 'text/csv'
+    assert re.search(r'filename=sets-rebrickable-\d{4}-\d{2}-\d{2}\.csv', csv_page.headers['Content-Disposition'])
+
+    xml_page = client.get('/workbench/sync/export/formats/file',
+                          query_string={'table': 'set', 'format': 'bricklink_xml'})
+    assert xml_page.status_code == 200, xml_page.get_data(as_text=True)
+    assert xml_page.data == core_file_bytes(collection_export.to_xml(coll.db, 'set')['content'])
+    assert xml_page.mimetype == 'application/xml'
+    assert re.search(r'filename=sets-bricklink-\d{4}-\d{2}-\d{2}\.xml', xml_page.headers['Content-Disposition'])
+
+
+def test_formats_xml_preview_has_one_row_per_item(client, coll, monkeypatch):
+    original = collection_export.to_xml
+
+    def with_an_item(db, kind, ids=None):
+        result = original(db, kind, ids)
+        result['content'] = ('<INVENTORY><ITEM><ITEMTYPE>P</ITEMTYPE><ITEMID>3001</ITEMID>'
+                             '<COLOR>5</COLOR><QTY>2</QTY><CONDITION>N</CONDITION></ITEM></INVENTORY>')
+        result['rows'] = 1
+        return result
+
+    monkeypatch.setattr(collection_export, 'to_xml', with_an_item)
+    text = client.get('/workbench/sync/export/formats/preview',
+                      query_string={'table': 'set', 'format': 'bricklink_xml'}).get_data(as_text=True)
+    assert 'data-export-step="3"' in text and ' in all' in text
+    assert '<th>ITEMTYPE</th>' in text and '<th>ITEMID</th>' in text
+    assert '<td>3001</td>' in text
+    built = export_page.build(coll.db, 'formats', 'set', 'bricklink_xml')
+    assert built['content'].count(b'<ITEM>') == len(built['rows'])
+
+
+def test_formats_skipped_rows_are_facts_and_are_listed_on_preview(client, coll, monkeypatch):
+    original = collection_export.to_rebrickable_csv
+
+    def with_a_skipped_part(db, kind, ids=None):
+        result = original(db, kind, ids)
+        if kind == 'part':
+            result['skipped'].append({'name': 'Mystery brick', 'why': 'no Rebrickable colour'})
+        return result
+
+    monkeypatch.setattr(collection_export, 'to_rebrickable_csv', with_a_skipped_part)
+    query = {'table': 'part', 'format': 'rebrickable_csv'}
+    choose = client.get('/workbench/sync/export/formats', query_string=query).get_data(as_text=True)
+    assert '<dt>Not written</dt><dd>1 row</dd>' in choose
+    preview = client.get('/workbench/sync/export/formats/preview', query_string=query).get_data(as_text=True)
+    assert 'data-export-omitted' in preview and '1 row not written' in preview
+    assert 'Mystery brick' in preview and 'No Rebrickable colour' in preview
+
+
+def test_new_kinds_refuse_a_bad_table_and_brickset_csv(client, coll):
+    frozen = totals(coll)
+    for kind in ('own_csv', 'formats'):
+        for path in ('', '/preview', '/result', '/file'):
+            page = client.get(f'/workbench/sync/export/{kind}{path}', query_string={'table': 'nope'})
+            assert page.status_code == 400, (kind, path)
+            if path != '/file':
+                assert 'Choose what to export' in page.get_data(as_text=True)
+    bad = client.get('/workbench/sync/export/formats', query_string={'format': 'brickset_csv'})
+    assert bad.status_code == 400
+    assert 'role="alert"' in bad.get_data(as_text=True)
+    assert 'name="format" value="brickset_csv"' not in bad.get_data(as_text=True)
+    assert totals(coll) == frozen
+
+
+def test_new_kind_file_routes_work_in_a_read_only_instance(client, coll, monkeypatch):
+    monkeypatch.setenv('BW_READ_ONLY', '1')
+    snapshot = {table: coll.db.execute(f'SELECT count(*) FROM main.{table}').fetchone()[0]
+                for table in ('wish', 'event', 'stock', 'copy')}
+    routes = (('own_csv', {'table': 'part'}),
+              ('formats', {'table': 'set', 'format': 'rebrickable_csv'}),
+              ('formats', {'table': 'part', 'format': 'bricklink_xml'}))
+    for kind, query in routes:
+        page = client.get(f'/workbench/sync/export/{kind}/file', query_string=query)
+        assert page.status_code == 200, (kind, query, page.get_data(as_text=True))
+    assert {table: coll.db.execute(f'SELECT count(*) FROM main.{table}').fetchone()[0]
+            for table in snapshot} == snapshot
+
+
+def test_picker_lists_both_new_kinds_after_the_orders(client):
+    text = client.get('/workbench/sync/export').get_data(as_text=True)
+    order = [key for key in re.findall(r'data-export-kind="([^"]+)"', text)]
+    assert order.index('own_csv') > order.index('orders')
+    assert order.index('formats') > order.index('own_csv')
+    assert 'Brick Work CSV' in text and 'Collection in another format' in text
+    assert 'One table in Brick Work’s own columns.' in text
+    assert 'Take your collection to another tool.' in text
+
+
+def test_formats_xml_preview_names_the_tag_the_file_carries():
+    columns, rows = export_page._xml_preview(b'<INVENTORY><ITEM><ITEMTYPE>S</ITEMTYPE><ITEMID>1000-1</ITEMID>'
+                                             b'<MINQTY>2</MINQTY></ITEM></INVENTORY>')
+    assert columns == ['ITEMTYPE', 'ITEMID', 'MINQTY'] and rows == [['S', '1000-1', '2']]
+
+
+def test_formats_sets_owned_counts_sets_not_copies(client, coll):
+    first = coll.add_copy()
+    coll.add_copy(item_id=coll.sql('SELECT item_id FROM copy WHERE id=?', (first,)).fetchone()[0])
+    choices = {c['id']: c['count'] for c in export_page.choices(coll.db, 'formats')}
+    own = {c['id']: c['count'] for c in export_page.choices(coll.db, 'own_csv')}
+    assert own['set'] - choices['set'] == 1
+
+
+def test_formats_note_names_bricklink_xml_as_a_wanted_list(client, coll):
+    text = client.get('/workbench/sync/export/formats').get_data(as_text=True)
+    assert 'BrickLink opens it as a wanted list' in text and 'those sites read' not in text

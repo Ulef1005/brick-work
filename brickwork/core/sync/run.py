@@ -146,6 +146,8 @@ def _save_sets_choices(db, form, source):
         else:
             options = {}
         sync.link(db, source, options)
+        if source == 'brickowl' and form.get('wishlist_names'):      # the Brick Owl names of the linked wishlists, kept in the same transaction as the link
+            sync.remember_wishlist_names(db, source, form['wishlist_names'])
         saved = json.dumps({k: form[k + '_dir'] for k in KINDS_BY[source]}, sort_keys=True)
         _put_setting(db, DIRECTIONS_KEYS[source], saved)
         audit(db, 'sync:' + source, 'choices', before, dict(directions=saved))
@@ -294,7 +296,7 @@ def load(db, run_id):
     return run, {name: (sync.load_plan(db, run[name]) if run.get(name) else None) for name in ('pull', 'send', 'parts')}
 
 
-def candidates(db, d, pull, send, lost_send, source=SOURCE):
+def candidates(db, d, pull, send, lost_send, source=SOURCE, lists=None):
     """One entry per set a run could touch (a row that differs, a Lost Parts set), for the pick step: item id, number, name, theme, year, lists."""
     found = {}
 
@@ -305,7 +307,7 @@ def candidates(db, d, pull, send, lost_send, source=SOURCE):
         entry['lists'] = sorted(set(entry['lists']) | set(lists))
     for plan, ways in ((pull, ('into', 'both')), (send, ('to', 'both'))):
         for r in (plan or {}).get('rows', ()):
-            if d['owned' if r['kind'] == 'owned' else 'wishlist'] in ways:    # a kind that is Off in this direction is not a set this run touches
+            if d['owned' if r['kind'] == 'owned' else 'wishlist'] in ways and _listed(r, lists):    # a kind that is Off in this direction, or a wishlist left out, is not a set this run touches
                 add(r['item_id'], r['number'], r['name'], r.get('lists') or ())
     if d['lost'] in ('into', 'both'):
         for e in ((pull or {}).get('lost') or {}).get('sets', ()):
@@ -350,6 +352,9 @@ def save_pick(db, run_id, ids, keep_names=None, *, http=None, lists=None):
                 raise errors.ValidationFailed('Pick wishlists from the list')
             run['picked_lists'] = sorted(set(lists))
             run['unpicked_lists'] = sorted(linked - set(lists))
+            covered = {c['item_id'] for c in candidates(db, run['directions'], sync.load_plan(db, run['pull']) if run.get('pull') else None,
+                                                        sync.load_plan(db, run['send']) if run.get('send') else None, run.get('lost_out'), run.get('source', SOURCE), set(lists))}
+            ids &= covered      # a set only in a wishlist left out is not picked: the footer says what the run does
         pull = sync.load_plan(db, run['pull']) if run.get('pull') else None
         if keep_names is not None and pull and run.get('source', SOURCE) == SOURCE and bool((pull.get('lists') or {}).get('keep')) != bool(keep_names):
             pull = sync.plan_pull(db, SOURCE, http=http, lost_parts_switch=run['directions']['lost'] in ('into', 'both'), keep_list_names=bool(keep_names))
@@ -414,8 +419,8 @@ def rows(db, run, plans):
         if d['owned' if r['kind'] == 'owned' else 'wishlist'] not in ('to', 'both'):
             continue
         row = row_of(r)
-        if r.get('blocked') or row['blocked']:
-            row.update(state='unmatched', blocked=r.get('blocked') or row['blocked'], reason=r.get('reason') or row['reason'])
+        if r.get('blocked') or row['blocked']:      # the archived list's reason wins over any other
+            row.update(state='unmatched', blocked=row['blocked'] or r['blocked'], reason=row['reason'] if row['blocked'] else r['reason'])
             continue
         row['send_no'] = r.get('remote_no')          # the number a send goes to: Brickset gets one call per set number, whatever kind the row is
         row['calls'], row['lookup'] = r.get('calls') or 0, r.get('lookup') or 0      # #522: Brick Owl write calls and id lookup reads of this send
@@ -633,7 +638,7 @@ def marked_rows(db, run, plans):
     """How many rows here a run that takes nothing in would mark Last synced from (#531): the rows that already match, of the kinds that come
     in."""
     kinds = kinds_in(run.get('directions') or {})
-    return sync.pull_marked_rows(db, plans['pull'], kinds) if plans['pull'] and kinds else 0
+    return sync.pull_marked_rows(db, plans['pull'], kinds, set(run.get('unpicked_lists') or ())) if plans['pull'] and kinds else 0
 
 
 def stage_pull(db, run, plans, form_data, *, via=None, actor=None, raise_budget=False):

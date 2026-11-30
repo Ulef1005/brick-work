@@ -210,7 +210,7 @@
 <p class="sr-lede">Brick Owl keeps one lot per set and condition; the counts here add a set’s lots up. Only sets with a difference are listed.</p>
 {{ modebar() }}
 <div class="sr-rows">{% for c in candidates %}
-<label class="sr-pickrow sr-notile" data-sr-row data-name="{{ c.number }} {{ c.name or '' }}" data-keys="{{ rowkeys(c) }}">
+<label class="sr-pickrow sr-notile" data-sr-row data-name="{{ c.number }} {{ c.name or '' }}" data-keys="{{ rowkeys(c) }}"{% if item_lists.get(c.item_id) %} data-sr-lists="{{ item_lists[c.item_id] }}"{% endif %}>
 <input type="checkbox" name="item" value="{{ c.item_id }}" {{ 'checked' if (picked is none and mode != 'one') or (picked is not none and c.item_id in picked) }} data-sr-item>
 <span class="sr-pickid"><b>{{ c.number }} · {{ c.name or 'Name not recorded' }}</b>{% for line in counts.get(c.item_id, ()) %}<span>{{ line }}</span>{% endfor %}</span></label>
 {% else %}<p class="bk-text">Nothing differs. Here and {{ label }} agree.</p>{% endfor %}</div></section>
@@ -222,7 +222,7 @@
 {% endfor %}</section>
 </div>
 {% if budget %}<div class="sr-info sr-before" data-rb-budget><p><b>Reading uses the daily budget.</b></p><dl class="sr-kv"><dt>Used today</dt><dd><span class="mono">{{ '{:,}'.format(budget.used) }}</span> of {{ '{:,}'.format(budget.budget) }} calls</dd></dl></div>{% endif %}
-<div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_bo_choose') }}">‹ Back</a><p class="mono sy-total" data-sr-count role="status">{% set n = (picked if picked is not none else candidates if mode != 'one' else [])|length %}<span data-sr-picked>{{ n }}</span> <span data-sr-noun="picked" data-one="lot" data-many="lots">{{ 'lot' if n == 1 else 'lots' }}</span> and <span data-sr-lists>{{ shown|selectattr('picked')|list|length }}</span> <span data-sr-noun="lists" data-one="wishlist" data-many="wishlists">{{ 'wishlist' if shown|selectattr('picked')|list|length == 1 else 'wishlists' }}</span> picked</p>{% if can_edit %}<button class="bk-btn bk-outline" data-busy-label="Comparing">Next: preview</button>{% endif %}</div>
+<div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_bo_choose') }}">‹ Back</a><p class="mono sy-total" data-sr-count role="status">{% set n = ((picked if picked is not none else candidates if mode != 'one' else [])|length) %}<span data-sr-picked>{{ n }}</span> <span data-sr-noun="picked" data-one="lot" data-many="lots">{{ 'lot' if n == 1 else 'lots' }}</span> and <span data-sr-lists>{{ shown|selectattr('picked')|list|length }}</span> <span data-sr-noun="lists" data-one="wishlist" data-many="wishlists">{{ 'wishlist' if shown|selectattr('picked')|list|length == 1 else 'wishlists' }}</span> picked</p>{% if can_edit %}<button class="bk-btn bk-outline" data-busy-label="Comparing">Next: preview</button>{% endif %}</div>
 </form>
 
 {% elif screen == 'pick' %}

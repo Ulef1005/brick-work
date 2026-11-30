@@ -9,7 +9,11 @@
     const keysOf = (row) => (row.dataset.keys || '').split('|').filter(Boolean);
     const boxOf = (row) => row.querySelector('[data-sr-item]');
     const sync = () => {
-      const on = rows.filter((row) => { const box = boxOf(row); return box && box.checked; });
+      const listBoxes = [...form.querySelectorAll('[data-sr-list]')];
+      const listed = new Set(listBoxes.filter((box) => box.checked).map((box) => box.value));
+      // a set that is only in wishlists counts for the run while one of them is picked (#522 slice 4)
+      const covered = (row) => !listBoxes.length || !row.dataset.srLists || row.dataset.srLists.split(' ').some((wid) => listed.has(wid));
+      const on = rows.filter((row) => { const box = boxOf(row); return box && box.checked && covered(row); });
       shown.forEach((el) => {
         const kind = el.dataset.srPicked;
         el.textContent = String(kind ? on.filter((row) => row.dataset.srKind === kind).length : on.length);

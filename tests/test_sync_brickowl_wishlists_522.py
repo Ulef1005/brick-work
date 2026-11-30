@@ -306,3 +306,62 @@ def test_a_lone_list_here_with_several_pairs_is_a_clear_error_on_every_entry_poi
     assert sync.pairs(sync.status(db, 'brickowl')['link']) == TWO
     from brickwork.core.connect import connect  # noqa: F401
     assert 'wish_list' in admin_ops.sync_command.__code__.co_varnames       # the CLI passes the same lone key to sync.link
+
+
+def test_kept_rows_reads_a_bare_bucket_as_the_first_pairs_when_its_wishlist_is_left_out():
+    existing = dict(wanted={'3': [2, 3]})
+    assert sync.kept_rows([], [], existing=existing, skipped={'@8101'}, legacy='8101') == {'wanted@8101': {'3': [2, 3]}}
+    assert sync.kept_rows([], [], existing=existing, skipped={'@8102'}, legacy='8101') == {}
+    assert sync.left_out_lists({3, '@8101', '@8102'}) == {'8101', '8102'}
+
+
+def test_a_wishlist_left_out_gets_no_baseline_and_no_last_synced_write(db, remote, xmas):
+    b = Coll(db).item('sets', '1000-4')
+    Coll(db).add_wish(b, quantity=2, wishlist='xmas')      # a wish the second wishlist holds too, so it would be marked Last synced
+    two(db)
+    plan = sync.plan_pull(db, 'brickowl')
+    before = dict(at='2026-11-01T00:00:00', remote={'owned': {}, 'wanted@8102': {str(b): 7}}, here={'owned': {}, 'wanted@8102': {str(b): 7}})
+    sync._put(db, 'brickowl', 'baseline', before)
+    db.commit()
+    marks = lambda left: [t for t in sync._synced_targets(db, plan, 'default', None, set(), ('wanted',), left) if t[0] == 'wish']      # noqa: E731
+    assert len(marks(set())) == 1 and marks({'8102'}) == []
+    assert sync.pull_marked_rows(db, plan, ('wanted',), {'8102'}) == 0 and sync.pull_marked_rows(db, plan, ('wanted',)) == 1
+    sync.apply_pull(db, plan['id'], [], kept_skipped={'@8102'}, incoming=('wanted',))
+    got = baseline(db)
+    assert got['remote']['wanted@8102'] == {str(b): 7} and got['here']['wanted@8102'] == {str(b): 7}      # as it was, not this read
+    assert 'wanted@8101' in got['remote']
+def test_the_names_of_unlinked_wishlists_are_pruned_and_written_with_the_link(db, remote, xmas):
+    sync_run.save_choices(db, dict(owned_dir='off', wishlist_dir='both', wishlists=TWO, wishlist_names={'8101': 'Winter shelf', '8102': 'Christmas', '9999': 'Gone'}), 'brickowl')
+    assert sync.status(db, 'brickowl')['link']['wishlist_names'] == {'8101': 'Winter shelf', '8102': 'Christmas'}
+    sync.link(db, 'brickowl', dict(wishlists=TWO[:1]))      # unlinked through the API: its name goes with it
+    assert sync.status(db, 'brickowl')['link']['wishlist_names'] == {'8101': 'Winter shelf'}
+
+
+def test_a_send_row_of_a_list_archived_since_the_plan_is_failed_with_the_reason(db, remote, xmas):
+    remote.lots['w2'] = []
+    item = Coll(db).item('sets', '1000-4')
+    Coll(db).add_wish(item, quantity=2, wishlist='xmas')
+    two(db)
+    plan = sync.plan_send(db, 'brickowl')
+    keys = [r['key'] for r in plan['rows'] if r['kind'] == 'wanted' and r['wishlist_id'] == '8102' and r['tickable']]
+    assert keys, [(r['key'], r['state'], r.get('reason')) for r in plan['rows']]
+    wishlists.save(db, 'xmas', action='archive')
+    db.commit()
+    result = sync.apply_send(db, plan['id'], keys)
+    assert [(r['result'], r['detail']) for r in result['rows']] == [('failed', 'The Brick Work wishlist Christmas is archived')]
+    assert not [c for c in remote.calls if c[0].startswith('wishlist/create') or c[0].startswith('wishlist/update')]
+
+
+def test_the_archived_reason_wins_over_the_send_side_reason(db, remote, xmas):
+    remote.lots['w2'] = [['301', '1000-4', 2]]
+    two(db)
+    wishlists.save(db, 'xmas', action='archive')
+    db.commit()
+    sync_run.save_choices(db, dict(owned_dir='off', wishlist_dir='both', wishlists=TWO), 'brickowl')
+    run, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
+    for r in plans['send']['rows']:      # a send-side reason that is not the archived one, on the same key
+        if r.get('wishlist_id') == '8102':
+            r.update(state='unmatched', tickable=False, reason='Brick Owl needs a set number like 1234-1')
+            r.pop('blocked', None)
+    row = [r for r in sync_run.rows(db, run, plans) if r.get('wishlist_id') == '8102'][0]
+    assert row['blocked'] == 'list_archived' and row['reason'] == 'The Brick Work wishlist Christmas is archived'

@@ -10,9 +10,10 @@ from brickwork.core.sync import adapters
 from tests.app4 import app4, client  # noqa: F401
 from tests.sources4 import keyed, unkeyed
 from tests.app4 import Coll
-from tests.test_sync_brickowl_page import BASE, db_of, link_of, pair, preview_apply, soup, text, token  # noqa: F401
+from tests.test_sync_brickowl_page import form_of, BASE, db_of, link_of, pair, preview_apply, soup, text, token  # noqa: F401
 from tests.test_sync_brickowl_wishlists_522 import Two
 from cryptography.fernet import Fernet
+from brickwork.core.sync import run_job
 
 
 @pytest.fixture
@@ -117,11 +118,13 @@ def test_the_pick_card_names_each_wishlist_with_its_lots_and_the_run_can_leave_o
     preview = soup(client.get(f'{BASE}/run/{run_id}/preview'))
     keys = [i['name'] for i in preview.select('input[name^="choice:wanted:"]')]
     assert keys and all(k.endswith('@8101') for k in keys)
+    before = client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids, 'wishlists_present': '1', 'wishlist': ['9999']}, follow_redirects=True)
+    assert 'Pick wishlists from the list' in text(soup(before))      # an unknown wishlist is refused before anything runs
+    assert [c.has_attr('checked') for c in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=wishlist]')] == [True, False]      # and the saved choice stands
     preview_apply(client, remote, pair, run_id, csrf)
     with db_of(pair) as db:
         got = {r[0] for r in db.execute("SELECT w.wishlist_id FROM main.wish w JOIN main.item i ON i.id=w.item_id WHERE i.born_key IN ('1000-3','1000-4') AND w.archived_at IS NULL")}
     assert got == {'default'}       # the wishlist left out added nothing
-    assert client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids, 'wishlists_present': '1', 'wishlist': ['9999']}).status_code == 302
 
 
 def test_a_wishlist_left_out_keeps_its_kept_conflicts(client, remote, pair):
@@ -178,3 +181,40 @@ def test_the_legacy_link_route_with_a_lone_list_here_and_several_pairs_flashes_t
     response = client.post('/manage/sync/brickowl/link', data={'csrf_token': csrf, 'wish_list': 'xmas'}, follow_redirects=True)
     assert 'Send wishlists to change' in text(soup(response))
     assert len(sync.pairs(link_of(pair))) == 2
+
+
+def test_a_set_only_in_a_wishlist_left_out_is_not_picked_or_counted(client, remote, pair):
+    remote.lots['w2'] = [['301', '1000-4', 2]]
+    csrf = token(client)
+    run_id = both(client, csrf)
+    pick = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    rows = {text(r.select_one('b')).split(' ')[0]: r for r in pick.select('[data-sr-row]')}
+    assert rows['1000-4']['data-sr-lists'] == '8102' and rows['1000-3']['data-sr-lists'] == '8101'
+    assert 'data-sr-lists' not in rows['1000-1'].attrs      # a set with a plain row counts whatever the wishlists
+    ids = [i['value'] for i in pick.select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids, 'wishlists_present': '1', 'wishlist': ['8101']})
+    after = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    checked = {text(r.select_one('b')).split(' ')[0] for r in after.select('[data-sr-row]') if r.select_one('input[name=item][checked]')}
+    assert checked == {'1000-1', '1000-3'}
+    assert text(after.select_one('.sr-foot [data-sr-count]')) == '2 lots and 1 wishlist picked'
+
+
+def test_an_archived_wish_list_since_the_plan_is_not_sent(client, remote, pair):
+    remote.lots['w2'] = []
+    csrf = token(client)
+    with db_of(pair) as db:
+        Coll(db).add_wish(Coll(db).item('sets', '1000-4'), quantity=2, wishlist='xmas')
+    run_id = both(client, csrf)
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    assert any(i['name'].endswith('@8102') for i in page.select('input[name^="choice:wanted:"]'))
+    with db_of(pair) as db:
+        db.execute("UPDATE main.wishlist SET archived_at='2026-11-02T00:00:00Z' WHERE id='xmas'")
+        db.commit()
+    data = form_of(page, '/run')
+    data['csrf_token'] = csrf
+    client.post(f'{BASE}/run/{run_id}/run', data=data)
+    with db_of(pair) as db:
+        run_job.drain(db)
+    assert not [p for p, f in remote.calls if p == 'wishlist/create_lot' and f.get('wishlist_id') == '8102']

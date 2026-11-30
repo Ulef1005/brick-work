@@ -239,6 +239,7 @@ def step_choose_save(source):
         values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), wish_list=form.get('wish_list') or 'default')
         if source == 'brickowl' and 'wishlists_read' in form:      # the wishlists were read: each ticked one with the list here that takes it; no field: the stored link stays
             values['wishlists'] = [dict(wish_list=form.get('wish_list:' + wid) or 'default', wishlist_id=wid) for wid in form.getlist('wishlist_id')]
+            values['wishlist_names'] = {k.removeprefix('wishlist_name:'): v for k, v in form.items() if k.startswith('wishlist_name:')}      # kept with the link, in its transaction
         elif source == 'brickowl' and 'wishlist_id' in form:       # the older form: one wishlist with the list here
             values['wishlist_id'] = form['wishlist_id']
     else:
@@ -246,9 +247,6 @@ def step_choose_save(source):
     try:
         with _db() as db, audit_origin('app'):
             sync_run.save_choices(db, values, source)
-            if source == 'brickowl' and 'wishlists_read' in form:      # the names Brick Owl gave the wishlists in this form, kept on the link
-                from ..core import sync
-                sync.remember_wishlist_names(db, source, {k.removeprefix('wishlist_name:'): v for k, v in form.items() if k.startswith('wishlist_name:')})
             if form.get('start') == '0':
                 flash('Saved.', 'success')
                 return redirect(url_for('web.bw_sync_site', source=source))
@@ -354,6 +352,12 @@ def _owl_pick(run, plans):
     with _db() as db:
         names = {w['id']: w['name'] for w in wishlists.listing(db)}
         budget = sync_run.budget(db, 'brickowl')
+    plain, by_list = set(), {}      # a set only in wishlists counts for a run only while one of them is picked
+    for plan in (plans['pull'], plans['send']):
+        for r in (plan or {}).get('rows', ()):
+            if run['directions']['owned' if r['kind'] == 'owned' else 'wishlist'] != 'off':
+                (by_list.setdefault(r['item_id'], set()).add(r['wishlist_id']) if r.get('wishlist_id') else plain.add(r['item_id']))
+    item_lists = {item: ' '.join(sorted(wids)) for item, wids in by_list.items() if item not in plain}
     pairs = sync.pairs(link)
     here = [names.get(p['wish_list'], p['wish_list']) for p in pairs]
     sets = ((plans['pull'] or plans['send'] or {}).get('remote') or {}).get('lists') or {}
@@ -362,7 +366,7 @@ def _owl_pick(run, plans):
     off = set(run.get('unpicked_lists') or ())
     shown = [dict(id=p['wishlist_id'], here=names.get(p['wish_list'], p['wish_list']), sets=len(sets.get(p['wishlist_id'], ())), lots=lot_counts.get(p['wishlist_id']),
                   name=owl_names.get(p['wishlist_id']) or 'Brick Owl wishlist ' + p['wishlist_id'], picked=p['wishlist_id'] not in off) for p in pairs]
-    return dict(counts=counts, budget=budget, shown=shown, linked=bool(pairs), linked_here=' and '.join(here) if here else 'Wanted', linked_many=len(pairs) > 1)
+    return dict(counts=counts, budget=budget, shown=shown, item_lists=item_lists, linked=bool(pairs), linked_here=' and '.join(here) if here else 'Wanted', linked_many=len(pairs) > 1)
 
 
 def _lots_of(lots):

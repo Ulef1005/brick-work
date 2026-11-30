@@ -205,6 +205,8 @@ def _merge_brickowl(stored, options):
             raise errors.ValidationFailed('Each ' + ('Brick Work list' if key == 'wish_list' else 'Brick Owl wishlist') + ' is linked once')
     value = dict(stored, **{k: v for k, v in options.items() if k in ('wish_list', 'wishlist_id')})
     value['wishlists'] = new
+    if value.get('wishlist_names'):      # the names of wishlists no longer linked go with them
+        value['wishlist_names'] = {wid: name for wid, name in value['wishlist_names'].items() if wid in {p['wishlist_id'] for p in new}}
     value['wishlist_id'] = new[0]['wishlist_id'] if new else None
     value['wish_list'] = new[0]['wish_list'] if new else (options.get('wish_list') or 'default')      # no pair: only a list named now is kept (a stale, archived one must not block the unlink)
     return value
@@ -802,14 +804,15 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
             receipt['lost'] = _lost_report(section, lost_parts.apply(db, section, lost, picks, new_copies=set(receipt['copies']),
                                                                     translate=translate, flag_name='imported from ' + LABELS[source]))
         receipt['lists'] = _apply_lists(db, plan, list_choices) if not mark_only and (plan.get('lists') or {}).get('keep') else dict(renamed=[], dropped=[])
-        receipt['synced'] = _mark_synced(db, plan, wish_list, stamp, list_choices, left=_unticked(plan, rows), kinds=incoming)
+        left_out = left_out_lists(kept_skipped)
+        receipt['synced'] = _mark_synced(db, plan, wish_list, stamp, list_choices, left=_unticked(plan, rows), kinds=incoming, left_out=left_out)
         receipt['jobs'] = queue_new_items(db, touched)
         if mark_only:
             receipt['marks_only'] = True
             receipt['marked'] = pull_marked_rows(db, plan, incoming)      # rows, not Last synced from lines: Last runs names the count
         else:
             receipt['baseline_before'] = _setting(db, source, 'baseline')
-            _put(db, source, 'baseline', _baseline(db, plan, wish_list, kept, [r['key'] for r in rows], (receipt['baseline_before'] or {}).get('kept'), kept_covered, kept_skipped))
+            _put(db, source, 'baseline', _baseline(db, plan, wish_list, kept, [r['key'] for r in rows], (receipt['baseline_before'] or {}).get('kept'), kept_covered, kept_skipped, receipt['baseline_before']))
         counts = dict(copies=len(receipt['copies']), stock=sum(c['quantity'] for c in receipt['stock']),
                       wishes_added=sum(1 for w in receipt['wishes'] if w['created']),
                       wishes_changed=sum(1 for w in receipt['wishes'] if not w['created']))
@@ -843,32 +846,37 @@ def _apply_lists(db, plan, choices):
     return out
 
 
+def left_out_lists(skipped):
+    """The Brick Owl wishlist ids a run left out, from the `'@<wishlist id>'` entries of its skipped set."""
+    return {s[1:] for s in skipped or () if isinstance(s, str) and s.startswith('@')}
+
+
 def _unticked(plan, rows):
     """(baseline bucket, item id) of the rows the person could tick and did not."""
     legacy = _legacy(plan['source'], plan['link'])
     return {(bucket(r, legacy), r['item_id']) for r in plan['rows'] if r['tickable']} - {(bucket(r, legacy), r['item_id']) for r in rows}
 
 
-def pull_marked_rows(db, plan, kinds):
+def pull_marked_rows(db, plan, kinds, left_out=()):
     """How many rows here a pull of `plan` that takes nothing in would write Last synced from on, for the `kinds` that come in (#531). A run
     with nothing to add must still run its pull when there are any, or the rows that already match are never marked."""
     wish_list = plan['link'].get('wish_list') or 'default'
-    targets = _synced_targets(db, plan, wish_list, None, _unticked(plan, []), kinds)
+    targets = _synced_targets(db, plan, wish_list, None, _unticked(plan, []), kinds, left_out)
     return len({(table, row_id) for table, row_id, *_ in targets})
 
 
-def _mark_synced(db, plan, wish_list, stamp, choices=None, left=frozenset(), kinds=KINDS):
+def _mark_synced(db, plan, wish_list, stamp, choices=None, left=frozenset(), kinds=KINDS, left_out=()):
     """Last synced from (#551): every live copy, set-like stock row and wish of the linked list whose item the site holds now reads as
     matched to the site at this pull, whether this pull made it or not, for the `kinds` that come in (copies and stock are 'owned', wishes
     'wanted'); a row the person left unticked (`left`: (kind, item id)) is not touched. Returns `{table: [touch entries]}` for the receipt."""
     source = plan['source']
     out = dict(copy=[], stock=[], wish=[])
-    for table, row_id, list_key, list_name in _synced_targets(db, plan, wish_list, choices, left, kinds):
+    for table, row_id, list_key, list_name in _synced_targets(db, plan, wish_list, choices, left, kinds, left_out):
         out[table].append(origins.touch(db, table, row_id, source, at=stamp, list_key=list_key, list_name=list_name))
     return out
 
 
-def _synced_targets(db, plan, wish_list, choices, left, kinds=KINDS):
+def _synced_targets(db, plan, wish_list, choices, left, kinds=KINDS, left_out=()):
     """`(table, row id, list key, list name)` for each Last synced from line `_mark_synced` writes."""
     mapping = translate(db, _numbers(plan['remote']))
     lists = plan.get('lists')
@@ -883,7 +891,7 @@ def _synced_targets(db, plan, wish_list, choices, left, kinds=KINDS):
         return
     for slot in _wanted_slots(plan['source'], plan['link'], plan['remote']):
         name = bucket(dict(kind='wanted', wishlist_id=slot['wid']))
-        if slot['wid'] and not _list_is_live(db, slot['wish_list']):      # an archived Brick Work list is left alone
+        if slot['wid'] and (slot['wid'] in left_out or not _list_is_live(db, slot['wish_list'])):      # a wishlist the run left out, or an archived Brick Work list, is left alone
             continue
         wanted = json.dumps(sorted({mapping[n] for n, q in slot['there'].items() if q and mapping.get(n) and (name, mapping[n]) not in left}))
         for table, sql, args in _target_queries(slot['wish_list'], None, wanted):
@@ -939,7 +947,7 @@ def kept_rows(rows, keys, resolved=(), existing=None, covered=KINDS, skipped=(),
     out = {}
     for name, items in (existing or {}).items():
         kind = name.split('@')[0]
-        unpicked = '@' + name.partition('@')[2] in skipped      # a wishlist the run left out (#522 slice 4): its entries stay
+        unpicked = '@' + (name.partition('@')[2] or (legacy if name == 'wanted' else None) or '') in skipped      # a wishlist the run left out (#522 slice 4): its entries stay; a bare `wanted` is the first pair's
         left = {item: pair for item, pair in items.items() if kind not in covered or int(item) in skipped or unpicked}
         if left:
             out.setdefault(f'wanted@{legacy}' if name == 'wanted' and legacy else name, {}).update(left)
@@ -961,15 +969,23 @@ def remember_kept(db, source, rows, keys, covered=KINDS, skipped=()):
             _put(db, source, 'baseline', dict(baseline, kept=kept) if kept else {k: v for k, v in baseline.items() if k != 'kept'})
 
 
-def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covered=KINDS, skipped=()):
+def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covered=KINDS, skipped=(), before=None):
     """Remote counts as last seen and here counts now, per item id (as text: JSON keys), and the Keep choices still standing (#686). A Brick Owl
     wishlist pair has its own bucket, `wanted@<wishlist id>`, in each of the three; every other site keeps `owned` and `wanted`."""
     mapping = translate(db, _numbers(plan['remote']))
     remote, here = {}, {}
     slots = [dict(kind='owned', wid=None, there=plan['remote']['owned'], here=_here_owned(db))]
     slots += [dict(s, kind='wanted', here=_here_wanted(db, s['wish_list'])) for s in _wanted_slots(plan['source'], plan['link'], plan['remote'])]
+    left_out, legacy = left_out_lists(skipped), _legacy(plan['source'], plan['link'])
     for slot in slots:
         name = bucket(dict(kind=slot['kind'], wishlist_id=slot['wid']))
+        if slot['wid'] and slot['wid'] in left_out:      # a wishlist the run left out keeps the counts it had: nothing of this read is written for it
+            old = (before or {})
+            for section, target in (('remote', remote), ('here', here)):
+                kept_counts = (old.get(section) or {})
+                if name in kept_counts or (legacy == slot['wid'] and 'wanted' in kept_counts):
+                    target[name] = kept_counts[name] if name in kept_counts else kept_counts['wanted']
+            continue
         remote[name] = {}
         for number, quantity in slot['there'].items():
             if mapping.get(number):
@@ -1167,6 +1183,11 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
         if stop:
             for row in group:
                 results[row['key']] = dict(result=stop, detail=None)
+            continue
+        if source == 'brickowl' and group[0]['kind'] == 'wanted' and group[0].get('wish_list') and not _list_is_live(db, group[0]['wish_list']):
+            name = group[0].get('list_name') or group[0]['wish_list']      # archived since the plan was made: nothing goes out for it
+            results[group[0]['key']] = dict(result='failed', detail=f'The Brick Work wishlist {name} is archived')
+            _store_plan(db, plan)
             continue
         if source == 'brickowl':
             plan['state']['writing'] = True

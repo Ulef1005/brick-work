@@ -289,6 +289,8 @@ class Source:
             with transaction(self.db):
                 used = budget_used(self.db, self.source, day)
                 count = int(charged)
+                if count < 0:
+                    raise ValueError('a charge cannot be negative')
                 until = self.db.execute('SELECT max(blocked_until) FROM source_budget WHERE source=?', (self.source,)).fetchone()[0]
                 rate_wait = bool(until) and until > text
                 daily_wait = count > 0 and used + count > self.daily_budget

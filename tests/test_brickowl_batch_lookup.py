@@ -127,3 +127,47 @@ def test_batch_quota_error_still_blocks(brickowl_source, monkeypatch, clock):
     client = BrickOwl(brickowl_source.db, http=net, sleep=clock.sleep, clock=clock)
     with pytest.raises(base.WaitingForBudget):
         client.batch_id_lookup(['0016-1'])
+
+
+@pytest.mark.parametrize('body', [None, 'gone', [], {}])
+def test_a_non_200_entry_is_left_out_whatever_its_body(brickowl_source, monkeypatch, body):
+    keyed(monkeypatch, 'brickowl')
+    entry = {'req_num': 2, 'code': 404}
+    if body != {}:
+        entry['body'] = body
+    net = Net([FOUND, entry])
+    client = BrickOwl(brickowl_source.db, http=net)
+    assert client.batch_id_lookup(['0016-1', 'bad']) == {'0016-1': ['544854']}
+
+
+def test_numbers_are_sent_stripped_and_a_repeat_is_refused(brickowl_source, monkeypatch):
+    keyed(monkeypatch, 'brickowl')
+    net = Net([FOUND])
+    client = BrickOwl(brickowl_source.db, http=net)
+    assert client.batch_id_lookup([' 0016-1 ']) == {'0016-1': ['544854']}
+    with pytest.raises(ValueError):
+        client.batch_id_lookup(['0016-1', ' 0016-1'])
+
+
+def test_no_id_type_sends_no_id_type_key(brickowl_source, monkeypatch):
+    keyed(monkeypatch, 'brickowl')
+    net = Net([FOUND])
+    client = BrickOwl(brickowl_source.db, http=net)
+    client.batch_id_lookup(['0016-1'], id_type=None)
+    sent = json.loads(parse_qs(net.requests[0].data.decode())['requests'][0])['requests']
+    assert sent[0]['params'][0] == {'id': '0016-1', 'type': 'Set'}
+
+
+def test_a_negative_charge_is_refused(brickowl_source, monkeypatch):
+    keyed(monkeypatch, 'brickowl')
+    client = BrickOwl(brickowl_source.db, http=Net([]))
+    with pytest.raises(ValueError):
+        client.reserve(charged=-1)
+
+
+@pytest.mark.parametrize('boids', [[None], [{'a': 1}], ['544854', None], [True]])
+def test_a_boid_that_is_not_an_id_is_answered_with_nothing(brickowl_source, monkeypatch, boids):
+    keyed(monkeypatch, 'brickowl')
+    net = Net([{'req_num': 1, 'code': 200, 'body': {'boids': boids}}])
+    client = BrickOwl(brickowl_source.db, http=net)
+    assert client.batch_id_lookup(['0016-1']) == {'0016-1': []}

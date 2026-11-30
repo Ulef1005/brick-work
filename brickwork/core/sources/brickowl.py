@@ -85,18 +85,18 @@ def _batch_id_lookup(numbers):
             code = entry.get('code')
             if isinstance(code, bool) or not isinstance(code, int):
                 raise base.InvalidReply('Brick Owl returned an invalid batch reply')
-            body = entry.get('body')
-            if not isinstance(body, dict):
-                raise base.InvalidReply('Brick Owl returned an invalid batch reply')
             if 'req_num' in entry:
                 req_num = entry['req_num']
                 if isinstance(req_num, bool) or req_num != position:
                     raise base.InvalidReply('Brick Owl returned an invalid batch reply')
-            if code != 200:
+            if code != 200:      # only this number goes unanswered, whatever its body; the next run asks it again
                 continue
-            boids = body.get('boids')
+            body = entry.get('body')
+            boids = body.get('boids') if isinstance(body, dict) else None
             if not isinstance(boids, list):
                 raise base.InvalidReply('Brick Owl returned an invalid batch reply')
+            if any(isinstance(b, bool) or not isinstance(b, (str, int)) or not _TEXT_PATTERN.fullmatch(str(b)) for b in boids):
+                boids = []      # an id that is not one: answered, but nothing to store (never 'None' or a repr)
             found[number] = [str(boid) for boid in boids]
         return found
     return normalize
@@ -240,10 +240,12 @@ class BrickOwl(Source):
             raise ValueError('invalid item type')
         if id_type is not None and id_type not in _ID_TYPES:
             raise ValueError('invalid id type')
-        values = [str(n) for n in numbers]
+        values = [str(n).strip() for n in numbers]
+        if len(set(values)) != len(values):      # each number is charged once: a repeat would be charged twice and answered once
+            raise ValueError('invalid numbers')
+        params = {'type': item_type} if id_type is None else {'type': item_type, 'id_type': id_type}      # as id_lookup: no id_type key when None
         requests = [
-            {'endpoint': 'catalog/id_lookup', 'request_method': 'GET',
-             'params': [{'id': n, 'type': item_type, 'id_type': id_type}]}
+            {'endpoint': 'catalog/id_lookup', 'request_method': 'GET', 'params': [dict(id=n, **params)]}
             for n in values
         ]
         payload = json.dumps({'requests': requests})

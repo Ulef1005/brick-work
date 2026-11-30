@@ -83,19 +83,15 @@ def _ticks_from_stat(stat_text):
 
 
 def _process_ticks(pid):
-    """The raw start ticks of this pid's process; unlike a wall-clock time, a clock step cannot move them."""
-    try:
-        return _ticks_from_stat(Path(f'/proc/{pid}/stat').read_text(encoding='utf-8'))
-    except (OSError, UnicodeError, ValueError):
-        return None
+    """The raw start ticks of this pid's process (#167's owner identity, `store4.jobs.start_ticks`)."""
+    from ..store4 import jobs
+    return jobs.start_ticks(pid)
 
 
 def _boot_id():
-    """This boot's id: start ticks count from boot, so they name a process only within one boot."""
-    try:
-        return Path('/proc/sys/kernel/random/boot_id').read_text(encoding='utf-8').strip() or None
-    except (OSError, UnicodeError, ValueError):
-        return None
+    """This boot's id (`store4.jobs.boot_id`): start ticks name a process only within one boot."""
+    from ..store4 import jobs
+    return jobs.boot_id()
 
 
 def _started_from_stat(stat_text, boot_text, ticks=None):
@@ -239,11 +235,18 @@ def _release_run(work, stamp):
     except OSError:
         return
     try:
-        claim = json.loads(released.read_text(encoding='utf-8'))
-        ours = claim.get('stamp') == stamp            # a fresh claim may have replaced our lock
-    except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
-        ours = False                                  # not attributable: put it back; _lock_live judges it by its
-                                                      # mtime or stamp, never as a live owner
+        text = released.read_text(encoding='utf-8')
+    except (OSError, UnicodeError):
+        text = None                                   # cannot be read: putting back what may be our own live-pid
+    if text is None:                                  # claim would block the import for hours, so drop it
+        ours = True
+    else:
+        try:
+            claim = json.loads(text)
+            ours = claim.get('stamp') == stamp        # a fresh claim may have replaced our lock
+        except (ValueError, TypeError, AttributeError):
+            ours = False                              # our claim is always JSON: this is an older version's plain
+                                                      # stamp or a claim still being written, so put it back
     if not ours:
         try:
             os.link(released, path)                   # put the other run's lock back

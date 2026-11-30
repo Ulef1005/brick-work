@@ -342,7 +342,8 @@ def _remarks(r, with_paid=True):
 
 def report_csv(db, data=None, with_paid=True):
     """The report as CSV text, one row per live copy (the same rows and order as `report`), made safe for a spreadsheet (`csv_safe`). Money is in
-    the display currency; a figure that could not be given is empty and the Remarks column says why. `data` is `report(db)` when the caller has it."""
+    the display currency; a figure that could not be given is empty and the Remarks column says why. `data` is `report(db)` when the caller has it;
+    `with_paid=False` leaves the paid notes out of Remarks (the Export page's unticked price, #523)."""
     data = report(db) if data is None else data
     stream = io.StringIO(newline='')
     out = csv_safe.writer(stream)

@@ -212,8 +212,8 @@ def _database_facts(db):
 def _insurance(db, price):
     """The insurance report, read once: its CSV text, the table's first rows and the header's figures.
 
-    With `price` off the two paid columns are parsed out by name and written back with `csv_safe`, leaving the
-    other cells exactly as the report wrote them. The PDF is a link to the existing print page, so no file is
+    With `price` off the report is written without the paid notes in Remarks (`report_csv(with_paid=False)`), and
+    the two paid columns are parsed out by name and written back with `csv_safe`; the other cells stay as written. The PDF is a link to the existing print page, so no file is
     built for it; its screens still read the report here to show the currency.
     """
     from . import csv_safe, valuation

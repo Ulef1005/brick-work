@@ -305,7 +305,7 @@ def bw_insurance_report():
 @login_required
 def bw_insurance_csv():
     """The report's CSV: every copy (the API's `GET /export/insurance.csv`, the same file name). With `price=0`
-    the two paid columns are dropped by the Export page's own CSV reader, so the two downloads agree."""
+    the two paid columns and the paid notes in Remarks are left out by the Export page's own reader, so the two downloads agree."""
     from ..core import export_page
     from ..core.admin import database
     from .admin_ops import brickwork_path

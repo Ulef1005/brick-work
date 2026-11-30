@@ -976,7 +976,7 @@ def test_orders_runner_with_no_copies_cannot_preview_while_orders_exist(client, 
 
 
 def test_missing_links_never_carry_copy_none(client, coll):
-    c1 = coll.add_copy()
-    _mark_missing_line(coll, c1, missing=1)
+    coll.add_copy()                                               # no gaps: no copy to choose, so choice is None
+    assert export_page.choices(coll.db, 'missing') == []
     text = client.get('/workbench/sync/export/missing/preview', query_string={'scope': 'all', 'format': 'csv'}).get_data(as_text=True)
-    assert 'copy=None' not in text
+    assert 'copy=None' not in text and 'copy=' not in text

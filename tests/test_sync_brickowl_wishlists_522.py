@@ -330,6 +330,16 @@ def test_a_wishlist_left_out_gets_no_baseline_and_no_last_synced_write(db, remot
     got = baseline(db)
     assert got['remote']['wanted@8102'] == {str(b): 7} and got['here']['wanted@8102'] == {str(b): 7}      # as it was, not this read
     assert 'wanted@8101' in got['remote']
+def test_a_mark_only_pull_counts_no_row_of_a_wishlist_left_out(db, remote, xmas):
+    b = Coll(db).item('sets', '1000-4')
+    Coll(db).add_wish(b, quantity=2, wishlist='xmas')      # matched by the second wishlist only, which this run leaves out
+    two(db)
+    plan = sync.plan_pull(db, 'brickowl')
+    sync.apply_pull(db, plan['id'], [], kept_skipped={'@8102'}, incoming=('wanted',), mark_only=True)
+    row = db.execute("SELECT new_value FROM event WHERE entity_kind='sync' AND field='receipt' ORDER BY id DESC LIMIT 1").fetchone()
+    assert json.loads(row[0])['marked'] == 0      # the receipt and the sync log count only rows written Last synced from
+
+
 def test_the_names_of_unlinked_wishlists_are_pruned_and_written_with_the_link(db, remote, xmas):
     sync_run.save_choices(db, dict(owned_dir='off', wishlist_dir='both', wishlists=TWO, wishlist_names={'8101': 'Winter shelf', '8102': 'Christmas', '9999': 'Gone'}), 'brickowl')
     assert sync.status(db, 'brickowl')['link']['wishlist_names'] == {'8101': 'Winter shelf', '8102': 'Christmas'}

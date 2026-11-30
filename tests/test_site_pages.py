@@ -366,6 +366,25 @@ def test_site_pages_show_the_real_world_pictures_and_no_placeholder(site):
                     assert (site / 'assets/img' / url.rsplit('/', 1)[1]).is_file(), (name, url)
 
 
+def test_picture_alt_describes_the_screen_and_avoids_the_brand(site):
+    """#815 round 8: each workflow picture's alt says what is on screen as "Tool: what is on screen"; no alt names the brand."""
+    slugs = ('sync', 'part-spotter', 'set-inspector', 'part-runner', 'matchmaker',
+             'lot-sorter', 'build-scout', 'orders', 'storage', 'order-missing-parts', 'sell-this-copy')
+    pages = [site / 'index.html', site / 'workflows/index.html']
+    pages += [site / f'workflows/{slug}/index.html' for slug in slugs]
+    for page in pages:
+        for tag, attrs in Elements(page.read_text()).elements:
+            if tag != 'img' or 'alt' not in attrs:
+                continue
+            alt = attrs['alt']
+            assert 'LEGO' not in alt, (page, alt)
+            if '/img/' not in attrs.get('src', ''):        # the wordmark and other chrome are not workflow pictures
+                continue
+            if alt.startswith('Brick Work on'):            # the landing's two hero shots
+                continue
+            assert ':' in alt, (page, alt)
+
+
 def picture_scale(name):
     """Phone captures are drawn at twice the pixels (scripts/site_shots.py), so their width and height attributes are half the file's."""
     return 2 if '-phone-' in name or '-390-' in name else 1

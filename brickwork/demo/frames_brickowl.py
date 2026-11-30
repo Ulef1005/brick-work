@@ -258,6 +258,7 @@ def stage(store):
             _apply_result(db, sync_run)
             _restamp(db, sync_run)
             _seed_budget(db)
+            db.commit()   # _restamp leaves a transaction open; without this the restamp and the seeded counter are lost when the store closes
     finally:
         _ACCOUNT = 'preview'
         clock.thaw_clock(patched)

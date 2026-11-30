@@ -794,7 +794,8 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
         if incoming is None:      # no run says: the saved directions, and whatever this pull takes in, which comes in by that
             from . import run as sync_run
             incoming = tuple({*sync_run.kinds_in(sync_run.directions(db, source)), *(r['kind'] for r in rows)})
-        flag = receipt['flag'] = _flag(db, source, receipt) if any(r['kind'] == 'owned' for r in rows) else None
+        adds_owned = any(r['kind'] == 'owned' and not r.get('removable') and r['count'] > 0 for r in rows)
+        flag = receipt['flag'] = _flag(db, source, receipt) if adds_owned else None
         touched = set()
         for row in rows:
             item_id = row['item_id']

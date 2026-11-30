@@ -40,6 +40,9 @@ assert.equal(requestsNode.textContent,'3');
 sends[3].checked=false;form.events.change();assert.equal(requestsNode.textContent,'2');
 pickSelect.value='copy-2';pickSelect.events.change();form.events.change();assert.equal(pickMirror.checked,true);   // a chosen copy ticks the mirror
 pickSelect.value='';pickSelect.events.change();form.events.change();assert.equal(pickMirror.checked,false);
+// #798: the copy tick and the chooser stay in step both ways
+pickSelect.value='copy-3';pickSelect.events.change();form.events.change();assert.equal(pickMirror.checked,true);   // choosing a copy ticks the tick
+pickMirror.checked=false;pickMirror.events.change();form.events.change();assert.equal(pickSelect.value,'');        // unticking the tick clears the chooser
 console.log('Rebrickable preview: tabs, cards and list choices passed');
 listtick.checked=true;listpick.value='skip';form.events.change();assert.equal(submit.disabled,false);   // a ticked list row is a chosen change
 listtick.checked=false;form.events.change();assert.equal(submit.disabled,true);

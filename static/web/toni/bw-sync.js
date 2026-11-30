@@ -33,12 +33,15 @@
       box.addEventListener('change', show);
     });
     // #798, frame 22: the greyed copy tick is now a normal mirror of the chooser. It has no name, so only the select is posted.
+    // The two stay in step both ways: choosing a copy ticks the mirror, and unticking the mirror clears the chooser,
+    // so an unticked row no longer posts copy:<set_no> and is no longer treated as lost.
     [...(form.querySelectorAll('[data-sy-pick]') || [])].forEach((select) => {
       const row = select.closest('.sy-lost-row');
       const mirror = row && row.querySelector('[data-sy-pickmirror]');
       if (!mirror) return;
       const show = () => { mirror.checked = Boolean(select.value); };
       select.addEventListener('change', show);
+      mirror.addEventListener('change', () => { if (!mirror.checked) select.value = ''; });
       show();
     });
     const count = () => {

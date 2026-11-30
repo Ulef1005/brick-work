@@ -1,18 +1,23 @@
 """Taking a copy off here because the site has fewer (#798, frame 22): "Take 1 from Rebrickable" and "Remove here".
 
-The copy that goes is the newest copy with nothing on it: no part or figure marked missing, no allocation, no Take or Give against it. A copy
-has no lot or build of its own, so those two are not looked at. Each copy goes by the existing `copy.archived_at`; the pull's receipt keeps what it
-archived, and Undo clears `archived_at` again, refused when the copy changed since. Kept apart from `__init__.py` so that file gains only the calls."""
+The copy that goes is the newest copy with nothing on it: no part or figure marked missing, no allocation, no Take or Give (stock transfer)
+against it, no pending inventory fetch (`inventory_pending`), no photo, no note, and no open part-check session. A copy has no lot or build
+of its own, so those two are not looked at. Each copy goes by the existing `copy.archived_at`; the pull's receipt keeps what it archived, and
+Undo clears `archived_at` again, refused when the copy changed since. Kept apart from `__init__.py` so that file gains only the calls."""
 from datetime import datetime
 
-from ...store4.connect import now as store_now
+from ...store4.connect import as_current, now as store_now
 from .. import errors
 
 _IN_USE = (
     'SELECT 1 FROM main.copy_part WHERE copy_id=? AND missing>0 AND retired_at IS NULL LIMIT 1',
     'SELECT 1 FROM main.copy_figure WHERE copy_id=? AND missing>0 AND retired_at IS NULL LIMIT 1',
     "SELECT 1 FROM main.allocation WHERE copy_id=? AND state IN ('applied','pending','conflict','undoing') LIMIT 1",
-    'SELECT 1 FROM main.stock_transfer WHERE copy_id=? LIMIT 1')
+    'SELECT 1 FROM main.stock_transfer WHERE copy_id=? LIMIT 1',
+    'SELECT 1 FROM main.copy WHERE id=? AND inventory_pending IS NOT NULL',
+    'SELECT 1 FROM main.photo WHERE copy_id=? AND archived_at IS NULL LIMIT 1',
+    "SELECT 1 FROM main.copy WHERE id=? AND note IS NOT NULL AND trim(note)<>''",
+    'SELECT 1 FROM main.part_check WHERE copy_id=? AND finished=0 LIMIT 1')
 CHANGED = 'Something from this sync has changed since · undo the later change first'
 
 
@@ -61,7 +66,6 @@ def archive(db, plan_row_, via, actor, stamp=None):
     """Archive the copies a ticked row names, as the plan chose them; each must still be live and free. Returns the receipt entries
     `dict(id, before, after)`, or raises `ValueError` when a copy changed since the plan was made (nothing is written for that row)."""
     from ..admin import audit
-    from ...store4 import pending
     stamp = stamp or store_now()
     out = []
     for copy_id in plan_row_['remove_ids']:
@@ -69,8 +73,6 @@ def archive(db, plan_row_, via, actor, stamp=None):
         if row is None or row['archived_at'] is not None or in_use(db, copy_id):
             raise errors.ValidationFailed('A copy to remove changed since the plan was made; check again')
         before = dict(row)
-        if row['inventory_pending']:
-            pending.cancel_pending_in(db, copy_id, via=via, actor=actor)
         db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
         audit(db, 'copy:' + copy_id, 'archived_at', None, stamp, via=via, actor=actor)
         out.append(dict(id=copy_id, before=before, after=dict(db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone())))
@@ -82,7 +84,7 @@ def restore(db, entries, via, actor):
     from ..admin import audit
     for entry in entries:
         row = db.execute('SELECT * FROM main.copy WHERE id=?', (entry['id'],)).fetchone()
-        if row is None or dict(row) != entry['after'] or in_use(db, entry['id']):
+        if row is None or dict(row) != as_current('copy', entry['after']) or in_use(db, entry['id']):
             raise ValueError(CHANGED)
     for entry in reversed(entries):
         before = entry['before']

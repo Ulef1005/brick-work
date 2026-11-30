@@ -103,7 +103,7 @@
 <label class="sr-check si-carry" data-import-carry="{{ carry.key }}">
 <input type="checkbox" name="tick" value="{{ carry.key }}"{% if checked %} checked{% endif %}{% if not has %} disabled{% elif not carry.tickable %} data-import-locked aria-disabled="true"{% endif %}>
 <span>{{ carry.label }}</span>
-{% if carry.key not in ('seller', 'fees') %}<span class="mono si-count">{{ txt }}</span>{% endif %}
+{% if carry.key not in ('seller', 'fees', 'rating') %}<span class="mono si-count">{{ txt }}</span>{% endif %}
 </label>
 {% endfor %}
 {% if meta.format == 'rebrickable_csv' and options.lots %}

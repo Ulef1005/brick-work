@@ -444,3 +444,18 @@ def test_carries_an_import_always_brings_show_ticked_and_locked(client, pair):
     assert 'si-count' not in seller                                     # frame 83: no value beside the seller
     fees = page.split('data-import-carry="fees"', 1)[1].split('</label>', 1)[0]
     assert ' disabled' in fees and 'si-count' not in fees and 'checked' not in fees
+
+
+def test_carries_that_are_not_read_say_so(client, pair):
+    csrf = token(client)
+    order = ident_of(upload(client, csrf, 'bricklink_orders', 'order.xml', ORDER))
+    assert b'0 rows' not in step(client, order, 'choose').data
+    assert import_page._not_imported(load_meta(pair, order)) == ['Shipping and fees are not read by this import.']
+    assert start_run(client, csrf, order).status_code == 302
+    assert b'Shipping and fees are not read by this import.' in step(client, order, 'result').data
+    sets = ident_of(upload(client, csrf, 'brickset_csv', 'Brickset-list.csv', BRICKSET))
+    rating = step(client, sets, 'choose').get_data(as_text=True).split('data-import-carry="rating"', 1)[1].split('</label>', 1)[0]
+    assert 'si-count' not in rating
+    assert 'Ratings are not read by this import.' in import_page._not_imported(load_meta(pair, sets))
+    assert start_run(client, csrf, sets).status_code == 302
+    assert b'Ratings are not read by this import.' in step(client, sets, 'result').data

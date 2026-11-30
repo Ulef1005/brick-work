@@ -86,6 +86,20 @@ def ident_of(response):
     return ident
 
 
+def dead_pid():
+    """A process id that is not alive here, as left by a killed run."""
+    for pid in range(999999, 1, -1):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return pid
+        except PermissionError:
+            continue                                  # alive, just not ours
+        except OSError:
+            return pid
+    raise RuntimeError('no unused process id found')
+
+
 def load_meta(pair, ident):
     with closing(connect(pair)) as db:
         return import_page.load(db, ident)
@@ -577,7 +591,7 @@ def test_a_second_run_while_a_fresh_lock_exists_is_refused(client, pair):
         lock = work / 'run.lock'
         fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-            handle.write(import_page._clock())
+            handle.write(json.dumps({'pid': os.getpid(), 'stamp': import_page._clock()}))
         try:
             with pytest.raises(ValueError, match='still running'):
                 import_page.run(db, ident)
@@ -587,15 +601,14 @@ def test_a_second_run_while_a_fresh_lock_exists_is_refused(client, pair):
     assert origin_rows(pair, 'wish', 'bricklink_xml') == before_rows
 
 
-def test_a_run_lock_older_than_an_hour_is_taken_over(client, pair):
+def test_a_run_lock_with_a_dead_pid_is_taken_over_at_once(client, pair):
     csrf = token(client)
     ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
     step(client, ident, 'preview')
     before_rows = origin_rows(pair, 'wish', 'bricklink_xml')
     with closing(connect(pair)) as db:
         work = import_page._work(db, ident)
-        old = (datetime.now(timezone.utc) - timedelta(minutes=70)).isoformat().replace('+00:00', 'Z')
-        (work / 'run.lock').write_text(old, encoding='utf-8')
+        (work / 'run.lock').write_text(json.dumps({'pid': dead_pid(), 'stamp': import_page._clock()}), encoding='utf-8')
     done = start_run(client, csrf, ident)
     assert done.status_code == 302 and done.location.endswith('/result')
     meta = load_meta(pair, ident)
@@ -603,6 +616,32 @@ def test_a_run_lock_older_than_an_hour_is_taken_over(client, pair):
     assert origin_rows(pair, 'wish', 'bricklink_xml') == before_rows + 2
     with closing(connect(pair)) as db:
         assert not (import_page._work(db, ident) / 'run.lock').exists()   # the takeover released it
+
+
+def test_a_lock_with_a_reused_pid_is_dead_but_an_unreadable_start_keeps_it_live(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    step(client, ident, 'preview')
+    before_rows = origin_rows(pair, 'wish', 'bricklink_xml')
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        stamp = import_page._clock()
+        (work / 'run.lock').write_text(json.dumps({'pid': os.getpid(), 'stamp': stamp}), encoding='utf-8')
+        when = import_page._parse_stamp(stamp)
+
+        monkeypatch.setattr(import_page, '_process_started', lambda pid: None)
+        assert import_page._lock_live(work) is True                       # no /proc: the live pid still owns it
+
+        monkeypatch.setattr(import_page, '_process_started', lambda pid: when + timedelta(hours=1))
+        assert import_page._lock_live(work) is False                      # a restart reused this pid after the stamp
+
+    done = start_run(client, csrf, ident)                                  # the dead lock is taken over
+    assert done.status_code == 302 and done.location.endswith('/result')
+    meta = load_meta(pair, ident)
+    assert meta['stage'] == 'done' and meta['counts']['new'] == 2
+    assert origin_rows(pair, 'wish', 'bricklink_xml') == before_rows + 2
+    with closing(connect(pair)) as db:
+        assert not (import_page._work(db, ident) / 'run.lock').exists()
 
 
 def test_a_stale_running_import_with_a_fresh_lock_is_not_recovered_by_a_get(client, pair):
@@ -616,12 +655,43 @@ def test_a_stale_running_import_with_a_fresh_lock_is_not_recovered_by_a_get(clie
         (work / 'meta.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
         fd = os.open(work / 'run.lock', os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-            handle.write(import_page._clock())
+            handle.write(json.dumps({'pid': os.getpid(), 'stamp': import_page._clock()}))
     step(client, ident, 'result')
     with closing(connect(pair)) as db:
         work = import_page._work(db, ident)
         assert import_page._read_meta(work)['stage'] == 'running'
         assert (work / 'file').is_file()                                # nothing was recovered or written
+
+
+def test_a_running_meta_with_a_fresh_heartbeat_and_a_dead_pid_lock_is_recovered_by_a_get(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        raw = import_page._read_meta(work)
+        raw.update(stage='running', batches=[], pending=None, heartbeat=import_page._clock())
+        (work / 'meta.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
+        (work / 'run.lock').write_text(json.dumps({'pid': dead_pid(), 'stamp': import_page._clock()}), encoding='utf-8')
+
+    assert client.get(f'/workbench/sync/import/{ident}/result').status_code == 200
+    meta = load_meta(pair, ident)
+    assert meta['stage'] == 'done' and meta['partial'] is True
+    assert meta['summary'] == 'Stopped early · nothing was saved.'
+
+
+def test_an_empty_run_lock_is_live_only_while_it_is_being_written(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        lock = work / 'run.lock'
+        lock.write_text('', encoding='utf-8')
+        assert import_page._lock_live(work) is True                     # another process is still writing it
+        old = time.time() - 120
+        os.utime(lock, (old, old))                                      # two minutes old: nobody is writing it
+        assert import_page._lock_live(work) is False
+        lock.unlink()
+        assert import_page._lock_live(work) is False                   # no lock at all is dead too
 
 
 def test_a_failed_receipts_read_keeps_the_pending_batch_undoable(client, pair, monkeypatch):
@@ -658,6 +728,43 @@ def test_a_failed_receipts_read_keeps_the_pending_batch_undoable(client, pair, m
 
     assert start_undo(client, csrf, ident).status_code == 302
     assert origin_rows(pair, 'copy', 'rebrickable_csv') == before_rows   # Undo found the pending batch
+    assert load_meta(pair, ident)['undone'] is True
+
+
+def test_a_pending_only_result_page_offers_undo(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    step(client, ident, 'preview')
+    before = origin_rows(pair, 'copy', 'rebrickable_csv')
+    real_confirm = import_page.add.confirm
+    real_receipts = import_page.add.receipts
+    broken = {'once': False}
+
+    def confirm_then_stop(db, rows, **kwargs):
+        real_confirm(db, rows, **kwargs)              # the rows are saved before the failure
+        broken['once'] = True
+        raise RuntimeError('the receipts could not be read')
+
+    def receipts_once(db, batch):
+        if broken['once']:                            # only the read in the run's except path fails
+            broken['once'] = False
+            raise RuntimeError('the receipts could not be read')
+        return real_receipts(db, batch)
+
+    monkeypatch.setattr(import_page.add, 'confirm', confirm_then_stop)
+    monkeypatch.setattr(import_page.add, 'receipts', receipts_once)
+    response = client.post(f'/workbench/sync/import/{ident}/run', data={'csrf_token': csrf})
+    assert response.status_code == 302
+
+    with closing(connect(pair)) as db:
+        raw = import_page._read_meta(import_page._work(db, ident))
+    assert raw['stage'] == 'done' and raw['batches'] == []
+    assert raw['pending'] and raw['result']['pending'] == raw['pending']
+
+    page = client.get(f'/workbench/sync/import/{ident}/result')
+    assert page.status_code == 200 and b'Undo this import' in page.data
+    assert start_undo(client, csrf, ident).status_code == 302
+    assert origin_rows(pair, 'copy', 'rebrickable_csv') == before       # Undo takes the pending rows back
     assert load_meta(pair, ident)['undone'] is True
 
 

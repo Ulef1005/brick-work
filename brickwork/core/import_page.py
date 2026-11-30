@@ -70,36 +70,73 @@ def _still_running():
     return ValueError('This import is still running · open it again in a moment')
 
 
-def _fresh_lock(work):
-    """Whether work holds a run.lock written less than RUN_STALE ago."""
+def _process_started(pid):
+    """The UTC time a pid started, from Linux /proc; None when it cannot be read (macOS, gone)."""
     try:
-        when = _parse_stamp((work / 'run.lock').read_text(encoding='utf-8'))
-    except (OSError, UnicodeError, ValueError):
+        ctime = Path(f'/proc/{pid}').stat().st_ctime
+        return datetime.fromtimestamp(ctime, timezone.utc)
+    except (OSError, ValueError, OverflowError):
+        return None
+
+
+def _lock_live(work):
+    """Whether work holds a live run lock: a live pid with a young stamp, or a lock still being written."""
+    path = work / 'run.lock'
+    try:
+        raw = path.read_text(encoding='utf-8')
+    except (OSError, UnicodeError):
         return False
-    return when is not None and datetime.now(timezone.utc) - when < RUN_STALE
+    try:
+        claim = json.loads(raw)
+        pid = int(claim['pid'])
+        when = _parse_stamp(claim['stamp'])
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        claim = None
+    if claim is not None:
+        if when is None or datetime.now(timezone.utc) - when >= timedelta(hours=6):
+            return False
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True                              # the pid is alive, just not ours
+        except OSError:
+            return False
+        started = _process_started(pid)
+        if started is not None and started - when > timedelta(seconds=5):
+            return False                             # a restart reused this pid after the lock was written
+        return True
+    try:                                             # an empty or unreadable lock is live only while being written
+        written = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+    except OSError:
+        return False
+    return datetime.now(timezone.utc) - written < timedelta(seconds=60)
 
 
 def _claim_run(work):
-    """Claim the one run slot: create run.lock with O_EXCL and write this run's stamp into it."""
+    """Claim the one run slot: create run.lock with O_EXCL; a live lock belongs to another run."""
     path = work / 'run.lock'
     stamp = _clock()
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    payload = json.dumps({'pid': os.getpid(), 'stamp': stamp})
     try:
         fd = os.open(path, flags)
     except FileExistsError:
-        try:
-            when = _parse_stamp(path.read_text(encoding='utf-8'))
-        except (OSError, UnicodeError, ValueError):
-            when = None
-        if when is not None and datetime.now(timezone.utc) - when < RUN_STALE:
+        if _lock_live(work):
             raise _still_running() from None          # a live run owns the import: do not touch meta.json
+        dead = work / f'run.lock.{uuid.uuid4().hex}.dead'
         try:
-            path.unlink()                            # an old or unreadable lock is ours to take over
+            os.rename(path, dead)                    # only one claimer can win this rename
+        except FileNotFoundError:
+            raise _still_running() from None          # another claimer took over first
+        try:
+            dead.unlink()
             fd = os.open(path, flags)
         except OSError:
             raise _still_running() from None
     with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-        handle.write(stamp)
+        handle.write(payload)
     return stamp
 
 
@@ -107,9 +144,10 @@ def _release_run(work, stamp):
     """Give up the claim only while run.lock still holds the stamp this run wrote."""
     path = work / 'run.lock'
     try:
-        if path.read_text(encoding='utf-8') == stamp:
+        claim = json.loads(path.read_text(encoding='utf-8'))
+        if claim.get('stamp') == stamp:
             path.unlink()
-    except (OSError, UnicodeError, ValueError):
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
         pass
 
 
@@ -356,7 +394,7 @@ def _not_imported(meta):
 def _stored_result(meta):
     if isinstance(meta.get('result'), dict):
         return meta['result']
-    keys = ('stage', 'finished', 'counts', 'batches', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary',
+    keys = ('stage', 'finished', 'counts', 'batches', 'pending', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary',
             'not_imported', 'undone', 'undone_at', 'duplicate', 'partial')
     return {key: meta[key] for key in keys if key in meta}
 
@@ -573,14 +611,18 @@ def load(db, ident):
         if meta.get('stage') != 'done' and not (work / 'file').is_file():
             raise OSError
         if meta.get('stage') == 'running':
-            when = _parse_stamp(meta.get('heartbeat') or meta.get('created'))
-            if (when is None or datetime.now(timezone.utc) - when > RUN_STALE) and not _fresh_lock(work):
+            if (work / 'run.lock').exists():
+                recover = not _lock_live(work)      # the lock says whether that run is still alive
+            else:
+                when = _parse_stamp(meta.get('heartbeat') or meta.get('created'))
+                recover = when is None or datetime.now(timezone.utc) - when > RUN_STALE   # a meta from an older version
+            if recover:
                 try:
                     return _recover_running(db, work, meta)
                 except ValueError:
                     raise
                 except Exception as error:
-                    raise ValueError(_message(error)) from None   # say what the database complained about
+                    raise ValueError(_message(error)) from None   # the page gets a message
     except OSError:
         raise ValueError('This import is no longer here · choose the file again') from None
     return meta
@@ -796,6 +838,7 @@ def _run_add(db, meta, ticks, options):
                                        summary='Stopped early · some rows may be saved; open the import again to see them.',
                                        not_imported=_not_imported(meta), undone=False)
                         partial['result'] = _stored_result(partial)
+                        partial['result']['pending'] = batch   # even with no recorded batch, Undo can find the receipts
                         _write_meta(work, partial)
                         _remove_raw(work)
                     elif not batches:                 # the receipts read was empty and nothing was saved: leave the import as it was
@@ -869,6 +912,8 @@ def run(db, ident, ticks=None, options=None):
             claimed = _read_meta(work)
         except (OSError, ValueError, KeyError, TypeError):
             raise ValueError('This import is no longer here · choose the file again') from None
+        if not isinstance(claimed, dict):
+            raise ValueError('This import is no longer here · choose the file again')
         if claimed.get('stage') == 'done':
             return _stored_result(claimed)            # a run that already finished is answered from its record
         if claimed.get('stage') == 'running':

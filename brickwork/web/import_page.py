@@ -1,7 +1,7 @@
 """The Import page (issue #523): one page for a file of any format Brick Work reads.
 The steps are the file, what it carries, a preview, the run and its result; the work lives in core.import_page.
 """
-from flask import flash, redirect, request, url_for
+from flask import current_app, flash, redirect, request, url_for
 from flask_login import login_required
 
 from ..core import import_page as service
@@ -130,21 +130,21 @@ def bw_import_run(id):
             saved = {}
         if saved.get('batches') or saved.get('event_id') or saved.get('order_id'):
             flash(public(exc, 'The import stopped early · Undo takes back what was saved'), 'warning')
-            from .views import bw_start_worker
             if (saved.get('counts') or {}).get('new'):
                 try:
+                    from .views import bw_start_worker
                     bw_start_worker()                 # best effort: the import is already saved
                 except Exception:
-                    pass
+                    current_app.logger.warning('import: worker start failed', exc_info=True)
             return redirect(url_for('web.bw_import_result', id=id))
         flash(public(exc, 'The import could not run · nothing was changed'), 'warning')
         return redirect(url_for('web.bw_import_preview', id=id))
     if (result.get('counts') or {}).get('new'):
-        from .views import bw_start_worker
         try:
+            from .views import bw_start_worker
             bw_start_worker()                         # best effort: the import is already saved
         except Exception:
-            pass
+            current_app.logger.warning('import: worker start failed', exc_info=True)
     return redirect(url_for('web.bw_import_result', id=id))
 
 
@@ -168,12 +168,13 @@ def bw_import_result(id):
             return redirect(url_for('web.bw_import_preview', id=id))
     result = meta.get('result') if isinstance(meta.get('result'), dict) else None
     if result is None:
-        keys = ('stage', 'finished', 'counts', 'batches', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary',
+        keys = ('stage', 'finished', 'counts', 'batches', 'pending', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary',
                 'not_imported', 'undone', 'undone_at', 'duplicate', 'partial')
         result = {key: meta[key] for key in keys if key in meta}
         meta['result'] = result
     duplicate = bool(result.get('duplicate') or meta.get('duplicate'))
-    has_target = bool(result.get('batches') or result.get('event_id') or result.get('order_id'))
+    has_target = bool(result.get('batches') or result.get('pending') or meta.get('pending')
+                      or result.get('event_id') or result.get('order_id'))
     can_undo = bool(meta.get('stage') == 'done' and not meta.get('undone') and not duplicate and has_target and bw_collection_editable())
     return _render('result', 5, meta=meta, result=result, can_undo=can_undo)
 

@@ -70,15 +70,6 @@ def _still_running():
     return ValueError('This import is still running · open it again in a moment')
 
 
-def _process_started(pid):
-    """The UTC time a pid started, from Linux /proc; None when it cannot be read (macOS, gone)."""
-    try:
-        ctime = Path(f'/proc/{pid}').stat().st_ctime
-        return datetime.fromtimestamp(ctime, timezone.utc)
-    except (OSError, ValueError, OverflowError):
-        return None
-
-
 def _lock_live(work):
     """Whether work holds a live run lock: a live pid with a young stamp, or a lock still being written."""
     path = work / 'run.lock'
@@ -103,9 +94,6 @@ def _lock_live(work):
             return True                              # the pid is alive, just not ours
         except OSError:
             return False
-        started = _process_started(pid)
-        if started is not None and started - when > timedelta(seconds=5):
-            return False                             # a restart reused this pid after the lock was written
         return True
     try:                                             # an empty or unreadable lock is live only while being written
         written = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)

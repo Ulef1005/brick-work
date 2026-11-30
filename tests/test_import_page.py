@@ -618,32 +618,6 @@ def test_a_run_lock_with_a_dead_pid_is_taken_over_at_once(client, pair):
         assert not (import_page._work(db, ident) / 'run.lock').exists()   # the takeover released it
 
 
-def test_a_lock_with_a_reused_pid_is_dead_but_an_unreadable_start_keeps_it_live(client, pair, monkeypatch):
-    csrf = token(client)
-    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
-    step(client, ident, 'preview')
-    before_rows = origin_rows(pair, 'wish', 'bricklink_xml')
-    with closing(connect(pair)) as db:
-        work = import_page._work(db, ident)
-        stamp = import_page._clock()
-        (work / 'run.lock').write_text(json.dumps({'pid': os.getpid(), 'stamp': stamp}), encoding='utf-8')
-        when = import_page._parse_stamp(stamp)
-
-        monkeypatch.setattr(import_page, '_process_started', lambda pid: None)
-        assert import_page._lock_live(work) is True                       # no /proc: the live pid still owns it
-
-        monkeypatch.setattr(import_page, '_process_started', lambda pid: when + timedelta(hours=1))
-        assert import_page._lock_live(work) is False                      # a restart reused this pid after the stamp
-
-    done = start_run(client, csrf, ident)                                  # the dead lock is taken over
-    assert done.status_code == 302 and done.location.endswith('/result')
-    meta = load_meta(pair, ident)
-    assert meta['stage'] == 'done' and meta['counts']['new'] == 2
-    assert origin_rows(pair, 'wish', 'bricklink_xml') == before_rows + 2
-    with closing(connect(pair)) as db:
-        assert not (import_page._work(db, ident) / 'run.lock').exists()
-
-
 def test_a_stale_running_import_with_a_fresh_lock_is_not_recovered_by_a_get(client, pair):
     csrf = token(client)
     ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))

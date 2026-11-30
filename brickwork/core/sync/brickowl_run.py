@@ -273,6 +273,14 @@ class BrickOwlUser(BrickOwl):
         super().__init__(db, **kwargs)
         self._fetched = None
 
+    def _store_mark(self):
+        if self.on_mark is not None:
+            self.on_mark()
+
+    def _clear_mark(self, issued, key):
+        if issued.pop(key, None):
+            self._store_mark()      # the cleared mark is on disk at once, not only with the later plan write
+
     def check_user(self):
         """Verify the configured Brick Owl API key."""
         self.check_key()
@@ -418,19 +426,22 @@ class BrickOwlUser(BrickOwl):
                 update(step[1], step[2])
             else:
                 boid = self._set_boid(number, state)      # its id lookup is no create: the mark comes after it
-                issued = state.setdefault('terms_created', {}) if kind == 'wanted' and key is not None else {}
-                issued[key] = True      # marked before the call: a create whose reply is lost may still have made the lot, so the terms stay owed
-                if issued and self.on_mark is not None:
-                    self.on_mark()      # on disk before the create: a process killed inside the call still owes the terms
+                issued = state.setdefault('terms_created', {}) if marked else {}      # only a row that owes terms is marked
+                if marked:
+                    issued[key] = True      # before the call: a create whose reply is lost may still have made the lot, so the terms stay owed
+                    self._store_mark()      # on disk before the create: a process killed inside the call still owes the terms
                 try:
                     new_id = create(boid)
                 except (WaitingForBudget, RemoteBudgetExceeded, KeyRejected, SourceDisabled, SourceNotConfigured):
-                    issued.pop(key, None)      # refused before or by Brick Owl: no lot was made
+                    self._clear_mark(issued, key)      # refused before the request, or by Brick Owl: no lot was made
                     raise
-                except SourceError as failure:
-                    if str(failure) == 'Brick Owl API unsuccessful':      # an explicit refusal: no lot was made
-                        issued.pop(key, None)
-                    raise      # anything else may be a lost reply: the lot may exist, so the mark stays
+                except SourceError as failure:      # before ValueError: a SourceError is one
+                    if str(failure) in ('Brick Owl API unsuccessful', 'Brick Owl did not confirm the change'):      # a reply came back and refused
+                        self._clear_mark(issued, key)
+                    raise      # anything else may be a lost reply (or a lot without its id): the lot may exist, so the mark stays
+                except ValueError:
+                    self._clear_mark(issued, key)      # the client refused to build the request (a bad id): nothing went out
+                    raise
                 if step[2] > 1 or (kind == 'wanted' and (price is not None or condition is not None)):
                     if kind == 'wanted':
                         self.update_wishlist_lot(wid, new_id, minimum_quantity=step[2], maximum_price=price, minimum_condition=condition)

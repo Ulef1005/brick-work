@@ -713,7 +713,7 @@ def _owed_send(db, remote):
     return send, next(r for r in send['rows'] if r['kind'] == 'wanted')
 
 
-@pytest.mark.parametrize('refusal', [{'error': {'status': 'Not allowed'}}, {'error': 'Invalid API key'}])
+@pytest.mark.parametrize('refusal', [{'error': {'status': 'Not allowed'}}, {'error': 'Invalid API key'}, {'status': 'Failed'}])
 def test_a_refused_create_leaves_no_mark_and_a_retry_leaves_a_hand_added_lot_alone(db, remote, refusal):
     # #821, point 3: a create Brick Owl refused made no lot, so no terms are owed to whatever lot is there later
     send, row = _owed_send(db, remote)
@@ -757,3 +757,34 @@ def test_a_death_inside_the_create_call_finds_the_mark_stored_and_the_retry_send
     assert {r['key']: r['result'] for r in result['rows']}[row['key']] == 'sent'
     terms = updates_of(remote)[-1]
     assert terms['maximum_price'] == '12.50' and terms['minimum_condition'] == 'newi'
+
+
+def test_a_create_refused_before_its_request_leaves_no_mark_on_disk(db, remote, monkeypatch):
+    # #821 review: an id the client refuses to send (ValueError) makes no lot, and the cleared mark is stored at once
+    from brickwork.core.sync import brickowl_run
+    send, row = _owed_send(db, remote)
+    stored = []
+
+    def refuse(self, *args, **kwargs):
+        stored.append(dict(sync.load_plan(db, send['id'], 'send')['state'].get('terms_created') or {}))
+        raise ValueError('invalid boid')
+
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'create_wishlist_lot', refuse)
+    real_clear = brickowl_run.BrickOwlUser._clear_mark
+
+    def clear_then_read(self, issued, key):
+        real_clear(self, issued, key)
+        stored.append(dict(sync.load_plan(db, send['id'], 'send')['state'].get('terms_created') or {}))
+
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, '_clear_mark', clear_then_read)
+    sync.apply_send(db, send['id'])
+    assert stored == [{row['key']: True}, {}]      # on disk before the call, cleared on disk right after the refusal
+
+
+def test_an_owned_create_stores_no_mark(db, remote):
+    remote.lots = {'owned': [], 'wanted': []}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    sync.apply_send(db, send['id'])
+    assert not sync.load_plan(db, send['id'], 'send')['state'].get('terms_created')

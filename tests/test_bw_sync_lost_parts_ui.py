@@ -13,6 +13,7 @@ from tests.app4 import Coll, app4, client, pair  # noqa: F401
 from tests.test_bw_sync import EXTRA, TOKEN
 from tests.test_bw_sync_lost_parts import Remote, copy_of, marks, raw, two_copies_line
 from tests.test_bw_sync_ui import soup, token
+from tests.test_sync_rebrickable_page import preview_of, start
 from tests.web_fixtures import ROOT  # noqa: F401
 from brickwork.core.sync import lost_parts_send
 
@@ -53,6 +54,12 @@ def linked(client):
 
 def choose_page(client):
     return soup(client.get('/workbench/sync/rebrickable/choose'))
+
+
+def lost_preview_rows(client, csrf, **choices):
+    """Frame 22 uses the workbench run preview, not the legacy /manage pull plan."""
+    page = preview_of(client, start(client, csrf, lost_dir='into', wishlist_dir='off', **choices))
+    return {row['data-name'].split()[0]: row for row in page.select('[data-rb-lost-in] [data-sy-row]:has(.sy-lostmain)')}
 
 
 def test_the_lost_parts_direction_is_on_by_default_with_the_rule_on_the_choose_page(client, remote, pair):
@@ -99,12 +106,18 @@ def test_the_plan_shows_the_clearing_the_chooser_and_the_result(client, remote, 
     assert 'This will clear 1 missing mark (2 pieces)' in section.select_one('.bk-banner').get_text()
     assert 'Lost Parts' in [t.get_text(' ', strip=True) for t in plan.select('[data-sy-tab]')][-1] or any(
         t['data-sy-tab'] == 'lost' for t in plan.select('[data-sy-tab]'))
-    rows = {r.select_one('.sy-id .mono').get_text(strip=True): r for r in section.select('[data-sy-row]')}
+    rows = lost_preview_rows(client, csrf, owned_dir='off', lost_rule='per_set')
+    assert rows['1000-1'].select_one('.sy-id .mono').get_text(strip=True) == '1000-1 · 1 added · 0 replaced · 1 cleared there · 0 not matched'
+    assert rows['2070-1'].select_one('.sy-id .mono').get_text(strip=True) == '2070-1 · 1 part · 1 piece · 2 copies here'
     assert rows['1000-1'].select_one('input[name=lost][data-sy-tick]').has_attr('checked')
+    assert section.select_one('input[name=lost][value="1000-1"][data-sy-tick]').has_attr('checked')
     choose = [s for s in section.select('select[data-sy-pick]')]
     assert len(choose) == 1 and choose[0]['name'] == 'copy:2070-1' and choose[0].option['value'] == ''
     assert [o['value'] for o in choose[0].select('option')][1:] == copies
     assert 'No copy of this set' in section.get_text()
+    mirror = rows['2070-1'].select_one('input[data-sy-pickmirror]')
+    assert mirror and not mirror.has_attr('disabled') and not mirror.has_attr('name')   # frame 22: a normal tick, not a greyed box
+    assert not rows['2070-1'].select('details.sy-lost-more summary')                   # frame 22: no visible Parts line
     plan_id = plan.select_one('input[name=plan_id]')['value']
     assert plan.select_one('input[name=lost_listed]')
     response = client.post('/manage/sync/rebrickable/apply', data={'csrf_token': csrf, 'plan_id': plan_id, 'tick': [], 'lost_listed': '1',
@@ -156,9 +169,11 @@ def test_a_set_the_pull_brings_in_is_marked_from_the_page(client, remote, pair):
     remote.lost = [raw('1000-2', '3001', 4, 1)]
     plan = soup(client.get(client.post('/manage/sync/rebrickable/pull', data={'csrf_token': csrf}).location))
     section = plan.select_one('.sy-lost')
-    rows = {r.select_one('.sy-id .mono').get_text(strip=True): r for r in section.select('[data-sy-row]')}
+    rows = lost_preview_rows(client, csrf, owned_dir='into', lost_rule='per_part')
+    assert rows['1000-2'].select_one('.sy-id .mono').get_text(strip=True) == '1000-2 · 1 added · 0 replaced · 0 cleared there · 0 not matched'
     assert rows['1000-2'].select_one('input[name=lost][data-sy-tick]').has_attr('checked')
-    assert 'Mark 1 part' in rows['1000-2'].select_one('.sy-do').get_text(' ', strip=True)
+    tick = section.select_one('input[name=lost][value="1000-2"][data-sy-tick]')
+    assert tick.has_attr('checked') and 'Mark 1 part' in tick.find_parent(class_='sy-tick').get_text(' ', strip=True)
     assert 'No copy of this set' not in section.get_text()
     ticks = [i['value'] for i in plan.select('input[name=tick][checked]')]
     response = client.post('/manage/sync/rebrickable/apply', data={'csrf_token': csrf, 'plan_id': plan.select_one('input[name=plan_id]')['value'],

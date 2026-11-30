@@ -90,8 +90,10 @@ def _log(db, limit=20, source=None):
         elif r['field'] == 'receipt':
             c = value.get('counts', {})
             names = _list_changes(value.get('lists'))
+            removed = c.get('removed')
             what = ' · '.join(p for p in (
                 f"{c.get('copies', 0)} {'copy' if c.get('copies') == 1 else 'copies'} added" if c.get('copies') else '',
+                f"{removed} {'copy' if removed == 1 else 'copies'} removed" if removed else '',
                 f"{c.get('stock', 0)} loose added" if c.get('stock') else '',
                 f"{c.get('wishes_added', 0)} {'wish' if c.get('wishes_added') == 1 else 'wishes'} added" if c.get('wishes_added') else '',
                 f"{c.get('wishes_changed', 0)} wish quantities raised" if c.get('wishes_changed') else '',

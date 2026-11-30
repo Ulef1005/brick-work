@@ -1,7 +1,7 @@
 """Collection sync with Rebrickable, Brickset and Brick Owl (#10, #522) on the 4.0 store (M.8j, issue #110; design 3.5, 5.2): owned sets and wanted sets,
 pull and send.
 
-Pull imports what the site has and Brick Work lacks, row by row, in one undoable transaction; it never deletes here. Send writes counts
+Pull imports what the site has and Brick Work lacks, row by row, in one undoable transaction; it deletes here only a removal row (#798) the person ticked. Send writes counts
 there after a review; removals only when ticked; Brick Work's Undo cannot reverse a remote change. One copy here is one physical unit;
 the sites hold quantities. Condition, completeness, box, instructions and storage never leave Brick Work.
 
@@ -28,7 +28,7 @@ from .. import undo as undoing
 from ..admin import audit
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
-from . import adapters, bricklink_stock, brickowl_run, lost_parts
+from . import adapters, bricklink_stock, brickowl_run, lost_parts, removal
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
@@ -411,6 +411,18 @@ def _read(section, name, legacy_name=None):
     return section[name] if name in section else section.get(legacy_name, {}) if legacy_name else {}
 
 
+def _gone_entry(entry):
+    """A `kept` entry of a row left as 'Gone there': `[0, here, 'gone']`, never a two-element conflict Keep."""
+    return isinstance(entry, (list, tuple)) and len(entry) == 3 and entry[2] == 'gone'
+
+
+def _gone_row(row):
+    """A row still left as 'Gone there': no copy at the site, copies here, and the row carries the gone marker, from the baseline or from the
+    pull that drew it. A change in the count here does not end it; a copy at the site or no copies here does."""
+    return (bool(row.get('kept_gone') or row.get('gone_there')) and row.get('remote') == 0
+            and (row.get('here') or 0) > 0)
+
+
 def _names(db, item_ids):
     """`{item id: (born number or None, name)}` from the collection's row, else the catalogue's."""
     out, packed = {}, json.dumps(sorted(set(item_ids)))
@@ -517,10 +529,14 @@ def _compare(db, source, link_value, remote, presence=()):
         for item_id in sorted(set(there) | set(here)):
             r, remote_no = there.get(item_id, [0, None])
             number, label = names.get(item_id, (None, None))
+            entry = base_kept.get(str(item_id))
+            here_count = here.get(item_id, 0)
             rows.append(dict(key=f'{kind}:{item_id}{suffix}', kind=kind, item_id=item_id, number=number or label, name=label, remote_no=remote_no,
-                             remote=r, here=here.get(item_id, 0),
+                             remote=r, here=here_count,
                              baseline_remote=base_remote.get(str(item_id)), baseline_here=base_here.get(str(item_id)),
-                             kept=base_kept.get(str(item_id)) == [r, here.get(item_id, 0)], **extra))      # #686: a Keep counts while both counts are still the ones kept
+                             kept=isinstance(entry, list) and len(entry) == 2 and entry == [r, here_count],      # #686: a Keep counts while both counts are still the ones kept
+                             kept_gone=_gone_entry(entry),                                                       # #798: a three-element entry is a gone-there memory, never a Keep
+                             **extra))
     #690: Quantity unticked on the Brickset page: presence only
     for row in rows:
         if row['kind'] in presence:
@@ -537,6 +553,8 @@ def _compare(db, source, link_value, remote, presence=()):
 def _changed_both(row):
     if row.get('kept'):
         return True
+    if row.get('kept_gone') and row['remote'] == 0:       # a gone-there memory is not a conflict Keep, however the counts here move
+        return False
     if row['baseline_remote'] is None and row['baseline_here'] is None:
         return False
     r, h = row['remote'], row['here']
@@ -655,7 +673,13 @@ def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=
             state, action, count = 'only_here', None, 0
         else:
             state, action, count = 'differs', None, 0
-        out.append(dict(row, state=state, action=action, count=count, tickable=count > 0))
+        entry = dict(row, state=state, action=action, count=count, tickable=count > 0)
+        if (row['kind'] == 'owned' and r < h and source == 'rebrickable' and (state == 'conflict' or (state == 'only_here' and ((row['baseline_remote'] or 0) > 0 or row.get('kept_gone'))))
+                and _is_set(db, row['item_id'])):
+            entry.update(removal.plan_row(db, row['item_id'], h - r))      # #798: fewer there than here: the newest free copy can go, if ticked
+            if state == 'only_here':
+                entry['gone_there'] = True                                # #798: left unticked, it is remembered when the baseline is rewritten
+        out.append(entry)
     if source == 'brickowl':
         _block_archived(db, out)
     plan = dict(id=uuid4().hex, created_at=now().isoformat(), direction='pull', source=source, link=link_value,
@@ -693,6 +717,11 @@ def _block_archived(db, rows):
             row.update(state='unmatched', action=None, tickable=False, blocked='list_archived', reason=f'The Brick Work wishlist {name} is archived')
 
 
+def _is_set(db, item_id):
+    row = db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()
+    return row is not None and row[0] == 'set'
+
+
 def _summary(rows, unmatched, compared):
     counts = {}
     for row in rows:
@@ -716,7 +745,7 @@ def _ticked(plan, ticked):
     if unknown:
         raise errors.ValidationFailed('Unknown sync rows: ' + ', '.join(sorted(unknown)[:5]))
     rows = [r for r in plan['rows'] if r['key'] in set(ticked)]
-    if any(not r['tickable'] for r in rows):
+    if any(not (r['tickable'] or r.get('removable')) for r in rows):
         raise errors.ValidationFailed('Only rows with something to do can be ticked')
     return rows
 
@@ -744,7 +773,8 @@ def _placed_wish(db, wish_list, item_id, kind, count, via, actor):
 
 def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, kept=None, kept_covered=KINDS, kept_skipped=(), incoming=None, mark_only=False, via=None, actor=None):
     """Place one copy per missing unit of a set (design 4.3's preselection; flagged, condition and completeness unset), loose stock of the
-    other kinds, and the missing wishes, in one transaction with one receipt. Never deletes or lowers a set, stock or wish count here.
+    other kinds, and the missing wishes, in one transaction with one receipt. A ticked removal row (`removable`, with its `remove_ids`) archives
+    those copies; nothing else is deleted or lowered.
 
     Lost Parts (#457): a Rebrickable plan that read them also writes the missing marks of the ticked sets (`lost`: set numbers, None for every
     set that has a copy to use) on the copy the plan names, or on the copy `picks` ({set number: copy id}) chooses for a set with several. That
@@ -765,6 +795,19 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
     if done:
         return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
     rows = _ticked(plan, ticked)
+    section = plan.get('lost')
+    if section and section.get('on') and not mark_only:
+        chosen = picks if isinstance(picks, dict) else {}
+        targets = {}     # item id -> the copies Lost Parts writes; several site numbers can name one item
+        for e in section.get('sets') or ():
+            if lost is not None and e['set_no'] not in lost:
+                continue
+            copy_id = chosen.get(e['set_no']) if e.get('state') == 'pick' else e.get('copy_id')
+            if copy_id is not None:
+                targets.setdefault(e['item_id'], set()).add(copy_id)
+        for row in rows:      # the copy Lost Parts writes: the pick, or the one copy the plan names
+            if row.get('removable') and (set(row.get('remove_ids') or ()) & targets.get(row['item_id'], set())):
+                raise errors.ValidationFailed(f"Set {row['number']}: the same copy can't be removed and get Lost Parts; untick one")
     list_choices = _list_choices(plan, lists)
     if mark_only:
         rows, list_choices = [], {key: 'keep' for key in list_choices}      # a name recorded here stays, also where the preview's default is Rename
@@ -774,7 +817,7 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
     wish_list = plan['link'].get('wish_list') or 'default'
     legacy = _legacy(source, plan['link'])
     receipt = dict(plan=plan_id, source=source, copies=[], stock=[], wishes=[], pending=[], flag=None, flag_created=None, baseline_before=None,
-                   stock_flags=[], guards={}, jobs=[], synced=[])
+                   stock_flags=[], guards={}, jobs=[], synced=[], removed=[])
     from .. import wishlists
     with transaction(db), origins.adding(source):      # #551: every row this pull makes reads Added via <site>
         done = plans.applied(db, 'sync', plan_id)       # checked again under the write lock: a second submit waits here and finds the first one's marker
@@ -785,7 +828,8 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
         if incoming is None:      # no run says: the saved directions, and whatever this pull takes in, which comes in by that
             from . import run as sync_run
             incoming = tuple({*sync_run.kinds_in(sync_run.directions(db, source)), *(r['kind'] for r in rows)})
-        flag = receipt['flag'] = _flag(db, source, receipt) if any(r['kind'] == 'owned' for r in rows) else None
+        adds_owned = any(r['kind'] == 'owned' and not r.get('removable') and r['count'] > 0 for r in rows)
+        flag = receipt['flag'] = _flag(db, source, receipt) if adds_owned else None
         touched = set()
         for row in rows:
             item_id = row['item_id']
@@ -796,6 +840,8 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
                 row_list = row.get('wish_list') or wish_list
                 wishlists.require(db, row_list)
                 receipt['wishes'].append(_placed_wish(db, row_list, item_id, kind, row['count'], via, actor))
+            elif kind == 'set' and row.get('removable'):
+                receipt['removed'] += removal.archive(db, row, via, actor)      # #798: Take N from the site, Remove here
             elif kind == 'set':
                 for _ in range(row['count']):
                     copy_id, waiting = add._add_copy(db, dict(item_id=item_id, condition=None, completeness=None, note=None), via, actor)
@@ -827,6 +873,8 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
         counts = dict(copies=len(receipt['copies']), stock=sum(c['quantity'] for c in receipt['stock']),
                       wishes_added=sum(1 for w in receipt['wishes'] if w['created']),
                       wishes_changed=sum(1 for w in receipt['wishes'] if not w['created']))
+        if receipt['removed']:
+            counts['removed'] = len(receipt['removed'])      # #798: only a pull that took copies off says so
         if receipt.get('lost', {}).get('sets'):
             lost_counts = receipt['lost']
             counts.update(lost_sets=len(lost_counts['sets']), lost_added=lost_counts['added'], lost_replaced=lost_counts['replaced'],
@@ -953,7 +1001,9 @@ def kept_rows(rows, keys, resolved=(), existing=None, covered=KINDS, skipped=(),
     run covers the kinds in `covered` and every set but `skipped` (the item ids the run could touch and the person did not pick). For a row it
     covers, an entry whose row is no longer a conflict (the counts met, or the set is gone) is dropped. The entries of a kind or a set it does
     not cover stay as they are, and its rows are not written. A stale pair ends itself too: it counts only while both counts still equal it.
-    A bare `wanted` entry made before several wishlists is the first pair's (`legacy`)."""
+    A row left as 'Gone there' is kept as `[0, here, 'gone']` while the site holds no copy; taking the copies away, sending them there, or the
+    site having the set again ends it, while a change in the count here does not. A bare `wanted` entry made before several wishlists is the
+    first pair's (`legacy`)."""
     keys, resolved, skipped = set(keys or ()), set(resolved or ()), set(skipped or ())
     out = {}
     for name, items in (existing or {}).items():
@@ -967,6 +1017,8 @@ def kept_rows(rows, keys, resolved=(), existing=None, covered=KINDS, skipped=(),
             continue
         if row.get('state') == 'conflict' and (row['key'] in keys or row.get('kept')):
             out.setdefault(bucket(row, legacy), {})[str(row['item_id'])] = [row['remote'], row['here']]
+        elif _gone_row(row):      # #798: a gone-there row stays remembered while the site holds no copy and the copies are still here
+            out.setdefault(bucket(row, legacy), {})[str(row['item_id'])] = [0, row['here'], 'gone']
     return out
 
 
@@ -981,8 +1033,9 @@ def remember_kept(db, source, rows, keys, covered=KINDS, skipped=()):
 
 
 def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covered=KINDS, skipped=(), before=None):
-    """Remote counts as last seen and here counts now, per item id (as text: JSON keys), and the Keep choices still standing (#686). A Brick Owl
-    wishlist pair has its own bucket, `wanted@<wishlist id>`, in each of the three; every other site keeps `owned` and `wanted`."""
+    """Remote counts as last seen and here counts now, per item id (as text: JSON keys), and the Keep choices still standing (#686), including
+    the marked `[0, here, 'gone']` entries of rows left as 'Gone there' (#798). A Brick Owl wishlist pair has its own bucket,
+    `wanted@<wishlist id>`, in each of the three; every other site keeps `owned` and `wanted`."""
     mapping = translate(db, _numbers(plan['remote']))
     remote, here = {}, {}
     slots = [dict(kind='owned', wid=None, there=plan['remote']['owned'], here=_here_owned(db))]
@@ -1039,6 +1092,7 @@ def _undo_pull(db, event, via, actor):
         stock.undo_added(db, change, via=via, actor=actor)
         if [change['id'], flag] in r.get('stock_flags', [[change['id'], flag]] if change['created'] else []):   # only a link this pull made
             db.execute('DELETE FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (change['id'], flag))
+    removal.restore(db, r.get('removed') or [], via, actor)      # #798: the copies this pull took off, back as they were (refused whole when one changed)
     for copy_id in reversed(r['copies']):
         row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
         if row is not None and row['archived_at'] is not None:

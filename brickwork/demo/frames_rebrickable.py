@@ -180,6 +180,20 @@ def layer():
     return RebrickableLayer()
 
 
+PICK_ROWS = ('7213-1', '7938-1', '10254-1', '10210-1', '31120-1', '8043-1', '21028-1')      # frame 21's seven rows, in its order
+PICK_TICKED = ('7213-1', '7938-1', '10254-1', '31120-1')
+
+
+def stage_pick(db, run):
+    """Frame 21 draws seven sets, four of them ticked. The sets this world links that the frame does not draw (the two catalogue-only sets and 6542-1
+    here) are left out of this run's list, and the rows are in the frame's order."""
+    from . import dataset
+    by_number = {c['number']: c for c in run['candidates']}
+    run['candidates'] = [by_number[number] for number in PICK_ROWS]
+    run['picked'] = sorted(by_number[number]['item_id'] for number in PICK_TICKED)
+    return run
+
+
 def stage_preview(db):
     """Stage frame 22's preview: the baseline it compares against and the run it shows."""
     from ..core import sync
@@ -207,6 +221,9 @@ def stage_preview(db):
         at=sync.now().isoformat(),
         remote={'owned': owned_remote, 'wanted': {}},
         here={'owned': owned_here, 'wanted': {}}))
+    # Frame 22 (#798): a real previous pull for this source, read from the last_pull state by sync.status, so the head names its day and time and the lede its day.
+    from datetime import timedelta
+    sync._put(db, 'rebrickable', 'last_pull', dict(at=(sync.now() - timedelta(days=1)).isoformat()))
 
     run = sync_run.start(db)
     sync._store_plan(db, dict(run, id=RUN_PREVIEW))
@@ -247,9 +264,13 @@ def stage_names(db):
         FAKE.names[1] = 'Home collection'
         FAKE.removed = {2}
         # The list lines exist only while the keep_list_names switch is on.
-        sync_run.save_choices(db, dict(copy.deepcopy(FORM), owned=[1, 3], keep_list_names=True))
+        # Loose stock and Lost Parts are off for this run: the list names are the only work, the card-only cut.
+        sync_run.save_choices(db, dict(copy.deepcopy(FORM), owned=[1, 3], keep_list_names=True, parts_dir='off', lost_dir='off', part_lists=[]))
         run = sync_run.start(db)
+        # Frame 47 is the card-only cut: the list names are all that differs, so the picked sets are two that are the same on both sides.
+        same = [c['item_id'] for c in run['candidates'] if c['number'] in ('10210-1', '8043-1')]
         sync._store_plan(db, dict(run, id=RUN_NAMES))
+        sync_run.save_pick(db, RUN_NAMES, same)
     finally:
         FAKE.names[1] = 'Main collection'
         FAKE.removed = set()
@@ -286,7 +307,7 @@ def stage_state(db):
         job=job_id,
         applying=stamp,
         queued=stamp,
-        job_progress=dict(now='Bulk bin, 2nd loose lot', started_at=(now - timedelta(seconds=60)).isoformat(), calls=[]),
+        job_progress=dict(now='Bulk bin, 2nd loose lot', started_at=(now - timedelta(seconds=4)).isoformat(), calls=[]),
         stages={'pull': {'status': 'started'}},
     ))
 
@@ -309,6 +330,17 @@ def stage_state(db):
     ))
 
 
+def stage_fit(db):
+    """Frame 22 shows "Mark the parts on" with Copy 2 selected: of the two copies of 7213-1 only the second holds lines for the parts Lost Parts
+    names (3001 red, its spare, 3023 light bluish gray), so only it fits and is preselected."""
+    copy_id = db.execute("SELECT c.id FROM main.copy c JOIN main.item i ON i.id = c.item_id WHERE i.born_key = '7213-1' AND c.archived_at IS NULL "
+                         "ORDER BY c.created_at, c.id").fetchall()[1][0]
+    for part, colour, spare in (('3001', '4', 0), ('3001', '4', 1), ('3023', '71', 0)):
+        item = db.execute("SELECT id FROM main.item WHERE born_provider = 'rebrickable' AND born_key = ?", (part,)).fetchone()[0]
+        color = db.execute("SELECT id FROM main.color WHERE born_provider = 'rebrickable' AND born_key = ?", (colour,)).fetchone()[0]
+        db.execute("INSERT OR IGNORE INTO main.copy_part(copy_id, item_id, color_id, is_spare, quantity) VALUES(?, ?, ?, ?, 4)", (copy_id, item, color, spare))
+
+
 def stage(store):
     """Link frame 20's choices and stage frame 21's run, at the demo's own now, committing before the store closes."""
     from ..core import sync
@@ -325,9 +357,9 @@ def stage(store):
             # Frame 22's "Put in" reads "Lot · Bulk bin"; with no stock rows the loose rows stay "here 0".
             db.execute("INSERT INTO lot(id, name, created_at, updated_at) VALUES('5320-bulk-bin', 'Bulk bin', ?, ?)",
                        (sync.now().isoformat(), sync.now().isoformat()))
+            stage_fit(db)
             link(db)
-            run = sync_run.start(db)
-            sync._store_plan(db, dict(run, id=RUN_ID))
+            sync._store_plan(db, dict(stage_pick(db, sync_run.start(db)), id=RUN_ID))
             stage_preview(db)
             stage_names(db)
             stage_state(db)
@@ -342,7 +374,7 @@ def stage(store):
 
 TARGET_PATHS = {
     '20-rebrickable-choose-what': '/workbench/sync/rebrickable/choose',
-    '21-rebrickable-pick-sets': '/workbench/sync/rebrickable/run/' + RUN_PICK + '/pick',
+    '21-rebrickable-pick-sets': '/workbench/sync/rebrickable/run/' + RUN_PICK + '/pick?by=theme',      # frame 21 draws the pick by theme
     '22-rebrickable-preview': '/workbench/sync/rebrickable/run/' + RUN_PREVIEW + '/preview',
     '23-rebrickable-run': '/workbench/sync/rebrickable/run/' + RUN_RUNNING + '/progress',
     '24-rebrickable-result': '/workbench/sync/rebrickable/run/' + RUN_RESULT + '/result',

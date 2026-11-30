@@ -25,7 +25,7 @@ from ..admin import audit
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
 from .. import sync
-from . import adapters, brickset_fields, lost_parts, lost_parts_send, part_lists, set_fields
+from . import adapters, brickset_fields, lost_parts, lost_parts_send, part_lists, removal, set_fields
 
 INTERRUPTED_MESSAGE = 'Interrupted: check what was sent and run again.'     # the message of a stage a restart cut off (`run_job`, `retry_send`)
 SOURCE = 'rebrickable'
@@ -33,7 +33,8 @@ SOURCES = ('rebrickable', 'brickset', 'brickowl')
 DIRECTIONS_KEY = 'rebrickable_sync_directions'
 DIRECTIONS_KEYS = {'rebrickable': DIRECTIONS_KEY, 'brickset': 'brickset_sync_directions', 'brickowl': 'brickowl_sync_directions'}
 SEGMENTS = {'owned': ('into', 'both', 'to', 'off'), 'wishlist': ('into', 'both', 'to', 'off'), 'parts': ('into', 'off'), 'lost': ('into', 'both', 'to', 'off')}
-SEGMENT_LABELS = {'into': 'Into Brick Work', 'both': 'Both ways', 'to': 'To Rebrickable', 'off': 'Off'}
+SEGMENT_LABELS = {'into': 'Into Brick Work', 'both': 'Both ways', 'to': 'To Rebrickable', 'off': 'Off', 'check': 'Check only'}
+FIGURES = ('check', 'off')       # frame 20 (#798): the minifigures are a check and nothing more; remembered in the directions setting, default on
 SEGMENT_LABELS_BY = {'rebrickable': SEGMENT_LABELS, 'brickset': dict(SEGMENT_LABELS, to='To Brickset'), 'brickowl': dict(SEGMENT_LABELS, to='To Brick Owl')}
 MODE_LABELS = (('all', 'All linked'), ('list', 'By list'), ('theme', 'By theme'), ('year', 'By year'), ('one', 'One by one'))
 MODES = tuple(m for m, _ in MODE_LABELS)
@@ -87,6 +88,7 @@ def directions(db, source=SOURCE):
     out = {}
     for kind, default in (('owned', 'both'), ('wishlist', 'both'), ('parts', 'into' if link.get('part_lists') else 'off')):
         out[kind] = saved.get(kind) if saved.get(kind) in SEGMENTS[kind] else default
+    out['figures'] = saved.get('figures') if saved.get('figures') in FIGURES else 'check'
     into, out_ = sync.lost_parts_on(db, SOURCE), lost_parts_send.enabled(db)
     out['lost'] = 'both' if into and out_ else 'into' if into else 'to' if out_ else 'off'
     return out
@@ -127,7 +129,10 @@ def save_choices(db, form, source=SOURCE):
         patch_settings(db, {'rebrickable_lost_parts_rule': form['lost_rule'], 'rebrickable_lost_parts_send': lost in ('to', 'both'),
                             'rebrickable_lost_parts_send_rule': form['send_rule']})
         names = {k: v for k, v in (form.get('names') or {}).items() if isinstance(k, str) and isinstance(v, str)}
-        saved = json.dumps(dict({k: form[k + '_dir'] for k in ('owned', 'wishlist', 'parts')}, names=names), sort_keys=True)
+        figures = form.get('figures_dir') or directions(db)['figures']       # a form without the field (the API's) keeps what was chosen
+        if figures not in FIGURES:
+            raise errors.ValidationFailed('Choose Check only or Off for minifigures')
+        saved = json.dumps(dict({k: form[k + '_dir'] for k in ('owned', 'wishlist', 'parts')}, figures=figures, names=names), sort_keys=True)
         _put_setting(db, DIRECTIONS_KEY, saved)
         audit(db, 'sync:' + SOURCE, 'choices', before, dict(directions=saved, send_rule=form['send_rule'], lost=lost))
     return directions(db)
@@ -254,6 +259,8 @@ def what_syncs(db, source=SOURCE):
     if d['lost'] != 'off':
         rule = into if d['lost'] == 'into' else sent if d['lost'] == 'to' else f'{into} in, {sent} out'
         rows.append(dict(what='Lost Parts', direction=SEGMENT_LABELS[d['lost']], linked='Rule: ' + rule))
+    if d['figures'] != 'off':
+        rows.append(dict(what='Minifigures', direction=SEGMENT_LABELS[d['figures']], linked='Compared with your copies of the picked sets'))
     return rows
 
 
@@ -395,10 +402,45 @@ def candidates(db, d, pull, send, lost_send, source=SOURCE, lists=None, fields=N
             add(e['item_id'], e.get('number'), e.get('name'))
     for r in (lost_send or {}).get('rows', ()):
         add(r.get('item_id'), r.get('number'), r.get('name'))
+    for entry in found.values():
+        entry['differs'] = True
+    if source == SOURCE:
+        _add_linked(db, d, pull, send, found)
     facts = _facts(db, list(found))
     for item_id, entry in found.items():
         entry['theme'], entry['year'] = facts.get(item_id, (None, None))
     return sorted(found.values(), key=lambda e: (str(e['number']), e['item_id']))
+
+
+def _add_linked(db, d, pull, send, found):
+    """Frame 21 (#798): the pick step lists every linked set, not only the sets with a difference. A linked set is an owned set that is on both
+    sides (a copy here and a count there) with the same count: it is listed unticked (`differs` False), so a person can still pick it. Read from
+    the plans' own remote counts and from this collection; no call to the site."""
+    plan = pull or send
+    if d['owned'] == 'off' or not plan:
+        return
+    remote = (plan.get('remote') or {}).get('owned') or {}
+    mapping = sync.translate(db, set(remote))
+    here = sync._here(db, (plan.get('link') or {}).get('wish_list') or 'default')['owned']
+    numbers = {item_id: number for number, item_id in mapping.items() if item_id}
+    same = [item_id for item_id in numbers if item_id not in found and here.get(item_id)]
+    names = sync._names(db, same)
+    listed = plan.get('lists') or {}
+    wish = str((plan.get('link') or {}).get('wishlist') or '')
+    list_names = listed.get('names') or {}
+    memberships = {}
+    for key, members in (listed.get('members') or {}).items():
+        if key == wish:
+            continue
+        name = list_names.get(key)
+        if not name:
+            continue
+        for number in members:
+            if item_id := mapping.get(number):
+                memberships.setdefault(item_id, set()).add(name)
+    for item_id in same:
+        number, name = names.get(item_id, (None, None))
+        found[item_id] = dict(item_id=item_id, number=number or numbers[item_id], name=name, lists=sorted(memberships.get(item_id, ())), differs=False)
 
 
 def picked_ids(run):
@@ -448,7 +490,7 @@ def save_pick(db, run_id, ids, keep_names=None, *, http=None, lists=None):
 
 _TAGS = {'add': ('New there', 'info'), 'send_add': ('Only here', 'dash'), 'change': ('Quantity differs', 'warning'), 'remove': ('Removes there', 'danger'),
          'differs': ('Different', 'warning'), 'only_here': ('Only here', 'unknown'), 'conflict': ('Changed in both places', 'warning'),
-         'unmatched': ('Not matched', 'unknown'), 'info': ('Same', 'unknown'), 'gone': ('Gone here', 'dash')}
+         'unmatched': ('Not matched', 'unknown'), 'info': ('Same', 'unknown'), 'gone': ('Gone here', 'dash'), 'gone_there': ('Gone there', 'dash')}
 
 
 def _lot_note(row):
@@ -474,7 +516,7 @@ def rows(db, run, plans):
         return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
                                                 **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name') if r.get(k)},
                                                 here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, blocked=None, calls=0, lookup=0, deletes_lot=False,
-                                                kept=bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here'])))
+                                                kept=bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here']), kept_gone=bool(r.get('kept_gone')), gone_there=bool(r.get('gone_there'))))
     for r in (plans['pull'] or {}).get('rows', ()):
         if (picked is not None and r['item_id'] not in picked) or not _listed(r, in_lists):
             continue
@@ -492,6 +534,17 @@ def rows(db, run, plans):
             row['state'] = 'conflict'
             if r['tickable']:
                 row['options'].append(dict(id='take', label=f"Take {r['remote']} from {site}", note=f"Brick Work becomes {r['remote']}"))
+            elif r.get('removable'):      # #798: fewer there than here: the newest free copy goes, unticked; none left there reads as a removal
+                label = f"Take {r['remote']} from {site}" if r['remote'] else f"Remove {len(r['remove_ids'])} here"
+                row['options'].append(dict(id='take', label=label, note=removal.note(r)))
+            elif r.get('remove_reason'):
+                row['reason'] = r['remove_reason']
+        elif r['state'] == 'only_here' and ((r.get('baseline_remote') or 0) > 0 or r.get('kept_gone')) and (r.get('removable') or r.get('remove_reason')):
+            row['state'] = 'gone_there'      # #798: the site dropped it since the last run and it is unchanged here: Remove here, unticked
+            if r.get('removable'):
+                row['options'].append(dict(id='removehere', label='Remove here', note=removal.note(r)))
+            else:
+                row['reason'] = r['remove_reason']
         else:
             row['state'] = r['state']
     for r in (plans['send'] or {}).get('rows', ()):
@@ -523,10 +576,13 @@ def rows(db, run, plans):
         elif r['state'] == 'remove' and r['tickable']:        # only sending: a set taken off the list here is offered for the list there, unticked
             row['state'] = 'remove'
             row['options'].append(dict(id='remove', label=f'Remove from {site}', note=_lot_note(r)))
+        elif row['state'] == 'gone_there':      # nothing is sent for a set the site dropped: the choice is Remove here, or leave it
+            pass
         elif r['state'] in ('add', 'change') and r['tickable'] and r['action']:
             row['state'] = 'send_add' if r['state'] == 'add' else 'change'
             row['options'].append(dict(id='send', label=(f"Add {r['send']} there" if r['state'] == 'add' else f"Quantity {r['remote']} to {r['send']}"), note=None))
-            row['default'] = row['default'] or 'send'
+            if not (row.get('kept_gone') and r['remote'] == 0):      # #798: a set left as Gone there is offered, never sent again by default
+                row['default'] = row['default'] or 'send'
         elif r['state'] == 'change' and r.get('deletes_lot') and r['tickable']:      # Brick Owl: offered, never chosen for the person
             row['state'] = 'change'
             row['options'].append(dict(id='send', label=f"Quantity {r['remote']} to {r['send']}", note=_lot_note(r)))
@@ -550,7 +606,7 @@ def rows(db, run, plans):
         if row['state'] == 'conflict' or len(row['options']) > 1 or row['state'] == 'gone':
             row['options'].insert(0, dict(id='keep', label=f"Keep {row['here']} here", note='Nothing sent'))
         row['tag'], row['tone'] = _TAGS[row['state']]
-        row['group'] = ('both' if row['state'] == 'conflict' else 'into' if any(o['id'] in ('pull', 'take') for o in row['options'])
+        row['group'] = ('both' if row['state'] == 'conflict' else 'into' if any(o['id'] in ('pull', 'take', 'removehere') for o in row['options'])
                         else 'to' if row['options'] else 'info')
         out.append(row)
     for u in (plans['pull'] or {}).get('unmatched', ()):
@@ -685,6 +741,9 @@ def _extract_form(run, plans, form, chosen):
         picks = {}
     lines = {line['key']: line for line in ((plans['pull'] or {}).get('lists') or {}).get('preview', ())}
     lists = {k.removeprefix('list:'): v for k, v in form.items() if k.startswith('list:') and k.removeprefix('list:') in lines}
+    for key, line in lines.items():                                 # #798: a list row is one tick box; ticked is the row's action, unticked is Skip
+        if f'listseen:{key}' in form and key not in lists:
+            lists[key] = 'keep' if 'keep' in line['choices'] else 'skip'
     part = [k for k in _getlist(form, 'part') if k in {r['key'] for r in part_rows(plans)}]
     lots = {k.removeprefix('lot:'): v for k, v in form.items() if k.startswith('lot:') and v and k.removeprefix('lot:') in part}
     section = lost_out(run)
@@ -721,7 +780,7 @@ def is_field_key(key):
 
 def pull_wanted(form_data):
     """The preview rows the person chose to take into Brick Work."""
-    return [k for k, v in form_data['chosen'].items() if v in ('pull', 'take') and not is_field_key(k)]
+    return [k for k, v in form_data['chosen'].items() if v in ('pull', 'take', 'removehere') and not is_field_key(k)]
 
 
 def kinds_in(ways):
@@ -1022,9 +1081,11 @@ def stage_lost_out(db, run, form_data, *, http=None, per_key=False, should_stop=
 
 def keep_scope(run):
     """What the run's preview covers, for the Keep memory (#686): the kinds whose direction is not Off, and the sets it skips (the ones it could
-    touch that were not picked)."""
+    touch that were not picked). A Rebrickable linked set whose counts now agree has nothing to touch: it is not skipped, so an old Keep on it
+    ends when the counts meet (#798)."""
     d, picked = run['directions'], picked_ids(run)
-    skipped = set() if picked is None else {c['item_id'] for c in run['candidates']} - picked
+    same = {c['item_id'] for c in run['candidates'] if not c.get('differs', True)} if run.get('source', SOURCE) == SOURCE else set()      # Rebrickable's identical linked sets
+    skipped = set() if picked is None else {c['item_id'] for c in run['candidates']} - picked - same
     skipped |= {'@' + wid for wid in run.get('unpicked_lists') or ()}      # a wishlist the run did not cover keeps its Keep entries
     return tuple(kind for kind, direction in (('owned', 'owned'), ('wanted', 'wishlist')) if d[direction] != 'off'), skipped
 
@@ -1219,3 +1280,36 @@ def retry_send(db, run_id, *, http=None, also=()):
         if run.get('job') and all(r['result'] in ('sent', 'unchanged') for r in run['stages']['send']['results']):
             _job_send_done(db, run)
         return run
+
+
+def figures_check(db, run):
+    """Frame 24 (#798): the minifigures check of a run, from what is stored here and never from a call. Rebrickable derives a set's minifigures
+    from the set's latest part list; a copy that holds fewer live figure lines than that list is named. It covers the owned sets the run covers
+    (the sets picked, or those with a difference while none is picked) that have a copy. Nothing is changed on either side. Returns
+    `[dict(item_id, number, name, missing, copies)]`: `missing` is the most figures one copy lacks, `copies` how many copies lack any."""
+    if run.get('source', SOURCE) != SOURCE or (run['directions'].get('figures') or 'check') != 'check' or run['directions']['owned'] == 'off':
+        return []
+    picked = picked_ids(run)
+    ids = sorted(picked if picked is not None else {c['item_id'] for c in run['candidates'] if c.get('differs', True)})
+    names = sync._names(db, ids)
+    out = []
+    for item_id in ids:
+        listed = {}
+        inventory = db.execute('SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL', (item_id,)).fetchone() if sync.has_catalogue(db) else None
+        if inventory:
+            listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=?', (inventory[0],))}
+        else:
+            fetched = db.execute('SELECT id, source FROM main.fetched_inventory WHERE item_id=? AND is_latest=1 ORDER BY fetched_at DESC, id DESC', (item_id,)).fetchone()
+            if fetched:
+                listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM main.fetched_inventory_figure WHERE fetched_inventory_id=?', (fetched[0],))}
+        if not listed:
+            continue
+        lacks = []
+        for copy in db.execute('SELECT id FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY id', (item_id,)).fetchall():
+            have = {r[0]: r[1] for r in db.execute(
+                'SELECT item_id, sum(quantity - missing) FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL GROUP BY item_id', (copy['id'],))}
+            lacks.append(sum(max(0, quantity - have.get(figure, 0)) for figure, quantity in listed.items()))
+        if any(lacks):
+            number, name = names.get(item_id, (None, None))
+            out.append(dict(item_id=item_id, number=number, name=name, missing=max(lacks), copies=sum(1 for n in lacks if n), held=len(lacks)))
+    return out

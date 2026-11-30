@@ -248,7 +248,7 @@ def test_choose_step_needs_a_connection(client, remote):
 def test_choose_step_shows_the_choices_in_the_frames_order_and_saves_them(client, remote, pair):
     csrf = connected(client, pair)
     page = soup(client.get('/workbench/sync/rebrickable/choose'))
-    assert [h.get_text(strip=True) for h in page.select('.sr-card h2')] == ['Owned sets', 'Wishlist', 'Loose stock', 'Lost Parts', 'When both sides differ']
+    assert [h.get_text(strip=True) for h in page.select('.sr-card h2')] == ['Owned sets', 'Wishlist', 'Loose stock', 'Lost Parts', 'Minifigures', 'When both sides differ']
     assert [s.get_text(strip=True) for s in page.select('[data-rb-owned] .sr-seg span')] == ['Into Brick Work', 'Both ways', 'To Rebrickable', 'Off']
     assert [s.get_text(strip=True) for s in page.select('[data-rb-parts] .sr-seg span')] == ['Into Brick Work', 'Off']
     assert [i['value'] for i in page.select('input[name=owned]')] == ['1', '2', '9'] and not page.select('input[name=owned][checked]')
@@ -259,14 +259,14 @@ def test_choose_step_shows_the_choices_in_the_frames_order_and_saves_them(client
     assert [o['value'] for o in page.select('select[name=send_rule] option')] == ['add_only', 'per_part', 'per_set', 'everything']
     assert 'Ask me each time' in page.select('.sr-card')[-1].get_text()
     assert page.select_one('.sr-foot a.sr-link')['href'].endswith('/workbench/sync/rebrickable/connect')
-    assert [b.get_text(strip=True) for b in page.select('.sr-foot button')] == ['Save', 'Next: pick sets']
+    assert [b.get_text(strip=True) for b in page.select('.sr-foot button')] == ['Next: pick sets']
     response = choose(client, csrf, start='0', owned=['1'], wishlist='9', send_to='1', parts_dir='into', part_list=['31'], lost_dir='both',
                       lost_rule='everything', send_rule='per_set', owned_dir='into', wishlist_dir='to')
     assert response.location.endswith('/workbench/sync/rebrickable')
     with db_of(pair) as db:
         link = sync.status(db, 'rebrickable')['link']
         assert (link['owned'], link['wishlist'], link['send_to'], link['part_lists'], link['lost_parts']) == ([1], 9, 1, [31], True)
-        assert sync_run.directions(db) == dict(owned='into', wishlist='to', parts='into', lost='both')
+        assert sync_run.directions(db) == dict(owned='into', wishlist='to', parts='into', lost='both', figures='check')
         assert admin.settings(db)['rebrickable_lost_parts_rule'] == 'everything'
         assert lost_parts_send.enabled(db) and lost_parts_send.send_rule(db) == 'per_set'
     again = soup(client.get('/workbench/sync/rebrickable/choose'))
@@ -353,20 +353,31 @@ def test_pick_step_lists_the_sets_a_run_could_touch_in_the_five_modes(client, re
     assert page.select_one('.sr-steps li[aria-current=step]').get_text(strip=True) == '3 Pick sets'
     assert [a.get_text(strip=True) for a in page.select('.sr-seg a')] == ['All linked', 'By list', 'By theme', 'By year', 'One by one']
     assert page.select_one('.sr-seg a[aria-current]').get_text(strip=True) == 'All linked' and not page.select('.sr-chip')
-    assert [(i['value'], i.has_attr('checked')) for i in page.select('input[name=item]')] == [(v, True) for v in ('1', '2', '3', '4', '5')]
-    assert page.select_one('[data-sr-count]').get_text(' ', strip=True) == '5 of 5 sets picked'
+    assert [(i['value'], i.has_attr('checked')) for i in page.select('input[name=item]')] == [(v, v != '6') for v in ('1', '2', '3', '4', '5', '6')]      # frame 21 (#798): every linked set is listed, the one that agrees unticked
+    assert page.select_one('[data-sr-count]').get_text(' ', strip=True) == '5 of 6 sets picked'
     first = page.select_one('.sr-pickrow')
     assert first.select_one('b').get_text() == 'Syn Castle Keep' and first.select_one('.sr-pickid span').get_text() == '1000-1 · Castle · 1990'
     by_list = soup(client.get(url + '?by=list'))
-    assert [(c['data-sr-chip'], c.select_one('.mono').get_text()) for c in by_list.select('.sr-chip')] == [('List 1', '2'), ('List 2', '1'), ('List 9', '1')]
+    assert [(c['data-sr-chip'], c.select_one('.mono').get_text()) for c in by_list.select('.sr-chip')] == [('List 1', '2'), ('List 2', '2'), ('List 9', '1')]
     assert 'Rebrickable: List 1' in by_list.select_one('.sr-pickrow').get_text()
     assert by_list.select_one('input[name=keep_list_names][type=checkbox]').has_attr('checked') and by_list.find('h2', string='Keep the list names')
-    assert [(c['data-sr-chip'], c.select_one('.mono').get_text()) for c in soup(client.get(url + '?by=theme')).select('.sr-chip')] == [('Castle', '4'), ('Gear', '1')]
-    assert [c['data-sr-chip'] for c in soup(client.get(url + '?by=year')).select('.sr-chip')] == ['2026', '1993', '1992', '1991', '1990']
+    assert [(c['data-sr-chip'], c.select_one('.mono').get_text()) for c in soup(client.get(url + '?by=theme')).select('.sr-chip')] == [('Castle', '4'), ('Gear', '1'), ('Rattles', '1')]
+    assert [c['data-sr-chip'] for c in soup(client.get(url + '?by=year')).select('.sr-chip')] == ['2026', '1993', '1992', '1991', '1990', '1987']
     one = soup(client.get(url + '?by=one'))
     assert not one.select('input[name=item][checked]') and not one.select('.sr-chip')
     assert client.get(url + '?by=sideways').status_code == 404
     assert client.get('/workbench/sync/rebrickable/run/' + 'f' * 32 + '/pick').location.endswith('/workbench/sync/rebrickable')
+
+
+def test_an_identical_set_carries_its_rebrickable_list(client, remote, pair):
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        Coll(db).add_copy('1000-4')
+    run_id = start(client, csrf)
+    with db_of(pair) as db:
+        run, _ = sync_run.load(db, run_id)
+        candidate = next(c for c in run['candidates'] if c['number'] == '2070-1')
+        assert not candidate['differs'] and candidate['lists'] == ['List 2']
 
 
 def test_picking_sets_narrows_the_preview_and_the_run(client, remote, pair):
@@ -489,6 +500,8 @@ def test_lost_parts_come_in_on_the_picked_sets_and_a_copy_is_chosen_where_there_
     page = preview_of(client, run_id)
     card = page.select_one('[data-rb-lost-in]')
     assert card.h2.get_text(' ', strip=True) == 'Lost Parts 1' and '1 added' in card.select_one('.sy-lost-summary').get_text()
+    assert '1000-1 · 1 added · 0 replaced · 0 cleared there · 0 not matched' in card.select_one('.sy-lost-row .sy-id .mono').get_text()
+    assert not card.select_one('details.sy-lost-more').has_attr('open')
     assert card.select_one('input[name=lost]')['value'] == '1000-1' and 'Mark 1 part' in card.get_text()
     assert not card.select('select[data-sy-pick]')                       # the second set is not picked: its copies are not asked about
     apply_run(client, csrf, run_id, page)
@@ -498,7 +511,37 @@ def test_lost_parts_come_in_on_the_picked_sets_and_a_copy_is_chosen_where_there_
     page = preview_of(client, run_id)
     pick = page.select_one('[data-rb-lost-in] select[data-sy-pick]')
     assert pick['name'] == 'copy:2070-1' and page.select_one('[data-rb-lost-in] .sy-lost-row .sy-state').get_text(' ', strip=True).startswith('Choose a copy')
+    assert '2070-1 · 1 part · 1 piece · 2 copies here' in page.select_one('[data-rb-lost-in] .sy-lost-row .sy-id .mono').get_text()
+    assert [o.get_text() for o in pick.select('option')] == ['Choose a copy', 'Copy 1', 'Copy 2']
+    mirror = page.select_one('[data-rb-lost-in] input[data-sy-pickmirror]')
+    assert mirror and not mirror.has_attr('disabled') and not mirror.has_attr('name')   # a normal tick, but only the select is posted
+    assert not page.select_one('[data-rb-lost-in] .sy-lost-row details.sy-lost-more summary')
     assert 'Run' in [b.get_text(strip=True) for b in page.select('.sr-foot button')]
+
+
+def test_the_copy_chooser_preselects_a_copy_only_when_exactly_one_fits(client, remote, pair):
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        first, second = copy_of(db, '1000-1'), copy_of(db, '1000-1')
+    remote.lost = [raw('1000-1', '3001', 4, 1, number=1)]
+    remote.lists[1]['1000-1'] = 2
+
+    def chooser():
+        page = preview_of(client, start(client, csrf, lost_dir='into'))
+        select = page.select_one('[data-rb-lost-in] select[data-sy-pick]')
+        return {o['value']: o.has_attr('selected') for o in select.select('option')}
+
+    assert chooser() == {'': False, first: False, second: False}       # both copies hold the line: the user chooses
+    with db_of(pair) as db:
+        db.execute("DELETE FROM copy_part WHERE copy_id=? AND item_id=(SELECT id FROM item WHERE born_key='3001' AND born_provider='rebrickable') "
+                   "AND copy_figure_id IS NULL", (second,))
+        db.commit()
+    assert chooser() == {'': False, first: True, second: False}        # only the first copy has a line for the part: it is preselected
+    with db_of(pair) as db:
+        db.execute("DELETE FROM copy_part WHERE copy_id=? AND item_id=(SELECT id FROM item WHERE born_key='3001' AND born_provider='rebrickable') "
+                   "AND copy_figure_id IS NULL", (first,))
+        db.commit()
+    assert chooser() == {'': False, first: False, second: False}       # neither fits: "Choose a copy" stays
 
 
 def test_lost_parts_go_out_with_the_rule_and_a_row_over_one_copys_line_is_not_sent(client, remote, pair):
@@ -643,7 +686,8 @@ def test_list_names_are_offered_first_and_a_renamed_list_follows_its_choice(clie
     assert card.h2.get_text() == 'Rebrickable lists' and card.select_one('b').get_text() == 'List 1'
     line = card.select_one('.sr-listline')
     assert 'Renamed at Rebrickable to “Home collection”; the source detail of 2 sets changes' in line.get_text()
-    assert [o['value'] for o in line.select('option')] == ['rename', 'keep'] and line.select_one('option[selected]')['value'] == 'rename'
+    box = line.select_one('input[data-sy-listtick]')
+    assert box['value'] == 'rename' and box.has_attr('checked') and line.select_one('.sr-listdo').get_text() == 'Rename it'
     run_id = page.select_one('form.sr-preview')['action'].split('/run/')[1].split('/')[0]
     apply_run(client, csrf, run_id, page, **{'list:1': 'keep'})
     with db_of(pair) as db:
@@ -900,7 +944,7 @@ def test_saving_step_2_after_a_failed_read_of_the_lists_keeps_the_links(client, 
     with db_of(pair) as db:
         kept = sync.status(db, 'rebrickable')['link']
         assert (kept['owned'], kept['wishlist'], kept['send_to'], kept['part_lists']) == ([1, 2], 9, 1, [31])
-        assert sync_run.directions(db) == dict(owned='into', wishlist='off', parts='into', lost='off')
+        assert sync_run.directions(db) == dict(owned='into', wishlist='off', parts='into', lost='off', figures='check')
         assert sync_run._saved_names(db) == names and admin.settings(db)['rebrickable_lost_parts_rule'] == 'everything'
     data.update(set_lists_read='1', part_lists_read='1')                                 # a form that did read them and ticked none clears them
     client.post('/workbench/sync/rebrickable/choose', data=data)
@@ -1011,8 +1055,32 @@ def test_the_preview_shows_part_rows_that_could_not_be_matched_and_a_renamed_lis
     apply_run(client, csrf, start(client, csrf))                                  # records the list names
     remote.names = {1: 'Home collection'}
     page = preview_of(client, start(client, csrf, owned_dir='off', wishlist_dir='off', lost_dir='into'))
-    select = page.select_one('[data-rb-lists] select[data-sy-listpick]')
-    assert select['name'] == 'list:1' and page.select_one('[data-sy-total]')['data-sy-of'] == '1'      # the rename is one of the choices to make
+    box = page.select_one('[data-rb-lists] input[data-sy-listtick]')
+    assert box['name'] == 'list:1' and box['value'] == 'rename' and box.has_attr('checked')
+    assert page.select_one('[data-sy-total]')['data-sy-of'] == '1'      # the rename is one of the choices to make
+
+
+def test_a_list_row_is_one_tick_box_that_maps_to_the_existing_values(client, remote, pair):
+    csrf = connected(client, pair)
+    apply_run(client, csrf, start(client, csrf))                                  # records the list names
+    remote.names = {1: 'Home collection'}
+
+    def line():
+        page = preview_of(client, start(client, csrf, owned_dir='off', wishlist_dir='off', lost_dir='into'))
+        row = page.select_one('[data-rb-lists] .sr-listline')
+        return page, row, row.select_one('input[data-sy-listtick]')
+
+    page, row, box = line()
+    assert row.select_one('.sr-listdo').get_text() == 'Rename it' and box.has_attr('checked')
+    assert row.select_one('input[name="listseen:1"]') is not None
+    assert run_data(page)['list:1'] == ['rename']                                 # ticked: the row's one action
+    run_id = start(client, csrf, owned_dir='off', wishlist_dir='off', lost_dir='into')
+    sent = {k: v for k, v in run_data(preview_of(client, run_id)).items() if k != 'list:1'}       # unticked: the browser posts nothing for the box
+    _post_run(client, csrf, run_id, sent)
+    with db_of(pair) as db:
+        from brickwork.store4 import origins
+        names = origins.lists_of(db, 'rebrickable')['1'][0]
+    assert names == 'List 1', names                                    # Skip: the old name stays, nothing is renamed
 
 
 def test_the_page_prefers_the_names_a_pull_recorded(client, remote, pair):
@@ -1365,6 +1433,42 @@ def test_a_keep_is_remembered_when_the_run_pulls_nothing(client, remote, pair):
     assert card.h2.get_text(' ', strip=True) == 'Changed in both places 1'
 
 
+def test_a_stale_keep_on_an_identical_set_is_dropped(client, remote, pair):      # review round 1, item 2 (#798)
+    # #798: keep a conflict, let the counts meet while that set is skipped, then lose a copy here: a plain Add, not a revived conflict
+    csrf, _ = _take_world(client, remote, pair, here=1, there=2, base_there=1, base_here=2)
+    item = db_item(pair, '1000-1')
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
+    page = preview_of(client, run_id)
+    assert page.select_one('[data-rb-conflicts] input[checked]')['value'] == 'keep'
+    assert apply_run(client, csrf, run_id, page).location.endswith('/result')
+    with db_of(pair) as db:
+        assert sync._setting(db, 'rebrickable', 'baseline')['kept']['owned'][str(item)] == [2, 1]
+        added = Coll(db).add_copy('1000-1')
+
+    remote.lists[1]['1000-2'] = 1                                  # another set comes in so the pull refreshes the baseline
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        assert not any(r['item_id'] == item for r in sync_run.rows(db, run, plans))
+        assert next(c for c in run['candidates'] if c['item_id'] == item)['differs'] is False
+        sync_run.save_pick(db, run_id, [c['item_id'] for c in run['candidates'] if c['differs']])
+    assert apply_run(client, csrf, run_id).location.endswith('/result')
+    with db_of(pair) as db:
+        baseline = sync._setting(db, 'rebrickable', 'baseline')
+        assert baseline['remote']['owned'][str(item)] == baseline['here']['owned'][str(item)] == 2
+
+    with db_of(pair) as db:
+        db.execute("UPDATE copy SET archived_at='2026-11-20T10:00:00.000Z' WHERE id=?", (added,))
+        db.commit()
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        row = next(r for r in sync_run.rows(db, run, plans) if r['item_id'] == item)
+    assert row['state'] == 'add'
+    assert row['default'] == 'pull'
+    assert [o['label'] for o in row['options']] == ['Add 1 here']
+
+
 def db_item(pair, number):
     with db_of(pair) as db:
         return db.execute("SELECT id FROM item WHERE born_key=?", (number,)).fetchone()[0]
@@ -1507,3 +1611,226 @@ def test_kept_rows_covers_only_what_the_run_covers():
     assert sync.kept_rows([], [], existing={'owned': {'1': [5, 1]}}, covered=('owned', 'wanted'), skipped=set()) == {}
     # resolved by this run: the entry ends
     assert sync.kept_rows(rows[:1], [], resolved=['owned:1'], existing={'owned': {'1': [5, 1]}}) == {}
+
+
+def test_pick_by_theme_renders_the_chips_pressed_and_the_count_without_script(client, remote, pair):      # frame 21 (#798)
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        Coll(db).add_copy('1000-4')
+    run_id = start(client, csrf)
+    page = soup(client.get(f'/workbench/sync/rebrickable/run/{run_id}/pick?by=theme'))
+    assert {c['data-sr-chip']: c['aria-pressed'] for c in page.select('.sr-chip')} == {'Castle': 'true', 'Gear': 'true', 'Rattles': 'false'}
+    assert page.select_one('[data-sr-count]').get_text(' ', strip=True) == '5 of 6 sets picked'
+    unticked = [i for i in page.select('input[name=item]') if not i.has_attr('checked')]
+    assert len(unticked) == 1      # the linked set that agrees is listed, not ticked
+
+
+def test_the_minifigures_direction_is_saved_and_defaults_to_check_only(client, remote, pair):      # frame 20 (#798)
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        assert sync_run.directions(db)['figures'] == 'check'
+    choose(client, csrf, start='0', owned=['1'], wishlist='9', send_to='1', owned_dir='into', wishlist_dir='off', parts_dir='off', lost_dir='off', figures_dir='off')
+    with db_of(pair) as db:
+        assert sync_run.directions(db)['figures'] == 'off'
+        assert not any(r['what'] == 'Minifigures' for r in sync_run.what_syncs(db))
+
+
+def test_the_minifigures_check_names_a_copy_that_holds_fewer_figures_than_the_set_lists(monkeypatch):      # frame 24 (#798)
+    import sqlite3
+    db = sqlite3.connect(':memory:')
+    db.row_factory = sqlite3.Row
+    db.execute("ATTACH ':memory:' AS catalogue")
+    db.executescript("""CREATE TABLE catalogue.inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, retired_at TEXT);
+        CREATE TABLE catalogue.inventory_figure(inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
+        CREATE TABLE main.copy(id INTEGER PRIMARY KEY, item_id INTEGER, archived_at TEXT);
+        CREATE TABLE main.copy_figure(copy_id INTEGER, item_id INTEGER, quantity INTEGER, retired_at TEXT, missing INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO catalogue.inventory VALUES(1, 10, 1, NULL);
+        INSERT INTO catalogue.inventory_figure VALUES(1, 90, 2);
+        INSERT INTO main.copy VALUES(1, 10, NULL);
+        INSERT INTO main.copy VALUES(2, 10, NULL);
+        INSERT INTO main.copy_figure(copy_id, item_id, quantity, retired_at) VALUES(2, 90, 2, NULL);""")
+    monkeypatch.setattr(sync_run.sync, 'has_catalogue', lambda db: True)
+    monkeypatch.setattr(sync_run.sync, '_names', lambda db, ids: {10: ('1000-1', 'Syn Castle Keep')})
+    run = dict(directions=dict(owned='into', figures='check'), candidates=[dict(item_id=10, differs=True)], picked=None)
+    found = sync_run.figures_check(db, run)
+    assert [(f['item_id'], f['missing'], f['copies'], f['held']) for f in found] == [(10, 2, 1, 2)]      # one of two copies lacks both figures
+    run['directions']['figures'] = 'off'
+    assert sync_run.figures_check(db, run) == []
+
+    db.execute('UPDATE main.copy_figure SET missing=2 WHERE copy_id=2')      # review round 1, item 1: figures marked missing are not held
+    run['directions']['figures'] = 'check'
+    assert [(f['item_id'], f['missing'], f['copies']) for f in sync_run.figures_check(db, run)] == [(10, 2, 2)]
+
+
+def test_the_minifigures_check_falls_back_to_the_fetched_part_list(monkeypatch):      # review fix 2 (#798)
+    import sqlite3
+    db = sqlite3.connect(':memory:')
+    db.row_factory = sqlite3.Row
+    db.execute("ATTACH ':memory:' AS catalogue")
+    db.executescript("""CREATE TABLE catalogue.inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, retired_at TEXT);
+        CREATE TABLE catalogue.inventory_figure(inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
+        CREATE TABLE main.copy(id INTEGER PRIMARY KEY, item_id INTEGER, archived_at TEXT);
+        CREATE TABLE main.copy_figure(copy_id INTEGER, item_id INTEGER, quantity INTEGER, retired_at TEXT, missing INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE main.fetched_inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, fetched_at TEXT, source TEXT);
+        CREATE TABLE main.fetched_inventory_figure(fetched_inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
+        INSERT INTO main.fetched_inventory VALUES(1, 11, 1, '2026-11-20T10:00:00.000Z', 'rebrickable');
+        INSERT INTO main.fetched_inventory_figure VALUES(1, 90, 2);
+        INSERT INTO main.copy VALUES(1, 11, NULL);
+        INSERT INTO catalogue.inventory VALUES(2, 12, 1, NULL);
+        INSERT INTO main.fetched_inventory VALUES(2, 12, 1, '2026-11-20T10:00:00.000Z', 'rebrickable');
+        INSERT INTO main.fetched_inventory_figure VALUES(2, 90, 2);
+        INSERT INTO main.copy VALUES(2, 12, NULL);""")
+    monkeypatch.setattr(sync_run.sync, 'has_catalogue', lambda db: True)
+    monkeypatch.setattr(sync_run.sync, '_names', lambda db, ids: {11: ('1000-1', 'Syn Castle Keep'), 12: ('1000-2', 'Syn Castle Wall')})
+    run = dict(directions=dict(owned='into', figures='check'), candidates=[dict(item_id=11, differs=True)], picked=None)
+    found = sync_run.figures_check(db, run)
+    assert [(f['item_id'], f['missing'], f['copies']) for f in found] == [(11, 2, 1)]      # no live catalogue list: the fetched one says what the set holds
+    run['candidates'] = [dict(item_id=12, differs=True)]
+    assert sync_run.figures_check(db, run) == []                                          # a catalogue list with no figure lines has no figures, not the fetched ones
+
+
+def _take_world(client, remote, pair, number='1000-1', here=2, there=1, base_there=2, base_here=1, mark_newest=False):
+    """Copies of one set here, the site's count there, and a baseline that makes the difference a change in both places (or a gone set)."""
+    csrf = connected(client, pair)
+    remote.lists = {1: {number: there} if there else {}, 2: {}, 9: {}}
+    with db_of(pair) as db:
+        coll = Coll(db)
+        ids = [coll.add_copy(number) for _ in range(here)]
+        item = db.execute('SELECT item_id FROM copy WHERE id=?', (ids[0],)).fetchone()[0]
+        if mark_newest:
+            db.execute("UPDATE copy_part SET missing=1 WHERE copy_id=? AND retired_at IS NULL AND id=(SELECT min(id) FROM copy_part WHERE copy_id=? AND retired_at IS NULL)", (ids[-1], ids[-1]))
+        sync._put(db, 'rebrickable', 'baseline', dict(at='2026-11-18T10:00:00+00:00', remote=dict(owned={str(item): base_there}, wanted={}),
+                                                       here=dict(owned={str(item): base_here}, wanted={})))
+        db.commit()
+    return csrf, ids
+
+
+def _row(page, number):
+    return rows_of(page)[number]
+
+
+def test_take_n_from_rebrickable_is_offered_unticked_and_names_the_newest_free_copy(client, remote, pair):      # frame 22 (#798)
+    csrf, ids = _take_world(client, remote, pair)
+    run_id = start(client, csrf)
+    page = preview_of(client, run_id)
+    row = _row(page, '1000-1')
+    assert row['data-state'] == 'conflict'
+    take = row.select_one('input[value=take]')
+    assert take is not None and not take.has_attr('checked')      # unticked until chosen
+    assert 'removes the copy added' in row.get_text() and 'Take 1 from Rebrickable' in row.get_text()
+    with db_of(pair) as db:
+        removed = sync.removal.plan_row(db, db.execute('SELECT item_id FROM copy WHERE id=?', (ids[0],)).fetchone()[0], 1)
+    assert removed['remove_ids'] == [ids[-1]]      # the newest copy goes
+
+
+def test_a_conflict_with_none_left_there_reads_remove_n_here(client, remote, pair):      # review round 1, item 10 (#798)
+    csrf, ids = _take_world(client, remote, pair, here=2, there=0, base_there=1, base_here=1)
+    row = _row(preview_of(client, start(client, csrf)), '1000-1')
+    assert row['data-state'] == 'conflict'
+    assert 'Remove 2 here' in row.get_text() and 'Take 0' not in row.get_text()
+
+def test_a_copy_with_something_on_it_is_skipped_and_the_next_newest_goes(client, remote, pair):      # frame 22 (#798)
+    _csrf, ids = _take_world(client, remote, pair, mark_newest=True)
+    with db_of(pair) as db:
+        item = db.execute('SELECT item_id FROM copy WHERE id=?', (ids[0],)).fetchone()[0]
+        assert db.execute('SELECT count(*) FROM copy_part WHERE copy_id=? AND missing>0', (ids[-1],)).fetchone()[0] == 1
+        assert sync.removal.plan_row(db, item, 1)['remove_ids'] == [ids[0]]
+
+
+def test_when_every_copy_is_in_use_the_row_cannot_be_ticked_and_says_how_many(client, remote, pair):      # frame 22 (#798)
+    csrf, ids = _take_world(client, remote, pair)
+    with db_of(pair) as db:
+        for copy_id in ids:
+            db.execute("UPDATE copy_part SET missing=1 WHERE copy_id=? AND retired_at IS NULL AND id=(SELECT min(id) FROM copy_part WHERE copy_id=? AND retired_at IS NULL)", (copy_id, copy_id))
+        db.commit()
+    page = preview_of(client, start(client, csrf))
+    row = _row(page, '1000-1')
+    assert not row.select('input[value=take]') and 'All 2 copies are in use here; remove one by hand' in row.get_text()
+
+
+def test_running_take_archives_the_copy_and_undo_restores_it_and_the_baseline(client, remote, pair):      # frame 22 (#798)
+    csrf, ids = _take_world(client, remote, pair)
+    run_id = start(client, csrf)
+    page = preview_of(client, run_id)
+    with db_of(pair) as db:
+        baseline = sync._setting(db, 'rebrickable', 'baseline')
+    apply_run(client, csrf, run_id, page, **{'choice:owned:' + str(page.select_one('[data-name^="1000-1"] input[value=take]')['name'].split(':')[-1]): 'take'})
+    with db_of(pair) as db:
+        archived = [r['id'] for r in db.execute("SELECT id FROM copy WHERE id IN (?, ?) AND archived_at IS NOT NULL", ids)]
+        event = db.execute("SELECT id FROM event WHERE entity_kind='sync:' || ? OR entity_id LIKE 'sync:%' ORDER BY id DESC LIMIT 1", (run_id,)).fetchone()
+    assert archived == [ids[-1]]
+    with db_of(pair) as db:
+        pulled = [dict(r) for r in db.execute("SELECT id, new_value FROM event WHERE field='receipt' ORDER BY id DESC")]
+        receipt_event = next(e['id'] for e in pulled if '"removed": [{' in e['new_value'])
+        sync.undo(db, receipt_event)
+        assert db.execute('SELECT archived_at FROM copy WHERE id=?', (ids[-1],)).fetchone()[0] is None
+        assert sync._setting(db, 'rebrickable', 'baseline') == baseline
+
+
+def test_undo_of_a_take_is_refused_after_the_copy_changed(client, remote, pair):      # frame 22 (#798)
+    csrf, ids = _take_world(client, remote, pair)
+    run_id = start(client, csrf)
+    page = preview_of(client, run_id)
+    apply_run(client, csrf, run_id, page, **{'choice:owned:' + page.select_one('[data-name^="1000-1"] input[value=take]')['name'].split(':')[-1]: 'take'})
+    with db_of(pair) as db:
+        db.execute("UPDATE copy SET note='changed since', updated_at='2026-12-01T00:00:00.000Z' WHERE id=?", (ids[-1],))
+        db.commit()
+        receipt_event = next(r['id'] for r in db.execute("SELECT id, new_value FROM event WHERE field='receipt' ORDER BY id DESC") if '"removed": [{' in r['new_value'])
+        with pytest.raises(ValueError):
+            sync.undo(db, receipt_event)
+        assert db.execute('SELECT archived_at FROM copy WHERE id=?', (ids[-1],)).fetchone()[0] is not None
+
+
+def test_a_set_that_is_gone_there_offers_remove_here_unticked_and_sends_nothing(client, remote, pair):      # frame 22 (#798)
+    csrf, ids = _take_world(client, remote, pair, number='1000-2', here=1, there=0, base_there=1, base_here=1)
+    run_id = start(client, csrf)
+    page = preview_of(client, run_id)
+    row = _row(page, '1000-2')
+    assert 'Gone there' in row.get_text()
+    remove = row.select_one('input[value=removehere]')
+    assert remove is not None and not remove.has_attr('checked') and not row.select('input[value=send]')
+    key = remove['name'].split(':', 1)[1]
+    apply_run(client, csrf, run_id, page, **{'choice:' + key: 'removehere'})
+    with db_of(pair) as db:
+        assert db.execute('SELECT archived_at FROM copy WHERE id=?', (ids[0],)).fetchone()[0] is not None
+    assert not any('1000-2' in sets for sets in remote.lists.values())      # nothing was sent for it
+
+
+def test_names_only_preview_wraps_list_ticks_in_tickbox_and_omits_total(client, remote, pair):      # frame 47 (#798)
+    remote.lists = {1: {'1000-1': 1}, 2: {}, 9: {}}
+    csrf = connected(client, pair)
+    apply_run(client, csrf, start(client, csrf, owned_dir='into', wishlist_dir='off', lost_dir='off', parts_dir='off'))
+    remote.names = {1: 'Home collection'}
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off', lost_dir='off', parts_dir='off')
+    # Like frame 47, pick only a set whose counts already agree; list names still follow their lists.
+    response = client.post(f'/workbench/sync/rebrickable/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ['1']})
+    assert response.location.endswith('/preview')
+    page = preview_of(client, run_id)
+    tick = page.select_one('[data-rb-lists] .sr-listline span.sr-tickbox input[data-sy-listtick]')
+    assert tick is not None and tick['name'] == 'list:1' and tick.has_attr('checked')
+    assert page.select_one('[data-rb-changes], .sy-total, [data-sy-total]') is None
+    assert page.select_one('button[data-sy-submit]').get_text(strip=True) == 'Next: run'
+
+
+def test_the_result_counts_legacy_lost_parts_without_lost_sets(client, remote, pair):      # review fix 3 (#798)
+    csrf = connected(client, pair)
+    run_id = start(client, csrf)
+    apply_run(client, csrf, run_id)                                         # an applied run, so its result page renders
+    with db_of(pair) as db:                                                 # a receipt written before #798: the three Lost Parts counts, no lost_sets
+        run = sync_run.load(db, run_id)[0]
+        run['stages']['pull'] = dict(status='done', counts=dict(lost_added=1, lost_replaced=1, lost_cleared=0))
+        sync._store_plan(db, run)
+    page = soup(client.get(f'/workbench/sync/rebrickable/run/{run_id}/result'))
+    assert 'Here in Brick Work 2 changed' in [h.get_text(' ', strip=True) for h in page.select('.sr-card h2')]
+
+
+def test_the_result_counts_a_removal_only_receipt(client, remote, pair):      # review fix 3 (#798)
+    csrf = connected(client, pair)
+    run_id = start(client, csrf)
+    apply_run(client, csrf, run_id)
+    with db_of(pair) as db:                                                 # only a removed count, like the receipt of a Take
+        run = sync_run.load(db, run_id)[0]
+        run['stages']['pull'] = dict(status='done', counts=dict(removed=1))
+        sync._store_plan(db, run)
+    page = soup(client.get(f'/workbench/sync/rebrickable/run/{run_id}/result'))
+    assert 'Here in Brick Work 1 changed' in [h.get_text(' ', strip=True) for h in page.select('.sr-card h2')]

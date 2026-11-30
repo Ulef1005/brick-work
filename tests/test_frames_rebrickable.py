@@ -86,7 +86,14 @@ def test_key_numbers(world):
 
     p22 = rendered['22-rebrickable-preview'].lower()
     assert '7213-1' in p22
+    assert '7213-1 · 3 parts · 5 pieces · 2 copies here' in p22
+    assert re.search(r'7938-1 · \d+ added · \d+ replaced · \d+ cleared there · \d+ not matched', p22)
+    assert 'lot · bulk bin' in p22
     assert 'changed in both places' in p22
+    # #798, frame 22: the head carries the previous run as "<d Mon>, <HH:MM>", and the lede carries its day.
+    assert '7 sets compared · checked 12 oct · 08:00 · last run 11 oct, 08:00' in p22
+    assert 'since the last run on 11 oct' in p22
+    assert '<summary>parts</summary>' not in p22
     budget = re.search(r'budget today (\d+) / 1,000', ' '.join(re.sub(r'<[^>]+>', ' ', p22).split()))
     assert budget and 140 <= int(budget[1]) <= 144, budget      # 140 staged; the page 20 render before it spends two reads
 
@@ -96,6 +103,25 @@ def test_key_numbers(world):
     p24 = rendered['24-rebrickable-result'].lower()
     assert '1 sent, 1 failed' in p24
     assert '10254-1' in p24
+
+    p47 = rendered['47-rebrickable-preview-sources']
+    assert '<span class="sr-tickbox">' in p47
+    assert 'data-sy-total' not in p47
+    assert 'Next: run' in p47
+
+
+def test_frame_22_puts_the_copy_picker_beside_the_lost_row_text(world):
+    """#798, frame 22: the CHOOSE A COPY tag sits between the row text and the copy column, the mirror is a normal tick, and no Parts line shows."""
+    from bs4 import BeautifulSoup
+    page = BeautifulSoup(pages(world)['22-rebrickable-preview'], 'html.parser')
+    select = page.select_one('[data-rb-lost-in] select[data-sy-pick]')
+    row = select.find_parent(class_='sy-lost-row')
+    assert row.select_one('.sy-state').get_text(' ', strip=True) == 'Choose a copy'
+    assert 'sy-pickcol' in select.find_parent(class_='sy-do')['class']
+    assert select.find_parent(class_='sy-do').parent is row
+    mirror = row.select_one('input[data-sy-pickmirror]')
+    assert mirror and mirror.has_attr('checked') and not mirror.has_attr('disabled') and not mirror.has_attr('name')
+    assert not page.select('[data-rb-lost-in] details.sy-lost-more summary')
 
 
 def test_the_seams_put_everything_back():

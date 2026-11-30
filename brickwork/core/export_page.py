@@ -218,7 +218,7 @@ def _insurance(db, price):
     """
     from . import csv_safe, valuation
     data = valuation.report(db)
-    text = valuation.report_csv(db, data)
+    text = valuation.report_csv(db, data, with_paid=price)
     table = list(csv.reader(io.StringIO(text.lstrip('\ufeff'))))
     columns = table[0] if table else list(valuation.COLUMNS)
     drop = {i for i, name in enumerate(columns) if name in PRICE_COLUMNS} if not price else set()

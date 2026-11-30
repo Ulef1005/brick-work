@@ -731,7 +731,7 @@ def test_insurance_preview_without_price_drops_paid_cells(client, coll, monkeypa
     coll.add_copy()
     orig_csv = valuation.report_csv
 
-    def fake_csv(db, data=None):
+    def fake_csv(db, data=None, with_paid=True):
         rows = csv_rows(orig_csv(db, data))
         rows[1][rows[0].index('Price paid')] = '432.10'
         rows[1][rows[0].index('Price paid currency')] = 'ZZZ'
@@ -954,3 +954,29 @@ def test_missing_loose_stock_tick_follows_the_repair_setting(client, coll):
     coll.db.commit()
     on = client.get('/workbench/sync/export/missing').get_data(as_text=True)
     assert 'checked disabled data-export-loose-stock' in on
+
+
+def test_insurance_without_price_keeps_paid_amounts_out_of_the_remarks():
+    row = dict(paid_reason='no_rate', paid_original=dict(currency='USD', amount='100'), paid=None,
+               worth_reason=None, worth=dict(converted=False), worth_stale=False, worth_discount_pct=0)
+    assert 'USD 100' in valuation._remarks(row)
+    assert valuation._remarks(row, with_paid=False) == ''
+    converted = dict(row, paid_reason=None, paid=dict(converted=True, original=dict(currency='USD', amount='25.00'),
+                                                       rate='0.8000', rate_as_of='2026-10-20'))
+    assert 'Paid USD 25.00' in valuation._remarks(converted) and 'Paid' not in valuation._remarks(converted, with_paid=False)
+
+
+def test_orders_runner_with_no_copies_cannot_preview_while_orders_exist(client, coll, world, order):
+    text = client.get('/workbench/sync/export/orders', query_string={'pick': 'runner'}).get_data(as_text=True)
+    button = re.search(r'<button class="bk-btn bk-outline" type="submit"([^>]*)>Preview what is included', text)
+    assert button and 'disabled' in button.group(1)
+    chosen = client.get('/workbench/sync/export/orders', query_string={'order': order}).get_data(as_text=True)
+    button = re.search(r'<button class="bk-btn bk-outline" type="submit"([^>]*)>Preview what is included', chosen)
+    assert button and 'disabled' not in button.group(1)
+
+
+def test_missing_links_never_carry_copy_none(client, coll):
+    c1 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=1)
+    text = client.get('/workbench/sync/export/missing/preview', query_string={'scope': 'all', 'format': 'csv'}).get_data(as_text=True)
+    assert 'copy=None' not in text

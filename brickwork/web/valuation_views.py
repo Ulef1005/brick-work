@@ -222,20 +222,22 @@ def _row(r):
                 paid=paid_cell, worth=worth_cell, photos=urls[:SHOWN_PHOTOS], more=max(0, len(urls) - SHOWN_PHOTOS))
 
 
-def _header(data, rows):
+def _header(data, rows, paid=True):
     h = data['header']
     n, c, wp = h['copies'], h['comparable_copies'], h['without_price_paid']
     rate = h['without_rate']                                           # a figure that needs a missing rate: in no total, whichever side it is on
     unworthy = sum(1 for r in data['rows'] if r['paid'] and not r['worth'] and r['worth_reason'] != 'no_rate')
-    foot = f'Totals count the {plural(c, "copy", "copies")} with a price paid'
-    if unworthy or rate:
-        foot += ' and a worth'
+    foot = ''                                                           # with `price` off there is no paid total to explain
+    if paid:
+        foot = f'Totals count the {plural(c, "copy", "copies")} with a price paid'
+        if unworthy or rate:
+            foot += ' and a worth'
     if wp:
-        foot += f' · {plural(wp, "copy", "copies")} {"has" if wp == 1 else "have"} no price paid and {"is" if wp == 1 else "are"} listed without one'
+        foot += (' · ' if foot else '') + f'{plural(wp, "copy", "copies")} {"has" if wp == 1 else "have"} no price paid and {"is" if wp == 1 else "are"} listed without one'
     if unworthy:
-        foot += f' · {plural(unworthy, "copy", "copies")} {"has" if unworthy == 1 else "have"} no worth and {"is" if unworthy == 1 else "are"} listed without one'
+        foot += (' · ' if foot else '') + f'{plural(unworthy, "copy", "copies")} {"has" if unworthy == 1 else "have"} no worth and {"is" if unworthy == 1 else "are"} listed without one'
     if rate:
-        foot += f' · {plural(rate, "copy", "copies")} {"needs" if rate == 1 else "need"} a rate and {"is" if rate == 1 else "are"} listed without a total'
+        foot += (' · ' if foot else '') + f'{plural(rate, "copy", "copies")} {"needs" if rate == 1 else "need"} a rate and {"is" if rate == 1 else "are"} listed without a total'
     return dict(generated=short_date(h['generated']), copies=n, copies_word=plural(n, 'copy', 'copies'),
                 paid=text(h['paid'], h['currency']) if h['paid'] is not None else '—', worth=text(h['worth'], h['currency']) if h['worth'] is not None else '—',
                 foot=foot, comparable=c)
@@ -272,7 +274,7 @@ def bw_insurance_report():
     error, data, header, rows, pager = None, None, None, [], None
     try:
         data = _report()
-        header, rows = _header(data, data['rows']), [_row(r) for r in data['rows']]
+        header, rows = _header(data, data['rows'], paid), [_row(r) for r in data['rows']]
     except (sqlite3.Error, OSError, ValueError) as exc:
         error = public(exc, 'Brick Work database is not available · try again')
     page = 1
@@ -292,7 +294,8 @@ def bw_insurance_report():
         shown = rows
     template = 'web/toni/web/bw_insurance_print.html' if printing else 'web/toni/web/bw_insurance_report.html'
     response = current_app.make_response(render_template(template, title='Insurance report', error=error, header=header, rows=shown, pager=pager, paid=paid,
-        total=len(rows), print_url=url_for('web.bw_insurance_report', print=1), csv_url=url_for('web.bw_insurance_csv'),
+        total=len(rows), print_url=url_for('web.bw_insurance_report', print=1),
+        csv_url=url_for('web.bw_insurance_csv', **({} if paid else {'price': '0'})),
         back_url=url_for('web.bw_admin', page='statistics'), add_url=url_for('web.bw_add')))
     response.headers['Cache-Control'] = 'no-store'
     return response
@@ -301,12 +304,15 @@ def bw_insurance_report():
 @web_page.get('/manage/insurance-report.csv')
 @login_required
 def bw_insurance_csv():
-    """The report's CSV: every copy (the API's `GET /export/insurance.csv`, the same file name)."""
+    """The report's CSV: every copy (the API's `GET /export/insurance.csv`, the same file name). With `price=0`
+    the two paid columns are dropped by the Export page's own CSV reader, so the two downloads agree."""
+    from ..core import export_page
     from ..core.admin import database
     from .admin_ops import brickwork_path
+    price = request.args.get('price') != '0'
     try:
         with database(brickwork_path(), read_only=True) as db:
-            body = valuation.report_csv(db)
+            body = valuation.report_csv(db) if price else export_page._insurance(db, False)['content'].decode('utf-8')
     except (sqlite3.Error, OSError, ValueError) as exc:
         return current_app.response_class(public(exc, 'Could not build the report · try again'), status=400, mimetype='text/plain')
     response = Response(body, mimetype='text/csv', headers={'Content-Disposition': f'attachment; filename={CSV_NAME}'})

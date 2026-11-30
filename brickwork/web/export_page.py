@@ -15,13 +15,14 @@ from .sync_views import _page, _unavailable
 from .views import web_page
 
 
-def _db():
+def _db(kind=None):
     """A read-only connection: no export step may write to the collection. A missing database raises what
-    `_unavailable` turns into the setup notice (#68), as on the other Sync pages."""
+    `_unavailable` turns into the setup notice (#68), as on the other Sync pages. A backup works without the
+    catalogue attached (as `admin_ops.tools_export` does); every other kind keeps the usual requirement."""
     from contextlib import closing
     from ..core.connect import connect
     from .admin_ops import brickwork_path
-    return closing(connect(brickwork_path(), read_only=True))
+    return closing(connect(brickwork_path(), read_only=True, require_catalogue=(kind != 'database')))
 
 
 STEPS = ('Choose what', 'Choose format', 'Preview', 'Run', 'Result')
@@ -71,7 +72,7 @@ def _bad(exc, fallback, kind):
         return _no_store(_render('pick', 1, kinds=service.KINDS, error=public(exc, fallback))), 400
     runner_choices = []
     try:
-        with _db() as db:
+        with _db(kind) as db:
             choices = service.choices(db, kind)             # still offer the live lists to choose from
             if kind == 'orders':
                 runner_choices = service.choices(db, 'missing')
@@ -85,7 +86,11 @@ def _bad(exc, fallback, kind):
     fmt = request.args.get('format') if request.args.get('format') in formats else next(iter(formats))
     pick, copies = None, []
     if kind == 'orders':
-        pick = 'runner' if 'runner' in (request.args.get('pick'), request.args.get('order')) else request.args.get('pick') or 'order'
+        given_pick = request.args.get('pick')
+        given_order = request.args.get('order')
+        pick = 'runner' if 'runner' in (given_pick, given_order) else given_pick or 'order'
+        if not choices and given_pick is None and given_order is None:
+            pick = 'runner'                                 # with nothing saved there is no order to pick
         copies = _orders_copies(runner_choices, request.args.getlist('copy'))
         named = 'runner' if pick == 'runner' else next((entry['label'] for entry in choices if entry['id'] == matched), '')
     else:
@@ -105,8 +110,12 @@ def _bad(exc, fallback, kind):
                    error=public(exc, fallback)), 400
 
 
-def _state(db, kind, make=None):
-    """Read the query string, fill in the defaults and prepare the payload once for this request."""
+def _state(db, kind, make=None, screen=None):
+    """Read the query string, fill in the defaults and prepare the payload once for this request.
+
+    `screen` is the page being rendered: on `choose` an unticked runner is a valid empty selection (its build is
+    empty); the later steps still refuse to build it, as the file route has always done.
+    """
     info = service.KINDS.get(kind)
     if info is None:
         raise ValueError('Choose what to export')
@@ -115,18 +124,25 @@ def _state(db, kind, make=None):
     scope = None
     pick, copies, runner_choices = None, [], []
     if kind == 'orders':
-        pick = 'runner' if 'runner' in (request.args.get('pick'), request.args.get('order')) else request.args.get('pick') or 'order'
+        given_pick = request.args.get('pick')
+        given_order = request.args.get('order')
+        pick = 'runner' if 'runner' in (given_pick, given_order) else given_pick or 'order'
+        if not choices and given_pick is None and given_order is None:
+            pick = 'runner'                                  # no saved orders: the runner is the file left to make
         if pick not in ('order', 'runner'):
             raise ValueError('Choose an order')
         runner_choices = service.choices(db, 'missing')  # the copies with gaps the Part Runner lists
         if pick == 'runner':
             copies = _orders_copies(runner_choices, request.args.getlist('copy'))
-            if not copies:
-                raise ValueError('Choose at least one set')
             choice = 'runner'
-            build_choice = copies
+            if copies:
+                build_choice = copies
+            elif screen == 'choose':
+                build_choice = None                          # an empty build, with no refusal on this screen
+            else:
+                raise ValueError('Choose at least one set')
         else:
-            asked = request.args.get('order')
+            asked = given_order
             if asked in (None, '', 'runner'):
                 choice = choices[0]['id'] if choices else None
             else:
@@ -202,8 +218,8 @@ def bw_export_go():
 @_unavailable
 def bw_export_choose(kind):
     try:
-        with _db() as db:
-            state = _state(db, kind)
+        with _db(kind) as db:
+            state = _state(db, kind, screen='choose')
     except ValueError as exc:
         return _bad(exc, 'This export could not be prepared', kind)
     return _no_store(_render('choose', 1, **state))
@@ -214,8 +230,8 @@ def bw_export_choose(kind):
 @_unavailable
 def bw_export_preview(kind):
     try:
-        with _db() as db:
-            state = _state(db, kind)
+        with _db(kind) as db:
+            state = _state(db, kind, screen='preview')
     except ValueError as exc:
         return _bad(exc, 'The preview could not be read', kind)
     return _no_store(_render('preview', 3, **state))
@@ -226,8 +242,8 @@ def bw_export_preview(kind):
 @_unavailable
 def bw_export_result(kind):
     try:
-        with _db() as db:
-            state = _state(db, kind)
+        with _db(kind) as db:
+            state = _state(db, kind, screen='result')
     except ValueError as exc:
         return _bad(exc, 'This export is not available', kind)
     return _no_store(_render('result', 5, finished=_now(), **state))
@@ -243,8 +259,8 @@ def bw_export_file(kind):
         if fmt in info['link_formats']:
             return _no_store(redirect(url_for('web.bw_insurance_report', print=1, **({} if _price() else {'price': '0'}))))
     try:
-        with _db() as db:
-            state = _state(db, kind, make=service.build)
+        with _db(kind) as db:
+            state = _state(db, kind, make=service.build, screen='file')
     except (ValueError, sqlite3.Error, OSError) as exc:
         return _no_store(Response(public(exc, 'This export is not available'), status=400, mimetype='text/plain'))
     response = Response(state['built']['content'], mimetype=state['built']['mimetype'])

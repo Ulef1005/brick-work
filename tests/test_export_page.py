@@ -681,11 +681,16 @@ def test_orders_refuse_unknown_order_bad_pick_and_runner_without_copies(client, 
     bad_pick = client.get('/workbench/sync/export/orders', query_string={'order': order, 'pick': 'nope'})
     assert bad_pick.status_code == 400
     assert 'role="alert"' in bad_pick.get_data(as_text=True)
-    for path in ('', '/preview', '/result', '/file'):
+    for path in ('/preview', '/result', '/file'):
         page = client.get('/workbench/sync/export/orders' + path, query_string={'pick': 'runner'})
         assert page.status_code == 400, path
         if path != '/file':
             assert 'Choose at least one set' in page.get_data(as_text=True)
+    choose = client.get('/workbench/sync/export/orders', query_string={'pick': 'runner'})
+    assert choose.status_code == 200                               # an unticked runner is a valid choose screen
+    text = choose.get_data(as_text=True)
+    assert 'data-screen="choose"' in text and 'name="order" value="runner" checked' in text
+    assert 'role="alert"' not in text and 'Choose at least one set' not in text
     assert totals(coll) == frozen                                  # a refused export wrote nothing
 
 
@@ -789,13 +794,13 @@ def test_choose_resets_auto_name_on_switch_and_keeps_hand_typed_name(client, col
     assert re.search(r'name="name" value="part-runner-\d{4}-\d{2}-\d{2}\.csv"', rtext)
     assert re.search(r'name="auto_name" value="part-runner-\d{4}-\d{2}-\d{2}\.csv"', rtext)
 
-    to_runner_bad = client.get('/workbench/sync/export/orders', query_string={
+    to_runner_no_copies = client.get('/workbench/sync/export/orders', query_string={
         'order': 'runner',
         'name': f'order-{label_a}.csv',
         'auto_name': f'order-{label_a}.csv',
     })
-    assert to_runner_bad.status_code == 400
-    btext = to_runner_bad.get_data(as_text=True)
+    assert to_runner_no_copies.status_code == 200
+    btext = to_runner_no_copies.get_data(as_text=True)
     assert re.search(r'name="name" value="part-runner-\d{4}-\d{2}-\d{2}\.csv"', btext)
     assert re.search(r'name="auto_name" value="part-runner-\d{4}-\d{2}-\d{2}\.csv"', btext)
 
@@ -805,24 +810,42 @@ def test_orders_without_saved_orders_preview_button_and_empty_xml(client, coll):
     assert choose_empty.status_code == 200
     empty_text = choose_empty.get_data(as_text=True)
     assert re.search(r'<button[^>]*disabled[^>]*>Preview what is included</button>', empty_text)
+    assert 'name="order" value="runner" checked' in empty_text and 'order=None' not in empty_text
 
     choose_runner_pick = client.get('/workbench/sync/export/orders', query_string={'pick': 'runner'})
-    assert choose_runner_pick.status_code == 400
+    assert choose_runner_pick.status_code == 200
     pick_text = choose_runner_pick.get_data(as_text=True)
-    assert not re.search(r'<button[^>]*disabled[^>]*>Preview what is included</button>', pick_text)
+    assert re.search(r'<button[^>]*disabled[^>]*>Preview what is included</button>', pick_text)
+    assert 'role="alert"' not in pick_text and 'Choose at least one set' not in pick_text
 
-    xml_empty = client.get('/workbench/sync/export/orders/file', query_string={'format': 'bricklink_xml'})
+    refused = client.get('/workbench/sync/export/orders/file', query_string={'pick': 'runner'})
+    assert refused.status_code == 400 and 'Choose at least one set' in refused.get_data(as_text=True)
+    xml_empty = client.get('/workbench/sync/export/orders/file',
+                           query_string={'pick': 'order', 'format': 'bricklink_xml'})
     assert xml_empty.status_code == 200
     assert xml_empty.mimetype == 'application/xml'
     assert xml_empty.data == b'<INVENTORY />'
 
     c1 = coll.add_copy()
     _mark_missing_line(coll, c1, missing=2)
-    choose_runner = client.get('/workbench/sync/export/orders')
+    choose_runner = client.get('/workbench/sync/export/orders', query_string={'copy': c1})
     assert choose_runner.status_code == 200
     runner_text = choose_runner.get_data(as_text=True)
     assert not re.search(r'<button[^>]*disabled[^>]*>Preview what is included</button>', runner_text)
     assert '>Preview what is included</button>' in runner_text
+
+
+def test_orders_with_no_saved_orders_choose_the_runner_and_offer_gap_copies(client, coll):
+    copy = coll.add_copy()
+    _mark_missing_line(coll, copy, missing=4)
+
+    page = client.get('/workbench/sync/export/orders')
+    assert page.status_code == 200, page.get_data(as_text=True)
+    text = page.get_data(as_text=True)
+    assert 'data-screen="choose"' in text and 'name="order" value="runner" checked' in text
+    assert 'Part Runner list for chosen sets' in text
+    assert f'name="copy" value="{copy}"' in text
+    assert 'order=None' not in text and 'role="alert"' not in text
 
 
 def test_orders_xml_preview_with_multiple_documents_matches_xml(client, coll, world, order):
@@ -878,3 +901,43 @@ def test_insurance_pdf_without_price_hides_what_you_paid(client, coll):
 def test_database_card_names_token_digests(client, coll):
     text = client.get('/workbench/sync/export/database').get_data(as_text=True)
     assert 'never a key or a password; API tokens only as one-way digests.' in text
+
+
+def test_database_choose_with_no_catalogue_shows_its_facts(client, coll, tmp_path, monkeypatch):
+    import sqlite3
+    from brickwork.web import admin_ops
+
+    bare = tmp_path / 'collection.sqlite'
+    snapshot = sqlite3.connect(bare)
+    try:
+        coll.db.backup(snapshot)                              # a whole collection, with no catalogue beside it
+    finally:
+        snapshot.close()
+    monkeypatch.setattr(admin_ops, 'brickwork_path', lambda: bare)
+
+    page = client.get('/workbench/sync/export/database')
+    assert page.status_code == 200, page.get_data(as_text=True)
+    text = page.get_data(as_text=True)
+    assert 'data-screen="choose"' in text and 'Export · Database file' in text
+    assert '<dt>Sets and copies</dt>' in text and '<dt>Loose stock</dt>' in text
+    assert 'Everything else' in text and 'Keys are not included.' in text
+
+
+def test_print_page_csv_with_price_off_has_no_paid_columns(client, coll):
+    coll.add_copy()
+    page = client.get('/manage/insurance-report', query_string={'print': '1', 'price': '0'})
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert 'Download CSV' in text and 'href="/manage/insurance-report.csv?price=0"' in text
+    assert 'Totals count the' not in text and 'Price paid' not in text
+
+    csv_page = client.get('/manage/insurance-report.csv', query_string={'price': '0'})
+    assert csv_page.status_code == 200
+    rows = csv_rows(csv_page.get_data(as_text=True))
+    assert rows[0] == [column for column in valuation.COLUMNS
+                       if column not in ('Price paid', 'Price paid currency')]
+    assert all(len(row) == len(rows[0]) for row in rows)
+
+    plain = client.get('/manage/insurance-report.csv')
+    assert 'Price paid' in csv_rows(plain.get_data(as_text=True))[0]
+    assert 'Totals count the' in client.get('/manage/insurance-report', query_string={'print': '1'}).get_data(as_text=True)

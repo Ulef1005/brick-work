@@ -18,6 +18,7 @@ from .sources.base import audit_origin, redact
 
 PAGE_TTL = timedelta(hours=24)
 DONE_TTL = timedelta(days=30)
+RUN_STALE = timedelta(minutes=15)
 PAGE_ROOT = 'import-page'
 ID = re.compile(r'[0-9a-f]{32}\Z')
 LIMIT_MB = 2
@@ -49,6 +50,20 @@ _NOT_READ = {'fees': 'Shipping and fees are not read by this import.',
 
 def _clock():
     return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def _parse_stamp(value):
+    """An ISO clock string as an aware UTC datetime, or None when it cannot be read."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    try:
+        when = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return when if when.tzinfo is not None else when.replace(tzinfo=timezone.utc)
 
 
 def _work_root(db):
@@ -90,8 +105,10 @@ def _read_meta(work):
 
 
 def _write_meta(work, meta):
-    """Write beside the target and rename, so a killed writer cannot leave a half-written meta.json."""
-    tmp = work / 'meta.json.tmp'
+    """Write beside the target and rename, with a private temp name so two writers never share one."""
+    if meta.get('stage') == 'running':
+        meta['heartbeat'] = _clock()                  # a live run keeps saying it is alive on every write
+    tmp = work / f'meta.json.{uuid.uuid4().hex}.tmp'
     tmp.write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
     os.replace(tmp, work / 'meta.json')
     try:
@@ -472,18 +489,22 @@ def create(db, fmt, name, data=None, text=None, path=None, *, actor=None, via=No
         raise
 
 
-def _recover_running(work, meta):
+def _recover_running(db, work, meta):
     """The process died mid-run. What was confirmed stays undoable, so show it as a partial done."""
     batches = list(meta.get('batches') or [])
+    pending = meta.get('pending')
+    if pending and pending not in batches and add.receipts(db, pending):
+        batches.append(pending)                       # a kill inside a chunk left receipts under `pending`
+    new = sum(len(add.receipts(db, batch)) for batch in batches)
+    counts = dict(meta.get('counts') if isinstance(meta.get('counts'), dict) else {})
+    counts.update(read=0, new=new)
+    for key in ('changed', 'same', 'not_matched'):
+        counts.setdefault(key, 0)
     recovered = dict(meta)
-    recovered.update(stage='done', partial=True, finished=meta.get('finished') or _clock(), batches=batches,
+    recovered.update(stage='done', partial=True, finished=meta.get('finished') or _clock(), batches=batches, counts=counts,
                      summary=meta.get('summary') or ('Stopped early · Undo takes them back.' if batches
                                                      else 'Stopped early · nothing was saved.'),
                      not_imported=_not_imported(meta), undone=bool(meta.get('undone')))
-    counts = meta.get('counts')
-    if not isinstance(counts, dict):
-        counts = dict(read=0, new=len(batches), changed=0, same=0, not_matched=0)
-    recovered['counts'] = counts
     recovered['result'] = _stored_result(recovered)
     _write_meta(work, recovered)
     _remove_raw(work)
@@ -504,7 +525,9 @@ def load(db, ident):
     except (OSError, ValueError, KeyError, TypeError):
         raise ValueError('This import is no longer here · choose the file again') from None
     if meta.get('stage') == 'running':
-        return _recover_running(work, meta)
+        when = _parse_stamp(meta.get('heartbeat') or meta.get('created'))
+        if when is None or datetime.now(timezone.utc) - when > RUN_STALE:
+            return _recover_running(db, work, meta)
     return meta
 
 
@@ -660,6 +683,8 @@ def _run_add(db, meta, ticks, options):
     running = dict(meta)
     running['stage'] = 'running'
     running['batches'] = batches
+    running['pending'] = None
+    running['heartbeat'] = _clock()
     _write_meta(work, running)                        # before the first chunk: a kill now is recoverable
     with audit_origin('app'):
         for where, rows in groups:
@@ -683,28 +708,42 @@ def _run_add(db, meta, ticks, options):
                             row['lot_id'] = lot_id
                     chunk_not_matched += len(resolution['unresolved'])
                     edits = [dict(row) for row in proposal]
+                    running['pending'] = batch
+                    running['heartbeat'] = _clock()
+                    _write_meta(work, running)        # a kill before or inside confirm finds the batch's receipts
                     checked = add.validate_edits(db, proposal, edits, batch=batch)
                     confirmed = add.confirm(db, checked, batch=batch, origin=origin)
+                    if confirmed:
+                        if batch not in batches:
+                            batches.append(batch)
+                    new += chunk_new
+                    same += chunk_same
+                    not_matched += chunk_not_matched
+                    running['batches'] = batches
+                    running['pending'] = None
+                    running['heartbeat'] = _clock()
+                    _write_meta(work, running)        # inside the try: a failing write still ends as a partial done
                 except Exception as error:
                     saved = []
                     try:
                         saved = add.receipts(db, batch)
                     except Exception:
                         pass
-                    if saved:                         # rows a half-finished chunk wrote stay undoable too
+                    already = batch in batches
+                    if saved and not already:         # rows a half-finished chunk wrote stay undoable too
                         batches.append(batch)
-                    new += len(saved)
+                        new += len(saved)
+                    if not batches:                   # nothing saved at all: leave the import as it was
+                        back = dict(meta)
+                        back['stage'] = 'preview'     # the step this run was launched from
+                        _write_meta(work, back)
+                        if isinstance(error, ValueError):
+                            raise
+                        raise ValueError(_message(error)) from None
                     _partial_run(work, meta, batches, read, new, same, not_matched)
                     if isinstance(error, ValueError):
                         raise
                     raise ValueError(_message(error)) from None
-                new += chunk_new
-                same += chunk_same
-                not_matched += chunk_not_matched
-                if confirmed:
-                    batches.append(batch)
-                    running['batches'] = batches
-                    _write_meta(work, running)        # after each confirmed chunk, so a later failure stays undoable
     if read == 0:
         summary = 'Nothing was imported · there were no rows to import.'
     elif new:

@@ -3,7 +3,9 @@
 The template is still the part A placeholder, so the steps are checked through the redirects, the flashes, the
 meta.json on disk and the collection: the HTML itself comes in part B."""
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 import io
+import json
 import os
 import shutil
 import time
@@ -459,3 +461,105 @@ def test_carries_that_are_not_read_say_so(client, pair):
     assert 'Ratings are not read by this import.' in import_page._not_imported(load_meta(pair, sets))
     assert start_run(client, csrf, sets).status_code == 302
     assert b'Ratings are not read by this import.' in step(client, sets, 'result').data
+
+
+def test_a_confirm_that_writes_one_row_then_fails_stays_undoable(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    step(client, ident, 'preview')
+    before = origin_rows(pair, 'copy', 'rebrickable_csv')
+    real_confirm = import_page.add.confirm
+
+    def write_one_then_fail(db, rows, **kwargs):
+        real_confirm(db, rows[:1], **kwargs)
+        raise RuntimeError('the confirm stopped after one row')
+
+    monkeypatch.setattr(import_page.add, 'confirm', write_one_then_fail)
+    response = client.post(f'/workbench/sync/import/{ident}/run', data={'csrf_token': csrf})
+    assert response.status_code == 302 and response.location.endswith('/result')
+    meta = load_meta(pair, ident)
+    assert meta['stage'] == 'done' and meta['partial'] is True
+    assert len(meta['batches']) == 1
+    assert meta['counts']['new'] == 1
+    assert origin_rows(pair, 'copy', 'rebrickable_csv') == before + 1
+    assert b'Undo this import' in step(client, ident, 'result').data
+    assert start_undo(client, csrf, ident).status_code == 302
+    assert origin_rows(pair, 'copy', 'rebrickable_csv') == before
+
+
+def test_a_stale_running_import_with_pending_is_recovered(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    real_confirm = import_page.add.confirm
+
+    def write_one_then_fail(db, rows, **kwargs):
+        real_confirm(db, rows[:1], **kwargs)
+        raise RuntimeError('the process was killed')
+
+    monkeypatch.setattr(import_page.add, 'confirm', write_one_then_fail)
+
+    class Killed(BaseException):
+        pass
+
+    def killed(*args, **kwargs):
+        raise Killed()
+
+    monkeypatch.setattr(import_page, '_partial_run', killed)
+    with closing(connect(pair)) as db:
+        with pytest.raises(Killed):
+            import_page.run(db, ident)
+        work = import_page._work(db, ident)
+        raw = import_page._read_meta(work)
+        assert raw['stage'] == 'running' and raw['pending']
+        pending = raw['pending']
+        assert len(import_page.add.receipts(db, pending)) == 1
+        raw['heartbeat'] = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat().replace('+00:00', 'Z')
+        (work / 'meta.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
+
+    assert client.get(f'/workbench/sync/import/{ident}/result').status_code == 200
+    meta = load_meta(pair, ident)
+    assert meta['stage'] == 'done' and meta['partial'] is True
+    assert meta['batches'] == [pending]
+    assert meta['counts']['new'] == 1 and meta['counts']['read'] == 0
+
+
+def test_a_fresh_running_import_is_not_recovered_by_a_get(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        raw = import_page._read_meta(work)
+        raw.update(stage='running', batches=[], pending=None, heartbeat=import_page._clock())
+        (work / 'meta.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
+
+    client.get(f'/workbench/sync/import/{ident}/result')
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        assert import_page._read_meta(work)['stage'] == 'running'
+        assert (work / 'file').is_file()
+
+
+def test_a_failure_with_nothing_saved_leaves_the_preview_ready(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    step(client, ident, 'preview')
+    before = origin_rows(pair, 'copy', 'rebrickable_csv')
+    real_confirm = import_page.add.confirm
+
+    def fail_first(db, rows, **kwargs):
+        raise RuntimeError('the first chunk failed before writing anything')
+
+    monkeypatch.setattr(import_page.add, 'confirm', fail_first)
+    response = client.post(f'/workbench/sync/import/{ident}/run', data={'csrf_token': csrf})
+    assert response.status_code == 302 and response.location.endswith('/preview')
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        assert import_page._read_meta(work)['stage'] == 'preview'
+        assert (work / 'file').is_file()
+    assert origin_rows(pair, 'copy', 'rebrickable_csv') == before
+
+    monkeypatch.setattr(import_page.add, 'confirm', real_confirm)
+    assert start_run(client, csrf, ident).status_code == 302
+    meta = load_meta(pair, ident)
+    assert meta['stage'] == 'done' and meta['counts']['new'] == 2
+    assert origin_rows(pair, 'copy', 'rebrickable_csv') == before + 2

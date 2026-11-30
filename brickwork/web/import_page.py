@@ -116,17 +116,23 @@ def bw_import_run(id):
             meta = service.load(db, id)
             if meta.get('stage') == 'done':
                 return redirect(url_for('web.bw_import_result', id=id))
+            if meta.get('stage') == 'running':
+                flash('This import is still running · open it again in a moment', 'warning')
+                return redirect(url_for('web.bw_import_result', id=id))
             ticks = raw_ticks if ticks_posted else _default_ticks(meta)
             with audit_origin('app'):
                 result = service.run(db, id, ticks=ticks, options=_options(db, meta, request.form))
     except (ValueError, *LOCAL) as exc:
-        with _db() as db:
-            try:
+        try:
+            with _db() as db:
                 saved = service.load(db, id)
-            except Exception:
-                saved = {}
+        except Exception:
+            saved = {}
         if saved.get('batches') or saved.get('event_id') or saved.get('order_id'):
             flash(public(exc, 'The import stopped early · Undo takes back what was saved'), 'warning')
+            from .views import bw_start_worker
+            if (saved.get('counts') or {}).get('new'):
+                bw_start_worker()
             return redirect(url_for('web.bw_import_result', id=id))
         flash(public(exc, 'The import could not run · nothing was changed'), 'warning')
         return redirect(url_for('web.bw_import_preview', id=id))
@@ -146,6 +152,12 @@ def bw_import_result(id):
         except (ValueError, *LOCAL) as exc:
             flash(public(exc, 'This import is no longer here · choose the file again'), 'warning')
             return redirect(url_for('web.bw_import_page'))
+        if meta.get('stage') == 'running':            # a live run is not a result yet: say so, and offer nothing to undo
+            result = dict(stage='running', summary='Running · open it again in a moment',
+                          finished=meta.get('heartbeat') or meta.get('created') or service._clock(),
+                          counts=meta.get('counts') or {}, batches=[], not_imported=[],
+                          undone=False, duplicate=False, partial=False)
+            return _render('result', 5, meta=meta, result=result, can_undo=False)
         if meta.get('stage') != 'done':
             return redirect(url_for('web.bw_import_preview', id=id))
     result = meta.get('result') if isinstance(meta.get('result'), dict) else None
@@ -166,6 +178,10 @@ def bw_import_undo_run(id):
     _guard()
     try:
         with _db() as db:
+            meta = service.load(db, id)
+            if meta.get('stage') == 'running':
+                flash('This import is still running · open it again in a moment', 'warning')
+                return redirect(url_for('web.bw_import_result', id=id))
             service.undo(db, id)
         flash('Import undone.', 'success')
     except (ValueError, *LOCAL) as exc:

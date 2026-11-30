@@ -13,7 +13,7 @@ import re
 from collections import OrderedDict
 from datetime import date
 
-from . import collection, collection_export, errors, gaps, items, list_exports, list_records, listing, planning, wishlists
+from . import collection, collection_export, errors, gaps, items, list_exports, list_records, listing, own_export, planning, wishlists
 
 EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv', 'sqlite': 'sqlite'}
 
@@ -100,7 +100,29 @@ KINDS = OrderedDict([
         default_table='set',
         link_formats=[],
     )),
+    ('complete', dict(
+        label='Complete export',
+        lede='A complete, readable copy of your Brick Work data that you can bring back in.',
+        formats=('zip',),
+        format_labels={'zip': 'Zip'},
+        format_note='One zip: a manifest and one JSON Lines file per table.',
+        choice_param=None,
+        default_stem='brick-work',
+        extensions={'zip': 'zip'},
+        link_formats=[],
+    )),
 ])
+COMPLETE_SECTIONS = (
+    ('collection', 'Sets, loose stock and minifigures'),
+    ('places', 'Storage · places'),
+    ('flags', 'Tags and flags'),
+    ('wishes', 'Wishes'),
+)
+COMPLETE_LOCKED = (
+    'Orders',
+    'Prices and history',
+    'Settings · never includes keys',
+)
 # Whole-collection tables: (id, label, unit on one row). Sets count copies for the Brick Work CSV and distinct
 # sets for another format; the other two count the quantity on each row (#523 slice 3). Rows on the card is
 # the file's own count, which for BrickLink XML also splits a set by condition.
@@ -154,9 +176,43 @@ def orders_choices(db):
     return out
 
 
+def _complete_choices(db):
+    """The four portable-export sections with their live counts."""
+    set_rows = collection.instances(db, 'set')
+    part_rows = collection.instances(db, 'part')
+    fig_rows = collection.instances(db, 'minifigure')
+    copies = len(set_rows)
+    parts = sum(1 if row.get('quantity') is None else int(row['quantity']) for row in part_rows)
+    figures = sum(1 if row.get('quantity') is None else int(row['quantity']) for row in fig_rows)
+    storages = db.execute('SELECT count(*) FROM main.storage WHERE archived_at IS NULL').fetchone()[0]
+    places = db.execute('SELECT count(*) FROM main.place WHERE archived_at IS NULL').fetchone()[0]
+    flags = len(own_export._flag_rows(db))
+    wishes = db.execute('SELECT count(*) FROM main.wishlist WHERE archived_at IS NULL').fetchone()[0]
+    counts = {
+        'collection': (
+            f"{copies:,} {'copy' if copies == 1 else 'copies'} · "
+            f"{parts:,} {'part' if parts == 1 else 'parts'} · "
+            f"{figures:,} {'figure' if figures == 1 else 'figures'}"
+        ),
+        'places': f'{storages + places:,}',
+        'flags': f'{flags:,}',
+        'wishes': f"{wishes:,} {'list' if wishes == 1 else 'lists'}",
+    }
+    raw_counts = {
+        'collection': dict(copies=copies, parts=parts, figures=figures),
+        'places': storages + places,
+        'flags': flags,
+        'wishes': wishes,
+    }
+    return [dict(id=ident, name=label, count=raw_counts[ident], count_text=counts[ident])
+            for ident, label in COMPLETE_SECTIONS]
+
+
 def choices(db, kind):
     """The live wishlists, copies with missing parts, saved orders or whole tables, with their live counts."""
     _kind(kind)
+    if kind == 'complete':
+        return _complete_choices(db)
     if kind in TABLES:
         out = []
         for ident, name, unit in TABLES[kind]:
@@ -568,6 +624,32 @@ def _collection_export(db, kind, choice, fmt, ids=None):
                 count=result['rows'], omitted=_collection_omitted(result['skipped']))
 
 
+def _complete(db, sections):
+    """Brick Work's portable zip export (`core.own_export`), formatted for the Export screens and download."""
+    began = not db.in_transaction                       # one read snapshot for every table, as the CLI does
+    if began:
+        db.execute('BEGIN')
+    try:
+        result = own_export.build(db, sections=sections)
+    except errors.ValidationFailed as exc:
+        raise ValueError(str(exc)) from None
+    finally:
+        if began:
+            db.rollback()
+    rows = [['manifest.json', '—']]
+    for table, n in result['counts'].items():
+        rows.append([f'data/{table}.jsonl', f'{n:,}'])
+    return dict(
+        content=result['content'],
+        mimetype='application/zip',
+        columns=['File', 'Rows'],
+        rows=rows,
+        count=sum(result['counts'].values()),
+        sections=result['sections'],
+        omitted=[],
+    )
+
+
 def build(db, kind, choice, fmt, price=True, *, ids=None):
     """`dict(content: bytes, mimetype, rows, count, omitted)`: the file, its preview, how many rows it carries and
     the wishes it left out with the reason (`wishlists.export`'s summary).
@@ -577,6 +659,8 @@ def build(db, kind, choice, fmt, price=True, *, ids=None):
     `wishlists.require`, so a bad link cannot read an old list.
     """
     _format(kind, fmt)
+    if kind == 'complete':
+        return _complete(db, choice)
     if kind in ('own_csv', 'formats'):
         return _collection_export(db, kind, choice, fmt, ids=ids)
     if kind == 'database':

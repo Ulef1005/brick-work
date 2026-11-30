@@ -526,7 +526,7 @@ def step_preview(source, run_id):
     if source == 'brickowl':      # a row whose default is ticked costs its sends (`calls`) and the lookups it needs first (`lookup`)
         ticked = [r for r in rows if r.get('default')]
         reads, sends = sum(r.get('lookup') or 0 for r in ticked), sum(r.get('calls') or 0 for r in ticked)      # the run sends from the plan's saved lots: only the id lookups of ticked rows are still to be read
-        send_requests = reads + sends
+        send_requests = -(-reads // 50) + sends      # up to 50 lookups per call, but one budget charge per lookup
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
                  lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,

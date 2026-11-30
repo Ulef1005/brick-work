@@ -182,12 +182,12 @@ def test_a_start_that_runs_out_of_budget_looking_up_ids_shows_a_notice_not_an_er
             Coll(db).add_copy(number)
     csrf = token(client)
     post(client, csrf, start='0', owned_dir='to', wishlist_dir='off', wishlist_id=['8101'], **{'wish_list:8101': 'default'})
-    remote.fail['catalog/id_lookup'] = [None, {'error': {'status': 'Rate limit exceeded'}}]
+    remote.fail['bulk/batch'] = [{'error': {'status': 'Rate limit exceeded'}}]      # both numbers go in one batch
     reply = client.post(f'{BASE}/start', data={'csrf_token': csrf})
     assert reply.status_code == 302 and reply.location.endswith(BASE)
     page = soup(client.get(BASE))
     notice = page.select_one('[role=status]')
-    assert 'Looked up 1 of 2 sets; the budget resets tomorrow, then Run continues.' in text(page)
+    assert 'Looked up 0 of 2 sets; the budget resets tomorrow, then Run continues.' in text(page)
     assert notice is not None and not page.select('[role=alert]')
 
 

@@ -21,12 +21,13 @@ LINK = {'wishlist_id': '8101'}
 
 class BrickOwl:
     """Collection lots and one wishlist (8101). `owned` and `wanted` are lists of [lot id, set number, quantity]. `fail` maps a path to the
-    replies to give instead, one per call."""
+    replies to give instead, one per call. `batch_entries` maps a set number to the inner entry a `bulk/batch` reply gives for it."""
 
     def __init__(self):
         self.lots = {'owned': [['1', '1000-1', 2]], 'wanted': [['201', '1000-3', 1]]}
         self.calls, self.fail, self.next_id = [], {}, 500
         self.boids = {n: '9' + n.replace('-', '') for n in ('1000-1', '1000-2', '1000-3', '1000-4', '2070-1')}
+        self.batch_entries = {}
 
     def _number(self, boid):
         return next(n for n, b in self.boids.items() if b == boid)
@@ -52,6 +53,11 @@ class BrickOwl:
                          ids=[{'id': n.removesuffix('-1') if n.endswith('-1') else n, 'type': 'set_number'}]) for i, n, q in self.lots[kind]]
         if path == 'catalog/id_lookup':
             return {'boids': [self.boids[form['id']]] if form['id'] in self.boids else []}
+        if path == 'bulk/batch':
+            assert request.get_method() == 'POST'
+            numbers = [r['params'][0]['id'] for r in json.loads(form['requests'])['requests']]
+            return [dict(req_num=i, **self.batch_entries.get(n, dict(code=200, body={'boids': [self.boids[n]] if n in self.boids else []})))
+                    for i, n in enumerate(numbers, 1)]
         kind = 'owned' if path.startswith('collection/') else 'wanted'
         action = path.split('/')[1]
         if action == 'create_lot':

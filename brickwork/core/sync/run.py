@@ -368,7 +368,9 @@ def start(db, *, http=None, source=SOURCE):
     send = sync.plan_send(db, source, http=http, kinds=send_kinds, fetched=fetched, presence=presence) if want_send else None
     lookups = ((send or {}).get('state') or {}).get('lookups')
     if lookups:
-        raise LookupsPaused(f"Looked up {lookups['done']:,} of {lookups['total']:,} sets; the budget resets tomorrow, then Run continues.")
+        if lookups.get('budget', True):      # a plan saved before the key existed was stopped by the budget
+            raise LookupsPaused(f"Looked up {lookups['done']:,} of {lookups['total']:,} sets; the budget resets tomorrow, then Run continues.")
+        raise LookupsPaused(f"Looked up {lookups['done']:,} of {lookups['total']:,} sets. Brick Owl did not answer for the others: the next run asks again.")
     parts = part_lists.plan(db, http=http) if d['parts'] == 'into' and link.get('part_lists') else None
     lost_send = _lost_send(db, adapters.adapter(db, SOURCE, http)) if d['lost'] in ('to', 'both') else None
     run = dict(id=uuid4().hex, created_at=now().isoformat(), read_from=read_from, direction='run', source=source, directions=d,

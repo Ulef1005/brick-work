@@ -3,6 +3,7 @@ The state of the five steps lives on disk under <plans_root>/import-page/<id>/; 
 import csv
 import io
 import json
+import logging
 import os
 import re
 import shutil
@@ -15,6 +16,8 @@ from xml.etree import ElementTree as ET
 from . import add, orders
 from .importer import bricktracker
 from .sources.base import audit_origin, redact
+
+logger = logging.getLogger(__name__)
 
 PAGE_TTL = timedelta(hours=24)
 DONE_TTL = timedelta(days=30)
@@ -70,32 +73,108 @@ def _still_running():
     return ValueError('This import is still running · open it again in a moment')
 
 
-def _lock_live(work):
+def _ticks_from_stat(stat_text):
+    """Field 22 of /proc/<pid>/stat (starttime, clock ticks since boot), or None."""
+    try:
+        fields = stat_text.rsplit(')', 1)[1].split()   # comm can hold both ')' and spaces
+        return int(fields[19])                        # field 22: fields 1 and 2 are pid and comm
+    except (ValueError, IndexError):
+        return None
+
+
+def _process_ticks(pid):
+    """The raw start ticks of this pid's process (#167's owner identity, `store4.jobs.start_ticks`); None when it cannot be read."""
+    from ..store4 import jobs
+    try:
+        return jobs.start_ticks(pid)
+    except (OSError, ValueError):
+        return None
+
+
+def _boot_id():
+    """This boot's id (`store4.jobs.boot_id`): start ticks name a process only within one boot. None when it cannot be read: a
+    decode error must not turn a GET or a claim into a 500."""
+    from ..store4 import jobs
+    try:
+        return jobs.boot_id()
+    except (OSError, ValueError):
+        return None
+
+
+def _started_from_stat(stat_text, boot_text, ticks=None):
+    """Turn the text of /proc/<pid>/stat and /proc/stat into an aware UTC process start time."""
+    try:
+        if ticks is None:
+            ticks = os.sysconf('SC_CLK_TCK')
+        starttime = _ticks_from_stat(stat_text)
+        if starttime is None:
+            return None
+        btime = int(next(line.split()[1] for line in boot_text.splitlines() if line.startswith('btime ')))
+        return datetime.fromtimestamp(btime + starttime / ticks, timezone.utc)
+    except (OSError, ValueError, IndexError, StopIteration, ZeroDivisionError):
+        return None
+
+
+def _process_started(pid):
+    """The time this pid's process started, in UTC, or None when /proc cannot tell us."""
+    try:
+        stat_text = Path(f'/proc/{pid}/stat').read_text(encoding='utf-8')
+        boot_text = Path('/proc/stat').read_text(encoding='utf-8')
+    except (OSError, UnicodeError, ValueError):
+        return None
+    return _started_from_stat(stat_text, boot_text)
+
+
+def _lock_live(work, raw=None):
     """Whether work holds a live run lock: a live pid with a young stamp, or a lock still being written."""
     path = work / 'run.lock'
+    if raw is None:
+        try:
+            raw = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeError):
+            return False
+    claim = None
     try:
-        raw = path.read_text(encoding='utf-8')
-    except (OSError, UnicodeError):
-        return False
-    try:
-        claim = json.loads(raw)
-        pid = int(claim['pid'])
-        when = _parse_stamp(claim['stamp'])
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            start, boot = parsed.get('start'), parsed.get('boot')
+            claim = (int(parsed['pid']), _parse_stamp(parsed['stamp']),
+                     start if isinstance(start, int) and not isinstance(start, bool) else None,
+                     boot if isinstance(boot, str) and boot else None)
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
         claim = None
     if claim is not None:
+        pid, when, start, boot = claim
+        if boot is not None:
+            now_boot = _boot_id()
+            if now_boot is not None and now_boot != boot:
+                return False                          # written before a reboot: its owner is gone
         if when is None or datetime.now(timezone.utc) - when >= timedelta(hours=6):
             return False
+        if pid <= 0:
+            return False                              # 0 and negative pids name process groups, not an owner
         try:
             os.kill(pid, 0)
+            alive = True
         except ProcessLookupError:
             return False
         except PermissionError:
-            return True                              # the pid is alive, just not ours
-        except OSError:
-            return False
-        return True
-    try:                                             # an empty or unreadable lock is live only while being written
+            alive = True                              # the pid is alive, just not ours
+        except (OSError, OverflowError):
+            return False                              # an impossible pid cannot own a lock
+        if alive and start is not None:
+            ticks = _process_ticks(pid)
+            if ticks is not None:
+                return ticks == start                 # the owner's own start ticks, recorded at claim time
+        if alive:
+            started = _process_started(pid)           # a lock without them: judge by its stamp
+            if started is not None and started - when > timedelta(seconds=5):
+                return False                          # the pid was reused by a newer process
+        return alive
+    plain = _parse_stamp(raw)                           # an older version wrote a plain clock stamp
+    if plain is not None:
+        return datetime.now(timezone.utc) - plain < RUN_STALE
+    try:                                                # an empty or unreadable lock is live only while being written
         written = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
     except OSError:
         return False
@@ -107,17 +186,43 @@ def _claim_run(work):
     path = work / 'run.lock'
     stamp = _clock()
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
-    payload = json.dumps({'pid': os.getpid(), 'stamp': stamp})
+    claim = {'pid': os.getpid(), 'stamp': stamp}
+    start = _process_ticks(os.getpid())
+    if start is not None:
+        claim['start'] = start
+        boot = _boot_id()
+        if boot is not None:
+            claim['boot'] = boot
+    payload = json.dumps(claim)
     try:
         fd = os.open(path, flags)
     except FileExistsError:
-        if _lock_live(work):
+        try:
+            raw = path.read_text(encoding='utf-8')    # read once, before judging, and judge that same text
+        except (OSError, UnicodeError):
+            raw = ''
+        if _lock_live(work, raw):
             raise _still_running() from None          # a live run owns the import: do not touch meta.json
         dead = work / f'run.lock.{uuid.uuid4().hex}.dead'
         try:
-            os.rename(path, dead)                    # only one claimer can win this rename
+            os.rename(path, dead)                     # only one claimer can win this rename
         except FileNotFoundError:
             raise _still_running() from None          # another claimer took over first
+        try:
+            moved = dead.read_text(encoding='utf-8')
+        except (OSError, UnicodeError):
+            moved = ''
+        if moved != raw:                              # another claimer wrote a live lock just before the rename
+            try:
+                os.link(dead, path)                   # put that lock back where its owner expects it
+            except OSError:
+                raise _still_running() from None       # run.lock is taken again or cannot be linked: keep the
+                                                       # moved lock under its dead name rather than lose it
+            try:
+                dead.unlink()
+            except OSError:
+                pass
+            raise _still_running() from None
         try:
             dead.unlink()
             fd = os.open(path, flags)
@@ -131,11 +236,33 @@ def _claim_run(work):
 def _release_run(work, stamp):
     """Give up the claim only while run.lock still holds the stamp this run wrote."""
     path = work / 'run.lock'
+    released = work / f'run.lock.{uuid.uuid4().hex}.release'
     try:
-        claim = json.loads(path.read_text(encoding='utf-8'))
-        if claim.get('stamp') == stamp:
-            path.unlink()
-    except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
+        os.rename(path, released)                     # take the lock away before checking whose it is
+    except OSError:
+        return
+    try:
+        text = released.read_text(encoding='utf-8')
+    except (OSError, UnicodeError):
+        text = None                                   # cannot be read: putting back what may be our own live-pid
+    if text is None:                                  # claim would block the import for hours, so drop it
+        ours = True
+    else:
+        try:
+            claim = json.loads(text)
+            ours = claim.get('stamp') == stamp        # a fresh claim may have replaced our lock
+        except (ValueError, TypeError, AttributeError):
+            ours = False                              # our claim is always JSON: this is an older version's plain
+                                                      # stamp or a claim still being written, so put it back
+    if not ours:
+        try:
+            os.link(released, path)                   # put the other run's lock back
+        except OSError:
+            return                                    # the slot is taken again or cannot be linked: keep the
+                                                      # other run's lock under its .release name, never unlink it
+    try:
+        released.unlink()
+    except OSError:
         pass
 
 
@@ -566,8 +693,16 @@ def _recover_running(db, work, meta):
     """The process died mid-run. What was confirmed stays undoable, so show it as a partial done."""
     batches = list(meta.get('batches') or [])
     pending = meta.get('pending')
-    if pending and pending not in batches and add.receipts(db, pending):
-        batches.append(pending)                       # a kill inside a chunk left receipts under `pending`
+    drop_pending = False
+    if pending and pending not in batches:
+        try:
+            has_receipts = bool(add.receipts(db, pending))
+        except Exception:
+            has_receipts = True                       # an unreadable list is not proof that nothing was saved
+        if has_receipts:
+            batches.append(pending)                   # a kill inside a chunk left receipts under `pending`
+        else:
+            drop_pending = True                       # nothing was saved: no Undo for an empty batch
     new = sum(len(add.receipts(db, batch)) for batch in batches)
     counts = dict(meta.get('counts') if isinstance(meta.get('counts'), dict) else {})
     counts.update(read=0, new=new)
@@ -578,7 +713,11 @@ def _recover_running(db, work, meta):
                      summary=meta.get('summary') or ('Stopped early · Undo takes them back.' if batches
                                                      else 'Stopped early · nothing was saved.'),
                      not_imported=_not_imported(meta), undone=bool(meta.get('undone')))
-    recovered['result'] = _stored_result(recovered)
+    if drop_pending:
+        recovered.pop('pending', None)
+    recovered['result'] = dict(_stored_result(recovered))
+    if drop_pending:
+        recovered['result'].pop('pending', None)
     _write_meta(work, recovered)
     _remove_raw(work)
     return recovered
@@ -606,11 +745,18 @@ def load(db, ident):
                 recover = when is None or datetime.now(timezone.utc) - when > RUN_STALE   # a meta from an older version
             if recover:
                 try:
-                    return _recover_running(db, work, meta)
-                except ValueError:
-                    raise
-                except Exception as error:
-                    raise ValueError(_message(error)) from None   # the page gets a message
+                    current = _read_meta(work)       # the run may have finished while its lock was judged
+                except (OSError, ValueError, KeyError, TypeError):
+                    current = None
+                if isinstance(current, dict) and current.get('stage') == 'running':
+                    try:
+                        return _recover_running(db, work, current)
+                    except ValueError:
+                        raise
+                    except Exception as error:
+                        raise ValueError(_message(error)) from None   # the page gets a message
+                if isinstance(current, dict):
+                    meta = current                     # a run that finished and released its lock is done
     except OSError:
         raise ValueError('This import is no longer here · choose the file again') from None
     return meta
@@ -927,7 +1073,18 @@ def run(db, ident, ticks=None, options=None):
         _remove_raw(work)                             # the upload is spent; meta.json keeps the result and Undo
         return result
     finally:
-        _release_run(work, stamp)
+        try:
+            try:
+                final = _read_meta(work)
+            except (OSError, ValueError, KeyError, TypeError):
+                final = None
+            if isinstance(final, dict) and final.get('stage') == 'running':
+                try:
+                    _recover_running(db, work, final)  # an interrupted run must not leave running without a lock
+                except Exception:
+                    logger.exception('Could not recover interrupted import %s', ident)
+        finally:
+            _release_run(work, stamp)
 
 
 def undo(db, ident):

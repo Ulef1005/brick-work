@@ -244,7 +244,6 @@ def _last_bricklink_sync(db):
 @login_required
 @_unavailable
 def bw_sync_hub():
-    from flask import current_app
     from ..core import sync
     with _db() as db:
         sites = []
@@ -269,7 +268,7 @@ def bw_sync_hub():
             url=url_for('web.bw_sync_bl_site') if bl_connected else url_for('web.bw_sync_bl_connect'),
         ))
         sites.append(card('brickowl'))
-        import_url = url_for('web.bw_import_legacy') if 'web.bw_import_legacy' in current_app.view_functions else url_for('web.bw_add', mode='file')
+        import_url = url_for('web.bw_import_page')
         import_export = dict(last_import=_last_import(db), last_export='Never', url=import_url)
         log = _log(db)
     return _page('web/toni/web/bw_sync_hub.html', title='Sync', sites=sites, import_export=import_export, log=log, labels=sync.LABELS)

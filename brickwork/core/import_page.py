@@ -1,0 +1,728 @@
+"""Import page core (issue #523, slice 1): one page for every file Brick Work already reads.
+The state of the five steps lives on disk under <plans_root>/import-page/<id>/; the importers keep their logic."""
+import csv
+import io
+import json
+import os
+import re
+import shutil
+import uuid
+from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from . import add, orders
+from .importer import bricktracker
+from .sources.base import audit_origin, redact
+
+PAGE_TTL = timedelta(hours=24)
+PAGE_ROOT = 'import-page'
+ID = re.compile(r'[0-9a-f]{32}\Z')
+LIMIT_MB = 2
+TRACKER_LIMIT_MB = 200
+MAX_REVIEW = 500
+SHOWN = 200
+
+FORMATS = OrderedDict([
+    ('bricklink_xml', dict(label='BrickLink XML · wanted list or inventory', accept='.xml', hint='A wanted list or an inventory; an inventory becomes loose stock.', origin='bricklink_xml',
+                           unverified='The columns are checked against a real file of this format before it is built. Every row an import creates says <b>Added via File import</b>.')),
+    ('bricklink_orders', dict(label='BrickLink order XML', accept='.xml', hint='One order per file, or paste the order e-mail.', origin=None,
+                              unverified='The columns are checked against a real file of this format before it is built. Every row an import creates says <b>Added via File import</b>.')),
+    ('rebrickable_csv', dict(label='Rebrickable CSV', accept='.csv', hint='Sets, parts or minifigures, as Rebrickable exports them.', origin='rebrickable_csv',
+                             unverified='The columns are checked against a real file of this format before it is built. Every row an import creates says <b>Added via File import</b>.')),
+    ('brickset_csv', dict(label='Brickset My Sets', accept='.csv', hint='My Sets or your minifigures, as Brickset exports them.', origin='brickset_csv',
+                          unverified='The columns of Brickset’s file are checked against a real export before this is built; the list above is the expected one. A file has no purchase date or price from Brickset, so those stay as they are here.')),
+    ('bricktracker', dict(label='BrickTracker', accept='.db', hint='The app.db file from BrickTracker.', origin=None,
+                          unverified='The columns are checked against a real file of this format before it is built. Every row an import creates says <b>Added via File import</b>.')),
+])
+
+_RB_READ = {'part_num', 'part', 'set_num', 'set_number', 'minifig_num', 'quantity', 'color_id', 'color'}
+_BS_SET_READ = {c.strip().lower().replace(' ', '_') for c in add.BRICKSET_COLUMNS} | {'usernotes'}
+_BS_FIG_READ = {c.strip().lower().replace(' ', '_') for c in add.BRICKSET_MINIFIG_COLUMNS} | {'usernotes'}
+_NOUNS = {'rating': 'ratings', 'spares': 'spare parts', 'fees': 'shipping or fees', 'notes': 'notes',
+          'max_price': 'maximum prices', 'remarks': 'remarks', 'currency': 'currency'}
+
+
+def _clock():
+    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def _work_root(db):
+    return bricktracker.plans_root(db) / PAGE_ROOT
+
+
+def _prune(db):
+    root = _work_root(db)
+    if not root.is_dir():
+        return
+    cutoff = datetime.now(timezone.utc) - PAGE_TTL
+    for work in root.iterdir():
+        if not (work.is_dir() and ID.fullmatch(work.name)):
+            continue
+        try:
+            when = datetime.fromtimestamp(work.stat().st_mtime, timezone.utc)
+        except OSError:
+            continue
+        if when < cutoff:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def _work(db, ident):
+    return _work_root(db) / ident
+
+
+def _read_meta(work):
+    return json.loads((work / 'meta.json').read_text(encoding='utf-8'))
+
+
+def _write_meta(work, meta):
+    target = work / 'meta.json'
+    target.write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
+    try:
+        os.utime(work, None)
+    except OSError:
+        pass
+
+
+def _public_message(error):
+    try:
+        return redact(error)
+    except Exception:
+        return str(error)
+
+
+def _message(error):
+    text = _public_message(error)
+    try:
+        from ..web.safe_errors import public
+        try:
+            return public(error)
+        except TypeError:
+            return public(error, text)
+    except Exception:
+        return text
+
+
+def _bad_file(limit):
+    return ValueError(f'Choose a file up to {limit // (1024 * 1024)} MB')
+
+
+def _check_format(fmt):
+    if fmt not in FORMATS:
+        raise ValueError('Choose a file format')
+
+
+def _max_bytes(fmt):
+    return TRACKER_LIMIT_MB * 1024 * 1024 if fmt == 'bricktracker' else LIMIT_MB * 1024 * 1024
+
+
+def _store_upload(work, data, text, path, limit):
+    target = work / 'file'
+    if text is not None:
+        if not isinstance(text, str):
+            raise ValueError('Paste the order e-mail as text')
+        raw = text.encode('utf-8')
+        if len(raw) > limit:
+            raise _bad_file(limit)
+        target.write_bytes(raw)
+        return
+    if data is not None:
+        if not isinstance(data, (bytes, bytearray)):
+            raise ValueError('Choose a file')
+        raw = bytes(data)
+        if len(raw) > limit:
+            raise _bad_file(limit)
+        target.write_bytes(raw)
+        return
+    if path is not None:
+        source = Path(path)
+        try:
+            size = source.stat().st_size
+        except OSError:
+            raise ValueError('Choose a file') from None
+        if size > limit:
+            raise _bad_file(limit)
+        shutil.copyfile(source, target)
+        return
+    raise ValueError('Choose a file')
+
+
+def _head(path):
+    try:
+        with open(path, 'rb') as handle:
+            return handle.read(1024 * 1024)
+    except OSError:
+        return b''
+
+
+def _decode(data):
+    try:
+        return data.decode('utf-8-sig')
+    except UnicodeError:
+        raise ValueError('Choose a text file (UTF-8)') from None
+
+
+def _csv_header(text):
+    return next(csv.reader(io.StringIO(text)), [])
+
+
+def _key(column):
+    return (column or '').strip().lower().replace(' ', '_')
+
+
+def _columns_read(header, columns):
+    if not header:
+        return None
+    used = sum(1 for column in header if _key(column) in columns)
+    return f'{used} of {len(header)}'
+
+
+def _origin_guard(fmt, data, name):
+    if not data:
+        return
+    try:
+        other = add.file_origin(data, name)
+    except Exception:
+        return
+    if not other:
+        return
+    if other == FORMATS[fmt].get('origin'):
+        return
+    if other in FORMATS:
+        raise ValueError(f'This file looks like {FORMATS[other]["label"]} · choose that format')
+
+
+def _xml_root(text):
+    if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper():
+        raise ValueError('Choose XML without document declarations')
+    try:
+        return ET.fromstring(text)
+    except ET.ParseError:
+        raise ValueError('The XML could not be read') from None
+
+
+def _num(value):
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (int, float)):
+        return int(value)
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return 0
+
+
+def _carry(meta, key):
+    return next((row for row in meta.get('carries') or [] if row.get('key') == key), None)
+
+
+def _ticked(meta, ticks, key):
+    carry = _carry(meta, key)
+    if carry is None or not carry.get('tickable'):
+        return True
+    if _num(carry.get('count')) <= 0:
+        return False
+    if ticks is None:
+        return True
+    if isinstance(ticks, dict):
+        return bool(ticks.get(key))
+    return key in ticks
+
+
+def _strip_notes(meta, ticks, key, rows):
+    if _ticked(meta, ticks, key):
+        return
+    for row in rows:
+        row['note'] = None
+
+
+def _brickset_rows(data, name, kind, where):
+    try:
+        return add.file_rows(data, name, kind, where)
+    except ValueError as error:
+        text = str(error)
+        if 'no set marked' in text or 'no minifigure' in text:
+            return []
+        raise
+
+
+def _lots(db):
+    return [dict(row) for row in db.execute('SELECT id, name FROM main.lot WHERE archived_at IS NULL ORDER BY name')]
+
+
+def _not_imported(meta):
+    out = []
+    for carry in meta.get('carries') or []:
+        noun = _NOUNS.get(carry.get('key'))
+        if noun and _num(carry.get('count')) == 0:
+            out.append(f'This file had no {noun}.')
+    return out
+
+
+def _stored_result(meta):
+    if isinstance(meta.get('result'), dict):
+        return meta['result']
+    keys = ('stage', 'finished', 'counts', 'batches', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary', 'not_imported', 'undone', 'undone_at', 'duplicate')
+    return {key: meta[key] for key in keys if key in meta}
+
+
+def _row_state(row):
+    if row.get('unknown') or row.get('unresolved'):
+        return 'not matched'
+    if row.get('owned') or row.get('wished'):
+        return 'same'
+    return 'new'
+
+
+def _order_item(row):
+    number = row.get('item_no') or ''
+    name = row.get('name') or row.get('raw_text') or ''
+    condition = orders.CONDITIONS.get(row.get('condition'), row.get('condition') or '')
+    return dict(label=number or name, number=number, name=name, quantity=row.get('qty') or '', condition=condition,
+                where='order', state='new')
+
+
+def _tracker_state(state):
+    return 'same' if state in ('duplicate', 'imported') else state or 'new'
+
+
+def _tracker_carries(summary):
+    sets = sum(_num(value) for value in (summary.get('copy') or {}).values())
+    missing = _num(summary.get('marks'))
+    places = sum(_num(value) for value in (summary.get('storages') or {}).values())
+    return [dict(key='sets', label='Sets and quantity', count=sets, tickable=False),
+            dict(key='missing', label='Missing parts per set', count=missing, tickable=False),
+            dict(key='places', label='Storage places', count=places, tickable=False)]
+
+
+def _inspect_bricklink_xml(data, name):
+    text = _decode(data)
+    root = _xml_root(text)
+    if root.tag not in ('INVENTORY', 'WANTEDLIST'):
+        raise ValueError('Choose a BrickLink wanted list or inventory')
+    where = 'wishlist' if root.tag == 'WANTEDLIST' else 'loose'
+    rows = add.file_rows(data, name, 'set', where)
+    conditions = sorted({(row.get('condition') or '') for row in rows if (row.get('condition') or '') not in ('', 'any')})
+    remarks = sum(1 for row in rows if (row.get('note') or '').strip())
+    maximum = sum(1 for row in rows if row.get('max_price') not in (None, ''))
+    carries = [dict(key='items', label='Items and wanted quantity', count=len(rows), tickable=False),
+               dict(key='condition', label='Condition', count=', '.join(conditions) or 'none in file', tickable=False),
+               dict(key='max_price', label='Maximum price', count=maximum or 'none in file', tickable=False),
+               dict(key='remarks', label='Remarks', count=remarks or 'none in file', tickable=True)]
+    return dict(rows_found=len(rows), columns_read=None, kind='wanted list' if where == 'wishlist' else 'inventory', carries=carries)
+
+
+def _inspect_order(db, data, name, pasted):
+    text = _decode(data)
+    lower = name.lower()
+    source = 'email' if pasted or not (lower.endswith('.xml') or text.lstrip().startswith('<')) else 'xml'
+    rows, header = (orders.parse_xml(text) if source == 'xml' else orders.parse_email(db, text))
+    seller = ' · '.join(str(x) for x in (header.get('seller') or header.get('store'), header.get('date_ordered'), header.get('status')) if x)
+    carries = [dict(key='seller', label='Seller, date and status', count=seller or 'none in file', tickable=False),
+               dict(key='lots', label='Lots, quantity and price', count=len(rows), tickable=False),
+               dict(key='currency', label='Currency', count=header.get('currency') or 'none in file', tickable=False),
+               dict(key='fees', label='Shipping and fees', count=0, tickable=False)]
+    return dict(rows_found=len(rows), columns_read=None, kind='order', carries=carries, order_source=source)
+
+
+def _rebrickable_kind(header, rows):
+    kinds = {row.get('kind') for row in rows if row.get('kind')}
+    if kinds == {'set'}:
+        return 'sets'
+    if kinds and kinds <= {'part', 'minifigure'}:
+        return 'minifigures' if kinds == {'minifigure'} else 'parts'
+    keys = {_key(column) for column in header}
+    if 'set_num' in keys or 'set_number' in keys:
+        return 'sets'
+    if 'minifig_num' in keys:
+        return 'minifigures'
+    return 'parts'
+
+
+def _spares(text):
+    count = 0
+    for entry in csv.DictReader(io.StringIO(text)):
+        entry = {_key(key): value for key, value in entry.items() if key}
+        if str(entry.get('is_spare') or '').strip().lower() in ('1', 'true', 'yes', 'y', 'x'):
+            count += 1
+    return count
+
+
+def _inspect_rebrickable(data, name):
+    text = _decode(data)
+    header = _csv_header(text)
+    rows = add.file_rows(data, name, 'set', 'owned')
+    kind = _rebrickable_kind(header, rows)
+    if kind == 'sets':
+        carries = [dict(key='sets', label='Sets and quantity', count=len(rows), tickable=True)]
+    else:
+        carries = [dict(key='parts', label='Parts and colours', count=len(rows), tickable=True),
+                   dict(key='quantity', label='Quantity', count=len(rows), tickable=False),
+                   dict(key='spares', label='Spare parts', count=_spares(text), tickable=False)]
+    return dict(rows_found=len(rows), columns_read=_columns_read(header, _RB_READ), kind=kind, carries=carries)
+
+
+def _inspect_brickset(data, name):
+    text = _decode(data)
+    header = _csv_header(text)
+    if 'MinifigNumber' in header:
+        kind, kind_param, columns = 'minifigures', 'minifigure', _BS_FIG_READ
+        owned_label, wanted_label = 'Minifigures owned, with quantity', 'Minifigures wanted'
+    elif 'SetID' in header and 'Number' in header:
+        kind, kind_param, columns = 'sets', 'set', _BS_SET_READ
+        owned_label, wanted_label = 'Sets owned, with quantity', 'Sets wanted'
+    else:
+        raise ValueError('Choose a Brickset My Sets or minifigure CSV')
+    owned = _brickset_rows(data, name, kind_param, 'owned')
+    wanted = _brickset_rows(data, name, kind_param, 'wishlist')
+    if not owned and not wanted:
+        raise ValueError('This Brickset file has no set or minifigure to import')
+    notes = sum(1 for row in owned + wanted if row.get('note'))
+    carries = [dict(key='sets_owned', label=owned_label, count=len(owned), tickable=True),
+               dict(key='sets_wanted', label=wanted_label, count=len(wanted), tickable=True),
+               dict(key='notes', label='Notes', count=notes, tickable=True),
+               dict(key='rating', label='Rating', count=0, tickable=False)]
+    return dict(rows_found=len(owned) + len(wanted), columns_read=_columns_read(header, columns), kind=kind, carries=carries)
+
+
+def _inspect_bricktracker(db, stored, name):
+    _origin_guard('bricktracker', _head(stored), name)
+    plan = bricktracker.plan(db, str(stored), name=name)
+    summary = plan.get('summary') or {}
+    rows = plan.get('rows') or []
+    unplaced = plan.get('unplaced') or []
+    return dict(rows_found=len(rows) + len(unplaced), columns_read=None, kind='bricktracker',
+                carries=_tracker_carries(summary), plan_id=plan.get('id'), plan_summary=summary)
+
+
+def _inspect(db, fmt, stored, name, pasted=False):
+    if fmt == 'bricktracker':
+        return _inspect_bricktracker(db, stored, name)
+    data = stored.read_bytes()
+    _origin_guard(fmt, data, name)
+    if fmt == 'bricklink_xml':
+        return _inspect_bricklink_xml(data, name)
+    if fmt == 'bricklink_orders':
+        return _inspect_order(db, data, name, pasted)
+    if fmt == 'rebrickable_csv':
+        return _inspect_rebrickable(data, name)
+    if fmt == 'brickset_csv':
+        return _inspect_brickset(data, name)
+    raise ValueError('Choose a file format')
+
+
+def create(db, fmt, name, data=None, text=None, path=None, *, actor=None, via=None, **options):
+    _prune(db)
+    _check_format(fmt)
+    display = (name or '').strip()
+    if not display:
+        display = 'Order e-mail' if text is not None else 'Upload'
+    limit = _max_bytes(fmt)
+    ident = uuid.uuid4().hex
+    work = _work(db, ident)
+    work.mkdir(parents=True)
+    try:
+        _store_upload(work, data, text, path, limit)
+        try:
+            info = _inspect(db, fmt, work / 'file', display, pasted=text is not None)
+        except ValueError:
+            raise
+        except Exception as error:
+            raise ValueError(_message(error)) from None
+        meta = dict(id=ident, format=fmt, name=display, size=(work / 'file').stat().st_size, created=_clock(),
+                    rows_found=info.pop('rows_found'), columns_read=info.pop('columns_read'),
+                    kind=info.pop('kind'), carries=info.pop('carries'), stage='file')
+        meta.update(info)
+        _write_meta(work, meta)
+        return meta
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+
+
+def load(db, ident):
+    _prune(db)
+    if not isinstance(ident, str) or not ID.fullmatch(ident):
+        raise ValueError('This import is no longer here · choose the file again')
+    work = _work(db, ident)
+    try:
+        meta = _read_meta(work)
+        if meta.get('id') != ident or not (work / 'file').is_file():
+            raise OSError
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ValueError('This import is no longer here · choose the file again') from None
+    return meta
+
+
+def _groups(db, meta, ticks):
+    work = _work(db, meta['id'])
+    fmt = meta['format']
+    name = meta['name']
+    data = (work / 'file').read_bytes()
+    if fmt == 'bricklink_xml':
+        text = _decode(data)
+        root = _xml_root(text)
+        if root.tag not in ('INVENTORY', 'WANTEDLIST'):
+            raise ValueError('Choose a BrickLink wanted list or inventory')
+        where = 'wishlist' if root.tag == 'WANTEDLIST' else 'loose'
+        rows = add.file_rows(data, name, 'set', where)
+        _strip_notes(meta, ticks, 'remarks', rows)
+        return [(where, rows)] if rows else []
+    if fmt == 'rebrickable_csv':
+        rows = add.file_rows(data, name, 'set', 'owned')
+        sets = [row for row in rows if row.get('kind') == 'set']
+        loose = [row for row in rows if row.get('kind') != 'set']
+        out = []
+        if sets and _ticked(meta, ticks, 'sets'):
+            out.append(('owned', sets))
+        if loose and _ticked(meta, ticks, 'parts'):
+            out.append(('loose', loose))
+        return out
+    if fmt == 'brickset_csv':
+        kind = 'minifigure' if meta.get('kind') == 'minifigures' else 'set'
+        where = 'loose' if kind == 'minifigure' else 'owned'
+        out = []
+        if _ticked(meta, ticks, 'sets_owned'):
+            owned = _brickset_rows(data, name, kind, 'owned')
+            _strip_notes(meta, ticks, 'notes', owned)
+            if owned:
+                out.append((where, owned))
+        if _ticked(meta, ticks, 'sets_wanted'):
+            wanted = _brickset_rows(data, name, kind, 'wishlist')
+            _strip_notes(meta, ticks, 'notes', wanted)
+            if wanted:
+                out.append(('wishlist', wanted))
+        return out
+    return []
+
+
+def _resolve_all(db, groups):
+    items, unresolved, read = [], [], 0
+    for where, rows in groups:
+        read += len(rows)
+        for start in range(0, len(rows), MAX_REVIEW):
+            resolution = add.resolve(db, rows[start:start + MAX_REVIEW], where)
+            for row in resolution['items']:
+                row = dict(row)
+                row['state'] = _row_state(row)
+                row['where'] = row.get('where') or where
+                items.append(row)
+            unresolved.extend(resolution['unresolved'])
+    return items, unresolved, read
+
+
+def _preview_add(db, meta, ticks, options):
+    items, unresolved, read = _resolve_all(db, _groups(db, meta, ticks))
+    counts = dict(read=read, new=sum(1 for row in items if row['state'] == 'new'), changed=0,
+                  same=sum(1 for row in items if row['state'] == 'same'),
+                  not_matched=sum(1 for row in items if row['state'] == 'not matched') + len(unresolved))
+    notes = [f"{row.get('number') or '?'} · {row.get('reason')}" for row in unresolved]
+    notes += [f"{row.get('number') or '?'} is not in the catalogue" for row in items if row.get('unknown')]
+    if len(items) > SHOWN:
+        notes.append(f'and {len(items) - SHOWN} more')
+    table = [dict(label=row.get('label') or row.get('number') or '', number=row.get('number') or '',
+                  name=row.get('name') or '', quantity=row.get('quantity') or '', condition=row.get('condition') or '',
+                  where=row.get('where') or '', state=row.get('state')) for row in items[:SHOWN]]
+    lots = _lots(db) if meta['format'] == 'rebrickable_csv' and meta.get('kind') != 'sets' else []
+    return dict(items=table, counts=counts, notes=notes, lots=lots)
+
+
+def _order_source(meta, text):
+    source = meta.get('order_source')
+    if source:
+        return source
+    lower = meta.get('name', '').lower()
+    return 'xml' if lower.endswith('.xml') or text.lstrip().startswith('<') else 'email'
+
+
+def _order_parse(db, meta):
+    text = _decode((_work(db, meta['id']) / 'file').read_bytes())
+    source = _order_source(meta, text)
+    return orders.parse_xml(text) if source == 'xml' else orders.parse_email(db, text)
+
+
+def _preview_order(db, meta):
+    rows, _header = _order_parse(db, meta)
+    items = [_order_item(row) for row in rows]
+    counts = dict(read=len(items), new=len(items), changed=0, same=0, not_matched=0)
+    notes = [f'and {len(items) - SHOWN} more'] if len(items) > SHOWN else []
+    return dict(items=items[:SHOWN], counts=counts, notes=notes)
+
+
+def _preview_tracker(db, meta):
+    _plan_work, plan = bricktracker.load_plan(db, meta['plan_id'])
+    rows = plan.get('rows') or []
+    unplaced = plan.get('unplaced') or []
+    items = [dict(label=row.get('label') or row.get('number') or '', number=row.get('number') or '',
+                  name=row.get('label') or '', quantity=row.get('quantity') or '', condition='',
+                  where=row.get('kind') or '', state=_tracker_state(row.get('state'))) for row in rows]
+    counts = dict(read=len(rows), new=sum(1 for row in rows if _tracker_state(row.get('state')) == 'new'), changed=0,
+                  same=sum(1 for row in rows if _tracker_state(row.get('state')) == 'same'),
+                  not_matched=_num((plan.get('summary') or {}).get('unplaced')) or len(unplaced))
+    notes = [f"{row.get('number') or '?'} · {row.get('reason') or 'Not matched'}" for row in unplaced]
+    if len(items) > SHOWN:
+        notes.append(f'and {len(items) - SHOWN} more')
+    return dict(items=items[:SHOWN], counts=counts, notes=notes)
+
+
+def preview(db, ident, ticks=None, options=None):
+    _prune(db)
+    meta = load(db, ident)
+    options = options or {}
+    try:
+        if meta['format'] == 'bricklink_orders':
+            return _preview_order(db, meta)
+        if meta['format'] == 'bricktracker':
+            return _preview_tracker(db, meta)
+        return _preview_add(db, meta, ticks, options)
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError(_message(error)) from None
+
+
+def _run_add(db, meta, ticks, options):
+    batches, read, new, same, not_matched = [], 0, 0, 0, 0
+    groups = _groups(db, meta, ticks)
+    origin = FORMATS[meta['format']].get('origin')
+    lot_id = None
+    if meta['format'] == 'rebrickable_csv' and isinstance(options, dict):
+        value = options.get('lot_id')
+        if value not in (None, ''):
+            lot_id = str(value)
+    with audit_origin('app'):
+        for where, rows in groups:
+            read += len(rows)
+            for start in range(0, len(rows), MAX_REVIEW):
+                resolution = add.resolve(db, rows[start:start + MAX_REVIEW], where)
+                proposal = [dict(row) for row in resolution['items']]
+                for row in proposal:
+                    state = _row_state(row)
+                    if state == 'new':
+                        new += 1
+                    elif state == 'same':
+                        same += 1
+                    else:
+                        not_matched += 1
+                    row['decision'] = 'skip' if state in ('same', 'not matched') else ''
+                    if lot_id is not None and row.get('where') == 'loose':
+                        row['lot_id'] = lot_id
+                not_matched += len(resolution['unresolved'])
+                edits = [dict(row) for row in proposal]
+                batch = uuid.uuid4().hex
+                checked = add.validate_edits(db, proposal, edits, batch=batch)
+                confirmed = add.confirm(db, checked, batch=batch, origin=origin)
+                if confirmed:
+                    batches.append(batch)
+    if read == 0:
+        summary = 'Nothing was imported · there were no rows to import.'
+    elif new:
+        summary = f'Imported {new} new {"row" if new == 1 else "rows"} · {same} already here and {not_matched} not matched.'
+    else:
+        summary = f'Nothing new was imported · {same} already here and {not_matched} not matched.'
+    return dict(stage='done', finished=_clock(), counts=dict(read=read, new=new, changed=0, same=same, not_matched=not_matched),
+                batches=batches, summary=summary, not_imported=_not_imported(meta), undone=False)
+
+
+def _run_order(db, meta):
+    text = _decode((_work(db, meta['id']) / 'file').read_bytes())
+    rows, _header = _order_parse(db, meta)
+    source = _order_source(meta, text)
+    with audit_origin('app'):
+        result = orders.import_document(db, source, text, label=meta['name'])
+    if result.get('duplicate'):
+        counts = dict(read=len(rows), new=0, changed=0, same=len(rows), not_matched=0)
+        return dict(stage='done', finished=_clock(), counts=counts, event_id=None, order_id=result.get('order_id'),
+                    document_id=result.get('document_id'), duplicate=True,
+                    summary='This order was already imported · nothing was written.',
+                    not_imported=_not_imported(meta), undone=False)
+    counts = dict(read=len(rows), new=result.get('placed', 0), changed=0, same=0, not_matched=result.get('unplaced', 0))
+    summary = f"Saved order {result.get('order_id')} as a draft · {result.get('placed', 0)} lines placed and {result.get('unplaced', 0)} to match."
+    return dict(stage='done', finished=_clock(), counts=counts, event_id=result.get('event_id'),
+                order_id=result.get('order_id'), document_id=result.get('document_id'), duplicate=False,
+                summary=summary, not_imported=_not_imported(meta), undone=False)
+
+
+def _run_tracker(db, meta):
+    _plan_work, plan = bricktracker.load_plan(db, meta['plan_id'])
+    rows = plan.get('rows') or []
+    decisions = {row['key']: ('skip' if row.get('locked') else 'add') for row in rows}
+    with audit_origin('app'):
+        result = bricktracker.apply(db, meta['plan_id'], decisions)
+    applied = result.get('counts') or {}
+    new = sum(_num(applied.get(key)) for key in ('copies', 'stock_lines', 'lots', 'wishes'))
+    summary_plan = plan.get('summary') or {}
+    same = sum(1 for row in rows if row.get('state') in ('duplicate', 'imported') or row.get('locked'))
+    not_matched = _num(summary_plan.get('unplaced')) or len(plan.get('unplaced') or [])
+    counts = dict(read=len(rows), new=new, changed=0, same=same, not_matched=not_matched)
+    if result.get('already_applied'):
+        summary = 'This BrickTracker import was already applied · nothing was written.'
+    else:
+        summary = f'Imported {new} rows from BrickTracker · {not_matched} not matched.'
+    return dict(stage='done', finished=_clock(), counts=counts, event_id=result.get('event_id'), plan_id=meta['plan_id'],
+                duplicate=bool(result.get('already_applied')), summary=summary, not_imported=[], undone=False)
+
+
+def run(db, ident, ticks=None, options=None):
+    _prune(db)
+    meta = load(db, ident)
+    if meta.get('stage') == 'done':
+        return _stored_result(meta)
+    options = options or {}
+    try:
+        if meta['format'] == 'bricklink_orders':
+            result = _run_order(db, meta)
+        elif meta['format'] == 'bricktracker':
+            result = _run_tracker(db, meta)
+        else:
+            result = _run_add(db, meta, ticks, options)
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError(_message(error)) from None
+    result.setdefault('undone', False)
+    result['stage'] = 'done'
+    meta.update(result)
+    meta['result'] = result
+    _write_meta(_work(db, ident), meta)
+    return result
+
+
+def undo(db, ident):
+    _prune(db)
+    meta = load(db, ident)
+    if meta.get('stage') != 'done':
+        raise ValueError('There is nothing to undo yet')
+    if meta.get('undone'):
+        raise ValueError('This import is already undone')
+    result = _stored_result(meta)
+    try:
+        with audit_origin('app'):
+            if meta['format'] == 'bricklink_orders':
+                event_id = result.get('event_id')
+                if not event_id:
+                    raise ValueError('This import has nothing to undo')
+                orders.undo(db, event_id)
+            elif meta['format'] == 'bricktracker':
+                event_id = result.get('event_id')
+                if not event_id:
+                    raise ValueError('This import has nothing to undo')
+                bricktracker.undo(db, event_id)
+            else:
+                batches = result.get('batches') or []
+                if not batches:
+                    raise ValueError('This import has nothing to undo')
+                for batch in batches:
+                    add.undo(db, batch)
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError(_message(error)) from None
+    stamp = _clock()
+    meta['undone'] = True
+    meta['undone_at'] = stamp
+    if isinstance(meta.get('result'), dict):
+        meta['result']['undone'] = True
+        meta['result']['undone_at'] = stamp
+    _write_meta(_work(db, ident), meta)
+    return meta

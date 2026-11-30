@@ -38,6 +38,7 @@ One task per page, for someone who already knows the app.
 - [Bring your collection in from another app](migrate.md)
 - [Sync with Rebrickable, Brickset and Brick Owl](sync-collection.md)
 - [Import from BrickTracker](import-from-bricktracker.md)
+- [Import a file](import-a-file.md)
 - [Undo a change](undo-a-change.md)
 - [Add a box or instructions](add-a-box-or-instructions.md)
 

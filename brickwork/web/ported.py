@@ -44,6 +44,8 @@ PORTED |= {'web.bw_tools', 'web.bw_admin', 'web.bw_admin_write', 'web.bw_tokens'
 # M.8j: Collection sync (sources, link, pull and send plans, their writes) and Import from BrickTracker (upload, plan, apply, Undo).
 PORTED |= {'web.bw_sync', 'web.bw_sync_hub', 'web.bw_sync_site', 'web.bw_sync_link', 'web.bw_sync_plan', 'web.bw_sync_write', 'web.bw_import_legacy', 'web.bw_import_upload',
            'web.bw_import_plan', 'web.bw_import_apply', 'web.bw_import_undo'}
+# #523: the Import page.
+PORTED |= {'web.bw_import_page', 'web.bw_import_file', 'web.bw_import_choose', 'web.bw_import_preview', 'web.bw_import_run', 'web.bw_import_result', 'web.bw_import_undo_run'}
 # #519, #520, #522: the Rebrickable, Brickset and Brick Owl pages' steps (connect and its key, choose what, pick, preview, apply, result, undo, start, retry).
 PORTED |= {f'web.bw_sync_{site}_{step}' for site in ('rb', 'bs', 'bo') for step in ('connect', 'key', 'choose', 'choose_save', 'start', 'pick', 'pick_save', 'preview',
                                                                           'apply', 'result', 'undo', 'retry', 'progress', 'stop')}

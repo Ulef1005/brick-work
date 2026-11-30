@@ -93,6 +93,7 @@ def world_folder():
 GATE_VERSION = '1.0.0'
 WORLDS = ('demo', 'showcase', 'extras', 'edge', 'edge-read-only', 'edge-empty', 'edge-value', 'edge-order', 'edge-instructions', 'real', 'frames', 'frames-no-storage', 'frames-pulled', 'frames-matcher', 'frames-instructions', 'frames-empty', 'frames-scout', 'frames-storage', 'frames-lot', 'frames-order', 'frames-orders', 'frames-setdetail', 'frames-source', 'frames-brickowl', 'frames-rebrickable')
 
+WORLDS = WORLDS + ('frames-import',)   # the Import page's six frames (74, 75, 82-85): brickwork/demo/frames_import.py
 
 def build_store(name: str, store: Path) -> None:
     """Build the invented collection of world `name` at `store` (and its catalogue beside it), with its staged checks. The one place a gate world's data
@@ -100,6 +101,7 @@ def build_store(name: str, store: Path) -> None:
     from brickwork.demo import checks, dataset, frames, frames_brickowl, frames_lot, frames_orders, frames_rebrickable, frames_scout, frames_setdetail, frames_storage, gate_edge, gate_extras, real, showcase
     layers = {'real': real.layer, 'demo': None, 'showcase': showcase.layer, 'extras': gate_extras.layer, 'edge': gate_edge.layer, 'edge-read-only': gate_edge.layer, 'edge-empty': gate_edge.empty_layer, 'edge-value': gate_edge.value_layer, 'edge-order': gate_edge.order_layer, 'edge-instructions': gate_edge.instruction_layer, 'frames': frames.layer, 'frames-no-storage': frames.unstored_layer, 'frames-pulled': frames.pulled_layer, 'frames-matcher': frames.matcher_layer, 'frames-instructions': frames.instructions_layer, 'frames-empty': frames.empty_layer, 'frames-scout': frames_scout.scout_layer, 'frames-storage': frames_storage.storage_layer, 'frames-lot': frames_lot.lot_layer, 'frames-order': frames.layer, 'frames-orders': frames_orders.orders_layer, 'frames-setdetail': frames_setdetail.setdetail_layer, 'frames-source': frames_setdetail.source_layer, 'frames-brickowl': frames.layer, 'frames-rebrickable': frames_rebrickable.layer}
     layers['frames-brickowl'] = frames_brickowl.layer   # frame 72's catalogue holds 31109-1 Pirate Ship
+    layers['frames-import'] = frames.layer
     dataset.build(store, layer=layers[name]() if layers[name] else None)
     checks.stage(store, real.CHECKS if name == 'real' else showcase.CHECKS if name not in ('demo', 'frames', 'frames-no-storage', 'frames-pulled', 'frames-matcher', 'frames-instructions', 'frames-empty', 'frames-storage', 'frames-lot', 'frames-order', 'frames-orders', 'frames-setdetail', 'frames-source', 'frames-brickowl', 'frames-rebrickable') else None)
     if name in ('frames', 'frames-no-storage', 'frames-matcher', 'frames-order'):
@@ -117,6 +119,9 @@ def build_store(name: str, store: Path) -> None:
         frames_brickowl.stage(store)   # frames 31, 32 and 71: the linked wishlist and the run of the pick step
     if name == 'frames-rebrickable':
         frames_rebrickable.stage(store)   # frames 20 to 24 and 47: the linked Rebrickable and the staged runs
+    if name == 'frames-import':
+        from brickwork.demo import frames_import
+        frames_import.stage(store)   # frames 74, 75, 82-85: the Import page's staged files and its finished import
 
 
 @contextmanager

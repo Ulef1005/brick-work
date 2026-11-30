@@ -134,3 +134,6 @@ def bw_import_undo():
         except (ValueError, sqlite3.Error) as exc:
             flash(public(exc, 'The import could not run · nothing was changed'), 'warning')
     return redirect(url_for('web.bw_import_legacy'))
+
+
+from . import import_page  # noqa: E402,F401

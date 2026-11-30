@@ -1,0 +1,46 @@
+/* Workbench · Sync · Import (#523, slice 1): the file page at frames 74 and 82 to 85, the result at 75. Tokens only. */
+.bw-admin-page.bw-sync-import-page { box-sizing: border-box; max-width: 1180px; margin-left: 0; margin-right: auto; }
+.si-page { display: flex; flex-direction: column; gap: 20px; }
+.si-page > * { margin-top: 0; margin-bottom: 0; min-width: 0; }
+.si-stepwrap { display: flex; flex-direction: column; }
+.si-steps.sr-steps { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.si-steps.sr-steps li { border-top: 3px solid var(--tw-divider); padding-top: 7px; font: 600 12px var(--tw-font-label, var(--tw-font)); letter-spacing: .1em; text-transform: uppercase; color: var(--tw-text-muted); white-space: nowrap; }
+.si-steps.sr-steps li.sr-done { border-top-color: var(--tw-text); color: var(--tw-text-2); }
+.si-steps.sr-steps li.sr-now { border-top-color: var(--tw-accent); color: var(--tw-text); }
+.si-stepno { font: 500 12px var(--tw-mono, monospace); font-style: normal; }
+.si-choose { display: flex; flex-direction: column; gap: 20px; }
+.si-grid.sr-grid { gap: 16px; align-items: start; }
+.si-card.sr-card { padding: 16px; gap: 12px; border-radius: var(--tw-r-2); }
+.si-card .sr-lede { font-size: 13.5px; line-height: 1.45; }
+.si-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font: 500 13px var(--tw-font); color: var(--tw-text-2); }
+.si-select { position: relative; display: flex; align-items: center; width: 100%; }
+.si-select::after { content: ""; position: absolute; right: 12px; top: 50%; margin-top: -4px; width: 8px; height: 8px; border-right: 1.5px solid var(--tw-text); border-bottom: 1.5px solid var(--tw-text); transform: rotate(45deg) translate(-2px, -2px); pointer-events: none; }
+.si-field select, .si-field input[type=file], .si-field textarea { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--tw-text-muted); border-radius: var(--tw-r-1); background: var(--tw-field); color: var(--tw-text); font: 400 15px var(--tw-font); }
+.si-field select { appearance: none; -webkit-appearance: none; height: 44px; padding-right: 32px; }
+.si-field textarea { padding: 10px 12px; line-height: 22px; resize: vertical; }
+.si-field select:disabled { color: var(--tw-text); background: var(--tw-surface); opacity: 1; }
+.si-hint { margin: 4px 0 2px; font: 400 13px/20px var(--tw-font); color: var(--tw-text-muted); }
+.si-file { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid var(--tw-text-muted); border-radius: var(--tw-r-1); background: var(--tw-field); }
+.si-file .mono { min-width: 0; overflow-wrap: anywhere; font: 400 15px var(--tw-mono, monospace); }
+.si-change { display: inline-flex; align-items: center; height: 38px; min-height: 38px; padding: 0 4px; font: 600 14px var(--tw-font); }
+.si-kv.sr-kv { gap: 6px 18px; font-size: 13.5px; line-height: 1.45; }
+.si-kv dd { font-weight: 500; font-variant-numeric: tabular-nums; }
+.si-carry.sr-check { grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; min-height: 0; padding: 9px 0; font: 400 14.5px/1.45 var(--tw-font); }
+.si-carry.sr-check input { width: 22px; height: 22px; margin: 0; }
+.si-carry .si-count { color: var(--tw-text-2); font: 400 13px var(--tw-mono, monospace); white-space: nowrap; }
+.si-info.sr-info { padding: 12px 14px; border-radius: 0 var(--tw-r-1) var(--tw-r-1) 0; font: 400 14px/1.45 var(--tw-font); }
+.si-rule { margin: 0; border: 0; border-top: 1px solid var(--tw-divider); }
+.si-undo, .si-runform { margin: 0; }
+.si-notes { margin: 0; padding-left: 18px; color: var(--tw-text-2); font: 400 13px/22px var(--tw-font); }
+.si-notes li { margin: 2px 0; }
+.si-foot.sr-foot { flex-wrap: wrap; gap: 14px; padding-top: 14px; border-top: 1.5px solid var(--tw-rule, var(--tw-text)); }
+.si-foot .sr-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font: 600 15px var(--tw-font); }
+@media (max-width: 767px) {
+  .si-head h1 { font: 600 26px/32px var(--tw-font); }
+  .si-stepwrap { gap: 8px; }
+  .si-stepline.sr-stepline { order: -1; font: 600 12px var(--tw-font-label, var(--tw-font)); letter-spacing: .1em; text-transform: uppercase; color: var(--tw-text-2); }
+  .si-stepline.sr-stepline b { color: var(--tw-text); }
+  .si-steps.sr-steps { gap: 4px; }
+  .si-steps.sr-steps li { padding: 0; height: 3px; border-top-width: 3px; font-size: 0; }
+  .si-grid.sr-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}

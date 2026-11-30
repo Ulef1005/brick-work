@@ -1,0 +1,155 @@
+"""#523 Export page, slice 2 part A: the stateless GET flow for Wishlist (frames 76 and 77). Invented data.
+
+Every step is a GET and the choices live in the query string, so the checks are of the rendered screens, the
+download's bytes and the collection's row counts: an export leaves no state behind.
+"""
+import re
+
+import pytest
+
+from brickwork.core import export_page, wishlists
+from tests.app4 import app4, client, coll, pair  # noqa: F401 (fixtures)
+
+
+@pytest.fixture
+def made(coll):
+    """One live wishlist with a set wish and a part wish, made through core.wishlists."""
+    part = coll.add_wish(coll.item('parts', '3001'), colour=coll.colour('4'), quantity=3)
+    kit = coll.add_wish(coll.item('sets', '1000-2'), quantity=2)
+    ident, _event = wishlists.save(coll.db, data={'name': 'Gifts'})
+    wishlists.transfer(coll.db, [part, kit], ident)
+    return ident
+
+
+def totals(coll):
+    return {table: coll.db.execute(f'SELECT count(*) FROM main.{table}').fetchone()[0] for table in ('wish', 'event')}
+
+
+def api_file(client, coll, made, suffix, fmt):
+    """The bytes the wishlist API serves for this list (its handler is `wishlists.export`).
+
+    The web fixtures keep the API switched off (it answers `api_disabled`), so in that case compare with the
+    very same core call the API route makes — the file page uses that call too, so the bytes must still match.
+    """
+    response = client.get(f'/api/v2/wishlists/{made}/{suffix}')
+    if response.status_code == 200 and not response.data.lstrip().startswith(b'{'):
+        return response.data
+    return wishlists.export(coll.db, made,
+                            format='bricklink' if fmt == 'bricklink_xml' else 'rebrickable',
+                            kind='parts')['content'].encode('utf-8')
+
+
+def test_names_are_defaults_and_safe():
+    assert export_page.default_name('wishlist', 'bricklink_xml', 'default', '2026-11-30') == 'wanted-2026-11-30.xml'
+    assert export_page.default_name('wishlist', 'csv', 'default', '2026-11-30') == 'wanted-2026-11-30.csv'
+    assert export_page.safe_name('../evil name.exe', 'bricklink_xml') == 'evil-name.xml'
+    assert '/' not in export_page.safe_name('a/b\\c.xml', 'csv')
+    assert export_page.safe_name('...', 'csv').endswith('.csv')
+    with pytest.raises(ValueError):
+        export_page.build(None, 'no-such-kind', 'default', 'bricklink_xml')
+    with pytest.raises(ValueError):
+        export_page.safe_name('ok', 'pdf')
+
+
+def test_choose_screen_lists_live_wishlists_counts_and_default_name(client, made):
+    page = client.get('/workbench/sync/export/wishlist')
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert 'data-screen="choose"' in text and 'data-export-step="1"' in text
+    assert 'Export · Wishlist' in text and 'What to export' in text and 'The format' in text
+    assert 'Gifts' in text and '1 sets · 1 parts' in text
+    assert 'BrickLink XML' in text and 'CSV' in text
+    assert re.search(r'value="wanted-\d{4}-\d{2}-\d{2}\.xml"', text)
+    assert 'About ' in text and ' KB' in text
+    assert 'Preview what is included' in text and 'name="list"' in text and 'name="format"' in text and 'name="name"' in text
+
+
+def test_the_file_bytes_match_the_wishlist_api(client, coll, made):
+    xml = client.get('/workbench/sync/export/wishlist/file', query_string={'list': made, 'format': 'bricklink_xml'})
+    assert xml.status_code == 200
+    assert xml.data == api_file(client, coll, made, 'export.xml', 'bricklink_xml')
+    assert xml.mimetype == 'application/xml' and 'attachment; filename=' in xml.headers['Content-Disposition']
+    csv = client.get('/workbench/sync/export/wishlist/file', query_string={'list': made, 'format': 'csv'})
+    assert csv.status_code == 200
+    assert csv.data == api_file(client, coll, made, 'export.csv', 'csv')
+    assert csv.mimetype == 'text/csv'
+
+
+def test_a_naughty_file_name_is_sanitized(client, made):
+    page = client.get('/workbench/sync/export/wishlist/file',
+                      query_string={'list': made, 'format': 'bricklink_xml', 'name': '../evil name.exe'})
+    assert page.status_code == 200
+    disposition = page.headers['Content-Disposition']
+    assert '/' not in disposition and '\\' not in disposition and '.exe' not in disposition
+    assert disposition == 'attachment; filename=evil-name.xml'
+
+
+def test_preview_shows_the_first_rows_and_the_total(client, made):
+    page = client.get('/workbench/sync/export/wishlist/preview', query_string={'list': made, 'format': 'bricklink_xml'})
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert 'data-screen="preview"' in text and 'data-export-step="3"' in text
+    assert '2 items in all' in text
+    assert '<th>Number</th><th>Name</th><th>Colour</th><th>Quantity</th>' in text
+    assert '3001' in text and '1000-2' in text
+    assert 'Make the file' in text and '‹ Back' in text
+
+
+def test_csv_preview_shows_only_the_parts_the_csv_carries(client, made):
+    text = client.get('/workbench/sync/export/wishlist/preview',
+                      query_string={'list': made, 'format': 'csv'}).get_data(as_text=True)
+    assert '3001' in text and '1000-2' not in text                     # Rebrickable's parts CSV has no set rows
+
+
+def test_a_bad_link_still_offers_the_live_wishlists(client, made):
+    page = client.get('/workbench/sync/export/wishlist', query_string={'list': 'no-such-list'})
+    assert page.status_code == 400
+    text = page.get_data(as_text=True)
+    assert 'role="alert"' in text and 'Gifts' in text and 'Add a wishlist' not in text
+
+
+def test_archived_unknown_and_bad_format_are_refused_without_writing(client, coll, made):
+    frozen = totals(coll)
+    for path in ('', '/preview', '/result', '/file'):
+        unknown = client.get('/workbench/sync/export/wishlist' + path, query_string={'list': 'no-such-list'})
+        assert unknown.status_code == 400, path
+    bad_format = client.get('/workbench/sync/export/wishlist', query_string={'list': made, 'format': 'pdf'})
+    assert bad_format.status_code == 400
+    assert 'role="alert"' in bad_format.get_data(as_text=True)
+    assert totals(coll) == frozen                       # a refused export wrote nothing
+
+    wishlists.save(coll.db, made, action='archive')
+    frozen = totals(coll)
+    for path in ('', '/preview', '/result', '/file'):
+        refused = client.get('/workbench/sync/export/wishlist' + path, query_string={'list': made, 'format': 'csv'})
+        assert refused.status_code == 400, path
+    assert totals(coll) == frozen                       # not a single row was written
+
+
+def test_result_page_says_nothing_changed_and_offers_the_download(client, made):
+    page = client.get('/workbench/sync/export/wishlist/result',
+                      query_string={'list': made, 'format': 'bricklink_xml', 'name': 'Gifts.xml'})
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert 'data-screen="result"' in text and 'data-export-step="5"' in text
+    assert 'Finished ' in text
+    assert 'Gifts.xml' in text and 'READY' in text
+    assert '2 items from Gifts, as BrickLink XML. Nothing was changed in Brick Work.' in text
+    assert '/workbench/sync/export/wishlist/file' in text and '>Download</a>' in text
+    assert 'data-export-copy' in text and 'data-export-text' in text and '&lt;INVENTORY&gt;' in text
+    assert 'it has no Undo' in text
+    assert 'Export another' in text and 'Done' in text
+    assert page.headers['Cache-Control'] == 'no-store'
+
+
+def test_csv_result_has_no_copy_button(client, made):
+    text = client.get('/workbench/sync/export/wishlist/result', query_string={'list': made, 'format': 'csv'}).get_data(as_text=True)
+    assert 'as CSV.' in text and 'data-export-copy' not in text
+
+
+def test_export_routes_need_login(app4, made):
+    anonymous = app4.test_client()
+    for path in ('/workbench/sync/export', '/workbench/sync/export/wishlist',
+                 '/workbench/sync/export/wishlist/preview', '/workbench/sync/export/wishlist/result',
+                 '/workbench/sync/export/wishlist/file'):
+        assert anonymous.get(path).status_code in (301, 302, 401), path

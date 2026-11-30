@@ -258,7 +258,7 @@ def navigation():
         current = 'Orders'
     elif endpoint.startswith('web.bw_storage'):
         current = 'Storage'
-    elif endpoint in ('web.bw_sync_hub', 'web.bw_sync', 'web.bw_sync_site', 'web.bw_sync_link', 'web.bw_sync_plan', 'web.bw_sync_write', 'web.bw_import_page', 'web.bw_import_file', 'web.bw_import_choose', 'web.bw_import_preview', 'web.bw_import_run', 'web.bw_import_result', 'web.bw_import_undo_run') or endpoint.startswith(('web.bw_sync_rb_', 'web.bw_sync_bs_', 'web.bw_sync_bo_', 'web.bw_sync_bl_')):
+    elif endpoint in ('web.bw_sync_hub', 'web.bw_sync', 'web.bw_sync_site', 'web.bw_sync_link', 'web.bw_sync_plan', 'web.bw_sync_write', 'web.bw_import_page', 'web.bw_import_file', 'web.bw_import_choose', 'web.bw_import_preview', 'web.bw_import_run', 'web.bw_import_result', 'web.bw_import_undo_run', 'web.bw_export_page', 'web.bw_export_choose', 'web.bw_export_preview', 'web.bw_export_result', 'web.bw_export_file') or endpoint.startswith(('web.bw_sync_rb_', 'web.bw_sync_bs_', 'web.bw_sync_bo_', 'web.bw_sync_bl_')):
         current = 'Sync'
     elif endpoint in ('web.index', 'web.prices'):
         current = 'Prices'

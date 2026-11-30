@@ -54,3 +54,15 @@
   .si-grid.sr-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
 }
 .si-carry input[data-import-locked] { cursor: default; }
+/* #523 slice 2: Export reuses this sheet's head, steps, cards and tables; only its inputs need new rules. */
+.bw-sync-export-page .si-field input[type=text] { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--tw-text-muted); border-radius: var(--tw-r-1); background: var(--tw-field); color: var(--tw-text); font: 400 15px var(--tw-font); }
+.bw-sync-export-page .se-row { cursor: pointer; }
+.bw-sync-export-page .se-segments { display: flex; flex-wrap: wrap; gap: 8px; }
+.bw-sync-export-page .se-segment { position: relative; display: inline-flex; min-height: 44px; align-items: center; justify-content: center; padding: 0 18px; border: 1px solid var(--tw-text-muted); border-radius: var(--tw-r-1); cursor: pointer; }
+.bw-sync-export-page .se-segment input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.bw-sync-export-page .se-segment span { font: 600 14px var(--tw-font); color: var(--tw-text-2); }
+.bw-sync-export-page .se-segment input:checked + span { color: var(--tw-text); }
+.bw-sync-export-page .se-segment input:focus-visible + span { outline: 2px solid var(--tw-accent); outline-offset: 3px; }
+.bw-sync-export-page .se-segment:has(input:checked) { border-color: var(--tw-accent); background: var(--tw-field); }
+.bw-sync-export-page .se-downloads { display: flex; flex-wrap: wrap; gap: 12px; }
+.bw-sync-export-page .se-downloads .bk-btn { margin: 0; }

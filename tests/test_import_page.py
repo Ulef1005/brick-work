@@ -1011,3 +1011,14 @@ def test_release_puts_an_unattributable_lock_back(client, pair):
     assert lock.read_text(encoding='utf-8') == plain                         # not ours to delete
     assert not list(work.glob('run.lock.*.release'))
     lock.unlink()
+
+
+def test_an_unreadable_identity_reads_as_none(monkeypatch):
+    from brickwork.store4 import jobs
+
+    def undecodable(*args):
+        raise UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'invalid start byte')
+    monkeypatch.setattr(jobs, 'boot_id', undecodable)
+    monkeypatch.setattr(jobs, 'start_ticks', undecodable)
+    assert import_page._boot_id() is None                                     # a decode error must not escape a GET or a claim
+    assert import_page._process_ticks(os.getpid()) is None

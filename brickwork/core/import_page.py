@@ -83,15 +83,22 @@ def _ticks_from_stat(stat_text):
 
 
 def _process_ticks(pid):
-    """The raw start ticks of this pid's process (#167's owner identity, `store4.jobs.start_ticks`)."""
+    """The raw start ticks of this pid's process (#167's owner identity, `store4.jobs.start_ticks`); None when it cannot be read."""
     from ..store4 import jobs
-    return jobs.start_ticks(pid)
+    try:
+        return jobs.start_ticks(pid)
+    except (OSError, ValueError):
+        return None
 
 
 def _boot_id():
-    """This boot's id (`store4.jobs.boot_id`): start ticks name a process only within one boot."""
+    """This boot's id (`store4.jobs.boot_id`): start ticks name a process only within one boot. None when it cannot be read: a
+    decode error must not turn a GET or a claim into a 500."""
     from ..store4 import jobs
-    return jobs.boot_id()
+    try:
+        return jobs.boot_id()
+    except (OSError, ValueError):
+        return None
 
 
 def _started_from_stat(stat_text, boot_text, ticks=None):

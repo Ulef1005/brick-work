@@ -90,6 +90,14 @@ def _process_ticks(pid):
         return None
 
 
+def _boot_id():
+    """This boot's id: start ticks count from boot, so they name a process only within one boot."""
+    try:
+        return Path('/proc/sys/kernel/random/boot_id').read_text(encoding='utf-8').strip() or None
+    except (OSError, UnicodeError, ValueError):
+        return None
+
+
 def _started_from_stat(stat_text, boot_text, ticks=None):
     """Turn the text of /proc/<pid>/stat and /proc/stat into an aware UTC process start time."""
     try:
@@ -126,13 +134,18 @@ def _lock_live(work, raw=None):
     try:
         parsed = json.loads(raw)
         if isinstance(parsed, dict):
-            start = parsed.get('start')
+            start, boot = parsed.get('start'), parsed.get('boot')
             claim = (int(parsed['pid']), _parse_stamp(parsed['stamp']),
-                     start if isinstance(start, int) and not isinstance(start, bool) else None)
+                     start if isinstance(start, int) and not isinstance(start, bool) else None,
+                     boot if isinstance(boot, str) and boot else None)
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
         claim = None
     if claim is not None:
-        pid, when, start = claim
+        pid, when, start, boot = claim
+        if boot is not None:
+            now_boot = _boot_id()
+            if now_boot is not None and now_boot != boot:
+                return False                          # written before a reboot: its owner is gone
         if when is None or datetime.now(timezone.utc) - when >= timedelta(hours=6):
             return False
         if pid <= 0:
@@ -174,6 +187,9 @@ def _claim_run(work):
     start = _process_ticks(os.getpid())
     if start is not None:
         claim['start'] = start
+        boot = _boot_id()
+        if boot is not None:
+            claim['boot'] = boot
     payload = json.dumps(claim)
     try:
         fd = os.open(path, flags)
@@ -226,7 +242,8 @@ def _release_run(work, stamp):
         claim = json.loads(released.read_text(encoding='utf-8'))
         ours = claim.get('stamp') == stamp            # a fresh claim may have replaced our lock
     except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
-        ours = True                                   # unreadable: linking it back would block the import for hours
+        ours = False                                  # not attributable: put it back; _lock_live judges it by its
+                                                      # mtime or stamp, never as a live owner
     if not ours:
         try:
             os.link(released, path)                   # put the other run's lock back

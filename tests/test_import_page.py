@@ -932,9 +932,13 @@ def test_the_claim_records_its_own_start_ticks(client, pair, monkeypatch):
     with closing(connect(pair)) as db:
         work = import_page._work(db, ident)
     monkeypatch.setattr(import_page, '_process_ticks', lambda pid: 777)
+    monkeypatch.setattr(import_page, '_boot_id', lambda: 'boot-a')
     stamp = import_page._claim_run(work)
     claim = json.loads((work / 'run.lock').read_text(encoding='utf-8'))
-    assert claim == {'pid': os.getpid(), 'stamp': stamp, 'start': 777}
+    assert claim == {'pid': os.getpid(), 'stamp': stamp, 'start': 777, 'boot': 'boot-a'}
+    assert import_page._lock_live(work) is True
+    monkeypatch.setattr(import_page, '_boot_id', lambda: 'boot-b')     # the host rebooted since the claim
+    assert import_page._lock_live(work) is False
     import_page._release_run(work, stamp)
     assert not (work / 'run.lock').exists()
 
@@ -993,3 +997,17 @@ def test_release_keeps_a_foreign_lock_when_the_slot_is_taken_again(client, pair,
     assert len(kept) == 1 and kept[0].read_text(encoding='utf-8') == other   # never unlinked
     lock.unlink()
     kept[0].unlink()
+
+
+def test_release_puts_an_unattributable_lock_back(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+    lock = work / 'run.lock'
+    plain = import_page._clock()                                             # an older version's plain stamp
+    lock.write_text(plain, encoding='utf-8')
+    import_page._release_run(work, import_page._clock())
+    assert lock.read_text(encoding='utf-8') == plain                         # not ours to delete
+    assert not list(work.glob('run.lock.*.release'))
+    lock.unlink()

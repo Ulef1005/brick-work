@@ -20,8 +20,8 @@
 <div class="sr-headrow"><div><span class="sr-kicker">Workbench · Sync</span><h1>{{ heading or label }}</h1><p>{{ sub }}</p></div></div></header>
 {% endmacro %}
 {% macro stepbar() %}
-<ol class="sr-steps" aria-label="Steps">{% for name in steps %}{% set n = loop.index %}<li class="{{ 'sr-done' if n < step else 'sr-now' if n == step else '' }}"{% if n == step %} aria-current="step"{% endif %}><span class="sr-stepname">{% if n < step %}<svg class="sr-tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>{% else %}{{ n }} {% endif %}{{ name }}</span></li>{% endfor %}</ol>
-<p class="sr-stepline">Step {{ step }} of 6 · {{ steps[step - 1] }}{% if step < 6 %} · next: {{ steps[step] }}{% endif %}</p>
+<div class="sr-stepwrap"><p class="sr-stepline">Step {{ step }} of 6 · <b>{{ steps[step - 1] }}</b>{% if step < 6 %} · next: {{ steps[step] }}{% endif %}</p>
+<ol class="sr-steps" aria-label="Steps">{% for name in steps %}{% set n = loop.index %}<li class="{{ 'sr-done' if n < step else 'sr-now' if n == step else '' }}"{% if n == step %} aria-current="step"{% endif %}><span class="sr-stepname">{% if n < step %}<svg class="sr-tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>{% else %}{{ n }} {% endif %}{{ name }}</span></li>{% endfor %}</ol></div>
 {% endmacro %}
 {% block main %}
 

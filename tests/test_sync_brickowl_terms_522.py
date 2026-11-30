@@ -649,3 +649,154 @@ def test_choose_post_with_the_stored_unknown_currency_saves(client, remote, pair
 def test_link_still_refuses_a_new_unknown_currency(db):
     with pytest.raises(errors.ValidationFailed, match='currency the app knows'):
         sync.link(db, 'brickowl', dict(wishlist_id='8101', currency='ZZZ'))
+
+
+def test_money_exact_keeps_third_decimal_without_changing_default():
+    from brickwork.web.sync_site import _money
+    assert _money('12.1234', 'EUR') == '€12.12'
+    assert _money('12.123', 'EUR', exact=True) == '€12.123'
+    assert _money('12.123', 'USD', exact=True) == 'USD 12.123'
+    assert _money('12.50', 'EUR', exact=True) == '€12.50'
+    assert _money('40.00', 'EUR', exact=True) == '€40'
+
+
+def test_preview_shows_three_decimal_send_price(client, remote, pair, db):
+    from brickwork.core.sync import run as sync_run
+    csrf = token(client)
+    saved = client.post(BASE + '/choose', data={'csrf_token': csrf, 'owned_dir': 'both', 'wishlist_dir': 'both', 'currency': 'EUR', 'start': '0',
+                                                      'wishlist_id': ['8101'], 'wish_list:8101': 'default'}, follow_redirects=True)
+    assert 'Saved.' in saved.get_data(as_text=True)
+    item = Coll(db).item('sets', '1000-3')
+    Coll(db).add_wish(item)
+    db.execute("UPDATE main.wish SET max_price='12.1234', max_price_currency='EUR' WHERE item_id=? AND archived_at IS NULL", (item,))
+    db.commit()
+    remote.lots = {'owned': [], 'wanted': []}
+    lots_reply(remote, times=6)
+    run = sync_run.start(db, source='brickowl')
+    response = client.get(BASE + f"/run/{run['id']}/preview")
+    assert response.status_code == 200
+    assert '€12.123' in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize(('stored_price', 'expected_note'), [
+    ('0', 'Price 0 is not sent'),
+    ('0.0001', 'Price 0 is not sent'),
+    ('-1', 'Price not readable: not sent'),
+    ('NaN', 'Price not readable: not sent'),
+    ('Infinity', 'Price not readable: not sent'),
+])
+def test_zero_tiny_negative_and_non_finite_price_notes(db, remote, stored_price, expected_note):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='usedc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    db.execute("UPDATE main.wish SET max_price=? WHERE item_id=? AND archived_at IS NULL",
+               (stored_price, Coll(db).item('sets', '1000-3')))
+    db.commit()
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    assert expected_note in row['terms_note']
+    assert not row.get('send_price')
+
+
+def _owed_send(db, remote):
+    """A wish 1000-3 with a price, no lot there: the send plan creates one and owes its terms."""
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    return send, next(r for r in send['rows'] if r['kind'] == 'wanted')
+
+
+@pytest.mark.parametrize('refusal', [{'error': {'status': 'Not allowed'}}, {'error': 'Invalid API key'}, {'status': 'Failed'}])
+def test_a_refused_create_leaves_no_mark_and_a_retry_leaves_a_hand_added_lot_alone(db, remote, refusal):
+    # #821, point 3: a create Brick Owl refused made no lot, so no terms are owed to whatever lot is there later
+    send, row = _owed_send(db, remote)
+    remote.fail['wishlist/create_lot'] = [refusal]
+    first = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in first['rows']}[row['key']] in ('failed', 'key_rejected')
+    assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state'].get('terms_created', {})
+    remote.lots['wanted'] = [['301', '1000-3', 1]]                # added by hand on Brick Owl
+    lots_reply(remote, lot(remote, '1000-3', lot_id='301', price='99.00'))
+    before = len(updates_of(remote))
+    sync.apply_send(db, send['id'])
+    assert all('maximum_price' not in u for u in updates_of(remote)[before:])
+
+
+def test_a_death_inside_the_create_call_finds_the_mark_stored_and_the_retry_sends_the_terms(db, remote):
+    # #821, point 4: the mark is on disk before the create goes out, so a process killed inside the call still owes the terms
+    send, row = _owed_send(db, remote)
+
+    class Died(BaseException):
+        pass
+
+    real = type(remote).__call__
+
+    def dies_on_create(self, request):
+        if request.full_url.endswith('/wishlist/create_lot'):
+            self.lots['wanted'].append(['201', '1000-3', 1])      # the create arrived, then the process died
+            raise Died()
+        return real(self, request)
+
+    type(remote).__call__, saved = dies_on_create, real
+    try:
+        with pytest.raises(Died):
+            sync.apply_send(db, send['id'])
+    finally:
+        type(remote).__call__ = saved
+    stored = sync.load_plan(db, send['id'], 'send')['state']
+    assert stored['terms_created'].get(row['key']) is True and stored.get('writing') is True
+    lots_reply(remote, lot(remote, '1000-3', lot_id='201', price=None))
+    remote.fail['wishlist/update'] = [{'status': 'Success'}]
+    result = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in result['rows']}[row['key']] == 'sent'
+    terms = updates_of(remote)[-1]
+    assert terms['maximum_price'] == '12.50' and terms['minimum_condition'] == 'newi'
+
+
+def test_a_create_refused_before_its_request_leaves_no_mark_on_disk(db, remote, monkeypatch):
+    # #821 review: an id the client refuses to send (ValueError) makes no lot, and the cleared mark is stored at once
+    from brickwork.core.sync import brickowl_run
+    send, row = _owed_send(db, remote)
+    stored = []
+
+    def refuse(self, *args, **kwargs):
+        stored.append(dict(sync.load_plan(db, send['id'], 'send')['state'].get('terms_created') or {}))
+        raise ValueError('invalid boid')
+
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'create_wishlist_lot', refuse)
+    real_clear = brickowl_run.BrickOwlUser._clear_mark
+
+    def clear_then_read(self, issued, key):
+        real_clear(self, issued, key)
+        stored.append(dict(sync.load_plan(db, send['id'], 'send')['state'].get('terms_created') or {}))
+
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, '_clear_mark', clear_then_read)
+    sync.apply_send(db, send['id'])
+    assert stored == [{row['key']: True}, {}]      # on disk before the call, cleared on disk right after the refusal
+
+
+def test_an_owned_create_stores_no_mark(db, remote):
+    remote.lots = {'owned': [], 'wanted': []}
+    sync.link(db, 'brickowl', dict(LINK))
+    have(db, '1000-2', 1)      # owned here only: the send creates a collection lot
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    assert any(r['kind'] == 'owned' and r['tickable'] for r in send['rows'])
+    sync.apply_send(db, send['id'])
+    assert 'collection/create_lot' in remote.paths()      # an owned create really went out
+    assert not sync.load_plan(db, send['id'], 'send')['state'].get('terms_created')
+
+
+@pytest.mark.parametrize('reply', [{}, [], '"OK"'])      # '"OK"' is a JSON string body
+def test_a_create_reply_without_a_status_keeps_the_mark(db, remote, reply):
+    # whether a lot was made is not known, so the terms stay owed
+    send, row = _owed_send(db, remote)
+    remote.fail['wishlist/create_lot'] = [reply]
+    sync.apply_send(db, send['id'])
+    assert sync.load_plan(db, send['id'], 'send')['state']['terms_created'].get(row['key']) is True

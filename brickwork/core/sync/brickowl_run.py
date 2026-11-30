@@ -5,7 +5,7 @@ import re
 
 from .. import errors
 from ..sources import base
-from ..sources.base import RemoteBudgetExceeded, SourceError, WaitingForBudget
+from ..sources.base import KeyRejected, RemoteBudgetExceeded, SourceDisabled, SourceError, SourceNotConfigured, WaitingForBudget
 from ..sources.brickowl import BrickOwl
 from ..transaction import transaction
 from ...store4.fetched import add_item_link
@@ -267,9 +267,19 @@ def _only_boid(reply):
 class BrickOwlUser(BrickOwl):
     """Brick Owl sync adapter for collection and wishlist sets."""
 
+    on_mark = None      # set by apply_send: stores the plan, so a create's mark is on disk before the create goes out (#821)
+
     def __init__(self, db, **kwargs):
         super().__init__(db, **kwargs)
         self._fetched = None
+
+    def _store_mark(self):
+        if self.on_mark is not None:
+            self.on_mark()
+
+    def _clear_mark(self, issued, key):
+        if issued.pop(key, None):
+            self._store_mark()      # the cleared mark is on disk at once, not only with the later plan write
 
     def check_user(self):
         """Verify the configured Brick Owl API key."""
@@ -415,12 +425,22 @@ class BrickOwlUser(BrickOwl):
             elif step[0] == 'update':
                 update(step[1], step[2])
             else:
-                issued = state.setdefault('terms_created', {}) if kind == 'wanted' and key is not None else {}
-                issued[key] = True      # marked before the call: a create whose reply is lost may still have made the lot, so the terms stay owed
+                boid = self._set_boid(number, state)      # its id lookup is no create: the mark comes after it
+                issued = state.setdefault('terms_created', {}) if marked else {}      # only a row that owes terms is marked
+                if marked:
+                    issued[key] = True      # before the call: a create whose reply is lost may still have made the lot, so the terms stay owed
+                    self._store_mark()      # on disk before the create: a process killed inside the call still owes the terms
                 try:
-                    new_id = create(self._set_boid(number, state))
-                except (WaitingForBudget, RemoteBudgetExceeded):
-                    issued.pop(key, None)      # stopped before the request went out: no lot was made
+                    new_id = create(boid)
+                except (WaitingForBudget, RemoteBudgetExceeded, KeyRejected, SourceDisabled, SourceNotConfigured):
+                    self._clear_mark(issued, key)      # refused before the request, or by Brick Owl: no lot was made
+                    raise
+                except SourceError as failure:      # before ValueError: a SourceError is one
+                    if str(failure) in ('Brick Owl API unsuccessful', 'Brick Owl refused the change'):      # a reply came back and refused
+                        self._clear_mark(issued, key)
+                    raise      # anything else may be a lost reply (or a lot without its id): the lot may exist, so the mark stays
+                except ValueError:
+                    self._clear_mark(issued, key)      # the client refused to build the request (a bad id): nothing went out
                     raise
                 if step[2] > 1 or (kind == 'wanted' and (price is not None or condition is not None)):
                     if kind == 'wanted':

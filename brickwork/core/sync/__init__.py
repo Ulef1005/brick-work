@@ -18,7 +18,7 @@ import os
 import re
 import tempfile
 from datetime import datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
 
@@ -1306,6 +1306,12 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
                             except ValueError:
                                 unreadable = True
                             if send_price is None:
+                                if not unreadable:
+                                    try:
+                                        raw = Decimal(str(price))
+                                        unreadable = not (raw.is_finite() and raw >= 0)
+                                    except (InvalidOperation, TypeError, ValueError):
+                                        unreadable = True
                                 notes.append('Price not readable: not sent' if unreadable else 'Price 0 is not sent')
                     if condition == 'new':
                         row['send_condition'] = 'newi'      # the lowest new code Brick Owl accepts
@@ -1384,6 +1390,8 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
                     pending = plan['state'].setdefault('terms_pending', {})
                     pending[row['key']] = 'retry' if row['key'] in pending else 'first'      # a marker left by a failed or killed attempt: the terms are owed
             _store_plan(db, plan)
+        if source == 'brickowl':
+            client.on_mark = lambda: _store_plan(db, plan)      # #821: a create's mark is stored before the create goes out
         try:
             result = client.send_set(group, plan['link'], plan['state']) if source == 'brickset' else client.send(group[0], plan['link'], plan['state'])
             outcome = dict(result=result, detail=None, at=now().isoformat())

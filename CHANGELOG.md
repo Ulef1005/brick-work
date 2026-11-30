@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Brick Owl send: the shown price and the terms after a failed create** (#821). The preview and the result show a wish's price as it is sent, up to three decimal places. A negative or non-finite price reads "Price not readable: not sent". A create Brick Owl refuses owes no terms, and a create cut off by a dying process still does.
+
 - **Brick Owl budget counts reads only, and lookups go in batches** (#522). Each call can look up to 50 set numbers, with one charge per number. The preview estimates batch calls separately from the read charge.
 
 - **Brick Owl wish price and condition** (#522). A wish's maximum price and condition go to Brick Owl when a wish or lot is created on the other side: a pull that creates a wish takes its price, currency and condition, and a send that creates a lot writes its maximum price in the link's currency. A wish in another currency is not sent, a wish with condition "new" is sent as Brick Owl's `newi`, and a multi-lot set carries neither price nor condition; the row says why. An existing pair is not compared again, so "Same" stays "Same" whatever the price. The link has a currency, chosen once (default `bricklink_currency`) and kept there, also in the API link PUT (`PUT /sync/brickowl/link`, optional 3-letter code). Copies' condition and completeness never leave Brick Work.

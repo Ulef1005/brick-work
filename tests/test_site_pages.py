@@ -163,6 +163,8 @@ def test_landing_workbench_is_three_up_at_desktop(site):
         'docs/tutorials/value-and-selling/',
     ]
     assert len(links) == 11                            # Sync and ten tiles, unchanged
+    css = (ROOT / 'scripts/site/marketing.css').read_text()
+    assert '.workbench-grid>.wf-card:first-child{grid-column:1/-1}' in css, 'the approved frame'
 
 
 def test_workflow_walkthroughs_are_complete_without_javascript(site):

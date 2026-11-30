@@ -8,6 +8,7 @@ import re
 import pytest
 
 from brickwork.core import export_page, wishlists
+from tests.api2 import call, v2  # noqa: F401 (fixtures)
 from tests.app4 import app4, client, coll, pair  # noqa: F401 (fixtures)
 
 
@@ -25,18 +26,11 @@ def totals(coll):
     return {table: coll.db.execute(f'SELECT count(*) FROM main.{table}').fetchone()[0] for table in ('wish', 'event')}
 
 
-def api_file(client, coll, made, suffix, fmt):
-    """The bytes the wishlist API serves for this list (its handler is `wishlists.export`).
-
-    The web fixtures keep the API switched off (it answers `api_disabled`), so in that case compare with the
-    very same core call the API route makes — the file page uses that call too, so the bytes must still match.
-    """
-    response = client.get(f'/api/v2/wishlists/{made}/{suffix}')
-    if response.status_code == 200 and not response.data.lstrip().startswith(b'{'):
-        return response.data
-    return wishlists.export(coll.db, made,
-                            format='bricklink' if fmt == 'bricklink_xml' else 'rebrickable',
-                            kind='parts')['content'].encode('utf-8')
+def api_file(v2, made, suffix):
+    """The bytes the wishlist API really serves for this list (the API switched on by the `v2` fixture)."""
+    response = call(v2, f'/wishlists/{made}/{suffix}')
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return response.data
 
 
 def test_names_are_defaults_and_safe():
@@ -64,14 +58,14 @@ def test_choose_screen_lists_live_wishlists_counts_and_default_name(client, made
     assert 'Preview what is included' in text and 'name="list"' in text and 'name="format"' in text and 'name="name"' in text
 
 
-def test_the_file_bytes_match_the_wishlist_api(client, coll, made):
+def test_the_file_bytes_match_the_wishlist_api(client, v2, made):
     xml = client.get('/workbench/sync/export/wishlist/file', query_string={'list': made, 'format': 'bricklink_xml'})
     assert xml.status_code == 200
-    assert xml.data == api_file(client, coll, made, 'export.xml', 'bricklink_xml')
+    assert xml.data == api_file(v2, made, 'export.xml')
     assert xml.mimetype == 'application/xml' and 'attachment; filename=' in xml.headers['Content-Disposition']
     csv = client.get('/workbench/sync/export/wishlist/file', query_string={'list': made, 'format': 'csv'})
     assert csv.status_code == 200
-    assert csv.data == api_file(client, coll, made, 'export.csv', 'csv')
+    assert csv.data == api_file(v2, made, 'export.csv?kind=parts')
     assert csv.mimetype == 'text/csv'
 
 
@@ -93,6 +87,16 @@ def test_preview_shows_the_first_rows_and_the_total(client, made):
     assert '<th>Number</th><th>Name</th><th>Colour</th><th>Quantity</th>' in text
     assert '3001' in text and '1000-2' in text
     assert 'Make the file' in text and '‹ Back' in text
+
+
+def test_preview_leaves_out_what_the_file_cannot_name_and_says_why(client, coll, made):
+    mystery = coll.add_wish(coll.local('gear', 'Mystery thing'), quantity=1)
+    wishlists.transfer(coll.db, [mystery], made)
+    text = client.get('/workbench/sync/export/wishlist/preview',
+                      query_string={'list': made, 'format': 'bricklink_xml'}).get_data(as_text=True)
+    assert '2 items in all' in text                                       # the file still carries two
+    assert '<td>Mystery thing</td>' not in text                            # not a row of the file
+    assert 'data-export-omitted' in text and 'No BrickLink number' in text
 
 
 def test_csv_preview_shows_only_the_parts_the_csv_carries(client, made):

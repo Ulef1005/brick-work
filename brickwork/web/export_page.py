@@ -15,10 +15,13 @@ from .views import web_page
 
 
 def _db():
-    """A read-only connection: no export step may write to the collection."""
-    from ..core.admin import database
+    """A read-only connection: no export step may write to the collection. A missing database raises what
+    `_unavailable` turns into the setup notice (#68), as on the other Sync pages."""
+    from contextlib import closing
+    from ..core.connect import connect
     from .admin_ops import brickwork_path
-    return database(brickwork_path(), read_only=True)
+    return closing(connect(brickwork_path(), read_only=True))
+
 
 STEPS = ('Choose what', 'Choose format', 'Preview', 'Run', 'Result')
 TEMPLATE = 'web/toni/web/bw_sync_export.html'
@@ -46,9 +49,12 @@ def _bad(exc, fallback):
             choices = service.choices(db, KIND)             # still offer the live lists to choose from
     except ValueError:
         choices = []
+    formats = service.KINDS[KIND]['formats']
+    asked = request.args.get('list')
+    fmt = request.args.get('format') if request.args.get('format') in formats else formats[0]
     return _render('choose', 1, kind=KIND, kinds=service.KINDS, choices=choices,
-                   choice=choices[0]['id'] if choices else '',
-                   fmt=next(iter(service.KINDS[KIND]['formats'])), name='', built=None, finished=None,
+                   choice=asked if any(entry['id'] == asked for entry in choices) else '',   # never a silent swap
+                   fmt=fmt, name=request.args.get('name') or '', built=None, finished=None,
                    error=public(exc, fallback)), 400
 
 

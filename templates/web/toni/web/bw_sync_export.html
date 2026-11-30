@@ -38,7 +38,7 @@
 {% for entry in choices %}
 {% set count = (entry.sets ~ ' sets') ~ (' · ' ~ entry.parts ~ ' parts' if entry.parts else '') %}
 <label class="si-carry sr-check se-row" data-export-list="{{ entry.id }}">
-<input type="radio" name="list" value="{{ entry.id }}"{{ ' checked' if entry.id == choice }}>
+<input type="radio" name="list" value="{{ entry.id }}" required{{ ' checked' if entry.id == choice }}>
 <span>{{ entry.name }}</span>
 <span class="mono si-count">{{ count }}</span>
 </label>
@@ -71,6 +71,10 @@
 <thead><tr><th>Number</th><th>Name</th><th>Colour</th><th>Quantity</th></tr></thead>
 <tbody>{% for row in built.rows %}<tr><td class="mono">{{ row.number }}</td><td>{{ row.name }}</td><td>{{ row.colour }}</td><td>{{ row.quantity }}</td></tr>{% endfor %}</tbody>
 </table>
+{% endif %}
+{% if built.omitted %}
+<p class="sr-note" data-export-omitted>{{ built.omitted|length }} left out, the file cannot name them:</p>
+<ul class="sr-note">{% for entry in built.omitted %}<li><span class="mono">{{ entry.item_no }}</span> · {{ entry.reason }}</li>{% endfor %}</ul>
 {% endif %}
 </section>
 <div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_export_choose', kind=kind, list=choice, format=fmt, name=name) }}">‹ Back</a>

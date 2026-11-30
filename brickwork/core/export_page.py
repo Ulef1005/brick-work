@@ -73,27 +73,29 @@ def safe_name(name, fmt):
     return base + '.' + ext
 
 
-def _preview_rows(db, choice, fmt):
-    """The first live wishes in the export's own order, named the way the export names them.
-
-    The CSV is Rebrickable's parts list, so it carries part wishes only; BrickLink XML carries sets and parts."""
-    parts_only = fmt == 'csv'
-    rows = [dict(r) for r in db.execute('''SELECT w.item_id,w.color_id,w.quantity,i.name,i.born_key,c.name AS color_name
+def _preview_rows(db, choice, fmt, omitted):
+    """The first rows the file carries, in the export's own order: the wishes `wishlists.export` left out (`omitted`,
+    by wish id; a set in the parts CSV is one of them) are skipped, and the XML preview shows the BrickLink number it
+    writes, not the born number."""
+    skip = {entry.get('id') for entry in omitted}
+    rows = [dict(r) for r in db.execute('''SELECT w.id,w.item_id,w.color_id,w.quantity,i.name,i.born_key,c.name AS color_name
         FROM wish w JOIN wishlist l ON l.id=w.wishlist_id JOIN item i ON i.id=w.item_id
         LEFT JOIN color c ON c.id=w.color_id
-        WHERE w.archived_at IS NULL AND l.archived_at IS NULL AND w.wishlist_id=? AND (? = 0 OR w.kind = 'part')
-        ORDER BY l.sort,l.id,w.kind,i.born_key,i.id,w.color_id,w.id LIMIT ?''', (choice, int(parts_only), PREVIEW))]
+        WHERE w.archived_at IS NULL AND l.archived_at IS NULL AND w.wishlist_id=?
+        ORDER BY l.sort,l.id,w.kind,i.born_key,i.id,w.color_id,w.id''', (choice,)) if r['id'] not in skip][:PREVIEW]
     labels = items.labels(db, {(r['item_id'], r['color_id']) for r in rows})
     out = []
     for row in rows:
         label = labels.get((row['item_id'], row['color_id']))
-        out.append(dict(number=(label.number if label else None) or row['born_key'] or row['name'] or '',
+        number = label.bricklink[1] if fmt == 'bricklink_xml' and label and label.bricklink else None
+        out.append(dict(number=number or (label.number if label else None) or row['born_key'] or row['name'] or '',
                         name=row['name'] or '', colour=row['color_name'] or '', quantity=row['quantity']))
     return out
 
 
 def build(db, kind, choice, fmt):
-    """`dict(content: bytes, mimetype, rows, count)`: the file, its preview and how many rows it carries.
+    """`dict(content: bytes, mimetype, rows, count, omitted)`: the file, its preview, how many rows it carries and
+    the wishes it left out with the reason (`wishlists.export`'s summary).
 
     An unknown or archived wishlist is refused by `wishlists.require`, so a bad link cannot read an old list.
     """
@@ -104,5 +106,7 @@ def build(db, kind, choice, fmt):
     wishlists.require(db, identifier)
     result = wishlists.export(db, identifier,
                               format='bricklink' if fmt == 'bricklink_xml' else 'rebrickable', kind='parts')
+    omitted = [entry for entry in result['summary']['omitted'] if entry.get('reason') != 'Outside selected export kind']
     return dict(content=result['content'].encode('utf-8'), mimetype=result['mimetype'],
-                rows=_preview_rows(db, identifier, fmt), count=result['summary']['exported'])
+                rows=_preview_rows(db, identifier, fmt, result['summary']['omitted']),
+                count=result['summary']['exported'], omitted=omitted)

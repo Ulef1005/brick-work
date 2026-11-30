@@ -21,6 +21,9 @@ SITE = 'bricklink'
 _CONDS = {'N': 'new', 'U': 'used'}
 
 
+class _Dry(Exception): pass
+
+
 def _orders():
     from .. import orders
     return orders
@@ -56,17 +59,30 @@ def _condition(entry):
     return _CONDS.get(value) if isinstance(value, str) else None
 
 
-def _resolve(db, entry):
+def _resolve(db, entry, create=False):
     number, color = entry.get('no'), entry.get('color_id')
     if number in (None, '') or color is None:
-        return None, None, 'No part with this number here'
+        return None, None, 'No part with this number here', False
     try:
-        item_id, color_id, _suggestions, why = _orders()._place(db, 'P', str(number), str(color))
+        if create:
+            item_id, color_id, _suggestions, why = _orders()._place(db, 'P', str(number), str(color))
+        else:
+            before = after = 0
+            try:
+                with transaction(db):
+                    before = db.total_changes
+                    item_id, color_id, _suggestions, why = _orders()._place(db, 'P', str(number), str(color))
+                    after = db.total_changes
+                    raise _Dry
+            except _Dry:
+                pass
+            if after != before:
+                return None, color_id, None, True
     except (ValueError, TypeError, KeyError, errors.BrickWorkError) as exc:
-        return None, None, str(exc) or 'No part with this number here'
+        return None, None, str(exc) or 'No part with this number here', False
     if item_id is None:
-        return None, None, why or 'No part with this number here'
-    return item_id, color_id, None
+        return None, None, why or 'No part with this number here', False
+    return item_id, color_id, None, False
 
 
 def _colour_name(db, color_id):
@@ -127,42 +143,51 @@ def _unmatched(entry, reason):
 
 def plan(db, client):
     """One store-lot call, compared with the linked loose stock. Writes nothing anywhere."""
-    lots, same, read, seen = [], 0, set(), set()
+    lots, same, read, seen, done = [], 0, set(), set(), set()
     for raw in client.store_lots() or ():
         entry = _entry(raw)
         if entry is None:
             continue
         inventory = entry['inventory_id']
-        read.add(inventory)
+        if inventory in done:
+            continue
+        done.add(inventory)
         quantity = entry['quantity']
-        if entry['type'] != 'PART':
-            lots.append(_unmatched(entry, 'Only parts are pulled into loose stock'))
-            continue
-        if not _positive(quantity):
-            lots.append(_unmatched(entry, 'No quantity at BrickLink'))
-            continue
-        item_id, color_id, why = _resolve(db, entry)
-        if item_id is None:
-            lots.append(_unmatched(entry, why))
-            continue
-        condition = _condition(entry)
         found = _linked(db, inventory)
         if found is not None:
+            if entry['type'] != 'PART' or not _positive(quantity):
+                continue
+            read.add(inventory)
             if found['id'] in seen:
                 continue
             seen.add(found['id'])
-        if found is None:
-            state, here, stock_id = 'new', None, None
-        elif found['quantity'] != quantity:
-            state, here, stock_id = 'differs', found['quantity'], found['id']
+            if found['quantity'] == quantity:
+                same += 1
+                continue
+            item_id, color_id = found['item_id'], found['color_id']
+            state, here, stock_id, pending = 'differs', found['quantity'], found['id'], False
         else:
-            same += 1
-            continue
+            read.add(inventory)
+            if entry['type'] != 'PART':
+                lots.append(_unmatched(entry, 'Only parts are pulled into loose stock'))
+                continue
+            if not _positive(quantity):
+                lots.append(_unmatched(entry, 'No quantity at BrickLink'))
+                continue
+            item_id, color_id, why, pending = _resolve(db, entry)
+            if item_id is None and not pending:
+                lots.append(_unmatched(entry, why))
+                continue
+            state, here, stock_id = 'new', None, None
+        condition = _condition(entry)
         number = _number(db, item_id, entry.get('no'))
         label = _part_name(db, item_id, color_id) or entry.get('name') or f'BrickLink lot {inventory}'
-        lots.append(dict(id=inventory, state=state, label=label, detail=_detail(number, condition, quantity),
-                         item_id=item_id, color_id=color_id, condition=condition,
-                         remote=quantity, here=here, stock_id=stock_id, reason=None))
+        lot = dict(id=inventory, state=state, label=label, detail=_detail(number, condition, quantity),
+                   item_id=item_id, color_id=color_id, condition=condition,
+                   remote=quantity, here=here, stock_id=stock_id, reason=None)
+        if pending:
+            lot.update(no=entry.get('no'), color_key=str(entry.get('color_id')))
+        lots.append(lot)
     for row in db.execute(
         "SELECT s.*, f.list_key FROM main.stock s JOIN main.synced_from f ON f.stock_id=s.id "
         "WHERE f.site='bricklink' AND f.list_key GLOB 'lot:*' AND s.archived_at IS NULL AND s.kind='part' ORDER BY s.id"):
@@ -208,13 +233,21 @@ def _lot_name(inventory):
 
 
 def _add(db, lot, receipt, stamp, via, actor):
+    if _linked(db, lot['id']) is not None:
+        raise ValueError('Already here from an earlier sync')
+    if lot['item_id'] is None:
+        item_id, color_id, why, _ = _resolve(db, dict(no=lot['no'], color_id=lot['color_key']), create=True)
+        if item_id is None:
+            raise ValueError(why or 'No part with this number here')
+    else:
+        item_id, color_id = lot['item_id'], lot['color_id']
     name = _lot_name(lot['id'])
     lot_id = uuid4().hex
     db.execute('INSERT INTO main.lot(id, name, note, created_at, updated_at) VALUES(?, ?, ?, ?, ?)',
                (lot_id, name, 'From BrickLink', stamp, stamp))
     audit(db, 'lot:' + lot_id, 'created', None, dict(db.execute('SELECT * FROM main.lot WHERE id=?', (lot_id,)).fetchone()), via=via, actor=actor)
     receipt['lots_made'].append(lot_id)
-    change = stock.add_loose(db, item_id=lot['item_id'], color_id=lot['color_id'], quantity=lot['remote'],
+    change = stock.add_loose(db, item_id=item_id, color_id=color_id, quantity=lot['remote'],
                              condition=lot['condition'], lot_id=lot_id, via=via, actor=actor)
     receipt['stock'].append(change)
     receipt['synced'].append(origins.touch(db, 'stock', change['id'], SITE, at=stamp,
@@ -225,6 +258,8 @@ def _take(db, lot, receipt, stamp):
     row = db.execute('SELECT * FROM main.stock WHERE id=? AND archived_at IS NULL', (lot['stock_id'],)).fetchone()
     if row is None:
         raise ValueError('This stock row is gone')
+    if row['quantity'] != lot['here']:
+        raise ValueError('Changed since the preview · run again')
     db.execute('UPDATE main.stock SET quantity=?, updated_at=? WHERE id=?', (lot['remote'], stamp, lot['stock_id']))
     receipt['edits'].append(dict(id=lot['stock_id'], before=dict(quantity=row['quantity'], updated_at=row['updated_at']),
                                  quantity=lot['remote'], updated_at=stamp))
@@ -242,7 +277,9 @@ def _remove(db, lot, receipt, stamp):
 
 def apply(db, run, form, *, via=None, actor=None):
     """Write the chosen lot rows in one transaction with one receipt. Skip and Keep write nothing (and no stage)."""
-    lots = {lot['id']: lot for lot in run.get('lots') or ()}
+    lots = {}
+    for lot in run.get('lots') or ():
+        lots.setdefault(lot['id'], lot)
     chosen = []
     for row in rows(run):
         if not row['options']:
@@ -261,18 +298,26 @@ def apply(db, run, form, *, via=None, actor=None):
     receipt = dict(run=run['id'], lots_made=[], synced=[], stock=[], edits=[], archived=[])
     stages = {}
     with transaction(db), origins.adding(SITE):
+        handled = set()
         for row, action in chosen:
+            if row['id'] in handled:
+                continue
+            handled.add(row['id'])
             lot = lots[row['id']]
+            part = dict(lots_made=[], synced=[], stock=[], edits=[], archived=[])
             try:
-                if action == 'add':
-                    _add(db, lot, receipt, stamp, via, actor)
-                elif action == 'take':
-                    _take(db, lot, receipt, stamp)
-                elif action == 'remove':
-                    _remove(db, lot, receipt, stamp)
+                with transaction(db):
+                    if action == 'add':
+                        _add(db, lot, part, stamp, via, actor)
+                    elif action == 'take':
+                        _take(db, lot, part, stamp)
+                    elif action == 'remove':
+                        _remove(db, lot, part, stamp)
             except ValueError as exc:
                 stages[row['id']] = dict(status='failed', action=action, message=str(exc))
             else:
+                for key in ('lots_made', 'synced', 'stock', 'edits', 'archived'):
+                    receipt[key].extend(part[key])
                 stages[row['id']] = dict(status='done', action=action, message=None)
         receipt['counts'] = dict(lots_made=len(receipt['lots_made']), stock=len(receipt['stock']),
                                  edits=len(receipt['edits']), archived=len(receipt['archived']))

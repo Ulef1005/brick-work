@@ -2282,6 +2282,18 @@ def bw_collection_places():
     return response
 
 
+def bw_number_values(values):
+    """The sheet posts every value as text: a rating or priority of ASCII digits becomes an int ('' still clears in core)."""
+    if not isinstance(values, dict):
+        return values
+    values = dict(values)
+    for key in ('rating', 'priority'):
+        text = values.get(key)
+        if isinstance(text, str) and text.strip().isascii() and text.strip().isdigit():
+            values[key] = int(text.strip())
+    return values
+
+
 @web_page.post('/collection/save/<action>')
 @login_required
 def bw_collection_write(action):
@@ -2297,7 +2309,7 @@ def bw_collection_write(action):
         with database(brickwork_path()) as db:
             if action in ('save','archive'):
                 if action=='save':
-                    event,also=collection.save_with_photos(db,data.get('entity'),data.get('ids'),data.get('values',{}),data.get('photo_captions'),data.get('remove_photos'),create_system_flags=True)       # one transaction: the details and the photo edits, or nothing
+                    event,also=collection.save_with_photos(db,data.get('entity'),data.get('ids'),bw_number_values(data.get('values',{})),data.get('photo_captions'),data.get('remove_photos'),create_system_flags=True)       # one transaction: the details and the photo edits, or nothing
                     if also: result['also']=also                       # Undo takes them back too, last first
                 else:
                     event=collection.save(db,data.get('entity'),data.get('ids'),data.get('values',{}),archive=True)

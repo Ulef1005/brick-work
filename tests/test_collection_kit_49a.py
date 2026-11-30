@@ -114,7 +114,7 @@ def test_c13_edit_estimate_is_a_field_of_the_first_group_with_a_currency_prefix(
     assert not estimate.find_parent('details') and not form.select('details.bc-estimate-details')
     assert form.select_one('input[name=current_value_currency]').find_parent(class_='bc-money') is estimate.find_parent(class_='bc-money')
     assert 'Set estimate' not in form.get_text()
-    assert [l.get_text() for l in form.select('legend')] == ['Condition', 'Completeness']
+    assert [l.get_text() for l in form.select('legend')] == ['Condition', 'Completeness', 'Your rating']
     everything = list(form.descendants)
     assert everything.index(form.select('fieldset.bc-segments')[1]) < everything.index(form.select_one('.bc-switches'))
 

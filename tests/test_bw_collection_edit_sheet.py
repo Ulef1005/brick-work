@@ -49,7 +49,7 @@ def test_the_set_sheet_has_the_approved_order_and_two_groups(world, client):
         if field['name'] not in names or field['name'] == 'flags':
             names.append(field['name'])
     top = [n for n in names if n != 'flags']
-    assert top == ['condition', 'completeness', 'purchase_currency', 'purchase_price', 'purchase_date', 'place_id', 'current_value_currency', 'current_value', 'storage_id', 'note']
+    assert top == ['condition', 'completeness', 'rating', 'purchase_currency', 'purchase_price', 'purchase_date', 'place_id', 'current_value_currency', 'current_value', 'storage_id', 'note']
     switches = form.select_one('.bc-switches')
     assert [s.get_text() for s in switches.select('.bc-sw > span')] == list(SYSTEM)
     groups = form.select('.bc-group')

@@ -109,7 +109,7 @@ def check_range(rev_range):
 
 # ---- Page checks (doc-standard-v1 B5; App Docs Standard: User Docs and Developer Docs, Checklist) ----
 # Pages with no hand-written text to verify or style: the generated references and the original pitch.
-GENERATED = ('docs/developer/api-v2-reference.md', 'docs/developer/mcp-reference.md', 'docs/developer/code-reference.md')
+GENERATED = ('docs/developer/api-v2-reference.md', 'docs/developer/api-v2-schemas.md', 'docs/developer/mcp-reference.md', 'docs/developer/code-reference.md')
 PAGE_EXEMPT = ('docs/pitch/', 'docs/approval/', 'docs/data-model-4.0/', 'docs/img/') + NOT_USER_DOCS
 AUDIENCES = ('user', 'developer')
 FORBIDDEN = ((re.compile(r'\bplease\b', re.IGNORECASE), 'avoid "please"'),

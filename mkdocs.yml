@@ -144,6 +144,7 @@ nav:
       - Reference:
           - "API v2 contract": brickwork/api-v2.md
           - developer/api-v2-reference.md
+          - developer/api-v2-schemas.md
           - "MCP server": brickwork/mcp.md
           - developer/mcp-reference.md
           - developer/code-reference.md

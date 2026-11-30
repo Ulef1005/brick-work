@@ -1,6 +1,6 @@
 """The generated reference pages of the docs site's Developers tab (App Docs Standard, B1b of doc-standard-v1).
 
-docs/developer/api-v2-reference.md and docs/developer/mcp-reference.md each hold one markdown-exec block that prints one of
+docs/developer/api-v2-reference.md, docs/developer/api-v2-schemas.md and docs/developer/mcp-reference.md each hold one markdown-exec block that prints one of
 the functions below while Zensical builds the site. Both read their source when the site is built and copy nothing from it:
 the API reference reads docs/brickwork/openapi-v2.yaml, and the MCP tables read the adapter the MCP server itself uses. A
 change to the contract or to the server is therefore on the site at the next build, with nothing to keep in step by hand.
@@ -37,9 +37,14 @@ def api_v2():
             if operation.get('summary'):   # escaped: a summary names placeholders such as <site>, which would pass as raw HTML
                 chunks.append(html.escape(operation['summary'].strip(), quote=False) + '\n')
             chunks.append(folded('Request and responses', yaml.safe_dump(operation, sort_keys=False, allow_unicode=True)))
-    chunks.append('## Shared schemas and authentication\n')
-    chunks.append(folded('Components', yaml.safe_dump(contract.get('components', {}), sort_keys=False, allow_unicode=True)))
     return '\n'.join(chunks)
+
+
+def api_v2_schemas():
+    """The contract's shared schemas and authentication, on a page of their own: with the operations on one page it passed 2 MB (#786)."""
+    import yaml
+    contract = yaml.safe_load(CONTRACT.read_text())
+    return folded('Components', yaml.safe_dump(contract.get('components', {}), sort_keys=False, allow_unicode=True))
 
 
 def mcp_tables():

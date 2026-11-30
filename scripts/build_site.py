@@ -417,6 +417,9 @@ def stub(title, target):
                 1, current=None, head=f'<link rel="canonical" href="{origin()}{site_base()}{target}"><meta http-equiv="refresh" content="0; url=../{target}">')
 
 
+MAX_HTML = 2_000_000
+
+
 def build_docs(out):
     """Zensical takes its output directory only from the config and keeps it inside the project root, and it keeps its cache (`.cache`, cleared
     by `--clean`) beside the config file. So the config goes into a temporary folder of its own in the repo, with a copy of the docs folder, and the site and the cache are built there and the result copied out: builds that run at the same
@@ -701,7 +704,21 @@ def build(out):
     (out / 'llms-full.txt').write_text(llms_full())
     build_seo_files(out)
     (out / '.nojekyll').write_text('')
+    check_published(out)
     return out
+
+
+HIDDEN = {'.nojekyll', '.well-known/security.txt'}   # Pages publishes hidden files (include-hidden-files, #786): only these
+
+
+def check_published(out):
+    """The finished site, as Pages uploads it: no HTML page over 2 MB (Googlebot reads only the first 2 MB) and no hidden file but HIDDEN."""
+    too_big = [f'{page.relative_to(out)} ({page.stat().st_size:,} bytes)' for page in out.rglob('*.html') if page.stat().st_size > MAX_HTML]
+    if too_big:
+        raise SystemExit('Pages over 2 MB: ' + ', '.join(too_big))
+    hidden = {f.relative_to(out).as_posix() for f in out.rglob('*') if f.is_file() and any(part.startswith('.') for part in f.relative_to(out).parts)}
+    if hidden - HIDDEN:
+        raise SystemExit('Hidden files the site must not publish: ' + ', '.join(sorted(hidden - HIDDEN)))
 
 
 def main(argv=None):

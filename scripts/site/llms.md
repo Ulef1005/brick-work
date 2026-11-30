@@ -30,7 +30,7 @@ Facts an assistant is most often asked:
 - [Give every bin a place, then label it](docs/tutorials/storage-and-labels.md): storage and printed labels
 - [Keep it or part it out](docs/tutorials/value-and-selling.md): value and selling a copy
 - [Find and download the instructions for a set](docs/tutorials/find-instructions.md): booklets from the Official source
-- [Identify a loose piece and find where it belongs](docs/tutorials/identify-a-loose-piece.md): Part Spotter and Found in
+- [Identify a loose piece and where it belongs](docs/tutorials/identify-a-loose-piece.md): Part Spotter and Found in
 - [Back up, upgrade and restore](docs/tutorials/back-up-and-upgrade.md): a backup, an upgrade and a restore rehearsal
 
 ## Questions

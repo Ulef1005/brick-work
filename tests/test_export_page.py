@@ -860,3 +860,21 @@ def test_database_bad_format_returns_400_without_blank_facts(client, coll):
     assert 'role="alert"' in text
     assert 'About  MB' not in text
     assert '<dt>Size</dt>' not in text and '<dt>Sets and copies</dt>' not in text
+
+
+def test_insurance_pdf_without_price_hides_what_you_paid(client, coll):
+    coll.add_copy()
+    choose = client.get('/workbench/sync/export/insurance', query_string={'price': '0'}).get_data(as_text=True)
+    assert '/manage/insurance-report?print=1&amp;price=0' in choose
+    page = client.get('/workbench/sync/export/insurance/file', query_string={'format': 'pdf', 'price': '0'})
+    assert page.status_code == 302 and page.location.endswith('/manage/insurance-report?print=1&price=0')
+    hidden = client.get('/manage/insurance-report', query_string={'print': '1', 'price': '0'}).get_data(as_text=True)
+    assert 'Total paid' not in hidden and 'Price paid' not in hidden and 'br-paid' not in hidden
+    assert 'colspan="7"' in hidden
+    shown = client.get('/manage/insurance-report', query_string={'print': '1'}).get_data(as_text=True)
+    assert 'Total paid' in shown and 'Price paid' in shown and 'colspan="8"' in shown
+
+
+def test_database_card_names_token_digests(client, coll):
+    text = client.get('/workbench/sync/export/database').get_data(as_text=True)
+    assert 'never a key or a password; API tokens only as one-way digests.' in text

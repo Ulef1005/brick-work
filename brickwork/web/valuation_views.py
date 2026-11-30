@@ -268,6 +268,7 @@ def _report():
 def bw_insurance_report():
     """The insurance report: the screen (15 rows a page, the shared pager) or, with `?print=1`, the print view with every copy."""
     printing = request.args.get('print') == '1'
+    paid = request.args.get('price') != '0'           # the Export page's unticked 'Purchase price where known' (#523)
     error, data, header, rows, pager = None, None, None, [], None
     try:
         data = _report()
@@ -290,7 +291,7 @@ def bw_insurance_report():
     else:
         shown = rows
     template = 'web/toni/web/bw_insurance_print.html' if printing else 'web/toni/web/bw_insurance_report.html'
-    response = current_app.make_response(render_template(template, title='Insurance report', error=error, header=header, rows=shown, pager=pager,
+    response = current_app.make_response(render_template(template, title='Insurance report', error=error, header=header, rows=shown, pager=pager, paid=paid,
         total=len(rows), print_url=url_for('web.bw_insurance_report', print=1), csv_url=url_for('web.bw_insurance_csv'),
         back_url=url_for('web.bw_admin', page='statistics'), add_url=url_for('web.bw_add')))
     response.headers['Cache-Control'] = 'no-store'

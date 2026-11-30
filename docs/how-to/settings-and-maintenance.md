@@ -143,7 +143,7 @@ A PDF is attached to a **set**; a booklet shows the files of the set with its nu
 
 The Export page (`/workbench/sync/export`) opens on a list of what to make. Two kinds sit beside the wishlist. A **Database file** is a copy of the whole database as one SQLite file, for a backup. It keeps your sync settings but never keys or passwords (API tokens only as one-way digests); after a restore you re-enter your keys on each site page. See [Back up and restore](back-up-and-restore.md).
 
-An **Insurance report** is a list of what you own and what it is worth. Print or save it as a PDF from the report page, or download it as a CSV. **Purchase price where known** is ticked; untick it to leave out what you paid. The PDF print view always shows it. The values are used averages from BrickLink, not what you paid. See [Insurance report](insurance-report.md).
+An **Insurance report** is a list of what you own and what it is worth. Print or save it as a PDF from the report page, or download it as a CSV. **Purchase price where known** is ticked; untick it to leave out what you paid. The PDF leaves it out too. The values are used averages from BrickLink, not what you paid. See [Insurance report](insurance-report.md).
 
 **Missing parts** makes a file of what is still missing across every set or for one set. Loose stock is taken off first, so the file only asks for what you still need to buy. BrickLink XML is a wanted list you upload on BrickLink, while CSV opens in a spreadsheet.
 

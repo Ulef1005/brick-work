@@ -241,7 +241,7 @@ def bw_export_file(kind):
     if info is not None:
         fmt = request.args.get('format') or next(iter(info['formats']))
         if fmt in info['link_formats']:
-            return _no_store(redirect(url_for('web.bw_insurance_report', print=1)))
+            return _no_store(redirect(url_for('web.bw_insurance_report', print=1, **({} if _price() else {'price': '0'}))))
     try:
         with _db() as db:
             state = _state(db, kind, make=service.build)

@@ -209,3 +209,18 @@ def test_plan_row_lists_follow_row_kind(store):
     by_kind = {r['kind']: r for r in plan['rows'] if r['number'] == '1000-1'}
     assert by_kind['owned']['lists'] == ['Main collection']
     assert by_kind['wanted']['lists'] == ['Wanted']
+
+
+def test_last_runs_names_a_rename_or_a_removal_not_nothing_new(store):
+    """#531: a run that only renames or drops list names reads as the result does in Last runs, not "Nothing new"."""
+    import brickwork.web.views  # noqa: F401  (loads the web package in its own order; sync_views alone is a cycle)
+    from brickwork.web.sync_views import _log
+    remote = rebrickable_ready(store, Named())
+    pulled(store, remote)
+    remote.names[1] = 'Home collection'
+    pulled(store, remote)
+    assert _log(store, source='rebrickable')[0]['what'] == '1 list name changed'
+    sync.link(store, 'rebrickable', {'owned': [1]})
+    del remote.lists[2], remote.names[2]
+    pulled(store, remote)
+    assert _log(store, source='rebrickable')[0]['what'] == '1 list name changed'

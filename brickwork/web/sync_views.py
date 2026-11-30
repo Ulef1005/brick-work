@@ -61,6 +61,15 @@ def _budget(db, source):
         return None
 
 
+def _list_changes(lists):
+    """#531: the lists a receipt renamed or dropped, counted as the result page counts them (one per list, not per set)."""
+    if not isinstance(lists, dict):
+        return 0
+    renamed = {(tuple(e.get('b') or ())[:1], tuple(e['a'])[:1]) for e in lists.get('renamed') or () if isinstance(e, dict) and e.get('a')}
+    dropped = {r.get('list_key') for r in lists.get('dropped') or () if isinstance(r, dict)}
+    return len(renamed) + len(dropped)
+
+
 def _log(db, limit=20, source=None):
     """Sync log rows from the receipts, their undos and the send records, newest first.
     With a source, only that site's rows (an undo counts for the site of the pull it undid), read until `limit` of them are found."""
@@ -80,12 +89,14 @@ def _log(db, limit=20, source=None):
                              what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('rows', 0)} part list {'row' if c.get('rows') == 1 else 'rows'}"))
         elif r['field'] == 'receipt':
             c = value.get('counts', {})
+            names = _list_changes(value.get('lists'))
             what = ' · '.join(p for p in (
                 f"{c.get('copies', 0)} {'copy' if c.get('copies') == 1 else 'copies'} added" if c.get('copies') else '',
                 f"{c.get('stock', 0)} loose added" if c.get('stock') else '',
                 f"{c.get('wishes_added', 0)} {'wish' if c.get('wishes_added') == 1 else 'wishes'} added" if c.get('wishes_added') else '',
                 f"{c.get('wishes_changed', 0)} wish quantities raised" if c.get('wishes_changed') else '',
-                _lost_words(c)) if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if value.get('marked') else 'Nothing new')
+                _lost_words(c),
+                f"{names} list {'name' if names == 1 else 'names'} changed" if names else '') if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if value.get('marked') else 'Nothing new')
             rows.append(dict(id=r['id'], at=r['at'], source=value['source'], direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
         elif r['field'] == 'undo':
             rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Undone', what='Pull ' + str(value['undoes']) + ' undone', state='Done', event=None))

@@ -240,7 +240,8 @@ def stage_names(db):
     try:
         FAKE.names[1] = 'Home collection'
         FAKE.removed = {2}
-        sync_run.save_choices(db, dict(FORM, owned=[1, 3]))
+        # The list lines exist only while the keep_list_names switch is on.
+        sync_run.save_choices(db, dict(FORM, owned=[1, 3], keep_list_names=True))
         run = sync_run.start(db)
         sync._store_plan(db, dict(run, id=RUN_NAMES))
     finally:

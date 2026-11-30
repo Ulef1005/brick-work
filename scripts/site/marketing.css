@@ -239,3 +239,13 @@ a.drawer{color:inherit}
 .site-sec h4{margin:0 0 4px;font:600 11px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted)}
 .site-sec p{margin:0;font-size:15px;line-height:22px;color:var(--tw-text-2)}
 @media (max-width:640px){.site-sec{grid-template-columns:minmax(0,1fr)}}
+
+/* Landing sync band (#815): the approved band frame's drawer layout, without its picture crop, frame note or font re-pointing. */
+.band{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"cells cta";gap:24px 40px;align-items:start}
+.band-cells{grid-area:cells;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.band-cta{grid-area:cta;display:flex;flex-direction:column;gap:12px}
+@media (max-width:640px){.band{grid-template-columns:minmax(0,1fr);grid-template-areas:"cells" "cta";gap:20px}.band-cells{grid-template-columns:minmax(0,1fr)}}
+/* Workbench tiles (#815): Sync is the full-width first tile; the other ten sit in equal-height rows of two. */
+.workbench-grid>.wf-card:first-child{grid-column:1/-1}
+.site .grid:has(.wf-card){align-items:stretch}
+.wf-card .body{flex:1}

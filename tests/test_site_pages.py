@@ -135,7 +135,7 @@ def test_landing_sections_and_copy(site):
     for label in ('Who it is for', 'The workbench', 'Install', 'Already use a collection tracker?', 'Documentation', "What's new"):
         assert f'<span class="label">{label}</span>' in body, label
     assert body.count('class="card"><h3>You ') == 6          # the six "Who it is for" boxes
-    assert body.count('class="card wf-card"') == 12          # six workflows and six more at the table
+    assert body.count('class="card wf-card"') == 11          # Sync and ten tiles in rows of two
     assert 'id="install"' in body and 'href="demo/"' in body and 'href="install/"' in body
     assert 'LEGO' not in body
     assert 'not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink' in text
@@ -185,6 +185,46 @@ def test_sync_page_gates_swap_only_their_own_copy(site, tmp_path, monkeypatch):
     for text in (shipped, owl, link):
         assert brickset_on not in text
     assert brickset_on in details
+
+
+def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
+    """#815: the band follows the hero, Sync is the first workbench tile linking to the new page, and the Brick Owl drawer follows the flag."""
+    import scripts.build_site as build_site
+
+    original = dict(build_site.SYNC_SHIPPED)
+
+    def landing(**flags):
+        monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, **flags})
+        return build_site.home('')
+
+    shipped = landing()
+    owl = landing(brickowl=True)
+    band = '<div class="sec alt" id="sync">'
+    assert band in shipped
+    before = shipped.split(band, 1)[0]
+    assert before.count('<div class="sec') == 1      # the hero's section, nothing else, precedes the band
+    assert '<div class="hero">' in before and 'Who it is for' not in before
+    band_body = shipped.split(band, 1)[1].split('id="workbench"', 1)[0]
+    assert '<h2>Your sites, one place you host.</h2>' in band_body
+    assert 'Owned sets, wishlist, part lists and Lost Parts.' in band_body
+    assert 'Sets you own or want, with counts.' in band_body
+    assert 'Orders, prices and wanted-list files.' in band_body
+    assert 'How Sync works' in band_body and 'href="workflows/sync/"' in band_body
+    assert 'Every run shows a preview first. Nothing is sent until you have read it and pressed Run.' in band_body
+    assert 'Brick Owl' not in band_body
+    owl_band = owl.split(band, 1)[1].split('id="workbench"', 1)[0]
+    assert 'Brick Owl' in owl_band and 'Owned and wanted sets, and your wishlists.' in owl_band
+    assert '<!--gate' not in shipped and '<!--gate' not in owl
+
+    workbench = shipped.split('id="workbench"', 1)[1].split('<div class="btns">', 1)[0]
+    links = re.findall(r'<a class="card wf-card" href="([^"]+)">', workbench)
+    names = re.findall(r'<h3>([^<]+)</h3>', workbench)
+    assert len(links) == len(names) == 11
+    assert links[0] == 'workflows/sync/'
+    assert names == ['Sync', 'Part Spotter', 'Set Inspector', 'Part Runner', 'Matchmaker', 'Orders', 'Storage',
+                     'Build Scout', 'Lot Sorter', 'Order missing parts', 'Sell this copy']
+    assert 'Build it' not in shipped and 'Storage labels' not in shipped and 'Value and selling' not in shipped
+    assert '<!-- picture pending: sync-preview (#815) -->' in workbench
 
 
 def test_use_cases_have_nine_cards_in_three_groups(site):

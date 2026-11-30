@@ -279,8 +279,8 @@ def fill(text, up):
 
 
 def home(up):
-    """The home page body from scripts/site/landing.html."""
-    return fill((SITE / 'landing.html').read_text(), up)
+    """The home page body from scripts/site/landing.html, with the Sync band's gates resolved before the tokens are filled."""
+    return fill(apply_gates((SITE / 'landing.html').read_text()), up)
 
 
 def questions_markup(meta, body):

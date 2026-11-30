@@ -273,3 +273,56 @@ def test_a_stored_currency_with_no_rate_stays_selected_in_the_choose_select(clie
     select = page.select_one('select[name=currency]')
     assert select is not None and 'ZZZ' in [o['value'] for o in select.select('option')]
     assert select.select_one('option[selected]')['value'] == 'ZZZ'
+
+
+def test_pull_row_with_two_lots_of_one_set_shows_the_several_lots_note_in_the_preview(client, remote, pair):
+    remote.lots['wanted'] = [['301', '1000-3', 1], ['302', '1000-3', 2]]    # two lots of one set in the linked wishlist
+    csrf = token(client)
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', post(client, csrf, currency='EUR', wishlist_id=['8101'], **{'wish_list:8101': 'default'}).location)[1]
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    notes = [text(s) for s in page.select('.sr-rowdo .sr-reason')]
+    assert 'Several lots of this set in this wishlist: price and condition are not compared' in notes, notes
+
+
+# --- slice 5: a wish's maximum price in the preview's meta line and in the result's lede --------------------------------------
+
+def _only_here_wish(client, remote, pair, number='1000-3', price=None):
+    """A wished set only here, with its own maximum price in the link's currency (or no price at all)."""
+    remote.lots = {'owned': [], 'wanted': [], 'w2': []}
+    with db_of(pair) as db:
+        item = Coll(db).item('sets', number)
+        db.execute("UPDATE main.wish SET archived_at='2026-11-30T00:00:00Z' WHERE item_id=? AND archived_at IS NULL", (item,))
+        Coll(db).add_wish(item)
+        if price is not None:
+            db.execute("UPDATE main.wish SET max_price=?, max_price_currency='EUR' WHERE item_id=? AND archived_at IS NULL", (price, item,))
+        db.commit()
+    csrf = token(client)
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', post(client, csrf, currency='EUR', wishlist_id=['8101'], **{'wish_list:8101': 'default'}).location)[1]
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    return run_id, csrf
+
+
+def test_only_here_priced_wish_shows_the_maximum_price_line_in_the_preview(client, remote, pair):
+    run_id, _ = _only_here_wish(client, remote, pair, price='40')
+    page = text(soup(client.get(f'{BASE}/run/{run_id}/preview')))
+    assert 'Maximum price: here €40 · Brick Owl none' in page, page
+
+
+def test_no_price_no_maximum_price_line_in_the_preview(client, remote, pair):
+    run_id, _ = _only_here_wish(client, remote, pair)
+    page = text(soup(client.get(f'{BASE}/run/{run_id}/preview')))
+    assert 'Maximum price: here' not in page, page
+
+
+def test_result_shows_the_maximum_price_clause_for_a_priced_wish(client, remote, pair):
+    run_id, csrf = _only_here_wish(client, remote, pair, price='40')
+    preview_apply(client, remote, pair, run_id, csrf)
+    lede = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-there]'))
+    assert 'maximum price €40 on 1000-3 in Wishlist' in lede, lede
+    plain_id, plain_csrf = _only_here_wish(client, remote, pair)
+    preview_apply(client, remote, pair, plain_id, plain_csrf)
+    plain = text(soup(client.get(f'{BASE}/run/{plain_id}/result')).select_one('[data-rb-there]'))
+    assert 'maximum price' not in plain, plain

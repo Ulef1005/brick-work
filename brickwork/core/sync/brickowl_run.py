@@ -45,7 +45,7 @@ def row_lots(lots, row):
     wid = row.get('wishlist_id')
     if row['kind'] == 'wanted' and wid and 'lists' in lots:
         return (lots['lists'].get(wid) or {}).get(row['remote_no'], [])
-    return lots[row['kind']].get(row['remote_no'], [])
+    return (lots.get(row['kind']) or {}).get(row['remote_no'], [])
 
 
 def _require_list(reply):
@@ -359,10 +359,11 @@ class BrickOwlUser(BrickOwl):
             state['ids'][number] = boid
         return boid
 
-    def _apply_changes(self, kind, number, target, link, lots_by_kind, state, wishlist_id=None, price=None, condition=None):
+    def _apply_changes(self, kind, number, target, link, lots_by_kind, state, wishlist_id=None, price=None, condition=None, key=None):
         """Perform the lot calls that take one set to `target`; returns how many calls changed something. A wanted row goes to its own wishlist
         (`wishlist_id`, the row's), else to the first one the link names (a plan made before several wishlists). A new wanted lot carries `price`
-        and `condition` when there are any to carry."""
+        and `condition` when there are any to carry. A pending terms marker sends them on the one lot already there when a create's follow-up
+        never landed or the process died inside the call (#522 slice 5)."""
         if kind == 'wanted':
             wid = wishlist_id
             if wid is None:
@@ -380,11 +381,15 @@ class BrickOwlUser(BrickOwl):
             delete = self.delete_collection_lot
         else:
             raise ValueError('invalid row kind')
-        steps = lot_changes(row_lots(lots_by_kind, dict(kind=kind, wishlist_id=wid if kind == 'wanted' else None, remote_no=number)), target)
+        pending = state.get('terms_pending') or {}
+        marked = kind == 'wanted' and key is not None and key in pending
+        lots = row_lots(lots_by_kind, dict(kind=kind, wishlist_id=wid if kind == 'wanted' else None, remote_no=number))
+        steps = lot_changes(lots, target)
         try:      # a bad price becomes no price here, before any create goes out
             price = send_price_text(price)
         except ValueError:
             price = None
+        changed = 0
         for step in steps:
             if step[0] == 'delete':
                 delete(step[1])
@@ -397,7 +402,14 @@ class BrickOwlUser(BrickOwl):
                         self.update_wishlist_lot(wid, new_id, minimum_quantity=step[2], maximum_price=price, minimum_condition=condition)
                     else:
                         update(new_id, step[2])
-        return len(steps)
+            changed += 1
+        if marked and pending.get(key) == 'retry' and not any(step[0] == 'create' for step in steps) and len(lots) == 1:
+            # the create's follow-up never landed: send just the terms on the one lot that is already there
+            self.update_wishlist_lot(wid, lots[0]['lot_id'], maximum_price=price, minimum_condition=condition)
+            changed += 1
+        if marked:
+            pending.pop(key, None)      # the terms went out, or there was no lot to send them to
+        return changed
 
     def send_set(self, rows, link, state):
         """Send all owned and wanted plan rows for one set."""
@@ -406,9 +418,9 @@ class BrickOwlUser(BrickOwl):
         lots_by_kind = self._state_lots(link, state)
         try:
             changed = sum(self._apply_changes(row['kind'], row['remote_no'], row['send'], link, lots_by_kind, state, row.get('wishlist_id'),
-                                              price=row.get('send_price'), condition=row.get('send_condition')) for row in rows)
+                                              price=row.get('send_price'), condition=row.get('send_condition'), key=row.get('key')) for row in rows)
         except Exception:
-            self._forget_lots(state)
+            self._forget_lots(state)     # the marker stays: the terms are still owed on a lot that may now exist
             raise
         return 'sent' if changed else 'unchanged'
 

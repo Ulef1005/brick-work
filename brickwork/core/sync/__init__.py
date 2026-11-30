@@ -282,7 +282,8 @@ def link(db, source, options):
         if source == 'brickowl' and 'currency' in options:
             from .. import currency
             given = options['currency']
-            if not isinstance(given, str) or not re.fullmatch(currency.CODE, given) or given not in {currency.configured_currency(db), *currency.rates(db)}:
+            stored_currency = str(stored.get('currency') or '').upper()
+            if not isinstance(given, str) or not re.fullmatch(currency.CODE, given) or (given not in {currency.configured_currency(db), *currency.rates(db)} and given.upper() != stored_currency):
                 raise errors.ValidationFailed('Choose a currency the app knows')
         value = _merge_brickowl(stored, options) if source == 'brickowl' else dict(stored, **options)
         if source == 'rebrickable':
@@ -1348,6 +1349,10 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
             continue
         if source == 'brickowl':
             plan['state']['writing'] = True
+            for row in group:
+                if row['kind'] == 'wanted' and (row.get('send_price') is not None or row.get('send_condition') is not None):
+                    pending = plan['state'].setdefault('terms_pending', {})
+                    pending[row['key']] = 'retry' if row['key'] in pending else 'first'      # a marker left by a failed or killed attempt: the terms are owed
             _store_plan(db, plan)
         try:
             result = client.send_set(group, plan['link'], plan['state']) if source == 'brickset' else client.send(group[0], plan['link'], plan['state'])

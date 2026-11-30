@@ -4,8 +4,9 @@ import pytest
 
 from brickwork.core import errors, sync
 from brickwork.core.sync import brickowl_run  # noqa: F401
-from tests.app4 import Coll
+from tests.app4 import Coll, client  # noqa: F401
 from tests.test_sync_brickowl_run import BrickOwl, count, db, have, pair, remote, rows_by  # noqa: F401
+from tests.test_sync_brickowl_page import BASE, token  # noqa: F401
 from tests.api2 import app4, call, coll, v2, validate, wire, world, write  # noqa: F401
 
 LINK = dict(wishlist_id='8101', currency='EUR')
@@ -333,3 +334,102 @@ def test_other_sources_keep_their_row_keys_and_have_no_terms(db):
         assert all(set(r) == fields and not (set(r) & added) for r in rows)
         baseline = sync._baseline(db, dict(source=source, link={}, remote=fetched, rows=rows), 'default')
         assert not (set(baseline) & {'terms', 'price', 'max_price', 'max_price_currency'})
+
+
+def test_terms_retry_after_failed_update_sends_terms_on_the_existing_lot(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])      # the wish is now only here, with a price and a condition
+    remote.lots['wanted'] = []
+    lots_reply(remote)                                            # nothing there: the send creates a lot
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    assert row['send_price'] == '12.50' and row['send_condition'] == 'newi'
+    remote.fail['wishlist/update'] = [OSError('cut off')]          # the create lands, the priced follow-up does not
+    first = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in first['rows']}[row['key']] == 'failed'
+    assert remote.held('wanted', '1000-3') == 1
+    held = sync.load_plan(db, send['id'], 'send')
+    assert held['state']['terms_pending'][row['key']] == 'first'
+    lots_reply(remote, lot(remote, '1000-3', lot_id=str(remote.next_id), price=None))   # the created lot is read at the target quantity
+    remote.fail['wishlist/update'] = [{'status': 'Success'}]
+    second = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in second['rows']}[row['key']] == 'sent'
+    terms = updates_of(remote)[-1]
+    assert terms['maximum_price'] == '12.50'
+    assert terms['minimum_condition'] == 'newi'
+    assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state'].get('terms_pending', {})
+
+
+def test_terms_marker_left_by_a_death_while_writing_is_sent_on_retry(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    remote.lots['wanted'] = [['201', '1000-3', 1]]                # the create arrived before the process died
+    lots_reply(remote, lot(remote, '1000-3', lot_id='201', price=None))
+    plan = sync.load_plan(db, send['id'], 'send')
+    plan['state']['writing'] = True
+    plan['state']['terms_pending'] = {row['key']: True}
+    sync._store_plan(db, plan)
+    remote.fail['wishlist/update'] = [{'status': 'Success'}]
+    result = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in result['rows']}[row['key']] == 'sent'
+    terms = updates_of(remote)[-1]
+    assert terms['maximum_price'] == '12.50' and terms['minimum_condition'] == 'newi'
+    assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state']['terms_pending']
+
+
+def test_a_first_send_never_puts_its_terms_on_a_lot_that_is_already_there(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    remote.lots['wanted'] = [['201', '1000-3', 1]]                # someone made the lot at Brick Owl after the plan
+    lots_reply(remote, lot(remote, '1000-3', lot_id='201', price=None))
+    plan = sync.load_plan(db, send['id'], 'send')
+    plan['state']['writing'] = True                               # the lots are read again, but no terms are owed from an earlier attempt
+    sync._store_plan(db, plan)
+    before = len(updates_of(remote))
+    result = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in result['rows']}[row['key']] == 'unchanged'
+    assert len(updates_of(remote)) == before                     # their lot keeps its own terms
+    assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state'].get('terms_pending', {})
+
+
+def test_row_lots_of_an_empty_lots_dict_is_empty():
+    assert brickowl_run.row_lots({}, dict(kind='owned', wishlist_id=None, remote_no='1000-3')) == []
+    assert brickowl_run.row_lots({}, dict(kind='wanted', wishlist_id='8101', remote_no='1000-3')) == []
+
+
+def test_plan_pull_with_empty_lots_does_not_raise(db):
+    Coll(db).add_wish(Coll(db).item('sets', '1000-3'))             # a wanted row here, nothing there
+    sync.link(db, 'brickowl', dict(LINK))
+    fetched = dict(owned={}, wanted={}, lists={'8101': {}}, ids={}, lots={})
+    plan = sync.plan_pull(db, 'brickowl', fetched=(None, dict(LINK), fetched))
+    assert [r for r in plan['rows'] if r['kind'] == 'wanted']
+
+
+def test_choose_post_with_the_stored_unknown_currency_saves(client, remote, pair, db):
+    link = sync._setting(db, 'brickowl', 'link', {})
+    sync._put(db, 'brickowl', 'link', dict(link, currency='ZZZ'))      # a stored code with no rate: link() refuses it as a new choice
+    db.commit()
+    csrf = token(client)
+    response = client.post(BASE + '/choose', data={'csrf_token': csrf, 'owned_dir': 'both', 'wishlist_dir': 'both', 'currency': 'ZZZ', 'start': '0'}, follow_redirects=True)
+    body = response.get_data(as_text=True)
+    assert 'Saved.' in body and 'Choose a currency the app knows' not in body
+    assert sync._setting(db, 'brickowl', 'link', {}).get('currency') == 'ZZZ'
+
+
+def test_link_still_refuses_a_new_unknown_currency(db):
+    with pytest.raises(errors.ValidationFailed, match='currency the app knows'):
+        sync.link(db, 'brickowl', dict(wishlist_id='8101', currency='ZZZ'))

@@ -619,3 +619,20 @@ def test_an_owned_kind_off_on_the_first_run_is_baselined_from_the_read(store):
     preview, plans = sync_run.load(store, nxt['id'])
     row = next(r for r in sync_run.rows(store, preview, plans) if r['number'] == '1000-1')
     assert row['state'] == 'gone_there'
+
+
+def test_an_unpicked_set_keeps_its_old_pair_as_one(store):
+    """#819 round 2: a skipped set whose old pair had nothing here keeps that pair whole, not the old count there with this read's here."""
+    from brickwork.core.sync import run as sync_run
+    remote = rebrickable_ready(store)
+    remote.lists = {1: {'1000-1': 1}, 2: {'2070-1': 2}, 9: {}}       # A: one there, none here
+    sync.apply_pull(store, sync.plan_pull(store, 'rebrickable', http=remote)['id'], [])      # baseline: A 1 there, absent here
+    Coll(store).add_copy('1000-1')                                   # A: one here now
+    remote.lists[1]['1000-1'] = 3                                    # and three there
+    remote.lists[2]['2070-1'] = 3                                    # B has one more there: the run takes B, not A
+    run = sync_run.start(store, http=remote)
+    sync_run.save_pick(store, run['id'], [key(store, '2070-1')])
+    sync_run.apply(store, run['id'], {'choice:owned:' + str(key(store, '2070-1')): 'pull'}, http=remote)
+    baseline = json.loads(store.execute("SELECT baseline_json FROM sync_state WHERE source='rebrickable'").fetchone()[0])
+    a = str(key(store, '1000-1'))
+    assert baseline['remote']['owned'][a] == 1 and a not in baseline['here']['owned']

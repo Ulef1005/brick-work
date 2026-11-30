@@ -836,7 +836,7 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
             if not (lost is None or e.get('state') == 'pick' or e['set_no'] in lost):
                 continue
             copy_id = chosen.get(e['set_no']) if e.get('state') == 'pick' else e.get('copy_id')
-            if copy_id is not None:
+            if isinstance(copy_id, (int, str)):      # anything else is refused by lost_parts.apply's own check, later
                 targets.setdefault(e['item_id'], set()).add(copy_id)
         for row in rows:      # the copy Lost Parts writes: the pick, or the one copy the plan names
             if row.get('removable') and (set(row.get('remove_ids') or ()) & targets.get(row['item_id'], set())):
@@ -1091,19 +1091,25 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
     old = (before or {})
     for slot in slots:
         name = bucket(dict(kind=slot['kind'], wishlist_id=slot['wid']))
+
+        def old_bucket(section, name=name, wid=slot['wid']):
+            """The earlier baseline's counts for this bucket, or the bare `wanted` bucket of a Brick Owl link saved before several wishlists; None if neither."""
+            counts = old.get(section) or {}
+            if name in counts:
+                return counts[name]
+            return counts['wanted'] if wid is not None and legacy == wid and 'wanted' in counts else None
+
         if slot['wid'] and slot['wid'] in left_out:      # a wishlist the run left out keeps the counts it had: nothing of this read is written for it
             for section, target in (('remote', remote), ('here', here)):
                 kept_counts = (old.get(section) or {})
                 if name in kept_counts or (legacy == slot['wid'] and 'wanted' in kept_counts):
                     target[name] = kept_counts[name] if name in kept_counts else kept_counts['wanted']
             continue
-        if slot['kind'] not in covered and any(name in (old.get(section) or {}) or (legacy == slot['wid'] and 'wanted' in (old.get(section) or {}))
-                                               for section in ('remote', 'here')):
+        if slot['kind'] not in covered and any(old_bucket(section) is not None for section in ('remote', 'here')):
             # a kind the run did not cover keeps the counts it had (owned off while another kind is applied); with none yet, this read is written
             for section, target in (('remote', remote), ('here', here)):
-                kept_counts = (old.get(section) or {})
-                if name in kept_counts or (legacy == slot['wid'] and 'wanted' in kept_counts):
-                    target[name] = kept_counts[name] if name in kept_counts else kept_counts['wanted']
+                if old_bucket(section) is not None:
+                    target[name] = old_bucket(section)
             continue
         remote[name] = {}
         for number, quantity in slot['there'].items():
@@ -1111,14 +1117,19 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
                 key = str(mapping[number])
                 remote[name][key] = remote[name].get(key, 0) + quantity
         here[name] = {str(i): n for i, n in slot['here'].items()}
-        for section, target in (('remote', remote), ('here', here)):
-            kept_counts = ((old.get(section) or {}).get(name) or {})
-            for item_id in skipped:
-                if isinstance(item_id, str) and item_id.startswith('@'):
-                    continue                              # a wishlist left out, not a set
-                key = str(int(item_id))
-                if key in kept_counts:                    # a set the run could touch and did not: keep the old count, even when this read lost it
-                    target[name][key] = kept_counts[key]  # (with no old count, this read's stays, so a later drop there is still seen)
+        old_pair = (old_bucket('remote') or {}, old_bucket('here') or {})
+        for item_id in skipped:
+            if isinstance(item_id, str) and item_id.startswith('@'):
+                continue                                  # a wishlist left out, not a set
+            key = str(int(item_id))
+            if key in old_pair[0] or key in old_pair[1]:
+                # a set the run could touch and did not keeps its old pair as one, an absent side being 0, even when this read lost it;
+                # with no old count on either side, this read's stays, so a later drop there is still seen
+                for counts, target in zip(old_pair, (remote[name], here[name])):
+                    if key in counts:
+                        target[key] = counts[key]
+                    else:
+                        target.pop(key, None)
     out = dict(at=now().isoformat(), remote=remote, here=here)
     held = kept_rows(plan['rows'], kept, resolved, existing, covered, skipped, _legacy(plan['source'], plan['link']))
     if held:

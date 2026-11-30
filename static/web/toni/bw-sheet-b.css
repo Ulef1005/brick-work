@@ -6,7 +6,7 @@
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) :is(.bc-sheet-head,#bc-copies>h2) {padding-bottom:12px;border-bottom:1.5px solid var(--tw-rule)}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet :is(.bc-sheet-title,h2) {margin:0;font:600 22px/1.2 var(--tw-font);letter-spacing:-.01em;color:var(--tw-text)}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet .bc-sheet-sub {font:400 12px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-2)}
-#bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet :is(.bc-field>label,.bc-label,form>label,.bc-segments legend) {font:600 12px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted)}
+#bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet :is(.bc-field>label,.bc-label,form>label,.bc-segments legend,.bc-rating legend) {font:600 12px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted)}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet :is(input:not([type=checkbox],[type=radio],[type=hidden],[type=file]),select,textarea) {border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background:var(--tw-field);box-shadow:none;color:var(--tw-text)}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet .bc-money {border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background:var(--tw-field)}
 #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet .bc-money :is(input,select) {border:0;border-radius:0;background:transparent}
@@ -40,3 +40,6 @@
 @media(max-width:1023.98px) {
   #bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet {border-radius:var(--tw-r-2) var(--tw-r-2) 0 0}
 }
+#bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet .bc-priority>.bc-clear {display:flex;margin:4px 0 0 auto;min-height:44px;width:max-content}
+#bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet .bc-priority>.bc-clear>span {min-height:44px;padding:0;border-left:0;background:none;color:var(--tw-accent-text);font:500 14px var(--tw-font);letter-spacing:0;text-transform:none}
+#bw-collection:is([data-b-detail],[data-b-copy]):not(#_):not(#_) .bc-sheet .bc-priority>.bc-clear>input:checked+span {background:none;color:var(--tw-accent-text);text-decoration:underline;text-underline-offset:3px}

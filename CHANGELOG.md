@@ -8,6 +8,8 @@
 
 - **Order missing parts matches its frame** (#739). The filter row follows the frame's order with each switch before its label, a set row shows its copy number, and an order line names the sets it is for on its own line ("for 7213-1 ×2", with the copy where the list holds two of that set). The selects there and on the Lot Sorter's pull list are plain boxes.
 
+- **Rating and priority in the edit dialogs** (#732). Edit set takes a 1 to 5 star rating per copy and Edit wish a priority from 1 to 5; Clear sets either back to none, and Undo restores it.
+
 - **Sync comes first on the Workbench** (#731). The Workbench row now reads Sync, Set Inspector, Part Spotter, Lot Sorter, Part Runner, Matchmaker, Build Scout, Orders, Storage, on the phone too, and the jump search finds the Sync page by name. The Workbench tab now opens Sync, its first entry (it opened Part Spotter).
 
 - **Build Scout before a scan** (#733). The idle page now reads "No scan yet" with a Start scan button in the filter row, and in the card on a phone.

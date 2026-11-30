@@ -146,12 +146,40 @@ def test_landing_sections_and_copy(site):
 
 def test_workflow_walkthroughs_are_complete_without_javascript(site):
     text = (site / 'workflows/index.html').read_text()
-    for anchor, steps in (('part-spotter', 4), ('check-set-parts', 5), ('part-picker', 4), ('matcher', 2)):
-        section = text.split(f'id="{anchor}"')[1].split('<div class="sec')[0]
-        assert section.count('<li><span class="n">') == steps, anchor
-    assert text.count('class="mini') == 5               # Orders, Storage, Build Scout, Build it, Set detection
+    for anchor in ('part-spotter', 'check-set-parts', 'part-picker', 'matcher'):
+        assert f'id="{anchor}"' in text, anchor
+    assert text.count('class="card wf-card') == 11     # Sync and ten workflow cards in three groups
+    assert text.count('class="chip"') == 11
     assert 'to capture' not in text and 'data-walkthrough' not in text
-    assert 'The rest of the workbench.' in text
+    assert 'Sync your sites, then work at the table.' in text
+
+
+def test_workflows_hub_cards_groups_anchors_and_retired_names(site):
+    """#815: the hub shows Sync first with 'New in 1.2.1', then the ten workflow cards in three groups in order, keeping the four old anchors and dropping retired names."""
+    text = (site / 'workflows/index.html').read_text()
+    body = text.split('<main', 1)[1].split('</main>', 1)[0]
+    cards = re.findall(r'<a class="card wf-card[^"]*"[^>]*>.*?</a>', body, re.S)
+    assert len(cards) == 11
+    assert 'id="sync"' in cards[0]
+    assert 'New in 1.2.1' in cards[0]
+    assert re.search(r'href="(?:\.\./)?workflows/sync/"', cards[0])
+    assert re.findall(r'<h3>([^<]+)</h3>', cards[0]) == ['Sync']
+    groups = (
+        ('At the table', ['Part Spotter', 'Set Inspector', 'Part Runner', 'Matchmaker']),
+        ('Sort and place', ['Lot Sorter', 'Storage', 'Orders']),
+        ('Decide', ['Build Scout', 'Order missing parts', 'Sell this copy']),
+    )
+    positions = [body.index(f'<span class="label">{label}</span>') for label, _ in groups]
+    assert body.index('id="sync"') < positions[0] < positions[1] < positions[2]
+    for index, (label, expected_names) in enumerate(groups):
+        start = positions[index]
+        end = positions[index + 1] if index + 1 < len(groups) else len(body)
+        chunk = body[start:end]
+        assert re.findall(r'<h3>([^<]+)</h3>', chunk) == expected_names, label
+    for anchor in ('part-spotter', 'check-set-parts', 'part-picker', 'matcher'):
+        assert body.count(f'id="{anchor}"') == 1, anchor
+    card_text = re.sub(r'<[^>]+>', ' ', ''.join(cards))
+    assert 'Build it' not in card_text and 'Set detection' not in card_text
 
 
 def test_sync_page_gates_swap_only_their_own_copy(site, tmp_path, monkeypatch):
@@ -241,8 +269,8 @@ def test_site_pages_show_the_real_world_pictures_and_no_placeholder(site):
     """Ulf, 2026-11-13: the site shows the demo's real-sets world (#332) and never a placeholder. The home page and the workflows page carry the captures
     (scripts/site_shots.py, rendered with no_tiles); every picture they name is in the build, and no page carries a capture of the old drawings."""
     for name, wanted in (('index.html', ('1c-sets-desktop-1440', '3a-matcher-phone-390', '3e-start-phone-390', '3c-picker-sets-phone-390', '12b-count-what-arrived-desktop-1440')),
-                         ('workflows/index.html', ('3e-start-phone-390', '3e-part-phone-390', '3c-picker-sets-phone-390', '3c-picker-pick-phone-390', '3a-matcher-phone-390', '12b-count-what-arrived-desktop-1440',
-                                                  '12c-list-and-detail-desktop-1440', 'scout-list-desktop-1440', 'lot-pull-confirm-phone-390'))):   # Set detection has no tile in v1.2 (#526)
+                         ('workflows/index.html', ('part-spotter-photo', '3e-start-phone-390', '3c-picker-sets-phone-390', '3a-matcher-phone-390', 'lot-detect-desktop-1440',
+                                                  '12c-list-and-detail-desktop-1440', '12b-count-what-arrived-desktop-1440', 'scout-list-desktop-1440'))):
         text = (site / name).read_text()
         for stem in wanted:
             assert f'{stem}-light.png' in text and f'{stem}-dark.png' in text, (name, stem)

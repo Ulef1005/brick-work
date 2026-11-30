@@ -286,10 +286,12 @@
 {% else %}
 <p class="sr-lede">{{ built.count }} copies in all</p>
 {% if built.rows %}
+<div class="se-table-scroll" data-export-scroll>
 <table class="sr-table si-table">
 <thead><tr>{% for column in built.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
 <tbody>{% for row in built.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
 </table>
+</div>
 {% endif %}
 {% if built.worth is not none %}<p class="sr-note">Total value: {{ built.worth }} {{ built.currency }}</p>{% endif %}
 {% endif %}
@@ -297,10 +299,12 @@
 <p class="sr-lede">{{ '{:,}'.format(built.count) }} row{{ 's' if built.count != 1 }} in all</p>
 {% if not built.count %}<p class="sr-note" data-export-empty>The file would be empty.</p>{% endif %}
 {% if built.rows %}
+<div class="se-table-scroll" data-export-scroll>
 <table class="sr-table si-table">
 <thead><tr>{% for column in built.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
 <tbody>{% for row in built.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
 </table>
+</div>
 {% endif %}
 {% if built.omitted %}
 <p class="sr-note" data-export-omitted>{{ built.omitted|length }} row{{ 's' if built.omitted|length != 1 }} not written:</p>
@@ -310,10 +314,12 @@
 <p class="sr-lede">{{ built.count }} items in all</p>
 {% if not built.count and kind == 'wishlist' and fmt == 'csv' %}<p class="sr-note" data-export-empty>A CSV carries parts only, and this list has none.</p>{% elif not built.count %}<p class="sr-note" data-export-empty>The file would be empty.</p>{% endif %}
 {% if built.rows %}
+<div class="se-table-scroll" data-export-scroll>
 <table class="sr-table si-table">
 <thead><tr><th>Number</th><th>Name</th><th>Colour</th><th>Quantity</th></tr></thead>
 <tbody>{% for row in built.rows %}<tr><td class="mono">{{ row.number }}</td><td>{{ row.name }}</td><td>{{ row.colour }}</td><td>{{ row.quantity }}</td></tr>{% endfor %}</tbody>
 </table>
+</div>
 {% endif %}
 {% if built.omitted %}
 <p class="sr-note" data-export-omitted>{{ built.omitted|length }} left out, the file cannot name them:</p>

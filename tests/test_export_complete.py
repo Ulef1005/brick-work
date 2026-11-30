@@ -187,3 +187,21 @@ def test_complete_export_read_only_and_login_required(app4, client, coll, world,
     for path in ('/workbench/sync/export/complete', '/workbench/sync/export/complete/preview',
                  '/workbench/sync/export/complete/result', '/workbench/sync/export/complete/file'):
         assert anonymous.get(path).status_code in (301, 302, 401), path
+
+
+def test_complete_export_reads_one_snapshot(pair, coll, monkeypatch):
+    """The zip's tables come from one read transaction (#523 slice 4 review), and none is left open."""
+    from contextlib import closing
+    from brickwork.core.connect import connect
+    seen = []
+    real = own_export.build
+
+    def build(db, sections=None):
+        seen.append(db.in_transaction)
+        return real(db, sections=sections)
+
+    monkeypatch.setattr(own_export, 'build', build)
+    with closing(connect(pair, read_only=True)) as db:
+        export_page.build(db, 'complete', ['collection'], 'zip')
+        assert seen == [True]
+        assert not db.in_transaction

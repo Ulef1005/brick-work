@@ -626,10 +626,16 @@ def _collection_export(db, kind, choice, fmt, ids=None):
 
 def _complete(db, sections):
     """Brick Work's portable zip export (`core.own_export`), formatted for the Export screens and download."""
+    began = not db.in_transaction                       # one read snapshot for every table, as the CLI does
+    if began:
+        db.execute('BEGIN')
     try:
         result = own_export.build(db, sections=sections)
     except errors.ValidationFailed as exc:
         raise ValueError(str(exc)) from None
+    finally:
+        if began:
+            db.rollback()
     rows = [['manifest.json', '—']]
     for table, n in result['counts'].items():
         rows.append([f'data/{table}.jsonl', f'{n:,}'])

@@ -1,6 +1,8 @@
 """#521 slice B part 1: BrickLink store lots into loose stock (read only at BrickLink). Invented data, no network."""
 from contextlib import closing
+import hashlib
 import json
+import sqlite3
 
 import pytest
 
@@ -253,3 +255,116 @@ def test_run_apply_lot_receipt_audit_and_undo_with_orders(pair, world):
         assert {order_event, stock_event} <= set(undone)
         assert [row[0] for row in db.execute('SELECT phase FROM main.order_document ORDER BY id')] == ['undone']
         assert live_count(db) == baseline
+
+
+def _listed(pair, *entries):
+    """BrickLink catalogue rows `(type, number, name)` the offline fixture does not ship."""
+    with sqlite3.connect(pair.with_name('catalogue.db')) as db:
+        build = db.execute('SELECT max(id) FROM build').fetchone()[0]
+        db.executemany('INSERT INTO bricklink_item(item_type,item_no,name,name_key,build_id) VALUES(?,?,?,?,?)',
+                       [(t, n, name, name.lower(), build) for t, n, name in entries])
+
+
+def _stock_hash(db):
+    rows = [tuple(row) for row in db.execute('SELECT * FROM main.stock ORDER BY id')]
+    return hashlib.sha256(repr(rows).encode()).hexdigest()
+
+
+def test_second_plan_cannot_add_a_linked_lot_twice(pair, world):
+    fake = FakeBrickLink(lots=[_lot(4101, quantity=100)])
+    with db_of(pair) as db:
+        first = bricklink_stock.plan(db, fake)
+        second = bricklink_stock.plan(db, fake)
+        assert first['lots'][0]['state'] == second['lots'][0]['state'] == 'new'
+        applied = bricklink_stock.apply(db, dict(id='i' * 32, lots=first['lots'], picked_lots=None), {'lot:4101': 'add'})
+        assert applied['stages']['4101'] == dict(status='done', action='add', message=None)
+        again = bricklink_stock.apply(db, dict(id='j' * 32, lots=second['lots'], picked_lots=None), {'lot:4101': 'add'})
+        assert again['stages']['4101'] == dict(status='failed', action='add', message='Already here from an earlier sync')
+        assert db.execute('SELECT count(*) ' + SYNCED + ' AND s.archived_at IS NULL').fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM main.lot WHERE name='BrickLink lot 4101' AND archived_at IS NULL").fetchone()[0] == 1
+
+
+def test_take_refuses_when_the_row_changed_since_the_preview(pair, world):
+    fake = FakeBrickLink(lots=[_lot(1001, quantity=100)])
+    with db_of(pair) as db:
+        first = bricklink_stock.plan(db, fake)
+        bricklink_stock.apply(db, dict(id='k' * 32, lots=first['lots'], picked_lots=None), {'lot:1001': 'add'})
+        fake.lots = [_lot(1001, quantity=120)]
+        plan = bricklink_stock.plan(db, fake)
+        assert plan['lots'][0]['state'] == 'differs' and plan['lots'][0]['here'] == 100 and plan['lots'][0]['remote'] == 120
+        stock_id = plan['lots'][0]['stock_id']
+        db.execute('UPDATE main.stock SET quantity=105 WHERE id=?', (stock_id,))
+        applied = bricklink_stock.apply(db, dict(id='l' * 32, lots=plan['lots'], picked_lots=None), {'lot:1001': 'take'})
+        assert applied['stages']['1001'] == dict(status='failed', action='take', message='Changed since the preview · run again')
+        assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (stock_id,)).fetchone()[0] == 105
+        receipt = json.loads(db.execute("SELECT new_value FROM main.event WHERE entity_kind='sync' AND field=? ORDER BY id DESC LIMIT 1",
+                                        (bricklink_stock.FIELD,)).fetchone()[0])
+        assert receipt['edits'] == []
+
+
+def test_linked_lot_at_quantity_zero_is_gone_and_unresolvable_linked_lot_is_differs(pair, world):
+    fake = FakeBrickLink(lots=[_lot(1001, quantity=100)])
+    with db_of(pair) as db:
+        first = bricklink_stock.plan(db, fake)
+        bricklink_stock.apply(db, dict(id='m' * 32, lots=first['lots'], picked_lots=None), {'lot:1001': 'add'})
+        fake.lots = [_lot(1001, quantity=0)]
+        plan = bricklink_stock.plan(db, fake)
+        assert len(plan['lots']) == 1 and plan['same'] == 0
+        gone = plan['lots'][0]
+        assert gone['id'] == '1001' and gone['state'] == 'gone' and gone['remote'] is None and gone['here'] == 100
+        assert all(lot['state'] != 'unmatched' for lot in plan['lots'])
+        preview = bricklink_stock.rows(dict(id='n' * 32, lots=plan['lots'], picked_lots=None))
+        assert [option['id'] for option in preview[0]['options']] == ['keep', 'remove']
+        fake.lots = [_lot(1001, color=999999, quantity=50)]
+        plan = bricklink_stock.plan(db, fake)
+        assert len(plan['lots']) == 1
+        differs = plan['lots'][0]
+        assert differs['state'] == 'differs' and differs['here'] == 100 and differs['remote'] == 50
+        fake.lots = [_lot(1001, quantity=50, type_='SET')]
+        plan = bricklink_stock.plan(db, fake)
+        assert len(plan['lots']) == 1 and plan['lots'][0]['state'] == 'gone'
+
+
+def test_plan_that_would_need_a_new_local_item_writes_nothing(pair, world):
+    _listed(pair, ('P', 'onlybl9001', 'BrickLink-only plate 2 x 2'))
+    fake = FakeBrickLink(lots=[_lot(7001, no='onlybl9001', name='BrickLink-only plate 2 x 2', quantity=25)])
+    with db_of(pair) as db:
+        tables = ('item', 'item_link', 'stock', 'lot', 'synced_from', 'event')
+        def counts():
+            return {table: db.execute('SELECT count(*) FROM main.' + table).fetchone()[0] for table in tables}
+        before = counts()
+        plan = bricklink_stock.plan(db, fake)
+        assert len(plan['lots']) == 1
+        lot = plan['lots'][0]
+        assert lot['id'] == '7001' and lot['state'] == 'new' and lot['item_id'] is None
+        assert lot['no'] == 'onlybl9001' and lot['color_key'] == str(RED)
+        assert counts() == before
+        applied = bricklink_stock.apply(db, dict(id='o' * 32, lots=plan['lots'], picked_lots=None), {'lot:7001': 'add'})
+        assert applied['stages']['7001'] == dict(status='done', action='add', message=None)
+        item = db.execute("SELECT id FROM item WHERE born_provider='bricklink' AND born_namespace='P' AND born_key='onlybl9001'").fetchone()
+        assert item is not None
+        assert db.execute('SELECT count(*) ' + SYNCED + ' AND s.archived_at IS NULL').fetchone()[0] == 1
+        assert db.execute('SELECT s.quantity ' + SYNCED + ' AND s.archived_at IS NULL').fetchone()[0] == 25
+
+
+def test_duplicate_inventory_ids_in_one_plan_keep_the_first(pair, world):
+    fake = FakeBrickLink(lots=[_lot(8001, quantity=11), _lot(8001, quantity=99)])
+    with db_of(pair) as db:
+        plan = bricklink_stock.plan(db, fake)
+        assert len(plan['lots']) == 1 and plan['same'] == 0
+        lot = plan['lots'][0]
+        assert lot['id'] == '8001' and lot['state'] == 'new' and lot['remote'] == 11
+        assert lot['detail'] == '3001 · new · 11 pieces'
+
+
+def test_starting_a_run_with_loose_stock_writes_no_collection_rows(pair, world):
+    _listed(pair, ('P', 'onlybl9002', 'BrickLink-only plate 4 x 4'))
+    fake = FakeBrickLink(lots=[_lot(9001, quantity=10), _lot(9002, no='onlybl9002', name='BrickLink-only plate 4 x 4', quantity=20)])
+    with db_of(pair) as db:
+        bricklink_run.save_choices(db, dict(orders_dir='off', stock_dir='into', since_on='', since='', status='received_paid', region='eu'))
+        tables = ('item', 'item_link', 'stock', 'lot', 'synced_from')
+        before = {table: db.execute('SELECT count(*) FROM main.' + table).fetchone()[0] for table in tables}
+        stock_before = _stock_hash(db)
+        run = bricklink_run.start(db, client=fake)
+        assert len(run['lots']) == 2
+        assert {table: db.execute('SELECT count(*) FROM main.' + table).fetchone()[0] for table in tables} == before

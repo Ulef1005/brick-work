@@ -884,6 +884,29 @@ def test_question_pages_name_the_brand_correctly_and_carry_the_disclaimer(site):
     assert name_use_errors(footer) == []
 
 
+def test_workflow_pages_name_the_brand_only_in_title_og_and_h1(site):
+    """#815: the eleven detail pages use the brand only in the title, the two social titles and the first h1; the shared footer is exempt."""
+    pages = sorted(site.glob('workflows/*/index.html'))
+    assert [file.parent.name for file in pages] == sorted([
+        'sync', 'part-spotter', 'set-inspector', 'part-runner', 'matchmaker',
+        'lot-sorter', 'build-scout', 'orders', 'storage', 'order-missing-parts', 'sell-this-copy'])
+    for file in pages:
+        slug = file.parent.name
+        text = file.read_text()
+        assert name_use_errors(text) == [], slug
+        assert DISCLAIMER in text.split('<footer', 1)[1], slug
+        before = text.split('<footer', 1)[0]
+        title = html.unescape(re.search(r'<title>(.+?)</title>', before)[1])
+        assert title.endswith(TITLE_SUFFIX), slug
+        # Remove the four allowed spots before the footer; nothing else may name the brand.
+        allowed = re.sub(r'<title[^>]*>.*?</title>', '', before, flags=re.S)
+        allowed = re.sub(r'<meta\b[^>]*\b(?:og:title|twitter:title)\b[^>]*>', '', allowed)
+        allowed = re.sub(r'<h1[^>]*>.*?</h1>', '', allowed, count=1, flags=re.S)
+        assert 'LEGO' not in allowed, slug
+        description = re.search(r'<meta name="description" content="([^"]+)"', before)[1]
+        assert 'LEGO' not in description, slug
+
+
 def test_the_use_cases_heading_and_description_count_the_cards_alike():
     """The number of moments is said twice (the h1 and the page description); both follow the cards (marketing, #526)."""
     from scripts import build_site

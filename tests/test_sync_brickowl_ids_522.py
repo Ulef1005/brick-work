@@ -142,6 +142,15 @@ def test_a_catalogue_only_item_does_not_fail_or_write_a_link(db):
     assert db.execute('SELECT 1 FROM main.item_link WHERE item_id=?', (row['id'],)).fetchone() is None
 
 
+def test_an_item_merged_since_the_plan_read_it_does_not_fail_or_write_a_link(db):
+    from brickwork.store4 import fetched
+    loser, survivor = (fetched.create_local_item(db, kind='set', born_provider='bricklink', born_namespace='S', born_key=k, name=k) for k in ('9901-1', '9902-1'))
+    db.execute('UPDATE main.item SET merged_into=? WHERE id=?', (survivor, loser))      # a merge while the lookups were out
+    db.commit()
+    brickowl_run._store_id(db, loser, 'merged-1', '910002')
+    assert db.execute("SELECT 1 FROM main.item_link WHERE provider='brickowl' AND provider_key='910002'").fetchone() is None
+
+
 def test_a_start_cut_off_by_a_failure_keeps_the_first_answer(db, remote, pair):
     ready(db, remote)
     remote.fail['catalog/id_lookup'] = [None, OSError('cut off')]

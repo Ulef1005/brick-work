@@ -191,12 +191,12 @@ def cached_ids(db, items):
 def _store_id(db, item_id, number, boid):
     """Keep one answer at once, in a transaction of its own: a start cut off later keeps what it had."""
     with transaction(db):
-        if not db.execute('SELECT 1 FROM main.item WHERE id=?', (item_id,)).fetchone():
-            return
+        if not db.execute('SELECT 1 FROM main.item WHERE id=? AND merged_into IS NULL', (item_id,)).fetchone():
+            return      # only in the catalogue, or merged since the plan read it: the boid serves this plan only
         add_item_link(db, item_id, provider='brickowl', provider_kind=LINK_KIND, provider_key=boid, status='matched', method='id_lookup',
                       origin='api', evidence={'set_number': number})
         for row in db.execute("""SELECT id, evidence_json FROM main.item_link WHERE provider='brickowl' AND provider_kind=?
-                                 AND provider_key=? AND item_id=?""", (LINK_KIND, boid, item_id)):
+                                 AND provider_key=? AND item_id=? AND color_id IS NULL AND method='id_lookup'""", (LINK_KIND, boid, item_id)):
             try:
                 existing = (json.loads(row['evidence_json']) or {}).get('set_number')
             except (TypeError, ValueError, AttributeError):

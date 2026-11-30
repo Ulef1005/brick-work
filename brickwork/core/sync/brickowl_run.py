@@ -191,8 +191,19 @@ def cached_ids(db, items):
 def _store_id(db, item_id, number, boid):
     """Keep one answer at once, in a transaction of its own: a start cut off later keeps what it had."""
     with transaction(db):
+        if not db.execute('SELECT 1 FROM main.item WHERE id=?', (item_id,)).fetchone():
+            return
         add_item_link(db, item_id, provider='brickowl', provider_kind=LINK_KIND, provider_key=boid, status='matched', method='id_lookup',
                       origin='api', evidence={'set_number': number})
+        for row in db.execute("""SELECT id, evidence_json FROM main.item_link WHERE provider='brickowl' AND provider_kind=?
+                                 AND provider_key=? AND item_id=?""", (LINK_KIND, boid, item_id)):
+            try:
+                existing = (json.loads(row['evidence_json']) or {}).get('set_number')
+            except (TypeError, ValueError, AttributeError):
+                existing = None
+            if existing != number:
+                db.execute('UPDATE main.item_link SET evidence_json=? WHERE id=?',
+                           (json.dumps({'set_number': number}, sort_keys=True), row['id']))
 
 
 def _only_boid(reply):

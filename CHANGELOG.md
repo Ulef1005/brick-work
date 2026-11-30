@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Brick Owl ids are asked once** (#522). A send asks Brick Owl for a set's own id once and keeps the answer, each answer as it arrives, so a later run asks only for sets it has not asked about. A start that runs out of the day's budget while asking ends with a notice ("Looked up 1,240 of 1,800 sets; the budget resets tomorrow, then Run continues.") instead of an error, and the next Run carries on. In the API, `GET /items/{id}/links` and `GET /links` now also list `brickowl` links: a looked-up catalogue identity, kept as a lookup cache that Undo leaves.
+- **Brick Owl ids are asked once** (#522). A send asks Brick Owl for a set's own id once and keeps the answer, each answer as it arrives, so a later run asks only for sets it has not asked about (a set whose reply has no boid, or several, is stored as nothing and asked again next run). A start that runs out of the day's budget while asking ends with a notice ("Looked up 1,240 of 1,800 sets; the budget resets tomorrow, then Run continues.") instead of an error, and the next Run carries on. In the API, `GET /items/{id}/links` and `GET /links` now also list `brickowl` links: a looked-up catalogue identity, kept as a lookup cache that Undo leaves.
 
 - **Behaviour change: a Brick Owl send plan can be partial** (#522). `POST /sync/brickowl/send/plan` and the MCP tool `plan_sync_send` used to fail with a budget error when the day's budget ran out while set ids were looked up. They now answer a partial plan: `complete: false`, `unasked` (the sets not yet asked about) and `resets_at`. Those sets are untickable and a send does nothing for them. Every send plan now carries `complete`, `unasked` and `resets_at` (`true`, 0 and null when full).
 

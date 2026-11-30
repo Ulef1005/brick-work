@@ -54,8 +54,6 @@ def post_sync_by_source_pull_plan(db, body, source):
 @write(detached=True)
 def post_sync_by_source_send_plan(db, body, source):
     plan = sync.plan_send(db, known(source))
-    lookups = (plan.get('state') or {}).get('lookups')      # #522: a plan made while Brick Owl ids were still being looked up says so
-    plan.update(complete=not lookups, unasked=(lookups['total'] - lookups['done']) if lookups else 0, resets_at=lookups.get('resets_at') if lookups else None)
     return Done(plan, status=201)
 
 

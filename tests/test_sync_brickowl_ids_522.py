@@ -1,11 +1,12 @@
 """#522: the Brick Owl id of a set is asked once and kept as an `item_link` row of the set's item; an answer is kept as it arrives, and a start
 that runs out of the day's budget ends with a notice instead of failing. Invented data against the Brick Owl fake of test_sync_brickowl_run."""
 from contextlib import closing
+import json
 
 import pytest
 
 from brickwork.core import sync
-from brickwork.core.sync import run as sync_run
+from brickwork.core.sync import brickowl_run, run as sync_run
 from brickwork.core.connect import connect
 from tests.api2 import app4, call, coll, v2, validate, wire, world, write  # noqa: F401
 from tests.test_sync_brickowl_run import LINK, count, db, have, pair, remote, rows_by  # noqa: F401
@@ -126,6 +127,19 @@ def test_a_link_for_another_number_is_not_used(db, remote):
     remote.calls.clear()
     sync.plan_send(db, 'brickowl')
     assert sorted(lookups(remote)) == sorted(SETS)
+    remote.calls.clear()
+    sync.plan_send(db, 'brickowl')
+    assert lookups(remote) == []
+    assert links(db) == {json.dumps({'set_number': n}, sort_keys=True): remote.boids[n] for n in SETS}
+
+
+def test_a_catalogue_only_item_does_not_fail_or_write_a_link(db):
+    row = db.execute(
+        "SELECT id, born_key FROM catalogue.item WHERE kind='set' AND retired_at IS NULL AND id NOT IN (SELECT id FROM main.item) LIMIT 1"
+    ).fetchone()
+    assert row is not None
+    brickowl_run._store_id(db, row['id'], row['born_key'], '910001')
+    assert db.execute('SELECT 1 FROM main.item_link WHERE item_id=?', (row['id'],)).fetchone() is None
 
 
 def test_a_start_cut_off_by_a_failure_keeps_the_first_answer(db, remote, pair):
@@ -178,3 +192,19 @@ def test_a_partial_plan_says_so_and_applying_it_sends_only_the_ticked_rows(v2, d
     assert len(remote.lots['owned']) == 1
     refused = write(v2, '/sync/brickowl/send/apply', body={'plan_id': data['id'], 'ticked': [r['key'] for r in data['rows'] if not r['tickable']]})
     assert refused.status_code == 422
+
+
+def test_plan_send_itself_says_when_it_is_partial_and_saves_the_fields(db, remote):
+    ready(db, remote)
+    full = sync.plan_send(db, 'brickowl')
+    assert (full['complete'], full['unasked'], full['resets_at']) == (True, 0, None)
+    saved = sync.load_plan(db, full['id'], 'send')
+    assert (saved['complete'], saved['unasked'], saved['resets_at']) == (True, 0, None)
+    db.execute('DELETE FROM main.item_link WHERE provider=?', ('brickowl',))
+    db.execute('DELETE FROM main.source_budget')
+    db.commit()
+    remote.fail['catalog/id_lookup'] = [None, {'error': {'status': 'Rate limit exceeded'}}]
+    plan = sync.plan_send(db, 'brickowl')
+    assert plan['complete'] is False and plan['unasked'] == 2 and plan['resets_at']
+    saved = sync.load_plan(db, plan['id'], 'send')
+    assert saved['complete'] is False and saved['unasked'] == 2 and saved['resets_at']

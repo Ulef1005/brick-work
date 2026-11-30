@@ -1178,6 +1178,8 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
                 remote=_remote_of(remote), state=extra, rows=out, unmatched=unmatched,
                 summary=_summary(out, unmatched, rows),
                 note='Sending changes ' + LABELS[source] + '. Brick Work\'s Undo cannot reverse a remote change.')
+    lookups = (plan.get('state') or {}).get('lookups')      # #522: a plan made while Brick Owl ids were still being looked up says so
+    plan.update(complete=not lookups, unasked=(lookups['total'] - lookups['done']) if lookups else 0, resets_at=lookups.get('resets_at') if lookups else None)
     return _save_plan(db, plan)
 
 

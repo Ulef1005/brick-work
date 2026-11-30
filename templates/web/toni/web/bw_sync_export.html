@@ -253,7 +253,8 @@
 {% for entry in choices %}
 <label class="si-carry sr-check se-row">
 <input type="checkbox" name="sections" value="{{ entry.id }}"{{ ' checked' if entry.id in sections }}>
-<span class="se-rowtext"><b>{{ entry.name }}</b><span class="se-rowcount">{{ entry.count_text }}</span></span>
+<span>{{ entry.name }}</span>
+<span class="si-count">{{ entry.count_text }}</span>
 </label>
 {% endfor %}
 {% for label in locked %}

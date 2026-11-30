@@ -77,8 +77,8 @@ def test_choose_shows_four_ticked_rows_counts_locked_rows_and_note(client, coll,
         f"{figures:,} {'figure' if figures == 1 else 'figures'}"
     )
     assert expected_collection in inside
-    assert f'<span class="se-rowcount">{places:,}</span>' in inside
-    assert f'<span class="se-rowcount">{flags:,}</span>' in inside
+    assert f'<span class="si-count">{places:,}</span>' in inside
+    assert f'<span class="si-count">{flags:,}</span>' in inside
     assert f"{wishes:,} {'list' if wishes == 1 else 'lists'}" in inside
 
     for locked in ('Orders', 'Prices and history', 'Settings · never includes keys'):

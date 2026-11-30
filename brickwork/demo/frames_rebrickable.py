@@ -259,6 +259,7 @@ def stage_state(db):
     now = sync.now()
     stamp = now.isoformat()
     base = sync.load_plan(db, RUN_PREVIEW, 'run')
+    event_id = db.execute("INSERT INTO event(at, via, actor, entity_kind, entity_id, field, old_value, new_value, operation_key) VALUES(?, 'app', NULL, 'sync_run', ?, 'applied', NULL, 'staged for frame 24', ?)", (stamp, RUN_RESULT, RUN_RESULT)).lastrowid
 
     job_id = db.execute(
         "INSERT INTO job(source, kind, item_id, state, payload, via, actor, created_at, updated_at) "
@@ -285,7 +286,7 @@ def stage_state(db):
     sync._store_plan(db, dict(
         base,
         id=RUN_RESULT,
-        applied=dict(at=now.isoformat(), events=[], counts={}),
+        applied=dict(at=now.isoformat(), events=[event_id], counts={}),
         stages={
             'pull': {'status': 'done', 'counts': dict(copies=1, wishes_added=1, stock=2, lost_added=3, lost_replaced=0, lost_sets=1)},
             'send': {
@@ -305,6 +306,7 @@ def stage(store):
     """Link frame 20's choices and stage frame 21's run, at the demo's own now, committing before the store closes."""
     from ..core import sync
     from ..core.admin import database
+    from ..core.sources import base
     from ..core.sync import run as sync_run
     patched = clock.freeze_clock()
     try:
@@ -313,12 +315,19 @@ def stage(store):
             db.execute('UPDATE copy_part SET missing = 0 WHERE missing > 0')
             # Frame 20 names the wishlist "Wanted"; use that name here too.
             db.execute("UPDATE wishlist SET name = 'Wanted' WHERE id = 'default'")
+            # Frame 22's "Put in" reads "Lot · Bulk bin"; with no stock rows the loose rows stay "here 0".
+            db.execute("INSERT INTO lot(id, name, created_at, updated_at) VALUES('5320-bulk-bin', 'Bulk bin', ?, ?)",
+                       (sync.now().isoformat(), sync.now().isoformat()))
             link(db)
             run = sync_run.start(db)
             sync._store_plan(db, dict(run, id=RUN_ID))
             stage_preview(db)
             stage_names(db)
             stage_state(db)
+            # The frames show 140 of 1,000 used today.
+            day = base.day_of()
+            db.execute("INSERT OR IGNORE INTO source_budget(source, day) VALUES('rebrickable', ?)", (day,))
+            db.execute("UPDATE source_budget SET used = 140 WHERE source = 'rebrickable' AND day = ?", (day,))
             db.commit()
     finally:
         clock.thaw_clock(patched)

@@ -1036,7 +1036,7 @@ def test_llms_and_coming_from_pages_link_the_workflows(site):
         assert len(sync_link.findall(text)) == 1, path
     bricklink = (site / 'coming-from/bricklink/' / 'index.html').read_text()
     assert len(sync_link.findall(bricklink)) == 1
-    assert 'Sync with BrickLink is not built; the <a href="../../workflows/sync/">Sync workflow</a> covers Rebrickable and Brickset.' in bricklink
+    assert 'Sync with BrickLink is not built: two-way sync is planned. The <a href="../../workflows/sync/">Sync workflow</a> already brings in BrickLink orders, prices and files, and covers Rebrickable and Brickset sets.' in bricklink
     # Only the BrickLink sentence is gated: the Sync workflow link is in both branches.
     source = (ROOT / 'scripts/site/pages/coming-from-bricklink.html').read_text()
     with pytest.MonkeyPatch.context() as env:
@@ -1044,7 +1044,7 @@ def test_llms_and_coming_from_pages_link_the_workflows(site):
         assert 'Sync with BrickLink is planned, not built; when it ships the' in build_site.apply_gates(source)
     off = build_site.apply_gates(source)
     assert 'workflows/sync/' in off
-    assert 'Sync with BrickLink is not built; the <a href="{up}workflows/sync/">Sync workflow</a> covers Rebrickable and Brickset.' in off
+    assert 'Sync with BrickLink is not built: two-way sync is planned. The <a href="{up}workflows/sync/">Sync workflow</a> already brings in BrickLink orders, prices and files, and covers Rebrickable and Brickset sets.' in off
 
 
 def test_bricklink_coming_from_link_always_and_sync_drawer_stays(site, tmp_path, monkeypatch):
@@ -1055,7 +1055,7 @@ def test_bricklink_coming_from_link_always_and_sync_drawer_stays(site, tmp_path,
     sync_link = re.compile(r'href="(?:\.\./)*workflows/sync/"')
     coming = (site / 'coming-from/bricklink/' / 'index.html').read_text()
     assert len(sync_link.findall(coming)) == 1
-    assert 'Sync with BrickLink is not built; the <a href="../../workflows/sync/">Sync workflow</a> covers Rebrickable and Brickset.' in coming
+    assert 'Sync with BrickLink is not built: two-way sync is planned. The <a href="../../workflows/sync/">Sync workflow</a> already brings in BrickLink orders, prices and files, and covers Rebrickable and Brickset sets.' in coming
 
     sync = (site / 'workflows/sync/' / 'index.html').read_text()
     assert sync.count('id="bricklink"') == 1

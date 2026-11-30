@@ -248,7 +248,7 @@ def test_choose_step_needs_a_connection(client, remote):
 def test_choose_step_shows_the_choices_in_the_frames_order_and_saves_them(client, remote, pair):
     csrf = connected(client, pair)
     page = soup(client.get('/workbench/sync/rebrickable/choose'))
-    assert [h.get_text(strip=True) for h in page.select('.sr-card h2')] == ['Owned sets', 'Wishlist', 'Loose stock', 'Lost Parts', 'When both sides differ']
+    assert [h.get_text(strip=True) for h in page.select('.sr-card h2')] == ['Owned sets', 'Wishlist', 'Loose stock', 'Lost Parts', 'Minifigures', 'When both sides differ']
     assert [s.get_text(strip=True) for s in page.select('[data-rb-owned] .sr-seg span')] == ['Into Brick Work', 'Both ways', 'To Rebrickable', 'Off']
     assert [s.get_text(strip=True) for s in page.select('[data-rb-parts] .sr-seg span')] == ['Into Brick Work', 'Off']
     assert [i['value'] for i in page.select('input[name=owned]')] == ['1', '2', '9'] and not page.select('input[name=owned][checked]')

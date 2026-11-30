@@ -1,18 +1,21 @@
 """Export page core (issue #523, slice 2): the stateless files Brick Work writes out.
 
 An export writes nothing here: every screen is a GET whose query string carries the choices, so a link can
-open a ready-made export and there is no work folder, no meta file, no stage and no lock. The file itself is
-`core.wishlists.export`'s — the same call the wishlist API uses — and the preview is a short read of the list.
+open a ready-made export and there is no work folder, no meta file, no stage and no lock. A wishlist file comes
+from `core.wishlists.export`, the same call the wishlist API uses; a database backup comes from the admin
+service's stripped snapshot. Only the file route builds a file — the screens read a short summary.
 """
+import csv
+import io
 import re
 from collections import OrderedDict
 from datetime import date
 
 from . import items, wishlists
 
-EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv'}
+EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv', 'sqlite': 'sqlite'}
 
-# Only Wishlist for now. Ordered so the first kind and the first format are the defaults.
+# Ordered so the first kind and the first format are the defaults.
 KINDS = OrderedDict([
     ('wishlist', dict(
         label='Wishlist',
@@ -25,9 +28,34 @@ KINDS = OrderedDict([
         extensions=EXTENSIONS,
         link_formats=[],
     )),
+    ('database', dict(
+        label='Database file',
+        lede='A copy of the whole database for a backup.',
+        formats={'sqlite': 'SQLite'},
+        format_labels={'sqlite': 'SQLite'},
+        format_note='SQLite is the file Brick Work keeps its collection in; keep the copy somewhere safe.',
+        choice_param=None,
+        default_stem='brick-work',
+        extensions=EXTENSIONS,
+        link_formats=[],
+    )),
+    ('insurance', dict(
+        label='Insurance report',
+        lede='A list of what you own and what it is worth.',
+        formats={'pdf': 'PDF', 'csv': 'CSV'},
+        format_labels={'pdf': 'PDF', 'csv': 'CSV'},
+        format_note='PDF opens a printable page; CSV opens in a spreadsheet.',
+        choice_param=None,
+        default_stem='insurance',
+        extensions={'csv': 'csv'},                         # PDF is a link, not a file
+        link_formats=['pdf'],
+    )),
 ])
 PREVIEW = 20
 MAX_NAME = 80
+PRICE_COLUMNS = ('Price paid', 'Price paid currency')
+DATABASE_NOTE = ('Keys are not included. The file keeps your sync settings (directions, what syncs, remembered choices, '
+                 'account names), never a key, a token or a password. You re-enter your keys on each site page after a restore.')
 
 
 def _kind(kind):
@@ -110,13 +138,57 @@ def _preview_rows(db, choice, fmt, omitted):
     return out
 
 
-def build(db, kind, choice, fmt):
+def _database_facts(db):
+    """What a database backup carries, read from the live collection without writing or copying any file."""
+    import os
+    from ..web.admin_ops import brickwork_path
+    copies = db.execute('SELECT count(*) FROM main.copy').fetchone()[0]
+    stock = db.execute('SELECT count(*) FROM main.stock').fetchone()[0]
+    try:
+        size = os.path.getsize(brickwork_path())
+    except OSError:
+        size = 0
+    return dict(sets_and_copies=copies, loose_stock=stock, size_mb=round(size / (1024 * 1024)))
+
+
+def _insurance(db, price):
+    """The insurance report, read once: its CSV text, the table's first rows and the header's figures.
+
+    With `price` off the two paid columns are parsed out by name and written back with `csv_safe`, leaving the
+    other cells exactly as the report wrote them. The PDF is a link to the existing print page, so no file is
+    built for it; its screens still read the report here to show the currency.
+    """
+    from . import csv_safe, valuation
+    data = valuation.report(db)
+    text = valuation.report_csv(db, data)
+    table = list(csv.reader(io.StringIO(text.lstrip('\ufeff'))))
+    columns = table[0] if table else list(valuation.COLUMNS)
+    drop = {i for i, name in enumerate(columns) if name in PRICE_COLUMNS} if not price else set()
+    if drop:
+        stream = io.StringIO(newline='')
+        out = csv_safe.writer(stream)
+        for row in table:
+            out.writerow([value for i, value in enumerate(row) if i not in drop])
+        text = stream.getvalue()
+    return dict(content=text.encode('utf-8'), mimetype='text/csv', count=data['header']['copies'],
+                columns=[name for i, name in enumerate(columns) if i not in drop], rows=table[1:1 + PREVIEW],
+                currency=data['header']['currency'], worth=data['header']['worth'], omitted=[])
+
+
+def build(db, kind, choice, fmt, price=True):
     """`dict(content: bytes, mimetype, rows, count, omitted)`: the file, its preview, how many rows it carries and
     the wishes it left out with the reason (`wishlists.export`'s summary).
 
-    An unknown or archived wishlist is refused by `wishlists.require`, so a bad link cannot read an old list.
+    A database backup is the admin service's snapshot instead: keys are stripped and credentials checked there,
+    so this is only ever called on the file route. An unknown or archived wishlist is refused by
+    `wishlists.require`, so a bad link cannot read an old list.
     """
     _format(kind, fmt)
+    if kind == 'database':
+        from ..web.admin_ops import tools_export
+        return dict(content=tools_export(), mimetype='application/vnd.sqlite3', count=None, rows=[], omitted=[])
+    if kind == 'insurance':
+        return _insurance(db, price)
     if kind != 'wishlist':
         raise ValueError('Choose what to export')
     identifier = str(choice if choice is not None else '')
@@ -129,9 +201,11 @@ def build(db, kind, choice, fmt):
                 count=result['summary']['exported'], omitted=omitted)
 
 
-def summary(db, kind, choice, fmt):
-    """What `build` returns today: the file, its preview, its count and the wishes it left out.
-
-    The screens ask for this; only the file route asks for `build` itself.
+def summary(db, kind, choice, fmt, price=True):
+    """What the screens show: for a wishlist or the insurance report, what `build` would return today (the report
+    is read once); for a database, just its counts, size and the key note. No file route is triggered here.
     """
-    return build(db, kind, choice, fmt)
+    if kind == 'database':
+        _format(kind, fmt)
+        return dict(_database_facts(db), note=DATABASE_NOTE, count=None, rows=[], omitted=[])
+    return build(db, kind, choice, fmt, price=price)

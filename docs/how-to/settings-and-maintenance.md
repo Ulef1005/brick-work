@@ -139,6 +139,12 @@ A PDF is attached to a **set**; a booklet shows the files of the set with its nu
 
 **Tools & Admin → Maintenance → Backup and database check** opens the **Database** page. **Run integrity check** checks the collection file and the catalogue file and keeps the result, with its time, on the page. **Export database** downloads a consistent copy of the collection (never your keys). See [Back up and restore](back-up-and-restore.md).
 
+### Export page: Database file and Insurance report
+
+The Export page (`/workbench/sync/export`) opens on a list of what to make. Two kinds sit beside the wishlist. A **Database file** is a copy of the whole database as one SQLite file, for a backup. It keeps your sync settings but never keys, tokens or passwords; after a restore you re-enter your keys on each site page. See [Back up and restore](back-up-and-restore.md).
+
+An **Insurance report** is a list of what you own and what it is worth. Print or save it as a PDF from the report page, or download it as a CSV. Tick **Purchase price where known** to include what you paid. The values are used averages from BrickLink, not what you paid. See [Insurance report](insurance-report.md).
+
 ## API tokens
 
 **Tools & Admin → Maintenance → API tokens** creates and revokes the tokens scripts and assistants use. A new token's secret is shown once. After a revoke the banner offers **Undo** for 10 minutes. See [Connect an assistant](connect-an-assistant.md).

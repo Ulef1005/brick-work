@@ -3,11 +3,14 @@
 Every step is a GET and the choices live in the query string, so the checks are of the rendered screens, the
 download's bytes and the collection's row counts: an export leaves no state behind.
 """
+import csv
+import io
 import re
 
 import pytest
+from flask import url_for
 
-from brickwork.core import export_page, wishlists
+from brickwork.core import export_page, valuation, wishlists
 from tests.api2 import call, v2  # noqa: F401 (fixtures)
 from tests.app4 import app4, client, coll, pair  # noqa: F401 (fixtures)
 
@@ -26,6 +29,10 @@ def totals(coll):
     return {table: coll.db.execute(f'SELECT count(*) FROM main.{table}').fetchone()[0] for table in ('wish', 'event')}
 
 
+def csv_rows(text):
+    return list(csv.reader(io.StringIO(text.lstrip('\ufeff'))))
+
+
 def api_file(v2, made, suffix):
     """The bytes the wishlist API really serves for this list (the API switched on by the `v2` fixture)."""
     response = call(v2, f'/wishlists/{made}/{suffix}')
@@ -36,6 +43,8 @@ def api_file(v2, made, suffix):
 def test_names_are_defaults_and_safe():
     assert export_page.default_name('wishlist', 'bricklink_xml', 'default', '2026-11-30') == 'wanted-2026-11-30.xml'
     assert export_page.default_name('wishlist', 'csv', 'default', '2026-11-30') == 'wanted-2026-11-30.csv'
+    assert export_page.default_name('database', 'sqlite', None, '2026-11-30') == 'brick-work-2026-11-30.sqlite'
+    assert export_page.safe_name('../evil name.sqlite', 'sqlite', 'database') == 'evil-name.sqlite'
     assert export_page.safe_name('../evil name.exe', 'bricklink_xml') == 'evil-name.xml'
     assert '/' not in export_page.safe_name('a/b\\c.xml', 'csv')
     assert export_page.safe_name('...', 'csv').endswith('.csv')
@@ -52,6 +61,7 @@ def test_picker_lists_every_kind(client):
     text = page.get_data(as_text=True)
     assert 'data-screen="pick"' in text and 'data-export-step="1"' in text
     assert 'name="kind"' in text and 'action="/workbench/sync/export/go"' in text
+    assert 'Database file' in text and 'value="database"' in text
     assert '>Next</button>' in text and '‹ Back' in text
     for key, info in export_page.KINDS.items():
         assert info['label'] in text
@@ -205,3 +215,155 @@ def test_a_long_omitted_list_is_cut_after_twenty(client, coll, made):
     text = client.get('/workbench/sync/export/wishlist/preview',
                       query_string={'list': made, 'format': 'bricklink_xml'}).get_data(as_text=True)
     assert '23 left out' in text and 'and 3 more' in text
+
+
+def test_database_file_is_a_sqlite_snapshot(client, coll):
+    page = client.get('/workbench/sync/export/database/file')
+    assert page.status_code == 200, page.get_data(as_text=True)
+    assert page.data.startswith(b'SQLite format 3')
+    assert page.mimetype == 'application/vnd.sqlite3'
+    disposition = page.headers['Content-Disposition']
+    assert disposition.startswith('attachment; filename=brick-work-') and disposition.endswith('.sqlite')
+    assert page.headers['Cache-Control'] == 'no-store'
+
+
+def test_database_file_never_carries_a_stored_key(client, coll):
+    from brickwork.core import keys
+    secret = 'BW-523-DO-NOT-EXPORT-9f4b2c'
+    keys.save(coll.db, 'bricklink', dict(zip(
+        ('consumer_key', 'consumer_secret', 'token_value', 'token_secret'),
+        (secret, 'consumer-secret', 'token-value', 'token-secret'),
+    )))
+    coll.db.commit()
+    page = client.get('/workbench/sync/export/database/file')
+    assert page.status_code == 200, page.get_data(as_text=True)
+    assert secret.encode() not in page.data
+
+
+def test_database_choose_reads_only_a_summary(client, coll, monkeypatch):
+    import brickwork.web.admin_ops as admin_ops
+
+    def must_not_export():
+        raise AssertionError('a screen must not build the database file')
+
+    monkeypatch.setattr(admin_ops, 'tools_export', must_not_export)
+    page = client.get('/workbench/sync/export/database')
+    assert page.status_code == 200
+    assert page.headers['Cache-Control'] == 'no-store'
+    text = page.get_data(as_text=True)
+    assert 'data-screen="choose"' in text and 'data-export-step="1"' in text
+    assert 'Export · Database file' in text
+    assert 'Sets and copies:' in text and 'Loose stock:' in text and 'Everything else: included' in text
+    assert 'Keys are not included.' in text
+    assert 'About ' in text and ' MB' in text
+    assert 'name="list"' not in text and '<table' not in text
+    assert 'Preview what is included' in text
+
+
+def test_database_preview_shows_facts_without_a_row_table(client, coll):
+    coll.add_copy()
+    page = client.get('/workbench/sync/export/database/preview')
+    assert page.status_code == 200
+    assert page.headers['Cache-Control'] == 'no-store'
+    text = page.get_data(as_text=True)
+    assert 'data-screen="preview"' in text and 'data-export-step="3"' in text
+    copies = coll.db.execute('SELECT count(*) FROM main.copy').fetchone()[0]
+    assert f'Sets and copies: {copies}' in text
+    assert 'Loose stock:' in text and 'Everything else: included' in text
+    assert 'Keys are not included.' in text
+    assert '<th>Number</th>' not in text and 'data-export-omitted' not in text
+
+
+def test_database_result_offers_the_download(client, coll):
+    page = client.get('/workbench/sync/export/database/result')
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert 'data-screen="result"' in text and 'data-export-step="5"' in text
+    assert 'as SQLite. Nothing was changed in Brick Work.' in text
+    assert '/workbench/sync/export/database/file' in text and '>Download</a>' in text
+    assert 'Keys are not included.' in text
+    assert page.headers['Cache-Control'] == 'no-store'
+
+
+def test_database_routes_need_login(app4, coll):
+    anonymous = app4.test_client()
+    for path in ('/workbench/sync/export/database', '/workbench/sync/export/database/preview',
+                 '/workbench/sync/export/database/result', '/workbench/sync/export/database/file'):
+        assert anonymous.get(path).status_code in (301, 302, 401), path
+
+
+def test_picker_lists_the_insurance_report(client):
+    page = client.get('/workbench/sync/export')
+    text = page.get_data(as_text=True)
+    assert export_page.KINDS['insurance']['label'] == 'Insurance report'
+    assert 'Insurance report' in text and 'value="insurance"' in text
+
+
+def test_insurance_default_name_and_formats():
+    info = export_page.KINDS['insurance']
+    assert info['formats'] == {'pdf': 'PDF', 'csv': 'CSV'}
+    assert info['link_formats'] == ['pdf'] and info['choice_param'] is None
+    assert export_page.default_name('insurance', 'csv', None, '2026-11-30') == 'insurance-2026-11-30.csv'
+    assert export_page.safe_name('../Insurance 2026.csv', 'csv', 'insurance') == 'Insurance-2026.csv'
+
+
+def test_insurance_csv_carries_the_report_columns_and_the_copy(client, coll):
+    coll.add_copy()
+    page = client.get('/workbench/sync/export/insurance/file', query_string={'format': 'csv'})
+    assert page.status_code == 200, page.get_data(as_text=True)
+    assert page.mimetype == 'text/csv' and page.headers['Cache-Control'] == 'no-store'
+    assert 'attachment; filename=insurance-' in page.headers['Content-Disposition']
+    rows = csv_rows(page.get_data(as_text=True))
+    assert rows[0] == valuation.COLUMNS
+    assert 'Price paid' in rows[0] and 'Price paid currency' in rows[0]
+    number = valuation.report(coll.db)['rows'][0]['number']
+    assert any(number in row for row in rows[1:])
+
+
+def test_insurance_csv_without_price_keeps_only_the_other_columns(client, coll):
+    coll.add_copy()
+    page = client.get('/workbench/sync/export/insurance/file', query_string={'format': 'csv', 'price': '0'})
+    assert page.status_code == 200, page.get_data(as_text=True)
+    rows = csv_rows(page.get_data(as_text=True))
+    assert rows[0] == [column for column in valuation.COLUMNS
+                       if column not in ('Price paid', 'Price paid currency')]
+    assert len(rows) > 1 and all(len(row) == len(rows[0]) for row in rows)
+
+
+def test_insurance_pdf_file_redirects_to_the_print_page(client, coll, app4):
+    with app4.test_request_context():
+        expected = url_for('web.bw_insurance_report', print=1)
+    page = client.get('/workbench/sync/export/insurance/file', query_string={'format': 'pdf'})
+    assert page.status_code == 302
+    assert page.location.endswith(expected)
+    assert expected.endswith('/manage/insurance-report?print=1')
+    assert page.headers['Cache-Control'] == 'no-store'
+
+
+def test_insurance_choose_shows_what_is_included(client, coll):
+    coll.add_copy()
+    page = client.get('/workbench/sync/export/insurance')
+    assert page.status_code == 200, page.get_data(as_text=True)
+    assert page.headers['Cache-Control'] == 'no-store'
+    text = page.get_data(as_text=True)
+    assert 'What to include' in text and 'Sets and copies' in text
+    assert 'Purchase price where known' in text and 'name="price" value="1" checked' in text
+    assert 'Loose stock' in text and 'Minifigures' in text and 'not in the report yet' in text
+    assert 'Values are used averages from BrickLink, not what you paid.' in text
+    assert f"Currency: {valuation.report(coll.db)['header']['currency']}" in text
+    assert 'Print or save as PDF' in text and '/manage/insurance-report?print=1' in text
+    assert 'name="name"' not in text                             # a link format has no file to name
+    unpriced = client.get('/workbench/sync/export/insurance', query_string={'price': '0'}).get_data(as_text=True)
+    assert 'name="price" value="1" checked' not in unpriced
+    csv_page = client.get('/workbench/sync/export/insurance', query_string={'format': 'csv'}).get_data(as_text=True)
+    assert 'name="name"' in csv_page and re.search(r'value="insurance-\d{4}-\d{2}-\d{2}\.csv"', csv_page)
+
+
+def test_insurance_csv_preview_shows_the_report_table(client, coll):
+    coll.add_copy()
+    page = client.get('/workbench/sync/export/insurance/preview', query_string={'format': 'csv'})
+    assert page.status_code == 200, page.get_data(as_text=True)
+    text = page.get_data(as_text=True)
+    assert 'copies in all' in text
+    assert '<th>Set number</th>' in text and '<th>Price paid</th>' in text
+    assert 'data-export-step="3"' in text and 'Make the file' in text

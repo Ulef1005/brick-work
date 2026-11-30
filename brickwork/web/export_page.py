@@ -3,6 +3,7 @@
 The choices are in the query string, the file is built on each request from `core.export_page`, and nothing is
 stored: opening a step directly works and no step can change the collection.
 """
+import sqlite3
 from datetime import datetime, timezone
 
 from flask import Response, redirect, request, url_for
@@ -36,6 +37,12 @@ def _no_store(response):
     return response
 
 
+def _price():
+    """The 'Purchase price where known' tick: on unless `price=0`. A hidden field submits 0 when it is unticked."""
+    given = request.args.getlist('price')
+    return '1' in given if given else True
+
+
 def _render(screen, step, **context):
     label = 'Export' if screen == 'pick' else 'Export · ' + service.KINDS[context['kind']]['label']
     return _page(TEMPLATE, title=label, label=label,
@@ -55,11 +62,11 @@ def _bad(exc, fallback, kind):
         choices = []
     param = info['choice_param']
     formats = info['formats']
-    asked = request.args.get(param)
-    fmt = request.args.get('format') if request.args.get('format') in formats else formats[0]
+    asked = request.args.get(param) if param else None
+    fmt = request.args.get('format') if request.args.get('format') in formats else next(iter(formats))
     return _render('choose', 1, kind=kind, kinds=service.KINDS, choices=choices,
                    choice=asked if any(entry['id'] == asked for entry in choices) else '',   # never a silent swap
-                   fmt=fmt, name=request.args.get('name') or '', built=None, finished=None,
+                   fmt=fmt, name=request.args.get('name') or '', price=_price(), built=None, finished=None,
                    error=public(exc, fallback)), 400
 
 
@@ -69,14 +76,23 @@ def _state(db, kind, make=None):
     if info is None:
         raise ValueError('Choose what to export')
     choices = service.choices(db, kind)
-    if not choices:
-        raise ValueError('Add a wishlist before exporting')
-    choice = request.args.get(info['choice_param']) or choices[0]['id']
+    param = info['choice_param']
+    if param is None:
+        choice = None                                 # a whole-database backup has no list to choose from
+    else:
+        if not choices:
+            raise ValueError('Add a wishlist before exporting')
+        choice = request.args.get(param) or choices[0]['id']
     fmt = request.args.get('format') or next(iter(info['formats']))
-    name = request.args.get('name') or service.default_name(kind, fmt, choice, datetime.now(timezone.utc).date())
-    built = (make or service.summary)(db, kind, choice, fmt)
-    return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, fmt=fmt, name=name,
-                safe=service.safe_name(name, fmt, kind), built=built,
+    price = _price()
+    if fmt in info['link_formats']:
+        name, safe = '', ''                          # a link format has no file, no extension and no Name field
+    else:
+        name = request.args.get('name') or service.default_name(kind, fmt, choice, datetime.now(timezone.utc).date())
+        safe = service.safe_name(name, fmt, kind)
+    built = (make or service.summary)(db, kind, choice, fmt, price=price)
+    return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, fmt=fmt, name=name, price=price,
+                safe=safe, built=built,
                 current=next((entry for entry in choices if entry['id'] == choice), None))
 
 
@@ -110,7 +126,7 @@ def bw_export_choose(kind):
             state = _state(db, kind)
     except ValueError as exc:
         return _bad(exc, 'This export could not be prepared', kind)
-    return _render('choose', 1, **state)
+    return _no_store(_render('choose', 1, **state))
 
 
 @web_page.get('/workbench/sync/export/<kind>/preview')
@@ -122,7 +138,7 @@ def bw_export_preview(kind):
             state = _state(db, kind)
     except ValueError as exc:
         return _bad(exc, 'The preview could not be read', kind)
-    return _render('preview', 3, **state)
+    return _no_store(_render('preview', 3, **state))
 
 
 @web_page.get('/workbench/sync/export/<kind>/result')
@@ -134,17 +150,22 @@ def bw_export_result(kind):
             state = _state(db, kind)
     except ValueError as exc:
         return _bad(exc, 'This export is not available', kind)
-    return _render('result', 5, finished=_now(), **state)
+    return _no_store(_render('result', 5, finished=_now(), **state))
 
 
 @web_page.get('/workbench/sync/export/<kind>/file')
 @login_required
 @_unavailable
 def bw_export_file(kind):
+    info = service.KINDS.get(kind)
+    if info is not None:
+        fmt = request.args.get('format') or next(iter(info['formats']))
+        if fmt in info['link_formats']:
+            return _no_store(redirect(url_for('web.bw_insurance_report', print=1)))
     try:
         with _db() as db:
             state = _state(db, kind, make=service.build)
-    except ValueError as exc:
+    except (ValueError, sqlite3.Error, OSError) as exc:
         return _no_store(Response(public(exc, 'This export is not available'), status=400, mimetype='text/plain'))
     response = Response(state['built']['content'], mimetype=state['built']['mimetype'])
     response.headers['Content-Disposition'] = 'attachment; filename=' + state['safe']

@@ -889,7 +889,7 @@ def _synced_targets(db, plan, wish_list, choices, left, kinds=KINDS, left_out=()
             yield table, r[0], '', None
     if 'wanted' not in kinds:
         return
-    for slot in _wanted_slots(plan['source'], plan['link'], plan['remote']):
+    for slot in _wanted_slots(plan['source'], plan.get('link') or {}, plan['remote']):      # a plan made before links were stored has none
         name = bucket(dict(kind='wanted', wishlist_id=slot['wid']))
         if slot['wid'] and (slot['wid'] in left_out or not _list_is_live(db, slot['wish_list'])):      # a wishlist the run left out, or an archived Brick Work list, is left alone
             continue

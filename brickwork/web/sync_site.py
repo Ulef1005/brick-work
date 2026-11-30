@@ -215,6 +215,10 @@ def step_choose(source):
             directions = sync_run.directions(db, source)
             context = dict(link=status['link'], directions=directions, segments=sync_run.segments(), send_locked=sync_run.lost_parts_send.SEND_LOCKED, segment_labels=sync_run.SEGMENT_LABELS_BY[source],
                           wish_lists=wishlists.listing(db), there=there, there_error=there_error, budget=sync_run.budget(db, source))
+            if source == 'brickowl':      # the price currency is chosen once here and kept on the link (#522 slice 5)
+                from ..core import currency
+                context.update(currencies=sorted({*currency.rates(db), currency.configured_currency(db)}),
+                               currency=sync.link_currency(db, status['link']))
             if source == 'brickset':      # frame 26: the field choices, the flags and the minifigure direction
                 from ..core.sync import brickset_fields
                 fields = brickset_fields.choices(db)
@@ -251,6 +255,8 @@ def step_choose_save(source):
     form = request.form
     if source != SOURCE:
         values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), wish_list=form.get('wish_list') or 'default')
+        if source == 'brickowl' and 'currency' in form:      # chosen on the choose step and kept on the link
+            values['currency'] = form['currency']
         if source == 'brickset' and 'sets_dir' in form:
             values['sets_dir'] = form.get('sets_dir')
         if source == 'brickset' and form.get('fields_posted'):
@@ -468,6 +474,11 @@ def step_preview(source, run_id):
             flash('This run is already running, or was interrupted. Check the sync log, then start a new one.', 'warning')
             return redirect(url_for('web.bw_sync_site', source=source))
         rows = sync_run.rows(db, run, plans)
+        send_rows = {r['key']: r for r in ((plans['send'] or {}).get('rows') or ())}
+        for r in rows:      # #522 slice 5: the terms a Brick Owl create could not write travel with the row to its reason
+            note = send_rows.get(r['key'], {}).get('terms_note')
+            if note:
+                r['terms_note'] = note
         budget = sync_run.budget(db, source)
         lots = _lots(db)
         status = sync.status(db, source)

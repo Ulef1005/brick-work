@@ -1,4 +1,5 @@
 """Brick Owl sync adapter (#522): owned and wanted sets only."""
+import decimal
 import json
 import re
 
@@ -10,6 +11,7 @@ from ...store4.fetched import add_item_link
 
 _SET_NUMBER_PATTERN = re.compile(r'[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*')
 _INT_PATTERN = re.compile(r'[0-9]+')
+_DECIMAL_PATTERN = re.compile(r'[0-9]+(?:\.[0-9]+)?')
 
 
 def pairs(link):
@@ -93,8 +95,27 @@ def _lot_sort_key(lot):
 
 
 def _condition_text(lot):
-    text = lot.get('full_con')
-    return text.strip() if isinstance(text, str) and text.strip() else None
+    for key in ('full_con', 'con'):
+        text = lot.get(key)
+        if isinstance(text, str) and text.strip():
+            return text.strip()
+    return None
+
+
+def _lot_condition(text):
+    """The condition of a lot from its condition text: `new` when the text starts with 'new', else `any`."""
+    return 'new' if text and text.lower().startswith('new') else 'any'
+
+
+def _lot_price(lot):
+    """The lot's price: its stripped string when it parses as a positive decimal, else None."""
+    text = lot.get('price')
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    if not _DECIMAL_PATTERN.fullmatch(text) or decimal.Decimal(text) <= 0:
+        return None
+    return text
 
 
 def _collect_sets(reply, ids, unreadable=None):
@@ -114,7 +135,8 @@ def _collect_sets(reply, ids, unreadable=None):
                 unreadable.append(raw_id)
             continue
         counts[number] = counts.get(number, 0) + qty
-        lots.setdefault(number, []).append(dict(lot_id=str(raw_id).strip(), qty=qty, con=_condition_text(lot), name=lot.get('name') if isinstance(lot.get('name'), str) else None))
+        con = _condition_text(lot)
+        lots.setdefault(number, []).append(dict(lot_id=str(raw_id).strip(), qty=qty, con=con, condition=_lot_condition(con), price=_lot_price(lot), name=lot.get('name') if isinstance(lot.get('name'), str) else None))
         boid = lot.get('boid')
         if isinstance(boid, (str, int)) and not isinstance(boid, bool) and str(boid).strip():
             ids[number] = str(boid).strip()
@@ -152,9 +174,9 @@ def lot_changes(lots, target):
     return changes
 
 
-def row_calls(lots, target):
-    """The Brick Owl write calls a send of `target` to a set with these lots makes: one per delete or update, one per create (two above quantity 1: create, then update)."""
-    return sum(2 if step[0] == 'create' and step[2] > 1 else 1 for step in lot_changes(lots, target))
+def row_calls(lots, target, priced=False):
+    """The Brick Owl write calls a send of `target` to a set with these lots makes: one per delete or update, one per create (two above quantity 1 or priced: create, then update)."""
+    return sum(2 if step[0] == 'create' and (step[2] > 1 or priced) else 1 for step in lot_changes(lots, target))
 
 
 def needs_lookup(lots, target, number, ids):
@@ -314,9 +336,9 @@ class BrickOwlUser(BrickOwl):
             state['ids'][number] = boid
         return boid
 
-    def _apply_changes(self, kind, number, target, link, lots_by_kind, state, wishlist_id=None):
+    def _apply_changes(self, kind, number, target, link, lots_by_kind, state, wishlist_id=None, price=None):
         """Perform the lot calls that take one set to `target`; returns how many calls changed something. A wanted row goes to its own wishlist
-        (`wishlist_id`, the row's), else to the first one the link names (a plan made before several wishlists)."""
+        (`wishlist_id`, the row's), else to the first one the link names (a plan made before several wishlists). A new wanted lot carries `price`."""
         if kind == 'wanted':
             wid = wishlist_id
             if wid is None:
@@ -342,8 +364,11 @@ class BrickOwlUser(BrickOwl):
                 update(step[1], step[2])
             else:
                 new_id = create(self._set_boid(number, state))
-                if step[2] > 1:
-                    update(new_id, step[2])
+                if step[2] > 1 or (kind == 'wanted' and price is not None):
+                    if kind == 'wanted':
+                        self.update_wishlist_lot(wid, new_id, minimum_quantity=step[2], maximum_price=price)
+                    else:
+                        update(new_id, step[2])
         return len(steps)
 
     def send_set(self, rows, link, state):
@@ -352,7 +377,8 @@ class BrickOwlUser(BrickOwl):
             return 'unchanged'
         lots_by_kind = self._state_lots(link, state)
         try:
-            changed = sum(self._apply_changes(row['kind'], row['remote_no'], row['send'], link, lots_by_kind, state, row.get('wishlist_id')) for row in rows)
+            changed = sum(self._apply_changes(row['kind'], row['remote_no'], row['send'], link, lots_by_kind, state, row.get('wishlist_id'),
+                                              price=row.get('send_price')) for row in rows)
         except Exception:
             self._forget_lots(state)
             raise

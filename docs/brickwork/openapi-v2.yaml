@@ -5583,6 +5583,11 @@ paths:
                       wishlist_id:
                         type: string
                         pattern: ^[A-Za-z0-9_-]{1,64}$
+                currency:
+                  type: string
+                  pattern: ^[A-Z]{3}$
+                  description: 'Brick Owl only: the currency of the maximum prices sent with new wishes (#522), chosen at the link step and kept on the
+                    link; the configured currency when never set. A code the app has no rate for answers 422.'
                 lost_parts:
                   type: boolean
                   description: 'Rebrickable only: the remembered switch "Bring in Lost Parts" of a pull (#457). On when never set.'

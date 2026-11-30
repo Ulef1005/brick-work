@@ -1323,6 +1323,11 @@
       "schema": {
         "additionalProperties": false,
         "properties": {
+          "currency": {
+            "description": "Brick Owl only: the currency of the maximum prices sent with new wishes (#522), chosen at the link step and kept on the link; the configured currency when never set. A code the app has no rate for answers 422.",
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
           "keep_list_names": {
             "description": "Rebrickable only: the remembered switch \"Keep each set's Rebrickable list names as its source detail\" (#531). On when never set.",
             "type": "boolean"

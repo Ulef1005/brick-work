@@ -1,5 +1,6 @@
 """Brick Owl API v1 client (#522)."""
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import math
 import os
 import re
@@ -33,6 +34,18 @@ def _validate_positive_int(value, message):
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(message)
     return value
+
+
+def _validate_positive_decimal(value, message):
+    if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
+        raise ValueError(message)
+    try:
+        price = Decimal(value)
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError(message)
+    if not price.is_finite() or price <= 0 or -price.as_tuple().exponent > 3:
+        raise ValueError(message)
+    return format(price, 'f')
 
 
 def _error_text(reply):
@@ -191,16 +204,12 @@ class BrickOwl(Source):
             params['color_id'] = _validate_id(color_id, _INT_PATTERN, 'invalid color id')
         return self.call('collection/create_lot', params, method='POST', normalize=_created_lot)
 
-    def update_collection_lot(self, lot_id, quantity=None, condition=None):
-        """Update quantity or condition of one collection lot."""
+    def update_collection_lot(self, lot_id, quantity=None):
+        """Update quantity of one collection lot."""
         lid = _validate_id(lot_id, _TEXT_PATTERN, 'invalid lot id')
-        if quantity is None and condition is None:
+        if quantity is None:
             raise ValueError('nothing to update')
-        params = {'lot_id': lid}
-        if quantity is not None:
-            params['quantity'] = _validate_positive_int(quantity, 'invalid quantity')
-        if condition is not None:
-            params['condition'] = _validate_id(condition, _TEXT_PATTERN, 'invalid condition')
+        params = {'lot_id': lid, 'quantity': _validate_positive_int(quantity, 'invalid quantity')}
         return self.call('collection/update', params, method='POST', normalize=_succeeded)
 
     def delete_collection_lot(self, lot_id):
@@ -214,12 +223,20 @@ class BrickOwl(Source):
         bid = _validate_id(boid, _TEXT_PATTERN, 'invalid boid')
         return self.call('wishlist/create_lot', {'wishlist_id': wid, 'boid': bid}, method='POST', normalize=_created_lot)
 
-    def update_wishlist_lot(self, wishlist_id, lot_id, minimum_quantity):
-        """Update minimum quantity of one wishlist lot."""
+    def update_wishlist_lot(self, wishlist_id, lot_id, minimum_quantity=None, maximum_price=None, minimum_condition=None):
+        """Update minimum quantity, maximum price or minimum condition of one wishlist lot."""
         wid = _validate_id(wishlist_id, _TEXT_PATTERN, 'invalid wishlist id')
         lid = _validate_id(lot_id, _TEXT_PATTERN, 'invalid lot id')
-        qty = _validate_positive_int(minimum_quantity, 'invalid quantity')
-        return self.call('wishlist/update', {'wishlist_id': wid, 'lot_id': lid, 'minimum_quantity': qty}, method='POST', normalize=_succeeded)
+        if minimum_quantity is None and maximum_price is None and minimum_condition is None:
+            raise ValueError('nothing to update')
+        params = {'wishlist_id': wid, 'lot_id': lid}
+        if minimum_quantity is not None:
+            params['minimum_quantity'] = _validate_positive_int(minimum_quantity, 'invalid quantity')
+        if maximum_price is not None:
+            params['maximum_price'] = _validate_positive_decimal(maximum_price, 'invalid price')
+        if minimum_condition is not None:
+            params['minimum_condition'] = _validate_id(minimum_condition, _TEXT_PATTERN, 'invalid condition')
+        return self.call('wishlist/update', params, method='POST', normalize=_succeeded)
 
     def delete_wishlist_lot(self, wishlist_id, lot_id):
         """Delete one wishlist lot."""

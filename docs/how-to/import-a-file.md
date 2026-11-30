@@ -1,5 +1,6 @@
 ---
 audience: user
+verified: 1.2
 ---
 
 # Import a file
@@ -9,7 +10,9 @@ Do this to bring a collection or order file into Brick Work from **Workbench →
 - **BrickLink XML**: a wanted list or inventory
 - **BrickLink order XML** (or paste an order e-mail for BrickLink orders)
 - **Rebrickable CSV**
+<!-- vale Microsoft.FirstPerson = NO -->
 - **Brickset My Sets CSV**
+<!-- vale Microsoft.FirstPerson = YES -->
 - **BrickTracker `app.db`**
 
 In read-only mode the page shows no form.

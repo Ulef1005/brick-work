@@ -53,12 +53,32 @@
 {% elif screen == 'choose' %}
 <form method="get" class="si-choose se-choose" action="{{ url_for('web.bw_export_preview', kind=kind) }}">
 {% if kind == 'database' %}
+<div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">
 <h2>1 · What to export</h2>
 <p class="sr-lede">{{ kinds[kind].lede }}</p>
-{{ db_facts(built) }}
+<dl class="sr-kv si-kv">
+<dt>Sets and copies</dt><dd>{{ built.sets_and_copies }}</dd>
+<dt>Loose stock</dt><dd>{{ built.loose_stock }}</dd>
+<dt>Everything else</dt><dd>included</dd>
+</dl>
 </section>
+<section class="sr-card si-card" data-export-card="format">
+<h2>2 · The file</h2>
+<div class="se-segments" role="radiogroup" aria-label="Format">{% for key in kinds[kind].formats %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
+{% if kinds[kind].format_note %}<p class="sr-note">{{ kinds[kind].format_note }}</p>{% endif %}
+<label class="si-field" for="se-name">Name
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120">
+</label>
+<dl class="sr-kv si-kv">
+<dt>Size</dt><dd>About {{ built.size_mb }} MB</dd>
+<dt>Made from</dt><dd>a copy taken now</dd>
+</dl>
+<p class="sr-info"><b>Keys are not included.</b> The file keeps your sync settings (directions, what syncs, remembered choices, account names), never a key, a token or a password. You re-enter your keys on each site page after a restore.</p>
+</section>
+</div>
 {% elif kind == 'insurance' %}
+<div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">
 <h2>1 · What to include</h2>
 <p class="sr-lede">{{ kinds[kind].lede }}</p>
@@ -70,7 +90,7 @@
 <p class="sr-note">Currency: {{ built.currency if built else '' }}</p>
 </section>
 <section class="sr-card si-card" data-export-card="format">
-<h2>2 · The format</h2>
+<h2>2 · The report</h2>
 <div class="se-segments" role="radiogroup" aria-label="Format">{% for key in kinds[kind].formats %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
 <p class="sr-note">{{ kinds[kind].format_note }}</p>
 {% if fmt in kinds[kind].link_formats %}
@@ -80,7 +100,12 @@
 <input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120">
 </label>
 {% endif %}
+<dl class="sr-kv si-kv">
+<dt>Currency</dt><dd>{{ built.currency if built else '' }}</dd>
+{% if built and built.worth is not none %}<dt>Total value</dt><dd>{{ built.worth ~ ' ' ~ built.currency }}</dd>{% endif %}
+</dl>
 </section>
+</div>
 {% elif choices %}
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">

@@ -253,7 +253,8 @@ def test_database_choose_reads_only_a_summary(client, coll, monkeypatch):
     text = page.get_data(as_text=True)
     assert 'data-screen="choose"' in text and 'data-export-step="1"' in text       # frames 87 to 92 draw the step bar
     assert 'Export · Database file' in text
-    assert 'Sets and copies:' in text and 'Loose stock:' in text and 'Everything else: included' in text
+    assert '<dt>Sets and copies</dt>' in text and '<dt>Loose stock</dt>' in text
+    assert '<dt>Everything else</dt><dd>included</dd>' in text
     assert 'Keys are not included.' in text
     assert 'About ' in text and ' MB' in text
     assert 'name="list"' not in text and '<table' not in text
@@ -357,6 +358,24 @@ def test_insurance_choose_shows_what_is_included(client, coll):
     assert 'name="price" value="1" checked' not in unpriced
     csv_page = client.get('/workbench/sync/export/insurance', query_string={'format': 'csv'}).get_data(as_text=True)
     assert 'name="name"' in csv_page and re.search(r'value="insurance-\d{4}-\d{2}-\d{2}\.csv"', csv_page)
+
+
+def test_database_and_insurance_choose_lay_out_two_cards_in_a_grid(client, coll):
+    coll.add_copy()
+    for kind, headings in (('database', ('1 · What to export', '2 · The file')),
+                           ('insurance', ('1 · What to include', '2 · The report'))):
+        page = client.get(f'/workbench/sync/export/{kind}')
+        assert page.status_code == 200, page.get_data(as_text=True)
+        text = page.get_data(as_text=True)
+        grid = re.search(r'<div class="sr-grid si-grid">(.*?)</section>\s*</div>', text, re.S)
+        assert grid, kind
+        inside = grid.group(1)
+        assert inside.count('<section class="sr-card si-card"') == 2, kind
+        assert 'data-export-card="what"' in inside and 'data-export-card="format"' in inside
+        for heading in headings:
+            assert f'<h2>{heading}</h2>' in inside, (kind, heading)
+        if kind == 'database':
+            assert re.search(r'<p class="sr-info">.*Keys are not included\..*</p>', inside, re.S)
 
 
 def test_insurance_csv_preview_shows_the_report_table(client, coll):

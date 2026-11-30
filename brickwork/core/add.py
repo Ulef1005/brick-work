@@ -1135,18 +1135,22 @@ COPY_TEXT_COLUMNS = frozenset(('condition', 'purchase_date', 'purchase_price', '
 
 
 def _copy_record_sqls(live_only=False, tags_count=False):
-    """The record checks shared with removal. `live_only` ignores retired lines (removal's rule); `tags_count` counts any flag,
-    as Add's undo must - a later tag changes the copy too."""
+    """The record checks shared with removal. `live_only` ignores retired lines, undone allocations and archived flags (removal's
+    rule); `tags_count` counts any flag, as Add's undo must - a later tag changes the copy too."""
     retired = ' AND retired_at IS NULL' if live_only else ''
+    flag_live = ' AND f.archived_at IS NULL' if live_only else ''
     flag = ('SELECT 1 FROM main.copy_flag WHERE copy_id=? LIMIT 1' if tags_count else
-            "SELECT 1 FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id WHERE cf.copy_id=? AND f.kind<>'tag' LIMIT 1")
+            "SELECT 1 FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id WHERE cf.copy_id=? AND f.kind<>'tag'"
+            + flag_live + ' LIMIT 1')
+    allocation = ("SELECT 1 FROM main.allocation WHERE copy_id=? AND state IN ('applied','pending','conflict','undoing') LIMIT 1"
+                  if live_only else 'SELECT 1 FROM main.allocation WHERE copy_id=? LIMIT 1')
     return (
         'SELECT 1 FROM main.copy_part WHERE copy_id=? AND (missing>0 OR damaged>0 OR checked=1)' + retired + ' LIMIT 1',
         'SELECT 1 FROM main.copy_figure WHERE copy_id=? AND missing>0' + retired + ' LIMIT 1',
         flag,
         'SELECT 1 FROM main.part_check WHERE copy_id=? LIMIT 1',          # finished or not
         'SELECT 1 FROM main.stock_transfer WHERE copy_id=? LIMIT 1',
-        'SELECT 1 FROM main.allocation WHERE copy_id=? LIMIT 1',
+        allocation,
         'SELECT 1 FROM main.photo WHERE copy_id=? AND archived_at IS NULL LIMIT 1')
 
 
@@ -1156,8 +1160,9 @@ def _copy_has_records(db, copy_id, live_only=False, tags_count=False):
 
 def copy_has_user_records(db, copy_id, live_only=False):
     """Any record of a person's work on the copy, without needing an Add snapshot: a marked part or figure, a status flag (a tag is
-    not a record, and neither is the pull's own `checked_by` label), a part check, a transfer, an allocation, a live photo, or one
-    of the copy's own user columns. `live_only` ignores retired part and figure lines, as removal does."""
+    not a record, and neither is the pull's own `checked_by` label), a part check, a transfer, an active allocation, a live photo,
+    or one of the copy's own user columns. `live_only` ignores retired part and figure lines, undone allocations and archived
+    flags, as removal does; without it (Add's undo) every allocation and every non-tag flag counts."""
     row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
     if row is None:
         return False

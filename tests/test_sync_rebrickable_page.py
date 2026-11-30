@@ -1689,6 +1689,29 @@ def test_the_minifigures_check_falls_back_to_the_fetched_part_list(monkeypatch):
     assert sync_run.figures_check(db, run) == []                                          # a catalogue list with no figure lines has no figures, not the fetched ones
 
 
+def test_the_minifigures_check_ignores_a_later_bricklink_part_list(monkeypatch):      # review fix 2 (#798)
+    import sqlite3
+    db = sqlite3.connect(':memory:')
+    db.row_factory = sqlite3.Row
+    db.execute("ATTACH ':memory:' AS catalogue")
+    db.executescript("""CREATE TABLE catalogue.inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, retired_at TEXT);
+        CREATE TABLE catalogue.inventory_figure(inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
+        CREATE TABLE main.copy(id INTEGER PRIMARY KEY, item_id INTEGER, archived_at TEXT);
+        CREATE TABLE main.copy_figure(copy_id INTEGER, item_id INTEGER, quantity INTEGER, retired_at TEXT, missing INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE main.fetched_inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, fetched_at TEXT, source TEXT);
+        CREATE TABLE main.fetched_inventory_figure(fetched_inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
+        INSERT INTO main.fetched_inventory VALUES(1, 11, 1, '2026-11-20T10:00:00.000Z', 'rebrickable');
+        INSERT INTO main.fetched_inventory_figure VALUES(1, 90, 2);
+        INSERT INTO main.fetched_inventory VALUES(2, 11, 1, '2026-11-25T10:00:00.000Z', 'bricklink');
+        INSERT INTO main.fetched_inventory_figure VALUES(2, 91, 3);
+        INSERT INTO main.copy VALUES(1, 11, NULL);""")
+    monkeypatch.setattr(sync_run.sync, 'has_catalogue', lambda db: True)
+    monkeypatch.setattr(sync_run.sync, '_names', lambda db, ids: {11: ('1000-1', 'Syn Castle Keep')})
+    run = dict(directions=dict(owned='into', figures='check'), candidates=[dict(item_id=11, differs=True)], picked=None)
+    found = sync_run.figures_check(db, run)
+    assert [(f['item_id'], f['missing'], f['copies']) for f in found] == [(11, 2, 1)]      # the later BrickLink list is not the set's figure list
+
+
 def _take_world(client, remote, pair, number='1000-1', here=2, there=1, base_there=2, base_here=1, mark_newest=False):
     """Copies of one set here, the site's count there, and a baseline that makes the difference a change in both places (or a gone set)."""
     csrf = connected(client, pair)

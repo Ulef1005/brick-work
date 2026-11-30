@@ -833,7 +833,7 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
         chosen = picks if isinstance(picks, dict) else {}
         targets = {}     # item id -> the copies Lost Parts writes; several site numbers can name one item
         for e in section.get('sets') or ():
-            if lost is not None and e['set_no'] not in lost:
+            if not (lost is None or e.get('state') == 'pick' or e['set_no'] in lost):
                 continue
             copy_id = chosen.get(e['set_no']) if e.get('state') == 'pick' else e.get('copy_id')
             if copy_id is not None:
@@ -1088,14 +1088,20 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
     slots = [dict(kind='owned', wid=None, there=plan['remote']['owned'], here=_here_owned(db))]
     slots += [dict(s, kind='wanted', here=_here_wanted(db, s['wish_list'])) for s in _wanted_slots(plan['source'], plan['link'], plan['remote'])]
     left_out, legacy = left_out_lists(skipped), _legacy(plan['source'], plan['link'])
+    old = (before or {})
     for slot in slots:
         name = bucket(dict(kind=slot['kind'], wishlist_id=slot['wid']))
         if slot['wid'] and slot['wid'] in left_out:      # a wishlist the run left out keeps the counts it had: nothing of this read is written for it
-            old = (before or {})
             for section, target in (('remote', remote), ('here', here)):
                 kept_counts = (old.get(section) or {})
                 if name in kept_counts or (legacy == slot['wid'] and 'wanted' in kept_counts):
                     target[name] = kept_counts[name] if name in kept_counts else kept_counts['wanted']
+            continue
+        if slot['kind'] not in covered:                  # a kind the run did not cover keeps its counts too (owned off while another kind is applied)
+            for section, target in (('remote', remote), ('here', here)):
+                kept_counts = (old.get(section) or {})
+                if name in kept_counts:
+                    target[name] = kept_counts[name]
             continue
         remote[name] = {}
         for number, quantity in slot['there'].items():
@@ -1103,6 +1109,16 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
                 key = str(mapping[number])
                 remote[name][key] = remote[name].get(key, 0) + quantity
         here[name] = {str(i): n for i, n in slot['here'].items()}
+        for section, target in (('remote', remote), ('here', here)):
+            kept_counts = ((old.get(section) or {}).get(name) or {})
+            for item_id in skipped:
+                if isinstance(item_id, str) and item_id.startswith('@'):
+                    continue                              # a wishlist left out, not a set
+                key = str(int(item_id))
+                if key in kept_counts:                    # a set the run could touch and did not: keep the old count, even when this read lost it
+                    target[name][key] = kept_counts[key]
+                else:
+                    target[name].pop(key, None)           # the old map never had it: do not write it now
     out = dict(at=now().isoformat(), remote=remote, here=here)
     held = kept_rows(plan['rows'], kept, resolved, existing, covered, skipped, _legacy(plan['source'], plan['link']))
     if held:

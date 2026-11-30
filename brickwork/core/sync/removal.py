@@ -1,10 +1,11 @@
 """Taking a copy off here because the site has fewer (#798, frame 22): "Take 1 from Rebrickable" and "Remove here".
 
 The copy that goes is the newest with no record of a person's work on it: no marked part or figure, no part check (finished or not),
-no Take or Give (stock transfer), no allocation, no live photo and none of the copy's own user columns (a tag is not a record, and
-neither is the pull's own `checked_by` label). On top of that shared rule a copy is in use when it has a pending inventory fetch
-(`inventory_pending`) or an allocation in one of the active states. A copy has no lot or build of its own, so those two are not
-looked at. Each copy goes by the existing `copy.archived_at`; the pull's receipt keeps what it archived, and Undo clears
+no Take or Give (stock transfer), no active allocation, no live status flag, no live photo and none of the copy's own user columns
+(a tag is not a record, and neither is the pull's own `checked_by` label). The shared check passes `live_only`, so retired lines,
+undone allocations and archived flags are ignored. On top of that shared rule a copy is in use when it has a pending inventory
+fetch (`inventory_pending`) or an allocation in one of the active states. A copy has no lot or build of its own, so those two are
+not looked at. Each copy goes by the existing `copy.archived_at`; the pull's receipt keeps what it archived, and Undo clears
 `archived_at` again, refused when the copy changed since. Kept apart from `__init__.py` so that file gains only the calls."""
 from datetime import datetime
 
@@ -21,7 +22,8 @@ def _copies(db, item_id):
 
 
 def in_use(db, copy_id):
-    """The shared user-record rule (live lines only), plus the checks only removal has."""
+    """The shared user-record check with `live_only` (retired lines, undone allocations and archived flags ignored), plus the two
+    checks only removal has: a pending inventory fetch (`inventory_pending`) and an allocation in an active state."""
     from ..add import copy_has_user_records
     return copy_has_user_records(db, copy_id, live_only=True) or any(db.execute(sql, (copy_id,)).fetchone() for sql in (
         'SELECT 1 FROM main.copy WHERE id=? AND inventory_pending IS NOT NULL',

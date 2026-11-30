@@ -122,9 +122,10 @@
 @media (max-width: 767px) {
   .sr-head h1 { font-size: 32px; line-height: 36px; }
   .sr-steps { gap: 4px; }
-  .sr-steps li { padding: 0; height: 4px; border-top-width: 4px; font-size: 0; }
+  .sr-steps li { padding: 0; height: 3px; border-top-width: 3px; font-size: 0; }   /* frames' .pseg: 3px bars under the step line (#774) */
+  .sr-steps li:not(.sr-done):not(.sr-now) { border-top-color: var(--tw-divider); }
   .sr-stepname { display: none; }
-  .sr-stepline { display: block; }
+  .sr-stepline { display: block; margin-bottom: 8px; font: 600 12px var(--tw-font-label, var(--tw-font)); letter-spacing: .1em; }
   .sr-card { padding: 18px 16px; }
   .sr-two { grid-template-columns: minmax(0, 1fr); }
   .sr-run, .sr-listline { grid-template-columns: minmax(0, 1fr) auto; }
@@ -159,6 +160,7 @@
 .sr-head p { margin: 2px 0 0; font-size: 14px; line-height: 20px; }
 .sr-kicker { font: 600 12px/14px var(--tw-font-label, var(--tw-font)); color: var(--tw-text-muted, var(--tw-text-2)); }
 .sr-steps { gap: 12px; }
+@media (max-width: 767px) { .sr-steps { gap: 4px; } .sr-stepline b { color: var(--tw-text); font-weight: 600; } }   /* after the line above: the phone's bars sit 4px apart, the step's name in ink (#774) */
 .sr-grid, .sr-cols { gap: 16px; }
 .sr-col { gap: 16px; }
 .sr-card { gap: 12px; padding: 16px; border-radius: var(--tw-r-2, 4px); }
@@ -195,7 +197,7 @@
 .sr-bar > span { display: block; height: 100%; background: var(--tw-accent); }
 .sr-meta { margin: 0; color: var(--tw-text-2); font: 400 15px/24px var(--tw-mono, monospace); }
 .sr-wait { display: flex; align-items: center; gap: 10px; }
-.sr-spin { flex: none; width: 16px; height: 16px; border: 2px solid var(--tw-divider-strong, currentColor); border-top-color: var(--tw-accent); border-radius: 50%; animation: sr-spin 1s linear infinite; }
+.sr-spin { flex: none; width: 16px; height: 16px; border: 2px solid var(--tw-divider-strong, currentColor); border-top-color: var(--tw-text);   /* ink, as frame 94 (#774) */ border-radius: 50%; animation: sr-spin 1s linear infinite; }
 @keyframes sr-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .sr-spin { animation: none; } }
 [data-sr-live] { display: flex; flex-direction: column; gap: 16px; }

@@ -68,6 +68,7 @@
 .wf-card .tile img{width:100%;height:auto;display:block}
 .grid:has(.wf-card){align-items:start}
 .wf-card .body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px}
+.wf-card .body>.pill{align-self:flex-start}
 .wf-card .body p{font-size:14px;line-height:20px;color:var(--tw-text-2)}
 .wf-card .top-line{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .count{font-family:var(--tw-mono);font-size:13px;color:var(--tw-text)}

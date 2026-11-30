@@ -1,0 +1,169 @@
+{% extends 'web/toni/base.html' %}
+{% block flashes %}{% endblock %}{# this page shows its messages itself, in the place the frames show them #}
+{% block title %} · {{ title }}{% endblock %}{% block content_class %}standard bw-admin-page bw-sync-page bw-sync-import-page{% endblock %}
+{% block page_assets %}
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin.css') }}">
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-sync.css') }}">
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin-b.css') }}">
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-sync-rb.css') }}">
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-sync-import.css') }}">
+<script src="{{ bw_static('web/toni/bw-sync-import.js') }}" defer></script>
+{% endblock %}
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
+{% macro flashes() %}{% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="{{ 'alert' if tone == 'warning' else 'status' }}">{{ text }}</p>{% endfor %}{% endmacro %}
+{% macro tag(text, dash=false) %}<span class="sr-tag{{ ' sr-dash' if dash }}">{{ text }}</span>{% endmacro %}
+{% set LABEL = {'bricklink_xml': 'BrickLink XML · wanted list or inventory', 'bricklink_orders': 'BrickLink order XML', 'rebrickable_csv': 'Rebrickable CSV', 'brickset_csv': 'Brickset My Sets', 'bricktracker': 'BrickTracker'} %}
+{% set LEDE = {'bricklink_xml': 'A wanted list becomes wishes; an inventory becomes loose stock. The file says which.', 'bricklink_orders': 'Each order becomes one order in Orders, with its lots. An order email can be pasted instead of a file.', 'rebrickable_csv': 'A sets file becomes sets, a parts file becomes loose stock: one lot per file, or one lot per part list when the file names the lists.', 'brickset_csv': 'Only what the file has can come in. Tick what this import applies.', 'bricktracker': 'The sets and their missing parts come in; BrickTracker’s own catalogue ids are matched to Brick Work’s.'} %}
+{% set UNVERIFIED_DEFAULT = 'The columns are checked against a real file of this format before it is built. Every row an import creates says <b>Added via File import</b>.' %}
+{% set UNVERIFIED = {'brickset_csv': 'The columns of Brickset’s file are checked against a real export before this is built; the list above is the expected one. A file has no purchase date or price from Brickset, so those stay as they are here.'} %}
+{% macro filesize(n) %}{% if n is none %}—{% elif n >= 1048576 %}{{ (n / 1048576)|round(1)|int }} MB{% elif n >= 1024 %}{{ (n / 1024)|round|int }} KB{% else %}{{ n }} B{% endif %}{% endmacro %}
+{% macro head(sub) %}
+<header class="bw-page-head sr-head si-head"><a class="bw-back" href="{{ url_for('web.bw_sync_hub') }}">{{ toni_icon('chevron-left') }}Sync</a>
+<div class="sr-headrow"><div><span class="sr-kicker">Workbench · Sync</span><h1>{{ label }}</h1><p>{{ sub }}</p></div></div></header>
+{% endmacro %}
+{% macro stepbar() %}
+{% set at = 1 if screen == 'choose' else step %}
+<div class="si-stepwrap">
+<ol class="sr-steps si-steps" aria-label="Steps" data-import-step="{{ at }}">{% for name in steps %}{% set n = loop.index %}<li class="{{ 'sr-done' if n < at else 'sr-now' if n == at else '' }}"{% if n == at %} aria-current="step"{% endif %}><span class="sr-stepname">{% if n < at %}<svg class="sr-tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>{% else %}<i class="si-stepno">{{ n }}</i>{% endif %}{{ name }}</span></li>{% endfor %}</ol>
+<p class="sr-stepline si-stepline">Step {{ at }} of {{ steps|length }} · <b>{{ steps[at - 1] }}</b>{% if at < steps|length %} · next: {{ steps[at] }}{% endif %}</p>
+</div>
+{% endmacro %}
+{% block main %}
+{% if screen == 'result' %}{% set sub = 'Finished ' ~ stamp(result.finished) %}{% else %}{% set sub = 'Bring a file into Brick Work.' %}{% endif %}
+<div class="si-page" data-screen="{{ screen }}">
+{{ head(sub) }}
+{{ stepbar() }}
+{{ flashes() }}
+{% if screen == 'file' %}
+<section class="sr-card si-card" data-import-card="file">
+<h2>1 · The file</h2>
+{% if can_edit %}
+<form method="post" action="{{ url_for('web.bw_import_file') }}" enctype="multipart/form-data" data-si-upload>
+{{ csrf() }}
+{% set first = (formats.items()|list|first) %}
+<label class="si-field" for="si-format">Format
+<span class="si-select"><select id="si-format" name="format" data-si-format>{% for key, f in formats.items() %}<option value="{{ key }}" data-accept="{{ f.accept }}" data-hint="{{ f.hint }}"{{ ' selected' if loop.first }}>{{ f.label }}</option>{% endfor %}</select></span>
+</label>
+<p class="si-hint" data-si-hint aria-live="polite">{{ first[1].hint }}</p>
+<label class="si-field">File
+<input type="file" name="file" accept="{{ first[1].accept }}" data-si-file>
+</label>
+<label class="si-field" data-si-paste>Or paste a BrickLink order e-mail
+<textarea name="text" rows="6" placeholder="Paste the order e-mail here"></textarea>
+</label>
+<div class="sr-actions"><button class="bk-btn bk-primary">Read the file</button></div>
+</form>
+{% else %}
+<p class="sr-lede">Changes are switched off on this instance.</p>
+{% endif %}
+</section>
+{% elif screen == 'choose' %}
+<form method="get" class="si-choose" action="{{ url_for('web.bw_import_preview', id=meta.id) }}">
+<input type="hidden" name="ticks_posted" value="1">
+<div class="sr-grid si-grid">
+<section class="sr-card si-card" data-import-card="file">
+<h2>1 · The file</h2>
+<label class="si-field" for="si-format">Format
+<span class="si-select"><select id="si-format" name="format" disabled>{% for key, text in LABEL.items() %}<option{{ ' selected' if key == meta.format }}>{{ text }}</option>{% endfor %}</select></span>
+</label>
+<div class="si-file"><span class="mono">{{ meta.name }}</span><a class="sr-link si-change" href="{{ url_for('web.bw_import_page') }}">Change</a></div>
+<dl class="sr-kv si-kv">
+{% if meta.format == 'bricklink_xml' %}
+<dt>Items found</dt><dd>{{ meta.rows_found }}</dd>
+<dt>Kind</dt><dd>{{ (meta.kind or '')|capitalize }}</dd>
+{% elif meta.format == 'bricklink_orders' %}
+<dt>Orders found</dt><dd>1</dd>
+<dt>Lots</dt><dd>{{ meta.rows_found }}</dd>
+{% elif meta.format == 'bricktracker' %}
+{% set sc = carries|selectattr('key', 'equalto', 'sets')|list %}
+{% set mc = carries|selectattr('key', 'equalto', 'missing')|list %}
+<dt>Sets found</dt><dd>{{ sc[0].count if sc else meta.rows_found }}</dd>
+<dt>Missing-part rows</dt><dd>{{ mc[0].count if mc else 0 }}</dd>
+{% elif meta.format == 'brickset_csv' %}
+<dt>Size</dt><dd>{{ filesize(meta.size) }}</dd>
+<dt>Rows found</dt><dd>{{ meta.rows_found }}</dd>
+<dt>Columns read</dt><dd>{{ meta.columns_read or '—' }}</dd>
+{% else %}
+<dt>Rows found</dt><dd>{{ meta.rows_found }}</dd>
+<dt>Columns read</dt><dd>{{ meta.columns_read or '—' }}</dd>
+{% endif %}
+</dl>
+</section>
+<section class="sr-card si-card" data-import-card="carries">
+<h2>2 · What the file carries</h2>
+<p class="sr-lede">{{ LEDE[meta.format] if meta.format in LEDE else 'Only what the file has can come in. Tick what this import applies.' }}</p>
+{% for carry in carries %}
+{% set v = carry.count %}
+{% if v is number %}{% set txt = '0 rows' if v == 0 else v %}{% set has = v > 0 %}
+{% elif v is string %}{% set s = v.strip() %}{% set txt = '0 rows' if s in ('', '0') else v %}{% set has = s not in ('', '0') and not s.lower().startswith('none') %}
+{% else %}{% set txt = '0 rows' %}{% set has = false %}{% endif %}
+{% if not has %}{% set checked = false %}
+{% elif not carry.tickable %}{% set checked = true %}
+{% else %}{% set checked = carry.key in ticks %}{% endif %}
+<label class="sr-check si-carry" data-import-carry="{{ carry.key }}">
+<input type="checkbox" name="tick" value="{{ carry.key }}"{% if checked %} checked{% endif %}{% if not has %} disabled{% elif not carry.tickable %} data-import-locked aria-disabled="true"{% endif %}>
+<span>{{ carry.label }}</span>
+{% if carry.key not in ('seller', 'fees', 'rating') %}<span class="mono si-count">{{ txt }}</span>{% endif %}
+</label>
+{% endfor %}
+{% if meta.format == 'rebrickable_csv' and options.lots %}
+<label class="si-field">Put the loose parts in
+<span class="si-select"><select name="lot_id"><option value="">One lot per file</option>{% for lot in options.lots %}<option value="{{ lot.id }}"{{ ' selected' if options.lot_id|string == lot.id|string }}>{{ lot.name }}</option>{% endfor %}</select></span>
+</label>
+{% endif %}
+{% if meta.format == 'bricktracker' %}<p class="sr-note">Rows from BrickTracker read <b>Added via BrickTracker</b>, as those migrated before.</p>{% endif %}
+{% set unv_text = formats[meta.format].unverified if formats is defined and meta.format in formats else UNVERIFIED.get(meta.format, UNVERIFIED_DEFAULT) %}
+<p class="sr-info si-info"><span class="sr-tag sr-dash">Unverified</span>&nbsp; {{ unv_text|safe }}</p>
+</section>
+</div>
+<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_import_page') }}">‹ Back</a><button class="bk-btn bk-outline" type="submit">Next: choose what</button></div>
+</form>
+{% elif screen == 'preview' %}
+{% set ns = namespace(parts=[]) %}
+{% for t in ticks %}{% set ns.parts = ns.parts + ['tick=' ~ (t|urlencode)] %}{% endfor %}
+{% if options and options.lot_id %}{% set ns.parts = ns.parts + ['lot_id=' ~ (options.lot_id|urlencode)] %}{% endif %}
+{% set back_qs = ('?' ~ ns.parts|join('&')) if ns.parts else '' %}
+<section class="sr-card si-card" data-import-card="preview">
+<h2>3 · Preview</h2>
+<dl class="sr-kv si-kv">
+<dt>New</dt><dd class="mono">{{ preview.counts.new }}</dd>
+<dt>Already here and skipped</dt><dd class="mono">{{ preview.counts.same }}</dd>
+<dt>Not matched and skipped</dt><dd class="mono">{{ preview.counts.not_matched }}</dd>
+</dl>
+{% if preview['items'] %}
+<table class="sr-table si-table">
+<thead><tr><th>Item</th><th>Number</th><th>Quantity</th><th>Condition</th><th>Where</th><th>State</th></tr></thead>
+<tbody>{% for row in preview['items'] %}<tr><td>{{ row.label }}</td><td class="mono">{{ row.number }}</td><td>{{ row.quantity }}</td><td>{{ row.condition }}</td><td>{{ row.where }}</td><td>{{ tag(row.state, row.state != 'new') }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% if preview.notes %}<ul class="si-notes">{% for note in preview.notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
+</section>
+<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_import_choose', id=meta.id) }}{{ back_qs }}">‹ Back</a>
+{% if can_edit %}<form method="post" action="{{ url_for('web.bw_import_run', id=meta.id) }}" data-import-run data-sy-busy class="si-runform">{{ csrf() }}<input type="hidden" name="ticks_posted" value="1">{% for t in ticks %}<input type="hidden" name="tick" value="{{ t }}">{% endfor %}{% if options.lot_id %}<input type="hidden" name="lot_id" value="{{ options.lot_id }}">{% endif %}<button class="bk-btn bk-primary"{% if not preview.counts.new %} disabled{% endif %}>Run import</button></form>{% endif %}</div>
+{% if not preview.counts.new %}<p class="sr-note">Nothing new to import · every line is already here or not matched.</p>{% endif %}
+{% elif screen == 'result' %}
+<div class="sr-grid si-grid">
+<section class="sr-card si-card" data-import-card="result">
+<h2>{{ LABEL[meta.format] if meta.format in LABEL else meta.format }} {% if result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% elif result.partial %}{{ tag('Stopped early', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
+{% if result.duplicate %}
+<p class="sr-lede">Already imported · nothing was written.{% if result.order_id %} <a class="sr-link" href="{{ url_for('web.bw_order', order_id=result.order_id) }}">Open the order</a>{% endif %}</p>
+{% elif result.undone or meta.undone %}
+<p class="sr-lede">Undone on {{ stamp(result.undone_at or meta.undone_at) }}. Nothing this import changed remains.</p>
+{% else %}
+<p class="sr-lede">{{ result.summary or '' }}</p>
+<hr class="si-rule">
+{% if can_undo %}<form method="post" action="{{ url_for('web.bw_import_undo_run', id=meta.id) }}" data-import-undo class="si-undo">{{ csrf() }}<button class="bk-btn bk-outline">Undo this import</button></form>{% endif %}
+<p class="sr-note">Undo takes back everything this import changed, in one step.</p>
+{% endif %}
+</section>
+{% if result.not_imported %}
+<section class="sr-card si-card" data-import-not>
+<h2>Not imported</h2>
+{% for line in result.not_imported %}<p class="sr-lede">{{ line }}</p>{% endfor %}
+</section>
+{% endif %}
+</div>
+<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_import_page') }}">Import another file</a><a class="bk-btn bk-outline" href="{{ url_for('web.bw_sync_hub') }}">Done</a></div>
+{% endif %}
+</div>
+{% endblock %}

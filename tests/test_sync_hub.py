@@ -62,7 +62,7 @@ def test_hub_renders_four_site_cards_in_order_and_sections(client, remote):
     imp =page.select_one('[data-sync-import]')
     assert imp.select_one('.sh-name').get_text(strip=True) == 'Import & export'
     assert imp.select_one('a.bk-btn').get_text(strip=True) == 'Open'
-    assert imp.select_one('a.bk-btn')['href'].endswith('/manage/import-legacy')
+    assert imp.select_one('a.bk-btn')['href'].endswith('/workbench/sync/import')
     assert 'Never' in imp.select_one('.sh-import-meta').get_text()
     assert page.select_one('#sy-log-title').get_text(strip=True) == 'Sync log'
     assert 'How sync works' in page.select_one('.sy-how').get_text()

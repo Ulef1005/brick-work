@@ -77,3 +77,10 @@ design/screens-b/85-import-bricktracker/*.html	BrickTracker	Import frame (#523):
 design/sources/n/n7_frames.py	BrickTracker|bricktracker	Source of the frame 85 import, the retained importer's name and its file name.
 design/screens-b/BUILD-NOTES.md	BrickTracker|bricktracker	Build notes of frames 82 to 86 and the F-fixes name the retained importer.
 design/APPROVALS.md	BrickTracker|bricktracker	Approval row of frame 85, folder 85-import-bricktracker.
+docs/how-to/import-a-file.md	BrickTracker	Import page how-to (#523): the source format's name.
+CHANGELOG.md	(?<=Brickset My Sets CSV and )BrickTracker	Import page entry (#523): the source format's name.
+brickwork/core/import_page.py	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_inspect_bricktracker|\d+-import-bricktracker|bricktracker-export|test_bricktracker_import|test_a_bricktracker_[a-z_]+|BrickTracker	Import page (#523): the BrickTracker source format.
+brickwork/demo/frames_import.py	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_inspect_bricktracker|\d+-import-bricktracker|bricktracker-export|test_bricktracker_import|test_a_bricktracker_[a-z_]+|BrickTracker	Import page demo frames (#523): the BrickTracker frame.
+scripts/frame_check.py	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_inspect_bricktracker|\d+-import-bricktracker|bricktracker-export|test_bricktracker_import|test_a_bricktracker_[a-z_]+|BrickTracker	Frame targets for the Import page (#523): the BrickTracker frame.
+templates/web/toni/web/bw_sync_import.html	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_inspect_bricktracker|\d+-import-bricktracker|bricktracker-export|test_bricktracker_import|test_a_bricktracker_[a-z_]+|BrickTracker	Import page (#523): the BrickTracker source format.
+tests/test_import_page.py	\bbricktracker\b|\b(?:post_)?imports?[-_]bricktracker\b|_inspect_bricktracker|\d+-import-bricktracker|bricktracker-export|test_bricktracker_import|test_a_bricktracker_[a-z_]+|BrickTracker	Import page tests (#523): the BrickTracker source format.

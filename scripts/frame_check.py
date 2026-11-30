@@ -28,7 +28,7 @@ if __name__ == '__main__':
     import venv_python
     venv_python.ensure()   # re-exec into the app's venv before anything imports the app (PIL, ...); only as a script, never on import
 import screen_gate as gate  # noqa: E402
-from brickwork.demo import frames, frames_brickowl, frames_rebrickable  # noqa: E402
+from brickwork.demo import frames, frames_brickowl, frames_import, frames_rebrickable  # noqa: E402
 
 FRAMES = ROOT / 'design' / 'screens-b'
 SCALE = 2
@@ -66,6 +66,12 @@ TARGETS = {'01-tools-and-admin': ('/manage/tools', 'frames'),
            '23-rebrickable-run': (frames_rebrickable.TARGET_PATHS['23-rebrickable-run'], 'frames-rebrickable'),
            '24-rebrickable-result': (frames_rebrickable.TARGET_PATHS['24-rebrickable-result'], 'frames-rebrickable'),
            '47-rebrickable-preview-sources': (frames_rebrickable.TARGET_PATHS['47-rebrickable-preview-sources'], 'frames-rebrickable'),
+           '74-import-choose-file': ('/workbench/sync/import/' + frames_import.IDS['74'], 'frames-import'),
+           '75-import-result': ('/workbench/sync/import/' + frames_import.IDS['75'] + '/result', 'frames-import'),
+           '82-import-bricklink-xml': ('/workbench/sync/import/' + frames_import.IDS['82'], 'frames-import'),
+           '83-import-bricklink-orders': ('/workbench/sync/import/' + frames_import.IDS['83'], 'frames-import'),
+           '84-import-rebrickable-csv': ('/workbench/sync/import/' + frames_import.IDS['84'], 'frames-import'),
+           '85-import-bricktracker': ('/workbench/sync/import/' + frames_import.IDS['85'], 'frames-import'),
            '07-part-runner': (frames.runner_path(), 'frames')}   # the four incomplete copies as one run of 52 parts, on the 7th (brickwork/demo/frames.py RUNNER)
 # JS run in the app's page before its capture (capture_screens.cjs `script`) when the frame draws a state the page keeps in the browser. Part Spotter's queue is
 # filled through the page's own code: `fetch` answers the recognition calls with the frame's candidates, and the photos go in through the file input.
@@ -99,6 +105,10 @@ CROP_BELOW = {('01-tools-and-admin', 390): 757, ('02-settings', 390): 714, ('02-
 # The viewport height of a frame that is taller than the usual one (CSS px): frame 48 draws the rows of the pulled copies below the first screen (its frame-size is 1440 x 1052).
 TALL = {('45-sets-source-filter', 1440): 1108, ('45-sets-source-filter', 390): 1077, ('48-sets-pulled-copy', 1440): 1052, ('07-part-runner', 1440): 1000, ('13-part-spotter', 1440): 1000, ('14-lot-sorter', 1440): 1006, ('16-orders', 1440): 1000}
 BODY_BUILT: set[str] = {'44-source-chip', '16-orders', '15-order-missing-parts', '14-lot-sorter', '13-part-spotter', '11-storage', '10-build-scout', '65-build-scout-idle', '08-sets-empty', '01-tools-and-admin', '02-settings', '03-find-instructions', '09-matchmaker', '45-sets-source-filter', '05-sets-without-storage', '48-sets-pulled-copy', '06-set-inspector', '07-part-runner'}
+VIEWPORT |= {'74-import-choose-file', '75-import-result', '82-import-bricklink-xml', '83-import-bricklink-orders', '84-import-rebrickable-csv', '85-import-bricktracker'}   # #523: each frame draws one screen of its frame-size, the phone tab bar at its foot
+TALL.update({('74-import-choose-file', 390): 1239, ('82-import-bricklink-xml', 390): 1193, ('83-import-bricklink-orders', 390): 1193, ('84-import-rebrickable-csv', 390): 1238, ('85-import-bricktracker', 390): 1211})
+BODY_BUILT |= {'74-import-choose-file', '75-import-result', '82-import-bricklink-xml', '83-import-bricklink-orders', '84-import-rebrickable-csv', '85-import-bricktracker'}
+TALL.update({('74-import-choose-file', 1440): 1000, ('75-import-result', 1440): 1000, ('82-import-bricklink-xml', 1440): 1000, ('83-import-bricklink-orders', 1440): 1000, ('84-import-rebrickable-csv', 1440): 1000, ('85-import-bricktracker', 1440): 1000})
 
 
 def frame_file(folder: str, theme: str, width: int) -> Path:

@@ -78,16 +78,27 @@ def _preview_rows(db, choice, fmt, omitted):
     by wish id; a set in the parts CSV is one of them) are skipped, and the XML preview shows the BrickLink number it
     writes, not the born number."""
     skip = {entry.get('id') for entry in omitted}
-    rows = [dict(r) for r in db.execute('''SELECT w.id,w.item_id,w.color_id,w.quantity,i.name,i.born_key,c.name AS color_name
+    cursor = db.execute('''SELECT w.id,w.item_id,w.color_id,w.quantity,i.name,i.born_key,c.name AS color_name
         FROM wish w JOIN wishlist l ON l.id=w.wishlist_id JOIN item i ON i.id=w.item_id
         LEFT JOIN color c ON c.id=w.color_id
         WHERE w.archived_at IS NULL AND l.archived_at IS NULL AND w.wishlist_id=?
-        ORDER BY l.sort,l.id,w.kind,i.born_key,i.id,w.color_id,w.id''', (choice,)) if r['id'] not in skip][:PREVIEW]
+        ORDER BY l.sort,l.id,w.kind,i.born_key,i.id,w.color_id,w.id''', (choice,))
+    rows = []
+    for r in cursor:                                         # stop after PREVIEW kept rows: a long list is not read whole
+        if r['id'] not in skip:
+            rows.append(dict(r))
+            if len(rows) == PREVIEW:
+                break
     labels = items.labels(db, {(r['item_id'], r['color_id']) for r in rows})
+    rebrickable = {} if fmt == 'bricklink_xml' else wishlists._rebrickable_numbers(db, {r['item_id'] for r in rows})
     out = []
     for row in rows:
         label = labels.get((row['item_id'], row['color_id']))
-        number = label.bricklink[1] if fmt == 'bricklink_xml' and label and label.bricklink else None
+        if fmt == 'bricklink_xml':
+            number = label.bricklink[1] if label and label.bricklink else None
+        else:                                                # the Rebrickable number the CSV writes, not the born key
+            found = rebrickable.get(row['item_id']) or set()
+            number = next(iter(found)) if len(found) == 1 else None
         out.append(dict(number=number or (label.number if label else None) or row['born_key'] or row['name'] or '',
                         name=row['name'] or '', colour=row['color_name'] or '', quantity=row['quantity']))
     return out

@@ -74,7 +74,7 @@
 {% endif %}
 {% if built.omitted %}
 <p class="sr-note" data-export-omitted>{{ built.omitted|length }} left out, the file cannot name them:</p>
-<ul class="sr-note">{% for entry in built.omitted %}<li><span class="mono">{{ entry.item_no }}</span> · {{ entry.reason }}</li>{% endfor %}</ul>
+<ul class="sr-note">{% for entry in built.omitted[:20] %}<li><span class="mono">{{ entry.item_no }}</span> · {{ entry.reason }}</li>{% endfor %}{% if built.omitted|length > 20 %}<li>and {{ built.omitted|length - 20 }} more</li>{% endif %}</ul>
 {% endif %}
 </section>
 <div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_export_choose', kind=kind, list=choice, format=fmt, name=name) }}">‹ Back</a>

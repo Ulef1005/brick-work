@@ -157,3 +157,21 @@ def test_export_routes_need_login(app4, made):
                  '/workbench/sync/export/wishlist/preview', '/workbench/sync/export/wishlist/result',
                  '/workbench/sync/export/wishlist/file'):
         assert anonymous.get(path).status_code in (301, 302, 401), path
+
+
+def test_csv_preview_numbers_are_the_numbers_the_csv_writes(coll, made):
+    odd = coll.local('part', 'Odd hinge', born_key='x1718c01')              # BrickLink-born, linked to a Rebrickable number
+    coll.link(odd, 'dupupn0105c01', provider='rebrickable')
+    wishlists.transfer(coll.db, [coll.add_wish(odd, colour=coll.colour('4'), quantity=1)], made)
+    built = export_page.build(coll.db, 'wishlist', made, 'csv')
+    written = [line.split(',')[0] for line in built['content'].decode('utf-8').splitlines()[1:]]
+    assert [row['number'] for row in built['rows']] == written[:len(built['rows'])]
+    assert 'dupupn0105c01' in written and 'x1718c01' not in [row['number'] for row in built['rows']]
+
+
+def test_a_long_omitted_list_is_cut_after_twenty(client, coll, made):
+    extra = [coll.add_wish(coll.local('gear', f'Mystery {n}'), quantity=1) for n in range(23)]
+    wishlists.transfer(coll.db, extra, made)
+    text = client.get('/workbench/sync/export/wishlist/preview',
+                      query_string={'list': made, 'format': 'bricklink_xml'}).get_data(as_text=True)
+    assert '23 left out' in text and 'and 3 more' in text

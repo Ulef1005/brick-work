@@ -107,7 +107,7 @@ The Export page, at `/workbench/sync/export`, makes the same files in steps. To 
 
 1. Choose one list.
 2. Choose **BrickLink XML** or **CSV**. The CSV is a Rebrickable list of parts.
-3. Name the file, and check the first 20 rows in **Preview**. The preview also lists the wishes the file leaves out, and why.
+3. Name the file, and check the first 20 rows in **Preview**. The preview also lists the wishes the file cannot name, and why. A CSV carries parts only, so the sets on the list are not in it.
 4. On the result, press **Download**, or **Copy the XML** to paste it into BrickLink's upload page.
 
 An export never changes anything in Brick Work, so it has no Undo. Every step's address carries your choices, so you can bookmark one.

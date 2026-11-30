@@ -53,7 +53,8 @@ def post_sync_by_source_pull_plan(db, body, source):
 @route('/sync/<source>/send/plan', 'POST')
 @write(detached=True)
 def post_sync_by_source_send_plan(db, body, source):
-    return Done(sync.plan_send(db, known(source)), status=201)
+    plan = sync.plan_send(db, known(source))
+    return Done(plan, status=201)
 
 
 def plan_of(db, body, source, direction):

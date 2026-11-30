@@ -271,6 +271,9 @@ def step_choose_save(source):
                 flash('Saved.', 'success')
                 return redirect(url_for('web.bw_sync_site', source=source))
             plan = sync_run.start(db, source=source)
+    except sync_run.LookupsPaused as paused:      # a notice, not an error: what was looked up is kept
+        flash(str(paused), 'info')
+        return redirect(url_for('web.bw_sync_site', source=source))
     except (errors.BrickWorkError, ValueError, sqlite3.Error, *sync_run.FAILURES) as exc:
         flash(_message(exc, source), 'warning')
         return redirect(_to(source, 'choose'))
@@ -299,6 +302,9 @@ def step_start(source):
     try:
         with _db() as db, audit_origin('app'):
             plan = sync_run.start(db, source=source)
+    except sync_run.LookupsPaused as paused:
+        flash(str(paused), 'info')
+        return redirect(url_for('web.bw_sync_site', source=source))
     except sync_run.FAILURES as exc:
         flash(_message(exc, source), 'warning')
         return redirect(url_for('web.bw_sync_site', source=source))

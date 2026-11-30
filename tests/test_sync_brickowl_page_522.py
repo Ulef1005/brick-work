@@ -175,6 +175,22 @@ def test_an_archived_list_shows_a_list_archived_state_on_the_preview_and_the_res
     assert 'archived Brick Work wishlist' in done and 'lots Brick Work cannot place' not in done
 
 
+def test_a_start_that_runs_out_of_budget_looking_up_ids_shows_a_notice_not_an_error(client, remote, pair):
+    remote.lots = {'owned': [], 'wanted': [], 'w2': []}
+    with db_of(pair) as db:
+        for number in ('1000-2', '1000-4'):
+            Coll(db).add_copy(number)
+    csrf = token(client)
+    post(client, csrf, start='0', owned_dir='to', wishlist_dir='off', wishlist_id=['8101'], **{'wish_list:8101': 'default'})
+    remote.fail['catalog/id_lookup'] = [None, {'error': {'status': 'Rate limit exceeded'}}]
+    reply = client.post(f'{BASE}/start', data={'csrf_token': csrf})
+    assert reply.status_code == 302 and reply.location.endswith(BASE)
+    page = soup(client.get(BASE))
+    notice = page.select_one('[role=status]')
+    assert 'Looked up 1 of 2 sets; the budget resets tomorrow, then Run continues.' in text(page)
+    assert notice is not None and not page.select('[role=alert]')
+
+
 def test_the_legacy_link_route_with_a_lone_list_here_and_several_pairs_flashes_the_reason(client, remote, pair):
     csrf = token(client)
     both(client, csrf)

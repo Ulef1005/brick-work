@@ -726,6 +726,9 @@ def _extract_form(run, plans, form, chosen):
         picks = {}
     lines = {line['key']: line for line in ((plans['pull'] or {}).get('lists') or {}).get('preview', ())}
     lists = {k.removeprefix('list:'): v for k, v in form.items() if k.startswith('list:') and k.removeprefix('list:') in lines}
+    for key, line in lines.items():                                 # #798: a list row is one tick box; ticked is the row's action, unticked is Skip
+        if f'listseen:{key}' in form and key not in lists:
+            lists[key] = 'keep' if 'keep' in line['choices'] else 'skip'
     part = [k for k in _getlist(form, 'part') if k in {r['key'] for r in part_rows(plans)}]
     lots = {k.removeprefix('lot:'): v for k, v in form.items() if k.startswith('lot:') and v and k.removeprefix('lot:') in part}
     section = lost_out(run)

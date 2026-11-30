@@ -274,3 +274,11 @@
   .bw-sync-rb-page .sr-listline { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .bw-sync-rb-page .sr-listline > .bk-tag, .bw-sync-rb-page .sr-listline > span:nth-child(2) { justify-self: start; }
 }
+/* #798, frame 47: a list row is a tick box, the name and detail, the tag and the one action in words. */
+.bw-sync-rb-page .sr-listline { grid-template-columns: 24px minmax(0, 1fr) auto auto; gap: 12px; }
+.bw-sync-rb-page .sr-listdo { font: 400 14px var(--tw-font); min-width: 88px; }
+@media (max-width: 767px) {
+  .bw-sync-rb-page .sr-listline { grid-template-columns: 24px minmax(0, 1fr); row-gap: 6px; }
+  .bw-sync-rb-page .sr-listline > .sr-listid { grid-column: 2; }
+  .bw-sync-rb-page .sr-listline > :is(.bk-tag, .sr-listdo) { grid-column: 2; justify-self: start; }
+}

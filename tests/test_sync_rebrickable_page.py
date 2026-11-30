@@ -511,19 +511,19 @@ def test_the_copy_chooser_preselects_a_copy_only_when_exactly_one_fits(client, r
     def chooser():
         page = preview_of(client, start(client, csrf, lost_dir='into'))
         select = page.select_one('[data-rb-lost-in] select[data-sy-pick]')
-        return [(o['value'], o.has_attr('selected')) for o in select.select('option')]
+        return {o['value']: o.has_attr('selected') for o in select.select('option')}
 
-    assert chooser() == [('', False), (first, False), (second, False)]       # both copies hold the line: the user chooses
+    assert chooser() == {'': False, first: False, second: False}       # both copies hold the line: the user chooses
     with db_of(pair) as db:
         db.execute("DELETE FROM copy_part WHERE copy_id=? AND item_id=(SELECT id FROM item WHERE born_key='3001' AND born_provider='rebrickable') "
                    "AND copy_figure_id IS NULL", (second,))
         db.commit()
-    assert chooser() == [('', False), (first, True), (second, False)]        # only the first copy has a line for the part: it is preselected
+    assert chooser() == {'': False, first: True, second: False}        # only the first copy has a line for the part: it is preselected
     with db_of(pair) as db:
         db.execute("DELETE FROM copy_part WHERE copy_id=? AND item_id=(SELECT id FROM item WHERE born_key='3001' AND born_provider='rebrickable') "
                    "AND copy_figure_id IS NULL", (first,))
         db.commit()
-    assert chooser() == [('', False), (first, False), (second, False)]       # neither fits: "Choose a copy" stays
+    assert chooser() == {'': False, first: False, second: False}       # neither fits: "Choose a copy" stays
 
 
 def test_lost_parts_go_out_with_the_rule_and_a_row_over_one_copys_line_is_not_sent(client, remote, pair):
@@ -668,7 +668,8 @@ def test_list_names_are_offered_first_and_a_renamed_list_follows_its_choice(clie
     assert card.h2.get_text() == 'Rebrickable lists' and card.select_one('b').get_text() == 'List 1'
     line = card.select_one('.sr-listline')
     assert 'Renamed at Rebrickable to “Home collection”; the source detail of 2 sets changes' in line.get_text()
-    assert [o['value'] for o in line.select('option')] == ['rename', 'keep'] and line.select_one('option[selected]')['value'] == 'rename'
+    box = line.select_one('input[data-sy-listtick]')
+    assert box['value'] == 'rename' and box.has_attr('checked') and line.select_one('.sr-listdo').get_text() == 'Rename it'
     run_id = page.select_one('form.sr-preview')['action'].split('/run/')[1].split('/')[0]
     apply_run(client, csrf, run_id, page, **{'list:1': 'keep'})
     with db_of(pair) as db:
@@ -1036,8 +1037,32 @@ def test_the_preview_shows_part_rows_that_could_not_be_matched_and_a_renamed_lis
     apply_run(client, csrf, start(client, csrf))                                  # records the list names
     remote.names = {1: 'Home collection'}
     page = preview_of(client, start(client, csrf, owned_dir='off', wishlist_dir='off', lost_dir='into'))
-    select = page.select_one('[data-rb-lists] select[data-sy-listpick]')
-    assert select['name'] == 'list:1' and page.select_one('[data-sy-total]')['data-sy-of'] == '1'      # the rename is one of the choices to make
+    box = page.select_one('[data-rb-lists] input[data-sy-listtick]')
+    assert box['name'] == 'list:1' and box['value'] == 'rename' and box.has_attr('checked')
+    assert page.select_one('[data-sy-total]')['data-sy-of'] == '1'      # the rename is one of the choices to make
+
+
+def test_a_list_row_is_one_tick_box_that_maps_to_the_existing_values(client, remote, pair):
+    csrf = connected(client, pair)
+    apply_run(client, csrf, start(client, csrf))                                  # records the list names
+    remote.names = {1: 'Home collection'}
+
+    def line():
+        page = preview_of(client, start(client, csrf, owned_dir='off', wishlist_dir='off', lost_dir='into'))
+        row = page.select_one('[data-rb-lists] .sr-listline')
+        return page, row, row.select_one('input[data-sy-listtick]')
+
+    page, row, box = line()
+    assert row.select_one('.sr-listdo').get_text() == 'Rename it' and box.has_attr('checked')
+    assert row.select_one('input[name="listseen:1"]') is not None
+    assert run_data(page)['list:1'] == ['rename']                                 # ticked: the row's one action
+    run_id = start(client, csrf, owned_dir='off', wishlist_dir='off', lost_dir='into')
+    sent = {k: v for k, v in run_data(preview_of(client, run_id)).items() if k != 'list:1'}       # unticked: the browser posts nothing for the box
+    _post_run(client, csrf, run_id, sent)
+    with db_of(pair) as db:
+        from brickwork.store4 import origins
+        names = origins.lists_of(db, 'rebrickable')['1'][0]
+    assert names == 'List 1', names                                    # Skip: the old name stays, nothing is renamed
 
 
 def test_the_page_prefers_the_names_a_pull_recorded(client, remote, pair):

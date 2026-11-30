@@ -219,7 +219,7 @@
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">
 <h2>1 · What to export</h2>
-{% if scope_line %}<p class="sr-note">From the {{ scope_line.title }} list{% if scope_line.labels %}, filtered: {{ scope_line.labels|join(', ') }}{% endif %} · {{ '{:,}'.format(built.count) }} line{{ 's' if built.count != 1 }} in the file</p>{% if scope_line.labels %}<p class="sr-note"><a class="sr-link" href="{{ url_for('web.bw_export_choose', kind=kind, table=choice) }}">Use the whole table</a></p>{% endif %}{% endif %}
+{% if scope_line %}<p class="sr-note">From the {{ scope_line.title }} list{% if scope_line.labels %}, filtered: {{ scope_line.labels|join(', ') }}{% endif %} · {{ '{:,}'.format(built.count) }} line{{ 's' if built.count != 1 }} in the file</p>{% if scope_line.labels %}<p class="sr-note"><a class="sr-link" href="{{ url_for('web.bw_export_choose', kind=kind, table=choice, format=fmt, **({'name': name, 'auto_name': auto_name} if name != auto_name else {})) }}">Use the whole table</a></p>{% endif %}{% endif %}
 {% for entry in choices %}
 {% set unit = entry.unit if entry.count == 1 else ('copies' if entry.unit == 'copy' else entry.unit ~ 's') %}
 <label class="si-carry sr-check se-row">

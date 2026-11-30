@@ -28,7 +28,9 @@ def test_export_these_sits_in_the_toolbar_with_the_list_scope(client, world, rou
     link = soup.select_one('a[data-bc-export-these]')
     assert link is not None, route
     assert link.get_text(' ', strip=True) == 'Export these'
-    assert link.find_parent(class_='bc-toolbar') is not None, 'the link uses the list toolbar'
+    toolbar = 'bp-find' if letter == 'S' else 'bc-toolbar'           # Sets has its own search and sort row
+    assert link.find_parent(class_=toolbar) is not None, 'the link sits with the search and sort controls'
+    assert len(soup.select('a[data-bc-export-these]')) == 1
     url = urlparse(link['href'])
     assert url.path == '/workbench/sync/export/formats'
     query = parse_qs(url.query)
@@ -61,3 +63,11 @@ def test_export_these_runtime_harness():
     done = subprocess.run([node, str(ROOT / 'tests/toni_bw_export_these_runtime.cjs')],
                           check=True, capture_output=True, text=True, cwd=ROOT)
     assert 'export these runtime ok' in done.stdout
+
+
+@pytest.mark.parametrize('letter', ['S', 'M', 'P'])
+def test_export_these_is_not_on_the_planning_wishlist(client, world, letter):
+    """The wishlist's type filter is also called kind; its toolbar must not offer the owned table (#470 review)."""
+    response = client.get('/planning/wishlist', query_string={'kind': letter})
+    assert response.status_code == 200
+    assert BeautifulSoup(response.data, 'html.parser').select_one('a[data-bc-export-these]') is None

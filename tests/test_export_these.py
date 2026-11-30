@@ -208,7 +208,17 @@ def test_choose_whole_table_link_drops_the_list_scope(client, copies):
     assert link, text
     location = urlsplit(unescape(link.group(1)))
     assert location.path == FORMATS
-    assert parse_qs(location.query) == {'table': ['set']}
+    assert parse_qs(location.query) == {'table': ['set'], 'format': ['rebrickable_csv']}
+
+
+def test_whole_table_link_keeps_the_format_and_a_typed_name(client, copies):
+    query = dict(SETS, f_condition='used', format='bricklink_xml', name='my-sets')
+    text = client.get(FORMATS, query_string=query).get_data(as_text=True)
+    link = re.search(r'<a[^>]*href="([^"]+)"[^>]*>Use the whole table</a>', text)
+    assert link, text
+    carried = parse_qs(urlsplit(unescape(link.group(1))).query)
+    assert carried['format'] == ['bricklink_xml'] and carried['name'] == ['my-sets']
+    assert 'from' not in carried and not any(key.startswith('f_') for key in carried)
 
 
 def test_choose_form_carries_the_list_scope(client, copies):

@@ -352,6 +352,10 @@ def _undo(db, event, via, actor):
         row = db.execute('SELECT * FROM main.stock WHERE id=?', (entry['id'],)).fetchone()
         if row is None or row['archived_at'] != entry['archived_at'] or row['updated_at'] != entry['updated_at']:
             raise ValueError(changed)
+        if db.execute('SELECT 1 FROM main.synced_from mine JOIN main.synced_from other ON other.site=mine.site AND other.list_key=mine.list_key '
+                      'AND other.stock_id<>mine.stock_id JOIN main.stock s ON s.id=other.stock_id AND s.archived_at IS NULL '
+                      'WHERE mine.stock_id=? AND mine.site=? LIMIT 1', (entry['id'], SITE)).fetchone():
+            raise ValueError(changed)      # a newer live row is linked to the same BrickLink lot: two rows would claim it
         db.execute('UPDATE main.stock SET archived_at=NULL, updated_at=? WHERE id=?', (stamp, entry['id']))
     for entry in reversed(r.get('edits') or []):
         row = db.execute('SELECT * FROM main.stock WHERE id=?', (entry['id'],)).fetchone()

@@ -100,8 +100,9 @@ KINDS = OrderedDict([
         link_formats=[],
     )),
 ])
-# Whole-collection tables: (id, label, unit on one row). A set counts as one row per copy;
-# the other two count the quantity on each row (#523 slice 3).
+# Whole-collection tables: (id, label, unit on one row). Sets count copies for the Brick Work CSV and distinct
+# sets for another format; the other two count the quantity on each row (#523 slice 3). Rows on the card is
+# the file's own count, which for BrickLink XML also splits a set by condition.
 TABLES = {
     'own_csv': (
         ('part', 'Loose stock', 'part'),
@@ -159,7 +160,7 @@ def choices(db, kind):
         out = []
         for ident, name, unit in TABLES[kind]:
             rows = collection.instances(db, ident)
-            if ident == 'set' and kind == 'formats':        # the file merges copies of a set into one row
+            if ident == 'set' and kind == 'formats':        # distinct sets, not copies
                 count = len({row['item_id'] for row in rows})
             else:
                 count = len(rows) if ident == 'set' else sum(

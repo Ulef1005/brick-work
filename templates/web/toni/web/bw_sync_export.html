@@ -11,8 +11,8 @@
 {% endblock %}
 {% macro flashes() %}{% if error %}<p class="bk-banner bk-warning" role="alert">{{ error }}</p>{% endif %}{% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="{{ 'alert' if tone == 'warning' else 'status' }}">{{ text }}</p>{% endfor %}{% endmacro %}
 {% macro tag(text, dash=false) %}<span class="sr-tag{{ ' sr-dash' if dash }}">{{ text }}</span>{% endmacro %}
-{% macro filesize(n) %}About {{ [1, (n / 1024)|round|int]|max }} KB{% endmacro %}
-{% macro export_url(endpoint) %}{% set carried = {'table': choice} if kind in ('own_csv', 'formats') else {'list': choice} if kind == 'wishlist' else dict({'scope': scope}, **({'copy': choice} if choice is not none and choice != '' else {})) if kind == 'missing' else {'pick': pick, 'copy': copies} if kind == 'orders' and pick == 'runner' else {'pick': pick, 'order': choice} if kind == 'orders' and choice is not none and choice != '' else {'pick': pick} if kind == 'orders' else {'price': '0'} if kind == 'insurance' and not price else {} %}{{ url_for(endpoint, kind=kind, format=fmt, name=name, **dict(carried, **scope_params)) }}{% endmacro %}
+{% macro filesize(n) %}{% if n >= 1048576 %}About {{ (n / 1048576)|round|int }} MB{% else %}About {{ [1, (n / 1024)|round|int]|max }} KB{% endif %}{% endmacro %}
+{% macro export_url(endpoint) %}{% set carried = {'table': choice} if kind in ('own_csv', 'formats') else {'list': choice} if kind == 'wishlist' else dict({'scope': scope}, **({'copy': choice} if choice is not none and choice != '' else {})) if kind == 'missing' else {'pick': pick, 'copy': copies} if kind == 'orders' and pick == 'runner' else {'pick': pick, 'order': choice} if kind == 'orders' and choice is not none and choice != '' else {'pick': pick} if kind == 'orders' else {'sections': sections} if kind == 'complete' else {'price': '0'} if kind == 'insurance' and not price else {} %}{{ url_for(endpoint, kind=kind, format=fmt, name=name, **dict(carried, **scope_params)) }}{% endmacro %}
 {% macro pdf_button() %}<a class="bk-btn bk-primary" href="{{ url_for('web.bw_insurance_report', print=1, **({} if price else {'price': '0'})) }}">Print or save as PDF</a>{% endmacro %}
 {% macro db_facts(built) %}
 <p class="sr-note">Sets and copies: {{ built.sets_and_copies }}</p>
@@ -245,6 +245,35 @@
 </dl>{% endif %}
 </section>
 </div>
+{% elif kind == 'complete' %}
+<div class="sr-grid si-grid">
+<section class="sr-card si-card" data-export-card="what">
+<h2>1 · What to include</h2>
+<input type="hidden" name="sections" value="">
+{% for entry in choices %}
+<label class="si-carry sr-check se-row">
+<input type="checkbox" name="sections" value="{{ entry.id }}"{{ ' checked' if entry.id in sections }}>
+<span class="se-rowtext"><b>{{ entry.name }}</b><span class="se-rowcount">{{ entry.count_text }}</span></span>
+</label>
+{% endfor %}
+{% for label in locked %}
+<label class="si-carry sr-check se-row se-locked"><input type="checkbox" disabled aria-disabled="true"><span>{{ label }}</span> <span class="sr-note">not built yet</span></label>
+{% endfor %}
+<p class="sr-note">Catalogue data is fetched again on import. Keys and passwords never leave Brick Work.</p>
+</section>
+<section class="sr-card si-card" data-export-card="format">
+<h2>2 · The file</h2>
+<div class="se-segments" role="radiogroup" aria-label="Format">{% for key in kinds[kind].formats %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
+<p class="sr-note">{{ kinds[kind].format_note }}</p>
+<label class="si-field" for="se-name">Name
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120"><input type="hidden" name="auto_name" value="{{ auto_name }}">
+</label>
+{% if built %}<dl class="sr-kv si-kv">
+<dt>Size</dt><dd>{{ filesize(built.content|length) }}</dd>
+<dt>Format version</dt><dd>Set in the manifest</dd>
+</dl>{% endif %}
+</section>
+</div>
 {% elif choices %}
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">
@@ -297,6 +326,16 @@
 {% endif %}
 {% if built.worth is not none %}<p class="sr-note">Total value: {{ built.worth }} {{ built.currency }}</p>{% endif %}
 {% endif %}
+{% elif kind == 'complete' %}
+{% if built.rows %}
+<div class="se-table-scroll" data-export-scroll>
+<table class="sr-table si-table">
+<thead><tr>{% for column in built.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in built.rows %}<tr><td class="mono">{{ row[0] }}</td><td class="mono">{{ row[1] }}</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+{% endif %}
+<p class="sr-lede">{{ '{:,}'.format(built.count) }} row{{ 's' if built.count != 1 }} in all</p>
 {% elif kind in ('own_csv', 'formats') %}
 <p class="sr-lede">{{ '{:,}'.format(built.count) }} row{{ 's' if built.count != 1 }} in all</p>
 {% if not built.count %}<p class="sr-note" data-export-empty>The file would be empty.</p>{% endif %}
@@ -342,6 +381,8 @@
 <p class="sr-lede">{% if fmt in kinds[kind].link_formats %}The PDF is a printable page of the report.{% else %}{{ built.count }} copies from your collection, as {{ format_label }}.{% endif %} Nothing was changed in Brick Work.</p>
 {% elif kind == 'orders' %}
 <p class="sr-lede">{{ built.count }} items from {{ 'Part Runner list' if pick == 'runner' else current.name if current else kinds[kind].label }}, as {{ format_label }}. Nothing was changed in Brick Work.</p>
+{% elif kind == 'complete' %}
+<p class="sr-lede">{{ '{:,}'.format(built.count) }} row{{ 's' if built.count != 1 }} from {{ chosen_labels|join(', ') }} as a zip. Nothing was changed in Brick Work.</p>
 {% else %}
 <p class="sr-lede">{{ built.count }} items from {{ current.name if current else 'every set' if kind == 'missing' else 'this ' ~ (kinds[kind].label|lower) }}, as {{ format_label }}. Nothing was changed in Brick Work.</p>
 {% endif %}

@@ -80,6 +80,22 @@ def _loose_stock(db):
     return bool(price_settings.read(db)['repair_use_loose_stock'])
 
 
+def _complete_sections():
+    """Selected sections from `sections=...`, defaulting to all four when `sections` is absent."""
+    valid = [ident for ident, _label in service.COMPLETE_SECTIONS]
+    if 'sections' not in request.args:
+        return valid
+    raw = [value.strip() for value in request.args.getlist('sections')]
+    picked = [value for value in raw if value]
+    unknown = [value for value in picked if value not in valid]
+    if unknown:
+        raise ValueError('Choose sections from: ' + ', '.join(valid))
+    if not picked:
+        raise ValueError('Choose at least one section')
+    wanted = set(picked)
+    return [ident for ident in valid if ident in wanted]
+
+
 def _bad(exc, fallback, kind):
     """A bad choice comes back as the kind's choose screen, with the warning in its banner and status 400."""
     info = service.KINDS.get(kind)
@@ -106,6 +122,14 @@ def _bad(exc, fallback, kind):
     scope = request.args.get('scope') if request.args.get('scope') in ('all', 'one') else 'all'
     fmt = request.args.get('format') if request.args.get('format') in formats else next(iter(formats))
     pick, copies = None, []
+    sections = []
+    if kind == 'complete':
+        valid = [ident for ident, _label in service.COMPLETE_SECTIONS]
+        if 'sections' not in request.args:
+            sections = valid
+        else:
+            wanted = {value.strip() for value in request.args.getlist('sections') if value.strip() in valid}
+            sections = [ident for ident in valid if ident in wanted]
     if kind == 'orders':
         given_pick = request.args.get('pick')
         given_order = request.args.get('order')
@@ -127,6 +151,7 @@ def _bad(exc, fallback, kind):
                    choice=matched if matched is not None else ('' if kind != 'orders' else 'runner' if pick == 'runner' else ''),
                    scope=scope, every_set=_missing_counts(choices) if kind == 'missing' else None, loose_stock=loose_stock,
                    wish_count=wish_count, pick=pick, copies=copies, runner_choices=runner_choices,
+                   sections=sections, chosen_labels=[], locked=service.COMPLETE_LOCKED if kind == 'complete' else (),
                    fmt=fmt, name=name, auto_name=auto_name, price=_price(), built=None, finished=None,
                    scope_line=None, scope_params=_scope_params() if isinstance(exc, UnknownFilter) else {},
                    error=public(exc, fallback)), 400
@@ -146,6 +171,7 @@ def _state(db, kind, make=None, screen=None):
     param = info['choice_param']
     scope = None
     pick, copies, runner_choices = None, [], []
+    sections = []
     if kind == 'orders':
         given_pick = request.args.get('pick')
         given_order = request.args.get('order')
@@ -198,6 +224,10 @@ def _state(db, kind, make=None, screen=None):
         else:
             choice = asked
         build_choice = choice
+    elif kind == 'complete':
+        sections = _complete_sections()
+        choice = None
+        build_choice = sections
     elif param is None:
         choice = None                                 # a whole-database backup has no list to choose from
         build_choice = None
@@ -228,11 +258,14 @@ def _state(db, kind, make=None, screen=None):
         else:
             options['ids'] = ids
     built = (make or service.summary)(db, kind, build_choice, fmt, price=price, **options)
+    chosen_labels = [label for ident, label in service.COMPLETE_SECTIONS if ident in sections] if kind == 'complete' else []
     return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, scope=scope,
                 scope_line=scope_line, scope_params=scope_params,
                 every_set=_missing_counts(choices) if kind == 'missing' else None,
                 loose_stock=_loose_stock(db) if kind == 'missing' else False,
                 wish_count=wish_count, pick=pick, copies=copies, runner_choices=runner_choices,
+                sections=sections, chosen_labels=chosen_labels,
+                locked=service.COMPLETE_LOCKED if kind == 'complete' else (),
                 fmt=fmt, name=name, auto_name=auto_name, price=price, safe=safe, built=built, current=current)
 
 

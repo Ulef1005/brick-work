@@ -129,15 +129,22 @@ def save_choices(db, form, source=SOURCE):
 
 def _save_sets_choices(db, form, source):
     """Step 2 of a site with owned and wanted sets only: `owned_dir`, `wishlist_dir`, `wish_list` (the Brick Work wishlist that takes the wanted
-    sets) and, for Brick Owl, `wishlist_id` (its wishlist there; left as it is when the form does not carry it). One transaction."""
+    sets) and, for Brick Owl, the wishlists there: `wishlists` (the linked pairs `{wish_list, wishlist_id}`, several) or the older `wish_list` with
+    `wishlist_id`. Only one of the two forms is sent to the link; with neither the stored link stays (the wishlists could not be read). One
+    transaction."""
     for kind in KINDS_BY[source]:
         if form.get(kind + '_dir') not in SEGMENTS[kind]:
             raise errors.ValidationFailed('Choose a direction for ' + kind)
     with transaction(db):
         before = dict(directions=_setting_row(db, DIRECTIONS_KEYS[source]))
-        options = dict(wish_list=form.get('wish_list') or 'default')
-        if source == 'brickowl' and 'wishlist_id' in form:
-            options['wishlist_id'] = form['wishlist_id'] or None
+        if source != 'brickowl':
+            options = dict(wish_list=form.get('wish_list') or 'default')
+        elif 'wishlists' in form:
+            options = dict(wishlists=form['wishlists'])
+        elif 'wishlist_id' in form:
+            options = dict(wish_list=form.get('wish_list') or 'default', wishlist_id=form['wishlist_id'] or None)
+        else:
+            options = {}
         sync.link(db, source, options)
         saved = json.dumps({k: form[k + '_dir'] for k in KINDS_BY[source]}, sort_keys=True)
         _put_setting(db, DIRECTIONS_KEYS[source], saved)
@@ -167,8 +174,12 @@ def _sets_what_syncs(db, source):
         rows.append(dict(what='Owned sets', direction=labels[d['owned']], linked='Quantity owned'))
     if d['wishlist'] != 'off':
         linked = 'Quantity wanted ↔ wishlist ' + wish_lists.get(link.get('wish_list') or 'default', 'Wanted')
-        if source == 'brickowl' and not link.get('wishlist_id'):      # nothing is read or sent without one
-            linked = 'No Brick Owl wishlist linked'
+        if source == 'brickowl':
+            pairs = sync.pairs(link)
+            if not pairs:      # nothing is read or sent without one
+                linked = 'No Brick Owl wishlist linked'
+            elif len(pairs) > 1:
+                linked = f'{len(pairs)} wishlists: ' + ', '.join(wish_lists.get(p['wish_list'], p['wish_list']) for p in pairs)
         rows.append(dict(what='Wanted sets', direction=labels[d['wishlist']], linked=linked))
     return rows
 
@@ -359,6 +370,7 @@ def rows(db, run, plans):
 
     def row_of(r):
         return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
+                                                **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name') if r.get(k)},
                                                 here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, calls=0, lookup=0, deletes_lot=False,
                                                 kept=bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here'])))
     for r in (plans['pull'] or {}).get('rows', ()):
@@ -430,6 +442,7 @@ def rows(db, run, plans):
     for u in (plans['pull'] or {}).get('unmatched', ()):
         if d['owned' if u['kind'] == 'owned' else 'wishlist'] in ('into', 'both'):
             out.append(dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
+                            **{k: u[k] for k in ('wish_list', 'wishlist_id', 'list_name') if u.get(k)},
                             default=None, state='unmatched', reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False))
     return sorted(out, key=lambda r: (r['state'] != 'conflict', str(r['number'])))
 

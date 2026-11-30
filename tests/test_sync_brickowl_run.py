@@ -139,8 +139,10 @@ def test_the_status_and_the_account_routes_of_a_key_only_site(db, remote):
 
 
 def test_the_link_takes_a_wishlist_id_and_nothing_of_rebrickable(db, remote):
-    assert sync.link(db, 'brickowl', LINK)['link'] == LINK
-    assert sync.link(db, 'brickowl', {'wishlist_id': None})['link'] == {'wishlist_id': None}
+    pair = dict(wish_list='default', wishlist_id='8101')
+    linked = sync.link(db, 'brickowl', LINK)['link']
+    assert linked == dict(wishlists=[pair], wish_list='default', wishlist_id='8101')      # the mirror of the first pair
+    assert sync.link(db, 'brickowl', {'wishlist_id': None})['link'] == dict(wishlists=[], wish_list='default', wishlist_id=None)
     for bad in ({'wishlist_id': 8101}, {'wishlist_id': 'a b'}, {'wishlist_id': ''}, {'owned': [1]}):
         with pytest.raises(errors.ValidationFailed):
             sync.link(db, 'brickowl', bad)
@@ -224,7 +226,7 @@ def test_a_run_has_its_own_directions_pulls_sends_and_undoes(db, remote):
     have(db, '2070-1', 1)
     form = dict(owned_dir='both', wishlist_dir='into', wish_list='default', wishlist_id='8101')
     assert sync_run.save_choices(db, form, 'brickowl') == dict(owned='both', wishlist='into', parts='off', lost='off')
-    assert sync.status(db, 'brickowl')['link'] == dict(wishlist_id='8101', wish_list='default')
+    assert sync.status(db, 'brickowl')['link'] == dict(wishlist_id='8101', wish_list='default', wishlists=[dict(wish_list='default', wishlist_id='8101')])
     assert sync_run.directions(db)['owned'] == 'both' and sync_run.directions(db, 'brickset')['wishlist'] == 'both'
     assert [r['what'] for r in sync_run.what_syncs(db, 'brickowl')] == ['Owned sets', 'Wanted sets']
     run = sync_run.start(db, source='brickowl')

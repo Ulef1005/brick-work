@@ -102,12 +102,14 @@ def test_fetch_collection_sums_normalizes_and_skips(brickowl_source, monkeypatch
     assert result == {
         'owned': {'70010-1': 3, '70020-1': 1},
         'wanted': {},
+        'lists': {},
         'ids': {'70010-1': '90001', '70020-1': '90002'},
         'names': {},
         'unreadable': 3,                                  # a lot with no set number, a quantity of 0 and one of 1.5
         'lots': {
             'owned': {'70010-1': [{'lot_id': '1', 'qty': 1, 'con': None, 'name': None}, {'lot_id': '2', 'qty': 2, 'con': None, 'name': None}], '70020-1': [{'lot_id': '3', 'qty': 1, 'con': None, 'name': None}]},
             'wanted': {},
+            'lists': {},
         },
     }
     assert len(net.requests) == 1 and 'collection/lots' in net.urls[0]
@@ -128,12 +130,14 @@ def test_fetch_linked_wishlist_ignores_non_sets(brickowl_source, monkeypatch):
     assert result == {
         'owned': {'70010-1': 1},
         'wanted': {'70030-1': 2},
+        'lists': {'8101': {'70030-1': 2}},
         'ids': {'70010-1': '90001', '70030-1': '90010'},
         'names': {},
         'unreadable': 0,
         'lots': {
             'owned': {'70010-1': [{'lot_id': '1', 'qty': 1, 'con': None, 'name': None}]},
             'wanted': {'70030-1': [{'lot_id': '10', 'qty': 2, 'con': None, 'name': None}]},
+            'lists': {'8101': {'70030-1': [{'lot_id': '10', 'qty': 2, 'con': None, 'name': None}]}},
         },
     }
     assert 'wishlist/lots' in net.urls[1] and 'wishlist_id=8101' in net.urls[1]

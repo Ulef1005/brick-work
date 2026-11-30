@@ -132,12 +132,16 @@
 <section class="sr-card" data-rb-owned><h2>Owned sets</h2>{{ segment('owned_dir', 'owned', directions.owned) }}
 <p class="sr-lede">Brick Owl keeps one lot per set and condition. The count of a set is the sum of its lots, and Brick Work keeps one copy for each. A send that deletes a lot there is never ticked by default.{% if budget %} Reads and sends count against one daily budget of {{ '{:,}'.format(budget.budget) }} calls.{% endif %}</p></section>
 <section class="sr-card" data-rb-wishlist><h2>Wanted sets</h2>{{ segment('wishlist_dir', 'wishlist', directions.wishlist) }}
-{% set linked = link.get('wishlist_id') %}
+{% set pairs = link.get('wishlists') or ([{'wish_list': link.get('wish_list') or 'default', 'wishlist_id': link.get('wishlist_id')}] if link.get('wishlist_id') else []) %}
+{% set linked = pairs|map(attribute='wishlist_id')|list %}
 {% if there_error %}<p class="bk-banner bk-warning" role="alert">{{ there_error }}</p>
-<p class="sr-lede">The wishlists could not be read. {{ 'The wishlist you linked before stays linked.' if linked else 'No Brick Owl wishlist is linked yet.' }}</p>
-{% else %}<p class="sr-lede">Wanted sets come from and go to one Brick Owl wishlist, with their quantity. With none linked, wishes are not read or sent.</p>
-<label class="bk-field">Brick Owl wishlist<select name="wishlist_id"><option value="">No wishlist</option>{% for l in there %}<option value="{{ l.id }}" {{ 'selected' if linked == l.id }}>{{ l.name or ('Wishlist ' ~ l.id) }} · {{ l.lots }} {{ 'lot' if l.lots == 1 else 'lots' }}</option>{% endfor %}{% if linked and linked not in there|map(attribute='id') %}<option value="{{ linked }}" selected>Wishlist {{ linked }} · linked, not in the list Brick Owl returned</option>{% endif %}</select></label>{% endif %}
-<label class="bk-field">Wishlist here<select name="wish_list">{% for w in wish_lists %}<option value="{{ w.id }}" {{ 'selected' if (link.get('wish_list') or 'default') == w.id }}>{{ w.name }}</option>{% endfor %}</select></label></section>
+<p class="sr-lede">The wishlists could not be read. {{ 'The wishlists you linked before stay linked.' if linked else 'No Brick Owl wishlist is linked yet.' }}</p>
+{% else %}<input type="hidden" name="wishlists_read" value="1"><p class="sr-lede">Wanted sets come from and go to the Brick Owl wishlists you tick, each with its own wishlist here, with their quantity. With none ticked, wishes are not read or sent.</p>
+{% set known = there|map(attribute='id')|list %}
+{% for l in there %}{% set mine = (pairs|selectattr('wishlist_id', 'equalto', l.id)|first) %}<div class="sr-linkrow"><label><input type="checkbox" name="wishlist_id" value="{{ l.id }}" {{ 'checked' if l.id in linked }}> <b>{{ l.name or ('Wishlist ' ~ l.id) }}</b> · {{ l.lots }} {{ 'lot' if l.lots == 1 else 'lots' }}</label>
+<label class="bk-field">Wishlist here<select name="wish_list:{{ l.id }}">{% for w in wish_lists %}<option value="{{ w.id }}" {{ 'selected' if (mine.wish_list if mine else 'default') == w.id }}>{{ w.name }}</option>{% endfor %}</select></label></div>
+{% endfor %}{% for p in pairs if p.wishlist_id not in known %}<div class="sr-linkrow"><label><input type="checkbox" name="wishlist_id" value="{{ p.wishlist_id }}" checked> <b>Wishlist {{ p.wishlist_id }}</b> · linked, not in the list Brick Owl returned</label>
+<label class="bk-field">Wishlist here<select name="wish_list:{{ p.wishlist_id }}">{% for w in wish_lists %}<option value="{{ w.id }}" {{ 'selected' if p.wish_list == w.id }}>{{ w.name }}</option>{% endfor %}</select></label></div>{% endfor %}{% endif %}</section>
 </div>
 <div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_bo_connect') }}">‹ Back</a><span class="sr-foot-actions">{% if can_edit %}<button class="bk-btn bk-quiet" name="start" value="0">Save</button><button class="bk-btn bk-outline" data-busy-label="Checking {{ label }}">Next: pick sets</button>{% endif %}</span></div>
 </form>
@@ -211,7 +215,8 @@
 <span class="sr-pickid"><b>{{ c.number }} · {{ c.name or 'Name not recorded' }}</b>{% for line in counts.get(c.item_id, ()) %}<span>{{ line }}</span>{% endfor %}</span></label>
 {% else %}<p class="bk-text">Nothing differs. Here and {{ label }} agree.</p>{% endfor %}</div></section>
 <section class="sr-card" data-rb-wishlist><h2>Wishlist</h2>
-<p class="sr-lede">{% if run.directions.wishlist == 'off' %}Wanted sets: Off in this run.{% elif linked %}One Brick Owl wishlist, linked to {{ linked_here }} here. Change the link in step 2.{% else %}No Brick Owl wishlist is linked: wishes are not read, and a wish cannot be sent. Link one in step 2.{% endif %}</p></section>
+<p class="sr-lede">{% if run.directions.wishlist == 'off' %}Wanted sets: Off in this run.{% elif linked %}{{ 'Several Brick Owl wishlists' if linked_many else 'One Brick Owl wishlist' }}, linked to {{ linked_here }} here. Change the links in step 2.{% else %}No Brick Owl wishlist is linked: wishes are not read, and a wish cannot be sent. Link one in step 2.{% endif %}</p>
+{% for w in shown %}<div class="sr-pickrow sr-notile" data-rb-linked><span class="sr-pickid"><b>Brick Owl wishlist {{ w.id }}</b><span>{{ w.sets }} {{ 'set' if w.sets == 1 else 'sets' }} · linked to {{ w.here }} here</span></span></div>{% endfor %}</section>
 </div>
 {% if budget %}<div class="sr-info sr-before" data-rb-budget><p><b>Reading uses the daily budget.</b></p><dl class="sr-kv"><dt>Used today</dt><dd><span class="mono">{{ '{:,}'.format(budget.used) }}</span> of {{ '{:,}'.format(budget.budget) }} calls</dd></dl></div>{% endif %}
 <div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_bo_choose') }}">‹ Back</a><p class="mono sy-total" data-sr-count role="status"><span data-sr-picked>{{ (picked if picked is not none else candidates if mode != 'one' else [])|length }}</span> of {{ candidates|length }} sets picked</p>{% if can_edit %}<button class="bk-btn bk-outline" data-busy-label="Comparing">Next: preview</button>{% endif %}</div>

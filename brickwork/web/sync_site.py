@@ -237,7 +237,9 @@ def step_choose_save(source):
     form = request.form
     if source != SOURCE:
         values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), wish_list=form.get('wish_list') or 'default')
-        if source == 'brickowl' and 'wishlist_id' in form:      # no field (the wishlists could not be read): the stored link stays
+        if source == 'brickowl' and 'wishlists_read' in form:      # the wishlists were read: each ticked one with the list here that takes it; no field: the stored link stays
+            values['wishlists'] = [dict(wish_list=form.get('wish_list:' + wid) or 'default', wishlist_id=wid) for wid in form.getlist('wishlist_id')]
+        elif source == 'brickowl' and 'wishlist_id' in form:       # the older form: one wishlist with the list here
             values['wishlist_id'] = form['wishlist_id']
     else:
         values = _rebrickable_values(form)
@@ -335,19 +337,39 @@ def _owl_pick(run, plans):
     here, the linked wishlist, and the day's budget."""
     from ..core import wishlists
     from ..core.sync import run as sync_run
+    from ..core import sync
     found, link = {}, {}
     for plan in (plans['pull'], plans['send']):
         link = (plan or {}).get('link') or link
         for r in (plan or {}).get('rows', ()):
             if run['directions']['owned' if r['kind'] == 'owned' else 'wishlist'] != 'off':
-                found.setdefault(r['item_id'], {})[r['kind']] = (r['remote'], r['here'])
-    counts = {item: [' · '.join(('Set' if kind == 'owned' else 'Wanted', f'{there} at Brick Owl' if there else 'not at Brick Owl',
-                                 f'{here} here' if here else 'not here yet')) for kind, (there, here) in sorted(kinds.items())]
+                found.setdefault(r['item_id'], {})[(r['kind'], r.get('wishlist_id') or '')] = (r['remote'], r['here'], r.get('list_name'))
+    counts = {item: [' · '.join(('Set' if kind == 'owned' else 'Wanted' + (f' ({name})' if name and len(sync.pairs(link)) > 1 else ''),
+                                 f'{there} at Brick Owl' if there else 'not at Brick Owl', f'{here} here' if here else 'not here yet'))
+                     for (kind, _wid), (there, here, name) in sorted(kinds.items())]
               for item, kinds in found.items()}
     with _db() as db:
         names = {w['id']: w['name'] for w in wishlists.listing(db)}
         budget = sync_run.budget(db, 'brickowl')
-    return dict(counts=counts, budget=budget, linked=bool(link.get('wishlist_id')), linked_here=names.get(link.get('wish_list') or 'default', 'Wanted'))
+    pairs = sync.pairs(link)
+    here = [names.get(p['wish_list'], p['wish_list']) for p in pairs]
+    sets = ((plans['pull'] or plans['send'] or {}).get('remote') or {}).get('lists') or {}
+    shown = [dict(id=p['wishlist_id'], here=names.get(p['wish_list'], p['wish_list']), sets=len(sets.get(p['wishlist_id'], ()))) for p in pairs]
+    return dict(counts=counts, budget=budget, shown=shown, linked=bool(pairs), linked_here=' and '.join(here) if here else 'Wanted', linked_many=len(pairs) > 1)
+
+
+def _lots_of(lots):
+    """The Brick Owl lots of a run row, for the preview and result: its own wishlist's for a wanted row (`lists`), else its kind's; None without a number."""
+    from ..core.sync import brickowl_run
+
+    def of(row):
+        if row.get('remote_no') is None or not lots:
+            return None
+        try:
+            return brickowl_run.row_lots(lots, dict(row, remote_no=row['remote_no'])) or None
+        except KeyError:
+            return None
+    return of
 
 
 def _loose_names(run, plans):
@@ -412,6 +434,7 @@ def step_preview(source, run_id):
         matching = sync_run.marked_rows(db, run, plans)      # #531: Run has something to record even with nothing ticked
         send_state = ((plans['send'] or {}).get('state') or {})
         bo_lots = send_state.get('lots') or {}
+        lots_of = _lots_of(bo_lots)
     lost_in = sync_run.lost_in(run, plans)
     lost_out = sync_run.lost_out(run)
     lines = ((plans['pull'] or {}).get('lists') or {}).get('preview', ())
@@ -434,7 +457,7 @@ def step_preview(source, run_id):
         send_requests = reads + sends
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
-                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lines=changed_lines,
+                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=len(run['candidates']),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else run['candidates']),
@@ -601,6 +624,7 @@ def step_result(source, run_id):
         skipped = [r for r in rows.values() if r['state'] == 'unmatched']
         send_state = (plans['send'] or {}).get('state') or {}
         bo_lots = send_state.get('lots') or {}
+        lots_of = _lots_of(bo_lots)
         undone = False
         events = run['applied']['events']
         if events:      # a run has up to two pulls; with one still there it is not undone (Undo skips the one that is)
@@ -628,7 +652,7 @@ def step_result(source, run_id):
             + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
-                 calls_made=calls_made, skipped=skipped, bo_lots=bo_lots, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
+                 calls_made=calls_made, skipped=skipped, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], **_steps(6))
 
 

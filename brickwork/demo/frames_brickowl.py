@@ -172,6 +172,7 @@ def _store_run(db, sync_run, run_id, account):
     """Stage one run from `account` and keep it, and the plans it read, under `run_id` with a fresh `created_at`."""
     global _ACCOUNT
     from ..core import sync
+    from . import dataset
     _ACCOUNT = account
     run = sync_run.start(db, source='brickowl')
     stamp = _fresh_stamp()
@@ -261,6 +262,7 @@ def stage(store):
     result frame reports."""
     global _ACCOUNT
     from ..core import sync
+    from . import dataset
     from ..core.admin import database
     from ..core.sync import run as sync_run
     patched = clock.freeze_clock()
@@ -270,7 +272,8 @@ def stage(store):
     _STATE['wanted'] = copy.deepcopy(PREVIEW_WANTED)
     try:
         with seams(), database(store) as db:
-            sync.link(db, 'brickowl', {'wishlist_id': WISHLISTS[0][0], 'wish_list': 'default'})
+            db.execute("INSERT OR IGNORE INTO wishlist(id, name, sort, created_at) VALUES('christmas', 'Christmas', 9, ?)", (dataset.STAMP,))
+            sync.link(db, 'brickowl', {'wishlists': [dict(wish_list='default', wishlist_id=WISHLISTS[0][0]), dict(wish_list='christmas', wishlist_id=WISHLISTS[1][0])]})
             _wish_8043(db)
             for run_id, account in ((RUN_ID, 'pick'), (RUN_PREVIEW, 'preview'), (RUN_RESULT, 'preview')):
                 _clear_source_records(db)

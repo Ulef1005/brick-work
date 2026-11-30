@@ -418,9 +418,15 @@ def _lots_of(lots):
     return of
 
 
-def _money(amount, currency):
-    """A price as frames 72 and 73 show it: €40 (the EUR symbol, no decimals when whole), or 'USD 40' (the code before the number)."""
+class _ExactAmount(str):
+    """A send price already rounded by `send_price_text`, so `_money` keeps its decimals."""
+
+
+def _money(amount, currency, *, exact=False):
+    """A price as frames 72 and 73 show it: €40 (the EUR symbol, no decimals when whole), or 'USD 40' (the code before the number).
+    With `exact=True` (or an `_ExactAmount`), keep its already-rounded decimals instead of rounding to two places."""
     from decimal import Decimal, InvalidOperation
+    exact = exact or isinstance(amount, _ExactAmount)
     try:
         value = Decimal(str(amount))
     except (InvalidOperation, TypeError, ValueError):
@@ -428,7 +434,13 @@ def _money(amount, currency):
     if not value.is_finite():
         return str(amount)
     whole = value.to_integral_value()
-    number = str(whole) if value == whole else format(value.quantize(Decimal('0.01')), 'f')
+    exponent = value.as_tuple().exponent
+    if value == whole:
+        number = str(whole)
+    elif exact and isinstance(exponent, int) and exponent < -2:
+        number = format(value, 'f')
+    else:
+        number = format(value.quantize(Decimal('0.01')), 'f')
     code = str(currency or '').upper()
     return ('€' if code == 'EUR' else (code + ' ' if code else '')) + number
 
@@ -496,7 +508,8 @@ def step_preview(source, run_id):
             note = sent.get('terms_note')
             if note:
                 r['terms_note'] = note
-            r['send_price'] = sent.get('send_price')      # None on a row that sends no price, so the preview keeps its usual meta line
+            send_price = sent.get('send_price')      # None on a row that sends no price, so the preview keeps its usual meta line
+            r['send_price'] = _ExactAmount(send_price) if send_price is not None else None
             if r['send_price'] is not None:
                 r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
         budget = sync_run.budget(db, source)
@@ -719,7 +732,8 @@ def step_result(source, run_id):
     terms_sent = send_state.get('terms_sent') or {}      # only a price that really went out is claimed on the result card
     for r in sent_rows:      # #522 slice 5: the price sent with a wish travels with the row to the result card's lede
         sent = send_rows.get(r['key'], {})
-        r['send_price'] = sent.get('send_price') if r['key'] in terms_sent else None
+        send_price = sent.get('send_price') if r['key'] in terms_sent else None
+        r['send_price'] = _ExactAmount(send_price) if send_price is not None else None
         if r['send_price'] is not None:
             r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
     chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run

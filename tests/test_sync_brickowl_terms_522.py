@@ -649,3 +649,54 @@ def test_choose_post_with_the_stored_unknown_currency_saves(client, remote, pair
 def test_link_still_refuses_a_new_unknown_currency(db):
     with pytest.raises(errors.ValidationFailed, match='currency the app knows'):
         sync.link(db, 'brickowl', dict(wishlist_id='8101', currency='ZZZ'))
+
+
+def test_money_exact_keeps_third_decimal_without_changing_default():
+    from brickwork.web.sync_site import _money
+    assert _money('12.1234', 'EUR') == '€12.12'
+    assert _money('12.123', 'EUR', exact=True) == '€12.123'
+    assert _money('12.123', 'USD', exact=True) == 'USD 12.123'
+    assert _money('12.50', 'EUR', exact=True) == '€12.50'
+    assert _money('40.00', 'EUR', exact=True) == '€40'
+
+
+def test_preview_shows_three_decimal_send_price(client, remote, pair, db):
+    from brickwork.core.sync import run as sync_run
+    csrf = token(client)
+    saved = client.post(BASE + '/choose', data={'csrf_token': csrf, 'owned_dir': 'both', 'wishlist_dir': 'both', 'currency': 'EUR', 'start': '0',
+                                                      'wishlist_id': ['8101'], 'wish_list:8101': 'default'}, follow_redirects=True)
+    assert 'Saved.' in saved.get_data(as_text=True)
+    item = Coll(db).item('sets', '1000-3')
+    Coll(db).add_wish(item)
+    db.execute("UPDATE main.wish SET max_price='12.1234', max_price_currency='EUR' WHERE item_id=? AND archived_at IS NULL", (item,))
+    db.commit()
+    remote.lots = {'owned': [], 'wanted': []}
+    lots_reply(remote, times=6)
+    run = sync_run.start(db, source='brickowl')
+    response = client.get(BASE + f"/run/{run['id']}/preview")
+    assert response.status_code == 200
+    assert '€12.123' in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize(('stored_price', 'expected_note'), [
+    ('0', 'Price 0 is not sent'),
+    ('0.0001', 'Price 0 is not sent'),
+    ('-1', 'Price not readable: not sent'),
+    ('NaN', 'Price not readable: not sent'),
+    ('Infinity', 'Price not readable: not sent'),
+])
+def test_zero_tiny_negative_and_non_finite_price_notes(db, remote, stored_price, expected_note):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='usedc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    db.execute("UPDATE main.wish SET max_price=? WHERE item_id=? AND archived_at IS NULL",
+               (stored_price, Coll(db).item('sets', '1000-3')))
+    db.commit()
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    assert expected_note in row['terms_note']
+    assert not row.get('send_price')
+

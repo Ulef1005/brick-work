@@ -18,7 +18,7 @@ import os
 import re
 import tempfile
 from datetime import datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
 
@@ -1306,6 +1306,12 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
                             except ValueError:
                                 unreadable = True
                             if send_price is None:
+                                if not unreadable:
+                                    try:
+                                        raw = Decimal(str(price))
+                                        unreadable = not (raw.is_finite() and raw >= 0)
+                                    except (InvalidOperation, TypeError, ValueError):
+                                        unreadable = True
                                 notes.append('Price not readable: not sent' if unreadable else 'Price 0 is not sent')
                     if condition == 'new':
                         row['send_condition'] = 'newi'      # the lowest new code Brick Owl accepts

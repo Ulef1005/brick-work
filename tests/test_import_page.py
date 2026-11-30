@@ -159,6 +159,14 @@ def test_the_import_page_opens_with_the_five_formats(client):
     assert list(import_page.FORMATS) == ['bricklink_xml', 'bricklink_orders', 'rebrickable_csv', 'brickset_csv', 'bricktracker']
 
 
+def test_the_import_page_links_to_the_export_picker(client):
+    page = client.get('/workbench/sync/import')
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert 'Make a file' in text
+    assert 'class="sr-link" href="/workbench/sync/export"' in text
+
+
 def test_a_bricklink_wanted_list_walks_choose_preview_run_result_and_undo(client, pair):
     csrf = token(client)
     ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))

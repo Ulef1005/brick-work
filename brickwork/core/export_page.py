@@ -10,6 +10,8 @@ from datetime import date
 
 from . import items, wishlists
 
+EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv'}
+
 # Only Wishlist for now. Ordered so the first kind and the first format are the defaults.
 KINDS = OrderedDict([
     ('wishlist', dict(
@@ -18,10 +20,12 @@ KINDS = OrderedDict([
         formats=('bricklink_xml', 'csv'),
         format_labels={'bricklink_xml': 'BrickLink XML', 'csv': 'CSV'},
         format_note='BrickLink XML is the file BrickLink’s wanted-list upload page reads. CSV opens in a spreadsheet.',
+        choice_param='list',
+        default_stem='wanted',
+        extensions=EXTENSIONS,
+        link_formats=[],
     )),
 ])
-
-EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv'}
 PREVIEW = 20
 MAX_NAME = 80
 
@@ -53,23 +57,25 @@ def choices(db, kind):
 
 
 def default_name(kind, fmt, choice, today):
-    """`wanted-YYYY-MM-DD.xml` or `.csv`; `today` may be a date, a datetime or an ISO string."""
+    """`<stem>-YYYY-MM-DD.<ext>` for the kind; `today` may be a date, a datetime or an ISO string."""
     _format(kind, fmt)
+    info = _kind(kind)
     when = today.isoformat() if hasattr(today, 'isoformat') else str(today)
-    return 'wanted-' + str(when)[:10] + '.' + EXTENSIONS[fmt]
+    return info['default_stem'] + '-' + str(when)[:10] + '.' + info['extensions'][fmt]
 
 
-def safe_name(name, fmt):
+def safe_name(name, fmt, kind='wishlist'):
     """A printable file name: only `[A-Za-z0-9._-]`, no leading dots, at most 80 characters, one extension."""
-    if fmt not in EXTENSIONS:
+    info = _kind(kind)
+    if fmt not in info['extensions']:
         raise ValueError('Choose a file format')
-    ext = EXTENSIONS[fmt]
+    ext = info['extensions'][fmt]
     text = re.sub(r'[^A-Za-z0-9._-]+', '-', str(name if name is not None else '').strip())
     text = text.lstrip('.-')                                  # never a hidden file, never a path
     base = text.rsplit('.', 1)[0] if '.' in text else text     # drop whatever extension was typed
     base = base.strip('.-')[:MAX_NAME - len(ext) - 1].rstrip('.-')
     if not base:
-        base = default_name('wishlist', fmt, None, date.today()).rsplit('.', 1)[0]
+        base = default_name(kind, fmt, None, date.today()).rsplit('.', 1)[0]
     return base + '.' + ext
 
 
@@ -121,3 +127,11 @@ def build(db, kind, choice, fmt):
     return dict(content=result['content'].encode('utf-8'), mimetype=result['mimetype'],
                 rows=_preview_rows(db, identifier, fmt, result['summary']['omitted']),
                 count=result['summary']['exported'], omitted=omitted)
+
+
+def summary(db, kind, choice, fmt):
+    """What `build` returns today: the file, its preview, its count and the wishes it left out.
+
+    The screens ask for this; only the file route asks for `build` itself.
+    """
+    return build(db, kind, choice, fmt)

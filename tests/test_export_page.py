@@ -45,6 +45,36 @@ def test_names_are_defaults_and_safe():
         export_page.safe_name('ok', 'pdf')
 
 
+def test_picker_lists_every_kind(client):
+    page = client.get('/workbench/sync/export')
+    assert page.status_code == 200
+    assert page.headers['Cache-Control'] == 'no-store'
+    text = page.get_data(as_text=True)
+    assert 'data-screen="pick"' in text and 'data-export-step="1"' in text
+    assert 'name="kind"' in text and 'action="/workbench/sync/export/go"' in text
+    assert '>Next</button>' in text and '‹ Back' in text
+    for key, info in export_page.KINDS.items():
+        assert info['label'] in text
+        assert f'value="{key}"' in text
+
+
+def test_go_sends_a_kind_to_its_first_step(client, coll):
+    page = client.get('/workbench/sync/export/go', query_string={'kind': 'wishlist'})
+    assert page.status_code == 302
+    assert page.location.endswith('/workbench/sync/export/wishlist')
+    assert page.headers['Cache-Control'] == 'no-store'
+
+
+def test_go_with_an_unknown_kind_shows_the_picker_again(client, coll):
+    page = client.get('/workbench/sync/export/go', query_string={'kind': 'nope'})
+    assert page.status_code == 400
+    assert page.headers['Cache-Control'] == 'no-store'
+    text = page.get_data(as_text=True)
+    assert 'data-screen="pick"' in text and 'role="alert"' in text
+    for key, info in export_page.KINDS.items():
+        assert info['label'] in text and f'value="{key}"' in text
+
+
 def test_choose_screen_lists_live_wishlists_counts_and_default_name(client, made):
     page = client.get('/workbench/sync/export/wishlist')
     assert page.status_code == 200

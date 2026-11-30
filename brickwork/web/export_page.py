@@ -25,7 +25,6 @@ def _db():
 
 STEPS = ('Choose what', 'Choose format', 'Preview', 'Run', 'Result')
 TEMPLATE = 'web/toni/web/bw_sync_export.html'
-KIND = 'wishlist'                                  # the only kind until the next one is built
 
 
 def _now():
@@ -38,40 +37,46 @@ def _no_store(response):
 
 
 def _render(screen, step, **context):
-    return _page(TEMPLATE, title='Export · Wishlist', label='Export · Wishlist',
+    label = 'Export' if screen == 'pick' else 'Export · ' + service.KINDS[context['kind']]['label']
+    return _page(TEMPLATE, title=label, label=label,
                  steps=STEPS, step=step, screen=screen, **context)
 
 
-def _bad(exc, fallback):
-    """A bad choice comes back as the choose screen, with the warning in its banner and status 400."""
+def _bad(exc, fallback, kind):
+    """A bad choice comes back as the kind's choose screen, with the warning in its banner and status 400."""
+    info = service.KINDS.get(kind)
+    if info is None:                                       # an unknown kind falls back to the first one
+        kind = next(iter(service.KINDS))
+        info = service.KINDS[kind]
     try:
         with _db() as db:
-            choices = service.choices(db, KIND)             # still offer the live lists to choose from
+            choices = service.choices(db, kind)             # still offer the live lists to choose from
     except ValueError:
         choices = []
-    formats = service.KINDS[KIND]['formats']
-    asked = request.args.get('list')
+    param = info['choice_param']
+    formats = info['formats']
+    asked = request.args.get(param)
     fmt = request.args.get('format') if request.args.get('format') in formats else formats[0]
-    return _render('choose', 1, kind=KIND, kinds=service.KINDS, choices=choices,
+    return _render('choose', 1, kind=kind, kinds=service.KINDS, choices=choices,
                    choice=asked if any(entry['id'] == asked for entry in choices) else '',   # never a silent swap
                    fmt=fmt, name=request.args.get('name') or '', built=None, finished=None,
                    error=public(exc, fallback)), 400
 
 
-def _state(db, kind):
-    """Read the query string, fill in the defaults and build the file once for this request."""
+def _state(db, kind, make=None):
+    """Read the query string, fill in the defaults and prepare the payload once for this request."""
     info = service.KINDS.get(kind)
     if info is None:
         raise ValueError('Choose what to export')
     choices = service.choices(db, kind)
     if not choices:
         raise ValueError('Add a wishlist before exporting')
-    choice = request.args.get('list') or choices[0]['id']
+    choice = request.args.get(info['choice_param']) or choices[0]['id']
     fmt = request.args.get('format') or next(iter(info['formats']))
     name = request.args.get('name') or service.default_name(kind, fmt, choice, datetime.now(timezone.utc).date())
-    built = service.build(db, kind, choice, fmt)
+    built = (make or service.summary)(db, kind, choice, fmt)
     return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, fmt=fmt, name=name,
-                safe=service.safe_name(name, fmt), built=built,
+                safe=service.safe_name(name, fmt, kind), built=built,
                 current=next((entry for entry in choices if entry['id'] == choice), None))
 
 
@@ -79,7 +84,21 @@ def _state(db, kind):
 @login_required
 @_unavailable
 def bw_export_page():
-    return _no_store(redirect(url_for('web.bw_export_choose', kind=KIND)))
+    return _no_store(_render('pick', 1, kinds=service.KINDS))
+
+
+@web_page.get('/workbench/sync/export/go')
+@login_required
+@_unavailable
+def bw_export_go():
+    """Send a chosen kind on to its first step; an unknown choice returns to the picker with a 400."""
+    kind = request.args.get('kind')
+    if kind in service.KINDS:
+        return _no_store(redirect(url_for('web.bw_export_choose', kind=kind)))
+    response = _render('pick', 1, kinds=service.KINDS,
+                       error=public(ValueError('Choose what to export'), 'Choose what to export'))
+    response.status_code = 400
+    return _no_store(response)
 
 
 @web_page.get('/workbench/sync/export/<kind>')
@@ -90,7 +109,7 @@ def bw_export_choose(kind):
         with _db() as db:
             state = _state(db, kind)
     except ValueError as exc:
-        return _bad(exc, 'This export could not be prepared')
+        return _bad(exc, 'This export could not be prepared', kind)
     return _render('choose', 1, **state)
 
 
@@ -102,7 +121,7 @@ def bw_export_preview(kind):
         with _db() as db:
             state = _state(db, kind)
     except ValueError as exc:
-        return _bad(exc, 'The preview could not be read')
+        return _bad(exc, 'The preview could not be read', kind)
     return _render('preview', 3, **state)
 
 
@@ -114,7 +133,7 @@ def bw_export_result(kind):
         with _db() as db:
             state = _state(db, kind)
     except ValueError as exc:
-        return _bad(exc, 'This export is not available')
+        return _bad(exc, 'This export is not available', kind)
     return _render('result', 5, finished=_now(), **state)
 
 
@@ -124,7 +143,7 @@ def bw_export_result(kind):
 def bw_export_file(kind):
     try:
         with _db() as db:
-            state = _state(db, kind)
+            state = _state(db, kind, make=service.build)
     except ValueError as exc:
         return _no_store(Response(public(exc, 'This export is not available'), status=400, mimetype='text/plain'))
     response = Response(state['built']['content'], mimetype=state['built']['mimetype'])

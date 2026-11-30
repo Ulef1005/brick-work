@@ -200,3 +200,25 @@ def test_the_export_command_works_on_a_read_only_instance_and_writes_nothing(app
         assert main(['export', 'set', '--format', fmt]) == 0
         assert capsys.readouterr().out.strip()
     assert state() == before
+
+
+def test_the_api_keeps_its_200_id_limit(app4, read_headers):
+    """#470: the web Export page may name more instances; the API still refuses 201 ids before reading them."""
+    api = app4.test_client()
+    ids = '&'.join(f'id=x{n}' for n in range(collection_export.MAX_IDS + 1))
+    got = api.get(f'/api/v2/export/collection.csv?kind=part&{ids}', headers=read_headers)
+    assert got.status_code == 422
+    assert f'up to {collection_export.MAX_IDS}' in got.get_data(as_text=True)
+
+
+def test_limit_none_takes_more_than_200_ids_and_keeps_the_other_checks(monkeypatch):
+    """#470: `limit=None` skips only the length check; duplicate, empty and unknown ids are still refused."""
+    rows = [dict(id=f'i{n}') for n in range(250)]
+    monkeypatch.setattr(collection_export.collection, 'instances', lambda db, kind: rows)
+    ids = [r['id'] for r in rows[:230]]
+    with pytest.raises(collection_export.errors.ValidationFailed):
+        collection_export._rows(None, 'part', ids)
+    assert [r['id'] for r in collection_export._rows(None, 'part', ids, limit=None)] == ids
+    for bad in (ids + [ids[0]], ids + [''], ids + ['nope'], tuple(ids[:2]) + ('i0',)):
+        with pytest.raises(collection_export.errors.ValidationFailed):
+            collection_export._rows(None, 'part', list(bad), limit=None)

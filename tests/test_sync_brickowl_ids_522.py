@@ -1,9 +1,13 @@
 """#522: the Brick Owl id of a set is asked once and kept as an `item_link` row of the set's item; an answer is kept as it arrives, and a start
 that runs out of the day's budget ends with a notice instead of failing. Invented data against the Brick Owl fake of test_sync_brickowl_run."""
+from contextlib import closing
+
 import pytest
 
 from brickwork.core import sync
 from brickwork.core.sync import run as sync_run
+from brickwork.core.connect import connect
+from tests.api2 import app4, call, coll, v2, validate, wire, world, write  # noqa: F401
 from tests.test_sync_brickowl_run import LINK, count, db, have, pair, remote, rows_by  # noqa: F401
 
 SETS = ('1000-2', '1000-4', '2070-1')
@@ -37,19 +41,22 @@ def test_a_second_start_asks_for_no_id_it_already_has(db, remote):
     assert sync.load_plan(db, first['id'], 'run')['send']
 
 
-def test_a_start_cut_off_by_the_budget_keeps_what_it_got_and_says_so(db, remote):
+def test_a_start_cut_off_by_the_budget_keeps_what_it_got_and_says_so(db, remote, pair):
     ready(db, remote)
     remote.fail['catalog/id_lookup'] = [None, {'error': {'status': 'Rate limit exceeded'}}]
     with pytest.raises(sync_run.LookupsPaused) as stop:
         sync_run.start(db, source='brickowl')
     assert str(stop.value) == 'Looked up 1 of 3 sets; the budget resets tomorrow, then Run continues.'
-    assert len(links(db)) == 1
+    asked = lookups(remote)
+    with closing(connect(pair)) as other:          # another connection: the answer was committed, not just held
+        kept = links(other)
+    assert len(kept) == 1 and asked[0] in next(iter(kept))
     remote.calls.clear()
     remote.fail.clear()
     db.execute('DELETE FROM main.source_budget')
     db.commit()
     run, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
-    assert len(lookups(remote)) == 2 and not {n for n in lookups(remote)} & {k for k in remote.boids if k in links(db).values()}
+    assert sorted(lookups(remote)) == sorted(set(SETS) - {asked[0]})
     assert len(links(db)) == 3 and {r['remote_no'] for r in plans['send']['rows'] if r['tickable']} == set(SETS)
 
 
@@ -119,3 +126,28 @@ def test_a_link_for_another_number_is_not_used(db, remote):
     remote.calls.clear()
     sync.plan_send(db, 'brickowl')
     assert sorted(lookups(remote)) == sorted(SETS)
+
+
+def test_a_start_cut_off_by_a_failure_keeps_the_first_answer(db, remote, pair):
+    ready(db, remote)
+    remote.fail['catalog/id_lookup'] = [None, OSError('cut off')]
+    with pytest.raises(sync_run.FAILURES):
+        sync_run.start(db, source='brickowl')
+    with closing(connect(pair)) as other:
+        assert len(links(other)) == 1
+
+
+def test_an_item_with_a_boid_link_still_serves_its_links_and_a_paused_plan_validates(v2, db, remote, pair):
+    ready(db, remote)
+    assert write(v2, '/sync/brickowl/link', 'put', LINK).status_code == 200
+    remote.fail['catalog/id_lookup'] = [None, {'error': {'status': 'Rate limit exceeded'}}]
+    plan = write(v2, '/sync/brickowl/send/plan')
+    assert plan.status_code == 201, plan.json
+    validate(plan, 'post_sync_by_source_send_plan', '201')
+    assert plan.json['data']['state']['lookups'] == dict(total=3, done=1)
+    assert [r['reason'] for r in plan.json['data']['rows'] if not r['tickable']] != []
+    item = db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl'").fetchone()[0]
+    reply = call(v2, f'/items/{item}/links')
+    validate(reply, 'get_items_by_id_links')
+    assert ('brickowl', 'matched') in [(l['provider'], l['status']) for l in reply.json['data']]
+    assert call(v2, f'/items/{item}').status_code == 200

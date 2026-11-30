@@ -251,6 +251,8 @@ a.drawer{color:inherit}
 /* Workbench tiles (#815): eleven cards in three-up rows; grid stretch and a flexing body give every card its row's height. */
 .site .grid:has(.wf-card){align-items:stretch}
 .wf-card .body{flex:1}
+/* Workbench tiles (#815): the Sync card is the full-width first card; the other ten sit in rows of three. */
+.workbench-grid>.wf-card:first-child{grid-column:1/-1}
 
 /* Workflows hub (#815): the featured Sync card's tile, body padding, title and pill. */
 .feature{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:stretch}

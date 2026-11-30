@@ -1,0 +1,97 @@
+{% extends 'web/toni/base.html' %}
+{% block flashes %}{% endblock %}{# this page shows its messages itself, in the place the frames show them #}
+{% block title %} · {{ title }}{% endblock %}{% block content_class %}standard bw-admin-page bw-sync-page bw-sync-import-page bw-sync-export-page{% endblock %}
+{% block page_assets %}
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin.css') }}">
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-sync.css') }}">
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-admin-b.css') }}">
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-sync-rb.css') }}">
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-sync-import.css') }}">
+<script src="{{ bw_static('web/toni/bw-sync-import.js') }}" defer></script>
+{% endblock %}
+{% macro flashes() %}{% if error %}<p class="bk-banner bk-warning" role="alert">{{ error }}</p>{% endif %}{% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="{{ 'alert' if tone == 'warning' else 'status' }}">{{ text }}</p>{% endfor %}{% endmacro %}
+{% macro tag(text, dash=false) %}<span class="sr-tag{{ ' sr-dash' if dash }}">{{ text }}</span>{% endmacro %}
+{% macro filesize(n) %}About {{ [1, (n / 1024)|round|int]|max }} KB{% endmacro %}
+{% macro head(sub) %}
+<header class="bw-page-head sr-head si-head"><a class="bw-back" href="{{ url_for('web.bw_sync_hub') }}">{{ toni_icon('chevron-left') }}Sync</a>
+<div class="sr-headrow"><div><span class="sr-kicker">Workbench · Sync</span><h1>{{ label }}</h1><p>{{ sub }}</p></div></div></header>
+{% endmacro %}
+{% macro stepbar() %}
+<div class="si-stepwrap">
+<ol class="sr-steps si-steps" aria-label="Steps" data-export-step="{{ step }}">{% for name in steps %}{% set n = loop.index %}<li class="{{ 'sr-done' if n < step else 'sr-now' if n == step else '' }}"{% if n == step %} aria-current="step"{% endif %}><span class="sr-stepname">{% if n < step %}<svg class="sr-tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>{% else %}<i class="si-stepno">{{ n }}</i>{% endif %}{{ name }}</span></li>{% endfor %}</ol>
+<p class="sr-stepline si-stepline">Step {{ step }} of {{ steps|length }} · <b>{{ steps[step - 1] }}</b>{% if step < steps|length %} · next: {{ steps[step] }}{% endif %}</p>
+</div>
+{% endmacro %}
+{% block main %}
+{% if screen == 'result' %}{% set sub = 'Finished ' ~ stamp(finished) %}{% else %}{% set sub = kinds[kind].lede %}{% endif %}
+<div class="si-page" data-screen="{{ screen }}">
+{{ head(sub) }}
+{{ stepbar() }}
+{{ flashes() }}
+{% if screen == 'choose' %}
+<form method="get" class="si-choose se-choose" action="{{ url_for('web.bw_export_preview', kind=kind) }}">
+{% if choices %}
+<div class="sr-grid si-grid">
+<section class="sr-card si-card" data-export-card="what">
+<h2>1 · What to export</h2>
+<p class="sr-lede">{{ kinds[kind].lede }}</p>
+{% for entry in choices %}
+{% set count = (entry.sets ~ ' sets') ~ (' · ' ~ entry.parts ~ ' parts' if entry.parts else '') %}
+<label class="si-carry sr-check se-row" data-export-list="{{ entry.id }}">
+<input type="radio" name="list" value="{{ entry.id }}" required{{ ' checked' if entry.id == choice }}>
+<span>{{ entry.name }}</span>
+<span class="mono si-count">{{ count }}</span>
+</label>
+{% endfor %}
+</section>
+<section class="sr-card si-card" data-export-card="format">
+<h2>2 · The format</h2>
+<div class="se-segments" role="radiogroup" aria-label="Format">{% for key in kinds[kind].formats %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
+<p class="sr-note">{{ kinds[kind].format_note }}</p>
+<label class="si-field" for="se-name">Name
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120">
+</label>
+{% if built %}<dl class="sr-kv si-kv">
+<dt>Items</dt><dd class="mono">{{ built.count }}</dd>
+<dt>Size</dt><dd>{{ filesize(built.content|length) }}</dd>
+</dl>{% endif %}
+</section>
+</div>
+{% else %}
+<section class="sr-card si-card" data-export-card="what"><h2>1 · What to export</h2><p class="sr-lede">Add a wishlist before making a file.</p></section>
+{% endif %}
+<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_hub') }}">‹ Back</a><button class="bk-btn bk-primary" type="submit"{% if not choices %} disabled{% endif %}>Preview what is included</button></div>
+</form>
+{% elif screen == 'preview' %}
+<section class="sr-card si-card" data-export-card="preview">
+<h2>3 · Preview</h2>
+<p class="sr-lede">{{ built.count }} items in all</p>
+{% if built.rows %}
+<table class="sr-table si-table">
+<thead><tr><th>Number</th><th>Name</th><th>Colour</th><th>Quantity</th></tr></thead>
+<tbody>{% for row in built.rows %}<tr><td class="mono">{{ row.number }}</td><td>{{ row.name }}</td><td>{{ row.colour }}</td><td>{{ row.quantity }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% if built.omitted %}
+<p class="sr-note" data-export-omitted>{{ built.omitted|length }} left out, the file cannot name them:</p>
+<ul class="sr-note">{% for entry in built.omitted[:20] %}<li><span class="mono">{{ entry.item_no }}</span> · {{ entry.reason }}</li>{% endfor %}{% if built.omitted|length > 20 %}<li>and {{ built.omitted|length - 20 }} more</li>{% endif %}</ul>
+{% endif %}
+</section>
+<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_export_choose', kind=kind, list=choice, format=fmt, name=name) }}">‹ Back</a>
+<a class="bk-btn bk-primary" href="{{ url_for('web.bw_export_result', kind=kind, list=choice, format=fmt, name=name) }}">Make the file</a></div>
+{% elif screen == 'result' %}
+{% set format_label = kinds[kind].format_labels[fmt] if fmt in kinds[kind].formats else fmt %}
+<section class="sr-card si-card" data-export-card="result">
+<h2>{{ safe }} {{ tag('READY') }}</h2>
+<p class="sr-lede">{{ built.count }} items from {{ current.name if current else 'this wishlist' }}, as {{ format_label }}. Nothing was changed in Brick Work.</p>
+<hr class="si-rule">
+<div class="se-downloads">
+<a class="bk-btn bk-primary" href="{{ url_for('web.bw_export_file', kind=kind, list=choice, format=fmt, name=name) }}">Download</a>
+{% if fmt == 'bricklink_xml' %}<button class="bk-btn bk-outline" type="button" data-export-copy>Copy the XML</button><textarea hidden readonly data-export-text>{{ built.content.decode('utf-8') }}</textarea>{% endif %}
+</div>
+<p class="sr-note">An export never changes anything here, so it has no Undo.</p>
+</section>
+<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_export_choose', kind=kind) }}">Export another</a><a class="bk-btn bk-outline" href="{{ url_for('web.bw_sync_hub') }}">Done</a></div>
+{% endif %}
+</div>
+{% endblock %}

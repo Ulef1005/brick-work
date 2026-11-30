@@ -101,6 +101,17 @@ A few things to know about the files:
 
 **Download CSV** and **Print** next to **Export** give the current list in Brick Work's own columns, for a spreadsheet or for paper.
 
+### On the Export page
+
+The Export page, at `/workbench/sync/export`, makes the same files in steps. To make one:
+
+1. Choose one list.
+2. Choose **BrickLink XML** or **CSV**. The CSV is a Rebrickable list of parts.
+3. Name the file, and check the first 20 rows in **Preview**. The preview also lists the wishes the file cannot name, and why. A CSV carries parts only, so the sets on the list are not in it.
+4. On the result, press **Download**, or **Copy the XML** to paste it into BrickLink's upload page.
+
+An export never changes anything in Brick Work, so it has no Undo. Every step's address carries your choices, so you can bookmark one.
+
 ## What next
 
 - [Undo a change](undo-a-change.md).

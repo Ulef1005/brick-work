@@ -320,9 +320,12 @@ def test_linked_lot_at_quantity_zero_is_gone_and_unresolvable_linked_lot_is_diff
         assert len(plan['lots']) == 1
         differs = plan['lots'][0]
         assert differs['state'] == 'differs' and differs['here'] == 100 and differs['remote'] == 50
-        fake.lots = [_lot(1001, quantity=50, type_='SET')]
+        fake.lots = [_lot(1001, quantity=50, type_='SET')]      # still at BrickLink, only not a part: never offered for removal
         plan = bricklink_stock.plan(db, fake)
-        assert len(plan['lots']) == 1 and plan['lots'][0]['state'] == 'gone'
+        assert len(plan['lots']) == 1 and plan['lots'][0]['state'] == 'unmatched'
+        fake.lots = [_lot(1001, quantity=None)]
+        plan = bricklink_stock.plan(db, fake)
+        assert len(plan['lots']) == 1 and plan['lots'][0]['state'] == 'unmatched'
 
 
 def test_plan_that_would_need_a_new_local_item_writes_nothing(pair, world):
@@ -379,5 +382,7 @@ def test_the_same_run_applied_again_writes_nothing_more(pair, world):
         events = db.execute('SELECT count(*) FROM main.event').fetchone()[0]
         again = bricklink_stock.apply(db, run, {'lot:4201': 'add'})
         assert again['event'] == first['event'] and again['already_applied']
+        assert again['stages'] == first['stages']      # the result page can still list the lots after a stop before the run was saved
+        assert bricklink_stock.apply(db, run, {'lot:4201': 'skip'})['event'] == first['event']
         assert db.execute('SELECT count(*) FROM main.event').fetchone()[0] == events
         assert db.execute('SELECT count(*) ' + SYNCED + ' AND s.archived_at IS NULL').fetchone()[0] == 1

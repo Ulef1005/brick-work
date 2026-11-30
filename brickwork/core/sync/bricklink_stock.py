@@ -76,7 +76,7 @@ def _resolve(db, entry, create=False):
                     raise _Dry
             except _Dry:
                 pass
-            if after != before:
+            if after != before and item_id is not None:
                 return None, color_id, None, True
     except (ValueError, TypeError, KeyError, errors.BrickWorkError) as exc:
         return None, None, str(exc) or 'No part with this number here', False
@@ -155,9 +155,13 @@ def plan(db, client):
         quantity = entry['quantity']
         found = _linked(db, inventory)
         if found is not None:
-            if entry['type'] != 'PART' or not _positive(quantity):
-                continue
+            if quantity == 0 and not isinstance(quantity, bool):
+                continue      # sold out at BrickLink: the gone loop below offers Keep or Remove
             read.add(inventory)
+            if entry['type'] != 'PART' or not _positive(quantity):
+                seen.add(found['id'])
+                lots.append(_unmatched(entry, 'Only parts are pulled into loose stock' if entry['type'] != 'PART' else 'No quantity at BrickLink'))
+                continue
             if found['id'] in seen:
                 continue
             seen.add(found['id'])
@@ -290,6 +294,11 @@ def apply(db, run, form, *, via=None, actor=None):
         if action in ('skip', 'keep'):
             continue
         chosen.append((row, action))
+    from .. import plans
+    plan_id = 'stock:' + str(run['id'])      # its own plan row: a run's loose-stock pull is applied at most once, even after an interruption
+    done = plans.applied(db, 'sync', plan_id)
+    if done:      # checked before "nothing chosen", so a rerun after a stop still hands back the first event and its stages
+        return dict(event=done['event_id'], stages=dict(done['counts'].get('stages') or {}), already_applied=True)
     if not chosen:
         return dict(event=None, stages={})
     if via is None:
@@ -297,12 +306,10 @@ def apply(db, run, form, *, via=None, actor=None):
     stamp = store_now()
     receipt = dict(run=run['id'], lots_made=[], synced=[], stock=[], edits=[], archived=[])
     stages = {}
-    from .. import plans
-    plan_id = 'stock:' + str(run['id'])      # its own plan row: a run's loose-stock pull is applied at most once, even after an interruption
     with transaction(db), origins.adding(SITE):
         done = plans.applied(db, 'sync', plan_id)
         if done:
-            return dict(event=done['event_id'], stages=dict(run.get('lot_stages') or {}), already_applied=True)
+            return dict(event=done['event_id'], stages=dict(done['counts'].get('stages') or {}), already_applied=True)
         handled = set()
         for row, action in chosen:
             if row['id'] in handled:
@@ -328,7 +335,7 @@ def apply(db, run, form, *, via=None, actor=None):
                                  edits=len(receipt['edits']), archived=len(receipt['archived']))
         audit(db, 'sync:' + SITE, FIELD, None, receipt, via=via, actor=actor)
         event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
-        plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=receipt['counts'], at=stamp), source=SITE, created_at=run.get('created_at'))
+        plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=dict(receipt['counts'], stages=stages), at=stamp), source=SITE, created_at=run.get('created_at'))
     return dict(event=event, stages=stages)
 
 

@@ -521,8 +521,9 @@ def rows(db, run, plans):
             row['state'] = 'conflict'
             if r['tickable']:
                 row['options'].append(dict(id='take', label=f"Take {r['remote']} from {site}", note=f"Brick Work becomes {r['remote']}"))
-            elif r.get('removable'):      # #798: fewer there than here: the newest free copy goes, unticked
-                row['options'].append(dict(id='take', label=f"Take {r['remote']} from {site}", note=removal.note(r)))
+            elif r.get('removable'):      # #798: fewer there than here: the newest free copy goes, unticked; none left there reads as a removal
+                label = f"Take {r['remote']} from {site}" if r['remote'] else f"Remove {len(r['remove_ids'])} here"
+                row['options'].append(dict(id='take', label=label, note=removal.note(r)))
             elif r.get('remove_reason'):
                 row['reason'] = r['remove_reason']
         elif r['state'] == 'only_here' and (r.get('baseline_remote') or 0) > 0 and (r.get('removable') or r.get('remove_reason')):
@@ -1287,7 +1288,7 @@ def figures_check(db, run):
         lacks = []
         for copy in db.execute('SELECT id FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY id', (item_id,)).fetchall():
             have = {r[0]: r[1] for r in db.execute(
-                'SELECT item_id, sum(quantity) FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL GROUP BY item_id', (copy['id'],))}
+                'SELECT item_id, sum(quantity - missing) FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL GROUP BY item_id', (copy['id'],))}
             lacks.append(sum(max(0, quantity - have.get(figure, 0)) for figure, quantity in listed.items()))
         if any(lacks):
             number, name = names.get(item_id, (None, None))

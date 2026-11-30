@@ -1596,12 +1596,12 @@ def test_the_minifigures_check_names_a_copy_that_holds_fewer_figures_than_the_se
     db.executescript("""CREATE TABLE catalogue.inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, retired_at TEXT);
         CREATE TABLE catalogue.inventory_figure(inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
         CREATE TABLE main.copy(id INTEGER PRIMARY KEY, item_id INTEGER, archived_at TEXT);
-        CREATE TABLE main.copy_figure(copy_id INTEGER, item_id INTEGER, quantity INTEGER, retired_at TEXT);
+        CREATE TABLE main.copy_figure(copy_id INTEGER, item_id INTEGER, quantity INTEGER, retired_at TEXT, missing INTEGER NOT NULL DEFAULT 0);
         INSERT INTO catalogue.inventory VALUES(1, 10, 1, NULL);
         INSERT INTO catalogue.inventory_figure VALUES(1, 90, 2);
         INSERT INTO main.copy VALUES(1, 10, NULL);
         INSERT INTO main.copy VALUES(2, 10, NULL);
-        INSERT INTO main.copy_figure VALUES(2, 90, 2, NULL);""")
+        INSERT INTO main.copy_figure(copy_id, item_id, quantity, retired_at) VALUES(2, 90, 2, NULL);""")
     monkeypatch.setattr(sync_run.sync, 'has_catalogue', lambda db: True)
     monkeypatch.setattr(sync_run.sync, '_names', lambda db, ids: {10: ('1000-1', 'Syn Castle Keep')})
     run = dict(directions=dict(owned='into', figures='check'), candidates=[dict(item_id=10, differs=True)], picked=None)
@@ -1610,6 +1610,9 @@ def test_the_minifigures_check_names_a_copy_that_holds_fewer_figures_than_the_se
     run['directions']['figures'] = 'off'
     assert sync_run.figures_check(db, run) == []
 
+    db.execute('UPDATE main.copy_figure SET missing=2 WHERE copy_id=2')      # review round 1, item 1: figures marked missing are not held
+    run['directions']['figures'] = 'check'
+    assert [(f['item_id'], f['missing'], f['copies']) for f in sync_run.figures_check(db, run)] == [(10, 2, 2)]
 
 def _take_world(client, remote, pair, number='1000-1', here=2, there=1, base_there=2, base_here=1, mark_newest=False):
     """Copies of one set here, the site's count there, and a baseline that makes the difference a change in both places (or a gone set)."""
@@ -1644,6 +1647,12 @@ def test_take_n_from_rebrickable_is_offered_unticked_and_names_the_newest_free_c
         removed = sync.removal.plan_row(db, db.execute('SELECT item_id FROM copy WHERE id=?', (ids[0],)).fetchone()[0], 1)
     assert removed['remove_ids'] == [ids[-1]]      # the newest copy goes
 
+
+def test_a_conflict_with_none_left_there_reads_remove_n_here(client, remote, pair):      # review round 1, item 10 (#798)
+    csrf, ids = _take_world(client, remote, pair, here=2, there=0, base_there=1, base_here=1)
+    row = _row(preview_of(client, start(client, csrf)), '1000-1')
+    assert row['data-state'] == 'conflict'
+    assert 'Remove 2 here' in row.get_text() and 'Take 0' not in row.get_text()
 
 def test_a_copy_with_something_on_it_is_skipped_and_the_next_newest_goes(client, remote, pair):      # frame 22 (#798)
     _csrf, ids = _take_world(client, remote, pair, mark_newest=True)

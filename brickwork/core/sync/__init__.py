@@ -1134,10 +1134,25 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
     if source in ('brickset', 'brickowl'):
         known = dict(remote.get('ids', {}))
         missing = [r['remote_no'] for r in out if r['remote_no'] and r['remote_no'] not in known and (source == 'brickset' or r['tickable'])]
-        if missing:
+        waiting = set()
+        if missing and source == 'brickowl':
+            # #522: an id asked once is kept on the set's item; only a set with no known id is asked, and an answer is stored as it arrives
+            wanted = {r['remote_no']: r['item_id'] for r in out if r['remote_no'] in missing}
+            known.update(brickowl_run.cached_ids(db, wanted))
+            todo = {n: i for n, i in wanted.items() if n not in known}
+            if todo:
+                found, rest = client.lookup_ids(todo)
+                known.update(found)
+                waiting = set(rest)
+            if waiting:
+                extra['lookups'] = dict(total=len(wanted), done=len(wanted) - len(waiting))
+        elif missing:
             known.update(client.set_ids(missing))
         for row in out:
             if row['remote_no'] and row['remote_no'] not in known and row['state'] != 'unmatched' and (source == 'brickset' or row['tickable']):
+                if row['remote_no'] in waiting:        # not asked yet, which is not "does not know": the next run asks
+                    row.update(action=None, tickable=False, reason='Brick Owl was not asked about this set yet: the budget resets tomorrow')
+                    continue
                 row.update(state='unmatched', action=None, tickable=False, reason=LABELS[source] + ' does not know this set number')
         extra['ids'] = {k: v for k, v in known.items()}
         if source == 'brickowl':

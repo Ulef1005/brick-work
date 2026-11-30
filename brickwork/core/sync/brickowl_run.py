@@ -1,9 +1,12 @@
 """Brick Owl sync adapter (#522): owned and wanted sets only."""
+import json
 import re
 
 from .. import errors
-from ..sources.base import SourceError
+from ..sources.base import RemoteBudgetExceeded, SourceError, WaitingForBudget
 from ..sources.brickowl import BrickOwl
+from ..transaction import transaction
+from ...store4.fetched import add_item_link
 
 _SET_NUMBER_PATTERN = re.compile(r'[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*')
 _INT_PATTERN = re.compile(r'[0-9]+')
@@ -161,6 +164,47 @@ def needs_lookup(lots, target, number, ids):
     return 1 if any(step[0] == 'create' for step in lot_changes(lots, target)) else 0
 
 
+LINK_KIND = 'S'      # the `provider_kind` of a set's Brick Owl id in `item_link`
+
+
+def cached_ids(db, items):
+    """`{set number: boid}` for the numbers in `items` (`{set number: item id}`) that an earlier id lookup answered (#522). The answer is an
+    `item_link` row of the set's item, with the number it was asked for in its evidence, so an item that has since moved to another number asks
+    again. A lookup cache, not collection data: no event, so no Undo takes it back."""
+    found = {}
+    wanted = {}
+    for number, item_id in items.items():
+        wanted.setdefault(item_id, set()).add(number)
+    if not wanted:
+        return found
+    for row in db.execute(f"""SELECT item_id, provider_key, evidence_json FROM main.item_link WHERE provider='brickowl' AND provider_kind=?
+                              AND status='matched' AND item_id IN (SELECT value FROM json_each(?)) ORDER BY id""", (LINK_KIND, json.dumps(sorted(wanted)))):
+        try:
+            number = (json.loads(row['evidence_json']) or {}).get('set_number')
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if number in wanted[row['item_id']]:
+            found[number] = row['provider_key']
+    return found
+
+
+def _store_id(db, item_id, number, boid):
+    """Keep one answer at once, in a transaction of its own: a start cut off later keeps what it had."""
+    with transaction(db):
+        add_item_link(db, item_id, provider='brickowl', provider_kind=LINK_KIND, provider_key=boid, status='matched', method='id_lookup',
+                      origin='api', evidence={'set_number': number})
+
+
+def _only_boid(reply):
+    """The one boid of an id lookup reply, else None: no boid, or two catalogue ids for one number, is not guessed."""
+    boids = reply.get('boids') if isinstance(reply, dict) else None
+    if isinstance(boids, list) and len(boids) == 1:
+        first = boids[0]
+        if isinstance(first, (str, int)) and not isinstance(first, bool) and str(first).strip():
+            return str(first).strip()
+    return None
+
+
 class BrickOwlUser(BrickOwl):
     """Brick Owl sync adapter for collection and wishlist sets."""
 
@@ -210,13 +254,26 @@ class BrickOwlUser(BrickOwl):
         """Look up Brick Owl boids for set numbers."""
         found = {}
         for number in sorted(set(numbers)):
-            reply = self.id_lookup(number, 'Set', id_type='set_number')
-            boids = reply.get('boids') if isinstance(reply, dict) else None
-            if isinstance(boids, list) and len(boids) == 1:           # two catalogue ids for one number: not guessed
-                first = boids[0]
-                if isinstance(first, (str, int)) and not isinstance(first, bool) and str(first).strip():
-                    found[number] = str(first).strip()
+            boid = _only_boid(self.id_lookup(number, 'Set', id_type='set_number'))
+            if boid is not None:
+                found[number] = boid
         return found
+
+    def lookup_ids(self, items):
+        """Look up the boids of `items` (`{set number: item id}`), each number once, and keep every answer at once (#522). Returns `(found,
+        rest)`: `rest` is the numbers not asked because the budget ran out, the number it ran out on first."""
+        found = {}
+        numbers = sorted(items)
+        for position, number in enumerate(numbers):
+            try:
+                reply = self.id_lookup(number, 'Set', id_type='set_number')
+            except (WaitingForBudget, RemoteBudgetExceeded):
+                return found, numbers[position:]
+            boid = _only_boid(reply)
+            if boid is not None:
+                found[number] = boid
+                _store_id(self.db, items[number], number, boid)
+        return found, []
 
     def _state_lots(self, link, state):
         lots = state.get('lots')

@@ -132,8 +132,8 @@
 <span>One storage <span class="sr-note">not in the file yet</span></span>
 </label>
 <label class="si-carry sr-check se-row">
-<input type="checkbox" checked disabled>
-<span>Take the parts in loose stock off first</span>
+<input type="checkbox"{{ ' checked' if loose_stock }} disabled data-export-loose-stock>
+<span>Take the parts in loose stock off first</span> <a class="sr-note" href="{{ url_for('web.bw_planning', screen='complete-sets') }}">set under Repair settings</a>
 </label>
 </section>
 <section class="sr-card si-card" data-export-card="format">

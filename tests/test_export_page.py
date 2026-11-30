@@ -453,7 +453,7 @@ def test_missing_choose_renders_two_cards_and_scope_controls(client, coll):
     assert 'name="scope" value="one"' in inside and 'name="copy"' in inside
     assert re.search(r'<input[^>]*disabled[^>]*>\s*<span>One storage', inside)
     assert 'not in the file yet' in inside
-    assert re.search(r'<input type="checkbox" checked disabled>\s*<span>Take the parts in loose stock off first', inside)
+    assert re.search(r'<input type="checkbox" disabled data-export-loose-stock>\s*<span>Take the parts in loose stock off first', inside)   # follows the Repair setting, off by default
     assert '<dt>Lines</dt>' in inside and '<dt>Pieces</dt>' in inside
     assert re.search(r'value="missing-\d{4}-\d{2}-\d{2}\.csv"', inside)
 
@@ -941,3 +941,16 @@ def test_print_page_csv_with_price_off_has_no_paid_columns(client, coll):
     plain = client.get('/manage/insurance-report.csv')
     assert 'Price paid' in csv_rows(plain.get_data(as_text=True))[0]
     assert 'Totals count the' in client.get('/manage/insurance-report', query_string={'print': '1'}).get_data(as_text=True)
+
+
+def test_missing_loose_stock_tick_follows_the_repair_setting(client, coll):
+    from brickwork.core import price_settings
+    c1 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=2)
+    off = client.get('/workbench/sync/export/missing').get_data(as_text=True)
+    assert 'disabled data-export-loose-stock' in off and 'checked disabled data-export-loose-stock' not in off
+    assert 'set under Repair settings' in off and '/planning/complete-sets' in off
+    price_settings.save(coll.db, {'repair_use_loose_stock': True})
+    coll.db.commit()
+    on = client.get('/workbench/sync/export/missing').get_data(as_text=True)
+    assert 'checked disabled data-export-loose-stock' in on

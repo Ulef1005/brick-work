@@ -10,6 +10,7 @@ from flask import Response, redirect, request, url_for
 from flask_login import login_required
 
 from ..core import export_page as service
+from ..core import price_settings
 from .safe_errors import public
 from .sync_views import _page, _unavailable
 from .views import web_page
@@ -65,15 +66,22 @@ def _orders_copies(available, given):
     return out
 
 
+def _loose_stock(db):
+    """The Repair setting 'use loose stock': `planning.repair_totals` takes loose stock off only when it is on (#523)."""
+    return bool(price_settings.read(db)['repair_use_loose_stock'])
+
+
 def _bad(exc, fallback, kind):
     """A bad choice comes back as the kind's choose screen, with the warning in its banner and status 400."""
     info = service.KINDS.get(kind)
     if info is None:                                       # an unknown kind: back to the picker, never a silent swap
         return _no_store(_render('pick', 1, kinds=service.KINDS, error=public(exc, fallback))), 400
-    runner_choices = []
+    runner_choices, loose_stock = [], False
     try:
         with _db(kind) as db:
             choices = service.choices(db, kind)             # still offer the live lists to choose from
+            if kind == 'missing':
+                loose_stock = _loose_stock(db)
             if kind == 'orders':
                 runner_choices = service.choices(db, 'missing')
     except ValueError:
@@ -104,7 +112,7 @@ def _bad(exc, fallback, kind):
         name = posted_name if (posted_name and posted_name != posted_auto) else auto_name
     return _render('choose', 1, kind=kind, kinds=service.KINDS, choices=choices,
                    choice=matched if matched is not None else ('' if kind != 'orders' else 'runner' if pick == 'runner' else ''),
-                   scope=scope, every_set=_missing_counts(choices) if kind == 'missing' else None,
+                   scope=scope, every_set=_missing_counts(choices) if kind == 'missing' else None, loose_stock=loose_stock,
                    pick=pick, copies=copies, runner_choices=runner_choices,
                    fmt=fmt, name=name, auto_name=auto_name, price=_price(), built=None, finished=None,
                    error=public(exc, fallback)), 400
@@ -188,6 +196,7 @@ def _state(db, kind, make=None, screen=None):
     built = (make or service.summary)(db, kind, build_choice, fmt, price=price)
     return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, scope=scope,
                 every_set=_missing_counts(choices) if kind == 'missing' else None,
+                loose_stock=_loose_stock(db) if kind == 'missing' else False,
                 pick=pick, copies=copies, runner_choices=runner_choices,
                 fmt=fmt, name=name, auto_name=auto_name, price=price, safe=safe, built=built, current=current)
 

@@ -145,7 +145,7 @@ The Export page (`/workbench/sync/export`) opens on a list of what to make. Two 
 
 An **Insurance report** is a list of what you own and what it is worth. Print or save it as a PDF from the report page, or download it as a CSV. **Purchase price where known** is ticked; untick it to leave out what you paid. The PDF leaves it out too. The values are used averages from BrickLink, not what you paid. See [Insurance report](insurance-report.md).
 
-**Missing parts** makes a file of what is still missing across every set or for one set. Loose stock is taken off first, so the file only asks for what you still need to buy. BrickLink XML is a wanted list you upload on BrickLink, while CSV opens in a spreadsheet.
+**Missing parts** makes a file of what is still missing across every set or for one set. When **Use loose stock** is on in the Repair settings, loose stock is taken off first. The file then only asks for what you still need to buy, and the tick shows the setting. BrickLink XML is a wanted list you upload on BrickLink, while CSV opens in a spreadsheet.
 
 **Part Runner and order files** makes a file for one saved order or for the sets you pick. For an order, CSV lists its lines and BrickLink XML lists what is still short on it as a wanted list. For a Part Runner list, CSV is the picking list for the chosen sets. There is no PDF yet.
 

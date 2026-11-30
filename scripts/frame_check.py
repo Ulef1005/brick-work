@@ -28,7 +28,7 @@ if __name__ == '__main__':
     import venv_python
     venv_python.ensure()   # re-exec into the app's venv before anything imports the app (PIL, ...); only as a script, never on import
 import screen_gate as gate  # noqa: E402
-from brickwork.demo import frames, frames_brickowl  # noqa: E402
+from brickwork.demo import frames, frames_brickowl, frames_rebrickable  # noqa: E402
 
 FRAMES = ROOT / 'design' / 'screens-b'
 SCALE = 2
@@ -60,6 +60,12 @@ TARGETS = {'01-tools-and-admin': ('/manage/tools', 'frames'),
            '71-brickowl-pick': ('/workbench/sync/brickowl/run/' + frames_brickowl.RUN_ID + '/pick', 'frames-brickowl'),
            '72-brickowl-preview': ('/workbench/sync/brickowl/run/' + frames_brickowl.RUN_PREVIEW + '/preview', 'frames-brickowl'),
            '73-brickowl-result': ('/workbench/sync/brickowl/run/' + frames_brickowl.RUN_RESULT + '/result', 'frames-brickowl'),
+           '20-rebrickable-choose-what': (frames_rebrickable.TARGET_PATHS['20-rebrickable-choose-what'], 'frames-rebrickable'),   # #471, #531: the invented Rebrickable of brickwork/demo/frames_rebrickable.py
+           '21-rebrickable-pick-sets': (frames_rebrickable.TARGET_PATHS['21-rebrickable-pick-sets'], 'frames-rebrickable'),
+           '22-rebrickable-preview': (frames_rebrickable.TARGET_PATHS['22-rebrickable-preview'], 'frames-rebrickable'),
+           '23-rebrickable-run': (frames_rebrickable.TARGET_PATHS['23-rebrickable-run'], 'frames-rebrickable'),
+           '24-rebrickable-result': (frames_rebrickable.TARGET_PATHS['24-rebrickable-result'], 'frames-rebrickable'),
+           '47-rebrickable-preview-sources': (frames_rebrickable.TARGET_PATHS['47-rebrickable-preview-sources'], 'frames-rebrickable'),
            '07-part-runner': (frames.runner_path(), 'frames')}   # the four incomplete copies as one run of 52 parts, on the 7th (brickwork/demo/frames.py RUNNER)
 # JS run in the app's page before its capture (capture_screens.cjs `script`) when the frame draws a state the page keeps in the browser. Part Spotter's queue is
 # filled through the page's own code: `fetch` answers the recognition calls with the frame's candidates, and the photos go in through the file input.

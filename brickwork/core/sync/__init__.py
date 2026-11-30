@@ -28,7 +28,7 @@ from .. import undo as undoing
 from ..admin import audit
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
-from . import adapters, brickowl_run, lost_parts
+from . import adapters, bricklink_stock, brickowl_run, lost_parts
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}

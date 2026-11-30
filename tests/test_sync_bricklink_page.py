@@ -92,7 +92,7 @@ def test_site_page_at_rest_without_and_with_keys(client, remote, monkeypatch):
     page = soup(client.get(BASE))
     assert page.select_one('[data-rb-account] .sr-tag').get_text(strip=True) == 'Connected'
     kv = [t.get_text(' ', strip=True) for t in page.select('[data-rb-account] .sr-kv dt, [data-rb-account] .sr-kv dd')]
-    assert kv == ['Key', 'Set in the environment', "Today's budget", '7 of 4400 calls']
+    assert kv == ['Key', 'Set in the environment', "Today's budget", '7 of 4,400 calls']
     table = [[c.get_text(' ', strip=True) for c in tr.select('td')] for tr in page.select('[data-rb-what] tbody tr')]
     assert [row[0] for row in table] == ['Orders', 'Price guide', 'Wanted lists']
     assert [row[1] for row in table] == ['Into Brick Work', 'Into Brick Work', 'By file']
@@ -176,7 +176,7 @@ def test_choose_page_defaults_validation_save_and_start(client, remote, pair, mo
     assert saved.status_code == 302 and saved.location.endswith(BASE)
     with db_of(pair) as db:
         assert price_settings.read(db)['bricklink_region'] == new_region
-        assert bricklink_run.choices(db) == dict(orders='into', since_on=True, since='2026-10-01', status='all')
+        assert bricklink_run.choices(db) == dict(orders='into', since_on=True, since='2026-10-01', status='all', stock='off')
 
     started = client.post(BASE + '/choose', data={
         'csrf_token': csrf, 'orders_dir': 'into', 'since_on': '', 'since': '',
@@ -420,7 +420,7 @@ def test_choose_page_locked_region_and_unlock(client, remote, pair, monkeypatch)
     })
     assert saved.status_code == 302 and saved.location.endswith(BASE)
     with db_of(pair) as db:
-        assert bricklink_run.choices(db) == dict(orders='into', since_on=True, since='2026-10-01', status='all')
+        assert bricklink_run.choices(db) == dict(orders='into', since_on=True, since='2026-10-01', status='all', stock='off')
         assert price_settings.read(db)['bricklink_region'] == initial_region
 
     crafted = client.post(BASE + '/choose', data={
@@ -431,7 +431,7 @@ def test_choose_page_locked_region_and_unlock(client, remote, pair, monkeypatch)
     banners = ' '.join(b.get_text() for b in soup(client.get(crafted.location)).select('.bk-banner'))      # the earlier 'Saved.' is still queued
     assert 'The price region is locked on this install' in banners
     with db_of(pair) as db:
-        assert bricklink_run.choices(db) == dict(orders='into', since_on=True, since='2026-10-01', status='all')
+        assert bricklink_run.choices(db) == dict(orders='into', since_on=True, since='2026-10-01', status='all', stock='off')
         assert price_settings.read(db)['bricklink_region'] == initial_region
 
     monkeypatch.setenv('BW_PRICE_SETTINGS_LOCK', '0')

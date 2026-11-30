@@ -33,13 +33,28 @@ def _items(qty=3, price='0.12', remarks=''):
 
 
 class FakeBrickLink:
-    def __init__(self, headers=None, items_by_order=None, *, fail=None, status_info=None):
+    def __init__(self, headers=None, items_by_order=None, *, fail=None, status_info=None, lots=None):
         self.headers = list(headers or ())
         self.items_by_order = {str(k): v for k, v in (items_by_order or {}).items()}
         self.fail = {str(k): v for k, v in (fail or {}).items()}
         self.status_info = status_info if status_info is not None else dict(used_today=7, budget=4400, last_success='2026-11-24T10:00:00+00:00', key_state='set')
         self.list_calls = 0
         self.item_calls = []
+        self.lots = list(lots or ())
+        self.lot_calls = 0
+
+    def store_lots(self):
+        self.lot_calls += 1
+        return list(self.lots)
+
+    def create_lot(self, *args, **kwargs):
+        raise AssertionError('BrickLink store lots are read only')
+
+    def update_lot(self, *args, **kwargs):
+        raise AssertionError('BrickLink store lots are read only')
+
+    def delete_lot(self, *args, **kwargs):
+        raise AssertionError('BrickLink store lots are read only')
 
     def list_orders(self, filed=False):
         self.list_calls += 1
@@ -58,15 +73,20 @@ class FakeBrickLink:
         return dict(self.status_info)
 
 
+def _lot(inventory_id=1234567, no='3001', color=RED, quantity=340, condition='N', type_='PART', name='Brick 2 x 4'):
+    return dict(inventory_id=inventory_id, item=dict(no=no, type=type_, name=name), color_id=color, quantity=quantity,
+                new_or_used=condition, unit_price='0.03', remarks='', description='')
+
+
 def test_choices_defaults_round_trip_and_rejects(pair, monkeypatch):
     monkeypatch.setenv('BW_PRICE_SETTINGS_LOCK', '0')
     with db_of(pair) as db:
-        assert bricklink_run.choices(db) == dict(orders='into', since_on=False, since=None, status='received_paid')
+        assert bricklink_run.choices(db) == dict(orders='into', since_on=False, since=None, status='received_paid', stock='off')
         db.execute("INSERT OR REPLACE INTO main.setting(key, value) VALUES(?, ?)", (bricklink_run.CHOICES_KEY, '{"orders":"bogus","status":"x","since_on":"yes","since":"bad"}'))
         db.commit()
-        assert bricklink_run.choices(db) == dict(orders='into', since_on=False, since=None, status='received_paid')
+        assert bricklink_run.choices(db) == dict(orders='into', since_on=False, since=None, status='received_paid', stock='off')
         saved = bricklink_run.save_choices(db, dict(orders_dir='into', since_on='1', since='2026-10-01', status='all', region='europe'))
-        assert saved == dict(orders='into', since_on=True, since='2026-10-01', status='all')
+        assert saved == dict(orders='into', since_on=True, since='2026-10-01', status='all', stock='off')
         assert bricklink_run.choices(db) == saved
         assert price_settings.read(db)['bricklink_region'] == 'europe'
         row = db.execute("SELECT 1 FROM main.event WHERE entity_kind='sync' AND entity_id='bricklink' AND field='choices'").fetchone()
@@ -211,7 +231,7 @@ def test_save_choices_locked_region_behaviour(pair, monkeypatch):
         initial_region = price_settings.read(db)['bricklink_region']
         other_region = next(r for r in price_settings.REGIONS if r != initial_region)
         saved = bricklink_run.save_choices(db, dict(orders_dir='into', since_on='1', since='2026-10-01', status='all', region=initial_region))
-        assert saved == dict(orders='into', since_on=True, since='2026-10-01', status='all')
+        assert saved == dict(orders='into', since_on=True, since='2026-10-01', status='all', stock='off')
         with pytest.raises(errors.ValidationFailed, match='The price region is locked on this install'):
             bricklink_run.save_choices(db, dict(orders_dir='off', since_on='', since='', status='received_paid', region=other_region))
         assert bricklink_run.choices(db) == saved
@@ -406,3 +426,45 @@ def test_undone_xml_order_can_be_pulled_through_run(pair, world):
         assert applied['stages']['1001']['status'] == 'done'
         assert [r[0] for r in db.execute('SELECT bricklink_order_id FROM main.purchase_order')] == ['1001']
         assert [r[0] for r in db.execute('SELECT phase FROM main.order_document ORDER BY id')] == ['undone', 'draft']
+
+
+def test_stock_choice_saves_rejects_and_keeps_absent(pair):
+    with db_of(pair) as db:
+        saved = bricklink_run.save_choices(db, dict(orders_dir='into', stock_dir='into', since_on='', since='', status='received_paid', region='eu'))
+        assert saved['stock'] == 'into'
+        with pytest.raises(errors.ValidationFailed, match='Choose a direction for loose stock'):
+            bricklink_run.save_choices(db, dict(orders_dir='into', stock_dir='sideways', since_on='', since='', status='received_paid', region='eu'))
+        assert bricklink_run.choices(db)['stock'] == 'into'
+        kept = bricklink_run.save_choices(db, dict(orders_dir='into', since_on='', since='', status='received_paid', region='eu'))
+        assert kept['stock'] == 'into'
+
+
+def test_what_syncs_lists_loose_stock_when_into(pair):
+    with db_of(pair) as db:
+        bricklink_run.save_choices(db, dict(orders_dir='into', stock_dir='into', since_on='', since='', status='received_paid', region='eu'))
+        rows = bricklink_run.what_syncs(db)
+        assert rows[1] == dict(what='Loose stock on BrickLink', direction='Into Brick Work', linked='Loose stock, one lot per store lot')
+
+
+def test_start_with_stock_on_and_orders_off_pulls_lots(pair, world):
+    fake = FakeBrickLink(headers=[_header(1001)], lots=[_lot()])
+    with db_of(pair) as db:
+        bricklink_run.save_choices(db, dict(orders_dir='off', stock_dir='into', since_on='', since='', status='received_paid', region='eu'))
+        run = bricklink_run.start(db, client=fake)
+        assert fake.list_calls == 0 and fake.lot_calls == 1
+        assert run['headers'] == [] and run['candidates'] == []
+        assert run['picked_lots'] is None and run['lot_stages'] == {}
+        assert run['lots_same'] == 0
+        assert [r['id'] for r in run['lots']] == ['1234567']
+        assert run['lots'][0]['state'] == 'new'
+
+
+def test_save_pick_with_lots(pair, world):
+    fake = FakeBrickLink(lots=[_lot(1001), _lot(1002, quantity=20)])
+    with db_of(pair) as db:
+        bricklink_run.save_choices(db, dict(orders_dir='off', stock_dir='into', since_on='', since='', status='received_paid', region='eu'))
+        run = bricklink_run.start(db, client=fake)
+        picked = bricklink_run.save_pick(db, run['id'], set(), lot_ids=['1002'])
+        assert picked['picked_lots'] == ['1002']
+        with pytest.raises(errors.ValidationFailed, match='Pick lots from the list'):
+            bricklink_run.save_pick(db, run['id'], set(), lot_ids=['9999'])

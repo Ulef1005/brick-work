@@ -1,0 +1,6 @@
+/* BrickLink sync: the numbered badge and the wanted-list XML block. Tokens only. */
+.sr-num { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; flex: none; width: 26px; height: 26px; margin-right: 8px; border: 1px solid var(--tw-divider-strong); border-radius: 50%; font: 600 14px var(--tw-font); }
+.sr-xml { display: block; margin: 12px 0; padding: 14px; border: 1px solid var(--tw-divider); border-radius: 3px; background: var(--tw-surface); font: 400 13px/20px var(--tw-mono, monospace); white-space: pre; overflow: auto; max-height: 280px; }
+.sr-linkbtn { border: 0; background: none; padding: 0; cursor: pointer; }
+.sr-date { grid-column: 3; justify-self: end; width: auto; min-height: 0; border: 0; background: none; color: var(--tw-text-2); font: 400 14px var(--tw-mono, monospace); }
+.sr-select.sr-bare { border: 0; background-color: transparent; min-height: 0; width: auto; padding-left: 0; font-size: 16px; }

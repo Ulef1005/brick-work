@@ -48,7 +48,7 @@ PORTED |= {'web.bw_sync', 'web.bw_sync_hub', 'web.bw_sync_site', 'web.bw_sync_li
 PORTED |= {f'web.bw_sync_{site}_{step}' for site in ('rb', 'bs', 'bo') for step in ('connect', 'key', 'choose', 'choose_save', 'start', 'pick', 'pick_save', 'preview',
                                                                           'apply', 'result', 'undo', 'retry', 'progress', 'stop')}
 # #521: the BrickLink page's steps (its own module, the same step names; no retry, nothing is sent).
-PORTED |= {f'web.bw_sync_bl_{step}' for step in ('site', 'connect', 'key', 'choose', 'choose_save', 'start', 'pick', 'pick_save', 'preview', 'apply', 'result', 'undo')}
+PORTED |= {f'web.bw_sync_bl_{step}' for step in ('site', 'connect', 'key', 'choose', 'choose_save', 'start', 'pick', 'pick_save', 'preview', 'apply', 'result', 'undo', 'wanted', 'wanted_file')}
 # M.10 A: the copy page's Part list (the Switch sheet's body; its writes are `web.bw_collection_write`).
 PORTED |= {'web.bw_copy_part_list', 'web.bw_add_picture_known'}
 # M.12: onboarding step 1, the first-run page's catalogue button.

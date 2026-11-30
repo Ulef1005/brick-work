@@ -122,14 +122,22 @@ def _runs(db, limit=5):
             data = {}
         events = data.get('events') if isinstance(data, dict) else []
         events = events if isinstance(events, list) else []
-        n = len(events)
+        fields = [
+            (db.execute('SELECT field FROM main.event WHERE id=?', (e,)).fetchone() or (None,))[0]
+            for e in events
+        ]
+        receipts = sum(1 for field in fields if field == 'bricklink_stock_receipt')
+        orders = len(fields) - receipts
         event = events[0] if events else None
         undone = bool(events) and all(
             db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
             for e in events
         )
         undoable = bool(events) and not undone
-        rows.append(dict(id=r['id'], at=r['at'], what=f"{n} {'order' if n == 1 else 'orders'} pulled",
+        what = f"{orders} {'order' if orders == 1 else 'orders'} pulled"
+        if receipts:
+            what = what + ' · stock updated' if orders else 'Stock updated'
+        rows.append(dict(id=r['id'], at=r['at'], what=what,
                          event=event, undoable=undoable))
     return rows
 
@@ -197,7 +205,7 @@ def step_site():
         runs = _runs(db, limit=5)
     subtitle = 'Last run ' + stamp(runs[0]['at']) if runs else 'Not run yet'
     return _render(screen='site', title=LABEL, subtitle=subtitle, connected=connected, key=key,
-                   orders_on=choices['orders'] != 'off', budget=budget, what=what, runs=runs,
+                   orders_on=choices['orders'] != 'off' or choices['stock'] != 'off', budget=budget, what=what, runs=runs,
                    key_day=_key_checked_day(key, (budget or {}).get('last_success')))
 
 

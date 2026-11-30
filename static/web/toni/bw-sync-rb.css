@@ -212,3 +212,9 @@
 .sr-linkrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--tw-divider); flex-wrap: wrap; }
 .sr-linkrow > label:first-child { display: flex; align-items: center; gap: 10px; font: 400 17px var(--tw-font); }
 .sr-linkrow .bk-field { margin: 0; flex-direction: row; align-items: center; gap: 8px; }
+
+/* #798, frame 23: the run's bars (Rebrickable): the filled part, then the rest as a dashed outline. */
+.sr-prog { display: flex; height: 12px; }
+.sr-prog i { display: block; background: var(--tw-accent); }
+.sr-prog i.sr-rest { flex: 1; background: transparent; border: 1.5px dashed var(--tw-text-2); border-left: none; }
+.sr-card > .sr-meta { font-size: 13px; line-height: 20px; }

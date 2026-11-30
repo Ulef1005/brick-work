@@ -286,7 +286,7 @@ def stage_state(db):
         job=job_id,
         applying=stamp,
         queued=stamp,
-        job_progress=dict(now='Bulk bin, 2nd loose lot', started_at=(now - timedelta(seconds=60)).isoformat(), calls=[]),
+        job_progress=dict(now='Bulk bin, 2nd loose lot', started_at=(now - timedelta(seconds=4)).isoformat(), calls=[]),
         stages={'pull': {'status': 'started'}},
     ))
 
@@ -342,7 +342,7 @@ def stage(store):
 
 TARGET_PATHS = {
     '20-rebrickable-choose-what': '/workbench/sync/rebrickable/choose',
-    '21-rebrickable-pick-sets': '/workbench/sync/rebrickable/run/' + RUN_PICK + '/pick',
+    '21-rebrickable-pick-sets': '/workbench/sync/rebrickable/run/' + RUN_PICK + '/pick?by=theme',      # frame 21 draws the pick by theme
     '22-rebrickable-preview': '/workbench/sync/rebrickable/run/' + RUN_PREVIEW + '/preview',
     '23-rebrickable-run': '/workbench/sync/rebrickable/run/' + RUN_RUNNING + '/progress',
     '24-rebrickable-result': '/workbench/sync/rebrickable/run/' + RUN_RESULT + '/result',

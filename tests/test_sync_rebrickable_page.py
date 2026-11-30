@@ -266,7 +266,7 @@ def test_choose_step_shows_the_choices_in_the_frames_order_and_saves_them(client
     with db_of(pair) as db:
         link = sync.status(db, 'rebrickable')['link']
         assert (link['owned'], link['wishlist'], link['send_to'], link['part_lists'], link['lost_parts']) == ([1], 9, 1, [31], True)
-        assert sync_run.directions(db) == dict(owned='into', wishlist='to', parts='into', lost='both')
+        assert sync_run.directions(db) == dict(owned='into', wishlist='to', parts='into', lost='both', figures='check')
         assert admin.settings(db)['rebrickable_lost_parts_rule'] == 'everything'
         assert lost_parts_send.enabled(db) and lost_parts_send.send_rule(db) == 'per_set'
     again = soup(client.get('/workbench/sync/rebrickable/choose'))
@@ -353,16 +353,16 @@ def test_pick_step_lists_the_sets_a_run_could_touch_in_the_five_modes(client, re
     assert page.select_one('.sr-steps li[aria-current=step]').get_text(strip=True) == '3 Pick sets'
     assert [a.get_text(strip=True) for a in page.select('.sr-seg a')] == ['All linked', 'By list', 'By theme', 'By year', 'One by one']
     assert page.select_one('.sr-seg a[aria-current]').get_text(strip=True) == 'All linked' and not page.select('.sr-chip')
-    assert [(i['value'], i.has_attr('checked')) for i in page.select('input[name=item]')] == [(v, True) for v in ('1', '2', '3', '4', '5')]
-    assert page.select_one('[data-sr-count]').get_text(' ', strip=True) == '5 of 5 sets picked'
+    assert [(i['value'], i.has_attr('checked')) for i in page.select('input[name=item]')] == [(v, v != '6') for v in ('1', '2', '3', '4', '5', '6')]      # frame 21 (#798): every linked set is listed, the one that agrees unticked
+    assert page.select_one('[data-sr-count]').get_text(' ', strip=True) == '5 of 6 sets picked'
     first = page.select_one('.sr-pickrow')
     assert first.select_one('b').get_text() == 'Syn Castle Keep' and first.select_one('.sr-pickid span').get_text() == '1000-1 · Castle · 1990'
     by_list = soup(client.get(url + '?by=list'))
     assert [(c['data-sr-chip'], c.select_one('.mono').get_text()) for c in by_list.select('.sr-chip')] == [('List 1', '2'), ('List 2', '1'), ('List 9', '1')]
     assert 'Rebrickable: List 1' in by_list.select_one('.sr-pickrow').get_text()
     assert by_list.select_one('input[name=keep_list_names][type=checkbox]').has_attr('checked') and by_list.find('h2', string='Keep the list names')
-    assert [(c['data-sr-chip'], c.select_one('.mono').get_text()) for c in soup(client.get(url + '?by=theme')).select('.sr-chip')] == [('Castle', '4'), ('Gear', '1')]
-    assert [c['data-sr-chip'] for c in soup(client.get(url + '?by=year')).select('.sr-chip')] == ['2026', '1993', '1992', '1991', '1990']
+    assert [(c['data-sr-chip'], c.select_one('.mono').get_text()) for c in soup(client.get(url + '?by=theme')).select('.sr-chip')] == [('Castle', '4'), ('Gear', '1'), ('Rattles', '1')]
+    assert [c['data-sr-chip'] for c in soup(client.get(url + '?by=year')).select('.sr-chip')] == ['2026', '1993', '1992', '1991', '1990', '1987']
     one = soup(client.get(url + '?by=one'))
     assert not one.select('input[name=item][checked]') and not one.select('.sr-chip')
     assert client.get(url + '?by=sideways').status_code == 404
@@ -900,7 +900,7 @@ def test_saving_step_2_after_a_failed_read_of_the_lists_keeps_the_links(client, 
     with db_of(pair) as db:
         kept = sync.status(db, 'rebrickable')['link']
         assert (kept['owned'], kept['wishlist'], kept['send_to'], kept['part_lists']) == ([1, 2], 9, 1, [31])
-        assert sync_run.directions(db) == dict(owned='into', wishlist='off', parts='into', lost='off')
+        assert sync_run.directions(db) == dict(owned='into', wishlist='off', parts='into', lost='off', figures='check')
         assert sync_run._saved_names(db) == names and admin.settings(db)['rebrickable_lost_parts_rule'] == 'everything'
     data.update(set_lists_read='1', part_lists_read='1')                                 # a form that did read them and ticked none clears them
     client.post('/workbench/sync/rebrickable/choose', data=data)
@@ -1507,3 +1507,48 @@ def test_kept_rows_covers_only_what_the_run_covers():
     assert sync.kept_rows([], [], existing={'owned': {'1': [5, 1]}}, covered=('owned', 'wanted'), skipped=set()) == {}
     # resolved by this run: the entry ends
     assert sync.kept_rows(rows[:1], [], resolved=['owned:1'], existing={'owned': {'1': [5, 1]}}) == {}
+
+
+def test_pick_by_theme_renders_the_chips_pressed_and_the_count_without_script(client, remote, pair):      # frame 21 (#798)
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        Coll(db).add_copy('1000-4')
+    run_id = start(client, csrf)
+    page = soup(client.get(f'/workbench/sync/rebrickable/run/{run_id}/pick?by=theme'))
+    assert {c['data-sr-chip']: c['aria-pressed'] for c in page.select('.sr-chip')} == {'Castle': 'true', 'Gear': 'true', 'Rattles': 'false'}
+    assert page.select_one('[data-sr-count]').get_text(' ', strip=True) == '5 of 6 sets picked'
+    unticked = [i for i in page.select('input[name=item]') if not i.has_attr('checked')]
+    assert len(unticked) == 1      # the linked set that agrees is listed, not ticked
+
+
+def test_the_minifigures_direction_is_saved_and_defaults_to_check_only(client, remote, pair):      # frame 20 (#798)
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        assert sync_run.directions(db)['figures'] == 'check'
+    choose(client, csrf, start='0', owned=['1'], wishlist='9', send_to='1', owned_dir='into', wishlist_dir='off', parts_dir='off', lost_dir='off', figures_dir='off')
+    with db_of(pair) as db:
+        assert sync_run.directions(db)['figures'] == 'off'
+        assert not any(r['what'] == 'Minifigures' for r in sync_run.what_syncs(db))
+
+
+def test_the_minifigures_check_names_a_copy_that_holds_fewer_figures_than_the_set_lists(monkeypatch):      # frame 24 (#798)
+    import sqlite3
+    db = sqlite3.connect(':memory:')
+    db.row_factory = sqlite3.Row
+    db.execute("ATTACH ':memory:' AS catalogue")
+    db.executescript("""CREATE TABLE catalogue.inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, retired_at TEXT);
+        CREATE TABLE catalogue.inventory_figure(inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
+        CREATE TABLE main.copy(id INTEGER PRIMARY KEY, item_id INTEGER, archived_at TEXT);
+        CREATE TABLE main.copy_figure(copy_id INTEGER, item_id INTEGER, quantity INTEGER, retired_at TEXT);
+        INSERT INTO catalogue.inventory VALUES(1, 10, 1, NULL);
+        INSERT INTO catalogue.inventory_figure VALUES(1, 90, 2);
+        INSERT INTO main.copy VALUES(1, 10, NULL);
+        INSERT INTO main.copy VALUES(2, 10, NULL);
+        INSERT INTO main.copy_figure VALUES(2, 90, 2, NULL);""")
+    monkeypatch.setattr(sync_run.sync, 'has_catalogue', lambda db: True)
+    monkeypatch.setattr(sync_run.sync, '_names', lambda db, ids: {10: ('1000-1', 'Syn Castle Keep')})
+    run = dict(directions=dict(owned='into', figures='check'), candidates=[dict(item_id=10, differs=True)], picked=None)
+    found = sync_run.figures_check(db, run)
+    assert [(f['item_id'], f['missing'], f['copies'], f['held']) for f in found] == [(10, 2, 1, 2)]      # one of two copies lacks both figures
+    run['directions']['figures'] = 'off'
+    assert sync_run.figures_check(db, run) == []

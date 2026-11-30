@@ -231,7 +231,7 @@ def step_choose(source):
             return _render(source, screen='choose', title=LABEL[source], subtitle='Choose what to sync, and in which direction. You can change it later.', **context, **_steps(2))
         lists, sets_error, part_lists, parts_error = _lists(db)
         return _render(source, screen='choose', title=LABEL[source], subtitle='Choose what to sync, and in which direction. You can change it later.',
-                     link=status['link'], directions=sync_run.directions(db), segments=sync_run.segments(), send_locked=sync_run.lost_parts_send.SEND_LOCKED, segment_labels=sync_run.SEGMENT_LABELS,
+                     link=status['link'], directions=sync_run.directions(db), segments=dict(sync_run.segments(), figures=sync_run.FIGURES), send_locked=sync_run.lost_parts_send.SEND_LOCKED, segment_labels=sync_run.SEGMENT_LABELS,
                      lists=lists, part_lists=part_lists, set_error=sets_error, parts_error=parts_error, wish_lists=wishlists.listing(db), keep_names=sync.keep_list_names_on(db, SOURCE),
                      lost_rules=lost_parts.RULES, lost_rule=lost_parts.rule(db), send_rules=lost_parts_send.RULES, send_rule=lost_parts_send.send_rule(db),
                      **_steps(2))
@@ -285,7 +285,7 @@ def _rebrickable_values(form):
     one = lambda name: _event_id(form.get(name))   # noqa: E731  (the same ASCII-digit rule)
     names = {k.removeprefix('list_name:'): v[:80] for k, v in form.items() if k.startswith('list_name:')}
     owned = _ids(form.getlist('owned'))
-    values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), parts_dir=form.get('parts_dir'), lost_dir=form.get('lost_dir'),
+    values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), parts_dir=form.get('parts_dir'), lost_dir=form.get('lost_dir'), figures_dir=form.get('figures_dir'),
                   owned=owned, wishlist=one('wishlist'), send_to=one('send_to') or (owned[0] if len(owned) == 1 else None),
                   wish_list=form.get('wish_list') or 'default', part_lists=_ids(form.getlist('part_list')), lost_rule=form.get('lost_rule', ''),
                   send_rule=form.get('send_rule', ''), keep_list_names=form.get('keep_list_names') != '0', names=names,
@@ -350,12 +350,15 @@ def step_pick(source, run_id):
             for k in keys[mode](c):
                 chips[k] = chips.get(k, 0) + 1
     chips = sorted(chips.items(), key=lambda kv: (kv[0] if mode != 'year' else -int(kv[0]) if kv[0].isdigit() else 0, kv[0]))
+    # What is ticked, worked out here and not by script: a run not yet picked ticks the sets with a difference (frame 21), and a chip is pressed when every set it names is ticked
+    ticked = {c['item_id'] for c in candidates if (c['item_id'] in picked if picked is not None else mode != 'one' and c.get('differs', True))}
+    pressed = {k for k, _n in chips if all(c['item_id'] in ticked for c in candidates if k in keys[mode](c))} if mode in keys else set()
     lists = (plans['pull'] or {}).get('lists') or {}
     extra = _owl_pick(run, plans) if source == 'brickowl' else {}
     return _render(source, screen='pick', **extra, title=LABEL[source], subtitle=(
         'Pick the sets this run covers. A set you do not pick keeps its copies, counts and fields; only its list names follow their lists.' if mode == 'list' and lists.get('keep')
         else 'Pick the sets this run covers. Sets you do not pick stay as they are on both sides.'), run=run, mode=mode, modes=sync_run.MODE_LABELS_BY[source],
-        candidates=candidates, picked=picked, chips=chips, group=mode, keep_names=bool(lists.get('keep')), list_names=sorted((lists.get('names') or {}).values()),
+        candidates=candidates, picked=picked, ticked=ticked, pressed=pressed, chips=chips, group=mode, keep_names=bool(lists.get('keep')), list_names=sorted((lists.get('names') or {}).values()),
         loose=_loose_names(run, plans), lost_on=run['directions']['lost'] != 'off', **_steps(3))
 
 
@@ -497,8 +500,8 @@ def step_preview(source, run_id):
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
                  lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
-                 send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=len(run['candidates']),
-                 checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else run['candidates']),
+                 send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=sum(1 for c in run['candidates'] if c.get('differs', True)),
+                 checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else [c for c in run['candidates'] if c.get('differs', True)]),
                  **_steps(4))
 
 
@@ -669,6 +672,9 @@ def step_result(source, run_id):
         if events:      # a run has up to two pulls; with one still there it is not undone (Undo skips the one that is)
             undone = all(db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone() for e in events)
         pull = (run['stages'].get('pull') or {})
+        figures = sync_run.figures_check(db, run)
+        send_to = ((plans['send'] or {}).get('state') or {}).get('send_to')
+        send_to_name = (sync_run._saved_names(db).get('set:' + str(send_to)) or f'List {send_to}') if send_to and source == SOURCE else None
         lost_in = lost_result(db, pull['event']) if pull.get('event') else None
         list_changes = pull.get('lists_changed', 0)                   # distinct lists renamed or dropped, as the preview names them
     stages = run['stages']
@@ -689,10 +695,13 @@ def step_result(source, run_id):
     changed = pull.get('counts') or {}
     here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_added', 0)
             + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes + sum(((stages.get('fields') or {}).get('counts') or {}).get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')))
+    if source == SOURCE:      # frame 24 (#798): the run counts a change as the run's own total does, Lost Parts per set
+        here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_sets', 0)
+                + (parts.get('counts') or {}).get('rows', 0) + list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
                  calls_made=calls_made, skipped=skipped, archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
-                 rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], **_steps(6))
+                 rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], figures=figures, send_to_name=send_to_name, **_steps(6))
 
 
 @_route('post', '/undo', False)

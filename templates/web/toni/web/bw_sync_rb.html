@@ -28,7 +28,7 @@
 {# The pick step's mode switch, chips and search, and what each of its rows needs. They read the pick page's variables. #}
 {% macro rowkeys(c) %}{{ (c.lists if mode == 'list' else [c.theme] if mode == 'theme' and c.theme else [c.year|string] if mode == 'year' and c.year else [])|join('|') }}{% endmacro %}
 {% macro modebar() %}<nav class="sr-seg" aria-label="Which sets">{% for v, text in modes %}<a href="{{ url_for('web.bw_sync_' ~ pre ~ '_pick', run_id=run.id, by=v) }}" {% if v == mode %}aria-current="true"{% endif %}><span>{{ text }}</span></a>{% endfor %}</nav>
-{% if chips %}<div class="sr-chips" role="group" aria-label="Choose by {{ mode }}">{% for name, n in chips %}<button type="button" class="sr-chip" data-sr-chip="{{ name }}" aria-pressed="false">{{ name }} <span class="mono">{{ n }}</span></button>{% endfor %}</div>{% endif %}
+{% if chips %}<div class="sr-chips" role="group" aria-label="Choose by {{ mode }}">{% for name, n in chips %}<button type="button" class="sr-chip" data-sr-chip="{{ name }}" aria-pressed="{{ 'true' if name in pressed else 'false' }}">{{ name }} <span class="mono">{{ n }}</span></button>{% endfor %}</div>{% endif %}
 <label class="sy-search sr-search"><span class="bc-visually-hidden">Search</span>{{ toni_icon('search') }}<input type="search" data-sr-search placeholder="Number or name" aria-label="Search sets"></label>{% endmacro %}
 {% block main %}
 
@@ -202,6 +202,8 @@
 {% if send_locked %}<input type="hidden" name="send_rule" value="{{ send_rule }}">{% else %}<h3 class="sr-sub">To Rebrickable</h3>
 <p class="sr-lede">Parts newly missing here are added to Lost Parts there; parts found here are removed there. Removals are unticked until you tick them.</p>
 <label class="bk-field">Which count wins<select name="send_rule">{% for value, label, note in send_rules %}<option value="{{ value }}" {{ 'selected' if value == send_rule }}>{{ label }}</option>{% endfor %}</select></label>{% endif %}</section>
+<section class="sr-card" data-rb-figures><h2>Minifigures</h2>{{ segment('figures_dir', 'figures', directions.figures) }}
+<p class="sr-lede">Compares the minifigures your copies of the picked sets hold with the set’s part list. It only reports; nothing is changed on either side.</p></section>
 <section class="sr-card"><h2>When both sides differ</h2><p class="sr-lede sr-fixed">Ask me each time</p></section>
 </div></div>
 <div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_' ~ pre ~ '_connect') }}">‹ Back</a><span class="sr-foot-actions">{% if can_edit %}<button class="bk-btn bk-quiet" name="start" value="0">Save</button><button class="bk-btn bk-outline" data-busy-label="Checking {{ label }}">Next: pick sets</button>{% endif %}</span></div>
@@ -241,13 +243,13 @@
 {{ modebar() }}
 <div class="sr-rows">{% for c in candidates %}
 <label class="sr-pickrow" data-sr-row data-name="{{ c.number }} {{ c.name or '' }}" data-keys="{{ rowkeys(c) }}">
-<input type="checkbox" name="item" value="{{ c.item_id }}" {{ 'checked' if (picked is none and mode != 'one') or (picked is not none and c.item_id in picked) }} data-sr-item>{{ tile(c.number) }}
+<input type="checkbox" name="item" value="{{ c.item_id }}" {{ 'checked' if c.item_id in ticked }} data-sr-item>{{ tile(c.number) }}
 <span class="sr-pickid"><b>{{ c.name or 'Name not recorded' }}</b><span>{{ c.number }}{% if c.theme %} · {{ c.theme }}{% endif %}{% if c.year %} · {{ c.year }}{% endif %}</span>{% if mode == 'list' and c.lists %}<span class="mono">Rebrickable: {{ c.lists|join(', ') }}</span>{% endif %}</span></label>
 {% else %}<p class="bk-text">Nothing differs. Here and {{ label }} agree.</p>{% endfor %}</div></section>
 {% if mode == 'list' and run.pull %}<section class="sr-card"><h2>Keep the list names</h2><input type="hidden" name="keep_present" value="1"><input type="hidden" name="keep_list_names" value="0">
 <label class="sr-check"><input type="checkbox" name="keep_list_names" value="1" {{ 'checked' if keep_names }}><span>Keep each set’s Rebrickable list names as its source detail</span></label>
 <p class="sr-note">A set in two lists keeps both names. A list renamed or removed at Rebrickable updates or drops its name on the next run; the preview shows it first.</p></section>{% endif %}
-<p class="sr-info" data-sr-count role="status"><b data-sr-picked>{{ (picked if picked is not none else candidates)|length }}</b> of {{ candidates|length }} sets picked{% if loose %} · loose stock: {{ loose|join(', ') }}{% endif %}{% if lost_on %} · Lost Parts: on the picked sets{% endif %}{% if mode == 'list' and keep_names and list_names %} · list names kept: {{ list_names|join(', ') }}{% endif %}</p>
+<p class="sr-info" data-sr-count role="status"><b data-sr-picked>{{ ticked|length }}</b> of {{ candidates|length }} sets picked{% if loose %} · loose stock: {{ loose|join(', ') }}{% endif %}{% if lost_on %} · Lost Parts: on the picked sets{% endif %}{% if mode == 'list' and keep_names and list_names %} · list names kept: {{ list_names|join(', ') }}{% endif %}</p>
 <div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_' ~ pre ~ '_choose') }}">‹ Back</a>{% if can_edit %}<button class="bk-btn bk-outline" data-busy-label="Comparing">Next: preview</button>{% endif %}</div>
 </form>
 
@@ -345,7 +347,30 @@
 <div data-sr-live{% if not interrupted and info.state != 'failed' %} data-sr-poll{% endif %} aria-live="polite">
 {% if info.state == 'failed' and (not interrupted or run.write_failed) %}<p class="bk-banner bk-warning" role="alert">{{ unsaved }}</p>{% endif %}
 {% set applying = pulls and not pull_done and not interrupted and info.state != 'failed' %}
-{% if applying %}{# frame 94: the run, then the pull and the sends beside it #}
+{% macro prog(done, all) %}{% set pct = (100 * done / all) if all else 0 %}<div class="sr-prog" role="progressbar" aria-valuemin="0" aria-valuemax="{{ all }}" aria-valuenow="{{ done }}"><i style="width:{{ '%.2f'|format(pct) }}%"></i><i class="sr-rest"></i></div>{% endmacro %}
+{% if applying and source == 'rebrickable' %}{# frame 23 (#798): the run as one bar, then the pull and the sends, each with its own count #}
+{% set pull_done_n = pulls|sum(attribute='done') %}{% set pull_all_n = pulls|sum(attribute='total') %}
+{% set pull_now = (pulls|selectattr('status', 'equalto', 'started')|map(attribute='now')|select|first) %}
+{% set send_started = sends|selectattr('status', 'equalto', 'started')|list|length > 0 %}
+{% set send_now = (sends|selectattr('status', 'equalto', 'started')|map(attribute='now')|select|first) %}
+<section class="sr-card" data-rb-run><h2>{{ '{:,}'.format(info.done) }} of {{ '{:,}'.format(info.total) }} done</h2>
+{{ prog(info.done, info.total) }}
+<p class="sr-meta mono">{% if info.state == 'waiting_for_budget' %}waiting for the daily budget{% if info.retry_at %}, tries again {{ stamp(info.retry_at) }}{% endif %}{% else %}{% if info.seconds_left is not none %}about {% if info.seconds_left < 90 %}{{ [1, info.seconds_left|round(0, 'ceil')|int]|max }} s{% else %}{{ ((info.seconds_left / 60)|round(0, 'ceil'))|int }} min{% endif %} left · {% endif %}about 1 request a second{% endif %}{% if info.budget %} · budget today {{ '{:,}'.format(info.budget.used) }} / {{ '{:,}'.format(info.budget.budget) }}{% endif %}</p>
+<p class="sr-lede">You can leave this page. The run goes on and shows in Jobs.</p>
+<div class="sr-actions">{% if can_edit %}<form method="post" action="{{ url_for('web.bw_sync_' ~ pre ~ '_stop', run_id=run.id) }}">{{ csrf() }}<button class="bk-btn bk-outline"{% if info.stop_requested or info.state == 'running' %} disabled{% endif %}>{{ 'Stopping after this one' if info.stop_requested else 'Stop after this one' }}</button></form>{% endif %}</div></section>
+<div class="sr-two">
+<section class="sr-card" data-rb-pull><h2>Into Brick Work</h2>
+{% if pull_all_n %}<p class="sr-meta mono">{{ pull_done_n }} of {{ '{:,}'.format(pull_all_n) }} done</p>
+{{ prog(pull_done_n, pull_all_n) }}
+<p class="sr-lede">{% if pull_now %}Now: {{ pull_now }}{% elif info.state == 'queued' %}Waiting to start{% else %}Starts when the run reaches it.{% endif %}</p>
+{% else %}{% if info.state in ('running', 'queued') %}<p class="sr-lede sr-wait">{% if info.state == 'running' %}<span class="sr-spin" aria-hidden="true"></span>Applying the pull{% else %}Waiting to start{% endif %}</p>{% endif %}
+<p class="sr-lede">Sets, wishes, loose stock and part lists are applied together, so there is no count for this part. If it fails, nothing here changed.</p>{% endif %}</section>
+{% if sends %}<section class="sr-card" data-rb-send><h2>To {{ label }}</h2>
+<p class="sr-meta mono">{{ sent_done }} of {{ '{:,}'.format(sent_all) }} sent</p>
+{{ prog(sent_done, sent_all) }}
+<p class="sr-lede">{% if send_started %}{% if send_now %}Now: {{ send_now }}{% else %}Sending.{% endif %}{% else %}Starts when everything here is done.{% endif %}</p></section>{% endif %}
+</div>
+{% elif applying %}{# frame 94: the run, then the pull and the sends beside it #}
 <section class="sr-card" data-rb-run><h2>Running {{ '{:,}'.format(info.total) }} changes</h2>
 {% if info.state == 'waiting_for_budget' %}<p class="sr-meta mono">waiting for the daily budget{% if info.retry_at %}, tries again {{ stamp(info.retry_at) }}{% endif %}</p>
 {% elif sends %}<p class="sr-meta mono">{{ 'the sends' if source == 'brickowl' else 'about 1 request a second for the sends' }}{% if info.budget %} · budget today {{ '{:,}'.format(info.budget.used) }} / {{ '{:,}'.format(info.budget.budget) }}{% endif %}</p>{% endif %}
@@ -440,6 +465,9 @@
 {% for f in lost_stage.get('failed', ()) %}<div class="sr-prow"><div class="sr-rowid"><span><b>Lost Part {{ f.part_no }}</b><span class="mono">{{ f.set_no }} · {{ f.reason }}</span></span></div></div>{% endfor %}
 <p class="sr-info">A change on {{ label }} cannot be undone here. To reverse it, change it back on {{ label }} or send again.</p></section>
 </div>
+{% if figures %}<section class="sr-card" data-rb-figures><h2>Minifigures {{ tag((figures|length|string) ~ ' to check', true) }}</h2>
+<p class="sr-lede">These copies hold fewer minifigures than the set’s part list names. Nothing was changed.</p>
+{% for f in figures %}<div class="sr-prow sr-solo"><div class="sr-rowid">{{ tile(f.number) }}<span><b>{{ f.name or 'Name not recorded' }}</b><span>{{ f.number }} · {{ f.missing }} {{ 'minifigure' if f.missing == 1 else 'minifigures' }} missing{% if f.held > 1 %} on {{ f.copies }} of {{ f.held }} copies{% endif %}</span></span></div></div>{% endfor %}</section>{% endif %}
 <div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_hub') }}#sy-log-title">Open sync log</a><a class="bk-btn bk-outline" href="{{ url_for('web.bw_sync_site', source=source) }}">Done</a></div>
 {% endif %}
 {% endblock %}

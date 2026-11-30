@@ -59,7 +59,8 @@ def test_the_pull_shows_as_one_step_without_a_count_and_the_sends_wait_for_it(th
     with db_of(pair) as db:
         db.execute("UPDATE job SET state='running'")
         db.commit()
-    assert 'no count for this part' in text(soup(page_of(client, run_id)).select_one('[data-rb-pull]'))
+    running = soup(page_of(client, run_id)).select_one('[data-rb-pull]')      # frame 23 (#798): the pull has its own count and bar
+    assert '0 of 3 done' in text(running) and running.select_one('[role=progressbar]')['aria-valuenow'] == '0'
     assert 'Stop after this one' in text(page.select_one('[data-sr-live]'))
 
 
@@ -450,8 +451,8 @@ def test_while_the_pull_is_applied_the_run_the_pull_and_the_sends_are_three_card
         db.execute("UPDATE job SET state='running' WHERE id=?", (job_id,))
         db.commit()
     page = soup(page_of(client, run_id))
-    assert text(page.select_one('[data-rb-run] h2')).startswith('Running ') and page.select_one('[data-rb-run] button').has_attr('disabled')
-    assert text(page.select_one('[data-rb-pull] h2')) == 'Into Brick Work' and 'Applying the pull' in text(page.select_one('[data-rb-pull]'))
+    assert text(page.select_one('[data-rb-run] h2')).endswith(' done') and page.select_one('[data-rb-run] button').has_attr('disabled')      # frame 23: "4 of 7 done" and a bar
+    assert page.select_one('[data-rb-run] [role=progressbar]') and text(page.select_one('[data-rb-pull] h2')) == 'Into Brick Work'
     send = page.select_one('[data-rb-send]')
     assert text(send.h2) == 'To Rebrickable' and f'0 of {len(keys)} sent' in text(send) and send.select_one('[role=progressbar]')['aria-valuenow'] == '0'
 

@@ -33,7 +33,8 @@ SOURCES = ('rebrickable', 'brickset', 'brickowl')
 DIRECTIONS_KEY = 'rebrickable_sync_directions'
 DIRECTIONS_KEYS = {'rebrickable': DIRECTIONS_KEY, 'brickset': 'brickset_sync_directions', 'brickowl': 'brickowl_sync_directions'}
 SEGMENTS = {'owned': ('into', 'both', 'to', 'off'), 'wishlist': ('into', 'both', 'to', 'off'), 'parts': ('into', 'off'), 'lost': ('into', 'both', 'to', 'off')}
-SEGMENT_LABELS = {'into': 'Into Brick Work', 'both': 'Both ways', 'to': 'To Rebrickable', 'off': 'Off'}
+SEGMENT_LABELS = {'into': 'Into Brick Work', 'both': 'Both ways', 'to': 'To Rebrickable', 'off': 'Off', 'check': 'Check only'}
+FIGURES = ('check', 'off')       # frame 20 (#798): the minifigures are a check and nothing more; remembered in the directions setting, default on
 SEGMENT_LABELS_BY = {'rebrickable': SEGMENT_LABELS, 'brickset': dict(SEGMENT_LABELS, to='To Brickset'), 'brickowl': dict(SEGMENT_LABELS, to='To Brick Owl')}
 MODE_LABELS = (('all', 'All linked'), ('list', 'By list'), ('theme', 'By theme'), ('year', 'By year'), ('one', 'One by one'))
 MODES = tuple(m for m, _ in MODE_LABELS)
@@ -87,6 +88,7 @@ def directions(db, source=SOURCE):
     out = {}
     for kind, default in (('owned', 'both'), ('wishlist', 'both'), ('parts', 'into' if link.get('part_lists') else 'off')):
         out[kind] = saved.get(kind) if saved.get(kind) in SEGMENTS[kind] else default
+    out['figures'] = saved.get('figures') if saved.get('figures') in FIGURES else 'check'
     into, out_ = sync.lost_parts_on(db, SOURCE), lost_parts_send.enabled(db)
     out['lost'] = 'both' if into and out_ else 'into' if into else 'to' if out_ else 'off'
     return out
@@ -127,7 +129,10 @@ def save_choices(db, form, source=SOURCE):
         patch_settings(db, {'rebrickable_lost_parts_rule': form['lost_rule'], 'rebrickable_lost_parts_send': lost in ('to', 'both'),
                             'rebrickable_lost_parts_send_rule': form['send_rule']})
         names = {k: v for k, v in (form.get('names') or {}).items() if isinstance(k, str) and isinstance(v, str)}
-        saved = json.dumps(dict({k: form[k + '_dir'] for k in ('owned', 'wishlist', 'parts')}, names=names), sort_keys=True)
+        figures = form.get('figures_dir') or directions(db)['figures']       # a form without the field (the API's) keeps what was chosen
+        if figures not in FIGURES:
+            raise errors.ValidationFailed('Choose Check only or Off for minifigures')
+        saved = json.dumps(dict({k: form[k + '_dir'] for k in ('owned', 'wishlist', 'parts')}, figures=figures, names=names), sort_keys=True)
         _put_setting(db, DIRECTIONS_KEY, saved)
         audit(db, 'sync:' + SOURCE, 'choices', before, dict(directions=saved, send_rule=form['send_rule'], lost=lost))
     return directions(db)
@@ -254,6 +259,8 @@ def what_syncs(db, source=SOURCE):
     if d['lost'] != 'off':
         rule = into if d['lost'] == 'into' else sent if d['lost'] == 'to' else f'{into} in, {sent} out'
         rows.append(dict(what='Lost Parts', direction=SEGMENT_LABELS[d['lost']], linked='Rule: ' + rule))
+    if d['figures'] != 'off':
+        rows.append(dict(what='Minifigures', direction=SEGMENT_LABELS[d['figures']], linked='Compared with your copies of the picked sets'))
     return rows
 
 
@@ -395,10 +402,32 @@ def candidates(db, d, pull, send, lost_send, source=SOURCE, lists=None, fields=N
             add(e['item_id'], e.get('number'), e.get('name'))
     for r in (lost_send or {}).get('rows', ()):
         add(r.get('item_id'), r.get('number'), r.get('name'))
+    for entry in found.values():
+        entry['differs'] = True
+    if source == SOURCE:
+        _add_linked(db, d, pull, send, found)
     facts = _facts(db, list(found))
     for item_id, entry in found.items():
         entry['theme'], entry['year'] = facts.get(item_id, (None, None))
     return sorted(found.values(), key=lambda e: (str(e['number']), e['item_id']))
+
+
+def _add_linked(db, d, pull, send, found):
+    """Frame 21 (#798): the pick step lists every linked set, not only the sets with a difference. A linked set is an owned set that is on both
+    sides (a copy here and a count there) with the same count: it is listed unticked (`differs` False), so a person can still pick it. Read from
+    the plans' own remote counts and from this collection; no call to the site."""
+    plan = pull or send
+    if d['owned'] == 'off' or not plan:
+        return
+    remote = (plan.get('remote') or {}).get('owned') or {}
+    mapping = sync.translate(db, set(remote))
+    here = sync._here(db, (plan.get('link') or {}).get('wish_list') or 'default')['owned']
+    numbers = {item_id: number for number, item_id in mapping.items() if item_id}
+    same = [item_id for item_id in numbers if item_id not in found and here.get(item_id)]
+    names = sync._names(db, same)
+    for item_id in same:
+        number, name = names.get(item_id, (None, None))
+        found[item_id] = dict(item_id=item_id, number=number or numbers[item_id], name=name, lists=[], differs=False)
 
 
 def picked_ids(run):
@@ -1219,3 +1248,33 @@ def retry_send(db, run_id, *, http=None, also=()):
         if run.get('job') and all(r['result'] in ('sent', 'unchanged') for r in run['stages']['send']['results']):
             _job_send_done(db, run)
         return run
+
+
+def figures_check(db, run):
+    """Frame 24 (#798): the minifigures check of a run, from what is stored here and never from a call. Rebrickable derives a set's minifigures
+    from the set's latest part list; a copy that holds fewer live figure lines than that list is named. It covers the owned sets the run covers
+    (the sets picked, or those with a difference while none is picked) that have a copy. Nothing is changed on either side. Returns
+    `[dict(item_id, number, name, missing, copies)]`: `missing` is the most figures one copy lacks, `copies` how many copies lack any."""
+    if run.get('source', SOURCE) != SOURCE or (run['directions'].get('figures') or 'check') != 'check' or run['directions']['owned'] == 'off':
+        return []
+    picked = picked_ids(run)
+    ids = sorted(picked if picked is not None else {c['item_id'] for c in run['candidates'] if c.get('differs', True)})
+    names = sync._names(db, ids)
+    out = []
+    for item_id in ids:
+        listed = {}
+        if sync.has_catalogue(db):
+            inventory = db.execute('SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL', (item_id,)).fetchone()
+            if inventory:
+                listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=?', (inventory[0],))}
+        if not listed:
+            continue
+        lacks = []
+        for copy in db.execute('SELECT id FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY id', (item_id,)).fetchall():
+            have = {r[0]: r[1] for r in db.execute(
+                'SELECT item_id, sum(quantity) FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL GROUP BY item_id', (copy['id'],))}
+            lacks.append(sum(max(0, quantity - have.get(figure, 0)) for figure, quantity in listed.items()))
+        if any(lacks):
+            number, name = names.get(item_id, (None, None))
+            out.append(dict(item_id=item_id, number=number, name=name, missing=max(lacks), copies=sum(1 for n in lacks if n), held=len(lacks)))
+    return out

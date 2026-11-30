@@ -1661,6 +1661,34 @@ def test_the_minifigures_check_names_a_copy_that_holds_fewer_figures_than_the_se
     run['directions']['figures'] = 'check'
     assert [(f['item_id'], f['missing'], f['copies']) for f in sync_run.figures_check(db, run)] == [(10, 2, 2)]
 
+
+def test_the_minifigures_check_falls_back_to_the_fetched_part_list(monkeypatch):      # review fix 2 (#798)
+    import sqlite3
+    db = sqlite3.connect(':memory:')
+    db.row_factory = sqlite3.Row
+    db.execute("ATTACH ':memory:' AS catalogue")
+    db.executescript("""CREATE TABLE catalogue.inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, retired_at TEXT);
+        CREATE TABLE catalogue.inventory_figure(inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
+        CREATE TABLE main.copy(id INTEGER PRIMARY KEY, item_id INTEGER, archived_at TEXT);
+        CREATE TABLE main.copy_figure(copy_id INTEGER, item_id INTEGER, quantity INTEGER, retired_at TEXT, missing INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE main.fetched_inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, fetched_at TEXT, source TEXT);
+        CREATE TABLE main.fetched_inventory_figure(fetched_inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
+        INSERT INTO main.fetched_inventory VALUES(1, 11, 1, '2026-11-20T10:00:00.000Z', 'rebrickable');
+        INSERT INTO main.fetched_inventory_figure VALUES(1, 90, 2);
+        INSERT INTO main.copy VALUES(1, 11, NULL);
+        INSERT INTO catalogue.inventory VALUES(2, 12, 1, NULL);
+        INSERT INTO main.fetched_inventory VALUES(2, 12, 1, '2026-11-20T10:00:00.000Z', 'rebrickable');
+        INSERT INTO main.fetched_inventory_figure VALUES(2, 90, 2);
+        INSERT INTO main.copy VALUES(2, 12, NULL);""")
+    monkeypatch.setattr(sync_run.sync, 'has_catalogue', lambda db: True)
+    monkeypatch.setattr(sync_run.sync, '_names', lambda db, ids: {11: ('1000-1', 'Syn Castle Keep'), 12: ('1000-2', 'Syn Castle Wall')})
+    run = dict(directions=dict(owned='into', figures='check'), candidates=[dict(item_id=11, differs=True)], picked=None)
+    found = sync_run.figures_check(db, run)
+    assert [(f['item_id'], f['missing'], f['copies']) for f in found] == [(11, 2, 1)]      # no live catalogue list: the fetched one says what the set holds
+    run['candidates'] = [dict(item_id=12, differs=True)]
+    assert sync_run.figures_check(db, run) == []                                          # a catalogue list with no figure lines has no figures, not the fetched ones
+
+
 def _take_world(client, remote, pair, number='1000-1', here=2, there=1, base_there=2, base_here=1, mark_newest=False):
     """Copies of one set here, the site's count there, and a baseline that makes the difference a change in both places (or a gone set)."""
     csrf = connected(client, pair)
@@ -1782,3 +1810,27 @@ def test_names_only_preview_wraps_list_ticks_in_tickbox_and_omits_total(client, 
     assert tick is not None and tick['name'] == 'list:1' and tick.has_attr('checked')
     assert page.select_one('[data-rb-changes], .sy-total, [data-sy-total]') is None
     assert page.select_one('button[data-sy-submit]').get_text(strip=True) == 'Next: run'
+
+
+def test_the_result_counts_legacy_lost_parts_without_lost_sets(client, remote, pair):      # review fix 3 (#798)
+    csrf = connected(client, pair)
+    run_id = start(client, csrf)
+    apply_run(client, csrf, run_id)                                         # an applied run, so its result page renders
+    with db_of(pair) as db:                                                 # a receipt written before #798: the three Lost Parts counts, no lost_sets
+        run = sync_run.load(db, run_id)[0]
+        run['stages']['pull'] = dict(status='done', counts=dict(lost_added=1, lost_replaced=1, lost_cleared=0))
+        sync._store_plan(db, run)
+    page = soup(client.get(f'/workbench/sync/rebrickable/run/{run_id}/result'))
+    assert 'Here in Brick Work 2 changed' in [h.get_text(' ', strip=True) for h in page.select('.sr-card h2')]
+
+
+def test_the_result_counts_a_removal_only_receipt(client, remote, pair):      # review fix 3 (#798)
+    csrf = connected(client, pair)
+    run_id = start(client, csrf)
+    apply_run(client, csrf, run_id)
+    with db_of(pair) as db:                                                 # only a removed count, like the receipt of a Take
+        run = sync_run.load(db, run_id)[0]
+        run['stages']['pull'] = dict(status='done', counts=dict(removed=1))
+        sync._store_plan(db, run)
+    page = soup(client.get(f'/workbench/sync/rebrickable/run/{run_id}/result'))
+    assert 'Here in Brick Work 1 changed' in [h.get_text(' ', strip=True) for h in page.select('.sr-card h2')]

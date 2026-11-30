@@ -1295,10 +1295,13 @@ def figures_check(db, run):
     out = []
     for item_id in ids:
         listed = {}
-        if sync.has_catalogue(db):
-            inventory = db.execute('SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL', (item_id,)).fetchone()
-            if inventory:
-                listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=?', (inventory[0],))}
+        inventory = db.execute('SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL', (item_id,)).fetchone() if sync.has_catalogue(db) else None
+        if inventory:
+            listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=?', (inventory[0],))}
+        else:
+            fetched = db.execute('SELECT id, source FROM main.fetched_inventory WHERE item_id=? AND is_latest=1 ORDER BY fetched_at DESC, id DESC', (item_id,)).fetchone()
+            if fetched:
+                listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM main.fetched_inventory_figure WHERE fetched_inventory_id=?', (fetched[0],))}
         if not listed:
             continue
         lacks = []

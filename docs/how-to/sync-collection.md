@@ -23,7 +23,7 @@ A run is applied in one request, so there is no progress page; the **Run** butto
 
 ### Take and remove copies
 
-On Rebrickable owned sets only, a row can lower your count here by archiving copies. **Take N from Rebrickable** uses Rebrickable's count when it has fewer: it archives the N copies the row names. **Remove N here** does the same when Rebrickable has none left. **Remove here** is for a set that has gone from Rebrickable since your last run and is unchanged here. None of these is ticked by default: tick the row to go ahead. If no copy is free, the row says why (loose stock, or copies in use) and cannot be ticked.
+On Rebrickable owned sets only, a row can lower your count here by archiving copies. **Take N from Rebrickable** is offered on a set changed in both places, when Rebrickable has fewer: it archives the N copies the row names. **Remove N here** does the same when Rebrickable has none left. **Remove here** is for a set that has gone from Rebrickable since your last run and is unchanged here. None of these is ticked by default: tick the row to go ahead. If no copy is free, the row says why (loose stock, or copies in use) and cannot be ticked.
 
 A set you leave as **Gone there** stays that way. Brick Work remembers it, so later runs keep showing **Remove here** unticked and do not add the set back by default, even if you add another copy here. A run set to **To Rebrickable** offers **Add N there** for it, also unticked; it is added only if you tick it. The memory ends when you remove the copies here, when the set appears at Rebrickable again, or when you tick and send that add. A set that cannot be removed because a copy is in use is remembered too, with the reason shown.
 

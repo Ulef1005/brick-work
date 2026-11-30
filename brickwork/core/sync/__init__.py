@@ -798,11 +798,16 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
     section = plan.get('lost')
     if section and section.get('on') and not mark_only:
         chosen = picks if isinstance(picks, dict) else {}
-        target = {e['set_no']: chosen.get(e['set_no']) if e.get('state') == 'pick' else e.get('copy_id') for e in section.get('sets') or ()}
+        targets = {}     # item id -> the copies Lost Parts writes; several site numbers can name one item
+        for e in section.get('sets') or ():
+            if lost is not None and e['set_no'] not in lost:
+                continue
+            copy_id = chosen.get(e['set_no']) if e.get('state') == 'pick' else e.get('copy_id')
+            if copy_id is not None:
+                targets.setdefault(e['item_id'], set()).add(copy_id)
         for row in rows:      # the copy Lost Parts writes: the pick, or the one copy the plan names
-            number = row['number']
-            if row.get('removable') and (lost is None or number in lost) and target.get(number) in (row.get('remove_ids') or ()):
-                raise errors.ValidationFailed(f"Set {number}: the same copy can't be removed and get Lost Parts; untick one")
+            if row.get('removable') and (set(row.get('remove_ids') or ()) & targets.get(row['item_id'], set())):
+                raise errors.ValidationFailed(f"Set {row['number']}: the same copy can't be removed and get Lost Parts; untick one")
     list_choices = _list_choices(plan, lists)
     if mark_only:
         rows, list_choices = [], {key: 'keep' for key in list_choices}      # a name recorded here stays, also where the preview's default is Rename

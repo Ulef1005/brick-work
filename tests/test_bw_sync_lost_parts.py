@@ -227,6 +227,38 @@ def test_a_removal_and_a_lost_parts_pick_of_the_same_copy_refuse_the_pull(store)
     assert result['counts']['removed'] == 1
 
 
+def test_a_linked_item_removal_and_a_lost_parts_pick_of_the_same_copy_refuse_the_pull(store):
+    """Review fix 1 (#798): the site number differs from the local item's number, but the guard joins on the item and still fires."""
+    coll = Coll(store)
+    local = coll.local('set', 'Local set', born_key='lego-77')
+    coll.link(local, '77-1', kind='S')                    # confirmed BrickLink link: '77-1' is this item at the site
+    copies, row = two_copies_line(store)
+    store.execute('UPDATE copy SET item_id=? WHERE id IN (?, ?)', (local, *copies))
+    store.execute("UPDATE copy SET archived_at='2026-01-01' WHERE id=?", (copies[1],))     # one copy here, two at the site
+    store.commit()
+    remote = Remote([raw('77-1', row['inv_part']['part']['part_num'], int(row['inv_part']['color']['id']), 1)])
+    rebrickable_ready(store, remote)
+    remote.lists = {1: {'77-1': 2}, 2: {}, 9: {}}
+    sync.apply_pull(store, sync.plan_pull(store, 'rebrickable', http=remote, lost_parts_switch=False)['id'], [])   # baseline
+    store.execute('UPDATE copy SET archived_at=NULL WHERE id=?', (copies[1],))            # both sides changed: Take 1 is offered
+    store.commit()
+    remote.lists[1]['77-1'] = 1
+    plan = sync.plan_pull(store, 'rebrickable', http=remote, lost_parts_switch=True)
+    removing = next(r for r in plan['rows'] if r['item_id'] == local and r.get('removable'))
+    entry = next(e for e in plan['lost']['sets'] if e['item_id'] == local)
+    assert entry['set_no'] == '77-1' and entry['state'] == 'pick' and removing['number'] == 'lego-77'
+    picked = removing['remove_ids'][0]              # the newest free copy, the one Lost Parts would pick
+    before = (marks(store, picked), store.execute('SELECT count(*) FROM copy').fetchone()[0],
+              store.execute('SELECT count(*) FROM event').fetchone()[0])
+    with pytest.raises(errors.ValidationFailed, match="^Set lego-77: the same copy can't be removed and get Lost Parts; untick one$"):
+        sync.apply_pull(store, plan['id'], [removing['key']], picks={'77-1': picked})
+    assert store.execute('SELECT archived_at FROM copy WHERE id=?', (picked,)).fetchone()[0] is None
+    assert (marks(store, picked), store.execute('SELECT count(*) FROM copy').fetchone()[0],
+            store.execute('SELECT count(*) FROM event').fetchone()[0]) == before
+    result = sync.apply_pull(store, plan['id'], [removing['key']], picks={'77-1': copies[0]})
+    assert result['counts']['removed'] == 1
+
+
 def test_untick_a_set_leaves_it_alone(store):
     one = copy_of(store, '1000-1')
     plan = planned(store, Remote([raw('1000-1', '3001', 4, 2)]))

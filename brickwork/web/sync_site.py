@@ -696,7 +696,8 @@ def step_result(source, run_id):
     here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_added', 0)
             + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes + sum(((stages.get('fields') or {}).get('counts') or {}).get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')))
     if source == SOURCE:      # frame 24 (#798): the run counts a change as the run's own total does, Lost Parts per set
-        here = (changed.get('copies', 0) + changed.get('removed', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_sets', 0)
+        here = (changed.get('copies', 0) + changed.get('removed', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0)
+                + (changed['lost_sets'] if 'lost_sets' in changed else changed.get('lost_added', 0) + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0))
                 + (parts.get('counts') or {}).get('rows', 0) + list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,

@@ -326,7 +326,7 @@ def test_api_put_link_currency(v2, pair, remote, db):
 def test_other_sources_keep_their_row_keys_and_have_no_terms(db):
     # the row keys of the Brickset/Rebrickable field tests, without the four new wish-term keys
     fields = {'key', 'kind', 'item_id', 'number', 'name', 'remote_no', 'remote', 'here',
-              'baseline_remote', 'baseline_here', 'kept'}
+              'baseline_remote', 'baseline_here', 'kept', 'kept_gone'}      # kept_gone: #798
     added = {'here_price', 'here_currency', 'here_condition', 'terms_note'}
     for source in ('rebrickable', 'brickset'):
         fetched = dict(owned={}, wanted={'1000-3': 1}, lists=None, ids={}, names={})

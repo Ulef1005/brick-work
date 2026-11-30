@@ -1,9 +1,10 @@
 """Tests for the Rebrickable frames 20 to 24 and 47.
 
-Verifies the rendered pages and ensures seams stay active so nothing calls Rebrickable.
+Verifies the rendered pages, that the world only ever reads from the fake Rebrickable, and that the seams put everything back.
 """
 
 import os
+import re
 
 import pytest
 
@@ -13,11 +14,30 @@ from brickwork.demo import clock, frames_rebrickable
 from brickwork.demo.export import make_app
 
 
+APP_ENV = ('BW_DB_PATH', 'BW_EMBEDDED_WORKER', 'BW_ALLOW_NO_LOGIN', 'BW_AUTHENTICATION_PASSWORD')
+
+
+@pytest.fixture(autouse=True)
+def _restore_app_env(monkeypatch):
+    """make_app() writes these into os.environ; keep them out of the rest of the test session."""
+    for key in APP_ENV:
+        if key in os.environ:
+            monkeypatch.setenv(key, os.environ[key])
+        else:
+            monkeypatch.delenv(key, raising=False)
+
+
+def only_reads():
+    writes = [c[:2] for c in frames_rebrickable.FAKE.calls if c[0] != 'GET']
+    assert not writes, writes
+
+
 @pytest.fixture(scope='module')
 def world(tmp_path_factory):
     store = tmp_path_factory.mktemp('rbworld') / 'brickwork.db'
     from scripts import screen_gate as gate
     gate.build_store('frames-rebrickable', store)
+    only_reads()
     yield store
 
 
@@ -31,6 +51,7 @@ def pages(world):
                 resp = client.get(path)
                 assert resp.status_code == 200, f'{name} returned {resp.status_code}'
                 result[name] = resp.get_data(as_text=True)
+                only_reads()
             return result
     finally:
         clock.thaw_clock(patched)
@@ -66,13 +87,14 @@ def test_key_numbers(world):
     p22 = rendered['22-rebrickable-preview'].lower()
     assert '7213-1' in p22
     assert 'changed in both places' in p22
+    budget = re.search(r'budget today (\d+) / 1,000', ' '.join(re.sub(r'<[^>]+>', ' ', p22).split()))
+    assert budget and 140 <= int(budget[1]) <= 144, budget      # 140 staged; the page 20 render before it spends two reads
 
     p23 = rendered['23-rebrickable-run'].lower()
     assert '0 of 2 sent' in p23
 
     p24 = rendered['24-rebrickable-result'].lower()
-    assert 'sent' in p24
-    assert 'failed' in p24
+    assert '1 sent, 1 failed' in p24
     assert '10254-1' in p24
 
 

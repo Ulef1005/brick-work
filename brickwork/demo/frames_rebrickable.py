@@ -7,6 +7,7 @@ The two catalogue-only sets (31109-1 and 21318-1) carry the frames' number and n
 their theme_id and theme_path are copied from 31120-1 because the demo catalogue has no Ideas theme. They are the only values here not taken from a
 frame."""
 from contextlib import contextmanager
+import copy
 import json
 import os
 from urllib.parse import parse_qs, urlparse
@@ -39,6 +40,7 @@ class Remote:
         '10210-1': 'Imperial Flagship', '31120-1': 'Medieval Castle', '8043-1': 'Motorized Excavator',
         '21028-1': 'New York City', '31109-1': 'Pirate Ship', '21318-1': 'Tree House',
     }
+    # `num_sets` is what the page shows (the frames' sizes); the entries are kept small so a set in two lists adds no extra rows
     LISTS = {
         1: ('Main collection', 5, {'7213-1': 1, '31109-1': 1, '7938-1': 1, '10210-1': 1, '8043-1': 1}),
         2: ('Bought 2026', 2, {'21028-1': 1}),
@@ -70,7 +72,7 @@ class Remote:
         self.calls.append((method, url.path, body))
         path = url.path.removeprefix('/api/v3/users/')
         if path == '_token/':
-            return self.token_reply
+            return dict(self.token_reply)
         token, rest = path.split('/', 1)
         if token != TOKEN:
             from ..core.sources import base
@@ -83,7 +85,8 @@ class Remote:
                 {'id': i, 'name': self.names[i], 'num_sets': self.num_sets[i]}
                 for i in self.lists if i not in self.removed]}
         if parts == ['lost_parts']:
-            return {'count': len(self.lost), 'next': None, 'previous': None, 'results': self.lost}
+            assert method == 'GET', ('the frames never send Lost Parts', method, url.path)
+            return {'count': len(self.lost), 'next': None, 'previous': None, 'results': copy.deepcopy(self.lost)}
         if parts == ['partlists']:
             return {'count': len(self.PART_LISTS), 'next': None, 'results': [
                 {'id': i, 'name': name, 'num_parts': count} for i, (name, count) in self.PART_LISTS.items()]}
@@ -91,6 +94,7 @@ class Remote:
             rows = self.PARTS[int(parts[1])]
             return {'count': len(rows), 'next': None, 'results': [
                 {'quantity': q, 'part': {'part_num': p}, 'color': {'id': c}, 'element_id': None} for p, c, q in rows]}
+        assert len(parts) in (3, 4) and parts[0] == 'setlists' and parts[1].isdigit() and int(parts[1]) in self.lists, ('unknown Rebrickable path', method, url.path)
         list_id = int(parts[1])
         if len(parts) == 3 and method == 'GET':
             return {'count': len(self.lists[list_id]), 'next': None, 'results': [
@@ -100,6 +104,7 @@ class Remote:
             self.lists[list_id][body['set_num'][0]] = int(body['quantity'][0])
             return {'quantity': int(body['quantity'][0])}
         number = parts[3]
+        assert number in self.lists[list_id], ('a change to a set that is not on the list', method, url.path)
         if method == 'PUT':
             self.lists[list_id][number] = int(body['quantity'][0])
             return {'quantity': int(body['quantity'][0])}
@@ -155,7 +160,7 @@ FORM = {
 def link(db):
     """Save the choices of frame 20 through the app's own call. The user token is in the environment, which `keys.credentials` reads."""
     from ..core.sync import run as sync_run
-    sync_run.save_choices(db, dict(FORM))
+    sync_run.save_choices(db, copy.deepcopy(FORM))
 
 
 class RebrickableLayer(frames.Layer):
@@ -241,13 +246,13 @@ def stage_names(db):
         FAKE.names[1] = 'Home collection'
         FAKE.removed = {2}
         # The list lines exist only while the keep_list_names switch is on.
-        sync_run.save_choices(db, dict(FORM, owned=[1, 3], keep_list_names=True))
+        sync_run.save_choices(db, dict(copy.deepcopy(FORM), owned=[1, 3], keep_list_names=True))
         run = sync_run.start(db)
         sync._store_plan(db, dict(run, id=RUN_NAMES))
     finally:
         FAKE.names[1] = 'Main collection'
         FAKE.removed = set()
-        sync_run.save_choices(db, dict(FORM))
+        sync_run.save_choices(db, copy.deepcopy(FORM))
 
 
 def stage_state(db):

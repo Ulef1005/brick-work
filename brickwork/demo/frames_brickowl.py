@@ -211,6 +211,18 @@ def _restamp(db, sync_run):
     sync._store_plan(db, run)
 
 
+def _seed_budget(db):
+    """Frame 72 and 73: eight collection reads are already counted today, so the preview's budget line and the result's reads line show a counter.
+    The counter is seeded under both the demo's frozen day and the real UTC day, because the page may be rendered under either clock."""
+    from ..core.sources import base
+    from ..core.transaction import transaction
+    real = dt.datetime.now(dt.timezone.utc).date().isoformat()
+    with transaction(db):
+        for day in {base.day_of(), real}:
+            db.execute('INSERT OR IGNORE INTO source_budget(source, day) VALUES(?, ?)', ('brickowl', day))
+            db.execute('UPDATE source_budget SET used=? WHERE source=? AND day=?', (8, 'brickowl', day))
+
+
 def _wish_8043(db):
     """Frame 72: 8043-1 is a wish here with a maximum price of 40 euro, and not on Brick Owl's wishlist."""
     from ..core import items
@@ -245,6 +257,7 @@ def stage(store):
                 _store_run(db, sync_run, run_id, account)
             _apply_result(db, sync_run)
             _restamp(db, sync_run)
+            _seed_budget(db)
     finally:
         _ACCOUNT = 'preview'
         clock.thaw_clock(patched)

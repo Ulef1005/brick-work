@@ -13,6 +13,8 @@
   .sb-bo-preview .sr-rowid { grid-column: 2; flex-wrap: wrap; }
   .sb-bo-preview .sr-rowdo { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
   .sb-bo-preview .sr-rowdo .sr-tag { order: 0; }
+  .sb-bo-preview .sr-tile { display: none; }  /* frame 72 at 390 has no tiles */
+  .sb-bo-preview .sr-prow { align-items: start; row-gap: 6px; }
 }
 @media (prefers-color-scheme: dark) {
   .sb-bo-preview .sr-reason, .sb-bo-result .sr-note { color: var(--tw-text-2); }

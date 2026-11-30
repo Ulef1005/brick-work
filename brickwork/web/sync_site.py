@@ -431,8 +431,9 @@ def step_preview(source, run_id):
     reads = sends = None
     if source == 'brickowl':      # a row whose default is ticked costs its sends (`calls`) and the lookups it needs first (`lookup`)
         ticked = [r for r in rows if r.get('default')]
-        reads, sends = sum(r.get('lookup') or 0 for r in ticked), sum(r.get('calls') or 0 for r in ticked)
+        reads, sends = 2 + sum(r.get('lookup') or 0 for r in ticked), sum(r.get('calls') or 0 for r in ticked)      # the run always reads the collection lots and the wishlist lots first
         send_requests = reads + sends
+        choosable += sum(1 for r in rows if r['state'] == 'unmatched')      # an unplaceable lot is listed unticked and counts in "N of M chosen"
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
                  lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, wish_max=wish_max, lines=changed_lines,
@@ -616,6 +617,7 @@ def step_result(source, run_id):
     sent_rows = [r for r in rows.values() if r['key'] in sent_keys]
     pulled_rows = [r for r in rows.values() if r.get('default') == 'pull']
     sent_calls = sum(r.get('calls') or 0 for r in sent_rows)
+    read_calls = 2 + sum(r.get('lookup') or 0 for r in sent_rows)      # the collection and wishlist reads of the run, plus the id lookups of the rows it sent
     counts = send.get('counts') or {}
     lost = stages.get('lost_out') or {}
     lost_counts = lost.get('counts') or {}
@@ -628,7 +630,7 @@ def step_result(source, run_id):
             + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
-                 calls_made=calls_made, skipped=skipped, bo_lots=bo_lots, wish_max=wish_max, sent_rows=sent_rows, pulled_rows=pulled_rows, sent_calls=sent_calls,
+                 calls_made=calls_made, skipped=skipped, bo_lots=bo_lots, wish_max=wish_max, sent_rows=sent_rows, pulled_rows=pulled_rows, sent_calls=sent_calls, read_calls=read_calls,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], **_steps(6))
 
 

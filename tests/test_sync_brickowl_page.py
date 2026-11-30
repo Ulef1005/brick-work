@@ -515,7 +515,7 @@ def test_the_result_names_what_was_sent_and_the_calls(client, remote, pair):
     assert re.search(r'Calls this run[^.]*sent', words), words
 
 
-def test_a_create_of_three_is_two_calls_and_two_requests(client, remote, pair):
+def test_a_create_of_three_is_two_calls_and_four_requests_with_the_two_reads(client, remote, pair):
     with db_of(pair) as db:
         coll = Coll(db)
         coll.add_copy('2070-1')
@@ -527,7 +527,7 @@ def test_a_create_of_three_is_two_calls_and_two_requests(client, remote, pair):
         run, plans = sync_run.load(db, run_id)
         row = next(r for r in sync_run.rows(db, run, plans) if r['number'] == '2070-1')
         assert row['calls'] == 2
-    assert soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('[data-sy-requests]').get_text(strip=True) == '2'
+    assert soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('[data-sy-requests]').get_text(strip=True) == '4'
 
 
 def test_a_blocked_conflict_shows_its_reason_in_the_preview(client, remote, pair):

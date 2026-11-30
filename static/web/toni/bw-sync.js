@@ -40,8 +40,8 @@
           calls += Number(box.dataset.syCalls) || 0;
           lookups += Number(box.dataset.syLookup) || 0;
         });
-        if (requests) requests.textContent = String(calls + lookups);
-        if (reads) reads.textContent = String(lookups);
+        if (requests) requests.textContent = String(calls + lookups + (reads ? Number(reads.dataset.syBase) || 0 : 0));
+        if (reads) reads.textContent = String(lookups + (Number(reads.dataset.syBase) || 0));
         if (sendCount) sendCount.textContent = String(calls);
       } else if (requests) {
         // Brickset takes one call per set: rows that carry the same data-sy-set (an owned and a wanted row of one set) are one request

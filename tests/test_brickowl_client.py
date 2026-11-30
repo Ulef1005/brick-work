@@ -1,5 +1,6 @@
 """Tests for the Brick Owl API v1 client (#522)."""
 from datetime import datetime, timezone
+from decimal import Decimal
 from urllib.parse import parse_qs
 
 import pytest
@@ -152,7 +153,7 @@ def test_method_endpoint_allow_list_and_post_for_writes(brickowl_source, monkeyp
         client.call('user/details', method='PUT')
     assert net.requests == []
     client.create_collection_lot('849212')
-    client.update_collection_lot('77', quantity=2, condition='news')
+    client.update_collection_lot('77', quantity=2)
     client.delete_collection_lot('77')
     client.create_wishlist_lot('8101', '849212')
     client.update_wishlist_lot('8101', '77', 3)
@@ -212,7 +213,7 @@ def test_error_text_is_matched_by_phrase_not_by_a_word(brickowl_source, monkeypa
 def test_post_puts_key_and_params_in_body_not_url(brickowl_source, monkeypatch):
     keyed(monkeypatch, 'brickowl')
     net = Net({'status': 'Success'})
-    reply = BrickOwl(brickowl_source.db, http=net).update_collection_lot('12', quantity=3, condition='news')
+    reply = BrickOwl(brickowl_source.db, http=net).update_collection_lot('12', quantity=3)
     assert reply == {'status': 'Success'}
     request = net.requests[0]
     assert request.get_method() == 'POST'
@@ -222,11 +223,10 @@ def test_post_puts_key_and_params_in_body_not_url(brickowl_source, monkeypatch):
         'key': ['synthetic-bw_brickowl_api_key'],
         'lot_id': ['12'],
         'quantity': ['3'],
-        'condition': ['news'],
     }
     row = brickowl_source.db.execute('SELECT kind, key, payload FROM source_record').fetchone()
     assert row['kind'] == 'collection/update'
-    assert row['key'] == 'collection/update?condition=news&lot_id=12&quantity=3'
+    assert row['key'] == 'collection/update?lot_id=12&quantity=3'
     assert 'synthetic-bw_brickowl_api_key' not in row['key'] and 'synthetic-bw_brickowl_api_key' not in row['payload']
 
 
@@ -241,9 +241,38 @@ def test_thin_write_methods_and_validation(brickowl_source, monkeypatch):
         client.create_collection_lot('849212')
     for bad in (lambda: client.create_collection_lot('bad/id'), lambda: client.create_collection_lot('3001', color_id='x'),
                 lambda: client.update_collection_lot('12'), lambda: client.update_collection_lot('12', quantity=0),
-                lambda: client.update_wishlist_lot('8101', '12', 0), lambda: client.delete_collection_lot(True)):
+                lambda: client.update_wishlist_lot('8101', '12', 0), lambda: client.update_wishlist_lot('8101', '12'),
+                lambda: client.update_wishlist_lot('8101', '12', maximum_price=0),
+                lambda: client.update_wishlist_lot('8101', '12', maximum_price=-1),
+                lambda: client.update_wishlist_lot('8101', '12', maximum_price='1.2345'),
+                lambda: client.update_wishlist_lot('8101', '12', maximum_price='abc'),
+                lambda: client.delete_collection_lot(True)):
         with pytest.raises(ValueError):
             bad()
+
+
+def test_update_wishlist_lot_sends_price_condition_and_quantity(brickowl_source, monkeypatch):
+    keyed(monkeypatch, 'brickowl')
+    net = Net({'status': 'Success'}, {'status': 'Success'})
+    client = BrickOwl(brickowl_source.db, http=net)
+    assert client.update_wishlist_lot('8101', '77', maximum_price=Decimal('12.5'), minimum_condition='new') == {'status': 'Success'}
+    request = net.requests[0]
+    assert request.get_method() == 'POST'
+    assert request.full_url == 'https://api.brickowl.com/v1/wishlist/update'
+    assert parse_qs(request.data.decode()) == {
+        'key': ['synthetic-bw_brickowl_api_key'],
+        'wishlist_id': ['8101'],
+        'lot_id': ['77'],
+        'maximum_price': ['12.5'],
+        'minimum_condition': ['new'],
+    }
+    assert client.update_wishlist_lot('8101', '77', 3) == {'status': 'Success'}
+    assert parse_qs(net.requests[1].data.decode()) == {
+        'key': ['synthetic-bw_brickowl_api_key'],
+        'wishlist_id': ['8101'],
+        'lot_id': ['77'],
+        'minimum_quantity': ['3'],
+    }
 
 
 @pytest.mark.parametrize('reply', [{}, {'status': 'Failed'}, 'OK'])

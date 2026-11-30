@@ -3,7 +3,7 @@ pull and send.
 
 Pull imports what the site has and Brick Work lacks, row by row, in one undoable transaction; it deletes here only a removal row (#798) the person ticked. Send writes counts
 there after a review; removals only when ticked; Brick Work's Undo cannot reverse a remote change. One copy here is one physical unit;
-the sites hold quantities. Condition, completeness, box, instructions and storage never leave Brick Work.
+the sites hold quantities. Copies' condition, completeness, box, instructions and storage never leave Brick Work; a wish's condition and maximum price do go to Brick Owl.
 
 Every row speaks an item id. A remote set number is a Rebrickable number (Brickset's `number-variant` is the same numbering): it is
 translated to an item by its born key, else by one confirmed BrickLink link, and an item is placed by its current kind (design 3.5): a
@@ -18,6 +18,7 @@ import os
 import re
 import tempfile
 from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
 
@@ -35,6 +36,7 @@ LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Bri
 USER = {'rebrickable': 'rebrickable_user', 'brickset': 'brickset_user'}
 PLAN_TTL = timedelta(hours=24)
 KINDS = ('owned', 'wanted')      # the two kinds of row a comparison has
+SEVERAL_LOTS_NOTE = 'Several lots of this set in this wishlist: price and condition are not compared'   # #522 slice 5: one text on both sides
 COLUMNS = {'link': 'link_json', 'baseline': 'baseline_json', 'last_pull': 'last_pull_json', 'last_send': 'last_send_json'}
 SETLIKE = tuple(kind for kind in items.KINDS if kind not in ('part', 'minifigure'))   # what a site's set list can hold
 _KINDS_SQL = ','.join(repr(k) for k in SETLIKE)
@@ -136,10 +138,16 @@ def credential_state(db, source):
 # Link and status ---------------------------------------------------------------------------
 
 LINK_OPTIONS = {'rebrickable': {'owned', 'wishlist', 'send_to', 'wish_list', 'lost_parts', 'keep_list_names', 'part_lists'},
-                'brickset': {'wish_list'}, 'brickowl': {'wish_list', 'wishlist_id', 'wishlists'}}
+                'brickset': {'wish_list'}, 'brickowl': {'wish_list', 'wishlist_id', 'wishlists', 'currency'}}
 WISHLIST_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
 pairs = brickowl_run.pairs         # #522 slice 4: the Brick Owl wishlist pairs of a link, one normaliser for every reader
 bucket = brickowl_run.bucket       # the baseline bucket of a plan row: `wanted@<wishlist id>` or the bare kind
+
+
+def link_currency(db, link_value):
+    """The currency of a Brick Owl link (#522 slice 5): the one chosen when it was linked, else the configured one."""
+    from .. import currency
+    return link_value.get('currency') or currency.configured_currency(db)
 
 
 def _legacy(source, link_value):
@@ -165,7 +173,8 @@ def _list_is_live(db, wish_list):
 def _merge_brickowl(stored, options):
     """The link of Brick Owl after `options`: `wishlists` replaces the pairs; the old keys (`wish_list`, `wishlist_id`) upsert the pair of that
     Brick Work list, and `wishlist_id: null` unlinks only that pair. Both forms in one call are refused. The top-level `wish_list` and
-    `wishlist_id` mirror the first pair, for readers that know nothing of several."""
+    `wishlist_id` mirror the first pair, for readers that know nothing of several. `currency` is kept beside them; without one in `options`
+    the stored currency stays."""
     old_keys = {'wish_list', 'wishlist_id'} & set(options)
     if 'wishlists' in options and old_keys:
         raise errors.ValidationFailed('Send wishlists, or wish_list and wishlist_id, not both')
@@ -203,7 +212,7 @@ def _merge_brickowl(stored, options):
         seen = [p[key] for p in new]
         if len(set(seen)) != len(seen):
             raise errors.ValidationFailed('Each ' + ('Brick Work list' if key == 'wish_list' else 'Brick Owl wishlist') + ' is linked once')
-    value = dict(stored, **{k: v for k, v in options.items() if k in ('wish_list', 'wishlist_id')})
+    value = dict(stored, **{k: v for k, v in options.items() if k in ('wish_list', 'wishlist_id', 'currency')})
     value['wishlists'] = new
     if value.get('wishlist_names'):      # the names of wishlists no longer linked go with them
         value['wishlist_names'] = {wid: name for wid, name in value['wishlist_names'].items() if wid in {p['wishlist_id'] for p in new}}
@@ -261,7 +270,7 @@ def link(db, source, options):
     remembered switch "Bring in Lost Parts" of a pull (#457), on when never set; and keep_list_names (true or false): "Keep each set's
     Rebrickable list names as its source detail" (#531), on when never set; and part_lists (part list ids): the part lists a part-list pull
     brings into loose stock (#471), none when never set. Brick Owl takes wishlist_id (the id, as text, of the one Brick Owl wishlist that
-    pulls and takes wishes, or null)."""
+    pulls and takes wishes, or null) and currency (a known 3-letter code, chosen once and kept on the link)."""
     _source(source)
     if not isinstance(options, dict):
         raise errors.ValidationFailed('Send the link options as an object')
@@ -270,6 +279,12 @@ def link(db, source, options):
         raise errors.ValidationFailed('Unknown link option: ' + ', '.join(sorted(set(options) - allowed)))
     with transaction(db):      # read, merge and write under one lock: two saves cannot overwrite each other or the buckets one of them dropped
         stored = _setting(db, source, 'link', {})
+        if source == 'brickowl' and 'currency' in options:
+            from .. import currency
+            given = options['currency']
+            stored_currency = str(stored.get('currency') or '').upper()
+            if not isinstance(given, str) or not re.fullmatch(currency.CODE, given) or (given not in {currency.configured_currency(db), *currency.rates(db)} and given.upper() != stored_currency):
+                raise errors.ValidationFailed('Choose a currency the app knows')
         value = _merge_brickowl(stored, options) if source == 'brickowl' else dict(stored, **options)
         if source == 'rebrickable':
             owned = value.get('owned') or []
@@ -379,6 +394,12 @@ def _here_owned(db):
 def _here_wanted(db, wish_list):
     return {r[0]: r[1] for r in db.execute(
         f'SELECT item_id, sum(quantity) FROM main.wish WHERE archived_at IS NULL AND wishlist_id=? AND kind IN ({_KINDS_SQL}) GROUP BY item_id', (wish_list,))}
+
+
+def _here_terms(db, wish_list):
+    """The price, currency and condition of each live wish of `wish_list`, by item id (#522 slice 5)."""
+    return {r['item_id']: (r['max_price'], r['max_price_currency'], r['condition']) for r in db.execute(
+        'SELECT item_id, max_price, max_price_currency, condition FROM main.wish WHERE archived_at IS NULL AND wishlist_id=? AND color_key=0', (wish_list,))}
 
 
 def _here(db, wish_list):
@@ -507,6 +528,7 @@ def _compare(db, source, link_value, remote, presence=()):
     mapping = translate(db, _numbers(remote))
     names = _names(db, [i for i in mapping.values() if i] + [i for s in slots for i in s['here']])
     list_names = _wishlist_names(db) if legacy else {}
+    terms = {s['wish_list']: _here_terms(db, s['wish_list']) for s in slots if source == 'brickowl' and s['kind'] == 'wanted'}
     rows, unmatched = [], []
     for slot in slots:
         kind, wid, here = slot['kind'], slot['wid'], slot['here']
@@ -531,12 +553,16 @@ def _compare(db, source, link_value, remote, presence=()):
             number, label = names.get(item_id, (None, None))
             entry = base_kept.get(str(item_id))
             here_count = here.get(item_id, 0)
-            rows.append(dict(key=f'{kind}:{item_id}{suffix}', kind=kind, item_id=item_id, number=number or label, name=label, remote_no=remote_no,
-                             remote=r, here=here_count,
-                             baseline_remote=base_remote.get(str(item_id)), baseline_here=base_here.get(str(item_id)),
-                             kept=isinstance(entry, list) and len(entry) == 2 and entry == [r, here_count],      # #686: a Keep counts while both counts are still the ones kept
-                             kept_gone=_gone_entry(entry),                                                       # #798: a three-element entry is a gone-there memory, never a Keep
-                             **extra))
+            row = dict(key=f'{kind}:{item_id}{suffix}', kind=kind, item_id=item_id, number=number or label, name=label, remote_no=remote_no,
+                       remote=r, here=here_count,
+                       baseline_remote=base_remote.get(str(item_id)), baseline_here=base_here.get(str(item_id)),
+                       kept=isinstance(entry, list) and len(entry) == 2 and entry == [r, here_count],      # #686: a Keep counts while both counts are still the ones kept
+                       kept_gone=_gone_entry(entry),                                                       # #798: a three-element entry is a gone-there memory, never a Keep
+                       **extra)
+            if source == 'brickowl' and kind == 'wanted':
+                price, cur, condition = terms.get(slot['wish_list'], {}).get(item_id, (None, None, None))
+                row.update(here_price=price, here_currency=cur, here_condition=condition)
+            rows.append(row)
     #690: Quantity unticked on the Brickset page: presence only
     for row in rows:
         if row['kind'] in presence:
@@ -682,6 +708,9 @@ def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=
         out.append(entry)
     if source == 'brickowl':
         _block_archived(db, out)
+        for row in out:      # #522 slice 5: several lots of one set carry no terms here either; apply_pull already leaves them off
+            if row['kind'] == 'wanted' and remote.get('lots') and row['kind'] in remote['lots'] and len(brickowl_run.row_lots(remote['lots'], row)) > 1:
+                row['terms_note'] = SEVERAL_LOTS_NOTE
     plan = dict(id=uuid4().hex, created_at=now().isoformat(), direction='pull', source=source, link=link_value,
                 remote=_remote_of(remote), rows=out, unmatched=unmatched,
                 summary=_summary(out, unmatched, rows))
@@ -694,8 +723,10 @@ def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=
 
 
 def _remote_of(remote):
-    """The remote counts a plan keeps: owned, wanted and, for Brick Owl, the counts of each wishlist by id."""
+    """The remote counts a plan keeps: owned, wanted and, for Brick Owl, the counts of each wishlist by id and the lots themselves."""
     out = dict(owned=dict(remote['owned']), wanted=dict(remote['wanted']))
+    if remote.get('lots') is not None:
+        out['lots'] = remote['lots']
     if remote.get('lists') is not None:
         out['lists'] = {wid: dict(counts) for wid, counts in remote['lists'].items()}
         if 'lists' in (remote.get('lots') or {}):      # the run's own read: how many lots each wishlist has (the pick step shows it)
@@ -761,13 +792,15 @@ def _flag(db, source, receipt):
     return identifier
 
 
-def _placed_wish(db, wish_list, item_id, kind, count, via, actor):
-    """Raise the live wish of the item in the list by `count` (keeping its condition), or make one. Returns the receipt entry."""
+def _placed_wish(db, wish_list, item_id, kind, count, via, actor, terms=None):
+    """Raise the live wish of the item in the list by `count`, keeping its condition, or make one with `terms` (price, currency and condition), and return the receipt entry."""
     from .. import add
     old = db.execute('SELECT condition FROM main.wish WHERE wishlist_id=? AND item_id=? AND color_key=0 AND archived_at IS NULL', (wish_list, item_id)).fetchone()
     scratch = {}
-    add._add_wish(db, dict(list_id=wish_list, item_id=item_id, kind=kind, color_id=None, quantity=count, decision='another',
-                           condition=old['condition'] if old else 'any'), scratch, via, actor)
+    values = dict(condition=old['condition'] if old else (terms or {}).get('condition') or 'any')
+    if old is None and terms:
+        values.update(max_price=terms.get('max_price'), max_price_currency=terms.get('max_price_currency'))
+    add._add_wish(db, dict(list_id=wish_list, item_id=item_id, kind=kind, color_id=None, quantity=count, decision='another', **values), scratch, via, actor)
     return scratch['wish']
 
 
@@ -839,7 +872,21 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
             if row['kind'] == 'wanted':
                 row_list = row.get('wish_list') or wish_list
                 wishlists.require(db, row_list)
-                receipt['wishes'].append(_placed_wish(db, row_list, item_id, kind, row['count'], via, actor))
+                terms = None
+                if source == 'brickowl':
+                    plan_lots = (plan.get('remote') or {}).get('lots') or (plan.get('state') or {}).get('lots') or plan.get('lots') or {}
+                    lots = brickowl_run.row_lots(plan_lots, row) if plan_lots else []
+                    if len(lots) == 1:      # Q5: one lot in this wishlist; several (or none) carry no price and no condition
+                        lot = lots[0]
+                        price = lot.get('price')
+                        max_price = None
+                        if price is not None:
+                            q = Decimal(price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                            max_price = str(q) if q > 0 else None
+                        terms = dict(max_price=max_price,
+                                     max_price_currency=link_currency(db, plan['link']) if max_price is not None else None,
+                                     condition=lot.get('condition') or 'any')
+                receipt['wishes'].append(_placed_wish(db, row_list, item_id, kind, row['count'], via, actor, terms))
             elif kind == 'set' and row.get('removable'):
                 receipt['removed'] += removal.archive(db, row, via, actor)      # #798: Take N from the site, Remove here
             elif kind == 'set':
@@ -1213,10 +1260,39 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
             extra['lots'] = remote['lots']
             for row in out:      # a send that takes a whole lot away there, whatever its condition, says so and is never ticked by default
                 lots = brickowl_run.row_lots(remote['lots'], row)
+                changes = brickowl_run.lot_changes(lots, row['send']) if row['tickable'] else []
+                if row['kind'] == 'wanted' and any(step[0] == 'create' for step in changes):
+                    # #522 slice 5: only a send that creates a lot writes the here wish's price and condition; what it cannot write is said on the row
+                    price, cur, condition = row.get('here_price'), row.get('here_currency'), row.get('here_condition')
+                    link_cur = link_currency(db, link_value)
+                    send_price, notes = None, []
+                    if price is not None:            # a stored zero is a price that is not sent, not no price at all
+                        if cur != link_cur:
+                            notes.append(f'Price in {cur}, the link uses {link_cur}: not sent')
+                        else:
+                            unreadable = False
+                            try:
+                                send_price = brickowl_run.send_price_text(price)
+                            except ValueError:
+                                unreadable = True
+                            if send_price is None:
+                                notes.append('Price not readable: not sent' if unreadable else 'Price 0 is not sent')
+                    if condition == 'new':
+                        row['send_condition'] = 'newi'      # the lowest new code Brick Owl accepts
+                    elif condition == 'used':
+                        notes.append('Brick Owl has no used-only minimum: condition not sent')
+                    row['send_price'] = send_price
+                    if notes:
+                        row['terms_note'] = ' · '.join(notes)
+                # #522 slice 5: several lots of one set in one wishlist carry no price or condition; the row says so, and neither is sent
+                if row['kind'] == 'wanted' and len(lots) > 1:
+                    row['terms_note'] = (row['terms_note'] + ' · ' + SEVERAL_LOTS_NOTE) if row.get('terms_note') else SEVERAL_LOTS_NOTE
+                    row.pop('send_price', None)      # a several-lot row never sends a price (or a condition), not even on a create step
+                    row.pop('send_condition', None)
                 # #522: what a send of this row costs at Brick Owl: write calls, and one id lookup read for a new lot whose id the plan lacks
-                row['calls'] = brickowl_run.row_calls(lots, row['send']) if row['tickable'] else 0
+                row['calls'] = brickowl_run.row_calls(lots, row['send'], priced=bool(row.get('send_price') or row.get('send_condition'))) if row['tickable'] else 0
                 row['lookup'] = brickowl_run.needs_lookup(lots, row['send'], row['remote_no'], extra['ids']) if row['tickable'] else 0
-                if row['tickable'] and any(step[0] == 'delete' for step in brickowl_run.lot_changes(lots, row['send'])):
+                if any(step[0] == 'delete' for step in changes):
                     row.update(action=None, deletes_lot=True)
     else:
         extra['per_list'] = {k: dict(v) for k, v in remote['per_list'].items()}
@@ -1273,6 +1349,10 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
             continue
         if source == 'brickowl':
             plan['state']['writing'] = True
+            for row in group:
+                if row['kind'] == 'wanted' and (row.get('send_price') is not None or row.get('send_condition') is not None):
+                    pending = plan['state'].setdefault('terms_pending', {})
+                    pending[row['key']] = 'retry' if row['key'] in pending else 'first'      # a marker left by a failed or killed attempt: the terms are owed
             _store_plan(db, plan)
         try:
             result = client.send_set(group, plan['link'], plan['state']) if source == 'brickset' else client.send(group[0], plan['link'], plan['state'])
@@ -1287,8 +1367,18 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
             outcome = dict(result='failed', detail=LABELS[source] + ' could not be reached'
                            if str(failure).startswith(source + ' could not be reached') else str(failure))
         plan['state'].pop('writing', None)
-        for row in group:
-            results[row['key']] = dict(outcome)
+        if outcome['result'] in ('paused', 'key_rejected', 'failed'):
+            created = plan['state'].get('terms_created') or {}
+            pending = plan['state'].get('terms_pending') or {}
+            for row in group:      # no create means no terms owed: do not let 'first' become a retry on a lot we did not make
+                if row['kind'] == 'wanted' and row['key'] in pending and row['key'] not in created:
+                    pending.pop(row['key'], None)
+        notes = plan['state'].get('terms_note') or {}
+        for row in group:      # a retry that found no single lot owes no terms: the note belongs to this row, not the shared outcome
+            entry = dict(outcome)
+            if row['key'] in notes:
+                entry['detail'] = notes.pop(row['key'])
+            results[row['key']] = entry
         _store_plan(db, plan)
     sent = [r for r in rows if results.get(r['key'], {}).get('result') in ('sent', 'unchanged')]
     stamp = now().isoformat()

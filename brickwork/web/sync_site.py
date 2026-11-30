@@ -215,6 +215,10 @@ def step_choose(source):
             directions = sync_run.directions(db, source)
             context = dict(link=status['link'], directions=directions, segments=sync_run.segments(), send_locked=sync_run.lost_parts_send.SEND_LOCKED, segment_labels=sync_run.SEGMENT_LABELS_BY[source],
                           wish_lists=wishlists.listing(db), there=there, there_error=there_error, budget=sync_run.budget(db, source))
+            if source == 'brickowl':      # the price currency is chosen once here and kept on the link (#522 slice 5)
+                from ..core import currency
+                context.update(currencies=sorted({*currency.rates(db), currency.configured_currency(db), sync.link_currency(db, status['link'])}),
+                               currency=sync.link_currency(db, status['link']))
             if source == 'brickset':      # frame 26: the field choices, the flags and the minifigure direction
                 from ..core.sync import brickset_fields
                 fields = brickset_fields.choices(db)
@@ -251,6 +255,8 @@ def step_choose_save(source):
     form = request.form
     if source != SOURCE:
         values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), wish_list=form.get('wish_list') or 'default')
+        if source == 'brickowl' and 'currency' in form:      # chosen on the choose step and kept on the link
+            values['currency'] = form['currency']
         if source == 'brickset' and 'sets_dir' in form:
             values['sets_dir'] = form.get('sets_dir')
         if source == 'brickset' and form.get('fields_posted'):
@@ -412,6 +418,21 @@ def _lots_of(lots):
     return of
 
 
+def _money(amount, currency):
+    """A price as frames 72 and 73 show it: €40 (the EUR symbol, no decimals when whole), or 'USD 40' (the code before the number)."""
+    from decimal import Decimal, InvalidOperation
+    try:
+        value = Decimal(str(amount))
+    except (InvalidOperation, TypeError, ValueError):
+        return str(amount)
+    if not value.is_finite():
+        return str(amount)
+    whole = value.to_integral_value()
+    number = str(whole) if value == whole else format(value.quantize(Decimal('0.01')), 'f')
+    code = str(currency or '').upper()
+    return ('€' if code == 'EUR' else (code + ' ' if code else '')) + number
+
+
 def _loose_names(run, plans):
     return [entry['name'] for entry in (plans['parts'] or {}).get('lists', ())]
 
@@ -468,6 +489,16 @@ def step_preview(source, run_id):
             flash('This run is already running, or was interrupted. Check the sync log, then start a new one.', 'warning')
             return redirect(url_for('web.bw_sync_site', source=source))
         rows = sync_run.rows(db, run, plans)
+        send_rows = {r['key']: r for r in ((plans['send'] or {}).get('rows') or ())}
+        bo_currency = sync.link_currency(db, (plans['send'] or {}).get('link') or {})
+        for r in rows:      # #522 slice 5: what a Brick Owl create could not write, and the price it could write, travel with the row
+            sent = send_rows.get(r['key'], {})
+            note = sent.get('terms_note')
+            if note:
+                r['terms_note'] = note
+            r['send_price'] = sent.get('send_price')      # None on a row that sends no price, so the preview keeps its usual meta line
+            if r['send_price'] is not None:
+                r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
         budget = sync_run.budget(db, source)
         lots = _lots(db)
         status = sync.status(db, source)
@@ -502,7 +533,7 @@ def step_preview(source, run_id):
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=sum(1 for c in run['candidates'] if c.get('differs', True)),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else [c for c in run['candidates'] if c.get('differs', True)]),
-                 **_steps(4))
+                 money=_money, **_steps(4))
 
 
 @_route('post', '/run/<run_id>/run', False)
@@ -645,6 +676,7 @@ def step_stop(source, run_id):
 
 @_route('get', '/run/<run_id>/result', True)
 def step_result(source, run_id):
+    from ..core import sync
     from ..core.sync import lost_parts
     from ..core.sync import run as sync_run
     with _db() as db:
@@ -667,6 +699,7 @@ def step_result(source, run_id):
         send_state = (plans['send'] or {}).get('state') or {}
         bo_lots = send_state.get('lots') or {}
         lots_of = _lots_of(bo_lots)
+        bo_currency = sync.link_currency(db, (plans['send'] or {}).get('link') or {})
         undone = False
         events = run['applied']['events']
         if events:      # a run has up to two pulls; with one still there it is not undone (Undo skips the one that is)
@@ -682,6 +715,13 @@ def step_result(source, run_id):
     failed_rows = [dict(rows.get(r['key'], {}), result=r) for r in send.get('results', ()) if r['result'] not in ('sent', 'unchanged')]
     sent_keys = {r['key'] for r in (stages.get('send') or {}).get('results', ()) if r['result'] == 'sent'}
     sent_rows = [r for r in rows.values() if r['key'] in sent_keys]
+    send_rows = {r['key']: r for r in ((plans['send'] or {}).get('rows') or ())}
+    terms_sent = send_state.get('terms_sent') or {}      # only a price that really went out is claimed on the result card
+    for r in sent_rows:      # #522 slice 5: the price sent with a wish travels with the row to the result card's lede
+        sent = send_rows.get(r['key'], {})
+        r['send_price'] = sent.get('send_price') if r['key'] in terms_sent else None
+        if r['send_price'] is not None:
+            r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
     chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
     pull_stage = stages.get('pull') or {}
     pulled_rows = [r for r in rows.values() if chosen.get(r['key']) in ('pull', 'take', 'removehere')] if pull_stage.get('status') == 'done' else []
@@ -702,7 +742,7 @@ def step_result(source, run_id):
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
                  calls_made=calls_made, skipped=skipped, archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
-                 rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], figures=figures, send_to_name=send_to_name, **_steps(6))
+                 rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], figures=figures, send_to_name=send_to_name, money=_money, **_steps(6))
 
 
 @_route('post', '/undo', False)

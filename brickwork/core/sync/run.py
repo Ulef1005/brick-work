@@ -179,6 +179,8 @@ def _save_sets_choices(db, form, source):
             options = dict(wish_list=form.get('wish_list') or 'default', wishlist_id=form['wishlist_id'] or None)
         else:
             options = {}
+        if source == 'brickowl' and form.get('currency'):      # the chosen price currency, kept on the link even without a wishlist field
+            options['currency'] = form['currency']
         sync.link(db, source, options)
         if source == 'brickowl' and form.get('wishlist_names'):      # the Brick Owl names of the linked wishlists, kept in the same transaction as the link
             sync.remember_wishlist_names(db, source, form['wishlist_names'])
@@ -514,7 +516,7 @@ def rows(db, run, plans):
 
     def row_of(r):
         return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
-                                                **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name') if r.get(k)},
+                                                **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name', 'terms_note') if r.get(k)},
                                                 here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, blocked=None, calls=0, lookup=0, deletes_lot=False,
                                                 kept=bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here']), kept_gone=bool(r.get('kept_gone')), gone_there=bool(r.get('gone_there'))))
     for r in (plans['pull'] or {}).get('rows', ()):

@@ -234,3 +234,108 @@ def test_an_archived_wish_list_since_the_plan_is_not_sent(client, remote, pair):
     with db_of(pair) as db:
         run_job.drain(db)
     assert not [p for p, f in remote.calls if p == 'wishlist/create_lot' and f.get('wishlist_id') == '8102']
+
+
+# --- slice 5 review: the currency on the link, its preview note and the currency select ------------------------------------
+
+def test_choose_keeps_the_posted_currency_on_the_link_with_no_wishlist_field(client, remote, pair):
+    with db_of(pair) as db:      # USD is known here the way the terms tests make it known
+        db.execute("INSERT OR REPLACE INTO main.setting(key, value) VALUES('bricklink_currency', 'USD')")
+        db.commit()
+    csrf = token(client)
+    response = client.post(BASE + '/choose', data={'csrf_token': csrf, 'owned_dir': 'both', 'wishlist_dir': 'both', 'currency': 'USD', 'start': '0'})
+    assert response.location.endswith(BASE)
+    assert link_of(pair)['currency'] == 'USD'
+
+
+def test_the_preview_shows_a_wish_terms_note(client, remote, pair):
+    remote.lots = {'owned': [], 'wanted': [], 'w2': []}
+    with db_of(pair) as db:
+        item = Coll(db).item('sets', '1000-3')
+        Coll(db).add_wish(item)
+        db.execute("UPDATE main.wish SET max_price='12.50', max_price_currency='GBP' WHERE item_id=? AND archived_at IS NULL", (item,))
+        db.commit()
+    csrf = token(client)
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', post(client, csrf, currency='EUR', wishlist_id=['8101'], **{'wish_list:8101': 'default'}).location)[1]
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    notes = [text(s) for s in page.select('.sr-rowdo .sr-reason')]
+    assert 'Price in GBP, the link uses EUR: not sent' in notes, notes
+
+
+def test_a_stored_currency_with_no_rate_stays_selected_in_the_choose_select(client, remote, pair):
+    with db_of(pair) as db:
+        link = sync._setting(db, 'brickowl', 'link', {})
+        sync._put(db, 'brickowl', 'link', dict(link, currency='ZZZ'))      # no rate row for ZZZ
+        db.commit()
+    page = soup(client.get(BASE + '/choose'))
+    select = page.select_one('select[name=currency]')
+    assert select is not None and 'ZZZ' in [o['value'] for o in select.select('option')]
+    assert select.select_one('option[selected]')['value'] == 'ZZZ'
+
+
+def test_pull_row_with_two_lots_of_one_set_shows_the_several_lots_note_in_the_preview(client, remote, pair):
+    remote.lots['wanted'] = [['301', '1000-3', 1], ['302', '1000-3', 2]]    # two lots of one set in the linked wishlist
+    csrf = token(client)
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', post(client, csrf, currency='EUR', wishlist_id=['8101'], **{'wish_list:8101': 'default'}).location)[1]
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    notes = [text(s) for s in page.select('.sr-rowdo .sr-reason')]
+    assert 'Several lots of this set in this wishlist: price and condition are not compared' in notes, notes
+
+
+# --- slice 5: a wish's maximum price in the preview's meta line and in the result's lede --------------------------------------
+
+def _only_here_wish(client, remote, pair, number='1000-3', price=None):
+    """A wished set only here, with its own maximum price in the link's currency (or no price at all)."""
+    remote.lots = {'owned': [], 'wanted': [], 'w2': []}
+    with db_of(pair) as db:
+        item = Coll(db).item('sets', number)
+        db.execute("UPDATE main.wish SET archived_at='2026-11-30T00:00:00Z' WHERE item_id=? AND archived_at IS NULL", (item,))
+        Coll(db).add_wish(item)
+        if price is not None:
+            db.execute("UPDATE main.wish SET max_price=?, max_price_currency='EUR' WHERE item_id=? AND archived_at IS NULL", (price, item,))
+        db.commit()
+    csrf = token(client)
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', post(client, csrf, currency='EUR', wishlist_id=['8101'], **{'wish_list:8101': 'default'}).location)[1]
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    return run_id, csrf
+
+
+def test_only_here_priced_wish_shows_the_maximum_price_line_in_the_preview(client, remote, pair):
+    run_id, _ = _only_here_wish(client, remote, pair, price='40')
+    page = text(soup(client.get(f'{BASE}/run/{run_id}/preview')))
+    assert 'Maximum price: here €40 · Brick Owl none' in page, page
+
+
+def test_no_price_no_maximum_price_line_in_the_preview(client, remote, pair):
+    run_id, _ = _only_here_wish(client, remote, pair)
+    page = text(soup(client.get(f'{BASE}/run/{run_id}/preview')))
+    assert 'Maximum price: here' not in page, page
+
+
+def test_result_shows_the_maximum_price_clause_for_a_priced_wish(client, remote, pair):
+    run_id, csrf = _only_here_wish(client, remote, pair, price='40')
+    preview_apply(client, remote, pair, run_id, csrf)
+    lede = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-there]'))
+    assert 'maximum price €40 on 1000-3 in Wishlist' in lede, lede
+    plain_id, plain_csrf = _only_here_wish(client, remote, pair)
+    preview_apply(client, remote, pair, plain_id, plain_csrf)
+    plain = text(soup(client.get(f'{BASE}/run/{plain_id}/result')).select_one('[data-rb-there]'))
+    assert 'maximum price' not in plain, plain
+
+
+def test_result_hides_the_maximum_price_when_the_terms_did_not_go_out(client, remote, pair):
+    run_id, csrf = _only_here_wish(client, remote, pair, price='40')
+    preview_apply(client, remote, pair, run_id, csrf)
+    good = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-there]'))
+    assert 'maximum price €40 on 1000-3 in Wishlist' in good, good
+    with db_of(pair) as db:      # the wish went out, but no create follow-up or retry ever carried its price or condition
+        plan = sync.load_plan(db, sync._setting(db, 'brickowl', 'last_send')['plan'], 'send')
+        plan['state'].pop('terms_sent', None)
+        sync._store_plan(db, plan)
+    lede = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-there]'))
+    assert 'maximum price' not in lede, lede

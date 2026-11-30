@@ -1,4 +1,5 @@
 """Brick Owl sync adapter (#522): owned and wanted sets only."""
+import decimal
 import json
 import re
 
@@ -10,6 +11,7 @@ from ...store4.fetched import add_item_link
 
 _SET_NUMBER_PATTERN = re.compile(r'[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*')
 _INT_PATTERN = re.compile(r'[0-9]+')
+_DECIMAL_PATTERN = re.compile(r'[0-9]{1,9}(?:\.[0-9]{1,6})?')
 
 
 def pairs(link):
@@ -93,8 +95,52 @@ def _lot_sort_key(lot):
 
 
 def _condition_text(lot):
-    text = lot.get('full_con')
-    return text.strip() if isinstance(text, str) and text.strip() else None
+    for key in ('full_con', 'con'):
+        text = lot.get(key)
+        if isinstance(text, str) and text.strip():
+            return text.strip()
+    return None
+
+
+def _lot_condition(text):
+    """The condition of a lot from its condition text: `new` when the text starts with 'new', else `any`."""
+    return 'new' if text and text.lower().startswith('new') else 'any'
+
+
+def _lot_price(lot):
+    """The lot's price: its stripped string when it is a positive decimal of at most 9 integer digits and 6 decimals, else None."""
+    text = lot.get('price')
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    if not _DECIMAL_PATTERN.fullmatch(text) or decimal.Decimal(text) <= 0:
+        return None
+    return text
+
+
+def send_price_text(value):
+    """The price to send on a create update: three places at most, two at least; None when it is not a positive price, ValueError when it cannot be read as one."""
+    try:
+        raw = decimal.Decimal(str(value))
+    except (decimal.InvalidOperation, TypeError, ValueError):
+        raise ValueError('Price not readable') from None
+    if not raw.is_finite():
+        return None
+    try:
+        price = raw.quantize(decimal.Decimal('0.001'), rounding=decimal.ROUND_HALF_UP)
+    except (decimal.InvalidOperation, decimal.Overflow):
+        raise ValueError('Price not readable') from None
+    if price <= 0:
+        return None
+    whole, dot, fraction = format(price, 'f').partition('.')
+    if len(whole) > 9:      # the same cap as a pulled price: Brick Owl's own limit is not known
+        raise ValueError('Price not readable')
+    if not dot:
+        return whole + '.00'
+    fraction = fraction.rstrip('0')          # no trailing zeros beyond two places
+    if len(fraction) < 2:
+        fraction = fraction.ljust(2, '0')    # but always two
+    return whole + '.' + fraction
 
 
 def _collect_sets(reply, ids, unreadable=None):
@@ -114,7 +160,8 @@ def _collect_sets(reply, ids, unreadable=None):
                 unreadable.append(raw_id)
             continue
         counts[number] = counts.get(number, 0) + qty
-        lots.setdefault(number, []).append(dict(lot_id=str(raw_id).strip(), qty=qty, con=_condition_text(lot), name=lot.get('name') if isinstance(lot.get('name'), str) else None))
+        con = _condition_text(lot)
+        lots.setdefault(number, []).append(dict(lot_id=str(raw_id).strip(), qty=qty, con=con, condition=_lot_condition(con), price=_lot_price(lot), name=lot.get('name') if isinstance(lot.get('name'), str) else None))
         boid = lot.get('boid')
         if isinstance(boid, (str, int)) and not isinstance(boid, bool) and str(boid).strip():
             ids[number] = str(boid).strip()
@@ -152,9 +199,9 @@ def lot_changes(lots, target):
     return changes
 
 
-def row_calls(lots, target):
-    """The Brick Owl write calls a send of `target` to a set with these lots makes: one per delete or update, one per create (two above quantity 1: create, then update)."""
-    return sum(2 if step[0] == 'create' and step[2] > 1 else 1 for step in lot_changes(lots, target))
+def row_calls(lots, target, priced=False):
+    """The Brick Owl write calls a send of `target` to a set with these lots makes: one per delete or update, one per create (two above quantity 1 or priced: create, then update)."""
+    return sum(2 if step[0] == 'create' and (step[2] > 1 or priced) else 1 for step in lot_changes(lots, target))
 
 
 def needs_lookup(lots, target, number, ids):
@@ -314,9 +361,11 @@ class BrickOwlUser(BrickOwl):
             state['ids'][number] = boid
         return boid
 
-    def _apply_changes(self, kind, number, target, link, lots_by_kind, state, wishlist_id=None):
+    def _apply_changes(self, kind, number, target, link, lots_by_kind, state, wishlist_id=None, price=None, condition=None, key=None):
         """Perform the lot calls that take one set to `target`; returns how many calls changed something. A wanted row goes to its own wishlist
-        (`wishlist_id`, the row's), else to the first one the link names (a plan made before several wishlists)."""
+        (`wishlist_id`, the row's), else to the first one the link names (a plan made before several wishlists). A new wanted lot carries `price`
+        and `condition` when there are any to carry. A pending terms marker sends them on the one lot already there when a create's follow-up
+        never landed or the process died inside the call (#522 slice 5)."""
         if kind == 'wanted':
             wid = wishlist_id
             if wid is None:
@@ -334,17 +383,52 @@ class BrickOwlUser(BrickOwl):
             delete = self.delete_collection_lot
         else:
             raise ValueError('invalid row kind')
-        steps = lot_changes(row_lots(lots_by_kind, dict(kind=kind, wishlist_id=wid if kind == 'wanted' else None, remote_no=number)), target)
+        pending = state.get('terms_pending') or {}
+        marked = kind == 'wanted' and key is not None and key in pending
+        lots = row_lots(lots_by_kind, dict(kind=kind, wishlist_id=wid if kind == 'wanted' else None, remote_no=number))
+        steps = lot_changes(lots, target)
+        try:      # a bad price becomes no price here, before any create goes out
+            price = send_price_text(price)
+        except ValueError:
+            price = None
+        changed = 0
         for step in steps:
             if step[0] == 'delete':
                 delete(step[1])
             elif step[0] == 'update':
                 update(step[1], step[2])
             else:
-                new_id = create(self._set_boid(number, state))
-                if step[2] > 1:
-                    update(new_id, step[2])
-        return len(steps)
+                issued = state.setdefault('terms_created', {}) if kind == 'wanted' and key is not None else {}
+                issued[key] = True      # marked before the call: a create whose reply is lost may still have made the lot, so the terms stay owed
+                try:
+                    new_id = create(self._set_boid(number, state))
+                except (WaitingForBudget, RemoteBudgetExceeded):
+                    issued.pop(key, None)      # stopped before the request went out: no lot was made
+                    raise
+                if step[2] > 1 or (kind == 'wanted' and (price is not None or condition is not None)):
+                    if kind == 'wanted':
+                        self.update_wishlist_lot(wid, new_id, minimum_quantity=step[2], maximum_price=price, minimum_condition=condition)
+                        if key is not None and (price is not None or condition is not None):
+                            state.setdefault('terms_sent', {})[key] = True      # a price or condition really went out on the new lot
+                    else:
+                        update(new_id, step[2])
+            changed += 1
+        retry = (marked and pending.get(key) == 'retry' and (state.get('terms_created') or {}).get(key)
+                 and not any(step[0] == 'create' for step in steps))      # only on a lot this plan's own create may have made
+        if retry and len(lots) == 1:
+            # the create's follow-up never landed: send just the terms on the one lot that is already there
+            self.update_wishlist_lot(wid, lots[0]['lot_id'], maximum_price=price, minimum_condition=condition)
+            if price is not None or condition is not None:      # a call carrying no terms claims no price
+                state.setdefault('terms_sent', {})[key] = True
+            changed += 1
+        if marked:
+            pending.pop(key, None)      # the terms went out, or there was no lot to send them to
+            state.get('terms_created', {}).pop(key, None)
+        if retry and len(lots) != 1:
+            state.setdefault('terms_note', {})[key] = (
+                'Price and condition not sent: the retry found no single lot to send them to.' if not lots else
+                'Price and condition not sent: this set has several lots there, and the retry cannot tell which one to update.')
+        return changed
 
     def send_set(self, rows, link, state):
         """Send all owned and wanted plan rows for one set."""
@@ -352,9 +436,10 @@ class BrickOwlUser(BrickOwl):
             return 'unchanged'
         lots_by_kind = self._state_lots(link, state)
         try:
-            changed = sum(self._apply_changes(row['kind'], row['remote_no'], row['send'], link, lots_by_kind, state, row.get('wishlist_id')) for row in rows)
+            changed = sum(self._apply_changes(row['kind'], row['remote_no'], row['send'], link, lots_by_kind, state, row.get('wishlist_id'),
+                                              price=row.get('send_price'), condition=row.get('send_condition'), key=row.get('key')) for row in rows)
         except Exception:
-            self._forget_lots(state)
+            self._forget_lots(state)     # the marker stays: the terms are still owed on a lot that may now exist
             raise
         return 'sent' if changed else 'unchanged'
 

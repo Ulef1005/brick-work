@@ -591,7 +591,7 @@ def llms_txt():
     """/llms.txt (llmstxt.org) from scripts/site/llms.md: the facts an AI assistant is most often asked, with the release's version
     filled in and every repository link turned into the raw Markdown file on GitHub, which an assistant reads best."""
     from brickwork.version import __version__
-    text = (SITE / 'llms.md').read_text().replace('{version}', __version__).replace('{repository}', repository()).replace('{site}', origin() + site_base()).replace('{tour_url}', TOUR_URL).replace('{tour_length}', TOUR_LENGTH)
+    text = apply_gates((SITE / 'llms.md').read_text()).replace('{version}', __version__).replace('{repository}', repository()).replace('{site}', origin() + site_base()).replace('{tour_url}', TOUR_URL).replace('{tour_length}', TOUR_LENGTH)
     raw = f'https://raw.githubusercontent.com/{repository()}/main/'
     return re.sub(r'\]\((?!https?://|#)([^)\s]+)\)', lambda m: f']({raw}{m[1]})', text)
 

@@ -935,6 +935,15 @@ def test_workflow_pages_name_the_brand_only_in_title_og_and_h1(site):
         assert 'LEGO' not in description, slug
 
 
+def test_workflow_pages_have_balanced_divs():
+    """#815: each workflow page's source has one closer per div, so div.site wraps the Go further section too."""
+    pages = sorted((ROOT / 'scripts/site/pages').glob('workflow-*.html'))
+    assert len(pages) == 11
+    for file in pages:
+        text = file.read_text()
+        assert text.count('<div') == text.count('</div>'), file.name
+
+
 def test_llms_and_coming_from_pages_link_the_workflows(site):
     """#815: llms.txt has one line per workflow, the Rebrickable and Brickset pages link once to Sync, and the BrickLink gate hides its link while off."""
     import scripts.build_site as build_site
@@ -944,6 +953,9 @@ def test_llms_and_coming_from_pages_link_the_workflows(site):
              'lot-sorter', 'build-scout', 'orders', 'storage', 'order-missing-parts', 'sell-this-copy')
     base = origin() + site_base()
     llms = (site / 'llms.txt').read_text()
+    assert '<!--' not in llms
+    assert build_site.SYNC_SHIPPED['brickowl'] is False   # the fixture builds with every flag off
+    assert 'Brick Owl sync is also available' not in llms
     for slug in slugs:
         links = re.findall(r'\[[^\]\n]+\]\(' + re.escape(base + 'workflows/' + slug + '/') + r'\)', llms)
         assert len(links) == 1, slug

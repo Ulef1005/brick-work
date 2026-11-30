@@ -304,3 +304,6 @@
 /* #798, frame 22: a Lost Parts row with a copy picker has two columns, the row and the picker; the list's empty third column would squeeze the name */
 .sr-cols .sy-lost-row:has(.sy-pickcol) { grid-template-columns: minmax(0, 1fr) auto; }
 #content.bw-admin-page.bw-sync-rb-page:not(#_) .sy-lost-row .sy-pick select { width: 200px; max-width: 100%; }   /* the frame's picker width, against the field rules' width */
+/* #523: a wide export preview (Brick Work CSV has 17 columns) scrolls inside its card, never the page */
+[data-export-card="preview"] { min-width: 0; max-width: 100%; }
+.se-table-scroll { width: 0; min-width: 100%; overflow-x: auto; }   /* width 0: the table's own width never sizes the page */

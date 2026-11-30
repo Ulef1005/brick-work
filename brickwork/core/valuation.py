@@ -312,14 +312,16 @@ COLUMNS = ['Set number', 'Name', 'Year', 'Condition', 'Completeness', 'Purchase 
            'Current value currency', 'Value source', 'Value date', 'Photos', 'Remarks']
 
 
-def _remarks(r):
+def _remarks(r, with_paid=True):
     """The Remarks cell of a report row (a body of `report`): why a figure is missing, what was converted, an old quote, a discount."""
     notes = []
 
     def converted(label, money):
         return (f"{label} {money['original']['currency']} {money['original']['amount']}, converted at {money['rate']}"
                 + (f" ({money['rate_as_of']})" if money['rate_as_of'] else ''))
-    if r['paid_reason'] == 'no_price_paid':
+    if not with_paid:                              # the report without what you paid: no paid amount in the remarks either (#523)
+        pass
+    elif r['paid_reason'] == 'no_price_paid':
         notes.append('No price paid')
     elif r['paid_reason'] == 'no_rate':
         notes.append(f"No rate for the price paid ({r['paid_original']['currency']} {r['paid_original']['amount']})")
@@ -338,9 +340,10 @@ def _remarks(r):
     return '; '.join(notes)
 
 
-def report_csv(db, data=None):
+def report_csv(db, data=None, with_paid=True):
     """The report as CSV text, one row per live copy (the same rows and order as `report`), made safe for a spreadsheet (`csv_safe`). Money is in
-    the display currency; a figure that could not be given is empty and the Remarks column says why. `data` is `report(db)` when the caller has it."""
+    the display currency; a figure that could not be given is empty and the Remarks column says why. `data` is `report(db)` when the caller has it;
+    `with_paid=False` leaves the paid notes out of Remarks (the Export page's unticked price, #523)."""
     data = report(db) if data is None else data
     stream = io.StringIO(newline='')
     out = csv_safe.writer(stream)
@@ -350,5 +353,5 @@ def report_csv(db, data=None):
         out.writerow([r['number'], r['name'], '' if r['year'] is None else r['year'], (r['condition'] or '').capitalize(), (r['completeness'] or '').capitalize(),
                       r['purchase_date'] or '', paid['amount'] if paid else '', paid['currency'] if paid else '', worth['amount'] if worth else '',
                       worth['currency'] if worth else '', SOURCE_WORDS.get(r['worth_source'], '') if worth else '', r['worth_date'] or '',
-                      len(r['photo_ids']), _remarks(r)])
+                      len(r['photo_ids']), _remarks(r, with_paid)])
     return stream.getvalue()

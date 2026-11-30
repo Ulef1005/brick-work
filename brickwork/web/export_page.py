@@ -3,29 +3,31 @@
 The choices are in the query string, the file is built on each request from `core.export_page`, and nothing is
 stored: opening a step directly works and no step can change the collection.
 """
+import sqlite3
 from datetime import datetime, timezone
 
 from flask import Response, redirect, request, url_for
 from flask_login import login_required
 
 from ..core import export_page as service
+from ..core import price_settings
 from .safe_errors import public
 from .sync_views import _page, _unavailable
 from .views import web_page
 
 
-def _db():
+def _db(kind=None):
     """A read-only connection: no export step may write to the collection. A missing database raises what
-    `_unavailable` turns into the setup notice (#68), as on the other Sync pages."""
+    `_unavailable` turns into the setup notice (#68), as on the other Sync pages. A backup works without the
+    catalogue attached (as `admin_ops.tools_export` does); every other kind keeps the usual requirement."""
     from contextlib import closing
     from ..core.connect import connect
     from .admin_ops import brickwork_path
-    return closing(connect(brickwork_path(), read_only=True))
+    return closing(connect(brickwork_path(), read_only=True, require_catalogue=(kind != 'database')))
 
 
 STEPS = ('Choose what', 'Choose format', 'Preview', 'Run', 'Result')
 TEMPLATE = 'web/toni/web/bw_sync_export.html'
-KIND = 'wishlist'                                  # the only kind until the next one is built
 
 
 def _now():
@@ -37,49 +39,187 @@ def _no_store(response):
     return response
 
 
+def _price():
+    """The 'Purchase price where known' tick: on unless `price=0`. A hidden field submits 0 when it is unticked."""
+    given = request.args.getlist('price')
+    return '1' in given if given else True
+
+
 def _render(screen, step, **context):
-    return _page(TEMPLATE, title='Export · Wishlist', label='Export · Wishlist',
+    label = 'Export' if screen == 'pick' else 'Export · ' + service.KINDS[context['kind']]['label']
+    return _page(TEMPLATE, title=label, label=label,
                  steps=STEPS, step=step, screen=screen, **context)
 
 
-def _bad(exc, fallback):
-    """A bad choice comes back as the choose screen, with the warning in its banner and status 400."""
+def _missing_counts(choices):
+    return dict(sets=len(choices), parts=sum(entry['parts'] for entry in choices))
+
+
+def _orders_copies(available, given):
+    """The runner's copy ids that are copies with missing parts, in request order (repeats once)."""
+    known = {str(entry['id']) for entry in available}
+    out = []
+    for value in given:
+        ident = str(value)                                  # copy ids are text (UUIDs), not numbers
+        if ident in known and ident not in out:
+            out.append(ident)
+    return out
+
+
+def _loose_stock(db):
+    """The Repair setting 'use loose stock': `planning.repair_totals` takes loose stock off only when it is on (#523)."""
+    return bool(price_settings.read(db)['repair_use_loose_stock'])
+
+
+def _bad(exc, fallback, kind):
+    """A bad choice comes back as the kind's choose screen, with the warning in its banner and status 400."""
+    info = service.KINDS.get(kind)
+    if info is None:                                       # an unknown kind: back to the picker, never a silent swap
+        return _no_store(_render('pick', 1, kinds=service.KINDS, error=public(exc, fallback))), 400
+    runner_choices, loose_stock = [], False
     try:
-        with _db() as db:
-            choices = service.choices(db, KIND)             # still offer the live lists to choose from
+        with _db(kind) as db:
+            choices = service.choices(db, kind)             # still offer the live lists to choose from
+            if kind == 'missing':
+                loose_stock = _loose_stock(db)
+            if kind == 'orders':
+                runner_choices = service.choices(db, 'missing')
     except ValueError:
         choices = []
-    formats = service.KINDS[KIND]['formats']
-    asked = request.args.get('list')
-    fmt = request.args.get('format') if request.args.get('format') in formats else formats[0]
-    return _render('choose', 1, kind=KIND, kinds=service.KINDS, choices=choices,
-                   choice=asked if any(entry['id'] == asked for entry in choices) else '',   # never a silent swap
-                   fmt=fmt, name=request.args.get('name') or '', built=None, finished=None,
+    param = info['choice_param']
+    formats = info['formats']
+    asked = request.args.get(param) if param else None
+    matched = next((entry['id'] for entry in choices if asked is not None and str(entry['id']) == str(asked)), None)
+    scope = request.args.get('scope') if request.args.get('scope') in ('all', 'one') else 'all'
+    fmt = request.args.get('format') if request.args.get('format') in formats else next(iter(formats))
+    pick, copies = None, []
+    if kind == 'orders':
+        given_pick = request.args.get('pick')
+        given_order = request.args.get('order')
+        pick = 'runner' if 'runner' in (given_pick, given_order) else given_pick or 'order'
+        if not choices and given_pick is None and given_order is None:
+            pick = 'runner'                                 # with nothing saved there is no order to pick
+        copies = _orders_copies(runner_choices, request.args.getlist('copy'))
+        named = 'runner' if pick == 'runner' else next((entry['label'] for entry in choices if entry['id'] == matched), '')
+    else:
+        named = matched
+    if fmt in info['link_formats']:
+        name, auto_name = '', ''
+    else:
+        auto_name = service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
+        posted_name = request.args.get('name') or ''
+        posted_auto = request.args.get('auto_name') or ''
+        name = posted_name if (posted_name and posted_name != posted_auto) else auto_name
+    return _render('choose', 1, kind=kind, kinds=service.KINDS, choices=choices,
+                   choice=matched if matched is not None else ('' if kind != 'orders' else 'runner' if pick == 'runner' else ''),
+                   scope=scope, every_set=_missing_counts(choices) if kind == 'missing' else None, loose_stock=loose_stock,
+                   pick=pick, copies=copies, runner_choices=runner_choices,
+                   fmt=fmt, name=name, auto_name=auto_name, price=_price(), built=None, finished=None,
                    error=public(exc, fallback)), 400
 
 
-def _state(db, kind):
-    """Read the query string, fill in the defaults and build the file once for this request."""
+def _state(db, kind, make=None, screen=None):
+    """Read the query string, fill in the defaults and prepare the payload once for this request.
+
+    `screen` is the page being rendered: on `choose` an unticked runner is a valid empty selection (its build is
+    empty); the later steps still refuse to build it, as the file route has always done.
+    """
     info = service.KINDS.get(kind)
     if info is None:
         raise ValueError('Choose what to export')
     choices = service.choices(db, kind)
-    if not choices:
-        raise ValueError('Add a wishlist before exporting')
-    choice = request.args.get('list') or choices[0]['id']
+    param = info['choice_param']
+    scope = None
+    pick, copies, runner_choices = None, [], []
+    if kind == 'orders':
+        given_pick = request.args.get('pick')
+        given_order = request.args.get('order')
+        pick = 'runner' if 'runner' in (given_pick, given_order) else given_pick or 'order'
+        if not choices and given_pick is None and given_order is None:
+            pick = 'runner'                                  # no saved orders: the runner is the file left to make
+        if pick not in ('order', 'runner'):
+            raise ValueError('Choose an order')
+        runner_choices = service.choices(db, 'missing')  # the copies with gaps the Part Runner lists
+        if pick == 'runner':
+            copies = _orders_copies(runner_choices, request.args.getlist('copy'))
+            choice = 'runner'
+            if copies:
+                build_choice = copies
+            elif screen == 'choose':
+                build_choice = None                          # an empty build, with no refusal on this screen
+            else:
+                raise ValueError('Choose at least one set')
+        else:
+            asked = given_order
+            if asked in (None, '', 'runner'):
+                choice = choices[0]['id'] if choices else None
+            else:
+                matched = next((entry['id'] for entry in choices if str(entry['id']) == str(asked)), None)
+                if matched is None:
+                    raise ValueError('Choose an order')
+                choice = matched
+            build_choice = choice
+    elif kind == 'missing':
+        scope = request.args.get('scope') or 'all'
+        if scope not in ('all', 'one'):
+            raise ValueError('Choose a set with missing parts')
+        asked = request.args.get(param)
+        matched = next((entry['id'] for entry in choices if asked is not None and str(entry['id']) == str(asked)), None)
+        if scope == 'one':
+            if not choices or (asked is not None and asked != '' and matched is None):
+                raise ValueError('Choose a set with missing parts')
+            choice = matched if matched is not None else choices[0]['id']
+            build_choice = choice
+        else:
+            choice = matched if matched is not None else (choices[0]['id'] if choices else None)
+            build_choice = 'all'
+    elif param is None:
+        choice = None                                 # a whole-database backup has no list to choose from
+        build_choice = None
+    else:
+        if not choices:
+            raise ValueError('Add a wishlist before exporting')
+        choice = request.args.get(param) or choices[0]['id']
+        build_choice = choice
+    current = None if (kind == 'missing' and scope == 'all') else next((entry for entry in choices if entry['id'] == choice), None)
     fmt = request.args.get('format') or next(iter(info['formats']))
-    name = request.args.get('name') or service.default_name(kind, fmt, choice, datetime.now(timezone.utc).date())
-    built = service.build(db, kind, choice, fmt)
-    return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, fmt=fmt, name=name,
-                safe=service.safe_name(name, fmt), built=built,
-                current=next((entry for entry in choices if entry['id'] == choice), None))
+    price = _price()
+    if fmt in info['link_formats']:
+        name, auto_name, safe = '', '', ''            # a link format has no file, no extension and no Name field
+    else:
+        named = 'runner' if (kind == 'orders' and pick == 'runner') else current['label'] if (kind == 'orders' and current) else choice
+        auto_name = service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
+        posted_name = request.args.get('name') or ''
+        posted_auto = request.args.get('auto_name') or ''
+        name = posted_name if (posted_name and posted_name != posted_auto) else auto_name
+        safe = service.safe_name(name, fmt, kind)
+    built = (make or service.summary)(db, kind, build_choice, fmt, price=price)
+    return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, scope=scope,
+                every_set=_missing_counts(choices) if kind == 'missing' else None,
+                loose_stock=_loose_stock(db) if kind == 'missing' else False,
+                pick=pick, copies=copies, runner_choices=runner_choices,
+                fmt=fmt, name=name, auto_name=auto_name, price=price, safe=safe, built=built, current=current)
 
 
 @web_page.get('/workbench/sync/export')
 @login_required
 @_unavailable
 def bw_export_page():
-    return _no_store(redirect(url_for('web.bw_export_choose', kind=KIND)))
+    return _no_store(_render('pick', 1, kinds=service.KINDS))
+
+
+@web_page.get('/workbench/sync/export/go')
+@login_required
+@_unavailable
+def bw_export_go():
+    """Send a chosen kind on to its first step; an unknown choice returns to the picker with a 400."""
+    kind = request.args.get('kind')
+    if kind in service.KINDS:
+        return _no_store(redirect(url_for('web.bw_export_choose', kind=kind)))
+    response = _render('pick', 1, kinds=service.KINDS,
+                       error=public(ValueError('Choose what to export'), 'Choose what to export'))
+    response.status_code = 400
+    return _no_store(response)
 
 
 @web_page.get('/workbench/sync/export/<kind>')
@@ -87,11 +227,11 @@ def bw_export_page():
 @_unavailable
 def bw_export_choose(kind):
     try:
-        with _db() as db:
-            state = _state(db, kind)
+        with _db(kind) as db:
+            state = _state(db, kind, screen='choose')
     except ValueError as exc:
-        return _bad(exc, 'This export could not be prepared')
-    return _render('choose', 1, **state)
+        return _bad(exc, 'This export could not be prepared', kind)
+    return _no_store(_render('choose', 1, **state))
 
 
 @web_page.get('/workbench/sync/export/<kind>/preview')
@@ -99,11 +239,11 @@ def bw_export_choose(kind):
 @_unavailable
 def bw_export_preview(kind):
     try:
-        with _db() as db:
-            state = _state(db, kind)
+        with _db(kind) as db:
+            state = _state(db, kind, screen='preview')
     except ValueError as exc:
-        return _bad(exc, 'The preview could not be read')
-    return _render('preview', 3, **state)
+        return _bad(exc, 'The preview could not be read', kind)
+    return _no_store(_render('preview', 3, **state))
 
 
 @web_page.get('/workbench/sync/export/<kind>/result')
@@ -111,21 +251,26 @@ def bw_export_preview(kind):
 @_unavailable
 def bw_export_result(kind):
     try:
-        with _db() as db:
-            state = _state(db, kind)
+        with _db(kind) as db:
+            state = _state(db, kind, screen='result')
     except ValueError as exc:
-        return _bad(exc, 'This export is not available')
-    return _render('result', 5, finished=_now(), **state)
+        return _bad(exc, 'This export is not available', kind)
+    return _no_store(_render('result', 5, finished=_now(), **state))
 
 
 @web_page.get('/workbench/sync/export/<kind>/file')
 @login_required
 @_unavailable
 def bw_export_file(kind):
+    info = service.KINDS.get(kind)
+    if info is not None:
+        fmt = request.args.get('format') or next(iter(info['formats']))
+        if fmt in info['link_formats']:
+            return _no_store(redirect(url_for('web.bw_insurance_report', print=1, **({} if _price() else {'price': '0'}))))
     try:
-        with _db() as db:
-            state = _state(db, kind)
-    except ValueError as exc:
+        with _db(kind) as db:
+            state = _state(db, kind, make=service.build, screen='file')
+    except (ValueError, sqlite3.Error, OSError) as exc:
         return _no_store(Response(public(exc, 'This export is not available'), status=400, mimetype='text/plain'))
     response = Response(state['built']['content'], mimetype=state['built']['mimetype'])
     response.headers['Content-Disposition'] = 'attachment; filename=' + state['safe']

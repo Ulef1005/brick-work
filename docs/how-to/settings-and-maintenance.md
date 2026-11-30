@@ -139,6 +139,16 @@ A PDF is attached to a **set**; a booklet shows the files of the set with its nu
 
 **Tools & Admin → Maintenance → Backup and database check** opens the **Database** page. **Run integrity check** checks the collection file and the catalogue file and keeps the result, with its time, on the page. **Export database** downloads a consistent copy of the collection (never your keys). See [Back up and restore](back-up-and-restore.md).
 
+### Export page: Database file and Insurance report
+
+The Export page (`/workbench/sync/export`) opens on a list of what to make. Two kinds sit beside the wishlist. A **Database file** is a copy of the whole database as one SQLite file, for a backup. It keeps your sync settings but never keys or passwords (API tokens only as one-way digests); after a restore you re-enter your keys on each site page. See [Back up and restore](back-up-and-restore.md).
+
+An **Insurance report** is a list of what you own and what it is worth. Print or save it as a PDF from the report page, or download it as a CSV. **Purchase price where known** is ticked; untick it to leave out what you paid. The PDF leaves it out too. The values are used averages from BrickLink, not what you paid. See [Insurance report](insurance-report.md).
+
+**Missing parts** makes a file of what is still missing across every set or for one set. When **Use loose stock** is on in the Repair settings, loose stock is taken off first. The file then only asks for what you still need to buy, and the tick shows the setting. BrickLink XML is a wanted list you upload on BrickLink, while CSV opens in a spreadsheet.
+
+**Part Runner and order files** makes a file for one saved order or for the sets you pick. For an order, CSV lists its lines and BrickLink XML lists what is still short on it as a wanted list. For a Part Runner list, CSV is the picking list for the chosen sets. There is no PDF yet.
+
 ## API tokens
 
 **Tools & Admin → Maintenance → API tokens** creates and revokes the tokens scripts and assistants use. A new token's secret is shown once. After a revoke the banner offers **Undo** for 10 minutes. See [Connect an assistant](connect-an-assistant.md).

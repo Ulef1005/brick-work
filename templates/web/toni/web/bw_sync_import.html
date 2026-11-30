@@ -19,7 +19,7 @@
 {% macro filesize(n) %}{% if n is none %}—{% elif n >= 1048576 %}{{ (n / 1048576)|round(1)|int }} MB{% elif n >= 1024 %}{{ (n / 1024)|round|int }} KB{% else %}{{ n }} B{% endif %}{% endmacro %}
 {% macro head(sub) %}
 <header class="bw-page-head sr-head si-head"><a class="bw-back" href="{{ url_for('web.bw_sync_hub') }}">{{ toni_icon('chevron-left') }}Sync</a>
-<div class="sr-headrow"><div><span class="sr-kicker">Workbench · Sync</span><h1>{{ label }}</h1><p>{{ sub }}</p></div></div></header>
+<div class="sr-headrow"><div><span class="sr-kicker">Workbench · Sync</span><h1>{{ label }}</h1><p>{{ sub }}</p></div><a class="sr-link" href="{{ url_for('web.bw_export_page') }}">Make a file</a></div></header>
 {% endmacro %}
 {% macro stepbar() %}
 {% set at = 1 if screen == 'choose' else step %}

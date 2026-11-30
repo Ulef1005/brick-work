@@ -994,7 +994,7 @@ def test_workflow_pages_have_balanced_divs():
 
 
 def test_llms_and_coming_from_pages_link_the_workflows(site):
-    """#815: llms.txt has one line per workflow, the Rebrickable and Brickset pages link once to Sync, and the BrickLink gate hides its link while off."""
+    """#815: llms.txt has one line per workflow, and the Rebrickable, Brickset and BrickLink coming-from pages each link once to Sync while its flag is off."""
     import scripts.build_site as build_site
     from scripts.build_site import origin, site_base
 
@@ -1014,13 +1014,42 @@ def test_llms_and_coming_from_pages_link_the_workflows(site):
         text = (site / path / 'index.html').read_text()
         assert len(sync_link.findall(text)) == 1, path
     bricklink = (site / 'coming-from/bricklink/' / 'index.html').read_text()
-    assert not sync_link.search(bricklink)
-    # The BrickLink sentence is gated: it is in the source only while bricklink_sync_page is on.
+    assert len(sync_link.findall(bricklink)) == 1
+    assert 'Sync with BrickLink is not built; the <a href="../../workflows/sync/">Sync workflow</a> covers Rebrickable and Brickset.' in bricklink
+    # Only the BrickLink sentence is gated: the Sync workflow link is in both branches.
     source = (ROOT / 'scripts/site/pages/coming-from-bricklink.html').read_text()
     with pytest.MonkeyPatch.context() as env:
         env.setattr(build_site, 'SYNC_SHIPPED', {**build_site.SYNC_SHIPPED, 'bricklink_sync_page': True})
-        assert 'workflows/sync/' in build_site.apply_gates(source)
-    assert 'workflows/sync/' not in build_site.apply_gates(source)
+        assert 'Sync with BrickLink is planned, not built; when it ships the' in build_site.apply_gates(source)
+    off = build_site.apply_gates(source)
+    assert 'workflows/sync/' in off
+    assert 'Sync with BrickLink is not built; the <a href="{up}workflows/sync/">Sync workflow</a> covers Rebrickable and Brickset.' in off
+
+
+def test_bricklink_coming_from_link_always_and_sync_drawer_stays(site, tmp_path, monkeypatch):
+    """#815: the BrickLink coming-from page keeps its Sync workflow link with the flag off, and the Sync page keeps the BrickLink drawer and its no-API wording."""
+    import scripts.build_site as build_site
+
+    assert build_site.SYNC_SHIPPED['bricklink_sync_page'] is False   # the fixture builds with every flag off
+    sync_link = re.compile(r'href="(?:\.\./)*workflows/sync/"')
+    coming = (site / 'coming-from/bricklink/' / 'index.html').read_text()
+    assert len(sync_link.findall(coming)) == 1
+    assert 'Sync with BrickLink is not built; the <a href="../../workflows/sync/">Sync workflow</a> covers Rebrickable and Brickset.' in coming
+
+    sync = (site / 'workflows/sync/' / 'index.html').read_text()
+    assert sync.count('id="bricklink"') == 1
+    assert 'BrickLink has no API for them' in sync
+    assert 'Placed orders into Orders, price guide figures, and wanted-list and inventory files you upload.</p>' in sync
+    assert 'Wanted lists, as a file you upload on BrickLink.</p>' in sync
+
+    # The link stays with the flag on too: only the sentence changes.
+    original = dict(build_site.SYNC_SHIPPED)
+    monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, 'bricklink_sync_page': True})
+    out = tmp_path / 'flag-on'
+    build_site.build_pages(out)
+    on = (out / 'coming-from/bricklink/' / 'index.html').read_text()
+    assert len(sync_link.findall(on)) == 1
+    assert 'Sync with BrickLink is planned, not built; when it ships the <a href="../../workflows/sync/">Sync workflow</a> will move owned and wanted sets both ways.' in on
 
 
 def test_the_use_cases_heading_and_description_count_the_cards_alike():

@@ -1,4 +1,5 @@
 ---
+description: "Name the items Brick Work could not place: merge a local part or figure into its catalogue item, check links, or undo a merge."
 audience: user
 verified: 1.0
 ---

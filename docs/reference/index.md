@@ -1,4 +1,5 @@
 ---
+description: "Exact definitions for Brick Work: the command line, every setting, the metrics and how set scoring works, one section per item."
 audience: user
 verified: 1.0
 ---

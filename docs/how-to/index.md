@@ -1,4 +1,5 @@
 ---
+description: "Step-by-step guides for Brick Work: check a set's parts, order missing parts, sync with Rebrickable and Brickset, install, back up and more."
 audience: user
 verified: 1.0
 ---

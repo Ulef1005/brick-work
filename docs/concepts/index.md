@@ -1,4 +1,5 @@
 ---
+description: "Plain-language explanations of Brick Work's ideas: sets, copies, lots and stock, completeness, and the data model with one id per item."
 audience: user
 verified: 1.0
 ---

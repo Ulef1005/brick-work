@@ -577,14 +577,15 @@ def first_paragraph(text, limit=155):
 
 def add_docs_seo(out):
     """The Zensical pages carry a canonical and a title but no description, Open Graph tags or structured data: add them (a description from the page's first
-    paragraph, #348's tags and a TechArticle), on every docs page that has none. A redirect stub and a page without a usable paragraph are left as they are."""
+    paragraph unless its front matter gives one, #348's tags and a TechArticle), on every docs page that has none. A redirect stub and a page without a usable paragraph are left as they are."""
     import json
     base = origin() + site_base()
     for file in sorted((out / 'docs').rglob('*.html')):
         text = file.read_text()
-        if 'name="description"' in text or '<title>' not in text or 'http-equiv="refresh"' in text and '<body' not in text:
+        if 'property="og:description"' in text or '<title>' not in text or 'http-equiv="refresh"' in text and '<body' not in text:
             continue
-        description = first_paragraph(text)
+        given = re.search(r'<meta name="description" content="([^"]*)">', text)      # a page's own `description:` front matter
+        description = html.unescape(given.group(1)) if given else first_paragraph(text)
         title = html.unescape(re.search(r'<title>(.*?)</title>', text, flags=re.S).group(1)).strip()
         if not description:
             continue
@@ -592,7 +593,7 @@ def add_docs_seo(out):
         path = folder + '/' if folder != '.' else ''
         data = {'@context': 'https://schema.org', '@type': 'TechArticle', 'headline': title, 'description': description, 'url': base + path,
                 'isPartOf': {'@type': 'WebSite', 'name': 'Brick Work', 'url': base}, 'author': {'@type': 'Person', 'name': 'Ulf Weihbold'}}
-        tags = (f'<meta name="description" content="{html.escape(description, quote=True)}">' + seo_head(title, description, path, canonical=False)
+        tags = (('' if given else f'<meta name="description" content="{html.escape(description, quote=True)}">') + seo_head(title, description, path, canonical=False)
                 + '<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False).replace('</', '<\\/') + '</script>')
         file.write_text(text.replace('</head>', tags + '</head>', 1))
 

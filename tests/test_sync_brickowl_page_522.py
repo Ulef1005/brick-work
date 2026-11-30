@@ -326,3 +326,16 @@ def test_result_shows_the_maximum_price_clause_for_a_priced_wish(client, remote,
     preview_apply(client, remote, pair, plain_id, plain_csrf)
     plain = text(soup(client.get(f'{BASE}/run/{plain_id}/result')).select_one('[data-rb-there]'))
     assert 'maximum price' not in plain, plain
+
+
+def test_result_hides_the_maximum_price_when_the_terms_did_not_go_out(client, remote, pair):
+    run_id, csrf = _only_here_wish(client, remote, pair, price='40')
+    preview_apply(client, remote, pair, run_id, csrf)
+    good = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-there]'))
+    assert 'maximum price €40 on 1000-3 in Wishlist' in good, good
+    with db_of(pair) as db:      # the wish went out, but no create follow-up or retry ever carried its price or condition
+        plan = sync.load_plan(db, sync._setting(db, 'brickowl', 'last_send')['plan'], 'send')
+        plan['state'].pop('terms_sent', None)
+        sync._store_plan(db, plan)
+    lede = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-there]'))
+    assert 'maximum price' not in lede, lede

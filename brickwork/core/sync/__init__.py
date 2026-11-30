@@ -709,7 +709,7 @@ def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=
     if source == 'brickowl':
         _block_archived(db, out)
         for row in out:      # #522 slice 5: several lots of one set carry no terms here either; apply_pull already leaves them off
-            if row['kind'] == 'wanted' and len(brickowl_run.row_lots(remote.get('lots') or {}, row)) > 1:
+            if row['kind'] == 'wanted' and remote.get('lots') and row['kind'] in remote['lots'] and len(brickowl_run.row_lots(remote['lots'], row)) > 1:
                 row['terms_note'] = SEVERAL_LOTS_NOTE
     plan = dict(id=uuid4().hex, created_at=now().isoformat(), direction='pull', source=source, link=link_value,
                 remote=_remote_of(remote), rows=out, unmatched=unmatched,
@@ -1367,8 +1367,18 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
             outcome = dict(result='failed', detail=LABELS[source] + ' could not be reached'
                            if str(failure).startswith(source + ' could not be reached') else str(failure))
         plan['state'].pop('writing', None)
-        for row in group:
-            results[row['key']] = dict(outcome)
+        if outcome['result'] in ('paused', 'key_rejected', 'failed'):
+            created = plan['state'].get('terms_created') or {}
+            pending = plan['state'].get('terms_pending') or {}
+            for row in group:      # no create means no terms owed: do not let 'first' become a retry on a lot we did not make
+                if row['kind'] == 'wanted' and row['key'] in pending and row['key'] not in created:
+                    pending.pop(row['key'], None)
+        notes = plan['state'].get('terms_note') or {}
+        for row in group:      # a retry that found no single lot owes no terms: the note belongs to this row, not the shared outcome
+            entry = dict(outcome)
+            if row['key'] in notes:
+                entry['detail'] = notes.pop(row['key'])
+            results[row['key']] = entry
         _store_plan(db, plan)
     sent = [r for r in rows if results.get(r['key'], {}).get('result') in ('sent', 'unchanged')]
     stamp = now().isoformat()

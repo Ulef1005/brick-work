@@ -45,7 +45,7 @@ def row_lots(lots, row):
     wid = row.get('wishlist_id')
     if row['kind'] == 'wanted' and wid and 'lists' in lots:
         return (lots['lists'].get(wid) or {}).get(row['remote_no'], [])
-    return (lots.get(row['kind']) or {}).get(row['remote_no'], [])
+    return lots[row['kind']].get(row['remote_no'], [])
 
 
 def _require_list(reply):
@@ -397,18 +397,30 @@ class BrickOwlUser(BrickOwl):
                 update(step[1], step[2])
             else:
                 new_id = create(self._set_boid(number, state))
+                if kind == 'wanted' and key is not None:
+                    state.setdefault('terms_created', {})[key] = True      # a create really happened: the terms stay owed if the follow-up fails
                 if step[2] > 1 or (kind == 'wanted' and (price is not None or condition is not None)):
                     if kind == 'wanted':
                         self.update_wishlist_lot(wid, new_id, minimum_quantity=step[2], maximum_price=price, minimum_condition=condition)
+                        if key is not None and (price is not None or condition is not None):
+                            state.setdefault('terms_sent', {})[key] = True      # a price or condition really went out on the new lot
                     else:
                         update(new_id, step[2])
             changed += 1
-        if marked and pending.get(key) == 'retry' and not any(step[0] == 'create' for step in steps) and len(lots) == 1:
+        retry = marked and pending.get(key) == 'retry' and not any(step[0] == 'create' for step in steps)
+        if retry and len(lots) == 1:
             # the create's follow-up never landed: send just the terms on the one lot that is already there
             self.update_wishlist_lot(wid, lots[0]['lot_id'], maximum_price=price, minimum_condition=condition)
+            if price is not None or condition is not None:      # a call carrying no terms claims no price
+                state.setdefault('terms_sent', {})[key] = True
             changed += 1
         if marked:
             pending.pop(key, None)      # the terms went out, or there was no lot to send them to
+            state.get('terms_created', {}).pop(key, None)
+        if retry and len(lots) != 1:
+            state.setdefault('terms_note', {})[key] = (
+                'Price and condition not sent: the retry found no single lot to send them to.' if not lots else
+                'Price and condition not sent: several lots of this set, the terms are not compared.')
         return changed
 
     def send_set(self, rows, link, state):

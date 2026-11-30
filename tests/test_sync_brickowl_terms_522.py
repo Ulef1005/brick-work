@@ -3,6 +3,7 @@ tests/test_sync_brickowl_run.py; no network and no real keys."""
 import pytest
 
 from brickwork.core import errors, sync
+from brickwork.core.sources.base import WaitingForBudget
 from brickwork.core.sync import brickowl_run  # noqa: F401
 from tests.app4 import Coll, client  # noqa: F401
 from tests.test_sync_brickowl_run import BrickOwl, count, db, have, pair, remote, rows_by  # noqa: F401
@@ -362,6 +363,69 @@ def test_terms_retry_after_failed_update_sends_terms_on_the_existing_lot(db, rem
     assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state'].get('terms_pending', {})
 
 
+def test_pause_before_the_create_leaves_no_terms_marker(db, remote, monkeypatch):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])      # the wish is now only here, with a price and a condition
+    remote.lots['wanted'] = []
+    lots_reply(remote)                                            # nothing there: the send would create a lot
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    assert row['send_price'] == '12.50' and row['send_condition'] == 'newi'
+
+    real_create = brickowl_run.BrickOwl.create_wishlist_lot
+    calls = []
+
+    def out_of_budget(self, *args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            raise WaitingForBudget(retry_at=None)                 # the budget stops us before any create goes out
+        return real_create(self, *args, **kwargs)                 # a later attempt may create normally
+
+    monkeypatch.setattr(brickowl_run.BrickOwl, 'create_wishlist_lot', out_of_budget)
+    first = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in first['rows']}[row['key']] == 'paused'
+    held = sync.load_plan(db, send['id'], 'send')
+    assert row['key'] not in held['state'].get('terms_pending', {})
+    assert row['key'] not in held['state'].get('terms_created', {})
+
+    remote.lots['wanted'] = [['201', '1000-3', 1]]                # someone else adds the lot while we are paused
+    lots_reply(remote, lot(remote, '1000-3', lot_id='201', price=None))
+    before = len(updates_of(remote))
+    second = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in second['rows']}[row['key']] == 'unchanged'
+    assert len(updates_of(remote)) == before                      # no terms sent to a lot we did not create
+    assert not [u for u in updates_of(remote) if 'maximum_price' in u or 'minimum_condition' in u]
+
+
+def test_failure_after_the_create_keeps_the_marker_for_the_retry(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    remote.fail['wishlist/update'] = [OSError('cut off')]         # the create lands, the priced follow-up does not
+    first = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in first['rows']}[row['key']] == 'failed'
+    assert remote.held('wanted', '1000-3') == 1
+    held = sync.load_plan(db, send['id'], 'send')
+    assert held['state']['terms_pending'][row['key']] == 'first'
+    assert held['state']['terms_created'][row['key']] is True
+    lots_reply(remote, lot(remote, '1000-3', lot_id=str(remote.next_id), price=None))
+    remote.fail['wishlist/update'] = [{'status': 'Success'}]
+    second = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in second['rows']}[row['key']] == 'sent'
+    terms = updates_of(remote)[-1]
+    assert terms['maximum_price'] == '12.50' and terms['minimum_condition'] == 'newi'
+    after = sync.load_plan(db, send['id'], 'send')['state']
+    assert row['key'] not in after.get('terms_pending', {})
+    assert row['key'] not in after.get('terms_created', {})
+
+
 def test_terms_marker_left_by_a_death_while_writing_is_sent_on_retry(db, remote):
     remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
     sync.link(db, 'brickowl', dict(LINK))
@@ -375,7 +439,7 @@ def test_terms_marker_left_by_a_death_while_writing_is_sent_on_retry(db, remote)
     lots_reply(remote, lot(remote, '1000-3', lot_id='201', price=None))
     plan = sync.load_plan(db, send['id'], 'send')
     plan['state']['writing'] = True
-    plan['state']['terms_pending'] = {row['key']: True}
+    plan['state']['terms_pending'] = {row['key']: 'first'}        # left by a killed process, before a create was recorded
     sync._store_plan(db, plan)
     remote.fail['wishlist/update'] = [{'status': 'Success'}]
     result = sync.apply_send(db, send['id'])
@@ -383,6 +447,29 @@ def test_terms_marker_left_by_a_death_while_writing_is_sent_on_retry(db, remote)
     terms = updates_of(remote)[-1]
     assert terms['maximum_price'] == '12.50' and terms['minimum_condition'] == 'newi'
     assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state']['terms_pending']
+
+
+def test_a_seeded_first_marker_sends_terms_on_the_lot_read_again(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    remote.lots['wanted'] = [['201', '1000-3', 1]]                # one lot, made by the attempt that died
+    lots_reply(remote, lot(remote, '1000-3', lot_id='201', price=None))
+    plan = sync.load_plan(db, send['id'], 'send')
+    plan['state']['writing'] = True                               # the lots are read again on retry
+    plan['state']['terms_pending'] = {row['key']: 'first'}        # no terms_created entry: the create was never recorded
+    sync._store_plan(db, plan)
+    remote.fail['wishlist/update'] = [{'status': 'Success'}]
+    result = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in result['rows']}[row['key']] == 'sent'
+    terms = updates_of(remote)[-1]
+    assert terms['maximum_price'] == '12.50' and terms['minimum_condition'] == 'newi'
+    assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state'].get('terms_pending', {})
 
 
 def test_a_first_send_never_puts_its_terms_on_a_lot_that_is_already_there(db, remote):
@@ -406,9 +493,105 @@ def test_a_first_send_never_puts_its_terms_on_a_lot_that_is_already_there(db, re
     assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state'].get('terms_pending', {})
 
 
-def test_row_lots_of_an_empty_lots_dict_is_empty():
-    assert brickowl_run.row_lots({}, dict(kind='owned', wishlist_id=None, remote_no='1000-3')) == []
-    assert brickowl_run.row_lots({}, dict(kind='wanted', wishlist_id='8101', remote_no='1000-3')) == []
+def test_terms_sent_is_recorded_when_the_retry_sends_them(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])      # a priced wish, only here
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    remote.fail['wishlist/update'] = [OSError('cut off')]          # the create lands, the priced follow-up does not
+    first = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in first['rows']}[row['key']] == 'failed'
+    assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state'].get('terms_sent', {})
+    lots_reply(remote, lot(remote, '1000-3', lot_id=str(remote.next_id), price=None))
+    remote.fail['wishlist/update'] = [{'status': 'Success'}]
+    second = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in second['rows']}[row['key']] == 'sent'
+    after = sync.load_plan(db, send['id'], 'send')['state']
+    assert after['terms_sent'][row['key']] is True                 # the terms-only update really went out
+    assert row['key'] not in after.get('terms_pending', {})
+    assert row['key'] not in after.get('terms_note', {})
+
+
+def test_a_retry_with_several_lots_notes_the_terms_instead_of_claiming_them(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    db.execute("UPDATE main.wish SET quantity=3 WHERE item_id=? AND archived_at IS NULL", (Coll(db).item('sets', '1000-3'),))
+    db.commit()
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    assert row['send'] == 3 and row['send_price'] == '12.50'
+    remote.fail['wishlist/update'] = [OSError('cut off')]          # create lands, priced follow-up does not
+    first = sync.apply_send(db, send['id'], [row['key']])          # here and there both changed: tick it explicitly
+    assert {r['key']: r['result'] for r in first['rows']}[row['key']] == 'failed'
+    held = sync.load_plan(db, send['id'], 'send')
+    assert held['state']['terms_pending'][row['key']] == 'first'
+    assert held['state']['terms_created'][row['key']] is True
+    remote.lots['wanted'] = [['211', '1000-3', 1], ['212', '1000-3', 1]]   # two lots of the set on the retry
+    lots_reply(remote, lot(remote, '1000-3', lot_id='211', qty='1', price=None),
+               lot(remote, '1000-3', lot_id='212', qty='1', price=None))
+    plan = sync.load_plan(db, send['id'], 'send')
+    plan['state']['writing'] = True                                # the lots are read again on the retry
+    sync._store_plan(db, plan)
+    before = len([u for u in updates_of(remote) if 'maximum_price' in u or 'minimum_condition' in u])
+    remote.fail['wishlist/update'] = [{'status': 'Success'}]
+    result = sync.apply_send(db, send['id'], [row['key']])
+    got = {r['key']: r for r in result['rows']}
+    assert got[row['key']]['result'] == 'sent'                     # the quantity update still goes out
+    assert got[row['key']]['detail'] == 'Price and condition not sent: several lots of this set, the terms are not compared.'
+    assert len([u for u in updates_of(remote) if 'maximum_price' in u or 'minimum_condition' in u]) == before   # no terms on the retry
+    after = sync.load_plan(db, send['id'], 'send')['state']
+    for name in ('terms_sent', 'terms_pending', 'terms_created', 'terms_note'):
+        assert row['key'] not in after.get(name, {})
+
+
+def test_a_retry_with_no_lot_notes_that_the_terms_were_not_sent(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    assert row['send_price'] == '12.50'
+    plan = sync.load_plan(db, send['id'], 'send')
+    plan['state']['terms_pending'] = {row['key']: 'retry'}        # a lost follow-up whose retry finds no lot at all
+    plan['state']['terms_created'] = {row['key']: True}
+    plan['state']['lots'] = dict(owned={}, wanted={}, lists={'8101': {}})
+    for r in plan['rows']:                                         # nothing to delete or create: no step carries the terms
+        if r['key'] == row['key']:
+            r['send'] = 0
+    sync._store_plan(db, plan)
+    result = sync.apply_send(db, send['id'], [row['key']])
+    got = {r['key']: r for r in result['rows']}
+    assert got[row['key']]['result'] == 'unchanged'
+    assert got[row['key']]['detail'] == 'Price and condition not sent: the retry found no single lot to send them to.'
+    after = sync.load_plan(db, send['id'], 'send')['state']
+    assert row['key'] not in after.get('terms_sent', {})
+    for name in ('terms_pending', 'terms_created', 'terms_note'):
+        assert row['key'] not in after.get(name, {})
+
+
+def test_plan_pull_of_a_remote_without_lots_adds_no_note(db):
+    Coll(db).add_wish(Coll(db).item('sets', '1000-3'))             # a wanted row here, nothing there
+    sync.link(db, 'brickowl', dict(LINK))
+    fetched = dict(owned={}, wanted={}, lists={'8101': {}}, ids={})  # no lots key at all
+    plan = sync.plan_pull(db, 'brickowl', fetched=(None, dict(LINK), fetched))
+    row = next(r for r in plan['rows'] if r['kind'] == 'wanted')
+    assert 'terms_note' not in row
+
+
+def test_row_lots_raises_for_a_missing_kind():
+    with pytest.raises(KeyError):
+        brickowl_run.row_lots({'owned': {}}, dict(kind='wanted', wishlist_id=None, remote_no='1000-3'))
 
 
 def test_plan_pull_with_empty_lots_does_not_raise(db):

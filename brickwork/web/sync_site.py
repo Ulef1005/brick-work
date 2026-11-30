@@ -499,7 +499,6 @@ def step_preview(source, run_id):
             r['send_price'] = sent.get('send_price')      # None on a row that sends no price, so the preview keeps its usual meta line
             if r['send_price'] is not None:
                 r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
-                r['several_lots'] = bool(sent.get('several_lots'))
         budget = sync_run.budget(db, source)
         lots = _lots(db)
         status = sync.status(db, source)
@@ -717,9 +716,10 @@ def step_result(source, run_id):
     sent_keys = {r['key'] for r in (stages.get('send') or {}).get('results', ()) if r['result'] == 'sent'}
     sent_rows = [r for r in rows.values() if r['key'] in sent_keys]
     send_rows = {r['key']: r for r in ((plans['send'] or {}).get('rows') or ())}
+    terms_sent = send_state.get('terms_sent') or {}      # only a price that really went out is claimed on the result card
     for r in sent_rows:      # #522 slice 5: the price sent with a wish travels with the row to the result card's lede
         sent = send_rows.get(r['key'], {})
-        r['send_price'] = sent.get('send_price')
+        r['send_price'] = sent.get('send_price') if r['key'] in terms_sent else None
         if r['send_price'] is not None:
             r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
     chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run

@@ -13,7 +13,7 @@ from flask_login import login_required
 
 from .safe_errors import public
 from .views import web_page, bw_add_csrf, bw_collection_editable
-from .sync_views import PREFIX, _connected, _db, _event_id, _log, _message, _page, _receipt_source, _unavailable, lost_result
+from .sync_views import PREFIX, _by_id_unreached, _connected, _db, _event_id, _log, _message, _page, _receipt_source, _unavailable, _unreached_words, lost_result
 
 SOURCE = 'rebrickable'
 LABEL = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
@@ -45,6 +45,8 @@ def _route(method, path, unavailable):
 
 
 def _render(source, **context):
+    if source == 'brickowl' and 'steps' in context:
+        context['steps'] = tuple('Pick lots' if name == 'Pick sets' else name for name in context['steps'])
     return _page(TEMPLATE, source=source, label=LABEL[source], pre=PREFIX[source], **context)
 
 
@@ -155,7 +157,7 @@ def step_key(source):
     try:
         if action == 'save':
             outcome = admin_ops.tools_write('key_test_save', source=source, values={'key': request.form.get(KEY_FIELD, '')})
-            flash('Saved · The key works' if outcome['tested'] else 'Saved · Not tested: ' + outcome['reason'], 'success')
+            flash('Saved · The key works' if outcome['tested'] else 'Saved · Not tested: ' + (_unreached_words(source) if _by_id_unreached(outcome['reason'], source) else outcome['reason']), 'success')
         elif action == 'test':
             admin_ops.tools_write('key_test', source=source)
             flash(LABEL[source] + ' accepted the API key.', 'success')
@@ -167,7 +169,7 @@ def step_key(source):
     except KeyRejected as exc:
         flash(LABEL[source] + ' rejected the key · ' + redact(exc), 'warning')
     except (errors.BrickWorkError, SourceError) as exc:
-        flash(_message(exc, source) if source == 'brickowl' else redact(exc), 'warning')      # Brick Owl's client names itself by its id
+        flash(redact(_message(exc, source)) if source == 'brickowl' else redact(exc), 'warning')      # Brick Owl's client names itself by its id
     return redirect(url_for('web.bw_sync_site', source=source) if request.form.get('next') == 'site' else _to(source, 'connect'))
 
 
@@ -408,12 +410,14 @@ def step_preview(source, run_id):
         status = sync.status(db, source)
         parts = decorate(db, sync_run.part_rows(plans))      # #471, frame 22: a loose row names its part and colour
         matching = sync_run.marked_rows(db, run, plans)      # #531: Run has something to record even with nothing ticked
+        send_state = ((plans['send'] or {}).get('state') or {})
+        bo_lots = send_state.get('lots') or {}
     lost_in = sync_run.lost_in(run, plans)
     lost_out = sync_run.lost_out(run)
     lines = ((plans['pull'] or {}).get('lists') or {}).get('preview', ())
     changed_lines = [line for line in lines]
     conflicts = [r for r in rows if r['state'] == 'conflict']
-    main = [r for r in rows if r['state'] != 'conflict']
+    main = sorted((r for r in rows if r['state'] != 'conflict'), key=lambda r: r['state'] == 'unmatched')
     lost_rows = (len((lost_in or {}).get('sets', ())) + len((lost_in or {}).get('unmatched_sets', ()))) if lost_in and lost_in.get('status') == 'read' else 0
     lost_send_rows = [r for r in (lost_out or {}).get('rows', ())]
     counts = dict(all=len(rows) + lost_rows + len(lost_send_rows) + len(parts), into=sum(1 for r in rows if r['group'] == 'into') + lost_rows + len(parts), to=sum(1 for r in rows if r['group'] == 'to') + len(lost_send_rows),
@@ -423,10 +427,15 @@ def step_preview(source, run_id):
     sending = [r for r in rows for o in r['options'] if o['id'] in ('send', 'remove') and o['id'] == r['default']]
     sets_sent = len({r.get('send_no') or r['item_id'] for r in sending}) if source == 'brickset' else len(sending)      # Brickset gets one call per set, whatever changes in it
     send_requests = sets_sent + sum(1 for r in lost_send_rows if r.get('ticked'))
+    reads = sends = None
+    if source == 'brickowl':      # a row whose default is ticked costs its sends (`calls`) and the lookups it needs first (`lookup`)
+        ticked = [r for r in rows if r.get('default')]
+        reads, sends = sum(r.get('lookup') or 0 for r in ticked), sum(r.get('calls') or 0 for r in ticked)      # the run sends from the plan's saved lots: only the id lookups of ticked rows are still to be read
+        send_requests = reads + sends
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
-                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, lines=changed_lines,
-                 list_words=sync_run.LIST_WORDS, budget=budget, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
+                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lines=changed_lines,
+                 list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=len(run['candidates']),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else run['candidates']),
                  **_steps(4))
@@ -587,6 +596,11 @@ def step_result(source, run_id):
             return redirect(_to(source, 'preview', run_id=run_id))
         budget = sync_run.budget(db, source)
         rows = {r['key']: r for r in sync_run.rows(db, run, plans)}
+        # the replies recorded since the run began: a send is a POST endpoint (create, update, delete), everything else the run asked for is a read
+        calls_made, sends_made = db.execute("SELECT COUNT(*), COALESCE(SUM(kind IN ('collection/create_lot','collection/update','collection/delete_lot','wishlist/create_lot','wishlist/update','wishlist/delete_lot') AND status='success'), 0) FROM source_record WHERE source=? AND fetched_at>=?", (source, run['created_at'])).fetchone()      # a send counts only when Brick Owl took it; a refused write is still a call made
+        skipped = [r for r in rows.values() if r['state'] == 'unmatched']
+        send_state = (plans['send'] or {}).get('state') or {}
+        bo_lots = send_state.get('lots') or {}
         undone = False
         events = run['applied']['events']
         if events:      # a run has up to two pulls; with one still there it is not undone (Undo skips the one that is)
@@ -597,6 +611,11 @@ def step_result(source, run_id):
     stages = run['stages']
     send = stages.get('send') or {}
     failed_rows = [dict(rows.get(r['key'], {}), result=r) for r in send.get('results', ()) if r['result'] not in ('sent', 'unchanged')]
+    sent_keys = {r['key'] for r in (stages.get('send') or {}).get('results', ()) if r['result'] == 'sent'}
+    sent_rows = [r for r in rows.values() if r['key'] in sent_keys]
+    chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
+    pull_stage = stages.get('pull') or {}
+    pulled_rows = [r for r in rows.values() if chosen.get(r['key']) in ('pull', 'take')] if pull_stage.get('status') == 'done' else []
     counts = send.get('counts') or {}
     lost = stages.get('lost_out') or {}
     lost_counts = lost.get('counts') or {}
@@ -609,6 +628,7 @@ def step_result(source, run_id):
             + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
+                 calls_made=calls_made, skipped=skipped, bo_lots=bo_lots, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], **_steps(6))
 
 

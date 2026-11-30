@@ -55,6 +55,11 @@ def _lot_sort_key(lot):
     return (0, int(lot_id)) if _INT_PATTERN.fullmatch(lot_id) else (1, lot_id)
 
 
+def _condition_text(lot):
+    text = lot.get('full_con')
+    return text.strip() if isinstance(text, str) and text.strip() else None
+
+
 def _collect_sets(reply, ids, unreadable=None):
     counts, lots = {}, {}
     for lot in _require_list(reply):
@@ -72,7 +77,7 @@ def _collect_sets(reply, ids, unreadable=None):
                 unreadable.append(raw_id)
             continue
         counts[number] = counts.get(number, 0) + qty
-        lots.setdefault(number, []).append(dict(lot_id=str(raw_id).strip(), qty=qty))
+        lots.setdefault(number, []).append(dict(lot_id=str(raw_id).strip(), qty=qty, con=_condition_text(lot), name=lot.get('name') if isinstance(lot.get('name'), str) else None))
         boid = lot.get('boid')
         if isinstance(boid, (str, int)) and not isinstance(boid, bool) and str(boid).strip():
             ids[number] = str(boid).strip()
@@ -108,6 +113,18 @@ def lot_changes(lots, target):
             changes.append(('update', lot['lot_id'], qty - drop))
             drop = 0
     return changes
+
+
+def row_calls(lots, target):
+    """The Brick Owl write calls a send of `target` to a set with these lots makes: one per delete or update, one per create (two above quantity 1: create, then update)."""
+    return sum(2 if step[0] == 'create' and step[2] > 1 else 1 for step in lot_changes(lots, target))
+
+
+def needs_lookup(lots, target, number, ids):
+    """1 when a send of `target` creates a lot and the set's Brick Owl id is not in `ids` (one id lookup read first), else 0."""
+    if number in (ids or {}):
+        return 0
+    return 1 if any(step[0] == 'create' for step in lot_changes(lots, target)) else 0
 
 
 class BrickOwlUser(BrickOwl):

@@ -315,6 +315,17 @@ def bw_sync_plan(source, plan_id):
                  results=plan.get('results', {}), receipt=request.args.get('event'), rule_labels=lost_parts.RULE_LABELS)
 
 
+def _by_id_unreached(text, source):
+    """Whether a text is Brick Owl's client saying it could not be reached under its id ('brickowl could not be reached', perhaps with more
+    after it); the pages say it with the site's label (#522)."""
+    return source == 'brickowl' and str(text or '').startswith(source + ' could not be reached')
+
+
+def _unreached_words(source):
+    from ..core.sync import LABELS
+    return LABELS[source] + ' could not be reached · nothing was changed. Try again.'
+
+
 def _message(exc, source):
     from ..core.sources.base import KeyRejected, SourceNotConfigured, WaitingForBudget
     from ..core.sync import LABELS, credential_words
@@ -325,8 +336,8 @@ def _message(exc, source):
     if isinstance(exc, SourceNotConfigured):
         return str(exc) + '.'
     from .safe_errors import public
-    unreached = LABELS[source] + ' could not be reached · nothing was changed. Try again.'
-    if source == 'brickowl' and str(exc) == source + ' could not be reached':      # the client names itself by its id
+    unreached = _unreached_words(source)
+    if _by_id_unreached(exc, source):      # the client names itself by its id
         return unreached
     return public(exc, unreached)
 

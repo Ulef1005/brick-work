@@ -502,7 +502,8 @@ def _summary(rows, unmatched, compared):
         counts[row['kind']][row['state']] += 1
     for kind in ('owned', 'wanted'):
         counts.setdefault(kind, {})['same'] = sum(1 for r in compared if r['kind'] == kind and r['remote'] == r['here'])
-        counts[kind]['unmatched'] = sum(1 for r in unmatched if r['kind'] == kind)
+        counts[kind]['unmatched'] = (sum(1 for r in unmatched if r['kind'] == kind)      # remote numbers with no set here
+                                     + sum(1 for r in rows if r['kind'] == kind and r['state'] == 'unmatched'))      # rows marked on the send side
     return counts
 
 
@@ -907,6 +908,9 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None):
             extra['lots'] = remote['lots']
             for row in out:      # a send that takes a whole lot away there, whatever its condition, says so and is never ticked by default
                 lots = remote['lots'][row['kind']].get(row['remote_no'], [])
+                # #522: what a send of this row costs at Brick Owl: write calls, and one id lookup read for a new lot whose id the plan lacks
+                row['calls'] = brickowl_run.row_calls(lots, row['send']) if row['tickable'] else 0
+                row['lookup'] = brickowl_run.needs_lookup(lots, row['send'], row['remote_no'], extra['ids']) if row['tickable'] else 0
                 if row['tickable'] and any(step[0] == 'delete' for step in brickowl_run.lot_changes(lots, row['send'])):
                     row.update(action=None, deletes_lot=True)
     else:
@@ -968,7 +972,8 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
             stop = 'key_rejected'
             outcome = dict(result='key_rejected', detail=LABELS[source] + ' refused the ' + credential_words(source))
         except (SourceError, errors.BrickWorkError, ValueError) as failure:
-            outcome = dict(result='failed', detail=str(failure))
+            outcome = dict(result='failed', detail=LABELS[source] + ' could not be reached'
+                           if str(failure).startswith(source + ' could not be reached') else str(failure))
         plan['state'].pop('writing', None)
         for row in group:
             results[row['key']] = dict(outcome)

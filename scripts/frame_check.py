@@ -58,6 +58,8 @@ TARGETS = {'01-tools-and-admin': ('/manage/tools', 'frames'),
            '31-brickowl': ('/workbench/sync/brickowl', 'frames-brickowl'),   # #522: the invented Brick Owl of brickwork/demo/frames_brickowl.py
            '32-brickowl-choose-what': ('/workbench/sync/brickowl/choose', 'frames-brickowl'),
            '71-brickowl-pick': ('/workbench/sync/brickowl/run/' + frames_brickowl.RUN_ID + '/pick', 'frames-brickowl'),
+           '72-brickowl-preview': ('/workbench/sync/brickowl/run/' + frames_brickowl.RUN_PREVIEW + '/preview', 'frames-brickowl'),
+           '73-brickowl-result': ('/workbench/sync/brickowl/run/' + frames_brickowl.RUN_RESULT + '/result', 'frames-brickowl'),
            '07-part-runner': (frames.runner_path(), 'frames')}   # the four incomplete copies as one run of 52 parts, on the 7th (brickwork/demo/frames.py RUNNER)
 # JS run in the app's page before its capture (capture_screens.cjs `script`) when the frame draws a state the page keeps in the browser. Part Spotter's queue is
 # filled through the page's own code: `fetch` answers the recognition calls with the frame's candidates, and the photos go in through the file input.

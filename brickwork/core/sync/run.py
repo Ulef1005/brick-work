@@ -358,7 +358,7 @@ def rows(db, run, plans):
 
     def row_of(r):
         return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
-                                                here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None,
+                                                here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, calls=0, lookup=0, deletes_lot=False,
                                                 kept=bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here'])))
     for r in (plans['pull'] or {}).get('rows', ()):
         if picked is not None and r['item_id'] not in picked:
@@ -383,11 +383,15 @@ def rows(db, run, plans):
             continue
         row = row_of(r)
         row['send_no'] = r.get('remote_no')          # the number a send goes to: Brickset gets one call per set number, whatever kind the row is
+        row['calls'], row['lookup'] = r.get('calls') or 0, r.get('lookup') or 0      # #522: Brick Owl write calls and id lookup reads of this send
+        row['deletes_lot'] = bool(r.get('deletes_lot'))
         if r['state'] == 'conflict':
             row['state'] = 'conflict'
             if r['tickable']:
                 note = f"{site} becomes {r['send']}" + (' · deletes a lot there' if r.get('deletes_lot') else '')
                 row['options'].append(dict(id='send', label=f"Send {r['send']} to {site}", note=note))
+            elif r.get('reason'):
+                row['reason'] = r['reason']        # blocked (no wishlist linked, no list to send to, ...): the row says why only Keep is offered
         elif r['state'] in ('remove', 'change') and r['tickable'] and any(o['id'] == 'pull' for o in row['options']):
             # Rebrickable has more than here: a lower count there is offered only when this set was lowered here since the last run
             if (r.get('baseline_here') or 0) > r['here'] and r.get('baseline_remote') is not None:
@@ -425,7 +429,7 @@ def rows(db, run, plans):
     for u in (plans['pull'] or {}).get('unmatched', ()):
         if d['owned' if u['kind'] == 'owned' else 'wishlist'] in ('into', 'both'):
             out.append(dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
-                            default=None, state='unmatched', reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no']))
+                            default=None, state='unmatched', reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False))
     return sorted(out, key=lambda r: (r['state'] != 'conflict', str(r['number'])))
 
 

@@ -17,6 +17,7 @@ FIELDS = (
     ('counts', 'New and used counts', ''),
 )
 DEFAULTS_ON = ('owned', 'wanted', 'qty_owned', 'qty_wanted')      # what a run acts on before the page is first saved
+NOT_SYNCED = ('counts',)      # shown as the frame draws it, but no run reads it yet (#690's counts slice): never ticked, never saved
 FLAG_NUMBERS = tuple(range(1, 9))
 MINIFIG_SEGMENTS = ('into', 'both', 'to', 'off')
 DIFFER = (('ask', 'Ask me each time'),)
@@ -73,6 +74,8 @@ def choices(db):
         out['minifigs'] = data['minifigs']
     if data.get('differ') in dict(DIFFER):
         out['differ'] = data['differ']
+    for key in NOT_SYNCED:
+        out['fields'][key] = False
     return out
 
 
@@ -93,7 +96,7 @@ def presence(ch):
 
 def parse(form):
     """The choices a browser posted, validated: unknown fields and flags are dropped, a bad direction raises."""
-    ticked = {key for key in _listed(form, 'fields') if isinstance(key, str) and key in FIELD_KEYS}
+    ticked = {key for key in _listed(form, 'fields') if isinstance(key, str) and key in FIELD_KEYS and key not in NOT_SYNCED}
     flags = set()
     for value in _listed(form, 'flags'):
         if type(value) is int and value in FLAG_NUMBERS:

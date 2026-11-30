@@ -225,7 +225,7 @@ def step_choose(source):
                 sets_dir = next(iter(shown)) if len(shown) == 1 else '' if shown else 'off'
                 sets_mixed = (f"Owned sets are {sync_run.SEGMENT_LABELS_BY['brickset'][directions['owned']]}; "
                               f"wanted sets are {sync_run.SEGMENT_LABELS_BY['brickset'][directions['wishlist']]}.") if len(shown) > 1 else None
-                context.update(fields=fields, field_defs=brickset_fields.FIELDS, flag_numbers=brickset_fields.FLAG_NUMBERS,
+                context.update(fields=fields, field_defs=brickset_fields.FIELDS, not_synced=brickset_fields.NOT_SYNCED, flag_numbers=brickset_fields.FLAG_NUMBERS,
                                flag_names={n: brickset_fields.flag_label(n, labels) for n in brickset_fields.FLAG_NUMBERS}, differ_options=brickset_fields.DIFFER,
                                minifig_segments=sync_run.SEGMENTS['owned'], sets_dir=sets_dir, sets_mixed=sets_mixed)
             return _render(source, screen='choose', title=LABEL[source], subtitle='Choose what to sync, and in which direction. You can change it later.', **context, **_steps(2))
@@ -682,7 +682,7 @@ def step_result(source, run_id):
     parts = stages.get('parts') or {}
     changed = pull.get('counts') or {}
     here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_added', 0)
-            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes + sum(v for k, v in ((stages.get('fields') or {}).get('counts') or {}).items() if k != 'skipped'))
+            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes + sum(((stages.get('fields') or {}).get('counts') or {}).get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')))
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
                  calls_made=calls_made, skipped=skipped, archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,

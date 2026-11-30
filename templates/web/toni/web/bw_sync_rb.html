@@ -156,7 +156,7 @@
 <section class="sr-card" data-rb-owned><h2>Sets: which fields go each way</h2>{{ segment('sets_dir', 'owned', sets_dir) }}<input type="hidden" name="sets_dir_was" value="{{ sets_dir }}">
 {% if sets_mixed %}<p class="sr-note" data-rb-mixed>{{ sets_mixed }} Pick one to change both.</p>{% endif %}
 <p class="sr-lede">Tick the fields Brick Work and Brickset share. An unticked field is never read or written.</p>
-<div class="sr-checks">{% for key, label, hint in field_defs %}<label class="sr-check"><input type="checkbox" name="field" value="{{ key }}" {{ 'checked' if fields.fields[key] }}><span>{{ label }}</span>{% if hint %}<span class="mono">{{ hint }}</span>{% endif %}</label>{% endfor %}</div></section>
+<div class="sr-checks">{% for key, label, hint in field_defs %}<label class="sr-check"><input type="checkbox" name="field" value="{{ key }}" {{ 'disabled' if key in not_synced else ('checked' if fields.fields[key]) }}><span>{{ label }}</span>{% if key in not_synced %}<span class="mono">Not synced yet</span>{% elif hint %}<span class="mono">{{ hint }}</span>{% endif %}</label>{% endfor %}</div></section>
 <section class="sr-card" data-rb-wishlist><h2>Wishlist here</h2>
 <label class="bk-field">Wishlist here<select name="wish_list">{% for w in wish_lists %}<option value="{{ w.id }}" {{ 'selected' if (link.get('wish_list') or 'default') == w.id }}>{{ w.name }}</option>{% endfor %}</select></label></section>
 </div>

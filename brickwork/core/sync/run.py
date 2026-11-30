@@ -314,8 +314,10 @@ def _fields_plan(db, source, d, link, fetched, http=None):
     labels = brickset_fields.labels(db)
     if any(e.get('flags') for e in remote_fields.values()):
         try:
+            found = adapters.adapter(db, source, http).flag_labels()      # the charged call, outside the write lock
             with transaction(db):
-                labels = brickset_fields.refresh_labels(db, adapters.adapter(db, source, http))
+                brickset_fields.store_labels(db, found)
+            labels = found
         except FAILURES as exc:
             LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
     ticked = set(ch['flags'])
@@ -327,8 +329,9 @@ def read_labels_once(db, http=None):
     """Brickset: read the flag names once when a flag is ticked and none were ever cached (the Choose page's POST, never its GET). Not fatal."""
     if brickset_fields.choices(db)['flags'] and brickset_fields.labels(db) is None:
         try:
+            found = adapters.adapter(db, 'brickset', http).flag_labels()  # the charged call, outside the write lock
             with transaction(db):
-                brickset_fields.refresh_labels(db, adapters.adapter(db, 'brickset', http))
+                brickset_fields.store_labels(db, found)
         except FAILURES as exc:
             LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
 

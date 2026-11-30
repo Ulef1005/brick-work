@@ -207,3 +207,61 @@ def test_only_ticked_flags_are_renamed(client, remote, pair):
     apply_run(client, csrf, run_id)
     with db_of(pair) as db:
         assert 'Brickset flag 3' in _tags(db, _copy(db)[0][0])
+
+
+# #690 review round 2
+
+
+def test_new_and_used_counts_is_shown_but_never_ticked_or_saved(client, remote, pair):
+    csrf = connected(client, pair)
+    choose(client, csrf, start='0', fields_posted='1', field=['owned', 'counts'], sets_dir='into')
+    page = soup(client.get(BASE + '/choose'))
+    box = page.select_one('input[name=field][value=counts]')
+    assert box is not None and box.has_attr('disabled') and not box.has_attr('checked')
+    with db_of(pair) as db:
+        assert brickset_fields.choices(db)['fields']['counts'] is False
+
+
+def test_the_result_counts_only_the_rows_it_changed(client, remote, pair):
+    csrf = connected(client, pair)
+    _remote_fields(remote)
+    choose(client, csrf, start='0', fields_posted='1', field=ALL_FIELDS, flag=[1, 2], sets_dir='into')
+    run_id = run_from_saved(client, csrf)
+    apply_run(client, csrf, run_id, preview_of(client, run_id))
+    with db_of(pair) as db:
+        run, _ = sync_run.load(db, run_id)
+    c = run['stages']['fields']['counts']
+    assert c.get('tags_created', 0) or c.get('renamed', 0)      # the case the review found: tag rows on top of the field rows
+    p = (run['stages'].get('pull') or {}).get('counts') or {}
+    want = (sum(p.get(k, 0) for k in ('copies', 'stock', 'wishes_added', 'wishes_changed', 'lost_added', 'lost_replaced', 'lost_cleared'))
+            + sum(c.get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')))
+    head = soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-here] h2').get_text(' ', strip=True)
+    assert f'{want} changed' in head or (want == 0 and 'changed' not in head)
+
+
+def test_the_flag_names_are_read_outside_the_write_lock(client, remote, pair, monkeypatch):
+    csrf = connected(client, pair)
+    from brickwork.core import transaction as tx
+    seen = []
+    real = sync_run.adapters.adapter
+
+    def spy(*args, **kwargs):
+        a = real(*args, **kwargs)
+        original = a.flag_labels
+
+        def labels():
+            seen.append(tx.in_transaction(db_now[0]) if hasattr(tx, 'in_transaction') else db_now[0].in_transaction)
+            return original()
+        a.flag_labels = labels
+        return a
+
+    db_now = [None]
+    real_store = brickset_fields.store_labels
+
+    def store(db, found):
+        db_now[0] = db
+        return real_store(db, found)
+    monkeypatch.setattr(sync_run.adapters, 'adapter', lambda db, *a, **k: (db_now.__setitem__(0, db), spy(db, *a, **k))[1])
+    monkeypatch.setattr(brickset_fields, 'store_labels', store)
+    choose(client, csrf, start='0', fields_posted='1', field=['owned'], flag=[1], sets_dir='into')
+    assert seen and not any(seen)

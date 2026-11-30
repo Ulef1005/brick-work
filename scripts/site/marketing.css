@@ -62,7 +62,7 @@
 .card .q{color:var(--tw-text-2);font-size:14px;line-height:20px}
 .card .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .wf-card{padding:0;overflow:hidden}
-.wf-card .tile{background:var(--tw-surface);border-bottom:var(--hair);overflow:hidden;display:flex;align-items:flex-start;justify-content:center}
+.wf-card .tile{background:var(--tw-surface);border-bottom:var(--hair);overflow:hidden;display:flex;align-items:flex-start;justify-content:center;aspect-ratio:4/3}
 .wf-card .tile picture{display:block;width:62%}
 .wf-card .tile.wide picture{width:100%}
 .wf-card .tile img{width:100%;height:auto;display:block}

@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -292,10 +293,22 @@ def questions_markup(meta, body):
         if old not in text:
             raise RuntimeError(f'{path}: the breadcrumb label {old!r} is missing, so the page would ship without its links')
         return text.replace(old, new, 1)
-    section = next((folder for folder in ('questions/', 'coming-from/') if path.startswith(folder)), None)
+    section = next((folder for folder in ('questions/', 'coming-from/', 'workflows/') if path.startswith(folder)), None)
     if section is None:
         return body, ''
     root, name = origin() + site_base(), html.unescape(meta['title'])
+    if section == 'workflows/':          # #815: a workflow detail page gets the same real breadcrumb links and data as a question page
+        if path == section:              # the hub keeps its own label and carries no structured data
+            return body, ''
+        found = re.search(r'<span class="label">Home / Workflows / ([^<>/]+)</span>', body)
+        if not found:
+            raise RuntimeError(f'{path}: no breadcrumb label found, so the BreadcrumbList and its links would be wrong')
+        label = html.unescape(found[1])
+        body = swap(body, found[0], f'<span class="label"><a href="{{up}}">Home</a> / <a href="{{up}}workflows/">Workflows</a> / {label}</span>')
+        crumbs = [('Home', root), ('Workflows', root + section), (label, root + path)]
+        data = [{'@context': 'https://schema.org', '@type': 'BreadcrumbList', 'itemListElement': [
+            {'@type': 'ListItem', 'position': n, 'name': text, 'item': url} for n, (text, url) in enumerate(crumbs, 1)]}]
+        return body, ''.join('<script type="application/ld+json">' + json.dumps(item, ensure_ascii=False).replace('</', '<\\/') + '</script>' for item in data)
     if section == 'coming-from/':       # #724: Home, the hub, then the page's own breadcrumb label; no HowTo or ItemList
         found = re.search(r'<span class="label">.*? / ([^<>/]+)</span>', body) if path != section else None
         if path != section and not found:
@@ -353,8 +366,8 @@ def json_ld():
     return '<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False).replace('</', '<\\/') + '</script>'
 
 
-# The folders whose pages sit one level down (coming-from/<tool>/, questions/<slug>/) and go into the sitemap.
-SECOND_LEVEL = ('coming-from', 'questions')
+# The folders whose pages sit one level down (coming-from/<tool>/, questions/<slug>/, workflows/<slug>/) and go into the sitemap.
+SECOND_LEVEL = ('coming-from', 'questions', 'workflows')
 
 
 def site_urls(out):
@@ -390,7 +403,9 @@ def lastmod(path):
         day = subprocess.run(['git', 'log', '-1', '--format=%cs', '--', str(source)], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
-    return day or None
+    if not day:   # only a file not yet committed (an untracked draft) has no git date
+        return date.fromtimestamp(source.stat().st_mtime).isoformat()
+    return day
 
 
 def build_seo_files(out):

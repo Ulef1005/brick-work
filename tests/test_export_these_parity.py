@@ -18,7 +18,7 @@ from tests import rendered
 from tests.test_export_page import app4, client, coll, pair, world  # noqa: F401 (fixtures)
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNNER = ROOT / 'tests/toni_bw_export_these_parity_runtime.cjs'
+RUNNER = ROOT / 'tests/toni_bw_export_these_parity.cjs'
 STAMP = '2026-11-30T00:00:00Z'
 STORAGE = 'e4700000000000000000000000000001'   # tests/test_export_these.py:60
 FLAG = 'e4700000000000000000000000000002'      # tests/test_export_these.py:95

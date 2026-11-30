@@ -1187,3 +1187,8 @@ def test_formats_sets_owned_counts_sets_not_copies(client, coll):
     choices = {c['id']: c['count'] for c in export_page.choices(coll.db, 'formats')}
     own = {c['id']: c['count'] for c in export_page.choices(coll.db, 'own_csv')}
     assert own['set'] - choices['set'] == 1
+
+
+def test_formats_note_names_bricklink_xml_as_a_wanted_list(client, coll):
+    text = client.get('/workbench/sync/export/formats').get_data(as_text=True)
+    assert 'BrickLink opens it as a wanted list' in text and 'those sites read' not in text

@@ -90,8 +90,9 @@ KINDS = OrderedDict([
         lede='Take your collection to another tool.',
         formats=('rebrickable_csv', 'bricklink_xml'),
         format_labels={'rebrickable_csv': 'Rebrickable CSV', 'bricklink_xml': 'BrickLink XML'},
-        format_note='Rebrickable CSV and BrickLink XML are the files those sites read when you import. '
-                    'Only what the format carries is written.',
+        format_note='Rebrickable CSV is the file Rebrickable reads when you import. BrickLink XML is BrickLink’s '
+                    'wanted-list format: Rebrickable and Brick Work read it as your items; BrickLink opens it as a '
+                    'wanted list. Only what the format carries is written.',
         choice_param='table',
         default_stem='collection',
         extensions={'rebrickable_csv': 'csv', 'bricklink_xml': 'xml'},

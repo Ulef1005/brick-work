@@ -151,7 +151,7 @@ An **Insurance report** is a list of what you own and what it is worth. Print or
 
 **Brick Work CSV** writes one table in Brick Work’s own columns. Choose loose stock, sets and copies, or minifigures; the file opens in a spreadsheet. Wishes are made from Wishlist instead.
 
-**Collection in another format** writes a Rebrickable CSV or a BrickLink XML for the table you choose. Notes, storage and checks are left out, and rows the format cannot write are listed on Preview. Brickset CSV and several kinds in one file are not built yet.
+**Collection in another format** writes a Rebrickable CSV or a BrickLink XML for the table you choose. Notes, storage and checks are left out, and rows the format cannot write are listed on Preview. BrickLink opens its XML as a wanted list; Rebrickable and Brick Work read it as your items. Brickset CSV and several kinds in one file are not built yet.
 
 ## API tokens
 

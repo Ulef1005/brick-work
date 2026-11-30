@@ -325,6 +325,22 @@ def test_sync_picture_slots_pending_without_capture(site):
             assert 'sync-preview' not in attrs.get('src', '')  # no capture exists yet
 
 
+def test_landing_band_actions_sit_left_of_the_pending_slot(site):
+    """#815 round 8: the band's button and line sit in the left column under the drawers; the right column is only the pending picture slot."""
+    comment = '<!-- picture pending: sync-preview (#815) -->'
+    landing = (site / 'index.html').read_text()
+    band = landing.split('<div class="sec alt" id="sync">', 1)[1].split('id="workbench"', 1)[0]
+    assert comment in band and '<img' not in band                 # the slot waits, with no image named for the capture
+    # The element holding the drawers (band-cells or its left-column wrapper) also holds the actions.
+    open_left = re.search(r'<div class="(?:band-cells|band-left)">', band)
+    assert open_left
+    left = band[open_left.start():band.index(comment)]
+    assert 'Owned sets, wishlist, part lists and Lost Parts.' in left   # a drawer link
+    assert 'How Sync works' in left
+    assert 'Every run shows a preview first. Nothing is sent until you have read it and pressed Run.' in left
+    assert band.index('How Sync works') < band.index(comment)     # the pending slot follows the actions
+
+
 def test_use_cases_have_nine_cards_in_three_groups(site):
     text = (site / 'use-cases/index.html').read_text()
     assert text.count('<article') == 9

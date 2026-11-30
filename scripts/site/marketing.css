@@ -241,11 +241,13 @@ a.drawer{color:inherit}
 .site-sec p{margin:0;font-size:15px;line-height:22px;color:var(--tw-text-2)}
 @media (max-width:640px){.site-sec{grid-template-columns:minmax(0,1fr)}}
 
-/* Landing sync band (#815): the approved band frame's drawer layout, without its picture crop, frame note or font re-pointing. */
-.band{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"cells cta";gap:24px 40px;align-items:start}
-.band-cells{grid-area:cells;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.band-cta{grid-area:cta;display:flex;flex-direction:column;gap:12px}
-@media (max-width:640px){.band{grid-template-columns:minmax(0,1fr);grid-template-areas:"cells" "cta";gap:20px}.band-cells{grid-template-columns:minmax(0,1fr)}}
+/* Landing sync band (#815): the approved band frame's drawer layout, without its picture crop, frame note or font re-pointing.
+   Round 8: the actions share the left column under the drawers; the right column is the pending picture slot (no min-height: the frame's picture sizes itself). */
+.band{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"left pic";gap:24px 40px;align-items:start}
+.band-left{grid-area:left;display:flex;flex-direction:column;gap:12px}
+.band-cells{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.band-cta{display:flex;flex-direction:column;gap:12px}
+@media (max-width:640px){.band{grid-template-columns:minmax(0,1fr);grid-template-areas:"left";gap:20px}.band-cells{grid-template-columns:minmax(0,1fr)}}
 /* Workbench tiles (#815): eleven cards in three-up rows; grid stretch and a flexing body give every card its row's height. */
 .site .grid:has(.wf-card){align-items:stretch}
 .wf-card .body{flex:1}

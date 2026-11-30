@@ -226,3 +226,16 @@ pre.code{white-space:pre-wrap;overflow-wrap:anywhere}
   .stepgrid li:nth-child(n){grid-row:auto}
   .dhero .walk .pic{justify-content:center}.shot.hp{max-width:300px;aspect-ratio:300/360}
 }
+
+/* Sync detail page (#815): the drawer-front classes site-n.css adds to the approved frame, without its crops, frame notes or font re-pointing.
+   The site's own tokens and .dhero, .steps, .need and .rows rules are reused; only the classes the frame needs are defined here. */
+.sites{display:flex;flex-direction:column;gap:16px}
+.drawer{display:flex;flex-direction:column;background:var(--tw-surface);border:1px solid var(--tw-divider);border-bottom:1.5px solid var(--tw-rule);border-radius:var(--tw-r-2);overflow:hidden;min-width:0}
+.tape{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 14px;background:#7334CF;color:#fff;font:600 13px/16px var(--tw-font-label);letter-spacing:.12em;text-transform:uppercase}
+.tape .tg{border:1.5px solid #fff;border-radius:3px;padding:0 6px;font-size:11px;line-height:16px;letter-spacing:.08em}
+.drawer .dbody{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;font-size:15px;line-height:22px;color:var(--tw-text-2)}
+a.drawer{color:inherit}
+.site-sec{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px}
+.site-sec h4{margin:0 0 4px;font:600 11px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted)}
+.site-sec p{margin:0;font-size:15px;line-height:22px;color:var(--tw-text-2)}
+@media (max-width:640px){.site-sec{grid-template-columns:minmax(0,1fr)}}

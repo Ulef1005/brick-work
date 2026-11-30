@@ -343,7 +343,8 @@ def build_pages(out):
     """Every scripts/site/pages/*.html is one page: a header of `key: value` lines (title, path, current), a line `---`, then the body.
     `path` is the folder from the site root (`install/`, `coming-from/rebrickable/`); `current` names the top-bar item to mark."""
     for source in sorted((SITE / 'pages').glob('*.html')):
-        header, _, body = source.read_text().partition('\n---\n')
+        text = apply_gates(source.read_text())   # before the header: a title or path may itself be gated
+        header, _, body = text.partition('\n---\n')
         meta = dict(line.split(': ', 1) for line in header.strip().splitlines())
         depth = len(Path(meta['path']).parts)
         folder = out / meta['path']
@@ -368,6 +369,60 @@ def json_ld():
 
 # The folders whose pages sit one level down (coming-from/<tool>/, questions/<slug>/, workflows/<slug>/) and go into the sitemap.
 SECOND_LEVEL = ('coming-from', 'questions', 'workflows')
+
+# Build-time gates for the Sync page's copy (#815): off = shipped-now text, on = the "IF #NNN MERGES" text.
+SYNC_SHIPPED = {'brickowl': False,             # #522 (Brick Owl sync)
+                'bricklink_sync_page': False,   # #521 (BrickLink orders, loose stock and wanted-file work)
+                'brickset_details': False}      # #690 (Brickset notes, ratings, flags and wanted priority)
+
+GATE_START = re.compile(r'^\s*<!--gate (\w+) (on|off)-->\s*$')
+GATE_END = re.compile(r'^\s*<!--/gate (\w+)-->\s*$')
+
+
+def apply_gates(text):
+    """Resolve the `<!--gate flag on/off-->` blocks of one page source: keep the chosen branch and drop the markers.
+    Markers sit on their own lines; a block with only one branch keeps it only for that flag's value."""
+    out = []
+    lines = text.splitlines(keepends=True)
+    index = 0
+    while index < len(lines):
+        start = GATE_START.match(lines[index].rstrip())
+        if not start:
+            out.append(lines[index])
+            index += 1
+            continue
+        flag = start.group(1)
+        if flag not in SYNC_SHIPPED:
+            raise RuntimeError(f'unknown gate flag {flag!r}')
+        branch = start.group(2)
+        branches = {branch: []}
+        index += 1
+        closed = False
+        while index < len(lines):
+            line = lines[index].rstrip()
+            end = GATE_END.match(line)
+            if end:
+                if end.group(1) != flag:
+                    raise RuntimeError(f'gate {flag!r} closed by {end.group(1)!r}')
+                closed = True
+                index += 1
+                break
+            marker = GATE_START.match(line)
+            if marker:
+                if marker.group(1) != flag:
+                    raise RuntimeError(f'gate {flag!r} holds a branch for {marker.group(1)!r}')
+                branch = marker.group(2)
+                if branch in branches:
+                    raise RuntimeError(f'gate {flag!r} has two {branch!r} branches')
+                branches[branch] = []
+                index += 1
+                continue
+            branches[branch].append(lines[index])
+            index += 1
+        if not closed:
+            raise RuntimeError(f'unclosed gate {flag!r}')
+        out.extend(branches.get('on' if SYNC_SHIPPED[flag] else 'off', ()))
+    return ''.join(out)
 
 
 def site_urls(out):

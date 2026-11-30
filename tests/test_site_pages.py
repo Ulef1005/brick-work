@@ -154,6 +154,39 @@ def test_workflow_walkthroughs_are_complete_without_javascript(site):
     assert 'The rest of the workbench.' in text
 
 
+def test_sync_page_gates_swap_only_their_own_copy(site, tmp_path, monkeypatch):
+    """#815: build_pages resolves the gates before it reads the header, so a gated title works and each flag swaps only its own copy."""
+    import scripts.build_site as build_site
+
+    original = dict(build_site.SYNC_SHIPPED)
+
+    def built(**flags):
+        monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, **flags})
+        out = tmp_path / '-'.join(sorted(flags))
+        build_site.build_pages(out)
+        return (out / 'workflows' / 'sync' / 'index.html').read_text()
+
+    shipped = (site / 'workflows' / 'sync' / 'index.html').read_text()   # the fixture's build: every flag off
+    owl = built(brickowl=True)
+    link = built(bricklink_sync_page=True)
+    details = built(brickset_details=True)
+
+    brick_owl_name = 'Brick Owl'                                               # #522, on-only
+    bricklink_on = 'orders you pick on the BrickLink page, with one Undo for the run'   # #521, IF MERGES text
+    brickset_on = 'notes, rating, wanted priority and the eight flags, each only if you tick it'   # #690, IF MERGES text
+    for text in (shipped, link, details):
+        assert brick_owl_name not in text
+    assert brick_owl_name in owl
+    assert '<title>Sync your LEGO® collection with Rebrickable, Brickset and Brick Owl · Brick Work</title>' in owl
+    assert '<title>Sync your LEGO® collection with Rebrickable and Brickset · Brick Work</title>' in shipped
+    for text in (shipped, owl, details):
+        assert bricklink_on not in text
+    assert bricklink_on in link
+    for text in (shipped, owl, link):
+        assert brickset_on not in text
+    assert brickset_on in details
+
+
 def test_use_cases_have_nine_cards_in_three_groups(site):
     text = (site / 'use-cases/index.html').read_text()
     assert text.count('<article') == 9

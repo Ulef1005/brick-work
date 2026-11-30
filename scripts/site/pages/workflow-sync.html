@@ -1,0 +1,85 @@
+<!--gate brickowl on-->
+title: Sync your LEGO® collection with Rebrickable, Brickset and Brick Owl
+<!--gate brickowl off-->
+title: Sync your LEGO® collection with Rebrickable and Brickset
+<!--/gate brickowl-->
+description: Pull the sets and wishlists you keep on Rebrickable and Brickset into your own install, read a preview, then run. Orders and files from BrickLink.
+path: workflows/sync/
+current: Workflows
+---
+<div class="site">
+<div class="sec"><div class="inner">
+<div class="dhero"><div class="copy"><span class="label">Home / Workflows / Sync</span>
+<!--gate brickowl on-->
+<h1 class="display page">Sync your LEGO® collection with Rebrickable, Brickset and Brick Owl</h1>
+<!--gate brickowl off-->
+<h1 class="display page">Sync your LEGO® collection with Rebrickable and Brickset</h1>
+<!--/gate brickowl-->
+<p class="lede">Brick Work pulls the sets and wishlists you keep on Rebrickable and Brickset into a collection you host yourself, beside your loose parts and orders. You choose what moves in which direction, read a preview and send only what you have chosen.</p>
+</div>
+<!-- picture pending: sync-preview (#815) -->
+</div></div>
+<div class="chips"><a class="chip" href="#rebrickable">Rebrickable</a><a class="chip" href="#brickset">Brickset</a><a class="chip" href="#bricklink">BrickLink</a>
+<!--gate brickowl on-->
+<a class="chip" href="#brickowl">Brick Owl</a>
+<!--/gate brickowl-->
+</div>
+<div class="sites">
+<div class="drawer" id="rebrickable"><div class="tape"><span>Rebrickable</span><span class="tg">Sync</span></div><div class="dbody"><div class="site-sec">
+<div><h4>What comes in</h4><p>Owned sets from the set lists you choose, your wishlist, loose parts from your part lists, and your Lost Parts.</p></div>
+<div><h4>What goes out</h4><p>Set and wishlist quantities, in the direction you choose for each kind.</p></div>
+<div><h4>What you need</h4><p>A Rebrickable API key and your own account, by username and password or a pasted user token.</p></div>
+<div><h4>What it does not do</h4><p>It does not send your Lost Parts back and it does not sync minifigures.</p></div>
+</div></div></div>
+<div class="drawer" id="brickset"><div class="tape"><span>Brickset</span><span class="tg">Sync</span></div><div class="dbody"><div class="site-sec">
+<div><h4>What comes in</h4>
+<!--gate brickset_details on-->
+<p>Sets you own or want, with their counts, notes, rating, wanted priority and the eight flags, each only if you tick it.</p>
+<!--gate brickset_details off-->
+<p>Sets you own or want, with their counts.</p>
+<!--/gate brickset_details-->
+</div>
+<div><h4>What goes out</h4><p>Owned and wanted counts, in the direction you choose.</p></div>
+<div><h4>What you need</h4><p>A Brickset API key and your Brickset login, entered once; Brickset allows 100 calls a day unless it raises the limit for your key.</p></div>
+<div><h4>What it does not do</h4><p>It does not sync minifigures and it never sends purchase date or price.</p></div>
+</div></div></div>
+<div class="drawer" id="bricklink"><div class="tape"><span>BrickLink</span><span class="tg">Files</span></div><div class="dbody"><div class="site-sec">
+<div><h4>What comes in</h4>
+<!--gate bricklink_sync_page on-->
+<p>Placed orders into Orders, price guide figures, and wanted-list and inventory files you upload; orders you pick on the BrickLink page, with one Undo for the run; and loose stock from your store inventory.</p>
+<!--gate bricklink_sync_page off-->
+<p>Placed orders into Orders, price guide figures, and wanted-list and inventory files you upload.</p>
+<!--/gate bricklink_sync_page-->
+</div>
+<div><h4>What goes out</h4>
+<!--gate bricklink_sync_page on-->
+<p>Wanted lists, as a file you upload on BrickLink; the wanted-list file, with a link to BrickLink's upload page.</p>
+<!--gate bricklink_sync_page off-->
+<p>Wanted lists, as a file you upload on BrickLink.</p>
+<!--/gate bricklink_sync_page-->
+</div>
+<div><h4>What you need</h4><p>A BrickLink API key for orders and prices; the token is bound to one IP address you register with BrickLink.</p></div>
+<div><h4>What it does not do</h4><p>It does not sync your collection or wanted lists, because BrickLink has no API for them, and it sends nothing back to BrickLink.</p></div>
+</div></div></div>
+<!--gate brickowl on-->
+<div class="drawer" id="brickowl"><div class="tape"><span>Brick Owl</span><span class="tg">Sync</span></div><div class="dbody"><div class="site-sec">
+<div><h4>What comes in</h4><p>Owned and wanted sets with their counts, and the Brick Owl wishlists you link.</p></div>
+<div><h4>What goes out</h4><p>Set counts and wishlist changes, after a preview; a send that would delete a lot there is never ticked for you.</p></div>
+<div><h4>What you need</h4><p>A Brick Owl API key with Collection, Wishlist and Orders (view) permissions; one shared budget of 2,000 calls a day.</p></div>
+<div><h4>What it does not do</h4><p>It does not read your parts, minifigures or store, and it does not place or pay for an order.</p></div>
+</div></div></div>
+<!--/gate brickowl-->
+</div>
+</div></div>
+<div class="sec"><div class="inner"><div class="head"><h2>How it works</h2></div>
+<ol class="steps"><li><span class="n">1</span><div><b>Connect a site.</b><span class="d">Add your API key and your own account; the password goes to the site once and is never stored.</span></div></li><li><span class="n">2</span><div><b>Choose what.</b><span class="d">Give each kind of data a direction: Into Brick Work, Both ways, To the site or Off.</span></div></li><li><span class="n">3</span><div><b>Pick sets.</b><span class="d">Take all linked sets, pick by list, theme or year, or choose one by one.</span></div></li><li><span class="n">4</span><div><b>Read the preview.</b><span class="d">Every difference is listed with a choice; where both sides changed you Keep, Take or Send.</span></div></li><li><span class="n">5</span><div><b>Run.</b><span class="d">The run goes on without the page, shows the day's budget and pauses by itself when the budget is used up.</span></div></li><li><span class="n">6</span><div><b>Read the result.</b><span class="d">Undo this run takes back what changed in Brick Work.</span></div></li></ol>
+</div></div>
+<div class="sec"><div class="inner"><div class="grid g2 need"><div class="card"><h3>What you need</h3><ul><li>A key or token for each site you use: a Rebrickable key and account, a Brickset key and login.</li><li>Brick Work running on a machine you host.</li><li>A minute to read the preview before you run.</li></ul></div><div class="card no"><h3>What it does not do</h3><ul><li>Sync BrickLink: it brings orders, prices and files, because BrickLink has no API for a collection or wanted lists.</li><li>Sync minifigures, or send your Lost Parts to Rebrickable.</li><li>Undo a change at a site: Undo covers what changed in Brick Work.</li><li>Send purchase date, price, condition, completeness, box, instructions or storage.</li></ul></div></div></div></div>
+<div class="sec alt"><div class="inner"><div class="head"><h2>Go further</h2></div>
+<div class="rows">
+<a href="{up}docs/how-to/sync-collection/"><span><b>Guide</b></span><span>Sync a collection</span></a>
+<!-- Demo: hub only; no button recommended (#815) -->
+<a href="{up}questions/track-your-collection/"><span><b>Question page</b></span><span>One collection list</span></a>
+<a href="{up}workflows/part-runner/"><span><b>Next tool</b></span><span>Part Runner</span></a>
+</div></div></div>
+</div>

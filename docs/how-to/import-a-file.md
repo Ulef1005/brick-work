@@ -27,4 +27,4 @@ Every row an import creates says **Added via File import** (BrickTracker rows sa
 
 ## Undo
 
-**Undo this import** on the result takes back everything the import changed.
+**Undo this import** on the result takes back everything the import changed. Undo is offered for 30 days after an import.

@@ -17,6 +17,7 @@ from .importer import bricktracker
 from .sources.base import audit_origin, redact
 
 PAGE_TTL = timedelta(hours=24)
+DONE_TTL = timedelta(days=30)
 PAGE_ROOT = 'import-page'
 ID = re.compile(r'[0-9a-f]{32}\Z')
 LIMIT_MB = 2
@@ -42,6 +43,8 @@ _BS_SET_READ = {c.strip().lower().replace(' ', '_') for c in add.BRICKSET_COLUMN
 _BS_FIG_READ = {c.strip().lower().replace(' ', '_') for c in add.BRICKSET_MINIFIG_COLUMNS} | {'usernotes'}
 _NOUNS = {'rating': 'ratings', 'spares': 'spare parts', 'fees': 'shipping or fees', 'notes': 'notes',
           'max_price': 'maximum prices', 'remarks': 'remarks', 'currency': 'currency'}
+_NOT_READ = {'fees': 'Shipping and fees are not read by this import.',
+             'rating': 'Ratings are not read by this import.'}
 
 
 def _clock():
@@ -52,19 +55,29 @@ def _work_root(db):
     return bricktracker.plans_root(db) / PAGE_ROOT
 
 
-def _prune(db):
+def _prune(db, keep=None):
+    """Drop abandoned uploads after a day; a finished (or interrupted) import stays for a month so Undo remains.
+    `keep` is the folder of the import this request is working on: never prune it mid-step."""
     root = _work_root(db)
     if not root.is_dir():
         return
-    cutoff = datetime.now(timezone.utc) - PAGE_TTL
+    now = datetime.now(timezone.utc)
     for work in root.iterdir():
         if not (work.is_dir() and ID.fullmatch(work.name)):
+            continue
+        if keep is not None and work.name == keep:
             continue
         try:
             when = datetime.fromtimestamp(work.stat().st_mtime, timezone.utc)
         except OSError:
             continue
-        if when < cutoff:
+        ttl = PAGE_TTL
+        try:
+            if _read_meta(work).get('stage') in ('done', 'running'):
+                ttl = DONE_TTL
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        if when < now - ttl:
             shutil.rmtree(work, ignore_errors=True)
 
 
@@ -77,10 +90,20 @@ def _read_meta(work):
 
 
 def _write_meta(work, meta):
-    target = work / 'meta.json'
-    target.write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
+    """Write beside the target and rename, so a killed writer cannot leave a half-written meta.json."""
+    tmp = work / 'meta.json.tmp'
+    tmp.write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
+    os.replace(tmp, work / 'meta.json')
     try:
         os.utime(work, None)
+    except OSError:
+        pass
+
+
+def _remove_raw(work):
+    """The upload is spent once the import has a result; meta.json holds everything the result and Undo need."""
+    try:
+        (work / 'file').unlink()
     except OSError:
         pass
 
@@ -119,15 +142,7 @@ def _max_bytes(fmt):
 
 def _store_upload(work, data, text, path, limit):
     target = work / 'file'
-    if text is not None:
-        if not isinstance(text, str):
-            raise ValueError('Paste the order e-mail as text')
-        raw = text.encode('utf-8')
-        if len(raw) > limit:
-            raise _bad_file(limit)
-        target.write_bytes(raw)
-        return
-    if data is not None:
+    if data is not None:                            # an uploaded file wins over a hidden textarea sent with it
         if not isinstance(data, (bytes, bytearray)):
             raise ValueError('Choose a file')
         raw = bytes(data)
@@ -144,6 +159,14 @@ def _store_upload(work, data, text, path, limit):
         if size > limit:
             raise _bad_file(limit)
         shutil.copyfile(source, target)
+        return
+    if text is not None:
+        if not isinstance(text, str):
+            raise ValueError('Paste the order e-mail as text')
+        raw = text.encode('utf-8')
+        if len(raw) > limit:
+            raise _bad_file(limit)
+        target.write_bytes(raw)
         return
     raise ValueError('Choose a file')
 
@@ -253,8 +276,15 @@ def _lots(db):
 def _not_imported(meta):
     out = []
     for carry in meta.get('carries') or []:
-        noun = _NOUNS.get(carry.get('key'))
-        if noun and _num(carry.get('count')) == 0:
+        key = carry.get('key')
+        if key in _NOT_READ:                        # these are never read, whatever the file happened to contain
+            out.append(_NOT_READ[key])
+            continue
+        noun = _NOUNS.get(key)
+        if not noun:
+            continue
+        count = carry.get('count')                   # a real value like 'EUR' is not an empty count
+        if count in (0, '0', 'none in file') or (isinstance(count, str) and not count.strip()):
             out.append(f'This file had no {noun}.')
     return out
 
@@ -262,7 +292,8 @@ def _not_imported(meta):
 def _stored_result(meta):
     if isinstance(meta.get('result'), dict):
         return meta['result']
-    keys = ('stage', 'finished', 'counts', 'batches', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary', 'not_imported', 'undone', 'undone_at', 'duplicate')
+    keys = ('stage', 'finished', 'counts', 'batches', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary',
+            'not_imported', 'undone', 'undone_at', 'duplicate', 'partial')
     return {key: meta[key] for key in keys if key in meta}
 
 
@@ -414,9 +445,10 @@ def _inspect(db, fmt, stored, name, pasted=False):
 def create(db, fmt, name, data=None, text=None, path=None, *, actor=None, via=None, **options):
     _prune(db)
     _check_format(fmt)
+    pasted = text is not None and data is None and path is None   # an uploaded file wins when both arrive
     display = (name or '').strip()
     if not display:
-        display = 'Order e-mail' if text is not None else 'Upload'
+        display = 'Order e-mail' if pasted else 'Upload'
     limit = _max_bytes(fmt)
     ident = uuid.uuid4().hex
     work = _work(db, ident)
@@ -424,7 +456,7 @@ def create(db, fmt, name, data=None, text=None, path=None, *, actor=None, via=No
     try:
         _store_upload(work, data, text, path, limit)
         try:
-            info = _inspect(db, fmt, work / 'file', display, pasted=text is not None)
+            info = _inspect(db, fmt, work / 'file', display, pasted=pasted)
         except ValueError:
             raise
         except Exception as error:
@@ -440,17 +472,39 @@ def create(db, fmt, name, data=None, text=None, path=None, *, actor=None, via=No
         raise
 
 
+def _recover_running(work, meta):
+    """The process died mid-run. What was confirmed stays undoable, so show it as a partial done."""
+    batches = list(meta.get('batches') or [])
+    recovered = dict(meta)
+    recovered.update(stage='done', partial=True, finished=meta.get('finished') or _clock(), batches=batches,
+                     summary=meta.get('summary') or ('Stopped early · Undo takes them back.' if batches
+                                                     else 'Stopped early · nothing was saved.'),
+                     not_imported=_not_imported(meta), undone=bool(meta.get('undone')))
+    counts = meta.get('counts')
+    if not isinstance(counts, dict):
+        counts = dict(read=0, new=len(batches), changed=0, same=0, not_matched=0)
+    recovered['counts'] = counts
+    recovered['result'] = _stored_result(recovered)
+    _write_meta(work, recovered)
+    _remove_raw(work)
+    return recovered
+
+
 def load(db, ident):
-    _prune(db)
+    _prune(db, ident)
     if not isinstance(ident, str) or not ID.fullmatch(ident):
         raise ValueError('This import is no longer here · choose the file again')
     work = _work(db, ident)
     try:
         meta = _read_meta(work)
-        if meta.get('id') != ident or not (work / 'file').is_file():
+        if meta.get('id') != ident:
+            raise OSError
+        if meta.get('stage') != 'done' and not (work / 'file').is_file():
             raise OSError
     except (OSError, ValueError, KeyError, TypeError):
         raise ValueError('This import is no longer here · choose the file again') from None
+    if meta.get('stage') == 'running':
+        return _recover_running(work, meta)
     return meta
 
 
@@ -566,7 +620,7 @@ def _preview_tracker(db, meta):
 
 
 def preview(db, ident, ticks=None, options=None):
-    _prune(db)
+    _prune(db, ident)
     meta = load(db, ident)
     options = options or {}
     try:
@@ -581,8 +635,21 @@ def preview(db, ident, ticks=None, options=None):
         raise ValueError(_message(error)) from None
 
 
+def _partial_run(work, meta, batches, read, new, same, not_matched):
+    """A chunk failed: save what was confirmed so far as a done import that Undo can take back."""
+    partial = dict(meta)
+    partial.update(stage='done', partial=True, finished=_clock(), batches=list(batches),
+                   counts=dict(read=read, new=new, changed=0, same=same, not_matched=not_matched),
+                   summary=f'Stopped after {new} rows were saved · Undo takes them back.',
+                   not_imported=_not_imported(meta), undone=False)
+    partial['result'] = _stored_result(partial)
+    _write_meta(work, partial)
+    _remove_raw(work)
+
+
 def _run_add(db, meta, ticks, options):
     batches, read, new, same, not_matched = [], 0, 0, 0, 0
+    work = _work(db, meta['id'])
     groups = _groups(db, meta, ticks)
     origin = FORMATS[meta['format']].get('origin')
     lot_id = None
@@ -590,30 +657,54 @@ def _run_add(db, meta, ticks, options):
         value = options.get('lot_id')
         if value not in (None, ''):
             lot_id = str(value)
+    running = dict(meta)
+    running['stage'] = 'running'
+    running['batches'] = batches
+    _write_meta(work, running)                        # before the first chunk: a kill now is recoverable
     with audit_origin('app'):
         for where, rows in groups:
             read += len(rows)
             for start in range(0, len(rows), MAX_REVIEW):
-                resolution = add.resolve(db, rows[start:start + MAX_REVIEW], where)
-                proposal = [dict(row) for row in resolution['items']]
-                for row in proposal:
-                    state = _row_state(row)
-                    if state == 'new':
-                        new += 1
-                    elif state == 'same':
-                        same += 1
-                    else:
-                        not_matched += 1
-                    row['decision'] = 'skip' if state in ('same', 'not matched') else ''
-                    if lot_id is not None and row.get('where') == 'loose':
-                        row['lot_id'] = lot_id
-                not_matched += len(resolution['unresolved'])
-                edits = [dict(row) for row in proposal]
                 batch = uuid.uuid4().hex
-                checked = add.validate_edits(db, proposal, edits, batch=batch)
-                confirmed = add.confirm(db, checked, batch=batch, origin=origin)
+                chunk_new = chunk_same = chunk_not_matched = 0
+                try:
+                    resolution = add.resolve(db, rows[start:start + MAX_REVIEW], where)
+                    proposal = [dict(row) for row in resolution['items']]
+                    for row in proposal:
+                        state = _row_state(row)
+                        if state == 'new':
+                            chunk_new += 1
+                        elif state == 'same':
+                            chunk_same += 1
+                        else:
+                            chunk_not_matched += 1
+                        row['decision'] = 'skip' if state in ('same', 'not matched') else ''
+                        if lot_id is not None and row.get('where') == 'loose':
+                            row['lot_id'] = lot_id
+                    chunk_not_matched += len(resolution['unresolved'])
+                    edits = [dict(row) for row in proposal]
+                    checked = add.validate_edits(db, proposal, edits, batch=batch)
+                    confirmed = add.confirm(db, checked, batch=batch, origin=origin)
+                except Exception as error:
+                    saved = []
+                    try:
+                        saved = add.receipts(db, batch)
+                    except Exception:
+                        pass
+                    if saved:                         # rows a half-finished chunk wrote stay undoable too
+                        batches.append(batch)
+                    new += len(saved)
+                    _partial_run(work, meta, batches, read, new, same, not_matched)
+                    if isinstance(error, ValueError):
+                        raise
+                    raise ValueError(_message(error)) from None
+                new += chunk_new
+                same += chunk_same
+                not_matched += chunk_not_matched
                 if confirmed:
                     batches.append(batch)
+                    running['batches'] = batches
+                    _write_meta(work, running)        # after each confirmed chunk, so a later failure stays undoable
     if read == 0:
         summary = 'Nothing was imported · there were no rows to import.'
     elif new:
@@ -664,7 +755,7 @@ def _run_tracker(db, meta):
 
 
 def run(db, ident, ticks=None, options=None):
-    _prune(db)
+    _prune(db, ident)
     meta = load(db, ident)
     if meta.get('stage') == 'done':
         return _stored_result(meta)
@@ -684,12 +775,14 @@ def run(db, ident, ticks=None, options=None):
     result['stage'] = 'done'
     meta.update(result)
     meta['result'] = result
-    _write_meta(_work(db, ident), meta)
+    work = _work(db, ident)
+    _write_meta(work, meta)
+    _remove_raw(work)                                 # the upload is spent; meta.json keeps the result and Undo
     return result
 
 
 def undo(db, ident):
-    _prune(db)
+    _prune(db, ident)
     meta = load(db, ident)
     if meta.get('stage') != 'done':
         raise ValueError('There is nothing to undo yet')

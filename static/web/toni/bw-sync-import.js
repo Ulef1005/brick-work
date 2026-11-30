@@ -1,17 +1,32 @@
 (function () {
   'use strict';
+  var run = document.querySelector('[data-import-run]');
+  if (run) {
+    run.addEventListener('submit', function () {
+      var button = run.querySelector('button');
+      if (button) {                                  // one submit only, however often it is clicked
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+      }
+    });
+  }
   var form = document.querySelector('[data-si-upload]');
   if (!form) return;
   var select = form.querySelector('[data-si-format]');
   var hint = form.querySelector('[data-si-hint]');
   var file = form.querySelector('[data-si-file]');
   var paste = form.querySelector('[data-si-paste]');
+  var area = paste ? paste.querySelector('textarea') : null;
   if (!select) return;
   function apply() {
     var option = select.options[select.selectedIndex];
     if (hint && option) hint.textContent = option.getAttribute('data-hint') || '';
     if (file && option) file.setAttribute('accept', option.getAttribute('data-accept') || '');
-    if (paste) paste.hidden = select.value !== 'bricklink_orders';
+    if (paste) {
+      var hidden = select.value !== 'bricklink_orders';
+      paste.hidden = hidden;
+      if (area) area.disabled = hidden;              // a hidden textarea must not be submitted with the file
+    }
   }
   select.addEventListener('change', apply);
   apply();

@@ -45,15 +45,21 @@ def bw_import_page():
 @login_required
 def bw_import_file():
     _guard()
+    fmt = request.form.get('format', '')
+    limit_bytes = service._max_bytes(fmt)
     file = request.files.get('file')
-    data = file.read() if file is not None and file.filename else None
-    name = file.filename if file is not None and file.filename else ''
+    data, name = None, ''
+    if file is not None and file.filename:
+        name = file.filename
+        data = file.read(limit_bytes + 1)             # one byte past the limit is enough to refuse a too-big upload
     text = request.form.get('text')
     if text is not None and not text.strip():
         text = None
     try:
+        if data is not None and len(data) > limit_bytes:
+            raise service._bad_file(limit_bytes)
         with _db() as db:
-            meta = service.create(db, request.form.get('format', ''), name, data=data, text=text, via='app')
+            meta = service.create(db, fmt, name, data=data, text=text, via='app')
     except (ValueError, *LOCAL) as exc:
         flash(public(exc, 'Choose a file to import'), 'warning')
         return redirect(url_for('web.bw_import_page'))
@@ -78,6 +84,7 @@ def bw_import_choose(id):
 @login_required
 @_unavailable
 def bw_import_preview(id):
+    ticks_posted = 'ticks_posted' in request.args
     raw_ticks = request.args.getlist('tick')
     with _db() as db:
         try:
@@ -88,12 +95,12 @@ def bw_import_preview(id):
         if meta.get('stage') == 'done':
             return redirect(url_for('web.bw_import_result', id=id))
         options = _options(db, meta)
+        ticks = raw_ticks if ticks_posted else _default_ticks(meta)
         try:
-            preview = service.preview(db, id, ticks=raw_ticks or None, options=options)
+            preview = service.preview(db, id, ticks=ticks, options=options)
         except (ValueError, *LOCAL) as exc:
             flash(public(exc, 'The preview could not be read'), 'warning')
             return redirect(url_for('web.bw_import_choose', id=id))
-    ticks = raw_ticks or _default_ticks(meta)
     return _render('preview', 3, meta=meta, preview=preview, ticks=ticks, options=options)
 
 
@@ -102,15 +109,25 @@ def bw_import_preview(id):
 def bw_import_run(id):
     _guard()
     from ..core.sources.base import audit_origin
+    ticks_posted = 'ticks_posted' in request.form
     raw_ticks = request.form.getlist('tick')
     try:
         with _db() as db:
             meta = service.load(db, id)
             if meta.get('stage') == 'done':
                 return redirect(url_for('web.bw_import_result', id=id))
+            ticks = raw_ticks if ticks_posted else _default_ticks(meta)
             with audit_origin('app'):
-                result = service.run(db, id, ticks=raw_ticks or _default_ticks(meta), options=_options(db, meta, request.form))
+                result = service.run(db, id, ticks=ticks, options=_options(db, meta, request.form))
     except (ValueError, *LOCAL) as exc:
+        with _db() as db:
+            try:
+                saved = service.load(db, id)
+            except Exception:
+                saved = {}
+        if saved.get('batches') or saved.get('event_id') or saved.get('order_id'):
+            flash(public(exc, 'The import stopped early · Undo takes back what was saved'), 'warning')
+            return redirect(url_for('web.bw_import_result', id=id))
         flash(public(exc, 'The import could not run · nothing was changed'), 'warning')
         return redirect(url_for('web.bw_import_preview', id=id))
     if (result.get('counts') or {}).get('new'):
@@ -133,12 +150,13 @@ def bw_import_result(id):
             return redirect(url_for('web.bw_import_preview', id=id))
     result = meta.get('result') if isinstance(meta.get('result'), dict) else None
     if result is None:
-        keys = ('stage', 'finished', 'counts', 'batches', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary', 'not_imported', 'undone',
-                'undone_at', 'duplicate')
+        keys = ('stage', 'finished', 'counts', 'batches', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary',
+                'not_imported', 'undone', 'undone_at', 'duplicate', 'partial')
         result = {key: meta[key] for key in keys if key in meta}
         meta['result'] = result
     duplicate = bool(result.get('duplicate') or meta.get('duplicate'))
-    can_undo = bool(meta.get('stage') == 'done' and not meta.get('undone') and not duplicate and bw_collection_editable())
+    has_target = bool(result.get('batches') or result.get('event_id') or result.get('order_id'))
+    can_undo = bool(meta.get('stage') == 'done' and not meta.get('undone') and not duplicate and has_target and bw_collection_editable())
     return _render('result', 5, meta=meta, result=result, can_undo=can_undo)
 
 

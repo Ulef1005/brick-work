@@ -103,7 +103,7 @@ def build_store(name: str, store: Path) -> None:
     layers['frames-brickowl'] = frames_brickowl.layer   # frame 72's catalogue holds 31109-1 Pirate Ship
     layers['frames-import'] = frames.layer
     dataset.build(store, layer=layers[name]() if layers[name] else None)
-    checks.stage(store, real.CHECKS if name == 'real' else showcase.CHECKS if name not in ('demo', 'frames', 'frames-no-storage', 'frames-pulled', 'frames-matcher', 'frames-instructions', 'frames-empty', 'frames-storage', 'frames-lot', 'frames-order', 'frames-orders', 'frames-setdetail', 'frames-source', 'frames-brickowl', 'frames-rebrickable') else None)
+    checks.stage(store, real.CHECKS if name == 'real' else showcase.CHECKS if name not in ('demo', 'frames', 'frames-no-storage', 'frames-pulled', 'frames-matcher', 'frames-instructions', 'frames-empty', 'frames-storage', 'frames-lot', 'frames-order', 'frames-orders', 'frames-setdetail', 'frames-source', 'frames-brickowl', 'frames-rebrickable', 'frames-import') else None)
     if name in ('frames', 'frames-no-storage', 'frames-matcher', 'frames-order'):
         frames.stage_inspector(store)   # frame 06's running check, answered through the checker like the staged ones
     if name == 'frames-order':

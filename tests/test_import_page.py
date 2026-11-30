@@ -4,7 +4,9 @@ The template is still the part A placeholder, so the steps are checked through t
 meta.json on disk and the collection: the HTML itself comes in part B."""
 from contextlib import closing
 import io
+import os
 import shutil
+import time
 
 import pytest
 
@@ -337,3 +339,114 @@ def test_a_stale_id_says_it_is_no_longer_here(client, pair):
     assert 'no longer here' in ' '.join(flashes(client))
     response = client.post(f'/workbench/sync/import/{ident}/run', data={'csrf_token': csrf}, follow_redirects=False)
     assert response.status_code == 302 and response.status_code != 500
+
+
+# ---------- the review findings ----------
+
+def test_a_failure_in_the_second_chunk_stays_undoable(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    step(client, ident, 'preview')
+    before = origin_rows(pair, 'copy', 'rebrickable_csv')
+    monkeypatch.setattr(import_page, 'MAX_REVIEW', 1)                      # one row per chunk
+    real_confirm = import_page.add.confirm
+    calls = []
+
+    def fail_second(db, rows, **kwargs):
+        calls.append(list(rows))
+        if len(calls) == 2:
+            raise RuntimeError('the second chunk failed')
+        return real_confirm(db, rows, **kwargs)
+
+    monkeypatch.setattr(import_page.add, 'confirm', fail_second)
+    response = client.post(f'/workbench/sync/import/{ident}/run', data={'csrf_token': csrf})
+    assert response.status_code == 302 and response.location.endswith('/result')
+    meta = load_meta(pair, ident)
+    assert meta['stage'] == 'done' and meta['partial'] is True
+    assert len(meta['batches']) == 1                                       # the first chunk was recorded
+    assert 'Stopped after 1 rows were saved' in meta['summary'] and 'Undo takes them back.' in meta['summary']
+    assert origin_rows(pair, 'copy', 'rebrickable_csv') == before + 1
+    assert b'Undo this import' in step(client, ident, 'result').data        # the result page offers Undo
+    assert start_undo(client, csrf, ident).status_code == 302
+    assert origin_rows(pair, 'copy', 'rebrickable_csv') == before           # Undo takes those rows back
+    assert load_meta(pair, ident)['undone'] is True
+
+
+def test_unticking_every_box_imports_none_of_those_carries(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'brickset_csv', 'Brickset-list.csv', BRICKSET))
+    step(client, ident, 'choose')
+    before = origin_rows(pair, 'copy', 'brickset_csv')
+    # ticks_posted says the form was submitted: no tick boxes means nothing of the carried rows is imported
+    response = client.post(f'/workbench/sync/import/{ident}/run', data={'csrf_token': csrf, 'ticks_posted': '1'})
+    assert response.status_code == 302 and response.location.endswith('/result')
+    meta = load_meta(pair, ident)
+    assert meta['stage'] == 'done' and meta['counts'] == {'read': 0, 'new': 0, 'changed': 0, 'same': 0, 'not_matched': 0}
+    assert origin_rows(pair, 'copy', 'brickset_csv') == before
+    other = ident_of(upload(client, csrf, 'brickset_csv', 'Brickset-list.csv', BRICKSET))
+    page = client.get(f'/workbench/sync/import/{other}/preview?ticks_posted=1')
+    assert page.status_code == 200 and b'data-screen="preview"' in page.data
+    assert b'<dt>New</dt><dd class="mono">0</dd>' in page.data
+
+
+def test_a_done_folder_survives_the_work_folder_ttl(client, pair):
+    csrf = token(client)
+    done = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    unfinished = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    assert start_run(client, csrf, done).status_code == 302
+    with closing(connect(pair)) as db:
+        root = bricktracker.plans_root(db) / import_page.PAGE_ROOT
+    old = time.time() - 25 * 3600
+    for ident in (done, unfinished):
+        os.utime(root / ident, (old, old))
+    with closing(connect(pair)) as db:
+        import_page._prune(db)
+    assert (root / done).is_dir()                                          # 30 days for a done import
+    assert not (root / unfinished).exists()                                # 24 hours for an abandoned one
+    older = time.time() - 31 * 24 * 3600
+    os.utime(root / done, (older, older))
+    with closing(connect(pair)) as db:
+        import_page._prune(db)
+    assert not (root / done).exists()
+
+
+def test_the_upload_is_removed_after_the_run_but_the_meta_stays(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+    assert (work / 'file').is_file()
+    assert start_run(client, csrf, ident).status_code == 302
+    assert not (work / 'file').exists()
+    assert (work / 'meta.json').is_file()
+    step(client, ident, 'result')                                          # still readable without the upload
+    assert start_undo(client, csrf, ident).status_code == 302
+    assert load_meta(pair, ident)['undone'] is True
+
+
+def test_carries_that_are_not_read_are_not_shown_as_zero_rows(client, pair):
+    csrf = token(client)
+    order = ident_of(upload(client, csrf, 'bricklink_orders', 'order.xml', ORDER))
+    choose = step(client, order, 'choose')
+    assert b'data-import-carry="fees"' not in choose.data
+    assert b'0 rows' not in choose.data
+    assert import_page._not_imported(load_meta(pair, order)) == ['Shipping and fees are not read by this import.']
+    assert start_run(client, csrf, order).status_code == 302
+    assert b'Shipping and fees are not read by this import.' in step(client, order, 'result').data
+    sets = ident_of(upload(client, csrf, 'brickset_csv', 'Brickset-list.csv', BRICKSET))
+    choose = step(client, sets, 'choose')
+    assert b'data-import-carry="rating"' not in choose.data
+    assert 'Ratings are not read by this import.' in import_page._not_imported(load_meta(pair, sets))
+    assert start_run(client, csrf, sets).status_code == 302
+    assert b'Ratings are not read by this import.' in step(client, sets, 'result').data
+
+
+def test_a_done_import_with_nothing_to_undo_offers_no_undo(client, pair):
+    csrf = token(client)
+    first = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    assert start_run(client, csrf, first).status_code == 302
+    second = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    assert start_run(client, csrf, second).status_code == 302
+    meta = load_meta(pair, second)
+    assert meta['stage'] == 'done' and meta['counts']['new'] == 0 and not meta['batches']
+    assert b'Undo this import' not in step(client, second, 'result').data

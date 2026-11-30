@@ -59,6 +59,7 @@
 </section>
 {% elif screen == 'choose' %}
 <form method="get" class="si-choose" action="{{ url_for('web.bw_import_preview', id=meta.id) }}">
+<input type="hidden" name="ticks_posted" value="1">
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-import-card="file">
 <h2>1 · The file</h2>
@@ -92,6 +93,7 @@
 <h2>2 · What the file carries</h2>
 <p class="sr-lede">{{ LEDE[meta.format] if meta.format in LEDE else 'Only what the file has can come in. Tick what this import applies.' }}</p>
 {% for carry in carries %}
+{% if carry.key not in ('fees', 'rating') %}{# never read: a '0 rows' line here would be misleading #}
 {% set v = carry.count %}
 {% if v is number %}{% set txt = '0 rows' if v == 0 else v %}{% set has = v > 0 %}
 {% elif v is string %}{% set s = v.strip() %}{% set txt = '0 rows' if s in ('', '0') else v %}{% set has = s not in ('', '0') and not s.lower().startswith('none') %}
@@ -104,6 +106,7 @@
 <span>{{ carry.label }}</span>
 <span class="mono si-count">{{ txt }}</span>
 </label>
+{% endif %}
 {% endfor %}
 {% if meta.format == 'rebrickable_csv' and options.lots %}
 <label class="si-field">Put the loose parts in
@@ -138,12 +141,12 @@
 {% if preview.notes %}<ul class="si-notes">{% for note in preview.notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
 </section>
 <div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_import_choose', id=meta.id) }}{{ back_qs }}">‹ Back</a>
-{% if can_edit %}<form method="post" action="{{ url_for('web.bw_import_run', id=meta.id) }}" data-import-run class="si-runform">{{ csrf() }}{% for t in ticks %}<input type="hidden" name="tick" value="{{ t }}">{% endfor %}{% if options.lot_id %}<input type="hidden" name="lot_id" value="{{ options.lot_id }}">{% endif %}<button class="bk-btn bk-primary"{% if not preview.counts.new %} disabled{% endif %}>Run import</button></form>{% endif %}</div>
+{% if can_edit %}<form method="post" action="{{ url_for('web.bw_import_run', id=meta.id) }}" data-import-run data-sy-busy class="si-runform">{{ csrf() }}<input type="hidden" name="ticks_posted" value="1">{% for t in ticks %}<input type="hidden" name="tick" value="{{ t }}">{% endfor %}{% if options.lot_id %}<input type="hidden" name="lot_id" value="{{ options.lot_id }}">{% endif %}<button class="bk-btn bk-primary"{% if not preview.counts.new %} disabled{% endif %}>Run import</button></form>{% endif %}</div>
 {% if not preview.counts.new %}<p class="sr-note">Nothing new to import · every line is already here or not matched.</p>{% endif %}
 {% elif screen == 'result' %}
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-import-card="result">
-<h2>{{ LABEL[meta.format] if meta.format in LABEL else meta.format }} {% if result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
+<h2>{{ LABEL[meta.format] if meta.format in LABEL else meta.format }} {% if result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% elif result.partial %}{{ tag('Stopped early', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
 {% if result.duplicate %}
 <p class="sr-lede">Already imported · nothing was written.{% if result.order_id %} <a class="sr-link" href="{{ url_for('web.bw_order', order_id=result.order_id) }}">Open the order</a>{% endif %}</p>
 {% elif result.undone or meta.undone %}

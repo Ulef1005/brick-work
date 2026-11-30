@@ -1,5 +1,13 @@
 /* Workbench · Sync · Import (#523, slice 1): the file page at frames 74 and 82 to 85, the result at 75. Tokens only. */
 .bw-admin-page.bw-sync-import-page { box-sizing: border-box; max-width: 1180px; margin-left: 0; margin-right: auto; }
+#content.bw-admin-page.bw-sync-import-page { padding-top: 16px; padding-left: 16px; padding-right: 16px; }   /* the frames' page padding, as the hub has it */
+@media (min-width: 900px) { #content.bw-admin-page.bw-sync-import-page { padding-top: 26px; padding-left: 32px; padding-right: 32px; } }
+/* Frame 74's head (.nwrap gap 20px, .lbl 12/14, h1 30/36 with 4px above, p 2px above). Scoped to win over bw-admin-b.css's page-head rules. */
+#content.bw-sync-import-page.bw-admin-page header.bw-page-head.si-head { gap: 0; }
+#content.bw-sync-import-page.bw-admin-page header.bw-page-head.si-head > a.bw-back { margin: 0 0 20px; }
+#content.bw-sync-import-page.bw-admin-page header.bw-page-head.si-head .sr-kicker { padding: 0; font: 600 12px/14px var(--tw-font-label, var(--tw-font)); }
+#content.bw-sync-import-page.bw-admin-page header.bw-page-head.si-head h1 { margin: 4px 0 0; font: 600 30px/36px var(--tw-font); letter-spacing: -.015em; }
+#content.bw-sync-import-page.bw-admin-page header.bw-page-head.si-head p { margin: 2px 0 0; font-size: 14px; }
 .si-page { display: flex; flex-direction: column; gap: 20px; }
 .si-page > * { margin-top: 0; margin-bottom: 0; min-width: 0; }
 .si-stepwrap { display: flex; flex-direction: column; }
@@ -36,11 +44,13 @@
 .si-foot.sr-foot { flex-wrap: wrap; gap: 14px; padding-top: 14px; border-top: 1.5px solid var(--tw-rule, var(--tw-text)); }
 .si-foot .sr-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font: 600 15px var(--tw-font); }
 @media (max-width: 767px) {
-  .si-head h1 { font: 600 26px/32px var(--tw-font); }
-  .si-stepwrap { gap: 8px; }
+  #content.bw-sync-import-page.bw-admin-page header.bw-page-head.si-head h1 { font: 600 26px/32px var(--tw-font); }
+  .si-steps.sr-steps { margin: 0; }
+  .si-stepwrap { gap: 0; }
   .si-stepline.sr-stepline { order: -1; font: 600 12px var(--tw-font-label, var(--tw-font)); letter-spacing: .1em; text-transform: uppercase; color: var(--tw-text-2); }
   .si-stepline.sr-stepline b { color: var(--tw-text); }
   .si-steps.sr-steps { gap: 4px; }
   .si-steps.sr-steps li { padding: 0; height: 3px; border-top-width: 3px; font-size: 0; }
   .si-grid.sr-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
 }
+.si-carry input[data-import-locked] { cursor: default; }

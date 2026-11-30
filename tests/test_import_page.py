@@ -424,23 +424,6 @@ def test_the_upload_is_removed_after_the_run_but_the_meta_stays(client, pair):
     assert load_meta(pair, ident)['undone'] is True
 
 
-def test_carries_that_are_not_read_are_not_shown_as_zero_rows(client, pair):
-    csrf = token(client)
-    order = ident_of(upload(client, csrf, 'bricklink_orders', 'order.xml', ORDER))
-    choose = step(client, order, 'choose')
-    assert b'data-import-carry="fees"' not in choose.data
-    assert b'0 rows' not in choose.data
-    assert import_page._not_imported(load_meta(pair, order)) == ['Shipping and fees are not read by this import.']
-    assert start_run(client, csrf, order).status_code == 302
-    assert b'Shipping and fees are not read by this import.' in step(client, order, 'result').data
-    sets = ident_of(upload(client, csrf, 'brickset_csv', 'Brickset-list.csv', BRICKSET))
-    choose = step(client, sets, 'choose')
-    assert b'data-import-carry="rating"' not in choose.data
-    assert 'Ratings are not read by this import.' in import_page._not_imported(load_meta(pair, sets))
-    assert start_run(client, csrf, sets).status_code == 302
-    assert b'Ratings are not read by this import.' in step(client, sets, 'result').data
-
-
 def test_a_done_import_with_nothing_to_undo_offers_no_undo(client, pair):
     csrf = token(client)
     first = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
@@ -450,3 +433,14 @@ def test_a_done_import_with_nothing_to_undo_offers_no_undo(client, pair):
     meta = load_meta(pair, second)
     assert meta['stage'] == 'done' and meta['counts']['new'] == 0 and not meta['batches']
     assert b'Undo this import' not in step(client, second, 'result').data
+
+
+def test_carries_an_import_always_brings_show_ticked_and_locked(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_orders', 'order.xml', ORDER))
+    page = step(client, ident, 'choose').get_data(as_text=True)
+    seller = page.split('data-import-carry="seller"', 1)[1].split('</label>', 1)[0]
+    assert 'checked' in seller and 'data-import-locked' in seller and ' disabled' not in seller
+    assert 'si-count' not in seller                                     # frame 83: no value beside the seller
+    fees = page.split('data-import-carry="fees"', 1)[1].split('</label>', 1)[0]
+    assert ' disabled' in fees and 'si-count' not in fees and 'checked' not in fees

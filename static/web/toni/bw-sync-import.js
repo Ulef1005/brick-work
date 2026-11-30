@@ -10,6 +10,9 @@
       }
     });
   }
+  document.querySelectorAll('[data-import-locked]').forEach(function (box) {
+    box.addEventListener('click', function (event) { event.preventDefault(); });   // always imported: shown ticked, never toggled
+  });
   var form = document.querySelector('[data-si-upload]');
   if (!form) return;
   var select = form.querySelector('[data-si-format]');

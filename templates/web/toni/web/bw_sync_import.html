@@ -93,7 +93,6 @@
 <h2>2 · What the file carries</h2>
 <p class="sr-lede">{{ LEDE[meta.format] if meta.format in LEDE else 'Only what the file has can come in. Tick what this import applies.' }}</p>
 {% for carry in carries %}
-{% if carry.key not in ('fees', 'rating') %}{# never read: a '0 rows' line here would be misleading #}
 {% set v = carry.count %}
 {% if v is number %}{% set txt = '0 rows' if v == 0 else v %}{% set has = v > 0 %}
 {% elif v is string %}{% set s = v.strip() %}{% set txt = '0 rows' if s in ('', '0') else v %}{% set has = s not in ('', '0') and not s.lower().startswith('none') %}
@@ -102,11 +101,10 @@
 {% elif not carry.tickable %}{% set checked = true %}
 {% else %}{% set checked = carry.key in ticks %}{% endif %}
 <label class="sr-check si-carry" data-import-carry="{{ carry.key }}">
-<input type="checkbox" name="tick" value="{{ carry.key }}"{% if checked %} checked{% endif %}{% if not has or not carry.tickable %} disabled{% endif %}>
+<input type="checkbox" name="tick" value="{{ carry.key }}"{% if checked %} checked{% endif %}{% if not has %} disabled{% elif not carry.tickable %} data-import-locked aria-disabled="true"{% endif %}>
 <span>{{ carry.label }}</span>
-<span class="mono si-count">{{ txt }}</span>
+{% if carry.key not in ('seller', 'fees') %}<span class="mono si-count">{{ txt }}</span>{% endif %}
 </label>
-{% endif %}
 {% endfor %}
 {% if meta.format == 'rebrickable_csv' and options.lots %}
 <label class="si-field">Put the loose parts in

@@ -43,8 +43,6 @@ _BS_SET_READ = {c.strip().lower().replace(' ', '_') for c in add.BRICKSET_COLUMN
 _BS_FIG_READ = {c.strip().lower().replace(' ', '_') for c in add.BRICKSET_MINIFIG_COLUMNS} | {'usernotes'}
 _NOUNS = {'rating': 'ratings', 'spares': 'spare parts', 'fees': 'shipping or fees', 'notes': 'notes',
           'max_price': 'maximum prices', 'remarks': 'remarks', 'currency': 'currency'}
-_NOT_READ = {'fees': 'Shipping and fees are not read by this import.',
-             'rating': 'Ratings are not read by this import.'}
 
 
 def _clock():
@@ -276,15 +274,8 @@ def _lots(db):
 def _not_imported(meta):
     out = []
     for carry in meta.get('carries') or []:
-        key = carry.get('key')
-        if key in _NOT_READ:                        # these are never read, whatever the file happened to contain
-            out.append(_NOT_READ[key])
-            continue
-        noun = _NOUNS.get(key)
-        if not noun:
-            continue
-        count = carry.get('count')                   # a real value like 'EUR' is not an empty count
-        if count in (0, '0', 'none in file') or (isinstance(count, str) and not count.strip()):
+        noun = _NOUNS.get(carry.get('key'))
+        if noun and _num(carry.get('count')) == 0:
             out.append(f'This file had no {noun}.')
     return out
 

@@ -297,7 +297,12 @@ def apply(db, run, form, *, via=None, actor=None):
     stamp = store_now()
     receipt = dict(run=run['id'], lots_made=[], synced=[], stock=[], edits=[], archived=[])
     stages = {}
+    from .. import plans
+    plan_id = 'stock:' + str(run['id'])      # its own plan row: a run's loose-stock pull is applied at most once, even after an interruption
     with transaction(db), origins.adding(SITE):
+        done = plans.applied(db, 'sync', plan_id)
+        if done:
+            return dict(event=done['event_id'], stages=dict(run.get('lot_stages') or {}), already_applied=True)
         handled = set()
         for row, action in chosen:
             if row['id'] in handled:
@@ -323,6 +328,7 @@ def apply(db, run, form, *, via=None, actor=None):
                                  edits=len(receipt['edits']), archived=len(receipt['archived']))
         audit(db, 'sync:' + SITE, FIELD, None, receipt, via=via, actor=actor)
         event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+        plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=receipt['counts'], at=stamp), source=SITE, created_at=run.get('created_at'))
     return dict(event=event, stages=stages)
 
 

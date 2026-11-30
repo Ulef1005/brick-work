@@ -368,3 +368,16 @@ def test_starting_a_run_with_loose_stock_writes_no_collection_rows(pair, world):
         run = bricklink_run.start(db, client=fake)
         assert len(run['lots']) == 2
         assert {table: db.execute('SELECT count(*) FROM main.' + table).fetchone()[0] for table in tables} == before
+
+
+def test_the_same_run_applied_again_writes_nothing_more(pair, world):
+    """#521: a run's loose-stock pull is marked applied in its own transaction, so a retry after an interruption adds nothing twice."""
+    fake = FakeBrickLink(lots=[_lot(4201, quantity=50)])
+    with db_of(pair) as db:
+        run = dict(id='k' * 32, lots=bricklink_stock.plan(db, fake)['lots'], picked_lots=None)
+        first = bricklink_stock.apply(db, run, {'lot:4201': 'add'})
+        events = db.execute('SELECT count(*) FROM main.event').fetchone()[0]
+        again = bricklink_stock.apply(db, run, {'lot:4201': 'add'})
+        assert again['event'] == first['event'] and again['already_applied']
+        assert db.execute('SELECT count(*) FROM main.event').fetchone()[0] == events
+        assert db.execute('SELECT count(*) ' + SYNCED + ' AND s.archived_at IS NULL').fetchone()[0] == 1

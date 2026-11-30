@@ -158,7 +158,7 @@ def test_the_copy_sheet_has_six_rating_radios_and_checks_the_stored_one(world, r
     assert fieldset and fieldset.select_one('legend').get_text() == 'Your rating'
     assert fieldset.select_one('label.bc-clear').get_text() == 'Clear'
     radios = fieldset.select('input[name=rating]')
-    assert [i['value'] for i in radios] == ['', '5', '4', '3', '2', '1'], 'Clear first, then the stars from 5 down to 1'
+    assert [i['value'] for i in radios] == ['1', '2', '3', '4', '5', ''], 'the stars from 1 to 5 in keyboard order, then Clear'
     assert [i['value'] for i in radios if i.has_attr('checked')] == ['4']
     assert len(fieldset.select('svg')) == 5
     assert not form.select('[name=priority]'), 'the copy sheet has no priority'

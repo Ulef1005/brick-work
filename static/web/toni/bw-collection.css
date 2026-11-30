@@ -8,17 +8,17 @@
 /* Copy rating and wish priority: one row of stars, five priority segments and their Clear actions. */
 #bw-collection .bc-rating,#bw-collection .bc-priority { border:0;padding:0;margin:0;min-width:0; }
 #bw-collection .bc-rating>legend,#bw-collection .bc-priority>legend { padding:0;margin:0 0 8px;font:500 11px/14px var(--tw-font);letter-spacing:.1em;text-transform:uppercase;color:var(--tw-text-2); }
-#bw-collection .bc-stars { display:flex;flex-direction:row-reverse;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;min-height:44px; }
+#bw-collection .bc-stars { display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px;min-height:44px; }
 #bw-collection .bc-stars>input { position:absolute;width:1px;height:1px;min-height:0;margin:0;opacity:0;pointer-events:none; }
 #bw-collection .bc-stars>label { position:relative;display:flex;flex-direction:row;flex:none;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;gap:0;cursor:pointer; }
 #bw-collection .bc-stars>label:not(.bc-clear) { color:var(--tw-text-muted); }
 #bw-collection .bc-stars>label>svg { display:block;width:26px;height:26px;fill:none; }
 #bw-collection .bc-stars>label>svg * { fill:none; }
-#bw-collection .bc-stars>.bc-star:checked+label,#bw-collection .bc-stars>.bc-star:checked~label:not(.bc-clear){color:var(--tw-text)}
-#bw-collection .bc-stars>.bc-star:checked+label>svg,#bw-collection .bc-stars>.bc-star:checked~label:not(.bc-clear)>svg{fill:currentColor}
-#bw-collection .bc-stars>.bc-star:checked+label>svg *,#bw-collection .bc-stars>.bc-star:checked~label:not(.bc-clear)>svg *{fill:currentColor}
+#bw-collection .bc-stars>.bc-star:checked+label,#bw-collection .bc-stars>label:not(.bc-clear):has(~.bc-star:checked){color:var(--tw-text)}
+#bw-collection .bc-stars>.bc-star:checked+label>svg,#bw-collection .bc-stars>label:not(.bc-clear):has(~.bc-star:checked)>svg{fill:currentColor}
+#bw-collection .bc-stars>.bc-star:checked+label>svg *,#bw-collection .bc-stars>label:not(.bc-clear):has(~.bc-star:checked)>svg *{fill:currentColor}
 #bw-collection .bc-stars>input:focus-visible+label { outline:2px solid var(--tw-focus-color);outline-offset:2px;border-radius:8px; }
-#bw-collection .bc-stars>.bc-clear { min-width:0;padding:0 8px;font:500 14px var(--tw-font);color:var(--tw-accent-text); }
+#bw-collection .bc-stars>.bc-clear { min-width:0;margin-left:auto;padding:0 0 0 8px;font:500 14px var(--tw-font);color:var(--tw-accent-text); }
 #bw-collection .bc-priority>.bc-clear { display:flex;position:relative;flex:none;align-items:center;width:max-content;min-height:44px;margin:4px 0 0 auto;color:var(--tw-accent-text);font:500 14px var(--tw-font);cursor:pointer; }
 #bw-collection .bc-priority>.bc-clear>input { position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer; }
 #bw-collection .bc-priority>.bc-clear>span { display:inline-flex;align-items:center;justify-content:flex-start;min-height:44px;padding:0;border-radius:0;background:none;font:inherit;color:inherit;text-align:left; }

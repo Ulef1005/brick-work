@@ -10,9 +10,10 @@ import re
 import pytest
 from flask import url_for
 
-from brickwork.core import export_page, gaps, list_exports, planning, valuation, wishlists
+from brickwork.core import export_page, gaps, list_exports, order_exports, orders, planning, valuation, wishlists
 from tests.api2 import call, v2  # noqa: F401 (fixtures)
-from tests.app4 import app4, client, coll, pair  # noqa: F401 (fixtures)
+from tests.app4 import app4, client, coll, pair, world  # noqa: F401 (fixtures)
+from tests.test_bw_orders_storage import inventory, line_of, saved
 
 
 @pytest.fixture
@@ -23,6 +24,17 @@ def made(coll):
     ident, _event = wishlists.save(coll.db, data={'name': 'Gifts'})
     wishlists.transfer(coll.db, [part, kit], ident)
     return ident
+
+
+@pytest.fixture
+def order(coll, world):
+    """One saved order with a part line and a figure line, made through core.orders (the catalogue fixture places them)."""
+    return saved(coll.db, inventory(line_of('P', '3001', colour=5, qty=3),
+                                    line_of('M', 'syn-fig-0004', qty=2, condition='N')))[0]
+
+
+def order_label(db, oid):
+    return orders.get(db, oid)['bricklink_order_id'] or 'O-' + str(oid)
 
 
 def totals(coll):
@@ -567,3 +579,141 @@ def test_missing_result_page_shows_scope_and_copy_xml(client, coll):
     assert xml_res.status_code == 200
     text = xml_res.get_data(as_text=True)
     assert 'data-export-copy' in text and '&lt;INVENTORY&gt;' in text
+
+
+def test_orders_choices_and_default_names(coll, world, order):
+    entries = export_page.choices(coll.db, 'orders')
+    assert entries and entries[0]['id'] == order
+    assert {'id', 'name', 'sets', 'parts'} <= set(entries[0])
+    assert entries[0]['name'] == 'Order O-' + str(order)
+    assert (entries[0]['sets'], entries[0]['parts']) == (2, 5)
+    assert export_page.default_name('orders', 'csv', 'O-9', '2026-11-30') == 'order-O-9.csv'
+    assert export_page.default_name('orders', 'bricklink_xml', 'O-9', '2026-11-30') == 'order-O-9.xml'
+    assert export_page.default_name('orders', 'csv', 'runner', '2026-11-30') == 'part-runner-2026-11-30.csv'
+    assert export_page.safe_name('../evil.csv', 'csv', 'orders') == 'evil.csv'
+
+
+def test_orders_choose_renders_two_cards_the_picks_and_the_runner_copies(client, coll, world, order):
+    page = client.get('/workbench/sync/export/orders', query_string={'order': order})
+    assert page.status_code == 200, page.get_data(as_text=True)
+    assert page.headers['Cache-Control'] == 'no-store'
+    text = page.get_data(as_text=True)
+    assert 'data-screen="choose"' in text and 'data-export-step="1"' in text
+    assert 'Export · Part Runner and order files' in text
+    grid = re.search(r'<div class="sr-grid si-grid">(.*?)</section>\s*</div>', text, re.S)
+    assert grid
+    inside = grid.group(1)
+    assert inside.count('<section class="sr-card si-card"') == 2
+    assert 'data-export-card="what"' in inside and 'data-export-card="format"' in inside
+    assert '<h2>1 · Which one</h2>' in inside and '<h2>2 · The format</h2>' in inside
+    assert 'name="pick" value="order" checked' in inside and 'name="pick" value="runner"' in inside
+    assert f'<option value="{order}"' in inside and 'Order O-' in inside and ' lines' in inside
+    assert 'Part Runner list for chosen sets' in inside and 'name="order"' in inside
+    assert 'name="copy"' not in inside                             # the tick list belongs to the runner pick
+    assert 'BrickLink XML' in inside and 'CSV' in inside
+    assert '<dt>Lines</dt>' in inside and '<dt>Pieces</dt>' in inside
+    assert re.search(r'value="order-O-\d+\.csv"', inside)
+
+    c1 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=3)
+    runner = client.get('/workbench/sync/export/orders', query_string={'pick': 'runner', 'copy': c1})
+    assert runner.status_code == 200, runner.get_data(as_text=True)
+    rtext = runner.get_data(as_text=True)
+    assert f'name="copy" value="{c1}" checked' in rtext
+    assert 'name="pick" value="order"' in rtext and 'name="pick" value="runner" checked' in rtext
+    rgrid = re.search(r'<div class="sr-grid si-grid">(.*?)</section>\s*</div>', rtext, re.S)
+    assert rgrid and 'value="csv"' in rgrid.group(1) and 'value="bricklink_xml"' not in rgrid.group(1)
+
+    preview = client.get('/workbench/sync/export/orders/preview', query_string={'order': order, 'format': 'csv'})
+    assert preview.status_code == 200
+    assert f'order={order}' in preview.get_data(as_text=True) and 'pick=order' in preview.get_data(as_text=True)
+    rpreview = client.get('/workbench/sync/export/orders/preview',
+                          query_string={'pick': 'runner', 'copy': c1, 'format': 'csv'})
+    assert rpreview.status_code == 200
+    assert 'pick=runner' in rpreview.get_data(as_text=True) and f'copy={c1}' in rpreview.get_data(as_text=True)
+
+
+def test_order_csv_bytes_are_the_lines_of_that_order_only(client, coll, world, order):
+    other = saved(coll.db, inventory(line_of('M', 'syn-fig-0004', qty=1)))[0]
+    expected = [r for r in order_exports.rows(coll.db, 'lines') if r['order_id'] == order]
+    assert len(expected) == 2
+    page = client.get('/workbench/sync/export/orders/file', query_string={'order': order, 'format': 'csv'})
+    assert page.status_code == 200, page.get_data(as_text=True)
+    assert page.mimetype == 'text/csv'
+    assert page.data == order_exports.to_csv('lines', expected).encode('utf-8')
+    assert ('O-' + str(other)).encode('utf-8') not in page.data
+
+
+def test_order_xml_bytes_are_the_short_export(client, coll, world, order):
+    result = orders.short_export(coll.db, order)
+    page = client.get('/workbench/sync/export/orders/file',
+                      query_string={'order': order, 'format': 'bricklink_xml'})
+    assert page.status_code == 200, page.get_data(as_text=True)
+    assert page.mimetype == 'application/xml'
+    assert page.data == result['xml'].encode('utf-8')
+    assert page.data.count(b'<ITEM>') == 2
+
+
+def test_runner_csv_bytes_are_the_picker_list(client, coll, world, order):
+    c1 = coll.add_copy()
+    c2 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=3)
+    _mark_missing_line(coll, c2, missing=2)
+    copies = [c1, c2]
+    page = client.get('/workbench/sync/export/orders/file',
+                      query_string={'pick': 'runner', 'copy': [c1, c2], 'format': 'csv'})
+    assert page.status_code == 200, page.get_data(as_text=True)
+    assert page.mimetype == 'text/csv'
+    assert page.data == list_exports.to_csv('picker', list_exports.picker(coll.db, copies)).encode('utf-8')
+
+
+def test_orders_refuse_unknown_order_bad_pick_and_runner_without_copies(client, coll, world, order):
+    frozen = totals(coll)
+    for path in ('', '/preview', '/result', '/file'):
+        page = client.get('/workbench/sync/export/orders' + path, query_string={'order': 'no-such-order'})
+        assert page.status_code == 400, path
+        if path != '/file':
+            text = page.get_data(as_text=True)
+            assert 'data-screen="choose"' in text and 'role="alert"' in text and 'Choose an order' in text
+    bad_pick = client.get('/workbench/sync/export/orders', query_string={'order': order, 'pick': 'nope'})
+    assert bad_pick.status_code == 400
+    assert 'role="alert"' in bad_pick.get_data(as_text=True)
+    for path in ('', '/preview', '/result', '/file'):
+        page = client.get('/workbench/sync/export/orders' + path, query_string={'pick': 'runner'})
+        assert page.status_code == 400, path
+        if path != '/file':
+            assert 'Choose at least one set' in page.get_data(as_text=True)
+    assert totals(coll) == frozen                                  # a refused export wrote nothing
+
+
+def test_orders_xml_runner_is_refused(client, coll, world, order):
+    c1 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=3)
+    for path in ('', '/preview', '/result', '/file'):
+        page = client.get('/workbench/sync/export/orders' + path,
+                          query_string={'pick': 'runner', 'copy': c1, 'format': 'bricklink_xml'})
+        assert page.status_code == 400, path
+        if path == '/file':
+            assert 'The part runner list is a CSV' in page.get_data(as_text=True)
+
+
+def test_orders_download_name_and_result_line(client, coll, world, order):
+    label = order_label(coll.db, order)
+    page = client.get('/workbench/sync/export/orders/file', query_string={'order': order, 'format': 'csv'})
+    assert page.status_code == 200
+    assert page.headers['Content-Disposition'] == 'attachment; filename=order-' + label + '.csv'
+    assert page.headers['Cache-Control'] == 'no-store'
+    xml = client.get('/workbench/sync/export/orders/file', query_string={'order': order, 'format': 'bricklink_xml'})
+    assert xml.headers['Content-Disposition'] == 'attachment; filename=order-' + label + '.xml'
+    count = len([r for r in order_exports.rows(coll.db, 'lines') if r['order_id'] == order])
+    result = client.get('/workbench/sync/export/orders/result', query_string={'order': order, 'format': 'csv'})
+    assert result.status_code == 200
+    assert f'{count} items from Order {label}, as CSV. Nothing was changed in Brick Work.' in result.get_data(as_text=True)
+
+    c1 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=2)
+    runner = client.get('/workbench/sync/export/orders/result',
+                        query_string={'pick': 'runner', 'copy': c1, 'format': 'csv'})
+    assert runner.status_code == 200
+    rtext = runner.get_data(as_text=True)
+    assert 'items from Part Runner list, as CSV.' in rtext and 'part-runner-' in rtext

@@ -53,14 +53,28 @@ def _missing_counts(choices):
     return dict(sets=len(choices), parts=sum(entry['parts'] for entry in choices))
 
 
+def _orders_copies(available, given):
+    """The runner's copy ids that are copies with missing parts, in request order (repeats once)."""
+    known = {str(entry['id']) for entry in available}
+    out = []
+    for value in given:
+        ident = str(value)                                  # copy ids are text (UUIDs), not numbers
+        if ident in known and ident not in out:
+            out.append(ident)
+    return out
+
+
 def _bad(exc, fallback, kind):
     """A bad choice comes back as the kind's choose screen, with the warning in its banner and status 400."""
     info = service.KINDS.get(kind)
     if info is None:                                       # an unknown kind: back to the picker, never a silent swap
         return _no_store(_render('pick', 1, kinds=service.KINDS, error=public(exc, fallback))), 400
+    runner_choices = []
     try:
         with _db() as db:
             choices = service.choices(db, kind)             # still offer the live lists to choose from
+            if kind == 'orders':
+                runner_choices = service.choices(db, 'missing')
     except ValueError:
         choices = []
     param = info['choice_param']
@@ -69,10 +83,19 @@ def _bad(exc, fallback, kind):
     matched = next((entry['id'] for entry in choices if asked is not None and str(entry['id']) == str(asked)), None)
     scope = request.args.get('scope') if request.args.get('scope') in ('all', 'one') else 'all'
     fmt = request.args.get('format') if request.args.get('format') in formats else next(iter(formats))
+    pick, copies = None, []
+    name = request.args.get('name') or ''
+    if kind == 'orders':
+        pick = request.args.get('pick') or 'order'
+        copies = _orders_copies(runner_choices, request.args.getlist('copy'))
+        if not name:
+            named = 'runner' if pick == 'runner' else next((entry['label'] for entry in choices if entry['id'] == matched), '')
+            name = service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
     return _render('choose', 1, kind=kind, kinds=service.KINDS, choices=choices,
-                   choice=matched if matched is not None else '',   # never a silent swap
+                   choice=matched if matched is not None else ('' if kind != 'orders' else 'runner' if pick == 'runner' else ''),
                    scope=scope, every_set=_missing_counts(choices) if kind == 'missing' else None,
-                   fmt=fmt, name=request.args.get('name') or '', price=_price(), built=None, finished=None,
+                   pick=pick, copies=copies, runner_choices=runner_choices,
+                   fmt=fmt, name=name, price=_price(), built=None, finished=None,
                    error=public(exc, fallback)), 400
 
 
@@ -84,7 +107,29 @@ def _state(db, kind, make=None):
     choices = service.choices(db, kind)
     param = info['choice_param']
     scope = None
-    if kind == 'missing':
+    pick, copies, runner_choices = None, [], []
+    if kind == 'orders':
+        pick = request.args.get('pick') or 'order'
+        if pick not in ('order', 'runner'):
+            raise ValueError('Choose an order')
+        runner_choices = service.choices(db, 'missing')  # the copies with gaps the Part Runner lists
+        if pick == 'runner':
+            copies = _orders_copies(runner_choices, request.args.getlist('copy'))
+            if not copies:
+                raise ValueError('Choose at least one set')
+            choice = 'runner'
+            build_choice = copies
+        else:
+            asked = request.args.get('order')
+            if asked in (None, ''):
+                choice = choices[0]['id'] if choices else None
+            else:
+                matched = next((entry['id'] for entry in choices if str(entry['id']) == str(asked)), None)
+                if matched is None:
+                    raise ValueError('Choose an order')
+                choice = matched
+            build_choice = choice
+    elif kind == 'missing':
         scope = request.args.get('scope') or 'all'
         if scope not in ('all', 'one'):
             raise ValueError('Choose a set with missing parts')
@@ -106,18 +151,20 @@ def _state(db, kind, make=None):
             raise ValueError('Add a wishlist before exporting')
         choice = request.args.get(param) or choices[0]['id']
         build_choice = choice
+    current = None if (kind == 'missing' and scope == 'all') else next((entry for entry in choices if entry['id'] == choice), None)
     fmt = request.args.get('format') or next(iter(info['formats']))
     price = _price()
     if fmt in info['link_formats']:
         name, safe = '', ''                          # a link format has no file, no extension and no Name field
     else:
-        name = request.args.get('name') or service.default_name(kind, fmt, choice, datetime.now(timezone.utc).date())
+        named = 'runner' if (kind == 'orders' and pick == 'runner') else current['label'] if (kind == 'orders' and current) else choice
+        name = request.args.get('name') or service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
         safe = service.safe_name(name, fmt, kind)
     built = (make or service.summary)(db, kind, build_choice, fmt, price=price)
     return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, scope=scope,
                 every_set=_missing_counts(choices) if kind == 'missing' else None,
-                fmt=fmt, name=name, price=price, safe=safe, built=built,
-                current=None if (kind == 'missing' and scope == 'all') else next((entry for entry in choices if entry['id'] == choice), None))
+                pick=pick, copies=copies, runner_choices=runner_choices,
+                fmt=fmt, name=name, price=price, safe=safe, built=built, current=current)
 
 
 @web_page.get('/workbench/sync/export')

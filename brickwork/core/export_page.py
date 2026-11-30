@@ -61,6 +61,17 @@ KINDS = OrderedDict([
         extensions={'csv': 'csv', 'bricklink_xml': 'xml'},
         link_formats=[],
     )),
+    ('orders', dict(
+        label='Part Runner and order files',
+        lede='A file for one order or for the sets you pick from.',
+        formats=('csv', 'bricklink_xml'),
+        format_labels={'csv': 'CSV', 'bricklink_xml': 'BrickLink XML'},
+        format_note='CSV opens in a spreadsheet. BrickLink XML is what is still short on the order, as a wanted list.',
+        choice_param='order',
+        default_stem='order',
+        extensions={'csv': 'csv', 'bricklink_xml': 'xml'},
+        link_formats=[],
+    )),
 ])
 PREVIEW = 20
 MAX_NAME = 80
@@ -82,8 +93,25 @@ def _format(kind, fmt):
     return fmt
 
 
+def orders_choices(db):
+    """The saved orders, newest first (`orders.listing`), with their line and piece counts.
+
+    An order with no saved, unpaired line has no file to make, so it is not offered. The label is BrickLink's
+    order number when the order has one, else its own `O-<id>` number; `name` carries the word 'Order' for a radio.
+    """
+    from . import orders
+    out = []
+    for row in orders.listing(db):
+        if not row['lots']:
+            continue
+        label = row['bricklink_order_id'] or 'O-' + str(row['id'])
+        out.append(dict(id=row['id'], name='Order ' + label, label=label, store=row['store'] or '',
+                        sets=row['lots'], parts=row['pieces']))
+    return out
+
+
 def choices(db, kind):
-    """The live wishlists or copies with missing parts, with their live set and part counts."""
+    """The live wishlists, copies with missing parts or saved orders, with their live set and part counts."""
     _kind(kind)
     if kind == 'missing':
         out = []
@@ -92,6 +120,8 @@ def choices(db, kind):
             if parts:
                 out.append(dict(id=row['id'], name=row['name'], sets=1, parts=parts))
         return out
+    if kind == 'orders':
+        return orders_choices(db)
     if kind != 'wishlist':
         return []
     counts = wishlists.counts(db)
@@ -103,11 +133,21 @@ def choices(db, kind):
 
 
 def default_name(kind, fmt, choice, today):
-    """`<stem>-YYYY-MM-DD.<ext>` for the kind; `today` may be a date, a datetime or an ISO string."""
+    """`<stem>-YYYY-MM-DD.<ext>` for most kinds; an order is named for its order number, the runner for today.
+
+    `choice` is the order id (or its label, as offered by `orders_choices`) or the string `runner`; `today` may be
+    a date, a datetime or an ISO string.
+    """
     _format(kind, fmt)
     info = _kind(kind)
     when = today.isoformat() if hasattr(today, 'isoformat') else str(today)
-    return info['default_stem'] + '-' + str(when)[:10] + '.' + info['extensions'][fmt]
+    when = str(when)[:10]
+    if kind == 'orders':
+        if str(choice) == 'runner':
+            return 'part-runner-' + when + '.csv'
+        label = str(choice if choice is not None else '')
+        return info['default_stem'] + '-' + (label or when) + '.' + info['extensions'][fmt]
+    return info['default_stem'] + '-' + when + '.' + info['extensions'][fmt]
 
 
 def safe_name(name, fmt, kind='wishlist'):
@@ -240,6 +280,59 @@ def _missing(db, choice, fmt):
                 count=len(csv_rows), pieces=sum(r['quantity'] for r in csv_rows), omitted=[])
 
 
+def _orders(db, choice, fmt):
+    """One saved order as a lines CSV or a BrickLink wanted-list XML, or the Part Runner list of copies as CSV.
+
+    `choice` is the order id, or the list of copy ids for the runner. Nothing is written: the CSV is the same
+    `order_exports` / `list_exports` call the other pages use, and the XML comes from `orders.short_export`.
+    """
+    from . import order_exports, orders
+    if isinstance(choice, (list, tuple)):
+        copies = list(choice)
+        if not copies:
+            raise ValueError('Choose at least one set')
+        if fmt != 'csv':
+            raise ValueError('The part runner list is a CSV')
+        data = list_exports.picker(db, copies)
+        text = list_exports.to_csv('picker', data)
+        rows = [dict(number=r['item_no'] or '', name=r['name'] or '', colour=r['colour'] or '', quantity=r['quantity'])
+                for r in data[:PREVIEW]]
+        return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=rows, count=len(data),
+                    pieces=sum(r['quantity'] for r in data), omitted=[])
+    if choice is None:                                           # no orders yet: an empty choose screen, not a swap
+        text = order_exports.to_csv('lines', [])
+        return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=[], count=0, pieces=0, omitted=[])
+    matched = next((entry['id'] for entry in orders_choices(db) if str(entry['id']) == str(choice)), None)
+    if matched is None:
+        raise ValueError('Choose an order')
+    if fmt == 'bricklink_xml':
+        result = orders.short_export(db, matched)
+        omitted = [dict(item_no=s.get('raw_item_no') or '',
+                        reason=(s['why'][0].upper() + s['why'][1:]) if s.get('why') else '')
+                   for s in result['skipped']]
+        left_out = {s['line_no'] for s in result['skipped']}
+        short = [r for r in orders.lines(db, matched)
+                 if r['phase'] == 'saved' and r['paired_line_id'] is None and r['received'] < r['qty']
+                 and r['line_no'] not in left_out]
+        decorated = orders.decorate_lines(db, short)
+        labels = items.labels(db, {(r['item_id'], r['color_id']) for r in short})
+        rows = []
+        for line in decorated[:PREVIEW]:
+            label = labels.get((line['item_id'], line['color_id']))
+            number = label.bricklink[1] if label and label.bricklink else (line.get('item_no') or line.get('raw_item_no') or '')
+            rows.append(dict(number=number, name=line.get('name') or '', colour=line.get('color_name') or '',
+                             quantity=line['qty'] - line['received']))
+        return dict(content=result['xml'].encode('utf-8'), mimetype='application/xml', rows=rows,
+                    count=result['xml'].count('<ITEM>'), pieces=sum(r['qty'] - r['received'] for r in short),
+                    omitted=omitted)
+    rows = [r for r in order_exports.rows(db, 'lines') if r['order_id'] == matched]
+    text = order_exports.to_csv('lines', rows)
+    preview = [dict(number=r['item_no'] or '', name=r['name'] or '', colour=r['colour'] or '', quantity=r['qty'] or 0)
+               for r in rows[:PREVIEW]]
+    return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=preview, count=len(rows),
+                pieces=sum(r['qty'] or 0 for r in rows), omitted=[])
+
+
 def build(db, kind, choice, fmt, price=True):
     """`dict(content: bytes, mimetype, rows, count, omitted)`: the file, its preview, how many rows it carries and
     the wishes it left out with the reason (`wishlists.export`'s summary).
@@ -256,6 +349,8 @@ def build(db, kind, choice, fmt, price=True):
         return _insurance(db, price)
     if kind == 'missing':
         return _missing(db, choice, fmt)
+    if kind == 'orders':
+        return _orders(db, choice, fmt)
     if kind != 'wishlist':
         raise ValueError('Choose what to export')
     identifier = str(choice if choice is not None else '')

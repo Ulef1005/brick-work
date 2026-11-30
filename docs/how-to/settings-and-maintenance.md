@@ -147,6 +147,8 @@ An **Insurance report** is a list of what you own and what it is worth. Print or
 
 **Missing parts** makes a file of what is still missing across every set or for one set. Loose stock is taken off first, so the file only asks for what you still need to buy. BrickLink XML is a wanted list you upload on BrickLink, while CSV opens in a spreadsheet.
 
+**Part Runner and order files** makes a file for one saved order or for the sets you pick. For an order, CSV lists its lines and BrickLink XML lists what is still short on it as a wanted list. For a Part Runner list, CSV is the picking list for the chosen sets. There is no PDF yet.
+
 ## API tokens
 
 **Tools & Admin → Maintenance → API tokens** creates and revokes the tokens scripts and assistants use. A new token's secret is shown once. After a revoke the banner offers **Undo** for 10 minutes. See [Connect an assistant](connect-an-assistant.md).

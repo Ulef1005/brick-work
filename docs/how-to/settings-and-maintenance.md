@@ -149,6 +149,10 @@ An **Insurance report** is a list of what you own and what it is worth. Print or
 
 **Part Runner and order files** makes a file for one saved order or for the sets you pick. For an order, CSV lists its lines and BrickLink XML lists what is still short on it as a wanted list. For a Part Runner list, CSV is the picking list for the chosen sets. There is no PDF yet.
 
+**Brick Work CSV** writes one table in Brick Work’s own columns. Choose loose stock, sets and copies, or minifigures; the file opens in a spreadsheet. Wishes are made from Wishlist instead.
+
+**Collection in another format** writes a Rebrickable CSV or a BrickLink XML for the table you choose. Notes, storage and checks are left out, and rows the format cannot write are listed on Preview. Brickset CSV and several kinds in one file are not built yet.
+
 ## API tokens
 
 **Tools & Admin → Maintenance → API tokens** creates and revokes the tokens scripts and assistants use. A new token's secret is shown once. After a revoke the banner offers **Undo** for 10 minutes. See [Connect an assistant](connect-an-assistant.md).

@@ -76,10 +76,12 @@ def _bad(exc, fallback, kind):
     info = service.KINDS.get(kind)
     if info is None:                                       # an unknown kind: back to the picker, never a silent swap
         return _no_store(_render('pick', 1, kinds=service.KINDS, error=public(exc, fallback))), 400
-    runner_choices, loose_stock = [], False
+    runner_choices, loose_stock, wish_count = [], False, 0
     try:
         with _db(kind) as db:
             choices = service.choices(db, kind)             # still offer the live lists to choose from
+            if kind == 'own_csv':
+                wish_count = len(service.choices(db, 'wishlist'))
             if kind == 'missing':
                 loose_stock = _loose_stock(db)
             if kind == 'orders':
@@ -90,6 +92,8 @@ def _bad(exc, fallback, kind):
     formats = info['formats']
     asked = request.args.get(param) if param else None
     matched = next((entry['id'] for entry in choices if asked is not None and str(entry['id']) == str(asked)), None)
+    if matched is None and kind in ('own_csv', 'formats'):
+        matched = info['default_table']                    # a bad choice still shows a whole table
     scope = request.args.get('scope') if request.args.get('scope') in ('all', 'one') else 'all'
     fmt = request.args.get('format') if request.args.get('format') in formats else next(iter(formats))
     pick, copies = None, []
@@ -113,7 +117,7 @@ def _bad(exc, fallback, kind):
     return _render('choose', 1, kind=kind, kinds=service.KINDS, choices=choices,
                    choice=matched if matched is not None else ('' if kind != 'orders' else 'runner' if pick == 'runner' else ''),
                    scope=scope, every_set=_missing_counts(choices) if kind == 'missing' else None, loose_stock=loose_stock,
-                   pick=pick, copies=copies, runner_choices=runner_choices,
+                   wish_count=wish_count, pick=pick, copies=copies, runner_choices=runner_choices,
                    fmt=fmt, name=name, auto_name=auto_name, price=_price(), built=None, finished=None,
                    error=public(exc, fallback)), 400
 
@@ -128,6 +132,7 @@ def _state(db, kind, make=None, screen=None):
     if info is None:
         raise ValueError('Choose what to export')
     choices = service.choices(db, kind)
+    wish_count = len(service.choices(db, 'wishlist')) if kind == 'own_csv' else 0
     param = info['choice_param']
     scope = None
     pick, copies, runner_choices = None, [], []
@@ -173,6 +178,16 @@ def _state(db, kind, make=None, screen=None):
         else:
             choice = matched if matched is not None else (choices[0]['id'] if choices else None)
             build_choice = 'all'
+    elif kind in ('own_csv', 'formats'):
+        valid = {entry['id'] for entry in choices}
+        asked = request.args.get(param)
+        if asked is None:
+            choice = info['default_table']                  # no table asked for: the frame's default
+        elif asked not in valid:
+            raise ValueError('Choose what to export')       # a bad table is never silently swapped
+        else:
+            choice = asked
+        build_choice = choice
     elif param is None:
         choice = None                                 # a whole-database backup has no list to choose from
         build_choice = None
@@ -197,7 +212,7 @@ def _state(db, kind, make=None, screen=None):
     return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, scope=scope,
                 every_set=_missing_counts(choices) if kind == 'missing' else None,
                 loose_stock=_loose_stock(db) if kind == 'missing' else False,
-                pick=pick, copies=copies, runner_choices=runner_choices,
+                wish_count=wish_count, pick=pick, copies=copies, runner_choices=runner_choices,
                 fmt=fmt, name=name, auto_name=auto_name, price=price, safe=safe, built=built, current=current)
 
 

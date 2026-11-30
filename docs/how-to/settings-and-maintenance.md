@@ -145,6 +145,8 @@ The Export page (`/workbench/sync/export`) opens on a list of what to make. Two 
 
 An **Insurance report** is a list of what you own and what it is worth. Print or save it as a PDF from the report page, or download it as a CSV. Tick **Purchase price where known** to include what you paid. The values are used averages from BrickLink, not what you paid. See [Insurance report](insurance-report.md).
 
+**Missing parts** makes a file of what is still missing across every set or for one set. Loose stock is taken off first, so the file only asks for what you still need to buy. BrickLink XML is a wanted list you upload on BrickLink, while CSV opens in a spreadsheet.
+
 ## API tokens
 
 **Tools & Admin → Maintenance → API tokens** creates and revokes the tokens scripts and assistants use. A new token's secret is shown once. After a revoke the banner offers **Undo** for 10 minutes. See [Connect an assistant](connect-an-assistant.md).

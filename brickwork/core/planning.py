@@ -535,9 +535,8 @@ def undo(db, event_id):
     return undoing.undo_event(db, int(event_id), via=via, actor=actor)
 
 
-def export(db, ids):
-    """The BrickLink Wanted List of the chosen copies' repair lines: `dict(xml, lines, skipped)` as `gaps.export`, but the quantity of
-    a line is what is still to buy (the gap less the loose stock the repair settings let it use). A copy with no gap is not on the list."""
+def repair_totals(db, ids):
+    """Combined repair quantities `{(item_id, color_id, 'N'|'U'): missing}` for the chosen live copy ids with gaps."""
     if not isinstance(ids, list) or not ids or len(ids) > 2000 or len(set(ids)) != len(ids):
         raise ValueError('Choose copies to export')
     chosen = [r for r in ranking(db)['rows'] if r['id'] in ids]
@@ -548,4 +547,10 @@ def export(db, ids):
         for r in c['items']:
             if r['missing']:
                 total[r['item_id'], r['color_id'], gaps.CONDITION.get(c['condition'], 'U')] += r['missing']
-    return gaps.export_lines(db, total)
+    return total
+
+
+def export(db, ids):
+    """The BrickLink Wanted List of the chosen copies' repair lines: `dict(xml, lines, skipped)` as `gaps.export`, but the quantity of
+    a line is what is still to buy (the gap less the loose stock the repair settings let it use). A copy with no gap is not on the list."""
+    return gaps.export_lines(db, repair_totals(db, ids))

@@ -12,7 +12,7 @@
 {% macro flashes() %}{% if error %}<p class="bk-banner bk-warning" role="alert">{{ error }}</p>{% endif %}{% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="{{ 'alert' if tone == 'warning' else 'status' }}">{{ text }}</p>{% endfor %}{% endmacro %}
 {% macro tag(text, dash=false) %}<span class="sr-tag{{ ' sr-dash' if dash }}">{{ text }}</span>{% endmacro %}
 {% macro filesize(n) %}About {{ [1, (n / 1024)|round|int]|max }} KB{% endmacro %}
-{% macro export_url(endpoint) %}{{ url_for(endpoint, kind=kind, list=choice, format=fmt, name=name, **({'price': '0'} if kind == 'insurance' and not price else {})) }}{% endmacro %}
+{% macro export_url(endpoint) %}{{ url_for(endpoint, kind=kind, format=fmt, name=name, **({'list': choice} if kind == 'wishlist' else {'scope': scope, 'copy': choice} if kind == 'missing' else {'price': '0'} if kind == 'insurance' and not price else {})) }}{% endmacro %}
 {% macro pdf_button() %}<a class="bk-btn bk-primary" href="{{ url_for('web.bw_insurance_report', print=1) }}">Print or save as PDF</a>{% endmacro %}
 {% macro db_facts(built) %}
 <p class="sr-note">Sets and copies: {{ built.sets_and_copies }}</p>
@@ -106,6 +106,49 @@
 </dl>
 </section>
 </div>
+{% elif kind == 'missing' %}
+<div class="sr-grid si-grid">
+<section class="sr-card si-card" data-export-card="what">
+<h2>1 · Which missing parts</h2>
+<label class="si-carry sr-check se-row">
+<input type="radio" name="scope" value="all"{{ ' checked' if scope != 'one' }}>
+<span class="se-rowtext"><b>Every set</b><span class="se-rowcount">{{ every_set.sets }} sets · {{ every_set.parts }} parts</span></span>
+</label>
+<label class="si-carry sr-check se-row">
+<input type="radio" name="scope" value="one"{{ ' checked' if scope == 'one' }}{{ ' disabled' if not choices }}>
+<span class="se-rowtext"><b>One set</b></span>
+</label>
+{% if choices %}
+<label class="si-field" for="se-copy">Set
+<select id="se-copy" name="copy">
+{% for entry in choices %}
+<option value="{{ entry.id }}"{{ ' selected' if entry.id == choice }}>{{ entry.name }} · {{ entry.sets }} sets · {{ entry.parts }} parts</option>
+{% endfor %}
+</select>
+</label>
+{% endif %}
+<label class="si-carry sr-check se-row">
+<input type="radio" name="scope" value="storage" disabled>
+<span>One storage <span class="sr-note">not in the file yet</span></span>
+</label>
+<label class="si-carry sr-check se-row">
+<input type="checkbox" checked disabled>
+<span>Take the parts in loose stock off first</span>
+</label>
+</section>
+<section class="sr-card si-card" data-export-card="format">
+<h2>2 · The format</h2>
+<div class="se-segments" role="radiogroup" aria-label="Format">{% for key in kinds[kind].formats %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
+<p class="sr-note">{{ kinds[kind].format_note }}</p>
+<label class="si-field" for="se-name">Name
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120">
+</label>
+{% if built %}<dl class="sr-kv si-kv">
+<dt>Lines</dt><dd class="mono">{{ built.count }}</dd>
+<dt>Pieces</dt><dd class="mono">{{ built.pieces }}</dd>
+</dl>{% endif %}
+</section>
+</div>
 {% elif choices %}
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">
@@ -135,7 +178,7 @@
 {% else %}
 <section class="sr-card si-card" data-export-card="what"><h2>1 · What to export</h2><p class="sr-lede">Add a {{ kinds[kind].label|lower }} before making a file.</p></section>
 {% endif %}
-<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_hub') }}">‹ Back</a><button class="bk-btn bk-outline" type="submit"{% if not choices and kind not in ('database', 'insurance') %} disabled{% endif %}>Preview what is included</button></div>
+<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_hub') }}">‹ Back</a><button class="bk-btn bk-outline" type="submit"{% if not choices and kind not in ('database', 'insurance', 'missing') %} disabled{% endif %}>Preview what is included</button></div>
 </form>
 {% elif screen == 'preview' %}
 <section class="sr-card si-card" data-export-card="preview">
@@ -158,7 +201,7 @@
 {% endif %}
 {% else %}
 <p class="sr-lede">{{ built.count }} items in all</p>
-{% if not built.count and fmt == 'csv' %}<p class="sr-note" data-export-empty>A CSV carries parts only, and this list has none.</p>{% elif not built.count %}<p class="sr-note" data-export-empty>The file would be empty.</p>{% endif %}
+{% if not built.count and kind == 'wishlist' and fmt == 'csv' %}<p class="sr-note" data-export-empty>A CSV carries parts only, and this list has none.</p>{% elif not built.count %}<p class="sr-note" data-export-empty>The file would be empty.</p>{% endif %}
 {% if built.rows %}
 <table class="sr-table si-table">
 <thead><tr><th>Number</th><th>Name</th><th>Colour</th><th>Quantity</th></tr></thead>
@@ -183,7 +226,7 @@
 {% elif kind == 'insurance' %}
 <p class="sr-lede">{% if fmt in kinds[kind].link_formats %}The PDF is a printable page of the report.{% else %}{{ built.count }} copies from your collection, as {{ format_label }}.{% endif %} Nothing was changed in Brick Work.</p>
 {% else %}
-<p class="sr-lede">{{ built.count }} items from {{ current.name if current else 'this ' ~ (kinds[kind].label|lower) }}, as {{ format_label }}. Nothing was changed in Brick Work.</p>
+<p class="sr-lede">{{ built.count }} items from {{ current.name if current else 'every set' if kind == 'missing' else 'this ' ~ (kinds[kind].label|lower) }}, as {{ format_label }}. Nothing was changed in Brick Work.</p>
 {% endif %}
 <div class="se-downloads">
 {% if fmt in kinds[kind].link_formats %}

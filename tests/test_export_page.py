@@ -10,7 +10,7 @@ import re
 import pytest
 from flask import url_for
 
-from brickwork.core import export_page, valuation, wishlists
+from brickwork.core import export_page, gaps, list_exports, planning, valuation, wishlists
 from tests.api2 import call, v2  # noqa: F401 (fixtures)
 from tests.app4 import app4, client, coll, pair  # noqa: F401 (fixtures)
 
@@ -402,3 +402,168 @@ def test_a_csv_of_a_sets_only_list_says_why_it_is_empty(client, coll):
     text = client.get('/workbench/sync/export/wishlist/preview', query_string={'list': ident, 'format': 'csv'}).get_data(as_text=True)
     assert '0 items in all' in text and 'A CSV carries parts only' in text
     assert 'Make the file' not in text
+
+
+def _copy_part_lines(coll, copy_id):
+    rows = coll.db.execute(
+        '''SELECT cp.id, cp.item_id, cp.color_id, i.born_key
+           FROM main.copy_part cp JOIN main.item i ON i.id=cp.item_id
+           WHERE cp.copy_id=? AND cp.retired_at IS NULL AND cp.copy_figure_id IS NULL AND cp.is_spare=0
+           ORDER BY cp.id''',
+        (copy_id,),
+    ).fetchall()
+    assert rows
+    return rows
+
+
+def _mark_missing_line(coll, copy_id, *, missing, index=0):
+    row = _copy_part_lines(coll, copy_id)[index]
+    coll.db.execute('UPDATE main.copy_part SET quantity=MAX(quantity, ?), missing=? WHERE id=?', (missing, missing, row['id']))
+    coll.db.commit()
+    return row
+
+
+def test_missing_choose_renders_two_cards_and_scope_controls(client, coll):
+    c1 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=3)
+    page = client.get('/workbench/sync/export/missing')
+    assert page.status_code == 200, page.get_data(as_text=True)
+    assert page.headers['Cache-Control'] == 'no-store'
+    text = page.get_data(as_text=True)
+    assert 'data-screen="choose"' in text and 'data-export-step="1"' in text
+    grid = re.search(r'<div class="sr-grid si-grid">(.*?)</section>\s*</div>', text, re.S)
+    assert grid
+    inside = grid.group(1)
+    assert inside.count('<section class="sr-card si-card"') == 2
+    assert 'data-export-card="what"' in inside and 'data-export-card="format"' in inside
+    assert '<h2>1 · Which missing parts</h2>' in inside and '<h2>2 · The format</h2>' in inside
+    assert 'name="scope" value="all" checked' in inside and '1 sets · 3 parts' in inside
+    assert 'name="scope" value="one"' in inside and 'name="copy"' in inside
+    assert re.search(r'<input[^>]*disabled[^>]*>\s*<span>One storage', inside)
+    assert 'not in the file yet' in inside
+    assert re.search(r'<input type="checkbox" checked disabled>\s*<span>Take the parts in loose stock off first', inside)
+    assert '<dt>Lines</dt>' in inside and '<dt>Pieces</dt>' in inside
+    assert re.search(r'value="missing-\d{4}-\d{2}-\d{2}\.csv"', inside)
+
+
+def test_missing_all_xml_and_csv_match_planning_and_list_exports(client, coll):
+    c1 = coll.add_copy()
+    c2 = coll.add_copy()
+    coll.add_copy()                                                      # complete copy: ignored by scope all
+    _mark_missing_line(coll, c1, missing=3, index=0)
+    _mark_missing_line(coll, c2, missing=2, index=-1)
+
+    ids = [r['id'] for r in planning.ranking(coll.db)['rows'] if sum(i['missing'] for i in r['items'])]
+    assert set(ids) == {c1, c2}
+    xml_page = client.get('/workbench/sync/export/missing/file', query_string={'scope': 'all', 'format': 'bricklink_xml'})
+    assert xml_page.status_code == 200
+    assert xml_page.mimetype == 'application/xml'
+    assert xml_page.data == planning.export(coll.db, ids)['xml']
+
+    total = planning.repair_totals(coll.db, ids)
+    named, skipped = gaps.named_lines(coll.db, total)
+    raw = [dict(item_id=line['item_id'], color_id=line['color_id'],
+                condition='new' if line['condition'] == 'N' else 'used',
+                quantity=line['quantity'], _skipped=line in skipped) for line in named + skipped]
+    expected_rows = list_exports._shown(coll.db, raw)
+    for row in expected_rows:
+        row['colour'] = row['color_name']
+        if row.pop('_skipped', False):
+            row['unresolved'] = True
+    expected_rows.sort(key=lambda r: ((r['number_text'] or r['name'] or '').lower(), r['color_id'] or 0, r['condition']))
+
+    csv_page = client.get('/workbench/sync/export/missing/file', query_string={'scope': 'all', 'format': 'csv'})
+    assert csv_page.status_code == 200
+    assert csv_page.mimetype == 'text/csv'
+    assert csv_page.data == list_exports.to_csv('missing', expected_rows).encode('utf-8')
+
+
+def test_missing_scope_one_exports_only_that_copy_and_refuses_bad_copy(client, coll):
+    c1 = coll.add_copy()
+    c2 = coll.add_copy()
+    gapless = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=3, index=0)
+    _mark_missing_line(coll, c2, missing=2, index=-1)
+
+    one_xml = client.get('/workbench/sync/export/missing/file',
+                         query_string={'scope': 'one', 'copy': c1, 'format': 'bricklink_xml'})
+    assert one_xml.status_code == 200
+    assert one_xml.data == planning.export(coll.db, [c1])['xml']
+    assert b'<MINQTY>3</MINQTY>' in one_xml.data
+    assert b'<MINQTY>2</MINQTY>' not in one_xml.data and b'<MINQTY>5</MINQTY>' not in one_xml.data
+
+    one_csv = client.get('/workbench/sync/export/missing/file',
+                         query_string={'scope': 'one', 'copy': c1, 'format': 'csv'})
+    assert one_csv.status_code == 200
+    rows = csv_rows(one_csv.get_data(as_text=True))
+    assert len(rows) == 2
+    assert rows[1][list(list_exports.MISSING).index('Quantity')] == '3'
+
+    for bad_copy in (gapless, 'no-such-copy'):
+        page = client.get('/workbench/sync/export/missing', query_string={'scope': 'one', 'copy': bad_copy})
+        assert page.status_code == 400
+        text = page.get_data(as_text=True)
+        assert 'data-screen="choose"' in text and 'role="alert"' in text
+        assert 'Choose a set with missing parts' in text
+        file_page = client.get('/workbench/sync/export/missing/file', query_string={'scope': 'one', 'copy': bad_copy})
+        assert file_page.status_code == 400
+
+
+def test_missing_empty_collection_is_ok_and_shows_zero_lines(client, coll):
+    choose = client.get('/workbench/sync/export/missing')
+    assert choose.status_code == 200
+    choose_text = choose.get_data(as_text=True)
+    assert '0 sets · 0 parts' in choose_text
+    assert '<dt>Lines</dt><dd class="mono">0</dd>' in choose_text
+    assert '<dt>Pieces</dt><dd class="mono">0</dd>' in choose_text
+
+    preview = client.get('/workbench/sync/export/missing/preview')
+    assert preview.status_code == 200
+    preview_text = preview.get_data(as_text=True)
+    assert '0 items in all' in preview_text and 'data-export-empty' in preview_text
+
+    csv_file = client.get('/workbench/sync/export/missing/file')
+    assert csv_file.status_code == 200
+    assert csv_rows(csv_file.get_data(as_text=True)) == [list(list_exports.MISSING)]
+
+
+def test_missing_unmatched_part_is_in_csv_and_omitted_from_xml(client, coll):
+    c1 = coll.add_copy()
+    c2 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=1)
+    line2 = _mark_missing_line(coll, c2, missing=2)
+    mystery = coll.local('part', 'Mystery brick')
+    coll.db.execute('UPDATE main.copy_part SET item_id=? WHERE id=?', (mystery, line2['id']))
+    coll.db.commit()
+
+    csv_file = client.get('/workbench/sync/export/missing/file', query_string={'scope': 'all', 'format': 'csv'})
+    assert csv_file.status_code == 200
+    rows = csv_rows(csv_file.get_data(as_text=True))
+    mystery_rows = [row for row in rows if 'Mystery brick' in row]
+    assert len(mystery_rows) == 1
+    assert mystery_rows[0][-1] == 'Not matched yet'
+
+    xml_file = client.get('/workbench/sync/export/missing/file', query_string={'scope': 'all', 'format': 'bricklink_xml'})
+    assert xml_file.status_code == 200
+    assert b'<MINQTY>1</MINQTY>' in xml_file.data and b'Mystery brick' not in xml_file.data
+
+    preview = client.get('/workbench/sync/export/missing/preview',
+                         query_string={'scope': 'all', 'format': 'bricklink_xml'})
+    assert preview.status_code == 200
+    text = preview.get_data(as_text=True)
+    assert 'data-export-omitted' in text and 'No BrickLink number' in text
+
+
+def test_missing_result_page_shows_scope_and_copy_xml(client, coll):
+    c1 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=2)
+
+    csv_res = client.get('/workbench/sync/export/missing/result', query_string={'scope': 'all', 'format': 'csv'})
+    assert csv_res.status_code == 200
+    assert '1 items from every set, as CSV. Nothing was changed in Brick Work.' in csv_res.get_data(as_text=True)
+
+    xml_res = client.get('/workbench/sync/export/missing/result',
+                         query_string={'scope': 'one', 'copy': c1, 'format': 'bricklink_xml'})
+    assert xml_res.status_code == 200
+    text = xml_res.get_data(as_text=True)
+    assert 'data-export-copy' in text and '&lt;INVENTORY&gt;' in text

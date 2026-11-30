@@ -49,6 +49,10 @@ def _render(screen, step, **context):
                  steps=STEPS, step=step, screen=screen, **context)
 
 
+def _missing_counts(choices):
+    return dict(sets=len(choices), parts=sum(entry['parts'] for entry in choices))
+
+
 def _bad(exc, fallback, kind):
     """A bad choice comes back as the kind's choose screen, with the warning in its banner and status 400."""
     info = service.KINDS.get(kind)
@@ -62,9 +66,12 @@ def _bad(exc, fallback, kind):
     param = info['choice_param']
     formats = info['formats']
     asked = request.args.get(param) if param else None
+    matched = next((entry['id'] for entry in choices if asked is not None and str(entry['id']) == str(asked)), None)
+    scope = request.args.get('scope') if request.args.get('scope') in ('all', 'one') else 'all'
     fmt = request.args.get('format') if request.args.get('format') in formats else next(iter(formats))
     return _render('choose', 1, kind=kind, kinds=service.KINDS, choices=choices,
-                   choice=asked if any(entry['id'] == asked for entry in choices) else '',   # never a silent swap
+                   choice=matched if matched is not None else '',   # never a silent swap
+                   scope=scope, every_set=_missing_counts(choices) if kind == 'missing' else None,
                    fmt=fmt, name=request.args.get('name') or '', price=_price(), built=None, finished=None,
                    error=public(exc, fallback)), 400
 
@@ -76,12 +83,29 @@ def _state(db, kind, make=None):
         raise ValueError('Choose what to export')
     choices = service.choices(db, kind)
     param = info['choice_param']
-    if param is None:
+    scope = None
+    if kind == 'missing':
+        scope = request.args.get('scope') or 'all'
+        if scope not in ('all', 'one'):
+            raise ValueError('Choose a set with missing parts')
+        asked = request.args.get(param)
+        matched = next((entry['id'] for entry in choices if asked is not None and str(entry['id']) == str(asked)), None)
+        if scope == 'one':
+            if not choices or (asked is not None and asked != '' and matched is None):
+                raise ValueError('Choose a set with missing parts')
+            choice = matched if matched is not None else choices[0]['id']
+            build_choice = choice
+        else:
+            choice = matched if matched is not None else (choices[0]['id'] if choices else None)
+            build_choice = 'all'
+    elif param is None:
         choice = None                                 # a whole-database backup has no list to choose from
+        build_choice = None
     else:
         if not choices:
             raise ValueError('Add a wishlist before exporting')
         choice = request.args.get(param) or choices[0]['id']
+        build_choice = choice
     fmt = request.args.get('format') or next(iter(info['formats']))
     price = _price()
     if fmt in info['link_formats']:
@@ -89,10 +113,11 @@ def _state(db, kind, make=None):
     else:
         name = request.args.get('name') or service.default_name(kind, fmt, choice, datetime.now(timezone.utc).date())
         safe = service.safe_name(name, fmt, kind)
-    built = (make or service.summary)(db, kind, choice, fmt, price=price)
-    return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, fmt=fmt, name=name, price=price,
-                safe=safe, built=built,
-                current=next((entry for entry in choices if entry['id'] == choice), None))
+    built = (make or service.summary)(db, kind, build_choice, fmt, price=price)
+    return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, scope=scope,
+                every_set=_missing_counts(choices) if kind == 'missing' else None,
+                fmt=fmt, name=name, price=price, safe=safe, built=built,
+                current=None if (kind == 'missing' and scope == 'all') else next((entry for entry in choices if entry['id'] == choice), None))
 
 
 @web_page.get('/workbench/sync/export')

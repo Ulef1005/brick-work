@@ -11,7 +11,7 @@ import re
 from collections import OrderedDict
 from datetime import date
 
-from . import items, wishlists
+from . import gaps, items, list_exports, planning, wishlists
 
 EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv', 'sqlite': 'sqlite'}
 
@@ -50,6 +50,17 @@ KINDS = OrderedDict([
         extensions={'csv': 'csv'},                         # PDF is a link, not a file
         link_formats=['pdf'],
     )),
+    ('missing', dict(
+        label='Missing parts',
+        lede='Make a file of what is still missing.',
+        formats=('csv', 'bricklink_xml'),
+        format_labels={'csv': 'CSV', 'bricklink_xml': 'BrickLink XML'},
+        format_note='BrickLink XML is a wanted list you upload on BrickLink. CSV opens in a spreadsheet.',
+        choice_param='copy',
+        default_stem='missing',
+        extensions={'csv': 'csv', 'bricklink_xml': 'xml'},
+        link_formats=[],
+    )),
 ])
 PREVIEW = 20
 MAX_NAME = 80
@@ -72,8 +83,15 @@ def _format(kind, fmt):
 
 
 def choices(db, kind):
-    """The live wishlists in their sort order, with their live set and part wish counts."""
+    """The live wishlists or copies with missing parts, with their live set and part counts."""
     _kind(kind)
+    if kind == 'missing':
+        out = []
+        for row in planning.ranking(db)['rows']:
+            parts = sum(item['missing'] for item in row['items'])
+            if parts:
+                out.append(dict(id=row['id'], name=row['name'], sets=1, parts=parts))
+        return out
     if kind != 'wishlist':
         return []
     counts = wishlists.counts(db)
@@ -175,6 +193,53 @@ def _insurance(db, price):
                 currency=data['header']['currency'], worth=data['header']['worth'], omitted=[])
 
 
+def _missing_rows(db, total):
+    """Row dicts for `list_exports.to_csv('missing', rows)` from combined repair totals (both named and skipped lines)."""
+    named, skipped = gaps.named_lines(db, total)
+    raw = [dict(item_id=line['item_id'], color_id=line['color_id'],
+                condition='new' if line['condition'] == 'N' else 'used',
+                quantity=line['quantity'], _skipped=is_skipped)
+           for is_skipped, group in ((False, named), (True, skipped)) for line in group]
+    shown = list_exports._shown(db, raw)
+    for r in shown:
+        r['colour'] = r['color_name']
+        if r.pop('_skipped', False):
+            r['unresolved'] = True
+    return sorted(shown, key=lambda r: ((r['number_text'] or r['name'] or '').lower(), r['color_id'] or 0, r['condition']))
+
+
+def _missing(db, choice, fmt):
+    """Missing parts export (`choice` is `'all'` or a copy id with missing parts) as CSV or BrickLink XML."""
+    available = choices(db, 'missing')
+    if choice == 'all':
+        ids = [entry['id'] for entry in available]
+    else:
+        matched = next((entry['id'] for entry in available if choice is not None and str(entry['id']) == str(choice)), None)
+        if matched is None:
+            raise ValueError('Choose a set with missing parts')
+        ids = [matched]
+    total = planning.repair_totals(db, ids) if ids else {}
+    if fmt == 'bricklink_xml':
+        result = gaps.export_lines(db, total)
+        lines, skipped = result['lines'], result['skipped']
+        decorated = list_exports._shown(db, [dict(s) for s in skipped]) if skipped else []
+        omitted = [dict(item_no=d.get('item_no') or d.get('number_text') or d.get('name') or '',
+                        reason=(d['why'][0].upper() + d['why'][1:]) if d.get('why') else '')
+                   for d in decorated]
+        rows = [dict(number=line['bricklink'][1], name=line['name'] or '',
+                     colour=line['color_name'] or '', quantity=line['quantity'])
+                for line in lines[:PREVIEW]]
+        return dict(content=result['xml'], mimetype='application/xml', rows=rows,
+                    count=len(lines), pieces=sum(line['quantity'] for line in lines), omitted=omitted)
+    csv_rows = _missing_rows(db, total)
+    text = list_exports.to_csv('missing', csv_rows)
+    rows = [dict(number=r.get('item_no') or r.get('number_text') or r.get('name') or '',
+                 name=r.get('name') or '', colour=r.get('colour') or '', quantity=r['quantity'])
+            for r in csv_rows[:PREVIEW]]
+    return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=rows,
+                count=len(csv_rows), pieces=sum(r['quantity'] for r in csv_rows), omitted=[])
+
+
 def build(db, kind, choice, fmt, price=True):
     """`dict(content: bytes, mimetype, rows, count, omitted)`: the file, its preview, how many rows it carries and
     the wishes it left out with the reason (`wishlists.export`'s summary).
@@ -189,6 +254,8 @@ def build(db, kind, choice, fmt, price=True):
         return dict(content=tools_export(), mimetype='application/vnd.sqlite3', count=None, rows=[], omitted=[])
     if kind == 'insurance':
         return _insurance(db, price)
+    if kind == 'missing':
+        return _missing(db, choice, fmt)
     if kind != 'wishlist':
         raise ValueError('Choose what to export')
     identifier = str(choice if choice is not None else '')

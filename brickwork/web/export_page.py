@@ -52,9 +52,8 @@ def _render(screen, step, **context):
 def _bad(exc, fallback, kind):
     """A bad choice comes back as the kind's choose screen, with the warning in its banner and status 400."""
     info = service.KINDS.get(kind)
-    if info is None:                                       # an unknown kind falls back to the first one
-        kind = next(iter(service.KINDS))
-        info = service.KINDS[kind]
+    if info is None:                                       # an unknown kind: back to the picker, never a silent swap
+        return _no_store(_render('pick', 1, kinds=service.KINDS, error=public(exc, fallback))), 400
     try:
         with _db() as db:
             choices = service.choices(db, kind)             # still offer the live lists to choose from

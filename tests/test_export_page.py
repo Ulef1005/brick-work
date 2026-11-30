@@ -59,7 +59,7 @@ def test_picker_lists_every_kind(client):
     assert page.status_code == 200
     assert page.headers['Cache-Control'] == 'no-store'
     text = page.get_data(as_text=True)
-    assert 'data-screen="pick"' in text and 'data-export-step="1"' in text
+    assert 'data-screen="pick"' in text and 'data-export-step' not in text      # frame 76 draws no step bar
     assert 'name="kind"' in text and 'action="/workbench/sync/export/go"' in text
     assert 'Database file' in text and 'value="database"' in text
     assert '>Next</button>' in text and '‹ Back' in text
@@ -89,7 +89,7 @@ def test_choose_screen_lists_live_wishlists_counts_and_default_name(client, made
     page = client.get('/workbench/sync/export/wishlist')
     assert page.status_code == 200
     text = page.get_data(as_text=True)
-    assert 'data-screen="choose"' in text and 'data-export-step="1"' in text
+    assert 'data-screen="choose"' in text and 'data-export-step' not in text      # frame 76 draws no step bar
     assert 'Export · Wishlist' in text and 'What to export' in text and 'The format' in text
     assert 'Gifts' in text and '1 sets · 1 parts' in text
     assert 'BrickLink XML' in text and 'CSV' in text
@@ -251,7 +251,7 @@ def test_database_choose_reads_only_a_summary(client, coll, monkeypatch):
     assert page.status_code == 200
     assert page.headers['Cache-Control'] == 'no-store'
     text = page.get_data(as_text=True)
-    assert 'data-screen="choose"' in text and 'data-export-step="1"' in text
+    assert 'data-screen="choose"' in text and 'data-export-step="1"' in text       # frames 87 to 92 draw the step bar
     assert 'Export · Database file' in text
     assert 'Sets and copies:' in text and 'Loose stock:' in text and 'Everything else: included' in text
     assert 'Keys are not included.' in text
@@ -367,3 +367,19 @@ def test_insurance_csv_preview_shows_the_report_table(client, coll):
     assert 'copies in all' in text
     assert '<th>Set number</th>' in text and '<th>Price paid</th>' in text
     assert 'data-export-step="3"' in text and 'Make the file' in text
+
+
+def test_an_unknown_kind_shows_the_picker(client, coll):
+    page = client.get('/workbench/sync/export/no-such-kind')
+    assert page.status_code == 400
+    text = page.get_data(as_text=True)
+    assert 'data-screen="pick"' in text and 'Database file' in text and 'Insurance report' in text
+
+
+def test_a_csv_of_a_sets_only_list_says_why_it_is_empty(client, coll):
+    kit = coll.add_wish(coll.item('sets', '1000-2'), quantity=1)
+    ident, _event = wishlists.save(coll.db, data={'name': 'Only sets'})
+    wishlists.transfer(coll.db, [kit], ident)
+    text = client.get('/workbench/sync/export/wishlist/preview', query_string={'list': ident, 'format': 'csv'}).get_data(as_text=True)
+    assert '0 items in all' in text and 'A CSV carries parts only' in text
+    assert 'Make the file' not in text

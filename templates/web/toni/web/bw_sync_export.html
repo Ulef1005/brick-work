@@ -35,7 +35,7 @@
 {% if screen == 'pick' %}{% set sub = 'Choose what to export.' %}{% elif screen == 'result' %}{% set sub = 'Finished ' ~ stamp(finished) %}{% else %}{% set sub = kinds[kind].lede %}{% endif %}
 <div class="si-page" data-screen="{{ screen }}">
 {{ head(sub) }}
-{{ stepbar() }}
+{% if not (screen == 'pick' or screen == 'choose' and kind == 'wishlist') %}{{ stepbar() }}{% endif %}{# frame 76 draws no step bar; frames 87 to 92 do #}
 {{ flashes() }}
 {% if screen == 'pick' %}
 <form method="get" class="si-choose se-choose" action="{{ url_for('web.bw_export_go') }}">
@@ -85,13 +85,12 @@
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">
 <h2>1 · What to export</h2>
-<p class="sr-lede">{{ kinds[kind].lede }}</p>
+<p class="sr-lede">One {{ kinds[kind].label|lower }}.</p>
 {% for entry in choices %}
 {% set count = (entry.sets ~ ' sets') ~ (' · ' ~ entry.parts ~ ' parts' if entry.parts else '') %}
 <label class="si-carry sr-check se-row" data-export-list="{{ entry.id }}">
 <input type="radio" name="{{ kinds[kind].choice_param }}" value="{{ entry.id }}" required{{ ' checked' if entry.id == choice }}>
-<span>{{ entry.name }}</span>
-<span class="mono si-count">{{ count }}</span>
+<span class="se-rowtext"><b>{{ entry.name }}</b><span class="se-rowcount">{{ count }}</span></span>
 </label>
 {% endfor %}
 </section>
@@ -111,7 +110,7 @@
 {% else %}
 <section class="sr-card si-card" data-export-card="what"><h2>1 · What to export</h2><p class="sr-lede">Add a {{ kinds[kind].label|lower }} before making a file.</p></section>
 {% endif %}
-<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_hub') }}">‹ Back</a><button class="bk-btn bk-primary" type="submit"{% if not choices and kind not in ('database', 'insurance') %} disabled{% endif %}>Preview what is included</button></div>
+<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_hub') }}">‹ Back</a><button class="bk-btn bk-outline" type="submit"{% if not choices and kind not in ('database', 'insurance') %} disabled{% endif %}>Preview what is included</button></div>
 </form>
 {% elif screen == 'preview' %}
 <section class="sr-card si-card" data-export-card="preview">
@@ -134,6 +133,7 @@
 {% endif %}
 {% else %}
 <p class="sr-lede">{{ built.count }} items in all</p>
+{% if not built.count and fmt == 'csv' %}<p class="sr-note" data-export-empty>A CSV carries parts only, and this list has none.</p>{% elif not built.count %}<p class="sr-note" data-export-empty>The file would be empty.</p>{% endif %}
 {% if built.rows %}
 <table class="sr-table si-table">
 <thead><tr><th>Number</th><th>Name</th><th>Colour</th><th>Quantity</th></tr></thead>
@@ -147,7 +147,7 @@
 {% endif %}
 </section>
 <div class="sr-foot si-foot"><a class="sr-link" href="{{ export_url('web.bw_export_choose') }}">‹ Back</a>
-<a class="bk-btn bk-primary" href="{{ export_url('web.bw_export_result') }}">Make the file</a></div>
+{% if built.count or kind != 'wishlist' %}<a class="bk-btn bk-primary" href="{{ export_url('web.bw_export_result') }}">Make the file</a>{% endif %}</div>
 {% elif screen == 'result' %}
 {% set format_label = kinds[kind].format_labels[fmt] if fmt in kinds[kind].formats else fmt %}
 <section class="sr-card si-card" data-export-card="result">
@@ -160,7 +160,6 @@
 {% else %}
 <p class="sr-lede">{{ built.count }} items from {{ current.name if current else 'this ' ~ (kinds[kind].label|lower) }}, as {{ format_label }}. Nothing was changed in Brick Work.</p>
 {% endif %}
-<hr class="si-rule">
 <div class="se-downloads">
 {% if fmt in kinds[kind].link_formats %}
 {{ pdf_button() }}

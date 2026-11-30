@@ -73,13 +73,31 @@ def _still_running():
     return ValueError('This import is still running · open it again in a moment')
 
 
+def _ticks_from_stat(stat_text):
+    """Field 22 of /proc/<pid>/stat (starttime, clock ticks since boot), or None."""
+    try:
+        fields = stat_text.rsplit(')', 1)[1].split()   # comm can hold both ')' and spaces
+        return int(fields[19])                        # field 22: fields 1 and 2 are pid and comm
+    except (ValueError, IndexError):
+        return None
+
+
+def _process_ticks(pid):
+    """The raw start ticks of this pid's process; unlike a wall-clock time, a clock step cannot move them."""
+    try:
+        return _ticks_from_stat(Path(f'/proc/{pid}/stat').read_text(encoding='utf-8'))
+    except (OSError, UnicodeError, ValueError):
+        return None
+
+
 def _started_from_stat(stat_text, boot_text, ticks=None):
     """Turn the text of /proc/<pid>/stat and /proc/stat into an aware UTC process start time."""
     try:
         if ticks is None:
             ticks = os.sysconf('SC_CLK_TCK')
-        fields = stat_text.rsplit(')', 1)[1].split()   # comm can hold both ')' and spaces
-        starttime = int(fields[19])                   # field 22: fields 1 and 2 are pid and comm
+        starttime = _ticks_from_stat(stat_text)
+        if starttime is None:
+            return None
         btime = int(next(line.split()[1] for line in boot_text.splitlines() if line.startswith('btime ')))
         return datetime.fromtimestamp(btime + starttime / ticks, timezone.utc)
     except (OSError, ValueError, IndexError, StopIteration, ZeroDivisionError):
@@ -108,13 +126,17 @@ def _lock_live(work, raw=None):
     try:
         parsed = json.loads(raw)
         if isinstance(parsed, dict):
-            claim = (int(parsed['pid']), _parse_stamp(parsed['stamp']))
+            start = parsed.get('start')
+            claim = (int(parsed['pid']), _parse_stamp(parsed['stamp']),
+                     start if isinstance(start, int) and not isinstance(start, bool) else None)
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
         claim = None
     if claim is not None:
-        pid, when = claim
+        pid, when, start = claim
         if when is None or datetime.now(timezone.utc) - when >= timedelta(hours=6):
             return False
+        if pid <= 0:
+            return False                              # 0 and negative pids name process groups, not an owner
         try:
             os.kill(pid, 0)
             alive = True
@@ -124,8 +146,12 @@ def _lock_live(work, raw=None):
             alive = True                              # the pid is alive, just not ours
         except (OSError, OverflowError):
             return False                              # an impossible pid cannot own a lock
+        if alive and start is not None:
+            ticks = _process_ticks(pid)
+            if ticks is not None:
+                return ticks == start                 # the owner's own start ticks, recorded at claim time
         if alive:
-            started = _process_started(pid)
+            started = _process_started(pid)           # a lock without them: judge by its stamp
             if started is not None and started - when > timedelta(seconds=5):
                 return False                          # the pid was reused by a newer process
         return alive
@@ -144,7 +170,11 @@ def _claim_run(work):
     path = work / 'run.lock'
     stamp = _clock()
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
-    payload = json.dumps({'pid': os.getpid(), 'stamp': stamp})
+    claim = {'pid': os.getpid(), 'stamp': stamp}
+    start = _process_ticks(os.getpid())
+    if start is not None:
+        claim['start'] = start
+    payload = json.dumps(claim)
     try:
         fd = os.open(path, flags)
     except FileExistsError:
@@ -166,10 +196,9 @@ def _claim_run(work):
         if moved != raw:                              # another claimer wrote a live lock just before the rename
             try:
                 os.link(dead, path)                   # put that lock back where its owner expects it
-            except FileExistsError:
-                pass                                  # somebody already recreated run.lock: leave it
             except OSError:
-                raise _still_running() from None       # keep the dead name rather than lose the lock
+                raise _still_running() from None       # run.lock is taken again or cannot be linked: keep the
+                                                       # moved lock under its dead name rather than lose it
             try:
                 dead.unlink()
             except OSError:
@@ -197,14 +226,13 @@ def _release_run(work, stamp):
         claim = json.loads(released.read_text(encoding='utf-8'))
         ours = claim.get('stamp') == stamp            # a fresh claim may have replaced our lock
     except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
-        ours = False
+        ours = True                                   # unreadable: linking it back would block the import for hours
     if not ours:
         try:
             os.link(released, path)                   # put the other run's lock back
-        except FileExistsError:
-            pass                                      # somebody holds the slot already: leave their lock
         except OSError:
-            return                                    # keep the renamed lock rather than lose it
+            return                                    # the slot is taken again or cannot be linked: keep the
+                                                      # other run's lock under its .release name, never unlink it
     try:
         released.unlink()
     except OSError:

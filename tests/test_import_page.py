@@ -903,3 +903,93 @@ def test_a_plain_stamp_lock_is_judged_by_run_stale(client, pair):
         lock.write_text(old, encoding='utf-8')
         assert import_page._lock_live(work) is False
         lock.unlink()
+
+
+# ---------- #810 review: start ticks in the lock, pid 0, a foreign lock at release ----------
+
+def test_start_ticks_in_the_lock_decide_a_live_pid(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+    lock = work / 'run.lock'
+    claim = {'pid': os.getpid(), 'stamp': import_page._clock(), 'start': 250000}
+    lock.write_text(json.dumps(claim), encoding='utf-8')
+    later = datetime.now(timezone.utc) + timedelta(hours=1)                 # a clock step must not matter
+    monkeypatch.setattr(import_page, '_process_started', lambda pid: later)
+    monkeypatch.setattr(import_page, '_process_ticks', lambda pid: 250000)
+    assert import_page._lock_live(work) is True                             # the same process: live
+    monkeypatch.setattr(import_page, '_process_ticks', lambda pid: 250001)
+    assert import_page._lock_live(work) is False                            # another process: the pid was reused
+    monkeypatch.setattr(import_page, '_process_ticks', lambda pid: None)
+    assert import_page._lock_live(work) is False                            # no ticks: the stamp rule decides
+    lock.unlink()
+
+
+def test_the_claim_records_its_own_start_ticks(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+    monkeypatch.setattr(import_page, '_process_ticks', lambda pid: 777)
+    stamp = import_page._claim_run(work)
+    claim = json.loads((work / 'run.lock').read_text(encoding='utf-8'))
+    assert claim == {'pid': os.getpid(), 'stamp': stamp, 'start': 777}
+    import_page._release_run(work, stamp)
+    assert not (work / 'run.lock').exists()
+
+
+def test_start_ticks_are_parsed_from_proc_stat_text():
+    fields = ['4242', '(my ) odd name)', 'S'] + [str(n) for n in range(4, 23)]
+    fields[21] = '250000'
+    assert import_page._ticks_from_stat(' '.join(fields) + ' 0 0\n') == 250000
+    assert import_page._ticks_from_stat('nonsense') is None
+
+
+@pytest.mark.parametrize('pid', [0, -1])
+def test_a_process_group_pid_in_the_lock_is_dead(client, pair, pid):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+    write_lock(work, pid)
+    assert import_page._lock_live(work) is False
+    (work / 'run.lock').unlink()
+
+
+def test_release_puts_another_runs_lock_back(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+    lock = work / 'run.lock'
+    other = json.dumps({'pid': os.getpid(), 'stamp': '2099-01-01T00:00:00.000000Z'})
+    lock.write_text(other, encoding='utf-8')
+    import_page._release_run(work, import_page._clock())                     # not our stamp
+    assert lock.read_text(encoding='utf-8') == other
+    assert not list(work.glob('run.lock.*.release'))
+    lock.unlink()
+
+
+def test_release_keeps_a_foreign_lock_when_the_slot_is_taken_again(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+    lock = work / 'run.lock'
+    other = json.dumps({'pid': os.getpid(), 'stamp': '2099-01-01T00:00:00.000000Z'})
+    lock.write_text(other, encoding='utf-8')
+    third = json.dumps({'pid': os.getpid(), 'stamp': '2099-01-02T00:00:00.000000Z'})
+    real_link = os.link
+
+    def slot_taken(src, dst):
+        lock.write_text(third, encoding='utf-8')                             # a third claimer got in between
+        return real_link(src, dst)
+
+    monkeypatch.setattr(import_page.os, 'link', slot_taken)
+    import_page._release_run(work, import_page._clock())
+    assert lock.read_text(encoding='utf-8') == third
+    kept = list(work.glob('run.lock.*.release'))
+    assert len(kept) == 1 and kept[0].read_text(encoding='utf-8') == other   # never unlinked
+    lock.unlink()
+    kept[0].unlink()

@@ -276,19 +276,24 @@ class Source:
     # ---- budget ----
 
     def reserve(self, *, charged=True):
-        """Count one call, or raise `WaitingForBudget` when the day's budget is used or the source asked for a pause.
+        """Count `charged` calls (a non-negative int; True is 1 and False is 0), or raise `WaitingForBudget`.
 
-        The write lock covers the budget, the pause, the spacing and the count together, so two processes never spend the same call or
-        send together. When the spacing has not passed, the lock is let go, the wait is slept, and the check starts again."""
+        A count above 0 that would take the day's used past `daily_budget` waits until midnight; a count of 0 skips the daily check.
+        The pause (`blocked_until`) and the spacing apply to every call, counted or not. The write lock covers the budget, the pause,
+        the spacing and the count together, so two processes never spend the same call or send together. When the spacing has not
+        passed, the lock is let go, the wait is slept, and the check starts again."""
         while True:
             moment = self.clock()
             day, text = day_of(moment), stamp(moment)
             delay = 0
             with transaction(self.db):
                 used = budget_used(self.db, self.source, day)
+                count = int(charged)
+                if count < 0:
+                    raise ValueError('a charge cannot be negative')
                 until = self.db.execute('SELECT max(blocked_until) FROM source_budget WHERE source=?', (self.source,)).fetchone()[0]
                 rate_wait = bool(until) and until > text
-                daily_wait = charged and used >= self.daily_budget
+                daily_wait = count > 0 and used + count > self.daily_budget
                 if daily_wait or rate_wait:
                     deadlines = ([stamp(next_midnight(moment))] if daily_wait else []) + ([until] if rate_wait else [])
                     raise WaitingForBudget(None, max(deadlines), throttled=rate_wait and not daily_wait)
@@ -298,7 +303,7 @@ class Source:
                 if delay <= 0:
                     self.db.execute('INSERT OR IGNORE INTO source_budget(source, day) VALUES(?, ?)', (self.source, day))
                     self.db.execute('UPDATE source_budget SET used=used+?, last_attempt_at=? WHERE source=? AND day=?',
-                                    (int(charged), text, self.source, day))
+                                    (count, text, self.source, day))
                     return
             self.sleep(delay)
 

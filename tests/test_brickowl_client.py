@@ -128,6 +128,48 @@ def test_daily_budget_env_may_lower_only(coll, monkeypatch):
     assert BrickOwl(coll.db).daily_budget == 2000
 
 
+def test_write_does_not_count_against_daily_budget(brickowl_source, monkeypatch, clock):
+    keyed(monkeypatch, 'brickowl')
+    monkeypatch.setenv('BW_BRICKOWL_DAILY_BUDGET', '2')
+    net = Net([{'lot_id': 1}], [{'list_id': 2}], {'status': 'Success'})
+    client = BrickOwl(brickowl_source.db, http=net, sleep=clock.sleep, clock=clock)
+    assert client.collection_lots() == [{'lot_id': 1}]
+    assert client.wishlist_lists() == [{'list_id': 2}]
+    assert used(brickowl_source.db, 'brickowl') == [('2026-10-27', 2, 0, None)]
+    with pytest.raises(base.WaitingForBudget):                        # reads are refused with the budget full
+        client.wishlist_lists()
+    assert client.update_collection_lot('77', quantity=2) == {'status': 'Success'}   # writes are not
+    assert used(brickowl_source.db, 'brickowl') == [('2026-10-27', 2, 0, None)]
+    assert len(net.requests) == 3
+
+
+def test_get_still_counts_one_each(brickowl_source, monkeypatch, clock):
+    keyed(monkeypatch, 'brickowl')
+    net = Net({'username': 'syn'}, [{'lot_id': 1}])
+    client = BrickOwl(brickowl_source.db, http=net, sleep=clock.sleep, clock=clock)
+    client.check_key()
+    assert used(brickowl_source.db, 'brickowl') == [('2026-10-27', 1, 0, None)]
+    client.collection_lots()
+    assert used(brickowl_source.db, 'brickowl') == [('2026-10-27', 2, 0, None)]
+    assert len(net.requests) == 2
+
+
+def test_reserve_counts_multiple_and_refuses_over_budget(brickowl_source, monkeypatch, clock):
+    keyed(monkeypatch, 'brickowl')
+    monkeypatch.setenv('BW_BRICKOWL_DAILY_BUDGET', '7')
+    net = Net({'username': 'syn'})
+    client = BrickOwl(brickowl_source.db, http=net, sleep=clock.sleep, clock=clock)
+    client.reserve(charged=5)
+    assert used(brickowl_source.db, 'brickowl') == [('2026-10-27', 5, 0, None)]
+    with pytest.raises(base.WaitingForBudget) as wait:
+        client.reserve(charged=5)
+    assert wait.value.code == 'budget_exhausted' and wait.value.retry_at == '2026-10-28T00:00:00.000Z'
+    assert used(brickowl_source.db, 'brickowl') == [('2026-10-27', 5, 0, None)]
+    with pytest.raises(base.WaitingForBudget):
+        client.call('user/details', charged=5)
+    assert net.requests == []
+
+
 @pytest.mark.parametrize('value', ['0', '-1', 'x', '1.5', ''])
 def test_invalid_daily_budget_env_is_refused(coll, monkeypatch, value):
     monkeypatch.setenv('BW_BRICKOWL_DAILY_BUDGET', value)

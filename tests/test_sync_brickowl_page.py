@@ -11,7 +11,7 @@ import pytest
 
 from brickwork.core import sync
 from brickwork.core.connect import connect
-from brickwork.core.sources import base
+from brickwork.core.sources import base, brickowl
 from brickwork.core.sync import adapters
 from brickwork.core.sync import run as sync_run
 from brickwork.core.sync import run_job
@@ -38,6 +38,12 @@ def remote(pair, monkeypatch):
     monkeypatch.setenv('BW_SECRET_KEY', Fernet.generate_key().decode())
     monkeypatch.setattr(base.time, 'sleep', lambda _: None)
     fake = BrickOwl()
+
+    def batch_id_lookup(_client, numbers, item_type='Set', id_type='set_number'):
+        # Page tests skip the transport for lookups: batch results come from the same catalogue (the transport fake is tested in test_sync_brickowl_ids_522).
+        return {number: [str(fake.boids[number])] if number in fake.boids else [] for number in numbers}
+
+    monkeypatch.setattr(brickowl.BrickOwl, 'batch_id_lookup', batch_id_lookup)
     monkeypatch.setattr(base, 'transport', fake)          # the key test builds a plain client
     monkeypatch.setattr(adapters, 'transport', fake)
     with closing(connect(pair)) as db:
@@ -548,8 +554,26 @@ def test_a_create_of_three_is_two_calls_and_the_preview_counts_them(client, remo
         row = next(r for r in sync_run.rows(db, run, plans) if r['number'] == '2070-1')
         assert row['calls'] == 2
     preview = soup(client.get(f'{BASE}/run/{run_id}/preview'))
-    assert preview.select_one('[data-sy-requests]').get_text(strip=True) == str(row['calls'] + row['lookup'])
+    assert preview.select_one('[data-sy-requests]').get_text(strip=True) == str(2 + bool(row['lookup']))
     assert preview.select_one('[data-sy-sends]').get_text(strip=True) == '2'
+
+
+@pytest.mark.parametrize('reads, batches', [(0, 0), (50, 1), (51, 2)])
+def test_brickowl_preview_estimates_batches_but_charges_each_lookup(client, remote, monkeypatch, reads, batches):
+    from brickwork.web import sync_site
+
+    run_id = start(client, token(client), owned_dir='into', wishlist_dir='off')
+    rows = [dict(key=str(i), state='send_add', group='to', options=[{'id': 'send'}], default='send', lookup=1, calls=1)
+            for i in range(reads)]
+    rows.extend([
+        dict(key='update', state='change', group='to', options=[{'id': 'send'}], default='send', lookup=0, calls=2),
+        dict(key='unticked', state='send_add', group='to', options=[{'id': 'send'}], default=None, lookup=1, calls=1),
+    ])
+    monkeypatch.setattr(sync_run, 'rows', lambda db, run, plans: rows)
+    monkeypatch.setattr(sync_site, '_render', lambda source, **ctx: {k: ctx[k] for k in ('requests', 'reads', 'sends')})
+    response = client.get(f'{BASE}/run/{run_id}/preview')
+    assert response.status_code == 200
+    assert response.json == {'requests': batches + reads + 2, 'reads': reads, 'sends': reads + 2}
 
 
 def test_a_blocked_conflict_shows_its_reason_in_the_preview(client, remote, pair):

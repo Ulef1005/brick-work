@@ -1,6 +1,7 @@
 """Brick Owl API v1 client (#522)."""
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import json
 import math
 import os
 import re
@@ -16,9 +17,10 @@ _ENDPOINTS = {
         r'(?:user/details|collection/lots|wishlist/(?:lists|lots)|order/(?:list|view|items)|catalog/id_lookup)'
     ),
     'POST': re.compile(
-        r'(?:collection/(?:create_lot|update|delete_lot)|wishlist/(?:create_lot|update|delete_lot))'
+        r'(?:collection/(?:create_lot|update|delete_lot)|wishlist/(?:create_lot|update|delete_lot)|bulk/batch)'
     ),
 }
+_WRITES = re.compile(r'(?:collection|wishlist)/(?:create_lot|update|delete_lot)')   # not charged against the daily read budget
 _ID_TYPES = ('item_no', 'design_id', 'bl_item_no', 'set_number')
 _TEXT_PATTERN = re.compile(r'[A-Za-z0-9_-]{1,64}')
 _INT_PATTERN = re.compile(r'[0-9]+')
@@ -71,6 +73,35 @@ def _created_lot(reply):
     return str(lot_id).strip()
 
 
+def _batch_id_lookup(numbers):
+    """Build a normalizer for a bulk id_lookup reply, mapped by position to `numbers`."""
+    def normalize(reply):
+        if not isinstance(reply, list) or len(reply) != len(numbers):
+            raise base.InvalidReply('Brick Owl returned an invalid batch reply')
+        found = {}
+        for position, (entry, number) in enumerate(zip(reply, numbers), 1):
+            if not isinstance(entry, dict):
+                raise base.InvalidReply('Brick Owl returned an invalid batch reply')
+            code = entry.get('code')
+            if isinstance(code, bool) or not isinstance(code, int):
+                raise base.InvalidReply('Brick Owl returned an invalid batch reply')
+            if 'req_num' in entry:
+                req_num = entry['req_num']
+                if isinstance(req_num, bool) or req_num != position:
+                    raise base.InvalidReply('Brick Owl returned an invalid batch reply')
+            if code != 200:      # only this number goes unanswered, whatever its body; the next run asks it again
+                continue
+            body = entry.get('body')
+            boids = body.get('boids') if isinstance(body, dict) else None
+            if not isinstance(boids, list):
+                raise base.InvalidReply('Brick Owl returned an invalid batch reply')
+            if any(isinstance(b, bool) or not isinstance(b, (str, int)) or not _TEXT_PATTERN.fullmatch(str(b)) for b in boids):
+                boids = []      # an id that is not one: answered, but nothing to store (never 'None' or a repr)
+            found[number] = [str(boid) for boid in boids]
+        return found
+    return normalize
+
+
 def _unix_timestamp(since):
     if isinstance(since, bool):
         raise ValueError('invalid since timestamp')
@@ -112,11 +143,13 @@ class BrickOwl(Source):
         text = _error_text(reply)
         return bool(text and re.search(r'access\s+denied|invalid.*key|key.*invalid', text, re.IGNORECASE))
 
-    def call(self, path, params=None, *, method='GET', normalize=None, job_id=None):
+    def call(self, path, params=None, *, method='GET', normalize=None, job_id=None, charged=None):
         """Send one GET or POST request to an allow-listed Brick Owl endpoint."""
         allowed = _ENDPOINTS.get(method)
         if not allowed or not isinstance(path, str) or not allowed.fullmatch(path):
             raise ValueError('unsupported Brick Owl endpoint')
+        if charged is None:
+            charged = 0 if method == 'POST' and _WRITES.fullmatch(path) else 1
         self.ready()
         api_key = self.credential_values()[0]
         clean = {k: v for k, v in (params or {}).items() if v is not None and k != 'key'}
@@ -142,7 +175,7 @@ class BrickOwl(Source):
                 raise SourceError('Brick Owl API unsuccessful')
             return normalize(reply) if normalize else reply
 
-        return self.request(path, record_key, request, consume, charged=True, job_id=job_id)
+        return self.request(path, record_key, request, consume, charged=charged, job_id=job_id)
 
     def check_key(self):
         """Verify the Brick Owl API key with a user/details call."""
@@ -196,6 +229,28 @@ class BrickOwl(Source):
         if id_type is not None:
             params['id_type'] = id_type
         return self.call('catalog/id_lookup', params)
+
+    def batch_id_lookup(self, numbers, item_type='Set', id_type='set_number'):
+        """Look up many catalog ids in one bulk batch; reads are charged per inner lookup."""
+        if not isinstance(numbers, list) or not numbers or len(numbers) > 50:
+            raise ValueError('invalid numbers')
+        if any(isinstance(n, bool) or not isinstance(n, (str, int)) or not str(n).strip() for n in numbers):
+            raise ValueError('invalid numbers')
+        if not isinstance(item_type, str) or not re.fullmatch(r'[A-Za-z_]{1,32}', item_type):
+            raise ValueError('invalid item type')
+        if id_type is not None and id_type not in _ID_TYPES:
+            raise ValueError('invalid id type')
+        values = [str(n).strip() for n in numbers]
+        if len(set(values)) != len(values):      # each number is charged once: a repeat would be charged twice and answered once
+            raise ValueError('invalid numbers')
+        params = {'type': item_type} if id_type is None else {'type': item_type, 'id_type': id_type}      # as id_lookup: no id_type key when None
+        requests = [
+            {'endpoint': 'catalog/id_lookup', 'request_method': 'GET', 'params': [dict(id=n, **params)]}
+            for n in values
+        ]
+        payload = json.dumps({'requests': requests})
+        return self.call('bulk/batch', {'requests': payload}, method='POST',
+                         normalize=_batch_id_lookup(values), charged=len(numbers))
 
     def create_collection_lot(self, boid, color_id=None):
         """Create a collection lot and return its lot id."""

@@ -53,7 +53,7 @@ FAILURES = (errors.BrickWorkError, ValueError, SourceError, sqlite3.Error)
 
 class LookupsPaused(SourceError):
     """A start that ran out of the day's budget while it looked up Brick Owl ids (#522). Not a failure: what it got is kept, and the next Run
-    continues. The page shows `str()` of it as a notice."""
+    continues. The page shows `str()` of it as a notice. A number Brick Owl did not answer does not raise it: the run goes on without that row."""
 
 
 def _setting_row(db, key):
@@ -367,7 +367,8 @@ def start(db, *, http=None, source=SOURCE):
     fields = _fields_plan(db, source, d, link, fetched, http=http) if want_pull else None
     send = sync.plan_send(db, source, http=http, kinds=send_kinds, fetched=fetched, presence=presence) if want_send else None
     lookups = ((send or {}).get('state') or {}).get('lookups')
-    if lookups:
+    if lookups and lookups.get('budget', True):      # only the budget stops a start (a plan saved before the key existed was stopped by it); a
+        # number Brick Owl did not answer leaves its row unsendable with the reason, so one number that never gets a 200 cannot hold every run
         raise LookupsPaused(f"Looked up {lookups['done']:,} of {lookups['total']:,} sets; the budget resets tomorrow, then Run continues.")
     parts = part_lists.plan(db, http=http) if d['parts'] == 'into' and link.get('part_lists') else None
     lost_send = _lost_send(db, adapters.adapter(db, SOURCE, http)) if d['lost'] in ('to', 'both') else None

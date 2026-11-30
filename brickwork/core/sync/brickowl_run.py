@@ -4,6 +4,7 @@ import json
 import re
 
 from .. import errors
+from ..sources import base
 from ..sources.base import RemoteBudgetExceeded, SourceError, WaitingForBudget
 from ..sources.brickowl import BrickOwl
 from ..transaction import transaction
@@ -318,21 +319,37 @@ class BrickOwlUser(BrickOwl):
         return found
 
     def lookup_ids(self, items):
-        """Look up the boids of `items` (`{set number: item id}`), each number once, and keep every answer at once (#522). Returns `(found,
-        rest, resets_at)`: `rest` is the numbers not asked because the budget ran out, the number it ran out on first; `resets_at` is when
-        the budget allows another call, when it says (else None)."""
-        found = {}
+        """Look up `items` (`{set number: item id}`) in batches of up to 50, charging one read per number and storing each unambiguous match at once.
+
+        Return `(found, rest, resets_at, failed)`: `rest` lists the numbers not asked because the budget stopped the lookup, in sorted order;
+        `failed` the numbers asked whose inner reply was not a 200, which the next run asks again. Successful empty or ambiguous replies count
+        as answered. `resets_at` is the budget retry time, if known, else None.
+        """
+        found, failed = {}, []
         numbers = sorted(items)
-        for position, number in enumerate(numbers):
+        position, resets_at = 0, None
+        while position < len(numbers):
+            moment = self.clock()
+            reads_left = self.daily_budget - base.budget_used(self.db, self.source, base.day_of(moment))
+            if reads_left <= 0:
+                resets_at = base.stamp(base.next_midnight(moment))
+                break
+            chunk = numbers[position:position + min(50, reads_left)]
             try:
-                reply = self.id_lookup(number, 'Set', id_type='set_number')
+                reply = self.batch_id_lookup(chunk)
             except (WaitingForBudget, RemoteBudgetExceeded) as stop:
-                return found, numbers[position:], getattr(stop, 'retry_at', None)
-            boid = _only_boid(reply)
-            if boid is not None:
-                found[number] = boid
-                _store_id(self.db, items[number], number, boid)
-        return found, [], None
+                resets_at = getattr(stop, 'retry_at', None)
+                break
+            for number in chunk:
+                if number not in reply:
+                    failed.append(number)
+                    continue
+                boid = _only_boid({'boids': reply[number]})
+                if boid is not None:
+                    found[number] = boid
+                    _store_id(self.db, items[number], number, boid)
+            position += len(chunk)
+        return found, numbers[position:], resets_at, failed
 
     def _state_lots(self, link, state):
         lots = state.get('lots')

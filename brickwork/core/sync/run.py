@@ -179,6 +179,8 @@ def _save_sets_choices(db, form, source):
             options = dict(wish_list=form.get('wish_list') or 'default', wishlist_id=form['wishlist_id'] or None)
         else:
             options = {}
+        if source == 'brickowl' and form.get('currency'):      # the chosen price currency, kept on the link even without a wishlist field
+            options['currency'] = form['currency']
         sync.link(db, source, options)
         if source == 'brickowl' and form.get('wishlist_names'):      # the Brick Owl names of the linked wishlists, kept in the same transaction as the link
             sync.remember_wishlist_names(db, source, form['wishlist_names'])

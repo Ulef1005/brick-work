@@ -11,7 +11,7 @@ from ...store4.fetched import add_item_link
 
 _SET_NUMBER_PATTERN = re.compile(r'[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*')
 _INT_PATTERN = re.compile(r'[0-9]+')
-_DECIMAL_PATTERN = re.compile(r'[0-9]+(?:\.[0-9]+)?')
+_DECIMAL_PATTERN = re.compile(r'[0-9]{1,9}(?:\.[0-9]{1,6})?')
 
 
 def pairs(link):
@@ -108,7 +108,7 @@ def _lot_condition(text):
 
 
 def _lot_price(lot):
-    """The lot's price: its stripped string when it parses as a positive decimal, else None."""
+    """The lot's price: its stripped string when it is a positive decimal of at most 9 integer digits and 6 decimals, else None."""
     text = lot.get('price')
     if not isinstance(text, str):
         return None
@@ -116,6 +116,29 @@ def _lot_price(lot):
     if not _DECIMAL_PATTERN.fullmatch(text) or decimal.Decimal(text) <= 0:
         return None
     return text
+
+
+def send_price_text(value):
+    """The price to send on a create update: three places at most, two at least; None when it is not a positive price, ValueError when it cannot be read as one."""
+    try:
+        raw = decimal.Decimal(str(value))
+    except (decimal.InvalidOperation, TypeError, ValueError):
+        raise ValueError('Price not readable') from None
+    if not raw.is_finite():
+        return None
+    try:
+        price = raw.quantize(decimal.Decimal('0.001'), rounding=decimal.ROUND_HALF_UP)
+    except (decimal.InvalidOperation, decimal.Overflow):
+        raise ValueError('Price not readable') from None
+    if price <= 0:
+        return None
+    whole, dot, fraction = format(price, 'f').partition('.')
+    if not dot:
+        return whole + '.00'
+    fraction = fraction.rstrip('0')          # no trailing zeros beyond two places
+    if len(fraction) < 2:
+        fraction = fraction.ljust(2, '0')    # but always two
+    return whole + '.' + fraction
 
 
 def _collect_sets(reply, ids, unreadable=None):
@@ -336,9 +359,10 @@ class BrickOwlUser(BrickOwl):
             state['ids'][number] = boid
         return boid
 
-    def _apply_changes(self, kind, number, target, link, lots_by_kind, state, wishlist_id=None, price=None):
+    def _apply_changes(self, kind, number, target, link, lots_by_kind, state, wishlist_id=None, price=None, condition=None):
         """Perform the lot calls that take one set to `target`; returns how many calls changed something. A wanted row goes to its own wishlist
-        (`wishlist_id`, the row's), else to the first one the link names (a plan made before several wishlists). A new wanted lot carries `price`."""
+        (`wishlist_id`, the row's), else to the first one the link names (a plan made before several wishlists). A new wanted lot carries `price`
+        and `condition` when there are any to carry."""
         if kind == 'wanted':
             wid = wishlist_id
             if wid is None:
@@ -357,6 +381,10 @@ class BrickOwlUser(BrickOwl):
         else:
             raise ValueError('invalid row kind')
         steps = lot_changes(row_lots(lots_by_kind, dict(kind=kind, wishlist_id=wid if kind == 'wanted' else None, remote_no=number)), target)
+        try:      # a bad price becomes no price here, before any create goes out
+            price = send_price_text(price)
+        except ValueError:
+            price = None
         for step in steps:
             if step[0] == 'delete':
                 delete(step[1])
@@ -364,9 +392,9 @@ class BrickOwlUser(BrickOwl):
                 update(step[1], step[2])
             else:
                 new_id = create(self._set_boid(number, state))
-                if step[2] > 1 or (kind == 'wanted' and price is not None):
+                if step[2] > 1 or (kind == 'wanted' and (price is not None or condition is not None)):
                     if kind == 'wanted':
-                        self.update_wishlist_lot(wid, new_id, minimum_quantity=step[2], maximum_price=price)
+                        self.update_wishlist_lot(wid, new_id, minimum_quantity=step[2], maximum_price=price, minimum_condition=condition)
                     else:
                         update(new_id, step[2])
         return len(steps)
@@ -378,7 +406,7 @@ class BrickOwlUser(BrickOwl):
         lots_by_kind = self._state_lots(link, state)
         try:
             changed = sum(self._apply_changes(row['kind'], row['remote_no'], row['send'], link, lots_by_kind, state, row.get('wishlist_id'),
-                                              price=row.get('send_price')) for row in rows)
+                                              price=row.get('send_price'), condition=row.get('send_condition')) for row in rows)
         except Exception:
             self._forget_lots(state)
             raise

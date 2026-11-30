@@ -217,7 +217,7 @@ def step_choose(source):
                           wish_lists=wishlists.listing(db), there=there, there_error=there_error, budget=sync_run.budget(db, source))
             if source == 'brickowl':      # the price currency is chosen once here and kept on the link (#522 slice 5)
                 from ..core import currency
-                context.update(currencies=sorted({*currency.rates(db), currency.configured_currency(db)}),
+                context.update(currencies=sorted({*currency.rates(db), currency.configured_currency(db), sync.link_currency(db, status['link'])}),
                                currency=sync.link_currency(db, status['link']))
             if source == 'brickset':      # frame 26: the field choices, the flags and the minifigure direction
                 from ..core.sync import brickset_fields

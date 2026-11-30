@@ -18,7 +18,7 @@ import os
 import re
 import tempfile
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
 
@@ -36,6 +36,7 @@ LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Bri
 USER = {'rebrickable': 'rebrickable_user', 'brickset': 'brickset_user'}
 PLAN_TTL = timedelta(hours=24)
 KINDS = ('owned', 'wanted')      # the two kinds of row a comparison has
+SEVERAL_LOTS_NOTE = 'Several lots of this set in this wishlist: price and condition are not compared'   # #522 slice 5: one text on both sides
 COLUMNS = {'link': 'link_json', 'baseline': 'baseline_json', 'last_pull': 'last_pull_json', 'last_send': 'last_send_json'}
 SETLIKE = tuple(kind for kind in items.KINDS if kind not in ('part', 'minifigure'))   # what a site's set list can hold
 _KINDS_SQL = ','.join(repr(k) for k in SETLIKE)
@@ -706,6 +707,9 @@ def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=
         out.append(entry)
     if source == 'brickowl':
         _block_archived(db, out)
+        for row in out:      # #522 slice 5: several lots of one set carry no terms here either; apply_pull already leaves them off
+            if row['kind'] == 'wanted' and len(brickowl_run.row_lots(remote.get('lots') or {}, row)) > 1:
+                row['terms_note'] = SEVERAL_LOTS_NOTE
     plan = dict(id=uuid4().hex, created_at=now().isoformat(), direction='pull', source=source, link=link_value,
                 remote=_remote_of(remote), rows=out, unmatched=unmatched,
                 summary=_summary(out, unmatched, rows))
@@ -874,8 +878,12 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
                     if len(lots) == 1:      # Q5: one lot in this wishlist; several (or none) carry no price and no condition
                         lot = lots[0]
                         price = lot.get('price')
-                        terms = dict(max_price=str(Decimal(price).quantize(Decimal('0.01'))) if price is not None else None,
-                                     max_price_currency=link_currency(db, plan['link']) if price is not None else None,
+                        max_price = None
+                        if price is not None:
+                            q = Decimal(price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                            max_price = str(q) if q > 0 else None
+                        terms = dict(max_price=max_price,
+                                     max_price_currency=link_currency(db, plan['link']) if max_price is not None else None,
                                      condition=lot.get('condition') or 'any')
                 receipt['wishes'].append(_placed_wish(db, row_list, item_id, kind, row['count'], via, actor, terms))
             elif kind == 'set' and row.get('removable'):
@@ -1253,25 +1261,35 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
                 lots = brickowl_run.row_lots(remote['lots'], row)
                 changes = brickowl_run.lot_changes(lots, row['send']) if row['tickable'] else []
                 if row['kind'] == 'wanted' and any(step[0] == 'create' for step in changes):
-                    # #522 slice 5: only a send that creates a lot writes the here wish's price; what it cannot write is said on the row
+                    # #522 slice 5: only a send that creates a lot writes the here wish's price and condition; what it cannot write is said on the row
                     price, cur, condition = row.get('here_price'), row.get('here_currency'), row.get('here_condition')
                     link_cur = link_currency(db, link_value)
-                    send_price = str(price) if price and cur == link_cur else None
-                    notes = []
-                    if price and cur != link_cur:
-                        notes.append(f'Price in {cur}, the link uses {link_cur}: not sent')
+                    send_price, notes = None, []
+                    if price is not None:            # a stored zero is a price that is not sent, not no price at all
+                        if cur != link_cur:
+                            notes.append(f'Price in {cur}, the link uses {link_cur}: not sent')
+                        else:
+                            unreadable = False
+                            try:
+                                send_price = brickowl_run.send_price_text(price)
+                            except ValueError:
+                                unreadable = True
+                            if send_price is None:
+                                notes.append('Price not readable: not sent' if unreadable else 'Price 0 is not sent')
                     if condition == 'new':
-                        notes.append('Brick Owl takes no plain new: condition not sent')
+                        row['send_condition'] = 'newi'      # the lowest new code Brick Owl accepts
+                    elif condition == 'used':
+                        notes.append('Brick Owl has no used-only minimum: condition not sent')
                     row['send_price'] = send_price
                     if notes:
                         row['terms_note'] = ' · '.join(notes)
                 # #522 slice 5: several lots of one set in one wishlist carry no price or condition; the row says so, and neither is sent
                 if row['kind'] == 'wanted' and len(lots) > 1:
-                    note = 'Several lots of this set in this wishlist: price and condition are not compared'
-                    row['terms_note'] = (row['terms_note'] + ' · ' + note) if row.get('terms_note') else note
+                    row['terms_note'] = (row['terms_note'] + ' · ' + SEVERAL_LOTS_NOTE) if row.get('terms_note') else SEVERAL_LOTS_NOTE
                     row.pop('send_price', None)      # a several-lot row never sends a price (or a condition), not even on a create step
+                    row.pop('send_condition', None)
                 # #522: what a send of this row costs at Brick Owl: write calls, and one id lookup read for a new lot whose id the plan lacks
-                row['calls'] = brickowl_run.row_calls(lots, row['send'], priced=bool(row.get('send_price'))) if row['tickable'] else 0
+                row['calls'] = brickowl_run.row_calls(lots, row['send'], priced=bool(row.get('send_price') or row.get('send_condition'))) if row['tickable'] else 0
                 row['lookup'] = brickowl_run.needs_lookup(lots, row['send'], row['remote_no'], extra['ids']) if row['tickable'] else 0
                 if any(step[0] == 'delete' for step in changes):
                     row.update(action=None, deletes_lot=True)

@@ -234,3 +234,42 @@ def test_an_archived_wish_list_since_the_plan_is_not_sent(client, remote, pair):
     with db_of(pair) as db:
         run_job.drain(db)
     assert not [p for p, f in remote.calls if p == 'wishlist/create_lot' and f.get('wishlist_id') == '8102']
+
+
+# --- slice 5 review: the currency on the link, its preview note and the currency select ------------------------------------
+
+def test_choose_keeps_the_posted_currency_on_the_link_with_no_wishlist_field(client, remote, pair):
+    with db_of(pair) as db:      # USD is known here the way the terms tests make it known
+        db.execute("INSERT OR REPLACE INTO main.setting(key, value) VALUES('bricklink_currency', 'USD')")
+        db.commit()
+    csrf = token(client)
+    response = client.post(BASE + '/choose', data={'csrf_token': csrf, 'owned_dir': 'both', 'wishlist_dir': 'both', 'currency': 'USD', 'start': '0'})
+    assert response.location.endswith(BASE)
+    assert link_of(pair)['currency'] == 'USD'
+
+
+def test_the_preview_shows_a_wish_terms_note(client, remote, pair):
+    remote.lots = {'owned': [], 'wanted': [], 'w2': []}
+    with db_of(pair) as db:
+        item = Coll(db).item('sets', '1000-3')
+        Coll(db).add_wish(item)
+        db.execute("UPDATE main.wish SET max_price='12.50', max_price_currency='GBP' WHERE item_id=? AND archived_at IS NULL", (item,))
+        db.commit()
+    csrf = token(client)
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', post(client, csrf, currency='EUR', wishlist_id=['8101'], **{'wish_list:8101': 'default'}).location)[1]
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    notes = [text(s) for s in page.select('.sr-rowdo .sr-reason')]
+    assert 'Price in GBP, the link uses EUR: not sent' in notes, notes
+
+
+def test_a_stored_currency_with_no_rate_stays_selected_in_the_choose_select(client, remote, pair):
+    with db_of(pair) as db:
+        link = sync._setting(db, 'brickowl', 'link', {})
+        sync._put(db, 'brickowl', 'link', dict(link, currency='ZZZ'))      # no rate row for ZZZ
+        db.commit()
+    page = soup(client.get(BASE + '/choose'))
+    select = page.select_one('select[name=currency]')
+    assert select is not None and 'ZZZ' in [o['value'] for o in select.select('option')]
+    assert select.select_one('option[selected]')['value'] == 'ZZZ'

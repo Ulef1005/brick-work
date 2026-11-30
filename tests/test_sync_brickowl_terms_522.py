@@ -56,6 +56,29 @@ def test_a_null_price_places_no_price_and_no_currency(db, remote):
     assert placed['condition'] == 'any'
 
 
+def test_a_tiny_price_places_no_price_or_currency_but_a_condition(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='0.001', full_con='newc'))
+    result = sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])   # a round to 0.00 is no price, not an error
+    assert result['counts']['wishes_added'] == 1
+    placed = wish(db, '1000-3')
+    assert placed['max_price'] is None and placed['max_price_currency'] is None
+    assert placed['condition'] == 'new'                         # the condition is still placed
+
+
+def test_an_overlong_price_places_no_price_and_does_not_raise(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    long_price = '1' + '0' * 39 + '.5'                           # forty integer digits: not a price
+    lots_reply(remote, lot(remote, '1000-3', price=long_price, full_con='usedc'))
+    plan = sync.plan_pull(db, 'brickowl')
+    assert plan['remote']['lots']['lists']['8101']['1000-3'][0]['price'] is None
+    sync.apply_pull(db, plan['id'])                              # no price, no exception
+    placed = wish(db, '1000-3')
+    assert placed['max_price'] is None and placed['max_price_currency'] is None
+
+
 def test_full_con_starting_with_new_maps_to_new_and_used_maps_to_any(db, remote):
     remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1], ['202', '1000-4', 1]]}
     sync.link(db, 'brickowl', dict(LINK))
@@ -114,12 +137,13 @@ def test_a_new_condition_is_noted_and_never_sent(db, remote):
     lots_reply(remote)
     send = sync.plan_send(db, 'brickowl')
     row = next(r for r in send['rows'] if r['kind'] == 'wanted')
-    assert 'Brick Owl takes no plain new: condition not sent' in row['terms_note']
+    assert 'condition not sent' not in row.get('terms_note', '')
     assert row['send_price'] == '12.50'
+    assert row['send_condition'] == 'newi'
     sync.apply_send(db, send['id'])
     assert len(updates_of(remote)) == 1
     assert updates_of(remote)[0]['maximum_price'] == '12.50'
-    assert 'minimum_condition' not in updates_of(remote)[0]
+    assert updates_of(remote)[0]['minimum_condition'] == 'newi'
 
 
 @pytest.mark.parametrize('condition', ['used', 'any', None])
@@ -135,10 +159,82 @@ def test_used_any_and_no_condition_send_no_condition_and_no_note(db, remote, con
     lots_reply(remote)
     send = sync.plan_send(db, 'brickowl')
     row = next(r for r in send['rows'] if r['kind'] == 'wanted')
-    assert 'terms_note' not in row
+    if condition == 'used':
+        assert row['terms_note'] == 'Brick Owl has no used-only minimum: condition not sent'
+    else:
+        assert 'terms_note' not in row
+    assert 'send_condition' not in row
     sync.apply_send(db, send['id'])
     assert len(updates_of(remote)) == 1
     assert 'minimum_condition' not in updates_of(remote)[0]
+
+
+def test_send_price_text_rounds_and_refuses():
+    assert brickowl_run.send_price_text('12.5000') == '12.50'
+    assert brickowl_run.send_price_text('12.1234') == '12.123'
+    assert brickowl_run.send_price_text(7) == '7.00'
+    assert brickowl_run.send_price_text('0') is None
+    assert brickowl_run.send_price_text('0.0004') is None
+    assert brickowl_run.send_price_text(float('inf')) is None
+    with pytest.raises(ValueError):
+        brickowl_run.send_price_text('abc')
+    with pytest.raises(ValueError):
+        brickowl_run.send_price_text('12345678901234567890123456789')
+
+
+def test_a_four_place_price_on_a_new_wish_is_sent_rounded(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='usedc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    db.execute("UPDATE main.wish SET max_price='12.5000' WHERE item_id=? AND archived_at IS NULL",
+               (Coll(db).item('sets', '1000-3'),))
+    db.commit()
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    assert row['send_price'] == '12.50'
+    sync.apply_send(db, send['id'])
+    assert updates_of(remote)[0]['maximum_price'] == '12.50'
+
+
+def test_a_zero_price_is_noted_and_the_lot_is_still_created(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='usedc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    db.execute("UPDATE main.wish SET max_price='0' WHERE item_id=? AND archived_at IS NULL",
+               (Coll(db).item('sets', '1000-3'),))
+    db.commit()
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    assert 'Price 0 is not sent' in row['terms_note']
+    assert not row.get('send_price')
+    sync.apply_send(db, send['id'])
+    assert remote.paths().count('wishlist/create_lot') == 1
+    assert not updates_of(remote)      # no price, no condition, one lot: no follow-up update
+
+
+def test_an_unreadable_price_is_noted_and_the_lot_is_still_created(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='usedc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    db.execute("UPDATE main.wish SET max_price='abc' WHERE item_id=? AND archived_at IS NULL",
+               (Coll(db).item('sets', '1000-3'),))
+    db.commit()
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    assert 'Price not readable: not sent' in row['terms_note']
+    assert not row.get('send_price')
+    sync.apply_send(db, send['id'])
+    assert remote.paths().count('wishlist/create_lot') == 1
+    assert not updates_of(remote)      # no price, no condition, one lot: no follow-up update
 
 
 def test_equal_counts_with_different_prices_are_same_and_make_no_call(db, remote):
@@ -177,6 +273,22 @@ def test_several_lots_of_one_set_carry_no_terms_and_are_noted(db, remote):
     row = next(r for r in send['rows'] if r['kind'] == 'wanted')
     assert row['terms_note'] == 'Several lots of this set in this wishlist: price and condition are not compared'
     assert 'send_price' not in row
+
+
+def test_a_pull_of_several_lots_notes_the_row_and_has_no_terms(db, remote):
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1], ['202', '1000-3', 2]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    several = (lot(remote, '1000-3', lot_id='201', qty='1', price='12.50', full_con='newc'),
+               lot(remote, '1000-3', lot_id='202', qty='2', price='20.00', full_con='usedc'))
+    lots_reply(remote, *several)
+    plan = sync.plan_pull(db, 'brickowl')
+    row = next(r for r in plan['rows'] if r['kind'] == 'wanted')
+    assert row['terms_note'] == 'Several lots of this set in this wishlist: price and condition are not compared'
+    result = sync.apply_pull(db, plan['id'])
+    assert result['counts']['wishes_added'] == 1
+    placed = wish(db, '1000-3')
+    assert placed['quantity'] == 3 and placed['max_price'] is None and placed['max_price_currency'] is None
+    assert placed['condition'] == 'any'
 
 
 def test_link_currency_keeps_the_stored_one_and_takes_the_setting(db, remote):

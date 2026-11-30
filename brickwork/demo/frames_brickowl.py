@@ -274,6 +274,7 @@ def stage(store):
         with seams(), database(store) as db:
             db.execute("INSERT OR IGNORE INTO wishlist(id, name, sort, created_at) VALUES('christmas', 'Christmas', 9, ?)", (dataset.STAMP,))
             sync.link(db, 'brickowl', {'wishlists': [dict(wish_list='default', wishlist_id=WISHLISTS[0][0]), dict(wish_list='christmas', wishlist_id=WISHLISTS[1][0])]})
+            sync.remember_wishlist_names(db, 'brickowl', {wid: name for wid, name, _ in WISHLISTS})
             _wish_8043(db)
             for run_id, account in ((RUN_ID, 'pick'), (RUN_PREVIEW, 'preview'), (RUN_RESULT, 'preview')):
                 _clear_source_records(db)

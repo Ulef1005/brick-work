@@ -323,7 +323,16 @@ def picked_ids(run):
     return None if run.get('picked') is None else set(run['picked'])
 
 
-def save_pick(db, run_id, ids, keep_names=None, *, http=None):
+def picked_lists(run):
+    """The Brick Owl wishlists the run covers (#522 slice 4): None until the pick step is saved with a choice, then the picked wishlist ids."""
+    return None if run.get('picked_lists') is None else set(run['picked_lists'])
+
+
+def _listed(row, lists):
+    return lists is None or not row.get('wishlist_id') or row['wishlist_id'] in lists
+
+
+def save_pick(db, run_id, ids, keep_names=None, *, http=None, lists=None):
     """Save the sets picked, under the run's lock and on the run as it is then: a run that is applying or applied is not changed. `keep_names`
     (True or False), when it differs from the plan's, reads the pull again with the other list-name switch (#531), because the plan decides
     which list names the preview offers. Returns the run."""
@@ -334,6 +343,13 @@ def save_pick(db, run_id, ids, keep_names=None, *, http=None):
         ids = set(ids)
         if ids - {c['item_id'] for c in run['candidates']}:
             raise errors.ValidationFailed('Pick sets from the list')
+        if lists is not None:      # Brick Owl: a wishlist left out stays out of the run, as an unpicked set does
+            plan_id = run.get('pull') or run.get('send')
+            linked = {p['wishlist_id'] for p in sync.pairs((sync.load_plan(db, plan_id).get('link') if plan_id else None) or {})}
+            if set(lists) - linked:
+                raise errors.ValidationFailed('Pick wishlists from the list')
+            run['picked_lists'] = sorted(set(lists))
+            run['unpicked_lists'] = sorted(linked - set(lists))
         pull = sync.load_plan(db, run['pull']) if run.get('pull') else None
         if keep_names is not None and pull and run.get('source', SOURCE) == SOURCE and bool((pull.get('lists') or {}).get('keep')) != bool(keep_names):
             pull = sync.plan_pull(db, SOURCE, http=http, lost_parts_switch=run['directions']['lost'] in ('into', 'both'), keep_list_names=bool(keep_names))
@@ -363,7 +379,7 @@ def rows(db, run, plans):
     """The preview rows: one per set and kind, with the choices each has. An option is `dict(id, label, note)`: `pull` adds the difference here,
     `take` takes Rebrickable's count (a pull only raises a count here), `send` sends the count here, `remove` takes the set off the list
     there (unticked), `keep` leaves both sides (the first of a row with a choice). `default` is the option chosen at first, if any."""
-    d, picked = run['directions'], picked_ids(run)
+    d, picked, in_lists = run['directions'], picked_ids(run), picked_lists(run)
     source = run.get('source', SOURCE)
     site = sync.LABELS[source]
     merged = {}
@@ -371,14 +387,17 @@ def rows(db, run, plans):
     def row_of(r):
         return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
                                                 **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name') if r.get(k)},
-                                                here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, calls=0, lookup=0, deletes_lot=False,
+                                                here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, blocked=None, calls=0, lookup=0, deletes_lot=False,
                                                 kept=bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here'])))
     for r in (plans['pull'] or {}).get('rows', ()):
-        if picked is not None and r['item_id'] not in picked:
+        if (picked is not None and r['item_id'] not in picked) or not _listed(r, in_lists):
             continue
         if d['owned' if r['kind'] == 'owned' else 'wishlist'] not in ('into', 'both'):
             continue
         row = row_of(r)
+        if r.get('blocked'):      # a Brick Work list archived: the row says so, and nothing is offered for it on either side
+            row.update(state='unmatched', blocked=r['blocked'], reason=r['reason'])
+            continue
         if r['state'] == 'add' and r['tickable']:
             row['state'] = 'add'
             row['options'].append(dict(id='pull', label=f"Add {r['count']} here" if r['kind'] == 'owned' else 'Add to wishlist here', note=None))
@@ -390,11 +409,14 @@ def rows(db, run, plans):
         else:
             row['state'] = r['state']
     for r in (plans['send'] or {}).get('rows', ()):
-        if picked is not None and r['item_id'] not in picked:
+        if (picked is not None and r['item_id'] not in picked) or not _listed(r, in_lists):
             continue
         if d['owned' if r['kind'] == 'owned' else 'wishlist'] not in ('to', 'both'):
             continue
         row = row_of(r)
+        if r.get('blocked') or row['blocked']:
+            row.update(state='unmatched', blocked=r.get('blocked') or row['blocked'], reason=r.get('reason') or row['reason'])
+            continue
         row['send_no'] = r.get('remote_no')          # the number a send goes to: Brickset gets one call per set number, whatever kind the row is
         row['calls'], row['lookup'] = r.get('calls') or 0, r.get('lookup') or 0      # #522: Brick Owl write calls and id lookup reads of this send
         row['deletes_lot'] = bool(r.get('deletes_lot'))
@@ -440,10 +462,10 @@ def rows(db, run, plans):
                         else 'to' if row['options'] else 'info')
         out.append(row)
     for u in (plans['pull'] or {}).get('unmatched', ()):
-        if d['owned' if u['kind'] == 'owned' else 'wishlist'] in ('into', 'both'):
+        if d['owned' if u['kind'] == 'owned' else 'wishlist'] in ('into', 'both') and _listed(u, in_lists):
             out.append(dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
                             **{k: u[k] for k in ('wish_list', 'wishlist_id', 'list_name') if u.get(k)},
-                            default=None, state='unmatched', reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False))
+                            default=None, state='unmatched', blocked=None, reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False))
     return sorted(out, key=lambda r: (r['state'] != 'conflict', str(r['number'])))
 
 
@@ -875,6 +897,7 @@ def keep_scope(run):
     touch that were not picked)."""
     d, picked = run['directions'], picked_ids(run)
     skipped = set() if picked is None else {c['item_id'] for c in run['candidates']} - picked
+    skipped |= {'@' + wid for wid in run.get('unpicked_lists') or ()}      # a wishlist the run did not cover keeps its Keep entries
     return tuple(kind for kind, direction in (('owned', 'owned'), ('wanted', 'wishlist')) if d[direction] != 'off'), skipped
 
 

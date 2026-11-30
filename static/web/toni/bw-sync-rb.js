@@ -14,6 +14,10 @@
         const kind = el.dataset.srPicked;
         el.textContent = String(kind ? on.filter((row) => row.dataset.srKind === kind).length : on.length);
       });
+      const lists = form.querySelectorAll('[data-sr-list]');      // Brick Owl: the wishlists this run covers (#522 slice 4)
+      const counts = { picked: on.length, lists: [...lists].filter((box) => box.checked).length };
+      form.querySelectorAll('[data-sr-lists]').forEach((el) => { el.textContent = String(counts.lists); });
+      form.querySelectorAll('[data-sr-noun]').forEach((el) => { el.textContent = counts[el.dataset.srNoun] === 1 ? el.dataset.one : el.dataset.many; });
       chips.forEach((chip) => {
         const mine = rows.filter((row) => keysOf(row).includes(chip.dataset.srChip));
         chip.setAttribute('aria-pressed', String(mine.length > 0 && mine.every((row) => { const box = boxOf(row); return box && box.checked; })));

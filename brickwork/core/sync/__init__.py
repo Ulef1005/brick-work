@@ -206,30 +206,51 @@ def _merge_brickowl(stored, options):
     value = dict(stored, **{k: v for k, v in options.items() if k in ('wish_list', 'wishlist_id')})
     value['wishlists'] = new
     value['wishlist_id'] = new[0]['wishlist_id'] if new else None
-    if new:
-        value['wish_list'] = new[0]['wish_list']
+    value['wish_list'] = new[0]['wish_list'] if new else (options.get('wish_list') or 'default')      # no pair: only a list named now is kept (a stale, archived one must not block the unlink)
     return value
 
 
+def remember_wishlist_names(db, source, names):
+    """The Brick Owl names of the linked wishlists, as read in the choose step, kept on the link beside the pairs (`wishlist_names`, by wishlist id;
+    no new column). Only a linked wishlist keeps a name."""
+    if source != 'brickowl':
+        return
+    with transaction(db):
+        stored = _setting(db, source, 'link', {})
+        linked = {p['wishlist_id'] for p in pairs(stored)}
+        kept = {wid: str(name)[:80] for wid, name in (names or {}).items() if wid in linked and name}
+        if (stored.get('wishlist_names') or {}) != kept:
+            _put(db, source, 'link', dict(stored, wishlist_names=kept))
+
+
 def _drop_buckets(db, source, old, new):
-    """A pair that is re-pointed or unlinked drops its baseline bucket: the counts it kept belong to the old pairing (#522 slice 4)."""
+    """A pair that is re-pointed or unlinked drops its baseline bucket: the counts it kept belong to the old pairing (#522 slice 4). A bare `wanted`
+    bucket from before several wishlists was the first pair's: when that pair stays linked but is no longer first it moves to its own name, when it
+    goes the bucket goes with it."""
     gone = [p for p in old if p not in new]
     baseline = _setting(db, source, 'baseline')
-    if not gone or not baseline:
+    if not baseline or not old:
         return
     names = {f"wanted@{p['wishlist_id']}" for p in gone}
-    if old and old[0] in gone:
-        names.add('wanted')         # a bucket from before several wishlists was the first pair's
+    rekey = old[0] in new and old[:1] != new[:1]
+    if old[0] in gone:
+        names.add('wanted')
     changed = False
     for section in ('remote', 'here', 'kept'):
+        data = baseline.get(section) or {}
+        if rekey and 'wanted' in data:
+            moved = data.pop('wanted')
+            data.setdefault(f"wanted@{old[0]['wishlist_id']}", {}).update(moved)
+            changed = True
         for name in names:
-            if name in (baseline.get(section) or {}):
-                del baseline[section][name]
+            if name in data:
+                del data[name]
                 changed = True
     if 'kept' in baseline and not baseline['kept']:
         del baseline['kept']
     if changed:
         _put(db, source, 'baseline', baseline)
+
 
 def link(db, source, options):
     """Which remote lists are used. Rebrickable: owned (list ids, empty = all but the wishlist list),
@@ -245,30 +266,34 @@ def link(db, source, options):
     allowed = LINK_OPTIONS[source]
     if set(options) - allowed:
         raise errors.ValidationFailed('Unknown link option: ' + ', '.join(sorted(set(options) - allowed)))
-    stored = _setting(db, source, 'link', {})
-    value = _merge_brickowl(stored, options) if source == 'brickowl' else dict(stored, **options)
-    if source == 'rebrickable':
-        owned = value.get('owned') or []
-        if not isinstance(owned, list) or any(type(i) is not int or i <= 0 for i in owned):
-            raise errors.ValidationFailed('Choose owned set lists by id')
-        for key in ('wishlist', 'send_to'):
-            if value.get(key) is not None and (type(value[key]) is not int or value[key] <= 0):
-                raise errors.ValidationFailed('Choose a set list by id')
-        if value.get('wishlist') and value['wishlist'] in owned:
-            raise errors.ValidationFailed('The wishlist list cannot also be an owned list')
-        if value.get('send_to') and owned and value['send_to'] not in owned:
-            raise errors.ValidationFailed('Send to one of the owned lists')
-    from .. import wishlists
-    if 'lost_parts' in value and type(value['lost_parts']) is not bool:
-        raise errors.ValidationFailed('lost_parts is true or false')
-    if 'keep_list_names' in value and type(value['keep_list_names']) is not bool:
-        raise errors.ValidationFailed('keep_list_names is true or false')
-    parts = value.get('part_lists')
-    if 'part_lists' in options and parts is not None and (not isinstance(parts, list) or any(type(i) is not int or i <= 0 for i in parts) or len(set(parts)) != len(parts)):
-        raise errors.ValidationFailed('Choose part lists by id, once each')
-    for wish_list in ([p['wish_list'] for p in pairs(value)] if source == 'brickowl' and pairs(value) else [value.get('wish_list') or 'default']):
-        wishlists.require(db, wish_list)
-    with transaction(db):
+    with transaction(db):      # read, merge and write under one lock: two saves cannot overwrite each other or the buckets one of them dropped
+        stored = _setting(db, source, 'link', {})
+        value = _merge_brickowl(stored, options) if source == 'brickowl' else dict(stored, **options)
+        if source == 'rebrickable':
+            owned = value.get('owned') or []
+            if not isinstance(owned, list) or any(type(i) is not int or i <= 0 for i in owned):
+                raise errors.ValidationFailed('Choose owned set lists by id')
+            for key in ('wishlist', 'send_to'):
+                if value.get(key) is not None and (type(value[key]) is not int or value[key] <= 0):
+                    raise errors.ValidationFailed('Choose a set list by id')
+            if value.get('wishlist') and value['wishlist'] in owned:
+                raise errors.ValidationFailed('The wishlist list cannot also be an owned list')
+            if value.get('send_to') and owned and value['send_to'] not in owned:
+                raise errors.ValidationFailed('Send to one of the owned lists')
+        from .. import wishlists
+        if 'lost_parts' in value and type(value['lost_parts']) is not bool:
+            raise errors.ValidationFailed('lost_parts is true or false')
+        if 'keep_list_names' in value and type(value['keep_list_names']) is not bool:
+            raise errors.ValidationFailed('keep_list_names is true or false')
+        parts = value.get('part_lists')
+        if 'part_lists' in options and parts is not None and (not isinstance(parts, list) or any(type(i) is not int or i <= 0 for i in parts) or len(set(parts)) != len(parts)):
+            raise errors.ValidationFailed('Choose part lists by id, once each')
+        if source == 'brickowl':      # a pair kept as it was may point at a list archived since: only a new or changed pair needs a live list
+            needed = [p['wish_list'] for p in pairs(value) if p not in pairs(stored)]
+        else:
+            needed = [value.get('wish_list') or 'default']
+        for wish_list in needed:
+            wishlists.require(db, wish_list)
         before = _setting(db, source, 'link')
         _put(db, source, 'link', value)
         if source == 'brickowl':
@@ -636,6 +661,8 @@ def _remote_of(remote):
     out = dict(owned=dict(remote['owned']), wanted=dict(remote['wanted']))
     if remote.get('lists') is not None:
         out['lists'] = {wid: dict(counts) for wid, counts in remote['lists'].items()}
+        if 'lists' in (remote.get('lots') or {}):      # the run's own read: how many lots each wishlist has (the pick step shows it)
+            out['lot_counts'] = {wid: sum(len(v) for v in lots.values()) for wid, lots in remote['lots']['lists'].items()}
     return out
 
 
@@ -650,7 +677,7 @@ def _block_archived(db, rows):
             live[wish_list] = _list_is_live(db, wish_list)
         if not live[wish_list]:
             name = (row.get('list_name') or wish_list)
-            row.update(state='unmatched', action=None, tickable=False, reason=f'The Brick Work wishlist {name} is archived')
+            row.update(state='unmatched', action=None, tickable=False, blocked='list_archived', reason=f'The Brick Work wishlist {name} is archived')
 
 
 def _summary(rows, unmatched, compared):
@@ -912,7 +939,8 @@ def kept_rows(rows, keys, resolved=(), existing=None, covered=KINDS, skipped=(),
     out = {}
     for name, items in (existing or {}).items():
         kind = name.split('@')[0]
-        left = {item: pair for item, pair in items.items() if kind not in covered or int(item) in skipped}
+        unpicked = '@' + name.partition('@')[2] in skipped      # a wishlist the run left out (#522 slice 4): its entries stay
+        left = {item: pair for item, pair in items.items() if kind not in covered or int(item) in skipped or unpicked}
         if left:
             out.setdefault(f'wanted@{legacy}' if name == 'wanted' and legacy else name, {}).update(left)
     for row in rows:
@@ -1074,6 +1102,8 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None):
         _one_item_per_number(db, out)
         if not pairs(link_value):                                      # a wish has nowhere to go (#514)
             _no_wishlist(out, source)
+        else:
+            _block_archived(db, out)                                   # a wish list archived here takes nothing: its rows are not offered
     if source in ('brickset', 'brickowl'):
         known = dict(remote.get('ids', {}))
         missing = [r['remote_no'] for r in out if r['remote_no'] and r['remote_no'] not in known and (source == 'brickset' or r['tickable'])]

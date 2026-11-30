@@ -246,6 +246,9 @@ def step_choose_save(source):
     try:
         with _db() as db, audit_origin('app'):
             sync_run.save_choices(db, values, source)
+            if source == 'brickowl' and 'wishlists_read' in form:      # the names Brick Owl gave the wishlists in this form, kept on the link
+                from ..core import sync
+                sync.remember_wishlist_names(db, source, {k.removeprefix('wishlist_name:'): v for k, v in form.items() if k.startswith('wishlist_name:')})
             if form.get('start') == '0':
                 flash('Saved.', 'success')
                 return redirect(url_for('web.bw_sync_site', source=source))
@@ -354,7 +357,11 @@ def _owl_pick(run, plans):
     pairs = sync.pairs(link)
     here = [names.get(p['wish_list'], p['wish_list']) for p in pairs]
     sets = ((plans['pull'] or plans['send'] or {}).get('remote') or {}).get('lists') or {}
-    shown = [dict(id=p['wishlist_id'], here=names.get(p['wish_list'], p['wish_list']), sets=len(sets.get(p['wishlist_id'], ()))) for p in pairs]
+    lot_counts = ((plans['pull'] or plans['send'] or {}).get('remote') or {}).get('lot_counts') or {}
+    owl_names = link.get('wishlist_names') or {}
+    off = set(run.get('unpicked_lists') or ())
+    shown = [dict(id=p['wishlist_id'], here=names.get(p['wish_list'], p['wish_list']), sets=len(sets.get(p['wishlist_id'], ())), lots=lot_counts.get(p['wishlist_id']),
+                  name=owl_names.get(p['wishlist_id']) or 'Brick Owl wishlist ' + p['wishlist_id'], picked=p['wishlist_id'] not in off) for p in pairs]
     return dict(counts=counts, budget=budget, shown=shown, linked=bool(pairs), linked_here=' and '.join(here) if here else 'Wanted', linked_many=len(pairs) > 1)
 
 
@@ -387,7 +394,8 @@ def step_pick_save(source, run_id):
     try:
         with _db() as db, audit_origin('app'):
             _same_site(db, run_id, source)
-            sync_run.save_pick(db, run_id, ids, keep)
+            lists = request.form.getlist('wishlist') if 'wishlists_present' in request.form else None      # Brick Owl: the wishlists this run covers
+            sync_run.save_pick(db, run_id, ids, keep, lists=lists)
     except (errors.BrickWorkError, *sync_run.FAILURES) as exc:
         flash(_message(exc, source), 'warning')
         return redirect(_to(source, 'pick', run_id=run_id))
@@ -621,7 +629,8 @@ def step_result(source, run_id):
         rows = {r['key']: r for r in sync_run.rows(db, run, plans)}
         # the replies recorded since the run began (`read_from`, stamped before its reads; a run saved before it had one falls back to `created_at`): a send is a POST endpoint (create, update, delete), everything else the run asked for is a read
         calls_made, sends_made = db.execute("SELECT COUNT(*), COALESCE(SUM(kind IN ('collection/create_lot','collection/update','collection/delete_lot','wishlist/create_lot','wishlist/update','wishlist/delete_lot') AND status='success'), 0) FROM source_record WHERE source=? AND fetched_at>=?", (source, run.get('read_from') or run['created_at'])).fetchone()      # a send counts only when Brick Owl took it; a refused write is still a call made
-        skipped = [r for r in rows.values() if r['state'] == 'unmatched']
+        skipped = [r for r in rows.values() if r['state'] == 'unmatched' and not r.get('blocked')]
+        archived = [r for r in rows.values() if r.get('blocked')]
         send_state = (plans['send'] or {}).get('state') or {}
         bo_lots = send_state.get('lots') or {}
         lots_of = _lots_of(bo_lots)
@@ -652,7 +661,7 @@ def step_result(source, run_id):
             + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
-                 calls_made=calls_made, skipped=skipped, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
+                 calls_made=calls_made, skipped=skipped, archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], **_steps(6))
 
 

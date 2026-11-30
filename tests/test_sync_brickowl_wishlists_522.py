@@ -227,3 +227,82 @@ def test_the_api_takes_the_new_form_the_old_form_and_refuses_both(v2, pair, remo
     both = write(v2, '/sync/brickowl/link', 'put', dict(wishlists=[], wishlist_id='8101'))
     assert both.status_code == 422, both.json
     assert write(v2, '/sync/brickowl/link', 'put', dict(wishlists=[dict(wishlist_id='a b')])).status_code == 422
+
+
+# --- the review of slice 4 ----------------------------------------------------------------------------------------------------
+
+def test_a_first_pair_that_moves_down_takes_its_bare_bucket_along_and_one_that_goes_drops_it(db, remote, xmas):
+    item = str(Coll(db).item('sets', '1000-3'))
+    old = dict(at='2026-11-01T00:00:00', remote=dict(owned={}, wanted={item: 2}), here=dict(owned={}, wanted={item: 2}), kept=dict(wanted={item: [2, 3]}))
+    sync.link(db, 'brickowl', {'wish_list': 'default', 'wishlist_id': '8101'})
+    sync._put(db, 'brickowl', 'baseline', json.loads(json.dumps(old)))
+    db.commit()
+    sync.link(db, 'brickowl', dict(wishlists=[TWO[1], TWO[0]]))      # 8101 stays linked, no longer first
+    got = baseline(db)
+    assert sorted(got['remote']) == ['owned', 'wanted@8101'] and got['remote']['wanted@8101'] == {item: 2} and got['kept'] == {'wanted@8101': {item: [2, 3]}}
+    sync._put(db, 'brickowl', 'link', dict(wish_list='default', wishlist_id='8101'))
+    sync._put(db, 'brickowl', 'baseline', json.loads(json.dumps(old)))
+    db.commit()
+    sync.link(db, 'brickowl', dict(wishlists=[TWO[1]]))                                  # the first pair of the old link goes
+    assert 'wanted' not in baseline(db)['remote'] and 'wanted@8101' not in baseline(db)['remote']
+    sync._put(db, 'brickowl', 'link', dict(wish_list='default', wishlist_id='8101'))
+    sync._put(db, 'brickowl', 'baseline', json.loads(json.dumps(old)))
+    db.commit()
+    sync.link(db, 'brickowl', dict(wishlists=[dict(wish_list='default', wishlist_id='8105')]))      # re-pointed: the bare bucket was 8101's
+    assert 'wanted' not in baseline(db)['remote'] and 'wanted@8105' not in baseline(db)['remote']
+
+
+def test_unlinking_the_last_pair_resets_the_list_here_and_an_archived_list_does_not_block_it(db, remote, xmas):
+    sync.link(db, 'brickowl', {'wish_list': 'xmas', 'wishlist_id': '8102'})
+    wishlists.save(db, 'xmas', action='archive')
+    db.commit()
+    link = sync.link(db, 'brickowl', dict(wishlists=[]))['link']
+    assert link == dict(wishlists=[], wish_list='default', wishlist_id=None)
+    link = sync.link(db, 'brickowl', {'wishlist_id': '8101'})['link']      # the documented default, not the stale list
+    assert sync.pairs(link) == [dict(wish_list='default', wishlist_id='8101')]
+    with pytest.raises(ValueError, match='active wishlist'):      # a new pair to an archived list is still refused
+        sync.link(db, 'brickowl', dict(wishlists=[dict(wish_list='xmas', wishlist_id='8102')]))
+
+
+def test_a_kept_pair_to_an_archived_list_can_stay_while_another_is_unlinked(db, remote, xmas):
+    two(db)
+    wishlists.save(db, 'xmas', action='archive')
+    db.commit()
+    link = sync.link(db, 'brickowl', dict(wishlists=[TWO[1]]))['link']      # the archived pair, as it was
+    assert sync.pairs(link) == [TWO[1]]
+
+
+def test_an_archived_list_row_keeps_its_reason_and_offers_nothing_in_a_both_ways_run(db, remote, xmas):
+    remote.lots['w2'] = [['301', '1000-4', 2]]
+    two(db)
+    wishlists.save(db, 'xmas', action='archive')
+    db.commit()
+    sync_run.save_choices(db, dict(owned_dir='off', wishlist_dir='both', wishlists=TWO), 'brickowl')
+    run, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
+    blocked = [r for r in sync_run.rows(db, run, plans) if r.get('wishlist_id') == '8102']
+    assert len(blocked) == 1 and blocked[0]['state'] == 'unmatched' and blocked[0]['blocked'] == 'list_archived'
+    assert blocked[0]['reason'] == 'The Brick Work wishlist Christmas is archived' and blocked[0]['options'] == [] and blocked[0]['default'] is None
+    assert blocked[0]['list_name'] == 'Christmas'
+
+
+def test_link_reads_the_stored_link_inside_its_transaction(db, remote, monkeypatch):
+    seen = []
+    real = sync._setting
+
+    def spy(db_, source, name, *rest):
+        if name == 'link':
+            seen.append(db_.in_transaction)
+        return real(db_, source, name, *rest)
+    monkeypatch.setattr(sync, '_setting', spy)
+    sync.link(db, 'brickowl', dict(wishlists=TWO[:1]))
+    assert seen and seen[0] is True
+
+
+def test_a_lone_list_here_with_several_pairs_is_a_clear_error_on_every_entry_point(db, remote, xmas):
+    from brickwork.web import admin_ops
+    two(db)
+    with pytest.raises(errors.ValidationFailed, match='Send wishlists to change'):
+        sync.link(db, 'brickowl', {'wish_list': 'xmas'})
+    assert sync.pairs(sync.status(db, 'brickowl')['link']) == TWO
+    from brickwork.core.connect import connect  # noqa: F401
+    assert 'wish_list' in admin_ops.sync_command.__code__.co_varnames       # the CLI passes the same lone key to sync.link

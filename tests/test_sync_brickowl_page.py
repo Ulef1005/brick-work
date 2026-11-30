@@ -349,11 +349,11 @@ def test_pick_lists_the_sets_of_the_run_with_their_counts(client, remote, pair):
     budget = text(page.select_one('[data-rb-budget]'))
     assert re.search(r'Used today \d+ of 2,000 calls', budget) and 'about' not in budget
     count = len(page.select('[data-sr-row]'))
-    assert text(page.select_one('.sr-foot [data-sr-count]')) == f'{count} of {count} sets picked'
+    assert text(page.select_one('.sr-foot [data-sr-count]')) == f'{count} lots and 1 wishlist picked'
     words = text(page.select_one('form.sr-pick'))
     for claim in ('Unverified', 'Orders', 'minifig', 'since the last run'):
         assert claim not in words, claim
-    assert not page.select('input[type=checkbox]:not([name=item])')           # no wishlist is picked here
+    assert [c['name'] for c in page.select('input[type=checkbox]:not([name=item])')] == ['wishlist']      # one tick box for each linked wishlist
     assert page.select_one('.sr-foot a.sr-link')['href'].endswith(BASE + '/choose')
     one = soup(client.get(f'{BASE}/run/{run_id}/pick?by=one'))
     assert not one.select('input[name=item][checked]')

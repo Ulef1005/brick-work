@@ -212,9 +212,23 @@ def step_choose(source):
             return redirect(_to(source, 'connect'))
         if source != SOURCE:           # owned and wanted sets with counts: two directions and the wishlist here that takes the wanted sets
             there, there_error = _wishlists(db) if source == 'brickowl' else ([], None)      # Brick Owl also links one of its wishlists
-            return _render(source, screen='choose', title=LABEL[source], subtitle='Choose what to sync, and in which direction. You can change it later.',
-                           link=status['link'], directions=sync_run.directions(db, source), segments=sync_run.segments(), send_locked=sync_run.lost_parts_send.SEND_LOCKED, segment_labels=sync_run.SEGMENT_LABELS_BY[source],
-                           wish_lists=wishlists.listing(db), there=there, there_error=there_error, budget=sync_run.budget(db, source), **_steps(2))
+            directions = sync_run.directions(db, source)
+            context = dict(link=status['link'], directions=directions, segments=sync_run.segments(), send_locked=sync_run.lost_parts_send.SEND_LOCKED, segment_labels=sync_run.SEGMENT_LABELS_BY[source],
+                          wish_lists=wishlists.listing(db), there=there, there_error=there_error, budget=sync_run.budget(db, source))
+            if source == 'brickset':      # frame 26: the field choices, the flags and the minifigure direction
+                from ..core.sync import brickset_fields
+                fields = brickset_fields.choices(db)
+                fields['fields']['owned'] = fields['fields']['owned'] and directions['owned'] != 'off'
+                fields['fields']['wanted'] = fields['fields']['wanted'] and directions['wishlist'] != 'off'
+                labels = brickset_fields.labels(db)
+                shown = {directions['owned'], directions['wishlist']} - {'off'}
+                sets_dir = next(iter(shown)) if len(shown) == 1 else '' if shown else 'off'
+                sets_mixed = (f"Owned sets are {sync_run.SEGMENT_LABELS_BY['brickset'][directions['owned']]}; "
+                              f"wanted sets are {sync_run.SEGMENT_LABELS_BY['brickset'][directions['wishlist']]}.") if len(shown) > 1 else None
+                context.update(fields=fields, field_defs=brickset_fields.FIELDS, not_synced=brickset_fields.NOT_SYNCED, flag_numbers=brickset_fields.FLAG_NUMBERS,
+                               flag_names={n: brickset_fields.flag_label(n, labels) for n in brickset_fields.FLAG_NUMBERS}, differ_options=brickset_fields.DIFFER,
+                               minifig_segments=sync_run.SEGMENTS['owned'], sets_dir=sets_dir, sets_mixed=sets_mixed)
+            return _render(source, screen='choose', title=LABEL[source], subtitle='Choose what to sync, and in which direction. You can change it later.', **context, **_steps(2))
         lists, sets_error, part_lists, parts_error = _lists(db)
         return _render(source, screen='choose', title=LABEL[source], subtitle='Choose what to sync, and in which direction. You can change it later.',
                      link=status['link'], directions=sync_run.directions(db), segments=sync_run.segments(), send_locked=sync_run.lost_parts_send.SEND_LOCKED, segment_labels=sync_run.SEGMENT_LABELS,
@@ -237,6 +251,10 @@ def step_choose_save(source):
     form = request.form
     if source != SOURCE:
         values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), wish_list=form.get('wish_list') or 'default')
+        if source == 'brickset' and 'sets_dir' in form:
+            values['sets_dir'] = form.get('sets_dir')
+        if source == 'brickset' and form.get('fields_posted'):
+            values.update(fields=form.getlist('field'), flags=_ids(form.getlist('flag')), minifigs=form.get('minifigs'), differ=form.get('differ'), sets_dir_was=form.get('sets_dir_was', ''))
         if source == 'brickowl' and 'wishlists_read' in form:      # the wishlists were read: each ticked one with the list here that takes it; no field: the stored link stays
             values['wishlists'] = [dict(wish_list=form.get('wish_list:' + wid) or 'default', wishlist_id=wid) for wid in form.getlist('wishlist_id')]
             values['wishlist_names'] = {k.removeprefix('wishlist_name:'): v for k, v in form.items() if k.startswith('wishlist_name:')}      # kept with the link, in its transaction
@@ -247,6 +265,8 @@ def step_choose_save(source):
     try:
         with _db() as db, audit_origin('app'):
             sync_run.save_choices(db, values, source)
+            if source == 'brickset' and form.get('fields_posted'):
+                sync_run.read_labels_once(db)
             if form.get('start') == '0':
                 flash('Saved.', 'success')
                 return redirect(url_for('web.bw_sync_site', source=source))
@@ -662,7 +682,7 @@ def step_result(source, run_id):
     parts = stages.get('parts') or {}
     changed = pull.get('counts') or {}
     here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_added', 0)
-            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes)
+            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes + sum(((stages.get('fields') or {}).get('counts') or {}).get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')))
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
                  calls_made=calls_made, skipped=skipped, archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,

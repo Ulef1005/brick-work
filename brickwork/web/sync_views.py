@@ -76,7 +76,7 @@ def _log(db, limit=20, source=None):
     rows = []
     seen_sends = set()
     for r in db.execute("""SELECT e.id, e.entity_id, e.field, e.new_value, e.at, EXISTS(SELECT 1 FROM event_undo u WHERE u.event_id=e.id) AS undone
-            FROM event e WHERE e.entity_kind='sync' AND e.field IN ('receipt', 'undo', 'send', 'parts_receipt') ORDER BY e.id DESC"""):
+            FROM event e WHERE e.entity_kind='sync' AND e.field IN ('receipt', 'undo', 'send', 'parts_receipt', 'fields_receipt') ORDER BY e.id DESC"""):
         if len(rows) >= limit:              # read until `limit` rows are found: a long run records every call, and those collapse into one row
             break
         value = json.loads(r['new_value']) if r['new_value'] else None
@@ -98,6 +98,16 @@ def _log(db, limit=20, source=None):
                 _lost_words(c),
                 f"{names} list {'name' if names == 1 else 'names'} changed" if names else '') if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if value.get('marked') else 'Nothing new')
             rows.append(dict(id=r['id'], at=r['at'], source=value['source'], direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
+        elif r['field'] == 'fields_receipt':
+            c = value.get('counts', {})
+            parts = [p for p in (
+                f"{c['notes']} {'note' if c['notes'] == 1 else 'notes'}" if c.get('notes') else '',
+                f"{c['ratings']} {'rating' if c['ratings'] == 1 else 'ratings'}" if c.get('ratings') else '',
+                f"{c['priorities']} {'priority' if c['priorities'] == 1 else 'priorities'}" if c.get('priorities') else '',
+                f"{c['flags']} {'flag tag' if c['flags'] == 1 else 'flag tags'}" if c.get('flags') else '',
+            ) if p]
+            what = ' · '.join(parts) + ' read from Brickset' if parts else 'Nothing new'
+            rows.append(dict(id=r['id'], at=r['at'], source='brickset', direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
         elif r['field'] == 'undo':
             rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Undone', what='Pull ' + str(value['undoes']) + ' undone', state='Done', event=None))
         else:
@@ -126,7 +136,9 @@ def _receipt_source(db, event_id):
     event_id = _event_id(event_id)
     if event_id is None:
         return ''
-    row = db.execute("SELECT new_value FROM event WHERE id=? AND entity_kind='sync' AND field IN ('receipt', 'parts_receipt')", (event_id,)).fetchone()
+    row = db.execute("SELECT new_value, field FROM event WHERE id=? AND entity_kind='sync' AND field IN ('receipt', 'parts_receipt', 'fields_receipt')", (event_id,)).fetchone()
+    if row and row['field'] == 'fields_receipt':
+        return 'brickset'
     return ((json.loads(row['new_value']) if row and row['new_value'] else {}) or {}).get('source', '') or ('rebrickable' if row else '')
 
 
@@ -136,6 +148,8 @@ def _row_source(db, r, value):
         return (value or {}).get('source', '')
     if r['field'] == 'parts_receipt':
         return 'rebrickable'
+    if r['field'] == 'fields_receipt':
+        return 'brickset'
     if r['field'] == 'undo':
         return _receipt_source(db, (value or {}).get('undoes'))
     return r['entity_id']

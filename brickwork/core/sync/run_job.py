@@ -13,7 +13,7 @@ from ..transaction import transaction
 from . import run as sync_run
 
 KIND = 'sync_run'
-STAGES = ('pull', 'parts', 'send', 'lost_out')
+STAGES = ('pull', 'parts', 'fields', 'send', 'lost_out')
 VALID_VIA = ('app', 'cli', 'api', 'import', 'migration')
 INTERRUPTED_MESSAGE = sync_run.INTERRUPTED_MESSAGE
 LOG = logging.getLogger(__name__)
@@ -21,6 +21,7 @@ LOG = logging.getLogger(__name__)
 _STAGE_NOW = {
     'pull': 'Pulling sets and wishes',
     'parts': 'Pulling loose stock',
+    'fields': 'Pulling notes, flags, rating and priority',
     'send': 'Sending changes',
     'lost_out': 'Sending Lost Parts',
 }
@@ -34,12 +35,14 @@ def _stage_total(run, plans, form_data, name):
     if name == 'pull':
         if not plans['pull']:
             return 0
-        wanted = [k for k, v in form_data['chosen'].items() if v in ('pull', 'take')]
+        wanted = [k for k, v in form_data['chosen'].items() if v in ('pull', 'take') and not sync_run.is_field_key(k)]
         lost = form_data['lost'] or []
         lists = sum(1 for v in form_data['lists'].values() if v not in ('keep', 'skip'))
         return len(wanted) + len(lost) + lists
     if name == 'parts':
         return len(form_data['part']) if plans['parts'] else 0
+    if name == 'fields':
+        return sum(1 for k, v in form_data['chosen'].items() if v in ('pull', 'take') and sync_run.is_field_key(k)) if plans.get('fields') else 0
     if name == 'send':
         return sum(1 for v in form_data['chosen'].values() if v in ('send', 'remove')) if plans['send'] else 0
     if name == 'lost_out':
@@ -174,7 +177,7 @@ def _refresh_plans(db, run, t=None):
     stamp = (t or now()).isoformat()
     run['created_at'] = stamp
     sync._store_plan(db, run)
-    for name in ('pull', 'send', 'parts'):
+    for name in ('pull', 'send', 'parts', 'fields'):
         plan_id = run.get(name)
         if not plan_id:
             continue
@@ -396,6 +399,8 @@ def _run_one(db, job, http):
                 stage = sync_run.stage_pull(db, run, plans, form_data, via=job['via'], actor=job['actor'], raise_budget=True)
             elif name == 'parts':
                 stage = sync_run.stage_parts(db, run, plans, form_data, via=job['via'], actor=job['actor'], raise_budget=True)
+            elif name == 'fields':
+                stage = sync_run.stage_fields(db, run, plans, form_data, via=job['via'], actor=job['actor'], raise_budget=True)
             elif name == 'send':
                 stage = sync_run.stage_send(db, run, plans, form_data, http=http, per_key=True,
                                             should_stop=lambda: _stop_requested(db, job_id), on_call=on_call)

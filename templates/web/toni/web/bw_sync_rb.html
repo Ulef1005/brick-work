@@ -150,17 +150,24 @@
 {{ head(subtitle) }}
 {{ stepbar() }}
 {{ flashes() }}
-<form method="post" class="sr-choose" action="{{ url_for('web.bw_sync_bs_choose_save') }}" data-sy-busy>{{ csrf() }}
+<form method="post" class="sr-choose" action="{{ url_for('web.bw_sync_bs_choose_save') }}" data-sy-busy>{{ csrf() }}<input type="hidden" name="fields_posted" value="1">
 <div class="sr-cols">
 <div class="sr-col">
-<section class="sr-card" data-rb-owned><h2>Owned sets</h2>{{ segment('owned_dir', 'owned', directions.owned) }}
-<p class="sr-lede">Brickset keeps the quantity you own of a set; Brick Work keeps one copy for each. The quantities are compared, and a difference is a choice in the preview.</p></section>
-<section class="sr-card" data-rb-wishlist><h2>Wanted sets</h2>{{ segment('wishlist_dir', 'wishlist', directions.wishlist) }}
-<p class="sr-lede">The wanted sets, with their quantity, go to the wishlist you choose here.</p>
+<section class="sr-card" data-rb-owned><h2>Sets: which fields go each way</h2>{{ segment('sets_dir', 'owned', sets_dir) }}<input type="hidden" name="sets_dir_was" value="{{ sets_dir }}">
+{% if sets_mixed %}<p class="sr-note" data-rb-mixed>{{ sets_mixed }} Pick one to change both.</p>{% endif %}
+<p class="sr-lede">Tick the fields Brick Work and Brickset share. An unticked field is never read or written.</p>
+<div class="sr-checks">{% for key, label, hint in field_defs %}<label class="sr-check"><input type="checkbox" name="field" value="{{ key }}" {{ 'disabled' if key in not_synced else ('checked' if fields.fields[key]) }}><span>{{ label }}</span>{% if key in not_synced %}<span class="mono">Not synced yet</span>{% elif hint %}<span class="mono">{{ hint }}</span>{% endif %}</label>{% endfor %}</div></section>
+<section class="sr-card" data-rb-wishlist><h2>Wishlist here</h2>
 <label class="bk-field">Wishlist here<select name="wish_list">{% for w in wish_lists %}<option value="{{ w.id }}" {{ 'selected' if (link.get('wish_list') or 'default') == w.id }}>{{ w.name }}</option>{% endfor %}</select></label></section>
 </div>
 <div class="sr-col">
-<section class="sr-card"><h2>When both sides differ</h2><p class="sr-lede sr-fixed">Ask me each time</p></section>
+<section class="sr-card"><h2>Flags</h2>
+<p class="sr-lede">Brickset has eight flags with names you give them there. Brick Work shows them as tags on the copy.</p>
+<div class="sr-checks">{% for n in flag_numbers %}<label class="sr-check"><input type="checkbox" name="flag" value="{{ n }}" {{ 'checked' if n in fields.flags }}><span>{{ flag_names[n] }}</span></label>{% endfor %}</div></section>
+<section class="sr-card"><h2>Minifigures</h2>
+<div class="sr-seg" role="radiogroup" aria-label="Minifigures">{% for v in minifig_segments %}<label><input type="radio" name="minifigs" value="{{ v }}" {{ 'checked' if v == fields.minifigs }}><span>{{ segment_labels[v] }}</span></label>{% endfor %}</div>
+<p class="sr-lede">Loose minifigures: own, want, quantity and notes. A minifigure that comes with a set stays with that set.</p></section>
+<section class="sr-card"><h2>When both sides differ</h2><label class="bk-field"><span class="bc-visually-hidden">When both sides differ</span><select name="differ">{% for v, text in differ_options %}<option value="{{ v }}" {{ 'selected' if v == fields.differ }}>{{ text }}</option>{% endfor %}</select></label></section>
 <p class="sr-info">Purchase date and price are never sent: Brickset has no field for them.</p>
 </div></div>
 <div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_bs_connect') }}">‹ Back</a><span class="sr-foot-actions">{% if can_edit %}<button class="bk-btn bk-quiet" name="start" value="0">Save</button><button class="bk-btn bk-outline" data-busy-label="Checking {{ label }}">Next: pick sets</button>{% endif %}</span></div>
@@ -262,7 +269,7 @@
 <select name="list:{{ line.key }}" data-sy-listpick aria-label="List {{ line.old_name or line.name }}">{% for c in line.choices %}<option value="{{ c }}" {{ 'selected' if c == line.action }}>{{ list_words[c] }}</option>{% endfor %}</select></div>{% endfor %}</section>{% endif %}
 {% if conflicts %}<section class="sr-card" data-rb-conflicts data-sy-card aria-labelledby="sr-both"><h2 id="sr-both">Changed in both places <span class="sr-count">{{ conflicts|length }}</span></h2>
 <p class="sr-lede">{{ conflicts|length }} {{ 'item' if conflicts|length == 1 else 'items' }} changed here and on {{ label }} since the last run{% if last_run %} on {{ stamp(last_run)[:6] }}{% endif %}. Nothing happens to {{ 'it' if conflicts|length == 1 else 'them' }} unless you choose.</p>
-{% for r in conflicts %}<div class="sr-conflict" data-sy-row data-state="conflict" data-name="{{ r.number }} {{ r.name or '' }}"><div class="sr-rowid">{{ tile(r.number) }}<span><b>{{ r.name or 'Name not recorded' }}</b><span>{{ r.number }} · quantity · here {{ r.here }} · {{ label }} {{ r.remote }}</span></span></div>
+{% for r in conflicts %}<div class="sr-conflict" data-sy-row data-state="conflict" data-name="{{ r.number }} {{ r.name or '' }}"><div class="sr-rowid">{{ tile(r.number) }}<span><b>{{ r.name or 'Name not recorded' }}</b><span>{{ r.number }} · {{ r.kind_label|lower if r.kind_label else 'quantity' }} · here {{ r.here }} · {{ label }} {{ r.remote }}</span></span></div>
 <div class="sr-choice" role="radiogroup" aria-label="{{ r.name }}">{% for o in r.options %}<label><input type="radio" name="choice:{{ r.key }}" value="{{ o.id }}" {{ 'checked' if o.id == 'keep' }} {% if o.id != 'keep' %}data-sy-tick{% endif %}{% if o.id in ('send', 'remove') %} data-sy-send{% if source == 'brickset' %} data-sy-set="{{ r.send_no or r.item_id }}"{% endif %}{% endif %}><span><b>{{ o.label }}</b>{% if o.note %}<span class="mono">{{ o.note }}</span>{% endif %}</span></label>{% endfor %}</div></div>{% endfor %}
 <p class="sr-note">Checks, storage and notes stay here either way; only quantities are compared.</p></section>{% endif %}
 <section class="sr-card" data-rb-changes>
@@ -270,11 +277,11 @@
 <label class="sy-search sr-search"><span class="bc-visually-hidden">Search</span>{{ toni_icon('search') }}<input type="search" data-sy-search placeholder="Number or name" aria-label="Search sets"></label>
 <div class="sr-rows">{% for r in rows %}
 <div class="sr-prow" data-sy-row data-state="{{ r.group }}" data-name="{{ r.number }} {{ r.name or '' }} {{ r.remote_no or '' }}">
-{% if r.options|length > 1 %}<div class="sr-rowid">{{ tile(r.number) }}<span><b>{{ r.name or 'Name not recorded' }}</b><span>{{ r.number }} · {{ 'Wishlist' if r.kind == 'wanted' else 'Owned' }}</span></span></div>
+{% if r.options|length > 1 %}<div class="sr-rowid">{{ tile(r.number) }}<span><b>{{ r.name or 'Name not recorded' }}</b><span>{{ r.number }} · {{ r.kind_label or ('Wishlist' if r.kind == 'wanted' else 'Owned') }}</span></span></div>
 <div class="sr-choice" role="radiogroup" aria-label="{{ r.name }}">{% for o in r.options %}<label><input type="radio" name="choice:{{ r.key }}" value="{{ o.id }}" {{ 'checked' if o.id == (r.default or 'keep') }} {% if o.id != 'keep' %}data-sy-tick{% endif %}{% if o.id in ('send', 'remove') %} data-sy-send{% if source == 'brickset' %} data-sy-set="{{ r.send_no or r.item_id }}"{% endif %}{% endif %}><span><b>{{ o.label }}</b>{% if o.note %}<span class="mono">{{ o.note }}</span>{% endif %}</span></label>{% endfor %}</div>
 {% else %}
 {% if r.options %}{% set o = r.options[0] %}<label class="sr-tickbox"><input type="checkbox" name="choice:{{ r.key }}" value="{{ o.id }}" {{ 'checked' if r.default == o.id }} data-sy-tick{% if o.id in ('send', 'remove') %} data-sy-send{% if source == 'brickset' %} data-sy-set="{{ r.send_no or r.item_id }}"{% endif %}{% endif %}><span class="bc-visually-hidden">{{ o.label }}</span></label>{% else %}<span class="sr-tickbox"></span>{% endif %}
-<div class="sr-rowid">{{ tile(r.number) }}<span><b>{{ r.name or 'Name not recorded' }}</b><span>{{ r.number }} · {{ 'Wishlist' if r.kind == 'wanted' else 'Owned' }}{% if r.kept %} · not taken at the last run{% endif %}</span></span></div>
+<div class="sr-rowid">{{ tile(r.number) }}<span><b>{{ r.name or 'Name not recorded' }}</b><span>{{ r.number }} · {{ r.kind_label or ('Wishlist' if r.kind == 'wanted' else 'Owned') }}{% if r.kept %} · not taken at the last run{% endif %}</span></span></div>
 <div class="sr-rowdo">{{ tag(r.tag, r.tone in ('dash', 'warning', 'unknown'), r.tone == 'danger') }}<span>{% if r.options %}{{ r.options[0].label }}{% elif r.reason %}{{ r.reason }}{% else %}Keep here{% endif %}</span>{% if r.options and r.options[0].note %}<span class="sr-reason">{{ r.options[0].note }}</span>{% endif %}{% if r.options and r.reason %}<span class="sr-reason">Not sent: {{ r.reason }}</span>{% endif %}</div>
 {% endif %}</div>{% else %}<p class="bk-text">Nothing differs between the sets picked.</p>{% endfor %}</div></section>
 {% if lost_in or parts or parts_unmatched %}<div class="sr-cols">
@@ -326,7 +333,7 @@
 </form>
 
 {% elif screen == 'progress' %}
-{% set pull_names = ['pull', 'parts'] %}{% set send_names = ['send', 'lost_out'] %}
+{% set pull_names = ['pull', 'parts', 'fields'] %}{% set send_names = ['send', 'lost_out'] %}
 {% set pulls = pstages.values()|selectattr('name', 'in', pull_names)|list %}{% set sends = pstages.values()|selectattr('name', 'in', send_names)|list %}
 {% set sent_done = sends|sum(attribute='done') %}{% set sent_all = sends|sum(attribute='total') %}
 {% set pull_busy = pulls|rejectattr('status', 'in', ['done', 'none', 'failed'])|list|length > 0 %}{% set pull_done = not pull_busy %}{% set pull_bad = pulls|selectattr('status', 'equalto', 'failed')|list|length > 0 %}{% set pull_good = pulls|selectattr('status', 'equalto', 'done')|list|length > 0 %}
@@ -402,6 +409,8 @@
 <section class="sr-card" data-rb-here><h2>Here in Brick Work {{ tag((here|string) ~ ' changed') }}</h2>
 {% if pull.status == 'failed' %}<p class="bk-banner bk-warning" role="alert">{{ pull.message }}</p>{% endif %}
 {% if parts_stage.status == 'failed' %}<p class="bk-banner bk-warning" role="alert">{{ parts_stage.message }}</p>{% endif %}
+{% set fields_stage = stages.get('fields') or {} %}
+{% if fields_stage.status == 'failed' %}<p class="bk-banner bk-warning" role="alert">{{ fields_stage.message }}</p>{% endif %}
 {% set c = pull.get('counts') or {} %}
 <p class="sr-lede">{% if here %}{{ [
   (c.copies ~ ' ' ~ ('set' if c.copies == 1 else 'sets') ~ ' added') if c.copies else '',
@@ -411,7 +420,11 @@
   ((c.lost_added + c.lost_replaced) ~ ' parts marked missing on ' ~ c.lost_sets ~ ' ' ~ ('set' if c.lost_sets == 1 else 'sets')) if c.get('lost_sets') else '',
   (c.lost_cleared ~ ' ' ~ ('mark' if c.lost_cleared == 1 else 'marks') ~ ' cleared') if c.get('lost_cleared') else '',
   (list_changes ~ ' list ' ~ ('name' if list_changes == 1 else 'names') ~ ' changed') if list_changes else '',
-  ((parts_stage.counts.pieces) ~ ' loose pieces added from part lists') if parts_stage.get('counts') and parts_stage.counts.pieces else ''
+  ((parts_stage.counts.pieces) ~ ' loose pieces added from part lists') if parts_stage.get('counts') and parts_stage.counts.pieces else '',
+  (fields_stage.counts.notes ~ ' notes read from Brickset') if fields_stage.get('counts') and fields_stage.counts.notes else '',
+  (fields_stage.counts.ratings ~ ' ratings read from Brickset') if fields_stage.get('counts') and fields_stage.counts.ratings else '',
+  (fields_stage.counts.priorities ~ ' priorities read from Brickset') if fields_stage.get('counts') and fields_stage.counts.priorities else '',
+  (fields_stage.counts.flags ~ ' flag tags read from Brickset') if fields_stage.get('counts') and fields_stage.counts.flags else ''
 ]|select|join(' · ') }}.{% elif pull.marked and not undone %}Last synced from recorded on {{ '{:,}'.format(pull.marked) }} {{ 'row' if pull.marked == 1 else 'rows' }}.{% else %}Nothing changed here.{% endif %}</p>
 {% if lost_in and (lost_in.left_out or lost_in.skipped or lost_in.unmatched_sets) %}<ul class="sy-lost-list">
 {% for l in lost_in.left_out %}<li><span class="mono">{{ l.set_no }}</span> · {{ l.parts }} {{ 'part' if l.parts == 1 else 'parts' }} left out · {{ l.reason }}. Run again and pick the copy.</li>{% endfor %}

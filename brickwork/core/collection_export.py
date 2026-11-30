@@ -22,15 +22,18 @@ REBRICKABLE_COLUMNS = {
 }
 
 
-def _rows(db, kind, ids=None):
-    """Live collection rows for `kind`, optionally restricted to `ids`."""
+def _rows(db, kind, ids=None, limit=MAX_IDS):
+    """Live collection rows for `kind`, optionally restricted to `ids`.
+
+    `limit` caps how many ids a caller may name (the API's 200); the web Export page passes `limit=None` for the
+    instances it filtered on the server (#470), so only the length check is skipped."""
     if kind not in KINDS:
         raise errors.ValidationFailed(f'kind must be one of {", ".join(KINDS)}')
     rows = collection.instances(db, kind)
     if ids is None:
         return rows
-    if not isinstance(ids, (list, tuple)) or len(ids) > MAX_IDS or len(set(ids)) != len(ids):
-        raise errors.ValidationFailed(f'Choose up to {MAX_IDS} different ids')
+    if not isinstance(ids, (list, tuple)) or (limit is not None and len(ids) > limit) or len(set(ids)) != len(ids):
+        raise errors.ValidationFailed(f'Choose up to {limit} different ids' if limit is not None else 'Choose different ids')
     if any(not isinstance(i, str) or not i for i in ids):
         raise errors.ValidationFailed('Each id must be a non-empty string')
     by_id = {r['id']: r for r in rows}
@@ -76,9 +79,9 @@ def _named(row, name_key, obj_key, id_key, lookup):
     return lookup.get(row.get(id_key), '')
 
 
-def to_csv(db, kind, ids=None):
+def to_csv(db, kind, ids=None, limit=MAX_IDS):
     """Own-format CSV of live rows (unmerged, formula-safe)."""
-    rows = _rows(db, kind, ids)
+    rows = _rows(db, kind, ids, limit)
     lbls = items.labels(db, {(r['item_id'], r.get('color_id')) for r in rows})
     storages = _lookup_names(db, 'storage', (r.get('storage_id') for r in rows))
     places = _lookup_names(db, 'place', (r.get('place_id') for r in rows))
@@ -118,9 +121,9 @@ def to_csv(db, kind, ids=None):
     return dict(content=redact(stream.getvalue(), secret_values()), rows=len(rows), skipped=[])
 
 
-def to_xml(db, kind, ids=None):
+def to_xml(db, kind, ids=None, limit=MAX_IDS):
     """BrickLink INVENTORY XML of live rows, merged per item, colour and condition."""
-    rows = _rows(db, kind, ids)
+    rows = _rows(db, kind, ids, limit)
     total = defaultdict(int)
     for r in rows:
         color_id = r.get('color_id') if kind == 'part' else None
@@ -152,9 +155,9 @@ def _rebrickable_colours(db, color_ids):
     return found
 
 
-def to_rebrickable_csv(db, kind, ids=None):
+def to_rebrickable_csv(db, kind, ids=None, limit=MAX_IDS):
     """Rebrickable CSV of live rows, merged per item and colour."""
-    rows = _rows(db, kind, ids)
+    rows = _rows(db, kind, ids, limit)
     total = defaultdict(int)
     for r in rows:
         color_id = r.get('color_id') if kind == 'part' else None

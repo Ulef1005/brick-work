@@ -2,6 +2,7 @@
 sync pages share. The API key is the whole credential, and one Brick Owl wishlist is linked. What the back end here cannot do has no control.
 Invented data against the fake Brick Owl of test_sync_brickowl_run; no network."""
 from contextlib import closing
+import datetime as dt
 import re
 
 from bs4 import BeautifulSoup
@@ -580,3 +581,19 @@ def test_the_plan_summary_counts_send_side_unmatched_rows(remote, pair):
     with db_of(pair) as db:
         plan = sync.plan_send(db, 'brickowl')
     assert plan['summary']['owned']['unmatched'] == 1
+
+
+def test_a_refused_write_is_a_call_made_but_not_counted_as_sent(client, remote, pair):
+    """#522: "N sent" counts only the writes Brick Owl took; a refused write is still one of the calls this run."""
+    remote.minimum_spacing = 0
+    csrf = token(client)
+    run_id = preview_apply(client, remote, pair, start(client, csrf), csrf)
+    before = re.search(r'Calls this run (\d+): (\d+) read, (\d+) sent', text(soup(client.get(f'{BASE}/run/{run_id}/result'))))
+    assert before, 'no calls line'
+    with db_of(pair) as db:
+        db.execute("""INSERT INTO source_record(source, kind, key, payload, digest, bytes, job_id, fetched_at, status)
+                      VALUES('brickowl', 'wishlist/create_lot', 'wishlist/create_lot?boid=refused', '{}', 'refused', 2, NULL, ?, 'failed')""",
+                   (dt.datetime.now(dt.timezone.utc).isoformat(),))
+        db.commit()
+    after = re.search(r'Calls this run (\d+): (\d+) read, (\d+) sent', text(soup(client.get(f'{BASE}/run/{run_id}/result'))))
+    assert int(after[1]) == int(before[1]) + 1 and after[3] == before[3], (before.groups(), after.groups())

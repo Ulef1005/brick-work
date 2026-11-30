@@ -597,7 +597,7 @@ def step_result(source, run_id):
         budget = sync_run.budget(db, source)
         rows = {r['key']: r for r in sync_run.rows(db, run, plans)}
         # the replies recorded since the run began: a send is a POST endpoint (create, update, delete), everything else the run asked for is a read
-        calls_made, sends_made = db.execute("SELECT COUNT(*), COALESCE(SUM(key LIKE '%/create_lot%' OR key LIKE '%/update%' OR key LIKE '%/delete_lot%'), 0) FROM source_record WHERE source=? AND fetched_at>=?", (source, run['created_at'])).fetchone()
+        calls_made, sends_made = db.execute("SELECT COUNT(*), COALESCE(SUM(kind IN ('collection/create_lot','collection/update','collection/delete_lot','wishlist/create_lot','wishlist/update','wishlist/delete_lot') AND status='success'), 0) FROM source_record WHERE source=? AND fetched_at>=?", (source, run['created_at'])).fetchone()      # a send counts only when Brick Owl took it; a refused write is still a call made
         skipped = [r for r in rows.values() if r['state'] == 'unmatched']
         send_state = (plans['send'] or {}).get('state') or {}
         bo_lots = send_state.get('lots') or {}

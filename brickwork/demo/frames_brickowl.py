@@ -220,10 +220,10 @@ def _seed_calls(db):
     from ..core.transaction import transaction
     stamp = _fresh_stamp()
     rows = (
-        ('GET', 'collection/lots', 'r1'),
-        ('GET', 'wishlist/lots', 'r2'),
-        ('POST', 'collection/update?lot_id=1', 's1'),
-        ('POST', 'wishlist/create_lot?boid=2', 's2'),
+        ('collection/lots', 'collection/lots', 'r1'),
+        ('wishlist/lots', 'wishlist/lots', 'r2'),
+        ('collection/update', 'collection/update?lot_id=1', 's1'),
+        ('wishlist/create_lot', 'wishlist/create_lot?boid=2', 's2'),
     )
     with transaction(db):
         for kind, key, digest in rows:

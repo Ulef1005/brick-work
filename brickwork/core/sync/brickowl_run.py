@@ -436,7 +436,7 @@ class BrickOwlUser(BrickOwl):
                     self._clear_mark(issued, key)      # refused before the request, or by Brick Owl: no lot was made
                     raise
                 except SourceError as failure:      # before ValueError: a SourceError is one
-                    if str(failure) in ('Brick Owl API unsuccessful', 'Brick Owl did not confirm the change'):      # a reply came back and refused
+                    if str(failure) in ('Brick Owl API unsuccessful', 'Brick Owl refused the change'):      # a reply came back and refused
                         self._clear_mark(issued, key)
                     raise      # anything else may be a lost reply (or a lot without its id): the lot may exist, so the mark stays
                 except ValueError:

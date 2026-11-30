@@ -60,8 +60,10 @@ def _error_text(reply):
 
 
 def _succeeded(reply):
+    if isinstance(reply, dict) and reply.get('status') not in (None, 'Success'):
+        raise SourceError('Brick Owl refused the change')      # an explicit status other than Success
     if not isinstance(reply, dict) or reply.get('status') != 'Success':
-        raise SourceError('Brick Owl did not confirm the change')
+        raise SourceError('Brick Owl did not confirm the change')      # no status at all: whether it happened is not known
     return reply
 
 

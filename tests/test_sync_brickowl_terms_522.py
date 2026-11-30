@@ -784,7 +784,19 @@ def test_a_create_refused_before_its_request_leaves_no_mark_on_disk(db, remote, 
 def test_an_owned_create_stores_no_mark(db, remote):
     remote.lots = {'owned': [], 'wanted': []}
     sync.link(db, 'brickowl', dict(LINK))
+    have(db, '1000-2', 1)      # owned here only: the send creates a collection lot
     lots_reply(remote)
     send = sync.plan_send(db, 'brickowl')
+    assert any(r['kind'] == 'owned' and r['tickable'] for r in send['rows'])
     sync.apply_send(db, send['id'])
+    assert 'collection/create_lot' in remote.paths()      # an owned create really went out
     assert not sync.load_plan(db, send['id'], 'send')['state'].get('terms_created')
+
+
+@pytest.mark.parametrize('reply', [{}, [], 'OK'])
+def test_a_create_reply_without_a_status_keeps_the_mark(db, remote, reply):
+    # whether a lot was made is not known, so the terms stay owed
+    send, row = _owed_send(db, remote)
+    remote.fail['wishlist/create_lot'] = [reply]
+    sync.apply_send(db, send['id'])
+    assert sync.load_plan(db, send['id'], 'send')['state']['terms_created'].get(row['key']) is True

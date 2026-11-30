@@ -257,6 +257,7 @@ def _lost_send(db, client):
 
 def start(db, *, http=None, source=SOURCE):
     """Read what the saved choices cover and save the run. Writes nothing to the collection. Raises what a read of the site raises."""
+    read_from = now().isoformat()   # before the reads; `created_at` is stamped after them and again when the run job starts
     d = directions(db, source)
     link = link_value(db, source)
     sets_in = d['owned'] in ('into', 'both') or d['wishlist'] in ('into', 'both')
@@ -270,7 +271,7 @@ def start(db, *, http=None, source=SOURCE):
     send = sync.plan_send(db, source, http=http, kinds=send_kinds, fetched=fetched) if want_send else None
     parts = part_lists.plan(db, http=http) if d['parts'] == 'into' and link.get('part_lists') else None
     lost_send = _lost_send(db, adapters.adapter(db, SOURCE, http)) if d['lost'] in ('to', 'both') else None
-    run = dict(id=uuid4().hex, created_at=now().isoformat(), direction='run', source=source, directions=d,
+    run = dict(id=uuid4().hex, created_at=now().isoformat(), read_from=read_from, direction='run', source=source, directions=d,
                pull=pull and pull['id'], send=send and send['id'], parts=parts and parts['id'], lost_out=lost_send, picked=None, stages={})
     run['candidates'] = candidates(db, d, pull, send, lost_send, source)
     return sync._save_plan(db, run)

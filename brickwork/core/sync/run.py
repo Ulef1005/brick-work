@@ -515,10 +515,11 @@ def rows(db, run, plans):
     merged = {}
 
     def row_of(r):
+        kept_gone = bool(r.get('kept_gone'))
         return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
                                                 **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name', 'terms_note') if r.get(k)},
                                                 here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, blocked=None, calls=0, lookup=0, deletes_lot=False,
-                                                kept=bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here']), kept_gone=bool(r.get('kept_gone')), gone_there=bool(r.get('gone_there'))))
+                                                kept=not kept_gone and (bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here'])), kept_gone=kept_gone, gone_there=bool(r.get('gone_there'))))
     for r in (plans['pull'] or {}).get('rows', ()):
         if (picked is not None and r['item_id'] not in picked) or not _listed(r, in_lists):
             continue
@@ -1301,7 +1302,7 @@ def figures_check(db, run):
         if inventory:
             listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=?', (inventory[0],))}
         else:
-            fetched = db.execute('SELECT id, source FROM main.fetched_inventory WHERE item_id=? AND is_latest=1 ORDER BY fetched_at DESC, id DESC', (item_id,)).fetchone()
+            fetched = db.execute("SELECT id, source FROM main.fetched_inventory WHERE item_id=? AND is_latest=1 AND source='rebrickable_api' ORDER BY fetched_at DESC, id DESC", (item_id,)).fetchone()
             if fetched:
                 listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM main.fetched_inventory_figure WHERE fetched_inventory_id=?', (fetched[0],))}
         if not listed:

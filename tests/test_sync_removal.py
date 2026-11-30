@@ -297,3 +297,29 @@ def test_fresh_copy_and_whitespace_note_stay_free(store):
     store.execute("UPDATE main.copy SET note='   ' WHERE id=?", (copy_id,))
     store.commit()
     assert not removal.in_use(store, copy_id)
+
+
+def test_undone_allocation_does_not_mark_copy_in_use(store):
+    copy_id = _fresh_copy(store)
+    _no_foreign_keys(store)
+    item_id = store.execute('SELECT item_id FROM main.copy WHERE id=?', (copy_id,)).fetchone()[0]
+    store.execute(
+        "INSERT INTO allocation(confirm_id, order_id, line_id, qty, state, target_kind, kind, copy_id, item_id, color_id, created_at) "
+        "VALUES('confirm-undone', 1, 1, 1, 'undone', 'copy', 'missing_part', ?, ?, 1, '2026-01-01T00:00:00.000Z')",
+        (copy_id, item_id))
+    store.commit()
+
+    assert not removal.in_use(store, copy_id)
+    count = store.execute('SELECT count(*) FROM main.copy WHERE archived_at IS NULL').fetchone()[0]
+    plan = removal.plan_row(store, item_id, count)
+    assert plan['removable'] and copy_id in plan['remove_ids']
+
+
+def test_archived_status_flag_is_ignored(store):
+    copy_id = _fresh_copy(store)
+    flag_id = Coll(store).flag('Old', 'status')
+    store.execute("UPDATE main.flag SET archived_at='2026-01-01T00:00:00.000Z' WHERE id=?", (flag_id,))
+    store.execute('INSERT INTO copy_flag(copy_id, flag_id) VALUES(?, ?)', (copy_id, flag_id))
+    store.commit()
+
+    assert not removal.in_use(store, copy_id)

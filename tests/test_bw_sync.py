@@ -550,3 +550,89 @@ def test_a_wish_is_not_offered_for_sending_without_a_linked_wishlist(store):
     assert [r['state'] for r in conflict] == ['conflict'] and not conflict[0]['tickable']
     with pytest.raises(errors.ValidationFailed, match='Only rows with something to do'):
         sync.apply_send(store, plan['id'], [wishes[0]['key']], http=remote)
+
+
+def test_gone_there_of_an_unpicked_set_survives_the_run(store):
+    """#819: a set a run could touch but did not pick keeps its old counts, so the next run still offers Remove here."""
+    from brickwork.core.sync import run as sync_run
+    remote = rebrickable_ready(store)
+    remote.lists = {1: {'1000-1': 1}, 2: {'2070-1': 2}, 9: {}}       # set A: one there; set B (`2070-1`): two there
+    Coll(store).add_copy('1000-1')                                   # A: one here; B's two come from the store fixture
+    sync.apply_pull(store, sync.plan_pull(store, 'rebrickable', http=remote)['id'], [])      # baseline: A 1/1, B 2/2
+    del remote.lists[1]['1000-1']                                    # A is gone there
+    remote.lists[2]['2070-1'] = 3                                    # B has one more there: the run takes B, not A
+    run = sync_run.start(store, http=remote)
+    sync_run.save_pick(store, run['id'], [key(store, '2070-1')])
+    sync_run.apply(store, run['id'], {'choice:owned:' + str(key(store, '2070-1')): 'pull'}, http=remote)
+    baseline = json.loads(store.execute("SELECT baseline_json FROM sync_state WHERE source='rebrickable'").fetchone()[0])
+    assert baseline['remote']['owned'][str(key(store, '1000-1'))] == 1
+    nxt = sync_run.start(store, http=remote)
+    preview, plans = sync_run.load(store, nxt['id'])
+    row = next(r for r in sync_run.rows(store, preview, plans) if r['number'] == '1000-1')
+    assert row['state'] == 'gone_there'
+    assert [(o['id'], o['label']) for o in row['options']] == [('removehere', 'Remove here')]
+
+
+def test_gone_there_survives_when_the_owned_kind_is_off(store):
+    """#819: with owned off and the wishlist applied, the owned bucket is carried from the baseline, not from this read."""
+    from brickwork.core.sync import lost_parts, lost_parts_send, run as sync_run
+    remote = rebrickable_ready(store)
+    remote.lists = {1: {'1000-1': 1}, 2: {'2070-1': 2}, 9: {'1000-3': 1}}
+    Coll(store).add_copy('1000-1')
+    sync.apply_pull(store, sync.plan_pull(store, 'rebrickable', http=remote)['id'], [])      # baseline: A 1/1, B 2/2
+    del remote.lists[1]['1000-1']                                    # A is gone there
+    form = dict(owned_dir='off', wishlist_dir='into', parts_dir='off', lost_dir='off',
+                lost_rule=lost_parts.rule(store), send_rule=lost_parts_send.send_rule(store),
+                wish_list='default', owned=[1, 2], wishlist=9, send_to=1, part_lists=[], keep_list_names=False)
+    sync_run.save_choices(store, form)
+    run = sync_run.start(store, http=remote)
+    sync_run.save_pick(store, run['id'], [key(store, '1000-3')])
+    sync_run.apply(store, run['id'], {'choice:wanted:' + str(key(store, '1000-3')): 'pull'}, http=remote)
+    baseline = json.loads(store.execute("SELECT baseline_json FROM sync_state WHERE source='rebrickable'").fetchone()[0])
+    assert baseline['remote']['owned'][str(key(store, '1000-1'))] == 1
+    sync_run.save_choices(store, dict(form, owned_dir='both'))
+    nxt = sync_run.start(store, http=remote)
+    preview, plans = sync_run.load(store, nxt['id'])
+    row = next(r for r in sync_run.rows(store, preview, plans) if r['number'] == '1000-1')
+    assert row['state'] == 'gone_there'
+    assert [(o['id'], o['label']) for o in row['options']] == [('removehere', 'Remove here')]
+
+
+def test_an_owned_kind_off_on_the_first_run_is_baselined_from_the_read(store):
+    """#819 review: with no earlier baseline, a kind the run did not cover is written from this read, so a later drop there is still seen."""
+    from brickwork.core.sync import lost_parts, lost_parts_send, run as sync_run
+    remote = rebrickable_ready(store)
+    remote.lists = {1: {'1000-1': 1}, 2: {'2070-1': 2}, 9: {'1000-3': 1}}
+    Coll(store).add_copy('1000-1')
+    form = dict(owned_dir='off', wishlist_dir='into', parts_dir='off', lost_dir='off',
+                lost_rule=lost_parts.rule(store), send_rule=lost_parts_send.send_rule(store),
+                wish_list='default', owned=[1, 2], wishlist=9, send_to=1, part_lists=[], keep_list_names=False)
+    sync_run.save_choices(store, form)
+    run = sync_run.start(store, http=remote)
+    sync_run.save_pick(store, run['id'], [key(store, '1000-3')])
+    sync_run.apply(store, run['id'], {'choice:wanted:' + str(key(store, '1000-3')): 'pull'}, http=remote)
+    baseline = json.loads(store.execute("SELECT baseline_json FROM sync_state WHERE source='rebrickable'").fetchone()[0])
+    assert baseline['remote']['owned'][str(key(store, '1000-1'))] == 1
+    del remote.lists[1]['1000-1']                                    # A is gone there
+    sync_run.save_choices(store, dict(form, owned_dir='both'))
+    nxt = sync_run.start(store, http=remote)
+    preview, plans = sync_run.load(store, nxt['id'])
+    row = next(r for r in sync_run.rows(store, preview, plans) if r['number'] == '1000-1')
+    assert row['state'] == 'gone_there'
+
+
+def test_an_unpicked_set_keeps_its_old_pair_as_one(store):
+    """#819 round 2: a skipped set whose old pair had nothing here keeps that pair whole, not the old count there with this read's here."""
+    from brickwork.core.sync import run as sync_run
+    remote = rebrickable_ready(store)
+    remote.lists = {1: {'1000-1': 1}, 2: {'2070-1': 2}, 9: {}}       # A: one there, none here
+    sync.apply_pull(store, sync.plan_pull(store, 'rebrickable', http=remote)['id'], [])      # baseline: A 1 there, absent here
+    Coll(store).add_copy('1000-1')                                   # A: one here now
+    remote.lists[1]['1000-1'] = 3                                    # and three there
+    remote.lists[2]['2070-1'] = 3                                    # B has one more there: the run takes B, not A
+    run = sync_run.start(store, http=remote)
+    sync_run.save_pick(store, run['id'], [key(store, '2070-1')])
+    sync_run.apply(store, run['id'], {'choice:owned:' + str(key(store, '2070-1')): 'pull'}, http=remote)
+    baseline = json.loads(store.execute("SELECT baseline_json FROM sync_state WHERE source='rebrickable'").fetchone()[0])
+    a = str(key(store, '1000-1'))
+    assert baseline['remote']['owned'][a] == 1 and a not in baseline['here']['owned']

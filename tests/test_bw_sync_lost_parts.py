@@ -227,6 +227,30 @@ def test_a_removal_and_a_lost_parts_pick_of_the_same_copy_refuse_the_pull(store)
     assert result['counts']['removed'] == 1
 
 
+def test_an_unticked_lost_parts_list_still_guards_the_pick_of_a_removed_copy(store):
+    """An API-shaped pull sends `lost=[]` when no Lost Parts set is ticked: a pick still names that copy, so the guard still fires."""
+    copies, row = two_copies_line(store)
+    store.execute("UPDATE copy SET archived_at='2026-01-01' WHERE id=?", (copies[1],))     # one copy here, two at the site
+    store.commit()
+    remote = Remote([row])
+    rebrickable_ready(store, remote)
+    remote.lists = {1: {'2070-1': 2}, 2: {}, 9: {}}
+    sync.apply_pull(store, sync.plan_pull(store, 'rebrickable', http=remote, lost_parts_switch=False)['id'], [])   # baseline
+    store.execute('UPDATE copy SET archived_at=NULL WHERE id=?', (copies[1],))            # both sides changed: Take 1 is offered
+    store.commit()
+    remote.lists[1]['2070-1'] = 1
+    plan = sync.plan_pull(store, 'rebrickable', http=remote, lost_parts_switch=True)
+    removing = next(r for r in plan['rows'] if r['number'] == '2070-1' and r.get('removable'))
+    entry = next(e for e in plan['lost']['sets'] if e['set_no'] == '2070-1')
+    assert entry['state'] == 'pick'
+    picked = removing['remove_ids'][0]
+    before = store.execute('SELECT count(*) FROM event').fetchone()[0]
+    with pytest.raises(errors.ValidationFailed, match="^Set 2070-1: the same copy can't be removed and get Lost Parts; untick one$"):
+        sync.apply_pull(store, plan['id'], ticked=[removing['key']], lost=[], picks={'2070-1': picked})
+    assert store.execute('SELECT archived_at FROM copy WHERE id=?', (picked,)).fetchone()[0] is None
+    assert store.execute('SELECT count(*) FROM event').fetchone()[0] == before
+
+
 def test_a_linked_item_removal_and_a_lost_parts_pick_of_the_same_copy_refuse_the_pull(store):
     """Review fix 1 (#798): the site number differs from the local item's number, but the guard joins on the item and still fires."""
     coll = Coll(store)

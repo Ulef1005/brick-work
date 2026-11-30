@@ -7,6 +7,7 @@ memory here, in the same shape the sync tests use (a fetch triple, a `kept` buck
 import contextlib
 from unittest.mock import patch
 
+
 from brickwork.core import sync
 from brickwork.core.sync import run
 
@@ -136,6 +137,25 @@ def test_gone_there_survives_another_change():
         both = _shown(pull, send, 'both')[KEY]
         assert both['state'] == 'gone_there' and both['default'] is None
         assert [(o['id'], o['label']) for o in both['options']] == [('removehere', 'Remove here')]
+
+
+def test_gone_there_row_has_no_keep_label_after_an_applied_pull():
+    """#819: an applied pull can rewrite the baseline to the row's own counts; a gone-there row is still not a Keep and gets no 'not taken' label."""
+    before = dict(remote={'owned': {str(ITEM): 1}}, here={'owned': {str(ITEM): 1}})
+    with sync_pair(baseline=before) as state:
+        with patch.object(sync, '_compare', _compare_to([_row(0, 1)])):
+            pull = _pull([_row(0, 1)])
+        rewritten = sync._baseline(None, pull, WISH_LIST)             # applied, S left unticked: the baseline counts now match the row
+        assert rewritten['remote']['owned'][str(ITEM)] == 0
+        assert rewritten['kept']['owned'][str(ITEM)] == [0, 1, 'gone']
+        state['baseline'] = rewritten
+        rows, _, _ = sync._compare(None, 'rebrickable', {}, _remote({NUMBER: 0}))
+        assert rows[0]['baseline_remote'] == 0 and rows[0]['baseline_here'] == 1
+        assert rows[0]['kept_gone'] is True and rows[0]['kept'] is False
+        with patch.object(sync, '_compare', _compare_to(rows)):
+            pull = _pull(rows)
+        shown = _shown(pull, None, 'both')[KEY]
+        assert shown['state'] == 'gone_there' and shown['kept_gone'] is True and shown['kept'] is False
 
 
 def test_send_only_has_no_default_send():

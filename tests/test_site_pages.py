@@ -264,6 +264,22 @@ def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
     assert '<!-- picture pending: sync-preview (#815) -->' in workbench
 
 
+def test_sync_picture_slots_pending_without_capture(site):
+    """#815: the landing band and the sync page's Lost Parts slot wait for the same capture: a pending comment, never an image named for it."""
+    comment = '<!-- picture pending: sync-preview (#815) -->'
+    landing = (site / 'index.html').read_text()
+    sync = (site / 'workflows/sync/index.html').read_text()
+    assert comment in landing
+    assert comment in sync
+    band = landing.split('<div class="sec alt" id="sync">', 1)[1].split('id="workbench"', 1)[0]
+    assert comment in band                                    # the band's slot, between its cells and its call to action
+    before, how = sync.split('<h2>How it works</h2>', 1)
+    assert comment in before and comment in how               # the hero's slot stays; Lost Parts gets its own
+    for tag, attrs in Elements(band).elements:
+        if tag == 'img':
+            assert 'sync-preview' not in attrs.get('src', '')  # no capture exists yet
+
+
 def test_use_cases_have_nine_cards_in_three_groups(site):
     text = (site / 'use-cases/index.html').read_text()
     assert text.count('<article') == 9

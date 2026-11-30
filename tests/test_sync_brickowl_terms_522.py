@@ -793,7 +793,7 @@ def test_an_owned_create_stores_no_mark(db, remote):
     assert not sync.load_plan(db, send['id'], 'send')['state'].get('terms_created')
 
 
-@pytest.mark.parametrize('reply', [{}, [], 'OK'])
+@pytest.mark.parametrize('reply', [{}, [], '"OK"'])      # '"OK"' is a JSON string body
 def test_a_create_reply_without_a_status_keeps_the_mark(db, remote, reply):
     # whether a lot was made is not known, so the terms stay owed
     send, row = _owed_send(db, remote)

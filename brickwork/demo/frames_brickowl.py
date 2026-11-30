@@ -186,7 +186,7 @@ def _store_run(db, sync_run, run_id, account):
 
 
 def _apply_result(db, sync_run):
-    """Apply the preview's chosen rows through the real run code, leaving the delete-a-lot row and the unmatched lot unticked."""
+    """Apply the preview's chosen rows through the real run code, leaving the delete-a-lot row and the unmatched lot unticked, and record the form in the run so its page shows the same facts."""
     from ..core import sync
     run, plans = sync_run.load(db, RUN_RESULT)
     ids = [c['item_id'] for c in run.get('candidates', ()) if c.get('item_id')]
@@ -196,11 +196,15 @@ def _apply_result(db, sync_run):
     for row in sync_run.rows(db, run, plans):
         options = {option['id'] for option in row['options']}
         choice = row.get('default')
-        if choice is None and row['state'] in ('add', 'send_add', 'change', 'differs') and 'send' in options:
-            choice = 'send'       # a change or a send offered with no default (a lot-deleting update is left unticked)
+        if choice is None and not row.get('deletes_lot') and row['state'] in ('add', 'send_add', 'change', 'differs') and 'send' in options:
+            choice = 'send'       # a change or a send offered with no default; a row that deletes a lot there is left unticked
         if choice:
             form['choice:' + row['key']] = choice
-    return sync_run.apply(db, RUN_RESULT, form)
+    result = sync_run.apply(db, RUN_RESULT, form)
+    run = sync_run.load(db, RUN_RESULT)[0]
+    run['job_form'] = {'chosen': {key[len('choice:'):]: value for key, value in form.items()}}
+    sync._store_plan(db, run)
+    return result
 
 
 def _restamp(db, sync_run):
@@ -209,6 +213,22 @@ def _restamp(db, sync_run):
     run = sync_run.load(db, RUN_RESULT)[0]
     run['created_at'] = _fresh_stamp()
     sync._store_plan(db, run)
+
+
+def _seed_calls(db):
+    """Frame 73 reads "4: 2 read, 2 sent" because those are the replies recorded since the run began."""
+    from ..core.transaction import transaction
+    stamp = _fresh_stamp()
+    rows = (
+        ('GET', 'collection/lots', 'r1'),
+        ('GET', 'wishlist/lots', 'r2'),
+        ('POST', 'collection/update?lot_id=1', 's1'),
+        ('POST', 'wishlist/create_lot?boid=2', 's2'),
+    )
+    with transaction(db):
+        for kind, key, digest in rows:
+            db.execute('''INSERT INTO source_record(source, fetched_at, status, payload, digest, bytes, job_id, kind, key)
+                          VALUES('brickowl', ?, 'success', '{}', ?, 2, NULL, ?, ?)''', (stamp, digest, kind, key))
 
 
 def _seed_budget(db):
@@ -257,6 +277,7 @@ def stage(store):
                 _store_run(db, sync_run, run_id, account)
             _apply_result(db, sync_run)
             _restamp(db, sync_run)
+            _seed_calls(db)
             _seed_budget(db)
             db.commit()   # _restamp leaves a transaction open; without this the restamp and the seeded counter are lost when the store closes
     finally:

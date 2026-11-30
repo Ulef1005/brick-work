@@ -500,8 +500,8 @@ def test_the_brick_owl_preview_uses_the_frame_wording(client, remote, pair):
                 if 'add' in (row.get('data-state') or row.get('data-sy-state') or '')
                 or 'sy-add' in (row.get('class') or [])
                 or row.select_one('[data-state=add], .sy-add') is not None), None)
-    if add is not None:
-        assert 'Add here' in words
+    assert add is not None
+    assert 'Add here' in words
 
 
 def test_the_result_names_what_was_sent_and_the_calls(client, remote, pair):
@@ -510,12 +510,31 @@ def test_the_result_names_what_was_sent_and_the_calls(client, remote, pair):
     run_id = preview_apply(client, remote, pair, start(client, csrf), csrf)
     page = soup(client.get(f'{BASE}/run/{run_id}/result'))
     there = text(page.select_one('[data-rb-there]'))
-    assert any(phrase in there.lower() for phrase in ('set to quantity', 'added to the wishlist', 'maximum price')), there
+    assert any(phrase in there.lower() for phrase in ('set to quantity', 'added to the wishlist')), there
+    assert 'maximum price' not in text(page).lower()
     words = text(page)
     assert re.search(r'Calls this run[^.]*sent', words), words
 
 
-def test_a_create_of_three_is_two_calls_and_four_requests_with_the_two_reads(client, remote, pair):
+def test_a_row_unticked_for_the_pull_is_not_reported_as_added(client, remote, pair):
+    remote.minimum_spacing = 0
+    csrf = token(client)
+    run_id = start(client, csrf)
+    data = form_of(soup(client.get(f'{BASE}/run/{run_id}/preview')), '/run')
+    pulls = [name for name, value in data.items() if value == 'pull']
+    assert pulls, data
+    for name in pulls:
+        del data[name]
+    data['csrf_token'] = csrf
+    response = client.post(f'{BASE}/run/{run_id}/run', data=data)
+    with db_of(pair) as db:
+        run_job.drain(db)
+    client.get(response.location)
+    here = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-here]'))
+    assert 'added to Sets' not in here and 'added to Wanted' not in here, here
+
+
+def test_a_create_of_three_is_two_calls_and_the_preview_counts_them(client, remote, pair):
     with db_of(pair) as db:
         coll = Coll(db)
         coll.add_copy('2070-1')
@@ -527,7 +546,9 @@ def test_a_create_of_three_is_two_calls_and_four_requests_with_the_two_reads(cli
         run, plans = sync_run.load(db, run_id)
         row = next(r for r in sync_run.rows(db, run, plans) if r['number'] == '2070-1')
         assert row['calls'] == 2
-    assert soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('[data-sy-requests]').get_text(strip=True) == '4'
+    preview = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    assert preview.select_one('[data-sy-requests]').get_text(strip=True) == str(row['calls'] + row['lookup'])
+    assert preview.select_one('[data-sy-sends]').get_text(strip=True) == '2'
 
 
 def test_a_blocked_conflict_shows_its_reason_in_the_preview(client, remote, pair):

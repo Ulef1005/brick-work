@@ -412,7 +412,6 @@ def step_preview(source, run_id):
         matching = sync_run.marked_rows(db, run, plans)      # #531: Run has something to record even with nothing ticked
         send_state = ((plans['send'] or {}).get('state') or {})
         bo_lots = send_state.get('lots') or {}
-        wish_max = {r[0]: (r[1], r[2]) for r in db.execute("SELECT item_id, max_price, max_price_currency FROM main.wish WHERE archived_at IS NULL AND max_price IS NOT NULL")}
     lost_in = sync_run.lost_in(run, plans)
     lost_out = sync_run.lost_out(run)
     lines = ((plans['pull'] or {}).get('lists') or {}).get('preview', ())
@@ -431,12 +430,11 @@ def step_preview(source, run_id):
     reads = sends = None
     if source == 'brickowl':      # a row whose default is ticked costs its sends (`calls`) and the lookups it needs first (`lookup`)
         ticked = [r for r in rows if r.get('default')]
-        reads, sends = 2 + sum(r.get('lookup') or 0 for r in ticked), sum(r.get('calls') or 0 for r in ticked)      # the run always reads the collection lots and the wishlist lots first
+        reads, sends = sum(r.get('lookup') or 0 for r in ticked), sum(r.get('calls') or 0 for r in ticked)      # the run sends from the plan's saved lots: only the id lookups of ticked rows are still to be read
         send_requests = reads + sends
-        choosable += sum(1 for r in rows if r['state'] == 'unmatched')      # an unplaceable lot is listed unticked and counts in "N of M chosen"
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
-                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, wish_max=wish_max, lines=changed_lines,
+                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lines=changed_lines,
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=len(run['candidates']),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else run['candidates']),
@@ -598,11 +596,11 @@ def step_result(source, run_id):
             return redirect(_to(source, 'preview', run_id=run_id))
         budget = sync_run.budget(db, source)
         rows = {r['key']: r for r in sync_run.rows(db, run, plans)}
-        calls_made = db.execute('SELECT COUNT(*) FROM source_record WHERE source=? AND fetched_at>=?', (source, run['created_at'])).fetchone()[0]
+        # the replies recorded since the run began: a send is a POST endpoint (create, update, delete), everything else the run asked for is a read
+        calls_made, sends_made = db.execute("SELECT COUNT(*), COALESCE(SUM(key LIKE '%/create_lot%' OR key LIKE '%/update%' OR key LIKE '%/delete_lot%'), 0) FROM source_record WHERE source=? AND fetched_at>=?", (source, run['created_at'])).fetchone()
         skipped = [r for r in rows.values() if r['state'] == 'unmatched']
         send_state = (plans['send'] or {}).get('state') or {}
         bo_lots = send_state.get('lots') or {}
-        wish_max = {r[0]: (r[1], r[2]) for r in db.execute("SELECT item_id, max_price, max_price_currency FROM main.wish WHERE archived_at IS NULL AND max_price IS NOT NULL")}
         undone = False
         events = run['applied']['events']
         if events:      # a run has up to two pulls; with one still there it is not undone (Undo skips the one that is)
@@ -615,9 +613,9 @@ def step_result(source, run_id):
     failed_rows = [dict(rows.get(r['key'], {}), result=r) for r in send.get('results', ()) if r['result'] not in ('sent', 'unchanged')]
     sent_keys = {r['key'] for r in (stages.get('send') or {}).get('results', ()) if r['result'] == 'sent'}
     sent_rows = [r for r in rows.values() if r['key'] in sent_keys]
-    pulled_rows = [r for r in rows.values() if r.get('default') == 'pull']
-    sent_calls = sum(r.get('calls') or 0 for r in sent_rows)
-    read_calls = 2 + sum(r.get('lookup') or 0 for r in sent_rows)      # the collection and wishlist reads of the run, plus the id lookups of the rows it sent
+    chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
+    pull_stage = stages.get('pull') or {}
+    pulled_rows = [r for r in rows.values() if chosen.get(r['key']) in ('pull', 'take')] if pull_stage.get('status') == 'done' else []
     counts = send.get('counts') or {}
     lost = stages.get('lost_out') or {}
     lost_counts = lost.get('counts') or {}
@@ -630,7 +628,7 @@ def step_result(source, run_id):
             + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
-                 calls_made=calls_made, skipped=skipped, bo_lots=bo_lots, wish_max=wish_max, sent_rows=sent_rows, pulled_rows=pulled_rows, sent_calls=sent_calls, read_calls=read_calls,
+                 calls_made=calls_made, skipped=skipped, bo_lots=bo_lots, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], **_steps(6))
 
 

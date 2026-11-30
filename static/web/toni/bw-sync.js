@@ -40,10 +40,10 @@
           calls += Number(box.dataset.syCalls) || 0;
           lookups += Number(box.dataset.syLookup) || 0;
         });
-        if (requests) requests.textContent = String(calls + lookups + (reads ? Number(reads.dataset.syBase) || 0 : 0));
-        if (reads) reads.textContent = String(lookups + (Number(reads.dataset.syBase) || 0));
+        if (requests) requests.textContent = String(calls + lookups);
+        if (reads) reads.textContent = String(lookups);
         if (sendCount) sendCount.textContent = String(calls);
-      } else if (requests) {
+      } else if (requests && !reads) {      // a Brick Owl pull-only preview has no call boxes: the server's number stays
         // Brickset takes one call per set: rows that carry the same data-sy-set (an owned and a wanted row of one set) are one request
         const sends = [...form.querySelectorAll('[data-sy-send]:checked')].map((box, i) => (box.dataset && box.dataset.sySet) || 'row' + i);
         requests.textContent = String(form.dataset.syDirection === 'run' ? new Set(sends).size : ticked);

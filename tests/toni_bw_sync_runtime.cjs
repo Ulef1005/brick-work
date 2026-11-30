@@ -33,4 +33,12 @@ vm.runInNewContext(fs.readFileSync('static/web/toni/bw-sync.js','utf8'),{documen
 assert.equal(boRequests.textContent,'5');assert.equal(boReads.textContent,'4');assert.equal(boSendsTotal.textContent,'1');
 boSends[1].checked=false;boForm.events.change();
 assert.equal(boRequests.textContent,'1');assert.equal(boReads.textContent,'0');assert.equal(boSendsTotal.textContent,'1');
+const poRequests=new Node(),poReads=new Node(),poSends=new Node(),poForm=new Node();
+poRequests.textContent='3';poReads.textContent='1';poSends.textContent='2';
+poForm.dataset.syDirection='run';
+poForm.querySelectorAll=()=>[];
+poForm.querySelector=s=>({'[data-sy-requests]':poRequests,'[data-sy-reads]':poReads,'[data-sy-sends]':poSends})[s]||null;
+vm.runInNewContext(fs.readFileSync('static/web/toni/bw-sync.js','utf8'),{document:{querySelectorAll:s=>s==='[data-sy-plan]'?[poForm]:[]},setTimeout});
+assert.equal(poRequests.textContent,'3');assert.equal(poReads.textContent,'1');assert.equal(poSends.textContent,'2');
+console.log('Brick Owl pull-only preview: server numbers kept');
 console.log('Brick Owl calls: lookup and call weighting passed');

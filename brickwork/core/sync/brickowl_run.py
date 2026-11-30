@@ -261,19 +261,20 @@ class BrickOwlUser(BrickOwl):
 
     def lookup_ids(self, items):
         """Look up the boids of `items` (`{set number: item id}`), each number once, and keep every answer at once (#522). Returns `(found,
-        rest)`: `rest` is the numbers not asked because the budget ran out, the number it ran out on first."""
+        rest, resets_at)`: `rest` is the numbers not asked because the budget ran out, the number it ran out on first; `resets_at` is when
+        the budget allows another call, when it says (else None)."""
         found = {}
         numbers = sorted(items)
         for position, number in enumerate(numbers):
             try:
                 reply = self.id_lookup(number, 'Set', id_type='set_number')
-            except (WaitingForBudget, RemoteBudgetExceeded):
-                return found, numbers[position:]
+            except (WaitingForBudget, RemoteBudgetExceeded) as stop:
+                return found, numbers[position:], getattr(stop, 'retry_at', None)
             boid = _only_boid(reply)
             if boid is not None:
                 found[number] = boid
                 _store_id(self.db, items[number], number, boid)
-        return found, []
+        return found, [], None
 
     def _state_lots(self, link, state):
         lots = state.get('lots')

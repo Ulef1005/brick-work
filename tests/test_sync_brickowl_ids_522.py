@@ -144,10 +144,37 @@ def test_an_item_with_a_boid_link_still_serves_its_links_and_a_paused_plan_valid
     plan = write(v2, '/sync/brickowl/send/plan')
     assert plan.status_code == 201, plan.json
     validate(plan, 'post_sync_by_source_send_plan', '201')
-    assert plan.json['data']['state']['lookups'] == dict(total=3, done=1)
+    assert {k: plan.json['data']['state']['lookups'][k] for k in ('total', 'done')} == dict(total=3, done=1)
     assert [r['reason'] for r in plan.json['data']['rows'] if not r['tickable']] != []
     item = db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl'").fetchone()[0]
     reply = call(v2, f'/items/{item}/links')
     validate(reply, 'get_items_by_id_links')
     assert ('brickowl', 'matched') in [(l['provider'], l['status']) for l in reply.json['data']]
     assert call(v2, f'/items/{item}').status_code == 200
+
+
+def test_a_partial_plan_says_so_and_applying_it_sends_only_the_ticked_rows(v2, db, remote):
+    ready(db, remote)
+    assert write(v2, '/sync/brickowl/link', 'put', LINK).status_code == 200
+    full = write(v2, '/sync/brickowl/send/plan')
+    assert (full.json['data']['complete'], full.json['data']['unasked'], full.json['data']['resets_at']) == (True, 0, None)
+    db.execute('DELETE FROM main.item_link WHERE provider=?', ('brickowl',))
+    db.execute('DELETE FROM main.source_budget')
+    db.commit()
+    remote.fail['catalog/id_lookup'] = [None, {'error': {'status': 'Rate limit exceeded'}}]
+    plan = write(v2, '/sync/brickowl/send/plan')
+    validate(plan, 'post_sync_by_source_send_plan', '201')
+    data = plan.json['data']
+    assert data['complete'] is False and data['unasked'] == 2 and data['resets_at']
+    ticked = [r for r in data['rows'] if r['tickable']]
+    assert len(ticked) == 1 and len([r for r in data['rows'] if not r['tickable']]) == 2
+    db.execute('DELETE FROM main.source_budget')          # the pause the rate limit set is over
+    db.commit()
+    remote.calls.clear()
+    applied = write(v2, '/sync/brickowl/send/apply', body={'plan_id': data['id'], 'ticked': [r['key'] for r in ticked]})
+    assert applied.status_code == 200, applied.json
+    created = [form for path, form in remote.calls if path == 'collection/create_lot']
+    assert len(created) == 1 and created[0]['boid'] == remote.boids[ticked[0]['remote_no']]
+    assert len(remote.lots['owned']) == 1
+    refused = write(v2, '/sync/brickowl/send/apply', body={'plan_id': data['id'], 'ticked': [r['key'] for r in data['rows'] if not r['tickable']]})
+    assert refused.status_code == 422

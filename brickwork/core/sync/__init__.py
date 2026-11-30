@@ -1141,11 +1141,11 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
             known.update(brickowl_run.cached_ids(db, wanted))
             todo = {n: i for n, i in wanted.items() if n not in known}
             if todo:
-                found, rest = client.lookup_ids(todo)
+                found, rest, resets_at = client.lookup_ids(todo)
                 known.update(found)
                 waiting = set(rest)
             if waiting:
-                extra['lookups'] = dict(total=len(wanted), done=len(wanted) - len(waiting))
+                extra['lookups'] = dict(total=len(wanted), done=len(wanted) - len(waiting), resets_at=resets_at)
         elif missing:
             known.update(client.set_ids(missing))
         for row in out:

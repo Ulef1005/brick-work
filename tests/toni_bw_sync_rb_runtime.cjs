@@ -10,10 +10,11 @@ const cards=[Object.assign(new Node(),{querySelectorAll:()=>[conflict]}),Object.
 const tabs=['all','into','to','conflict','lost','parts'].map(v=>new Node({syTab:v}));
 const ticks=[new Node()];ticks[0].checked=true;
 const listpick=new Node();listpick.value='keep';
+const listtick=new Node();                                  // #798: a list row's tick box
 const search=new Node(),submit=new Node({syVerb:'Run'}),total=new Node({syOf:'4'});
 const form=new Node();form.dataset.syDirection='run';
 const sends=[],requestsNode=new Node();
-form.querySelectorAll=s=>({'[data-sy-row]':rows,'[data-sy-tab]':tabs,'[data-sy-tick]:checked':ticks.filter(t=>t.checked),'[data-sy-card]':cards,'[data-sy-listpick]':[listpick],'[data-sy-send]:checked':sends.filter(t=>t.checked)})[s]||[];
+form.querySelectorAll=s=>({'[data-sy-row]':rows,'[data-sy-tab]':tabs,'[data-sy-tick]:checked':ticks.filter(t=>t.checked),'[data-sy-card]':cards,'[data-sy-listpick]':[listpick],'[data-sy-listtick]:checked':listtick.checked?[listtick]:[],'[data-sy-send]:checked':sends.filter(t=>t.checked)})[s]||[];
 form.querySelector=s=>({'[data-sy-search]':search,'[data-sy-submit]':submit,'[data-sy-total]':total,'[data-sy-requests]':requestsNode})[s]||null;
 vm.runInNewContext(fs.readFileSync('static/web/toni/bw-sync.js','utf8'),{document:{querySelectorAll:s=>s==='[data-sy-plan]'?[form]:[]},setTimeout});
 const hidden=()=>rows.map(r=>r.hidden);
@@ -36,3 +37,5 @@ sends.push(send('7'),send('7'),send('8'),send());form.events.change();   // Bric
 assert.equal(requestsNode.textContent,'3');
 sends[3].checked=false;form.events.change();assert.equal(requestsNode.textContent,'2');
 console.log('Rebrickable preview: tabs, cards and list choices passed');
+listtick.checked=true;listpick.value='skip';form.events.change();assert.equal(submit.disabled,false);   // a ticked list row is a chosen change
+listtick.checked=false;form.events.change();assert.equal(submit.disabled,true);

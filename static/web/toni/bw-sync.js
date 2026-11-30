@@ -25,14 +25,15 @@
         card.hidden = inside.length > 0 && inside.every((row) => row.hidden);
       });
     };
-    form.querySelectorAll('[data-sy-listtick]').forEach((box) => {
+    const listTicks = () => [...(form.querySelectorAll('[data-sy-listtick]:checked') || [])];   // #798: a ticked list row is a rename or a drop
+    [...(form.querySelectorAll('[data-sy-listtick]') || [])].forEach((box) => {
       const word = box.closest('.sr-listline').querySelector('.sr-listdo');
       const show = () => { word.textContent = box.checked ? word.dataset.on : 'Skip'; };
       box.addEventListener('change', show);
     });
     const count = () => {
       const changedLists = [...form.querySelectorAll('[data-sy-listpick]')].filter((pick) => pick.value !== 'keep' && pick.value !== 'skip').length;   // a rename or a drop is a change
-      const ticked = form.querySelectorAll('[data-sy-tick]:checked, [data-sy-listtick]:checked').length + [...form.querySelectorAll('[data-sy-pick]')].filter((pick) => pick.value).length + changedLists;
+      const ticked = form.querySelectorAll('[data-sy-tick]:checked').length + listTicks().length + [...form.querySelectorAll('[data-sy-pick]')].filter((pick) => pick.value).length + changedLists;
       if (submit) {
         const verb = submit.dataset.syVerb;
         submit.textContent = ticked ? verb + ' ' + ticked + ('syPlain' in submit.dataset ? '' : ticked === 1 ? ' change' : ' changes') : verb;

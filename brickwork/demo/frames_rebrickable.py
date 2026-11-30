@@ -327,6 +327,17 @@ def stage_state(db):
     ))
 
 
+def stage_fit(db):
+    """Frame 22 shows "Mark the parts on" with Copy 2 selected: of the two copies of 7213-1 only the second holds lines for the parts Lost Parts
+    names (3001 red, its spare, 3023 light bluish gray), so only it fits and is preselected."""
+    copy_id = db.execute("SELECT c.id FROM main.copy c JOIN main.item i ON i.id = c.item_id WHERE i.born_key = '7213-1' AND c.archived_at IS NULL "
+                         "ORDER BY c.created_at, c.id").fetchall()[1][0]
+    for part, colour, spare in (('3001', '4', 0), ('3001', '4', 1), ('3023', '71', 0)):
+        item = db.execute("SELECT id FROM main.item WHERE born_provider = 'rebrickable' AND born_key = ?", (part,)).fetchone()[0]
+        color = db.execute("SELECT id FROM main.color WHERE born_provider = 'rebrickable' AND born_key = ?", (colour,)).fetchone()[0]
+        db.execute("INSERT OR IGNORE INTO main.copy_part(copy_id, item_id, color_id, is_spare, quantity) VALUES(?, ?, ?, ?, 4)", (copy_id, item, color, spare))
+
+
 def stage(store):
     """Link frame 20's choices and stage frame 21's run, at the demo's own now, committing before the store closes."""
     from ..core import sync
@@ -343,6 +354,7 @@ def stage(store):
             # Frame 22's "Put in" reads "Lot · Bulk bin"; with no stock rows the loose rows stay "here 0".
             db.execute("INSERT INTO lot(id, name, created_at, updated_at) VALUES('5320-bulk-bin', 'Bulk bin', ?, ?)",
                        (sync.now().isoformat(), sync.now().isoformat()))
+            stage_fit(db)
             link(db)
             sync._store_plan(db, dict(stage_pick(db, sync_run.start(db)), id=RUN_ID))
             stage_preview(db)

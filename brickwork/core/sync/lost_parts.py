@@ -264,6 +264,7 @@ def plan_section(db, read, owned_numbers, translate, *, how, on, adds=None):
             summary['pick'] += 1
             # What choosing each copy would do, so the chooser says what it clears before the pull and the apply can tell a changed copy.
             entry['previews'] = {}
+            fits = []                                       # #798: the copies on which every lost part finds its line
             for c, shown_copy in zip(held, entry['copies']):
                 result = changes(db, c['id'], mine, effective, clear_set=clears(effective, bool(mine)))
                 entry['previews'][c['id']] = dict(short(result), fingerprint=fingerprint(result))
@@ -272,6 +273,9 @@ def plan_section(db, read, owned_numbers, translate, *, how, on, adds=None):
                                      'clears %d %s' % (len(result['cleared']), 'mark' if len(result['cleared']) == 1 else 'marks') if result['cleared'] else '',
                                      '%d not matched' % len(result['unmatched']) if result['unmatched'] else '') if w]
                 shown_copy['effect'] = ', '.join(words) or 'no change'
+                if mine and not result['unmatched']:
+                    fits.append(c['id'])
+            entry['fit'] = fits[0] if len(fits) == 1 else None      # one copy fits: it is preselected; else the chooser says "Choose a copy"
         else:
             entry['copy_id'] = held[0]['id']
             result = changes(db, held[0]['id'], mine, effective, clear_set=clears(effective, bool(mine)))

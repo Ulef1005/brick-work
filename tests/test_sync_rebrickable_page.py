@@ -501,6 +501,31 @@ def test_lost_parts_come_in_on_the_picked_sets_and_a_copy_is_chosen_where_there_
     assert 'Run' in [b.get_text(strip=True) for b in page.select('.sr-foot button')]
 
 
+def test_the_copy_chooser_preselects_a_copy_only_when_exactly_one_fits(client, remote, pair):
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        first, second = copy_of(db, '1000-1'), copy_of(db, '1000-1')
+    remote.lost = [raw('1000-1', '3001', 4, 1, number=1)]
+    remote.lists[1]['1000-1'] = 2
+
+    def chooser():
+        page = preview_of(client, start(client, csrf, lost_dir='into'))
+        select = page.select_one('[data-rb-lost-in] select[data-sy-pick]')
+        return [(o['value'], o.has_attr('selected')) for o in select.select('option')]
+
+    assert chooser() == [('', False), (first, False), (second, False)]       # both copies hold the line: the user chooses
+    with db_of(pair) as db:
+        db.execute("DELETE FROM copy_part WHERE copy_id=? AND item_id=(SELECT id FROM item WHERE born_key='3001' AND born_provider='rebrickable') "
+                   "AND copy_figure_id IS NULL", (second,))
+        db.commit()
+    assert chooser() == [('', False), (first, True), (second, False)]        # only the first copy has a line for the part: it is preselected
+    with db_of(pair) as db:
+        db.execute("DELETE FROM copy_part WHERE copy_id=? AND item_id=(SELECT id FROM item WHERE born_key='3001' AND born_provider='rebrickable') "
+                   "AND copy_figure_id IS NULL", (first,))
+        db.commit()
+    assert chooser() == [('', False), (first, False), (second, False)]       # neither fits: "Choose a copy" stays
+
+
 def test_lost_parts_go_out_with_the_rule_and_a_row_over_one_copys_line_is_not_sent(client, remote, pair):
     csrf = connected(client, pair)
     with db_of(pair) as db:

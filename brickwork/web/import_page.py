@@ -132,13 +132,19 @@ def bw_import_run(id):
             flash(public(exc, 'The import stopped early · Undo takes back what was saved'), 'warning')
             from .views import bw_start_worker
             if (saved.get('counts') or {}).get('new'):
-                bw_start_worker()
+                try:
+                    bw_start_worker()                 # best effort: the import is already saved
+                except Exception:
+                    pass
             return redirect(url_for('web.bw_import_result', id=id))
         flash(public(exc, 'The import could not run · nothing was changed'), 'warning')
         return redirect(url_for('web.bw_import_preview', id=id))
     if (result.get('counts') or {}).get('new'):
         from .views import bw_start_worker
-        bw_start_worker()
+        try:
+            bw_start_worker()                         # best effort: the import is already saved
+        except Exception:
+            pass
     return redirect(url_for('web.bw_import_result', id=id))
 
 

@@ -18,7 +18,7 @@ from .sources.base import audit_origin, redact
 
 PAGE_TTL = timedelta(hours=24)
 DONE_TTL = timedelta(days=30)
-RUN_STALE = timedelta(minutes=15)
+RUN_STALE = timedelta(minutes=60)
 PAGE_ROOT = 'import-page'
 ID = re.compile(r'[0-9a-f]{32}\Z')
 LIMIT_MB = 2
@@ -64,6 +64,53 @@ def _parse_stamp(value):
     except ValueError:
         return None
     return when if when.tzinfo is not None else when.replace(tzinfo=timezone.utc)
+
+
+def _still_running():
+    return ValueError('This import is still running · open it again in a moment')
+
+
+def _fresh_lock(work):
+    """Whether work holds a run.lock written less than RUN_STALE ago."""
+    try:
+        when = _parse_stamp((work / 'run.lock').read_text(encoding='utf-8'))
+    except (OSError, UnicodeError, ValueError):
+        return False
+    return when is not None and datetime.now(timezone.utc) - when < RUN_STALE
+
+
+def _claim_run(work):
+    """Claim the one run slot: create run.lock with O_EXCL and write this run's stamp into it."""
+    path = work / 'run.lock'
+    stamp = _clock()
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    try:
+        fd = os.open(path, flags)
+    except FileExistsError:
+        try:
+            when = _parse_stamp(path.read_text(encoding='utf-8'))
+        except (OSError, UnicodeError, ValueError):
+            when = None
+        if when is not None and datetime.now(timezone.utc) - when < RUN_STALE:
+            raise _still_running() from None          # a live run owns the import: do not touch meta.json
+        try:
+            path.unlink()                            # an old or unreadable lock is ours to take over
+            fd = os.open(path, flags)
+        except OSError:
+            raise _still_running() from None
+    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+        handle.write(stamp)
+    return stamp
+
+
+def _release_run(work, stamp):
+    """Give up the claim only while run.lock still holds the stamp this run wrote."""
+    path = work / 'run.lock'
+    try:
+        if path.read_text(encoding='utf-8') == stamp:
+            path.unlink()
+    except (OSError, UnicodeError, ValueError):
+        pass
 
 
 def _work_root(db):
@@ -517,17 +564,25 @@ def load(db, ident):
         raise ValueError('This import is no longer here · choose the file again')
     work = _work(db, ident)
     try:
-        meta = _read_meta(work)
-        if meta.get('id') != ident:
+        try:
+            meta = _read_meta(work)
+        except (OSError, ValueError, KeyError, TypeError):
+            raise OSError from None                  # a missing or unreadable meta, and nothing else, is a stale id
+        if not isinstance(meta, dict) or meta.get('id') != ident:
             raise OSError
         if meta.get('stage') != 'done' and not (work / 'file').is_file():
             raise OSError
-    except (OSError, ValueError, KeyError, TypeError):
+        if meta.get('stage') == 'running':
+            when = _parse_stamp(meta.get('heartbeat') or meta.get('created'))
+            if (when is None or datetime.now(timezone.utc) - when > RUN_STALE) and not _fresh_lock(work):
+                try:
+                    return _recover_running(db, work, meta)
+                except ValueError:
+                    raise
+                except Exception as error:
+                    raise ValueError(_message(error)) from None   # say what the database complained about
+    except OSError:
         raise ValueError('This import is no longer here · choose the file again') from None
-    if meta.get('stage') == 'running':
-        when = _parse_stamp(meta.get('heartbeat') or meta.get('created'))
-        if when is None or datetime.now(timezone.utc) - when > RUN_STALE:
-            return _recover_running(db, work, meta)
     return meta
 
 
@@ -724,23 +779,31 @@ def _run_add(db, meta, ticks, options):
                     running['heartbeat'] = _clock()
                     _write_meta(work, running)        # inside the try: a failing write still ends as a partial done
                 except Exception as error:
-                    saved = []
+                    saved = None
+                    receipts_failed = False
                     try:
                         saved = add.receipts(db, batch)
                     except Exception:
-                        pass
+                        receipts_failed = True
                     already = batch in batches
                     if saved and not already:         # rows a half-finished chunk wrote stay undoable too
                         batches.append(batch)
                         new += len(saved)
-                    if not batches:                   # nothing saved at all: leave the import as it was
+                    if receipts_failed:               # an unreadable receipt list is not proof that nothing was saved
+                        partial = dict(meta)
+                        partial.update(stage='done', partial=True, finished=_clock(), batches=list(batches), pending=batch,
+                                       counts=dict(read=read, new=new, changed=0, same=same, not_matched=not_matched),
+                                       summary='Stopped early · some rows may be saved; open the import again to see them.',
+                                       not_imported=_not_imported(meta), undone=False)
+                        partial['result'] = _stored_result(partial)
+                        _write_meta(work, partial)
+                        _remove_raw(work)
+                    elif not batches:                 # the receipts read was empty and nothing was saved: leave the import as it was
                         back = dict(meta)
                         back['stage'] = 'preview'     # the step this run was launched from
                         _write_meta(work, back)
-                        if isinstance(error, ValueError):
-                            raise
-                        raise ValueError(_message(error)) from None
-                    _partial_run(work, meta, batches, read, new, same, not_matched)
+                    else:
+                        _partial_run(work, meta, batches, read, new, same, not_matched)
                     if isinstance(error, ValueError):
                         raise
                     raise ValueError(_message(error)) from None
@@ -794,30 +857,44 @@ def _run_tracker(db, meta):
 
 
 def run(db, ident, ticks=None, options=None):
-    _prune(db, ident)
-    meta = load(db, ident)
-    if meta.get('stage') == 'done':
-        return _stored_result(meta)
-    options = options or {}
-    try:
-        if meta['format'] == 'bricklink_orders':
-            result = _run_order(db, meta)
-        elif meta['format'] == 'bricktracker':
-            result = _run_tracker(db, meta)
-        else:
-            result = _run_add(db, meta, ticks, options)
-    except ValueError:
-        raise
-    except Exception as error:
-        raise ValueError(_message(error)) from None
-    result.setdefault('undone', False)
-    result['stage'] = 'done'
-    meta.update(result)
-    meta['result'] = result
+    if not isinstance(ident, str) or not ID.fullmatch(ident):
+        raise ValueError('This import is no longer here · choose the file again')
     work = _work(db, ident)
-    _write_meta(work, meta)
-    _remove_raw(work)                                 # the upload is spent; meta.json keeps the result and Undo
-    return result
+    if not work.is_dir():
+        raise ValueError('This import is no longer here · choose the file again')
+    stamp = _claim_run(work)                          # claim before any parsing or writing of meta
+    try:
+        _prune(db, ident)
+        try:
+            claimed = _read_meta(work)
+        except (OSError, ValueError, KeyError, TypeError):
+            raise ValueError('This import is no longer here · choose the file again') from None
+        if claimed.get('stage') == 'done':
+            return _stored_result(claimed)            # a run that already finished is answered from its record
+        if claimed.get('stage') == 'running':
+            raise _still_running()                    # the stage changed between the web check and the claim
+        meta = load(db, ident)                        # our fresh lock stops load from recovering a running meta
+        options = options or {}
+        try:
+            if meta['format'] == 'bricklink_orders':
+                result = _run_order(db, meta)
+            elif meta['format'] == 'bricktracker':
+                result = _run_tracker(db, meta)
+            else:
+                result = _run_add(db, meta, ticks, options)
+        except ValueError:
+            raise
+        except Exception as error:
+            raise ValueError(_message(error)) from None
+        result.setdefault('undone', False)
+        result['stage'] = 'done'
+        meta.update(result)
+        meta['result'] = result
+        _write_meta(work, meta)
+        _remove_raw(work)                             # the upload is spent; meta.json keeps the result and Undo
+        return result
+    finally:
+        _release_run(work, stamp)
 
 
 def undo(db, ident):
@@ -841,7 +918,15 @@ def undo(db, ident):
                     raise ValueError('This import has nothing to undo')
                 bricktracker.undo(db, event_id)
             else:
-                batches = result.get('batches') or []
+                batches = list(result.get('batches') or [])
+                pending = meta.get('pending') or result.get('pending')
+                if pending and pending not in batches:
+                    try:
+                        has_receipts = bool(add.receipts(db, pending))
+                    except Exception:
+                        has_receipts = True           # the read may still be broken; add.undo checks the receipts itself
+                    if has_receipts:
+                        batches.append(pending)       # a failed receipts read left this batch pending on a done meta
                 if not batches:
                     raise ValueError('This import has nothing to undo')
                 for batch in batches:

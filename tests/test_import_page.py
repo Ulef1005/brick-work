@@ -513,7 +513,7 @@ def test_a_stale_running_import_with_pending_is_recovered(client, pair, monkeypa
         assert raw['stage'] == 'running' and raw['pending']
         pending = raw['pending']
         assert len(import_page.add.receipts(db, pending)) == 1
-        raw['heartbeat'] = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat().replace('+00:00', 'Z')
+        raw['heartbeat'] = (datetime.now(timezone.utc) - timedelta(minutes=70)).isoformat().replace('+00:00', 'Z')
         (work / 'meta.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
 
     assert client.get(f'/workbench/sync/import/{ident}/result').status_code == 200
@@ -563,3 +563,111 @@ def test_a_failure_with_nothing_saved_leaves_the_preview_ready(client, pair, mon
     meta = load_meta(pair, ident)
     assert meta['stage'] == 'done' and meta['counts']['new'] == 2
     assert origin_rows(pair, 'copy', 'rebrickable_csv') == before + 2
+
+
+# ---------- round 3: one run, the lock and the failed receipts read ----------
+
+def test_a_second_run_while_a_fresh_lock_exists_is_refused(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    before_rows = origin_rows(pair, 'wish', 'bricklink_xml')
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        before_meta = (work / 'meta.json').read_bytes()
+        lock = work / 'run.lock'
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(import_page._clock())
+        try:
+            with pytest.raises(ValueError, match='still running'):
+                import_page.run(db, ident)
+            assert (work / 'meta.json').read_bytes() == before_meta       # the claim never touched meta
+        finally:
+            lock.unlink()
+    assert origin_rows(pair, 'wish', 'bricklink_xml') == before_rows
+
+
+def test_a_run_lock_older_than_an_hour_is_taken_over(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    step(client, ident, 'preview')
+    before_rows = origin_rows(pair, 'wish', 'bricklink_xml')
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        old = (datetime.now(timezone.utc) - timedelta(minutes=70)).isoformat().replace('+00:00', 'Z')
+        (work / 'run.lock').write_text(old, encoding='utf-8')
+    done = start_run(client, csrf, ident)
+    assert done.status_code == 302 and done.location.endswith('/result')
+    meta = load_meta(pair, ident)
+    assert meta['stage'] == 'done' and meta['counts']['new'] == 2
+    assert origin_rows(pair, 'wish', 'bricklink_xml') == before_rows + 2
+    with closing(connect(pair)) as db:
+        assert not (import_page._work(db, ident) / 'run.lock').exists()   # the takeover released it
+
+
+def test_a_stale_running_import_with_a_fresh_lock_is_not_recovered_by_a_get(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        raw = import_page._read_meta(work)
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=70)).isoformat().replace('+00:00', 'Z')
+        raw.update(stage='running', batches=[], pending=None, heartbeat=stale)
+        (work / 'meta.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
+        fd = os.open(work / 'run.lock', os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(import_page._clock())
+    step(client, ident, 'result')
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        assert import_page._read_meta(work)['stage'] == 'running'
+        assert (work / 'file').is_file()                                # nothing was recovered or written
+
+
+def test_a_failed_receipts_read_keeps_the_pending_batch_undoable(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    step(client, ident, 'preview')
+    before_rows = origin_rows(pair, 'copy', 'rebrickable_csv')
+    real_confirm = import_page.add.confirm
+    real_receipts = import_page.add.receipts
+    broken = {'once': False}
+
+    def confirm_then_stop(db, rows, **kwargs):
+        real_confirm(db, rows, **kwargs)              # the rows are saved before the failure
+        broken['once'] = True
+        raise RuntimeError('the confirm stopped after writing the rows')
+
+    def receipts_once(db, batch):
+        if broken['once']:                            # only the read in the run's except path fails
+            broken['once'] = False
+            raise RuntimeError('the receipts could not be read')
+        return real_receipts(db, batch)
+
+    monkeypatch.setattr(import_page.add, 'confirm', confirm_then_stop)
+    monkeypatch.setattr(import_page.add, 'receipts', receipts_once)
+    response = client.post(f'/workbench/sync/import/{ident}/run', data={'csrf_token': csrf})
+    assert response.status_code == 302
+
+    with closing(connect(pair)) as db:
+        raw = import_page._read_meta(import_page._work(db, ident))
+    assert raw['stage'] == 'done' and raw['partial'] is True
+    assert raw['batches'] == [] and raw['pending']
+    assert raw['summary'] == 'Stopped early · some rows may be saved; open the import again to see them.'
+    assert origin_rows(pair, 'copy', 'rebrickable_csv') == before_rows + 2
+
+    assert start_undo(client, csrf, ident).status_code == 302
+    assert origin_rows(pair, 'copy', 'rebrickable_csv') == before_rows   # Undo found the pending batch
+    assert load_meta(pair, ident)['undone'] is True
+
+
+def test_running_a_done_import_again_returns_its_result(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    step(client, ident, 'choose')
+    step(client, ident, 'preview')
+    assert start_run(client, csrf, ident).status_code == 302
+    meta = load_meta(pair, ident)
+    with closing(connect(pair)) as db:
+        again = import_page.run(db, ident)
+    assert again['stage'] == 'done' and again['batches'] == meta['batches']

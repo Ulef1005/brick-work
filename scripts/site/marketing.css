@@ -62,7 +62,7 @@
 .card .q{color:var(--tw-text-2);font-size:14px;line-height:20px}
 .card .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .wf-card{padding:0;overflow:hidden}
-.wf-card .tile{background:var(--tw-surface);border-bottom:var(--hair);aspect-ratio:4/3;overflow:hidden;display:flex;align-items:flex-start;justify-content:center}
+.wf-card .tile{background:var(--tw-surface);border-bottom:var(--hair);overflow:hidden;display:flex;align-items:flex-start;justify-content:center}
 .wf-card .tile picture{display:block;width:62%}
 .wf-card .tile.wide picture{width:100%}
 .wf-card .tile img{width:100%;height:auto;display:block}
@@ -246,8 +246,7 @@ a.drawer{color:inherit}
 .band-cells{grid-area:cells;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .band-cta{grid-area:cta;display:flex;flex-direction:column;gap:12px}
 @media (max-width:640px){.band{grid-template-columns:minmax(0,1fr);grid-template-areas:"cells" "cta";gap:20px}.band-cells{grid-template-columns:minmax(0,1fr)}}
-/* Workbench tiles (#815): Sync is the full-width first tile; the other ten sit in equal-height rows of two. */
-.workbench-grid>.wf-card:first-child{grid-column:1/-1}
+/* Workbench tiles (#815): eleven cards in three-up rows; grid stretch and a flexing body give every card its row's height. */
 .site .grid:has(.wf-card){align-items:stretch}
 .wf-card .body{flex:1}
 

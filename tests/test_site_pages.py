@@ -135,13 +135,34 @@ def test_landing_sections_and_copy(site):
     for label in ('Who it is for', 'The workbench', 'Install', 'Already use a collection tracker?', 'Documentation', "What's new"):
         assert f'<span class="label">{label}</span>' in body, label
     assert body.count('class="card"><h3>You ') == 6          # the six "Who it is for" boxes
-    assert body.count('class="card wf-card"') == 11          # Sync and ten tiles in rows of two
+    assert body.count('class="card wf-card"') == 11          # Sync and ten tiles in a three-up grid
     assert 'id="install"' in body and 'href="demo/"' in body and 'href="install/"' in body
     assert 'LEGO' not in body
     assert 'not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink' in text
     from brickwork.version import __version__
     assert f'{__version__} · tested on a real collection' in body and f'Brick Work {__version__}' in body
     assert len(text.encode()) + sum((site / 'assets' / n).stat().st_size for n in ('site.css', 'marketing.css', 'site.js')) < 130_000
+
+
+def test_landing_workbench_is_three_up_at_desktop(site):
+    """#815 round 8: the landing workbench is the approved frame's three-up grid, still holding its eleven cards and their links."""
+    from scripts.build_site import site_base
+
+    text = (site / 'index.html').read_text()
+    grid = re.search(r'<div class="([^"]*workbench-grid[^"]*)">', text)
+    assert grid
+    assert 'g3' in grid[1].split()                     # the frame's grid g3, not the old g2
+    workbench = text[grid.end():].split('<div class="btns">', 1)[0]
+    links = re.findall(r'<a class="card wf-card" href="([^"]+)">', workbench)
+    base = site_base()
+    assert [link[len(base):] if link.startswith(base) else link for link in links] == [
+        'workflows/sync/', 'docs/how-to/identify-a-minifigure/', 'workflows/#check-set-parts',
+        'workflows/part-runner/', 'workflows/#matcher', 'docs/how-to/receive-an-order/',
+        'docs/how-to/storage/', 'docs/how-to/find-sets-to-build/',
+        'docs/tutorials/find-the-sets-in-a-bulk-lot/', 'docs/tutorials/build-from-what-you-have/',
+        'docs/tutorials/value-and-selling/',
+    ]
+    assert len(links) == 11                            # Sync and ten tiles, unchanged
 
 
 def test_workflow_walkthroughs_are_complete_without_javascript(site):

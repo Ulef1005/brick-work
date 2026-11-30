@@ -41,14 +41,15 @@ class Remote:
     }
     LISTS = {
         1: ('Main collection', 5, {'7213-1': 1, '31109-1': 1, '7938-1': 1, '10210-1': 1, '8043-1': 1}),
-        2: ('Bought 2026', 2, {'21028-1': 1, '8043-1': 1}),
-        3: ('Lent to a friend', 1, {'7938-1': 1}),
+        2: ('Bought 2026', 2, {'21028-1': 1}),
+        3: ('Lent to a friend', 1, {}),
         9: ('Wishlist', 1, {'21318-1': 1}),
     }
     PART_LISTS = {31: ('Bulk bin', 1830), 32: ('Sorted Technic', 640)}
     PARTS = {31: [('3001', 4, 24), ('3023', 71, 40)], 32: []}
     LOST = [raw('7213-1', '3001', 4, 2, number=1), raw('7213-1', '3023', 71, 2, number=2),
-            raw('7213-1', '3001', 4, 1, spare=True, number=3)]
+            raw('7213-1', '3001', 4, 1, spare=True, number=3),
+            raw('7938-1', '3001', 4, 1, number=4), raw('7938-1', '3023', 71, 1, number=5)]
 
     def __init__(self):
         self.lists = {i: dict(sets) for i, (_name, _count, sets) in self.LISTS.items()}
@@ -143,8 +144,8 @@ def seams():
 
 FORM = {
     'owned_dir': 'both', 'wishlist_dir': 'both', 'parts_dir': 'into', 'lost_dir': 'both',
-    'owned': [1, 2, 3], 'wishlist': 9, 'send_to': 1, 'wish_list': 'default',
-    'part_lists': [31], 'lost_rule': 'add_only', 'send_rule': 'per_part', 'keep_list_names': False,
+    'owned': [1, 2], 'wishlist': 9, 'send_to': 1, 'wish_list': 'default',
+    'part_lists': [31], 'lost_rule': 'per_part', 'send_rule': 'per_part', 'keep_list_names': False,
     # The route turns the form's `list_name:set:<id>` into names['set:<id>'].
     'names': {'set:1': 'Main collection', 'set:2': 'Bought 2026', 'set:3': 'Lent to a friend', 'set:9': 'Wishlist',
               'part:31': 'Bulk bin', 'part:32': 'Sorted Technic'},
@@ -308,6 +309,10 @@ def stage(store):
     patched = clock.freeze_clock()
     try:
         with seams(), database(store) as db:
+            # Clear the demo's missing marks: they would make twelve Lost Parts send rows that no frame shows.
+            db.execute('UPDATE copy_part SET missing = 0 WHERE missing > 0')
+            # Frame 20 names the wishlist "Wanted"; use that name here too.
+            db.execute("UPDATE wishlist SET name = 'Wanted' WHERE id = 'default'")
             link(db)
             run = sync_run.start(db)
             sync._store_plan(db, dict(run, id=RUN_ID))

@@ -224,6 +224,30 @@ def test_sync_page_gates_swap_only_their_own_copy(site, tmp_path, monkeypatch):
     assert brickset_on in details
 
 
+def test_brick_owl_absent_from_flag_off_build(tmp_path, monkeypatch):
+    """#815: with the brickowl flag off, no built site page and not llms.txt names Brick Owl or carries id="brickowl". Copy-check allowance: none.
+    docs/ and demo/ are built by other apps with their own content (a demo collection may name any shop); the gate governs this site's copy."""
+    import scripts.build_site as build_site
+
+    # Build with the flag off exactly as the shipped build uses it (test_sync_page_gates_swap_only_their_own_copy's way).
+    original = dict(build_site.SYNC_SHIPPED)
+    monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, 'brickowl': False})
+    assert build_site.SYNC_SHIPPED['brickowl'] is False
+    out = tmp_path / 'flag-off'
+    build_site.build(out)
+
+    # Glob the built site's pages; docs/ is Zensical's and demo/ is the app's, neither holds gated site copy.
+    pages = sorted(f for f in out.rglob('*.html') if f.relative_to(out).parts[0] not in ('docs', 'demo'))
+    assert pages
+    assert (out / 'llms.txt').is_file()
+    # Copy-check allowance: none. No built site copy may mention Brick Owl, in any page or in llms.txt.
+    for file in [*pages, out / 'llms.txt']:
+        text = file.read_text()
+        assert 'Brick Owl' not in text, file          # case-sensitive: the gated copy spells it so
+        if file.suffix == '.html':
+            assert all(attrs.get('id') != 'brickowl' for _, attrs in Elements(text).elements), file
+
+
 def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
     """#815: the band follows the hero, Sync is the first workbench tile linking to the new page, and the Brick Owl drawer follows the flag."""
     import scripts.build_site as build_site

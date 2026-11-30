@@ -935,6 +935,33 @@ def test_workflow_pages_name_the_brand_only_in_title_og_and_h1(site):
         assert 'LEGO' not in description, slug
 
 
+def test_llms_and_coming_from_pages_link_the_workflows(site):
+    """#815: llms.txt has one line per workflow, the Rebrickable and Brickset pages link once to Sync, and the BrickLink gate hides its link while off."""
+    import scripts.build_site as build_site
+    from scripts.build_site import origin, site_base
+
+    slugs = ('sync', 'part-spotter', 'set-inspector', 'part-runner', 'matchmaker',
+             'lot-sorter', 'build-scout', 'orders', 'storage', 'order-missing-parts', 'sell-this-copy')
+    base = origin() + site_base()
+    llms = (site / 'llms.txt').read_text()
+    for slug in slugs:
+        links = re.findall(r'\[[^\]\n]+\]\(' + re.escape(base + 'workflows/' + slug + '/') + r'\)', llms)
+        assert len(links) == 1, slug
+    # build_pages fills {up} with '../' * depth: two levels up on coming-from/rebrickable/, one on the hub.
+    sync_link = re.compile(r'href="(?:\.\./)*workflows/sync/"')
+    for path in ('coming-from/rebrickable/', 'coming-from/'):
+        text = (site / path / 'index.html').read_text()
+        assert len(sync_link.findall(text)) == 1, path
+    bricklink = (site / 'coming-from/bricklink/' / 'index.html').read_text()
+    assert not sync_link.search(bricklink)
+    # The BrickLink sentence is gated: it is in the source only while bricklink_sync_page is on.
+    source = (ROOT / 'scripts/site/pages/coming-from-bricklink.html').read_text()
+    with pytest.MonkeyPatch.context() as env:
+        env.setattr(build_site, 'SYNC_SHIPPED', {**build_site.SYNC_SHIPPED, 'bricklink_sync_page': True})
+        assert 'workflows/sync/' in build_site.apply_gates(source)
+    assert 'workflows/sync/' not in build_site.apply_gates(source)
+
+
 def test_the_use_cases_heading_and_description_count_the_cards_alike():
     """The number of moments is said twice (the h1 and the page description); both follow the cards (marketing, #526)."""
     from scripts import build_site

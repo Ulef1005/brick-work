@@ -33,6 +33,23 @@ Facts an assistant is most often asked:
 - [Identify a loose piece and where it belongs](docs/tutorials/identify-a-loose-piece.md): Part Spotter and Found in
 - [Back up, upgrade and restore](docs/tutorials/back-up-and-upgrade.md): a backup, an upgrade and a restore rehearsal
 
+## Workflows
+
+- [Sync]({site}workflows/sync/): Owned and wanted sets sync both ways with Rebrickable and Brickset; sync with BrickLink is planned, not built.
+<!--gate brickowl on-->
+- Brick Owl sync is also available for owned and wanted sets.
+<!--/gate brickowl-->
+- [Part Spotter]({site}workflows/part-spotter/): Name a part from a photo through Brickognize.
+- [Set Inspector]({site}workflows/set-inspector/): Check a copy part by part.
+- [Part Runner]({site}workflows/part-runner/): Pick the missing parts of many sets in one pass.
+- [Matchmaker]({site}workflows/matchmaker/): Find the unfinished copies your loose stock completes.
+- [Lot Sorter]({site}workflows/lot-sorter/): Rank the sets a bulk lot may hold, with a pull list.
+- [Build Scout]({site}workflows/build-scout/): Rank every set by what your loose stock already makes.
+- [Orders]({site}workflows/orders/): Track the orders you place and count what arrives.
+- [Storage]({site}workflows/storage/): Give every bin a place and print QR labels for boxes and drawers.
+- [Order missing parts]({site}workflows/order-missing-parts/): Combine the gaps of chosen sets into one wanted list.
+- [Sell this copy]({site}workflows/sell-this-copy/): See what a copy is worth and draft an asking price and listing text, without posting anything.
+
 ## Questions
 
 Short answers to common questions, each with how Brick Work does it:

@@ -214,6 +214,25 @@ def test_apply_remove_and_undo(pair, world):
         assert db.execute('SELECT s.archived_at ' + SYNCED).fetchone()[0] is None
 
 
+def test_undo_of_a_remove_refuses_beside_a_newer_row_linked_to_the_same_lot(pair, world):
+    """#521: the lot came back at BrickLink and a later run added it again; undoing the remove would give it two live rows."""
+    fake = FakeBrickLink(lots=[_lot(1002, quantity=7)])
+    with db_of(pair) as db:
+        first = bricklink_stock.plan(db, fake)
+        bricklink_stock.apply(db, dict(id='f' * 32, lots=first['lots'], picked_lots=None), {'lot:1002': 'add'})
+        fake.lots = []
+        gone_plan = bricklink_stock.plan(db, fake)
+        removed = bricklink_stock.apply(db, dict(id='g' * 32, lots=gone_plan['lots'], picked_lots=None), {'lot:1002': 'remove'})
+        fake.lots = [_lot(1002, quantity=9)]
+        back = bricklink_stock.plan(db, fake)
+        assert back['lots'][0]['state'] == 'new'
+        bricklink_stock.apply(db, dict(id='i' * 32, lots=back['lots'], picked_lots=None), {'lot:1002': 'add'})
+        assert db.execute('SELECT count(*) ' + SYNCED + ' AND s.archived_at IS NULL').fetchone()[0] == 1
+        with pytest.raises(ValueError, match='Something from this sync has changed since'):
+            undoing.undo_event(db, removed['event'])
+        assert db.execute('SELECT count(*) ' + SYNCED + ' AND s.archived_at IS NULL').fetchone()[0] == 1
+
+
 def test_undo_blocked_after_later_change(pair, world):
     fake = FakeBrickLink(lots=[_lot(1001, quantity=100)])
     with db_of(pair) as db:

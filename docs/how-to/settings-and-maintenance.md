@@ -153,6 +153,8 @@ An **Insurance report** is a list of what you own and what it is worth. Print or
 
 **Collection in another format** writes a Rebrickable CSV or a BrickLink XML for the table you choose. Notes, storage and checks are left out, and rows the format cannot write are listed on Preview. BrickLink opens its XML as a wanted list; Rebrickable and Brick Work read it as your items. Brickset CSV and several kinds in one file are not built yet.
 
+To export only part of a table, open Sets, Minifigures or Parts, search or filter the list, and choose **Export these**. The export starts with that table and only the rows the list shows; the first step names the list and its filters, and **Use the whole table** drops them. The link is hidden while a list shows parts or minifigures in sets.
+
 ## API tokens
 
 **Tools & Admin → Maintenance → API tokens** creates and revokes the tokens scripts and assistants use. A new token's secret is shown once. After a revoke the banner offers **Undo** for 10 minutes. See [Connect an assistant](connect-an-assistant.md).

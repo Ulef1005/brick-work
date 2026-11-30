@@ -8,11 +8,12 @@ service's stripped snapshot. Only the file route builds a file — the screens r
 import csv
 import io
 import itertools
+import json
 import re
 from collections import OrderedDict
 from datetime import date
 
-from . import collection, collection_export, errors, gaps, items, list_exports, planning, wishlists
+from . import collection, collection_export, errors, gaps, items, list_exports, list_records, listing, planning, wishlists
 
 EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv', 'sqlite': 'sqlite'}
 
@@ -440,8 +441,106 @@ def _collection_omitted(skipped):
             for entry in skipped]
 
 
-def _collection_export(db, kind, choice, fmt):
-    """A whole table from `core.collection_export`: file bytes, preview, row count and what it left out.
+def _matching_instance_ids(db, table, shown, filters):
+    """Keep instances that meet the copy filters together (#470); duplicates describe the grouped item."""
+    copy_fields = {'condition': 'condition', 'storage': 'storage_id', 'place': 'place_id', 'lot': 'lot_id',
+                   'status': 'completeness', 'flag': 'flags', 'flags': 'flags', 'tag': 'flags', 'has': 'flags',
+                   'problem': None, 'via': 'added_via', 'list': None}
+    copy_filters = {key: value for key, value in filters.items() if key in copy_fields}
+    groups = [row['ids'] for row in shown if row.get('ids')]
+    if copy_filters and groups:
+        candidates = {ident for group in groups for ident in group}
+        sources = {}
+        if 'list' in copy_filters and table == 'set':
+            from ..store4 import origins
+            sources = {ident: [origins.list_value(source) for source in entries]
+                       for ident, entries in origins.sources_of(db, 'copy', candidates).items()}
+        probes = []
+        for row in collection.instances(db, table):
+            if row['id'] not in candidates:
+                continue
+            own = dict(id=row['id'], index=len(probes))
+            for key in copy_filters:
+                value = row.get(copy_fields[key])
+                if key == 'flag':
+                    own['flag_ids'] = [f['id'] for f in value]
+                elif key in ('flags', 'tag', 'has'):
+                    own['flags'] = [f['name'] or '' for f in value]
+                elif key == 'problem':
+                    own.update(missing=row.get('missing'), damaged=row.get('damaged'))
+                elif key == 'list':
+                    own['list'] = sources.get(row['id'], [])
+                elif key == 'via':
+                    own['via'] = (value or 'before') if row.get('quantity') != 0 else None
+                else:
+                    own[key] = value or ('null' if key in ('storage', 'place', 'lot') else '')
+            probes.append(own)
+        kept = {row['id'] for row in listing.filter_rows(probes, filters=copy_filters, sort='index')}
+        groups = [[ident for ident in group if ident in kept] for group in groups]
+    return [ident for group in groups for ident in group], sum(bool(group) for group in groups)
+
+
+def _scope_line(db, from_kind, query, filters, rows, count):
+    """The list title, filter labels and number of grouped rows selected for export (#470)."""
+    labels = ['“' + query.strip() + '”'] if query.strip() else []
+    for key, value in filters.items():
+        if key == 'stock':
+            continue                                       # stock is implicit in the file, not a filter label
+        if key in ('storage', 'place', 'lot', 'flag'):
+            if value == 'null' and key != 'flag':
+                label = 'No ' + key
+            elif key == 'lot' and value == 'any':
+                label = 'In a lot'
+            else:
+                label = collection_export._lookup_names(db, key, [value]).get(value) or 'Unknown ' + key
+        elif key == 'color_id':
+            label = next((r['color_name'] for r in rows if str(r.get('color_id')) == value and r.get('color_name')), 'Unknown colour')
+        elif key == 'list':
+            label = next((r['list_labels'][value] for r in rows if value in r.get('list_labels', {})), 'Unknown list')
+        elif key == 'via':
+            label = collection.source_words().get(value, value)
+        elif key in ('type', 'item_type'):
+            label = collection.TYPES.get(value, value)
+        elif key == 'duplicates':
+            label = 'Duplicates' if value == 'true' else 'No duplicates'
+        elif key in ('condition', 'status', 'inventory', 'problem'):
+            label = value.capitalize()
+        else:
+            label = value
+        labels.append(label)
+    return dict(title=collection.TYPES[from_kind], labels=labels, count=count)
+
+
+def collection_scope(db, table, from_kind, query='', filters=None):
+    """Export these (#470): return selected ids and scope data, or neither for a whole table."""
+    if table not in collection_export.KINDS or collection.TYPE_KIND.get(from_kind) != table:
+        return None, None
+    filters = {key: value for key, value in (filters or {}).items() if value not in (None, '')}
+    stock = filters.get('stock')
+    if stock == 'sets':
+        raise errors.UnknownFilter('Parts and minifigures inside sets cannot be exported from this list')
+    if stock not in (None, 'loose', 'all'):
+        raise errors.UnknownFilter('Unknown stock filter')
+    rows = collection.listing(db, from_kind)
+    records = json.loads(list_records.payload(rows))['rows']
+    decoded = [dict(zip(list_records.FIELDS, [record.get(key, list_records.DEFAULTS.get(j))
+                                            for j, key in enumerate(list_records.KEYS)]), id=str(i), index=i)
+               for i, record in enumerate(records)]
+    for row, source in zip(decoded, rows):
+        if 'flag' in filters:                              # flag ids are not in the display records
+            row['flag_ids'] = [f['id'] for instance in source['instances'] for f in instance['flags']]
+        if stock:
+            row['stock'] = ['all', 'loose'] if row.get('quantity') else ['all']
+    # Subtheme is a list facet, but is not in the shared filter registry.
+    shown = listing.filter_rows(decoded, query, {key: value for key, value in filters.items() if key != 'subtheme'}, sort='index')
+    if 'subtheme' in filters:
+        shown = [row for row in shown if row.get('subtheme') == filters['subtheme']]
+    ids, count = _matching_instance_ids(db, table, shown, filters)
+    return ids, _scope_line(db, from_kind, query, filters, rows, count)
+
+
+def _collection_export(db, kind, choice, fmt, ids=None):
+    """A table from `core.collection_export`: file bytes, preview, row count and what it left out.
 
     `to_xml` already returns bytes while both CSV writers return text, so the file is only encoded when it
     is text. Nothing is written here: the core reads the live collection and returns the file in memory.
@@ -449,16 +548,17 @@ def _collection_export(db, kind, choice, fmt):
     table = str(choice if choice is not None else '')
     if table not in collection_export.KINDS:
         raise ValueError('Choose what to export')
+    scoped = dict(ids=ids, limit=None) if kind == 'formats' and ids is not None else {}
     if kind == 'own_csv':
         result = collection_export.to_csv(db, table)
         columns, rows = _csv_preview(result['content'], collection_export.OWN_COLUMNS)
         mimetype = 'text/csv'
     elif fmt == 'rebrickable_csv':
-        result = collection_export.to_rebrickable_csv(db, table)
+        result = collection_export.to_rebrickable_csv(db, table, **scoped)
         columns, rows = _csv_preview(result['content'], collection_export.REBRICKABLE_COLUMNS[table])
         mimetype = 'text/csv'
     else:
-        result = collection_export.to_xml(db, table)
+        result = collection_export.to_xml(db, table, **scoped)
         columns, rows = _xml_preview(result['content'])
         mimetype = 'application/xml'
     content = result['content']
@@ -468,7 +568,7 @@ def _collection_export(db, kind, choice, fmt):
                 count=result['rows'], omitted=_collection_omitted(result['skipped']))
 
 
-def build(db, kind, choice, fmt, price=True):
+def build(db, kind, choice, fmt, price=True, *, ids=None):
     """`dict(content: bytes, mimetype, rows, count, omitted)`: the file, its preview, how many rows it carries and
     the wishes it left out with the reason (`wishlists.export`'s summary).
 
@@ -478,7 +578,7 @@ def build(db, kind, choice, fmt, price=True):
     """
     _format(kind, fmt)
     if kind in ('own_csv', 'formats'):
-        return _collection_export(db, kind, choice, fmt)
+        return _collection_export(db, kind, choice, fmt, ids=ids)
     if kind == 'database':
         from ..web.admin_ops import tools_export
         return dict(content=tools_export(), mimetype='application/vnd.sqlite3', count=None, rows=[], omitted=[])
@@ -500,11 +600,11 @@ def build(db, kind, choice, fmt, price=True):
                 count=result['summary']['exported'], omitted=omitted)
 
 
-def summary(db, kind, choice, fmt, price=True):
+def summary(db, kind, choice, fmt, price=True, *, ids=None):
     """What the screens show: for a wishlist or the insurance report, what `build` would return today (the report
     is read once); for a database, just its counts, size and the key note. No file route is triggered here.
     """
     if kind == 'database':
         _format(kind, fmt)
         return dict(_database_facts(db), note=DATABASE_NOTE, count=None, rows=[], omitted=[])
-    return build(db, kind, choice, fmt, price=price)
+    return build(db, kind, choice, fmt, price=price, ids=ids)

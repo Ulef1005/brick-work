@@ -11,6 +11,7 @@ from flask_login import login_required
 
 from ..core import export_page as service
 from ..core import price_settings
+from ..core.errors import UnknownFilter
 from .safe_errors import public
 from .sync_views import _page, _unavailable
 from .views import web_page
@@ -43,6 +44,14 @@ def _price():
     """The 'Purchase price where known' tick: on unless `price=0`. A hidden field submits 0 when it is unticked."""
     given = request.args.getlist('price')
     return '1' in given if given else True
+
+
+def _scope_params():
+    """The list query string, ready for the next step's form or URL (#470)."""
+    if not request.args.get('from'):
+        return {}
+    return {key: value for key, value in request.args.items()
+            if value and (key in ('from', 'q') or key.startswith('f_'))}
 
 
 def _render(screen, step, **context):
@@ -119,6 +128,7 @@ def _bad(exc, fallback, kind):
                    scope=scope, every_set=_missing_counts(choices) if kind == 'missing' else None, loose_stock=loose_stock,
                    wish_count=wish_count, pick=pick, copies=copies, runner_choices=runner_choices,
                    fmt=fmt, name=name, auto_name=auto_name, price=_price(), built=None, finished=None,
+                   scope_line=None, scope_params=_scope_params() if isinstance(exc, UnknownFilter) else {},
                    error=public(exc, fallback)), 400
 
 
@@ -208,8 +218,18 @@ def _state(db, kind, make=None, screen=None):
         posted_auto = request.args.get('auto_name') or ''
         name = posted_name if (posted_name and posted_name != posted_auto) else auto_name
         safe = service.safe_name(name, fmt, kind)
-    built = (make or service.summary)(db, kind, build_choice, fmt, price=price)
+    scope_params = _scope_params() if kind == 'formats' else {}
+    scope_line, options = None, {}
+    if scope_params:
+        filters = {key[2:]: value for key, value in scope_params.items() if key.startswith('f_')}
+        ids, scope_line = service.collection_scope(db, choice, scope_params['from'], scope_params.get('q', ''), filters)
+        if ids is None:
+            scope_params = {}                              # another table drops the list scope
+        else:
+            options['ids'] = ids
+    built = (make or service.summary)(db, kind, build_choice, fmt, price=price, **options)
     return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, scope=scope,
+                scope_line=scope_line, scope_params=scope_params,
                 every_set=_missing_counts(choices) if kind == 'missing' else None,
                 loose_stock=_loose_stock(db) if kind == 'missing' else False,
                 wish_count=wish_count, pick=pick, copies=copies, runner_choices=runner_choices,
@@ -230,7 +250,11 @@ def bw_export_go():
     """Send a chosen kind on to its first step; an unknown choice returns to the picker with a 400."""
     kind = request.args.get('kind')
     if kind in service.KINDS:
-        return _no_store(redirect(url_for('web.bw_export_choose', kind=kind)))
+        params = _scope_params() if kind == 'formats' else {}
+        choice_param = service.KINDS[kind]['choice_param']
+        if params and choice_param in request.args:
+            params[choice_param] = request.args[choice_param]
+        return _no_store(redirect(url_for('web.bw_export_choose', kind=kind, **params)))
     response = _render('pick', 1, kinds=service.KINDS,
                        error=public(ValueError('Choose what to export'), 'Choose what to export'))
     response.status_code = 400
@@ -244,7 +268,7 @@ def bw_export_choose(kind):
     try:
         with _db(kind) as db:
             state = _state(db, kind, screen='choose')
-    except ValueError as exc:
+    except (ValueError, UnknownFilter) as exc:
         return _bad(exc, 'This export could not be prepared', kind)
     return _no_store(_render('choose', 1, **state))
 
@@ -256,7 +280,7 @@ def bw_export_preview(kind):
     try:
         with _db(kind) as db:
             state = _state(db, kind, screen='preview')
-    except ValueError as exc:
+    except (ValueError, UnknownFilter) as exc:
         return _bad(exc, 'The preview could not be read', kind)
     return _no_store(_render('preview', 3, **state))
 
@@ -268,7 +292,7 @@ def bw_export_result(kind):
     try:
         with _db(kind) as db:
             state = _state(db, kind, screen='result')
-    except ValueError as exc:
+    except (ValueError, UnknownFilter) as exc:
         return _bad(exc, 'This export is not available', kind)
     return _no_store(_render('result', 5, finished=_now(), **state))
 
@@ -285,6 +309,9 @@ def bw_export_file(kind):
     try:
         with _db(kind) as db:
             state = _state(db, kind, make=service.build, screen='file')
+    except UnknownFilter as exc:
+        response, status = _bad(exc, 'This export is not available', kind)
+        return _no_store(response), status
     except (ValueError, sqlite3.Error, OSError) as exc:
         return _no_store(Response(public(exc, 'This export is not available'), status=400, mimetype='text/plain'))
     response = Response(state['built']['content'], mimetype=state['built']['mimetype'])

@@ -266,12 +266,15 @@ def test_an_inner_non_200_is_left_unasked_and_retried_next_run(db, remote, batch
     assert len(links(db)) == 3
 
 
-def test_a_start_whose_lookups_were_not_answered_does_not_name_the_budget(db, remote, batch_entries):
+def test_a_number_brick_owl_never_answers_does_not_hold_the_start(db, remote, batch_entries):
     ready(db, remote)
-    batch_entries[SETS[1]] = dict(code=503, body={'error': 'Temporary failure'})
-    with pytest.raises(sync_run.LookupsPaused) as stop:
-        sync_run.start(db, source='brickowl')
-    assert str(stop.value) == 'Looked up 2 of 3 sets. Brick Owl did not answer for the others: the next run asks again.'
+    batch_entries[SETS[1]] = dict(code=404, body={'error': 'Not found'})
+    for _ in range(2):      # asked again on every start, and the start goes on each time
+        run, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
+        row = next(r for r in plans['send']['rows'] if r['remote_no'] == SETS[1])
+        assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')
+        assert {r['remote_no'] for r in plans['send']['rows'] if r['tickable']} == set(SETS) - {SETS[1]}
+    assert [n for chunk in lookup_batches(remote) for n in chunk].count(SETS[1]) == 2
     assert len(links(db)) == 2
 
 

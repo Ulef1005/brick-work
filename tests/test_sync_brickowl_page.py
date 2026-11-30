@@ -40,7 +40,7 @@ def remote(pair, monkeypatch):
     fake = BrickOwl()
 
     def batch_id_lookup(_client, numbers, item_type='Set', id_type='set_number'):
-        # The shared fake has only the single-lookup endpoint; serve batch results from the same catalogue.
+        # Page tests skip the transport for lookups: batch results come from the same catalogue (the transport fake is tested in test_sync_brickowl_ids_522).
         return {number: [str(fake.boids[number])] if number in fake.boids else [] for number in numbers}
 
     monkeypatch.setattr(brickowl.BrickOwl, 'batch_id_lookup', batch_id_lookup)

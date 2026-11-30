@@ -597,3 +597,14 @@ def test_a_refused_write_is_a_call_made_but_not_counted_as_sent(client, remote, 
         db.commit()
     after = re.search(r'Calls this run (\d+): (\d+) read, (\d+) sent', text(soup(client.get(f'{BASE}/run/{run_id}/result'))))
     assert int(after[1]) == int(before[1]) + 1 and after[3] == before[3], (before.groups(), after.groups())
+
+
+def test_the_calls_line_counts_the_reads_and_the_send_of_the_run(client, remote, pair):
+    """#522, found in a live check, 30.11.: the result read "0: 0 read, 0 sent" after a run that read the account and sent one lot,
+    because the count started at `created_at`, which is stamped after the reads and again when the run job starts."""
+    remote.minimum_spacing = 0
+    csrf = token(client)
+    run_id = preview_apply(client, remote, pair, start(client, csrf), csrf)
+    calls = re.search(r'Calls this run (\d+): (\d+) read, (\d+) sent', text(soup(client.get(f'{BASE}/run/{run_id}/result'))))
+    assert calls and int(calls[2]) >= 1 and int(calls[3]) >= 1, calls and calls.groups()   # the start's reads and the run's send
+    assert int(calls[1]) == int(calls[2]) + int(calls[3])

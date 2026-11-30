@@ -374,15 +374,16 @@ def test_picture_alt_describes_the_screen_and_avoids_the_brand(site):
     pages += [site / f'workflows/{slug}/index.html' for slug in slugs]
     for page in pages:
         for tag, attrs in Elements(page.read_text()).elements:
-            if tag != 'img' or 'alt' not in attrs:
+            if tag != 'img':
                 continue
-            alt = attrs['alt']
+            alt = attrs.get('alt', '')
             assert 'LEGO' not in alt, (page, alt)
             if '/img/' not in attrs.get('src', ''):        # the wordmark and other chrome are not workflow pictures
                 continue
             if alt.startswith('Brick Work on'):            # the landing's two hero shots
                 continue
-            assert ':' in alt, (page, alt)
+            assert 'alt' in attrs and attrs['alt'].strip(), (page, attrs)
+            assert ':' in alt and alt.split(':', 1)[1].strip(), (page, alt)
 
 
 def picture_scale(name):

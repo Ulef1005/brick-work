@@ -439,7 +439,8 @@ def test_terms_marker_left_by_a_death_while_writing_is_sent_on_retry(db, remote)
     lots_reply(remote, lot(remote, '1000-3', lot_id='201', price=None))
     plan = sync.load_plan(db, send['id'], 'send')
     plan['state']['writing'] = True
-    plan['state']['terms_pending'] = {row['key']: 'first'}        # left by a killed process, before a create was recorded
+    plan['state']['terms_pending'] = {row['key']: 'first'}        # left by a killed process after its create went out
+    plan['state']['terms_created'] = {row['key']: True}
     sync._store_plan(db, plan)
     remote.fail['wishlist/update'] = [{'status': 'Success'}]
     result = sync.apply_send(db, send['id'])
@@ -449,7 +450,8 @@ def test_terms_marker_left_by_a_death_while_writing_is_sent_on_retry(db, remote)
     assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state']['terms_pending']
 
 
-def test_a_seeded_first_marker_sends_terms_on_the_lot_read_again(db, remote):
+def test_a_marker_without_an_issued_create_leaves_the_lot_alone(db, remote):
+    # round 4, finding 2: a process killed before its create went out; the one lot there now is someone else's
     remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
     sync.link(db, 'brickowl', dict(LINK))
     lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
@@ -458,18 +460,49 @@ def test_a_seeded_first_marker_sends_terms_on_the_lot_read_again(db, remote):
     lots_reply(remote)
     send = sync.plan_send(db, 'brickowl')
     row = next(r for r in send['rows'] if r['kind'] == 'wanted')
-    remote.lots['wanted'] = [['201', '1000-3', 1]]                # one lot, made by the attempt that died
-    lots_reply(remote, lot(remote, '1000-3', lot_id='201', price=None))
+    remote.lots['wanted'] = [['301', '1000-3', 1]]                # added by hand on Brick Owl
+    lots_reply(remote, lot(remote, '1000-3', lot_id='301', price='99.00'))
     plan = sync.load_plan(db, send['id'], 'send')
     plan['state']['writing'] = True                               # the lots are read again on retry
-    plan['state']['terms_pending'] = {row['key']: 'first'}        # no terms_created entry: the create was never recorded
+    plan['state']['terms_pending'] = {row['key']: 'first'}        # no terms_created entry: no create was issued
     sync._store_plan(db, plan)
-    remote.fail['wishlist/update'] = [{'status': 'Success'}]
+    before = len(updates_of(remote))
     result = sync.apply_send(db, send['id'])
-    assert {r['key']: r['result'] for r in result['rows']}[row['key']] == 'sent'
+    assert {r['key']: r['result'] for r in result['rows']}[row['key']] in ('unchanged', 'sent')
+    assert all('maximum_price' not in u for u in updates_of(remote)[before:])
+    assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state'].get('terms_pending', {})
+
+
+def test_a_create_whose_reply_is_lost_keeps_the_terms_owed(db, remote):
+    # round 4, finding 1: the create reached Brick Owl but its reply did not come back
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['kind'] == 'wanted')
+    remote.fail['wishlist/create_lot'] = [OSError('the reply was lost')]
+    first = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in first['rows']}[row['key']] == 'failed'
+    held = sync.load_plan(db, send['id'], 'send')['state']
+    assert held['terms_pending'][row['key']] == 'first' and held['terms_created'][row['key']] is True
+    remote.lots['wanted'] = [['777', '1000-3', 1]]                # the lot the lost create made
+    lots_reply(remote, lot(remote, '1000-3', lot_id='777', price=None))
+    remote.fail['wishlist/update'] = [{'status': 'Success'}]
+    second = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in second['rows']}[row['key']] == 'sent'
     terms = updates_of(remote)[-1]
     assert terms['maximum_price'] == '12.50' and terms['minimum_condition'] == 'newi'
-    assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state'].get('terms_pending', {})
+
+
+def test_a_price_over_nine_digits_is_not_readable():
+    import pytest as _pytest
+    from brickwork.core.sync.brickowl_run import send_price_text
+    assert send_price_text('999999999.5') == '999999999.50'
+    with _pytest.raises(ValueError):
+        send_price_text('1000000000')
 
 
 def test_a_first_send_never_puts_its_terms_on_a_lot_that_is_already_there(db, remote):
@@ -545,7 +578,7 @@ def test_a_retry_with_several_lots_notes_the_terms_instead_of_claiming_them(db, 
     result = sync.apply_send(db, send['id'], [row['key']])
     got = {r['key']: r for r in result['rows']}
     assert got[row['key']]['result'] == 'sent'                     # the quantity update still goes out
-    assert got[row['key']]['detail'] == 'Price and condition not sent: several lots of this set, the terms are not compared.'
+    assert got[row['key']]['detail'] == 'Price and condition not sent: this set has several lots there, and the retry cannot tell which one to update.'
     assert len([u for u in updates_of(remote) if 'maximum_price' in u or 'minimum_condition' in u]) == before   # no terms on the retry
     after = sync.load_plan(db, send['id'], 'send')['state']
     for name in ('terms_sent', 'terms_pending', 'terms_created', 'terms_note'):

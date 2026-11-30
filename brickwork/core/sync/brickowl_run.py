@@ -133,6 +133,8 @@ def send_price_text(value):
     if price <= 0:
         return None
     whole, dot, fraction = format(price, 'f').partition('.')
+    if len(whole) > 9:      # the same cap as a pulled price: Brick Owl's own limit is not known
+        raise ValueError('Price not readable')
     if not dot:
         return whole + '.00'
     fraction = fraction.rstrip('0')          # no trailing zeros beyond two places
@@ -396,9 +398,13 @@ class BrickOwlUser(BrickOwl):
             elif step[0] == 'update':
                 update(step[1], step[2])
             else:
-                new_id = create(self._set_boid(number, state))
-                if kind == 'wanted' and key is not None:
-                    state.setdefault('terms_created', {})[key] = True      # a create really happened: the terms stay owed if the follow-up fails
+                issued = state.setdefault('terms_created', {}) if kind == 'wanted' and key is not None else {}
+                issued[key] = True      # marked before the call: a create whose reply is lost may still have made the lot, so the terms stay owed
+                try:
+                    new_id = create(self._set_boid(number, state))
+                except (WaitingForBudget, RemoteBudgetExceeded):
+                    issued.pop(key, None)      # stopped before the request went out: no lot was made
+                    raise
                 if step[2] > 1 or (kind == 'wanted' and (price is not None or condition is not None)):
                     if kind == 'wanted':
                         self.update_wishlist_lot(wid, new_id, minimum_quantity=step[2], maximum_price=price, minimum_condition=condition)
@@ -407,7 +413,8 @@ class BrickOwlUser(BrickOwl):
                     else:
                         update(new_id, step[2])
             changed += 1
-        retry = marked and pending.get(key) == 'retry' and not any(step[0] == 'create' for step in steps)
+        retry = (marked and pending.get(key) == 'retry' and (state.get('terms_created') or {}).get(key)
+                 and not any(step[0] == 'create' for step in steps))      # only on a lot this plan's own create may have made
         if retry and len(lots) == 1:
             # the create's follow-up never landed: send just the terms on the one lot that is already there
             self.update_wishlist_lot(wid, lots[0]['lot_id'], maximum_price=price, minimum_condition=condition)
@@ -420,7 +427,7 @@ class BrickOwlUser(BrickOwl):
         if retry and len(lots) != 1:
             state.setdefault('terms_note', {})[key] = (
                 'Price and condition not sent: the retry found no single lot to send them to.' if not lots else
-                'Price and condition not sent: several lots of this set, the terms are not compared.')
+                'Price and condition not sent: this set has several lots there, and the retry cannot tell which one to update.')
         return changed
 
     def send_set(self, rows, link, state):

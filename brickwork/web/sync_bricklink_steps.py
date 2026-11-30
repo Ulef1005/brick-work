@@ -82,7 +82,7 @@ def step_pick(run_id):
     lots = []
     for lot in run.get('lots') or ():
         tickable = lot.get('state') in ('new', 'differs', 'gone')
-        checked = tickable and (lot['id'] in saved_lots if saved_lots is not None else True)
+        checked = tickable and (lot['id'] in saved_lots if saved_lots is not None else lot.get('state') != 'differs')
         lots.append(dict(lot, checked=checked, tickable=tickable))
     lot_picked = sum(1 for lot in lots if lot['checked'])
     return _render(
@@ -337,7 +337,7 @@ def step_wanted():
         for row in lists
     ]
     xml = result['content'] if result else ''
-    xml_shown, xml_cut = xml, False
+    xml_shown = xml
     try:
         root = ET.fromstring(xml)
         ET.indent(root, space='  ')
@@ -355,7 +355,7 @@ def step_wanted():
         screen='wanted', title='Wanted lists by file',
         subtitle='Build the wanted-list file for one of your wishlists.',
         wl_rows=wl_rows, include=include, condition=condition,
-        xml=xml, xml_shown=xml_shown, xml_cut=xml_cut,
+        xml=xml, xml_shown=xml_shown,
         exported=result['summary']['exported'] if result else 0,
         omitted=result['summary']['omitted'] if result else [],
         file_url=(url_for('web.bw_sync_bl_wanted_file', list=chosen['id'], include=include, condition=condition)

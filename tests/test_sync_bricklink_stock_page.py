@@ -167,3 +167,24 @@ def test_mixed_run_counts_preview_summary_and_undo(client, remote, pair, monkeyp
         assert db.execute(
             "SELECT count(*) FROM main.stock s JOIN main.synced_from f ON f.stock_id=s.id WHERE f.site='bricklink'"
         ).fetchone()[0] == 0
+
+
+def test_differs_lot_is_not_pre_ticked_on_pick(client, remote, pair, monkeypatch):
+    from brickwork.core.sync import bricklink_stock
+    set_keys(monkeypatch)
+    remote.lots = [_lot(1001, quantity=340)]
+    with db_of(pair) as db:
+        plan = bricklink_stock.plan(db, remote)
+        bricklink_stock.apply(db, dict(id='a' * 32, lots=plan['lots'], picked_lots=None), {'lot:1001': 'add'})
+    remote.lots = [_lot(1001, quantity=300)]
+    csrf = token(client)
+    saved = client.post(BASE + '/choose', data={
+        'csrf_token': csrf, 'orders_dir': 'off', 'stock_dir': 'into', 'since_on': '', 'since': '',
+        'status': 'received_paid', 'region': 'eu', 'start': '0',
+    })
+    assert saved.status_code == 302 and saved.location.endswith(BASE)
+    run_id = start_run(client, csrf)
+
+    pick = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    box = pick.select_one('input[name=lot][value="1001"]')
+    assert box is not None and not box.has_attr('checked')

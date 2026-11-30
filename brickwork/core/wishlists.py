@@ -35,7 +35,11 @@ def counts(db):
         JOIN wishlist l ON l.id=w.wishlist_id
         WHERE l.archived_at IS NULL AND w.archived_at IS NULL
         GROUP BY w.wishlist_id,w.kind'''):
-        found.setdefault(r['wishlist_id'], dict(sets=0, parts=0))['sets' if r['kind'] == 'set' else 'parts'] = r['count']
+        entry = found.setdefault(r['wishlist_id'], dict(sets=0, parts=0))
+        if r['kind'] == 'set':
+            entry['sets'] += r['count']
+        elif r['kind'] == 'part':
+            entry['parts'] += r['count']
     return found
 
 

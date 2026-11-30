@@ -137,3 +137,44 @@ def test_nothing_is_sent_to_bricklink(client, remote, store, monkeypatch):
     monkeypatch.setattr(orders, 'BrickLink', fail, raising=False)
     assert client.get(BASE + '/wanted').status_code == 200
     assert client.get(BASE + '/wanted/file?list=default').status_code == 200
+
+
+def test_core_counts_add_up_kinds(store):
+    part = store.db.execute("SELECT * FROM wish WHERE wishlist_id='default' AND kind='part' AND archived_at IS NULL").fetchone()
+    cols = [r['name'] for r in store.db.execute('PRAGMA table_xinfo(wish)') if r['hidden'] not in (2, 3)]
+
+    def add(kind, item, identifier):
+        store.project(item)
+        values = {c: part[c] for c in cols}
+        values.update(id=identifier, kind=kind, item_id=item)
+        if kind != 'part':
+            values['color_id'] = None
+        store.db.execute('INSERT INTO wish(' + ','.join(values) + ') VALUES(' + ','.join('?' for _ in values) + ')', tuple(values.values()))
+
+    def pick(kind):
+        row = store.db.execute(
+            "SELECT id FROM catalogue.item WHERE kind=? AND retired_at IS NULL AND id NOT IN (SELECT item_id FROM main.wish WHERE wishlist_id='default') ORDER BY id LIMIT 1",
+            (kind,),
+        ).fetchone()
+        return row[0] if row is not None else None
+
+    add('part', pick('part'), 'deadbeef' * 4)
+    other_ids = ['cafebabe' * 4, 'feedface' * 4]
+    added = 0
+    for kind in ('minifigure', 'box'):
+        item = pick(kind)
+        if item is not None:
+            add(kind, item, other_ids[added])
+            added += 1
+    if added < 2:
+        kinds = [r[0] for r in store.db.execute('SELECT DISTINCT kind FROM catalogue.item') if r[0] not in ('set', 'part')]
+        for kind in kinds:
+            while added < 2:
+                item = pick(kind)
+                if item is None:
+                    break
+                add(kind, item, other_ids[added])
+                added += 1
+    assert added == 2
+    store.db.commit()
+    assert wishlists.counts(store.db)['default'] == dict(sets=1, parts=2)

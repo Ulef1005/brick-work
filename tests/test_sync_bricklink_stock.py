@@ -154,7 +154,7 @@ def test_rows_options_and_defaults():
     assert preview[0]['options'] == [dict(id='add', label='Add as loose stock'), dict(id='skip', label='Skip')]
     assert preview[0]['default'] == 'add' and preview[0]['note'] is None
     assert [option['id'] for option in preview[1]['options']] == ['take', 'keep']
-    assert preview[1]['default'] == 'take' and preview[1]['note'] == 'Here 300 pieces, at BrickLink 340'
+    assert preview[1]['default'] == 'keep' and preview[1]['note'] == 'Here 300 pieces, at BrickLink 340'
     assert [option['id'] for option in preview[2]['options']] == ['keep', 'remove']
     assert preview[2]['default'] == 'keep' and preview[2]['note'] == 'No longer at BrickLink'
     assert preview[3]['options'] == [] and preview[3]['default'] is None

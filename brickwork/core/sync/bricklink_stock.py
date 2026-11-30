@@ -37,7 +37,7 @@ def _entry(raw):
     if not isinstance(raw, dict):
         return None
     inventory = raw.get('inventory_id')
-    if isinstance(inventory, str) and inventory.isdigit():
+    if isinstance(inventory, str) and inventory.isdecimal():
         inventory = int(inventory)
     if isinstance(inventory, bool) or not isinstance(inventory, int):
         return None
@@ -183,7 +183,7 @@ def _choices(lot):
     if state == 'new':
         return [dict(id='add', label='Add as loose stock'), dict(id='skip', label='Skip')], 'add', None
     if state == 'differs':
-        return ([dict(id='take', label="Take BrickLink's"), dict(id='keep', label='Keep here')], 'take',
+        return ([dict(id='take', label="Take BrickLink's"), dict(id='keep', label='Keep here')], 'keep',
                 f"Here {lot['here']} pieces, at BrickLink {lot['remote']}")
     if state == 'gone':
         return [dict(id='keep', label='Keep here'), dict(id='remove', label='Remove here')], 'keep', 'No longer at BrickLink'

@@ -1,23 +1,16 @@
 """Taking a copy off here because the site has fewer (#798, frame 22): "Take 1 from Rebrickable" and "Remove here".
 
-The copy that goes is the newest copy with nothing on it: no part or figure marked missing, no allocation, no Take or Give (stock transfer)
-against it, no pending inventory fetch (`inventory_pending`), no photo, no note, and no open part-check session. A copy has no lot or build
-of its own, so those two are not looked at. Each copy goes by the existing `copy.archived_at`; the pull's receipt keeps what it archived, and
-Undo clears `archived_at` again, refused when the copy changed since. Kept apart from `__init__.py` so that file gains only the calls."""
+The copy that goes is the newest with no record of a person's work on it: no marked part or figure, no part check (finished or not),
+no Take or Give (stock transfer), no allocation, no live photo and none of the copy's own user columns (a tag is not a record, and
+neither is the pull's own `checked_by` label). On top of that shared rule a copy is in use when it has a pending inventory fetch
+(`inventory_pending`) or an allocation in one of the active states. A copy has no lot or build of its own, so those two are not
+looked at. Each copy goes by the existing `copy.archived_at`; the pull's receipt keeps what it archived, and Undo clears
+`archived_at` again, refused when the copy changed since. Kept apart from `__init__.py` so that file gains only the calls."""
 from datetime import datetime
 
 from ...store4.connect import as_current, now as store_now
 from .. import errors
 
-_IN_USE = (
-    'SELECT 1 FROM main.copy_part WHERE copy_id=? AND missing>0 AND retired_at IS NULL LIMIT 1',
-    'SELECT 1 FROM main.copy_figure WHERE copy_id=? AND missing>0 AND retired_at IS NULL LIMIT 1',
-    "SELECT 1 FROM main.allocation WHERE copy_id=? AND state IN ('applied','pending','conflict','undoing') LIMIT 1",
-    'SELECT 1 FROM main.stock_transfer WHERE copy_id=? LIMIT 1',
-    'SELECT 1 FROM main.copy WHERE id=? AND inventory_pending IS NOT NULL',
-    'SELECT 1 FROM main.photo WHERE copy_id=? AND archived_at IS NULL LIMIT 1',
-    "SELECT 1 FROM main.copy WHERE id=? AND note IS NOT NULL AND trim(note)<>''",
-    'SELECT 1 FROM main.part_check WHERE copy_id=? AND finished=0 LIMIT 1')
 CHANGED = 'Something from this sync has changed since · undo the later change first'
 
 
@@ -28,7 +21,11 @@ def _copies(db, item_id):
 
 
 def in_use(db, copy_id):
-    return any(db.execute(sql, (copy_id,)).fetchone() for sql in _IN_USE)
+    """The shared user-record rule (live lines only), plus the checks only removal has."""
+    from ..add import copy_has_user_records
+    return copy_has_user_records(db, copy_id, live_only=True) or any(db.execute(sql, (copy_id,)).fetchone() for sql in (
+        'SELECT 1 FROM main.copy WHERE id=? AND inventory_pending IS NOT NULL',
+        "SELECT 1 FROM main.allocation WHERE copy_id=? AND state IN ('applied','pending','conflict','undoing') LIMIT 1"))
 
 
 def date_words(stamp):

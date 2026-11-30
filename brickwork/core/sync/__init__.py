@@ -411,6 +411,18 @@ def _read(section, name, legacy_name=None):
     return section[name] if name in section else section.get(legacy_name, {}) if legacy_name else {}
 
 
+def _gone_entry(entry):
+    """A `kept` entry of a row left as 'Gone there': `[0, here, 'gone']`, never a two-element conflict Keep."""
+    return isinstance(entry, (list, tuple)) and len(entry) == 3 and entry[2] == 'gone'
+
+
+def _gone_row(row):
+    """A row still left as 'Gone there': no copy at the site, copies here, and the row carries the gone marker, from the baseline or from the
+    pull that drew it. A change in the count here does not end it; a copy at the site or no copies here does."""
+    return (bool(row.get('kept_gone') or row.get('gone_there')) and row.get('remote') == 0
+            and (row.get('here') or 0) > 0)
+
+
 def _names(db, item_ids):
     """`{item id: (born number or None, name)}` from the collection's row, else the catalogue's."""
     out, packed = {}, json.dumps(sorted(set(item_ids)))
@@ -517,10 +529,14 @@ def _compare(db, source, link_value, remote, presence=()):
         for item_id in sorted(set(there) | set(here)):
             r, remote_no = there.get(item_id, [0, None])
             number, label = names.get(item_id, (None, None))
+            entry = base_kept.get(str(item_id))
+            here_count = here.get(item_id, 0)
             rows.append(dict(key=f'{kind}:{item_id}{suffix}', kind=kind, item_id=item_id, number=number or label, name=label, remote_no=remote_no,
-                             remote=r, here=here.get(item_id, 0),
+                             remote=r, here=here_count,
                              baseline_remote=base_remote.get(str(item_id)), baseline_here=base_here.get(str(item_id)),
-                             kept=base_kept.get(str(item_id)) == [r, here.get(item_id, 0)], **extra))      # #686: a Keep counts while both counts are still the ones kept
+                             kept=isinstance(entry, list) and len(entry) == 2 and entry == [r, here_count],      # #686: a Keep counts while both counts are still the ones kept
+                             kept_gone=_gone_entry(entry),                                                       # #798: a three-element entry is a gone-there memory, never a Keep
+                             **extra))
     #690: Quantity unticked on the Brickset page: presence only
     for row in rows:
         if row['kind'] in presence:
@@ -537,6 +553,8 @@ def _compare(db, source, link_value, remote, presence=()):
 def _changed_both(row):
     if row.get('kept'):
         return True
+    if row.get('kept_gone') and row['remote'] == 0:       # a gone-there memory is not a conflict Keep, however the counts here move
+        return False
     if row['baseline_remote'] is None and row['baseline_here'] is None:
         return False
     r, h = row['remote'], row['here']
@@ -656,9 +674,11 @@ def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=
         else:
             state, action, count = 'differs', None, 0
         entry = dict(row, state=state, action=action, count=count, tickable=count > 0)
-        if (row['kind'] == 'owned' and r < h and source == 'rebrickable' and (state == 'conflict' or (state == 'only_here' and (row['baseline_remote'] or 0) > 0))
+        if (row['kind'] == 'owned' and r < h and source == 'rebrickable' and (state == 'conflict' or (state == 'only_here' and ((row['baseline_remote'] or 0) > 0 or row.get('kept_gone'))))
                 and _is_set(db, row['item_id'])):
             entry.update(removal.plan_row(db, row['item_id'], h - r))      # #798: fewer there than here: the newest free copy can go, if ticked
+            if state == 'only_here':
+                entry['gone_there'] = True                                # #798: left unticked, it is remembered when the baseline is rewritten
         out.append(entry)
     if source == 'brickowl':
         _block_archived(db, out)
@@ -976,7 +996,9 @@ def kept_rows(rows, keys, resolved=(), existing=None, covered=KINDS, skipped=(),
     run covers the kinds in `covered` and every set but `skipped` (the item ids the run could touch and the person did not pick). For a row it
     covers, an entry whose row is no longer a conflict (the counts met, or the set is gone) is dropped. The entries of a kind or a set it does
     not cover stay as they are, and its rows are not written. A stale pair ends itself too: it counts only while both counts still equal it.
-    A bare `wanted` entry made before several wishlists is the first pair's (`legacy`)."""
+    A row left as 'Gone there' is kept as `[0, here, 'gone']` while the site holds no copy; taking the copies away, sending them there, or the
+    site having the set again ends it, while a change in the count here does not. A bare `wanted` entry made before several wishlists is the
+    first pair's (`legacy`)."""
     keys, resolved, skipped = set(keys or ()), set(resolved or ()), set(skipped or ())
     out = {}
     for name, items in (existing or {}).items():
@@ -990,6 +1012,8 @@ def kept_rows(rows, keys, resolved=(), existing=None, covered=KINDS, skipped=(),
             continue
         if row.get('state') == 'conflict' and (row['key'] in keys or row.get('kept')):
             out.setdefault(bucket(row, legacy), {})[str(row['item_id'])] = [row['remote'], row['here']]
+        elif _gone_row(row):      # #798: a gone-there row stays remembered while the site holds no copy and the copies are still here
+            out.setdefault(bucket(row, legacy), {})[str(row['item_id'])] = [0, row['here'], 'gone']
     return out
 
 
@@ -1004,8 +1028,9 @@ def remember_kept(db, source, rows, keys, covered=KINDS, skipped=()):
 
 
 def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covered=KINDS, skipped=(), before=None):
-    """Remote counts as last seen and here counts now, per item id (as text: JSON keys), and the Keep choices still standing (#686). A Brick Owl
-    wishlist pair has its own bucket, `wanted@<wishlist id>`, in each of the three; every other site keeps `owned` and `wanted`."""
+    """Remote counts as last seen and here counts now, per item id (as text: JSON keys), and the Keep choices still standing (#686), including
+    the marked `[0, here, 'gone']` entries of rows left as 'Gone there' (#798). A Brick Owl wishlist pair has its own bucket,
+    `wanted@<wishlist id>`, in each of the three; every other site keeps `owned` and `wanted`."""
     mapping = translate(db, _numbers(plan['remote']))
     remote, here = {}, {}
     slots = [dict(kind='owned', wid=None, there=plan['remote']['owned'], here=_here_owned(db))]

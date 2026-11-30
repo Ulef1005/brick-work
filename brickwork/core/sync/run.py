@@ -516,7 +516,7 @@ def rows(db, run, plans):
         return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
                                                 **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name') if r.get(k)},
                                                 here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, blocked=None, calls=0, lookup=0, deletes_lot=False,
-                                                kept=bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here'])))
+                                                kept=bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here']), kept_gone=bool(r.get('kept_gone')), gone_there=bool(r.get('gone_there'))))
     for r in (plans['pull'] or {}).get('rows', ()):
         if (picked is not None and r['item_id'] not in picked) or not _listed(r, in_lists):
             continue
@@ -539,7 +539,7 @@ def rows(db, run, plans):
                 row['options'].append(dict(id='take', label=label, note=removal.note(r)))
             elif r.get('remove_reason'):
                 row['reason'] = r['remove_reason']
-        elif r['state'] == 'only_here' and (r.get('baseline_remote') or 0) > 0 and (r.get('removable') or r.get('remove_reason')):
+        elif r['state'] == 'only_here' and ((r.get('baseline_remote') or 0) > 0 or r.get('kept_gone')) and (r.get('removable') or r.get('remove_reason')):
             row['state'] = 'gone_there'      # #798: the site dropped it since the last run and it is unchanged here: Remove here, unticked
             if r.get('removable'):
                 row['options'].append(dict(id='removehere', label='Remove here', note=removal.note(r)))
@@ -581,7 +581,8 @@ def rows(db, run, plans):
         elif r['state'] in ('add', 'change') and r['tickable'] and r['action']:
             row['state'] = 'send_add' if r['state'] == 'add' else 'change'
             row['options'].append(dict(id='send', label=(f"Add {r['send']} there" if r['state'] == 'add' else f"Quantity {r['remote']} to {r['send']}"), note=None))
-            row['default'] = row['default'] or 'send'
+            if not (row.get('kept_gone') and r['remote'] == 0):      # #798: a set left as Gone there is offered, never sent again by default
+                row['default'] = row['default'] or 'send'
         elif r['state'] == 'change' and r.get('deletes_lot') and r['tickable']:      # Brick Owl: offered, never chosen for the person
             row['state'] = 'change'
             row['options'].append(dict(id='send', label=f"Quantity {r['remote']} to {r['send']}", note=_lot_note(r)))

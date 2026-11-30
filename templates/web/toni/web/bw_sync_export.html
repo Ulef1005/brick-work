@@ -112,7 +112,7 @@
 <h2>1 · Which missing parts</h2>
 <label class="si-carry sr-check se-row">
 <input type="radio" name="scope" value="all"{{ ' checked' if scope != 'one' }}>
-<span class="se-rowtext"><b>Every set</b><span class="se-rowcount">{{ every_set.sets }} sets · {{ every_set.parts }} parts</span></span>
+<span class="se-rowtext"><b>Every set</b><span class="se-rowcount">{{ every_set.sets }} set{{ 's' if every_set.sets != 1 }} · {{ every_set.parts }} part{{ 's' if every_set.parts != 1 }}</span></span>
 </label>
 <label class="si-carry sr-check se-row">
 <input type="radio" name="scope" value="one"{{ ' checked' if scope == 'one' }}{{ ' disabled' if not choices }}>
@@ -122,7 +122,7 @@
 <label class="si-field" for="se-copy">Set
 <select id="se-copy" name="copy">
 {% for entry in choices %}
-<option value="{{ entry.id }}"{{ ' selected' if entry.id == choice }}>{{ entry.name }} · {{ entry.sets }} sets · {{ entry.parts }} parts</option>
+<option value="{{ entry.id }}"{{ ' selected' if entry.id == choice }}>{{ entry.name }} · {{ entry.parts }} part{{ 's' if entry.parts != 1 }}</option>
 {% endfor %}
 </select>
 </label>
@@ -153,34 +153,27 @@
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">
 <h2>1 · Which one</h2>
-<label class="si-carry sr-check se-row">
-<input type="radio" name="pick" value="order"{{ ' checked' if pick != 'runner' }}>
-<span><b>One order</b></span>
-</label>
-{% if choices %}
-<label class="si-field" for="se-order">Order
-<select id="se-order" name="order">
 {% for entry in choices %}
-<option value="{{ entry.id }}"{{ ' selected' if entry.id == choice }}>{{ entry.name }}{{ ' · ' ~ entry.store if entry.store }} · {{ entry.sets }} lines</option>
-{% endfor %}
-</select>
-</label>
-{% endif %}
 <label class="si-carry sr-check se-row">
-<input type="radio" name="pick" value="runner"{{ ' checked' if pick == 'runner' }}>
+<input type="radio" name="order" value="{{ entry.id }}"{{ ' checked' if pick != 'runner' and entry.id == choice }}>
+<span class="se-rowtext"><b>{{ entry.name }}</b><span class="se-rowcount">{{ entry.store ~ ' · ' if entry.store }}{{ entry.sets }} line{{ 's' if entry.sets != 1 }}</span></span>
+</label>
+{% endfor %}
+<label class="si-carry sr-check se-row">
+<input type="radio" name="order" value="runner"{{ ' checked' if pick == 'runner' }}>
 <span><b>Part Runner list for chosen sets</b></span>
 </label>
 {% if pick == 'runner' %}
 {% for entry in runner_choices %}
 <label class="si-carry sr-check se-row">
 <input type="checkbox" name="copy" value="{{ entry.id }}"{{ ' checked' if entry.id in copies }}>
-<span class="se-rowtext"><b>{{ entry.name }}</b><span class="se-rowcount">{{ entry.sets }} sets · {{ entry.parts }} parts</span></span>
+<span class="se-rowtext"><b>{{ entry.name }}</b><span class="se-rowcount">{{ entry.parts }} part{{ 's' if entry.parts != 1 }}</span></span>
 </label>
 {% endfor %}
 {% endif %}
 </section>
 <section class="sr-card si-card" data-export-card="format">
-<h2>2 · The format</h2>
+<h2>2 · The file</h2>
 <div class="se-segments" role="radiogroup" aria-label="Format">{% for key in (['csv'] if pick == 'runner' else kinds[kind].formats) %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
 <p class="sr-note">{{ kinds[kind].format_note }}</p>
 <label class="si-field" for="se-name">Name

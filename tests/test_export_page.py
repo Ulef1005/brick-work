@@ -449,7 +449,7 @@ def test_missing_choose_renders_two_cards_and_scope_controls(client, coll):
     assert inside.count('<section class="sr-card si-card"') == 2
     assert 'data-export-card="what"' in inside and 'data-export-card="format"' in inside
     assert '<h2>1 · Which missing parts</h2>' in inside and '<h2>2 · The format</h2>' in inside
-    assert 'name="scope" value="all" checked' in inside and '1 sets · 3 parts' in inside
+    assert 'name="scope" value="all" checked' in inside and '1 set · 3 parts' in inside
     assert 'name="scope" value="one"' in inside and 'name="copy"' in inside
     assert re.search(r'<input[^>]*disabled[^>]*>\s*<span>One storage', inside)
     assert 'not in the file yet' in inside
@@ -605,9 +605,10 @@ def test_orders_choose_renders_two_cards_the_picks_and_the_runner_copies(client,
     inside = grid.group(1)
     assert inside.count('<section class="sr-card si-card"') == 2
     assert 'data-export-card="what"' in inside and 'data-export-card="format"' in inside
-    assert '<h2>1 · Which one</h2>' in inside and '<h2>2 · The format</h2>' in inside
-    assert 'name="pick" value="order" checked' in inside and 'name="pick" value="runner"' in inside
-    assert f'<option value="{order}"' in inside and 'Order O-' in inside and ' lines' in inside
+    assert '<h2>1 · Which one</h2>' in inside and '<h2>2 · The file</h2>' in inside   # frame 90
+    assert f'name="order" value="{order}" checked' in inside and 'name="order" value="runner"' in inside
+    assert '<select' not in inside                                 # one radio per order, as frame 90 draws it
+    assert f'value="{order}"' in inside and 'Order O-' in inside and ' lines' in inside
     assert 'Part Runner list for chosen sets' in inside and 'name="order"' in inside
     assert 'name="copy"' not in inside                             # the tick list belongs to the runner pick
     assert 'BrickLink XML' in inside and 'CSV' in inside
@@ -620,7 +621,9 @@ def test_orders_choose_renders_two_cards_the_picks_and_the_runner_copies(client,
     assert runner.status_code == 200, runner.get_data(as_text=True)
     rtext = runner.get_data(as_text=True)
     assert f'name="copy" value="{c1}" checked' in rtext
-    assert 'name="pick" value="order"' in rtext and 'name="pick" value="runner" checked' in rtext
+    assert 'name="order" value="runner" checked' in rtext and f'name="order" value="{order}" checked' not in rtext
+    by_order = client.get('/workbench/sync/export/orders', query_string={'order': 'runner', 'copy': c1})
+    assert by_order.status_code == 200 and f'name="copy" value="{c1}" checked' in by_order.get_data(as_text=True)
     rgrid = re.search(r'<div class="sr-grid si-grid">(.*?)</section>\s*</div>', rtext, re.S)
     assert rgrid and 'value="csv"' in rgrid.group(1) and 'value="bricklink_xml"' not in rgrid.group(1)
 

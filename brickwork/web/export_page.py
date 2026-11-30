@@ -86,7 +86,7 @@ def _bad(exc, fallback, kind):
     pick, copies = None, []
     name = request.args.get('name') or ''
     if kind == 'orders':
-        pick = request.args.get('pick') or 'order'
+        pick = 'runner' if 'runner' in (request.args.get('pick'), request.args.get('order')) else request.args.get('pick') or 'order'
         copies = _orders_copies(runner_choices, request.args.getlist('copy'))
         if not name:
             named = 'runner' if pick == 'runner' else next((entry['label'] for entry in choices if entry['id'] == matched), '')
@@ -109,7 +109,7 @@ def _state(db, kind, make=None):
     scope = None
     pick, copies, runner_choices = None, [], []
     if kind == 'orders':
-        pick = request.args.get('pick') or 'order'
+        pick = 'runner' if 'runner' in (request.args.get('pick'), request.args.get('order')) else request.args.get('pick') or 'order'
         if pick not in ('order', 'runner'):
             raise ValueError('Choose an order')
         runner_choices = service.choices(db, 'missing')  # the copies with gaps the Part Runner lists
@@ -121,7 +121,7 @@ def _state(db, kind, make=None):
             build_choice = copies
         else:
             asked = request.args.get('order')
-            if asked in (None, ''):
+            if asked in (None, '', 'runner'):
                 choice = choices[0]['id'] if choices else None
             else:
                 matched = next((entry['id'] for entry in choices if str(entry['id']) == str(asked)), None)

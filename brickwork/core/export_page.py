@@ -7,6 +7,7 @@ service's stripped snapshot. Only the file route builds a file — the screens r
 """
 import csv
 import io
+import itertools
 import re
 from collections import OrderedDict
 from datetime import date
@@ -157,8 +158,11 @@ def choices(db, kind):
         out = []
         for ident, name, unit in TABLES[kind]:
             rows = collection.instances(db, ident)
-            count = len(rows) if ident == 'set' else sum(
-                1 if row.get('quantity') is None else int(row['quantity']) for row in rows)
+            if ident == 'set' and kind == 'formats':        # the file merges copies of a set into one row
+                count = len({row['item_id'] for row in rows})
+            else:
+                count = len(rows) if ident == 'set' else sum(
+                    1 if row.get('quantity') is None else int(row['quantity']) for row in rows)
             out.append(dict(id=ident, name=name, count=count, unit=unit))
         return out
     if kind == 'missing':
@@ -402,24 +406,27 @@ def _orders(db, choice, fmt):
 
 def _csv_preview(text, fallback):
     """The header and the first rows of a CSV, in the order the file writes them."""
-    table = list(csv.reader(io.StringIO(text.lstrip('\ufeff'))))
-    return (table[0] if table else list(fallback)), table[1:1 + PREVIEW]
+    reader = csv.reader(io.StringIO(text.lstrip('\ufeff')))
+    header = next(reader, None)                      # only the preview rows are parsed, not the whole file
+    return (header if header else list(fallback)), list(itertools.islice(reader, PREVIEW))
 
 
 def _xml_preview(content):
-    """One row per ITEM of a BrickLink XML, with only the fields the file actually carries."""
+    """One row per ITEM of a BrickLink XML, with only the tags the file actually carries, under their own names
+    (the collection core writes MINQTY, a wanted-list quantity). Parsing stops after the preview rows."""
     from xml.etree import ElementTree as ET
+    fields = ('ITEMTYPE', 'ITEMID', 'COLOR', 'QTY', 'MINQTY', 'CONDITION')
     rows = []
-    for item in ET.fromstring(content).iter('ITEM'):
-        row = dict(ITEMTYPE=item.findtext('ITEMTYPE') or '', ITEMID=item.findtext('ITEMID') or '',
-                   COLOR=item.findtext('COLOR') or '',
-                   QTY=item.findtext('QTY') or item.findtext('MINQTY') or '',
-                   CONDITION=item.findtext('CONDITION') or '')
+    data = content.encode('utf-8') if isinstance(content, str) else content
+    for _event, item in ET.iterparse(io.BytesIO(data)):
+        if item.tag != 'ITEM':
+            continue
+        row = {name: item.findtext(name) or '' for name in fields}
+        item.clear()
         if any(row.values()):
             rows.append(row)
             if len(rows) == PREVIEW:
                 break
-    fields = ('ITEMTYPE', 'ITEMID', 'COLOR', 'QTY', 'CONDITION')
     columns = [name for name in fields if any(row[name] for row in rows)]
     return columns, [[row[name] for name in columns] for row in rows]
 

@@ -1173,3 +1173,17 @@ def test_picker_lists_both_new_kinds_after_the_orders(client):
     assert 'Brick Work CSV' in text and 'Collection in another format' in text
     assert 'One table in Brick Work’s own columns.' in text
     assert 'Take your collection to another tool.' in text
+
+
+def test_formats_xml_preview_names_the_tag_the_file_carries():
+    columns, rows = export_page._xml_preview(b'<INVENTORY><ITEM><ITEMTYPE>S</ITEMTYPE><ITEMID>1000-1</ITEMID>'
+                                             b'<MINQTY>2</MINQTY></ITEM></INVENTORY>')
+    assert columns == ['ITEMTYPE', 'ITEMID', 'MINQTY'] and rows == [['S', '1000-1', '2']]
+
+
+def test_formats_sets_owned_counts_sets_not_copies(client, coll):
+    first = coll.add_copy()
+    coll.add_copy(item_id=coll.sql('SELECT item_id FROM copy WHERE id=?', (first,)).fetchone()[0])
+    choices = {c['id']: c['count'] for c in export_page.choices(coll.db, 'formats')}
+    own = {c['id']: c['count'] for c in export_page.choices(coll.db, 'own_csv')}
+    assert own['set'] - choices['set'] == 1

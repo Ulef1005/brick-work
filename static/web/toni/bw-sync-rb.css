@@ -115,8 +115,12 @@
 .sr-listid b { font: 600 17px var(--tw-font); }
 .sr-listid span { color: var(--tw-text-2); font: 400 15px var(--tw-font); }
 .sr-listline select { min-height: 40px; }
-.sr-cols .sy-row { grid-template-columns: minmax(0, 1fr) auto; }
-.sr-cols .sy-state { grid-column: 1; }
+.sr-cols .sy-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; }
+.sr-cols .sy-row > * { grid-column: auto; grid-row: auto; min-width: 0; }
+.sr-cols .sy-do { align-items: flex-start; text-align: left; }
+.sr-cols .sy-lost-list { margin: 0; padding-left: 18px; }
+.sr-cols .sy-pick { display: flex; flex-direction: column; gap: 4px; }
+.sr-cols .sy-pick select { width: 100%; }
 
 @media (max-width: 1080px) { .sr-cols, .sr-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 767px) {
@@ -218,3 +222,55 @@
 .sr-prog i { display: block; background: var(--tw-accent); }
 .sr-prog i.sr-rest { flex: 1; background: transparent; border: 1.5px dashed var(--tw-text-2); border-left: none; }
 .sr-card > .sr-meta { font-size: 13px; line-height: 20px; }
+
+/* #798: the back link sits above the head, as the frames draw it (`.nwrap`: a column with a 20px gap, the link at 14px in the accent colour). */
+.sr-top { display: flex; flex-direction: column; gap: 20px; }
+.sr-back { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; font: 600 14px/20px var(--tw-font); color: var(--tw-accent-text, var(--tw-accent)); text-decoration: none; }
+.sr-back svg { width: 16px; height: 16px; flex: none; }
+.sr-back:focus-visible { outline: 2px solid var(--tw-focus-color); outline-offset: 2px; border-radius: var(--tw-r-1); }
+/* #798: offsets measured against frames 20 to 24 and 47 at 1440: the link starts 12px higher, the kicker follows it 8px closer, its line is 1.45 tall and the title 3px lower. */
+.bw-sync-rb-page .sr-top { margin-top: -12px; gap: 12px; }
+.bw-sync-rb-page .sr-kicker { line-height: 1.45; }
+.bw-sync-rb-page .sr-head h1 { margin-top: 6px; }
+.bw-sync-rb-page .sr-head p { margin-top: 4px; }
+/* #798: the pick and preview parts at the frames' sizes (`.fchip`, `.nrow`, `.ninfo`, `.nsteps`). */
+#content.bw-admin-page.bw-sync-rb-page :is(.sr-chip, .sr-tabs button) { min-height: 34px; height: 34px; gap: 6px; padding: 0 12px; border: 1.5px solid var(--tw-divider); color: var(--tw-text-2); font: 500 13.5px var(--tw-font); }
+#content.bw-admin-page.bw-sync-rb-page :is(.sr-chip, .sr-tabs button)[aria-pressed=true] { border-color: var(--tw-accent); background: var(--tw-accent-soft); color: var(--tw-accent); }
+.bw-sync-rb-page :is(.sr-chip, .sr-tabs button) .mono { font-size: 12px; }
+.bw-sync-rb-page :is(.sr-chips, .sr-tabs) { gap: 8px; }
+.bw-sync-rb-page .sr-pickrow { gap: 12px; padding: 10px 0; }
+.bw-sync-rb-page .sr-pickid span, .bw-sync-rb-page .sr-rowid span span { font-size: 13px; }
+.bw-sync-rb-page .sr-info { padding: 12px 14px; font: 400 14px/20px var(--tw-font); border-radius: 0 var(--tw-r-1, 3px) var(--tw-r-1, 3px) 0; }
+.bw-sync-rb-page .sr-foot { padding-top: 14px; }
+.bw-sync-rb-page .sr-steps { gap: 6px; }
+.bw-sync-rb-page .sr-steps li { padding-top: 7px; }
+@media (max-width: 767px) { .bw-sync-rb-page .sr-steps { gap: 4px; } .bw-sync-rb-page .sr-steps li { padding-top: 0; } }
+#content.bw-admin-page.bw-sync-rb-page .sr-seg span { min-height: 0; padding: 6px 10px; font-size: 12px; line-height: 1.45; letter-spacing: .08em; }
+#content.bw-admin-page.bw-sync-rb-page .sr-search input { min-height: 42px; height: 42px; }
+/* #798: Lost Parts rows as frame 22 draws them: name and number left, the tag right, the copy picker on one line below. */
+.sr-cols .sy-lost-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; padding: 10px 0; }
+.sr-cols .sy-lost-row .sy-kind { display: none; }
+.sr-cols .sy-lost-row .sy-state { align-items: flex-end; }
+.sr-cols .sy-lost-row .sy-do, .sr-cols .sy-lost-row .sy-lost-list { grid-column: 1 / -1; }
+.sr-cols .sy-lost-row .sy-pick { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; font: 400 13px var(--tw-font); color: var(--tw-text-2); }
+.sr-cols .sy-lost-row .sy-pick select { width: 55%; min-height: 36px; }
+.sr-cols .sy-lost-row .sy-lost-list { font-size: 13px; color: var(--tw-text-2); }
+/* #798: the frames' select chevron (an 8px corner in the text colour at the right), theme-safe through the text token. */
+#content.bw-admin-page.bw-sync-rb-page select { appearance: none; -webkit-appearance: none; padding-right: 36px; border: 1px solid var(--tw-text-muted); border-radius: var(--tw-r-1, 3px); background-color: var(--tw-surface); background-repeat: no-repeat;
+  background-image: linear-gradient(45deg, transparent 50%, var(--tw-text) 50%), linear-gradient(135deg, var(--tw-text) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px, 5px 5px; }
+/* #798, frame 20 at 390: the four directions stay in one row, each a quarter of the card. */
+@media (max-width: 767px) {
+  #content.bw-admin-page.bw-sync-rb-page .sr-seg { display: flex; flex-wrap: nowrap; align-self: stretch; }
+  #content.bw-admin-page.bw-sync-rb-page .sr-seg > * { flex: 1 1 0; min-width: 0; }
+  #content.bw-admin-page.bw-sync-rb-page .sr-seg span { width: 100%; justify-content: center; padding: 6px 2px; font-size: 11px; letter-spacing: .04em; }
+}
+/* #798, frame 47: the list rows as the card-only cut draws them: name and detail left, the tag and the choice as plain words with a caret. */
+.bw-sync-rb-page .sr-listline { grid-template-columns: minmax(0, 1fr) auto auto; padding: 10px 0; }
+.bw-sync-rb-page .sr-listid b { font-size: 15px; }
+.bw-sync-rb-page .sr-listid span { font-size: 13px; }
+#content.bw-admin-page.bw-sync-rb-page .sr-listline select { min-height: 0; height: auto; padding: 0 20px 0 0; border: 0; background-color: transparent; background-position: calc(100% - 8px) 50%, calc(100% - 3px) 50%; font: 400 14px var(--tw-font); color: var(--tw-text); width: auto; }
+@media (max-width: 767px) {
+  .bw-sync-rb-page .sr-listline { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .bw-sync-rb-page .sr-listline > .bk-tag, .bw-sync-rb-page .sr-listline > span:nth-child(2) { justify-self: start; }
+}

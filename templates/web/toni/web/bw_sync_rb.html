@@ -207,7 +207,7 @@
 <p class="sr-lede">Compares the minifigures your copies of the picked sets hold with the set’s part list. It only reports; nothing is changed on either side.</p></section>
 <section class="sr-card"><h2>When both sides differ</h2><p class="sr-lede sr-fixed">Ask me each time</p></section>
 </div></div>
-<div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_' ~ pre ~ '_connect') }}">‹ Back</a><span class="sr-foot-actions">{% if can_edit %}<button class="bk-btn bk-quiet" name="start" value="0">Save</button><button class="bk-btn bk-outline" data-busy-label="Checking {{ label }}">Next: pick sets</button>{% endif %}</span></div>
+<div class="sr-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_' ~ pre ~ '_connect') }}">‹ Back</a><span class="sr-foot-actions">{% if can_edit %}<button class="bk-btn bk-outline" data-busy-label="Checking {{ label }}">Next: pick sets</button>{% endif %}</span></div>
 </form>
 
 {% elif screen == 'pick' and source == 'brickowl' %}
@@ -261,10 +261,11 @@
 {% include 'web/toni/web/bw_sync_bo_preview.html' %}
 
 {% elif screen == 'preview' %}
-{{ head(('' if matching and not compared else (compared|string) ~ ' sets compared · ') ~ 'checked ' ~ stamp(checked) ~ ((' · last run ' ~ stamp(last_run)) if last_run else '')) }}
+{% set names_only = lines and not rows and not conflicts and not lost_in and not parts and not parts_unmatched and not lost_out %}
+{% if names_only %}{{ head('Preview of what the run would change, list names first.') }}{% else %}{{ head(('' if matching and not compared else (compared|string) ~ ' sets compared · ') ~ 'checked ' ~ stamp(checked) ~ ((' · last run ' ~ stamp(last_run)) if last_run else '')) }}{% endif %}
 {{ stepbar() }}
 {{ flashes() }}
-<p class="sr-promise">Nothing in Brick Work is deleted unless you choose. Choose what happens to each difference, then run.</p>
+{% if not names_only %}<p class="sr-promise">Nothing in Brick Work is deleted unless you choose. Choose what happens to each difference, then run.</p>{% endif %}
 <form method="post" class="sr-preview" data-sy-plan data-sy-direction="run" action="{{ url_for('web.bw_sync_' ~ pre ~ '_apply', run_id=run.id) }}" data-sy-busy>{{ csrf() }}
 {% if lines %}<section class="sr-card" data-rb-lists><h2>Rebrickable lists</h2><p class="sr-lede">A list name follows its list on every set whose source detail carries it, picked or not. Nothing else on a copy changes.</p>
 {% for line in lines %}<div class="sr-listline"><span class="sr-listid"><b>{{ line.old_name or line.name }}</b><span>{% if line.state == 'renamed' %}Renamed at Rebrickable to “{{ line.name }}”; the source detail of {{ line.sets }} {{ 'set' if line.sets == 1 else 'sets' }} changes{% elif line.state == 'removed' %}Removed at Rebrickable; the source detail of {{ line.sets }} {{ 'set' if line.sets == 1 else 'sets' }} changes{% elif line.state == 'unlinked' %}No longer linked; the source detail of {{ line.sets }} {{ 'set' if line.sets == 1 else 'sets' }}{% else %}Unchanged; the source detail of {{ line.sets }} {{ 'set' if line.sets == 1 else 'sets' }}{% endif %}</span></span>
@@ -275,7 +276,7 @@
 {% for r in conflicts %}<div class="sr-conflict" data-sy-row data-state="conflict" data-name="{{ r.number }} {{ r.name or '' }}"><div class="sr-rowid">{{ tile(r.number) }}<span><b>{{ r.name or 'Name not recorded' }}</b><span>{{ r.number }} · {{ r.kind_label|lower if r.kind_label else 'quantity' }} · here {{ r.here }} · {{ label }} {{ r.remote }}</span></span></div>
 <div class="sr-choice" role="radiogroup" aria-label="{{ r.name }}">{% for o in r.options %}<label><input type="radio" name="choice:{{ r.key }}" value="{{ o.id }}" {{ 'checked' if o.id == 'keep' }} {% if o.id != 'keep' %}data-sy-tick{% endif %}{% if o.id in ('send', 'remove') %} data-sy-send{% if source == 'brickset' %} data-sy-set="{{ r.send_no or r.item_id }}"{% endif %}{% endif %}><span><b>{{ o.label }}</b>{% if o.note %}<span class="mono">{{ o.note }}</span>{% endif %}</span></label>{% endfor %}</div>{% if r.reason %}<p class="sr-reason">{{ r.reason }}</p>{% endif %}</div>{% endfor %}
 <p class="sr-note">Checks, storage and notes stay here either way; only quantities are compared.</p></section>{% endif %}
-<section class="sr-card" data-rb-changes>
+{% if not names_only %}<section class="sr-card" data-rb-changes>
 <div class="sr-tabs sy-tabs" role="group" aria-label="Show">{% for value, text, n in [('all', 'All', counts.all), ('into', 'Into Brick Work', counts.into), ('to', 'To ' ~ label, counts.to), ('conflict', 'Changed in both places', counts.both)] + ([('lost', 'Lost Parts', counts.lost), ('parts', 'Loose stock', counts.parts)] if source == 'rebrickable' else []) %}<button type="button" data-sy-tab="{{ value }}" aria-pressed="{{ 'true' if value == 'all' else 'false' }}">{{ text }} <span class="mono">{{ n }}</span></button>{% endfor %}</div>
 <label class="sy-search sr-search"><span class="bc-visually-hidden">Search</span>{{ toni_icon('search') }}<input type="search" data-sy-search placeholder="Number or name" aria-label="Search sets"></label>
 <div class="sr-rows">{% for r in rows %}
@@ -286,7 +287,7 @@
 {% if r.options %}{% set o = r.options[0] %}<label class="sr-tickbox"><input type="checkbox" name="choice:{{ r.key }}" value="{{ o.id }}" {{ 'checked' if r.default == o.id }} data-sy-tick{% if o.id in ('send', 'remove') %} data-sy-send{% if source == 'brickset' %} data-sy-set="{{ r.send_no or r.item_id }}"{% endif %}{% endif %}><span class="bc-visually-hidden">{{ o.label }}</span></label>{% else %}<span class="sr-tickbox"></span>{% endif %}
 <div class="sr-rowid">{{ tile(r.number) }}<span><b>{{ r.name or 'Name not recorded' }}</b><span>{{ r.number }} · {{ r.kind_label or ('Wishlist' if r.kind == 'wanted' else 'Owned') }}{% if r.kept %} · not taken at the last run{% endif %}</span></span></div>
 <div class="sr-rowdo">{{ tag(r.tag, r.tone in ('dash', 'warning', 'unknown'), r.tone == 'danger') }}<span>{% if r.options %}{{ r.options[0].label }}{% elif r.reason %}{{ r.reason }}{% else %}Keep here{% endif %}</span>{% if r.options and r.options[0].note %}<span class="sr-reason">{{ r.options[0].note }}</span>{% endif %}{% if r.options and r.reason %}<span class="sr-reason">Not sent: {{ r.reason }}</span>{% endif %}</div>
-{% endif %}</div>{% else %}<p class="bk-text">Nothing differs between the sets picked.</p>{% endfor %}</div></section>
+{% endif %}</div>{% else %}<p class="bk-text">Nothing differs between the sets picked.</p>{% endfor %}</div></section>{% endif %}
 {% if lost_in or parts or parts_unmatched %}<div class="sr-cols">
 {% if lost_in %}{% set lost = lost_in %}<section class="sr-card sy-lost" data-rb-lost-in data-sy-card aria-labelledby="sy-lost-title"><h2 id="sy-lost-title">Lost Parts <span class="sr-count">{{ lost.sets|length + (lost.unmatched_sets|length if lost.status == 'read' else 0) }}</span></h2>
 {% if lost.status == 'off' %}<p class="sr-lede">Lost Parts are switched off for this run.</p>
@@ -328,11 +329,11 @@
 <div class="sr-rowid"><span><b>{{ r.name or 'Name not recorded' }}</b><span class="mono">{{ r.number }} · {{ r.part_no }} · colour {{ r.color_id }}{% if r.is_spare %} · spare{% endif %}</span></span></div>
 <div class="sr-rowdo">{% if r.tickable %}{{ tag('Send' if r.state != 'remove' else 'Removes there', r.state == 'remove') }}<span>{% if r.state == 'remove' %}Remove {{ r.before }} there{% else %}{{ r.before }} there to {{ r.after }}{% endif %}</span>{% else %}{{ tag('Not sent', true, true) }}<span>{{ r.reason }}</span>{% endif %}</div></div>{% endfor %}{% endif %}
 {% if lost_out.unmatched %}<ul class="sy-lost-list">{% for u in lost_out.unmatched %}<li><span class="mono">{{ u.set_no }}</span> · {{ u.parts }} {{ 'part' if u.parts == 1 else 'parts' }} not matched · {{ u.reason }}</li>{% endfor %}</ul>{% endif %}</section>{% endif %}
-{% if run.send or run.lost_out %}<section class="sr-info sr-before" data-rb-before><p><b>Before you send.</b> Brick Work’s Undo cannot take a sent change back. Removals are unticked until you tick them.</p>
+{% if (run.send or run.lost_out) and not names_only %}<section class="sr-info sr-before" data-rb-before><p><b>Before you send.</b> Brick Work’s Undo cannot take a sent change back. Removals are unticked until you tick them.</p>
 <dl class="sr-kv"><dt>Requests</dt><dd>about <span data-sy-requests>{{ requests }}</span></dd>{% if source == 'rebrickable' %}<dt>Time</dt><dd>about <span data-sr-seconds>{{ requests }}</span> seconds at 1 request a second</dd>{% endif %}{% if budget %}<dt>Budget today</dt><dd class="mono">{{ '{:,}'.format(budget.used) }} / {{ '{:,}'.format(budget.budget) }}</dd>{% endif %}</dl></section>{% endif %}
-{% if matching %}<p class="sr-info" data-sr-matching>{% if matching == 1 %}1 row here already matches {{ label }}. Run records where it came from.{% else %}{{ '{:,}'.format(matching) }} rows here already match {{ label }}. Run records where they came from.{% endif %}</p>{% endif %}
+{% if matching and not names_only %}<p class="sr-info" data-sr-matching>{% if matching == 1 %}1 row here already matches {{ label }}. Run records where it came from.{% else %}{{ '{:,}'.format(matching) }} rows here already match {{ label }}. Run records where they came from.{% endif %}</p>{% endif %}
 <div class="sr-foot sy-footer"><a class="sr-link" href="{{ url_for('web.bw_sync_' ~ pre ~ '_pick', run_id=run.id) }}">‹ Back</a><p class="mono sy-total" data-sy-total data-sy-of="{{ choosable }}" role="status" aria-live="polite"></p>
-{% if can_edit %}<button class="bk-btn bk-primary bk-lg" data-sy-submit data-sy-verb="Run"{% if matching %} data-sy-marks{% endif %} data-busy-label="Running changes">Run</button>{% endif %}</div>
+{% if can_edit %}<button class="bk-btn {{ 'bk-outline' if names_only else 'bk-primary bk-lg' }}" data-sy-submit data-sy-verb="{{ 'Next: run' if names_only else 'Run' }}"{% if names_only %} data-sy-plain{% endif %}{% if matching %} data-sy-marks{% endif %} data-busy-label="Running changes">{{ 'Next: run' if names_only else 'Run' }}</button>{% endif %}</div>
 </form>
 
 {% elif screen == 'progress' %}

@@ -259,7 +259,7 @@ def test_choose_step_shows_the_choices_in_the_frames_order_and_saves_them(client
     assert [o['value'] for o in page.select('select[name=send_rule] option')] == ['add_only', 'per_part', 'per_set', 'everything']
     assert 'Ask me each time' in page.select('.sr-card')[-1].get_text()
     assert page.select_one('.sr-foot a.sr-link')['href'].endswith('/workbench/sync/rebrickable/connect')
-    assert [b.get_text(strip=True) for b in page.select('.sr-foot button')] == ['Save', 'Next: pick sets']
+    assert [b.get_text(strip=True) for b in page.select('.sr-foot button')] == ['Next: pick sets']
     response = choose(client, csrf, start='0', owned=['1'], wishlist='9', send_to='1', parts_dir='into', part_list=['31'], lost_dir='both',
                       lost_rule='everything', send_rule='per_set', owned_dir='into', wishlist_dir='to')
     assert response.location.endswith('/workbench/sync/rebrickable')

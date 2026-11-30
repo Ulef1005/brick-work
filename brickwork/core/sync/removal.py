@@ -48,9 +48,12 @@ def plan_row(db, item_id, count):
                remove_dates=[date_words(c['created_at']) for c in chosen], remove_reason=None)
     if not out['removable']:
         n = len(copies)
+        loose = count - n                                   # `h` counts set-like loose stock as well as copies; the rest is stock, not copies
         out['remove_ids'], out['remove_dates'] = [], []
-        out['remove_reason'] = (f"All {n} {'copy is' if n == 1 else 'copies are'} in use here; remove {'it' if n == 1 else 'one'} by hand" if not free
-                                else f"Only {len(free)} of the {count} copies to remove are free here; remove them by hand")
+        out['remove_reason'] = (
+            f"Brick Work counts {loose} of these as loose stock; remove {'it' if loose == 1 else 'them'} by hand" if loose > 0 or n == 0
+            else f"All {n} {'copy is' if n == 1 else 'copies are'} in use here; remove {'it' if n == 1 else 'one'} by hand" if not free
+            else f"Only {len(free)} of the {count} copies to remove are free here; remove them by hand")
     return out
 
 

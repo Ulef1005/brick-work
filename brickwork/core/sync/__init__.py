@@ -1,7 +1,7 @@
 """Collection sync with Rebrickable, Brickset and Brick Owl (#10, #522) on the 4.0 store (M.8j, issue #110; design 3.5, 5.2): owned sets and wanted sets,
 pull and send.
 
-Pull imports what the site has and Brick Work lacks, row by row, in one undoable transaction; it never deletes here. Send writes counts
+Pull imports what the site has and Brick Work lacks, row by row, in one undoable transaction; it deletes here only a removal row (#798) the person ticked. Send writes counts
 there after a review; removals only when ticked; Brick Work's Undo cannot reverse a remote change. One copy here is one physical unit;
 the sites hold quantities. Condition, completeness, box, instructions and storage never leave Brick Work.
 
@@ -753,7 +753,8 @@ def _placed_wish(db, wish_list, item_id, kind, count, via, actor):
 
 def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, kept=None, kept_covered=KINDS, kept_skipped=(), incoming=None, mark_only=False, via=None, actor=None):
     """Place one copy per missing unit of a set (design 4.3's preselection; flagged, condition and completeness unset), loose stock of the
-    other kinds, and the missing wishes, in one transaction with one receipt. Never deletes or lowers a set, stock or wish count here.
+    other kinds, and the missing wishes, in one transaction with one receipt. A ticked removal row (`removable`, with its `remove_ids`) archives
+    those copies; nothing else is deleted or lowered.
 
     Lost Parts (#457): a Rebrickable plan that read them also writes the missing marks of the ticked sets (`lost`: set numbers, None for every
     set that has a copy to use) on the copy the plan names, or on the copy `picks` ({set number: copy id}) chooses for a set with several. That
@@ -774,6 +775,14 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
     if done:
         return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
     rows = _ticked(plan, ticked)
+    section = plan.get('lost')
+    if section and section.get('on') and not mark_only:
+        chosen = picks if isinstance(picks, dict) else {}
+        target = {e['set_no']: chosen.get(e['set_no']) if e.get('state') == 'pick' else e.get('copy_id') for e in section.get('sets') or ()}
+        for row in rows:      # the copy Lost Parts writes: the pick, or the one copy the plan names
+            number = row['number']
+            if row.get('removable') and (lost is None or number in lost) and target.get(number) in (row.get('remove_ids') or ()):
+                raise errors.ValidationFailed(f"Set {number}: the same copy can't be removed and get Lost Parts; untick one")
     list_choices = _list_choices(plan, lists)
     if mark_only:
         rows, list_choices = [], {key: 'keep' for key in list_choices}      # a name recorded here stays, also where the preview's default is Rename

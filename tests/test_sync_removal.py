@@ -119,3 +119,24 @@ def test_restore_accepts_entry_lacking_a_later_added_column(store):
     with transaction(store):
         removal.restore(store, entries, via='app', actor=None)
     assert store.execute('SELECT archived_at FROM main.copy WHERE id=?', (copy_row['id'],)).fetchone()[0] is None
+
+
+def test_a_count_above_the_copies_names_the_loose_stock(store):
+    copies = store.execute(
+        'SELECT id, item_id FROM main.copy WHERE archived_at IS NULL ORDER BY created_at DESC, id DESC'
+    ).fetchall()
+    item_id = copies[0]['item_id']
+
+    store.execute("UPDATE copy SET archived_at='2026-01-01T00:00:00.000Z' WHERE id=?", (copies[1]['id'],))
+    store.commit()
+    plan = removal.plan_row(store, item_id, 2)               # one copy, two to take off: the rest is loose stock
+    assert not plan['removable']
+    assert 'loose stock' in plan['remove_reason']
+    assert 'copies are in use' not in plan['remove_reason']
+    assert 'All' not in plan['remove_reason']
+
+    store.execute("UPDATE copy SET archived_at='2026-01-01T00:00:00.000Z' WHERE id=?", (copies[0]['id'],))
+    store.commit()
+    plan = removal.plan_row(store, item_id, 1)               # no copies at all
+    assert 'loose stock' in plan['remove_reason']
+    assert 'All 0' not in plan['remove_reason']

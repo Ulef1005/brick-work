@@ -201,6 +201,32 @@ def test_a_pick_must_be_a_copy_of_that_set(store):
     assert not marks(store, other)
 
 
+def test_a_removal_and_a_lost_parts_pick_of_the_same_copy_refuse_the_pull(store):
+    """A ticked removal and a Lost Parts pick of one copy cannot both run: one clear error, nothing written."""
+    copies, row = two_copies_line(store)
+    store.execute("UPDATE copy SET archived_at='2026-01-01' WHERE id=?", (copies[1],))     # one copy here, two at the site
+    store.commit()
+    remote = Remote([row])
+    rebrickable_ready(store, remote)
+    remote.lists = {1: {'2070-1': 2}, 2: {}, 9: {}}
+    sync.apply_pull(store, sync.plan_pull(store, 'rebrickable', http=remote, lost_parts_switch=False)['id'], [])   # baseline
+    store.execute('UPDATE copy SET archived_at=NULL WHERE id=?', (copies[1],))            # both sides changed: Take 1 is offered
+    store.commit()
+    remote.lists[1]['2070-1'] = 1
+    plan = sync.plan_pull(store, 'rebrickable', http=remote, lost_parts_switch=True)
+    removing = next(r for r in plan['rows'] if r['number'] == '2070-1' and r.get('removable'))
+    picked = removing['remove_ids'][0]              # the newest free copy, the one Lost Parts would pick
+    before = (marks(store, picked), store.execute('SELECT count(*) FROM copy').fetchone()[0],
+              store.execute('SELECT count(*) FROM event').fetchone()[0])
+    with pytest.raises(errors.ValidationFailed, match="^Set 2070-1: the same copy can't be removed and get Lost Parts; untick one$"):
+        sync.apply_pull(store, plan['id'], [removing['key']], picks={'2070-1': picked})
+    assert store.execute('SELECT archived_at FROM copy WHERE id=?', (picked,)).fetchone()[0] is None
+    assert (marks(store, picked), store.execute('SELECT count(*) FROM copy').fetchone()[0],
+            store.execute('SELECT count(*) FROM event').fetchone()[0]) == before
+    result = sync.apply_pull(store, plan['id'], [removing['key']], picks={'2070-1': copies[0]})
+    assert result['counts']['removed'] == 1
+
+
 def test_untick_a_set_leaves_it_alone(store):
     one = copy_of(store, '1000-1')
     plan = planned(store, Remote([raw('1000-1', '3001', 4, 2)]))
@@ -548,3 +574,23 @@ def test_a_set_not_owned_on_rebrickable_still_says_pull_its_copy_first(store):
     plan = planned(store, Remote([raw('1000-3', '3001', 4, 1)]))              # 1000-3 is only on the wishlist there
     (waiting,) = plan['lost']['unmatched_sets']
     assert waiting['reason'] == 'No copy of this set in the collection yet. Pull its copy first, then sync again'
+
+
+def test_a_removal_of_the_one_copy_lost_parts_names_refuses_the_pull(store):
+    """With one copy here Lost Parts names it without a pick; a ticked removal of that copy is refused the same way."""
+    copies, row = two_copies_line(store)
+    store.execute("UPDATE copy SET archived_at='2026-01-01' WHERE id=?", (copies[1],))     # one copy here
+    store.commit()
+    remote = Remote([row])
+    rebrickable_ready(store, remote)
+    remote.lists = {1: {'2070-1': 1}, 2: {}, 9: {}}
+    sync.apply_pull(store, sync.plan_pull(store, 'rebrickable', http=remote, lost_parts_switch=False)['id'], [])   # baseline: 1 there
+    remote.lists[1] = {}                                                                     # gone there: Remove here
+    plan = sync.plan_pull(store, 'rebrickable', http=remote, lost_parts_switch=True)
+    removing = next(r for r in plan['rows'] if r['number'] == '2070-1' and r.get('removable'))
+    entry = next(e for e in plan['lost']['sets'] if e['set_no'] == '2070-1')
+    assert entry['state'] != 'pick' and entry['copy_id'] == copies[0] == removing['remove_ids'][0]
+    with pytest.raises(errors.ValidationFailed, match="^Set 2070-1: the same copy can't be removed and get Lost Parts; untick one$"):
+        sync.apply_pull(store, plan['id'], [removing['key']])
+    assert store.execute('SELECT archived_at FROM copy WHERE id=?', (copies[0],)).fetchone()[0] is None
+    assert sync.apply_pull(store, plan['id'], [removing['key']], lost=[])['counts']['removed'] == 1

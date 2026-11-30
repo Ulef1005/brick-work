@@ -700,3 +700,60 @@ def test_zero_tiny_negative_and_non_finite_price_notes(db, remote, stored_price,
     assert expected_note in row['terms_note']
     assert not row.get('send_price')
 
+
+def _owed_send(db, remote):
+    """A wish 1000-3 with a price, no lot there: the send plan creates one and owes its terms."""
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='newc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    send = sync.plan_send(db, 'brickowl')
+    return send, next(r for r in send['rows'] if r['kind'] == 'wanted')
+
+
+@pytest.mark.parametrize('refusal', [{'error': {'status': 'Not allowed'}}, {'error': 'Invalid API key'}])
+def test_a_refused_create_leaves_no_mark_and_a_retry_leaves_a_hand_added_lot_alone(db, remote, refusal):
+    # #821, point 3: a create Brick Owl refused made no lot, so no terms are owed to whatever lot is there later
+    send, row = _owed_send(db, remote)
+    remote.fail['wishlist/create_lot'] = [refusal]
+    first = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in first['rows']}[row['key']] in ('failed', 'key_rejected')
+    assert row['key'] not in sync.load_plan(db, send['id'], 'send')['state'].get('terms_created', {})
+    remote.lots['wanted'] = [['301', '1000-3', 1]]                # added by hand on Brick Owl
+    lots_reply(remote, lot(remote, '1000-3', lot_id='301', price='99.00'))
+    before = len(updates_of(remote))
+    sync.apply_send(db, send['id'])
+    assert all('maximum_price' not in u for u in updates_of(remote)[before:])
+
+
+def test_a_death_inside_the_create_call_finds_the_mark_stored_and_the_retry_sends_the_terms(db, remote):
+    # #821, point 4: the mark is on disk before the create goes out, so a process killed inside the call still owes the terms
+    send, row = _owed_send(db, remote)
+
+    class Died(BaseException):
+        pass
+
+    real = type(remote).__call__
+
+    def dies_on_create(self, request):
+        if request.full_url.endswith('/wishlist/create_lot'):
+            self.lots['wanted'].append(['201', '1000-3', 1])      # the create arrived, then the process died
+            raise Died()
+        return real(self, request)
+
+    type(remote).__call__, saved = dies_on_create, real
+    try:
+        with pytest.raises(Died):
+            sync.apply_send(db, send['id'])
+    finally:
+        type(remote).__call__ = saved
+    stored = sync.load_plan(db, send['id'], 'send')['state']
+    assert stored['terms_created'].get(row['key']) is True and stored.get('writing') is True
+    lots_reply(remote, lot(remote, '1000-3', lot_id='201', price=None))
+    remote.fail['wishlist/update'] = [{'status': 'Success'}]
+    result = sync.apply_send(db, send['id'])
+    assert {r['key']: r['result'] for r in result['rows']}[row['key']] == 'sent'
+    terms = updates_of(remote)[-1]
+    assert terms['maximum_price'] == '12.50' and terms['minimum_condition'] == 'newi'

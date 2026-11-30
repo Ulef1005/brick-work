@@ -5,7 +5,7 @@ import re
 
 from .. import errors
 from ..sources import base
-from ..sources.base import RemoteBudgetExceeded, SourceError, WaitingForBudget
+from ..sources.base import KeyRejected, RemoteBudgetExceeded, SourceDisabled, SourceError, SourceNotConfigured, WaitingForBudget
 from ..sources.brickowl import BrickOwl
 from ..transaction import transaction
 from ...store4.fetched import add_item_link
@@ -267,6 +267,8 @@ def _only_boid(reply):
 class BrickOwlUser(BrickOwl):
     """Brick Owl sync adapter for collection and wishlist sets."""
 
+    on_mark = None      # set by apply_send: stores the plan, so a create's mark is on disk before the create goes out (#821)
+
     def __init__(self, db, **kwargs):
         super().__init__(db, **kwargs)
         self._fetched = None
@@ -415,13 +417,20 @@ class BrickOwlUser(BrickOwl):
             elif step[0] == 'update':
                 update(step[1], step[2])
             else:
+                boid = self._set_boid(number, state)      # its id lookup is no create: the mark comes after it
                 issued = state.setdefault('terms_created', {}) if kind == 'wanted' and key is not None else {}
                 issued[key] = True      # marked before the call: a create whose reply is lost may still have made the lot, so the terms stay owed
+                if issued and self.on_mark is not None:
+                    self.on_mark()      # on disk before the create: a process killed inside the call still owes the terms
                 try:
-                    new_id = create(self._set_boid(number, state))
-                except (WaitingForBudget, RemoteBudgetExceeded):
-                    issued.pop(key, None)      # stopped before the request went out: no lot was made
+                    new_id = create(boid)
+                except (WaitingForBudget, RemoteBudgetExceeded, KeyRejected, SourceDisabled, SourceNotConfigured):
+                    issued.pop(key, None)      # refused before or by Brick Owl: no lot was made
                     raise
+                except SourceError as failure:
+                    if str(failure) == 'Brick Owl API unsuccessful':      # an explicit refusal: no lot was made
+                        issued.pop(key, None)
+                    raise      # anything else may be a lost reply: the lot may exist, so the mark stays
                 if step[2] > 1 or (kind == 'wanted' and (price is not None or condition is not None)):
                     if kind == 'wanted':
                         self.update_wishlist_lot(wid, new_id, minimum_quantity=step[2], maximum_price=price, minimum_condition=condition)

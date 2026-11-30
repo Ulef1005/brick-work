@@ -1390,6 +1390,8 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
                     pending = plan['state'].setdefault('terms_pending', {})
                     pending[row['key']] = 'retry' if row['key'] in pending else 'first'      # a marker left by a failed or killed attempt: the terms are owed
             _store_plan(db, plan)
+        if source == 'brickowl':
+            client.on_mark = lambda: _store_plan(db, plan)      # #821: a create's mark is stored before the create goes out
         try:
             result = client.send_set(group, plan['link'], plan['state']) if source == 'brickset' else client.send(group[0], plan['link'], plan['state'])
             outcome = dict(result=result, detail=None, at=now().isoformat())

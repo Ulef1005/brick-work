@@ -14,6 +14,8 @@ from urllib.parse import parse_qs, urlparse
 from . import clock, frames
 
 RUN_PICK = '5310' * 8
+RUN_PREVIEW = '5320' * 8
+RUN_NAMES = '5470' * 8
 RUN_ID = RUN_PICK
 TOKEN = 'rbusertoken0123456789abcdef'
 FERNET_KEY = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcde='
@@ -49,6 +51,8 @@ class Remote:
     def __init__(self):
         self.lists = {i: dict(sets) for i, (_name, _count, sets) in self.LISTS.items()}
         self.num_sets = {i: count for i, (_name, count, _sets) in self.LISTS.items()}
+        self.names = {i: name for i, (name, _c, _s) in self.LISTS.items()}
+        self.removed = set()
         self.lost = [dict(row) for row in self.LOST]
         self.calls = []
         self.token_reply = {'user_token': TOKEN}
@@ -72,8 +76,9 @@ class Remote:
             return reply
         parts = rest.strip('/').split('/')
         if parts == ['setlists']:
-            return {'count': len(self.lists), 'next': None, 'results': [
-                {'id': i, 'name': self.LISTS[i][0], 'num_sets': self.num_sets[i]} for i in self.lists]}
+            return {'count': len(self.lists) - len(self.removed), 'next': None, 'results': [
+                {'id': i, 'name': self.names[i], 'num_sets': self.num_sets[i]}
+                for i in self.lists if i not in self.removed]}
         if parts == ['lost_parts']:
             return {'count': len(self.lost), 'next': None, 'previous': None, 'results': self.lost}
         if parts == ['partlists']:
@@ -166,6 +171,81 @@ def layer():
     return RebrickableLayer()
 
 
+def stage_preview(db):
+    """Stage frame 22's preview: the baseline it compares against and the run it shows."""
+    from ..core import sync
+    from ..core.sync import run as sync_run
+    from . import dataset
+
+    def copies(number):
+        return db.execute(
+            'select count(*) from main.copy c join main.item i on i.id = c.item_id '
+            'where i.born_key = ? and c.archived_at is null', (number,)).fetchone()[0]
+
+    def listed(number):
+        return sum(sets.get(number, 0) for sets in FAKE.lists.values())
+
+    owned_remote, owned_here = {}, {}
+    for number in ('7938-1', '10210-1', '8043-1', '21028-1'):
+        key = str(dataset.item_by(db, 'sets', number))
+        owned_remote[key] = listed(number)
+        owned_here[key] = copies(number)
+    for number, remote, here in (('7213-1', 2, 1), ('31120-1', 1, 1)):
+        key = str(dataset.item_by(db, 'sets', number))
+        owned_remote[key] = remote
+        owned_here[key] = here
+    sync._put(db, 'rebrickable', 'baseline', dict(
+        at=sync.now().isoformat(),
+        remote={'owned': owned_remote, 'wanted': {}},
+        here={'owned': owned_here, 'wanted': {}}))
+
+    run = sync_run.start(db)
+    sync._store_plan(db, dict(run, id=RUN_PREVIEW))
+    wanted = {dataset.item_by(db, 'sets', number) for number in
+              ('7213-1', '7938-1', '10254-1', '31120-1', '31109-1', '21318-1')}
+    sync_run.save_pick(db, RUN_PREVIEW, [c['item_id'] for c in run['candidates'] if c['item_id'] in wanted])
+
+
+def stage_names(db):
+    """Give the copies their old list names, then stage frame 47's run against the renamed and removed lists."""
+    from ..core import sync
+    from ..core.sync import run as sync_run
+    from ..store4 import origins
+
+    def copies(number, first=False):
+        rows = db.execute(
+            'select c.id from main.copy c join main.item i on i.id = c.item_id '
+            'where i.born_key = ? and c.archived_at is null order by c.id', (number,)).fetchall()
+        return [row[0] for row in (rows[:1] if first else rows)]
+
+    at = sync.now().isoformat()
+    for number in ('7938-1', '10210-1', '31120-1', '8043-1'):
+        for copy_id in copies(number):
+            origins.touch(db, 'copy', copy_id, 'rebrickable', at=at,
+                          list_key='1', list_name='Main collection')
+    for copy_id in copies('7213-1', first=True):
+        origins.touch(db, 'copy', copy_id, 'rebrickable', at=at,
+                      list_key='1', list_name='Main collection')
+    for number in ('21028-1', '10254-1'):
+        for copy_id in copies(number):
+            origins.touch(db, 'copy', copy_id, 'rebrickable', at=at,
+                          list_key='2', list_name='Bought 2026')
+    for copy_id in copies('7938-1'):
+        origins.touch(db, 'copy', copy_id, 'rebrickable', at=at,
+                      list_key='3', list_name='Lent to a friend')
+
+    try:
+        FAKE.names[1] = 'Home collection'
+        FAKE.removed = {2}
+        sync_run.save_choices(db, dict(FORM, owned=[1, 3]))
+        run = sync_run.start(db)
+        sync._store_plan(db, dict(run, id=RUN_NAMES))
+    finally:
+        FAKE.names[1] = 'Main collection'
+        FAKE.removed = set()
+        sync_run.save_choices(db, dict(FORM))
+
+
 def stage(store):
     """Link frame 20's choices and stage frame 21's run, at the demo's own now, committing before the store closes."""
     from ..core import sync
@@ -177,6 +257,8 @@ def stage(store):
             link(db)
             run = sync_run.start(db)
             sync._store_plan(db, dict(run, id=RUN_ID))
+            stage_preview(db)
+            stage_names(db)
             db.commit()
     finally:
         clock.thaw_clock(patched)
@@ -185,4 +267,6 @@ def stage(store):
 TARGET_PATHS = {
     '20-rebrickable-choose-what': '/workbench/sync/rebrickable/choose',
     '21-rebrickable-pick-sets': '/workbench/sync/rebrickable/run/' + RUN_PICK + '/pick',
+    '22-rebrickable-preview': '/workbench/sync/rebrickable/run/' + RUN_PREVIEW + '/preview',
+    '47-rebrickable-preview-sources': '/workbench/sync/rebrickable/run/' + RUN_NAMES + '/preview',
 }

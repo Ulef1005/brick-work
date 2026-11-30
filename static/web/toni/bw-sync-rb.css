@@ -96,6 +96,8 @@
 .sr-prow.sr-solo > .sr-rowid:first-child { grid-column: 1; }
 .sr-tickbox { display: inline-flex; width: 24px; }
 .sr-tickbox input { width: 22px; height: 22px; accent-color: var(--tw-accent); }
+/* #798, frame 47: an empty box is an inked outline, not a light grey native fill; a ticked box keeps the purple accent. */
+.sr-tickbox input:not(:checked) { appearance: none; -webkit-appearance: none; margin: 0; border: 1.5px solid var(--tw-text); border-radius: 2px; background: var(--tw-field); }
 .sr-rowid { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .sr-rowid > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sr-rowid b { font: 600 17px var(--tw-font); }
@@ -247,16 +249,24 @@
 @media (max-width: 767px) { .bw-sync-rb-page .sr-steps { gap: 4px; } .bw-sync-rb-page .sr-steps li { padding-top: 0; } }
 #content.bw-admin-page.bw-sync-rb-page .sr-seg span { min-height: 0; padding: 6px 10px; font-size: 12px; line-height: 1.45; letter-spacing: .08em; }
 #content.bw-admin-page.bw-sync-rb-page .sr-search input { min-height: 42px; height: 42px; }
-/* #798: Lost Parts rows as frame 22 draws them: name and number left, the tag right, the copy picker on one line below. */
+/* #798: Lost Parts rows as frame 22 draws them: tick, name and number left, the tag right, the copy picker beside them. */
 .sr-cols .sy-lost-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; padding: 10px 0; }
+.sr-cols .sy-lost-row .sy-lostmain { grid-column: 1 / -1; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; align-items: start; }
+.sr-cols .sy-lost-row .sy-lostmain > * { min-width: 0; }
+.sr-cols .sy-lost-row:has(.sy-pickcol) .sy-lostmain { grid-column: 1; }
+.sr-cols .sy-lost-row .sy-lost-more { grid-column: 1 / -1; display: none; }   /* frame 22: no "Parts" disclosure line under the row */
+.sr-cols .sy-lost-row .sy-lost-more summary { cursor: pointer; font: 500 13px var(--tw-font); color: var(--tw-text-2); }
 .sr-cols .sy-lost-row .sy-kind { display: none; }
 .sr-cols .sy-lost-row .sy-state { align-items: flex-end; }
 .sr-cols .sy-lost-row .sy-do, .sr-cols .sy-lost-row .sy-lost-list { grid-column: 1 / -1; }
-.sr-cols .sy-lost-row .sy-pick { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; font: 400 13px var(--tw-font); color: var(--tw-text-2); }
-.sr-cols .sy-lost-row .sy-pick select { width: 55%; min-height: 36px; }
+.sr-cols .sy-lost-row .sy-do.sy-pickcol { grid-column: 2; align-self: center; }
+.sr-cols .sy-lost-row .sy-pick { display: flex; flex-direction: column; align-items: stretch; gap: 4px; font: 400 13px var(--tw-font); color: var(--tw-text-2); }
+.sr-cols .sy-lost-row .sy-pick select { width: 250px; max-width: 100%; min-height: 36px; }
 .sr-cols .sy-lost-row .sy-lost-list { font-size: 13px; color: var(--tw-text-2); }
+.sr-card .bk-field:has(select[name="lot_all"]) { align-self: flex-start; width: 100%; max-width: 400px; }
+.sr-card select[name="lot_all"] { width: 100%; max-width: 400px; }
 /* #798: the frames' select chevron (an 8px corner in the text colour at the right), theme-safe through the text token. */
-#content.bw-admin-page.bw-sync-rb-page select { appearance: none; -webkit-appearance: none; padding-right: 36px; border: 1px solid var(--tw-text-muted); border-radius: var(--tw-r-1, 3px); background-color: var(--tw-surface); background-repeat: no-repeat;
+.bw-sync-rb-page select { appearance: none; -webkit-appearance: none; padding-right: 36px; border: 1px solid var(--tw-text-muted); border-radius: var(--tw-r-1, 3px); background-color: var(--tw-surface); background-repeat: no-repeat;
   background-image: linear-gradient(45deg, transparent 50%, var(--tw-text) 50%), linear-gradient(135deg, var(--tw-text) 50%, transparent 50%);
   background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px, 5px 5px; }
 /* #798, frame 20 at 390: the four directions stay in one row, each a quarter of the card. */
@@ -282,3 +292,15 @@
   .bw-sync-rb-page .sr-listline > .sr-listid { grid-column: 2; }
   .bw-sync-rb-page .sr-listline > :is(.bk-tag, .sr-listdo) { grid-column: 2; justify-self: start; }
 }
+/* #798, frames 22 and 47: the chevron wins on every select of this page. A `background:` shorthand in a field rule (or in the later Brick Owl
+   sheet) resets background-image, so state the chevron's longhands last, with an id in the selector (and :not(#_), since bw-admin-b.css line 27's field rule scores (1,3,1)); each field keeps its own colour, border and size. */
+#content.bw-admin-page.bw-sync-rb-page:not(#_) select {
+  appearance: none; -webkit-appearance: none; background-repeat: no-repeat;
+  background-image: linear-gradient(45deg, transparent 50%, var(--tw-text) 50%), linear-gradient(135deg, var(--tw-text) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px, 5px 5px;
+}
+/* the list rows' caret sits nearer the edge than a card's chevron (frame 47), so keep its position at the same strength */
+#content.bw-admin-page.bw-sync-rb-page:not(#_) .sr-listline select { background-position: calc(100% - 8px) 50%, calc(100% - 3px) 50%; }
+/* #798, frame 22: a Lost Parts row with a copy picker has two columns, the row and the picker; the list's empty third column would squeeze the name */
+.sr-cols .sy-lost-row:has(.sy-pickcol) { grid-template-columns: minmax(0, 1fr) auto; }
+#content.bw-admin-page.bw-sync-rb-page:not(#_) .sy-lost-row .sy-pick select { width: 200px; max-width: 100%; }   /* the frame's picker width, against the field rules' width */

@@ -6,6 +6,7 @@
     const tabs = [...form.querySelectorAll('[data-sy-tab]')];
     const search = form.querySelector('[data-sy-search]');
     const submit = form.querySelector('[data-sy-submit]');
+    const plain = submit && 'syPlain' in submit.dataset;
     const total = form.querySelector('[data-sy-total]');
     const requests = form.querySelector('[data-sy-requests]');
     const reads = form.querySelector('[data-sy-reads]');
@@ -31,12 +32,21 @@
       const show = () => { word.textContent = box.checked ? word.dataset.on : 'Skip'; };
       box.addEventListener('change', show);
     });
+    // #798, frame 22: the greyed copy tick is now a normal mirror of the chooser. It has no name, so only the select is posted.
+    [...(form.querySelectorAll('[data-sy-pick]') || [])].forEach((select) => {
+      const row = select.closest('.sy-lost-row');
+      const mirror = row && row.querySelector('[data-sy-pickmirror]');
+      if (!mirror) return;
+      const show = () => { mirror.checked = Boolean(select.value); };
+      select.addEventListener('change', show);
+      show();
+    });
     const count = () => {
       const changedLists = [...form.querySelectorAll('[data-sy-listpick]')].filter((pick) => pick.value !== 'keep' && pick.value !== 'skip').length;   // a rename or a drop is a change
       const ticked = form.querySelectorAll('[data-sy-tick]:checked').length + listTicks().length + [...form.querySelectorAll('[data-sy-pick]')].filter((pick) => pick.value).length + changedLists;
       if (submit) {
         const verb = submit.dataset.syVerb;
-        submit.textContent = ticked ? verb + ' ' + ticked + ('syPlain' in submit.dataset ? '' : ticked === 1 ? ' change' : ' changes') : verb;
+        submit.textContent = !plain && ticked ? verb + ' ' + ticked + (ticked === 1 ? ' change' : ' changes') : verb;
         submit.disabled = ticked === 0 && !('syMarks' in submit.dataset);   // #531: rows that already match are still to be recorded
       }
       if (hasCalls) {
@@ -54,7 +64,7 @@
         const sends = [...form.querySelectorAll('[data-sy-send]:checked')].map((box, i) => (box.dataset && box.dataset.sySet) || 'row' + i);
         requests.textContent = String(form.dataset.syDirection === 'run' ? new Set(sends).size : ticked);
       }
-      if (total) total.textContent = 'syOf' in total.dataset ? ticked + ' of ' + total.dataset.syOf + ' chosen' : ticked + ' ticked';
+      if (total && !plain) total.textContent = 'syOf' in total.dataset ? ticked + ' of ' + total.dataset.syOf + ' chosen' : ticked + ' ticked';
     };
     tabs.forEach((button) => button.addEventListener('click', () => {
       tab = button.dataset.syTab;

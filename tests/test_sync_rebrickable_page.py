@@ -489,6 +489,8 @@ def test_lost_parts_come_in_on_the_picked_sets_and_a_copy_is_chosen_where_there_
     page = preview_of(client, run_id)
     card = page.select_one('[data-rb-lost-in]')
     assert card.h2.get_text(' ', strip=True) == 'Lost Parts 1' and '1 added' in card.select_one('.sy-lost-summary').get_text()
+    assert '1000-1 · 1 added · 0 replaced · 0 cleared there · 0 not matched' in card.select_one('.sy-lost-row .sy-id .mono').get_text()
+    assert not card.select_one('details.sy-lost-more').has_attr('open')
     assert card.select_one('input[name=lost]')['value'] == '1000-1' and 'Mark 1 part' in card.get_text()
     assert not card.select('select[data-sy-pick]')                       # the second set is not picked: its copies are not asked about
     apply_run(client, csrf, run_id, page)
@@ -498,6 +500,11 @@ def test_lost_parts_come_in_on_the_picked_sets_and_a_copy_is_chosen_where_there_
     page = preview_of(client, run_id)
     pick = page.select_one('[data-rb-lost-in] select[data-sy-pick]')
     assert pick['name'] == 'copy:2070-1' and page.select_one('[data-rb-lost-in] .sy-lost-row .sy-state').get_text(' ', strip=True).startswith('Choose a copy')
+    assert '2070-1 · 1 part · 1 piece · 2 copies here' in page.select_one('[data-rb-lost-in] .sy-lost-row .sy-id .mono').get_text()
+    assert [o.get_text() for o in pick.select('option')] == ['Choose a copy', 'Copy 1', 'Copy 2']
+    mirror = page.select_one('[data-rb-lost-in] input[data-sy-pickmirror]')
+    assert mirror and not mirror.has_attr('disabled') and not mirror.has_attr('name')   # a normal tick, but only the select is posted
+    assert not page.select_one('[data-rb-lost-in] .sy-lost-row details.sy-lost-more summary')
     assert 'Run' in [b.get_text(strip=True) for b in page.select('.sr-foot button')]
 
 
@@ -1703,3 +1710,19 @@ def test_a_set_that_is_gone_there_offers_remove_here_unticked_and_sends_nothing(
     with db_of(pair) as db:
         assert db.execute('SELECT archived_at FROM copy WHERE id=?', (ids[0],)).fetchone()[0] is not None
     assert not any('1000-2' in sets for sets in remote.lists.values())      # nothing was sent for it
+
+
+def test_names_only_preview_wraps_list_ticks_in_tickbox_and_omits_total(client, remote, pair):      # frame 47 (#798)
+    remote.lists = {1: {'1000-1': 1}, 2: {}, 9: {}}
+    csrf = connected(client, pair)
+    apply_run(client, csrf, start(client, csrf, owned_dir='into', wishlist_dir='off', lost_dir='off', parts_dir='off'))
+    remote.names = {1: 'Home collection'}
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off', lost_dir='off', parts_dir='off')
+    # Like frame 47, pick only a set whose counts already agree; list names still follow their lists.
+    response = client.post(f'/workbench/sync/rebrickable/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ['1']})
+    assert response.location.endswith('/preview')
+    page = preview_of(client, run_id)
+    tick = page.select_one('[data-rb-lists] .sr-listline span.sr-tickbox input[data-sy-listtick]')
+    assert tick is not None and tick['name'] == 'list:1' and tick.has_attr('checked')
+    assert page.select_one('[data-rb-changes], .sy-total, [data-sy-total]') is None
+    assert page.select_one('button[data-sy-submit]').get_text(strip=True) == 'Next: run'

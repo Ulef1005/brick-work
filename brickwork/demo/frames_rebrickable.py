@@ -221,6 +221,9 @@ def stage_preview(db):
         at=sync.now().isoformat(),
         remote={'owned': owned_remote, 'wanted': {}},
         here={'owned': owned_here, 'wanted': {}}))
+    # Frame 22 (#798): a real previous pull for this source, read from the last_pull state by sync.status, so the head names its day and time and the lede its day.
+    from datetime import timedelta
+    sync._put(db, 'rebrickable', 'last_pull', dict(at=(sync.now() - timedelta(days=1)).isoformat()))
 
     run = sync_run.start(db)
     sync._store_plan(db, dict(run, id=RUN_PREVIEW))

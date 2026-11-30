@@ -1,5 +1,5 @@
-/* Rebrickable preview (#519): the conflict tab shows the conflicts card, To Rebrickable includes the Lost Parts send rows, a card whose rows are
-   all hidden goes with them, and a renamed or dropped list counts as a chosen change. */
+/* Rebrickable preview (#519, #798): the conflict tab shows the conflicts card, To Rebrickable includes the Lost Parts send rows, a card whose rows are
+   all hidden goes with them, a renamed or dropped list counts as a chosen change, and a chosen copy ticks its Lost Parts mirror. */
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 class Node{constructor(dataset={}){this.dataset=dataset;this.events={};this.attrs={};this.hidden=false;this.textContent='';this.checked=false;this.value='';this.disabled=false;}
  addEventListener(k,f){this.events[k]=f;}setAttribute(k,v){this.attrs[k]=String(v);}getAttribute(k){return this.attrs[k]??null;}}
@@ -11,10 +11,12 @@ const tabs=['all','into','to','conflict','lost','parts'].map(v=>new Node({syTab:
 const ticks=[new Node()];ticks[0].checked=true;
 const listpick=new Node();listpick.value='keep';
 const listtick=new Node();                                  // #798: a list row's tick box
+const pickMirror=new Node(),pickSelect=new Node({syPick:''});pickSelect.value='';    // #798, frame 22: the copy chooser and its tick mirror
+pickSelect.closest=s=>s==='.sy-lost-row'?{querySelector:q=>q==='[data-sy-pickmirror]'?pickMirror:null}:null;
 const search=new Node(),submit=new Node({syVerb:'Run'}),total=new Node({syOf:'4'});
 const form=new Node();form.dataset.syDirection='run';
 const sends=[],requestsNode=new Node();
-form.querySelectorAll=s=>({'[data-sy-row]':rows,'[data-sy-tab]':tabs,'[data-sy-tick]:checked':ticks.filter(t=>t.checked),'[data-sy-card]':cards,'[data-sy-listpick]':[listpick],'[data-sy-listtick]:checked':listtick.checked?[listtick]:[],'[data-sy-send]:checked':sends.filter(t=>t.checked)})[s]||[];
+form.querySelectorAll=s=>({'[data-sy-row]':rows,'[data-sy-tab]':tabs,'[data-sy-tick]:checked':ticks.filter(t=>t.checked),'[data-sy-card]':cards,'[data-sy-listpick]':[listpick],'[data-sy-listtick]:checked':listtick.checked?[listtick]:[],'[data-sy-send]:checked':sends.filter(t=>t.checked),'[data-sy-pick]':[pickSelect]})[s]||[];
 form.querySelector=s=>({'[data-sy-search]':search,'[data-sy-submit]':submit,'[data-sy-total]':total,'[data-sy-requests]':requestsNode})[s]||null;
 vm.runInNewContext(fs.readFileSync('static/web/toni/bw-sync.js','utf8'),{document:{querySelectorAll:s=>s==='[data-sy-plan]'?[form]:[]},setTimeout});
 const hidden=()=>rows.map(r=>r.hidden);
@@ -36,6 +38,25 @@ const send=(set)=>{const n=new Node(set?{sySet:set}:{});n.checked=true;return n;
 sends.push(send('7'),send('7'),send('8'),send());form.events.change();   // Brickset takes one call per set: two rows of set 7 are one request
 assert.equal(requestsNode.textContent,'3');
 sends[3].checked=false;form.events.change();assert.equal(requestsNode.textContent,'2');
+pickSelect.value='copy-2';pickSelect.events.change();form.events.change();assert.equal(pickMirror.checked,true);   // a chosen copy ticks the mirror
+pickSelect.value='';pickSelect.events.change();form.events.change();assert.equal(pickMirror.checked,false);
 console.log('Rebrickable preview: tabs, cards and list choices passed');
 listtick.checked=true;listpick.value='skip';form.events.change();assert.equal(submit.disabled,false);   // a ticked list row is a chosen change
 listtick.checked=false;form.events.change();assert.equal(submit.disabled,true);
+const plainSubmit=new Node({syVerb:'Next: run',syPlain:''}),plainTotal=new Node({syOf:'2'});
+const action=new Node({on:'Rename it'});
+listtick.closest=s=>s==='.sr-listline'?{querySelector:s=>s==='.sr-listdo'?action:null}:null;
+const plainForm=Object.assign(new Node(),{
+ querySelectorAll:s=>(s==='[data-sy-listtick]'||(s==='[data-sy-listtick]:checked'&&listtick.checked))?[listtick]:[],
+ querySelector:s=>({'[data-sy-submit]':plainSubmit,'[data-sy-total]':plainTotal})[s]||null
+});
+listtick.checked=true;
+action.textContent='Rename it';
+vm.runInNewContext(fs.readFileSync('static/web/toni/bw-sync.js','utf8'),{document:{querySelectorAll:s=>s==='[data-sy-plan]'?[plainForm]:[]},setTimeout});
+assert.equal(plainTotal.textContent,'');
+assert.equal(plainSubmit.textContent,'Next: run');assert.equal(plainSubmit.disabled,false);
+listtick.checked=false;listtick.events.change();plainForm.events.change();
+assert.equal(action.textContent,'Skip');assert.equal(plainTotal.textContent,'');
+assert.equal(plainSubmit.textContent,'Next: run');assert.equal(plainSubmit.disabled,true);
+listtick.checked=true;listtick.events.change();plainForm.events.change();
+assert.equal(action.textContent,'Rename it');assert.equal(plainSubmit.textContent,'Next: run');assert.equal(plainSubmit.disabled,false);

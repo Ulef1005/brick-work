@@ -1050,7 +1050,7 @@ def test_own_csv_preview_shows_the_core_header_and_rows(client, coll, monkeypatc
     page = client.get('/workbench/sync/export/own_csv/preview', query_string={'table': 'part'})
     assert page.status_code == 200
     text = page.get_data(as_text=True)
-    assert 'data-export-step="3"' in text and 'rows in all' in text
+    assert 'data-export-step="3"' in text and ' in all' in text
     assert '<th>Kind</th>' in text and '<th>Item number</th>' in text and '<th>Quantity</th>' in text
     assert '<td>part</td>' in text and '<td>3001</td>' in text
 
@@ -1111,7 +1111,7 @@ def test_formats_xml_preview_has_one_row_per_item(client, coll, monkeypatch):
     monkeypatch.setattr(collection_export, 'to_xml', with_an_item)
     text = client.get('/workbench/sync/export/formats/preview',
                       query_string={'table': 'set', 'format': 'bricklink_xml'}).get_data(as_text=True)
-    assert 'data-export-step="3"' in text and 'rows in all' in text
+    assert 'data-export-step="3"' in text and ' in all' in text
     assert '<th>ITEMTYPE</th>' in text and '<th>ITEMID</th>' in text
     assert '<td>3001</td>' in text
     built = export_page.build(coll.db, 'formats', 'set', 'bricklink_xml')
@@ -1130,9 +1130,9 @@ def test_formats_skipped_rows_are_facts_and_are_listed_on_preview(client, coll, 
     monkeypatch.setattr(collection_export, 'to_rebrickable_csv', with_a_skipped_part)
     query = {'table': 'part', 'format': 'rebrickable_csv'}
     choose = client.get('/workbench/sync/export/formats', query_string=query).get_data(as_text=True)
-    assert '<dt>Not written</dt><dd>1 rows</dd>' in choose
+    assert '<dt>Not written</dt><dd>1 row</dd>' in choose
     preview = client.get('/workbench/sync/export/formats/preview', query_string=query).get_data(as_text=True)
-    assert 'data-export-omitted' in preview and '1 rows not written' in preview
+    assert 'data-export-omitted' in preview and '1 row not written' in preview
     assert 'Mystery brick' in preview and 'No Rebrickable colour' in preview
 
 

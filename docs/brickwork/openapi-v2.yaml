@@ -5519,7 +5519,7 @@ paths:
   /sync/{source}/link:
     put:
       operationId: put_sync_by_source_link
-      summary: 'Choose the remote lists: Rebrickable owned (ids), wishlist (id), send_to (id); both: wish_list (a Brick Work wishlist).'
+      summary: 'Choose the remote lists: Rebrickable owned (ids), wishlist (id), send_to (id); both: wish_list (a Brick Work wishlist); Brick Owl: wishlists (pairs).'
       tags:
       - Sync
       security:
@@ -5563,7 +5563,26 @@ paths:
                   - string
                   - 'null'
                   pattern: ^[A-Za-z0-9_-]{1,64}$
-                  description: 'Brick Owl only: the id of the Brick Owl wishlist that pulls and takes wishes (#522). null unlinks it.'
+                  description: 'Brick Owl only: the id of the Brick Owl wishlist that pulls and takes wishes (#522), linked to the Brick Work list `wish_list`
+                    (the first pair''s, when `wish_list` is left out). It adds or changes the pair of that list; null unlinks only that pair. Not sent
+                    together with `wishlists`.'
+                wishlists:
+                  type: array
+                  description: 'Brick Owl only: the linked wishlists, one pair per Brick Work list and per Brick Owl wishlist, each used once (#522). It
+                    replaces all the pairs; an empty list unlinks them all. Not sent together with `wish_list` or `wishlist_id`: both forms in one call
+                    answer 422. The link read back also carries `wish_list` and `wishlist_id` of the first pair.'
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - wishlist_id
+                    properties:
+                      wish_list:
+                        type: string
+                        description: The Brick Work wishlist, default `default`.
+                      wishlist_id:
+                        type: string
+                        pattern: ^[A-Za-z0-9_-]{1,64}$
                 lost_parts:
                   type: boolean
                   description: 'Rebrickable only: the remembered switch "Bring in Lost Parts" of a pull (#457). On when never set.'

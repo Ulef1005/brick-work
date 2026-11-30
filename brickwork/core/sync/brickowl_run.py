@@ -9,6 +9,40 @@ _SET_NUMBER_PATTERN = re.compile(r'[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*')
 _INT_PATTERN = re.compile(r'[0-9]+')
 
 
+def pairs(link):
+    """The Brick Owl wishlist pairs of a link, `[{wish_list, wishlist_id}]` in order (#522 slice 4): the one normaliser every reader goes through.
+    A link saved before several wishlists (`wish_list` and `wishlist_id` at the top) reads as one pair; a link with no wishlist id has none, and
+    keeps today's bare behaviour: wishes are not read and not sent."""
+    link = link if isinstance(link, dict) else {}
+    stored, out = link.get('wishlists'), []
+    if isinstance(stored, list):
+        found = [(p.get('wish_list') or 'default', p.get('wishlist_id')) for p in stored if isinstance(p, dict)]
+    else:
+        found = [(link.get('wish_list') or 'default', link.get('wishlist_id'))]
+    for wish_list, wid in found:
+        if wid is None or isinstance(wid, bool) or not str(wid).strip() or any(p['wishlist_id'] == str(wid).strip() for p in out):
+            continue
+        out.append(dict(wish_list=wish_list, wishlist_id=str(wid).strip()))
+    return out
+
+
+def bucket(row, legacy=None):
+    """The baseline bucket of a plan row: `wanted@<Brick Owl wishlist id>` for a wanted row of a Brick Owl wishlist, else the bare kind. A bare
+    wanted row (a plan made before several wishlists) belongs to `legacy`, the first pair's id, when the link has one."""
+    wid = row.get('wishlist_id')
+    if row['kind'] == 'wanted' and not wid:
+        wid = legacy
+    return f"wanted@{wid}" if row['kind'] == 'wanted' and wid else row['kind']
+
+
+def row_lots(lots, row):
+    """The lots of a plan row: the wishlist's own for a wanted row with a wishlist id (lots read before several wishlists have no `lists`: the one `wanted` list), else its kind's."""
+    wid = row.get('wishlist_id')
+    if row['kind'] == 'wanted' and wid and 'lists' in lots:
+        return (lots['lists'].get(wid) or {}).get(row['remote_no'], [])
+    return lots[row['kind']].get(row['remote_no'], [])
+
+
 def _require_list(reply):
     if not isinstance(reply, list):
         raise SourceError('Brick Owl returned an unexpected collection')
@@ -153,21 +187,23 @@ class BrickOwlUser(BrickOwl):
         return out
 
     def fetch(self, link):
-        """Fetch owned and wanted set counts from Brick Owl."""
+        """Fetch owned set counts and the wanted set counts of every linked wishlist from Brick Owl. `wanted` and `lots['wanted']` are the first
+        pair's, `lists` and `lots['lists']` hold each pair's by wishlist id."""
         ids, unreadable = {}, []
         owned, owned_lots = _collect_sets(self.collection_lots(), ids, unreadable)
-        wid = link.get('wishlist_id') if isinstance(link, dict) else None
-        if wid is not None and not isinstance(wid, bool) and str(wid).strip():
-            wanted, wanted_lots = _collect_sets(self.wishlist_lots(wid), ids, unreadable)
-        else:
-            wanted, wanted_lots = {}, {}
+        lists, lots_lists = {}, {}
+        for pair in pairs(link):
+            wid = pair['wishlist_id']
+            lists[wid], lots_lists[wid] = _collect_sets(self.wishlist_lots(wid), ids, unreadable)
+        first = next(iter(lists), None)
         return dict(
             owned=owned,
-            wanted=wanted,
+            wanted=lists[first] if first else {},
+            lists=lists,
             ids=ids,
             names={},
             unreadable=len(unreadable),   # set lots with no set number or quantity
-            lots=dict(owned=owned_lots, wanted=wanted_lots),
+            lots=dict(owned=owned_lots, wanted=lots_lists[first] if first else {}, lists=lots_lists),
         )
 
     def set_ids(self, numbers):
@@ -209,10 +245,14 @@ class BrickOwlUser(BrickOwl):
             state['ids'][number] = boid
         return boid
 
-    def _apply_changes(self, kind, number, target, link, lots_by_kind, state):
-        """Perform the lot calls that take one set to `target`; returns how many calls changed something."""
+    def _apply_changes(self, kind, number, target, link, lots_by_kind, state, wishlist_id=None):
+        """Perform the lot calls that take one set to `target`; returns how many calls changed something. A wanted row goes to its own wishlist
+        (`wishlist_id`, the row's), else to the first one the link names (a plan made before several wishlists)."""
         if kind == 'wanted':
-            wid = link.get('wishlist_id') if isinstance(link, dict) else None
+            wid = wishlist_id
+            if wid is None:
+                first = pairs(link)
+                wid = first[0]['wishlist_id'] if first else None
             if wid is None or isinstance(wid, bool) or not str(wid).strip():
                 raise errors.ValidationFailed('Link a Brick Owl wishlist to send wishes to')
             wid = str(wid).strip()
@@ -225,7 +265,7 @@ class BrickOwlUser(BrickOwl):
             delete = self.delete_collection_lot
         else:
             raise ValueError('invalid row kind')
-        steps = lot_changes(lots_by_kind.get(kind, {}).get(number, []), target)
+        steps = lot_changes(row_lots(lots_by_kind, dict(kind=kind, wishlist_id=wid if kind == 'wanted' else None, remote_no=number)), target)
         for step in steps:
             if step[0] == 'delete':
                 delete(step[1])
@@ -243,7 +283,7 @@ class BrickOwlUser(BrickOwl):
             return 'unchanged'
         lots_by_kind = self._state_lots(link, state)
         try:
-            changed = sum(self._apply_changes(row['kind'], row['remote_no'], row['send'], link, lots_by_kind, state) for row in rows)
+            changed = sum(self._apply_changes(row['kind'], row['remote_no'], row['send'], link, lots_by_kind, state, row.get('wishlist_id')) for row in rows)
         except Exception:
             self._forget_lots(state)
             raise

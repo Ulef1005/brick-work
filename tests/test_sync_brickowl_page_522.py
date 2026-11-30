@@ -1,0 +1,220 @@
+"""#522 slice 4: the Brick Owl pages with several linked wishlists (frames 32, 71, 72, 73). Invented data; the fake of test_sync_brickowl_wishlists_522."""
+import re
+
+from bs4 import BeautifulSoup
+import pytest
+
+from brickwork.core import sync
+from brickwork.core.sources import base
+from brickwork.core.sync import adapters
+from tests.app4 import app4, client  # noqa: F401
+from tests.sources4 import keyed, unkeyed
+from tests.app4 import Coll
+from tests.test_sync_brickowl_page import form_of, BASE, db_of, link_of, pair, preview_apply, soup, text, token  # noqa: F401
+from tests.test_sync_brickowl_wishlists_522 import Two
+from cryptography.fernet import Fernet
+from brickwork.core.sync import run_job
+
+
+@pytest.fixture
+def remote(pair, monkeypatch):
+    unkeyed(monkeypatch)
+    keyed(monkeypatch, 'brickowl')
+    monkeypatch.setenv('BW_SECRET_KEY', Fernet.generate_key().decode())
+    monkeypatch.setattr(base.time, 'sleep', lambda _: None)
+    fake = Two()
+    fake.minimum_spacing = 0
+    monkeypatch.setattr(base, 'transport', fake)
+    monkeypatch.setattr(adapters, 'transport', fake)
+    with db_of(pair) as db:
+        db.execute("INSERT INTO main.wishlist(id, name, sort, created_at) VALUES('xmas', 'Christmas', 5, '2026-11-01T00:00:00Z')")
+        db.commit()
+    return fake
+
+
+def post(client, csrf, **data):
+    base_data = {'csrf_token': csrf, 'owned_dir': 'both', 'wishlist_dir': 'both', 'wishlists_read': '1'}
+    return client.post(BASE + '/choose', data={**base_data, **data})
+
+
+def test_choose_ticks_each_brick_owl_wishlist_with_its_own_list_here(client, remote, pair):
+    csrf = token(client)
+    page = soup(client.get(BASE + '/choose'))
+    assert [i['value'] for i in page.select('input[name=wishlist_id]')] == ['8101', '8102']
+    assert [o['value'] for o in page.select('select[name="wish_list:8102"] option')] == ['default', 'xmas']
+    assert post(client, csrf, start='0', wishlist_id=['8101', '8102'], **{'wish_list:8101': 'default', 'wish_list:8102': 'xmas'}).location.endswith(BASE)
+    assert sync.pairs(link_of(pair)) == [dict(wish_list='default', wishlist_id='8101'), dict(wish_list='xmas', wishlist_id='8102')]
+    page = soup(client.get(BASE + '/choose'))
+    assert [i['value'] for i in page.select('input[name=wishlist_id][checked]')] == ['8101', '8102']
+    assert page.select_one('select[name="wish_list:8102"] option[selected]')['value'] == 'xmas'
+    assert '2 wishlists' in soup(client.get(BASE)).select_one('[data-rb-what]').get_text()
+    post(client, csrf, start='0', wishlist_id=['8102'], **{'wish_list:8102': 'xmas'})      # unticking 8101 unlinks only that pair
+    assert sync.pairs(link_of(pair)) == [dict(wish_list='xmas', wishlist_id='8102')]
+    post(client, csrf, start='0')
+    assert sync.pairs(link_of(pair)) == []
+
+
+def test_two_lists_with_the_same_list_here_save_nothing(client, remote, pair):
+    csrf = token(client)
+    response = post(client, csrf, wishlist_id=['8101', '8102'], **{'wish_list:8101': 'default', 'wish_list:8102': 'default'})
+    assert response.location.endswith(BASE + '/choose') and link_of(pair) == {}
+
+
+def test_pick_preview_and_result_name_the_list_of_each_wish(client, remote, pair):
+    remote.lots['w2'] = [['301', '1000-3', 2]]       # the same set wished in both lists
+    csrf = token(client)
+    response = post(client, csrf, wishlist_id=['8101', '8102'], **{'wish_list:8101': 'default', 'wish_list:8102': 'xmas'})
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', response.location)[1]
+    pick = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    lines = [text(s) for r in pick.select('[data-sr-row]') if '1000-3' in text(r.select_one('b')) for s in r.select('.sr-pickid > span')]
+    assert lines == ['Wanted (Wishlist) · 1 at Brick Owl · not here yet', 'Wanted (Christmas) · 2 at Brick Owl · not here yet']
+    assert 'linked to Wishlist and Christmas here' in text(pick.select_one('[data-rb-wishlist]'))
+    ids = [i['value'] for i in pick.select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    preview = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    names = [text(r.select_one('.sr-rowid b')) for r in preview.select('[data-sy-row]') if '1000-3' in text(r.select_one('.sr-rowid b'))]
+    assert len(names) == 2 and all('Wanted' in n for n in names), names
+    assert sum('· Christmas' in n for n in names) == 1 and sum('· Wishlist' in n for n in names) == 1
+    keys = [i['name'] for i in preview.select('input[name^="choice:wanted:"]')]
+    assert len(keys) == len(set(keys)) == 2 and all(k.endswith(('@8101', '@8102')) for k in keys)
+
+
+def test_a_run_over_two_lists_adds_each_wish_to_its_own_list_and_the_result_names_it(client, remote, pair):
+    remote.lots['w2'] = [['301', '1000-3', 2]]
+    csrf = token(client)
+    response = post(client, csrf, wishlist_id=['8101', '8102'], **{'wish_list:8101': 'default', 'wish_list:8102': 'xmas'})
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', response.location)[1]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]})
+    preview_apply(client, remote, pair, run_id, csrf)
+    with db_of(pair) as db:
+        got = {r[0]: r[1] for r in db.execute("SELECT w.wishlist_id, w.quantity FROM main.wish w JOIN main.item i ON i.id=w.item_id WHERE i.born_key='1000-3' AND w.archived_at IS NULL")}
+    assert got == {'default': 1, 'xmas': 2}
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-here]'))
+    assert 'added to Wanted (Christmas)' in words and 'added to Wanted (Wishlist)' in words, words
+
+
+# --- the review of slice 4, and the frame's wishlist names, lot counts and per-run wishlist pick -------------------------------
+
+def both(client, csrf):
+    response = post(client, csrf, wishlist_id=['8101', '8102'], **{'wish_list:8101': 'default', 'wish_list:8102': 'xmas'},
+                    **{'wishlist_name:8101': 'Winter shelf', 'wishlist_name:8102': 'Christmas'})
+    return re.search(r'/run/([0-9a-f]{32})/pick', response.location)[1]
+
+
+def test_the_pick_card_names_each_wishlist_with_its_lots_and_the_run_can_leave_one_out(client, remote, pair):
+    remote.lots['w2'] = [['301', '1000-4', 2], ['302', '1000-3', 1]]
+    csrf = token(client)
+    run_id = both(client, csrf)
+    assert link_of(pair)['wishlist_names'] == {'8101': 'Winter shelf', '8102': 'Christmas'}
+    pick = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    cards = [text(c) for c in pick.select('[data-rb-linked]')]
+    assert cards == ['Winter shelf 1 lot · linked to Wishlist here', 'Christmas 2 lots · linked to Christmas here']
+    assert text(pick.select_one('.sr-foot [data-sr-count]')) == '3 lots and 2 wishlists picked'
+    ids = [i['value'] for i in pick.select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids, 'wishlists_present': '1', 'wishlist': ['8101']})
+    again = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    assert [c.has_attr('checked') for c in again.select('input[name=wishlist]')] == [True, False]
+    assert text(again.select_one('.sr-foot [data-sr-count]')).endswith('and 1 wishlist picked')
+    preview = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    keys = [i['name'] for i in preview.select('input[name^="choice:wanted:"]')]
+    assert keys and all(k.endswith('@8101') for k in keys)
+    before = client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids, 'wishlists_present': '1', 'wishlist': ['9999']}, follow_redirects=True)
+    assert 'Pick wishlists from the list' in text(soup(before))      # an unknown wishlist is refused before anything runs
+    assert [c.has_attr('checked') for c in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=wishlist]')] == [True, False]      # and the saved choice stands
+    preview_apply(client, remote, pair, run_id, csrf)
+    with db_of(pair) as db:
+        got = {r[0] for r in db.execute("SELECT w.wishlist_id FROM main.wish w JOIN main.item i ON i.id=w.item_id WHERE i.born_key IN ('1000-3','1000-4') AND w.archived_at IS NULL")}
+    assert got == {'default'}       # the wishlist left out added nothing
+
+
+def test_a_wishlist_left_out_keeps_its_kept_conflicts(client, remote, pair):
+    csrf = token(client)
+    run_id = both(client, csrf)
+    with db_of(pair) as db:
+        item = str(Coll(db).item('sets', '1000-3'))
+        base = sync._setting(db, 'brickowl', 'baseline') or dict(remote=dict(owned={}, wanted={}), here=dict(owned={}, wanted={}))
+        base['kept'] = {'wanted@8102': {item: [2, 3]}}
+        sync._put(db, 'brickowl', 'baseline', base)
+        db.commit()
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids, 'wishlists_present': '1', 'wishlist': ['8101']})
+    preview_apply(client, remote, pair, run_id, csrf)
+    with db_of(pair) as db:
+        assert (sync._setting(db, 'brickowl', 'baseline').get('kept') or {}).get('wanted@8102') == {item: [2, 3]}
+
+
+def test_the_conflict_card_names_its_wishlist(client, remote, pair):
+    csrf = token(client)
+    with db_of(pair) as db:
+        item = Coll(db).item('sets', '1000-3')
+        Coll(db).add_wish(item, quantity=3, wishlist='xmas')
+        sync.link(db, 'brickowl', dict(wishlists=[dict(wish_list='xmas', wishlist_id='8101')]))
+        sync._put(db, 'brickowl', 'baseline', dict(at='2026-11-01T00:00:00', remote={'owned': {}, 'wanted@8101': {str(item): 2}}, here={'owned': {}, 'wanted@8101': {str(item): 2}}))
+        db.commit()
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', post(client, csrf, wishlist_id=['8101'], **{'wish_list:8101': 'xmas'}).location)[1]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]})
+    card = text(soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('[data-rb-conflicts]'))
+    assert 'Wishlist Christmas: here 3 · Brick Owl 1' in card, card
+
+
+def test_an_archived_list_shows_a_list_archived_state_on_the_preview_and_the_result(client, remote, pair):
+    remote.lots['w2'] = [['301', '1000-4', 2]]
+    csrf = token(client)
+    post(client, csrf, start='0', wishlist_id=['8101', '8102'], **{'wish_list:8101': 'default', 'wish_list:8102': 'xmas'})
+    with db_of(pair) as db:
+        db.execute("UPDATE main.wishlist SET archived_at='2026-11-02T00:00:00Z' WHERE id='xmas'")
+        db.commit()
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', client.post(f'{BASE}/start', data={'csrf_token': csrf}).location)[1]
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('.sr-preview'))
+    assert 'cannot place: None' not in words and 'The Brick Work wishlist Christmas is archived' in words and 'List archived' in words
+    assert 'Brick Owl has a lot Brick Work cannot place' not in words
+    preview_apply(client, remote, pair, run_id, csrf)
+    done = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]'))
+    assert 'archived Brick Work wishlist' in done and 'lots Brick Work cannot place' not in done
+
+
+def test_the_legacy_link_route_with_a_lone_list_here_and_several_pairs_flashes_the_reason(client, remote, pair):
+    csrf = token(client)
+    both(client, csrf)
+    response = client.post('/manage/sync/brickowl/link', data={'csrf_token': csrf, 'wish_list': 'xmas'}, follow_redirects=True)
+    assert 'Send wishlists to change' in text(soup(response))
+    assert len(sync.pairs(link_of(pair))) == 2
+
+
+def test_a_set_only_in_a_wishlist_left_out_is_not_picked_or_counted(client, remote, pair):
+    remote.lots['w2'] = [['301', '1000-4', 2]]
+    csrf = token(client)
+    run_id = both(client, csrf)
+    pick = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    rows = {text(r.select_one('b')).split(' ')[0]: r for r in pick.select('[data-sr-row]')}
+    assert rows['1000-4']['data-sr-lists'] == '8102' and rows['1000-3']['data-sr-lists'] == '8101'
+    assert 'data-sr-lists' not in rows['1000-1'].attrs      # a set with a plain row counts whatever the wishlists
+    ids = [i['value'] for i in pick.select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids, 'wishlists_present': '1', 'wishlist': ['8101']})
+    after = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    checked = {text(r.select_one('b')).split(' ')[0] for r in after.select('[data-sr-row]') if r.select_one('input[name=item][checked]')}
+    assert checked == {'1000-1', '1000-3'}
+    assert text(after.select_one('.sr-foot [data-sr-count]')) == '2 lots and 1 wishlist picked'
+
+
+def test_an_archived_wish_list_since_the_plan_is_not_sent(client, remote, pair):
+    remote.lots['w2'] = []
+    csrf = token(client)
+    with db_of(pair) as db:
+        Coll(db).add_wish(Coll(db).item('sets', '1000-4'), quantity=2, wishlist='xmas')
+    run_id = both(client, csrf)
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    assert any(i['name'].endswith('@8102') for i in page.select('input[name^="choice:wanted:"]'))
+    with db_of(pair) as db:
+        db.execute("UPDATE main.wishlist SET archived_at='2026-11-02T00:00:00Z' WHERE id='xmas'")
+        db.commit()
+    data = form_of(page, '/run')
+    data['csrf_token'] = csrf
+    client.post(f'{BASE}/run/{run_id}/run', data=data)
+    with db_of(pair) as db:
+        run_job.drain(db)
+    assert not [p for p, f in remote.calls if p == 'wishlist/create_lot' and f.get('wishlist_id') == '8102']

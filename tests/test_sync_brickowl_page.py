@@ -272,9 +272,9 @@ def test_choose_reads_the_wishlists_once_and_shows_only_what_the_back_end_can_do
     assert remote.paths() == ['wishlist/lists']
     assert [h.get_text(strip=True) for h in page.select('.sr-card h2')] == ['Owned sets', 'Wanted sets']
     assert [s.get_text(strip=True) for s in page.select('[data-rb-owned] .sr-seg span')] == ['Into Brick Work', 'Both ways', 'To Brick Owl', 'Off']
-    assert [text(o) for o in page.select('select[name=wishlist_id] option')] == ['No wishlist', 'Winter shelf · 1 lot']
-    assert page.select_one('select[name=wish_list]')
-    assert not page.select('form.sr-choose input[type=checkbox]')              # no loose stock, no second wishlist
+    assert [text(o.parent) for o in page.select('input[name=wishlist_id]')] == ['Winter shelf · 1 lot']      # one tick box for each Brick Owl wishlist
+    assert page.select_one('select[name="wish_list:8101"]')
+    assert [c['name'] for c in page.select('form.sr-choose input[type=checkbox]')] == ['wishlist_id']      # no loose stock
     words = text(page.select_one('form.sr-choose'))
     for claim in ('loose stock', 'cannot place', 'Orders', 'Unverified', 'price'):
         assert claim.lower() not in words.lower(), claim
@@ -282,9 +282,9 @@ def test_choose_reads_the_wishlists_once_and_shows_only_what_the_back_end_can_do
     assert page.select_one('.sr-foot a.sr-link')['href'].endswith(BASE + '/connect')
     assert 'Next: pick sets' in text(page.select_one('.sr-foot'))
     assert choose(client, csrf, start='0', owned_dir='to').location.endswith(BASE)
-    assert link_of(pair) == {'wishlist_id': '8101', 'wish_list': 'default'}
+    assert link_of(pair) == {'wishlist_id': '8101', 'wish_list': 'default', 'wishlists': [{'wish_list': 'default', 'wishlist_id': '8101'}]}
     page = soup(client.get(BASE + '/choose'))
-    assert page.select_one('select[name=wishlist_id] option[selected]')['value'] == '8101'
+    assert page.select_one('input[name=wishlist_id][checked]')['value'] == '8101'
     assert page.select_one('input[name=owned_dir][checked]')['value'] == 'to'
 
 
@@ -308,7 +308,7 @@ def test_a_wishlist_read_that_fails_says_why_and_a_save_keeps_the_link(client, r
     page = soup(client.get(BASE + '/choose'))
     assert reason in page.select_one('.bk-banner[role=alert]').get_text()
     assert page.select_one('select[name=wishlist_id], input[name=wishlist_id]') is None
-    assert 'stays linked' in page.select_one('[data-rb-wishlist]').get_text()
+    assert 'stay linked' in page.select_one('[data-rb-wishlist]').get_text()
     assert choose(client, csrf, drop=('wishlist_id',), start='0', wishlist_dir='into').location.endswith(BASE)    # what that form posts
     assert link_of(pair)['wishlist_id'] == '8101'
     with db_of(pair) as db:
@@ -319,8 +319,8 @@ def test_a_linked_wishlist_that_is_not_in_the_list_read_is_not_unlinked_by_a_sav
     with db_of(pair) as db:
         sync.link(db, 'brickowl', {'wishlist_id': '7777'})
     page = soup(client.get(BASE + '/choose'))
-    chosen = page.select_one('select[name=wishlist_id] option[selected]')
-    assert chosen['value'] == '7777' and 'not in the list' in chosen.get_text()
+    chosen = page.select_one('input[name=wishlist_id][checked]')
+    assert chosen['value'] == '7777' and 'not in the list' in chosen.parent.get_text()
 
 
 def test_a_bad_wishlist_id_saves_nothing(client, remote, pair):
@@ -349,11 +349,11 @@ def test_pick_lists_the_sets_of_the_run_with_their_counts(client, remote, pair):
     budget = text(page.select_one('[data-rb-budget]'))
     assert re.search(r'Used today \d+ of 2,000 calls', budget) and 'about' not in budget
     count = len(page.select('[data-sr-row]'))
-    assert text(page.select_one('.sr-foot [data-sr-count]')) == f'{count} of {count} sets picked'
+    assert text(page.select_one('.sr-foot [data-sr-count]')) == f'{count} lots and 1 wishlist picked'
     words = text(page.select_one('form.sr-pick'))
     for claim in ('Unverified', 'Orders', 'minifig', 'since the last run'):
         assert claim not in words, claim
-    assert not page.select('input[type=checkbox]:not([name=item])')           # no wishlist is picked here
+    assert [c['name'] for c in page.select('input[type=checkbox]:not([name=item])')] == ['wishlist']      # one tick box for each linked wishlist
     assert page.select_one('.sr-foot a.sr-link')['href'].endswith(BASE + '/choose')
     one = soup(client.get(f'{BASE}/run/{run_id}/pick?by=one'))
     assert not one.select('input[name=item][checked]')

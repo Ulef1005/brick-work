@@ -209,3 +209,6 @@
 .sr-budget b { font: 600 15px var(--tw-font); }
 .sr-pickrow.sr-notile { grid-template-columns: 24px minmax(0, 1fr); }
 
+.sr-linkrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--tw-divider); flex-wrap: wrap; }
+.sr-linkrow > label:first-child { display: flex; align-items: center; gap: 10px; font: 400 17px var(--tw-font); }
+.sr-linkrow .bk-field { margin: 0; flex-direction: row; align-items: center; gap: 8px; }

@@ -1363,12 +1363,33 @@
             ]
           },
           "wishlist_id": {
-            "description": "Brick Owl only: the id of the Brick Owl wishlist that pulls and takes wishes (#522). null unlinks it.",
+            "description": "Brick Owl only: the id of the Brick Owl wishlist that pulls and takes wishes (#522), linked to the Brick Work list `wish_list` (the first pair's, when `wish_list` is left out). It adds or changes the pair of that list; null unlinks only that pair. Not sent together with `wishlists`.",
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": [
               "string",
               "null"
             ]
+          },
+          "wishlists": {
+            "description": "Brick Owl only: the linked wishlists, one pair per Brick Work list and per Brick Owl wishlist, each used once (#522). It replaces all the pairs; an empty list unlinks them all. Not sent together with `wish_list` or `wishlist_id`: both forms in one call answer 422. The link read back also carries `wish_list` and `wishlist_id` of the first pair.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "wish_list": {
+                  "description": "The Brick Work wishlist, default `default`.",
+                  "type": "string"
+                },
+                "wishlist_id": {
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "wishlist_id"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "type": "object"

@@ -182,6 +182,15 @@ def test_workflows_hub_cards_groups_anchors_and_retired_names(site):
     assert 'Build it' not in card_text and 'Set detection' not in card_text
 
 
+def test_workflows_hub_keeps_every_old_anchor(site):
+    """#815: the hub keeps every anchor main's workflows.html had, as well as one for each new card."""
+    text = (site / 'workflows/index.html').read_text()
+    for anchor in ('part-spotter', 'check-set-parts', 'part-picker', 'matcher', 'rest'):
+        assert text.count(f'id="{anchor}"') == 1, anchor
+    for card_id in ('sync', 'lot-sorter', 'storage', 'orders', 'build-scout', 'order-missing-parts', 'sell-this-copy'):
+        assert text.count(f'id="{card_id}"') == 1, card_id
+
+
 def test_sync_page_gates_swap_only_their_own_copy(site, tmp_path, monkeypatch):
     """#815: build_pages resolves the gates before it reads the header, so a gated title works and each flag swaps only its own copy."""
     import scripts.build_site as build_site

@@ -720,3 +720,143 @@ def test_orders_download_name_and_result_line(client, coll, world, order):
     assert runner.status_code == 200
     rtext = runner.get_data(as_text=True)
     assert 'items from Part Runner list, as CSV.' in rtext and 'part-runner-' in rtext
+
+
+def test_insurance_preview_without_price_drops_paid_cells(client, coll, monkeypatch):
+    coll.add_copy()
+    orig_csv = valuation.report_csv
+
+    def fake_csv(db, data=None):
+        rows = csv_rows(orig_csv(db, data))
+        rows[1][rows[0].index('Price paid')] = '432.10'
+        rows[1][rows[0].index('Price paid currency')] = 'ZZZ'
+        out = io.StringIO(newline='')
+        csv.writer(out).writerows(rows)
+        return out.getvalue()
+
+    monkeypatch.setattr(valuation, 'report_csv', fake_csv)
+    built = export_page.summary(coll.db, 'insurance', None, 'csv', price=False)
+    assert built['rows'] and all(len(row) == len(built['columns']) for row in built['rows'])
+    assert 'Price paid' not in built['columns'] and 'Price paid currency' not in built['columns']
+
+    page = client.get('/workbench/sync/export/insurance/preview', query_string={'format': 'csv', 'price': '0'})
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert '432.10' not in text and 'ZZZ' not in text
+    headers = re.findall(r'<th>.*?</th>', text)
+    assert len(headers) == len(built['columns'])
+    body = re.search(r'<tbody>(.*?)</tbody>', text, re.S)
+    assert body
+    for tr in re.findall(r'<tr>(.*?)</tr>', body.group(1), re.S):
+        assert len(re.findall(r'<td>.*?</td>', tr)) == len(built['columns'])
+
+
+def test_choose_resets_auto_name_on_switch_and_keeps_hand_typed_name(client, coll, world, order):
+    order_b = saved(coll.db, inventory(line_of('M', 'syn-fig-0004', qty=1)))[0]
+    label_a = order_label(coll.db, order)
+    label_b = order_label(coll.db, order_b)
+
+    switched = client.get('/workbench/sync/export/orders', query_string={
+        'order': order_b,
+        'name': f'order-{label_a}.csv',
+        'auto_name': f'order-{label_a}.csv',
+    })
+    assert switched.status_code == 200
+    stext = switched.get_data(as_text=True)
+    assert f'name="name" value="order-{label_b}.csv"' in stext
+    assert f'name="auto_name" value="order-{label_b}.csv"' in stext
+
+    kept = client.get('/workbench/sync/export/orders', query_string={
+        'order': order_b,
+        'name': 'my-custom.csv',
+        'auto_name': f'order-{label_a}.csv',
+    })
+    assert kept.status_code == 200
+    ktext = kept.get_data(as_text=True)
+    assert 'name="name" value="my-custom.csv"' in ktext
+    assert f'name="auto_name" value="order-{label_b}.csv"' in ktext
+
+    c1 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=1)
+    to_runner = client.get('/workbench/sync/export/orders', query_string={
+        'pick': 'runner',
+        'copy': c1,
+        'name': f'order-{label_a}.csv',
+        'auto_name': f'order-{label_a}.csv',
+    })
+    assert to_runner.status_code == 200
+    rtext = to_runner.get_data(as_text=True)
+    assert re.search(r'name="name" value="part-runner-\d{4}-\d{2}-\d{2}\.csv"', rtext)
+    assert re.search(r'name="auto_name" value="part-runner-\d{4}-\d{2}-\d{2}\.csv"', rtext)
+
+    to_runner_bad = client.get('/workbench/sync/export/orders', query_string={
+        'order': 'runner',
+        'name': f'order-{label_a}.csv',
+        'auto_name': f'order-{label_a}.csv',
+    })
+    assert to_runner_bad.status_code == 400
+    btext = to_runner_bad.get_data(as_text=True)
+    assert re.search(r'name="name" value="part-runner-\d{4}-\d{2}-\d{2}\.csv"', btext)
+    assert re.search(r'name="auto_name" value="part-runner-\d{4}-\d{2}-\d{2}\.csv"', btext)
+
+
+def test_orders_without_saved_orders_preview_button_and_empty_xml(client, coll):
+    choose_empty = client.get('/workbench/sync/export/orders')
+    assert choose_empty.status_code == 200
+    empty_text = choose_empty.get_data(as_text=True)
+    assert re.search(r'<button[^>]*disabled[^>]*>Preview what is included</button>', empty_text)
+
+    choose_runner_pick = client.get('/workbench/sync/export/orders', query_string={'pick': 'runner'})
+    assert choose_runner_pick.status_code == 400
+    pick_text = choose_runner_pick.get_data(as_text=True)
+    assert not re.search(r'<button[^>]*disabled[^>]*>Preview what is included</button>', pick_text)
+
+    xml_empty = client.get('/workbench/sync/export/orders/file', query_string={'format': 'bricklink_xml'})
+    assert xml_empty.status_code == 200
+    assert xml_empty.mimetype == 'application/xml'
+    assert xml_empty.data == b'<INVENTORY />'
+
+    c1 = coll.add_copy()
+    _mark_missing_line(coll, c1, missing=2)
+    choose_runner = client.get('/workbench/sync/export/orders')
+    assert choose_runner.status_code == 200
+    runner_text = choose_runner.get_data(as_text=True)
+    assert not re.search(r'<button[^>]*disabled[^>]*>Preview what is included</button>', runner_text)
+    assert '>Preview what is included</button>' in runner_text
+
+
+def test_orders_xml_preview_with_multiple_documents_matches_xml(client, coll, world, order):
+    doc1 = coll.db.execute('SELECT id FROM main.order_document WHERE order_id=?', (order,)).fetchone()['id']
+    doc2 = orders.import_document(
+        coll.db, 'xml', inventory(line_of('P', '3001', colour=5, qty=4)), choice=order,
+    )['document_id']
+    orders.phase(coll.db, order, doc2, 'review')
+    orders.phase(coll.db, order, doc2, 'save')
+
+    mystery = coll.local('part', 'Mystery brick')
+    coll.db.execute('UPDATE main.order_line SET item_id=? WHERE document_id=? AND line_no=1', (mystery, doc1))
+    coll.db.commit()
+
+    built = export_page.build(coll.db, 'orders', order, 'bricklink_xml')
+    item_count = built['content'].count(b'<ITEM>')
+    minqtys = [int(m) for m in re.findall(rb'<MINQTY>(\d+)</MINQTY>', built['content'])]
+    assert item_count == 2
+    assert built['count'] == item_count
+    assert len(built['rows']) == item_count
+    assert built['pieces'] == sum(minqtys)
+
+    preview = client.get('/workbench/sync/export/orders/preview',
+                         query_string={'order': order, 'format': 'bricklink_xml'})
+    assert preview.status_code == 200
+    text = preview.get_data(as_text=True)
+    assert f'{item_count} items in all' in text
+    assert 'data-export-omitted' in text and 'No BrickLink number' in text
+
+
+def test_database_bad_format_returns_400_without_blank_facts(client, coll):
+    page = client.get('/workbench/sync/export/database', query_string={'format': 'nope'})
+    assert page.status_code == 400
+    text = page.get_data(as_text=True)
+    assert 'role="alert"' in text
+    assert 'About  MB' not in text
+    assert '<dt>Size</dt>' not in text and '<dt>Sets and copies</dt>' not in text

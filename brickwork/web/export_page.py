@@ -84,18 +84,24 @@ def _bad(exc, fallback, kind):
     scope = request.args.get('scope') if request.args.get('scope') in ('all', 'one') else 'all'
     fmt = request.args.get('format') if request.args.get('format') in formats else next(iter(formats))
     pick, copies = None, []
-    name = request.args.get('name') or ''
     if kind == 'orders':
         pick = 'runner' if 'runner' in (request.args.get('pick'), request.args.get('order')) else request.args.get('pick') or 'order'
         copies = _orders_copies(runner_choices, request.args.getlist('copy'))
-        if not name:
-            named = 'runner' if pick == 'runner' else next((entry['label'] for entry in choices if entry['id'] == matched), '')
-            name = service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
+        named = 'runner' if pick == 'runner' else next((entry['label'] for entry in choices if entry['id'] == matched), '')
+    else:
+        named = matched
+    if fmt in info['link_formats']:
+        name, auto_name = '', ''
+    else:
+        auto_name = service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
+        posted_name = request.args.get('name') or ''
+        posted_auto = request.args.get('auto_name') or ''
+        name = posted_name if (posted_name and posted_name != posted_auto) else auto_name
     return _render('choose', 1, kind=kind, kinds=service.KINDS, choices=choices,
                    choice=matched if matched is not None else ('' if kind != 'orders' else 'runner' if pick == 'runner' else ''),
                    scope=scope, every_set=_missing_counts(choices) if kind == 'missing' else None,
                    pick=pick, copies=copies, runner_choices=runner_choices,
-                   fmt=fmt, name=name, price=_price(), built=None, finished=None,
+                   fmt=fmt, name=name, auto_name=auto_name, price=_price(), built=None, finished=None,
                    error=public(exc, fallback)), 400
 
 
@@ -155,16 +161,19 @@ def _state(db, kind, make=None):
     fmt = request.args.get('format') or next(iter(info['formats']))
     price = _price()
     if fmt in info['link_formats']:
-        name, safe = '', ''                          # a link format has no file, no extension and no Name field
+        name, auto_name, safe = '', '', ''            # a link format has no file, no extension and no Name field
     else:
         named = 'runner' if (kind == 'orders' and pick == 'runner') else current['label'] if (kind == 'orders' and current) else choice
-        name = request.args.get('name') or service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
+        auto_name = service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
+        posted_name = request.args.get('name') or ''
+        posted_auto = request.args.get('auto_name') or ''
+        name = posted_name if (posted_name and posted_name != posted_auto) else auto_name
         safe = service.safe_name(name, fmt, kind)
     built = (make or service.summary)(db, kind, build_choice, fmt, price=price)
     return dict(kind=kind, kinds=service.KINDS, choices=choices, choice=choice, scope=scope,
                 every_set=_missing_counts(choices) if kind == 'missing' else None,
                 pick=pick, copies=copies, runner_choices=runner_choices,
-                fmt=fmt, name=name, price=price, safe=safe, built=built, current=current)
+                fmt=fmt, name=name, auto_name=auto_name, price=price, safe=safe, built=built, current=current)
 
 
 @web_page.get('/workbench/sync/export')

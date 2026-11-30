@@ -11,7 +11,7 @@ import re
 from collections import OrderedDict
 from datetime import date
 
-from . import gaps, items, list_exports, planning, wishlists
+from . import errors, gaps, items, list_exports, planning, wishlists
 
 EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv', 'sqlite': 'sqlite'}
 
@@ -229,7 +229,8 @@ def _insurance(db, price):
             out.writerow([value for i, value in enumerate(row) if i not in drop])
         text = stream.getvalue()
     return dict(content=text.encode('utf-8'), mimetype='text/csv', count=data['header']['copies'],
-                columns=[name for i, name in enumerate(columns) if i not in drop], rows=table[1:1 + PREVIEW],
+                columns=[name for i, name in enumerate(columns) if i not in drop],
+                rows=[[value for i, value in enumerate(row) if i not in drop] for row in table[1:1 + PREVIEW]],
                 currency=data['header']['currency'], worth=data['header']['worth'], omitted=[])
 
 
@@ -300,6 +301,10 @@ def _orders(db, choice, fmt):
         return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=rows, count=len(data),
                     pieces=sum(r['quantity'] for r in data), omitted=[])
     if choice is None:                                           # no orders yet: an empty choose screen, not a swap
+        if fmt == 'bricklink_xml':
+            from xml.etree import ElementTree as ET
+            return dict(content=ET.tostring(ET.Element('INVENTORY')), mimetype='application/xml',
+                        rows=[], count=0, pieces=0, omitted=[])
         text = order_exports.to_csv('lines', [])
         return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=[], count=0, pieces=0, omitted=[])
     matched = next((entry['id'] for entry in orders_choices(db) if str(entry['id']) == str(choice)), None)
@@ -310,10 +315,17 @@ def _orders(db, choice, fmt):
         omitted = [dict(item_no=s.get('raw_item_no') or '',
                         reason=(s['why'][0].upper() + s['why'][1:]) if s.get('why') else '')
                    for s in result['skipped']]
-        left_out = {s['line_no'] for s in result['skipped']}
-        short = [r for r in orders.lines(db, matched)
-                 if r['phase'] == 'saved' and r['paired_line_id'] is None and r['received'] < r['qty']
-                 and r['line_no'] not in left_out]
+        short = []
+        for r in orders.lines(db, matched):
+            if r['phase'] != 'saved' or r['paired_line_id'] is not None or r['received'] >= r['qty']:
+                continue
+            try:
+                _letter, _number, colour = items.bricklink_key(db, r['item_id'], r['color_id'])
+            except errors.Unidentified:
+                continue
+            if r['color_id'] is not None and colour is None:
+                continue
+            short.append(r)
         decorated = orders.decorate_lines(db, short)
         labels = items.labels(db, {(r['item_id'], r['color_id']) for r in short})
         rows = []

@@ -57,23 +57,23 @@
 <section class="sr-card si-card" data-export-card="what">
 <h2>1 · What to export</h2>
 <p class="sr-lede">{{ kinds[kind].lede }}</p>
-<dl class="sr-kv si-kv">
+{% if built %}<dl class="sr-kv si-kv">
 <dt>Sets and copies</dt><dd>{{ built.sets_and_copies }}</dd>
 <dt>Loose stock</dt><dd>{{ built.loose_stock }}</dd>
 <dt>Everything else</dt><dd>included</dd>
-</dl>
+</dl>{% endif %}
 </section>
 <section class="sr-card si-card" data-export-card="format">
 <h2>2 · The file</h2>
 <div class="se-segments" role="radiogroup" aria-label="Format">{% for key in kinds[kind].formats %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
 {% if kinds[kind].format_note %}<p class="sr-note">{{ kinds[kind].format_note }}</p>{% endif %}
 <label class="si-field" for="se-name">Name
-<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120">
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120"><input type="hidden" name="auto_name" value="{{ auto_name }}">
 </label>
-<dl class="sr-kv si-kv">
+{% if built %}<dl class="sr-kv si-kv">
 <dt>Size</dt><dd>About {{ built.size_mb }} MB</dd>
 <dt>Made from</dt><dd>a copy taken now</dd>
-</dl>
+</dl>{% endif %}
 <p class="sr-info"><b>Keys are not included.</b> The file keeps your sync settings (directions, what syncs, remembered choices, account names), never a key, a token or a password. You re-enter your keys on each site page after a restore.</p>
 </section>
 </div>
@@ -97,7 +97,7 @@
 {{ pdf_button() }}
 {% else %}
 <label class="si-field" for="se-name">Name
-<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120">
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120"><input type="hidden" name="auto_name" value="{{ auto_name }}">
 </label>
 {% endif %}
 <dl class="sr-kv si-kv">
@@ -141,7 +141,7 @@
 <div class="se-segments" role="radiogroup" aria-label="Format">{% for key in kinds[kind].formats %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
 <p class="sr-note">{{ kinds[kind].format_note }}</p>
 <label class="si-field" for="se-name">Name
-<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120">
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120"><input type="hidden" name="auto_name" value="{{ auto_name }}">
 </label>
 {% if built %}<dl class="sr-kv si-kv">
 <dt>Lines</dt><dd class="mono">{{ built.count }}</dd>
@@ -177,7 +177,7 @@
 <div class="se-segments" role="radiogroup" aria-label="Format">{% for key in (['csv'] if pick == 'runner' else kinds[kind].formats) %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
 <p class="sr-note">{{ kinds[kind].format_note }}</p>
 <label class="si-field" for="se-name">Name
-<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120">
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120"><input type="hidden" name="auto_name" value="{{ auto_name }}">
 </label>
 {% if built %}<dl class="sr-kv si-kv">
 <dt>Lines</dt><dd class="mono">{{ built.count }}</dd>
@@ -203,7 +203,7 @@
 <div class="se-segments" role="radiogroup" aria-label="Format">{% for key in kinds[kind].formats %}<label class="se-segment"><input type="radio" name="format" value="{{ key }}"{{ ' checked' if key == fmt }}><span>{{ kinds[kind].format_labels[key] }}</span></label>{% endfor %}</div>
 <p class="sr-note">{{ kinds[kind].format_note }}</p>
 <label class="si-field" for="se-name">Name
-<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120">
+<input id="se-name" type="text" name="name" value="{{ name }}" maxlength="120"><input type="hidden" name="auto_name" value="{{ auto_name }}">
 </label>
 {% if built %}<dl class="sr-kv si-kv">
 <dt>Items</dt><dd class="mono">{{ built.count }}</dd>
@@ -214,13 +214,13 @@
 {% else %}
 <section class="sr-card si-card" data-export-card="what"><h2>1 · What to export</h2><p class="sr-lede">Add a {{ kinds[kind].label|lower }} before making a file.</p></section>
 {% endif %}
-<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_hub') }}">‹ Back</a><button class="bk-btn bk-outline" type="submit"{% if not choices and kind not in ('database', 'insurance', 'missing') %} disabled{% endif %}>Preview what is included</button></div>
+<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_sync_hub') }}">‹ Back</a><button class="bk-btn bk-outline" type="submit"{% if not choices and (kind not in ('database', 'insurance', 'missing', 'orders') or (kind == 'orders' and pick != 'runner' and not runner_choices)) %} disabled{% endif %}>Preview what is included</button></div>
 </form>
 {% elif screen == 'preview' %}
 <section class="sr-card si-card" data-export-card="preview">
 <h2>3 · Preview</h2>
 {% if kind == 'database' %}
-{{ db_facts(built) }}
+{% if built %}{{ db_facts(built) }}{% endif %}
 {% elif kind == 'insurance' %}
 {% if fmt in kinds[kind].link_formats %}
 <p class="sr-lede">The PDF is a printable page of the report.</p>
@@ -258,7 +258,7 @@
 <h2>{{ kinds[kind].label if fmt in kinds[kind].link_formats else safe }} {{ tag('READY') }}</h2>
 {% if kind == 'database' %}
 <p class="sr-lede">A copy of the whole database, as {{ format_label }}. Nothing was changed in Brick Work.</p>
-{{ db_facts(built) }}
+{% if built %}{{ db_facts(built) }}{% endif %}
 {% elif kind == 'insurance' %}
 <p class="sr-lede">{% if fmt in kinds[kind].link_formats %}The PDF is a printable page of the report.{% else %}{{ built.count }} copies from your collection, as {{ format_label }}.{% endif %} Nothing was changed in Brick Work.</p>
 {% elif kind == 'orders' %}

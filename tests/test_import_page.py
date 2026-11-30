@@ -519,6 +519,8 @@ def test_a_stale_running_import_with_pending_is_recovered(client, pair, monkeypa
         raise Killed()
 
     monkeypatch.setattr(import_page, '_partial_run', killed)
+    real_recover = import_page._recover_running                         # leave this running state for load to find
+    monkeypatch.setattr(import_page, '_recover_running', lambda *args: None)
     with closing(connect(pair)) as db:
         with pytest.raises(Killed):
             import_page.run(db, ident)
@@ -530,6 +532,7 @@ def test_a_stale_running_import_with_pending_is_recovered(client, pair, monkeypa
         raw['heartbeat'] = (datetime.now(timezone.utc) - timedelta(minutes=70)).isoformat().replace('+00:00', 'Z')
         (work / 'meta.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
 
+    monkeypatch.setattr(import_page, '_recover_running', real_recover)
     assert client.get(f'/workbench/sync/import/{ident}/result').status_code == 200
     meta = load_meta(pair, ident)
     assert meta['stage'] == 'done' and meta['partial'] is True
@@ -752,3 +755,151 @@ def test_running_a_done_import_again_returns_its_result(client, pair):
     with closing(connect(pair)) as db:
         again = import_page.run(db, ident)
     assert again['stage'] == 'done' and again['batches'] == meta['batches']
+
+
+# ---------- #810 follow-ups: the reused pid, the atomic takeover and the interrupted run ----------
+
+def write_lock(work, pid, stamp=None):
+    (work / 'run.lock').write_text(json.dumps({'pid': pid, 'stamp': stamp or import_page._clock()}), encoding='utf-8')
+
+
+def test_a_reused_pid_lock_is_dead_and_is_taken_over(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    step(client, ident, 'preview')
+    before = origin_rows(pair, 'wish', 'bricklink_xml')
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+    write_lock(work, os.getpid())
+    started = datetime.now(timezone.utc) + timedelta(hours=1)            # this pid belongs to a later process
+    monkeypatch.setattr(import_page, '_process_started', lambda pid: started)
+    assert import_page._lock_live(work) is False
+    done = start_run(client, csrf, ident)
+    assert done.status_code == 302 and done.location.endswith('/result')
+    assert load_meta(pair, ident)['stage'] == 'done'
+    assert origin_rows(pair, 'wish', 'bricklink_xml') == before + 2
+    with closing(connect(pair)) as db:
+        assert not (import_page._work(db, ident) / 'run.lock').exists()   # the takeover released it
+
+
+def test_a_live_pid_lock_stays_live_without_a_process_start_time(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        write_lock(work, os.getpid())
+        monkeypatch.setattr(import_page, '_process_started', lambda pid: None)
+        assert import_page._lock_live(work) is True
+        with pytest.raises(ValueError, match='still running'):
+            import_page.run(db, ident)
+        assert (work / 'run.lock').is_file()
+        assert import_page._read_meta(work)['stage'] == 'file'            # the claim never touched meta
+        (work / 'run.lock').unlink()
+
+
+def test_process_start_time_is_parsed_from_proc_stat_text():
+    fields = ['4242', '(my ) odd name)', 'S'] + [str(n) for n in range(4, 23)]
+    fields[21] = '250000'                                                 # field 22: starttime in ticks
+    stat_text = ' '.join(fields) + ' 0 0\n'
+    boot_text = 'cpu  1 2 3\nbtime 1000000000\n'
+    started = import_page._started_from_stat(stat_text, boot_text, ticks=100)
+    assert started == datetime.fromtimestamp(1000000000 + 2500, timezone.utc)
+    assert started.tzinfo is not None
+    assert import_page._started_from_stat('nonsense', boot_text, ticks=100) is None
+
+
+def test_a_lock_replaced_before_its_rename_is_put_back(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+    lock = work / 'run.lock'
+    write_lock(work, dead_pid())
+    live = json.dumps({'pid': os.getpid(), 'stamp': import_page._clock()})
+    real_rename = os.rename
+
+    def replace_then_rename(src, dst):
+        lock.write_text(live, encoding='utf-8')                            # another claimer wins the slot first
+        return real_rename(src, dst)
+
+    monkeypatch.setattr(import_page.os, 'rename', replace_then_rename)
+    with closing(connect(pair)) as db:
+        with pytest.raises(ValueError, match='still running'):
+            import_page.run(db, ident)
+    assert lock.read_text(encoding='utf-8') == live                        # the new lock was put back
+    assert not list(work.glob('run.lock.*.dead'))
+    assert import_page._read_meta(work)['stage'] == 'file'
+
+
+def test_a_failed_final_meta_write_ends_as_a_stopped_import(client, pair, monkeypatch):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    step(client, ident, 'preview')
+    real_write = import_page._write_meta
+    failed = {'once': False}
+
+    def fail_the_final_write(work, meta):
+        if meta.get('stage') == 'done' and not failed['once']:
+            failed['once'] = True
+            raise OSError('the disk filled up')
+        return real_write(work, meta)
+
+    monkeypatch.setattr(import_page, '_write_meta', fail_the_final_write)
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        with pytest.raises(OSError, match='the disk filled up'):
+            import_page.run(db, ident)
+        meta = import_page._read_meta(work)
+        assert meta['stage'] == 'done' and meta['partial'] is True
+        assert meta['counts']['new'] == 2
+        assert not (work / 'run.lock').exists()
+        assert not (work / 'file').exists()
+
+
+def test_a_pending_batch_with_no_receipts_offers_no_undo(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        raw = import_page._read_meta(work)
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=70)).isoformat().replace('+00:00', 'Z')
+        raw.update(stage='running', batches=[], pending='f' * 32, heartbeat=stale)
+        (work / 'meta.json').write_text(json.dumps(raw, ensure_ascii=False), encoding='utf-8')
+
+    page = client.get(f'/workbench/sync/import/{ident}/result')
+    assert page.status_code == 200
+    meta = load_meta(pair, ident)
+    assert meta['stage'] == 'done' and meta['partial'] is True
+    assert 'pending' not in meta and 'pending' not in meta['result']
+    assert b'Undo this import' not in page.data
+
+
+def test_an_impossible_pid_in_the_lock_is_dead(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    step(client, ident, 'preview')
+    before = origin_rows(pair, 'wish', 'bricklink_xml')
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        write_lock(work, 4294967296)                                       # past the C pid_t limit
+        assert import_page._lock_live(work) is False
+    done = start_run(client, csrf, ident)
+    assert done.status_code == 302 and done.location.endswith('/result')
+    assert origin_rows(pair, 'wish', 'bricklink_xml') == before + 2
+
+
+def test_a_plain_stamp_lock_is_judged_by_run_stale(client, pair):
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'bricklink_xml', 'wanted.xml', WANTEDLIST))
+    with closing(connect(pair)) as db:
+        work = import_page._work(db, ident)
+        lock = work / 'run.lock'
+        lock.write_text(import_page._clock(), encoding='utf-8')
+        assert import_page._lock_live(work) is True
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat().replace('+00:00', 'Z')
+        lock.write_text(recent, encoding='utf-8')
+        assert import_page._lock_live(work) is True                        # not the 60-second empty-lock rule
+        old = (datetime.now(timezone.utc) - timedelta(minutes=70)).isoformat().replace('+00:00', 'Z')
+        lock.write_text(old, encoding='utf-8')
+        assert import_page._lock_live(work) is False
+        lock.unlink()

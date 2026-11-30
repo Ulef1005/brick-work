@@ -15,8 +15,9 @@
 {% macro tag(text, dash=false, hatch=false) %}<span class="sr-tag{{ ' sr-dash' if dash }}{{ ' sr-hatch' if hatch }}">{{ text }}</span>{% endmacro %}
 {% macro tile(number) %}<span class="sr-tile" aria-hidden="true">{{ number }}</span>{% endmacro %}
 {% macro head(sub) %}
-<header class="bw-page-head sr-head"><a class="bw-back" href="{{ url_for('web.bw_sync_hub') }}">{{ toni_icon('chevron-left') }}Sync</a>
-<div class="sr-headrow"><div><span class="sr-kicker">Workbench · Sync</span><h1>{{ label }}</h1><p>{{ sub }}</p></div></div></header>
+<div class="sr-top"><a class="bw-back sr-back" href="{{ url_for('web.bw_sync_hub') }}">{{ toni_icon('chevron-left') }}Sync</a>
+<header class="bw-page-head sr-head">
+<div class="sr-headrow"><div><span class="sr-kicker">Workbench · Sync</span><h1>{{ label }}</h1><p>{{ sub }}</p></div></div></header></div>
 {% endmacro %}
 {% macro stepbar() %}
 <div class="sr-stepwrap"><p class="sr-stepline">Step {{ step }} of 6 · <b>{{ steps[step - 1] }}</b>{% if step < 6 %} · next: {{ steps[step] }}{% endif %}</p>
@@ -272,7 +273,7 @@
 {% if conflicts %}<section class="sr-card" data-rb-conflicts data-sy-card aria-labelledby="sr-both"><h2 id="sr-both">Changed in both places <span class="sr-count">{{ conflicts|length }}</span></h2>
 <p class="sr-lede">{{ conflicts|length }} {{ 'item' if conflicts|length == 1 else 'items' }} changed here and on {{ label }} since the last run{% if last_run %} on {{ stamp(last_run)[:6] }}{% endif %}. Nothing happens to {{ 'it' if conflicts|length == 1 else 'them' }} unless you choose.</p>
 {% for r in conflicts %}<div class="sr-conflict" data-sy-row data-state="conflict" data-name="{{ r.number }} {{ r.name or '' }}"><div class="sr-rowid">{{ tile(r.number) }}<span><b>{{ r.name or 'Name not recorded' }}</b><span>{{ r.number }} · {{ r.kind_label|lower if r.kind_label else 'quantity' }} · here {{ r.here }} · {{ label }} {{ r.remote }}</span></span></div>
-<div class="sr-choice" role="radiogroup" aria-label="{{ r.name }}">{% for o in r.options %}<label><input type="radio" name="choice:{{ r.key }}" value="{{ o.id }}" {{ 'checked' if o.id == 'keep' }} {% if o.id != 'keep' %}data-sy-tick{% endif %}{% if o.id in ('send', 'remove') %} data-sy-send{% if source == 'brickset' %} data-sy-set="{{ r.send_no or r.item_id }}"{% endif %}{% endif %}><span><b>{{ o.label }}</b>{% if o.note %}<span class="mono">{{ o.note }}</span>{% endif %}</span></label>{% endfor %}</div></div>{% endfor %}
+<div class="sr-choice" role="radiogroup" aria-label="{{ r.name }}">{% for o in r.options %}<label><input type="radio" name="choice:{{ r.key }}" value="{{ o.id }}" {{ 'checked' if o.id == 'keep' }} {% if o.id != 'keep' %}data-sy-tick{% endif %}{% if o.id in ('send', 'remove') %} data-sy-send{% if source == 'brickset' %} data-sy-set="{{ r.send_no or r.item_id }}"{% endif %}{% endif %}><span><b>{{ o.label }}</b>{% if o.note %}<span class="mono">{{ o.note }}</span>{% endif %}</span></label>{% endfor %}</div>{% if r.reason %}<p class="sr-reason">{{ r.reason }}</p>{% endif %}</div>{% endfor %}
 <p class="sr-note">Checks, storage and notes stay here either way; only quantities are compared.</p></section>{% endif %}
 <section class="sr-card" data-rb-changes>
 <div class="sr-tabs sy-tabs" role="group" aria-label="Show">{% for value, text, n in [('all', 'All', counts.all), ('into', 'Into Brick Work', counts.into), ('to', 'To ' ~ label, counts.to), ('conflict', 'Changed in both places', counts.both)] + ([('lost', 'Lost Parts', counts.lost), ('parts', 'Loose stock', counts.parts)] if source == 'rebrickable' else []) %}<button type="button" data-sy-tab="{{ value }}" aria-pressed="{{ 'true' if value == 'all' else 'false' }}">{{ text }} <span class="mono">{{ n }}</span></button>{% endfor %}</div>
@@ -439,6 +440,7 @@
 {% set c = pull.get('counts') or {} %}
 <p class="sr-lede">{% if here %}{{ [
   (c.copies ~ ' ' ~ ('set' if c.copies == 1 else 'sets') ~ ' added') if c.copies else '',
+  (c.removed ~ ' ' ~ ('copy' if c.removed == 1 else 'copies') ~ ' removed') if c.removed else '',
   (c.stock ~ ' loose added') if c.stock else '',
   (c.wishes_added ~ ' ' ~ ('wish' if c.wishes_added == 1 else 'wishes') ~ ' added') if c.wishes_added else '',
   (c.wishes_changed ~ ' wish quantities raised') if c.wishes_changed else '',

@@ -1552,3 +1552,104 @@ def test_the_minifigures_check_names_a_copy_that_holds_fewer_figures_than_the_se
     assert [(f['item_id'], f['missing'], f['copies'], f['held']) for f in found] == [(10, 2, 1, 2)]      # one of two copies lacks both figures
     run['directions']['figures'] = 'off'
     assert sync_run.figures_check(db, run) == []
+
+
+def _take_world(client, remote, pair, number='1000-1', here=2, there=1, base_there=2, base_here=1, mark_newest=False):
+    """Copies of one set here, the site's count there, and a baseline that makes the difference a change in both places (or a gone set)."""
+    csrf = connected(client, pair)
+    remote.lists = {1: {number: there} if there else {}, 2: {}, 9: {}}
+    with db_of(pair) as db:
+        coll = Coll(db)
+        ids = [coll.add_copy(number) for _ in range(here)]
+        item = db.execute('SELECT item_id FROM copy WHERE id=?', (ids[0],)).fetchone()[0]
+        if mark_newest:
+            db.execute("UPDATE copy_part SET missing=1 WHERE copy_id=? AND retired_at IS NULL AND id=(SELECT min(id) FROM copy_part WHERE copy_id=? AND retired_at IS NULL)", (ids[-1], ids[-1]))
+        sync._put(db, 'rebrickable', 'baseline', dict(at='2026-11-18T10:00:00+00:00', remote=dict(owned={str(item): base_there}, wanted={}),
+                                                       here=dict(owned={str(item): base_here}, wanted={})))
+        db.commit()
+    return csrf, ids
+
+
+def _row(page, number):
+    return rows_of(page)[number]
+
+
+def test_take_n_from_rebrickable_is_offered_unticked_and_names_the_newest_free_copy(client, remote, pair):      # frame 22 (#798)
+    csrf, ids = _take_world(client, remote, pair)
+    run_id = start(client, csrf)
+    page = preview_of(client, run_id)
+    row = _row(page, '1000-1')
+    assert row['data-state'] == 'conflict'
+    take = row.select_one('input[value=take]')
+    assert take is not None and not take.has_attr('checked')      # unticked until chosen
+    assert 'removes the copy added' in row.get_text() and 'Take 1 from Rebrickable' in row.get_text()
+    with db_of(pair) as db:
+        removed = sync.removal.plan_row(db, db.execute('SELECT item_id FROM copy WHERE id=?', (ids[0],)).fetchone()[0], 1)
+    assert removed['remove_ids'] == [ids[-1]]      # the newest copy goes
+
+
+def test_a_copy_with_something_on_it_is_skipped_and_the_next_newest_goes(client, remote, pair):      # frame 22 (#798)
+    _csrf, ids = _take_world(client, remote, pair, mark_newest=True)
+    with db_of(pair) as db:
+        item = db.execute('SELECT item_id FROM copy WHERE id=?', (ids[0],)).fetchone()[0]
+        assert db.execute('SELECT count(*) FROM copy_part WHERE copy_id=? AND missing>0', (ids[-1],)).fetchone()[0] == 1
+        assert sync.removal.plan_row(db, item, 1)['remove_ids'] == [ids[0]]
+
+
+def test_when_every_copy_is_in_use_the_row_cannot_be_ticked_and_says_how_many(client, remote, pair):      # frame 22 (#798)
+    csrf, ids = _take_world(client, remote, pair)
+    with db_of(pair) as db:
+        for copy_id in ids:
+            db.execute("UPDATE copy_part SET missing=1 WHERE copy_id=? AND retired_at IS NULL AND id=(SELECT min(id) FROM copy_part WHERE copy_id=? AND retired_at IS NULL)", (copy_id, copy_id))
+        db.commit()
+    page = preview_of(client, start(client, csrf))
+    row = _row(page, '1000-1')
+    assert not row.select('input[value=take]') and 'All 2 copies are in use here; remove one by hand' in row.get_text()
+
+
+def test_running_take_archives_the_copy_and_undo_restores_it_and_the_baseline(client, remote, pair):      # frame 22 (#798)
+    csrf, ids = _take_world(client, remote, pair)
+    run_id = start(client, csrf)
+    page = preview_of(client, run_id)
+    with db_of(pair) as db:
+        baseline = sync._setting(db, 'rebrickable', 'baseline')
+    apply_run(client, csrf, run_id, page, **{'choice:owned:' + str(page.select_one('[data-name^="1000-1"] input[value=take]')['name'].split(':')[-1]): 'take'})
+    with db_of(pair) as db:
+        archived = [r['id'] for r in db.execute("SELECT id FROM copy WHERE id IN (?, ?) AND archived_at IS NOT NULL", ids)]
+        event = db.execute("SELECT id FROM event WHERE entity_kind='sync:' || ? OR entity_id LIKE 'sync:%' ORDER BY id DESC LIMIT 1", (run_id,)).fetchone()
+    assert archived == [ids[-1]]
+    with db_of(pair) as db:
+        pulled = [dict(r) for r in db.execute("SELECT id, new_value FROM event WHERE field='receipt' ORDER BY id DESC")]
+        receipt_event = next(e['id'] for e in pulled if '"removed": [{' in e['new_value'])
+        sync.undo(db, receipt_event)
+        assert db.execute('SELECT archived_at FROM copy WHERE id=?', (ids[-1],)).fetchone()[0] is None
+        assert sync._setting(db, 'rebrickable', 'baseline') == baseline
+
+
+def test_undo_of_a_take_is_refused_after_the_copy_changed(client, remote, pair):      # frame 22 (#798)
+    csrf, ids = _take_world(client, remote, pair)
+    run_id = start(client, csrf)
+    page = preview_of(client, run_id)
+    apply_run(client, csrf, run_id, page, **{'choice:owned:' + page.select_one('[data-name^="1000-1"] input[value=take]')['name'].split(':')[-1]: 'take'})
+    with db_of(pair) as db:
+        db.execute("UPDATE copy SET note='changed since', updated_at='2026-12-01T00:00:00.000Z' WHERE id=?", (ids[-1],))
+        db.commit()
+        receipt_event = next(r['id'] for r in db.execute("SELECT id, new_value FROM event WHERE field='receipt' ORDER BY id DESC") if '"removed": [{' in r['new_value'])
+        with pytest.raises(ValueError):
+            sync.undo(db, receipt_event)
+        assert db.execute('SELECT archived_at FROM copy WHERE id=?', (ids[-1],)).fetchone()[0] is not None
+
+
+def test_a_set_that_is_gone_there_offers_remove_here_unticked_and_sends_nothing(client, remote, pair):      # frame 22 (#798)
+    csrf, ids = _take_world(client, remote, pair, number='1000-2', here=1, there=0, base_there=1, base_here=1)
+    run_id = start(client, csrf)
+    page = preview_of(client, run_id)
+    row = _row(page, '1000-2')
+    assert 'Gone there' in row.get_text()
+    remove = row.select_one('input[value=removehere]')
+    assert remove is not None and not remove.has_attr('checked') and not row.select('input[value=send]')
+    key = remove['name'].split(':', 1)[1]
+    apply_run(client, csrf, run_id, page, **{'choice:' + key: 'removehere'})
+    with db_of(pair) as db:
+        assert db.execute('SELECT archived_at FROM copy WHERE id=?', (ids[0],)).fetchone()[0] is not None
+    assert not any('1000-2' in sets for sets in remote.lists.values())      # nothing was sent for it

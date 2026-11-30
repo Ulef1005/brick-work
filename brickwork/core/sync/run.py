@@ -25,7 +25,7 @@ from ..admin import audit
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
 from .. import sync
-from . import adapters, brickset_fields, lost_parts, lost_parts_send, part_lists, set_fields
+from . import adapters, brickset_fields, lost_parts, lost_parts_send, part_lists, removal, set_fields
 
 INTERRUPTED_MESSAGE = 'Interrupted: check what was sent and run again.'     # the message of a stage a restart cut off (`run_job`, `retry_send`)
 SOURCE = 'rebrickable'
@@ -477,7 +477,7 @@ def save_pick(db, run_id, ids, keep_names=None, *, http=None, lists=None):
 
 _TAGS = {'add': ('New there', 'info'), 'send_add': ('Only here', 'dash'), 'change': ('Quantity differs', 'warning'), 'remove': ('Removes there', 'danger'),
          'differs': ('Different', 'warning'), 'only_here': ('Only here', 'unknown'), 'conflict': ('Changed in both places', 'warning'),
-         'unmatched': ('Not matched', 'unknown'), 'info': ('Same', 'unknown'), 'gone': ('Gone here', 'dash')}
+         'unmatched': ('Not matched', 'unknown'), 'info': ('Same', 'unknown'), 'gone': ('Gone here', 'dash'), 'gone_there': ('Gone there', 'dash')}
 
 
 def _lot_note(row):
@@ -521,6 +521,16 @@ def rows(db, run, plans):
             row['state'] = 'conflict'
             if r['tickable']:
                 row['options'].append(dict(id='take', label=f"Take {r['remote']} from {site}", note=f"Brick Work becomes {r['remote']}"))
+            elif r.get('removable'):      # #798: fewer there than here: the newest free copy goes, unticked
+                row['options'].append(dict(id='take', label=f"Take {r['remote']} from {site}", note=removal.note(r)))
+            elif r.get('remove_reason'):
+                row['reason'] = r['remove_reason']
+        elif r['state'] == 'only_here' and (r.get('baseline_remote') or 0) > 0 and (r.get('removable') or r.get('remove_reason')):
+            row['state'] = 'gone_there'      # #798: the site dropped it since the last run and it is unchanged here: Remove here, unticked
+            if r.get('removable'):
+                row['options'].append(dict(id='removehere', label='Remove here', note=removal.note(r)))
+            else:
+                row['reason'] = r['remove_reason']
         else:
             row['state'] = r['state']
     for r in (plans['send'] or {}).get('rows', ()):
@@ -552,6 +562,8 @@ def rows(db, run, plans):
         elif r['state'] == 'remove' and r['tickable']:        # only sending: a set taken off the list here is offered for the list there, unticked
             row['state'] = 'remove'
             row['options'].append(dict(id='remove', label=f'Remove from {site}', note=_lot_note(r)))
+        elif row['state'] == 'gone_there':      # nothing is sent for a set the site dropped: the choice is Remove here, or leave it
+            pass
         elif r['state'] in ('add', 'change') and r['tickable'] and r['action']:
             row['state'] = 'send_add' if r['state'] == 'add' else 'change'
             row['options'].append(dict(id='send', label=(f"Add {r['send']} there" if r['state'] == 'add' else f"Quantity {r['remote']} to {r['send']}"), note=None))
@@ -579,7 +591,7 @@ def rows(db, run, plans):
         if row['state'] == 'conflict' or len(row['options']) > 1 or row['state'] == 'gone':
             row['options'].insert(0, dict(id='keep', label=f"Keep {row['here']} here", note='Nothing sent'))
         row['tag'], row['tone'] = _TAGS[row['state']]
-        row['group'] = ('both' if row['state'] == 'conflict' else 'into' if any(o['id'] in ('pull', 'take') for o in row['options'])
+        row['group'] = ('both' if row['state'] == 'conflict' else 'into' if any(o['id'] in ('pull', 'take', 'removehere') for o in row['options'])
                         else 'to' if row['options'] else 'info')
         out.append(row)
     for u in (plans['pull'] or {}).get('unmatched', ()):
@@ -750,7 +762,7 @@ def is_field_key(key):
 
 def pull_wanted(form_data):
     """The preview rows the person chose to take into Brick Work."""
-    return [k for k, v in form_data['chosen'].items() if v in ('pull', 'take') and not is_field_key(k)]
+    return [k for k, v in form_data['chosen'].items() if v in ('pull', 'take', 'removehere') and not is_field_key(k)]
 
 
 def kinds_in(ways):

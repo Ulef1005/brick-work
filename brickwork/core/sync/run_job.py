@@ -35,7 +35,7 @@ def _stage_total(run, plans, form_data, name):
     if name == 'pull':
         if not plans['pull']:
             return 0
-        wanted = [k for k, v in form_data['chosen'].items() if v in ('pull', 'take') and not sync_run.is_field_key(k)]
+        wanted = [k for k, v in form_data['chosen'].items() if v in ('pull', 'take', 'removehere') and not sync_run.is_field_key(k)]
         lost = form_data['lost'] or []
         lists = sum(1 for v in form_data['lists'].values() if v not in ('keep', 'skip'))
         return len(wanted) + len(lost) + lists

@@ -349,7 +349,7 @@ def step_pick(source, run_id):
         for c in candidates:
             for k in keys[mode](c):
                 chips[k] = chips.get(k, 0) + 1
-    chips = sorted(chips.items(), key=lambda kv: (kv[0] if mode != 'year' else -int(kv[0]) if kv[0].isdigit() else 0, kv[0]))
+    chips = list(chips.items()) if mode == 'theme' else sorted(chips.items(), key=lambda kv: (kv[0] if mode != 'year' else -int(kv[0]) if kv[0].isdigit() else 0, kv[0]))      # frame 21: theme chips in the order the rows first name them
     # What is ticked, worked out here and not by script: a run not yet picked ticks the sets with a difference (frame 21), and a chip is pressed when every set it names is ticked
     ticked = {c['item_id'] for c in candidates if (c['item_id'] in picked if picked is not None else mode != 'one' and c.get('differs', True))}
     pressed = {k for k, _n in chips if all(c['item_id'] in ticked for c in candidates if k in keys[mode](c))} if mode in keys else set()
@@ -684,7 +684,7 @@ def step_result(source, run_id):
     sent_rows = [r for r in rows.values() if r['key'] in sent_keys]
     chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
     pull_stage = stages.get('pull') or {}
-    pulled_rows = [r for r in rows.values() if chosen.get(r['key']) in ('pull', 'take')] if pull_stage.get('status') == 'done' else []
+    pulled_rows = [r for r in rows.values() if chosen.get(r['key']) in ('pull', 'take', 'removehere')] if pull_stage.get('status') == 'done' else []
     counts = send.get('counts') or {}
     lost = stages.get('lost_out') or {}
     lost_counts = lost.get('counts') or {}
@@ -696,7 +696,7 @@ def step_result(source, run_id):
     here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_added', 0)
             + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes + sum(((stages.get('fields') or {}).get('counts') or {}).get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')))
     if source == SOURCE:      # frame 24 (#798): the run counts a change as the run's own total does, Lost Parts per set
-        here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_sets', 0)
+        here = (changed.get('copies', 0) + changed.get('removed', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_sets', 0)
                 + (parts.get('counts') or {}).get('rows', 0) + list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,

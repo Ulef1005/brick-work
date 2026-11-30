@@ -28,7 +28,7 @@ from .. import undo as undoing
 from ..admin import audit
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
-from . import adapters, bricklink_stock, brickowl_run, lost_parts
+from . import adapters, bricklink_stock, brickowl_run, lost_parts, removal
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
@@ -655,7 +655,11 @@ def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=
             state, action, count = 'only_here', None, 0
         else:
             state, action, count = 'differs', None, 0
-        out.append(dict(row, state=state, action=action, count=count, tickable=count > 0))
+        entry = dict(row, state=state, action=action, count=count, tickable=count > 0)
+        if (row['kind'] == 'owned' and r < h and source == 'rebrickable' and (state == 'conflict' or (state == 'only_here' and (row['baseline_remote'] or 0) > 0))
+                and _is_set(db, row['item_id'])):
+            entry.update(removal.plan_row(db, row['item_id'], h - r))      # #798: fewer there than here: the newest free copy can go, if ticked
+        out.append(entry)
     if source == 'brickowl':
         _block_archived(db, out)
     plan = dict(id=uuid4().hex, created_at=now().isoformat(), direction='pull', source=source, link=link_value,
@@ -693,6 +697,11 @@ def _block_archived(db, rows):
             row.update(state='unmatched', action=None, tickable=False, blocked='list_archived', reason=f'The Brick Work wishlist {name} is archived')
 
 
+def _is_set(db, item_id):
+    row = db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()
+    return row is not None and row[0] == 'set'
+
+
 def _summary(rows, unmatched, compared):
     counts = {}
     for row in rows:
@@ -716,7 +725,7 @@ def _ticked(plan, ticked):
     if unknown:
         raise errors.ValidationFailed('Unknown sync rows: ' + ', '.join(sorted(unknown)[:5]))
     rows = [r for r in plan['rows'] if r['key'] in set(ticked)]
-    if any(not r['tickable'] for r in rows):
+    if any(not (r['tickable'] or r.get('removable')) for r in rows):
         raise errors.ValidationFailed('Only rows with something to do can be ticked')
     return rows
 
@@ -774,7 +783,7 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
     wish_list = plan['link'].get('wish_list') or 'default'
     legacy = _legacy(source, plan['link'])
     receipt = dict(plan=plan_id, source=source, copies=[], stock=[], wishes=[], pending=[], flag=None, flag_created=None, baseline_before=None,
-                   stock_flags=[], guards={}, jobs=[], synced=[])
+                   stock_flags=[], guards={}, jobs=[], synced=[], removed=[])
     from .. import wishlists
     with transaction(db), origins.adding(source):      # #551: every row this pull makes reads Added via <site>
         done = plans.applied(db, 'sync', plan_id)       # checked again under the write lock: a second submit waits here and finds the first one's marker
@@ -796,6 +805,8 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
                 row_list = row.get('wish_list') or wish_list
                 wishlists.require(db, row_list)
                 receipt['wishes'].append(_placed_wish(db, row_list, item_id, kind, row['count'], via, actor))
+            elif kind == 'set' and row.get('removable'):
+                receipt['removed'] += removal.archive(db, row, via, actor)      # #798: Take N from the site, Remove here
             elif kind == 'set':
                 for _ in range(row['count']):
                     copy_id, waiting = add._add_copy(db, dict(item_id=item_id, condition=None, completeness=None, note=None), via, actor)
@@ -827,6 +838,8 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
         counts = dict(copies=len(receipt['copies']), stock=sum(c['quantity'] for c in receipt['stock']),
                       wishes_added=sum(1 for w in receipt['wishes'] if w['created']),
                       wishes_changed=sum(1 for w in receipt['wishes'] if not w['created']))
+        if receipt['removed']:
+            counts['removed'] = len(receipt['removed'])      # #798: only a pull that took copies off says so
         if receipt.get('lost', {}).get('sets'):
             lost_counts = receipt['lost']
             counts.update(lost_sets=len(lost_counts['sets']), lost_added=lost_counts['added'], lost_replaced=lost_counts['replaced'],
@@ -1039,6 +1052,7 @@ def _undo_pull(db, event, via, actor):
         stock.undo_added(db, change, via=via, actor=actor)
         if [change['id'], flag] in r.get('stock_flags', [[change['id'], flag]] if change['created'] else []):   # only a link this pull made
             db.execute('DELETE FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (change['id'], flag))
+    removal.restore(db, r.get('removed') or [], via, actor)      # #798: the copies this pull took off, back as they were (refused whole when one changed)
     for copy_id in reversed(r['copies']):
         row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
         if row is not None and row['archived_at'] is not None:

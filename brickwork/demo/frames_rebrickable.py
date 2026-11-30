@@ -16,6 +16,8 @@ from . import clock, frames
 RUN_PICK = '5310' * 8
 RUN_PREVIEW = '5320' * 8
 RUN_NAMES = '5470' * 8
+RUN_RUNNING = '5230' * 8
+RUN_RESULT = '5240' * 8
 RUN_ID = RUN_PICK
 TOKEN = 'rbusertoken0123456789abcdef'
 FERNET_KEY = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcde='
@@ -246,6 +248,58 @@ def stage_names(db):
         sync_run.save_choices(db, dict(FORM))
 
 
+def stage_state(db):
+    """Stage frame 23's running run and frame 24's finished run by hand."""
+    import json
+    from datetime import timedelta
+    from ..core import sync
+    from ..core.sync import run as sync_run, run_job
+
+    now = sync.now()
+    stamp = now.isoformat()
+    base = sync.load_plan(db, RUN_PREVIEW, 'run')
+
+    job_id = db.execute(
+        "INSERT INTO job(source, kind, item_id, state, payload, via, actor, created_at, updated_at) "
+        "VALUES('rebrickable', ?, NULL, 'running', ?, 'app', NULL, ?, ?)",
+        (run_job.KIND, json.dumps({'run': RUN_RUNNING}), stamp, stamp),
+    ).lastrowid
+    sources = json.dumps(['rebrickable'])
+    for name, position, state, count, total in (('pull', 0, 'running', 4, 5), ('send', 1, 'queued', 0, 2)):
+        db.execute(
+            "INSERT INTO job_step(job_id, name, position, sources, source, state, count, total, updated_at) "
+            "VALUES(?, ?, ?, ?, 'rebrickable', ?, ?, ?, ?)",
+            (job_id, name, position, sources, state, count, total, stamp),
+        )
+    sync._store_plan(db, dict(
+        base,
+        id=RUN_RUNNING,
+        job=job_id,
+        applying=stamp,
+        queued=stamp,
+        job_progress=dict(now='Bulk bin, 2nd loose lot', started_at=(now - timedelta(seconds=60)).isoformat(), calls=[]),
+        stages={'pull': {'status': 'started'}},
+    ))
+
+    sync._store_plan(db, dict(
+        base,
+        id=RUN_RESULT,
+        applied=dict(at=now.isoformat(), events=[], counts={}),
+        stages={
+            'pull': {'status': 'done', 'counts': dict(copies=1, wishes_added=1, stock=2, lost_added=3, lost_replaced=0, lost_sets=1)},
+            'send': {
+                'status': 'done',
+                'rows': 2,
+                'counts': {'sent': 1, 'failed': 1},
+                'results': [
+                    {'key': 'owned:6', 'result': 'sent'},
+                    {'key': 'owned:2', 'result': 'failed', 'detail': 'Rebrickable did not answer'},
+                ],
+            },
+        },
+    ))
+
+
 def stage(store):
     """Link frame 20's choices and stage frame 21's run, at the demo's own now, committing before the store closes."""
     from ..core import sync
@@ -259,6 +313,7 @@ def stage(store):
             sync._store_plan(db, dict(run, id=RUN_ID))
             stage_preview(db)
             stage_names(db)
+            stage_state(db)
             db.commit()
     finally:
         clock.thaw_clock(patched)
@@ -268,5 +323,7 @@ TARGET_PATHS = {
     '20-rebrickable-choose-what': '/workbench/sync/rebrickable/choose',
     '21-rebrickable-pick-sets': '/workbench/sync/rebrickable/run/' + RUN_PICK + '/pick',
     '22-rebrickable-preview': '/workbench/sync/rebrickable/run/' + RUN_PREVIEW + '/preview',
+    '23-rebrickable-run': '/workbench/sync/rebrickable/run/' + RUN_RUNNING + '/progress',
+    '24-rebrickable-result': '/workbench/sync/rebrickable/run/' + RUN_RESULT + '/result',
     '47-rebrickable-preview-sources': '/workbench/sync/rebrickable/run/' + RUN_NAMES + '/preview',
 }

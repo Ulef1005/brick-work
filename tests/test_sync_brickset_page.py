@@ -149,7 +149,7 @@ def test_the_page_at_rest_shows_account_budget_runs_and_what_syncs_without_a_cal
     assert kv == ['API key', 'Set in the environment', 'Today’s budget', '0 of 100 calls']      # a pasted hash has no account name; no request speed is claimed
     assert [b.get_text(strip=True) for b in page.select('[data-rb-account] .sr-actions .bk-btn')] == ['Test', 'Change', 'Remove']
     table = [[c.get_text(' ', strip=True) for c in tr.select('td')] for tr in page.select('[data-rb-what] tbody tr')]
-    assert table == [['Owned sets', 'Into Brick Work', 'Quantity owned'], ['Wanted sets', 'To Brickset', 'Quantity wanted ↔ wishlist Wishlist']]
+    assert table == [['Owned sets', 'Into Brick Work', 'Quantities'], ['Wanted sets', 'To Brickset', 'The Wishlist wishlist, with quantity']]
     assert page.select_one('form[action$="/workbench/sync/brickset/start"] button').get_text(strip=True) == 'Start a sync'
     assert page.select_one('[data-rb-what] a.bk-btn')['href'].endswith(BASE + '/choose')
     assert 'Purchase date and price never leave Brick Work' in page.get_text()
@@ -222,23 +222,25 @@ def test_choose_step_needs_a_connection(client, remote):
 def test_choose_step_shows_only_what_the_back_end_can_do_and_saves_it(client, remote, pair):
     csrf = connected(client, pair)
     page = soup(client.get(BASE + '/choose'))
-    assert [h.get_text(strip=True) for h in page.select('.sr-card h2')] == ['Owned sets', 'Wanted sets', 'When both sides differ']
+    assert [h.get_text(strip=True) for h in page.select('.sr-card h2')] == ['Sets: which fields go each way', 'Wishlist here', 'Flags', 'Minifigures', 'When both sides differ']
     assert [s.get_text(strip=True) for s in page.select('[data-rb-owned] .sr-seg span')] == ['Into Brick Work', 'Both ways', 'To Brickset', 'Off']
-    assert page.select_one('input[name=owned_dir][checked]')['value'] == 'both' and page.select_one('input[name=wishlist_dir][checked]')['value'] == 'both'
+    assert page.select_one('input[name=sets_dir][checked]')['value'] == 'both'
     assert [o['value'] for o in page.select('select[name=wish_list] option')] == ['default']
-    text = page.get_text(' ')
-    for missing in ('Flag', 'Notes', 'Rating', 'priority', 'Minifigures', 'Lost Parts', 'Loose stock'):
-        assert missing not in text, missing                       # a control for what the back end cannot do is not shown
-    assert not page.select('input[type=checkbox]') and 'Ask me each time' in page.select('.sr-card')[-1].get_text()
+    ticks = {c['value']: c.has_attr('checked') for c in page.select('input[name=field]')}
+    assert ticks == dict(owned=True, wanted=True, qty_owned=True, qty_wanted=True, notes=False, rating=False, priority=False, counts=False)
+    assert [c.parent.get_text(strip=True) for c in page.select('input[name=flag]')] == ['Flag %d' % n for n in range(1, 9)]
+    assert not any(c.has_attr('checked') for c in page.select('input[name=flag]'))
+    assert page.select_one('input[name=minifigs][checked]')['value'] == 'off'
+    assert 'Ask me each time' in page.select('.sr-card')[-1].get_text() and 'Purchase date and price are never sent' in page.get_text()
     assert page.select_one('.sr-foot a.sr-link')['href'].endswith(BASE + '/connect')
     assert [b.get_text(strip=True) for b in page.select('.sr-foot button')] == ['Save', 'Next: pick sets']
-    response = choose(client, csrf, start='0', owned_dir='into', wishlist_dir='off')
+    response = choose(client, csrf, start='0', sets_dir='into', field=['owned', 'notes'], fields_posted='1')
     assert response.location.endswith(BASE)
     with db_of(pair) as db:
         assert sync_run.directions(db, 'brickset') == dict(owned='into', wishlist='off', parts='off', lost='off')
         assert sync_run.directions(db, 'rebrickable')['owned'] == 'both'                       # Rebrickable's own are separate
     again = soup(client.get(BASE + '/choose'))
-    assert again.select_one('input[name=owned_dir][checked]')['value'] == 'into' and again.select_one('input[name=wishlist_dir][checked]')['value'] == 'off'
+    assert again.select_one('input[name=sets_dir][checked]')['value'] == 'into'
 
 
 def test_a_bad_choice_saves_nothing_and_the_two_sites_keep_their_own_choices(client, remote, pair):

@@ -483,9 +483,10 @@ def _fetch(db, source, http):
     return client, link_value, remote
 
 
-def _compare(db, source, link_value, remote):
+def _compare(db, source, link_value, remote, presence=()):
     """Rows per item and kind with remote, here and baseline counts; unmatched remote numbers kept apart. A Brick Owl wishlist pair has a
-    wanted row per set and pair (`wanted:<item id>@<wishlist id>`, with its Brick Work list)."""
+    wanted row per set and pair (`wanted:<item id>@<wishlist id>`, with its Brick Work list). A kind in `presence` compares presence only,
+    never quantity."""
     baseline = _setting(db, source, 'baseline', {})
     owned_here = _here_owned(db)
     slots = [dict(kind='owned', wid=None, wish_list=None, there=remote['owned'], here=owned_here)]
@@ -520,6 +521,16 @@ def _compare(db, source, link_value, remote):
                              remote=r, here=here.get(item_id, 0),
                              baseline_remote=base_remote.get(str(item_id)), baseline_here=base_here.get(str(item_id)),
                              kept=base_kept.get(str(item_id)) == [r, here.get(item_id, 0)], **extra))      # #686: a Keep counts while both counts are still the ones kept
+    #690: Quantity unticked on the Brickset page: presence only
+    for row in rows:
+        if row['kind'] in presence:
+            if row['remote'] and row['here']:
+                row['remote'] = row['here']
+            elif row['remote']:
+                row['remote'] = 1
+            elif row['here']:
+                row['here'] = 1
+            row['kept'] = False
     return rows, unmatched, mapping
 
 
@@ -604,16 +615,16 @@ def _list_choices(plan, chosen):
     return {key: chosen.get(key, line['action']) for key, line in lines.items()}
 
 
-def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=None, fetched=None):
+def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=None, fetched=None, presence=()):
     """What the site has that Brick Work lacks. Writes nothing to the collection. A Rebrickable plan also holds the Lost Parts section
     (`plan['lost']`, `lost_parts.plan_section`) unless the switch is off: `lost_parts_switch` (true or false) sets and remembers the switch,
     None keeps the remembered one. A Lost Parts list that cannot be read never stops the set comparison. `keep_list_names` sets and
-    remembers the #531 switch the same way."""
+    remembers the #531 switch the same way. `presence` names the kinds whose quantity is unticked on the Brickset page: those compare presence only."""
     _source(source)
     if lost_parts_switch is not None and source == 'rebrickable' and lost_parts_switch != lost_parts_on(db, source):
         link(db, source, {'lost_parts': bool(lost_parts_switch)})
     client, link_value, remote = _fetch(db, source, http) if fetched is None else fetched
-    rows, unmatched, _ = _compare(db, source, link_value, remote)
+    rows, unmatched, _ = _compare(db, source, link_value, remote, presence)
     section = None
     if source == 'rebrickable':
         on, read = lost_parts_on(db, source), None
@@ -1087,11 +1098,11 @@ def _one_item_per_number(db, rows):
         row.update(state='unmatched', action=None, tickable=False, reason=reason)
 
 
-def plan_send(db, source, *, http=None, kinds=None, fetched=None):
-    """The remote calls a send would make: one row per set whose count differs. Removals unticked."""
+def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
+    """The remote calls a send would make: one row per set whose count differs. Removals unticked. A kind in `presence` compares presence only."""
     _source(source)
     client, link_value, remote = _fetch(db, source, http) if fetched is None else fetched
-    rows, unmatched, mapping = _compare(db, source, link_value, remote)
+    rows, unmatched, mapping = _compare(db, source, link_value, remote, presence)
     if kinds is not None:
         rows = [r for r in rows if r['kind'] in kinds]
     targets = reverse(db, [r['item_id'] for r in rows if r['remote_no'] is None])

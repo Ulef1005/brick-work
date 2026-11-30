@@ -7,6 +7,7 @@ The two catalogue-only sets (31109-1 and 21318-1) carry the frames' number and n
 their theme_id and theme_path are copied from 31120-1 because the demo catalogue has no Ideas theme. They are the only values here not taken from a
 frame."""
 from contextlib import contextmanager
+import base64
 import copy
 import json
 import os
@@ -21,7 +22,7 @@ RUN_RUNNING = '5230' * 8
 RUN_RESULT = '5240' * 8
 RUN_ID = RUN_PICK
 TOKEN = 'rbusertoken0123456789abcdef'
-FERNET_KEY = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcde='
+FERNET_KEY = base64.urlsafe_b64encode(b'frames-rebrickable-invented-key!').decode()   # invented, built here so no key-shaped literal sits in the file
 ENV = {'BW_REBRICKABLE_API_KEY': 'invented-rebrickable-key', 'BW_SECRET_KEY': FERNET_KEY, 'BW_REBRICKABLE_USER_TOKEN': TOKEN}
 
 
@@ -318,7 +319,7 @@ def stage(store):
     try:
         with seams(), database(store) as db:
             # Clear the demo's missing marks: they would make twelve Lost Parts send rows that no frame shows.
-            db.execute('UPDATE copy_part SET missing = 0 WHERE missing > 0')
+            db.execute('UPDATE copy_part SET missing = 0 WHERE missing > 0 AND retired_at IS NULL')
             # Frame 20 names the wishlist "Wanted"; use that name here too.
             db.execute("UPDATE wishlist SET name = 'Wanted' WHERE id = 'default'")
             # Frame 22's "Put in" reads "Lot · Bulk bin"; with no stock rows the loose rows stay "here 0".

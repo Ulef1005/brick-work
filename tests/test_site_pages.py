@@ -993,6 +993,27 @@ def test_workflow_pages_have_balanced_divs():
         assert text.count('<div') == text.count('</div>'), file.name
 
 
+def test_workflow_pages_have_six_how_it_works_steps(site):
+    """#815: each built workflow detail page's How it works section has one steps list of exactly six steps."""
+    pages = sorted(site.glob('workflows/*/index.html'))
+    assert len(pages) == 11
+    for page in pages:
+        body = page.read_text().split('<main', 1)[1].split('</main>', 1)[0]
+        # Sections start at each <div class="sec">; slice the one whose heading reads "How it works",
+        # so the hub, the "What you need" lists and the "Go further" rows never fall into the count.
+        sections = re.split(r'<div class="sec', body)
+        how = [section for section in sections
+               if re.search(r'<h2[^>]*>\s*How it works\s*</h2>', section)]
+        assert len(how) == 1, (page, len(how))
+        section = how[0]
+        lists = re.findall(r'<ol class="steps">', section)
+        assert len(lists) == 1, (page, len(lists))
+        steps = re.search(r'<ol class="steps">(.*?)</ol>', section, re.S)
+        assert steps, page
+        count = len(re.findall(r'<li\b', steps.group(1)))
+        assert count == 6, (page, count)
+
+
 def test_llms_and_coming_from_pages_link_the_workflows(site):
     """#815: llms.txt has one line per workflow, and the Rebrickable, Brickset and BrickLink coming-from pages each link once to Sync while its flag is off."""
     import scripts.build_site as build_site

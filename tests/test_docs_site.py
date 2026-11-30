@@ -39,3 +39,22 @@ def test_site_loads_no_external_fonts(tmp_path):
         assert 'fonts.googleapis.com' not in text and 'fonts.gstatic.com' not in text, page
         # A markdown-exec block that fails prints its traceback into the page and the strict build still passes.
         assert 'Traceback (most recent call last)' not in text, page
+
+
+def test_a_front_matter_description_is_kept_and_gets_the_social_tags(tmp_path):
+    from scripts import build_site
+    page = tmp_path / 'docs' / 'how-to' / 'thing'
+    page.mkdir(parents=True)
+    given = '<html><head><title>Thing</title><meta name="description" content="Use the thing &amp; more."></head><body><h1>Thing</h1><p>Since 1.1.0. A lead-in that is long enough to be a paragraph.</p></body></html>'
+    (page / 'index.html').write_text(given)
+    other = tmp_path / 'docs' / 'other'
+    other.mkdir(parents=True)
+    (other / 'index.html').write_text('<html><head><title>Other</title></head><body><h1>Other</h1><p>The first paragraph is the description of this page.</p></body></html>')
+    build_site.add_docs_seo(tmp_path)
+    text = (page / 'index.html').read_text()
+    assert text.count('name="description"') == 1
+    assert 'property="og:description" content="Use the thing &amp; more."' in text and '"description": "Use the thing & more."' in text
+    text = (other / 'index.html').read_text()
+    assert '<meta name="description" content="The first paragraph is the description of this page.">' in text and 'og:description' in text
+    build_site.add_docs_seo(tmp_path)
+    assert (other / 'index.html').read_text().count('name="description"') == 1      # a second pass adds nothing

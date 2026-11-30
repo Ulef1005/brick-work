@@ -1,4 +1,5 @@
 ---
+description: "Use Build Scout to find sets you could build from the loose parts in your drawers, or build with a few parts short, best match first."
 audience: user
 verified: 1.0
 ---

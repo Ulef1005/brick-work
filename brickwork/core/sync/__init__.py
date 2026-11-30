@@ -1097,11 +1097,13 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
                 if name in kept_counts or (legacy == slot['wid'] and 'wanted' in kept_counts):
                     target[name] = kept_counts[name] if name in kept_counts else kept_counts['wanted']
             continue
-        if slot['kind'] not in covered:                  # a kind the run did not cover keeps its counts too (owned off while another kind is applied)
+        if slot['kind'] not in covered and any(name in (old.get(section) or {}) or (legacy == slot['wid'] and 'wanted' in (old.get(section) or {}))
+                                               for section in ('remote', 'here')):
+            # a kind the run did not cover keeps the counts it had (owned off while another kind is applied); with none yet, this read is written
             for section, target in (('remote', remote), ('here', here)):
                 kept_counts = (old.get(section) or {})
-                if name in kept_counts:
-                    target[name] = kept_counts[name]
+                if name in kept_counts or (legacy == slot['wid'] and 'wanted' in kept_counts):
+                    target[name] = kept_counts[name] if name in kept_counts else kept_counts['wanted']
             continue
         remote[name] = {}
         for number, quantity in slot['there'].items():
@@ -1116,9 +1118,7 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
                     continue                              # a wishlist left out, not a set
                 key = str(int(item_id))
                 if key in kept_counts:                    # a set the run could touch and did not: keep the old count, even when this read lost it
-                    target[name][key] = kept_counts[key]
-                else:
-                    target[name].pop(key, None)           # the old map never had it: do not write it now
+                    target[name][key] = kept_counts[key]  # (with no old count, this read's stays, so a later drop there is still seen)
     out = dict(at=now().isoformat(), remote=remote, here=here)
     held = kept_rows(plan['rows'], kept, resolved, existing, covered, skipped, _legacy(plan['source'], plan['link']))
     if held:

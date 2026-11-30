@@ -7,7 +7,6 @@ memory here, in the same shape the sync tests use (a fetch triple, a `kept` buck
 import contextlib
 from unittest.mock import patch
 
-from jinja2 import Template
 
 from brickwork.core import sync
 from brickwork.core.sync import run
@@ -157,8 +156,6 @@ def test_gone_there_row_has_no_keep_label_after_an_applied_pull():
             pull = _pull(rows)
         shown = _shown(pull, None, 'both')[KEY]
         assert shown['state'] == 'gone_there' and shown['kept_gone'] is True and shown['kept'] is False
-        label = Template('{% if r.kept %} · not taken at the last run{% endif %}').render(r=shown)    # the template's condition, as it sees the row
-        assert 'not taken at the last run' not in label
 
 
 def test_send_only_has_no_default_send():

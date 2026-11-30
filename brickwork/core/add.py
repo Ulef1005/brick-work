@@ -1162,7 +1162,7 @@ def copy_has_user_records(db, copy_id, live_only=False):
     """Any record of a person's work on the copy, without needing an Add snapshot: a marked part or figure, a status flag (a tag is
     not a record, and neither is the pull's own `checked_by` label), a part check, a transfer, an active allocation, a live photo,
     or one of the copy's own user columns. `live_only` ignores retired part and figure lines, undone allocations and archived
-    flags, as removal does; without it (Add's undo) every allocation and every non-tag flag counts."""
+    flags, as removal does; without it every allocation and every non-tag flag counts (Add's undo, `_copy_untouched`, counts tags too)."""
     row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
     if row is None:
         return False

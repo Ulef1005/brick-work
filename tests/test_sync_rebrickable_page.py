@@ -1673,11 +1673,11 @@ def test_the_minifigures_check_falls_back_to_the_fetched_part_list(monkeypatch):
         CREATE TABLE main.copy_figure(copy_id INTEGER, item_id INTEGER, quantity INTEGER, retired_at TEXT, missing INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE main.fetched_inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, fetched_at TEXT, source TEXT);
         CREATE TABLE main.fetched_inventory_figure(fetched_inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
-        INSERT INTO main.fetched_inventory VALUES(1, 11, 1, '2026-11-20T10:00:00.000Z', 'rebrickable');
+        INSERT INTO main.fetched_inventory VALUES(1, 11, 1, '2026-11-20T10:00:00.000Z', 'rebrickable_api');
         INSERT INTO main.fetched_inventory_figure VALUES(1, 90, 2);
         INSERT INTO main.copy VALUES(1, 11, NULL);
         INSERT INTO catalogue.inventory VALUES(2, 12, 1, NULL);
-        INSERT INTO main.fetched_inventory VALUES(2, 12, 1, '2026-11-20T10:00:00.000Z', 'rebrickable');
+        INSERT INTO main.fetched_inventory VALUES(2, 12, 1, '2026-11-20T10:00:00.000Z', 'rebrickable_api');
         INSERT INTO main.fetched_inventory_figure VALUES(2, 90, 2);
         INSERT INTO main.copy VALUES(2, 12, NULL);""")
     monkeypatch.setattr(sync_run.sync, 'has_catalogue', lambda db: True)
@@ -1700,7 +1700,7 @@ def test_the_minifigures_check_ignores_a_later_bricklink_part_list(monkeypatch):
         CREATE TABLE main.copy_figure(copy_id INTEGER, item_id INTEGER, quantity INTEGER, retired_at TEXT, missing INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE main.fetched_inventory(id INTEGER PRIMARY KEY, item_id INTEGER, is_latest INTEGER, fetched_at TEXT, source TEXT);
         CREATE TABLE main.fetched_inventory_figure(fetched_inventory_id INTEGER, item_id INTEGER, quantity INTEGER);
-        INSERT INTO main.fetched_inventory VALUES(1, 11, 1, '2026-11-20T10:00:00.000Z', 'rebrickable');
+        INSERT INTO main.fetched_inventory VALUES(1, 11, 1, '2026-11-20T10:00:00.000Z', 'rebrickable_api');
         INSERT INTO main.fetched_inventory_figure VALUES(1, 90, 2);
         INSERT INTO main.fetched_inventory VALUES(2, 11, 1, '2026-11-25T10:00:00.000Z', 'bricklink');
         INSERT INTO main.fetched_inventory_figure VALUES(2, 91, 3);

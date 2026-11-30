@@ -641,6 +641,16 @@
       if(bpSets)bpState(result);
       list.querySelectorAll('[data-bc-sort-pick]').forEach(b=>b.setAttribute('aria-pressed',String(sort?.value===b.dataset.bcSortPick)));
       list.querySelectorAll('[data-bc-order-pick]').forEach(b=>b.setAttribute('aria-pressed',String(direction?.value===b.dataset.bcOrderPick)));
+      // #470: Export these keeps the server's base (table and from) and carries the list's own search and filters. In sets hides it.
+      const exportThese=root.querySelector('[data-bc-export-these]');
+      if(exportThese){
+        const base=exportThese.dataset.bcExportBase,params=new URLSearchParams(),f=filters();
+        if(search?.value.trim())params.set('q',search.value.trim());
+        Object.entries(f).forEach(([key,value])=>{if(value)params.set('f_'+key,value);});
+        const suffix=params.toString();
+        exportThese.setAttribute('href',base+(suffix?'&'+suffix:''));
+        exportThese.hidden=f.stock==='sets';
+      }
       selectionCount();saveState();
     }
     list.bcRender=()=>render();

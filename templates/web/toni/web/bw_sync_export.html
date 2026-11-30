@@ -12,7 +12,7 @@
 {% macro flashes() %}{% if error %}<p class="bk-banner bk-warning" role="alert">{{ error }}</p>{% endif %}{% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="{{ 'alert' if tone == 'warning' else 'status' }}">{{ text }}</p>{% endfor %}{% endmacro %}
 {% macro tag(text, dash=false) %}<span class="sr-tag{{ ' sr-dash' if dash }}">{{ text }}</span>{% endmacro %}
 {% macro filesize(n) %}About {{ [1, (n / 1024)|round|int]|max }} KB{% endmacro %}
-{% macro export_url(endpoint) %}{{ url_for(endpoint, kind=kind, format=fmt, name=name, **({'table': choice} if kind in ('own_csv', 'formats') else {'list': choice} if kind == 'wishlist' else dict({'scope': scope}, **({'copy': choice} if choice is not none and choice != '' else {})) if kind == 'missing' else {'pick': pick, 'copy': copies} if kind == 'orders' and pick == 'runner' else {'pick': pick, 'order': choice} if kind == 'orders' and choice is not none and choice != '' else {'pick': pick} if kind == 'orders' else {'price': '0'} if kind == 'insurance' and not price else {})) }}{% endmacro %}
+{% macro export_url(endpoint) %}{% set carried = {'table': choice} if kind in ('own_csv', 'formats') else {'list': choice} if kind == 'wishlist' else dict({'scope': scope}, **({'copy': choice} if choice is not none and choice != '' else {})) if kind == 'missing' else {'pick': pick, 'copy': copies} if kind == 'orders' and pick == 'runner' else {'pick': pick, 'order': choice} if kind == 'orders' and choice is not none and choice != '' else {'pick': pick} if kind == 'orders' else {'price': '0'} if kind == 'insurance' and not price else {} %}{{ url_for(endpoint, kind=kind, format=fmt, name=name, **dict(carried, **scope_params)) }}{% endmacro %}
 {% macro pdf_button() %}<a class="bk-btn bk-primary" href="{{ url_for('web.bw_insurance_report', print=1, **({} if price else {'price': '0'})) }}">Print or save as PDF</a>{% endmacro %}
 {% macro db_facts(built) %}
 <p class="sr-note">Sets and copies: {{ built.sets_and_copies }}</p>
@@ -52,6 +52,7 @@
 </form>
 {% elif screen == 'choose' %}
 <form method="get" class="si-choose se-choose" action="{{ url_for('web.bw_export_preview', kind=kind) }}">
+{% for key, value in scope_params.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
 {% if kind == 'database' %}
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">
@@ -218,6 +219,7 @@
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-export-card="what">
 <h2>1 · What to export</h2>
+{% if scope_line %}<p class="sr-note">From the {{ scope_line.title }} list{% if scope_line.labels %}, filtered: {{ scope_line.labels|join(', ') }}{% endif %} · {{ '{:,}'.format(built.count) }} line{{ 's' if built.count != 1 }} in the file</p>{% if scope_line.labels %}<p class="sr-note"><a class="sr-link" href="{{ url_for('web.bw_export_choose', kind=kind, table=choice) }}">Use the whole table</a></p>{% endif %}{% endif %}
 {% for entry in choices %}
 {% set unit = entry.unit if entry.count == 1 else ('copies' if entry.unit == 'copy' else entry.unit ~ 's') %}
 <label class="si-carry sr-check se-row">

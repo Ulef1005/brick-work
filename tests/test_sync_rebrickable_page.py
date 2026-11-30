@@ -358,7 +358,7 @@ def test_pick_step_lists_the_sets_a_run_could_touch_in_the_five_modes(client, re
     first = page.select_one('.sr-pickrow')
     assert first.select_one('b').get_text() == 'Syn Castle Keep' and first.select_one('.sr-pickid span').get_text() == '1000-1 · Castle · 1990'
     by_list = soup(client.get(url + '?by=list'))
-    assert [(c['data-sr-chip'], c.select_one('.mono').get_text()) for c in by_list.select('.sr-chip')] == [('List 1', '2'), ('List 2', '1'), ('List 9', '1')]
+    assert [(c['data-sr-chip'], c.select_one('.mono').get_text()) for c in by_list.select('.sr-chip')] == [('List 1', '2'), ('List 2', '2'), ('List 9', '1')]
     assert 'Rebrickable: List 1' in by_list.select_one('.sr-pickrow').get_text()
     assert by_list.select_one('input[name=keep_list_names][type=checkbox]').has_attr('checked') and by_list.find('h2', string='Keep the list names')
     assert [(c['data-sr-chip'], c.select_one('.mono').get_text()) for c in soup(client.get(url + '?by=theme')).select('.sr-chip')] == [('Castle', '4'), ('Gear', '1'), ('Rattles', '1')]
@@ -367,6 +367,17 @@ def test_pick_step_lists_the_sets_a_run_could_touch_in_the_five_modes(client, re
     assert not one.select('input[name=item][checked]') and not one.select('.sr-chip')
     assert client.get(url + '?by=sideways').status_code == 404
     assert client.get('/workbench/sync/rebrickable/run/' + 'f' * 32 + '/pick').location.endswith('/workbench/sync/rebrickable')
+
+
+def test_an_identical_set_carries_its_rebrickable_list(client, remote, pair):
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        Coll(db).add_copy('1000-4')
+    run_id = start(client, csrf)
+    with db_of(pair) as db:
+        run, _ = sync_run.load(db, run_id)
+        candidate = next(c for c in run['candidates'] if c['number'] == '2070-1')
+        assert not candidate['differs'] and candidate['lists'] == ['List 2']
 
 
 def test_picking_sets_narrows_the_preview_and_the_run(client, remote, pair):
@@ -1420,6 +1431,42 @@ def test_a_keep_is_remembered_when_the_run_pulls_nothing(client, remote, pair):
     assert kept == {'owned': {str(db_item(pair, '1000-1')): [5, 1]}}
     card = preview_of(client, start(client, csrf)).select_one('[data-rb-conflicts]')
     assert card.h2.get_text(' ', strip=True) == 'Changed in both places 1'
+
+
+def test_a_stale_keep_on_an_identical_set_is_dropped(client, remote, pair):      # review round 1, item 2 (#798)
+    # #798: keep a conflict, let the counts meet while that set is skipped, then lose a copy here: a plain Add, not a revived conflict
+    csrf, _ = _take_world(client, remote, pair, here=1, there=2, base_there=1, base_here=2)
+    item = db_item(pair, '1000-1')
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
+    page = preview_of(client, run_id)
+    assert page.select_one('[data-rb-conflicts] input[checked]')['value'] == 'keep'
+    assert apply_run(client, csrf, run_id, page).location.endswith('/result')
+    with db_of(pair) as db:
+        assert sync._setting(db, 'rebrickable', 'baseline')['kept']['owned'][str(item)] == [2, 1]
+        added = Coll(db).add_copy('1000-1')
+
+    remote.lists[1]['1000-2'] = 1                                  # another set comes in so the pull refreshes the baseline
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        assert not any(r['item_id'] == item for r in sync_run.rows(db, run, plans))
+        assert next(c for c in run['candidates'] if c['item_id'] == item)['differs'] is False
+        sync_run.save_pick(db, run_id, [c['item_id'] for c in run['candidates'] if c['differs']])
+    assert apply_run(client, csrf, run_id).location.endswith('/result')
+    with db_of(pair) as db:
+        baseline = sync._setting(db, 'rebrickable', 'baseline')
+        assert baseline['remote']['owned'][str(item)] == baseline['here']['owned'][str(item)] == 2
+
+    with db_of(pair) as db:
+        db.execute("UPDATE copy SET archived_at='2026-11-20T10:00:00.000Z' WHERE id=?", (added,))
+        db.commit()
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        row = next(r for r in sync_run.rows(db, run, plans) if r['item_id'] == item)
+    assert row['state'] == 'add'
+    assert row['default'] == 'pull'
+    assert [o['label'] for o in row['options']] == ['Add 1 here']
 
 
 def db_item(pair, number):

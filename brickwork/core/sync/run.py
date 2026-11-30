@@ -425,9 +425,22 @@ def _add_linked(db, d, pull, send, found):
     numbers = {item_id: number for number, item_id in mapping.items() if item_id}
     same = [item_id for item_id in numbers if item_id not in found and here.get(item_id)]
     names = sync._names(db, same)
+    listed = plan.get('lists') or {}
+    wish = str((plan.get('link') or {}).get('wishlist') or '')
+    list_names = listed.get('names') or {}
+    memberships = {}
+    for key, members in (listed.get('members') or {}).items():
+        if key == wish:
+            continue
+        name = list_names.get(key)
+        if not name:
+            continue
+        for number in members:
+            if item_id := mapping.get(number):
+                memberships.setdefault(item_id, set()).add(name)
     for item_id in same:
         number, name = names.get(item_id, (None, None))
-        found[item_id] = dict(item_id=item_id, number=number or numbers[item_id], name=name, lists=[], differs=False)
+        found[item_id] = dict(item_id=item_id, number=number or numbers[item_id], name=name, lists=sorted(memberships.get(item_id, ())), differs=False)
 
 
 def picked_ids(run):
@@ -1067,9 +1080,11 @@ def stage_lost_out(db, run, form_data, *, http=None, per_key=False, should_stop=
 
 def keep_scope(run):
     """What the run's preview covers, for the Keep memory (#686): the kinds whose direction is not Off, and the sets it skips (the ones it could
-    touch that were not picked)."""
+    touch that were not picked). A Rebrickable linked set whose counts now agree has nothing to touch: it is not skipped, so an old Keep on it
+    ends when the counts meet (#798)."""
     d, picked = run['directions'], picked_ids(run)
-    skipped = set() if picked is None else {c['item_id'] for c in run['candidates']} - picked
+    same = {c['item_id'] for c in run['candidates'] if not c.get('differs', True)} if run.get('source', SOURCE) == SOURCE else set()      # Rebrickable's identical linked sets
+    skipped = set() if picked is None else {c['item_id'] for c in run['candidates']} - picked - same
     skipped |= {'@' + wid for wid in run.get('unpicked_lists') or ()}      # a wishlist the run did not cover keeps its Keep entries
     return tuple(kind for kind, direction in (('owned', 'owned'), ('wanted', 'wishlist')) if d[direction] != 'off'), skipped
 

@@ -506,3 +506,39 @@ def test_a_run_marks_by_its_own_directions_not_by_those_saved_later(client, remo
         sync_run.apply(db, run_id, MultiDict())
         assert sync_run.load(db, run_id)[0]['stages']['pull']['status'] == 'done'
         assert _marked(db) == (True, False)
+
+
+def test_a_lost_parts_only_run_marks_no_set_whose_direction_is_off(client, remote, pair):  # noqa: F811
+    """#531: Owned sets and the wishlist are Off, only Lost Parts come in: the pull records no Last synced from."""
+    run_id = _matching(client, remote, pair, owned_dir='off', wishlist_dir='off', lost_dir='into')
+    with db_of(pair) as db:
+        plan_id = sync_run.load(db, run_id)[0]['pull']
+        sync.apply_pull(db, plan_id, None, incoming=sync_run.kinds_in(sync_run.load(db, run_id)[0]['directions']))
+        assert db.execute('SELECT count(*) FROM main.synced_from').fetchone()[0] == 0
+
+
+def test_records_already_written_stay_after_a_pull_whose_direction_is_off(client, remote, pair):  # noqa: F811
+    run_id = _matching(client, remote, pair)
+    with db_of(pair) as db:
+        sync_run.apply(db, run_id, MultiDict())
+        written = [tuple(r) for r in db.execute('SELECT * FROM main.synced_from ORDER BY id')]
+        assert written
+    csrf = connected(client, pair)
+    later = start(client, csrf, owned_dir='into', wishlist_dir='off')      # it has a pull plan; the pull below runs as if Owned sets were Off
+    with db_of(pair) as db:
+        sync.apply_pull(db, sync_run.load(db, later)[0]['pull'], None, incoming=())
+        assert [tuple(r) for r in db.execute('SELECT * FROM main.synced_from ORDER BY id')] == written
+
+
+def test_undo_removes_exactly_the_records_a_run_wrote_under_the_rule(client, remote, pair):  # noqa: F811
+    run_id = _matching(client, remote, pair)
+    with db_of(pair) as db:
+        sync_run.apply(db, run_id, MultiDict())
+        written = db.execute('SELECT count(*) FROM main.synced_from').fetchone()[0]
+        assert written and db.execute('SELECT count(*) FROM main.synced_from WHERE wish_id IS NOT NULL').fetchone()[0] == 0
+        db.execute("INSERT INTO main.synced_from(copy_id, site, list_key, list_name, synced_at) "
+                   "SELECT id, 'brickset', '', NULL, '2026-01-01T00:00:00' FROM main.copy WHERE archived_at IS NULL LIMIT 1")
+        db.commit()
+        sync_run.undo_run(db, sync_run.load(db, run_id)[0]['stages']['pull']['event'])
+        left = [tuple(r) for r in db.execute('SELECT site FROM main.synced_from')]
+        assert left == [('brickset',)]

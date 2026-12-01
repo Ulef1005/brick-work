@@ -125,6 +125,7 @@ pre.code{margin:0;border:var(--hair);border-radius:var(--r2);background:var(--tw
 .walk .txt{display:flex;flex-direction:column;gap:14px}
 .walk .pic{display:flex;gap:10px;justify-content:center;align-items:flex-start}
 .walk .pic .shot{width:48%}.walk .pic .shot.w{width:100%}
+.walk .pic .shot.card{width:100%;max-width:380px}   /* a tall card capture: no .shot.hp aspect ratio to crop it */
 .mini{display:grid;grid-template-columns:140px minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 0;border-bottom:var(--hair)}
 .mini:last-child{border-bottom:0}
 .mini.nopic{grid-template-columns:minmax(0,1fr) auto}
@@ -241,18 +242,36 @@ a.drawer{color:inherit}
 .site-sec p{margin:0;font-size:15px;line-height:22px;color:var(--tw-text-2)}
 @media (max-width:640px){.site-sec{grid-template-columns:minmax(0,1fr)}}
 
-/* Landing sync band (#815): the approved band frame's drawer layout, without its picture crop, frame note or font re-pointing.
-   Round 8: the actions share the left column under the drawers; the right column is the pending picture slot (no min-height: the frame's picture sizes itself). */
+/* Picture crops (#815): a region of a capture, in the PNG's own pixels, inside a window that keeps its aspect ratio. --tw-tile is not one of this
+   site's tokens, so the window uses the tile surface it already gives .card and .shot; .only-d shows at desktop, .only-m at phone width. */
+.crop{position:relative;overflow:hidden;width:100%;aspect-ratio:var(--w)/var(--h);background:var(--tw-surface)}
+.crop img.main,.wf-card .tile .crop img.main{position:absolute;display:block;max-width:none;height:auto;width:calc(var(--full)/var(--w)*100%);left:calc(var(--x)/var(--w)*-100%);top:calc(var(--y)/var(--h)*-100%)}
+.wf-card .tile .crop{width:100%}
+.crop+.crop{border-top:1px solid var(--tw-divider)}
+.crop picture{display:block;width:100%}
+.wf-card .tile .crop picture{width:auto}
+.only-d{display:block}.only-m{display:none}
+@media (max-width:640px){.only-m{display:block}.only-d{display:none}}
+
+/* Landing sync band (#815): the approved band frame's drawer layout, with the preview picture in its right column.
+   Round 8: the actions share the left column under the drawers; the frame note and font re-pointing stay in the design. */
 .band{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"left pic";gap:24px 40px;align-items:start}
 .band-left{grid-area:left;display:flex;flex-direction:column;gap:12px}
+.band-pic{grid-area:pic}
 .band-cells{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .band-cta{display:flex;flex-direction:column;gap:12px}
-@media (max-width:640px){.band{grid-template-columns:minmax(0,1fr);grid-template-areas:"left";gap:20px}.band-cells{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){.band{grid-template-columns:minmax(0,1fr);grid-template-areas:"left" "pic";gap:20px}.band-cells{grid-template-columns:minmax(0,1fr)}}
 /* Workbench tiles (#815): eleven cards in three-up rows; grid stretch and a flexing body give every card its row's height. */
 .site .grid:has(.wf-card){align-items:stretch}
 .wf-card .body{flex:1}
 /* Workbench tiles (#815): the Sync card is the full-width first card; the other ten sit in rows of three. */
 .workbench-grid>.wf-card:first-child{grid-column:1/-1}
+/* The landing Sync card takes the hub feature card's layout (band frame): tile left, text right. */
+.workbench-grid>.wf-card:first-child:has(.tile){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:stretch}
+.workbench-grid>.wf-card:first-child .tile{border-bottom:0;border-right:1px solid var(--tw-divider);aspect-ratio:auto;align-items:center;padding:16px}
+.workbench-grid>.wf-card:first-child .body{justify-content:center;padding:24px}
+/* A crop inside a flex tile has only an absolute image, so its wrapper takes the tile's width. */
+.tile>.only-d,.tile>.only-m{width:100%}
 
 /* Workflows hub (#815): the featured Sync card's tile, body padding, title and pill. */
 .feature{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:stretch}
@@ -264,4 +283,6 @@ a.drawer{color:inherit}
 @media (max-width:640px){
   .feature{grid-template-columns:minmax(0,1fr)}
   .feature .tile{border-right:0;border-bottom:1px solid var(--tw-divider)}
+  .workbench-grid>.wf-card:first-child:has(.tile){grid-template-columns:minmax(0,1fr)}
+  .workbench-grid>.wf-card:first-child .tile{border-right:0;border-bottom:1px solid var(--tw-divider)}
 }

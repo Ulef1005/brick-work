@@ -211,19 +211,25 @@ def lockup(up):
             'loading="lazy" decoding="async"></picture>')
 
 
-def picture(name, alt, up, *, phone=None, eager=False):
+def picture(name, alt, up, *, phone=None, eager=False, crop=None):
     """A light/dark screenshot of scripts/site/img as one <picture> with its real pixel size (phone captures are drawn at twice the pixels). Each
-    comes as AVIF (written beside the PNG at build time, `write_avif`) and PNG; `eager` marks the one above the fold that is the page's largest paint."""
+    comes as AVIF (written beside the PNG at build time, `write_avif`) and PNG; `eager` marks the one above the fold that is the page's largest paint.
+    `crop` is x, y, w, h in the PNG's own pixels: the picture is positioned inside a window of that region, so only the region shows."""
     width, height = struct.unpack('>II', (SITE / 'img' / f'{name}-light.png').read_bytes()[16:24])
     scale = 2 if (phone if phone is not None else 'phone' in name) else 1
     size = f'width="{width // scale}" height="{height // scale}"'
     src = lambda mode, ext: f'{up}assets/img/{name}-{mode}.{ext}'
     loading = 'fetchpriority="high" decoding="async"' if eager else 'loading="lazy" decoding="async"'
-    return ('<picture>'
-            f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "avif")}" type="image/avif" {size}>'
-            f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "png")}" {size}>'
-            f'<source srcset="{src("light", "avif")}" type="image/avif" {size}>'
-            f'<img alt="{html.escape(alt)}" src="{src("light", "png")}" {size} {loading}></picture>')
+    main = ' class="main"' if crop is not None else ''
+    markup = ('<picture>'
+              f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "avif")}" type="image/avif" {size}>'
+              f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark", "png")}" {size}>'
+              f'<source srcset="{src("light", "avif")}" type="image/avif" {size}>'
+              f'<img{main} alt="{html.escape(alt)}" src="{src("light", "png")}" {size} {loading}></picture>')
+    if crop is None:
+        return markup
+    x, y, w, h = crop.split(',') if isinstance(crop, str) else crop
+    return f'<div class="crop" style="--x:{x};--y:{y};--w:{w};--h:{h};--full:{width}">{markup}</div>'
 
 
 def write_avif(folder):
@@ -259,7 +265,8 @@ def docs_count(section):
 
 
 def fill(text, up):
-    """Fill the tokens of a scripts/site HTML template: {up}, {repository}, {version}, the latest release and the docs counts, and {pic:name|alt}."""
+    """Fill the tokens of a scripts/site HTML template: {up}, {repository}, {version}, the latest release and the docs counts, and {pic:name|alt},
+    or {pic:!name@x,y,w,h|alt} for an eager crop of a capture."""
     from brickwork.version import __version__
     version, schema, date, summary = latest_release()
     values = {'repository': repository(), 'up': up, 'version': __version__, 'release_version': version, 'release_date': date,
@@ -273,7 +280,9 @@ def fill(text, up):
         if key.startswith('pic:'):
             name, _, alt = key[4:].partition('|')
             eager = name.startswith('!')      # {pic:!name|alt}: the picture is above the fold, load it first
-            return picture(name.lstrip('!'), alt, up, eager=eager)
+            name = name.lstrip('!')
+            spec, at, crop = name.partition('@')   # {pic:name@x,y,w,h|alt}: a region of the PNG, in its own pixels
+            return picture(spec, alt, up, eager=eager, crop=crop if at else None)
         return values.get(key, match[0])
     return re.sub(r'\{([A-Za-z_]+|pic:[^|}]+\|[^}]+)\}', token, text)
 

@@ -5,7 +5,7 @@ import json
 
 from ..store4.connect import has_catalogue
 from . import collection, csv_safe, errors, gaps, items
-from .secrets import secret_values
+from .known_secrets import known_secrets
 from .sources.base import redact
 
 KINDS = ('set', 'part', 'minifigure')
@@ -79,9 +79,15 @@ def _named(row, name_key, obj_key, id_key, lookup):
     return lookup.get(row.get(id_key), '')
 
 
+def _hit(value, secrets):
+    """True when a cell carries any known secret."""
+    return any(s and s in str(value) for s in secrets)
+
+
 def to_csv(db, kind, ids=None, limit=MAX_IDS):
     """Own-format CSV of live rows (unmerged, formula-safe)."""
     rows = _rows(db, kind, ids, limit)
+    secrets = known_secrets(db)
     lbls = items.labels(db, {(r['item_id'], r.get('color_id')) for r in rows})
     storages = _lookup_names(db, 'storage', (r.get('storage_id') for r in rows))
     places = _lookup_names(db, 'place', (r.get('place_id') for r in rows))
@@ -99,7 +105,7 @@ def to_csv(db, kind, ids=None, limit=MAX_IDS):
         flags = r.get('flags') or []
         owners = _names([f for f in flags if isinstance(f, dict) and f.get('kind') == 'owner'])
         others = [f for f in flags if not (isinstance(f, dict) and f.get('kind') == 'owner')]
-        out.writerow([
+        cells = [
             kind,
             number,
             name,
@@ -117,8 +123,14 @@ def to_csv(db, kind, ids=None, limit=MAX_IDS):
             _names(others),
             r.get('note') or '',
             '' if kind != 'set' or r.get('rating') is None else r['rating'],
-        ])
-    return dict(content=redact(stream.getvalue(), secret_values()), rows=len(rows), skipped=[])
+        ]
+        for i, value in enumerate(cells):
+            if i == 15:                             # OWN_COLUMNS 'Note': mask a secret rather than refuse it
+                cells[i] = redact(value, secrets)
+            elif _hit(value, secrets):
+                raise errors.Conflict('Export contains credential material')
+        out.writerow(cells)
+    return dict(content=stream.getvalue(), rows=len(rows), skipped=[])
 
 
 def to_xml(db, kind, ids=None, limit=MAX_IDS):

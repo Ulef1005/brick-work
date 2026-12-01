@@ -19,7 +19,7 @@ def test_other_cells_are_unchanged(value):
 
 def test_list_export_escapes_a_formula_note():
     rows = [dict(item_type='P', item_no='3001', name='=cmd|calc', colour='Red', color_id=5, condition='U', quantity=2, unresolved=False)]
-    parsed = list(csv.reader(io.StringIO(list_exports.to_csv('missing', rows))))
+    parsed = list(csv.reader(io.StringIO(list_exports.to_csv('missing', rows, secrets=()))))
     assert parsed[1][2] == "'=cmd|calc" and parsed[1][6] == '2'
 
 

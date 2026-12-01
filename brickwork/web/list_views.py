@@ -66,13 +66,19 @@ def bw_list_print(kind):
 @login_required
 def bw_list_csv(kind):
     from ..core import list_exports
+    from ..core.admin import database
+    from ..core.known_secrets import known_secrets
+    from .admin_ops import brickwork_path
     if kind not in KINDS:
         abort(404)
     try:
         rows, _, _ = _rows(kind)
+        with database(brickwork_path(), read_only=True) as db:
+            secrets = known_secrets(db)
+        content = list_exports.to_csv(kind, rows, secrets=secrets)
     except (ValueError, sqlite3.Error) as exc:
         return current_app.response_class(public(exc, 'Could not build this list · try again'), status=400, mimetype='text/plain')
-    response = current_app.response_class(list_exports.to_csv(kind, rows), mimetype='text/csv')
+    response = current_app.response_class(content, mimetype='text/csv')
     response.headers['Content-Disposition'] = f'attachment; filename=brickwork-{kind}-{date.today().isoformat()}.csv'
     response.headers['Cache-Control'] = 'no-store'
     return response

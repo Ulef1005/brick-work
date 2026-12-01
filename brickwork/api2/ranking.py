@@ -8,6 +8,7 @@ import json
 from flask import Response, request
 
 from ..core import build_scout, candidate_sets, collection, collection_export, errors, list_exports, planning, set_scoring
+from ..core.known_secrets import known_secrets
 from . import route
 from .read import (arguments, bodies, flag, page, reading, record, respond)
 
@@ -87,7 +88,7 @@ def attachment(content, mimetype, name, extra=None):
 @reading
 def get_export_missing_csv(db):
     arguments()
-    return attachment(list_exports.to_csv('missing', list_exports.missing(db, chosen_copies())), 'text/csv', 'brickwork-missing.csv')
+    return attachment(list_exports.to_csv('missing', list_exports.missing(db, chosen_copies()), secrets=known_secrets(db)), 'text/csv', 'brickwork-missing.csv')
 
 
 @route('/export/picker.csv')
@@ -95,7 +96,7 @@ def get_export_missing_csv(db):
 def get_export_picker_csv(db):
     arguments()
     ids = chosen_copies()
-    return attachment(list_exports.to_csv('picker', list_exports.picker(db, ids, request.args.getlist('rank') or None)), 'text/csv', 'brickwork-picker.csv')
+    return attachment(list_exports.to_csv('picker', list_exports.picker(db, ids, request.args.getlist('rank') or None), secrets=known_secrets(db)), 'text/csv', 'brickwork-picker.csv')
 
 
 @route('/export/wishlist.csv')
@@ -106,7 +107,7 @@ def get_export_wishlist_csv(db):
         rows = list_exports.wishlist(db, args.get('list', 'all'))
     except ValueError as error:
         raise errors.NotFound(str(error)) from None
-    return attachment(list_exports.to_csv('wishlist', rows), 'text/csv', 'brickwork-wishlist.csv')
+    return attachment(list_exports.to_csv('wishlist', rows, secrets=known_secrets(db)), 'text/csv', 'brickwork-wishlist.csv')
 
 
 def conditions(letter):

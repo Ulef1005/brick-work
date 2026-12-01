@@ -79,9 +79,9 @@ def get_database_check(db):
 def get_database_export(db):
     """A consistent snapshot of the collection, stripped of the stored keys; never a write."""
     arguments()
-    known = known_secrets(db)
     with closing(sqlite3.connect(':memory:')) as snapshot:
         db.backup(snapshot)
+        known = known_secrets(snapshot)
         keys.strip(snapshot)
         snapshot.execute('PRAGMA journal_mode=DELETE')
         content = bytearray(snapshot.serialize())

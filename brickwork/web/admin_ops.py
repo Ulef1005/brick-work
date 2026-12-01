@@ -596,9 +596,9 @@ def tools_export():
         if not locked:
             with db:
                 admin.audit(db, 'database', 'export')
-        known = known_secrets(db)
         with closing(sqlite3.connect(':memory:')) as snapshot:
             db.backup(snapshot)
+            known = known_secrets(snapshot)
             from ..core import keys
             keys.strip(snapshot)  # stored source keys never leave the app, not even encrypted
             snapshot.execute('PRAGMA journal_mode=DELETE')

@@ -272,7 +272,7 @@ def test_brick_owl_absent_from_flag_off_build(tmp_path, monkeypatch):
 
 
 def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
-    """#815: the band follows the hero, Sync is the first workbench tile linking to the new page, and the Brick Owl drawer follows the flag."""
+    """#815: the band follows the hero, Sync shows its cropped preview in the right column and first workbench tile, and the Brick Owl drawer follows the flag."""
     import scripts.build_site as build_site
 
     original = dict(build_site.SYNC_SHIPPED)
@@ -300,6 +300,15 @@ def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
     assert 'Brick Owl' in owl_band and 'Owned and wanted sets, and your wishlists.' in owl_band
     assert '<!--gate' not in shipped and '<!--gate' not in owl
 
+    pic = '<div class="band-pic">'
+    assert band_body.index('How Sync works') < band_body.index(pic)  # the picture follows the actions
+    preview = band_body.split(pic, 1)[1]
+    assert 'sync-preview-desktop-1440-light.png' in preview
+    assert 'sync-preview-phone-390-light.png' in preview
+    assert preview.count('<picture>') == 2 and preview.count('<img class="main"') == 2
+    assert '--x:32;--y:372;--w:1116;--h:375;--full:1440' in preview   # desktop band crop
+    assert '--x:40;--y:770;--w:700;--h:525;--full:780' in preview     # phone crop, in the PNG's 2x pixels
+
     workbench = shipped.split('id="workbench"', 1)[1].split('<div class="btns">', 1)[0]
     links = re.findall(r'<a class="card wf-card" href="([^"]+)">', workbench)
     names = re.findall(r'<h3>([^<]+)</h3>', workbench)
@@ -308,39 +317,67 @@ def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
     assert names == ['Sync', 'Part Spotter', 'Set Inspector', 'Part Runner', 'Matchmaker', 'Orders', 'Storage',
                      'Build Scout', 'Lot Sorter', 'Order missing parts', 'Sell this copy']
     assert 'Build it' not in shipped and 'Storage labels' not in shipped and 'Value and selling' not in shipped
-    assert '<!-- picture pending: sync-preview (#815) -->' in workbench
+    assert '<!-- picture pending' not in workbench
+    sync_card = workbench.split('<a class="card wf-card" href="workflows/sync/">', 1)[1].split('</a>', 1)[0]
+    assert '<div class="tile wide">' in sync_card
+    assert 'sync-preview-desktop-1440-light.png' in sync_card and 'sync-preview-phone-390-light.png' in sync_card
+    assert '--x:32;--y:128;--w:1116;--h:620;--full:1440' in sync_card  # the tile's title-to-chips crop
 
 
 def test_sync_picture_slots_pending_without_capture(site):
-    """#815: the landing band and the sync page's Lost Parts slot wait for the same capture: a pending comment, never an image named for it."""
-    comment = '<!-- picture pending: sync-preview (#815) -->'
-    landing = (site / 'index.html').read_text()
+    """#815: the sync hero shows the band crop, lazy at both widths; the Lost Parts slot still waits, with no sync-preview picture after it."""
     sync = (site / 'workflows/sync/index.html').read_text()
-    assert comment in landing
-    assert comment in sync
-    band = landing.split('<div class="sec alt" id="sync">', 1)[1].split('id="workbench"', 1)[0]
-    assert comment in band                                    # the band's slot, between its cells and its call to action
     before, how = sync.split('<h2>How it works</h2>', 1)
-    assert comment in before and comment in how               # the hero's slot stays; Lost Parts gets its own
-    for tag, attrs in Elements(band).elements:
-        if tag == 'img':
-            assert 'sync-preview' not in attrs.get('src', '')  # no capture exists yet
+    assert 'sync-preview-desktop-1440-light.png' in before
+    assert 'sync-preview-phone-390-light.png' in before
+    assert '--x:32;--y:372;--w:1116;--h:375;--full:1440' in before
+    assert 'fetchpriority="high"' not in before                # both heroes lazy: a hidden eager desktop picture would load on phones too
+    comment = '<!-- picture pending: sync-preview (#815) -->'
+    assert comment not in before and comment in how            # Lost Parts still waits, the hero no longer does
+    after = how.split(comment, 1)[1]
+    assert not [attrs for tag, attrs in Elements(after).elements
+                if tag == 'img' and 'sync-preview' in attrs.get('src', '')]
 
 
 def test_landing_band_actions_sit_left_of_the_pending_slot(site):
-    """#815 round 8: the band's button and line sit in the left column under the drawers; the right column is only the pending picture slot."""
-    comment = '<!-- picture pending: sync-preview (#815) -->'
+    """#815 round 8: the band's drawers and actions sit in the left column; the cropped preview follows them on the right."""
     landing = (site / 'index.html').read_text()
     band = landing.split('<div class="sec alt" id="sync">', 1)[1].split('id="workbench"', 1)[0]
-    assert comment in band and '<img' not in band                 # the slot waits, with no image named for the capture
-    # The element holding the drawers (band-cells or its left-column wrapper) also holds the actions.
-    open_left = re.search(r'<div class="(?:band-cells|band-left)">', band)
-    assert open_left
-    left = band[open_left.start():band.index(comment)]
+    pic = '<div class="band-pic">'
+    assert pic in band and '<img' in band
+    left = band.split(pic, 1)[0]
+    assert '<div class="band-left">' in left and '<div class="band-cells">' in left
     assert 'Owned sets, wishlist, part lists and Lost Parts.' in left   # a drawer link
     assert 'How Sync works' in left
     assert 'Every run shows a preview first. Nothing is sent until you have read it and pressed Run.' in left
-    assert band.index('How Sync works') < band.index(comment)     # the pending slot follows the actions
+    assert band.index('How Sync works') < band.index(pic)     # the picture slot follows the actions
+
+
+def test_order_and_sell_pages_show_their_captures(site):
+    """#815: the two Decide pages show real capture images in their walk cards, with no pending comment left for them."""
+    for path, stem in (('workflows/order-missing-parts/index.html', 'order-missing-parts-desktop-1440'),
+                       ('workflows/sell-this-copy/index.html', 'sell-this-copy-phone-390')):
+        text = (site / path).read_text()
+        srcs = [attrs['src'] for tag, attrs in Elements(text).elements
+                if tag == 'img' and '/img/' in attrs.get('src', '')]
+        assert [src.rsplit('/', 1)[1] for src in srcs] == [f'{stem}-light.png'], path
+        assert 'picture pending' not in text, path
+
+
+def test_crop_token_renders_the_region_and_missing_capture_fails():
+    """#815: an @x,y,w,h token wraps the picture in a crop window sized by the PNG, and a missing capture raises at build time."""
+    from scripts.build_site import fill
+
+    markup = fill('{pic:sync-preview-desktop-1440@32,372,1116,460|alt}', '')
+    assert '<div class="crop" style="--x:32;--y:372;--w:1116;--h:460;--full:1440">' in markup
+    assert '<img class="main"' in markup and 'assets/img/sync-preview-desktop-1440-light.png' in markup
+    assert markup.count('<source') == 3                        # light/dark AVIF and dark PNG; the light PNG is the img
+    assert 'fetchpriority="high"' in fill('{pic:!sync-preview-desktop-1440@32,372,1116,460|alt}', '')
+    with pytest.raises(FileNotFoundError):
+        fill('{pic:missing@0,0,10,10|x}', '')
+    for bad in ('32,372,1116,600', '0,0,0,10', '-1,0,10,10', '0,0,10'):      # past the 1440x900 capture, empty, negative, short
+        with pytest.raises((RuntimeError, ValueError)):
+            fill('{pic:sync-preview-desktop-1440@' + bad + '|alt}', '')
 
 
 def test_use_cases_have_nine_cards_in_three_groups(site):
@@ -396,7 +433,8 @@ def picture_scale(name):
 def test_images_are_local_small_and_dimensioned(site):
     for png in (ROOT / 'scripts/site/img').glob('*.png'):
         assert png.stat().st_size < 300_000, png.name
-    for name in ('index.html', 'use-cases/index.html', 'workflows/index.html'):
+    for name in ('index.html', 'use-cases/index.html', 'workflows/index.html', 'workflows/sync/index.html', 'workflows/order-missing-parts/index.html',
+                 'workflows/sell-this-copy/index.html'):
         text = (site / name).read_text()
         for tag, attrs in Elements(text).elements:
             if tag == 'source' and attrs.get('srcset', '').endswith('.avif'):
@@ -405,7 +443,7 @@ def test_images_are_local_small_and_dimensioned(site):
             elif tag == 'source' and '/img/' in attrs.get('srcset', ''):
                 dimensions = struct.unpack('>II', local_target(site, site / name, attrs['srcset']).read_bytes()[16:24])
                 scale = picture_scale(attrs['srcset'])
-                assert dimensions == (scale * int(attrs['width']), scale * int(attrs['height']))
+                assert all(0 <= d - scale * int(attrs[k]) < scale for d, k in zip(dimensions, ('width', 'height')))   # a 2x capture of odd height rounds down
             if tag != 'img':
                 continue
             hero = attrs.get('fetchpriority') == 'high'      # the two screenshots above the fold on the home page load first; every other picture is lazy
@@ -415,10 +453,12 @@ def test_images_are_local_small_and_dimensioned(site):
             if attrs['src'].endswith('.png'):
                 dimensions = struct.unpack('>II', local_target(site, site / name, attrs['src']).read_bytes()[16:24])
                 scale = picture_scale(attrs['src'])
-                assert dimensions == (scale * int(attrs['width']), scale * int(attrs['height']))
+                assert all(0 <= d - scale * int(attrs[k]) < scale for d, k in zip(dimensions, ('width', 'height')))   # a 2x capture of odd height rounds down
         assert '<picture>' in text or '<picture ' in text
         assert 'media="(prefers-color-scheme: dark)"' in text
-        assert 'style=' not in text and '{{' not in text and '<sc-' not in text
+        styles = [attrs['style'] for _, attrs in Elements(text).elements if 'style' in attrs]   # parsed, so quoting, case and spacing cannot hide one
+        assert all(re.fullmatch(r'--x:\d+;--y:\d+;--w:\d+;--h:\d+;--full:\d+', style) for style in styles)  # only #815 crop windows carry a style
+        assert '{{' not in text and '<sc-' not in text
 
 
 def test_shared_chrome_and_theme_script(site):
@@ -541,10 +581,11 @@ def test_every_image_the_readme_and_the_pages_show_exists_and_is_a_built_capture
     stems |= {stem for stem, spec in site_shots.SITE_PICTURES.items() if site_shots.README in spec[-1]}   # a real-world shot written to the README too (#502, #622)
     site_stems |= {'part-spotter-photo'}   # the Part Spotter tile is Ulf's own photo of a 2 x 2 brick (part-spotter/own-photos/test/3003, no overlay), not a capture (Ulf, 2026-11-23)
     shown = set()
-    for source in ('README.md', 'scripts/site/landing.html', 'scripts/site/use-cases.md', 'scripts/site/pages/workflows.html'):
+    details = tuple(str(p.relative_to(ROOT)) for p in sorted((ROOT / 'scripts/site/pages').glob('workflow-*.html')))   # the #815 detail pages
+    for source in ('README.md', 'scripts/site/landing.html', 'scripts/site/use-cases.md', 'scripts/site/pages/workflows.html') + details:
         text = (ROOT / source).read_text()
         names = re.findall(r'(?:src|srcset)="[^"]*?/img/(?:readme/)?([^"/]+\.png)"', text)
-        names += [f'{stem.lstrip("!")}-{theme}.png' for stem in re.findall(r'\{pic:([^|}]+)\|', text) for theme in ('light', 'dark')]
+        names += [f'{stem.lstrip("!").partition("@")[0]}-{theme}.png' for stem in re.findall(r'\{pic:([^|}]+)\|', text) for theme in ('light', 'dark')]
         for name in names:
             shown.add(name)
             target = ROOT / ('docs/img/readme' if source == 'README.md' else 'scripts/site/img') / name

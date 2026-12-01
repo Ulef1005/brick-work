@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import add, errors, export_page, orders, own_export, own_import, plans, sync
+from . import add, errors, export_page, orders, own_export, own_import, plans
 from .importer import bricktracker
 from .sources.base import audit_origin, redact
 
@@ -1158,7 +1158,7 @@ def _run_tracker(db, meta):
 
 
 def _format_summary_names(names, total):
-    shown = [name for name in names[:3] if name]
+    shown = [str(name) for name in names[:3] if name]
     if not shown:
         return ''
     rest = max(total - len(shown), 0)
@@ -1242,20 +1242,12 @@ def _run_brickwork_zip(db, meta, ticks):
             return dict(
                 stage='done', finished=_clock(), counts=stored_counts, applied=stored_counts,
                 event_id=record['event_id'], plan_id=plan_id, duplicate=True,
-                summary='This export was already imported · nothing was written.',
+                summary='This import already ran · nothing more was written. Choose the file again to bring in other sections.',
                 not_imported=[], not_changed=_brickwork_not_changed(stored_counts),
                 unresolved_lines=[], undone=False,
             )
-    sections = _brickwork_sections(meta, ticks)
-    plan = None
-    if plan_id and sections and meta.get('plan_sections') == sections:
-        try:
-            plan = sync.load_plan(db, plan_id, own_import.DIRECTION)
-        except Exception:
-            plan = None
-    if plan is None:
-        plan = _plan_brickwork_zip(db, meta, ticks)
-        plan_id = plan['id']
+    plan = _plan_brickwork_zip(db, meta, ticks)            # always a fresh plan: the summary must match what apply writes now
+    plan_id = plan['id']
     summary, unresolved_lines = _brickwork_zip_summary(db, plan)
     with audit_origin('app'):
         result = own_import.apply(db, plan_id, via='app')

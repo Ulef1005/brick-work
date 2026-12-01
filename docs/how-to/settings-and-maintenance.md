@@ -171,9 +171,9 @@ The import runs in five steps:
 
 Rows that are not in this Brick Work are added. Rows that differ from Brick Work are kept as they are (nothing is replaced), and rows that are the same are skipped.
 
-Keys are not in the file, so re-enter your keys on each site page afterward. Catalogue data is fetched again only when the import adds sets.
+Keys are not in the file, so re-enter your keys on each site page afterward. Catalogue data is fetched for the sets and parts the import adds.
 
-The result page has **Undo this import**, which takes back everything the import changed in one step. Undo is refused only when an imported set, loose-stock pile or wish has changed since the import (edited, moved or removed). The page then shows the message, and the later change is undone first.
+The result page has **Undo this import**, which takes back everything the import changed in one step. Undo is refused only when an imported set, loose-stock pile or wish has been edited or moved since the import. The page then shows the message, and the later change is undone first.
 
 ## API tokens
 

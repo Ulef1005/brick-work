@@ -409,6 +409,25 @@ def test_rerun_after_apply_returns_the_same_event_and_writes_nothing(zip_data, t
             assert counts(db, 'storage', 'place', 'event') == before
 
 
+def test_run_killed_after_apply_keeps_the_first_receipt(zip_data, tmp_path):
+    with _target_db(tmp_path, zip_data, dropped=('Shelf D',)) as db:
+        ident = _create(db, zip_data['content'])['id']
+        first = import_page.run(db, ident, ticks=['places'])
+        work = import_page._work(db, ident)
+        meta = import_page._read_meta(work)
+        for key in ('result', 'event_id', 'counts', 'summary'):
+            meta.pop(key, None)
+        meta['stage'] = 'file'                                    # as on disk when the process died after apply's commit
+        import_page._write_meta(work, meta)
+        (work / 'file').write_bytes(zip_data['content'])
+        before = counts(db, 'storage', 'place', 'event')
+        again = import_page.run(db, ident, ticks=['places', 'collection'])
+        assert again['duplicate'] is True
+        assert again['event_id'] == first['event_id']
+        assert 'already ran' in again['summary']
+        assert counts(db, 'storage', 'place', 'event') == before
+
+
 def test_names_come_from_the_full_new_set_not_the_capped_rows(zip_data, coll, tmp_path, monkeypatch):
     monkeypatch.setattr(own_import, 'ROW_CAP', 5)
     _many_shelves(zip_data, coll)

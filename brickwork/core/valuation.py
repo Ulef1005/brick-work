@@ -23,6 +23,7 @@ import re
 
 from . import collection, collection_prices, csv_safe, deductions, items, planning
 from . import currency as fx
+from .known_secrets import known_secrets
 from .retail import display_currency
 from .sources.base import now
 
@@ -348,10 +349,12 @@ def report_csv(db, data=None, with_paid=True):
     stream = io.StringIO(newline='')
     out = csv_safe.writer(stream)
     out.writerow(COLUMNS)
+    secrets = known_secrets(db)
     for r in data['rows']:
         paid, worth = r['paid'], r['worth']
-        out.writerow([r['number'], r['name'], '' if r['year'] is None else r['year'], (r['condition'] or '').capitalize(), (r['completeness'] or '').capitalize(),
-                      r['purchase_date'] or '', paid['amount'] if paid else '', paid['currency'] if paid else '', worth['amount'] if worth else '',
-                      worth['currency'] if worth else '', SOURCE_WORDS.get(r['worth_source'], '') if worth else '', r['worth_date'] or '',
-                      len(r['photo_ids']), _remarks(r, with_paid)])
+        cells = [r['number'], r['name'], '' if r['year'] is None else r['year'], (r['condition'] or '').capitalize(), (r['completeness'] or '').capitalize(),
+                 r['purchase_date'] or '', paid['amount'] if paid else '', paid['currency'] if paid else '', worth['amount'] if worth else '',
+                 worth['currency'] if worth else '', SOURCE_WORDS.get(r['worth_source'], '') if worth else '', r['worth_date'] or '',
+                 len(r['photo_ids']), _remarks(r, with_paid)]
+        out.writerow(csv_safe.checked(cells, COLUMNS, secrets, mask=(1,)))            # no unidentified flag here: mask the name
     return stream.getvalue()

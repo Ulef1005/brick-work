@@ -6,7 +6,6 @@ import json
 from ..store4.connect import has_catalogue
 from . import collection, csv_safe, errors, gaps, items
 from .known_secrets import known_secrets
-from .sources.base import redact
 
 KINDS = ('set', 'part', 'minifigure')
 MAX_IDS = 200
@@ -79,11 +78,6 @@ def _named(row, name_key, obj_key, id_key, lookup):
     return lookup.get(row.get(id_key), '')
 
 
-def _hit(value, secrets):
-    """True when a cell carries any known secret."""
-    return any(s and s in str(value) for s in secrets)
-
-
 def to_csv(db, kind, ids=None, limit=MAX_IDS):
     """Own-format CSV of live rows (unmerged, formula-safe)."""
     rows = _rows(db, kind, ids, limit)
@@ -124,12 +118,8 @@ def to_csv(db, kind, ids=None, limit=MAX_IDS):
             r.get('note') or '',
             '' if kind != 'set' or r.get('rating') is None else r['rating'],
         ]
-        for i, value in enumerate(cells):
-            if i == 15:                             # OWN_COLUMNS 'Note': mask a secret rather than refuse it
-                cells[i] = redact(value, secrets)
-            elif _hit(value, secrets):
-                raise errors.Conflict('Export contains credential material')
-        out.writerow(cells)
+        refuse = (8, 9, 13, 14) + ((2,) if lbl is None else ())    # a name without a catalogue label is the user's own
+        out.writerow(csv_safe.checked(cells, OWN_COLUMNS, secrets, mask=(15,), refuse=refuse))
     return dict(content=stream.getvalue(), rows=len(rows), skipped=[])
 
 

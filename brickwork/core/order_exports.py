@@ -91,20 +91,22 @@ def rows(db, kind='lines', date_from=None, date_to=None, store=None):
     return list(orders.values())
 
 
-def to_csv(kind, data):
+def to_csv(kind, data, *, secrets):
     stream = io.StringIO(newline='')
     out = csv_safe.writer(stream)
     money = lambda v: '' if v is None else format(v, 'f')
     if kind == 'lines':
         out.writerow(LINES)
-        out.writerows([r['label'], r['date'], r['store'] or '', r['seller'] or '', r['item_type'] or '', r['item_no'] or '',
-                       r['name'] or '', r['colour'] or '', '' if r['color_key'] is None else r['color_key'],
-                       {'new': 'New', 'used': 'Used'}.get(r['condition'], r['condition'] or ''), r['qty'] or 0,
-                       r['unit_price'] or '', r['line_total'] or '', r['currency'] or ''] for r in data)
+        out.writerows(csv_safe.checked([r['label'], r['date'], r['store'] or '', r['seller'] or '', r['item_type'] or '', r['item_no'] or '',
+                                       r['name'] or '', r['colour'] or '', '' if r['color_key'] is None else r['color_key'],
+                                       {'new': 'New', 'used': 'Used'}.get(r['condition'], r['condition'] or ''), r['qty'] or 0,
+                                       r['unit_price'] or '', r['line_total'] or '', r['currency'] or ''],
+                                      LINES, secrets, refuse=(2, 3)) for r in data)
     else:
         out.writerow(SUMMARY)
-        out.writerows([o['label'], o['date'], o['store'] or '', o['seller'] or '', o['status'] or '', o['lines'], o['items'],
-                       money(o['new']), money(o['used']), money(o['other']), money(o['grand']), o['currency'] or ''] for o in data)
+        out.writerows(csv_safe.checked([o['label'], o['date'], o['store'] or '', o['seller'] or '', o['status'] or '', o['lines'], o['items'],
+                                       money(o['new']), money(o['used']), money(o['other']), money(o['grand']), o['currency'] or ''],
+                                      SUMMARY, secrets, refuse=(2, 3)) for o in data)
     return stream.getvalue()
 
 

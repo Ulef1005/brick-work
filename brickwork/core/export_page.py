@@ -424,7 +424,7 @@ def _orders(db, choice, fmt):
             from xml.etree import ElementTree as ET
             return dict(content=ET.tostring(ET.Element('INVENTORY')), mimetype='application/xml',
                         rows=[], count=0, pieces=0, omitted=[])
-        text = order_exports.to_csv('lines', [])
+        text = order_exports.to_csv('lines', [], secrets=known_secrets(db))
         return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=[], count=0, pieces=0, omitted=[])
     matched = next((entry['id'] for entry in orders_choices(db) if str(entry['id']) == str(choice)), None)
     if matched is None:
@@ -457,7 +457,7 @@ def _orders(db, choice, fmt):
                     count=result['xml'].count('<ITEM>'), pieces=sum(r['qty'] - r['received'] for r in short),
                     omitted=omitted)
     rows = [r for r in order_exports.rows(db, 'lines') if r['order_id'] == matched]
-    text = order_exports.to_csv('lines', rows)
+    text = order_exports.to_csv('lines', rows, secrets=known_secrets(db))
     preview = [dict(number=r['item_no'] or '', name=r['name'] or '', colour=r['colour'] or '', quantity=r['qty'] or 0)
                for r in rows[:PREVIEW]]
     return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=preview, count=len(rows),

@@ -7,9 +7,8 @@ BrickLink number beside it where it differs; an unidentified item by its name) a
 from collections import defaultdict
 import io
 
-from . import collection, errors, gaps, workbench
+from . import collection, gaps, workbench
 from . import csv_safe
-from .sources.base import redact
 
 MISSING = ('Item type', 'Item number', 'Name', 'Colour', 'Colour id', 'Condition', 'Quantity', 'Note')
 PICKER = ('Rank', 'Item type', 'Item number', 'Name', 'Colour', 'Colour id', 'Quantity', 'Sets', 'Storage')
@@ -52,40 +51,24 @@ def wishlist(db, list_id='all'):
     return sorted(shown, key=lambda r: (r['list_sort'], r['list_name'], r['item_type'], (r['number_text'] or r['name'] or '').lower(), r['color_id'] or 0, r['id']))
 
 
-def _hit(value, secrets):
-    """True when a cell carries any known secret."""
-    return any(s and s in str(value) for s in secrets)
-
-
-def _checked(cells, secrets, note=None):
-    """Mask the user's note cell (if any); refuse the export for a secret in any other cell."""
-    for i, value in enumerate(cells):
-        if i == note:
-            cells[i] = redact(value, secrets)
-        elif _hit(value, secrets):
-            raise errors.Conflict('Export contains credential material')
-    return cells
-
-
 def to_csv(kind, rows, *, secrets):
-    """CSV for one of the list kinds; callers pass `known_secrets(db)` so a key never leaves in a file.
-
-    The empty default keeps older direct callers (no user text changed) working; the app always passes the secrets."""
-    secrets = secrets or ()
+    """CSV for one of the list kinds; callers pass `known_secrets(db)` so a key never leaves in a file."""
     stream = io.StringIO(newline='')
     out = csv_safe.writer(stream)
     if kind == 'missing':
         out.writerow(MISSING)
         for r in rows:
             cells = [r['item_type'], r['item_no'], r['name'] or '', r['colour'] or '', '' if r['color_id'] is None else r['color_id'],
-                     (r['condition'] or '').capitalize(), r['quantity'], 'Not matched yet' if r['unresolved'] else '']
-            out.writerow(_checked(cells, secrets))                  # the Note is system text, never a user note
+                     (r['condition'] or '').capitalize(), r['quantity'], 'Not matched yet' if r.get('unresolved') else '']
+            refuse = (2,) if r.get('unresolved') else ()            # the Note is system text, never a user note
+            out.writerow(csv_safe.checked(cells, MISSING, secrets, refuse=refuse))
     elif kind == 'picker':
         out.writerow(PICKER)
         for r in rows:
             cells = [r['rank'], r['item_type'], r['item_no'], r['name'] or '', r['colour'] or '',
                      '' if r['color_id'] is None else r['color_id'], r['quantity'], r['sets'], r['storage']]
-            out.writerow(_checked(cells, secrets))
+            refuse = (8, 3) if r.get('unresolved') else ()          # Sets are system text, not user text
+            out.writerow(csv_safe.checked(cells, PICKER, secrets, refuse=refuse))
     else:
         out.writerow(WISHLIST)
         for r in rows:
@@ -93,5 +76,6 @@ def to_csv(kind, rows, *, secrets):
                      '' if r['color_id'] is None else r['color_id'], r['quantity'], (r['condition'] or '').capitalize(),
                      r['max_price'] or '', r['max_price_currency'] or '', r.get('max_price_boxed') or '',
                      r.get('max_price_boxed_currency') or '', r['note'] or '']
-            out.writerow(_checked(cells, secrets, note=len(WISHLIST) - 1))
+            refuse = (0,) + ((3,) if r.get('unresolved') else ())
+            out.writerow(csv_safe.checked(cells, WISHLIST, secrets, mask=(12,), refuse=refuse))
     return stream.getvalue()

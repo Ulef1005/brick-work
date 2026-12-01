@@ -1,8 +1,9 @@
 """CSV exports refuse stored source keys outside notes (#846)."""
 from cryptography.fernet import Fernet
+from decimal import Decimal
 import pytest
 
-from brickwork.core import collection_export, errors, keys, list_exports, secrets
+from brickwork.core import collection_export, errors, keys, list_exports, order_exports, secrets, wishlists
 from brickwork.core.known_secrets import known_secrets
 from tests.api2 import call, v2  # noqa: F401 (fixtures)
 from tests.app4 import app4, client, coll, pair  # noqa: F401 (fixtures)
@@ -49,6 +50,16 @@ def test_collection_csv_masks_key_in_note(coll):
     assert '[set]' in result['content']
 
 
+def test_collection_csv_refuses_key_in_unidentified_item_name(coll, monkeypatch):
+    _store(coll)
+    row = dict(id='bw-846-copy', item_id='bw-846-unidentified', kind='part', name=KEY,
+               color_id=None, quantity=1, condition='used', storage_id=None, place_id=None, note='')
+    monkeypatch.setattr(collection_export, '_rows', lambda *args, **kwargs: [row])
+    with pytest.raises(errors.Conflict) as caught:
+        collection_export.to_csv(coll.db, 'part')
+    assert 'Name' in str(caught.value) and KEY not in str(caught.value)
+
+
 def test_wishlist_csv_refuses_key_in_list_name(coll):
     _store(coll)
     _wish(coll)
@@ -67,20 +78,51 @@ def test_wishlist_csv_masks_key_in_note(coll):
     assert '[set]' in text
 
 
+def test_wishlist_xml_masks_key_in_note(coll):
+    _store(coll)
+    _wish(coll, note=KEY)
+    result = wishlists.export(coll.db, format='bricklink')
+    assert KEY not in result['content']
+    assert '[set]' in result['content']
+
+
 def test_missing_csv_refuses_key_in_name(coll):
     _store(coll)
     row = dict(item_type='P', item_no='3001', name=KEY, colour='Red', color_id=4,
-               condition='new', quantity=1, unresolved=False)
-    with pytest.raises(errors.Conflict, match='Export contains credential material'):
+               condition='new', quantity=1, unresolved=True)
+    with pytest.raises(errors.Conflict, match='Export contains credential material in Name'):
         list_exports.to_csv('missing', [row], secrets=known_secrets(coll.db))
+
+
+def test_missing_csv_allows_login_password_in_catalogue_name(coll, monkeypatch):
+    value = ''.join(['bw-846-', 'login-', 'pass'])
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', value)
+    secrets.forget()
+    row = dict(item_type='P', item_no='3001', name=value, colour='Red', color_id=4,
+               condition='new', quantity=1, unresolved=False)
+    text = list_exports.to_csv('missing', [row], secrets=known_secrets(coll.db))
+    assert value in text
 
 
 def test_picker_csv_refuses_key_in_storage(coll):
     _store(coll)
     row = dict(rank=1, item_type='P', item_no='3001', name='Brick', colour='Red',
-               color_id=4, quantity=1, sets='1000-1', storage=KEY)
-    with pytest.raises(errors.Conflict, match='Export contains credential material'):
+               color_id=4, quantity=1, sets='1000-1', storage=KEY, unresolved=True)
+    with pytest.raises(errors.Conflict, match='Export contains credential material in Storage'):
         list_exports.to_csv('picker', [row], secrets=known_secrets(coll.db))
+
+
+def test_order_csv_refuses_key_in_seller(coll):
+    _store(coll)
+    lines = [dict(label='O-1', date='2026-01-01', store='', seller=KEY, item_type='P', item_no='3001',
+                  name='Brick', colour=None, color_key=None, condition='new', qty=1,
+                  unit_price='1.00', line_total='1.00', currency='EUR')]
+    summary = [dict(label='O-1', date='2026-01-01', store='', seller=KEY, status='saved', lines=1, items=1,
+                    new=Decimal('1.00'), used=Decimal('0'), other=None, grand=Decimal('1.00'), currency='EUR')]
+    for kind, rows in (('lines', lines), ('summary', summary)):
+        with pytest.raises(errors.Conflict) as caught:
+            order_exports.to_csv(kind, rows, secrets=known_secrets(coll.db))
+        assert 'Seller' in str(caught.value) and KEY not in str(caught.value)
 
 
 def test_api_collection_export_returns_conflict(v2, coll):
@@ -97,5 +139,5 @@ def test_web_wishlist_csv_returns_conflict(client, coll):
     _wish(coll)
     coll.sql("UPDATE wishlist SET name=? WHERE id='default'", (KEY,))
     got = client.get('/lists/wishlist.csv')
-    assert got.status_code == 400
+    assert got.status_code == 409
     assert 'Export contains credential material' in got.get_data(as_text=True)

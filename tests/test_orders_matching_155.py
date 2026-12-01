@@ -212,7 +212,7 @@ def test_the_summary_export_lists_only_orders_with_saved_lines(world, coll):
     orders.phase(db, kept['order_id'], kept['document_id'], 'save')
     assert {o['order_id'] for o in order_exports.rows(db, 'summary')} == {kept['order_id']}
     assert len({undone['order_id'], draft['order_id'], kept['order_id']}) == 3
-    assert [o['lines'] for o in order_exports.rows(db, 'summary')] == [1] and len(order_exports.to_csv('summary', order_exports.rows(db, 'summary')).splitlines()) == 2
+    assert [o['lines'] for o in order_exports.rows(db, 'summary')] == [1] and len(order_exports.to_csv('summary', order_exports.rows(db, 'summary'), secrets=()).splitlines()) == 2
 
 
 # ---------- Codex review round 1 (4.2) ----------

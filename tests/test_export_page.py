@@ -643,7 +643,7 @@ def test_order_csv_bytes_are_the_lines_of_that_order_only(client, coll, world, o
     page = client.get('/workbench/sync/export/orders/file', query_string={'order': order, 'format': 'csv'})
     assert page.status_code == 200, page.get_data(as_text=True)
     assert page.mimetype == 'text/csv'
-    assert page.data == order_exports.to_csv('lines', expected).encode('utf-8')
+    assert page.data == order_exports.to_csv('lines', expected, secrets=()).encode('utf-8')
     assert ('O-' + str(other)).encode('utf-8') not in page.data
 
 

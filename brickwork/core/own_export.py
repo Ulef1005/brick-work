@@ -303,18 +303,24 @@ def _drop_dangling(tables):
                 r[column] = None
 
 
+# Columns whose values come from a closed list the store enforces (brickwork.sql CHECKs, store4 origins): an exact
+# member is system text, never a credential, so a password such as "rebrickable" does not refuse every export.
+# Any other value in these columns is still scanned. tests/test_own_export.py pins the lists to the schema.
+LIST_SOURCES = frozenset({'rebrickable', 'bricklink', 'rebrickable_api', 'migrated', 'none'})
+PROVIDERS = frozenset({'rebrickable', 'bricklink'})
+
+
+def _vocabulary(column):
+    if column == 'added_via':
+        from ..store4.origins import ORIGINS
+        return ORIGINS
+    return {'list_source': LIST_SOURCES, 'provider': PROVIDERS}.get(column, ())
+
+
 def _credential_hit(value, secrets, column=None):
     if isinstance(value, str):
-        if column == 'added_via':
-            from ..store4.origins import ORIGINS
-            if value in ORIGINS:
-                return False
-        elif column == 'list_source':
-            if value in {'rebrickable', 'bricklink', 'rebrickable_api', 'migrated', 'none'}:
-                return False
-        elif column == 'provider':
-            if value in {'rebrickable', 'bricklink'}:
-                return False
+        if value in _vocabulary(column):
+            return False
         return any(s and s in value for s in secrets)
     if isinstance(value, dict):
         return any(_credential_hit(item, secrets, key) for key, item in value.items())

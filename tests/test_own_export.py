@@ -1,5 +1,7 @@
 """#524 own export: zip builder, API v2 route and CLI command. Invented data."""
 import io
+import re
+from pathlib import Path
 import json
 import zipfile
 
@@ -187,6 +189,33 @@ def test_secret_inside_non_vocabulary_string_still_refuses(coll, world, read, mo
     with read() as db:
         with pytest.raises(errors.Conflict, match='Export contains credential material'):
             own_export.build(db, sections=['places'])
+
+
+@pytest.mark.parametrize('column', ['added_via', 'list_source'])
+def test_secret_in_off_list_value_of_exempt_column_still_refuses(coll, world, read, monkeypatch, column):
+    secret = ''.join(('brick', 'work'))
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', secret)
+    real = own_export._copy_rows
+    def odd(db, items, colors, secrets):
+        rows = real(db, items, colors, secrets)
+        for row in rows:
+            row[column] = secret + '_export2'           # not a member of the column's list: scanned as usual
+        return rows
+    monkeypatch.setattr(own_export, '_copy_rows', odd)
+    with read() as db:
+        with pytest.raises(errors.Conflict, match='Export contains credential material'):
+            own_export.build(db, sections=['collection'])
+
+
+def test_exempt_lists_match_the_schema():
+    sql = (Path(own_export.__file__).parents[1] / 'store4' / 'brickwork.sql').read_text()
+    def listed(column):
+        found = set()
+        for values in re.findall(column + r" TEXT[^,]*?CHECK\(" + column + r"(?: IS NULL OR " + column + r")? IN \(([^)]*)\)", sql):
+            found |= set(re.findall(r"'([^']*)'", values))
+        return found
+    assert listed('inventory_source') == own_export.LIST_SOURCES
+    assert listed('born_provider') == own_export.PROVIDERS
 
 
 def test_env_with_lone_surrogate_does_not_fail_export(coll, world, read, monkeypatch):

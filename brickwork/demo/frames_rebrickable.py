@@ -21,7 +21,7 @@ RUN_NAMES = '5470' * 8
 RUN_RUNNING = '5230' * 8
 RUN_RESULT = '5240' * 8
 RUN_ID = RUN_PICK
-LOST_RECEIPT = 235
+LOST_RECEIPT = 233
 LOST_PATH = '/workbench/sync/rebrickable?pulled=' + str(LOST_RECEIPT)
 TOKEN = 'rbusertoken0123456789abcdef'
 FERNET_KEY = base64.urlsafe_b64encode(b'frames-rebrickable-invented-key!').decode()   # invented, built here so no key-shaped literal sits in the file
@@ -122,18 +122,17 @@ FAKE = Remote()
 
 @contextmanager
 def seams():
-    """The invented key, secret and user token, the fake Rebrickable and no Lost Parts lock, put back afterwards. The adapter keeps no spacing here:
+    """The invented key, secret and user token and the fake Rebrickable, put back afterwards. The Lost Parts send lock stays as the app ships it
+    (#525): the pages offer Lost Parts only Into or Off, never a direction the run ignores. The adapter keeps no spacing here:
     under the gate's frozen clock no time passes, so a spaced call would wait for ever."""
     from ..core.sources import base
-    from ..core.sync import adapters, lost_parts_send
+    from ..core.sync import adapters
     saved_keys = {k: os.environ.get(k) for k in ENV}
     saved = base.transport, adapters.transport
     spacing = vars(adapters.RebrickableUser).get('minimum_spacing')
-    locked = lost_parts_send.SEND_LOCKED
     os.environ.update(ENV)
     base.transport = adapters.transport = FAKE
     adapters.RebrickableUser.minimum_spacing = 0
-    lost_parts_send.SEND_LOCKED = False
     try:
         yield
     finally:
@@ -142,7 +141,6 @@ def seams():
             del adapters.RebrickableUser.minimum_spacing
         else:
             adapters.RebrickableUser.minimum_spacing = spacing
-        lost_parts_send.SEND_LOCKED = locked
         for key, value in saved_keys.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -151,7 +149,7 @@ def seams():
 
 
 FORM = {
-    'owned_dir': 'both', 'wishlist_dir': 'both', 'parts_dir': 'into', 'lost_dir': 'both',
+    'owned_dir': 'both', 'wishlist_dir': 'both', 'parts_dir': 'into', 'lost_dir': 'into',
     'owned': [1, 2], 'wishlist': 9, 'send_to': 1, 'wish_list': 'default',
     'part_lists': [31], 'lost_rule': 'per_part', 'send_rule': 'per_part', 'keep_list_names': False,
     # The route turns the form's `list_name:set:<id>` into names['set:<id>'].
@@ -354,8 +352,16 @@ def stage_lost_pull(db):
     copy_id = second_copy(db)
     row = db.execute("SELECT * FROM main.sync_state WHERE source = 'rebrickable'").fetchone()
     saved = dict(row) if row is not None else None
-    plan = sync.plan_pull(db, 'rebrickable')
-    result = sync.apply_pull(db, plan['id'], [], picks={'7213-1': copy_id})
+    # The page at rest (b18) names the newest pull in its head, from last_pull, which frame 22 stages a day back, and lists this receipt under
+    # Last runs: the pull runs at that same instant, so both say the same day (#525). Events are append-only, so the clock moves, not the row.
+    from datetime import timedelta
+    frozen = clock.FIXED_NOW
+    clock.FIXED_NOW = frozen - timedelta(days=1)
+    try:
+        plan = sync.plan_pull(db, 'rebrickable')
+        result = sync.apply_pull(db, plan['id'], [], picks={'7213-1': copy_id})
+    finally:
+        clock.FIXED_NOW = frozen
     # The pull writes the sync state, frame 22 shows the frames' own state, so the staged values are put back; the receipt and the marks stay.
     if saved is not None:
         cols = [col for col in saved if col != 'source']

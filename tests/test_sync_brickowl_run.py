@@ -366,6 +366,6 @@ def test_a_blocked_conflict_keeps_its_reason(db, remote):
     remote.lots['owned'] = []
     sync_run.save_choices(db, dict(owned_dir='to', wishlist_dir='off', wish_list='default'), 'brickowl')
     run, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
-    assert next(r for r in plans['send']['rows'] if r['item_id'] == first)['state'] == 'unmatched'
+    assert next(r for r in plans['send']['rows'] if r['item_id'] == first)['state'] == 'not_sent'
     row = next(r for r in sync_run.rows(db, run, plans) if r['item_id'] == first)
     assert row['reason'] and not row['options'], row

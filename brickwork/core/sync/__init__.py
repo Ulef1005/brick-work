@@ -384,10 +384,8 @@ def _translate(db, source, numbers):
     out = translate(db, numbers)
     if source != 'brickowl':
         return out
-    missing = [n for n, item_id in out.items() if item_id is None]
-    if missing:
-        for number, item_id in brickowl_run.placed(db, missing).items():
-            out[number] = item_id
+    for number, item_id in brickowl_run.placed(db, list(out)).items():      # a placement by hand wins over a later automatic match (#522 slice 6)
+        out[number] = items._merged_target(db, item_id)
     return out
 
 
@@ -412,7 +410,7 @@ def _placed_ids(db, source):
     part or minifigure is not offered "Add N here" again at the next pull."""
     if source != 'brickowl':
         return frozenset()
-    return frozenset(r[0] for r in db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? AND status='manual'", (brickowl_run.LINK_KIND,)))
+    return frozenset(items._merged_target(db, r[0]) for r in db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? AND status='manual'", (brickowl_run.LINK_KIND,)))
 
 
 def _here_owned(db, held=()):
@@ -557,7 +555,7 @@ def _candidates(db, numbers):
     found = {n: set() for n in wanted}
     packed = json.dumps(wanted)
     for store in _stores(db):
-        live = '' if store == 'main' else ' AND retired_at IS NULL AND id NOT IN (SELECT id FROM main.item)'
+        live = ' AND catalogue_retired_at IS NULL' if store == 'main' else ' AND retired_at IS NULL AND id NOT IN (SELECT id FROM main.item)'
         for row in db.execute(f'SELECT id, born_key FROM {store}.item WHERE born_key IN (SELECT value FROM json_each(?)){live}', (packed,)):
             found[row['born_key']].add(items._merged_target(db, row['id']))
     all_ids = sorted({item_id for ids in found.values() for item_id in ids})
@@ -607,7 +605,8 @@ def _compare(db, source, link_value, remote, presence=()):
     if source == 'brickowl':
         ids = remote.get('ids') or {}
         remote_lots = remote.get('lots') or {}
-        candidates = _candidates(db, [n for n, item_id in mapping.items() if item_id is None])
+        no_wish = {n for n, item_id in mapping.items() if item_id and _item_kind(db, item_id) not in SETLIKE}      # placed on a figure for an owned lot: no wish
+        candidates = _candidates(db, [n for n, item_id in mapping.items() if item_id is None or n in no_wish])
     rows, unmatched = [], []
     for slot in slots:
         kind, wid, here = slot['kind'], slot['wid'], slot['here']
@@ -616,6 +615,8 @@ def _compare(db, source, link_value, remote, presence=()):
         there, numbers_of = {}, {}
         for number, quantity in slot['there'].items():
             target = mapping.get(number)
+            if kind == 'wanted' and source == 'brickowl' and number in no_wish:
+                target = None      # a wishlist lot of its own: the owned lot's placement on a figure or gear does not carry to it
             if target is None:
                 entry = dict(key=f'{kind}:?{number}{suffix}', kind=kind, remote_no=number, remote=quantity,
                              state='unmatched', reason='No unique set in Brick Work for this number', **extra)
@@ -957,7 +958,7 @@ def _lot_label(entry):
     return f'lot {ident}' if ident else 'Brick Owl lot'
 
 
-def _validate_placements(db, plan, placements):
+def _validate_placements(db, plan, placements, late=None):
     """Validate `{unmatched key: item_id}` placements before any write; return `[(key, entry, item_id)]`. A merged item is replaced by its
     target. The same Brick Owl item placed twice on the same item (an owned and a wishlist lot) is fine; on two items it is refused."""
     if not placements:
@@ -979,13 +980,19 @@ def _validate_placements(db, plan, placements):
             raise errors.ValidationFailed(f'Invalid item for {key}')
         item_id, problem = placement_target(db, item_id)
         problem = problem or placement_problem(db, entry, item_id, plan.get('link'))
+        offered = {items._merged_target(db, c.get('item_id')) for c in entry.get('candidates') or () if c.get('item_id')}      # a merge since the preview moved both sides
+        late_problem = None      # a refusal that can arise between queueing and running: with a `late` list it skips this lot only
         if problem:
-            raise errors.ValidationFailed(f'{problem} for {_lot_label(entry)}')
-        offered = {c.get('item_id') for c in entry.get('candidates') or ()}
-        if plan.get('source') == 'brickowl' and unmatched_choice(db, 'brickowl') != 'ask':
-            raise errors.ValidationFailed(f'Placements are switched off for {_lot_label(entry)}: unmatched lots are always skipped')
-        if item_id not in offered and any(c.get('kind') in SETLIKE for c in entry.get('candidates') or ()):
-            raise errors.ValidationFailed(f'Place {_lot_label(entry)} on one of the items offered for it')      # the typed box is for a lot with no set to place it on
+            late_problem = f'{problem} for {_lot_label(entry)}'
+        elif plan.get('source') == 'brickowl' and unmatched_choice(db, 'brickowl') != 'ask':
+            late_problem = f'Placements are switched off for {_lot_label(entry)}: unmatched lots are always skipped'
+        elif item_id not in offered and any(c.get('kind') in SETLIKE for c in entry.get('candidates') or ()):
+            late_problem = f'Place {_lot_label(entry)} on one of the items offered for it'      # the typed box is for a lot with no set to place it on
+        if late_problem:
+            if late is None:
+                raise errors.ValidationFailed(late_problem)
+            late.append(dict(key=key, lot=_lot_label(entry), reason=late_problem))
+            continue
         if seen_boids.setdefault(boid, item_id) != item_id:
             raise errors.ValidationFailed(f'Two placements cannot name the same Brick Owl item ({boid}) on different items')
         out.append((key, entry, item_id))
@@ -1044,7 +1051,7 @@ def _already(db, done):
     return out
 
 
-def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, kept=None, kept_covered=KINDS, kept_skipped=(), incoming=None, mark_only=False, placements=None, via=None, actor=None):
+def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, lists=None, kept=None, kept_covered=KINDS, kept_skipped=(), incoming=None, mark_only=False, placements=None, via=None, actor=None):
     """Place one copy per missing unit of a set (design 4.3's preselection; flagged, condition and completeness unset), loose stock of the
     other kinds, and the missing wishes, in one transaction with one receipt. A ticked removal row (`removable`, with its `remove_ids`) archives
     those copies; nothing else is deleted or lowered.
@@ -1068,7 +1075,7 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
     if done:
         return _already(db, done)
     rows = _ticked(plan, ticked)
-    placed = _validate_placements(db, plan, placements)
+    placed = _validate_placements(db, plan, placements, late)
     placed_report = []
     section = plan.get('lost')
     if section and section.get('on') and not mark_only:
@@ -1108,6 +1115,10 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
             owned_here = _here_owned(db, held | _placed_ids(db, source)) if any(e['kind'] == 'owned' for _, e, _ in placed) else {}
             wanted_here, total = {}, {}
             names = _names(db, [item_id for _, _, item_id in placed])
+            per_row = {}
+            for _, entry, item_id in placed:
+                row_key = f"{entry['kind']}:{item_id}" + (f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else '')
+                per_row[row_key] = per_row.get(row_key, 0) + 1
             for key, entry, item_id in placed:
                 receipt['placed'].append(_place_link(db, key, entry, item_id, stamp))
                 suffix = f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else ''
@@ -1133,6 +1144,7 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
                 if count > 0:
                     _, label = names.get(item_id, (None, None))
                     rows.append(_placed_row(entry, item_id, label, here_count, count, wish_list))
+                    rows[-1]['several_lots'] = per_row[row_key] > 1 or row_key in by_key      # one row's terms are for one lot only
             for link, (key, entry, item_id) in zip(receipt['placed'], placed):
                 candidate = next((c for c in entry.get('candidates') or () if c.get('item_id') == item_id), None)
                 kind = 'set' if ((candidate or {}).get('kind') == 'set' or (candidate is None and _is_set(db, item_id))) else 'loose'
@@ -1156,7 +1168,7 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
                 if source == 'brickowl':
                     plan_lots = (plan.get('remote') or {}).get('lots') or (plan.get('state') or {}).get('lots') or plan.get('lots') or {}
                     lots = brickowl_run.row_lots(plan_lots, row) if plan_lots else []
-                    if len(lots) == 1:      # Q5: one lot in this wishlist; several (or none) carry no price and no condition
+                    if len(lots) == 1 and not row.get('several_lots'):      # Q5: one lot in this wishlist; several (or none) carry no price and no condition
                         lot = lots[0]
                         price = lot.get('price')
                         max_price = None
@@ -1508,9 +1520,9 @@ def _one_item_per_number(db, source, rows):
     """Brick Owl counts per set number, and its lots read back in the form `1234-1`. A row is never sent when its number has another form (the
     lot would not be found again, and each send would add one) or when the number does not name the row's item here (a local twin of a
     catalogue set: its count would replace the other item's lots)."""
-    named = _translate(db, source, {r['remote_no'] for r in rows if r['remote_no'] and r['state'] != 'unmatched'})
+    named = _translate(db, source, {r['remote_no'] for r in rows if r['remote_no'] and r['state'] not in ('unmatched', 'not_sent')})
     for row in rows:
-        if row['state'] == 'unmatched':
+        if row['state'] in ('unmatched', 'not_sent'):
             continue
         if len(row.get('remote_numbers') or ()) > 1:
             reason = 'Several Brick Owl numbers name this item: not sent'      # the item's total cannot be written to the lots of one of them
@@ -1520,7 +1532,7 @@ def _one_item_per_number(db, source, rows):
             reason = 'Another item here has this number at Brick Owl'
         else:
             continue
-        row.update(state='unmatched', action=None, tickable=False, reason=reason)
+        row.update(state='not_sent', action=None, tickable=False, reason=reason)      # refused here, not a lot there that Brick Work cannot place (#522 slice 6)
 
 
 def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):

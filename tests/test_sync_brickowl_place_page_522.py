@@ -78,6 +78,7 @@ def test_always_skip_shows_no_place_control_and_the_lot_is_skipped(client, remot
     row = next(r for r in page.select('[data-sy-row]') if 'Lot 401' in text(r))
     assert not row.select_one('select[name^="choice:"]') and not row.select_one('input[name^="typed:"]')
     assert 'Set number here' not in text(page) and 'Place as' not in text(row)
+    assert 'unless you choose where it goes' not in text(page)      # R3: the lede promises no choice under Always skip
 
     preview_apply(client, remote, pair, run_id, csrf)
     words = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
@@ -208,3 +209,9 @@ def test_an_unreadable_lot_is_named_by_its_lot_id(client, remote, pair):
 def test_the_script_counts_a_placement_as_one_change():
     js = (Path(__file__).resolve().parents[1] / 'static/web/toni/bw-sync.js').read_text()
     assert "[data-sy-place]" in js and "pick.value !== 'skip'" in js
+
+
+def test_the_lede_offers_the_choice_when_unmatched_lots_are_asked_about(client, remote, pair):
+    csrf = token(client)
+    run_id = preview_run(client, pair, csrf, candidates=[dict(item_id=55, number='8888-1', name='Syn candidate', kind='set')])
+    assert 'unless you choose where it goes' in text(soup(client.get(f'{BASE}/run/{run_id}/preview')))

@@ -183,7 +183,7 @@ def test_a_placement_follows_a_merged_item_and_refuses_a_retired_one(db, remote)
     refused = []
     form = MultiDict({f'choice:{a}': 'typed', f'typed:{a}': '8888-2', f'choice:{b}': 'typed', f'typed:{b}': '8888-3'})
     chosen = sync_run.validate_choices(db, run, plans, form, refused=refused)
-    assert chosen[a] == f'place:{new}' and chosen[b] == 'skip' and [k for k, _ in refused] == [b] and 'retired' in refused[0][1]
+    assert chosen[a] == f'place:{new}' and chosen[b] == 'skip' and [k for k, _ in refused] == [b] and 'names no item' in refused[0][1]      # a retired item is not found by number (round 3)
     with pytest.raises(errors.ValidationFailed):
         sync.apply_pull(db, plans['pull']['id'], placements={b: gone})
     done = sync.apply_pull(db, plans['pull']['id'], placements={a: old})
@@ -222,7 +222,7 @@ def test_a_send_never_writes_an_items_total_to_one_of_its_several_numbers(db, re
     remote.lots['owned'][0][2] = 1      # Brick Owl now holds 4 against 5 here: a send would write 5 to one number's lots
     send = sync.plan_send(db, 'brickowl')
     row = next(r for r in send['rows'] if r['item_id'] == item)
-    assert row['state'] == 'unmatched' and not row['tickable'] and row['action'] is None
+    assert row['state'] == 'not_sent' and not row['tickable'] and row['action'] is None
     assert row['reason'] == 'Several Brick Owl numbers name this item: not sent'
 
 
@@ -339,3 +339,110 @@ def test_a_refused_placement_names_the_lot_the_user_sees(db, remote):
     assert 'Place lot ' in str(got.value) and key not in str(got.value)
     assert sync._lot_label(dict(lot_ids=[], remote_no=None)) == 'Brick Owl lot'
     assert sync._lot_label(dict(lot_ids=[], remote_no='8888-2')) == 'lot 8888-2'
+
+
+# Review round 3 (#522 slice 6)
+
+from brickwork.store4 import merge
+
+def _wish_total(db, item):
+    return db.execute('SELECT coalesce(sum(quantity), 0) FROM main.wish WHERE item_id=? AND archived_at IS NULL', (item,)).fetchone()[0]
+
+
+def test_an_owned_placement_on_a_figure_does_not_carry_to_a_wishlist_lot_of_the_number(db, remote):
+    """R3 F1: the placed link is for the owned lot; a wishlist lot of the same number stays unmatched and never makes a figure wish."""
+    fig = Coll(db).local('minifigure', 'Syn figure', born_key='8888-1')
+    plan, keys = _pull_of(db, remote, owned=[['1', '7777-7', 1]], wanted=[['201', '7777-7', 2]])
+    sync.apply_pull(db, plan['id'], placements={keys['7777-7']: fig} if False else {next(e['key'] for e in plan['unmatched'] if e['kind'] == 'owned'): fig})
+    again = sync.plan_pull(db, 'brickowl')
+    assert [e['kind'] for e in again['unmatched']] == ['wanted']
+    assert not [r for r in again['rows'] if r['kind'] == 'wanted']
+    sync.apply_pull(db, again['id'])
+    assert _wish_total(db, fig) == 0
+
+
+def test_a_placement_by_hand_wins_over_a_later_automatic_match(db, remote):
+    """R3 F2: a catalogue update that names the number later does not move the lot off the item it was placed on."""
+    target = Coll(db).local('set', 'Syn placed set', born_key='8888-1')
+    plan, keys = _pull_of(db, remote, owned=[['1', '7777-7', 2]])
+    sync.apply_pull(db, plan['id'], placements={keys['7777-7']: target})
+    Coll(db).local('set', 'Syn new twin', born_key='7777-7')
+    again = sync.plan_pull(db, 'brickowl')
+    assert not again['unmatched'] and not [r for r in again['rows'] if r['state'] == 'add' and r['item_id'] != target]
+    assert sync.translate(db, ['7777-7'])['7777-7'] is not None
+    assert sync._translate(db, 'brickowl', ['7777-7'])['7777-7'] == target
+
+
+def test_a_merge_since_the_preview_does_not_refuse_an_offered_candidate(db, remote):
+    """R3 F3: the offered set is merged into another after the preview; the placement still goes to the merge target."""
+    a = Coll(db).local('gear', 'Syn gear', born_key='8888-2')
+    Coll(db).local('book', 'Syn book', born_key='8888-2')
+    survivor = Coll(db).local('gear', 'Syn survivor', born_key='8888-9')
+    plan, keys = _pull_of(db, remote, owned=[['1', '8888-2', 1]])
+    db.execute('UPDATE main.item SET merged_into=? WHERE id=?', (survivor, a))
+    db.commit()
+    sync.apply_pull(db, plan['id'], placements={keys['8888-2']: a})
+    assert count(db, 'stock', '8888-9') == 1
+
+
+def test_a_retired_item_is_not_a_candidate(db, remote):
+    """R3 F4: a main item with catalogue_retired_at is neither offered nor found by a typed number."""
+    gone = Coll(db).local('set', 'Syn retired', born_key='8888-1')
+    assert [c['item_id'] for c in sync._candidates(db, ['8888-1'])['8888-1']] == [gone]
+    db.execute("UPDATE main.item SET catalogue_retired_at='2026-01-01T00:00:00Z' WHERE id=?", (gone,))
+    db.commit()
+    assert sync._candidates(db, ['8888-1'])['8888-1'] == []
+
+
+def test_a_placed_item_that_was_merged_is_followed(db, remote):
+    """R3 F5: the stored placement names the item it was merged into."""
+    old = Coll(db).local('set', 'Syn old', born_key='8888-1')
+    new = Coll(db).local('set', 'Syn new', born_key='8888-2')
+    plan, keys = _pull_of(db, remote, owned=[['1', '7777-7', 1]])
+    sync.apply_pull(db, plan['id'], placements={keys['7777-7']: old})
+    db.execute("UPDATE main.job SET state='done' WHERE item_id=?", (old,))      # a queued fetch would hold the merge
+    db.commit()
+    merge.merge(db, old, new)      # the real merge moves the link row too: the placement still reads as the survivor
+    db.commit()
+    assert sync._translate(db, 'brickowl', ['7777-7'])['7777-7'] == new
+
+
+def test_two_stock_adds_on_one_item_undo_whole(db, remote):
+    """R3 F6: two lots placed on one gear add stock twice (one row or two); Undo takes it back."""
+    gear = Coll(db).local('gear', 'Syn gear', born_key='8888-1')
+    plan, keys = _pull_of(db, remote, owned=[['1', '7777-7', 1], ['2', '7777-8', 2]])
+    result = sync.apply_pull(db, plan['id'], placements={keys['7777-7']: gear, keys['7777-8']: gear})
+    assert count(db, 'stock', '8888-1') == 3
+    sync.undo(db, result['event_id'])
+    assert count(db, 'stock', '8888-1') == 0
+
+
+def test_a_late_refusal_skips_that_lot_and_the_pull_goes_on(db, remote):
+    """R3 F7: Always skip switched on after the queue skips the placement and says so; the other rows still apply."""
+    target = Coll(db).local('set', 'Syn target', born_key='8888-1')
+    Coll(db).local('set', 'Syn matched', born_key='8888-5')
+    plan, keys = _pull_of(db, remote, owned=[['1', '7777-7', 1], ['2', '8888-5', 1]])
+    sync.link(db, 'brickowl', {'unmatched': 'skip'})
+    late = []
+    result = sync.apply_pull(db, plan['id'], placements={keys['7777-7']: target}, late=late)
+    assert [m['key'] for m in late] == [keys['7777-7']] and 'switched off' in late[0]['reason']
+    assert count(db, 'copy', '8888-1') == 0 and count(db, 'copy', '8888-5') == 1 and not result.get('placed')
+
+
+def test_two_placed_wishlist_lots_carry_no_price(db, remote):
+    """R3 F9: two lots of one list on one item are several lots: the wish takes no price or condition from the first."""
+    target = Coll(db).local('set', 'Syn wished set', born_key='8888-1')
+    plan, keys = _pull_of(db, remote, wanted=[['201', '7777-7', 1], ['202', '7777-8', 1]])
+    result = sync.apply_pull(db, plan['id'], placements={keys['7777-7']: target, keys['7777-8']: target})
+    row = db.execute('SELECT max_price FROM main.wish WHERE item_id=? AND archived_at IS NULL', (target,)).fetchone()
+    assert _wish_total(db, target) == 2 and row[0] is None
+
+
+def test_a_refused_send_counts_as_not_sent_not_unmatched(db, remote):
+    """Departure: a send refused here is counted under not_sent in the summary."""
+    item = Coll(db).local('set', 'Syn two numbers', born_key='8888-1')
+    plan, keys = _pull_of(db, remote, owned=[['1', '8888-1', 2], ['2', '7777-7', 3]])
+    sync.apply_pull(db, plan['id'], placements={keys['7777-7']: item})
+    remote.lots['owned'][0][2] = 1
+    send = sync.plan_send(db, 'brickowl')
+    assert send['summary']['owned'].get('not_sent') == 1 and not send['summary']['owned'].get('unmatched')

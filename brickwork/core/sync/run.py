@@ -997,6 +997,7 @@ def stage_pull(db, run, plans, form_data, *, via=None, actor=None, raise_budget=
     stages, source = run['stages'], run.get('source', SOURCE)
     wanted = pull_wanted(form_data)
     placements = pull_placements(plans, form_data)
+    late = []      # a placement refused only now (a setting or an item changed since the queue): that lot is skipped and said so, the pull goes on
     lost, picks, lists = form_data['lost'], form_data['copies'], form_data['lists']
     lines = {line['key']: line for line in (pull.get('lists') or {}).get('preview', ())}
     kept = [k for k, v in form_data['chosen'].items() if v == 'keep']       # the conflicts the person chose to Keep: remembered (#686)
@@ -1005,11 +1006,11 @@ def stage_pull(db, run, plans, form_data, *, via=None, actor=None, raise_budget=
     only_marked = 0 if changes else marked_rows(db, run, plans)      # nothing to take in: what the pull will record is all it does
     if changes or only_marked:
         try:
-            result = sync.apply_pull(db, pull['id'], wanted, lost=lost, picks=picks or None, lists=lists or None, kept=kept, kept_covered=kept_covered, kept_skipped=kept_skipped, incoming=kinds_in(run.get('directions') or {}), mark_only=not changes, placements=placements, via=via, actor=actor)
+            result = sync.apply_pull(db, pull['id'], wanted, lost=lost, picks=picks or None, lists=lists or None, kept=kept, kept_covered=kept_covered, kept_skipped=kept_skipped, incoming=kinds_in(run.get('directions') or {}), mark_only=not changes, placements=placements, late=late, via=via, actor=actor)
             effective = {k: lists.get(k, line['action']) for k, line in lines.items()}
             stages['pull'] = dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted),
                                   lists_changed=sum(1 for k, v in effective.items() if v in ('rename', 'drop') and lines[k]['sets']) if changes else 0, marked=only_marked,
-                                  **({'placed': result['placed']} if result.get('placed') else {}))
+                                  **({'placed': result['placed']} if result.get('placed') else {}), **({'late_refused': late} if late else {}))
         except WaitingForBudget as exc:
             stages['pull'] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc, source))
             if raise_budget:

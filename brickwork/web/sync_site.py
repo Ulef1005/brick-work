@@ -518,6 +518,7 @@ def step_preview(source, run_id):
         budget = sync_run.budget(db, source)
         lots = _lots(db)
         status = sync.status(db, source)
+        always_skip = source == 'brickowl' and sync.unmatched_choice(db, source) != 'ask'
         parts = decorate(db, sync_run.part_rows(plans))      # #471, frame 22: a loose row names its part and colour
         matching = sync_run.marked_rows(db, run, plans)      # #531: Run has something to record even with nothing ticked
         send_state = ((plans['send'] or {}).get('state') or {})
@@ -549,7 +550,7 @@ def step_preview(source, run_id):
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=sum(1 for c in run['candidates'] if c.get('differs', True)),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else [c for c in run['candidates'] if c.get('differs', True)]),
-                 money=_money, **_steps(4))
+                 money=_money, always_skip=always_skip, **_steps(4))
 
 
 @_route('post', '/run/<run_id>/run', False)
@@ -775,7 +776,7 @@ def step_result(source, run_id):
                 + (parts.get('counts') or {}).get('rows', 0) + list_changes + minifig_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
-                 calls_made=calls_made, skipped=skipped, placed=placed, archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
+                 calls_made=calls_made, skipped=skipped, placed=placed, late_refused=pull.get('late_refused') or [], archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], figures=figures, send_to_name=send_to_name, money=_money, **_steps(6))
 
 

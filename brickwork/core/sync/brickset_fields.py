@@ -17,7 +17,7 @@ FIELDS = (
     ('counts', 'New and used counts', ''),
 )
 DEFAULTS_ON = ('owned', 'wanted', 'qty_owned', 'qty_wanted')      # what a run acts on before the page is first saved
-NOT_SYNCED = ()      # counts (new and used) are read and written when ticked (#690)
+NOT_SYNCED = ()      # counts (new and used) are pulled when ticked; sending waits on adapters.SPLIT_PUSH_VERIFIED (#690, #862)
 FLAG_NUMBERS = tuple(range(1, 9))
 MINIFIG_SEGMENTS = ('into', 'both', 'to', 'off')
 DIFFER = (('ask', 'Ask me each time'),)

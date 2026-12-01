@@ -37,6 +37,8 @@ The item page's address uses this id (`/collection/item/<id>`), and so does API 
 
 An item reaches other catalogues through **links**. One item can have several numbers at one catalogue, and a link can hold for one colour only. A leg part, for example, is one BrickLink number in Black and another in every other colour. Each link has a status that says where it came from: *matched*, *inferred*, *manual* or *to check*. "This item has no BrickLink number" is stored as a fact about the item, so a price update knows to skip it rather than fail.
 
+Brick Owl's id for a set is a link too. Brick Owl's lookup finds it the first time the set is sent there, and the next send does not ask again.
+
 Prices, BrickLink exports and order matching follow these links. When there is a choice, you set the preferred number ([See an item's links and its preferred number](../how-to/links-and-preferred-numbers.md)).
 
 ## Part lists
@@ -51,6 +53,8 @@ A copy's own lines (what is missing, what you checked, what you took from loose 
 ## The collection on top
 
 Copies, minifigures, loose stock, lots, storage, wishes and orders are described in [Sets, copies, lots and stock](collection-model.md). In this model they all name items and colours by Brick Work id. That is why they work the same for an item from the catalogue, from BrickLink only, or one you have not identified yet.
+
+A copy, a loose-stock row and a wish also record **where they came from**. *Added via* says how the row arrived: by hand, through a site's sync, from a file, by an import, or through the API, the command line or an assistant. It never changes. *Last synced from* lists each site and list a sync matched the row to, newest first. A row made before this was recorded reads *Before this release*.
 
 ## Updating the catalogue
 

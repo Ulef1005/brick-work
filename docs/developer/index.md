@@ -33,6 +33,14 @@ On your machine the gate runs every check except the test suite. It runs the nam
 
 Decisions that bind future work are recorded as ADRs in [`docs/adr/`](https://github.com/Ulef1005/brick-work/tree/main/docs/adr) in the repository.
 
+## Schema 4.9
+
+Schema 4.9 adds two nullable columns (#690): `copy.rating` (your stars, 1 to 5) and `wish.priority` (1 to 999, 1 highest). Every row older than 4.9 stays empty. The same step adds Brick Owl to the `source` table, so its calls count against a daily budget (#522).
+
+## Schema 4.8
+
+Schema 4.8 records where a row came from (#551). The lookup table `origin` names every way a copy, stock row or wish can arrive: by hand, a site, a file, an import or a channel such as the API. `copy`, `stock` and `wish` gain `added_via`, which a trigger keeps from ever changing. A row older than 4.8 has it empty ("Before this release"). The table `synced_from` keeps one row per site and list a row was matched to at a sync, with the list's name as last read (#531). Both upgrades are additive and run in place at the first read/write start.
+
 ## Schema 4.7
 
 Schema 4.7 adds one nullable column, `copy.checked_by` (#489). Empty means Brick Work or nobody, and `rebrickable` means a Rebrickable pull set the copy's checked state. A check or a mark by hand clears it. The upgrade is additive and runs in place at the first read/write start of the 1.2 image; existing copies stay empty. It is one way: a 1.1.x image refuses the upgraded file, so the way back is the backup taken before.

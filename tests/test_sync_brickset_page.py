@@ -535,6 +535,29 @@ def test_a_run_both_ways_reads_each_list_once(client, remote, pair):
     assert len([p for p in reads if p.get('owned')]) == 1 and len([p for p in reads if p.get('wanted')]) == 1
 
 
+@pytest.mark.parametrize('owned_dir, wishlist_dir', [('both', 'both'), ('into', 'into'), ('to', 'to'), ('into', 'to'), ('to', 'into')])
+def test_a_run_reads_brickset_once_at_start_and_never_while_it_applies(client, remote, pair, owned_dir, wishlist_dir):
+    """#690 B3: one read of the owned list and one of the wanted list per start, whatever the directions, and none while the run applies,
+    even when it sends. At 100 calls a day, a second read would cost every Both ways run."""
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        coll = Coll(db)
+        coll.add_copy('1000-3')
+        coll.add_wish(coll.item('sets', '1000-3'), quantity=2)
+    remote.qty_wanted['1000-2'] = 3
+    before = len(remote.calls)
+    run_id = start(client, csrf, owned_dir=owned_dir, wishlist_dir=wishlist_dir)
+    reads = [json.loads(b['params']) for m, b in remote.calls[before:] if m == 'getSets']
+    assert len([p for p in reads if p.get('owned')]) == 1 and len([p for p in reads if p.get('wanted')]) == 1
+    assert len([p for p in reads if not (p.get('owned') or p.get('wanted'))]) <= 1   # the setID lookup of sets only here, at most once
+    before = len(remote.calls)
+    apply_run(client, csrf, run_id)
+    applied = [m for m, _ in remote.calls[before:]]
+    assert 'getSets' not in applied, applied
+    if 'to' in (owned_dir, wishlist_dir) or 'both' in (owned_dir, wishlist_dir):
+        assert 'setCollection' in applied                                             # the run did send, so "no read" is not an empty run
+
+
 def test_a_wanted_quantity_at_brickset_is_pulled_as_the_quantity_of_the_wish(client, remote, pair):
     csrf = connected(client, pair)
     remote.qty_wanted['1000-2'] = 3

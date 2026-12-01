@@ -67,7 +67,7 @@ def to_csv(kind, rows, *, secrets):
         for r in rows:
             cells = [r['rank'], r['item_type'], r['item_no'], r['name'] or '', r['colour'] or '',
                      '' if r['color_id'] is None else r['color_id'], r['quantity'], r['sets'], r['storage']]
-            refuse = (8, 3) if r.get('unresolved') else ()          # Sets are system text, not user text
+            refuse = (8,) + ((3,) if r.get('unresolved') else ())   # Storage is user text; so is an unresolved Name
             out.writerow(csv_safe.checked(cells, PICKER, secrets, refuse=refuse))
     else:
         out.writerow(WISHLIST)

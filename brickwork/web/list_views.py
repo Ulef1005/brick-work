@@ -90,7 +90,7 @@ def bw_list_csv(kind):
 @login_required
 def bw_orders_export():
     """#44: order lines or a per-order summary as CSV, for a date range and a store."""
-    from ..core import order_exports
+    from ..core import errors, order_exports
     from ..core.admin import database
     from ..core.known_secrets import known_secrets
     from .admin_ops import brickwork_path
@@ -102,7 +102,11 @@ def bw_orders_export():
             secrets = known_secrets(db)
     except (ValueError, sqlite3.Error) as exc:
         return current_app.response_class(public(exc, 'Could not build this list · try again'), status=400, mimetype='text/plain')
-    response = current_app.response_class(order_exports.to_csv(kind, data, secrets=secrets), mimetype='text/csv')
+    try:
+        content = order_exports.to_csv(kind, data, secrets=secrets)
+    except errors.Conflict as exc:
+        return current_app.response_class(public(exc, 'Could not build this list · try again'), status=409, mimetype='text/plain')
+    response = current_app.response_class(content, mimetype='text/csv')
     response.headers['Content-Disposition'] = f'attachment; filename=brickwork-orders-{kind}-{date.today().isoformat()}.csv'
     response.headers['Cache-Control'] = 'no-store'
     return response

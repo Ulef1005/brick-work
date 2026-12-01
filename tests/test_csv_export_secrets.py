@@ -50,14 +50,13 @@ def test_collection_csv_masks_key_in_note(coll):
     assert '[set]' in result['content']
 
 
-def test_collection_csv_refuses_key_in_unidentified_item_name(coll, monkeypatch):
+def test_collection_csv_refuses_key_in_unidentified_item_name(coll):
     _store(coll)
-    row = dict(id='bw-846-copy', item_id='bw-846-unidentified', kind='part', name=KEY,
-               color_id=None, quantity=1, condition='used', storage_id=None, place_id=None, note='')
-    monkeypatch.setattr(collection_export, '_rows', lambda *args, **kwargs: [row])
+    item = coll.local('part', KEY)                              # a local item with no catalogue number
+    coll.add_stock('part', item, colour=coll.colour('4'), quantity=1)
     with pytest.raises(errors.Conflict) as caught:
         collection_export.to_csv(coll.db, 'part')
-    assert 'Name' in str(caught.value) and KEY not in str(caught.value)
+    assert ('Item number' in str(caught.value) or 'Name' in str(caught.value)) and KEY not in str(caught.value)
 
 
 def test_wishlist_csv_refuses_key_in_list_name(coll):
@@ -107,7 +106,7 @@ def test_missing_csv_allows_login_password_in_catalogue_name(coll, monkeypatch):
 def test_picker_csv_refuses_key_in_storage(coll):
     _store(coll)
     row = dict(rank=1, item_type='P', item_no='3001', name='Brick', colour='Red',
-               color_id=4, quantity=1, sets='1000-1', storage=KEY, unresolved=True)
+               color_id=4, quantity=1, sets='1000-1', storage=KEY, unresolved=False)
     with pytest.raises(errors.Conflict, match='Export contains credential material in Storage'):
         list_exports.to_csv('picker', [row], secrets=known_secrets(coll.db))
 
@@ -123,6 +122,17 @@ def test_order_csv_refuses_key_in_seller(coll):
         with pytest.raises(errors.Conflict) as caught:
             order_exports.to_csv(kind, rows, secrets=known_secrets(coll.db))
         assert 'Seller' in str(caught.value) and KEY not in str(caught.value)
+
+
+def test_web_orders_csv_returns_conflict(client, coll, monkeypatch):
+    _store(coll)
+    lines = [dict(label='O-1', date='2026-01-01', store='', seller=KEY, item_type='P', item_no='3001',
+                  name='Brick', colour=None, color_key=None, condition='new', qty=1,
+                  unit_price='1.00', line_total='1.00', currency='EUR')]
+    monkeypatch.setattr(order_exports, 'rows', lambda *args, **kwargs: lines)
+    got = client.get('/workbench/orders/export.csv?kind=lines')
+    assert got.status_code == 409
+    assert KEY not in got.get_data(as_text=True)
 
 
 def test_api_collection_export_returns_conflict(v2, coll):

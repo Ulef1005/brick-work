@@ -118,7 +118,9 @@ def to_csv(db, kind, ids=None, limit=MAX_IDS):
             r.get('note') or '',
             '' if kind != 'set' or r.get('rating') is None else r['rating'],
         ]
-        refuse = (8, 9, 13, 14) + ((2,) if lbl is None else ())    # a name without a catalogue label is the user's own
+        refuse = (8, 9, 13, 14)
+        if lbl is None or lbl.number is None:                       # no catalogue number: the item number and name are the user's own
+            refuse += (1, 2)
         out.writerow(csv_safe.checked(cells, OWN_COLUMNS, secrets, mask=(15,), refuse=refuse))
     return dict(content=stream.getvalue(), rows=len(rows), skipped=[])
 

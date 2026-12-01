@@ -331,11 +331,12 @@ class BrickOwlUser(BrickOwl):
     def lookup_ids(self, items):
         """Look up `items` (`{set number: item id}`) in batches of up to 50, charging one read per number and storing each unambiguous match at once.
 
-        Return `(found, rest, resets_at, failed)`: `rest` lists the numbers not asked because the budget stopped the lookup, in sorted order;
-        `failed` the numbers asked whose inner reply was not a 200, which the next run asks again. Successful empty or ambiguous replies count
-        as answered. `resets_at` is the budget retry time, if known, else None.
+        Return `(found, rest, resets_at, failed, throttled)`: `rest` lists the numbers not asked because the budget stopped the lookup, in sorted
+        order; `failed` the numbers asked whose inner reply was a non-200 other than 429, which the next run asks again; `throttled` the numbers
+        with an inner 429 plus any later numbers not asked after Brick Owl asked to slow down, in sorted order (not budget; the next run asks
+        again). Successful empty or ambiguous replies count as answered. `resets_at` is the budget retry time, if known, else None.
         """
-        found, failed = {}, []
+        found, failed, throttled = {}, [], []
         numbers = sorted(items)
         position, resets_at = 0, None
         while position < len(numbers):
@@ -346,20 +347,27 @@ class BrickOwlUser(BrickOwl):
                 break
             chunk = numbers[position:position + min(50, reads_left)]
             try:
-                reply = self.batch_id_lookup(chunk)
+                batch = self.batch_id_lookup(chunk)
             except (WaitingForBudget, RemoteBudgetExceeded) as stop:
                 resets_at = getattr(stop, 'retry_at', None)
                 break
+            reply, chunk_throttled = batch
+            throttled_set = set(chunk_throttled)
             for number in chunk:
                 if number not in reply:
-                    failed.append(number)
+                    if number not in throttled_set:
+                        failed.append(number)
                     continue
                 boid = _only_boid({'boids': reply[number]})
                 if boid is not None:
                     found[number] = boid
                     _store_id(self.db, items[number], number, boid)
             position += len(chunk)
-        return found, numbers[position:], resets_at, failed
+            if chunk_throttled:
+                throttled = sorted(chunk_throttled + numbers[position:])
+                position = len(numbers)
+                break
+        return found, numbers[position:], resets_at, failed, throttled
 
     def _state_lots(self, link, state):
         lots = state.get('lots')

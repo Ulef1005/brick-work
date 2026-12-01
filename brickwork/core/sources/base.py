@@ -282,15 +282,15 @@ class Source:
         The pause (`blocked_until`) and the spacing apply to every call, counted or not. The write lock covers the budget, the pause,
         the spacing and the count together, so two processes never spend the same call or send together. When the spacing has not
         passed, the lock is let go, the wait is slept, and the check starts again."""
+        if not isinstance(charged, int) or charged < 0:
+            raise ValueError('a charge must be a whole number, not negative')
+        count = int(charged)
         while True:
             moment = self.clock()
             day, text = day_of(moment), stamp(moment)
             delay = 0
             with transaction(self.db):
                 used = budget_used(self.db, self.source, day)
-                count = int(charged)
-                if count < 0:
-                    raise ValueError('a charge cannot be negative')
                 until = self.db.execute('SELECT max(blocked_until) FROM source_budget WHERE source=?', (self.source,)).fetchone()[0]
                 rate_wait = bool(until) and until > text
                 daily_wait = count > 0 and used + count > self.daily_budget

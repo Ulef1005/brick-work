@@ -130,7 +130,7 @@ def test_undo_of_a_run_leaves_the_links(db, remote):
     assert len(links(db)) == 3
 
 
-@pytest.mark.parametrize('boids', [[], ['9111', '9222'], ['  ']])
+@pytest.mark.parametrize('boids', [[], ['9111', '9222'], ['  '], ['-1']])
 def test_an_empty_or_ambiguous_reply_is_answered_but_not_stored(db, remote, batch_entries, boids):
     ready(db, remote)
     batch_entries['2070-1'] = dict(code=200, body={'boids': boids})
@@ -144,6 +144,15 @@ def test_an_empty_or_ambiguous_reply_is_answered_but_not_stored(db, remote, batc
     del batch_entries['2070-1']
     sync.plan_send(db, 'brickowl')
     assert lookups(remote) == ['2070-1']              # a later run may ask again, the others are kept
+
+
+def test_a_hyphenated_boid_is_stored(db, remote, batch_entries):
+    ready(db, remote)
+    batch_entries['2070-1'] = dict(code=200, body={'boids': ['737117-39']})
+    plan = sync.plan_send(db, 'brickowl')
+    assert plan['complete'] is True and plan['unasked'] == 0
+    assert len(links(db)) == 3
+    assert links(db)[json.dumps({'set_number': '2070-1'}, sort_keys=True)] == '737117-39'
 
 
 def test_a_link_for_another_number_is_not_used(db, remote):
@@ -307,6 +316,85 @@ def test_lookup_with_no_reads_left_makes_no_request(db, remote, lookup_day):
     client = brickowl_run.BrickOwlUser(db, http=remote)
     client.reserve(charged=2000)
     remote.calls.clear()
-    assert client.lookup_ids(sync.translate(db, SETS)) == ({}, sorted(SETS), '2026-10-28T00:00:00.000Z', [])
+    assert client.lookup_ids(sync.translate(db, SETS)) == ({}, sorted(SETS), '2026-10-28T00:00:00.000Z', [], [])
     assert remote.calls == []
     assert links(db) == {}
+
+
+def test_an_inner_429_stops_further_batches_without_pausing_and_retries_next_run(db, remote, monkeypatch, batch_entries):
+    numbers = ready_many(db, remote, monkeypatch, 120)
+    batch_entries[numbers[29]] = dict(code=429, body={'error': 'Too many requests'})
+    _, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
+    assert lookup_batches(remote) == [numbers[:50]]
+    stored = links(db)
+    assert len(stored) == 49
+    assert {json.loads(evidence)['set_number'] for evidence in stored} == set(numbers[:50]) - {numbers[29]}
+    throttled = {numbers[29]} | set(numbers[50:])
+    assert {r['remote_no'] for r in plans['send']['rows'] if not r['tickable']} == throttled
+    assert all(
+        (r['tickable'], r['reason']) == (False, 'Brick Owl asked to slow down: the next run asks again')
+        for r in plans['send']['rows'] if r['remote_no'] in throttled
+    )
+    remote.calls.clear()
+    del batch_entries[numbers[29]]
+    _, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
+    expected = sorted(throttled)
+    assert lookup_batches(remote) == [expected[:50], expected[50:]]
+    assert len(links(db)) == 120
+    assert {r['remote_no'] for r in plans['send']['rows'] if r['tickable']} == set(numbers)
+
+
+def test_after_an_inner_429_a_lots_read_still_goes_out_and_nothing_blocks(db, remote, monkeypatch, batch_entries):
+    numbers = ready_many(db, remote, monkeypatch, 50)
+    batch_entries[numbers[29]] = dict(code=429, body={'error': 'Too many requests'})
+    sync_run.start(db, source='brickowl')
+    assert db.execute("SELECT 1 FROM source_budget WHERE source='brickowl' AND blocked_until IS NOT NULL").fetchone() is None
+    remote.calls.clear()
+    brickowl_run.BrickOwlUser(db, http=remote).collection_lots()
+    assert [path for path, _ in remote.calls] == ['collection/lots']
+    assert db.execute("SELECT 1 FROM source_budget WHERE source='brickowl' AND blocked_until IS NOT NULL").fetchone() is None
+
+
+@pytest.mark.parametrize('error', ['Access denied', 'Invalid key'])
+def test_an_inner_403_with_key_error_text_leaves_that_number_unanswered(db, remote, monkeypatch, batch_entries, error):
+    numbers = ready_many(db, remote, monkeypatch, 120)
+    failed = numbers[10]
+    batch_entries[failed] = dict(code=403, body={'error': error})
+    _, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
+    assert lookup_batches(remote) == [numbers[:50], numbers[50:100], numbers[100:]]
+    assert len(links(db)) == 119
+    row = next(r for r in plans['send']['rows'] if r['remote_no'] == failed)
+    assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')
+
+
+def test_an_inner_403_without_key_error_leaves_that_number_unanswered(db, remote, monkeypatch, batch_entries):
+    numbers = ready_many(db, remote, monkeypatch, 120)
+    failed = numbers[10]
+    batch_entries[failed] = dict(code=403, body={'error': 'Temporary failure'})
+    _, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
+    assert lookup_batches(remote) == [numbers[:50], numbers[50:100], numbers[100:]]
+    assert len(links(db)) == 119
+    row = next(r for r in plans['send']['rows'] if r['remote_no'] == failed)
+    assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')
+
+
+def test_an_inner_404_in_a_multi_batch_run_leaves_that_number_unanswered(db, remote, monkeypatch, batch_entries):
+    numbers = ready_many(db, remote, monkeypatch, 120)
+    missing = numbers[10]
+    batch_entries[missing] = dict(code=404, body={'error': 'Not found'})
+    _, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
+    assert lookup_batches(remote) == [numbers[:50], numbers[50:100], numbers[100:]]
+    assert len(links(db)) == 119
+    row = next(r for r in plans['send']['rows'] if r['remote_no'] == missing)
+    assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')
+
+
+def test_an_inner_500_in_a_multi_batch_run_leaves_that_number_unanswered(db, remote, monkeypatch, batch_entries):
+    numbers = ready_many(db, remote, monkeypatch, 120)
+    failed = numbers[10]
+    batch_entries[failed] = dict(code=500, body={'error': 'Server error'})
+    _, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
+    assert lookup_batches(remote) == [numbers[:50], numbers[50:100], numbers[100:]]
+    assert len(links(db)) == 119
+    row = next(r for r in plans['send']['rows'] if r['remote_no'] == failed)
+    assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')

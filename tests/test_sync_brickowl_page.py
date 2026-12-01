@@ -41,7 +41,7 @@ def remote(pair, monkeypatch):
 
     def batch_id_lookup(_client, numbers, item_type='Set', id_type='set_number'):
         # Page tests skip the transport for lookups: batch results come from the same catalogue (the transport fake is tested in test_sync_brickowl_ids_522).
-        return {number: [str(fake.boids[number])] if number in fake.boids else [] for number in numbers}
+        return {number: [str(fake.boids[number])] if number in fake.boids else [] for number in numbers}, []   # (found, throttled), as the client
 
     monkeypatch.setattr(brickowl.BrickOwl, 'batch_id_lookup', batch_id_lookup)
     monkeypatch.setattr(base, 'transport', fake)          # the key test builds a plain client

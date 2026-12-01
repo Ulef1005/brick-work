@@ -23,7 +23,9 @@ _ENDPOINTS = {
 _WRITES = re.compile(r'(?:collection|wishlist)/(?:create_lot|update|delete_lot)')   # not charged against the daily read budget
 _ID_TYPES = ('item_no', 'design_id', 'bl_item_no', 'set_number')
 _TEXT_PATTERN = re.compile(r'[A-Za-z0-9_-]{1,64}')
+_BOID_START = re.compile(r'[A-Za-z0-9]')
 _INT_PATTERN = re.compile(r'[0-9]+')
+_KEY_REFUSED = re.compile(r'access\s+denied|invalid\s+(?:api\s+)?key|(?:api\s+)?key\s+(?:is\s+)?invalid', re.IGNORECASE)
 
 
 def _validate_id(value, pattern, message):
@@ -80,7 +82,7 @@ def _batch_id_lookup(numbers):
     def normalize(reply):
         if not isinstance(reply, list) or len(reply) != len(numbers):
             raise base.InvalidReply('Brick Owl returned an invalid batch reply')
-        found = {}
+        found, throttled = {}, []
         for position, (entry, number) in enumerate(zip(reply, numbers), 1):
             if not isinstance(entry, dict):
                 raise base.InvalidReply('Brick Owl returned an invalid batch reply')
@@ -91,16 +93,19 @@ def _batch_id_lookup(numbers):
                 req_num = entry['req_num']
                 if isinstance(req_num, bool) or req_num != position:
                     raise base.InvalidReply('Brick Owl returned an invalid batch reply')
+            if code == 429:
+                throttled.append(number)
+                continue
             if code != 200:      # only this number goes unanswered, whatever its body; the next run asks it again
                 continue
             body = entry.get('body')
             boids = body.get('boids') if isinstance(body, dict) else None
             if not isinstance(boids, list):
                 raise base.InvalidReply('Brick Owl returned an invalid batch reply')
-            if any(isinstance(b, bool) or not isinstance(b, (str, int)) or not _TEXT_PATTERN.fullmatch(str(b)) for b in boids):
+            if any(isinstance(b, bool) or not isinstance(b, (str, int)) or not _TEXT_PATTERN.fullmatch(str(b)) or not _BOID_START.match(str(b)) for b in boids):
                 boids = []      # an id that is not one: answered, but nothing to store (never 'None' or a repr)
             found[number] = [str(boid) for boid in boids]
-        return found
+        return found, throttled
     return normalize
 
 
@@ -172,7 +177,7 @@ class BrickOwl(Source):
             if text:
                 if re.search(r'quota\s+exceeded|rate\s+limit|too\s+many\s+requests', text, re.IGNORECASE):
                     raise base.RemoteBudgetExceeded()
-                if re.search(r'access\s+denied|invalid\s+(?:api\s+)?key|(?:api\s+)?key\s+(?:is\s+)?invalid', text, re.IGNORECASE):
+                if _KEY_REFUSED.search(text):
                     raise KeyRejected('Brick Owl API unsuccessful')
                 raise SourceError('Brick Owl API unsuccessful')
             return normalize(reply) if normalize else reply
@@ -233,7 +238,11 @@ class BrickOwl(Source):
         return self.call('catalog/id_lookup', params)
 
     def batch_id_lookup(self, numbers, item_type='Set', id_type='set_number'):
-        """Look up many catalog ids in one bulk batch; reads are charged per inner lookup."""
+        """Look up many catalog ids in one bulk batch; reads are charged per inner lookup.
+
+        Return `(found, throttled)`: `found` maps each answered original input value to its list of boids,
+        and `throttled` lists the original input values whose inner reply was 429, in input order.
+        """
         if not isinstance(numbers, list) or not numbers or len(numbers) > 50:
             raise ValueError('invalid numbers')
         if any(isinstance(n, bool) or not isinstance(n, (str, int)) or not str(n).strip() for n in numbers):
@@ -251,8 +260,13 @@ class BrickOwl(Source):
             for n in values
         ]
         payload = json.dumps({'requests': requests})
-        return self.call('bulk/batch', {'requests': payload}, method='POST',
-                         normalize=_batch_id_lookup(values), charged=len(numbers))
+        found, throttled_values = self.call('bulk/batch', {'requests': payload}, method='POST',
+                                            normalize=_batch_id_lookup(values), charged=len(numbers))
+        throttled_set = set(throttled_values)
+        return (
+            {original: found[stripped] for original, stripped in zip(numbers, values) if stripped in found},
+            [original for original, stripped in zip(numbers, values) if stripped in throttled_set],
+        )
 
     def create_collection_lot(self, boid, color_id=None):
         """Create a collection lot and return its lot id."""

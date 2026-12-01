@@ -212,14 +212,18 @@ def test_only_ticked_flags_are_renamed(client, remote, pair):
 # #690 review round 2
 
 
-def test_new_and_used_counts_is_shown_but_never_ticked_or_saved(client, remote, pair):
+def test_new_and_used_counts_is_unticked_by_default_and_can_be_ticked_and_saved(client, remote, pair):
     csrf = connected(client, pair)
-    choose(client, csrf, start='0', fields_posted='1', field=['owned', 'counts'], sets_dir='into')
     page = soup(client.get(BASE + '/choose'))
     box = page.select_one('input[name=field][value=counts]')
-    assert box is not None and box.has_attr('disabled') and not box.has_attr('checked')
+    assert box is not None and not box.has_attr('disabled') and not box.has_attr('checked')
     with db_of(pair) as db:
         assert brickset_fields.choices(db)['fields']['counts'] is False
+    choose(client, csrf, start='0', fields_posted='1', field=['owned', 'counts'], sets_dir='into')
+    box = soup(client.get(BASE + '/choose')).select_one('input[name=field][value=counts]')
+    assert box is not None and box.has_attr('checked')
+    with db_of(pair) as db:
+        assert brickset_fields.choices(db)['fields']['counts'] is True
 
 
 def test_the_result_counts_only_the_rows_it_changed(client, remote, pair):

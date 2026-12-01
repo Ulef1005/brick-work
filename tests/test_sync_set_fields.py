@@ -119,7 +119,7 @@ def test_wanted_only_set_uses_wish_and_untargeted_set_counts_in_not_kept(pair):
             '9999-1': {'notes': 'unknown set', 'flags': [1]},
         }, {3: 'Wanted'})
         assert p['unmatched'] == ['9999-1']
-        assert p['not_kept'] == {'notes': 1, 'flags': 2, 'ratings': 0, 'priorities': 0}
+        assert p['not_kept'] == {'notes': 1, 'flags': 2, 'ratings': 0, 'priorities': 0, 'counts': 0}
         assert [r['table'] for r in p['rows']] == ['wish', 'wish']
         res = set_fields.apply(db, p['id'])
         assert res['counts'] == {'notes': 1, 'flags': 1, 'tags_created': 1, 'renamed': 0}
@@ -455,7 +455,7 @@ def test_rating_add_on_two_copies_and_equal_rating_gives_no_row(pair):
         p = set_fields.plan(db, {'1000-1': {'notes': '', 'flags': [], 'rating': 5}, '2070-1': {'notes': '', 'flags': [], 'rating': 4}}, {})
         assert len(p['rows']) == 2
         assert all(r['kind'] == 'rating' and r['table'] == 'copy' and r['state'] == 'add' and r['tickable'] and r['here'] is None and r['remote'] == 5 for r in p['rows'])
-        assert p['summary'] == {'add': 2, 'conflict': 0, 'notes': 0, 'flags': 0, 'ratings': 2, 'priorities': 0, 'unmatched': 0, 'renames': 0}
+        assert p['summary'] == {'add': 2, 'conflict': 0, 'notes': 0, 'flags': 0, 'ratings': 2, 'priorities': 0, 'counts': 0, 'unmatched': 0, 'renames': 0}
         res = set_fields.apply(db, p['id'])
         assert res['counts'] == {'notes': 0, 'flags': 0, 'tags_created': 0, 'renamed': 0, 'ratings': 2}
         assert [r[1] for r in _copy_ratings(db, '1000-1')] == [5, 5]
@@ -490,7 +490,7 @@ def test_rating_without_copy_counts_in_not_kept_including_wanted_only_set(pair):
         coll.add_wish(coll.item('sets', '1000-2'), quantity=1)
         p = set_fields.plan(db, {'1000-2': {'notes': '', 'flags': [], 'rating': 4}, '1000-3': {'notes': '', 'flags': [], 'rating': 3}}, {})
         assert p['rows'] == []
-        assert p['not_kept'] == {'notes': 0, 'flags': 0, 'ratings': 2, 'priorities': 0}
+        assert p['not_kept'] == {'notes': 0, 'flags': 0, 'ratings': 2, 'priorities': 0, 'counts': 0}
 
 
 def test_priority_one_gives_no_row_and_seven_adds_to_null_wish_and_missing_wish_counts(pair):
@@ -509,7 +509,7 @@ def test_priority_one_gives_no_row_and_seven_adds_to_null_wish_and_missing_wish_
         row = p['rows'][0]
         assert row['key'] == f'priority:wish:{w2}' and row['kind'] == 'priority' and row['table'] == 'wish'
         assert row['state'] == 'add' and row['tickable'] is True and row['here'] is None and row['remote'] == 7
-        assert p['not_kept'] == {'notes': 0, 'flags': 0, 'ratings': 0, 'priorities': 1}
+        assert p['not_kept'] == {'notes': 0, 'flags': 0, 'ratings': 0, 'priorities': 1, 'counts': 0}
         assert p['summary']['priorities'] == 1
         res = set_fields.apply(db, p['id'])
         assert res['counts'] == {'notes': 0, 'flags': 0, 'tags_created': 0, 'renamed': 0, 'priorities': 1}

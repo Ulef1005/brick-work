@@ -243,6 +243,20 @@ def test_choose_step_shows_only_what_the_back_end_can_do_and_saves_it(client, re
     assert again.select_one('input[name=sets_dir][checked]')['value'] == 'into'
 
 
+def test_choose_step_says_counts_are_pulled_only_for_to_and_both(client, remote, pair):
+    csrf = connected(client, pair)
+
+    def counts_hint(page):
+        control = next(c for c in page.select('input[name=field]') if c['value'] == 'counts')
+        return control.parent.get_text(' ', strip=True)
+
+    assert 'Pulled only' in counts_hint(soup(client.get(BASE + '/choose')))
+    choose(client, csrf, start='0', sets_dir='to', fields_posted='1', field=['owned', 'wanted'])
+    assert 'Pulled only' in counts_hint(soup(client.get(BASE + '/choose')))
+    choose(client, csrf, start='0', sets_dir='into', fields_posted='1', field=['owned', 'wanted'])
+    assert 'Pulled only' not in counts_hint(soup(client.get(BASE + '/choose')))
+
+
 def test_a_bad_choice_saves_nothing_and_the_two_sites_keep_their_own_choices(client, remote, pair):
     csrf = connected(client, pair)
     choose(client, csrf, start='0', owned_dir='to')
@@ -701,3 +715,12 @@ def test_a_set_that_is_owned_and_wanted_carries_its_note_rating_and_priority_onc
         fetched = adapters.adapter(db, 'brickset', remote).fetch({})
     assert fetched['fields']['1000-1'] == dict(notes='both lists', flags=[], rating=3, priority=9)
     assert fetched['owned']['1000-1'] == 1 and fetched['wanted']['1000-1'] == 1
+
+
+def test_pulled_only_shows_when_owned_is_unticked_and_sets_go_to_brickset(client, remote, pair):
+    csrf = connected(client, pair)
+    choose(client, csrf, start='0', sets_dir='to', fields_posted='1', field=['wanted'])
+    page = soup(client.get(BASE + '/choose'))
+    assert page.select_one('input[name=sets_dir][checked]')['value'] == 'to'
+    control = next(c for c in page.select('input[name=field]') if c['value'] == 'counts')
+    assert 'Pulled only' in control.parent.get_text(' ', strip=True)

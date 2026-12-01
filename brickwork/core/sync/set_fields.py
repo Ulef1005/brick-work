@@ -52,7 +52,7 @@ def _tag_name(n, labels):
 
 def _live_copies(db, item_id):
     return db.execute(
-        'SELECT id, note, rating FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY id',
+        'SELECT id, note, rating, condition, completeness, created_at FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY id',
         (item_id,),
     ).fetchall()
 
@@ -79,10 +79,17 @@ def _plan_scalar(rows, not_kept, not_kept_key, kind, table, targets, item_id, nu
     if not targets:
         not_kept[not_kept_key] += 1
         return
-    for target_id, _, local_val in targets:
+    for r in targets:
+        target_id, local_val = r[0], r[2]
         if local_val == remote:
             continue
         rows.append(_field_row(kind, table, target_id, item_id, number, name, remote, local_val))
+
+
+def _copy_label(copy_id, created_at, before, after):
+    date = str(created_at)[:10] if created_at else ''
+    prefix = f'{str(copy_id)[:8]} ({date})' if date else str(copy_id)[:8]
+    return f'{prefix}: {before} to {after}'
 
 
 def _find_tag(db, flag_map, n, tag_name):
@@ -143,7 +150,7 @@ def plan(db, remote_fields, labels, *, wish_list='default'):
     flag_map = _get_map(db)
     rows, unmatched = [], []
     new_names = set()
-    not_kept = dict(notes=0, flags=0, ratings=0, priorities=0)
+    not_kept = dict(notes=0, flags=0, ratings=0, priorities=0, counts=0)
     for number in numbers:
         item_id = translated.get(number)
         if item_id is None:
@@ -190,6 +197,40 @@ def plan(db, remote_fields, labels, *, wish_list='default'):
         remote_priority = entry.get('priority')
         if type(remote_priority) is int and 1 < remote_priority <= 999:  # 1 is Brickset's default; the store's range is 1 to 999
             _plan_scalar(rows, not_kept, 'priorities', 'priority', 'wish', wishes, item_id, number, name, remote_priority)
+        remote_counts = entry.get('counts')
+        if isinstance(remote_counts, dict) and copies:
+            rn, ru = remote_counts.get('new'), remote_counts.get('used')
+            if type(rn) is int and type(ru) is int and rn >= 0 and ru >= 0:
+                ordered = sorted(copies, key=lambda r: (r[5] or '', r[0]))
+                if any(r[3] is None for r in ordered):
+                    not_kept['counts'] += 1
+                else:
+                    local_new = sum(1 for r in ordered if r[3] == 'new')
+                    local_used = sum(1 for r in ordered if r[3] == 'used')
+                    if (local_new, local_used) != (rn, ru):
+                        if rn + ru != len(ordered):
+                            not_kept['counts'] += 1
+                        else:
+                            if rn > local_new:
+                                picked = [r for r in ordered if r[3] == 'used'][:rn - local_new]
+                                after = 'new'
+                            else:
+                                candidates = [r for r in ordered if r[3] == 'new' and r[4] != 'sealed']
+                                need = ru - local_used
+                                picked = candidates[:need] if len(candidates) >= need else None
+                                after = 'used'
+                            if picked is None:
+                                not_kept['counts'] += 1
+                            else:
+                                changes = [dict(id=r[0], before=r[3], after=after) for r in picked]
+                                copy_names = [_copy_label(r[0], r[5], r[3], after) for r in picked]
+                                rows.append(dict(
+                                    key=f'counts:{item_id}', kind='counts', table='copy', target_id=item_id,
+                                    item_id=item_id, number=number, name=name, flag=None,
+                                    remote=f'New {rn}, used {ru}', here=f'New {local_new}, used {local_used}',
+                                    changes=changes, names=copy_names,
+                                    state='conflict', options=['keep', 'take'], default='keep', tickable=False,
+                                ))
     plan_labels = {str(n): lbl for n, lbl in (labels or {}).items() if lbl}
     renames = []                                            # a tag still named `Brickset flag N` whose flag has a label now: apply renames it, whatever is ticked
     for str_n, label in sorted(plan_labels.items()):
@@ -207,6 +248,7 @@ def plan(db, remote_fields, labels, *, wish_list='default'):
             flags=sum(1 for r in rows if r['kind'] == 'flag'),
             ratings=sum(1 for r in rows if r['kind'] == 'rating'),
             priorities=sum(1 for r in rows if r['kind'] == 'priority'),
+            counts=sum(1 for r in rows if r['kind'] == 'counts'),
             unmatched=len(unmatched), renames=len(renames),
         ),
     )
@@ -250,7 +292,7 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
     if via is None:
         via, actor = origin()
     stamp = store_now()
-    receipt = dict(plan=plan_id, notes=[], ratings=[], priorities=[], links=[], tags_created=[], renamed=[], skipped=[], map_before=None)
+    receipt = dict(plan=plan_id, notes=[], ratings=[], priorities=[], conditions=[], links=[], tags_created=[], renamed=[], skipped=[], map_before=None)
     with transaction(db):
         done = plans.applied(db, 'sync', plan_id)
         if done:
@@ -281,6 +323,20 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
                         receipt['ratings'].append(entry)
                     else:
                         receipt['priorities'].append(entry)
+            elif r['kind'] == 'counts':
+                for ch in r.get('changes') or ():
+                    cur = db.execute(
+                        'SELECT condition, completeness FROM main.copy WHERE id=? AND archived_at IS NULL',
+                        (ch['id'],),
+                    ).fetchone()
+                    if cur is None or cur[0] != ch['before']:
+                        receipt['skipped'].append(dict(table='copy', id=ch['id']))
+                        continue
+                    if ch['after'] == 'used' and cur[1] == 'sealed':
+                        receipt['skipped'].append(dict(table='copy', id=ch['id']))
+                        continue
+                    db.execute('UPDATE main.copy SET condition=?, updated_at=? WHERE id=?', (ch['after'], stamp, ch['id']))
+                    receipt['conditions'].append(dict(table='copy', id=ch['id'], before=ch['before'], after=ch['after']))
             else:
                 tbl = 'main.copy' if r['table'] == 'copy' else 'main.wish'
                 if db.execute(f'SELECT 1 FROM {tbl} WHERE id=? AND archived_at IS NULL', (r['target_id'],)).fetchone() is None:
@@ -310,6 +366,8 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
             counts['ratings'] = len(receipt['ratings'])
         if receipt['priorities']:
             counts['priorities'] = len(receipt['priorities'])
+        if receipt['conditions']:
+            counts['conditions'] = len(receipt['conditions'])
         if receipt['skipped']:
             counts['skipped'] = len(receipt['skipped'])      # rows whose note changed, or whose copy or wish was archived, after the plan: left as they are
         receipt['counts'] = counts
@@ -325,17 +383,23 @@ def _undo(db, event, via, actor):
     """Reverse one set-fields pull: restore notes when unchanged since, remove added links, unused created tags, renames, and map."""
     r = json.loads(event['new_value'])
     stamp = store_now()
-    undo_fields = (('notes', None, 'note'), ('ratings', 'main.copy', 'rating'), ('priorities', 'main.wish', 'priority'))
+    undo_fields = (('notes', None, 'note'), ('ratings', 'main.copy', 'rating'), ('priorities', 'main.wish', 'priority'), ('conditions', 'main.copy', 'condition'))
     left = 0                                               # archived targets: nothing to restore on them
+    sealed = set()                                         # copies sealed since: their used condition stays as it is
     for key, fixed_tbl, col in undo_fields:
+        extra = ', completeness' if key == 'conditions' else ''
         for entry in r.get(key) or ():
             tbl = fixed_tbl or ('main.copy' if entry['table'] == 'copy' else 'main.wish')
-            row = db.execute(f'SELECT {col} FROM {tbl} WHERE id=? AND archived_at IS NULL', (entry['id'],)).fetchone()
+            row = db.execute(f'SELECT {col}{extra} FROM {tbl} WHERE id=? AND archived_at IS NULL', (entry['id'],)).fetchone()
             if row is None:
                 left += 1                                  # archived since: its values stay as they are, and that is no reason to refuse the rest
                 continue
             if row[0] != entry['after']:
                 raise ValueError('Something from this sync has changed since · undo the later change first')
+            if extra and entry['before'] == 'used' and row[1] == 'sealed':
+                left += 1                                  # sealed since: do not put used back on it, and that is no reason to refuse the rest
+                sealed.add((key, entry['id']))
+                continue
     for entry in r['renamed']:
         row = db.execute('SELECT name FROM main.flag WHERE id=?', (entry['flag_id'],)).fetchone()
         if row is None:
@@ -344,6 +408,8 @@ def _undo(db, event, via, actor):
             raise ValueError('Something from this sync has changed since · undo the later change first')
     for key, fixed_tbl, col in undo_fields:
         for entry in reversed(r.get(key) or ()):
+            if (key, entry['id']) in sealed:
+                continue
             tbl = fixed_tbl or ('main.copy' if entry['table'] == 'copy' else 'main.wish')
             db.execute(f'UPDATE {tbl} SET {col}=?, updated_at=? WHERE id=? AND archived_at IS NULL', (entry['before'], stamp, entry['id']))
     for link in reversed(r['links']):                      # links go even from an archived copy, so a tag this pull made can be removed

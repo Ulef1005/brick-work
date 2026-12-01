@@ -17,7 +17,7 @@ FIELDS = (
     ('counts', 'New and used counts', ''),
 )
 DEFAULTS_ON = ('owned', 'wanted', 'qty_owned', 'qty_wanted')      # what a run acts on before the page is first saved
-NOT_SYNCED = ('counts',)      # shown as the frame draws it, but no run reads it yet (#690's counts slice): never ticked, never saved
+NOT_SYNCED = ()      # counts (new and used) are read and written when ticked (#690)
 FLAG_NUMBERS = tuple(range(1, 9))
 MINIFIG_SEGMENTS = ('into', 'both', 'to', 'off')
 DIFFER = (('ask', 'Ask me each time'),)
@@ -170,12 +170,14 @@ def filtered(fields, ch, wish_in):
             row['rating'] = None
         if not ch['fields']['priority'] or not wish_in:
             row['priority'] = None
+        if not ch['fields']['counts']:
+            row['counts'] = None
         out[number] = row
     return out
 
 
 def any_pull(ch):
-    return bool(ch['fields']['notes'] or ch['fields']['rating'] or ch['fields']['priority'] or ch['flags'])
+    return bool(ch['fields']['notes'] or ch['fields']['rating'] or ch['fields']['priority'] or ch['fields']['counts'] or ch['flags'])
 
 
 def flag_label(n, labels):
@@ -195,7 +197,9 @@ def _english(words):
 
 def owned_linked(ch, direction):
     into = direction in ('into', 'both')
+    counts_word = 'new and used counts (pulled only)' if direction == 'both' else 'new and used counts'
     parts = [word for ticked, word in ((ch['fields']['qty_owned'], 'quantities'),
+                                       (into and ch['fields']['counts'], counts_word),
                                        (into and ch['fields']['notes'], 'notes'),
                                        (into and ch['fields']['rating'], 'rating'),
                                        (into and bool(ch['flags']), 'flags')) if ticked]

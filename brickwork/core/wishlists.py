@@ -15,6 +15,8 @@ from xml.etree import ElementTree as ET
 
 from . import collection, errors, items
 from .currency import configured_currency
+from .known_secrets import known_secrets
+from .sources.base import redact
 from .transaction import transaction
 from ..store4 import origins
 from ..store4.connect import now as stamp_now
@@ -192,6 +194,7 @@ def export(db, identifier='all', *, format='bricklink', kind='parts', include='a
         return (label.number if label and label.number else None) or r['name']
     if format == 'bricklink':
         root = ET.Element('INVENTORY')
+        secrets = known_secrets(db)
         for r in rows:
             label = labels.get((r['item_id'], r['color_id']))
             key = label.bricklink if label else None
@@ -221,7 +224,7 @@ def export(db, identifier='all', *, format='bricklink', kind='parts', include='a
                 fields['CONDITION'] = {'new': 'N', 'used': 'U'}[condition]
             if r.get('qty_filled'):
                 fields['QTYFILLED'] = str(min(r['qty_filled'], r['quantity']))
-            fields.update(REMARKS=r['note'] or '', NOTIFY='N')
+            fields.update(REMARKS=redact(r['note'] or '', secrets), NOTIFY='N')
             if r['list_bricklink_id']:
                 fields['WANTEDLISTID'] = r['list_bricklink_id']
             for name, value in fields.items():

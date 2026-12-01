@@ -44,7 +44,7 @@ def test_an_item_without_a_bricklink_number_stays_on_the_missing_list_marked(wor
     lines = list_exports.missing(coll.db, [copy])
     mystery = next(r for r in lines if r['item_id'] == unnamed)
     assert mystery['unresolved'] and mystery['name'] == 'Mystery part'
-    assert list_exports.to_csv('missing', lines).count('Not matched yet') == 1
+    assert list_exports.to_csv('missing', lines, secrets=()).count('Not matched yet') == 1
 
 
 def test_print_view_and_entry_points(world, coll, client):

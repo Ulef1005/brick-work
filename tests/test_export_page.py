@@ -487,7 +487,7 @@ def test_missing_all_xml_and_csv_match_planning_and_list_exports(client, coll):
     csv_page = client.get('/workbench/sync/export/missing/file', query_string={'scope': 'all', 'format': 'csv'})
     assert csv_page.status_code == 200
     assert csv_page.mimetype == 'text/csv'
-    assert csv_page.data == list_exports.to_csv('missing', expected_rows).encode('utf-8')
+    assert csv_page.data == list_exports.to_csv('missing', expected_rows, secrets=()).encode('utf-8')
 
 
 def test_missing_scope_one_exports_only_that_copy_and_refuses_bad_copy(client, coll):
@@ -643,7 +643,7 @@ def test_order_csv_bytes_are_the_lines_of_that_order_only(client, coll, world, o
     page = client.get('/workbench/sync/export/orders/file', query_string={'order': order, 'format': 'csv'})
     assert page.status_code == 200, page.get_data(as_text=True)
     assert page.mimetype == 'text/csv'
-    assert page.data == order_exports.to_csv('lines', expected).encode('utf-8')
+    assert page.data == order_exports.to_csv('lines', expected, secrets=()).encode('utf-8')
     assert ('O-' + str(other)).encode('utf-8') not in page.data
 
 
@@ -667,7 +667,7 @@ def test_runner_csv_bytes_are_the_picker_list(client, coll, world, order):
                       query_string={'pick': 'runner', 'copy': [c1, c2], 'format': 'csv'})
     assert page.status_code == 200, page.get_data(as_text=True)
     assert page.mimetype == 'text/csv'
-    assert page.data == list_exports.to_csv('picker', list_exports.picker(coll.db, copies)).encode('utf-8')
+    assert page.data == list_exports.to_csv('picker', list_exports.picker(coll.db, copies), secrets=()).encode('utf-8')
 
 
 def test_orders_refuse_unknown_order_bad_pick_and_runner_without_copies(client, coll, world, order):

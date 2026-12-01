@@ -65,14 +65,22 @@ def bw_list_print(kind):
 @web_page.get('/lists/<kind>.csv')
 @login_required
 def bw_list_csv(kind):
-    from ..core import list_exports
+    from ..core import errors, list_exports
+    from ..core.admin import database
+    from ..core.known_secrets import known_secrets
+    from .admin_ops import brickwork_path
     if kind not in KINDS:
         abort(404)
     try:
         rows, _, _ = _rows(kind)
+        with database(brickwork_path(), read_only=True) as db:
+            secrets = known_secrets(db)
+        content = list_exports.to_csv(kind, rows, secrets=secrets)
+    except errors.Conflict as exc:
+        return current_app.response_class(public(exc, 'Could not build this list · try again'), status=409, mimetype='text/plain')
     except (ValueError, sqlite3.Error) as exc:
         return current_app.response_class(public(exc, 'Could not build this list · try again'), status=400, mimetype='text/plain')
-    response = current_app.response_class(list_exports.to_csv(kind, rows), mimetype='text/csv')
+    response = current_app.response_class(content, mimetype='text/csv')
     response.headers['Content-Disposition'] = f'attachment; filename=brickwork-{kind}-{date.today().isoformat()}.csv'
     response.headers['Cache-Control'] = 'no-store'
     return response
@@ -82,17 +90,23 @@ def bw_list_csv(kind):
 @login_required
 def bw_orders_export():
     """#44: order lines or a per-order summary as CSV, for a date range and a store."""
-    from ..core import order_exports
+    from ..core import errors, order_exports
     from ..core.admin import database
+    from ..core.known_secrets import known_secrets
     from .admin_ops import brickwork_path
     kind = request.args.get('kind', 'lines')
     try:
         with database(brickwork_path(), read_only=True) as db:
             data = order_exports.rows(db, kind, request.args.get('from') or None, request.args.get('to') or None,
                                       request.args.get('store') or None)
+            secrets = known_secrets(db)
     except (ValueError, sqlite3.Error) as exc:
         return current_app.response_class(public(exc, 'Could not build this list · try again'), status=400, mimetype='text/plain')
-    response = current_app.response_class(order_exports.to_csv(kind, data), mimetype='text/csv')
+    try:
+        content = order_exports.to_csv(kind, data, secrets=secrets)
+    except errors.Conflict as exc:
+        return current_app.response_class(public(exc, 'Could not build this list · try again'), status=409, mimetype='text/plain')
+    response = current_app.response_class(content, mimetype='text/csv')
     response.headers['Content-Disposition'] = f'attachment; filename=brickwork-orders-{kind}-{date.today().isoformat()}.csv'
     response.headers['Cache-Control'] = 'no-store'
     return response

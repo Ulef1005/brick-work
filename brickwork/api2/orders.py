@@ -12,6 +12,7 @@ import re
 from flask import Response
 
 from ..core import errors, items, order_exports, orders, undo
+from ..core.known_secrets import known_secrets
 from . import route
 from .read import arguments, bodies, integer_id, page, reading, record, respond
 from .write_collection import receipt
@@ -159,7 +160,7 @@ def get_orders_export_csv(db):
         data = order_exports.rows(db, kind, args.get('from') or None, args.get('to') or None, args.get('store') or None)
     except ValueError as error:
         raise errors.ValidationFailed(str(error)) from None
-    return Response(order_exports.to_csv(kind, data), mimetype='text/csv', headers={'Content-Disposition': f'attachment; filename=brickwork-orders-{kind}.csv'})
+    return Response(order_exports.to_csv(kind, data, secrets=known_secrets(db)), mimetype='text/csv', headers={'Content-Disposition': f'attachment; filename=brickwork-orders-{kind}.csv'})
 
 
 # ---------- writes ----------

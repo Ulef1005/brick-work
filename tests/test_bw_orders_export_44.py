@@ -51,4 +51,4 @@ def test_a_total_without_prices_leaves_other_costs_empty(world, coll):
     coll.sql("UPDATE purchase_order SET cost='5.00',currency='EUR' WHERE id=?", (oid,))
     s = order_exports.rows(db, 'summary')[0]
     assert s['other'] is None and str(s['grand']) == '5.00'
-    assert table(order_exports.to_csv('summary', [s]))[1][9] == ''
+    assert table(order_exports.to_csv('summary', [s], secrets=()))[1][9] == ''

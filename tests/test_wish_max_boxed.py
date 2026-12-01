@@ -209,7 +209,7 @@ def test_the_wishlist_csv_carries_the_max_with_box(coll, wish, read):
     from brickwork.core import list_exports
     collection.save(coll.db, 'wish', [wish], dict(max_price_boxed='120', max_price_boxed_currency='EUR'))
     with read() as db:
-        lines = list_exports.to_csv('wishlist', list_exports.wishlist(db)).splitlines()
+        lines = list_exports.to_csv('wishlist', list_exports.wishlist(db), secrets=()).splitlines()
     header = lines[0].split(',')
     assert header[8:12] == ['Max price', 'Currency', 'Max with box', 'Max with box currency'] and header[-1] == 'Note'
     assert lines[1].split(',')[8:12] == ['100', 'EUR', '120', 'EUR']

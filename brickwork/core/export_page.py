@@ -14,6 +14,7 @@ from collections import OrderedDict
 from datetime import date
 
 from . import collection, collection_export, errors, gaps, items, list_exports, list_records, listing, own_export, planning, wishlists
+from .known_secrets import known_secrets
 
 EXTENSIONS = {'bricklink_xml': 'xml', 'csv': 'csv', 'sqlite': 'sqlite'}
 
@@ -391,7 +392,7 @@ def _missing(db, choice, fmt):
         return dict(content=result['xml'], mimetype='application/xml', rows=rows,
                     count=len(lines), pieces=sum(line['quantity'] for line in lines), omitted=omitted)
     csv_rows = _missing_rows(db, total)
-    text = list_exports.to_csv('missing', csv_rows)
+    text = list_exports.to_csv('missing', csv_rows, secrets=known_secrets(db))
     rows = [dict(number=r.get('item_no') or r.get('number_text') or r.get('name') or '',
                  name=r.get('name') or '', colour=r.get('colour') or '', quantity=r['quantity'])
             for r in csv_rows[:PREVIEW]]
@@ -413,7 +414,7 @@ def _orders(db, choice, fmt):
         if fmt != 'csv':
             raise ValueError('The part runner list is a CSV')
         data = list_exports.picker(db, copies)
-        text = list_exports.to_csv('picker', data)
+        text = list_exports.to_csv('picker', data, secrets=known_secrets(db))
         rows = [dict(number=r['item_no'] or '', name=r['name'] or '', colour=r['colour'] or '', quantity=r['quantity'])
                 for r in data[:PREVIEW]]
         return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=rows, count=len(data),
@@ -423,7 +424,7 @@ def _orders(db, choice, fmt):
             from xml.etree import ElementTree as ET
             return dict(content=ET.tostring(ET.Element('INVENTORY')), mimetype='application/xml',
                         rows=[], count=0, pieces=0, omitted=[])
-        text = order_exports.to_csv('lines', [])
+        text = order_exports.to_csv('lines', [], secrets=known_secrets(db))
         return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=[], count=0, pieces=0, omitted=[])
     matched = next((entry['id'] for entry in orders_choices(db) if str(entry['id']) == str(choice)), None)
     if matched is None:
@@ -456,7 +457,7 @@ def _orders(db, choice, fmt):
                     count=result['xml'].count('<ITEM>'), pieces=sum(r['qty'] - r['received'] for r in short),
                     omitted=omitted)
     rows = [r for r in order_exports.rows(db, 'lines') if r['order_id'] == matched]
-    text = order_exports.to_csv('lines', rows)
+    text = order_exports.to_csv('lines', rows, secrets=known_secrets(db))
     preview = [dict(number=r['item_no'] or '', name=r['name'] or '', colour=r['colour'] or '', quantity=r['qty'] or 0)
                for r in rows[:PREVIEW]]
     return dict(content=text.encode('utf-8'), mimetype='text/csv', rows=preview, count=len(rows),

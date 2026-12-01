@@ -136,6 +136,40 @@ def test_note_with_credential_still_exports_redacted(coll, world, read, monkeypa
         assert copies[world.copy_a]['note'] == 'api [set] note'
 
 
+def test_export_succeeds_when_password_matches_manifest_format(coll, world, read, monkeypatch):
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', 'brickwork')
+    with read() as db:
+        built = own_export.build(db, sections=['places', 'collection'])
+    with _open(built['content']) as zf:
+        manifest = json.loads(zf.read('manifest.json'))
+    assert manifest['format'] == 'brickwork-export'
+
+
+def test_secret_matching_json_key_word_does_not_refuse_export(coll, world, read, monkeypatch):
+    secret = ''.join(('purch', 'ase_price'))
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    assert secret in own_export.secret_values()
+    with read() as db:
+        built = own_export.build(db, sections=['places', 'collection'])
+    with _open(built['content']) as zf:
+        copies = {r['id']: r for r in _jsonl(zf, 'data/copy.jsonl')}
+    assert secret in copies[world.copy_a]
+    assert copies[world.copy_a][secret] == '12.50'
+
+
+def test_env_with_lone_surrogate_does_not_fail_export(coll, world, read, monkeypatch):
+    secret = 'abcdefgh' + '\udcff' + 'ijk'
+    try:
+        monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    except (ValueError, OSError):
+        pytest.skip('environment rejects a lone surrogate')
+    with read() as db:
+        built = own_export.build(db, sections=['places', 'collection'])
+    with _open(built['content']) as zf:
+        manifest = json.loads(zf.read('manifest.json'))
+    assert manifest['format'] == 'brickwork-export'
+
+
 def test_api_route_and_cli(app4, coll, world, tmp_path, capsys):
     secret = tokens.create(coll.db, 'x', ['read'])[0]['secret']
     api = app4.test_client()

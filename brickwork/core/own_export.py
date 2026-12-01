@@ -303,21 +303,14 @@ def _drop_dangling(tables):
                 r[column] = None
 
 
-def _credential_needles(secrets):
-    needles, seen = [], set()
-    for s in secrets:
-        if not s:
-            continue
-        for candidate in (s.encode('utf-8'), json.dumps(s, ensure_ascii=False)[1:-1].encode('utf-8')):
-            if candidate and candidate not in seen:
-                seen.add(candidate)
-                needles.append(candidate)
-    return tuple(needles)
-
-
-def _reject_credentials(payload, needles):
-    if needles and any(needle in payload for needle in needles):
-        raise errors.Conflict('Export contains credential material')
+def _credential_hit(value, secrets):
+    if isinstance(value, str):
+        return any(s and s in value for s in secrets)
+    if isinstance(value, dict):
+        return any(_credential_hit(item, secrets) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_credential_hit(item, secrets) for item in value)
+    return False
 
 
 def build(db, sections=None):
@@ -353,17 +346,14 @@ def build(db, sections=None):
         'sections': chosen,
         'counts': counts,
     }
-    needles = _credential_needles(secrets)
-    manifest_bytes = (json.dumps(manifest, sort_keys=True, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
-    _reject_credentials(manifest_bytes, needles)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr('manifest.json', manifest_bytes)
+        archive.writestr('manifest.json', json.dumps(manifest, sort_keys=True, ensure_ascii=False, indent=2) + '\n')
         while tables:
             name, rows = tables.pop(0)                   # one table at a time, each freed once written
             with archive.open(f'data/{name}.jsonl', 'w') as member:
                 for row in rows:
-                    line = (json.dumps(row, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
-                    _reject_credentials(line, needles)
-                    member.write(line)
+                    if secrets and _credential_hit(row, secrets):
+                        raise errors.Conflict('Export contains credential material')
+                    member.write((json.dumps(row, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8'))
     return {'content': buf.getvalue(), 'counts': counts, 'sections': chosen}

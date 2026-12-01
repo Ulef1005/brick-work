@@ -26,7 +26,7 @@ The price now is `display_price`, the quote for the wish's condition. For Any it
 
 `wishlist` (the lists) contains `id TEXT PRIMARY KEY`, `name`, `note`, `sort`, `archived_at`, `created_at`, and optional `bricklink_id`. The last field stores a BrickLink wanted list id, never an inferred one. The default list has id `default` and name `Wishlist`; a new list gets a uuid.
 
-`wish` (the wishes) has a uuid `id`, `wishlist_id TEXT NOT NULL DEFAULT 'default' REFERENCES wishlist(id)`, a `kind` word, `item_id` and, for a part, `color_id`. The partial unique index `wish_live_key` is `(wishlist_id, item_id, color_key)` where `archived_at IS NULL`: wishes in different lists may share an item and colour. A maximum price and its currency are stored together or not at all (`max_price`, `max_price_currency`); so are the maximum price with box (`max_price_boxed`, `max_price_boxed_currency`, schema 4.1, #131). A wish's flags are `wish_flag` rows. A file has the tables from `setup` or the migration (`docs/data-model-4.0`). The only run-time change is the in-place 4.0 → 4.1 step that adds the max with box ([schema notes](https://github.com/Ulef1005/brick-work/blob/main/docs/brickwork/schema-notes.md#41-wish-max-price-with-box-131)).
+`wish` (the wishes) has a uuid `id`, `wishlist_id TEXT NOT NULL DEFAULT 'default' REFERENCES wishlist(id)`, a `kind` word, `item_id` and, for a part, `color_id`. The partial unique index `wish_live_key` is `(wishlist_id, item_id, color_key)` where `archived_at IS NULL`: wishes in different lists may share an item and colour. A maximum price and its currency are stored together or not at all (`max_price`, `max_price_currency`); so are the maximum price with box (`max_price_boxed`, `max_price_boxed_currency`, schema 4.1, #131). A wish's flags are `wish_flag` rows. A wish also has `priority` (1 to 999, schema 4.9, #690) and `added_via` (schema 4.8, #551). A file has the tables from `setup` or the migration (`docs/data-model-4.0`); later steps upgrade it in place ([Developers](../developer/index.md)). The first was the 4.0 → 4.1 step that adds the max with box ([schema notes](https://github.com/Ulef1005/brick-work/blob/main/docs/brickwork/schema-notes.md#41-wish-max-price-with-box-131)).
 
 ## Import
 
@@ -74,14 +74,16 @@ Rebrickable's [Importing parts](https://rebrickable.com/help/importing-parts/) a
 
 All API operations use the existing authentication, write/read-only policy and idempotency receipts:
 
-- `GET /api/v1/wishlists` (`?archived=true` includes archived lists)
-- `POST /api/v1/wishlists` with `name`, optional `note`, `sort`, `bricklink_id`
-- `PATCH /api/v1/wishlists/{id}` with those fields
-- `DELETE /api/v1/wishlists/{id}` archives the list and live wishes
-- `POST /api/v1/wishlists/{id}/restore`
-- `POST /api/v1/wishlists/{id}/transfer` with `{"ids":[1,2],"copy":false}`; `id` is the target list; use `copy:true` to copy
-- Wishes expose `list_id`, accept it on create/patch, and filter with `GET /api/v1/wishes?list={id}`
-- `GET /api/v1/wishlists/{id}/export.xml` or `.csv?kind=sets|parts`; `id=all` includes every active list
+- `GET /api/v2/wishlists` (`?archived=true` includes archived lists)
+- `POST /api/v2/wishlists` with `name`, optional `note`, `sort`, `bricklink_id`
+- `PATCH /api/v2/wishlists/{id}` with those fields
+- `DELETE /api/v2/wishlists/{id}` archives the list and live wishes
+- `POST /api/v2/wishlists/{id}/restore`
+- `POST /api/v2/wishlists/{id}/transfer` with `{"ids":["<wish uuid>","<wish uuid>"],"copy":false}`; `id` is the target list; use `copy:true` to copy
+- Wishes expose `list_id`, accept it on create/patch, and filter with `GET /api/v2/wishes?list={id}`
+- `GET /api/v2/wishlists/{id}/export.xml` or `.csv?kind=sets|parts`; `id=all` includes every active list
+
+API v1 is retired and answers 410.
 - Add `summary=true` to export for a JSON envelope with `content`, `summary`, `filename`, `mimetype`. A direct API download also supplies `X-Wishlist-Exported`, `X-Wishlist-Omitted`, and `X-Wishlist-Notes` counts.
 
 ```sh
@@ -90,8 +92,8 @@ brickwork wishlist create 'Holiday'
 brickwork wishlist rename <id> 'Gifts'
 brickwork wishlist archive <id>
 brickwork wishlist restore <id>
-brickwork wishlist move <target-id> 1 2
-brickwork wishlist copy <target-id> 1 2
+brickwork wishlist move <target-id> <wish-id> <wish-id>
+brickwork wishlist copy <target-id> <wish-id> <wish-id>
 brickwork wishlist undo <event-id>
 brickwork wishlist export 'Gifts' --format bricklink > wishlist.xml
 brickwork wishlist export all --format rebrickable --kind sets > sets.csv

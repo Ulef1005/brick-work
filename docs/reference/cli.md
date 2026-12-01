@@ -139,7 +139,7 @@ brickwork export KIND [--format csv|bricklink|rebrickable] [--id ID ...]
 |---|---|
 | `KIND` | `set`, `part` or `minifigure`. |
 | `--format` | `csv` (Brick Work's own columns, the default), `bricklink` (wanted-list XML) or `rebrickable` (CSV). |
-| `--id` | Export only this copy or stock row id. Repeat it for more. |
+| `--id` | Export only this copy or stock row id. Repeat it for more, up to 200 different ids. |
 
 The BrickLink file adds up rows of the same item, colour and condition; the Rebrickable file rows of the same item and colour. A row with no number on the target site is left out. A summary (`exported`, `skipped`) goes to standard error. The same files come from `GET /export/collection.csv`, `/export/collection.xml` and `/export/collection.rebrickable.csv`.
 
@@ -156,7 +156,7 @@ brickwork export-all --output FILE [--sections places,flags,collection,wishes]
 | `--output` | Required. The zip file to write. |
 | `--sections` | Comma-separated sections. All four when absent. |
 
-The file holds places and storage, flags, lots, copies with their part-line marks, loose stock, and wishlists with their wishes. Items and colours are named by provider and number, not by this install's ids. Orders, part checks, market prices, photos, secrets and history are not in it. The prices you paid and the values you recorded are. A summary of row counts goes to standard error. The same file comes from `GET /export/brickwork.zip`.
+The file holds places and storage, flags, lots, copies with their part-line marks, loose stock, and wishlists with their wishes. Items and colours are named by provider and number, not by this install's ids. Orders, part checks, market prices, photos, secrets and history are not in it. The prices you paid and the values you recorded are. A summary of row counts goes to standard error. The same file comes from `GET /export/brickwork.zip`. The export is refused, and no file is written, when a value in it (a name, for example) holds a secret Brick Work knows of. The source keys stored in Brick Work count too. A secret in a note is masked instead (#836, #842).
 
 ## import-file
 

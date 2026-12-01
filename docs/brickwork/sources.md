@@ -6,7 +6,7 @@ verified: 0.9
 # Brick Work source layer (4.0)
 
 The source clients write the 4.0 collection file (`brickwork.db`). A source is one provider's client: `BrickLink`, `Rebrickable`,
-`Brickset` (and `Brickognize` for photos, with the Identify screen). The pipeline's `pictures`, `metadata` and `market_price` steps call
+`Brickset`, `Brick Owl` (`core/sources/brickowl.py`, used by the collection sync, [sync](sync.md)) (and `Brickognize` for photos, with the Identify screen). The pipeline's `pictures`, `metadata` and `market_price` steps call
 them through handlers ([pipeline](pipeline.md)); the part lists are `store4.jobs`' (`bricklink_subsets`, `rebrickable_set`). The
 design is in the [4.0 design](../data-model-4.0/data-model-design.md) (§ 3.2, § 3.8, § 5.2, § 6.8).
 
@@ -20,7 +20,7 @@ Keys come from the environment first (all of a source's variables), then from th
 
 Daily budgets: BrickLink `BW_BRICKLINK_DAILY_BUDGET` (default 4,400, a margin under the account's 5,000). Rebrickable
 `BW_REBRICKABLE_DAILY_BUDGET` (1,000, Brick Work's own cap: Rebrickable has no daily limit, only about one request a second). Brickset `BW_BRICKSET_DAILY_BUDGET` (100, Brickset's limit per key, higher on request). Every Brickset call is charged, `checkKey`, `getKeyUsageStats` and `login` included, as Brickset counts them all. Brick Owl `BW_BRICKOWL_DAILY_BUDGET` is 2,000 (its daily read quota per resource; reads only, lot writes are not charged). It can only be lowered. BrickLink and
-Rebrickable calls are at least one second apart. The counters are the rows of `source_budget` (source, UTC day, `used`, `blocked_until`,
+Rebrickable calls are at least one second apart, Brick Owl calls 0.2 seconds. The counters are the rows of `source_budget` (source, UTC day, `used`, `blocked_until`,
 `last_attempt_at`), shared with `store4.jobs`, which counts its own calls on the same rows. The Rebrickable catalogue pictures are plain
 downloads and count against nothing. The Brickset `metadata` step batches. One `getSets` call (counted once) asks for up to 500 sets: the job in hand and the other queued or waiting jobs whose next step is Brickset `metadata`. It ends each of those jobs' step with its own result.
 
@@ -51,6 +51,7 @@ an HTML or empty answer says nothing about the key.
 | --- | --- |
 | BrickLink price guide | `price_observation` (decimal strings, words for the condition, slot `bricklink_new`/`bricklink_used`, the region and currency settings, `provider_key` like `P:3023/1` or `S:6081-1`) and `price_current`; an empty sold guide is stored and followed by the stock guide. An `inferred` BrickLink link the reply proves right becomes `matched` (`method='bricklink_api'`, `origin='api'`). |
 | BrickLink orders | the full reply in `source_record`; the order ledger is the orders piece's |
+| Brick Owl `catalog/id_lookup`, `bulk/batch` | a set's Brick Owl id as an `item_link` (`provider='brickowl'`, kind `S`, `method='id_lookup'`), so a later sync does not ask again; collection and wishlist lots are the sync's ([sync](sync.md) § Brick Owl) |
 | Brickset `getSets` | `item_property(source='brickset')` (setID, theme, subtheme, year, pieces, minifigs, name, category, availability, the first and last date at LEGO) and the retail `price_observation` (`guide='retail'`, slot `retail`, the `retail_country` setting (`DE/EUR`, `US/USD`, `UK/GBP`, `CA/CAD`)). A set Brickset does not know gets `item_provider_status(brickset, unmatched, no_match)`. |
 | Rebrickable part record | the BrickLink evidence in `external_ids`: exactly one id is a `matched/external_ids` link, none or several `item_provider_status(bricklink, unmatched, no_match)`; a `manual` link is never replaced and a confirmed one never downgraded. |
 | Pictures | `picture` rows and files under `data/images/<source>/<kind>/<sha256>.<ext>`; see below. |

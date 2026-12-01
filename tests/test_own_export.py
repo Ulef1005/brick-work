@@ -6,6 +6,7 @@ import zipfile
 import pytest
 
 from brickwork.core import errors, own_export, tokens
+from brickwork.store4 import origins
 from brickwork.web.cli import main
 from tests.app4 import app4, client, coll, pair, read, world  # noqa: F401
 
@@ -157,6 +158,37 @@ def test_secret_matching_json_key_word_does_not_refuse_export(coll, world, read,
     assert copies[world.copy_a][secret] == '12.50'
 
 
+def test_system_vocabulary_password_does_not_refuse_added_via_copy(coll, world, read, monkeypatch):
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', 'brickwork')
+    with origins.adding('brickwork_export'):
+        copy_id = coll.add_copy('1000-2')
+    with read() as db:
+        built = own_export.build(db, sections=['collection'])
+    with _open(built['content']) as zf:
+        copies = {r['id']: r for r in _jsonl(zf, 'data/copy.jsonl')}
+    assert copy_id in copies
+    assert copies[copy_id]['added_via'] == 'brickwork_export'
+
+
+def test_system_vocabulary_password_does_not_refuse_list_source_export(coll, world, read, monkeypatch):
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', 'rebrickable')
+    with read() as db:
+        built = own_export.build(db, sections=['places', 'collection'])
+    with _open(built['content']) as zf:
+        manifest = json.loads(zf.read('manifest.json'))
+    assert manifest['format'] == 'brickwork-export'
+
+
+def test_secret_inside_non_vocabulary_string_still_refuses(coll, world, read, monkeypatch):
+    secret = ''.join(('brick', 'work'))
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', secret)
+    suffix = ''.join(('stash-', '0002'))
+    coll.storage(f'Bin {secret}-{suffix}', id='0000-non-vocab', type='Bin', parent_id=world.shelf)
+    with read() as db:
+        with pytest.raises(errors.Conflict, match='Export contains credential material'):
+            own_export.build(db, sections=['places'])
+
+
 def test_env_with_lone_surrogate_does_not_fail_export(coll, world, read, monkeypatch):
     secret = 'abcdefgh' + '\udcff' + 'ijk'
     try:
@@ -189,6 +221,16 @@ def test_api_route_and_cli(app4, coll, world, tmp_path, capsys):
     assert target.is_file() and summary['counts'] == manifest['counts']
     with _open(target.read_bytes()) as zf:
         assert 'data/copy.jsonl' in zf.namelist()
+
+
+def test_export_route_refuses_credential_with_409(app4, coll, world, monkeypatch):
+    token = tokens.create(coll.db, 'x', ['read'])[0]['secret']
+    secret = ''.join(('synthetic', '-export-', 'value-0003'))  # built at runtime: a literal trips gitleaks
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    coll.storage(f'Bin {secret}', id='0000-leak-route', type='Bin', parent_id=world.shelf)
+    api = app4.test_client()
+    headers = {'Authorization': f'Bearer {token}'}
+    assert api.get('/api/v2/export/brickwork.zip', headers=headers).status_code == 409
 
 
 def test_a_reference_to_an_archived_parent_is_written_as_null_and_the_wishlist_has_no_bricklink_id(app4, coll, world):

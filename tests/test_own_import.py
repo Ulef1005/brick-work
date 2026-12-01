@@ -276,3 +276,15 @@ def test_collection_only_export_skips_absent_place_and_storage_diffs(coll, world
     assert live['storage_id'] == world.shelf
     assert live['place_id'] == world.shop
     assert live['note'] == 'Changed note'
+
+
+def test_collection_only_import_of_a_places_and_collection_file_still_reports_storage_differences(coll, world):
+    other = coll.storage('Bin Other', id='0000-other-shelf', type='Bin', parent_id=world.shelf)
+    content = own_export.build(coll.db, sections=['places', 'collection'])['content']
+    coll.sql('UPDATE copy SET storage_id=? WHERE id=?', (other, world.copy_a))
+    planned = own_import.plan(coll.db, content, sections=['collection'], store=False)
+    assert planned['counts']['copy']['difference'] == 1
+    diff_rows = [r for r in planned['rows']['copy'] if r['id'] == world.copy_a]
+    assert len(diff_rows) == 1
+    assert diff_rows[0]['status'] == 'difference'
+    assert 'storage_id' in diff_rows[0]['differs']

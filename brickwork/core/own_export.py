@@ -303,13 +303,23 @@ def _drop_dangling(tables):
                 r[column] = None
 
 
-def _credential_hit(value, secrets):
+def _credential_hit(value, secrets, column=None):
     if isinstance(value, str):
+        if column == 'added_via':
+            from ..store4.origins import ORIGINS
+            if value in ORIGINS:
+                return False
+        elif column == 'list_source':
+            if value in {'rebrickable', 'bricklink', 'rebrickable_api', 'migrated', 'none'}:
+                return False
+        elif column == 'provider':
+            if value in {'rebrickable', 'bricklink'}:
+                return False
         return any(s and s in value for s in secrets)
     if isinstance(value, dict):
-        return any(_credential_hit(item, secrets) for item in value.values())
+        return any(_credential_hit(item, secrets, key) for key, item in value.items())
     if isinstance(value, (list, tuple)):
-        return any(_credential_hit(item, secrets) for item in value)
+        return any(_credential_hit(item, secrets, column) for item in value)
     return False
 
 

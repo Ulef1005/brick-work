@@ -17,7 +17,7 @@ On screen an item shows its Rebrickable number first, and its BrickLink number b
 
 ## Set and copy
 
-A **set** is the catalogue item, such as 6081. A **copy** is one set you own. Own the same set twice and you have two copies, each with its own condition (new or used), storage, purchase details, notes and photos, so they never blur into one. A copy also keeps when it was added to Brick Work, its *date added*, apart from the purchase date. **Collection › Sets** sorts by it with **Date added** (newest first; a set with several copies counts its newest). A collection brought in by an import shares the date of that import.
+A **set** is the catalogue item, such as 6081. A **copy** is one set you own. Own the same set twice and you have two copies, each with its own condition (new or used), storage, purchase details, notes and photos, so they never blur into one. *Since 1.2.1*, a copy can also carry your rating, 1 to 5 stars: set it under **Your rating** in **Edit set**, where **Clear** leaves it unrated. A copy also keeps when it was added to Brick Work, its *date added*, apart from the purchase date. **Collection › Sets** sorts by it with **Date added** (newest first; a set with several copies counts its newest). A collection brought in by an import shares the date of that import.
 
 Each copy carries its own list of parts and minifigures, taken from the set's inventory. When you check a copy, you mark on that list what is missing or damaged, for that copy only. Whether the copy is complete is its [completeness](completeness.md).
 
@@ -49,7 +49,7 @@ A **storage** is a place: a drawer, a bin, a shelf, a room. Copies, loose stock 
 
 ## Wishes and wishlists
 
-A **wish** is something you want: a set, a minifigure, a part in a colour, or another item. It has a quantity, the condition you accept and, if you like, your maximum price. For a set you can also give a maximum price with box: a price with box is compared with it, and with your maximum price when you leave it empty. Set both on the wish's page, under **Edit**. Wishes live in **wishlists**; you start with one called *Wishlist* and can add more named lists.
+A **wish** is something you want: a set, a minifigure, a part in a colour, or another item. It has a quantity, the condition you accept and, if you like, your maximum price. For a set you can also give a maximum price with box: a price with box is compared with it, and with your maximum price when you leave it empty. Set both on the wish's page, under **Edit**. *Since 1.2.1*, **Edit wish** also takes a **Priority** from 1 to 5, where 1 is the highest; **Clear** leaves it unset. Through the API a priority can go up to 999. Wishes live in **wishlists**; you start with one called *Wishlist* and can add more named lists.
 
 Brick Work shows how much of each wish you already have, counted from what you own: copies for sets, loose stock for parts and figures. Parts inside copies never count, since they are needed there.
 

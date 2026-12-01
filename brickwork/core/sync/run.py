@@ -423,7 +423,7 @@ def start(db, *, http=None, source=SOURCE):
         # number Brick Owl did not answer leaves its row unsendable with the reason, so one number that never gets a 200 cannot hold every run
         raise LookupsPaused(f"Looked up {lookups['done']:,} of {lookups['total']:,} sets; the budget resets tomorrow, then Run continues.")
     parts = (part_lists.plan(db, http=http) if d['parts'] == 'into' and link.get('part_lists') else
-             brickowl_lots.plan(db, client=fetched[0]) if lots_in else None)
+             brickowl_lots.plan(db, client=fetched[0], wishlist_in=d['wishlist'] in ('into', 'both')) if lots_in else None)
     lost_send = _lost_send(db, adapters.adapter(db, SOURCE, http)) if d['lost'] in ('to', 'both') else None
     run = dict(id=uuid4().hex, created_at=now().isoformat(), read_from=read_from, direction='run', source=source, directions=d,
                pull=pull and pull['id'], send=send and send['id'], parts=parts and parts['id'], fields=fields and fields['id'], lost_out=lost_send, picked=None, stages={})

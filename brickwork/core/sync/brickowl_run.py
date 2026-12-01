@@ -331,7 +331,7 @@ class BrickOwlUser(BrickOwl):
             bad = []
             wish_reply = self.wishlist_lots(wid)
             lists[wid], lots_lists[wid] = _collect_sets(wish_reply, ids, bad)
-            self.wishlist_loose += sum(1 for lot in _require_list(wish_reply) if isinstance(lot, dict) and lot.get('type') in ('Part', 'Minifigure', 'Minibuild'))
+            self.wishlist_loose += sum(1 for lot in _require_list(wish_reply) if isinstance(lot, dict) and lot.get('type') in ('Part', 'Minifigure'))
             unreadable_wishes += [[wid, str(x) if x is not None else f'none:{len(unreadable_wishes) + i}'] for i, x in enumerate(bad)]      # a wishlist lot keeps its list: it is a wish, never counted as owned
         first = next(iter(lists), None)
         return dict(

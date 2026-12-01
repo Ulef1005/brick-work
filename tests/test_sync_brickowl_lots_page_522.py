@@ -171,7 +171,7 @@ def test_an_unreadable_lot_is_a_skip_only_row_and_a_stopped_lookup_says_so(clien
         value['stopped'] = True
         sync._store_plan(db, value)
     note = soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('[data-bo-lots-stopped]')
-    assert note is not None and text(note) == 'Not every minifigure could be looked up this time. The rest are asked on a later run.'
+    assert note is not None and text(note) == 'Not every minifigure could be looked up this time. The rest are looked up on a later run.'
 
 
 def sync_run_plan(db, run_id):
@@ -188,15 +188,24 @@ def test_a_refused_lot_placement_names_the_brick_owl_lot_id(client, remote, pair
     assert 'Lot 5 not placed' in text(soup(response))
 
 
-def test_a_budget_stop_at_the_colour_list_is_a_notice_on_the_choose_page_not_an_error(client, remote, pair, monkeypatch):
+def test_a_budget_stop_at_the_colour_list_gives_a_preview_note_and_the_run_still_starts(client, remote, pair, monkeypatch):
     def stopped(self):
-        raise base.WaitingForBudget()
+        raise base.WaitingForBudget(retry_at='2026-12-02T00:00:00')
     monkeypatch.setattr(brickowl.BrickOwl, 'color_list', stopped)
-    csrf = token(client)
-    response = choose(client, csrf)
-    assert response.status_code == 302 and '/run/' not in response.location
-    page = soup(client.get(response.location, follow_redirects=True))
-    assert 'budget' in text(page).lower()
+    run_id = to_preview(client, token(client))
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    note = page.select_one('[data-bo-colours-note]')
+    assert note is not None and text(note).startswith("Brick Owl's colour list was not read: Brick Owl is paused: the daily budget is used up.")
+    assert 'the colour list could not be read' in text(page.select_one('[data-bo-lots]'))
+
+
+def test_a_lot_with_no_number_is_called_brick_owl_lot_and_its_pick_counts_as_a_change(client, remote, pair):
+    bad = part_lot('', '3001-55', 1)
+    remote.extra.append(bad)
+    card = soup(client.get(f'{BASE}/run/{to_preview(client, token(client))}/preview')).select_one('[data-bo-lots]')
+    row = next(r for r in card.select('[data-sy-row]') if 'Brick Owl lot' in text(r))
+    assert 'without a number' not in text(card)
+    assert all(sel.has_attr('data-sy-place') for sel in card.select('select[name^=lotpick]'))
 
 
 def test_the_choosable_count_leaves_out_rows_that_only_differ(client, remote, pair):

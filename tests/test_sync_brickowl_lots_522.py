@@ -264,7 +264,7 @@ def test_wishlist_lots_of_parts_and_figures_are_counted_never_placed_or_written(
     remote.wishlist = [part_lot('9', '3001-55', 4), figure_lot('10', '771', 1), build_lot('11', '500-1', 1)]
     run, plans = lots_plan(db)
     plan = plans['parts']
-    assert plan['wishlist_lots'] == 3 and plan['rows'] == [] and plan['unmatched'] == []
+    assert plan['wishlist_lots'] == 2 and plan['rows'] == [] and plan['unmatched'] == []
     result = brickowl_lots.apply(db, plan['id'], [], placements={})
     assert result['counts']['pieces'] == 0
     assert db.execute('SELECT count(*) FROM main.stock').fetchone()[0] == 0
@@ -318,27 +318,29 @@ def test_the_package_registers_the_lots_undo_on_import():
     assert out.stdout.strip() == 'True'
 
 
-def test_a_budget_stop_or_a_refused_key_at_the_colour_list_stops_the_start_a_plain_failure_names_its_reason(db, remote, monkeypatch):
+def test_a_budget_stop_or_a_refused_key_at_the_colour_list_never_stops_the_set_sync(db, remote, monkeypatch):
     from brickwork.core.sync import brickowl_run
     remote.lots += [part_lot('2', '3001-55', 3)]
 
     def stopped(self):
-        raise base.WaitingForBudget()
+        raise base.WaitingForBudget(retry_at='2026-12-02T00:00:00')
     monkeypatch.setattr(brickowl_run.BrickOwlUser, 'color_list', stopped)
-    with pytest.raises(base.WaitingForBudget):
-        start(db)
+    plan = lots_plan(db)[1]['parts']
+    assert plan['colours_stop'] == dict(kind='budget', retry_at='2026-12-02T00:00:00')
+    assert plan['unmatched'][0]['reason'] == 'the colour list could not be read'
 
     def refused(self):
         raise base.KeyRejected('refused')
     monkeypatch.setattr(brickowl_run.BrickOwlUser, 'color_list', refused)
-    with pytest.raises(base.KeyRejected):
-        start(db)
+    plan = lots_plan(db)[1]['parts']
+    assert plan['colours_stop']['kind'] == 'key' and plan['unmatched'][0]['reason'] == 'the colour list could not be read'
 
     def failed(self):
         raise base.SourceError('down')
     monkeypatch.setattr(brickowl_run.BrickOwlUser, 'color_list', failed)
-    entry = lots_plan(db)[1]['parts']['unmatched'][0]
-    assert entry['reason'] == 'the colour list could not be read' and [o['id'] for o in entry['options']] == ['skip']
+    plan = lots_plan(db)[1]['parts']
+    entry = plan['unmatched'][0]
+    assert plan['colours_stop'] is None and entry['reason'] == 'the colour list could not be read' and [o['id'] for o in entry['options']] == ['skip']
 
 
 def test_two_boids_of_one_part_and_colour_are_one_row_and_pull_once(db, remote):
@@ -510,18 +512,18 @@ def test_the_lookup_window_moves_so_no_figure_is_left_out_for_ever(db, remote, m
     assert asked == {'syn800', 'syn801', 'syn802'}
 
 
-def test_a_budget_stop_or_a_refused_key_in_the_figure_lookup_stops_the_start(db, remote, monkeypatch):
+def test_a_budget_stop_or_a_refused_key_in_the_figure_lookup_degrades_to_the_stopped_note(db, remote, monkeypatch):
     from brickwork.core.sync import brickowl_run
     c = Coll(db)
     fig = c.local('minifigure', 'Syn stop', born_key='syn810')
     c.add_stock('minifigure', fig, quantity=1, source='none')
     remote.lots += [figure_lot('5', '8101', 1)]
-
-    def stopped(self, numbers, item_type='Set', id_type='set_number'):
-        raise base.WaitingForBudget()
-    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'batch_id_lookup', stopped)
-    with pytest.raises(base.WaitingForBudget):
-        start(db)
+    for error in (base.WaitingForBudget(), base.KeyRejected('refused')):
+        def stopped(self, numbers, item_type='Set', id_type='set_number', error=error):
+            raise error
+        monkeypatch.setattr(brickowl_run.BrickOwlUser, 'batch_id_lookup', stopped)
+        plan = lots_plan(db)[1]['parts']
+        assert plan['stopped'] is True and [u['kind'] for u in plan['unmatched']] == ['figure']
 
 
 def test_a_part_placed_on_a_catalogue_only_item_lands_in_stock(db, remote):
@@ -535,3 +537,40 @@ def test_a_part_placed_on_a_catalogue_only_item_lands_in_stock(db, remote):
     assert placed == {entry['key']: f"place:{only['id']}"}
     brickowl_lots.apply(db, plan['id'], [], placements=placed)
     assert db.execute('SELECT sum(quantity) FROM main.stock WHERE item_id=? AND archived_at IS NULL', (only['id'],)).fetchone()[0] == 2
+
+
+def test_a_lot_id_with_a_non_ascii_digit_does_not_crash_the_start(db, remote):
+    remote.lots += [part_lot('\u00b2', '3001-55', 3), part_lot('2', '3001-55', 1)]
+    plan = lots_plan(db)[1]['parts']
+    assert plan['rows'][0]['lot_ids'] == ['2', '\u00b2']
+
+
+def test_a_link_to_a_merged_item_follows_the_merge(db, remote, monkeypatch):
+    from brickwork.core import items
+    c = Coll(db)
+    old, new = c.local('minifigure', 'Syn old', born_key='syn820'), c.local('minifigure', 'Syn new', born_key='syn821')
+    db.execute("INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, decided_at) "
+               "VALUES(?, NULL, 'brickowl', 'M', '8201', 'manual', 'user', 'user', '2026-01-01')", (old,))
+    assert brickowl_lots._linked(db, 'M', '8201') == old      # the schema's merge guard moves every link, so a merge is simulated here
+    monkeypatch.setattr(items, '_merged_target', lambda _db, item_id: new if item_id == old else item_id)
+    assert brickowl_lots._linked(db, 'M', '8201') == new
+
+
+def test_an_element_of_a_retired_catalogue_item_is_no_match(db, remote, pair):
+    import sqlite3
+    from tests.app4 import elements
+    c = Coll(db)
+    elements(pair, c, ('3001', '4', 'EL-3001-4'))
+    assert brickowl_lots._element(db, 'EL-3001-4') == (c.item('parts', '3001'), c.colour('4'))
+    with sqlite3.connect(pair.parent / 'catalogue.db') as cat:
+        cat.execute('UPDATE item SET retired_at=? WHERE id=?', ('2026-01-01', c.item('parts', '3001')))
+    assert brickowl_lots._element(db, 'EL-3001-4') is None
+
+
+def test_wishlist_lots_are_not_counted_when_the_wishlist_direction_does_not_pull(db, remote):
+    remote.wishlist = [part_lot('9', '3001-55', 4)]
+    remote.lots += [part_lot('2', '3001-55', 3)]
+    assert lots_plan(db)[1]['parts']['wishlist_lots'] == 1
+    for direction in ('off', 'to'):
+        sync_run.save_choices(db, dict(owned_dir='into', wishlist_dir=direction, wish_list='default'), 'brickowl')
+        assert lots_plan(db)[1]['parts']['wishlist_lots'] == 0

@@ -292,6 +292,15 @@ def step_choose_save(source):
     return redirect(_to(source, 'pick', run_id=plan['id']))
 
 
+def _colours_note(stop, source):
+    """#522 slice 7a: the sets' own words for a budget stop or a refused key at Brick Owl's colour list (None when it was read or failed otherwise)."""
+    from ..core.sources.base import KeyRejected, WaitingForBudget
+    if not isinstance(stop, dict):
+        return None
+    exc = WaitingForBudget(retry_at=stop.get('retry_at')) if stop.get('kind') == 'budget' else KeyRejected('rejected')
+    return _message(exc, source)
+
+
 def _rebrickable_values(form):
     """The checked values of step 2 of the Rebrickable page."""
     one = lambda name: _event_id(form.get(name))   # noqa: E731  (the same ASCII-digit rule)
@@ -538,7 +547,7 @@ def step_preview(source, run_id):
     counts = dict(all=len(rows) + lost_rows + len(lost_send_rows) + len(parts), into=sum(1 for r in rows if r['group'] == 'into') + lost_rows + len(parts), to=sum(1 for r in rows if r['group'] == 'to') + len(lost_send_rows),
                   both=len(conflicts), lost=lost_rows + len(lost_send_rows), parts=len(parts))
     choosable = sum(1 for r in rows if r['options']) + sum(1 for e in (lost_in or {}).get('sets', ()) if e['state'] == 'pick' or e['preview']['added'] or e['preview']['replaced'] or e['preview']['cleared']) \
-        + sum(1 for r in lost_send_rows if r.get('tickable')) + sum(1 for p in parts if p.get('tickable', True)) + sum(1 for line in changed_lines if set(line['choices']) - {'keep', 'skip'})
+        + sum(1 for r in lost_send_rows if r.get('tickable')) + sum(1 for p in parts if p.get('tickable', True) or source != 'brickowl') + sum(1 for line in changed_lines if set(line['choices']) - {'keep', 'skip'})
     sending = [r for r in rows for o in r['options'] if o['id'] in ('send', 'remove') and o['id'] == r['default']]
     sets_sent = len({r.get('send_no') or r['item_id'] for r in sending}) if source == 'brickset' else len(sending)      # Brickset gets one call per set, whatever changes in it
     send_requests = sets_sent + sum(1 for r in lost_send_rows if r.get('ticked'))
@@ -549,7 +558,7 @@ def step_preview(source, run_id):
         send_requests = -(-reads // 50) + sends      # up to 50 lookups per call, but one budget charge per lookup
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
-                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), wishlist_lots=(plans['parts'] or {}).get('wishlist_lots', 0), lots_stopped=bool((plans['parts'] or {}).get('stopped')), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
+                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), wishlist_lots=(plans['parts'] or {}).get('wishlist_lots', 0), lots_stopped=bool((plans['parts'] or {}).get('stopped')), colours_note=_colours_note((plans['parts'] or {}).get('colours_stop'), source), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=sum(1 for c in run['candidates'] if c.get('differs', True)),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else [c for c in run['candidates'] if c.get('differs', True)]),

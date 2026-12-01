@@ -58,6 +58,15 @@ def _today():
     return _sync().now().toordinal()
 
 
+def _digits(text):
+    """An ASCII digit string (the set path's pattern): `isdigit` also takes superscripts, which `int` refuses."""
+    return brickowl_run._INT_PATTERN.fullmatch(text) is not None
+
+
+def _lot_order(value):
+    return (0, int(value)) if _digits(value) else (1, value)
+
+
 def _text(value):
     return isinstance(value, (str, int)) and not isinstance(value, bool) and bool(str(value).strip())
 
@@ -80,14 +89,14 @@ def collect(reply):
             if isinstance(entry, dict) and entry.get('type') in ('design_id', 'item_no') and _text(entry.get('id')):
                 group['ids'].setdefault(entry['type'], str(entry['id']).strip())
     for group in groups.values():
-        group['lot_ids'].sort(key=lambda v: (0, int(v)) if v.isdigit() else (1, v))
+        group['lot_ids'].sort(key=_lot_order)
     return list(groups.values()), unreadable
 
 
 def split(boid):
     """`(colour-less base boid, Brick Owl colour id or None)` of a part boid: `<number>-<colour id>` or a plain number."""
     base, dash, suffix = boid.rpartition('-')
-    return (base, suffix) if dash and base and suffix.isdigit() else (boid, None)
+    return (base, suffix) if dash and base and _digits(suffix) else (boid, None)
 
 
 def _linked(db, kind, boid):
@@ -96,7 +105,7 @@ def _linked(db, kind, boid):
                           "AND status IN ('matched', 'manual')", (kind, boid)):
         found.setdefault(row['status'], set()).add(row['item_id'])
     rows = found.get('manual') or found.get('matched') or set()      # a placement by hand wins over an automatic match (slice 6)
-    return next(iter(rows)) if len(rows) == 1 else None
+    return items._merged_target(db, next(iter(rows))) if len(rows) == 1 else None      # an item merged after the link was stored
 
 
 def _element(db, element_id):
@@ -104,7 +113,7 @@ def _element(db, element_id):
     if not has_catalogue(db):
         return None
     try:
-        row = db.execute('SELECT item_id, color_id FROM catalogue.element WHERE element_id=?', (element_id,)).fetchone()
+        row = db.execute('SELECT item_id, color_id FROM catalogue.element WHERE element_id=? AND item_id IN (SELECT id FROM catalogue.item WHERE retired_at IS NULL)', (element_id,)).fetchone()
     except sqlite3.Error:                      # a catalogue without the table or columns: no match, never a failed start
         return None
     return (row['item_id'], row['color_id']) if row and row['item_id'] is not None else None
@@ -167,7 +176,7 @@ def _figure_numbers(db):
 
 def _lookup_figures(db, client, sync, state):
     """One batched `bl_item_no` lookup of each figure here, stored as a link on an unambiguous answer. Nothing is stored for an answer that
-    names no boid or several, so those ask again next run. A failed call leaves the rest for a later run; a budget stop or a refused key stops the start."""
+    names no boid or several, so those ask again next run. A failed call, a budget stop or a refused key leaves the rest for a later run: the lookup never stops the set sync."""
     numbers = _figure_numbers(db)
     by_number = {}
     for item_id, number in numbers.items():
@@ -181,9 +190,7 @@ def _lookup_figures(db, client, sync, state):
         chunk = asked[start:start + 50]
         try:
             reply, throttled = client.batch_id_lookup(chunk, 'Minifigure', 'bl_item_no')
-        except (WaitingForBudget, KeyRejected):
-            raise      # the sets' own messages: the budget, a refused key
-        except (SourceError, ValueError):
+        except (SourceError, ValueError):      # includes a budget stop and a refused key: the lookup is optional, the sets are read already
             state['stopped'] = True
             return
         state['reads'] += len(chunk)
@@ -210,7 +217,7 @@ def _options(db, group, found, colour_ok):
     return out
 
 
-def plan(db, *, client=None, http=None):
+def plan(db, *, client=None, http=None, wishlist_in=True):
     """The preview of a lots pull, or None when the collection has nothing to bring in. Writes nothing to the collection. `client` is the Brick Owl client of the run's own read: its collection
     reply is reused, so the lots cost no further read."""
     sync = _sync()
@@ -220,7 +227,7 @@ def plan(db, *, client=None, http=None):
     if reply is None:
         reply = client.collection_lots()
     groups, unreadable = collect(reply)
-    state = dict(reads=0, stopped=False)
+    state = dict(reads=0, stopped=False, colours_stop=None)
     if any(g['kind'] == 'figure' and _linked(db, FIGURE, g['boid']) is None for g in groups):
         _lookup_figures(db, client, sync, state)
     colours = None
@@ -249,8 +256,9 @@ def plan(db, *, client=None, http=None):
                     try:
                         colours = client.color_list()
                         state['reads'] += 1
-                    except (WaitingForBudget, KeyRejected):
-                        raise      # the sets' own messages: the budget, a refused key
+                    except (WaitingForBudget, KeyRejected) as exc:      # optional: the sets are read already; the preview names the cause
+                        colours = None
+                        state['colours_stop'] = dict(kind='budget' if isinstance(exc, WaitingForBudget) else 'key', retry_at=getattr(exc, 'retry_at', None))
                     except SourceError:
                         colours = None      # said as the row's reason, never as an unknown colour
                     if not isinstance(colours, dict):
@@ -277,7 +285,7 @@ def plan(db, *, client=None, http=None):
             into['key'] = min(into['key'], group['key'])
             into['boid'] = group['boid'] if into['key'] == group['key'] else into['boid']
     for into in merged.values():
-        into['lot_ids'].sort(key=lambda v: (0, int(v)) if v.isdigit() else (1, v))
+        into['lot_ids'].sort(key=_lot_order)
     for group in groups:
         item_id, colour_id = group['item_id'], group['color_id']
         part_unknown = group['kind'] == 'part' and colour_id is None
@@ -308,11 +316,11 @@ def plan(db, *, client=None, http=None):
                               color_id=None, number=None, name=None, remote=0, here=0, reason=NOTE_UNREADABLE, state='unmatched', unreadable=True,
                               options=[dict(id='skip', label='Skip', note='')], default='skip'))
     unmatched = [] if sync.unmatched_choice(db, 'brickowl') == 'skip' else unmatched
-    wishlist = int(getattr(client, 'wishlist_loose', 0) or 0)      # read, never pulled: one info line, nothing written
+    wishlist = int(getattr(client, 'wishlist_loose', 0) or 0) if wishlist_in else 0      # read, never pulled: one info line, nothing written; only when the wishlist direction pulls
     if not rows and not unmatched and not wishlist:      # an unreadable lot is an unmatched row
         return None      # nothing to show: the run has no lots stage, as before
     value = dict(id=uuid4().hex, created_at=sync.now().isoformat(), direction='parts', source='brickowl', lists=[], rows=rows, unmatched=unmatched,
-                 unreadable=unreadable, wishlist_lots=wishlist, reads=state['reads'], stopped=state['stopped'],
+                 unreadable=unreadable, wishlist_lots=wishlist, reads=state['reads'], stopped=state['stopped'], colours_stop=state['colours_stop'],
                  summary=dict(add=sum(1 for r in rows if r['state'] == 'add'), differs=sum(1 for r in rows if r['state'] == 'differs'), only_here=0,
                               unmatched=len(unmatched)))
     return sync._save_plan(db, value)

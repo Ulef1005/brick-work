@@ -1739,7 +1739,7 @@
    "world": "frames-rebrickable",
    "path": "/workbench/sync/rebrickable",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b25-brickset",
@@ -1755,7 +1755,7 @@
    "world": "showcase",
    "path": "/workbench/sync/bricklink",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b31-brickowl",
@@ -1771,7 +1771,7 @@
    "world": "frames-import",
    "path": "/workbench/sync/import/52307474747474747474747474747474",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b76-export-choose",
@@ -1779,7 +1779,7 @@
    "world": "showcase",
    "path": "/workbench/sync/export",
    "built": true,
-   "approved": false
+   "approved": true
   }
  ]
 }

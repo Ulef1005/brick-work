@@ -83,9 +83,12 @@ def split(boid):
 
 
 def _linked(db, kind, boid):
-    rows = {r[0] for r in db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? AND provider_key=? "
-                                     "AND status IN ('matched', 'manual')", (kind, boid))}
-    return rows.pop() if len(rows) == 1 else None
+    found = {}
+    for row in db.execute("SELECT item_id, status FROM main.item_link WHERE provider='brickowl' AND provider_kind=? AND provider_key=? "
+                          "AND status IN ('matched', 'manual')", (kind, boid)):
+        found.setdefault(row['status'], set()).add(row['item_id'])
+    rows = found.get('manual') or found.get('matched') or set()      # a placement by hand wins over an automatic match (slice 6)
+    return next(iter(rows)) if len(rows) == 1 else None
 
 
 def _element(db, element_id):
@@ -287,6 +290,8 @@ def settle(db, value, form, refused=None):
         if choice == 'typed':
             number = str(form.get('lottyped:' + key) or '').strip()
             found = sync._candidates(db, [number]).get(number) or [] if number else []
+            if number and not found and '-' not in number and entry['kind'] != 'part':      # slice 6: a number without its version means version 1
+                found = sync._candidates(db, [number + '-1']).get(number + '-1') or []
             if not number:
                 problem = 'Type a number'
             elif len(found) != 1:
@@ -297,6 +302,9 @@ def settle(db, value, form, refused=None):
             item_id, problem = int(choice[6:]), None
         if problem is None:
             item_id, problem = sync.placement_target(db, item_id)
+        if problem is None and entry['kind'] != 'part':      # slice 6's rule: no part (a lot gives no colour), nothing placed elsewhere
+            problem = sync.placement_problem(db, dict(entry, boid=None), item_id)
+            problem = problem or _placed_elsewhere(db, entry, item_id)
         if problem is None:
             kind = _item_kind(db, item_id)
             ok = kind == 'part' if entry['kind'] == 'part' else kind == 'minifigure' if entry['kind'] == 'figure' else kind not in ('set', 'part')
@@ -309,6 +317,16 @@ def settle(db, value, form, refused=None):
             continue
         out[key] = f'place:{item_id}'
     return out
+
+
+def _placed_elsewhere(db, entry, item_id):
+    """Slice 6's rule for a lot: one Brick Owl item has one manual placement; a second one on another item would silently move the first."""
+    sync = _sync()
+    kind = PART if entry['kind'] == 'part' else FIGURE
+    key = split(entry['boid'])[0] if kind == PART else entry['boid']
+    other = {sync.items._merged_target(db, r[0]) for r in db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? "
+                                                                      "AND provider_key=? AND status='manual'", (kind, key))} - {item_id}
+    return 'Brick Owl item already placed on another item' if other else None
 
 
 def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
@@ -330,6 +348,7 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
     if via is None:
         via, actor = origin()
     stamp = store_now()
+    late = []
     receipt = dict(plan=plan_id, stock=[], stock_flags=[], lots_made=[], flag=None, flag_created=None, synced=[], links=[])
     with transaction(db), origins.adding('brickowl'):
         done = plans.applied(db, 'sync', plan_id)
@@ -339,8 +358,9 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
         for key, choice in placements.items():
             entry = by_key[key]
             item_id, problem = sync.placement_target(db, int(str(choice).removeprefix('place:')))
-            if problem:
-                raise errors.ValidationFailed(problem)
+            if problem:      # retired or gone since the plan: this lot is skipped, the others go on (slice 6's late refusal)
+                late.append(dict(key=key, lot=sync._lot_label(entry), reason=f'{problem} for {sync._lot_label(entry)}'))
+                continue
             base, _ = split(entry['boid'])
             receipt['links'].append(_place_link(db, entry, item_id, base, stamp))
             count = entry['remote'] - here(db, item_id, entry['color_id'])
@@ -366,7 +386,7 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
                 db.execute('INSERT INTO main.stock_flag(stock_id, flag_id) VALUES(?, ?)', (change['id'], flag))
                 receipt['stock_flags'].append([change['id'], flag])
             receipt['synced'].append(origins.touch(db, 'stock', change['id'], 'brickowl', at=stamp))
-        counts = dict(rows=len(work), pieces=sum(w[2] for w in work), lots=lots, placed=len(placements), lots_made=len(receipt['lots_made']))
+        counts = dict(rows=len(work), pieces=sum(w[2] for w in work), lots=lots, placed=len(placements) - len(late), late=late, lots_made=len(receipt['lots_made']))
         receipt['counts'] = counts
         audit(db, 'sync:' + plan_id, FIELD, None, receipt, via=via, actor=actor)
         event = db.execute('SELECT last_insert_rowid()').fetchone()[0]

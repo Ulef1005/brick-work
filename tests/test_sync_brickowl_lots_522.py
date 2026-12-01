@@ -276,3 +276,33 @@ def test_wishlist_lots_do_not_disturb_the_collection_rows(db, remote):
     remote.lots += [part_lot('2', '3001-55', 3)]
     plan = lots_plan(db)[1]['parts']
     assert plan['wishlist_lots'] == 1 and [r['remote'] for r in plan['rows']] == [3]
+
+
+def test_slice_6_rules_a_manual_link_wins_a_typed_number_without_version_and_a_second_placement_is_refused(db, remote):
+    fig = Coll(db).local('minifigure', 'Syn rule figure', born_key='syn888')
+    other = Coll(db).local('minifigure', 'Syn other figure', born_key='syn889')
+    db.execute("INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, decided_at) VALUES(?, NULL, 'brickowl', 'M', '771', 'matched', 'rule', 'rule', '2026-01-01')", (other,))
+    db.execute("INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, decided_at) VALUES(?, NULL, 'brickowl', 'M', '771', 'manual', 'user', 'user', '2026-01-01')", (fig,))
+    assert brickowl_lots._linked(db, 'M', '771') == fig      # placed by hand beats an automatic match
+    remote.lots += [figure_lot('5', '772', 1)]
+    entry = lots_plan(db)[1]['parts']['unmatched'][0]
+    version = Coll(db).local('set', 'Syn versioned', born_key='syn900-1')
+    form = {'lotpick:' + entry['key']: 'typed', 'lottyped:' + entry['key']: 'syn900'}
+    refused = []
+    assert brickowl_lots.settle(db, dict(unmatched=[entry]), form, refused) == {} and 'does not fit' in refused[0][1]      # found with -1, a set does not fit a figure lot
+    db.execute("INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, decided_at) VALUES(?, NULL, 'brickowl', 'M', '772', 'manual', 'user', 'user', '2026-01-01')", (fig,))
+    refused = []
+    form = {'lotpick:' + entry['key']: 'typed', 'lottyped:' + entry['key']: 'syn889'}
+    assert brickowl_lots.settle(db, dict(unmatched=[entry]), form, refused) == {} and 'already placed on another item' in refused[0][1]
+    assert version
+
+
+def test_a_target_retired_after_the_plan_skips_only_that_lot(db, remote):
+    fig = Coll(db).local('minifigure', 'Syn late figure', born_key='syn890')
+    remote.lots += [figure_lot('5', '771', 2), figure_lot('6', '772', 1)]
+    plan = lots_plan(db)[1]['parts']
+    first, second = (e['key'] for e in plan['unmatched'])
+    ok = Coll(db).local('minifigure', 'Syn ok figure', born_key='syn891')
+    db.execute("UPDATE main.item SET catalogue_retired_at='2026-01-01T00:00:00Z' WHERE id=?", (fig,))
+    result = brickowl_lots.apply(db, plan['id'], [], placements={first: f'place:{fig}', second: f'place:{ok}'})
+    assert result['counts']['placed'] == 1 and result['counts']['pieces'] == 1 and len(result['counts']['late']) == 1 and 'retired' in result['counts']['late'][0]['reason']

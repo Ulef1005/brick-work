@@ -186,7 +186,7 @@ def _save_sets_choices(db, form, source):
         if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: ask about unplaced lots in the preview, or always skip them
             options['unmatched'] = form['unmatched']
         if source == 'brickowl' and 'loose' in form:      # #522 slice 7a: Everything else comes in as loose stock
-            options['loose'] = bool(form['loose'])
+            options['loose'] = form['loose']      # link() accepts only a bool
         sync.link(db, source, options)
         if source == 'brickowl' and form.get('wishlist_names'):      # the Brick Owl names of the linked wishlists, kept in the same transaction as the link
             sync.remember_wishlist_names(db, source, form['wishlist_names'])

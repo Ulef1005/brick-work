@@ -195,7 +195,8 @@ def test_a_budget_stop_at_the_colour_list_gives_a_preview_note_and_the_run_still
     run_id = to_preview(client, token(client))
     page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
     note = page.select_one('[data-bo-colours-note]')
-    assert note is not None and text(note).startswith("Brick Owl's colour list was not read: Brick Owl is paused: the daily budget is used up.")
+    assert note is not None and text(note).startswith("Brick Owl's colour list was not read: Brick Owl is paused: the daily budget is used up")
+    assert text(note).endswith('. Parts that need a colour wait for a later run.')
     assert 'the colour list could not be read' in text(page.select_one('[data-bo-lots]'))
 
 
@@ -221,3 +222,72 @@ def test_the_choosable_count_leaves_out_rows_that_only_differ(client, remote, pa
     rows = page.select_one('[data-bo-lots]').select('[data-state=parts]')
     assert len(rows) == 2 and sum(1 for r in rows if r.select_one('input[name=part]:not([disabled])')) == 1
     assert page.select_one('[data-sy-of]')['data-sy-of'] == before      # the differing row adds nothing to it
+
+
+# Review round 3 -------------------------------------------------------------------------------------------------
+
+def run_it(client, pair, csrf):
+    run_id = to_preview(client, csrf)
+    data = form_of(soup(client.get(f'{BASE}/run/{run_id}/preview')), '/run')
+    data['csrf_token'] = csrf
+    assert client.post(f'{BASE}/run/{run_id}/run', data=data).status_code == 302
+    with db_of(pair) as db:
+        run_job.drain(db)
+    return run_id
+
+
+def lots_stock(pair):
+    with db_of(pair) as db:
+        return db.execute("SELECT coalesce(sum(s.quantity), 0) FROM main.stock s JOIN main.lot l ON l.id=s.lot_id WHERE l.name='Brick Owl collection' AND s.archived_at IS NULL").fetchone()[0]
+
+
+def test_a_lots_only_run_is_undone_through_the_page_and_shows_in_the_log(client, remote, pair):
+    csrf = token(client)
+    remote.lots['owned'] = []
+    remote.lots['wanted'] = []
+    run_id = run_it(client, pair, csrf)
+    assert lots_stock(pair) == 3
+    with db_of(pair) as db:
+        events = db.execute("SELECT field FROM event WHERE entity_kind='sync' AND field IN ('receipt', 'brickowl_lots_receipt')").fetchall()
+    assert [e['field'] for e in events] == ['brickowl_lots_receipt']
+    page = text(soup(client.get(BASE)))
+    assert '3 loose pieces added from 1 Brick Owl lot' in page
+    result = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    event = result.select_one('form[action$="/undo"] input[name=event]')['value']
+    response = client.post(f'{BASE}/undo', data={'csrf_token': csrf, 'event': event})
+    assert response.status_code == 302
+    assert lots_stock(pair) == 0
+    assert 'Pull ' in text(soup(client.get(BASE))) and 'Undone' in text(soup(client.get(BASE)))
+
+
+def test_a_mixed_run_shows_the_lots_in_the_log_and_one_undo_takes_back_both(client, remote, pair):
+    csrf = token(client)
+    run_id = run_it(client, pair, csrf)
+    assert lots_stock(pair) == 3
+    assert '3 loose pieces added from 1 Brick Owl lot' in text(soup(client.get(BASE)))
+    event = soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('form[action$="/undo"] input[name=event]')['value']
+    assert client.post(f'{BASE}/undo', data={'csrf_token': csrf, 'event': event}).status_code == 302
+    assert lots_stock(pair) == 0
+
+
+def test_a_run_that_only_links_a_lot_says_so_on_the_result_page(client, remote, pair):
+    csrf = token(client)
+    remote.lots['owned'] = []
+    remote.lots['wanted'] = []
+    remote.extra = [part_lot('2', 'syn-p2-56', 4, design='unknown-design')]
+    with db_of(pair) as db:
+        from tests.app4 import Coll
+        c = Coll(db)
+        fig = c.local('part', 'Syn page part', born_key='syn-p2')
+        c.add_stock('part', fig, colour=c.colour('15'), quantity=4)
+    run_id = to_preview(client, csrf)
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    data = form_of(page, '/run')
+    key = next(k for k in data if k.startswith('lotpick:'))
+    data.update({'csrf_token': csrf, key: 'typed', key.replace('lotpick:', 'lottyped:'): 'syn-p2'})
+    assert client.post(f'{BASE}/run/{run_id}/run', data=data).status_code == 302
+    with db_of(pair) as db:
+        run_job.drain(db)
+    result = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    assert '1 lot placed as you chose.' in text(result.select_one('[data-bo-lots-result]'))
+    assert 'Nothing changed here' not in text(result)

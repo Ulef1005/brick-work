@@ -782,11 +782,11 @@ def step_result(source, run_id):
     field_counts = (stages.get('fields') or {}).get('counts') or {}      # #690: a minifig-only run still changed things here
     minifig_changes = sum(field_counts.get(k, 0) for k in ('minifig_loose', 'minifig_wishes_added', 'minifig_wishes_removed'))
     here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_added', 0)
-            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes + sum(field_counts.get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')) + minifig_changes)
+            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + (parts.get('counts') or {}).get('placed', 0) + list_changes + sum(field_counts.get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')) + minifig_changes)
     if source == SOURCE:      # frame 24 (#798): the run counts a change as the run's own total does, Lost Parts per set
         here = (changed.get('copies', 0) + changed.get('removed', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0)
                 + (changed['lost_sets'] if 'lost_sets' in changed else changed.get('lost_added', 0) + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0))
-                + (parts.get('counts') or {}).get('rows', 0) + list_changes + minifig_changes)
+                + (parts.get('counts') or {}).get('rows', 0) + (parts.get('counts') or {}).get('placed', 0) + list_changes + minifig_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
                  calls_made=calls_made, skipped=skipped, placed=placed, late_refused=pull.get('late_refused') or [], archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,

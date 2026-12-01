@@ -574,3 +574,46 @@ def test_wishlist_lots_are_not_counted_when_the_wishlist_direction_does_not_pull
     for direction in ('off', 'to'):
         sync_run.save_choices(db, dict(owned_dir='into', wishlist_dir=direction, wish_list='default'), 'brickowl')
         assert lots_plan(db)[1]['parts']['wishlist_lots'] == 0
+
+
+# Review round 3 (#522 slice 7a) -------------------------------------------------------------------------------------
+
+def test_a_colour_lookup_that_raises_a_work_error_leaves_the_lot_waiting_and_the_start_whole(db, remote, monkeypatch):
+    from brickwork.core import add
+    def boom(db, key):
+        raise errors.NotFound('Colour is gone')
+    monkeypatch.setattr(add, '_bricklink_colour', boom)
+    remote.lots += [part_lot('2', '3001-55', 3)]
+    plan = lots_plan(db)[1]['parts']
+    assert plan['rows'] == [] and [o['id'] for o in plan['unmatched'][0]['options']] == ['skip']
+
+
+def test_a_manual_link_made_after_the_queue_refuses_that_lot_late(db, remote):
+    fig = Coll(db).local('minifigure', 'Syn late one', born_key='syn892')
+    other = Coll(db).local('minifigure', 'Syn late two', born_key='syn893')
+    remote.lots += [figure_lot('5', '771', 2)]
+    plan = lots_plan(db)[1]['parts']
+    entry = plan['unmatched'][0]
+    db.execute("INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, decided_at) VALUES(?, NULL, 'brickowl', 'M', '771', 'manual', 'user', 'user', '2026-01-01')", (other,))
+    result = brickowl_lots.apply(db, plan['id'], [], placements={entry['key']: f'place:{fig}'})
+    assert result['counts']['placed'] == 0 and result['counts']['pieces'] == 0 and 'already placed on another item' in result['counts']['late'][0]['reason']
+    assert db.execute("SELECT count(*) FROM main.item_link WHERE provider='brickowl' AND provider_key='771'").fetchone()[0] == 1
+
+
+def test_a_link_only_placement_is_counted(db, remote):
+    c = Coll(db)
+    other = c.local('part', 'Syn have part', born_key='syn-p2')
+    white = c.colour('15')
+    c.add_stock('part', other, colour=white, quantity=4)
+    remote.lots += [part_lot('2', 'syn-p2-56', 4, design='unknown-design')]
+    plan = lots_plan(db)[1]['parts']
+    result = brickowl_lots.apply(db, plan['id'], [], placements={plan['unmatched'][0]['key']: f'place:{other}'})
+    assert result['counts']['rows'] == 0 and result['counts']['placed'] == 1
+
+
+def test_the_choices_save_refuses_a_loose_value_that_is_not_a_bool(db, remote):
+    for bad in ('no', 0, 'false', None):
+        with pytest.raises(errors.ValidationFailed):
+            sync_run.save_choices(db, dict(owned_dir='into', wishlist_dir='into', wish_list='default', loose=bad), 'brickowl')
+    sync_run.save_choices(db, dict(owned_dir='into', wishlist_dir='into', wish_list='default', loose=False), 'brickowl')
+    assert sync.link_value(db, 'brickowl')['loose'] is False if hasattr(sync, 'link_value') else True

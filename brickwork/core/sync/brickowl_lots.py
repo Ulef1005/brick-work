@@ -122,12 +122,13 @@ def _element(db, element_id):
 def _colour_for(db, colours, colour_id):
     """The Brick Work colour of a Brick Owl colour id, or None. `colours` is the `color_list` reply (None when it could not be read)."""
     from .. import add
+    from ...store4.errors import Store4Error
     entry = colours.get(str(colour_id)) if isinstance(colours, dict) else None
     keys = entry.get('bl_ids') if isinstance(entry, dict) else None
     for key in keys if isinstance(keys, list) else ():
         try:
             return add._bricklink_colour(db, key)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, errors.BrickWorkError, Store4Error):      # an unknown colour never stops the plan: the lot waits
             continue
     return None
 
@@ -440,6 +441,10 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
             entry = by_key[key]
             item_id, problem = sync.placement_target(db, int(str(choice).removeprefix('place:')))
             if problem:      # retired or gone since the plan: this lot is skipped, the others go on (slice 6's late refusal)
+                late.append(dict(key=key, lot=sync._lot_label(entry), reason=f'{problem} for {sync._lot_label(entry)}'))
+                continue
+            problem = _placed_elsewhere(db, entry, item_id)      # another run or person may have placed this Brick Owl item since the queue
+            if problem:
                 late.append(dict(key=key, lot=sync._lot_label(entry), reason=f'{problem} for {sync._lot_label(entry)}'))
                 continue
             items.ensure(db, item_id)

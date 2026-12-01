@@ -157,6 +157,24 @@ An **Insurance report** is a list of what you own and what it is worth. Print or
 
 To export only part of a table, open Sets, Minifigures or Parts, search or filter the list, and choose **Export these**. The export starts with that table and only the rows the list shows; the first step names the list and its filters, and **Use the whole table** drops them. The link is hidden while a list shows parts or minifigures in sets.
 
+### Re-import a complete export
+
+Open **Sync → Import** and choose **Brick Work complete export (zip)**, the zip made by **Export → Complete export**. **Brick Work CSV** is listed too, though not yet available.
+
+The import runs in five steps:
+
+1. Choose the file.
+2. Choose what to bring in by ticking **Places**, **Tags and flags**, **Collection** and **Wishes**.
+3. Preview the changes.
+4. Run the import.
+5. Read the result.
+
+Rows that are not in this Brick Work are added. Rows that differ from Brick Work are kept as they are (nothing is replaced), and rows that are the same are skipped.
+
+Keys are not in the file, so re-enter your keys on each site page afterward. Catalogue data is fetched for the sets and parts the import adds.
+
+The result page has **Undo this import**, which takes back everything the import changed in one step. Undo is refused only when an imported set, loose-stock pile or wish has been edited or moved since the import. The page then shows the message, and the later change is undone first.
+
 ## API tokens
 
 **Tools & Admin → Maintenance → API tokens** creates and revokes the tokens scripts and assistants use. A new token's secret is shown once. After a revoke the banner offers **Undo** for 10 minutes. See [Connect an assistant](connect-an-assistant.md).

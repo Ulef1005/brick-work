@@ -225,6 +225,9 @@ def _row_name(row):
     return row.get('id') or ''
 
 
+row_name = _row_name
+
+
 def _order_storage(rows):
     """Order storage rows parents-first so child rows see planned parents."""
     by_id = {r['id']: r for r in rows if isinstance(r.get('id'), str)}
@@ -517,6 +520,16 @@ def plan(db, content, sections=None, store=True):
     if store:
         sync._save_plan(db, result)
     return result
+
+
+def new_rows(db, tables, sections):
+    """The rows of a stored plan's tables that would be added, as [{'table': t, 'row': row}], without writing."""
+    classified = _classify(db, tables, sections)
+    return [
+        {'table': table, 'row': entry['row']}
+        for table, entries in classified['new'].items()
+        for entry in entries
+    ]
 
 
 def _price_pair(amount, currency):

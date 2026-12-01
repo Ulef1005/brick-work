@@ -2,7 +2,6 @@
 from datetime import datetime
 import io
 import json
-import re
 from uuid import uuid4
 import zipfile
 import zlib
@@ -12,6 +11,7 @@ from ..store4.connect import as_current, has_catalogue, now as store_now
 from . import errors, items, own_export, stock, sync
 from . import undo as undoing
 from .admin import audit, origin
+from .collection import _currency, _price
 from .importer import shared
 from .sources.base import now
 from .transaction import transaction
@@ -297,9 +297,6 @@ def _count_unmatched_lines(table, row, find_item, find_color):
     return unmatched
 
 
-_PRICE_RE = re.compile(r'[0-9]+(?:\.[0-9]+)?')
-_CURRENCY_RE = re.compile(r'[A-Z]{3}')
-_DATE_RE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
 _MONEY_PAIRS = {
     'copy': (('purchase_price', 'purchase_currency', 'Price'),
              ('current_value', 'current_value_currency', 'Current value')),
@@ -342,25 +339,29 @@ def _value_problem(table, row):
         return 'A price needs its currency'
     for price_col, currency_col, label in _MONEY_PAIRS.get(table, ()):
         price, currency = row.get(price_col), row.get(currency_col)
-        if price is not None and not (
-            (type(price) is int and price >= 0) or (isinstance(price, str) and _PRICE_RE.fullmatch(price))
-        ):
-            return f'{label} must be a non-negative number'
-        if price is not None and not currency:
-            return f'A {label.lower()} needs its currency'
-        if price is None and currency:
+        if price is not None:
+            try:
+                _price(price)
+            except ValueError:
+                return f'{label} must be zero or more'
+        if table in ('copy', 'stock') and price_col == 'purchase_price' and price is None and currency:
             return 'A currency needs its price'
-        if currency and not (isinstance(currency, str) and _CURRENCY_RE.fullmatch(currency)):
-            return 'Currency must be three capital letters'
+        if price is not None and currency:
+            try:
+                valid_currency = isinstance(currency, str) and currency == _currency(currency)
+            except ValueError:
+                valid_currency = False
+            if not valid_currency:
+                return 'Currency must be 3 to 8 capital letters'
     if table in ('copy', 'stock', 'lot'):
         date = row.get('purchase_date')
         if date is not None:
-            if not (isinstance(date, str) and _DATE_RE.fullmatch(date)):
-                return 'Purchase date must be YYYY-MM-DD'
+            if not isinstance(date, str):
+                return 'Purchase date is not a valid date'
             try:
-                datetime.strptime(date, '%Y-%m-%d')
+                datetime.fromisoformat(date.replace('Z', '+00:00'))
             except ValueError:
-                return 'Purchase date must be YYYY-MM-DD'
+                return 'Purchase date is not a valid date'
     if table == 'copy':
         if row.get('completeness') not in (None, 'sealed', 'complete', 'incomplete'):
             return 'Completeness must be sealed, complete or incomplete'
@@ -947,8 +948,8 @@ def _check_undo_guards(db, r):
             current = db.execute(f'SELECT * FROM main.{table} WHERE id=?', (recorded['id'],)).fetchone()
             if current is None:
                 raise ValueError(CHANGED_ERROR)
-            live = {k: v for k, v in dict(current).items() if k != 'archived_at'}
-            expected = {k: v for k, v in as_current(table, recorded, db).items() if k != 'archived_at'}
+            live = {k: v for k, v in dict(current).items() if k not in ('archived_at', 'updated_at')}
+            expected = {k: v for k, v in as_current(table, recorded, db).items() if k not in ('archived_at', 'updated_at')}
             if live != expected:
                 raise ValueError(CHANGED_ERROR)
 

@@ -40,7 +40,7 @@ def _stage_total(run, plans, form_data, name):
         lists = sum(1 for v in form_data['lists'].values() if v not in ('keep', 'skip'))
         return len(wanted) + len(lost) + lists + len(sync_run.pull_placements(plans, form_data) or {})      # a placement is work too (#522 slice 6)
     if name == 'parts':
-        return len(form_data['part']) if plans['parts'] else 0
+        return len(form_data['part']) + len(sync_run.placed_pieces(plans, form_data)) if plans['parts'] else 0
     if name == 'fields':
         return sum(1 for k, v in form_data['chosen'].items() if v in ('pull', 'take') and sync_run.is_field_key(k)) if plans.get('fields') else 0
     if name == 'send':

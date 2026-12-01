@@ -5594,6 +5594,9 @@ paths:
                   - ask
                   - skip
                   description: 'Brick Owl only: what a pull does with a lot Brick Work cannot place (#522): `ask` offers it in the preview (the default), `skip` always leaves it out.'
+                loose:
+                  type: boolean
+                  description: 'Brick Owl only: whether a pull brings the collection''s parts, minifigures and minibuilds in as loose stock, in one lot, "Brick Owl collection" (#522 slice 7a). On when never set; pulled only, nothing is sent.'
                 lost_parts:
                   type: boolean
                   description: 'Rebrickable only: the remembered switch "Bring in Lost Parts" of a pull (#457). On when never set.'

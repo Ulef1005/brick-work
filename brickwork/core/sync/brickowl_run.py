@@ -290,6 +290,8 @@ class BrickOwlUser(BrickOwl):
     def __init__(self, db, **kwargs):
         super().__init__(db, **kwargs)
         self._fetched = None
+        self.collection_reply = None
+        self.wishlist_loose = 0      # wishlist lots of parts, minifigures and minibuilds: read, never pulled (#522 slice 7a)
 
     def _store_mark(self):
         if self.on_mark is not None:
@@ -321,12 +323,15 @@ class BrickOwlUser(BrickOwl):
         """Fetch owned set counts and the wanted set counts of every linked wishlist from Brick Owl. `wanted` and `lots['wanted']` are the first
         pair's, `lists` and `lots['lists']` hold each pair's by wishlist id."""
         ids, unreadable, unreadable_wishes = {}, [], []
-        owned, owned_lots = _collect_sets(self.collection_lots(), ids, unreadable)
+        self.collection_reply = self.collection_lots()      # kept: the lots stage reads the same reply (#522 slice 7a), no second call
+        owned, owned_lots = _collect_sets(self.collection_reply, ids, unreadable)
         lists, lots_lists = {}, {}
         for pair in pairs(link):
             wid = pair['wishlist_id']
             bad = []
-            lists[wid], lots_lists[wid] = _collect_sets(self.wishlist_lots(wid), ids, bad)
+            wish_reply = self.wishlist_lots(wid)
+            lists[wid], lots_lists[wid] = _collect_sets(wish_reply, ids, bad)
+            self.wishlist_loose += sum(1 for lot in _require_list(wish_reply) if isinstance(lot, dict) and lot.get('type') in ('Part', 'Minifigure'))
             unreadable_wishes += [[wid, str(x) if x is not None else f'none:{len(unreadable_wishes) + i}'] for i, x in enumerate(bad)]      # a wishlist lot keeps its list: it is a wish, never counted as owned
         first = next(iter(lists), None)
         return dict(

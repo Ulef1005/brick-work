@@ -14,7 +14,7 @@ from .base import KeyRejected, Source, SourceError
 BASE = 'https://api.brickowl.com/v1'
 _ENDPOINTS = {
     'GET': re.compile(
-        r'(?:user/details|collection/lots|wishlist/(?:lists|lots)|order/(?:list|view|items)|catalog/id_lookup)'
+        r'(?:user/details|collection/lots|wishlist/(?:lists|lots)|order/(?:list|view|items)|catalog/(?:id_lookup|color_list))'
     ),
     'POST': re.compile(
         r'(?:collection/(?:create_lot|update|delete_lot)|wishlist/(?:create_lot|update|delete_lot)|bulk/batch)'
@@ -75,6 +75,12 @@ def _created_lot(reply):
     if lot_id is None or isinstance(lot_id, bool) or not isinstance(lot_id, (str, int)) or not str(lot_id).strip():
         raise SourceError('Brick Owl did not return a lot')
     return str(lot_id).strip()
+
+
+def _colour_entries(reply):
+    if not isinstance(reply, dict):
+        raise base.InvalidReply('Brick Owl returned an invalid colour list')
+    return {str(key): entry for key, entry in reply.items() if isinstance(entry, dict)}
 
 
 def _batch_id_lookup(numbers):
@@ -191,6 +197,10 @@ class BrickOwl(Source):
     def collection_lots(self):
         """Fetch the account collection lots."""
         return self.call('collection/lots')
+
+    def color_list(self):
+        """Fetch Brick Owl's colours (#522 slice 7a): `{Brick Owl colour id: entry}` where an entry carries `bl_ids`, the BrickLink colour ids."""
+        return self.call('catalog/color_list', normalize=_colour_entries)
 
     def wishlist_lists(self):
         """Fetch the account wishlists."""

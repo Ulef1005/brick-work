@@ -217,9 +217,10 @@ def step_choose(source):
                           wish_lists=wishlists.listing(db), there=there, there_error=there_error, budget=sync_run.budget(db, source))
             if source == 'brickowl':      # the price currency is chosen once here and kept on the link (#522 slice 5)
                 from ..core import currency
+                from ..core.sync import brickowl_lots as sync_brickowl_lots
                 context.update(currencies=sorted({*currency.rates(db), currency.configured_currency(db), sync.link_currency(db, status['link'])}),
                                currency=sync.link_currency(db, status['link']),
-                               unmatched=sync.unmatched_choice(db, source))
+                               unmatched=sync.unmatched_choice(db, source), loose=sync_brickowl_lots.switch(db))
             if source == 'brickset':      # frame 26: the field choices, the flags and the minifigure direction
                 from ..core.sync import brickset_fields
                 fields = brickset_fields.choices(db)
@@ -260,6 +261,8 @@ def step_choose_save(source):
             values['currency'] = form['currency']
         if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: kept on the link
             values['unmatched'] = form['unmatched']
+        if source == 'brickowl' and 'loose_posted' in form:      # #522 slice 7a: an unticked box is absent from a form
+            values['loose'] = 'loose' in form
         if source == 'brickset' and 'sets_dir' in form:
             values['sets_dir'] = form.get('sets_dir')
         if source == 'brickset' and form.get('fields_posted'):
@@ -287,6 +290,15 @@ def step_choose_save(source):
         flash(_message(exc, source), 'warning')
         return redirect(_to(source, 'choose'))
     return redirect(_to(source, 'pick', run_id=plan['id']))
+
+
+def _colours_note(stop, source):
+    """#522 slice 7a: the sets' own words for a budget stop or a refused key at Brick Owl's colour list (None when it was read or failed otherwise)."""
+    from ..core.sources.base import KeyRejected, WaitingForBudget
+    if not isinstance(stop, dict):
+        return None
+    exc = WaitingForBudget(retry_at=stop.get('retry_at')) if stop.get('kind') == 'budget' else KeyRejected('rejected')
+    return _message(exc, source)
 
 
 def _rebrickable_values(form):
@@ -535,7 +547,7 @@ def step_preview(source, run_id):
     counts = dict(all=len(rows) + lost_rows + len(lost_send_rows) + len(parts), into=sum(1 for r in rows if r['group'] == 'into') + lost_rows + len(parts), to=sum(1 for r in rows if r['group'] == 'to') + len(lost_send_rows),
                   both=len(conflicts), lost=lost_rows + len(lost_send_rows), parts=len(parts))
     choosable = sum(1 for r in rows if r['options']) + sum(1 for e in (lost_in or {}).get('sets', ()) if e['state'] == 'pick' or e['preview']['added'] or e['preview']['replaced'] or e['preview']['cleared']) \
-        + sum(1 for r in lost_send_rows if r.get('tickable')) + len(parts) + sum(1 for line in changed_lines if set(line['choices']) - {'keep', 'skip'})
+        + sum(1 for r in lost_send_rows if r.get('tickable')) + sum(1 for p in parts if p.get('tickable', True) or source != 'brickowl') + sum(1 for line in changed_lines if set(line['choices']) - {'keep', 'skip'})
     sending = [r for r in rows for o in r['options'] if o['id'] in ('send', 'remove') and o['id'] == r['default']]
     sets_sent = len({r.get('send_no') or r['item_id'] for r in sending}) if source == 'brickset' else len(sending)      # Brickset gets one call per set, whatever changes in it
     send_requests = sets_sent + sum(1 for r in lost_send_rows if r.get('ticked'))
@@ -546,7 +558,7 @@ def step_preview(source, run_id):
         send_requests = -(-reads // 50) + sends      # up to 50 lookups per call, but one budget charge per lookup
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
-                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
+                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), wishlist_lots=(plans['parts'] or {}).get('wishlist_lots', 0), lots_stopped=bool((plans['parts'] or {}).get('stopped')), colours_note=_colours_note((plans['parts'] or {}).get('colours_stop'), source), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=sum(1 for c in run['candidates'] if c.get('differs', True)),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else [c for c in run['candidates'] if c.get('differs', True)]),
@@ -578,7 +590,8 @@ def step_apply(source, run_id):
     except (errors.BrickWorkError, *sync_run.FAILURES) as exc:
         flash(_message(exc, source), 'warning')
         return redirect(_to(source, 'preview', run_id=run_id))
-    unmatched = {u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())}
+    unmatched = {u['key']: u for u in ((plans['parts'] or {}).get('unmatched') or ()) if 'key' in u}      # a Brick Owl lot (#522 slice 7a)
+    unmatched.update({u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())})
     for key, reason in refused:
         entry = unmatched.get(key) or {}
         lot_ids = entry.get('lot_ids') or []
@@ -769,11 +782,11 @@ def step_result(source, run_id):
     field_counts = (stages.get('fields') or {}).get('counts') or {}      # #690: a minifig-only run still changed things here
     minifig_changes = sum(field_counts.get(k, 0) for k in ('minifig_loose', 'minifig_wishes_added', 'minifig_wishes_removed'))
     here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_added', 0)
-            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + list_changes + sum(field_counts.get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')) + minifig_changes)
+            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + (parts.get('counts') or {}).get('placed', 0) + list_changes + sum(field_counts.get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')) + minifig_changes)
     if source == SOURCE:      # frame 24 (#798): the run counts a change as the run's own total does, Lost Parts per set
         here = (changed.get('copies', 0) + changed.get('removed', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0)
                 + (changed['lost_sets'] if 'lost_sets' in changed else changed.get('lost_added', 0) + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0))
-                + (parts.get('counts') or {}).get('rows', 0) + list_changes + minifig_changes)
+                + (parts.get('counts') or {}).get('rows', 0) + (parts.get('counts') or {}).get('placed', 0) + list_changes + minifig_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
                  calls_made=calls_made, skipped=skipped, placed=placed, late_refused=pull.get('late_refused') or [], archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,

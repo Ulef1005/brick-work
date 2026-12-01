@@ -138,7 +138,7 @@ def credential_state(db, source):
 # Link and status ---------------------------------------------------------------------------
 
 LINK_OPTIONS = {'rebrickable': {'owned', 'wishlist', 'send_to', 'wish_list', 'lost_parts', 'keep_list_names', 'part_lists'},
-                'brickset': {'wish_list'}, 'brickowl': {'wish_list', 'wishlist_id', 'wishlists', 'currency', 'unmatched'}}
+                'brickset': {'wish_list'}, 'brickowl': {'wish_list', 'wishlist_id', 'wishlists', 'currency', 'unmatched', 'loose'}}
 UNMATCHED_CHOICES = ('ask', 'skip')      # #522 slice 6: ask in the preview about a lot Brick Work cannot place, or always skip it
 WISHLIST_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
 pairs = brickowl_run.pairs         # #522 slice 4: the Brick Owl wishlist pairs of a link, one normaliser for every reader
@@ -218,7 +218,7 @@ def _merge_brickowl(stored, options):
         seen = [p[key] for p in new]
         if len(set(seen)) != len(seen):
             raise errors.ValidationFailed('Each ' + ('Brick Work list' if key == 'wish_list' else 'Brick Owl wishlist') + ' is linked once')
-    value = dict(stored, **{k: v for k, v in options.items() if k in ('wish_list', 'wishlist_id', 'currency', 'unmatched')})
+    value = dict(stored, **{k: v for k, v in options.items() if k in ('wish_list', 'wishlist_id', 'currency', 'unmatched', 'loose')})
     value['wishlists'] = new
     if value.get('wishlist_names'):      # the names of wishlists no longer linked go with them
         value['wishlist_names'] = {wid: name for wid, name in value['wishlist_names'].items() if wid in {p['wishlist_id'] for p in new}}
@@ -286,6 +286,8 @@ def link(db, source, options):
         raise errors.ValidationFailed('Unknown link option: ' + ', '.join(sorted(set(options) - allowed)))
     if source == 'brickowl' and 'unmatched' in options and options['unmatched'] not in UNMATCHED_CHOICES:
         raise errors.ValidationFailed('Unknown unmatched choice: ' + str(options['unmatched']))
+    if source == 'brickowl' and 'loose' in options and type(options['loose']) is not bool:
+        raise errors.ValidationFailed('loose is true or false')
     with transaction(db):      # read, merge and write under one lock: two saves cannot overwrite each other or the buckets one of them dropped
         stored = _setting(db, source, 'link', {})
         if source == 'brickowl' and 'currency' in options:
@@ -1772,3 +1774,4 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
 
 from . import part_lists  # noqa: E402,F401 — registers the part-list pull's Undo (#471)
 from . import set_fields  # noqa: E402,F401 — registers the set-fields pull's Undo (#690)
+from . import brickowl_lots  # noqa: E402,F401 — registers the Brick Owl lots pull's Undo (#522)

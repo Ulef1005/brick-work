@@ -76,7 +76,7 @@ def _log(db, limit=20, source=None):
     rows = []
     seen_sends = set()
     for r in db.execute("""SELECT e.id, e.entity_id, e.field, e.new_value, e.at, EXISTS(SELECT 1 FROM event_undo u WHERE u.event_id=e.id) AS undone
-            FROM event e WHERE e.entity_kind='sync' AND e.field IN ('receipt', 'undo', 'send', 'parts_receipt', 'fields_receipt') ORDER BY e.id DESC"""):
+            FROM event e WHERE e.entity_kind='sync' AND e.field IN ('receipt', 'undo', 'send', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt') ORDER BY e.id DESC"""):
         if len(rows) >= limit:              # read until `limit` rows are found: a long run records every call, and those collapse into one row
             break
         value = json.loads(r['new_value']) if r['new_value'] else None
@@ -87,6 +87,10 @@ def _log(db, limit=20, source=None):
             c = value.get('counts', {})
             rows.append(dict(id=r['id'], at=r['at'], source='rebrickable', direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
                              what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('rows', 0)} part list {'row' if c.get('rows') == 1 else 'rows'}"))
+        elif r['field'] == 'brickowl_lots_receipt':
+            c = value.get('counts', {})
+            rows.append(dict(id=r['id'], at=r['at'], source='brickowl', direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
+                             what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('lots', 0)} Brick Owl {'lot' if c.get('lots') == 1 else 'lots'}"))
         elif r['field'] == 'receipt':
             c = value.get('counts', {})
             names = _list_changes(value.get('lists'))
@@ -138,9 +142,11 @@ def _receipt_source(db, event_id):
     event_id = _event_id(event_id)
     if event_id is None:
         return ''
-    row = db.execute("SELECT new_value, field FROM event WHERE id=? AND entity_kind='sync' AND field IN ('receipt', 'parts_receipt', 'fields_receipt')", (event_id,)).fetchone()
+    row = db.execute("SELECT new_value, field FROM event WHERE id=? AND entity_kind='sync' AND field IN ('receipt', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt')", (event_id,)).fetchone()
     if row and row['field'] == 'fields_receipt':
         return 'brickset'
+    if row and row['field'] == 'brickowl_lots_receipt':
+        return 'brickowl'
     return ((json.loads(row['new_value']) if row and row['new_value'] else {}) or {}).get('source', '') or ('rebrickable' if row else '')
 
 
@@ -152,6 +158,8 @@ def _row_source(db, r, value):
         return 'rebrickable'
     if r['field'] == 'fields_receipt':
         return 'brickset'
+    if r['field'] == 'brickowl_lots_receipt':
+        return 'brickowl'
     if r['field'] == 'undo':
         return _receipt_source(db, (value or {}).get('undoes'))
     return r['entity_id']

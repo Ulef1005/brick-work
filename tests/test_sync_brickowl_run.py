@@ -234,7 +234,7 @@ def test_a_run_has_its_own_directions_pulls_sends_and_undoes(db, remote):
     assert sync_run.save_choices(db, form, 'brickowl') == dict(owned='both', wishlist='into', parts='off', lost='off')
     assert sync.status(db, 'brickowl')['link'] == dict(wishlist_id='8101', wish_list='default', wishlists=[dict(wish_list='default', wishlist_id='8101')])
     assert sync_run.directions(db)['owned'] == 'both' and sync_run.directions(db, 'brickset')['wishlist'] == 'both'
-    assert [r['what'] for r in sync_run.what_syncs(db, 'brickowl')] == ['Owned sets', 'Wanted sets']
+    assert [r['what'] for r in sync_run.what_syncs(db, 'brickowl')] == ['Owned sets', 'Wanted sets', 'Loose parts, minifigures and minibuilds']
     run = sync_run.start(db, source='brickowl')
     assert run['source'] == 'brickowl' and run['parts'] is None and run['lost_out'] is None
     run, plans = sync_run.load(db, run['id'])

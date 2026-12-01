@@ -199,7 +199,7 @@ def test_the_page_at_rest_shows_the_key_the_one_budget_and_what_syncs_without_a_
     assert 'per-endpoint' not in page.get_text()
     assert page.select_one('[data-rb-runs]') is None                      # frame 31: no Last runs before the first run
     table = [[text(c) for c in tr.select('td')] for tr in page.select('[data-rb-what] tbody tr')]
-    assert table == [['Owned sets', 'Into Brick Work', 'Quantity owned'], ['Wanted sets', 'To Brick Owl', 'Quantity wanted ↔ wishlist Wishlist']]
+    assert table == [['Owned sets', 'Into Brick Work', 'Quantity owned'], ['Wanted sets', 'To Brick Owl', 'Quantity wanted ↔ wishlist Wishlist'], ['Loose parts, minifigures and minibuilds', 'Into Brick Work', 'Into one lot, "Brick Owl collection"']]
     assert page.select_one(f'form[action$="{BASE}/start"] button').get_text(strip=True) == 'Start a sync'
     assert page.select_one('[data-rb-what] a.bk-btn')['href'].endswith(BASE + '/choose')
     for word in ('user token', 'user hash', 'Rebrickable', 'Brickset'):
@@ -280,9 +280,9 @@ def test_choose_reads_the_wishlists_once_and_shows_only_what_the_back_end_can_do
     assert [s.get_text(strip=True) for s in page.select('[data-rb-owned] .sr-seg span')] == ['Into Brick Work', 'Both ways', 'To Brick Owl', 'Off']
     assert [text(o.parent) for o in page.select('input[name=wishlist_id]')] == ['Winter shelf · 1 lot']      # one tick box for each Brick Owl wishlist
     assert page.select_one('select[name="wish_list:8101"]')
-    assert [c['name'] for c in page.select('form.sr-choose input[type=checkbox]')] == ['wishlist_id']      # no loose stock
+    assert [c['name'] for c in page.select('form.sr-choose input[type=checkbox]')] == ['loose', 'wishlist_id']      # the loose stock tick (#522 slice 7a)
     words = text(page.select_one('form.sr-choose'))
-    for claim in ('loose stock', 'Orders', 'Unverified', 'price'):
+    for claim in ('Orders', 'Unverified', 'price'):
         assert claim.lower() not in words.lower(), claim
     assert [o.get('value') for o in page.select('form.sr-choose select[name=unmatched] option')] == ['ask', 'skip']
     assert page.select_one('form.sr-choose')['action'].endswith(BASE + '/choose')
@@ -358,7 +358,7 @@ def test_pick_lists_the_sets_of_the_run_with_their_counts(client, remote, pair):
     count = len(page.select('[data-sr-row]'))
     assert text(page.select_one('.sr-foot [data-sr-count]')) == f'{count} lots and 1 wishlist picked'
     words = text(page.select_one('form.sr-pick'))
-    for claim in ('Unverified', 'Orders', 'minifig', 'since the last run'):
+    for claim in ('Unverified', 'Orders', 'since the last run'):
         assert claim not in words, claim
     assert [c['name'] for c in page.select('input[type=checkbox]:not([name=item])')] == ['wishlist']      # one tick box for each linked wishlist
     assert page.select_one('.sr-foot a.sr-link')['href'].endswith(BASE + '/choose')

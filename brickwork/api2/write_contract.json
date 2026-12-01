@@ -1332,6 +1332,10 @@
             "description": "Rebrickable only: the remembered switch \"Keep each set's Rebrickable list names as its source detail\" (#531). On when never set.",
             "type": "boolean"
           },
+          "loose": {
+            "description": "Brick Owl only: whether a pull brings the collection's parts, minifigures and minibuilds in as loose stock, in one lot, \"Brick Owl collection\" (#522 slice 7a). On when never set; pulled only, nothing is sent.",
+            "type": "boolean"
+          },
           "lost_parts": {
             "description": "Rebrickable only: the remembered switch \"Bring in Lost Parts\" of a pull (#457). On when never set.",
             "type": "boolean"

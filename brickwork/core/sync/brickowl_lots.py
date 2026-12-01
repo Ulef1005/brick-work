@@ -16,11 +16,12 @@ one receipt; one Undo takes back the stock, the tag, the links and the lot it ma
 """
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from ...store4 import origins
 from ...store4.connect import now as store_now
-from ...store4.fetched import add_item_link
+from ...store4.fetched import add_item_link, store_source_record
 from .. import errors, items, stock
 from .. import undo as undoing
 from ..admin import audit, origin
@@ -37,6 +38,8 @@ NOTE_COLOURS_UNREAD = 'the colour list could not be read'
 NOTE_UNREADABLE = 'no number, quantity or lot number'
 PULLED_ONLY = 'Pulled only'
 LOOKUP_CAP = 100                                 # figure numbers asked per run: the rest wait for the next run (one budget charge each)
+MISS_KIND = 'figure_miss'                         # source_record kind: a figure number Brick Owl did not answer with one boid
+MISS_DAYS = 30                                    # such a number is not asked again for this long
 
 
 def _sync():
@@ -175,12 +178,28 @@ def _figure_numbers(db):
     return out
 
 
+def _missed(db):
+    """The figure numbers Brick Owl did not answer with one boid within the last MISS_DAYS days (kept as `source_record` rows, no schema change)."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=MISS_DAYS)).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+    return {r[0] for r in db.execute("SELECT key FROM main.source_record WHERE source='brickowl' AND kind=? AND fetched_at>=?", (MISS_KIND, cutoff))}
+
+
+def _miss(db, number):
+    """Remember that Brick Owl had no single boid for this number, from now."""
+    with transaction(db):
+        db.execute("DELETE FROM main.source_record WHERE source='brickowl' AND kind=? AND key=?", (MISS_KIND, number))
+        store_source_record(db, source='brickowl', kind=MISS_KIND, key=number, payload='{}', status='missed')
+
+
 def _lookup_figures(db, client, sync, state):
     """One batched `bl_item_no` lookup of each figure here, stored as a link on an unambiguous answer. Nothing is stored for an answer that
     names no boid or several, so those ask again next run. A failed call, a budget stop or a refused key leaves the rest for a later run: the lookup never stops the set sync."""
     numbers = _figure_numbers(db)
+    missed = _missed(db)
     by_number = {}
     for item_id, number in numbers.items():
+        if number in missed:      # Brick Owl had no single boid for it lately: not asked again before MISS_DAYS are over
+            continue
         by_number.setdefault(number, []).append(item_id)
     asked = sorted(by_number)
     if len(asked) > LOOKUP_CAP:      # a run asks about this many figures at most: each is one budget charge, and the rest are asked next run
@@ -197,6 +216,10 @@ def _lookup_figures(db, client, sync, state):
         state['reads'] += len(chunk)
         if throttled:
             state['stopped'] = True      # said on the preview: those numbers are asked again next run
+        unanswered = {str(n) for n in throttled or () if isinstance(n, (str, int))}
+        for number in chunk:      # an answer without a single boid is remembered, so it is not paid for again
+            if number not in unanswered and brickowl_run._only_boid({'boids': reply.get(number)}) is None:
+                _miss(db, number)
         for number, boids in reply.items():
             boid = brickowl_run._only_boid({'boids': boids})
             if boid is None or len(by_number.get(number, ())) != 1:
@@ -387,16 +410,20 @@ def _same_run(entry, item_id, taken):
     return 'Brick Owl item already placed on another item' if link and taken.get(link, item_id) != item_id else None
 
 
-def _placed_elsewhere(db, entry, item_id):
-    """Slice 6's rule for a lot: one Brick Owl item has one manual placement; a second one on another item would silently move the first."""
+def _placed_elsewhere(db, entry, item_id, named=False):
+    """Slice 6's rule for a lot: one Brick Owl item has one manual placement; a second one on another item would silently move the first.
+    With `named`, the sentence names the other item by its own number, as slice 6's late refusal does."""
     sync = _sync()
     link = _link_key(entry)
     if link is None:
         return None
     kind, key = link
-    other = {sync.items._merged_target(db, r[0]) for r in db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? "
-                                                                      "AND provider_key=? AND status='manual'", (kind, key))} - {item_id}
-    return 'Brick Owl item already placed on another item' if other else None
+    other = sorted({sync.items._merged_target(db, r[0]) for r in db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? "
+                                                                             "AND provider_key=? AND status='manual'", (kind, key))} - {item_id})
+    if not other:
+        return None
+    number = sync._names(db, other[:1]).get(other[0], (None, None))[0] if named else None
+    return f'Brick Owl item already placed on {number or "another item"}'
 
 
 def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
@@ -426,6 +453,8 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
         via, actor = origin()
     stamp = store_now()
     late = []
+    effective = set()      # the placements that wrote a link or stock
+    tried = {}
     receipt = dict(plan=plan_id, stock=[], stock_flags=[], lots_made=[], flag=None, flag_created=None, synced=[], links=[])
     with transaction(db), origins.adding('brickowl'):
         done = plans.applied(db, 'sync', plan_id)
@@ -443,13 +472,17 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
             if problem:      # retired or gone since the plan: this lot is skipped, the others go on (slice 6's late refusal)
                 late.append(dict(key=key, lot=sync._lot_label(entry), reason=f'{problem} for {sync._lot_label(entry)}'))
                 continue
-            problem = _placed_elsewhere(db, entry, item_id)      # another run or person may have placed this Brick Owl item since the queue
+            problem = _placed_elsewhere(db, entry, item_id, named=True)      # another run or person may have placed this Brick Owl item since the queue
             if problem:
-                late.append(dict(key=key, lot=sync._lot_label(entry), reason=f'{problem} for {sync._lot_label(entry)}'))
+                late.append(dict(key=key, lot=sync._lot_label(entry), reason=f"Lot {(entry.get('lot_ids') or [key])[0]} not placed: {problem}"))
                 continue
             items.ensure(db, item_id)
             if _link_key(entry):      # a minibuild is always "Cannot place": no link is written for it, so it is asked again
-                receipt['links'].append(_place_link(db, entry, item_id, split(entry['boid'])[0], stamp))
+                written = _place_link(db, entry, item_id, split(entry['boid'])[0], stamp)
+                receipt['links'].append(written)
+                if written['created'] or written['previous']:
+                    effective.add(key)
+            tried[key] = (item_id, entry['color_id'])
             piece = wanted.setdefault((item_id, entry['color_id']), [0, 0])
             piece[0] += entry['remote']
             piece[1] += len(entry['lot_ids'])
@@ -478,7 +511,9 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
                 db.execute('INSERT INTO main.stock_flag(stock_id, flag_id) VALUES(?, ?)', (change['id'], flag))
                 receipt['stock_flags'].append([change['id'], flag])
             receipt['synced'].append(origins.touch(db, 'stock', change['id'], 'brickowl', at=stamp))
-        counts = dict(rows=len(work), pieces=sum(w[2] for w in work), lots=lots, placed=len(placements) - len(late), late=late, lots_made=len(receipt['lots_made']))
+        stocked = {(w[0], w[1]) for w in work}
+        effective |= {k for k, target in tried.items() if target in stocked}
+        counts = dict(rows=len(work), pieces=sum(w[2] for w in work), lots=lots, placed=len(effective), late=late, lots_made=len(receipt['lots_made']))
         receipt['counts'] = counts
         audit(db, 'sync:' + plan_id, FIELD, None, receipt, via=via, actor=actor)
         event = db.execute('SELECT last_insert_rowid()').fetchone()[0]

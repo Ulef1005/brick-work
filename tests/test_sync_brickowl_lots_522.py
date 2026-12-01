@@ -596,7 +596,7 @@ def test_a_manual_link_made_after_the_queue_refuses_that_lot_late(db, remote):
     entry = plan['unmatched'][0]
     db.execute("INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, decided_at) VALUES(?, NULL, 'brickowl', 'M', '771', 'manual', 'user', 'user', '2026-01-01')", (other,))
     result = brickowl_lots.apply(db, plan['id'], [], placements={entry['key']: f'place:{fig}'})
-    assert result['counts']['placed'] == 0 and result['counts']['pieces'] == 0 and 'already placed on another item' in result['counts']['late'][0]['reason']
+    assert result['counts']['placed'] == 0 and result['counts']['pieces'] == 0 and result['counts']['late'][0]['reason'] == 'Lot 5 not placed: Brick Owl item already placed on ' + sync._names(db, [other])[other][0]
     assert db.execute("SELECT count(*) FROM main.item_link WHERE provider='brickowl' AND provider_key='771'").fetchone()[0] == 1
 
 
@@ -617,3 +617,30 @@ def test_the_choices_save_refuses_a_loose_value_that_is_not_a_bool(db, remote):
             sync_run.save_choices(db, dict(owned_dir='into', wishlist_dir='into', wish_list='default', loose=bad), 'brickowl')
     sync_run.save_choices(db, dict(owned_dir='into', wishlist_dir='into', wish_list='default', loose=False), 'brickowl')
     assert sync.link_value(db, 'brickowl')['loose'] is False if hasattr(sync, 'link_value') else True
+
+
+def test_a_figure_number_brick_owl_did_not_answer_is_not_asked_again_for_30_days(db, remote):
+    c = Coll(db)
+    fig = c.local('minifigure', 'Syn missed figure', born_key='syn777')
+    c.add_stock('minifigure', fig, quantity=1, source='none')
+    remote.lots += [figure_lot('5', '7771', 1)]      # the fake knows no boid for syn777
+    lots_plan(db)
+    assert remote.paths().count('bulk/batch') == 1
+    lots_plan(db)
+    assert remote.paths().count('bulk/batch') == 1      # remembered
+    db.execute("UPDATE main.source_record SET fetched_at='2000-01-01T00:00:00.000Z' WHERE source='brickowl' AND kind='figure_miss'")
+    lots_plan(db)
+    assert remote.paths().count('bulk/batch') == 2      # older than 30 days: asked again
+    assert db.execute("SELECT count(*) FROM main.source_record WHERE source='brickowl' AND kind='figure_miss' AND key='syn777'").fetchone()[0] == 1
+
+
+def test_a_placement_that_wrote_nothing_is_not_counted(db, remote):
+    c = Coll(db)
+    target = c.local('instructions', 'Syn build target two', born_key='syn-b2')
+    remote.lots += [build_lot('4', '500-1', 3)]
+    plan = lots_plan(db)[1]['parts']
+    first = brickowl_lots.apply(db, plan['id'], [], placements={plan['unmatched'][0]['key']: f'place:{target}'})
+    assert first['counts']['placed'] == 1      # it added the stock
+    plan = lots_plan(db)[1]['parts']
+    second = brickowl_lots.apply(db, plan['id'], [], placements={plan['unmatched'][0]['key']: f'place:{target}'})
+    assert second['counts']['placed'] == 0 and second['counts']['pieces'] == 0      # no link for a minibuild, no stock to add

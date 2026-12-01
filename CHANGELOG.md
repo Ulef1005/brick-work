@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Brick Owl: parts, minifigures and minibuilds come in as loose stock, pulled only** (#522). Everything else in your Brick Owl collection is pulled into one lot, "Brick Owl collection", with no storage and no condition; new and used lots of one part add up. Only loose stock counts as here, and stock here is never lowered. A part takes the colour of its Brick Owl lot; a lot whose colour is not known here can only be skipped. A minibuild always reads "Cannot place" (Skip by default), and so does a minifigure Brick Work does not know, which you can place by typing its number. A part number that is not one single part is asked again on each run. Undo takes back everything the run added, the lot included. The Choose step has a tick, "Everything else comes in as loose stock", on by default; off, a run is as before. Nothing is sent to Brick Owl for these lots: To Brick Owl and Both ways read "Pulled only". API v2: the Brick Owl link takes `loose` (true or false).
+
 - **Brick Owl: place a lot Brick Work cannot place** (#522). The preview offers Skip (the default), a set or loose stock here, or a typed set number. The choice is remembered for the next run. The Brick Owl link can say "Always skip". API v2 takes the choice as `placements` on the pull apply.
 
 - **Print labels: one label reads as one** (#815). For a single storage the dialog says "1 label" and "1 label · 1 sheet", and a tape layout says "1 image"; more storages keep the plural.

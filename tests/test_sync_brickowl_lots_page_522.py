@@ -1,0 +1,124 @@
+"""#522 slice 7a: the Brick Owl pages for loose stock lots: the choose tick, the preview rows and the result line. Invented data, no network."""
+import pytest
+from cryptography.fernet import Fernet
+
+from brickwork.core.sources import base, brickowl
+from brickwork.core.sync import adapters, run_job
+from tests.app4 import app4, client  # noqa: F401
+from tests.sources4 import keyed, unkeyed
+from tests.test_sync_brickowl_lots_522 import build_lot, figure_lot, part_lot
+from tests.test_sync_brickowl_page import BASE, choose, db_of, form_of, link_of, pair, soup, start, text, token  # noqa: F401
+from tests.test_sync_brickowl_run import BrickOwl as Base
+
+
+class Lots(Base):
+    def __init__(self):
+        super().__init__()
+        self.extra = [part_lot('2', '3001-55', 3), figure_lot('5', '771', 2), build_lot('6', '500-1', 1)]
+
+    def __call__(self, request):
+        path = request.full_url.split('/v1/')[1].split('?')[0]
+        if path == 'collection/lots':
+            self.calls.append((path, {}))
+            return self._lots()
+        if path == 'catalog/color_list':
+            self.calls.append((path, {}))
+            return {'55': {'name': 'Red', 'bl_ids': [5]}}
+        return super().__call__(request)
+
+    def _lots(self):
+        return [dict(lot_id=i, boid=self.boids[n], type='Set', qty=str(q), con='used', full_con=None, price=None, note=None,
+                     ids=[{'id': n.removesuffix('-1') if n.endswith('-1') else n, 'type': 'set_number'}]) for i, n, q in self.lots['owned']] + self.extra
+
+
+@pytest.fixture
+def remote(pair, monkeypatch):
+    unkeyed(monkeypatch)
+    keyed(monkeypatch, 'brickowl')
+    monkeypatch.setenv('BW_SECRET_KEY', Fernet.generate_key().decode())
+    monkeypatch.setattr(base.time, 'sleep', lambda _: None)
+    fake = Lots()
+    monkeypatch.setattr(brickowl.BrickOwl, 'batch_id_lookup',
+                        lambda _c, numbers, item_type='Set', id_type='set_number': ({n: [str(fake.boids[n])] for n in numbers if n in fake.boids}, []))
+    monkeypatch.setattr(base, 'transport', fake)
+    monkeypatch.setattr(adapters, 'transport', fake)
+    return fake
+
+
+def to_preview(client, csrf, **changes):
+    run_id = start(client, csrf, **changes)
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    return run_id
+
+
+def test_the_choose_page_has_the_loose_tick_on_by_default_and_saves_it(client, remote, pair):
+    csrf = token(client)
+    page = soup(client.get(BASE + '/choose'))
+    box = page.select_one('input[name=loose]')
+    assert box is not None and box.has_attr('checked')
+    assert 'Everything else comes in as loose stock' in text(page)
+    choose(client, csrf, loose_posted='1')      # the box left out of the post: unticked
+    assert link_of(pair)['loose'] is False
+    assert not soup(client.get(BASE + '/choose')).select_one('input[name=loose]').has_attr('checked')
+    choose(client, csrf, loose_posted='1', loose='1')
+    assert link_of(pair)['loose'] is True
+
+
+def test_the_preview_shows_the_lot_rows_and_cannot_place_rows(client, remote, pair):
+    csrf = token(client)
+    run_id = to_preview(client, csrf)
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    card = page.select_one('[data-bo-lots]')
+    assert card is not None and 'Loose stock' in text(card) and 'Pulled only' in text(card)
+    parts = [r for r in card.select('[data-sy-row]') if r.get('data-state') == 'parts']
+    assert len(parts) == 1 and 'Add 3 here' in text(parts[0]) and parts[0].select_one('input[name=part][checked]')
+    unmatched = [r for r in card.select('[data-sy-row]') if r.get('data-state') == 'unmatched']
+    assert len(unmatched) == 2 and all('Cannot place' in text(r) for r in unmatched)
+    build = next(r for r in unmatched if 'minibuild' in text(r))
+    assert 'Brick Owl minibuilds have no place here' in text(build)
+    assert [o['value'] for o in build.select('select option')] == ['skip', 'typed'] and build.select_one('option[selected]')['value'] == 'skip'
+    figure = next(r for r in unmatched if 'minifigure' in text(r))
+    assert figure.select_one('input[name^="lottyped:"]') is not None
+
+
+def test_a_run_adds_the_lot_and_the_result_says_so(client, remote, pair):
+    csrf = token(client)
+    run_id = to_preview(client, csrf)
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    data = form_of(page, '/run')
+    data['csrf_token'] = csrf
+    response = client.post(f'{BASE}/run/{run_id}/run', data=data)
+    assert response.status_code == 302
+    with db_of(pair) as db:
+        run_job.drain(db)
+        quantity = db.execute("SELECT sum(s.quantity) FROM main.stock s JOIN main.lot l ON l.id=s.lot_id WHERE l.name='Brick Owl collection'").fetchone()[0]
+        assert quantity == 3
+    result = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    assert '3 loose pieces added from 1 Brick Owl lot, in the lot Brick Owl collection.' in text(result.select_one('[data-bo-lots-result]'))
+
+
+def test_the_switch_off_shows_no_loose_card(client, remote, pair):
+    csrf = token(client)
+    run_id = to_preview(client, csrf, loose_posted='1')
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    assert page.select_one('[data-bo-lots]') is None
+    assert 'catalog/color_list' not in [p for p, _ in remote.calls]
+
+
+def test_what_syncs_names_the_loose_stock_as_pulled_only(client, remote, pair):
+    csrf = token(client)
+    choose(client, csrf)
+    words = text(soup(client.get(BASE)))
+    assert 'Loose parts, minifigures and minibuilds' in words and 'Into one lot, Brick Owl collection' in words
+
+
+def test_what_syncs_says_pulled_only_for_to_brick_owl_and_both_ways(client, remote, pair):
+    csrf = token(client)
+    rows = {}
+    for direction in ('into', 'to', 'both'):
+        choose(client, csrf, owned_dir=direction)
+        table = soup(client.get(BASE)).select('table tr')
+        rows[direction] = [c.get_text(' ', strip=True) for tr in table for c in [tr] if 'Loose parts' in tr.get_text()]
+    assert 'Into Brick Work' in rows['into'][0]
+    assert 'Pulled only' in rows['to'][0] and 'Pulled only' in rows['both'][0]

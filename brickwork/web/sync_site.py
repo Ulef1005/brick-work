@@ -217,9 +217,10 @@ def step_choose(source):
                           wish_lists=wishlists.listing(db), there=there, there_error=there_error, budget=sync_run.budget(db, source))
             if source == 'brickowl':      # the price currency is chosen once here and kept on the link (#522 slice 5)
                 from ..core import currency
+                from ..core.sync import brickowl_lots as sync_brickowl_lots
                 context.update(currencies=sorted({*currency.rates(db), currency.configured_currency(db), sync.link_currency(db, status['link'])}),
                                currency=sync.link_currency(db, status['link']),
-                               unmatched=sync.unmatched_choice(db, source))
+                               unmatched=sync.unmatched_choice(db, source), loose=sync_brickowl_lots.switch(db))
             if source == 'brickset':      # frame 26: the field choices, the flags and the minifigure direction
                 from ..core.sync import brickset_fields
                 fields = brickset_fields.choices(db)
@@ -260,6 +261,8 @@ def step_choose_save(source):
             values['currency'] = form['currency']
         if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: kept on the link
             values['unmatched'] = form['unmatched']
+        if source == 'brickowl' and 'loose_posted' in form:      # #522 slice 7a: an unticked box is absent from a form
+            values['loose'] = 'loose' in form
         if source == 'brickset' and 'sets_dir' in form:
             values['sets_dir'] = form.get('sets_dir')
         if source == 'brickset' and form.get('fields_posted'):

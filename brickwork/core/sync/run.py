@@ -25,7 +25,7 @@ from ..admin import audit
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
 from .. import sync
-from . import adapters, brickset_fields, lost_parts, lost_parts_send, part_lists, removal, set_fields
+from . import adapters, brickowl_lots, brickset_fields, lost_parts, lost_parts_send, part_lists, removal, set_fields
 
 INTERRUPTED_MESSAGE = 'Interrupted: check what was sent and run again.'     # the message of a stage a restart cut off (`run_job`, `retry_send`)
 SOURCE = 'rebrickable'
@@ -185,6 +185,8 @@ def _save_sets_choices(db, form, source):
             options['currency'] = form['currency']
         if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: ask about unplaced lots in the preview, or always skip them
             options['unmatched'] = form['unmatched']
+        if source == 'brickowl' and 'loose' in form:      # #522 slice 7a: Everything else comes in as loose stock
+            options['loose'] = bool(form['loose'])
         sync.link(db, source, options)
         if source == 'brickowl' and form.get('wishlist_names'):      # the Brick Owl names of the linked wishlists, kept in the same transaction as the link
             sync.remember_wishlist_names(db, source, form['wishlist_names'])
@@ -232,6 +234,9 @@ def _sets_what_syncs(db, source):
         rows.append(dict(what='Wanted sets', direction=labels[d['wishlist']], linked=linked))
     if ch is not None and ch['minifigs'] != 'off':
         rows.append(dict(what='Minifigures', direction=labels[ch['minifigs']], linked=brickset_fields.minifigs_linked(ch)))
+    if source == 'brickowl' and d['owned'] != 'off' and brickowl_lots.switch(db):      # #522 slice 7a: the lots other than sets
+        rows.append(dict(what='Loose parts, minifigures and minibuilds',
+                         direction=labels['into'] if d['owned'] == 'into' else brickowl_lots.PULLED_ONLY, linked='Into one lot, Brick Owl collection'))
     return rows
 
 
@@ -390,7 +395,8 @@ def start(db, *, http=None, source=SOURCE):
     want_pull = sets_in or lost_in_on
     want_send = bool(send_kinds)
     presence = brickset_fields.presence(brickset_fields.choices(db)) if source == 'brickset' else ()
-    fetched = sync._fetch(db, source, http) if (want_pull and want_send) or (want_pull and source == 'brickset' and brickset_fields.any_pull(brickset_fields.effective(db))) else None
+    lots_in = source == 'brickowl' and want_pull and brickowl_lots.wanted(db, d)      # #522 slice 7a: the lots read the collection reply the sets read
+    fetched = sync._fetch(db, source, http) if (want_pull and want_send) or lots_in or (want_pull and source == 'brickset' and brickset_fields.any_pull(brickset_fields.effective(db))) else None
     minifig_error = None
     try:
         minifig_read = adapters.adapter(db, source, http).minifig_fetch() if source == 'brickset' and brickset_fields.minifigs_pulled(brickset_fields.effective(db)) else None
@@ -416,7 +422,8 @@ def start(db, *, http=None, source=SOURCE):
     if lookups and lookups.get('budget', True):      # only the budget stops a start (a plan saved before the key existed was stopped by it); a
         # number Brick Owl did not answer leaves its row unsendable with the reason, so one number that never gets a 200 cannot hold every run
         raise LookupsPaused(f"Looked up {lookups['done']:,} of {lookups['total']:,} sets; the budget resets tomorrow, then Run continues.")
-    parts = part_lists.plan(db, http=http) if d['parts'] == 'into' and link.get('part_lists') else None
+    parts = (part_lists.plan(db, http=http) if d['parts'] == 'into' and link.get('part_lists') else
+             brickowl_lots.plan(db, client=fetched[0]) if lots_in else None)
     lost_send = _lost_send(db, adapters.adapter(db, SOURCE, http)) if d['lost'] in ('to', 'both') else None
     run = dict(id=uuid4().hex, created_at=now().isoformat(), read_from=read_from, direction='run', source=source, directions=d,
                pull=pull and pull['id'], send=send and send['id'], parts=parts and parts['id'], fields=fields and fields['id'], lost_out=lost_send, picked=None, stages={})
@@ -757,6 +764,13 @@ def lost_out(run):
     return dict(section, rows=[r for r in section['rows'] if picked is None or r.get('item_id') in picked])
 
 
+def placed_pieces(plans, form_data):
+    """#522 slice 7a: `{lot key: 'place:<item id>'}` of the Brick Owl lots the person placed (kept in `chosen` as `piece:<key>`)."""
+    if (plans['parts'] or {}).get('source') != 'brickowl':
+        return {}
+    return {k[6:]: v for k, v in form_data['chosen'].items() if k.startswith('piece:')}
+
+
 def part_rows(plans):
     return (plans['parts'] or {}).get('rows', [])
 
@@ -901,6 +915,10 @@ def validate_choices(db, run, plans, form, refused=None):
     if any(v != 'keep' and v not in allowed[k] for k, v in chosen.items()):
         raise errors.ValidationFailed('Choose one of the offered changes for each row')
     _settle_placements(db, plans, chosen, refused)
+    parts = plans.get('parts') or {}
+    if parts.get('source') == 'brickowl':                  # #522 slice 7a: a lot Brick Work cannot place, placed by the person, kept apart as `piece:<key>`
+        for key, choice in brickowl_lots.settle(db, parts, form, refused).items():
+            chosen['piece:' + key] = choice
     return chosen
 
 
@@ -1032,9 +1050,13 @@ def stage_parts(db, run, plans, form_data, *, via=None, actor=None, raise_budget
         return None
     stages = run['stages']
     wanted, lots = form_data['part'], form_data['lots']
-    if wanted:
+    lot_pieces = placed_pieces(plans, form_data)
+    if wanted or lot_pieces:
         try:
-            result = part_lists.apply(db, plans['parts']['id'], wanted, lots=lots or None, via=via, actor=actor)
+            if plans['parts'].get('source') == 'brickowl':
+                result = brickowl_lots.apply(db, plans['parts']['id'], wanted, placements=lot_pieces, via=via, actor=actor)
+            else:
+                result = part_lists.apply(db, plans['parts']['id'], wanted, lots=lots or None, via=via, actor=actor)
             stages['parts'] = dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted))
         except WaitingForBudget as exc:
             stages['parts'] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc))

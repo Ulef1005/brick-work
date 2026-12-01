@@ -131,6 +131,8 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
     from .. import plans
     sync = _sync()
     value = sync.load_plan(db, plan_id, 'parts')
+    if value.get('source') == 'brickowl':
+        raise errors.ValidationFailed('This is a Brick Owl lots plan: it runs with a sync run')      # #522 slice 7a
     done = plans.applied(db, 'sync', plan_id)
     if done:
         return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])

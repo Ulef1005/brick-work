@@ -290,6 +290,7 @@ class BrickOwlUser(BrickOwl):
     def __init__(self, db, **kwargs):
         super().__init__(db, **kwargs)
         self._fetched = None
+        self.collection_reply = None
 
     def _store_mark(self):
         if self.on_mark is not None:
@@ -321,7 +322,8 @@ class BrickOwlUser(BrickOwl):
         """Fetch owned set counts and the wanted set counts of every linked wishlist from Brick Owl. `wanted` and `lots['wanted']` are the first
         pair's, `lists` and `lots['lists']` hold each pair's by wishlist id."""
         ids, unreadable, unreadable_wishes = {}, [], []
-        owned, owned_lots = _collect_sets(self.collection_lots(), ids, unreadable)
+        self.collection_reply = self.collection_lots()      # kept: the lots stage reads the same reply (#522 slice 7a), no second call
+        owned, owned_lots = _collect_sets(self.collection_reply, ids, unreadable)
         lists, lots_lists = {}, {}
         for pair in pairs(link):
             wid = pair['wishlist_id']

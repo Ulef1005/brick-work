@@ -1,5 +1,5 @@
 {
- "about": "How each screen state of design/screens/manifest.json is reached in the built app, and whether it is built and approved. Hand-kept; checked by scripts/design_screens.py check. Candidates are made by scripts/screen_gate.py capture; approved is set to true only by the maintainer, after reviewing the candidates (ADR 0022).",
+ "about": "How each screen state of design/screens/manifest.json or a `b`-prefixed frame of design/screens-b/ is reached in the built app, and whether it is built and approved. Hand-kept; checked by scripts/design_screens.py check. Candidates are made by scripts/screen_gate.py capture; approved is set to true only by the maintainer, after reviewing the candidates (ADR 0022).",
  "sizes": [
   1440,
   1024,
@@ -1724,6 +1724,62 @@
    "approved": true,
    "script": "document.querySelector('[data-bc-tab=extras]').click();document.querySelector('[data-bc-booklets] ~ details').open=true;",
    "max": 3600
+  },
+  {
+   "screen": "b17-sync-hub",
+   "state": "",
+   "world": "showcase",
+   "path": "/workbench/sync",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b18-rebrickable",
+   "state": "",
+   "world": "frames-rebrickable",
+   "path": "/workbench/sync/rebrickable",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b25-brickset",
+   "state": "",
+   "world": "showcase",
+   "path": "/workbench/sync/brickset",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b27-bricklink",
+   "state": "",
+   "world": "showcase",
+   "path": "/workbench/sync/bricklink",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b31-brickowl",
+   "state": "",
+   "world": "frames-brickowl",
+   "path": "/workbench/sync/brickowl",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b74-import-choose-file",
+   "state": "",
+   "world": "showcase",
+   "path": "/workbench/sync/import",
+   "built": true,
+   "approved": false
+  },
+  {
+   "screen": "b76-export-choose",
+   "state": "",
+   "world": "showcase",
+   "path": "/workbench/sync/export",
+   "built": true,
+   "approved": false
   }
  ]
 }

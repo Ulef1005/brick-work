@@ -355,8 +355,8 @@ class BricksetUser(Brickset):
 
     def connect(self, username, password):
         self.ready()
+        _day_counter(self.db, 'brickset', 'login', LOGIN_PER_DAY)   # the local cap first: a login it refuses never spends Brickset's budget
         self.reserve(charged=1)
-        _day_counter(self.db, 'brickset', 'login', LOGIN_PER_DAY)
         request = Request(BRICKSET + '/login', data=urlencode(dict(
             apiKey=self.credential_values()[0], username=username, password=password)).encode(),
             headers={'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': USER_AGENT})

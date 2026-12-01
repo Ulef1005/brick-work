@@ -898,7 +898,7 @@ Per source daily budgets (UTC day), reserved before each call in a separate tran
 | BrickLink | `BW_BRICKLINK_DAILY_BUDGET` (4,400), 1 s spacing | 5,000 calls a day (API Terms of Use); the gap is a margin for other tools on the key |
 | Rebrickable | `BW_REBRICKABLE_DAILY_BUDGET` (1,000), 1 s spacing, honours a 429's wait | No daily limit, about one request a second; the 1,000 is Brick Work's own cap |
 | Brickset | `BW_BRICKSET_DAILY_BUDGET` (100) | 100 calls a day per key, all calls (`checkKey`, `getKeyUsageStats` and `login` too); a higher limit on request |
-| Brick Owl | `BW_BRICKOWL_DAILY_BUDGET` (2,000, can only be lowered) | 2,000 reads a day per resource; lot writes 50,000 a day and not charged; a bulk batch charges one per lookup |
+| Brick Owl | `BW_BRICKOWL_DAILY_BUDGET` (2,000, can only be lowered) | 600 requests a minute; 2,000 reads a day per resource; lot writes 50,000 a day and not charged; `bulk/batch` takes 50 lookups a call, 100 calls a minute, 50,000 a day, and charges one per lookup |
 | Brickognize | `BW_BRICKOGNIZE_DAILY_BUDGET` (100) | Brick Work's own cap |
 
 See sources.md and pipeline.md. Surfacing:

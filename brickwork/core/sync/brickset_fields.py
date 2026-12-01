@@ -197,8 +197,9 @@ def _english(words):
 
 def owned_linked(ch, direction):
     into = direction in ('into', 'both')
+    counts_word = 'new and used counts (pulled only)' if direction == 'both' else 'new and used counts'
     parts = [word for ticked, word in ((ch['fields']['qty_owned'], 'quantities'),
-                                       (into and ch['fields']['counts'], 'new and used counts'),
+                                       (into and ch['fields']['counts'], counts_word),
                                        (into and ch['fields']['notes'], 'notes'),
                                        (into and ch['fields']['rating'], 'rating'),
                                        (into and bool(ch['flags']), 'flags')) if ticked]

@@ -24,7 +24,10 @@ NUMBER = re.compile(r'[A-Za-z0-9][A-Za-z0-9.-]{0,63}')
 # Local per-day login caps; Brickset's login also counts against the key's budget (#818), so this cap is on top of that.
 LOGIN_PER_DAY = 10
 # UNVERIFIED: Brickset's live behaviour for the split write parameter names and partial splits is not confirmed.
+# Before this is True: the split needs its own preview row and must respect Keep (review findings 1, 4, 5, 6).
+# The send of the split is in Ulef1005/brick-work#862.
 SPLIT_PUSH_VERIFIED = False
+# The pull reads `qtyOwnedUsed` from the owned sets fetch. The write name for used, `qtyOwnedLoose`, comes from the changelog and is unverified.
 SPLIT_PARAMS = dict(new='qtyOwnedNew', used='qtyOwnedLoose')
 PARTIAL_SPLIT_ACCEPTED = False
 
@@ -468,7 +471,7 @@ class BricksetUser(Brickset):
                 params.update({'qtyWanted': n} if n > 0 else {'want': 0})
             else:
                 params.update({'own': 1, 'qtyOwned': n} if n > 0 else {'own': 0})
-                if row['kind'] == 'owned' and n > 0:
+                if row['kind'] == 'owned' and n > 0 and SPLIT_PUSH_VERIFIED:   # pull only until the split write is checked live
                     if counts_on is None:
                         counts_on = brickset_fields.effective(self.db)['fields']['counts']
                     if counts_on:

@@ -197,7 +197,8 @@ def test_null_condition_produces_no_counts_row_and_increments_not_kept(client, c
     assert plan['not_kept']['counts'] == 1
 
 
-def test_push_full_split_sends_new_and_used_params(client, counts_remote, pair):
+def test_push_full_split_sends_new_and_used_params(client, counts_remote, pair, monkeypatch):
+    monkeypatch.setattr(adapters, 'SPLIT_PUSH_VERIFIED', True)
     csrf = connected(client, pair)
     _prepare_copies(pair, '2070-1', [
         ('new', 'sealed', '2026-01-01T10:00:00+00:00'),
@@ -220,6 +221,7 @@ def test_push_full_split_sends_new_and_used_params(client, counts_remote, pair):
 
 
 def test_push_partial_split_respects_partial_split_accepted(client, counts_remote, pair, monkeypatch):
+    monkeypatch.setattr(adapters, 'SPLIT_PUSH_VERIFIED', True)
     csrf = connected(client, pair)
     _prepare_copies(pair, '2070-1', [
         ('new', 'complete', '2026-01-01T10:00:00+00:00'),
@@ -252,6 +254,25 @@ def test_push_partial_split_respects_partial_split_accepted(client, counts_remot
         adapters.SPLIT_PARAMS['new']: 1,
         adapters.SPLIT_PARAMS['used']: 0,
     }
+
+
+def test_push_with_counts_ticked_sends_no_split_params(client, counts_remote, pair):
+    csrf = connected(client, pair)
+    _prepare_copies(pair, '2070-1', [
+        ('new', 'complete', '2026-01-01T10:00:00+00:00'),
+        ('used', 'complete', '2026-02-01T10:00:00+00:00'),
+    ])
+    counts_remote.owned['2070-1'] = (1003, 1)
+    choose(client, csrf, start='0', fields_posted='1', field=['owned', 'qty_owned', 'counts'], sets_dir='to')
+    run_id = start(client, csrf, owned_dir='to', wishlist_dir='off')
+    before = len(counts_remote.calls)
+    apply_run(client, csrf, run_id)
+    sends = [(m, b) for m, b in counts_remote.calls[before:] if m == 'setCollection' and b['SetID'] == '1003']
+    assert len(sends) == 1
+    sent_params = json.loads(sends[0][1]['params'])
+    assert sent_params == {'own': 1, 'qtyOwned': 2}
+    assert adapters.SPLIT_PARAMS['new'] not in sent_params
+    assert adapters.SPLIT_PARAMS['used'] not in sent_params
 
 
 def test_push_with_counts_unticked_sends_no_split_params(client, counts_remote, pair):
@@ -289,3 +310,32 @@ def test_undo_restores_original_copy_condition(client, counts_remote, pair):
             set_fields._undo(db, event, 'app', 'test')
     assert _condition_by_id(pair, older_id) == 'used'
     assert _condition_by_id(pair, newer_id) == 'used'
+
+
+def test_undo_does_not_restore_used_on_a_copy_sealed_after_the_take(client, counts_remote, pair):
+    csrf = connected(client, pair)
+    taken_id, other_id = _prepare_copies(pair, '2070-1', [
+        ('used', 'complete', '2026-01-01T10:00:00+00:00'),
+        ('used', 'complete', '2026-02-01T10:00:00+00:00'),
+    ])
+    counts_remote.owned['2070-1'] = (1003, 2)
+    counts_remote.counts['2070-1'] = (1, 1)
+    choose(client, csrf, start='0', fields_posted='1', field=['owned', 'counts'], sets_dir='into')
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        row = next(r for r in plans['fields']['rows'] if r['kind'] == 'counts')
+        assert row['changes'] == [dict(id=taken_id, before='used', after='new')]
+        res = set_fields.apply(db, plans['fields']['id'], choices={row['key']: 'take'})
+        db.execute("UPDATE copy SET completeness='sealed' WHERE id=?", (taken_id,))
+        db.commit()
+    assert _condition_by_id(pair, taken_id) == 'new'
+
+    with db_of(pair) as db:
+        event = db.execute('SELECT id, new_value FROM main.event WHERE id=?', (res['event_id'],)).fetchone()
+        with transaction(db):
+            undone = set_fields._undo(db, event, 'app', 'test')
+        report = json.loads(db.execute('SELECT new_value FROM main.event WHERE id=?', (undone['event_id'],)).fetchone()[0])
+    assert report['skipped'] == 1
+    assert _condition_by_id(pair, taken_id) == 'new'
+    assert _condition_by_id(pair, other_id) == 'used'

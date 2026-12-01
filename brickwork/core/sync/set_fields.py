@@ -385,12 +385,18 @@ def _undo(db, event, via, actor):
     stamp = store_now()
     undo_fields = (('notes', None, 'note'), ('ratings', 'main.copy', 'rating'), ('priorities', 'main.wish', 'priority'), ('conditions', 'main.copy', 'condition'))
     left = 0                                               # archived targets: nothing to restore on them
+    sealed = set()                                         # copies sealed since: their used condition stays as it is
     for key, fixed_tbl, col in undo_fields:
+        extra = ', completeness' if key == 'conditions' else ''
         for entry in r.get(key) or ():
             tbl = fixed_tbl or ('main.copy' if entry['table'] == 'copy' else 'main.wish')
-            row = db.execute(f'SELECT {col} FROM {tbl} WHERE id=? AND archived_at IS NULL', (entry['id'],)).fetchone()
+            row = db.execute(f'SELECT {col}{extra} FROM {tbl} WHERE id=? AND archived_at IS NULL', (entry['id'],)).fetchone()
             if row is None:
                 left += 1                                  # archived since: its values stay as they are, and that is no reason to refuse the rest
+                continue
+            if extra and entry['before'] == 'used' and row[1] == 'sealed':
+                left += 1                                  # sealed since: do not put used back on it, and that is no reason to refuse the rest
+                sealed.add((key, entry['id']))
                 continue
             if row[0] != entry['after']:
                 raise ValueError('Something from this sync has changed since · undo the later change first')
@@ -402,6 +408,8 @@ def _undo(db, event, via, actor):
             raise ValueError('Something from this sync has changed since · undo the later change first')
     for key, fixed_tbl, col in undo_fields:
         for entry in reversed(r.get(key) or ()):
+            if (key, entry['id']) in sealed:
+                continue
             tbl = fixed_tbl or ('main.copy' if entry['table'] == 'copy' else 'main.wish')
             db.execute(f'UPDATE {tbl} SET {col}=?, updated_at=? WHERE id=? AND archived_at IS NULL', (entry['before'], stamp, entry['id']))
     for link in reversed(r['links']):                      # links go even from an archived copy, so a tag this pull made can be removed

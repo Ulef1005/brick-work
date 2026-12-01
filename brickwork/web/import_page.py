@@ -40,7 +40,7 @@ def _options(db, meta, form=None):
 def bw_import_page():
     chosen = request.args.get('format', '')
     if chosen not in service.FORMATS or service.FORMATS[chosen].get('locked'):
-        chosen = next(key for key, f in service.FORMATS.items() if not f.get('locked'))
+        chosen = next((key for key, f in service.FORMATS.items() if not f.get('locked')), '')
     return _render('file', 1, formats=service.FORMATS, chosen=chosen)
 
 

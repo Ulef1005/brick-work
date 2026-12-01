@@ -37,7 +37,7 @@ Many collection apps can export one of three formats that Brick Work reads. Chec
 - **Brick Owl XML**: the inventory backup from Brick Owl. It carries no BrickLink or Rebrickable numbers, so Brick Work reads the set number from each lot's name, such as "Set 75292." Other lots are listed as one line and left out.
 - **Rebrickable CSV**: a set list or part list with the columns `set_num`, `part_num` or `minifig_num`, plus `quantity` and `color_id`.
 
-Choose **Choose a file**, which opens **Add** with **File** selected. A file can be up to 2 MB, and one review shows up to 500 rows. Lines Brick Work cannot match are listed and left out. Copies added from a file get no **imported from** tag. The **Import** page under Workbench, Sync does the same with a preview and an Undo: [import a file](import-a-file.md).
+Choose **Choose a file**, which opens **Add** with **File** selected. A file can be up to 2 MB, and one review shows up to 500 rows. Lines Brick Work cannot match are listed and left out. Copies added from a file get no **imported from** tag. The **Import** page under Workbench, Sync reads BrickLink XML and Rebrickable CSV too, with a preview and an Undo, but not Brick Owl XML: [import a file](import-a-file.md).
 
 ## By hand
 

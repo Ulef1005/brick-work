@@ -151,7 +151,7 @@ def test_lost_parts_result_card(world):
             assert card is not None
             text = card.get_text(' ', strip=True)
             assert '3 parts marked on 2 sets' in text
-            assert 'not matched' in text
+            assert 'not matched' in text and '7938-1' in text
             assert 'Rule: Rebrickable wins per part' in text
             assert 'Undo this run' in text
             only_reads()

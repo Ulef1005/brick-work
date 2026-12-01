@@ -364,6 +364,8 @@ def stage_lost_pull(db):
             [saved[col] for col in cols],
         )
     event_id = result['event_id']
+    if result['counts'].get('lost_added') != 3:
+        raise ValueError(f"lost pull marked {result['counts'].get('lost_added')} parts, the card shows 3")
     if event_id != LOST_RECEIPT:
         raise ValueError(f'lost pull receipt is event {event_id}, LOST_RECEIPT must be {event_id}')
     return event_id

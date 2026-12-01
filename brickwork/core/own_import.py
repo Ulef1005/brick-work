@@ -251,8 +251,9 @@ def _existing_rows(db, table):
     return {r['id']: dict(r) for r in db.execute(f"SELECT {', '.join(cols)} FROM main.{table}")}
 
 
-def _differs(table, row, existing, main_items, main_colors):
-    diffs = [f for f in PLAIN_FIELDS[table] if _norm(existing[f], f in BOOL_FIELDS) != _norm(row.get(f), f in BOOL_FIELDS)]
+def _differs(table, row, existing, main_items, main_colors, skip=()):
+    diffs = [f for f in PLAIN_FIELDS[table]
+             if f not in skip and _norm(existing[f], f in BOOL_FIELDS) != _norm(row.get(f), f in BOOL_FIELDS)]
     if table in ('copy', 'stock', 'wish'):
         if _item_sig(main_items.get(existing['item_id'])) != _item_sig(row.get('item')):
             diffs.append('item')
@@ -335,7 +336,15 @@ def _imported(db):
     return found
 
 
-def _classify(db, parsed_tables, chosen):
+def _tables_in(manifest):
+    """The tables an export file holds, from its manifest's sections; None when the manifest does not say."""
+    sections = (manifest or {}).get('sections')
+    if not isinstance(sections, list):
+        return None
+    return {t for t in WRITE_ORDER if TABLE_SECTION[t] in sections}
+
+
+def _classify(db, parsed_tables, chosen, in_file=None):
     """Classify rows against the live store and return counts, rows, new entries and resolvers."""
     selected_tables = [t for t in WRITE_ORDER if TABLE_SECTION[t] in chosen]
     live_ids = {
@@ -371,6 +380,8 @@ def _classify(db, parsed_tables, chosen):
         if table == 'storage':
             table_rows = _order_storage(table_rows)
         existing = _existing_rows(db, table)
+        # a parent table the file does not hold (its section was left out at export) was written as null: not a difference
+        skip = {col for col, parent_table, _ in PARENTS.get(table, ()) if parent_table not in (parsed_tables if in_file is None else in_file)}
         t_counts = {'new': 0, 'here': 0, 'difference': 0, 'unresolved': 0}
         if table in ('copy', 'stock'):
             t_counts['lines_unmatched'] = 0
@@ -397,7 +408,7 @@ def _classify(db, parsed_tables, chosen):
                 record(row, 'here')
                 continue
             if row_id in existing:
-                diffs = _differs(table, row, existing[row_id], main_items, main_colors)
+                diffs = _differs(table, row, existing[row_id], main_items, main_colors, skip)
                 if diffs:
                     record(row, 'difference', differs=diffs)
                 else:
@@ -491,7 +502,7 @@ def plan(db, content, sections=None, store=True):
         if table == 'storage':
             table_rows = _order_storage(table_rows)
         kept_tables[table] = table_rows
-    classified = _classify(db, kept_tables, chosen)
+    classified = _classify(db, kept_tables, chosen, in_file=_tables_in(manifest))
     result = {
         'id': uuid4().hex,
         'direction': DIRECTION,
@@ -749,7 +760,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
         done = plans.applied(db, 'import', plan_id)
         if done:
             return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
-        classified = _classify(db, saved['tables'], saved['sections'])
+        classified = _classify(db, saved['tables'], saved['sections'], in_file=_tables_in(saved.get('manifest')))
         live_counts = classified['counts']
         new_rows = classified['new']
         find_item, find_color = classified['find_item'], classified['find_color']

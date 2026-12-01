@@ -1,11 +1,14 @@
 """#524 own export: zip builder, API v2 route and CLI command. Invented data."""
 import io
+import re
+from pathlib import Path
 import json
 import zipfile
 
 import pytest
 
 from brickwork.core import errors, own_export, tokens
+from brickwork.store4 import origins
 from brickwork.web.cli import main
 from tests.app4 import app4, client, coll, pair, read, world  # noqa: F401
 
@@ -99,6 +102,135 @@ def test_note_redacts_stored_credential(coll, world, read, monkeypatch):
         assert copies[world.copy_a]['note'] == 'api [set] note'
 
 
+def test_storage_name_with_credential_refuses_export(coll, world, read, monkeypatch):
+    secret = ''.join(('synthetic', '-export-', 'value-0001'))  # built at runtime: a literal trips gitleaks
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    coll.storage(f'Bin {secret}', id='0000-leak', type='Bin', parent_id=world.shelf)
+    with read() as db:
+        with pytest.raises(errors.Conflict, match='Export contains credential material'):
+            own_export.build(db, sections=['places'])
+
+
+def test_checked_by_with_credential_refuses_export(coll, world, read, monkeypatch):
+    secret = ''.join(('synthetic', '-export-', 'value-0001'))  # built at runtime: a literal trips gitleaks
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    real = own_export._copy_rows
+    def leaky(db, items, colors, secrets):
+        rows = real(db, items, colors, secrets)
+        for row in rows:
+            row['checked_by'] = secret
+        return rows
+    monkeypatch.setattr(own_export, '_copy_rows', leaky)
+    with read() as db:
+        with pytest.raises(errors.Conflict, match='Export contains credential material'):
+            own_export.build(db, sections=['collection'])
+
+
+def test_note_with_credential_still_exports_redacted(coll, world, read, monkeypatch):
+    secret = ''.join(('synthetic', '-export-', 'value-0001'))  # built at runtime: a literal trips gitleaks
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    coll.sql('UPDATE copy SET note=? WHERE id=?', (f'api {secret} note', world.copy_a))
+    with read() as db:
+        built = own_export.build(db, sections=['collection'])
+    with _open(built['content']) as zf:
+        raw = zf.read('data/copy.jsonl').decode('utf-8')
+        assert secret not in raw
+        copies = {r['id']: r for r in _jsonl(zf, 'data/copy.jsonl')}
+        assert copies[world.copy_a]['note'] == 'api [set] note'
+
+
+def test_export_succeeds_when_password_matches_manifest_format(coll, world, read, monkeypatch):
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', 'brickwork')
+    with read() as db:
+        built = own_export.build(db, sections=['places', 'collection'])
+    with _open(built['content']) as zf:
+        manifest = json.loads(zf.read('manifest.json'))
+    assert manifest['format'] == 'brickwork-export'
+
+
+def test_secret_matching_json_key_word_does_not_refuse_export(coll, world, read, monkeypatch):
+    secret = ''.join(('purch', 'ase_price'))
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    assert secret in own_export.secret_values()
+    with read() as db:
+        built = own_export.build(db, sections=['places', 'collection'])
+    with _open(built['content']) as zf:
+        copies = {r['id']: r for r in _jsonl(zf, 'data/copy.jsonl')}
+    assert secret in copies[world.copy_a]
+    assert copies[world.copy_a][secret] == '12.50'
+
+
+def test_system_vocabulary_password_does_not_refuse_added_via_copy(coll, world, read, monkeypatch):
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', 'brickwork')
+    with origins.adding('brickwork_export'):
+        copy_id = coll.add_copy('1000-2')
+    with read() as db:
+        built = own_export.build(db, sections=['collection'])
+    with _open(built['content']) as zf:
+        copies = {r['id']: r for r in _jsonl(zf, 'data/copy.jsonl')}
+    assert copy_id in copies
+    assert copies[copy_id]['added_via'] == 'brickwork_export'
+
+
+def test_system_vocabulary_password_does_not_refuse_list_source_export(coll, world, read, monkeypatch):
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', 'rebrickable')
+    with read() as db:
+        built = own_export.build(db, sections=['places', 'collection'])
+    with _open(built['content']) as zf:
+        manifest = json.loads(zf.read('manifest.json'))
+    assert manifest['format'] == 'brickwork-export'
+
+
+def test_secret_inside_non_vocabulary_string_still_refuses(coll, world, read, monkeypatch):
+    secret = ''.join(('brick', 'work'))
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', secret)
+    suffix = ''.join(('stash-', '0002'))
+    coll.storage(f'Bin {secret}-{suffix}', id='0000-non-vocab', type='Bin', parent_id=world.shelf)
+    with read() as db:
+        with pytest.raises(errors.Conflict, match='Export contains credential material'):
+            own_export.build(db, sections=['places'])
+
+
+@pytest.mark.parametrize('column', ['added_via', 'list_source'])
+def test_secret_in_off_list_value_of_exempt_column_still_refuses(coll, world, read, monkeypatch, column):
+    secret = ''.join(('brick', 'work'))
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', secret)
+    real = own_export._copy_rows
+    def odd(db, items, colors, secrets):
+        rows = real(db, items, colors, secrets)
+        for row in rows:
+            row[column] = secret + '_export2'           # not a member of the column's list: scanned as usual
+        return rows
+    monkeypatch.setattr(own_export, '_copy_rows', odd)
+    with read() as db:
+        with pytest.raises(errors.Conflict, match='Export contains credential material'):
+            own_export.build(db, sections=['collection'])
+
+
+def test_exempt_lists_match_the_schema():
+    sql = (Path(own_export.__file__).parents[1] / 'store4' / 'brickwork.sql').read_text()
+    def listed(column):
+        found = set()
+        for values in re.findall(column + r" TEXT[^,]*?CHECK\(" + column + r"(?: IS NULL OR " + column + r")? IN \(([^)]*)\)", sql):
+            found |= set(re.findall(r"'([^']*)'", values))
+        return found
+    assert listed('inventory_source') == own_export.LIST_SOURCES
+    assert listed('born_provider') == own_export.PROVIDERS
+
+
+def test_env_with_lone_surrogate_does_not_fail_export(coll, world, read, monkeypatch):
+    secret = 'abcdefgh' + '\udcff' + 'ijk'
+    try:
+        monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    except (ValueError, OSError):
+        pytest.skip('environment rejects a lone surrogate')
+    with read() as db:
+        built = own_export.build(db, sections=['places', 'collection'])
+    with _open(built['content']) as zf:
+        manifest = json.loads(zf.read('manifest.json'))
+    assert manifest['format'] == 'brickwork-export'
+
+
 def test_api_route_and_cli(app4, coll, world, tmp_path, capsys):
     secret = tokens.create(coll.db, 'x', ['read'])[0]['secret']
     api = app4.test_client()
@@ -118,6 +250,16 @@ def test_api_route_and_cli(app4, coll, world, tmp_path, capsys):
     assert target.is_file() and summary['counts'] == manifest['counts']
     with _open(target.read_bytes()) as zf:
         assert 'data/copy.jsonl' in zf.namelist()
+
+
+def test_export_route_refuses_credential_with_409(app4, coll, world, monkeypatch):
+    token = tokens.create(coll.db, 'x', ['read'])[0]['secret']
+    secret = ''.join(('synthetic', '-export-', 'value-0003'))  # built at runtime: a literal trips gitleaks
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    coll.storage(f'Bin {secret}', id='0000-leak-route', type='Bin', parent_id=world.shelf)
+    api = app4.test_client()
+    headers = {'Authorization': f'Bearer {token}'}
+    assert api.get('/api/v2/export/brickwork.zip', headers=headers).status_code == 409
 
 
 def test_a_reference_to_an_archived_parent_is_written_as_null_and_the_wishlist_has_no_bricklink_id(app4, coll, world):
@@ -142,3 +284,19 @@ def test_a_section_left_out_leaves_no_dangling_ids_and_a_parent_loop_is_cut(app4
     with zipfile.ZipFile(io.BytesIO(again['content'])) as zf:
         rows = {r['id']: r for r in _jsonl(zf, 'data/storage.jsonl')}
     assert rows[world.shelf]['parent_id'] is None
+
+
+def test_parent_loop_breaks_only_cycle_row_not_descendant(coll, world, read):
+    a = coll.storage('Loop A', id='A-loop', type='Shelf')
+    b = coll.storage('Loop B', id='B-loop', type='Shelf', parent_id=a)
+    c = coll.storage('Child C', id='0000-c', type='Bin', parent_id=a)
+    coll.sql('UPDATE storage SET parent_id=? WHERE id=?', (b, a))
+    with read() as db:
+        built = own_export.build(db, sections=['places'])
+    with _open(built['content']) as zf:
+        storages = _jsonl(zf, 'data/storage.jsonl')
+    by_id = {r['id']: r for r in storages}
+    order = {r['id']: idx for idx, r in enumerate(storages)}
+    assert by_id[c]['parent_id'] == a
+    assert sum(1 for row_id in (a, b, c) if by_id[row_id]['parent_id'] is None) == 1
+    assert all(order[r['parent_id']] < order[r['id']] for r in storages if r['parent_id'] is not None)

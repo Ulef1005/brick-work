@@ -85,16 +85,21 @@ def _storage_rows(db, secrets):
     remaining = sorted(by_id)
     while remaining:
         ready = [i for i in remaining if by_id[i]['parent_id'] not in by_id or by_id[i]['parent_id'] in done]
-        looped = not ready
-        if looped:
-            ready = [remaining[0]]                       # a parent loop: the first row of it is written without its parent
+        breaker = None
+        if not ready:
+            cur, seen = remaining[0], set()
+            while cur not in seen:
+                seen.add(cur)
+                cur = by_id[cur]['parent_id']
+            breaker = cur                                # repeated id is on the cycle; break only that row
+            ready = [breaker]
         for i in ready:
             r = by_id[i]
             ordered.append({
                 'id': r['id'],
                 'name': r['name'],
                 'type': r['type'],
-                'parent_id': None if looped else r['parent_id'],
+                'parent_id': None if i == breaker else r['parent_id'],
                 'note': _note(r['note'], secrets),
                 'created_at': r['created_at'],
             })
@@ -298,6 +303,32 @@ def _drop_dangling(tables):
                 r[column] = None
 
 
+# Columns whose values come from a closed list the store enforces (brickwork.sql CHECKs, store4 origins): an exact
+# member is system text, never a credential, so a password such as "rebrickable" does not refuse every export.
+# Any other value in these columns is still scanned. tests/test_own_export.py pins the lists to the schema.
+LIST_SOURCES = frozenset({'rebrickable', 'bricklink', 'rebrickable_api', 'migrated', 'none'})
+PROVIDERS = frozenset({'rebrickable', 'bricklink'})
+
+
+def _vocabulary(column):
+    if column == 'added_via':
+        from ..store4.origins import ORIGINS
+        return ORIGINS
+    return {'list_source': LIST_SOURCES, 'provider': PROVIDERS}.get(column, ())
+
+
+def _credential_hit(value, secrets, column=None):
+    if isinstance(value, str):
+        if value in _vocabulary(column):
+            return False
+        return any(s and s in value for s in secrets)
+    if isinstance(value, dict):
+        return any(_credential_hit(item, secrets, key) for key, item in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(_credential_hit(item, secrets, column) for item in value)
+    return False
+
+
 def build(db, sections=None):
     """Build the portable export zip for the selected sections."""
     chosen = _parse_sections(sections)
@@ -338,5 +369,7 @@ def build(db, sections=None):
             name, rows = tables.pop(0)                   # one table at a time, each freed once written
             with archive.open(f'data/{name}.jsonl', 'w') as member:
                 for row in rows:
+                    if secrets and _credential_hit(row, secrets):
+                        raise errors.Conflict('Export contains credential material')
                     member.write((json.dumps(row, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8'))
     return {'content': buf.getvalue(), 'counts': counts, 'sections': chosen}

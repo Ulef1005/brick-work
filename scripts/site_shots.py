@@ -406,9 +406,11 @@ EXTRAS['storage-labels-phone-390'] = {'scale': 2, 'crop': ['#st-labels'], 'crop_
 SITE_PICTURES.update({
     'sync-preview-desktop-1440': (frames_rebrickable.TARGET_PATHS['22-rebrickable-preview'], 1440, 900, None, (SITE,)),
     'sync-preview-phone-390': (frames_rebrickable.TARGET_PATHS['22-rebrickable-preview'], 390, 844, None, (SITE,)),
-    'lost-parts-desktop-1440': (frames_rebrickable.LOST_PATH, 1440, 900, None, (SITE,)),
-    'lost-parts-phone-390': (frames_rebrickable.LOST_PATH, 390, 844, None, (SITE,)),
+    'lost-parts-desktop-1440': (frames_rebrickable.LOST_PATH, 1440, 3000, None, (SITE,)),
+    'lost-parts-phone-390': (frames_rebrickable.LOST_PATH, 390, 3000, None, (SITE,)),
 })
+EXTRAS['lost-parts-desktop-1440'] = {'scale': 1, 'crop': ['.sy-lost-result'], 'crop_pad': 8, 'after': no_placeholders('.sy-lost-result')}
+EXTRAS['lost-parts-phone-390'] = {'scale': 2, 'crop': ['.sy-lost-result'], 'crop_pad': 8, 'after': no_placeholders('.sy-lost-result')}
 for _stem in ('sync-preview-desktop-1440', 'sync-preview-phone-390', 'lost-parts-desktop-1440', 'lost-parts-phone-390'):
     WORLD_OF[_stem] = 'frames-rebrickable'
 

@@ -139,15 +139,21 @@ def test_the_seams_put_everything_back():
 
 
 def test_lost_parts_result_card(world):
+    from bs4 import BeautifulSoup
     patched = clock.freeze_clock()
     try:
         with frames_rebrickable.seams():
             client = make_app(world).test_client()
-            resp = client.get(frames_rebrickable.LOST_PATH, follow_redirects=True)
+            resp = client.get(frames_rebrickable.LOST_PATH)
             assert resp.status_code == 200
-            html = resp.get_data(as_text=True)
-            assert 'sy-lost-result' in html
-            assert 'Lost Parts from Rebrickable' in html
-            assert '3 parts marked on 1 set' in html
+            page = BeautifulSoup(resp.get_data(as_text=True), 'html.parser')
+            card = page.select_one('.sy-lost-result')
+            assert card is not None
+            text = card.get_text(' ', strip=True)
+            assert '3 parts marked on 2 sets' in text
+            assert 'not matched' in text
+            assert 'Rule: Rebrickable wins per part' in text
+            assert 'Undo this run' in text
+            only_reads()
     finally:
         clock.thaw_clock(patched)

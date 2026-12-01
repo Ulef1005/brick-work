@@ -118,7 +118,7 @@
 {% else %}<span class="sy-muted">{% if r.reason %}{{ r.reason }}{% elif pull %}Keep here{% else %}Nothing to send{% endif %}</span>{% endif %}</div>
 </div>
 {% endfor %}
-{% for u in plan.unmatched %}<div class="sy-row" data-sy-row data-state="unmatched" data-name="{{ u.remote_no }}"><div class="sy-id"><span class="mono">{{ label }} {{ u.remote_no }}</span><strong>Not matched</strong><span class="sy-kind">{{ 'Wishlist' if u.kind == 'wanted' else 'Owned' }}</span></div><div class="sy-state">{{ pill('unknown', 'Not matched') }}<span class="mono sy-counts">there {{ u.remote }}</span></div><div class="sy-do"><span class="sy-muted">{{ u.reason }}</span></div></div>{% endfor %}
+{% for u in plan.unmatched %}<div class="sy-row" data-sy-row data-state="unmatched" data-name="{{ u.remote_no }}"><div class="sy-id"><span class="mono">{% if u.remote_no %}{{ label }} {{ u.remote_no }}{% else %}{{ label }} lot{% if u.lot_ids %} {{ u.lot_ids[0] }}{% endif %}{% endif %}</span><strong>Not matched</strong><span class="sy-kind">{{ 'Wishlist' if u.kind == 'wanted' else 'Owned' }}</span></div><div class="sy-state">{{ pill('unknown', 'Not matched') }}{% if not u.unreadable %}<span class="mono sy-counts">there {{ u.remote }}</span>{% endif %}</div><div class="sy-do"><span class="sy-muted">{{ u.reason }}</span></div></div>{% endfor %}
 {% if not main_rows and not plan.unmatched and not lost_sets %}<p class="bk-text">Nothing differs. Here and {{ label }} agree.</p>{% endif %}
 </div>
 {% if lost %}<section class="bk-card sy-lost" aria-labelledby="sy-lost-title"><h2 class="bk-eyebrow" id="sy-lost-title">Lost Parts from Rebrickable</h2>

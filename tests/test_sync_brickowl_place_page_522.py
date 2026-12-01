@@ -46,7 +46,7 @@ def test_the_place_choice_defaults_to_skip_and_only_a_candidate_places_the_lot(c
     run_id = preview_run(client, pair, csrf, key='401', boid='401', number='7777-7',
                          candidates=[dict(item_id=55, number='8888-1', name='Syn candidate', kind='set')])
     page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
-    row = next(r for r in page.select('[data-sy-row]') if '7777-7' in text(r))
+    row = next(r for r in page.select('[data-sy-row]') if r.select_one('select[name^="choice:"]'))
     assert 'Cannot place' in text(row)
     select = row.select_one('select[name^="choice:"]')
     assert select is not None and select.select_one('option[selected]')['value'] == 'skip'
@@ -73,7 +73,7 @@ def test_always_skip_shows_no_place_control_and_the_lot_is_skipped(client, remot
     client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
     add_unmatched(client, pair, run_id, candidates=[dict(item_id=55, number='8888-1', name='Syn candidate', kind='set')])
     page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
-    row = next(r for r in page.select('[data-sy-row]') if '7777-7' in text(r))
+    row = next(r for r in page.select('[data-sy-row]') if 'Lot 401' in text(r))
     assert not row.select_one('select[name^="choice:"]') and not row.select_one('input[name^="typed:"]')
     assert 'Set number here' not in text(page) and 'Place as' not in text(row)
 
@@ -85,8 +85,8 @@ def test_always_skip_shows_no_place_control_and_the_lot_is_skipped(client, remot
 def test_a_typed_number_places_one_item_and_a_bad_number_says_why(client, remote, pair, monkeypatch):
     csrf = token(client)
     with db_of(pair) as db:
-        part_id = Coll(db).local('part', 'Syn part', born_key='8888-1')
-    part = dict(item_id=part_id, number='8888-1', name='Syn part', kind='part')
+        part_id = Coll(db).local('minifigure', 'Syn figure', born_key='8888-1')
+    part = dict(item_id=part_id, number='8888-1', name='Syn figure', kind='minifigure')
     # The typed number is resolved on submit by the same born-key query the plan's candidates use.
     monkeypatch.setattr(sync, '_candidates', lambda db, numbers: {
         n: ([] if n == '0000-0' else [part, dict(part, item_id=part_id + 1, name='Other part')] if n == '9999-9' else [part] if n == '8888-1' else [])
@@ -177,7 +177,7 @@ def test_a_placed_lot_is_not_also_listed_as_skipped_on_the_result_page(client, r
     run_id = preview_run(client, pair, csrf, key='501', boid='501', number='7777-7', kind='owned',
                          candidates=[dict(item_id=target, number='8888-1', name='Syn placed set', kind='set')])
     page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
-    name = next(r for r in page.select('[data-sy-row]') if '7777-7' in text(r)).select_one('select[name^="choice:"]')['name']
+    name = next(r for r in page.select('[data-sy-row]') if r.select_one('select[name^="choice:"]')).select_one('select[name^="choice:"]')['name']
     response = client.post(f'{BASE}/run/{run_id}/run', data=run_data(page, csrf, **{name: f'place:{target}'}))
     assert response.status_code == 302
     with db_of(pair) as db:

@@ -693,10 +693,14 @@ def rows(db, run, plans):
                     if kind == 'set':
                         has_set = True
                         label = f"Place as {candidate['number']} · {candidate['name']}"
-                    elif u['kind'] == 'owned' and kind in ('part', 'minifigure', 'minibuild', 'figure'):
+                    elif kind in sync.SETLIKE:      # a gear, a book...: a wish for a wanted lot, loose stock for an owned one
+                        has_set = True
+                        label = (f"Place as loose stock: {candidate['number']} · {candidate['name']}" if u['kind'] == 'owned'
+                                 else f"Place as {candidate['number']} · {candidate['name']}")
+                    elif u['kind'] == 'owned' and kind == 'minifigure':
                         label = f"Place as loose stock: {candidate['number']} · {candidate['name']}"
                     else:
-                        continue      # a wanted entry has no loose-stock option
+                        continue      # a wanted entry has no loose-stock option; a part needs a colour a lot does not give
                     options.append(dict(id='place:' + str(candidate['item_id']), label=label, note=None))
                 if not has_set:       # the typed field is for 'no matching item', not for a lot with a set to place it on
                     options.append(dict(id='typed', label='Set number here', note=None))
@@ -863,6 +867,7 @@ def _settle_placements(db, plans, chosen, refused):
         except ValueError:
             raise errors.ValidationFailed('Unknown item for ' + key) from None
         target, problem = sync.placement_target(db, item_id)
+        problem = problem or sync.placement_problem(db, entry, target, (plans['pull'] or {}).get('link'))
         if problem:
             _refuse(chosen, key, problem, refused)
             continue

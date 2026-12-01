@@ -71,12 +71,15 @@ def test_resolve_typed_with_empty_keys_leaves_chosen_unchanged(db):
 
 # Review round 1 (#522 slice 6): the findings the review made, each with its own test.
 
-def _run(db, remote, owned=(), wanted=()):
+def _run(db, remote, owned=(), wanted=(), archive=None):
     remote.lots = {'owned': [list(l) for l in owned], 'wanted': [list(l) for l in wanted]}
     for _, number, _q in [*owned, *wanted]:
         if number:
             remote.boids.setdefault(number, '9' + number.replace('-', ''))
     sync.link(db, 'brickowl', LINK)
+    if archive:      # a wishlist archived after the link was made
+        db.execute("UPDATE main.wishlist SET archived_at='2026-11-02T00:00:00Z' WHERE id=?", (archive,))
+        db.commit()
     run = sync_run.start(db, source='brickowl')
     return sync_run.load(db, run['id'])
 
@@ -196,3 +199,129 @@ def test_an_unreadable_wishlist_lot_is_a_wanted_entry_with_its_lot_id(db, remote
     assert entries['wanted']['key'].startswith('wanted:unreadable:')
     shown = {r['key']: r for r in sync_run.rows(db, run, plans)}
     assert shown[entries['owned']['key']]['lot_ids'] == ['1'] and shown[entries['wanted']['key']]['lot_ids'] == ['201']
+
+
+# Review round 2 (#522 slice 6)
+
+def _pull_of(db, remote, owned=(), wanted=(), link=None):
+    remote.lots = {'owned': [list(l) for l in owned], 'wanted': [list(l) for l in wanted]}
+    for _, number, _q in [*owned, *wanted]:
+        if number:
+            remote.boids.setdefault(number, '9' + number.replace('-', ''))
+    sync.link(db, 'brickowl', link or LINK)
+    plan = sync.plan_pull(db, 'brickowl')
+    return plan, {e['remote_no']: e['key'] for e in plan['unmatched'] if e.get('remote_no')}
+
+
+def test_a_send_never_writes_an_items_total_to_one_of_its_several_numbers(db, remote):
+    """F1: two Brick Owl numbers on one item: the item's total cannot be written to one number's lots, so no send row is offered for it."""
+    item = Coll(db).local('set', 'Syn two numbers', born_key='8888-1')
+    plan, keys = _pull_of(db, remote, owned=[['1', '8888-1', 2], ['2', '7777-7', 3]])
+    sync.apply_pull(db, plan['id'], placements={keys['7777-7']: item})
+    assert count(db, 'copy', '8888-1') == 5
+    remote.lots['owned'][0][2] = 1      # Brick Owl now holds 4 against 5 here: a send would write 5 to one number's lots
+    send = sync.plan_send(db, 'brickowl')
+    row = next(r for r in send['rows'] if r['item_id'] == item)
+    assert row['state'] == 'unmatched' and not row['tickable'] and row['action'] is None
+    assert row['reason'] == 'Several Brick Owl numbers name this item: not sent'
+
+
+def test_placing_a_lot_on_a_figure_with_the_same_stock_here_links_only(db, remote):
+    """F2: 4 loose here, a lot of 4: link only, never 8; with 3 here the usual row adds the one that is missing."""
+    fig = Coll(db).local('minifigure', 'Syn figure', born_key='8888-1')
+    Coll(db).add_stock('minifigure', fig, quantity=4)
+    plan, keys = _pull_of(db, remote, owned=[['1', '7777-7', 4]])
+    sync.apply_pull(db, plan['id'], placements={keys['7777-7']: fig})
+    assert count(db, 'stock', '8888-1') == 4
+    second = Coll(db).local('minifigure', 'Syn figure two', born_key='8888-2')
+    Coll(db).add_stock('minifigure', second, quantity=3)
+    remote.lots['owned'] = [['2', '7777-8', 4]]
+    remote.boids['7777-8'] = '977778'
+    plan = sync.plan_pull(db, 'brickowl')
+    key = next(e['key'] for e in plan['unmatched'] if e['remote_no'] == '7777-8')
+    sync.apply_pull(db, plan['id'], placements={key: second})
+    assert count(db, 'stock', '8888-2') == 4
+
+
+def test_a_wishlist_lot_is_never_placed_on_a_figure(db, remote):
+    """F3: a typed number or an API placement naming a figure or part is refused for a wishlist lot, as the dropdown does not offer it."""
+    fig = Coll(db).local('minifigure', 'Syn figure', born_key='8888-1')
+    part = Coll(db).local('part', 'Syn part', born_key='8888-2')
+    run, plans = _run(db, remote, wanted=[['201', '7777-7', 2]])
+    key = _keys(plans)[('wanted', '7777-7')]
+    refused = []
+    chosen = sync_run.validate_choices(db, run, plans, _typed(**{key: '8888-1'}), refused=refused)
+    assert chosen[key] == 'skip' and 'only be placed on a set' in refused[0][1]
+    with pytest.raises(errors.ValidationFailed):
+        sync_run.validate_choices(db, run, plans, _typed(**{key: '8888-1'}))
+    for target in (fig, part):
+        with pytest.raises(errors.ValidationFailed):
+            sync.apply_pull(db, plans['pull']['id'], placements={key: target})
+    assert db.execute('SELECT count(*) FROM main.wish WHERE archived_at IS NULL').fetchone()[0] == 0
+
+
+def test_two_lots_raising_one_wish_can_be_undone(db, remote):
+    """F4: two wishlist lots placed on one set raise one wish twice; the pull's Undo takes it back whole."""
+    target = Coll(db).local('set', 'Syn wished set', born_key='8888-1')
+    plan, keys = _pull_of(db, remote, wanted=[['201', '7777-7', 1], ['202', '7777-8', 2]])
+    result = sync.apply_pull(db, plan['id'], placements={keys['7777-7']: target, keys['7777-8']: target})
+    assert db.execute('SELECT sum(quantity) FROM main.wish WHERE item_id=? AND archived_at IS NULL', (target,)).fetchone()[0] == 3
+    sync.undo(db, result['event_id'])
+    assert db.execute('SELECT count(*) FROM main.wish WHERE item_id=? AND archived_at IS NULL', (target,)).fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM main.item_link WHERE provider='brickowl' AND status='manual'").fetchone()[0] == 0
+
+
+def test_a_placement_into_an_archived_list_refuses_only_that_row(db, remote):
+    """F5: an archived list takes no placement; the web path refuses that row and applies the others, the API path raises."""
+    target = Coll(db).local('set', 'Syn wished set', born_key='8888-1')
+    other = Coll(db).local('set', 'Syn owned set', born_key='8888-2')
+    run, plans = _run(db, remote, owned=[['1', '7777-8', 1]], wanted=[['201', '7777-7', 1]], archive='default')
+    keys = _keys(plans)
+    wanted_key, owned_key = keys[('wanted', '7777-7')], keys[('owned', '7777-8')]
+    refused = []
+    chosen = sync_run.validate_choices(db, run, plans, _typed(**{wanted_key: '8888-1', owned_key: '8888-2'}), refused=refused)
+    assert chosen[wanted_key] == 'skip' and chosen[owned_key] == f'place:{other}'
+    assert [k for k, _ in refused] == [wanted_key] and 'archived' in refused[0][1]
+    with pytest.raises(errors.ValidationFailed):
+        sync.apply_pull(db, plans['pull']['id'], placements={wanted_key: target})
+
+
+def test_a_part_cannot_be_a_placement_target_and_every_set_like_kind_is_offered(db, remote):
+    """F6 and F7: loose stock of a part needs a colour a lot does not give, so a part is refused; a gear or a book is offered like a set."""
+    part = Coll(db).local('part', 'Syn part', born_key='8888-1')
+    gear = Coll(db).local('gear', 'Syn gear', born_key='8888-2')
+    book = Coll(db).local('book', 'Syn book', born_key='8888-2')
+    run, plans = _run(db, remote, owned=[['1', '8888-1', 2], ['2', '8888-2', 1]])
+    keys = _keys(plans)
+    part_key, both_key = keys[('owned', '8888-1')], keys[('owned', '8888-2')]
+    refused = []
+    chosen = sync_run.validate_choices(db, run, plans, _typed(**{part_key: '8888-1'}), refused=refused)
+    assert chosen[part_key] == 'skip' and 'colour' in refused[0][1]
+    with pytest.raises(errors.ValidationFailed):
+        sync.apply_pull(db, plans['pull']['id'], placements={part_key: part})
+    shown = {r['key']: r for r in sync_run.rows(db, run, plans)}
+    assert {f'place:{gear}', f'place:{book}'} <= {o['id'] for o in shown[both_key]['options']}
+    assert not any(o['id'] == f'place:{part}' for o in shown[part_key]['options'])
+    sync.apply_pull(db, plans['pull']['id'], placements={both_key: gear})
+    assert count(db, 'stock', '8888-2') == 1
+
+
+def test_api_placements_stay_among_the_offered_items_when_there_are_some(db, remote):
+    """A lot with items to be placed on is placed on one of them through the API too; the typed box (any live item) is for a lot with none."""
+    gear = Coll(db).local('gear', 'Syn gear', born_key='8888-2')
+    Coll(db).local('book', 'Syn book', born_key='8888-2')
+    elsewhere = Coll(db).local('set', 'Syn elsewhere', born_key='8888-3')
+    plan, keys = _pull_of(db, remote, owned=[['1', '8888-2', 1], ['2', '7777-9', 1]])
+    with pytest.raises(errors.ValidationFailed):
+        sync.apply_pull(db, plan['id'], placements={keys['8888-2']: elsewhere})
+    sync.apply_pull(db, plan['id'], placements={keys['8888-2']: gear, keys['7777-9']: elsewhere})
+    assert count(db, 'stock', '8888-2') == 1 and count(db, 'copy', '8888-3') == 1
+
+
+def test_a_retried_apply_names_the_lots_it_placed(db, remote):
+    """F10: the second reply for an applied plan carries the placed report again, so a retried job lists the lot as placed, never as skipped."""
+    target = Coll(db).local('set', 'Syn target', born_key='8888-1')
+    plan, keys = _pull_of(db, remote, owned=[['1', '7777-7', 1]])
+    first = sync.apply_pull(db, plan['id'], placements={keys['7777-7']: target})
+    again = sync.apply_pull(db, plan['id'], placements={keys['7777-7']: target})
+    assert again['already_applied'] and again['placed'] == first['placed'] and first['placed']

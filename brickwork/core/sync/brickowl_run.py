@@ -327,7 +327,7 @@ class BrickOwlUser(BrickOwl):
             wid = pair['wishlist_id']
             bad = []
             lists[wid], lots_lists[wid] = _collect_sets(self.wishlist_lots(wid), ids, bad)
-            unreadable_wishes += [[wid, str(x)] for x in bad]      # a wishlist lot keeps its list: it is a wish, never counted as owned
+            unreadable_wishes += [[wid, str(x) if x is not None else f'none:{len(unreadable_wishes) + i}'] for i, x in enumerate(bad)]      # a wishlist lot keeps its list: it is a wish, never counted as owned
         first = next(iter(lists), None)
         return dict(
             owned=owned,
@@ -336,7 +336,7 @@ class BrickOwlUser(BrickOwl):
             ids=ids,
             names={},
             unreadable=len(unreadable) + len(unreadable_wishes),   # set lots with no set number or quantity
-            unreadable_ids=[str(x) for x in unreadable],
+            unreadable_ids=[str(x) if x is not None else f'none:{i}' for i, x in enumerate(unreadable)],      # a lot with no id has a key of its own and shows no id
             unreadable_wishes=unreadable_wishes,
             lots=dict(owned=owned_lots, wanted=lots_lists[first] if first else {}, lists=lots_lists),
         )

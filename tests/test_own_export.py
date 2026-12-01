@@ -151,7 +151,8 @@ def test_export_succeeds_when_password_matches_manifest_format(coll, world, read
 def test_secret_matching_json_key_word_does_not_refuse_export(coll, world, read, monkeypatch):
     secret = ''.join(('purch', 'ase_price'))
     monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
-    assert secret in own_export.secret_values()
+    with read() as db:
+        assert secret in own_export.known_secrets(db)
     with read() as db:
         built = own_export.build(db, sections=['places', 'collection'])
     with _open(built['content']) as zf:

@@ -4,7 +4,7 @@ import json
 import zipfile
 
 from . import errors
-from .secrets import secret_values
+from .known_secrets import known_secrets
 from .sources.base import redact, stamp
 
 FORMAT = 'brickwork-export'
@@ -332,7 +332,7 @@ def _credential_hit(value, secrets, column=None):
 def build(db, sections=None):
     """Build the portable export zip for the selected sections."""
     chosen = _parse_sections(sections)
-    secrets = secret_values()
+    secrets = known_secrets(db)
     need_refs = 'collection' in chosen or 'wishes' in chosen
     items = _items(db) if need_refs else {}
     colors = _colors(db) if need_refs else {}

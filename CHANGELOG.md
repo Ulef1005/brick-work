@@ -6,6 +6,8 @@
 
 - **Brick Work export: no credentials, and cleaner restores** (#836). The export zip is refused when a value in it (a name, for example) holds a secret Brick Work knows of, as the database backup already is; secrets in notes are still masked. Restoring a collection-only export into the same collection no longer lists the stored rows as differences only because the places were left out. A storage loop is broken at a row on the loop, so a box under it keeps its parent.
 
+- **Stored source keys are checked in the export zip and the database backups** (#842). The export zip and both database backup downloads now also know the source keys stored in Brick Work (current, previous and archived), not only keys from the environment or ones this process used. After a restart, a stored key in a name refuses the zip, and a stored key anywhere refuses a database backup; a stored key in a note is masked in the zip. A stored key that cannot be decrypted (the secret key changed, or the data folder moved without secret.key) is not known to the check. Without a secret key, nothing is decrypted and no key file is created.
+
 - **Brick Owl send: the shown price and the terms after a failed create** (#821). The preview and the result show a wish's price as it is sent, up to three decimal places. A negative or non-finite price reads "Price not readable: not sent". A create Brick Owl refuses owes no terms, and a create cut off by a dying process still does.
 
 - **Brick Owl budget counts reads only, and lookups go in batches** (#522). Each call can look up to 50 set numbers, with one charge per number. The preview estimates batch calls separately from the read charge.

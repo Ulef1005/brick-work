@@ -10,7 +10,7 @@ import sqlite3
 from flask import Response
 
 from ..core import admin, currency, errors, keys, tokens
-from ..core.secrets import secret_values
+from ..core.known_secrets import known_secrets
 from . import route
 from .read import arguments, page, reading, record, respond
 from .writes import Done, write
@@ -81,10 +81,11 @@ def get_database_export(db):
     arguments()
     with closing(sqlite3.connect(':memory:')) as snapshot:
         db.backup(snapshot)
+        known = known_secrets(snapshot)
         keys.strip(snapshot)
         snapshot.execute('PRAGMA journal_mode=DELETE')
         content = bytearray(snapshot.serialize())
     content[18:20] = bytes((1, 1))                          # a serialised WAL header cannot be opened without its sidecar
-    if any(value.encode() in content for value in secret_values()):
+    if any(value.encode() in content for value in known):
         raise errors.Conflict('Export contains credential material')
     return Response(bytes(content), mimetype='application/vnd.sqlite3', headers={'Content-Disposition': 'attachment; filename=brickwork.db'})

@@ -289,3 +289,12 @@ def test_lost_parts_through_the_api(v2, pair, remote, monkeypatch):
     assert call(v2, '/settings').json['data']['rebrickable_lost_parts_send'] is False
     for bad in ({'rebrickable_lost_parts_send': 'on'}, {'rebrickable_lost_parts_send_rule': 'nope'}):
         assert write(v2, '/settings', 'patch', bad).status_code == 422
+
+
+def test_an_unknown_placement_key_or_item_is_refused(v2, pair, remote):
+    """#522 slice 6: `placements` passes the schema and reaches apply_pull, which refuses a key the plan has no unmatched lot for."""
+    write(v2, '/sources/rebrickable/user', 'put', {'value': TOKEN})
+    plan = write(v2, '/sync/rebrickable/pull/plan').json['data']['id']
+    refused = write(v2, '/sync/rebrickable/pull/apply', body={'plan_id': plan, 'placements': {'no-such-lot': 1}})
+    assert refused.status_code == 422 and 'unknown member' not in refused.get_data(as_text=True)
+    assert write(v2, '/sync/rebrickable/pull/apply', body={'plan_id': plan, 'placements': {'no-such-lot': 'x'}}).status_code == 422

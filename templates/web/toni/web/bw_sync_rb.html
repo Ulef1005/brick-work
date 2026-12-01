@@ -134,6 +134,7 @@
 <p class="sr-lede">Brick Owl keeps one lot per set and condition. The count of a set is the sum of its lots, and Brick Work keeps one copy for each. A send that deletes a lot there is never ticked by default.{% if budget %} Reads and sends count against one daily budget of {{ '{:,}'.format(budget.budget) }} calls.{% endif %}</p></section>
 <section class="sr-card" data-rb-wishlist><h2>Wanted sets</h2>{{ segment('wishlist_dir', 'wishlist', directions.wishlist) }}
 <label class="bk-field">Currency<select name="currency">{% for code in currencies %}<option value="{{ code }}" {{ 'selected' if code == currency }}>{{ code }}</option>{% endfor %}</select></label>
+<label class="bk-field">A lot Brick Work cannot place<select name="unmatched"><option value="ask" {{ 'selected' if unmatched == 'ask' }}>Ask me in the preview</option><option value="skip" {{ 'selected' if unmatched == 'skip' }}>Always skip</option></select></label>
 {% set pairs = link.get('wishlists') or ([{'wish_list': link.get('wish_list') or 'default', 'wishlist_id': link.get('wishlist_id')}] if link.get('wishlist_id') else []) %}
 {% set linked = pairs|map(attribute='wishlist_id')|list %}
 {% if there_error %}<p class="bk-banner bk-warning" role="alert">{{ there_error }}</p>

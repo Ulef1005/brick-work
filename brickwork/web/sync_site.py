@@ -218,7 +218,8 @@ def step_choose(source):
             if source == 'brickowl':      # the price currency is chosen once here and kept on the link (#522 slice 5)
                 from ..core import currency
                 context.update(currencies=sorted({*currency.rates(db), currency.configured_currency(db), sync.link_currency(db, status['link'])}),
-                               currency=sync.link_currency(db, status['link']))
+                               currency=sync.link_currency(db, status['link']),
+                               unmatched=sync.unmatched_choice(db, source))
             if source == 'brickset':      # frame 26: the field choices, the flags and the minifigure direction
                 from ..core.sync import brickset_fields
                 fields = brickset_fields.choices(db)
@@ -257,6 +258,8 @@ def step_choose_save(source):
         values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), wish_list=form.get('wish_list') or 'default')
         if source == 'brickowl' and 'currency' in form:      # chosen on the choose step and kept on the link
             values['currency'] = form['currency']
+        if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: kept on the link
+            values['unmatched'] = form['unmatched']
         if source == 'brickset' and 'sets_dir' in form:
             values['sets_dir'] = form.get('sets_dir')
         if source == 'brickset' and form.get('fields_posted'):
@@ -515,6 +518,7 @@ def step_preview(source, run_id):
         budget = sync_run.budget(db, source)
         lots = _lots(db)
         status = sync.status(db, source)
+        always_skip = source == 'brickowl' and sync.unmatched_choice(db, source) != 'ask'
         parts = decorate(db, sync_run.part_rows(plans))      # #471, frame 22: a loose row names its part and colour
         matching = sync_run.marked_rows(db, run, plans)      # #531: Run has something to record even with nothing ticked
         send_state = ((plans['send'] or {}).get('state') or {})
@@ -546,7 +550,7 @@ def step_preview(source, run_id):
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=sum(1 for c in run['candidates'] if c.get('differs', True)),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else [c for c in run['candidates'] if c.get('differs', True)]),
-                 money=_money, **_steps(4))
+                 money=_money, always_skip=always_skip, **_steps(4))
 
 
 @_route('post', '/run/<run_id>/run', False)
@@ -564,7 +568,9 @@ def step_apply(source, run_id):
     try:
         with _db() as db, audit_origin('app'):
             _same_site(db, run_id, source)
-            run_job.queue(db, run_id, form, via='app')
+            _before, plans = sync_run.load(db, run_id)
+            refused = []      # #522 slice 6: a placement that cannot be made refuses only its own row, said below
+            run_job.queue(db, run_id, form, via='app', refused=refused)
             run, _plans = sync_run.load(db, run_id)
     except LOCAL as exc:   # the database or the run file could not be written, possibly after Rebrickable took changes: say so, never a 500
         flash(public(exc, _unsaved(source)), 'warning')
@@ -572,6 +578,12 @@ def step_apply(source, run_id):
     except (errors.BrickWorkError, *sync_run.FAILURES) as exc:
         flash(_message(exc, source), 'warning')
         return redirect(_to(source, 'preview', run_id=run_id))
+    unmatched = {u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())}
+    for key, reason in refused:
+        entry = unmatched.get(key) or {}
+        lot_ids = entry.get('lot_ids') or []
+        lot_id = lot_ids[0] if lot_ids else entry.get('remote_no') or key
+        flash(f'Lot {lot_id} not placed: {reason}', 'warning')
     if run.get('job'):                 # queued now, or by an earlier post: the page follows the job
         if not run.get('applied'):
             _wake_worker()
@@ -723,6 +735,13 @@ def step_result(source, run_id):
         send_to_name = (sync_run._saved_names(db).get('set:' + str(send_to)) or f'List {send_to}') if send_to and source == SOURCE else None
         lost_in = lost_result(db, pull['event']) if pull.get('event') else None
         list_changes = pull.get('lists_changed', 0)                   # distinct lists renamed or dropped, as the preview names them
+    unmatched = {u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())}
+    placed = []
+    for p in (pull.get('placed') or []):       # the lots the pull placed: name the lot id, not the row key, wherever the plan has one
+        entry = unmatched.get(p.get('key'), {})
+        ids = entry.get('lot_ids') or ([entry['boid']] if entry.get('boid') else [])
+        placed.append(dict(p, lot_id=str(ids[0]) if ids else p['key']))
+    skipped = [r for r in skipped if r['key'] not in {p['key'] for p in placed}]      # a placed lot is not also a skipped one
     stages = run['stages']
     send = stages.get('send') or {}
     failed_rows = [dict(rows.get(r['key'], {}), result=r) for r in send.get('results', ()) if r['result'] not in ('sent', 'unchanged')]
@@ -757,7 +776,7 @@ def step_result(source, run_id):
                 + (parts.get('counts') or {}).get('rows', 0) + list_changes + minifig_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
-                 calls_made=calls_made, skipped=skipped, archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
+                 calls_made=calls_made, skipped=skipped, placed=placed, late_refused=pull.get('late_refused') or [], archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], figures=figures, send_to_name=send_to_name, money=_money, **_steps(6))
 
 

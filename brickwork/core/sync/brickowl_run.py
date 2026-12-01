@@ -226,13 +226,31 @@ def cached_ids(db, items):
     if not wanted:
         return found
     for row in db.execute(f"""SELECT item_id, provider_key, evidence_json FROM main.item_link WHERE provider='brickowl' AND provider_kind=?
-                              AND status='matched' AND item_id IN (SELECT value FROM json_each(?)) ORDER BY id""", (LINK_KIND, json.dumps(sorted(wanted)))):
+                              AND status IN ('matched', 'manual') AND item_id IN (SELECT value FROM json_each(?)) ORDER BY id""", (LINK_KIND, json.dumps(sorted(wanted)))):
         try:
             number = (json.loads(row['evidence_json']) or {}).get('set_number')
         except (TypeError, ValueError, AttributeError):
             continue
         if number in wanted[row['item_id']]:
             found[number] = row['provider_key']
+    return found
+
+
+def placed(db, numbers):
+    """`{set number: item id}` for the numbers in `numbers` that have a manual Brick Owl set link in `main.item_link`: a placed lot is
+    remembered by hand, so the next run reads it as placed."""
+    wanted = set(numbers)
+    if not wanted:
+        return {}
+    found = {}
+    for row in db.execute("""SELECT item_id, evidence_json FROM main.item_link WHERE provider='brickowl' AND provider_kind=?
+                             AND status='manual' ORDER BY id""", (LINK_KIND,)):
+        try:
+            number = (json.loads(row['evidence_json']) or {}).get('set_number')
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if number in wanted:
+            found[number] = row['item_id']
     return found
 
 
@@ -302,12 +320,14 @@ class BrickOwlUser(BrickOwl):
     def fetch(self, link):
         """Fetch owned set counts and the wanted set counts of every linked wishlist from Brick Owl. `wanted` and `lots['wanted']` are the first
         pair's, `lists` and `lots['lists']` hold each pair's by wishlist id."""
-        ids, unreadable = {}, []
+        ids, unreadable, unreadable_wishes = {}, [], []
         owned, owned_lots = _collect_sets(self.collection_lots(), ids, unreadable)
         lists, lots_lists = {}, {}
         for pair in pairs(link):
             wid = pair['wishlist_id']
-            lists[wid], lots_lists[wid] = _collect_sets(self.wishlist_lots(wid), ids, unreadable)
+            bad = []
+            lists[wid], lots_lists[wid] = _collect_sets(self.wishlist_lots(wid), ids, bad)
+            unreadable_wishes += [[wid, str(x) if x is not None else f'none:{len(unreadable_wishes) + i}'] for i, x in enumerate(bad)]      # a wishlist lot keeps its list: it is a wish, never counted as owned
         first = next(iter(lists), None)
         return dict(
             owned=owned,
@@ -315,7 +335,9 @@ class BrickOwlUser(BrickOwl):
             lists=lists,
             ids=ids,
             names={},
-            unreadable=len(unreadable),   # set lots with no set number or quantity
+            unreadable=len(unreadable) + len(unreadable_wishes),   # set lots with no set number or quantity
+            unreadable_ids=[str(x) if x is not None else f'none:{i}' for i, x in enumerate(unreadable)],      # a lot with no id has a key of its own and shows no id
+            unreadable_wishes=unreadable_wishes,
             lots=dict(owned=owned_lots, wanted=lots_lists[first] if first else {}, lists=lots_lists),
         )
 

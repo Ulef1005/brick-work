@@ -282,8 +282,9 @@ def test_choose_reads_the_wishlists_once_and_shows_only_what_the_back_end_can_do
     assert page.select_one('select[name="wish_list:8101"]')
     assert [c['name'] for c in page.select('form.sr-choose input[type=checkbox]')] == ['wishlist_id']      # no loose stock
     words = text(page.select_one('form.sr-choose'))
-    for claim in ('loose stock', 'cannot place', 'Orders', 'Unverified', 'price'):
+    for claim in ('loose stock', 'Orders', 'Unverified', 'price'):
         assert claim.lower() not in words.lower(), claim
+    assert [o.get('value') for o in page.select('form.sr-choose select[name=unmatched] option')] == ['ask', 'skip']
     assert page.select_one('form.sr-choose')['action'].endswith(BASE + '/choose')
     assert page.select_one('.sr-foot a.sr-link')['href'].endswith(BASE + '/connect')
     assert 'Next: pick sets' in text(page.select_one('.sr-foot'))

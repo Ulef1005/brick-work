@@ -1358,6 +1358,14 @@
               "null"
             ]
           },
+          "unmatched": {
+            "description": "Brick Owl only: what a pull does with a lot Brick Work cannot place (#522): `ask` offers it in the preview (the default), `skip` always leaves it out.",
+            "enum": [
+              "ask",
+              "skip"
+            ],
+            "type": "string"
+          },
           "wish_list": {
             "type": "string"
           },
@@ -1516,6 +1524,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "placements": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Brick Owl lots that cannot be placed (#522): the item each goes to, `{unmatched key: item id}`, from the plan's `unmatched` entries. A lot left out is skipped. An unknown key or item answers 422.",
+            "type": "object"
           },
           "plan_id": {
             "type": "string"

@@ -56,7 +56,7 @@ def sync_pair(baseline=None, here=None, removal=None):
         patch.object(sync, '_put', put),
         patch.object(sync, '_save_plan', lambda db, plan: plan),
         patch.object(sync, '_store_plan', lambda db, plan: None),
-        patch.object(sync, '_here_owned', lambda db: dict(here)),
+        patch.object(sync, '_here_owned', lambda db, held=(): dict(here)),
         patch.object(sync, '_here_wanted', lambda db, wish_list: {}),
         patch.object(sync, 'translate', lambda db, numbers: {n: ITEM for n in numbers}),
         patch.object(sync, '_names', lambda db, item_ids: {ITEM: (NUMBER, 'Set S')}),

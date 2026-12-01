@@ -56,7 +56,7 @@ def ready_many(db, remote, monkeypatch, count):
         owned[item_id] = 1
         remote.boids[number] = str(5220000 + i)
     db.commit()  # End fixture setup so each lookup can commit its link in its own transaction.
-    monkeypatch.setattr(sync, '_here_owned', lambda db: owned)
+    monkeypatch.setattr(sync, '_here_owned', lambda db, held=(): owned)
     return numbers
 
 

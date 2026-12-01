@@ -138,7 +138,8 @@ def credential_state(db, source):
 # Link and status ---------------------------------------------------------------------------
 
 LINK_OPTIONS = {'rebrickable': {'owned', 'wishlist', 'send_to', 'wish_list', 'lost_parts', 'keep_list_names', 'part_lists'},
-                'brickset': {'wish_list'}, 'brickowl': {'wish_list', 'wishlist_id', 'wishlists', 'currency'}}
+                'brickset': {'wish_list'}, 'brickowl': {'wish_list', 'wishlist_id', 'wishlists', 'currency', 'unmatched'}}
+UNMATCHED_CHOICES = ('ask', 'skip')      # #522 slice 6: ask in the preview about a lot Brick Work cannot place, or always skip it
 WISHLIST_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
 pairs = brickowl_run.pairs         # #522 slice 4: the Brick Owl wishlist pairs of a link, one normaliser for every reader
 bucket = brickowl_run.bucket       # the baseline bucket of a plan row: `wanted@<wishlist id>` or the bare kind
@@ -148,6 +149,11 @@ def link_currency(db, link_value):
     """The currency of a Brick Owl link (#522 slice 5): the one chosen when it was linked, else the configured one."""
     from .. import currency
     return link_value.get('currency') or currency.configured_currency(db)
+
+
+def unmatched_choice(db, source):
+    """#522 slice 6: what a run offers for Brick Owl lots Brick Work cannot place: 'ask' in the preview (the default), or 'skip' always."""
+    return _setting(db, source, 'link', {}).get('unmatched', 'ask') if source == 'brickowl' else 'skip'
 
 
 def _legacy(source, link_value):
@@ -174,7 +180,7 @@ def _merge_brickowl(stored, options):
     """The link of Brick Owl after `options`: `wishlists` replaces the pairs; the old keys (`wish_list`, `wishlist_id`) upsert the pair of that
     Brick Work list, and `wishlist_id: null` unlinks only that pair. Both forms in one call are refused. The top-level `wish_list` and
     `wishlist_id` mirror the first pair, for readers that know nothing of several. `currency` is kept beside them; without one in `options`
-    the stored currency stays."""
+    the stored currency stays. So is the `unmatched` choice of a Brick Owl link."""
     old_keys = {'wish_list', 'wishlist_id'} & set(options)
     if 'wishlists' in options and old_keys:
         raise errors.ValidationFailed('Send wishlists, or wish_list and wishlist_id, not both')
@@ -212,7 +218,7 @@ def _merge_brickowl(stored, options):
         seen = [p[key] for p in new]
         if len(set(seen)) != len(seen):
             raise errors.ValidationFailed('Each ' + ('Brick Work list' if key == 'wish_list' else 'Brick Owl wishlist') + ' is linked once')
-    value = dict(stored, **{k: v for k, v in options.items() if k in ('wish_list', 'wishlist_id', 'currency')})
+    value = dict(stored, **{k: v for k, v in options.items() if k in ('wish_list', 'wishlist_id', 'currency', 'unmatched')})
     value['wishlists'] = new
     if value.get('wishlist_names'):      # the names of wishlists no longer linked go with them
         value['wishlist_names'] = {wid: name for wid, name in value['wishlist_names'].items() if wid in {p['wishlist_id'] for p in new}}
@@ -270,13 +276,16 @@ def link(db, source, options):
     remembered switch "Bring in Lost Parts" of a pull (#457), on when never set; and keep_list_names (true or false): "Keep each set's
     Rebrickable list names as its source detail" (#531), on when never set; and part_lists (part list ids): the part lists a part-list pull
     brings into loose stock (#471), none when never set. Brick Owl takes wishlist_id (the id, as text, of the one Brick Owl wishlist that
-    pulls and takes wishes, or null) and currency (a known 3-letter code, chosen once and kept on the link)."""
+    pulls and takes wishes, or null), currency (a known 3-letter code, chosen once and kept on the link) and unmatched ('ask' to offer the
+    lots Brick Work cannot place in a run's preview, 'skip' to leave them out; 'ask' when never set)."""
     _source(source)
     if not isinstance(options, dict):
         raise errors.ValidationFailed('Send the link options as an object')
     allowed = LINK_OPTIONS[source]
     if set(options) - allowed:
         raise errors.ValidationFailed('Unknown link option: ' + ', '.join(sorted(set(options) - allowed)))
+    if source == 'brickowl' and 'unmatched' in options and options['unmatched'] not in UNMATCHED_CHOICES:
+        raise errors.ValidationFailed('Unknown unmatched choice: ' + str(options['unmatched']))
     with transaction(db):      # read, merge and write under one lock: two saves cannot overwrite each other or the buckets one of them dropped
         stored = _setting(db, source, 'link', {})
         if source == 'brickowl' and 'currency' in options:
@@ -370,6 +379,16 @@ def translate(db, remote_numbers, kinds=None):
     return out
 
 
+def _translate(db, source, numbers):
+    """Like `translate`, and for Brick Owl also resolves any unmatched number from the operator's manual links."""
+    out = translate(db, numbers)
+    if source != 'brickowl':
+        return out
+    for number, item_id in brickowl_run.placed(db, list(out)).items():      # a placement by hand wins over a later automatic match (#522 slice 6)
+        out[number] = items._merged_target(db, item_id)
+    return out
+
+
 def reverse(db, item_ids):
     """Item id -> the set number a site knows it by: the Rebrickable number of a Rebrickable-born item, else the BrickLink number
     (`items.bricklink_key`; a local BrickLink-born item is its own). An item with no number at all is None: it is left out and listed."""
@@ -386,9 +405,19 @@ def reverse(db, item_ids):
     return out
 
 
-def _here_owned(db):
+def _placed_ids(db, source):
+    """#522 slice 6: the items a Brick Owl lot was placed on by hand. Their loose stock counts as held whatever the item's kind, so a placed
+    part or minifigure is not offered "Add N here" again at the next pull."""
+    if source != 'brickowl':
+        return frozenset()
+    return frozenset(items._merged_target(db, r[0]) for r in db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? AND status='manual'", (brickowl_run.LINK_KIND,)))
+
+
+def _here_owned(db, held=()):
+    """Copies of sets plus loose stock of the set-like kinds; `held` names items whose loose stock counts whatever their kind (#522 slice 6)."""
     owned = {r[0]: r[1] for r in db.execute('SELECT item_id, count(*) FROM main.copy WHERE archived_at IS NULL GROUP BY item_id')}
-    for item_id, quantity in db.execute(f'SELECT item_id, sum(quantity) FROM main.stock WHERE archived_at IS NULL AND kind IN ({_KINDS_SQL}) GROUP BY item_id'):
+    for item_id, quantity in db.execute(f'SELECT item_id, sum(quantity) FROM main.stock WHERE archived_at IS NULL AND (kind IN ({_KINDS_SQL}) OR item_id IN (SELECT value FROM json_each(?))) GROUP BY item_id',
+                                        (json.dumps(sorted(held)),)):
         owned[item_id] = owned.get(item_id, 0) + quantity
     return {k: v for k, v in owned.items() if v}
 
@@ -404,9 +433,9 @@ def _here_terms(db, wish_list):
         'SELECT item_id, max_price, max_price_currency, condition FROM main.wish WHERE archived_at IS NULL AND wishlist_id=? AND color_key=0', (wish_list,))}
 
 
-def _here(db, wish_list):
+def _here(db, wish_list, source=None):
     """What this collection holds per item id: copies of sets plus loose stock of the other kinds; wishes of the linked list."""
-    return dict(owned=_here_owned(db), wanted=_here_wanted(db, wish_list))
+    return dict(owned=_here_owned(db, _placed_ids(db, source)), wanted=_here_wanted(db, wish_list))
 
 
 def _numbers(remote):
@@ -518,33 +547,88 @@ def _fetch(db, source, http):
     return client, link_value, remote
 
 
+def _candidates(db, numbers):
+    """Items in Brick Work whose born key is in `numbers` (any kind), as `{number: [candidate dicts]}` ordered by `item_id`."""
+    wanted = sorted(set(numbers))
+    if not wanted:
+        return {}
+    found = {n: set() for n in wanted}
+    packed = json.dumps(wanted)
+    for store in _stores(db):
+        live = ' AND catalogue_retired_at IS NULL' if store == 'main' else ' AND retired_at IS NULL AND id NOT IN (SELECT id FROM main.item)'
+        for row in db.execute(f'SELECT id, born_key FROM {store}.item WHERE born_key IN (SELECT value FROM json_each(?)){live}', (packed,)):
+            found[row['born_key']].add(items._merged_target(db, row['id']))
+    all_ids = sorted({item_id for ids in found.values() for item_id in ids})
+    if not all_ids:
+        return {n: [] for n in wanted}
+    names = _names(db, all_ids)
+    kinds, packed_ids = {}, json.dumps(all_ids)
+    for store in _stores(db):
+        for row in db.execute(f'SELECT id, kind FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))', (packed_ids,)):
+            kinds.setdefault(row['id'], row['kind'])
+    out = {}
+    for number in wanted:
+        entries = []
+        for item_id in sorted(found[number]):
+            item_number, label = names.get(item_id, (None, None))
+            entries.append(dict(item_id=item_id, kind=kinds.get(item_id), number=item_number or number, name=label))
+        out[number] = entries
+    return out
+
+
+def _slot_lot_ids(lots, kind, wid, number):
+    """The lot ids (as strings) for `number` in one slot of `remote['lots']`, or `[]` when absent."""
+    if not lots:
+        return []
+    if kind == 'owned':
+        entries = (lots.get('owned') or {}).get(number)
+    elif wid is None:
+        entries = (lots.get('wanted') or {}).get(number)
+    else:
+        entries = ((lots.get('lists') or {}).get(wid) or {}).get(number)
+    return [str(e['lot_id']) for e in (entries or []) if isinstance(e, dict) and e.get('lot_id') is not None]
+
+
 def _compare(db, source, link_value, remote, presence=()):
     """Rows per item and kind with remote, here and baseline counts; unmatched remote numbers kept apart. A Brick Owl wishlist pair has a
     wanted row per set and pair (`wanted:<item id>@<wishlist id>`, with its Brick Work list). A kind in `presence` compares presence only,
     never quantity."""
     baseline = _setting(db, source, 'baseline', {})
-    owned_here = _here_owned(db)
+    owned_here = _here_owned(db, _placed_ids(db, source))
     slots = [dict(kind='owned', wid=None, wish_list=None, there=remote['owned'], here=owned_here)]
     slots += [dict(s, kind='wanted', here=_here_wanted(db, s['wish_list'])) for s in _wanted_slots(source, link_value, remote)]
     legacy = _legacy(source, link_value)
-    mapping = translate(db, _numbers(remote))
+    mapping = _translate(db, source, _numbers(remote))
     names = _names(db, [i for i in mapping.values() if i] + [i for s in slots for i in s['here']])
     list_names = _wishlist_names(db) if legacy else {}
     terms = {s['wish_list']: _here_terms(db, s['wish_list']) for s in slots if source == 'brickowl' and s['kind'] == 'wanted'}
+    if source == 'brickowl':
+        ids = remote.get('ids') or {}
+        remote_lots = remote.get('lots') or {}
+        no_wish = {n for n, item_id in mapping.items() if item_id and _item_kind(db, item_id) not in SETLIKE}      # placed on a figure for an owned lot: no wish
+        candidates = _candidates(db, [n for n, item_id in mapping.items() if item_id is None or n in no_wish])
     rows, unmatched = [], []
     for slot in slots:
         kind, wid, here = slot['kind'], slot['wid'], slot['here']
         extra = dict(wish_list=slot['wish_list'], wishlist_id=wid, list_name=list_names.get(slot['wish_list'], slot['wish_list'])) if wid else {}
         suffix = f'@{wid}' if wid else ''
-        there = {}
+        there, numbers_of = {}, {}
         for number, quantity in slot['there'].items():
             target = mapping.get(number)
+            if kind == 'wanted' and source == 'brickowl' and number in no_wish:
+                target = None      # a wishlist lot of its own: the owned lot's placement on a figure or gear does not carry to it
             if target is None:
-                unmatched.append(dict(key=f'{kind}:?{number}{suffix}', kind=kind, remote_no=number, remote=quantity,
-                                      state='unmatched', reason='No unique set in Brick Work for this number', **extra))
+                entry = dict(key=f'{kind}:?{number}{suffix}', kind=kind, remote_no=number, remote=quantity,
+                             state='unmatched', reason='No unique set in Brick Work for this number', **extra)
+                if source == 'brickowl':
+                    entry.update(boid=ids.get(number),
+                                 lot_ids=_slot_lot_ids(remote_lots, kind, wid, number),
+                                 candidates=candidates.get(number, []))
+                unmatched.append(entry)
                 continue
             entry = there.setdefault(target, [0, number])
             entry[0] += quantity
+            numbers_of.setdefault(target, []).append(number)
         name = bucket(dict(kind=kind, wishlist_id=wid))
         old = 'wanted' if wid and wid == legacy else None
         base_remote = _read(baseline.get('remote'), name, old)
@@ -561,10 +645,22 @@ def _compare(db, source, link_value, remote, presence=()):
                        kept=isinstance(entry, list) and len(entry) == 2 and entry == [r, here_count],      # #686: a Keep counts while both counts are still the ones kept
                        kept_gone=_gone_entry(entry),                                                       # #798: a three-element entry is a gone-there memory, never a Keep
                        **extra)
+            if source == 'brickowl' and len(numbers_of.get(item_id, ())) > 1:
+                row['remote_numbers'] = numbers_of[item_id]      # #522 slice 6: several numbers name this item; one count cannot be written to one of them
             if source == 'brickowl' and kind == 'wanted':
                 price, cur, condition = terms.get(slot['wish_list'], {}).get(item_id, (None, None, None))
                 row.update(here_price=price, here_currency=cur, here_condition=condition)
             rows.append(row)
+    if source == 'brickowl':
+        for lot_id in remote.get('unreadable_ids') or []:
+            unmatched.append(dict(key=f'owned:unreadable:{lot_id}', kind='owned', remote_no=None, remote=0,
+                                  state='unmatched', reason='no set number or quantity',
+                                  lot_ids=[] if lot_id.startswith('none:') else [lot_id], boid=None, candidates=[], unreadable=True))
+        wish_lists = {s['wid']: s['wish_list'] for s in slots if s['wid']}
+        for wid, lot_id in remote.get('unreadable_wishes') or []:      # a wishlist lot is a wanted entry of its own list, not an owned one
+            unmatched.append(dict(key=f'wanted:unreadable:{wid}:{lot_id}', kind='wanted', remote_no=None, remote=0,
+                                  state='unmatched', reason='no set number or quantity', wishlist_id=wid, wish_list=wish_lists.get(wid),
+                                  lot_ids=[] if lot_id.startswith('none:') else [lot_id], boid=None, candidates=[], unreadable=True))
     #690: Quantity unticked on the Brickset page: presence only
     for row in rows:
         if row['kind'] in presence:
@@ -733,6 +829,12 @@ def _remote_of(remote):
         out['lists'] = {wid: dict(counts) for wid, counts in remote['lists'].items()}
         if 'lists' in (remote.get('lots') or {}):      # the run's own read: how many lots each wishlist has (the pick step shows it)
             out['lot_counts'] = {wid: sum(len(v) for v in lots.values()) for wid, lots in remote['lots']['lists'].items()}
+    if remote.get('ids') is not None:
+        out['ids'] = dict(remote['ids'])
+    if remote.get('unreadable_ids') is not None:
+        out['unreadable_ids'] = list(remote['unreadable_ids'])
+    if remote.get('unreadable_wishes') is not None:
+        out['unreadable_wishes'] = [list(w) for w in remote['unreadable_wishes']]
     return out
 
 
@@ -806,7 +908,159 @@ def _placed_wish(db, wish_list, item_id, kind, count, via, actor, terms=None):
     return scratch['wish']
 
 
-def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, kept=None, kept_covered=KINDS, kept_skipped=(), incoming=None, mark_only=False, via=None, actor=None):
+def placement_target(db, item_id):
+    """#522 slice 6: `(item id, problem)` for a placement onto `item_id`: a merged item is replaced by the item it was merged into, as
+    `translate` does; an unknown or retired target has a problem (a sentence) and no placement."""
+    target = items._merged_target(db, item_id)
+    live = False
+    for store in _stores(db):
+        column = 'catalogue_retired_at' if store == 'main' else 'retired_at'
+        row = db.execute(f'SELECT {column} FROM {store}.item WHERE id=?', (target,)).fetchone()
+        if row is not None:
+            if row[0] is None:
+                live = True
+            break
+    if not live and not any(db.execute(f'SELECT 1 FROM {store}.item WHERE id=?', (target,)).fetchone() for store in _stores(db)):
+        return target, f'Unknown item {item_id}'
+    if not live:
+        return target, f'Item {item_id} is retired'
+    return target, None
+
+
+def _item_kind(db, item_id):
+    for store in _stores(db):
+        row = db.execute(f'SELECT kind FROM {store}.item WHERE id=?', (item_id,)).fetchone()
+        if row is not None:
+            return row[0]
+    return None
+
+
+def placement_problem(db, entry, target, link=None):
+    """#522 slice 6: why the unmatched `entry` cannot be placed on item `target` (a sentence), or None. What the preview's dropdown could
+    offer is all the web and the API accept: no part (loose stock of a part needs a colour a lot does not give), and a wishlist lot only on a
+    set-like item, in a list that is not archived."""
+    kind = _item_kind(db, target)
+    if kind == 'part':
+        return 'A part needs a colour: add it by hand'
+    boid = entry.get('boid')
+    if boid:      # one Brick Owl item has one manual placement: a second one on another item would silently move the first
+        other = db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? AND provider_key=? AND status='manual' "
+                           'AND color_key=0', (brickowl_run.LINK_KIND, boid)).fetchall()
+        elsewhere = [items._merged_target(db, r['item_id']) for r in other]
+        elsewhere = [i for i in elsewhere if i != target]
+        if elsewhere:
+            number = _names(db, elsewhere[:1]).get(elsewhere[0], (None, None))[0]
+            return f'Brick Owl item already placed on {number or "another item"}'
+    if entry['kind'] == 'wanted':
+        if kind not in SETLIKE:
+            return 'A wishlist lot can only be placed on a set'
+        wish_list = entry.get('wish_list') or (link or {}).get('wish_list') or 'default'
+        if not _list_is_live(db, wish_list):
+            return f"The Brick Work wishlist {entry.get('list_name') or wish_list} is archived"
+    return None
+
+
+def _lot_label(entry):
+    """What the user sees for an unmatched lot: `lot <id>` (its Brick Owl lot id, else the set number), else `Brick Owl lot`."""
+    lots = entry.get('lot_ids') or ()
+    ident = (lots[0] if lots else None) or entry.get('remote_no')
+    return f'lot {ident}' if ident else 'Brick Owl lot'
+
+
+def _validate_placements(db, plan, placements, late=None):
+    """Validate `{unmatched key: item_id}` placements before any write; return `[(key, entry, item_id)]`. A merged item is replaced by its
+    target. The same Brick Owl item placed twice on the same item (an owned and a wishlist lot) is fine; on two items it is refused."""
+    if not placements:
+        if placements is not None and not isinstance(placements, dict):
+            raise errors.ValidationFailed('Send placements as an object of row key to item id')
+        return []
+    if not isinstance(placements, dict):
+        raise errors.ValidationFailed('Send placements as an object of row key to item id')
+    unmatched = {e['key']: e for e in plan.get('unmatched') or ()}
+    seen_boids, out = {}, []
+    for key, item_id in placements.items():
+        if not isinstance(key, str) or key not in unmatched:
+            raise errors.ValidationFailed(f'Unknown unmatched row: {key}')
+        entry = unmatched[key]
+        boid = entry.get('boid')
+        if entry.get('unreadable') or not boid:
+            raise errors.ValidationFailed(f'Unmatched row {key} cannot be placed')
+        if isinstance(item_id, bool) or not isinstance(item_id, int) or item_id <= 0:
+            raise errors.ValidationFailed(f'Invalid item for {key}')
+        item_id, problem = placement_target(db, item_id)
+        problem = problem or placement_problem(db, entry, item_id, plan.get('link'))
+        offered = {items._merged_target(db, c.get('item_id')) for c in entry.get('candidates') or () if c.get('item_id')}      # a merge since the preview moved both sides
+        late_problem = None      # a refusal that can arise between queueing and running: with a `late` list it skips this lot only
+        if problem:
+            late_problem = f'{problem} for {_lot_label(entry)}'
+        elif plan.get('source') == 'brickowl' and unmatched_choice(db, 'brickowl') != 'ask':
+            late_problem = f'Placements are switched off for {_lot_label(entry)}: unmatched lots are always skipped'
+        elif item_id not in offered and any(c.get('kind') in SETLIKE for c in entry.get('candidates') or ()):
+            late_problem = f'Place {_lot_label(entry)} on one of the items offered for it'      # the typed box is for a lot with no set to place it on
+        if late_problem:
+            if late is None:
+                raise errors.ValidationFailed(late_problem)
+            late.append(dict(key=key, lot=_lot_label(entry), reason=late_problem))
+            continue
+        if seen_boids.setdefault(boid, item_id) != item_id:
+            raise errors.ValidationFailed(f'Two placements cannot name the same Brick Owl item ({boid}) on different items')
+        out.append((key, entry, item_id))
+    return out
+
+
+def _place_link(db, key, entry, item_id, stamp):
+    """Write or upgrade the manual Brick Owl set link for a placed lot and return its receipt entry."""
+    items.ensure(db, item_id)
+    evidence_json = json.dumps({'set_number': entry['remote_no']}, sort_keys=True)
+    existing = db.execute(
+        'SELECT id, status, method, origin, evidence_json FROM main.item_link '
+        "WHERE provider='brickowl' AND provider_kind=? AND provider_key=? AND item_id=? AND color_key=0",
+        (brickowl_run.LINK_KIND, entry['boid'], item_id)).fetchone()
+    if existing is None:
+        link_id = db.execute(
+            'INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, evidence_json, decided_at) '
+            "VALUES(?, NULL, 'brickowl', ?, ?, 'manual', 'user', 'user', ?, ?)",
+            (item_id, brickowl_run.LINK_KIND, entry['boid'], evidence_json, stamp)).lastrowid
+        return dict(item_id=item_id, key=key, link_id=link_id, previous=None, created=True)
+    if existing['status'] != 'manual':
+        previous = dict(status=existing['status'], method=existing['method'], origin=existing['origin'], evidence_json=existing['evidence_json'])
+        db.execute("UPDATE main.item_link SET status='manual', method='user', origin='user', evidence_json=?, decided_at=? WHERE id=?",
+                   (evidence_json, stamp, existing['id']))
+        return dict(item_id=item_id, key=key, link_id=existing['id'], previous=previous, created=False)
+    return dict(item_id=item_id, key=key, link_id=existing['id'], previous=None, created=False)
+
+
+def _placed_row(entry, item_id, name, here_count, count, wish_list):
+    """Synthetic pull row for a placed Brick Owl lot, matching `_ticked` row shape."""
+    wid = entry.get('wishlist_id')
+    suffix = f'@{wid}' if wid else ''
+    row = dict(key=f"{entry['kind']}:{item_id}{suffix}", kind=entry['kind'], item_id=item_id,
+               number=entry['remote_no'], name=name, remote_no=entry['remote_no'], remote=entry['remote'],
+               here=here_count, baseline_remote=None, baseline_here=None, kept=False, kept_gone=False,
+               state='add', action='add', count=count, tickable=True, removable=False)
+    if entry['kind'] == 'wanted':
+        row['wish_list'] = entry.get('wish_list') or wish_list
+        if 'wishlist_id' in entry:
+            row['wishlist_id'] = entry['wishlist_id']
+        if 'list_name' in entry:
+            row['list_name'] = entry['list_name']
+    return row
+
+
+def _already(db, done):
+    """The reply for a plan already applied; one that placed lots says so again (the receipt keeps the report), so a retried job still reports them."""
+    out = dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+    row = db.execute('SELECT new_value FROM main.event WHERE id=?', (done['event_id'],)).fetchone()
+    try:
+        report = json.loads(row[0]).get('placed_report') if row and row[0] else None
+    except (TypeError, ValueError, AttributeError):
+        report = None
+    if report:
+        out['placed'] = report
+    return out
+
+
+def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, lists=None, kept=None, kept_covered=KINDS, kept_skipped=(), incoming=None, mark_only=False, placements=None, via=None, actor=None):
     """Place one copy per missing unit of a set (design 4.3's preselection; flagged, condition and completeness unset), loose stock of the
     other kinds, and the missing wishes, in one transaction with one receipt. A ticked removal row (`removable`, with its `remove_ids`) archives
     those copies; nothing else is deleted or lowered.
@@ -828,8 +1082,10 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
     plan = load_plan(db, plan_id, 'pull')
     done = plans.applied(db, 'sync', plan_id)           # the database decides; the plan file can say applied for a write that rolled back
     if done:
-        return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+        return _already(db, done)
     rows = _ticked(plan, ticked)
+    placed = _validate_placements(db, plan, placements, late)
+    placed_report = []
     section = plan.get('lost')
     if section and section.get('on') and not mark_only:
         chosen = picks if isinstance(picks, dict) else {}
@@ -857,9 +1113,52 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
     with transaction(db), origins.adding(source):      # #551: every row this pull makes reads Added via <site>
         done = plans.applied(db, 'sync', plan_id)       # checked again under the write lock: a second submit waits here and finds the first one's marker
         if done:
-            return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+            return _already(db, done)
         if source != 'brickowl':      # Brick Owl: each wanted row needs its own list (below), so one archived list blocks only its rows
             wishlists.require(db, wish_list)
+        if placed and not mark_only:
+            receipt['placed'] = []
+            by_key = {r['key']: r for r in plan.get('rows') or ()}
+            held = frozenset(item_id for _, _, item_id in placed)      # loose stock of a placed part or minifigure counts as held
+            counted = _placed_ids(db, source)      # items whose stock this pull's plan already counted: before any link is made here
+            owned_here = _here_owned(db, held | _placed_ids(db, source)) if any(e['kind'] == 'owned' for _, e, _ in placed) else {}
+            wanted_here, total = {}, {}
+            names = _names(db, [item_id for _, _, item_id in placed])
+            per_row = {}
+            for _, entry, item_id in placed:
+                row_key = f"{entry['kind']}:{item_id}" + (f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else '')
+                per_row[row_key] = per_row.get(row_key, 0) + 1
+            for key, entry, item_id in placed:
+                receipt['placed'].append(_place_link(db, key, entry, item_id, stamp))
+                suffix = f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else ''
+                row_key = f"{entry['kind']}:{item_id}{suffix}"
+                if entry['kind'] == 'owned':
+                    here_count = owned_here.get(item_id, 0)
+                else:
+                    entry_list = entry.get('wish_list') or wish_list
+                    if entry_list not in wanted_here:
+                        wanted_here[entry_list] = _here_wanted(db, entry_list)
+                    here_count = wanted_here[entry_list].get(item_id, 0)
+                # plan_pull's rule over every lot on the item: the remote counts of all lots against what is here; what the item's own plan row
+                # (a lot Brick Work already matched) adds is not added twice
+                if row_key in by_key:
+                    matched = by_key[row_key]['remote']
+                elif entry['kind'] == 'owned' and item_id not in counted and _item_kind(db, item_id) not in SETLIKE:
+                    matched = 0      # loose stock the plan never counted: same count here is a link only, a different one the usual row (#522 slice 6)
+                else:
+                    matched = here_count
+                before = total.get(row_key, matched)
+                total[row_key] = before + (entry.get('remote') or 0)
+                count = max(0, total[row_key] - here_count) - max(0, before - here_count)
+                if count > 0:
+                    _, label = names.get(item_id, (None, None))
+                    rows.append(_placed_row(entry, item_id, label, here_count, count, wish_list))
+                    rows[-1]['several_lots'] = per_row[row_key] > 1 or row_key in by_key      # one row's terms are for one lot only
+            for link, (key, entry, item_id) in zip(receipt['placed'], placed):
+                candidate = next((c for c in entry.get('candidates') or () if c.get('item_id') == item_id), None)
+                kind = 'set' if ((candidate or {}).get('kind') == 'set' or (candidate is None and _is_set(db, item_id))) else 'loose'
+                own_number, own_name = names.get(item_id, (None, None))
+                placed_report.append(dict(key=link['key'], item_id=item_id, number=own_number or entry['remote_no'], name=own_name, kind=kind))
         if incoming is None:      # no run says: the saved directions, and whatever this pull takes in, which comes in by that
             from . import run as sync_run
             incoming = tuple({*sync_run.kinds_in(sync_run.directions(db, source)), *(r['kind'] for r in rows)})
@@ -878,7 +1177,7 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
                 if source == 'brickowl':
                     plan_lots = (plan.get('remote') or {}).get('lots') or (plan.get('state') or {}).get('lots') or plan.get('lots') or {}
                     lots = brickowl_run.row_lots(plan_lots, row) if plan_lots else []
-                    if len(lots) == 1:      # Q5: one lot in this wishlist; several (or none) carry no price and no condition
+                    if len(lots) == 1 and not row.get('several_lots'):      # Q5: one lot in this wishlist; several (or none) carry no price and no condition
                         lot = lots[0]
                         price = lot.get('price')
                         max_price = None
@@ -929,6 +1228,8 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
             counts.update(lost_sets=len(lost_counts['sets']), lost_added=lost_counts['added'], lost_replaced=lost_counts['replaced'],
                           lost_cleared=lost_counts['cleared'])
         receipt['counts'] = counts
+        if placed_report:
+            receipt['placed_report'] = placed_report      # what the result page names; a retried job reads it back
         _put(db, source, 'last_pull', dict(at=stamp, plan=plan_id, counts=counts))
         audit(db, 'sync:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
         event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
@@ -936,7 +1237,10 @@ def apply_pull(db, plan_id, ticked=None, *, lost=None, picks=None, lists=None, k
     pictures.queue_missing(db, touched, via=via, actor=actor)     # #183: items that had a job but still lack a picture (new ones are queued above)
     plan['applied'] = dict(event_id=event, counts=counts, at=stamp)
     _store_plan(db, plan)
-    return dict(event_id=event, already_applied=False, counts=counts)
+    out = dict(event_id=event, already_applied=False, counts=counts)
+    if placements:
+        out['placed'] = placed_report
+    return out
 
 
 def _apply_lists(db, plan, choices):
@@ -986,7 +1290,7 @@ def _mark_synced(db, plan, wish_list, stamp, choices=None, left=frozenset(), kin
 
 def _synced_targets(db, plan, wish_list, choices, left, kinds=KINDS, left_out=()):
     """`(table, row id, list key, list name)` for each Last synced from line `_mark_synced` writes."""
-    mapping = translate(db, _numbers(plan['remote']))
+    mapping = _translate(db, plan['source'], _numbers(plan['remote']))
     lists = plan.get('lists')
     if plan['source'] == 'rebrickable' and lists and lists['keep']:
         yield from _synced_targets_by_list(db, wish_list, mapping, lists, str(plan['link'].get('wishlist') or ''), choices or {}, left, kinds)
@@ -1085,9 +1389,9 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
     """Remote counts as last seen and here counts now, per item id (as text: JSON keys), and the Keep choices still standing (#686), including
     the marked `[0, here, 'gone']` entries of rows left as 'Gone there' (#798). A Brick Owl wishlist pair has its own bucket,
     `wanted@<wishlist id>`, in each of the three; every other site keeps `owned` and `wanted`."""
-    mapping = translate(db, _numbers(plan['remote']))
+    mapping = _translate(db, plan['source'], _numbers(plan['remote']))
     remote, here = {}, {}
-    slots = [dict(kind='owned', wid=None, there=plan['remote']['owned'], here=_here_owned(db))]
+    slots = [dict(kind='owned', wid=None, there=plan['remote']['owned'], here=_here_owned(db, _placed_ids(db, plan['source'])))]
     slots += [dict(s, kind='wanted', here=_here_wanted(db, s['wish_list'])) for s in _wanted_slots(plan['source'], plan['link'], plan['remote'])]
     left_out, legacy = left_out_lists(skipped), _legacy(plan['source'], plan['link'])
     old = (before or {})
@@ -1151,11 +1455,14 @@ def _undo_pull(db, event, via, actor):
             undoing.undo_event(db, event_id, via=via, actor=actor)
         except errors.UndoBlocked:
             raise ValueError(changed) from None
+    by_wish = {}      # two rows of one pull can raise one wish: the newest `after` is what the wish must still be, the oldest entry is what Undo restores
     for entry in r['wishes']:
-        row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
-        if row is None or dict(row) != as_current('wish', entry['after']):
+        by_wish.setdefault(entry['id'], []).append(entry)
+    for entries in by_wish.values():
+        row = db.execute('SELECT * FROM main.wish WHERE id=?', (entries[0]['id'],)).fetchone()
+        if row is None or dict(row) != as_current('wish', entries[-1]['after']):
             raise ValueError(changed)
-    for entry in reversed(r['wishes']):
+    for entry in reversed([entries[0] for entries in by_wish.values()]):
         row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
         if entry['created']:
             db.execute('UPDATE main.wish SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, entry['id']))
@@ -1189,6 +1496,13 @@ def _undo_pull(db, event, via, actor):
     origins.restore(db, named.get('dropped', []))
     for entry in reversed(named.get('renamed', [])):
         origins.untouch(db, entry)
+    for entry in reversed(r.get('placed') or ()):
+        if entry['created']:
+            db.execute('DELETE FROM main.item_link WHERE id=?', (entry['link_id'],))
+        elif entry.get('previous') is not None:
+            prev = entry['previous']
+            db.execute('UPDATE main.item_link SET status=?, method=?, origin=?, evidence_json=? WHERE id=?',
+                       (prev['status'], prev['method'], prev['origin'], prev['evidence_json'], entry['link_id']))
     if not r.get('marks_only'):
         _put(db, r['source'], 'baseline', r['baseline_before'])
     audit(db, 'sync:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
@@ -1211,21 +1525,23 @@ def _no_wishlist(rows, source):
             row.update(action=None, tickable=False, reason=f'Link a {LABELS[source]} wishlist to send wishes to')
 
 
-def _one_item_per_number(db, rows):
+def _one_item_per_number(db, source, rows):
     """Brick Owl counts per set number, and its lots read back in the form `1234-1`. A row is never sent when its number has another form (the
     lot would not be found again, and each send would add one) or when the number does not name the row's item here (a local twin of a
     catalogue set: its count would replace the other item's lots)."""
-    named = translate(db, {r['remote_no'] for r in rows if r['remote_no'] and r['state'] != 'unmatched'})
+    named = _translate(db, source, {r['remote_no'] for r in rows if r['remote_no'] and r['state'] not in ('unmatched', 'not_sent')})
     for row in rows:
-        if row['state'] == 'unmatched':
+        if row['state'] in ('unmatched', 'not_sent'):
             continue
-        if brickowl_run._normalize_set_number(row['remote_no']) != row['remote_no']:
+        if len(row.get('remote_numbers') or ()) > 1:
+            reason = 'Several Brick Owl numbers name this item: not sent'      # the item's total cannot be written to the lots of one of them
+        elif brickowl_run._normalize_set_number(row['remote_no']) != row['remote_no']:
             reason = 'Brick Owl needs a set number like 1234-1'
         elif named.get(row['remote_no']) != row['item_id']:
             reason = 'Another item here has this number at Brick Owl'
         else:
             continue
-        row.update(state='unmatched', action=None, tickable=False, reason=reason)
+        row.update(state='not_sent', action=None, tickable=False, reason=reason)      # refused here, not a lot there that Brick Work cannot place (#522 slice 6)
 
 
 def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
@@ -1256,7 +1572,7 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
                         reason='No set number on ' + LABELS[source] + ' (the item has no number yet)' if unmatched_here else None))
     extra = {}
     if source == 'brickowl':
-        _one_item_per_number(db, out)
+        _one_item_per_number(db, source, out)
         if not pairs(link_value):                                      # a wish has nowhere to go (#514)
             _no_wishlist(out, source)
         else:

@@ -106,6 +106,8 @@ def test_fetch_collection_sums_normalizes_and_skips(brickowl_source, monkeypatch
         'ids': {'70010-1': '90001', '70020-1': '90002'},
         'names': {},
         'unreadable': 3,                                  # a lot with no set number, a quantity of 0 and one of 1.5
+        'unreadable_ids': ['4', '5', '6'],
+        'unreadable_wishes': [],
         'lots': {
             'owned': {'70010-1': [{'lot_id': '1', 'qty': 1, 'con': 'new', 'name': None, 'condition': 'new', 'price': None}, {'lot_id': '2', 'qty': 2, 'con': 'used', 'name': None, 'condition': 'any', 'price': None}], '70020-1': [{'lot_id': '3', 'qty': 1, 'con': 'new', 'name': None, 'condition': 'new', 'price': None}]},
             'wanted': {},
@@ -134,6 +136,8 @@ def test_fetch_linked_wishlist_ignores_non_sets(brickowl_source, monkeypatch):
         'ids': {'70010-1': '90001', '70030-1': '90010'},
         'names': {},
         'unreadable': 0,
+        'unreadable_ids': [],
+        'unreadable_wishes': [],
         'lots': {
             'owned': {'70010-1': [{'lot_id': '1', 'qty': 1, 'con': 'new', 'name': None, 'condition': 'new', 'price': None}]},
             'wanted': {'70030-1': [{'lot_id': '10', 'qty': 2, 'con': 'new', 'name': None, 'condition': 'new', 'price': None}]},
@@ -242,3 +246,11 @@ def test_send_set_unknown_set_number_raises(brickowl_source, monkeypatch):
     state = {'ids': {}, 'lots': {'owned': {}, 'wanted': {}}}
     with pytest.raises(errors.ValidationFailed, match='Brick Owl does not know this set number'):
         adapter.send_set([{'kind': 'owned', 'send': 1, 'remote_no': '99999-1'}], {}, state)
+
+
+def test_an_unreadable_wishlist_lot_keeps_its_list_and_is_not_an_owned_one(brickowl_source, monkeypatch):
+    keyed(monkeypatch, 'brickowl')
+    collection = [_lot('1', '90001', 'Set', '1', 'new', [{'id': '70010-1', 'type': 'set_number'}])]
+    wishlist = [_lot('10', '90010', 'Set', '1', 'new', [{'id': '91003', 'type': 'item_no'}])]      # no set number
+    result = BrickOwlUser(brickowl_source.db, http=Net(collection, wishlist)).fetch({'wishlist_id': '8101'})
+    assert result['unreadable'] == 1 and result['unreadable_ids'] == [] and result['unreadable_wishes'] == [['8101', '10']]

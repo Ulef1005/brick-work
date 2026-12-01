@@ -1,0 +1,171 @@
+# Settings for the code refactor review (App Standard stage 11), read at the reviewed ref by ai-wiki's
+# scripts/code-refactor/refactor.py (report, map, chunks). Every in-scope file sits in exactly one chunk;
+# a chunk stays under chunk_budget_tokens. Estimates at v1.2.1-rc.1 (1d315708) are in the comments.
+
+app = "brick-work"
+scope = ["brickwork/*.py", "brickwork/**/*.py", "brickwork/**/*.sql"]    # the first: root modules, for a glob whose ** needs a folder
+exclude = ["brickwork/core/importer/bricktracker_migrations/**"]    # vendored from BrickTracker
+bytes_per_token = 3.2           # estimate only; the token count comes later
+chunk_budget_tokens = 110000
+
+# Code whose file name reads like a secret: these hold key handling, never key material.
+allow_names = [
+    "brickwork/core/keys.py",
+    "brickwork/core/known_secrets.py",
+    "brickwork/core/secrets.py",
+    "brickwork/core/tokens.py",
+    "brickwork/store4/keys.py",
+    "brickwork/store4/sizekey.py",
+    "brickwork/web/token_rows.py",
+]
+
+[tools]                         # pinned, run through `uv run --with`
+radon = "6.0.1"
+vulture = "2.14"
+pylint = "3.3.4"
+
+# --- core (about 372k tokens in five chunks) -------------------------------------------------------
+
+[[chunk]]
+id = "core-collection"          # about 80k
+title = "core: collection, items, figures, stock, parts, labels, ledger, undo"
+files = [
+    "brickwork/core/collection.py", "brickwork/core/items.py", "brickwork/core/figures.py", "brickwork/core/figure_parts.py",
+    "brickwork/core/ownership.py", "brickwork/core/stock.py", "brickwork/core/part_inventory.py", "brickwork/core/part_groups.py",
+    "brickwork/core/part_size.py", "brickwork/core/size_search.py", "brickwork/core/completeness.py", "brickwork/core/gaps.py",
+    "brickwork/core/supersets.py", "brickwork/core/stickers.py", "brickwork/core/labels.py", "brickwork/core/undo.py",
+    "brickwork/core/ledger.py", "brickwork/core/deductions.py", "brickwork/core/transaction.py",
+]
+
+[[chunk]]
+id = "core-add-import"          # about 82k
+title = "core: add, import, identity admin, identify"
+files = [
+    "brickwork/core/add.py", "brickwork/core/import_page.py", "brickwork/core/own_import.py", "brickwork/core/identity_admin.py",
+    "brickwork/core/identify.py", "brickwork/core/guess_pictures.py",
+]
+
+[[chunk]]
+id = "core-orders-export"       # about 66k
+title = "core: orders, exports, listings, selling, pull list"
+files = [
+    "brickwork/core/orders.py", "brickwork/core/order_missing.py", "brickwork/core/order_exports.py", "brickwork/core/export_page.py",
+    "brickwork/core/collection_export.py", "brickwork/core/own_export.py", "brickwork/core/list_exports.py", "brickwork/core/list_records.py",
+    "brickwork/core/listing.py", "brickwork/core/selling.py", "brickwork/core/partout.py", "brickwork/core/pull_list.py",
+    "brickwork/core/csv_safe.py", "brickwork/core/retail.py",
+]
+
+[[chunk]]
+id = "core-planning-prices"     # about 82k
+title = "core: planning, Build Scout, scoring, wishlists, prices, valuation, checker, workbench"
+files = [
+    "brickwork/core/planning.py", "brickwork/core/plans.py", "brickwork/core/build_scout.py", "brickwork/core/candidate_sets.py",
+    "brickwork/core/set_scoring.py", "brickwork/core/wishlists.py", "brickwork/core/wish_progress.py", "brickwork/core/valuation.py",
+    "brickwork/core/collection_prices.py", "brickwork/core/manual_prices.py", "brickwork/core/price_settings.py", "brickwork/core/currency.py",
+    "brickwork/core/checker.py", "brickwork/core/workbench.py",
+]
+
+[[chunk]]
+id = "core-pipeline"            # about 62k
+title = "core: pipeline, admin, jobs, pictures, instructions, keys, connection, errors"
+files = [
+    "brickwork/core/__init__.py", "brickwork/core/pipeline.py", "brickwork/core/admin.py", "brickwork/core/drainer.py",
+    "brickwork/core/throttle.py", "brickwork/core/pictures.py", "brickwork/core/thumbnails.py", "brickwork/core/media.py",
+    "brickwork/core/instructions.py", "brickwork/core/instruction_*.py", "brickwork/core/official_instructions.py",
+    "brickwork/core/keys.py", "brickwork/core/tokens.py", "brickwork/core/secrets.py", "brickwork/core/known_secrets.py",
+    "brickwork/core/source_ops.py", "brickwork/core/connect.py", "brickwork/core/contract.py", "brickwork/core/errors.py",
+    "brickwork/core/meta.py",
+]
+
+# --- core/sync (about 149k tokens in two chunks) ---------------------------------------------------
+
+[[chunk]]
+id = "sync-run"                 # about 85k
+title = "core/sync: plan, apply, run, job, adapters"
+files = [
+    "brickwork/core/sync/__init__.py", "brickwork/core/sync/run.py", "brickwork/core/sync/run_job.py", "brickwork/core/sync/adapters.py",
+    "brickwork/core/sync/removal.py",
+]
+
+[[chunk]]
+id = "sync-sites"               # about 65k
+title = "core/sync: BrickLink, Brick Owl, Brickset and Rebrickable fields, lost parts, part lists"
+files = [
+    "brickwork/core/sync/bricklink_*.py", "brickwork/core/sync/brickowl_*.py", "brickwork/core/sync/brickset_fields.py",
+    "brickwork/core/sync/minifig_fields.py", "brickwork/core/sync/set_fields.py", "brickwork/core/sync/lost_parts*.py",
+    "brickwork/core/sync/part_lists.py",
+]
+
+# --- sources, MCP, importer, API, root (about 52k) -------------------------------------------------
+
+[[chunk]]
+id = "sources-mcp-root"
+title = "core/sources, core/mcp, core/importer, api, root modules"
+files = [
+    "brickwork/core/sources/*.py", "brickwork/core/mcp/*.py", "brickwork/core/importer/*.py", "brickwork/api/*.py",
+    "brickwork/__init__.py", "brickwork/app.py", "brickwork/limits.py", "brickwork/settings.py", "brickwork/version.py",
+]
+
+[[chunk]]
+id = "api2"                     # about 80k
+title = "api2: REST API v2"
+files = ["brickwork/api2/*.py"]
+
+# --- store4 (about 243k tokens in three chunks) ----------------------------------------------------
+
+[[chunk]]
+id = "store4-migrate"           # about 94k
+title = "store4: migrate, mint, reconcile, CLI"
+files = [
+    "brickwork/store4/migrate*.py", "brickwork/store4/mint.py", "brickwork/store4/seeds.py", "brickwork/store4/activate.py",
+    "brickwork/store4/dump.py", "brickwork/store4/swap.py", "brickwork/store4/crosscheck.py", "brickwork/store4/reconcile*.py",
+    "brickwork/store4/cli.py",
+]
+
+[[chunk]]
+id = "store4-schema-copies"     # about 86k
+title = "store4: schema, copies, identity, variants, builder, layers"
+files = [
+    "brickwork/store4/*.sql", "brickwork/store4/copies.py", "brickwork/store4/found_copy.py", "brickwork/store4/identity.py",
+    "brickwork/store4/variant.py", "brickwork/store4/builder.py", "brickwork/store4/layers.py", "brickwork/store4/origins.py",
+    "brickwork/store4/pending.py", "brickwork/store4/status.py",
+]
+
+[[chunk]]
+id = "store4-sources-jobs"      # about 63k
+title = "store4: BrickLink and Rebrickable reads, lookup, merge, jobs, connection"
+files = [
+    "brickwork/store4/__init__.py", "brickwork/store4/__main__.py", "brickwork/store4/bricklink_*.py", "brickwork/store4/bldigest.py",
+    "brickwork/store4/rebrickable_api.py", "brickwork/store4/fetched.py", "brickwork/store4/lookup.py", "brickwork/store4/mappings.py",
+    "brickwork/store4/merge.py", "brickwork/store4/jobs.py", "brickwork/store4/connect.py", "brickwork/store4/part_list_read.py",
+    "brickwork/store4/rowlog.py", "brickwork/store4/audit.py", "brickwork/store4/errors.py", "brickwork/store4/keys.py",
+    "brickwork/store4/sizekey.py", "brickwork/store4/csv_safe.py",
+]
+
+# --- web (about 153k tokens in two chunks) ---------------------------------------------------------
+
+[[chunk]]
+id = "web-views-sync"           # about 85k
+title = "web: views.py and the sync pages"
+files = [
+    "brickwork/web/views.py", "brickwork/web/sync_*.py", "brickwork/web/token_rows.py",
+]
+
+[[chunk]]
+id = "web-rest"                 # about 67k
+title = "web: admin, pages, CLI, auth, formatting"
+files = [
+    "brickwork/web/__init__.py", "brickwork/web/__main__.py", "brickwork/web/admin_ops.py", "brickwork/web/auth.py",
+    "brickwork/web/build_scout_page.py", "brickwork/web/catalogue_jobs.py", "brickwork/web/cli.py", "brickwork/web/export_page.py",
+    "brickwork/web/figure_views.py", "brickwork/web/formatting.py", "brickwork/web/import_page.py", "brickwork/web/import_views.py",
+    "brickwork/web/list_views.py", "brickwork/web/lot_detect.py", "brickwork/web/onboarding.py", "brickwork/web/part_size.py",
+    "brickwork/web/ported.py", "brickwork/web/pull_page.py", "brickwork/web/safe_errors.py", "brickwork/web/setup_state.py",
+    "brickwork/web/stats_charts.py", "brickwork/web/ui.py", "brickwork/web/valuation_views.py",
+]
+
+# --- demo (about 74k; in scope until Ulf decides) --------------------------------------------------
+
+[[chunk]]
+id = "demo"
+title = "demo: the invented collection, frames and gate states"
+files = ["brickwork/demo/*.py"]

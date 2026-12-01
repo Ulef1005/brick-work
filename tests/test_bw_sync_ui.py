@@ -152,3 +152,22 @@ def test_the_pages_before_setup_show_the_notice(app4, tmp_path, monkeypatch):
         response = logged_in(app4).get(path)
         assert response.status_code == 503
         assert 'database is not available' in response.get_data(as_text=True)
+
+
+def test_sync_hub_shows_last_export_and_brickowl_card(client, remote, pair):
+    from brickwork.web.sync_views import stamp
+
+    before = soup(client.get('/workbench/sync')).get_text(' ', strip=True)
+    assert 'Owned and wanted sets with their counts and several wishlists; part, minifigure and minibuild lots from your collection, pulled only' in before
+    assert re.search(r'Last export[\s:·]*Never\b', before)
+
+    download = client.get('/workbench/sync/export/database/file')
+    assert download.status_code == 200
+    with closing(connect(pair, read_only=True)) as db:
+        row = db.execute("SELECT at FROM event WHERE entity_kind='export' AND field='receipt' ORDER BY id DESC LIMIT 1").fetchone()
+    assert row is not None
+    expected = stamp(row['at'])
+
+    after = soup(client.get('/workbench/sync')).get_text(' ', strip=True)
+    assert re.search(r'Last export[\s:·]*' + re.escape(expected), after)
+    assert not re.search(r'Last export[\s:·]*Never\b', after)

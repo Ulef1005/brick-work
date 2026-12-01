@@ -1,8 +1,10 @@
 """The Export page (issue #523, slice 2): one stateless GET flow for every file Brick Work writes.
 
-The choices are in the query string, the file is built on each request from `core.export_page`, and nothing is
-stored: opening a step directly works and no step can change the collection.
+The choices are in the query string, the file is built on each request from `core.export_page`, and no step can
+change the collection: opening a step directly works. The one write is the download's own receipt (#518), for the Sync
+hub's Last export, made after the file is built and never on a read-only instance.
 """
+import logging
 import sqlite3
 from datetime import datetime, timezone
 
@@ -16,9 +18,12 @@ from .safe_errors import public
 from .sync_views import _page, _unavailable
 from .views import web_page
 
+_log = logging.getLogger(__name__)
+
 
 def _db(kind=None):
-    """A read-only connection: no export step may write to the collection. A missing database raises what
+    """A read-only connection: no export step may write to the collection; the export's own audit line
+    (in `bw_export_file`, after the file is built) is the one write. A missing database raises what
     `_unavailable` turns into the setup notice (#68), as on the other Sync pages. A backup works without the
     catalogue attached (as `admin_ops.tools_export` does); every other kind keeps the usual requirement."""
     from contextlib import closing
@@ -330,6 +335,25 @@ def bw_export_result(kind):
     return _no_store(_render('result', 5, finished=_now(), **state))
 
 
+def _record_export(kind, fmt):
+    """Record one export receipt on a short write connection after the file is built; failures never block the download.
+    A read-only instance writes nothing, not even this event (#68), as `admin_ops` does for the database export."""
+    from contextlib import closing
+    from ..api import read_only
+    if read_only() or request.method != 'GET' or request.headers.get('Sec-Fetch-Site') == 'cross-site':
+        return   # a HEAD or a cross-site navigation is not the person's own download
+    from ..core.admin import audit
+    from ..core.connect import connect
+    from ..core.transaction import transaction
+    from .admin_ops import brickwork_path
+    try:
+        with closing(connect(brickwork_path(), require_catalogue=(kind != 'database'))) as db:
+            with transaction(db):
+                audit(db, 'export:' + kind, 'receipt', new={'format': fmt})
+    except Exception:
+        _log.exception('Failed to record export receipt for %s (%s)', kind, fmt)
+
+
 @web_page.get('/workbench/sync/export/<kind>/file')
 @login_required
 @_unavailable
@@ -349,4 +373,5 @@ def bw_export_file(kind):
         return _no_store(Response(public(exc, 'This export is not available'), status=400, mimetype='text/plain'))
     response = Response(state['built']['content'], mimetype=state['built']['mimetype'])
     response.headers['Content-Disposition'] = 'attachment; filename=' + state['safe']
+    _record_export(kind, fmt)
     return _no_store(response)

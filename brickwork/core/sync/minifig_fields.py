@@ -30,18 +30,19 @@ def _row(kind, key, item_id, number, name, remote, here, state, default, tickabl
     )
 
 
-def rows(db, figures, wish_list='default'):
+def rows(db, figures, wish_list='default', *, complete=True):
     """Build minifigure loose-stock and wish rows and unmatched numbers from Brickset's figures map."""
     sync = _sync()
-    numbers = sorted(figures or {})
-    if not numbers:
+    if not figures:
         return [], []
-    translated = sync.translate(db, numbers, kinds=('minifigure',))
-    item_ids = sorted({iid for iid in translated.values() if iid is not None})
+    listed_numbers = sorted(k for k, fig in figures.items() if not ((fig or {}).get('unlisted') and 'number' in (fig or {})))
+    translated = sync.translate(db, listed_numbers, kinds=('minifigure',)) if listed_numbers else {}
+    unlisted_items = [(k, fig) for k, fig in figures.items() if (fig or {}).get('unlisted') and 'number' in (fig or {})]
+    item_ids = sorted({iid for iid in translated.values() if iid is not None} | {k for k, _ in unlisted_items}, key=str)
     names = sync._names(db, item_ids) if item_ids else {}
     out, unmatched = [], []
     by_item = {}
-    for number in numbers:
+    for number in listed_numbers:
         item_id = translated.get(number)
         if item_id is None:
             unmatched.append(number)
@@ -54,6 +55,7 @@ def rows(db, figures, wish_list='default'):
                 number=number, name=fig.get('name') or '',
                 loose=loose if loose is not None else 0,
                 wanted=bool(fig.get('wanted')), unlisted=bool(fig.get('unlisted')),
+                partial=bool(fig.get('partial')),
             )
         else:
             if not entry['name']:
@@ -62,19 +64,31 @@ def rows(db, figures, wish_list='default'):
                 entry['loose'] += loose
             entry['wanted'] = entry['wanted'] or bool(fig.get('wanted'))
             entry['unlisted'] = entry['unlisted'] and bool(fig.get('unlisted'))
+            entry['partial'] = entry['partial'] or bool(fig.get('partial'))
+    for item_id, fig in sorted(unlisted_items, key=lambda kv: (str((kv[1] or {}).get('number') or ''), str(kv[0]))):
+        fig = fig or {}
+        if item_id in by_item:
+            continue
+        by_item[item_id] = dict(
+            number=fig.get('number') or '', name=fig.get('name') or '',
+            loose=fig.get('loose') if fig.get('loose') is not None else 0,
+            wanted=bool(fig.get('wanted')), unlisted=True,
+            partial=bool(fig.get('partial')),
+        )
     for item_id, fig in by_item.items():
         number = fig['number']
         _, item_name = names.get(item_id, (number, ''))
         name = fig['name'] or item_name
         remote = fig['loose']
         here = _loose_count(db, item_id)
+        partial = (not complete) or bool(fig.get('partial'))
         if not fig.get('unlisted'):      # a figure Brickset never returned has no loose comparison at all: no false Fewer row
             if remote > here:
                 out.append(_row(
                     'minifig_loose', f'minifig:loose:{item_id}', item_id, number, name,
                     remote, here, 'add', True, True, quantity=remote - here,
                 ))
-            elif remote < here:
+            elif remote < here and not partial:
                 out.append(_row(
                     'minifig_fewer', f'minifig:fewer:{item_id}', item_id, number, name,
                     remote, here, 'info', None, False,
@@ -86,7 +100,7 @@ def rows(db, figures, wish_list='default'):
                 'minifig_wish', f'minifig:wish:{item_id}', item_id, number, name,
                 1, None, 'add', True, True,
             ))
-        elif not wanted and wishes:
+        elif not wanted and wishes and not partial:
             for wish_id, wish_qty in wishes:
                 out.append(_row(
                     'minifig_remove', f'minifig:remove:{wish_id}', item_id, number, name,

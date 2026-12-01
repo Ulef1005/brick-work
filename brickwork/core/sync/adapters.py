@@ -444,9 +444,15 @@ class BricksetUser(Brickset):
         while True:
             params = dict(filters, pageSize=500, pageNumber=page)
             reply = self.user_call('getMinifigCollection', {'params': json.dumps(params)}, payload=params, charged=True)
-            batch = reply.get('minifigs') or []
+            batch = reply.get('minifigs')
+            if batch is None:
+                batch = []
+            elif not isinstance(batch, list):
+                raise SourceError('Brickset returned an invalid reply')
             rows.extend(batch)
             matches = int(reply.get('matches') or 0)
+            if batch and matches <= 0:
+                self._minifig_complete = False
             if len(rows) >= matches or not batch:
                 if len(rows) < matches:      # a short last page, or an empty page before all the matches were read
                     self._minifig_complete = False

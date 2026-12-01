@@ -50,6 +50,7 @@ LIST_WORDS = {'rename': 'Rename it', 'keep': 'Keep', 'drop': 'Drop the name', 's
 LOG = logging.getLogger(__name__)
 FAILURES = (errors.BrickWorkError, ValueError, SourceError, sqlite3.Error)
 MINIFIG_ERROR = 'Minifigures were not read: Brickset did not answer'
+MINIFIG_PARTIAL = 'Minifigures were read only in part: Remove and Fewer are not offered this run'
 
 
 class LookupsPaused(SourceError):
@@ -328,7 +329,7 @@ def _unlisted_minifig_wishes(db, figures, wish_list, listed_items=None):
     numbers = sync.reverse(db, ids)
     listed = set(figures or ())
     listed_items = set(listed_items or ())
-    return {number: dict(name='', loose=0, wanted=False, unlisted=True)
+    return {item_id: dict(number=number, name='', loose=0, wanted=False, unlisted=True)
             for item_id, number in numbers.items() if number and number not in listed and item_id not in listed_items}
 
 
@@ -357,9 +358,14 @@ def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None, minifig
     ticked = set(ch['flags'])
     if minifigs is not None and minifig_complete:
         minifigs = {**minifigs, **_unlisted_minifig_wishes(db, minifigs, link.get('wish_list') or 'default', listed_items)}
+    if minifigs is not None and not minifig_complete:
+        minifigs = {k: dict(v, partial=True) for k, v in minifigs.items()}
     plan = set_fields.plan(db, remote_fields, {n: l for n, l in (labels or {}).items() if n in ticked}, wish_list=link.get('wish_list') or 'default',
                            minifigs=minifigs, minifig_error=minifig_error)
-    return plan if (plan['rows'] or plan.get('minifig_unmatched') or minifig_error) else None
+    if minifigs is not None and not minifig_complete:
+        plan['minifig_partial'] = MINIFIG_PARTIAL
+        sync._store_plan(db, plan)
+    return plan if (plan['rows'] or plan.get('minifig_unmatched') or minifig_error or plan.get('minifig_partial')) else None
 
 
 def read_labels_once(db, http=None):
@@ -388,7 +394,11 @@ def start(db, *, http=None, source=SOURCE):
     minifig_error = None
     try:
         minifig_read = adapters.adapter(db, source, http).minifig_fetch() if source == 'brickset' and brickset_fields.minifigs_pulled(brickset_fields.effective(db)) else None
-    except FAILURES as exc:
+    except (WaitingForBudget, KeyRejected) as exc:
+        LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
+        minifig_read = None
+        minifig_error = _message(exc, source)
+    except SourceError as exc:
         LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
         minifig_read = None
         minifig_error = MINIFIG_ERROR
@@ -675,6 +685,11 @@ def rows(db, run, plans):
         out.append(dict(key='minifig:error', item_id=None, kind='minifig', kind_label='Minifigures', number='', name='Minifigures',
                         remote='', here='', options=[], default=None, state='unmatched', blocked=None, reason=field_error,
                         tag='Not matched', tone='unknown', group='info', remote_no='', calls=0, lookup=0, deletes_lot=False))
+    field_partial = (plans.get('fields') or {}).get('minifig_partial')
+    if field_partial:    # the Choose page's one line for a partial minifig read, straight from the fields plan the run saved
+        out.append(dict(key='minifig:partial', item_id=None, kind='minifig', kind_label='Minifigures', number='', name='Minifigures',
+                        remote='', here='', options=[], default=None, state='unmatched', blocked=None, reason=field_partial,
+                        tag='Partial', tone='unknown', group='info', remote_no='', calls=0, lookup=0, deletes_lot=False))
     return sorted(out, key=lambda r: (r['state'] != 'conflict', str(r['number'])))
 
 

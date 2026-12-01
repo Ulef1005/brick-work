@@ -38,7 +38,10 @@ def _options(db, meta, form=None):
 @login_required
 @_unavailable
 def bw_import_page():
-    return _render('file', 1, formats=service.FORMATS)
+    chosen = request.args.get('format', '')
+    if chosen not in service.FORMATS or service.FORMATS[chosen].get('locked'):
+        chosen = next((key for key, f in service.FORMATS.items() if not f.get('locked')), '')
+    return _render('file', 1, formats=service.FORMATS, chosen=chosen)
 
 
 @web_page.post('/workbench/sync/import/file')
@@ -62,7 +65,8 @@ def bw_import_file():
             meta = service.create(db, fmt, name, data=data, text=text, via='app')
     except (ValueError, *LOCAL) as exc:
         flash(public(exc, 'Choose a file to import'), 'warning')
-        return redirect(url_for('web.bw_import_page'))
+        keep = fmt if fmt in service.FORMATS and not service.FORMATS[fmt].get('locked') else None
+        return redirect(url_for('web.bw_import_page', format=keep))
     return redirect(url_for('web.bw_import_choose', id=meta['id']))
 
 

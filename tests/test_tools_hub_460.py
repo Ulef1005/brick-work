@@ -127,7 +127,7 @@ def test_every_old_hub_entry_is_in_exactly_one_group(client, world):
         rows.setdefault(row.select_one('.bw-hub-title').get_text(), []).append(row['href'].split('#')[0])
     for title, href in old.items():
         assert [h for h in rows.get(title, [])] and len(rows[title]) == 1 and rows[title][0].endswith(href.split('/')[-1]), title
-    assert len([r for r in soup.select('.bw-hub a.bw-hub-row') if r['href'].endswith('/manage/import-legacy')]) == 1
+    assert len([r for r in soup.select('.bw-hub a.bw-hub-row') if '/workbench/sync/import?format=' in r['href']]) == 1
     maintenance = soup.select_one('details#maintenance')
     assert maintenance.summary.get_text() == 'Show 8 tools' and not maintenance.has_attr('open') and len(maintenance.select('a.bw-hub-row')) == 8
     settings = soup.select_one('section[aria-labelledby=hub-settings]')

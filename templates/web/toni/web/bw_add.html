@@ -18,7 +18,7 @@
       <div class="bw-add-search-field">{{ toni_icon('search') }}<input data-search type="search" aria-label="Number or name" placeholder="Number or name" maxlength="100" autocomplete="off"></div>
     </section>
     <section data-mode="paste" hidden><label class="field">One per line, number and optional quantity<textarea data-paste rows="6" placeholder="10305-1&#10;2260-1 x2">{{ request.args.get("number","") }}</textarea></label></section>
-    <section data-mode="file" hidden><label class="bw-add-drop">Choose a file<input data-file type="file" accept=".xml,.csv"><span class="secondary">BrickLink XML · Rebrickable CSV · Brickset CSV</span></label></section>
+    <section data-mode="file" hidden><label class="bw-add-drop">Choose a file<input data-file type="file" accept=".xml,.csv"><span class="secondary">BrickLink XML · Rebrickable CSV · Brickset CSV</span></label><p class="secondary" data-add-import-link>More formats and a preview: <a href="{{ url_for('web.bw_import_page') }}">Import</a></p></section>
     <section data-mode="photo" hidden><label class="bw-add-drop">Choose a photo<input data-photo type="file" accept="image/*" capture="environment"><span class="secondary">Brickognize · sets, minifigures and parts</span></label><label class="check-field"><input data-keep type="checkbox">Keep photo</label><p class="secondary">Choose a candidate by hand. Your photo is saved only when you add and tick Keep photo.</p></section>
     <div class="bw-add-choices">
       <fieldset><legend class="label">What</legend><div class="bw-add-segments" data-types>{% for key, name in kinds.items() %}<label><input type="radio" name="type" value="{{ key }}"{% if key == initial_type %} checked{% endif %}><span>{{ name }}</span></label>{% endfor %}</div></fieldset>

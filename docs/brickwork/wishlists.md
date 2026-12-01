@@ -38,7 +38,7 @@ CSV import accepts existing `set_num,quantity`, `part_num,color_id,quantity`, an
 
 ## Export formats
 
-Export list / Export all lists offers BrickLink wanted list XML and Rebrickable CSV (sets or parts). The download summary lists skipped rows and omitted limits. Exports are read-only.
+Export list / Export all lists offers BrickLink wanted list XML and Rebrickable CSV (sets or parts). The download summary lists skipped rows and omitted limits. Exports are read-only. The dialog links to the **Export** page, which has every export format.
 
 BrickLink example, without an XML declaration:
 

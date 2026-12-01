@@ -337,7 +337,7 @@ def test_a_file_of_another_format_names_the_one_it_looks_like(client, pair):
         root = bricktracker.plans_root(db) / import_page.PAGE_ROOT
     before = set(root.iterdir()) if root.is_dir() else set()
     response = upload(client, csrf, 'bricklink_xml', 'sets.csv', REBRICKABLE)
-    assert response.status_code == 302 and response.location.endswith('/workbench/sync/import')
+    assert response.status_code == 302 and response.location.endswith('/workbench/sync/import?format=bricklink_xml')
     text = ' '.join(flashes(client))
     assert 'looks like Rebrickable CSV' in text and 'choose that format' in text
     assert (set(root.iterdir()) if root.is_dir() else set()) == before      # the rejected upload leaves no work folder

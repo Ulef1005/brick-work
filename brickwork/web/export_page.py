@@ -335,8 +335,12 @@ def bw_export_result(kind):
 
 
 def _record_export(kind, fmt):
-    """Record one export receipt on a short write connection after the file is built; failures never block the download."""
+    """Record one export receipt on a short write connection after the file is built; failures never block the download.
+    A read-only instance writes nothing, not even this event (#68), as `admin_ops` does for the database export."""
     from contextlib import closing
+    from ..api import read_only
+    if read_only():
+        return
     from ..core.admin import audit
     from ..core.connect import connect
     from ..core.transaction import transaction

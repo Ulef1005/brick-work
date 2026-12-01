@@ -1156,8 +1156,7 @@ def test_new_kinds_refuse_a_bad_table_and_brickset_csv(client, coll):
 def test_new_kind_file_routes_work_in_a_read_only_instance(client, coll, monkeypatch):
     monkeypatch.setenv('BW_READ_ONLY', '1')
     snapshot = {table: coll.db.execute(f'SELECT count(*) FROM main.{table}').fetchone()[0]
-                for table in ('wish', 'stock', 'copy')}
-    non_export_events = coll.db.execute("SELECT count(*) FROM main.event WHERE entity_kind != 'export'").fetchone()[0]
+                for table in ('wish', 'event', 'stock', 'copy')}
     routes = (('own_csv', {'table': 'part'}),
               ('formats', {'table': 'set', 'format': 'rebrickable_csv'}),
               ('formats', {'table': 'part', 'format': 'bricklink_xml'}))
@@ -1166,7 +1165,6 @@ def test_new_kind_file_routes_work_in_a_read_only_instance(client, coll, monkeyp
         assert page.status_code == 200, (kind, query, page.get_data(as_text=True))
     assert {table: coll.db.execute(f'SELECT count(*) FROM main.{table}').fetchone()[0]
             for table in snapshot} == snapshot
-    assert coll.db.execute("SELECT count(*) FROM main.event WHERE entity_kind != 'export'").fetchone()[0] == non_export_events
 
 
 def test_picker_lists_both_new_kinds_after_the_orders(client):

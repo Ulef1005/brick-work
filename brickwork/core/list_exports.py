@@ -66,7 +66,7 @@ def to_csv(kind, rows, *, secrets):
         for r in rows:
             cells = [r['item_type'], r['item_no'], r['name'] or '', r['colour'] or '', '' if r['color_id'] is None else r['color_id'],
                      (r['condition'] or '').capitalize(), r['quantity'], 'Not matched yet' if r.get('unresolved') else '']
-            refuse = ((MISSING.index('Name'),) if r.get('user_named') or r.get('unresolved') else ())  # the Note is system text, never a user note
+            refuse = ((MISSING.index('Name'),) if r.get('user_named') or r.get('unresolved') else ())  # Name is refused when the row is user-named or unresolved; Note is system text and is never refused
             out.writerow(csv_safe.checked(cells, MISSING, secrets, refuse=refuse))
     elif kind == 'picker':
         out.writerow(PICKER)

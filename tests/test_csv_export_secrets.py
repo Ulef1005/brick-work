@@ -119,6 +119,58 @@ def test_confirmed_link_does_not_make_user_name_catalogue_text(coll, monkeypatch
         list_exports.to_csv('missing', rows, secrets=known_secrets(coll.db))
 
 
+def _saved_order_line(coll, item_id, color_id):
+    import re
+    stamp = '2026-01-01T00:00:00Z'
+
+    def insert(table, **values):
+        cols = coll.db.execute(f'PRAGMA main.table_info("{table}")').fetchall()
+        ddl_row = coll.db.execute("SELECT sql FROM main.sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+        ddl = ddl_row[0] if ddl_row and ddl_row[0] else ''
+        known = {c[1]: c for c in cols}
+        row = {k: v for k, v in values.items() if k in known}
+        pk_text = None
+        for _, name, ctype, notnull, dflt, pk in cols:
+            if pk and 'INT' not in (ctype or '').upper() and name not in row:
+                pk_text = name
+                row[name] = '1'
+            elif name not in row and notnull and dflt is None and not pk:
+                enum = re.search(rf'["\']?\b{re.escape(name)}\b["\']?\s+IN\s*\(\s*\'([^\']+)\'', ddl, re.IGNORECASE)
+                if enum:
+                    row[name] = enum.group(1)
+                elif name.endswith('_at') or 'date' in name:
+                    row[name] = stamp
+                elif 'INT' in (ctype or '').upper() or 'REAL' in (ctype or '').upper() or 'NUM' in (ctype or '').upper():
+                    row[name] = 1 if re.search(rf'\b{re.escape(name)}\s*>\s*0\b', ddl) else 0
+                else:
+                    row[name] = ''
+        cur = coll.sql(f'INSERT INTO {table}({",".join(row)}) VALUES({",".join("?" * len(row))})', tuple(row.values()))
+        return row[pk_text] if pk_text else cur.lastrowid
+
+    order_id = insert('purchase_order', date_ordered='2026-01-01', store='', seller='', status='saved',
+                      cost='1.00', currency='EUR', created_at=stamp, updated_at=stamp)
+    doc_id = insert('order_document', order_id=order_id, phase='saved', source='xml', digest='syn-1',
+                    created_at=stamp, updated_at=stamp, saved_at=stamp)
+    insert('order_line', order_id=order_id, document_id=doc_id, line_no=1, item_id=item_id, color_id=color_id,
+           raw_item_type='P', raw_item_no='3001', raw_color_id='5', condition='new', qty=1,
+           unit_price='1.00', line_total='1.00', currency='EUR', created_at=stamp, updated_at=stamp)
+
+
+def test_order_csv_refuses_key_in_linked_born_less_item(coll):
+    _store(coll)
+    colour = coll.colour('4')
+    item = coll.local('part', KEY)                              # born-less item, no catalogue number
+    coll.link(item, '3001', kind='P', colour=colour, provider='bricklink', status='matched')
+    _saved_order_line(coll, item, colour)
+    rows = order_exports.rows(coll.db, 'lines')
+    assert len(rows) == 1
+    assert rows[0]['user_named'] is True
+    assert rows[0]['item_no'] == '3001'
+    with pytest.raises(errors.Conflict) as caught:
+        order_exports.to_csv('lines', rows, secrets=known_secrets(coll.db))
+    assert ('Name' in str(caught.value) or 'Item number' in str(caught.value)) and KEY not in str(caught.value)
+
+
 def test_missing_csv_allows_login_password_in_catalogue_name(coll, monkeypatch):
     value = ''.join(['bw-846-', 'login-', 'pass'])
     monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', value)
@@ -160,12 +212,16 @@ def test_order_csv_refuses_key_in_seller(coll):
 
 def test_order_csv_refuses_key_in_user_named_item_name(coll):
     _store(coll)
-    lines = [dict(label='O-1', date='2026-01-01', store='', seller='', item_type='P', item_no='',
+    linked = dict(label='O-1', date='2026-01-01', store='', seller='', item_type='P', item_no='3001',
                   name=KEY, colour=None, color_key=None, condition='new', qty=1,
-                  unit_price='1.00', line_total='1.00', currency='EUR', user_named=True)]
-    with pytest.raises(errors.Conflict) as caught:
-        order_exports.to_csv('lines', lines, secrets=known_secrets(coll.db))
-    assert ('Name' in str(caught.value) or 'Item number' in str(caught.value)) and KEY not in str(caught.value)
+                  unit_price='1.00', line_total='1.00', currency='EUR', user_named=True)
+    fallback = dict(label='O-1', date='2026-01-01', store='', seller='', item_type='P', item_no='',
+                    name=KEY, colour=None, color_key=None, condition='new', qty=1,
+                    unit_price='1.00', line_total='1.00', currency='EUR')
+    for row in (linked, fallback):
+        with pytest.raises(errors.Conflict) as caught:
+            order_exports.to_csv('lines', [row], secrets=known_secrets(coll.db))
+        assert ('Name' in str(caught.value) or 'Item number' in str(caught.value)) and KEY not in str(caught.value)
 
 
 def test_web_orders_csv_returns_conflict(client, coll, monkeypatch):

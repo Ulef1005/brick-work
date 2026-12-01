@@ -102,7 +102,7 @@ def to_csv(kind, data, *, secrets):
                                        r['name'] or '', r['colour'] or '', '' if r['color_key'] is None else r['color_key'],
                                        {'new': 'New', 'used': 'Used'}.get(r['condition'], r['condition'] or ''), r['qty'] or 0,
                                        r['unit_price'] or '', r['line_total'] or '', r['currency'] or ''],
-                                      LINES, secrets, refuse=(2, 3) + ((5, 6) if r.get('user_named') else ()))
+                                      LINES, secrets, refuse=(2, 3) + ((5, 6) if r.get('user_named') or not r['item_no'] else ()))
                                      for r in data)
     else:
         out.writerow(SUMMARY)

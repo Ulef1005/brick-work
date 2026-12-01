@@ -10,18 +10,22 @@ These are not gate baselines. A site picture fails its capture when the page sho
 Run it from the app's venv (it imports the app).
 """
 import argparse
+import html
+import http.cookiejar
 import json
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 import screen_gate  # noqa: E402
+from brickwork.demo import frames_rebrickable  # noqa: E402
 from brickwork.demo import real  # noqa: E402
 from brickwork.demo.showcase import LOT, LOT_SETS, uid  # noqa: E402
 
@@ -89,6 +93,29 @@ def variant_change(old, new):
         ids = [urllib.request.urlopen(base + '/collection/item/part/' + n).geturl().split('?')[0].rsplit('/', 1)[1] for n in (old, new)]
         return '/collection/item/%s/change-variant?target=%s' % tuple(ids)
     return find
+
+
+def set_label_address(base, value):
+    """Save the address the label preview prints, by posting the Settings page's own form with its csrf token (an empty setting falls back to this server's host)."""
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    url = base + '/manage/settings'
+    with opener.open(url) as response:
+        if not 200 <= response.status < 300:
+            raise SystemExit(f'set_label_address: GET {url} answered {response.status}')
+        page = response.read().decode()
+    tag = re.search(r'<input\b[^>]*\bname="csrf_token"[^>]*>', page)
+    if tag is None:
+        raise SystemExit('set_label_address: no csrf_token input on ' + url)
+    token = re.search(r'\bvalue="([^"]+)"', tag.group(0))
+    if token is None:
+        raise SystemExit('set_label_address: no csrf_token value on ' + url)
+    form = urllib.parse.urlencode(dict(csrf_token=token.group(1), action='labels_address', labels_address=value)).encode()
+    with opener.open(urllib.request.Request(url, data=form)) as response:
+        if not 200 <= response.status < 300:
+            raise SystemExit(f'set_label_address: POST {url} answered {response.status}')
+    with opener.open(url) as response:                       # the POST follows its redirect, so read the page again: the saved value must be in the form
+        if html.escape(value) not in response.read().decode():
+            raise SystemExit(f'set_label_address: {url} did not save {value!r}')
 
 
 # Hide what comes before the Set detection section, so that the clip (which always starts at the top of the page) begins at it.
@@ -350,6 +377,39 @@ for _name, (_path, _script, _width, _crop, _prepare) in README_SHOTS.items():
     WORLD_OF[_stem] = 'real'
     EXTRAS[_stem] = {'scale': 2, 'crop': _crop, 'crop_pad': 8, 'after': _prepare + no_placeholders(*_crop)}   # 8: the B′ pages carry a caption or a button row just above the crop (#502)
 
+# Three more site pictures for the workflow cards (#815): the order page, the Sell this copy card of SELL_PATH and the storage labels dialog.
+# The table is completed here because SELL_PATH is built from the real world's uid further down; every entry stays (SITE,) and is shot on the real world.
+# The labels script clicks the storage's own "Print label" button, checks the dialog opened and waits for its preview image (static/web/toni/bw-labels.js).
+OPEN_LABELS = ("const button = document.querySelector('[data-label-single=\"storage-drawer-3\"]'); "
+               "if (!button) throw new Error('storage labels: no Print label button for storage-drawer-3'); "
+               "button.click(); "
+               "if (!document.querySelector('#st-labels').open) throw new Error('storage labels: the dialog did not open'); "
+               "for (let i = 0; i < 100; i++) { const img = document.querySelector('#st-labels [data-label-preview]'); "
+               "if (img && img.complete && img.naturalWidth) break; await new Promise(r => setTimeout(r, 50)); }\n"
+               "{ const img = document.querySelector('#st-labels [data-label-preview]'); "
+               "if (!img || img.hidden || !img.complete || !img.naturalWidth) throw new Error('storage labels: the preview did not load'); }\n")
+SITE_PICTURES.update({
+    'order-missing-parts-desktop-1440': ('/planning/order-missing-parts', 1440, 900, None, (SITE,)),          # whole page, clipped to the height
+    'order-missing-parts-phone-390': ('/planning/order-missing-parts', 390, 844, None, (SITE,)),
+    'sell-this-copy-desktop-1440': (SELL_PATH, 1440, 3000, None, (SITE,)),                                    # the card cut to .bc-sell and .bc-value
+    'sell-this-copy-phone-390': (SELL_PATH, 390, 3000, None, (SITE,)),
+    'storage-labels-desktop-1440': (STORAGE, 1440, 900, OPEN_LABELS, (SITE,)),                                # the "Print labels" dialog, isolated
+    'storage-labels-phone-390': (STORAGE, 390, 844, OPEN_LABELS, (SITE,)),
+})
+EXTRAS['sell-this-copy-desktop-1440'] = {'scale': 1, 'crop': ['.bc-sell', '.bc-value'], 'crop_pad': 8, 'after': no_placeholders('.bc-sell', '.bc-value')}
+EXTRAS['sell-this-copy-phone-390'] = {'scale': 2, 'crop': ['.bc-sell', '.bc-value'], 'crop_pad': 8,
+                                     'after': "document.querySelectorAll('.bp-tabbar').forEach(e => { e.style.display = 'none'; });\n" + no_placeholders('.bc-sell', '.bc-value')}
+EXTRAS['storage-labels-desktop-1440'] = {'scale': 1, 'crop': ['#st-labels'], 'crop_pad': 28, 'after': isolate('#st-labels') + no_placeholders('#st-labels')}
+EXTRAS['storage-labels-phone-390'] = {'scale': 2, 'crop': ['#st-labels'], 'crop_pad': 28, 'after': isolate('#st-labels') + no_placeholders('#st-labels')}
+
+# Rebrickable's pull preview (the staged run of frame 22), on the frames-rebrickable world.
+SITE_PICTURES.update({
+    'sync-preview-desktop-1440': (frames_rebrickable.TARGET_PATHS['22-rebrickable-preview'], 1440, 900, None, (SITE,)),
+    'sync-preview-phone-390': (frames_rebrickable.TARGET_PATHS['22-rebrickable-preview'], 390, 844, None, (SITE,)),
+})
+for _stem in ('sync-preview-desktop-1440', 'sync-preview-phone-390'):
+    WORLD_OF[_stem] = 'frames-rebrickable'
+
 
 def optimise(path: Path) -> None:
     """Palette PNG: the app's flat colours quantise without visible loss and weigh a fraction."""
@@ -368,9 +428,9 @@ def main(argv):
     if chrome.returncode:
         print(chrome.stderr.strip())
         return 1
-    # One table per purpose: PICTURES (README and tutorials; each stem's world is WORLD_OF's, else showcase) and SITE_PICTURES (the website, always on the
-    # real-sets world, each capture failing on a missing-picture tile). A stem can be in both, so an entry is (world, table, stem).
-    entries = [(WORLD_OF.get(stem, 'showcase'), PICTURES, stem) for stem in PICTURES] + [('real', SITE_PICTURES, stem) for stem in SITE_PICTURES]
+    # One table per purpose: PICTURES (README and tutorials; each stem's world is WORLD_OF's, else showcase) and SITE_PICTURES (the website, on the
+    # real-sets world unless WORLD_OF says otherwise, each capture failing on a missing-picture tile). A stem can be in both, so an entry is (world, table, stem).
+    entries = [(WORLD_OF.get(stem, 'showcase'), PICTURES, stem) for stem in PICTURES] + [(WORLD_OF.get(stem, 'real'), SITE_PICTURES, stem) for stem in SITE_PICTURES]
     entries = [e for e in entries if options.only is None or e[2] in options.only]
     if options.out:
         names = [e[2] for e in entries]
@@ -382,6 +442,8 @@ def main(argv):
         for world in dict.fromkeys(e[0] for e in entries):
             group = [(table, stem) for w, table, stem in entries if w == world]
             with screen_gate.world(world, sorted({table[stem][0] for table, stem in group if isinstance(table[stem][0], str)})) as base:
+                if world == 'real':
+                    set_label_address(base, 'https://bricks.example.net')
                 jobs, folders_of = [], {}
                 for table, stem in group:
                     path, width, limit, script, folders = table[stem]

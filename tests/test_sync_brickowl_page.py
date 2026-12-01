@@ -195,7 +195,7 @@ def test_the_page_at_rest_shows_the_key_the_one_budget_and_what_syncs_without_a_
     assert [text(b) for b in page.select('[data-rb-account] .sr-actions .bk-btn')] == ['Test', 'Change']     # an environment key cannot be removed here
     budget = page.select_one('[data-rb-budget]')
     assert budget.select_one('h2').get_text(strip=True) == 'Today’s budget'
-    assert [text(r) for r in budget.select('.sr-budget')] == ['All calls 0 of 2,000']      # one shared budget: no number per kind
+    assert [text(r) for r in budget.select('.sr-budget')] == ['All reads 0 of 2,000 reads']      # one shared budget: no number per kind
     assert 'per-endpoint' not in page.get_text()
     assert page.select_one('[data-rb-runs]') is None                      # frame 31: no Last runs before the first run
     table = [[text(c) for c in tr.select('td')] for tr in page.select('[data-rb-what] tbody tr')]
@@ -208,7 +208,7 @@ def test_the_page_at_rest_shows_the_key_the_one_budget_and_what_syncs_without_a_
 
 def test_a_lowered_daily_budget_is_the_number_shown(client, remote, monkeypatch):
     monkeypatch.setenv('BW_BRICKOWL_DAILY_BUDGET', '50')
-    assert text(soup(client.get(BASE)).select_one('[data-rb-budget] .sr-budget')) == 'All calls 0 of 50'
+    assert text(soup(client.get(BASE)).select_one('[data-rb-budget] .sr-budget')) == 'All reads 0 of 50 reads'
 
 
 def test_last_runs_show_once_there_is_a_run(client, remote, pair):

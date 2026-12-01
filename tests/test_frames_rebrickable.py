@@ -136,3 +136,24 @@ def test_the_seams_put_everything_back():
     assert os.environ.get('BW_REBRICKABLE_USER_TOKEN') == prev_token
     assert base.transport is prev_transport
     assert lost_parts_send.SEND_LOCKED == prev_send_locked
+
+
+def test_lost_parts_result_card(world):
+    from bs4 import BeautifulSoup
+    patched = clock.freeze_clock()
+    try:
+        with frames_rebrickable.seams():
+            client = make_app(world).test_client()
+            resp = client.get(frames_rebrickable.LOST_PATH)
+            assert resp.status_code == 200
+            page = BeautifulSoup(resp.get_data(as_text=True), 'html.parser')
+            card = page.select_one('.sy-lost-result')
+            assert card is not None
+            text = card.get_text(' ', strip=True)
+            assert '3 parts marked on 2 sets' in text
+            assert 'not matched' in text and '7938-1' in text
+            assert 'Rule: Rebrickable wins per part' in text
+            assert 'Undo this run' in text
+            only_reads()
+    finally:
+        clock.thaw_clock(patched)

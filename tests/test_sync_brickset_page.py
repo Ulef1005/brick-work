@@ -715,3 +715,12 @@ def test_a_set_that_is_owned_and_wanted_carries_its_note_rating_and_priority_onc
         fetched = adapters.adapter(db, 'brickset', remote).fetch({})
     assert fetched['fields']['1000-1'] == dict(notes='both lists', flags=[], rating=3, priority=9)
     assert fetched['owned']['1000-1'] == 1 and fetched['wanted']['1000-1'] == 1
+
+
+def test_pulled_only_shows_when_owned_is_unticked_and_sets_go_to_brickset(client, remote, pair):
+    csrf = connected(client, pair)
+    choose(client, csrf, start='0', sets_dir='to', fields_posted='1', field=['wanted'])
+    page = soup(client.get(BASE + '/choose'))
+    assert page.select_one('input[name=sets_dir][checked]')['value'] == 'to'
+    control = next(c for c in page.select('input[name=field]') if c['value'] == 'counts')
+    assert 'Pulled only' in control.parent.get_text(' ', strip=True)

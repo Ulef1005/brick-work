@@ -162,7 +162,7 @@ def test_sealed_copy_never_becomes_used_and_shortfall_makes_no_row(client, count
     ])
     counts_remote.owned['2070-1'] = (1003, 2)
     counts_remote.counts['2070-1'] = (1, 1)
-    counts_remote.owned['1000-3'] = (1004, 2)
+    counts_remote.owned['1000-3'] = (1003, 2)
     counts_remote.counts['1000-3'] = (1, 1)
     choose(client, csrf, start='0', fields_posted='1', field=['owned', 'counts'], sets_dir='into')
     run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
@@ -339,3 +339,27 @@ def test_undo_does_not_restore_used_on_a_copy_sealed_after_the_take(client, coun
     assert report['skipped'] == 1
     assert _condition_by_id(pair, taken_id) == 'new'
     assert _condition_by_id(pair, other_id) == 'used'
+
+
+def test_undo_refuses_when_a_sealed_copy_also_changed_condition(client, counts_remote, pair):
+    csrf = connected(client, pair)
+    taken_id, _ = _prepare_copies(pair, '2070-1', [
+        ('used', 'complete', '2026-01-01T10:00:00+00:00'),
+        ('used', 'complete', '2026-02-01T10:00:00+00:00'),
+    ])
+    counts_remote.owned['2070-1'] = (1003, 2)
+    counts_remote.counts['2070-1'] = (1, 1)
+    choose(client, csrf, start='0', fields_posted='1', field=['owned', 'counts'], sets_dir='into')
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        row = next(r for r in plans['fields']['rows'] if r['kind'] == 'counts')
+        res = set_fields.apply(db, plans['fields']['id'], choices={row['key']: 'take'})
+        db.execute("UPDATE copy SET condition=NULL, completeness='sealed' WHERE id=?", (taken_id,))   # changed since, and sealed
+        db.commit()
+    with db_of(pair) as db:
+        event = db.execute('SELECT id, new_value FROM main.event WHERE id=?', (res['event_id'],)).fetchone()
+        with pytest.raises(ValueError, match='changed since'):
+            with transaction(db):
+                set_fields._undo(db, event, 'app', 'test')
+    assert _condition_by_id(pair, taken_id) is None

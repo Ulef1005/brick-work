@@ -394,12 +394,12 @@ def _undo(db, event, via, actor):
             if row is None:
                 left += 1                                  # archived since: its values stay as they are, and that is no reason to refuse the rest
                 continue
+            if row[0] != entry['after']:
+                raise ValueError('Something from this sync has changed since · undo the later change first')
             if extra and entry['before'] == 'used' and row[1] == 'sealed':
                 left += 1                                  # sealed since: do not put used back on it, and that is no reason to refuse the rest
                 sealed.add((key, entry['id']))
                 continue
-            if row[0] != entry['after']:
-                raise ValueError('Something from this sync has changed since · undo the later change first')
     for entry in r['renamed']:
         row = db.execute('SELECT name FROM main.flag WHERE id=?', (entry['flag_id'],)).fetchone()
         if row is None:

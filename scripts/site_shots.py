@@ -350,6 +350,28 @@ for _name, (_path, _script, _width, _crop, _prepare) in README_SHOTS.items():
     WORLD_OF[_stem] = 'real'
     EXTRAS[_stem] = {'scale': 2, 'crop': _crop, 'crop_pad': 8, 'after': _prepare + no_placeholders(*_crop)}   # 8: the B′ pages carry a caption or a button row just above the crop (#502)
 
+# Three more site pictures for the workflow cards (#815): the order page, the Sell this copy card of SELL_PATH and the storage labels dialog.
+# The table is completed here because SELL_PATH is built from the real world's uid further down; every entry stays (SITE,) and is shot on the real world.
+# The labels script clicks the storage's own "Print label" button, checks the dialog opened and waits for its preview image (static/web/toni/bw-labels.js).
+OPEN_LABELS = ("const button = document.querySelector('[data-label-single=\"storage-drawer-3\"]'); "
+               "if (!button) throw new Error('storage labels: no Print label button for storage-drawer-3'); "
+               "button.click(); "
+               "if (!document.querySelector('#st-labels').open) throw new Error('storage labels: the dialog did not open'); "
+               "for (let i = 0; i < 100; i++) { const img = document.querySelector('#st-labels [data-label-preview]'); "
+               "if (img && img.complete && img.naturalWidth) break; await new Promise(r => setTimeout(r, 50)); }\n")
+SITE_PICTURES.update({
+    'order-missing-parts-desktop-1440': ('/planning/order-missing-parts', 1440, 900, None, (SITE,)),          # whole page, clipped to the height
+    'order-missing-parts-phone-390': ('/planning/order-missing-parts', 390, 844, None, (SITE,)),
+    'sell-this-copy-desktop-1440': (SELL_PATH, 1440, 900, None, (SITE,)),                                    # the card cut to .bc-sell and .bc-value
+    'sell-this-copy-phone-390': (SELL_PATH, 390, 844, None, (SITE,)),
+    'storage-labels-desktop-1440': (STORAGE, 1440, 900, OPEN_LABELS, (SITE,)),                                # the "Print labels" dialog, isolated
+    'storage-labels-phone-390': (STORAGE, 390, 844, OPEN_LABELS, (SITE,)),
+})
+EXTRAS['sell-this-copy-desktop-1440'] = {'scale': 1, 'crop': ['.bc-sell', '.bc-value'], 'crop_pad': 28, 'after': no_placeholders('.bc-sell', '.bc-value')}
+EXTRAS['sell-this-copy-phone-390'] = {'scale': 2, 'crop': ['.bc-sell', '.bc-value'], 'crop_pad': 28, 'after': no_placeholders('.bc-sell', '.bc-value')}
+EXTRAS['storage-labels-desktop-1440'] = {'scale': 1, 'crop': ['#st-labels'], 'crop_pad': 28, 'after': isolate('#st-labels') + no_placeholders('#st-labels')}
+EXTRAS['storage-labels-phone-390'] = {'scale': 2, 'crop': ['#st-labels'], 'crop_pad': 28, 'after': isolate('#st-labels') + no_placeholders('#st-labels')}
+
 
 def optimise(path: Path) -> None:
     """Palette PNG: the app's flat colours quantise without visible loss and weigh a fraction."""

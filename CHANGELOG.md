@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Print labels dialog reads one as one.** For a single storage the dialog says "1 label" and "1 label · 1 sheet", and a tape layout says "1 image"; more storages keep the plural.
+- **Print labels: one label reads as one** (#815). For a single storage the dialog says "1 label" and "1 label · 1 sheet", and a tape layout says "1 image"; more storages keep the plural.
 
 - **Brickset: every call counts against the daily budget** (#818). Brickset counts every API call, so Brick Work now charges key checks, key usage reads and logins as well as reads and sends. `BW_BRICKSET_DAILY_BUDGET` (default 100) raises the budget once Brickset has raised your key's limit. When the budget stops a Brickset run, the page says so and links to Brickset's web services page. A login that Brickset refuses for its limit now waits for the budget instead of reading as a wrong password. The docs list each site's documented limit next to Brick Work's own budget.
 

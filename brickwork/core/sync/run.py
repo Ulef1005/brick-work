@@ -316,21 +316,23 @@ def _lost_send(db, client):
     return planned
 
 
-def _unlisted_minifig_wishes(db, figures, wish_list):
-    """Live minifigure wishes of the linked wishlist whose number Brickset did not return. They go into `minifig_fields.rows` as not wanted and
+def _unlisted_minifig_wishes(db, figures, wish_list, listed_items=None):
+    """Live minifigure wishes of the linked wishlist whose item Brickset did not list. They go into `minifig_fields.rows` as not wanted and
     loose=0, so each gets an unticked Remove here row; `unlisted` keeps the loose comparison off (no Fewer row for a figure Brickset never
-    listed). Figures Brickset did return are left to the normal rules."""
+    listed). Being listed is by item and uses every number Brickset sent, not just the figures left after bad counts were dropped: a listed
+    item is left to the normal rules, whatever its loose or wanted values were."""
     ids = [r[0] for r in db.execute(
         "SELECT DISTINCT item_id FROM main.wish WHERE kind='minifigure' AND wishlist_id=? AND archived_at IS NULL", (wish_list,))]
     if not ids:
         return {}
     numbers = sync.reverse(db, ids)
     listed = set(figures or ())
+    listed_items = set(listed_items or ())
     return {number: dict(name='', loose=0, wanted=False, unlisted=True)
-            for item_id, number in numbers.items() if number and number not in listed}
+            for item_id, number in numbers.items() if number and number not in listed and item_id not in listed_items}
 
 
-def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None, minifig_error=None):
+def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None, minifig_error=None, listed_items=None, minifig_complete=True):
     """Brickset only: the plan of the fields the person ticked (notes, flags, rating, priority) and minifigures read into Brick Work, from the fetches the run already made.
     None when nothing of them is ticked or nothing comes in. The flag labels cost one call, and only when a ticked flag is set on some set. A
     failed minifig read still makes a plan, so the Choose page can say why no minifig rows came in."""
@@ -353,11 +355,10 @@ def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None, minifig
         except FAILURES as exc:
             LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
     ticked = set(ch['flags'])
-    if minifigs is not None:
-        minifigs = {**minifigs, **_unlisted_minifig_wishes(db, minifigs, link.get('wish_list') or 'default')}
-    plan = set_fields.plan(db, remote_fields, {n: l for n, l in (labels or {}).items() if n in ticked}, wish_list=link.get('wish_list') or 'default', minifigs=minifigs)
-    if minifig_error:
-        plan['minifig_error'] = minifig_error
+    if minifigs is not None and minifig_complete:
+        minifigs = {**minifigs, **_unlisted_minifig_wishes(db, minifigs, link.get('wish_list') or 'default', listed_items)}
+    plan = set_fields.plan(db, remote_fields, {n: l for n, l in (labels or {}).items() if n in ticked}, wish_list=link.get('wish_list') or 'default',
+                           minifigs=minifigs, minifig_error=minifig_error)
     return plan if (plan['rows'] or plan.get('minifig_unmatched') or minifig_error) else None
 
 
@@ -391,10 +392,15 @@ def start(db, *, http=None, source=SOURCE):
         LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
         minifig_read = None
         minifig_error = MINIFIG_ERROR
+    listed_items = set()
+    if minifig_read is not None and minifig_read.get('listed_numbers'):
+        listed_items = {item_id for item_id in sync.translate(db, minifig_read['listed_numbers'], kinds=('minifigure',)).values() if item_id}
     pull = (sync.plan_pull(db, source, http=http, lost_parts_switch=lost_in_on, fetched=fetched) if source == 'rebrickable'
             else sync.plan_pull(db, source, http=http, fetched=fetched, presence=presence)) if want_pull else None
     fields = (_fields_plan(db, source, d, link, fetched, http=http, minifigs=minifig_read['figures'] if minifig_read is not None else None,
-                           minifig_error=minifig_error) if (want_pull or minifig_read is not None or minifig_error) else None)
+                           minifig_error=minifig_error, listed_items=listed_items,
+                           minifig_complete=minifig_read.get('complete', True) if minifig_read is not None else True)
+              if (want_pull or minifig_read is not None or minifig_error) else None)
     send = sync.plan_send(db, source, http=http, kinds=send_kinds, fetched=fetched, presence=presence) if want_send else None
     lookups = ((send or {}).get('state') or {}).get('lookups')
     if lookups and lookups.get('budget', True):      # only the budget stops a start (a plan saved before the key existed was stopped by it); a
@@ -665,7 +671,7 @@ def rows(db, run, plans):
     for u in (plans.get('fields') or {}).get('minifig_unmatched', ()):
         out.append(dict(u, item_id=u.get('item_id'), kind_label='Loose minifigure', default=None, options=[], group='info', tag='Not matched', tone='unknown', calls=0, lookup=0, deletes_lot=False, blocked=None))
     field_error = (plans.get('fields') or {}).get('minifig_error')
-    if field_error:      # the Choose page's one line for a minifig read that failed, from the fields plan's reason
+    if field_error:      # the Choose page's one line for a failed minifig read, straight from the fields plan the run saved (even with no rows)
         out.append(dict(key='minifig:error', item_id=None, kind='minifig', kind_label='Minifigures', number='', name='Minifigures',
                         remote='', here='', options=[], default=None, state='unmatched', blocked=None, reason=field_error,
                         tag='Not matched', tone='unknown', group='info', remote_no='', calls=0, lookup=0, deletes_lot=False))

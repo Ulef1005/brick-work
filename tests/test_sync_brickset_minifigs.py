@@ -4,8 +4,8 @@ from uuid import uuid4
 
 import pytest
 
-from brickwork.core.sources import base
-from brickwork.core.sync import adapters
+from brickwork.core import sync
+from brickwork.core.sync import adapters, minifig_fields
 from brickwork.core.sync import run as sync_run
 from tests.app4 import Coll, app4, client, pair, table_digest  # noqa: F401
 from tests.test_bw_sync import EXTRA
@@ -65,6 +65,17 @@ def _start_minifig_run(client, csrf, *, minifigs='both', field=(), sets_dir='off
     kwargs = {'field': list(field)} if field else {}
     choose(client, csrf, start='0', fields_posted='1', sets_dir=sets_dir, minifigs=minifigs, **kwargs)
     return start(client, csrf)
+
+
+def _refuse_minifig_read(remote, monkeypatch):
+    """The fake Brickset answers getMinifigCollection with an error, so the run has to say why no figures came in."""
+    real = remote.__call__
+
+    def transport(request):
+        if request.full_url.rsplit('/', 1)[1] == 'getMinifigCollection':
+            return {'status': 'error', 'message': 'Brickset did not answer'}
+        return real(request)
+    monkeypatch.setattr(adapters, 'transport', transport)
 
 
 def _assert_undo_guarded(pair, run_id, stock_id, applied_qty):
@@ -420,31 +431,14 @@ def test_result_page_lede_counts_only_the_minifigure_changes(client, remote, pai
     assert 'Nothing changed here.' not in lede
 
 
-def test_a_failed_minifig_read_keeps_other_plans_and_says_so_on_preview(client, remote, pair, monkeypatch):
-    from brickwork.core import sync
-
+def test_a_failed_minifig_read_keeps_other_plans_and_says_so_on_choose(client, remote, pair, monkeypatch):
     csrf = connected(client, pair)
+    _refuse_minifig_read(remote, monkeypatch)
 
-    def refused(self, filters):
-        raise base.SourceError('Brickset did not answer')
-    monkeypatch.setattr(adapters.BricksetUser, '_minifigs', refused)
-
-    message = 'Minifigures were not read: Brickset did not answer'
-    assert sync_run.MINIFIG_ERROR == message
-    built = []
-    real_fields_plan = sync_run._fields_plan
-
-    def fields_plan(db, *args, **kwargs):
-        plan = real_fields_plan(db, *args, **kwargs)
-        if plan is not None:
-            built.append(plan)
-            if plan.get('minifig_error'):
-                sync._store_plan(db, plan)      # the reason has to travel with the saved plan the Choose page reads
-        return plan
-    monkeypatch.setattr(sync_run, '_fields_plan', fields_plan)
+    message = sync_run.MINIFIG_ERROR
+    assert message == 'Minifigures were not read: Brickset did not answer'
 
     run_id = _start_minifig_run(client, csrf, sets_dir='both', field=['owned', 'wanted'])
-    assert built and built[-1]['minifig_error'] == message
     with db_of(pair) as db:
         run, plans = sync_run.load(db, run_id)
         assert plans['pull']['rows']
@@ -453,7 +447,25 @@ def test_a_failed_minifig_read_keeps_other_plans_and_says_so_on_preview(client, 
         assert not plans['fields']['minifig_unmatched']
         assert next(r for r in sync_run.rows(db, run, plans) if r['key'] == 'minifig:error')['reason'] == message
 
-    assert message in preview_of(client, run_id).get_text()
+    assert preview_of(client, run_id).get_text().count(message) == 1
+
+
+def test_a_failed_minifig_read_on_a_minifig_only_run_says_so_on_choose(client, remote, pair, monkeypatch):
+    csrf = connected(client, pair)
+    _refuse_minifig_read(remote, monkeypatch)
+
+    message = sync_run.MINIFIG_ERROR
+    choose(client, csrf, start='0', fields_posted='1', sets_dir='off', minifigs='both')
+    run_id = start(client, csrf, owned_dir='off', wishlist_dir='off')      # only the figure read is left, and it fails
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        assert plans['pull'] is None and plans['send'] is None
+        assert plans['fields']['minifig_error'] == message
+        assert plans['fields']['rows'] == []
+        assert plans['fields']['minifig_unmatched'] == []
+        assert [r['key'] for r in sync_run.rows(db, run, plans)] == ['minifig:error']
+
+    assert preview_of(client, run_id).get_text().count(message) == 1
 
 
 def test_minifig_fetch_treats_the_word_false_as_not_wanted_and_skips_bad_loose_counts(client, remote, pair, monkeypatch):
@@ -487,3 +499,106 @@ def test_minifig_fetch_treats_the_word_false_as_not_wanted_and_skips_bad_loose_c
         assert [r[3] for r in _stock(db, too_many)] == [2]
         assert [r[3] for r in _stock(db, not_a_number)] == [2]
         assert _wishes(db, fig_id) == []
+
+
+def test_bad_loose_count_with_a_live_wish_is_not_a_remote_only_remove(client, remote, pair):
+    csrf = connected(client, pair)
+    fig_id = _add_minifig(pair, 'cas017', 'Unlucky Guard')
+    _add_wish(pair, fig_id)
+    remote.minifigs['cas017'] = dict(name='Unlucky Guard', loose=10000, in_sets=0, wanted=True)
+
+    with db_of(pair) as db:
+        read = adapters.adapter(db, 'brickset', remote).minifig_fetch()
+    assert read['listed_numbers'] == {'cas017'}
+    assert read['figures'] == {}
+
+    run_id = _start_minifig_run(client, csrf)
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        rows = (plans['fields'] or {}).get('rows') or []
+        assert not [r for r in rows if r['item_id'] == fig_id and r['kind'] == 'minifig_remove']
+
+
+def test_a_short_minifig_read_offers_no_remote_only_remove(client, remote, pair, monkeypatch):
+    csrf = connected(client, pair)
+    missing_id = _add_minifig(pair, 'cas018', 'Never Sent')
+    _add_wish(pair, missing_id)
+    seen_id = _add_minifig(pair, 'cas019', 'Seen Guard')
+    _add_stock(pair, seen_id, 1, condition=None)
+    remote.minifigs['cas019'] = dict(name='Seen Guard', loose=2, in_sets=0, wanted=False)
+
+    real = remote.__call__
+
+    def short_read(request):
+        reply = real(request)
+        if request.full_url.rsplit('/', 1)[1] == 'getMinifigCollection':
+            reply['matches'] = len(reply.get('minifigs') or []) + 1    # one row that never came back
+        return reply
+    monkeypatch.setattr(adapters, 'transport', short_read)
+
+    run_id = _start_minifig_run(client, csrf)
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        rows = (plans['fields'] or {}).get('rows') or []
+        assert not [r for r in rows if r['item_id'] == missing_id]
+        assert [r['kind'] for r in rows if r['item_id'] == seen_id] == ['minifig_loose']
+
+
+def test_two_aliases_of_one_item_aggregate_into_one_loose_row(client, remote, pair, monkeypatch):
+    csrf = connected(client, pair)
+    fig_id = _add_minifig(pair, 'cas020a', 'Alias Guard')
+    stock_id = _add_stock(pair, fig_id, 1, condition=None)
+    remote.minifigs['cas020a'] = dict(name='Alias Guard', loose=3, in_sets=0, wanted=False)
+    remote.minifigs['cas020b'] = dict(name='Alias Guard B', loose=5, in_sets=0, wanted=False)
+
+    real_translate = sync.translate
+
+    def translate_with_alias(db, numbers, **kwargs):
+        out = real_translate(db, numbers, **kwargs)
+        if 'cas020b' in out:
+            out['cas020b'] = fig_id
+        return out
+    monkeypatch.setattr(sync, 'translate', translate_with_alias)
+
+    run_id = _start_minifig_run(client, csrf)
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        item_rows = [r for r in plans['fields']['rows'] if r['item_id'] == fig_id]
+        assert len(item_rows) == 1
+        row = item_rows[0]
+        assert row['key'] == f'minifig:loose:{fig_id}'
+        assert row['kind'] == 'minifig_loose'
+        assert row['name'] == 'Alias Guard'
+        assert row['remote'] == 8 and row['here'] == 1 and row['quantity'] == 7
+        assert len([r for r in sync_run.rows(db, run, plans) if r['item_id'] == fig_id]) == 1
+
+    apply_run(client, csrf, run_id, preview_of(client, run_id))
+    with db_of(pair) as db:
+        rows = _stock(db, fig_id)
+        assert len(rows) == 1
+        assert rows[0][0] == stock_id and rows[0][3] == 8 and rows[0][4] is None
+
+
+def test_alias_aggregation_keeps_sum_with_none_loose_and_combines_wanted(pair, monkeypatch):
+    fig_id = _add_minifig(pair, 'cas021a', 'First Name')
+    _add_stock(pair, fig_id, 10, condition=None)
+    real_translate = sync.translate
+
+    def translate_with_alias(db, numbers, **kwargs):
+        out = real_translate(db, numbers, **kwargs)
+        if 'cas021b' in out:
+            out['cas021b'] = fig_id
+        return out
+    monkeypatch.setattr(sync, 'translate', translate_with_alias)
+
+    figures = {
+        'cas021a': dict(name='First Name', loose=None, wanted=False),
+        'cas021b': dict(name='Second Name', loose=4, wanted=True),
+    }
+    with db_of(pair) as db:
+        mrows, unmatched = minifig_fields.rows(db, figures)
+    assert unmatched == []
+    assert [(r['key'], r['kind'], r['name'], r['remote'], r['here']) for r in mrows] == [
+        (f'minifig:fewer:{fig_id}', 'minifig_fewer', 'First Name', 4, 10),
+        (f'minifig:wish:{fig_id}', 'minifig_wish', 'First Name', 1, None),
+    ]

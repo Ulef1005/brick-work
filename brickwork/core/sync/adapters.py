@@ -446,7 +446,10 @@ class BricksetUser(Brickset):
             reply = self.user_call('getMinifigCollection', {'params': json.dumps(params)}, payload=params, charged=True)
             batch = reply.get('minifigs') or []
             rows.extend(batch)
-            if len(rows) >= int(reply.get('matches') or 0) or not batch:
+            matches = int(reply.get('matches') or 0)
+            if len(rows) >= matches or not batch:
+                if len(rows) < matches:      # a short last page, or an empty page before all the matches were read
+                    self._minifig_complete = False
                 return rows
             page += 1
             if page > 100:
@@ -454,14 +457,20 @@ class BricksetUser(Brickset):
 
     def minifig_fetch(self):
         """Brickset loose and wanted minifigures: one charged call per page, two passes, nothing written. A figure whose loose count cannot be
-        read is left out of both passes: a wanted-only pass must not turn a bad count into a false Fewer row."""
+        read is left out of both passes: a wanted-only pass must not turn a bad count into a false Fewer row. `listed_numbers` keeps every
+        number Brickset sent, even one that is dropped, so a Remove here is decided by item and not by the figures left after parsing.
+        `complete` is False when a page read ended short."""
         figures = {}
         unreadable = set()
+        listed_numbers = set()
+        self._minifig_complete = True
 
         def parse_id(row):
             if not isinstance(row, dict):
                 return None, ''
             raw = row.get('minifigNumber')
+            if raw is not None:
+                listed_numbers.add(str(raw).strip())
             if not isinstance(raw, str):
                 return None, ''
             number = raw.strip()
@@ -490,7 +499,7 @@ class BricksetUser(Brickset):
                 entry['wanted'] = True
                 if not entry['name']:
                     entry['name'] = name
-        return dict(figures=figures)
+        return dict(figures=figures, listed_numbers=listed_numbers, complete=self._minifig_complete)
 
     def flag_labels(self):
         """The names the person gave the eight flags at Brickset, `{flag number: label}`; a flag without a name is missing. One charged call."""

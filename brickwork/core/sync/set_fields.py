@@ -141,8 +141,9 @@ def _ensure_tag(db, flag_map, n, tag_name):
     return fid, True, None
 
 
-def plan(db, remote_fields, labels, *, wish_list='default', minifigs=None):
-    """Preview a pull of Brickset set notes and flags. Writes nothing to the collection."""
+def plan(db, remote_fields, labels, *, wish_list='default', minifigs=None, minifig_error=None):
+    """Preview a pull of Brickset set notes and flags. Writes nothing to the collection. A minifig read that failed is kept on the plan
+    so the Choose page can say why no figures came in, even when there are no field rows."""
     sync = _sync()
     numbers = sorted(remote_fields or {})
     translated = sync.translate(db, numbers) if numbers else {}
@@ -265,6 +266,8 @@ def plan(db, remote_fields, labels, *, wish_list='default', minifigs=None):
     )
     if minifigs is not None:
         value['wish_list'] = wish_list
+    if minifig_error is not None:
+        value['minifig_error'] = minifig_error
     return sync._save_plan(db, value)
 
 

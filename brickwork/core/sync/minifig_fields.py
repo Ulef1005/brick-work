@@ -40,15 +40,33 @@ def rows(db, figures, wish_list='default'):
     item_ids = sorted({iid for iid in translated.values() if iid is not None})
     names = sync._names(db, item_ids) if item_ids else {}
     out, unmatched = [], []
+    by_item = {}
     for number in numbers:
         item_id = translated.get(number)
         if item_id is None:
             unmatched.append(number)
             continue
         fig = figures[number] or {}
+        loose = fig.get('loose')
+        entry = by_item.get(item_id)
+        if entry is None:
+            by_item[item_id] = dict(
+                number=number, name=fig.get('name') or '',
+                loose=loose if loose is not None else 0,
+                wanted=bool(fig.get('wanted')), unlisted=bool(fig.get('unlisted')),
+            )
+        else:
+            if not entry['name']:
+                entry['name'] = fig.get('name') or ''
+            if loose is not None:
+                entry['loose'] += loose
+            entry['wanted'] = entry['wanted'] or bool(fig.get('wanted'))
+            entry['unlisted'] = entry['unlisted'] and bool(fig.get('unlisted'))
+    for item_id, fig in by_item.items():
+        number = fig['number']
         _, item_name = names.get(item_id, (number, ''))
-        name = fig.get('name') or item_name
-        remote = fig.get('loose') or 0
+        name = fig['name'] or item_name
+        remote = fig['loose']
         here = _loose_count(db, item_id)
         if not fig.get('unlisted'):      # a figure Brickset never returned has no loose comparison at all: no false Fewer row
             if remote > here:

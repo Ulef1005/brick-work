@@ -538,7 +538,7 @@ def step_preview(source, run_id):
     counts = dict(all=len(rows) + lost_rows + len(lost_send_rows) + len(parts), into=sum(1 for r in rows if r['group'] == 'into') + lost_rows + len(parts), to=sum(1 for r in rows if r['group'] == 'to') + len(lost_send_rows),
                   both=len(conflicts), lost=lost_rows + len(lost_send_rows), parts=len(parts))
     choosable = sum(1 for r in rows if r['options']) + sum(1 for e in (lost_in or {}).get('sets', ()) if e['state'] == 'pick' or e['preview']['added'] or e['preview']['replaced'] or e['preview']['cleared']) \
-        + sum(1 for r in lost_send_rows if r.get('tickable')) + len(parts) + sum(1 for line in changed_lines if set(line['choices']) - {'keep', 'skip'})
+        + sum(1 for r in lost_send_rows if r.get('tickable')) + sum(1 for p in parts if p.get('tickable', True)) + sum(1 for line in changed_lines if set(line['choices']) - {'keep', 'skip'})
     sending = [r for r in rows for o in r['options'] if o['id'] in ('send', 'remove') and o['id'] == r['default']]
     sets_sent = len({r.get('send_no') or r['item_id'] for r in sending}) if source == 'brickset' else len(sending)      # Brickset gets one call per set, whatever changes in it
     send_requests = sets_sent + sum(1 for r in lost_send_rows if r.get('ticked'))
@@ -549,7 +549,7 @@ def step_preview(source, run_id):
         send_requests = -(-reads // 50) + sends      # up to 50 lookups per call, but one budget charge per lookup
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
-                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), wishlist_lots=(plans['parts'] or {}).get('wishlist_lots', 0), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
+                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), wishlist_lots=(plans['parts'] or {}).get('wishlist_lots', 0), lots_stopped=bool((plans['parts'] or {}).get('stopped')), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=sum(1 for c in run['candidates'] if c.get('differs', True)),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else [c for c in run['candidates'] if c.get('differs', True)]),
@@ -581,7 +581,8 @@ def step_apply(source, run_id):
     except (errors.BrickWorkError, *sync_run.FAILURES) as exc:
         flash(_message(exc, source), 'warning')
         return redirect(_to(source, 'preview', run_id=run_id))
-    unmatched = {u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())}
+    unmatched = {u['key']: u for u in ((plans['parts'] or {}).get('unmatched') or ()) if 'key' in u}      # a Brick Owl lot (#522 slice 7a)
+    unmatched.update({u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())})
     for key, reason in refused:
         entry = unmatched.get(key) or {}
         lot_ids = entry.get('lot_ids') or []

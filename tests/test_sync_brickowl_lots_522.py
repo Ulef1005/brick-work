@@ -306,3 +306,183 @@ def test_a_target_retired_after_the_plan_skips_only_that_lot(db, remote):
     db.execute("UPDATE main.item SET catalogue_retired_at='2026-01-01T00:00:00Z' WHERE id=?", (fig,))
     result = brickowl_lots.apply(db, plan['id'], [], placements={first: f'place:{fig}', second: f'place:{ok}'})
     assert result['counts']['placed'] == 1 and result['counts']['pieces'] == 1 and len(result['counts']['late']) == 1 and 'retired' in result['counts']['late'][0]['reason']
+
+
+# Review round 1 (#522 slice 7a) -------------------------------------------------------------------------------------
+
+def test_the_package_registers_the_lots_undo_on_import():
+    import subprocess
+    import sys
+    code = 'import brickwork.core.sync as s; from brickwork.core import undo; print(("sync", "brickowl_lots_receipt") in undo.REGISTRY)'
+    out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == 'True'
+
+
+def test_a_budget_stop_or_a_refused_key_at_the_colour_list_stops_the_start_a_plain_failure_names_its_reason(db, remote, monkeypatch):
+    from brickwork.core.sync import brickowl_run
+    remote.lots += [part_lot('2', '3001-55', 3)]
+
+    def stopped(self):
+        raise base.WaitingForBudget()
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'color_list', stopped)
+    with pytest.raises(base.WaitingForBudget):
+        start(db)
+
+    def refused(self):
+        raise base.KeyRejected('refused')
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'color_list', refused)
+    with pytest.raises(base.KeyRejected):
+        start(db)
+
+    def failed(self):
+        raise base.SourceError('down')
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'color_list', failed)
+    entry = lots_plan(db)[1]['parts']['unmatched'][0]
+    assert entry['reason'] == 'the colour list could not be read' and [o['id'] for o in entry['options']] == ['skip']
+
+
+def test_two_boids_of_one_part_and_colour_are_one_row_and_pull_once(db, remote):
+    c = Coll(db)
+    red = c.colour('4')
+    remote.lots += [part_lot('2', '3001-55', 5), part_lot('3', '3001b-55', 3)]
+    plan = lots_plan(db)[1]['parts']
+    assert len(plan['rows']) == 1 and plan['rows'][0]['remote'] == 8 and plan['rows'][0]['lot_ids'] == ['2', '3']
+    assert brickowl_lots.apply(db, plan['id'], [plan['rows'][0]['key']])['counts']['pieces'] == 8
+    assert loose(db, '3001', red) == 8
+    assert lots_plan(db)[1]['parts'] is None      # in step with Brick Owl: nothing more to bring in
+
+
+def test_placements_on_one_item_and_colour_pull_the_total_once(db, remote):
+    c = Coll(db)
+    other = c.local('part', 'Syn shared part', born_key='syn-p2')
+    red = c.colour('4')
+    c.add_stock('part', other, colour=red, quantity=1)
+    remote.lots += [part_lot('2', 'syn-p2-55', 3, design='unknown-a'), part_lot('3', 'syn-p2b-55', 2, design='unknown-b')]
+    plan = lots_plan(db)[1]['parts']
+    placements = {e['key']: f'place:{other}' for e in plan['unmatched']}
+    result = brickowl_lots.apply(db, plan['id'], [], placements=placements)
+    assert result['counts']['pieces'] == 4
+    assert db.execute('SELECT sum(quantity) FROM main.stock WHERE item_id=? AND archived_at IS NULL', (other,)).fetchone()[0] == 5      # 1 here + 4 added = 3 + 2 there
+
+
+def test_one_brick_owl_part_is_placed_once_across_colours_and_in_one_run(db, remote):
+    c = Coll(db)
+    one, two = c.local('part', 'Syn one', born_key='syn-p3'), c.local('part', 'Syn two', born_key='syn-p4')
+    remote.lots += [part_lot('2', 'syn-p9-55', 1, design='unknown-a'), part_lot('3', 'syn-p9-56', 1, design='unknown-a')]
+    plan = lots_plan(db)[1]['parts']
+    first, second = (e['key'] for e in plan['unmatched'])
+    form = {'lotpick:' + first: 'typed', 'lottyped:' + first: 'syn-p3', 'lotpick:' + second: 'typed', 'lottyped:' + second: 'syn-p4'}
+    refused = []
+    assert list(brickowl_lots.settle(db, plan, form, refused)) == [first] and 'already placed on another item' in refused[0][1]
+    with pytest.raises(errors.ValidationFailed):
+        brickowl_lots.apply(db, plan['id'], [], placements={first: f'place:{one}', second: f'place:{two}'})
+    db.execute("INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, decided_at) VALUES(?, NULL, 'brickowl', 'P', 'syn-p9', 'manual', 'user', 'user', '2026-01-01')", (one,))
+    db.execute("INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, decided_at) VALUES(?, NULL, 'brickowl', 'P', 'syn-p9', 'manual', 'user', 'user', '2026-01-01')", (two,))
+    third = Coll(db).local('part', 'Syn three', born_key='syn-p5')
+    plan = lots_plan(db)[1]['parts']
+    refused = []
+    entry = plan['unmatched'][0]
+    assert brickowl_lots.settle(db, plan, {'lotpick:' + entry['key']: 'typed', 'lottyped:' + entry['key']: 'syn-p5'}, refused) == {}
+    assert 'already placed on another item' in refused[0][1]      # two manual links name the base: a third item would move both
+
+
+def test_placing_calls_items_ensure_before_the_link(db, remote, monkeypatch):
+    other = Coll(db).local('part', 'Syn ensured', born_key='syn-p6')
+    remote.lots += [part_lot('2', 'syn-p6-55', 1, design='unknown-a')]
+    plan = lots_plan(db)[1]['parts']
+    seen = []
+    monkeypatch.setattr(brickowl_lots.items, 'ensure', lambda db_, item_id: seen.append(item_id))
+    brickowl_lots.apply(db, plan['id'], [], placements={plan['unmatched'][0]['key']: f'place:{other}'})
+    assert other in seen
+
+
+def test_an_item_no_names_an_element_of_the_catalogue(db, remote, pair):
+    from tests.app4 import elements
+    c = Coll(db)
+    red = c.colour('4')
+    elements(pair, c, ('3001', '4', 'EL-3001-4'))
+    lot = part_lot('2', 'x-unlinked-99', 2, design='unknown-design')
+    lot['ids'].append({'id': 'EL-3001-4', 'type': 'item_no'})
+    remote.lots += [lot]
+    row = lots_plan(db)[1]['parts']['rows'][0]
+    assert (row['item_id'], row['color_id'], row['remote']) == (c.item('parts', '3001'), red, 2)
+
+
+def test_a_catalogue_without_the_element_columns_is_no_match_and_no_failed_start(db, remote, monkeypatch):
+    class Broken:
+        def __getattr__(self, name):
+            return getattr(db, name)
+
+        def execute(self, sql, *args):
+            if 'catalogue.element' in sql:
+                raise sqlite3.OperationalError('no such column')
+            return db.execute(sql, *args)
+    import sqlite3
+    assert brickowl_lots._element(Broken(), 'EL-1') is None
+
+
+def test_a_blank_figure_number_is_not_asked_and_a_refused_lookup_stops_quietly(db, remote, monkeypatch):
+    from brickwork.core.sync import brickowl_run
+    c = Coll(db)
+    blank = c.local('minifigure', 'Syn blank', born_key='  ')
+    c.add_stock('minifigure', blank, quantity=1, source='none')
+    named = c.local('minifigure', 'Syn named', born_key='syn600')
+    c.add_stock('minifigure', named, quantity=1, source='none')
+    assert brickowl_lots._figure_numbers(db) == {named: 'syn600'}
+    remote.lots += [figure_lot('5', '6001', 1)]
+
+    def refused(self, numbers, item_type='Set', id_type='set_number'):
+        raise ValueError('invalid numbers')
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'batch_id_lookup', refused)
+    assert lots_plan(db)[1]['parts']['stopped'] is True
+
+
+def test_throttled_figure_numbers_and_the_cap_say_so(db, remote, monkeypatch):
+    from brickwork.core.sync import brickowl_run
+    monkeypatch.setattr(brickowl_lots, 'LOOKUP_CAP', 2)
+    c = Coll(db)
+    for n in range(3):
+        fig = c.local('minifigure', f'Syn cap {n}', born_key=f'syn70{n}')
+        c.add_stock('minifigure', fig, quantity=1, source='none')
+    asked = []
+
+    def lookup(self, numbers, item_type='Set', id_type='set_number'):
+        asked.extend(numbers)
+        return {}, []
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'batch_id_lookup', lookup)
+    remote.lots += [figure_lot('5', '7001', 1)]
+    assert lots_plan(db)[1]['parts']['stopped'] is True and len(asked) == 2
+    monkeypatch.setattr(brickowl_lots, 'LOOKUP_CAP', 100)
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'batch_id_lookup', lambda self, numbers, item_type='Set', id_type='set_number': ({}, [numbers[0]]))
+    assert lots_plan(db)[1]['parts']['stopped'] is True
+
+
+def test_odd_shapes_in_a_reply_do_not_abort_the_start(db):
+    groups, unreadable = brickowl_lots.collect([dict(lot_id='1', boid='5', type=['Part'], qty='1'), dict(lot_id='2', boid='6', type={'a': 1}, qty='1')])
+    assert groups == [] and unreadable == []
+    assert brickowl_lots._colour_for(db, {'55': {'bl_ids': 5}}, '55') is None
+    assert brickowl_lots._colour_for(db, {'55': {'bl_ids': [None, 5]}}, '55') is not None
+    assert brickowl_lots._colour_for(db, 'odd', '55') is None
+
+
+def test_an_unreadable_lot_is_shown_with_skip_only_and_a_minibuild_placement_writes_no_link(db, remote):
+    bad = part_lot('9', '3001-55', 1)
+    bad['qty'] = 'many'
+    remote.lots += [bad, build_lot('4', '500-1', 3)]
+    plan = lots_plan(db)[1]['parts']
+    entry = next(e for e in plan['unmatched'] if e.get('unreadable'))
+    assert entry['lot_ids'] == ['9'] and [o['id'] for o in entry['options']] == ['skip']
+    build = next(e for e in plan['unmatched'] if e['kind'] == 'build')
+    target = Coll(db).local('instructions', 'Syn build target', born_key='syn-b1')
+    result = brickowl_lots.apply(db, plan['id'], [], placements={build['key']: f'place:{target}'})
+    assert result['counts']['placed'] == 1
+    assert db.execute("SELECT count(*) FROM main.item_link WHERE provider='brickowl'").fetchone()[0] == 0
+
+
+def test_ticked_none_takes_every_tickable_row(db, remote):
+    c = Coll(db)
+    red = c.colour('4')
+    remote.lots += [part_lot('2', '3001-55', 2)]
+    plan = lots_plan(db)[1]['parts']
+    assert brickowl_lots.apply(db, plan['id'])['counts']['pieces'] == 2
+    assert loose(db, '3001', red) == 2

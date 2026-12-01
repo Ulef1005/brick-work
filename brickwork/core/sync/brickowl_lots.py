@@ -15,15 +15,16 @@ number may name and a typed number (slice 6's choice); a part lot with no known 
 one receipt; one Undo takes back the stock, the tag, the links and the lot it made. There is no send code.
 """
 import json
+import sqlite3
 from uuid import uuid4
 
 from ...store4 import origins
 from ...store4.connect import now as store_now
 from ...store4.fetched import add_item_link
-from .. import errors, stock
+from .. import errors, items, stock
 from .. import undo as undoing
 from ..admin import audit, origin
-from ..sources.base import SourceError
+from ..sources.base import KeyRejected, SourceError, WaitingForBudget
 from ..transaction import transaction
 from . import brickowl_run
 
@@ -32,7 +33,10 @@ LOT_NAME = 'Brick Owl collection'
 PART, FIGURE = 'P', 'M'                          # the `provider_kind` of a part's and a figure's Brick Owl id in `item_link`
 TYPES = {'Part': 'part', 'Minifigure': 'figure', 'Minibuild': 'build'}
 NOTE_SKIP_ONLY = 'colour not known here'
+NOTE_COLOURS_UNREAD = 'the colour list could not be read'
+NOTE_UNREADABLE = 'no number, quantity or lot number'
 PULLED_ONLY = 'Pulled only'
+LOOKUP_CAP = 100                                 # figure numbers asked per run: the rest wait for the next run (one budget charge each)
 
 
 def _sync():
@@ -58,11 +62,11 @@ def collect(reply):
     """`(groups, unreadable)` of a `collection/lots` reply: one group per Brick Owl item (`part:<boid>`, `figure:<boid>`, `build:<boid>`)."""
     groups, unreadable = {}, []
     for lot in brickowl_run._require_list(reply):
-        if not isinstance(lot, dict) or lot.get('type') not in TYPES:
+        if not isinstance(lot, dict) or not isinstance(lot.get('type'), str) or lot['type'] not in TYPES:
             continue
         qty = brickowl_run._parse_int(lot.get('qty'), minimum=1)
         if qty is None or not _text(lot.get('boid')) or not _text(lot.get('lot_id')):
-            unreadable.append(str(lot.get('lot_id')))
+            unreadable.append(str(lot['lot_id']).strip() if _text(lot.get('lot_id')) else f'none:{len(unreadable) + 1}')
             continue
         boid, kind = str(lot['boid']).strip(), TYPES[lot['type']]
         group = groups.setdefault(f'{kind}:{boid}', dict(key=f'{kind}:{boid}', kind=kind, boid=boid, remote=0, lot_ids=[], ids={}))
@@ -95,18 +99,22 @@ def _element(db, element_id):
     from ...store4.connect import has_catalogue
     if not has_catalogue(db):
         return None
-    row = db.execute('SELECT item_id, color_id FROM catalogue.element WHERE element_id=?', (element_id,)).fetchone()
+    try:
+        row = db.execute('SELECT item_id, color_id FROM catalogue.element WHERE element_id=?', (element_id,)).fetchone()
+    except sqlite3.Error:                      # a catalogue without the table or columns: no match, never a failed start
+        return None
     return (row['item_id'], row['color_id']) if row and row['item_id'] is not None else None
 
 
 def _colour_for(db, colours, colour_id):
     """The Brick Work colour of a Brick Owl colour id, or None. `colours` is the `color_list` reply (None when it could not be read)."""
     from .. import add
-    entry = (colours or {}).get(str(colour_id))
-    for key in (entry or {}).get('bl_ids') or ():
+    entry = colours.get(str(colour_id)) if isinstance(colours, dict) else None
+    keys = entry.get('bl_ids') if isinstance(entry, dict) else None
+    for key in keys if isinstance(keys, list) else ():
         try:
             return add._bricklink_colour(db, key)
-        except ValueError:
+        except (ValueError, TypeError):
             continue
     return None
 
@@ -148,8 +156,8 @@ def _figure_numbers(db):
             link = db.execute("SELECT provider_key FROM main.item_link WHERE provider='bricklink' AND item_id=? AND status IN ('matched', 'manual') ORDER BY id",
                               (item_id,)).fetchone()
             number = link[0] if link else None
-        if number:
-            out[item_id] = str(number)
+        if number is not None and str(number).strip():
+            out[item_id] = str(number).strip()
     return out
 
 
@@ -161,17 +169,22 @@ def _lookup_figures(db, client, state):
     for item_id, number in numbers.items():
         by_number.setdefault(number, []).append(item_id)
     asked = sorted(by_number)
+    if len(asked) > LOOKUP_CAP:      # a run asks about this many figures at most: each is one budget charge, and the rest are asked next run
+        state['stopped'] = True
+        asked = asked[:LOOKUP_CAP]
     for start in range(0, len(asked), 50):
         chunk = asked[start:start + 50]
         try:
-            reply, _ = client.batch_id_lookup(chunk, 'Minifigure', 'bl_item_no')
-        except SourceError:
+            reply, throttled = client.batch_id_lookup(chunk, 'Minifigure', 'bl_item_no')
+        except (SourceError, ValueError):
             state['stopped'] = True
             return
         state['reads'] += len(chunk)
+        if throttled:
+            state['stopped'] = True      # said on the preview: those numbers are asked again next run
         for number, boids in reply.items():
             boid = brickowl_run._only_boid({'boids': boids})
-            if boid is None or len(by_number[number]) != 1:
+            if boid is None or len(by_number.get(number, ())) != 1:
                 continue
             with transaction(db):
                 add_item_link(db, by_number[number][0], provider='brickowl', provider_kind=FIGURE, provider_key=boid, status='matched',
@@ -229,9 +242,14 @@ def plan(db, *, client=None, http=None):
                     try:
                         colours = client.color_list()
                         state['reads'] += 1
+                    except (WaitingForBudget, KeyRejected):
+                        raise      # the sets' own messages: the budget, a refused key
                     except SourceError:
+                        colours = None      # said as the row's reason, never as an unknown colour
+                    if not isinstance(colours, dict):
                         colours = None
                 colour_id = _colour_for(db, colours, bo_colour)
+                group['colours_unread'] = colours is None
         elif group['kind'] == 'figure':
             item_id = _linked(db, FIGURE, group['boid'])
             if item_id is None:
@@ -243,27 +261,45 @@ def plan(db, *, client=None, http=None):
         group.update(item_id=item_id, color_id=colour_id, reason=reason, found=found)
         group['bo_colour'] = bo_colour
     names = sync._names(db, list(names_for)) if names_for else {}
+    merged = {}      # one row per item and colour: two Brick Owl boids of one part add up, as the stock here is counted by item and colour
+    for group in groups:
+        if group['item_id'] is not None and group['kind'] != 'build' and not (group['kind'] == 'part' and group['color_id'] is None):
+            into = merged.setdefault((group['item_id'], group['color_id']), dict(group, lot_ids=[], remote=0))
+            into['remote'] += group['remote']
+            into['lot_ids'] += group['lot_ids']
+            into['key'] = min(into['key'], group['key'])
+            into['boid'] = group['boid'] if into['key'] == group['key'] else into['boid']
+    for into in merged.values():
+        into['lot_ids'].sort(key=lambda v: (0, int(v)) if v.isdigit() else (1, v))
     for group in groups:
         item_id, colour_id = group['item_id'], group['color_id']
         part_unknown = group['kind'] == 'part' and colour_id is None
         if item_id is not None and not part_unknown and group['kind'] != 'build':
+            into = merged.get((item_id, colour_id))
+            if into is None or into.get('done'):
+                continue
+            into['done'] = True
             h = here(db, item_id, colour_id)
-            r = group['remote']
+            r = into['remote']
             if r == h:
                 continue
             number, name = names.get(item_id, (None, None))
-            rows.append(dict(key=group['key'], kind=group['kind'], boid=group['boid'], lot_ids=group['lot_ids'], item_id=item_id, color_id=colour_id,
+            rows.append(dict(key=into['key'], kind=group['kind'], boid=into['boid'], lot_ids=into['lot_ids'], item_id=item_id, color_id=colour_id,
                              color_name=_colour_name(db, colour_id) if colour_id is not None else None, number=number, name=name, remote=r, here=h,
                              state='add' if r > h else 'differs', count=max(0, r - h), tickable=r > h, options=[], default=None, reason=None))
             continue
         reason = group['reason'] if item_id is None else None
         if part_unknown:
-            reason = NOTE_SKIP_ONLY
+            reason = NOTE_COLOURS_UNREAD if group.get('colours_unread') else NOTE_SKIP_ONLY
         number, name = (names.get(item_id) or (None, None)) if item_id is not None else (None, None)
         found = group['found'] if group['kind'] != 'build' else []
         unmatched.append(dict(key=group['key'], kind=group['kind'], boid=group['boid'], lot_ids=group['lot_ids'], item_id=item_id, color_id=colour_id,
                               number=number, name=name, remote=group['remote'], here=0, reason=reason, state='unmatched',
                               options=_options(db, group, found if item_id is None else [], colour_id is not None), default='skip'))
+    for lot_id in unreadable:      # a lot that could not be read is shown, with Skip only (slice 6)
+        unmatched.append(dict(key=f'lot:unreadable:{lot_id}', kind='lot', boid=None, lot_ids=[] if lot_id.startswith('none:') else [lot_id], item_id=None,
+                              color_id=None, number=None, name=None, remote=0, here=0, reason=NOTE_UNREADABLE, state='unmatched', unreadable=True,
+                              options=[dict(id='skip', label='Skip', note='')], default='skip'))
     unmatched = [] if sync.unmatched_choice(db, 'brickowl') == 'skip' else unmatched
     wishlist = int(getattr(client, 'wishlist_loose', 0) or 0)      # read, never pulled: one info line, nothing written
     if not rows and not unmatched and not unreadable and not wishlist:
@@ -280,7 +316,7 @@ def settle(db, value, form, refused=None):
     `lottyped:<key>`). A typed number that names no item, several, or an item that does not fit the lot refuses only that row. A skip, or a
     key not in the plan, is dropped."""
     sync = _sync()
-    out = {}
+    out, taken = {}, {}
     for entry in value.get('unmatched') or ():
         key = entry['key']
         choice = form.get('lotpick:' + key) or 'skip'
@@ -302,9 +338,10 @@ def settle(db, value, form, refused=None):
             item_id, problem = int(choice[6:]), None
         if problem is None:
             item_id, problem = sync.placement_target(db, item_id)
-        if problem is None and entry['kind'] != 'part':      # slice 6's rule: no part (a lot gives no colour), nothing placed elsewhere
+        if problem is None and entry['kind'] != 'part':      # slice 6's rule: no part item for a figure or build (a lot gives no colour)
             problem = sync.placement_problem(db, dict(entry, boid=None), item_id)
-            problem = problem or _placed_elsewhere(db, entry, item_id)
+        if problem is None:      # one Brick Owl item (a part by its colour-less boid) has one placement, in the plan and already stored
+            problem = _placed_elsewhere(db, entry, item_id) or _same_run(entry, item_id, taken)
         if problem is None:
             kind = _item_kind(db, item_id)
             ok = kind == 'part' if entry['kind'] == 'part' else kind == 'minifigure' if entry['kind'] == 'figure' else kind not in ('set', 'part')
@@ -316,14 +353,31 @@ def settle(db, value, form, refused=None):
             refused.append((key, problem))
             continue
         out[key] = f'place:{item_id}'
+        link = _link_key(entry)
+        if link:
+            taken[link] = item_id
     return out
+
+
+def _link_key(entry):
+    """`(provider kind, key)` of the Brick Owl item a placed lot names: a part's colour-less boid, a figure's boid; a minibuild none."""
+    if entry['kind'] == 'part':
+        return PART, split(entry['boid'])[0]
+    return (FIGURE, entry['boid']) if entry['kind'] == 'figure' else None
+
+
+def _same_run(entry, item_id, taken):
+    link = _link_key(entry)
+    return 'Brick Owl item already placed on another item' if link and taken.get(link, item_id) != item_id else None
 
 
 def _placed_elsewhere(db, entry, item_id):
     """Slice 6's rule for a lot: one Brick Owl item has one manual placement; a second one on another item would silently move the first."""
     sync = _sync()
-    kind = PART if entry['kind'] == 'part' else FIGURE
-    key = split(entry['boid'])[0] if kind == PART else entry['boid']
+    link = _link_key(entry)
+    if link is None:
+        return None
+    kind, key = link
     other = {sync.items._merged_target(db, r[0]) for r in db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? "
                                                                       "AND provider_key=? AND status='manual'", (kind, key))} - {item_id}
     return 'Brick Owl item already placed on another item' if other else None
@@ -340,11 +394,18 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
     done = plans.applied(db, 'sync', plan_id)
     if done:
         return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+    if ticked is None:      # these rows carry no `action`: by default every row that has something to add
+        ticked = [r['key'] for r in value.get('rows') or () if r.get('tickable')]
     rows = sync._ticked(value, ticked)
     by_key = {e['key']: e for e in value.get('unmatched') or ()}
     placements = placements or {}
     if not isinstance(placements, dict) or set(placements) - set(by_key):
         raise errors.ValidationFailed('Unknown Brick Owl lots')
+    named = {}
+    for key, choice in placements.items():      # two placements of one Brick Owl item on different items would silently move the first
+        link, target = _link_key(by_key[key]), str(choice)
+        if link and named.setdefault(link, target) != target:
+            raise errors.ValidationFailed('Brick Owl item already placed on another item')
     if via is None:
         via, actor = origin()
     stamp = store_now()
@@ -354,18 +415,29 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
         done = plans.applied(db, 'sync', plan_id)
         if done:
             return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
-        work = [(r['item_id'], r['color_id'], r['count'], len(r['lot_ids'])) for r in rows]
+        wanted = {}      # (item, colour) -> [what Brick Owl holds for it, lots]: boids of one part add up, and the count is taken once from here
+        for r in rows:
+            items.ensure(db, r['item_id'])
+            piece = wanted.setdefault((r['item_id'], r['color_id']), [0, 0])
+            piece[0] += r['remote']
+            piece[1] += len(r['lot_ids'])
         for key, choice in placements.items():
             entry = by_key[key]
             item_id, problem = sync.placement_target(db, int(str(choice).removeprefix('place:')))
             if problem:      # retired or gone since the plan: this lot is skipped, the others go on (slice 6's late refusal)
                 late.append(dict(key=key, lot=sync._lot_label(entry), reason=f'{problem} for {sync._lot_label(entry)}'))
                 continue
-            base, _ = split(entry['boid'])
-            receipt['links'].append(_place_link(db, entry, item_id, base, stamp))
-            count = entry['remote'] - here(db, item_id, entry['color_id'])
+            items.ensure(db, item_id)
+            if _link_key(entry):      # a minibuild is always "Cannot place": no link is written for it, so it is asked again
+                receipt['links'].append(_place_link(db, entry, item_id, split(entry['boid'])[0], stamp))
+            piece = wanted.setdefault((item_id, entry['color_id']), [0, 0])
+            piece[0] += entry['remote']
+            piece[1] += len(entry['lot_ids'])
+        work = []
+        for (item_id, colour_id), (remote, lot_count) in wanted.items():
+            count = remote - here(db, item_id, colour_id)
             if count > 0:
-                work.append((item_id, entry['color_id'], count, len(entry['lot_ids'])))
+                work.append((item_id, colour_id, count, lot_count))
         lot_id = None
         flag = receipt['flag'] = sync._flag(db, 'brickowl', receipt) if work else None
         if work:

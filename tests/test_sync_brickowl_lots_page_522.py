@@ -3,6 +3,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from brickwork.core.sources import base, brickowl
+from brickwork.core import sync
 from brickwork.core.sync import adapters, run_job
 from tests.app4 import app4, client  # noqa: F401
 from tests.sources4 import keyed, unkeyed
@@ -152,3 +153,36 @@ def test_the_pick_page_lede_names_what_comes_in_and_what_goes_back(client, remot
     assert text(page.select_one('[data-bo-lede]')) == ('Sets come in from your Brick Owl collection and wishlists; '
                                                        'parts and minifigures from your collection. Only sets go back to Brick Owl.')
     assert 'only sets have been read so far' not in text(page)
+
+
+def test_an_unreadable_lot_is_a_skip_only_row_and_a_stopped_lookup_says_so(client, remote, pair):
+    bad = part_lot('9', '3001-55', 1)
+    bad['qty'] = 'many'
+    remote.extra.append(bad)
+    csrf = token(client)
+    run_id = to_preview(client, csrf)
+    card = soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('[data-bo-lots]')
+    row = next(r for r in card.select('[data-sy-row]') if 'Lot 9' in text(r))
+    assert 'Brick Work cannot place this lot' in text(row) and row.select_one('select') is None
+    assert card.select_one('[data-bo-lots-stopped]') is None
+    with db_of(pair) as db:
+        plan_id = sync_run_plan(db, run_id)
+        value = sync.load_plan(db, plan_id, 'parts')
+        value['stopped'] = True
+        sync._store_plan(db, value)
+    note = soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('[data-bo-lots-stopped]')
+    assert note is not None and text(note) == 'Not every minifigure could be looked up this time. The rest are asked again on the next run.'
+
+
+def sync_run_plan(db, run_id):
+    from brickwork.core.sync import run as sync_run
+    return sync_run.load(db, run_id)[0]['parts']
+
+
+def test_a_refused_lot_placement_names_the_brick_owl_lot_id(client, remote, pair):
+    csrf = token(client)
+    run_id = to_preview(client, csrf)
+    data = form_of(soup(client.get(f'{BASE}/run/{run_id}/preview')), '/run')
+    data.update(csrf_token=csrf, **{'lotpick:figure:771': 'typed', 'lottyped:figure:771': 'no-such-9'})
+    response = client.post(f'{BASE}/run/{run_id}/run', data=data, follow_redirects=True)
+    assert 'Lot 5 not placed' in text(soup(response))

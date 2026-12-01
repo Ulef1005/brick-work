@@ -1774,3 +1774,4 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
 
 from . import part_lists  # noqa: E402,F401 — registers the part-list pull's Undo (#471)
 from . import set_fields  # noqa: E402,F401 — registers the set-fields pull's Undo (#690)
+from . import brickowl_lots  # noqa: E402,F401 — registers the Brick Owl lots pull's Undo (#522)

@@ -6,6 +6,8 @@
 
 - **Order missing parts on the phone: a separator between parts and figures**. A set row read "38 parts missing1 figure missing"; it now reads "38 parts missing · 1 figure missing", as on the desktop.
 
+- **One budget line on the four site pages** (#857). Rebrickable, Brickset and BrickLink each read "Today’s budget: N of M calls". The Brick Owl page now says that only reads count ("All reads: N of M reads"), as they have since #522; it used to say every call.
+
 - **Brickset: every call counts against the daily budget** (#818). Brickset counts every API call, so Brick Work now charges key checks, key usage reads and logins as well as reads and sends. `BW_BRICKSET_DAILY_BUDGET` (default 100) raises the budget once Brickset has raised your key's limit. When the budget stops a Brickset run, the page says so and links to Brickset's web services page. A login that Brickset refuses for its limit now waits for the budget instead of reading as a wrong password. The docs list each site's documented limit next to Brick Work's own budget.
 
 - **Brick Work export: no credentials, and cleaner restores** (#836). The export zip is refused when a value in it (a name, for example) holds a secret Brick Work knows of, as the database backup already is; secrets in notes are still masked. Restoring a collection-only export into the same collection no longer lists the stored rows as differences only because the places were left out. A storage loop is broken at a row on the loop, so a box under it keeps its parent.

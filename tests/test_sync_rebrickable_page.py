@@ -154,7 +154,7 @@ def test_the_page_at_rest_shows_account_runs_and_what_syncs_from_what_is_stored(
     assert remote.calls == []                                            # the page at rest reads nothing from Rebrickable
     assert page.select_one('[data-rb-account] .sr-tag').get_text(strip=True) == 'Connected'
     kv = [t.get_text(' ', strip=True) for t in page.select('[data-rb-account] .sr-kv dt, [data-rb-account] .sr-kv dd')]
-    assert kv[:4] == ['API key', 'Set in the environment', 'Speed', 'About 1 request a second'] and 'Budget today' in kv
+    assert kv[:4] == ['API key', 'Set in the environment', 'Speed', 'About 1 request a second'] and 'Today’s budget' in kv
     assert [b.get_text(strip=True) for b in page.select('[data-rb-account] .sr-actions .bk-btn')] == ['Test', 'Change', 'Remove']
     table = [[c.get_text(' ', strip=True) for c in tr.select('td')] for tr in page.select('[data-rb-what] tbody tr')]
     assert table[0] == ['Owned sets', 'Both ways', '2 set lists: Main collection, Bought 2026']       # the names step 2 showed

@@ -60,16 +60,15 @@
 <dt>API key</dt><dd>{% if key_gap %}Not set{% elif key.origin == 'env' %}Set in the environment{% else %}Set{% if key_day %} · checked {{ key_day }}{% endif %}{% endif %}</dd>
 {% if source == 'rebrickable' %}<dt>Speed</dt><dd>About 1 request a second</dd>
 {% elif speed %}<dt>Speed</dt><dd>At most {{ speed }} requests a second</dd>
-{% endif %}{% if budget and source == 'brickset' %}<dt>Today’s budget</dt><dd class="mono">{{ budget.used }} of {{ budget.budget }} calls</dd>
-{% elif budget and not key_only %}<dt>Budget today</dt><dd class="mono">{{ '{:,}'.format(budget.used) }} / {{ '{:,}'.format(budget.budget) }}</dd>{% endif %}
+{% endif %}{% if budget and not key_only %}<dt>Today’s budget</dt><dd>{{ '{:,}'.format(budget.used) }} of {{ '{:,}'.format(budget.budget) }} calls</dd>{% endif %}
 </dl>
 <div class="sr-actions">{% if connected and can_edit %}{% if key_only %}<form method="post" action="{{ url_for('web.bw_sync_' ~ pre ~ '_key') }}">{{ csrf() }}<input type="hidden" name="action" value="test"><input type="hidden" name="next" value="site"><button class="bk-btn bk-outline">Test</button></form>{% else %}<form method="post" action="{{ url_for('web.bw_sync_write', source=source, action='test') }}">{{ csrf() }}<input type="hidden" name="next" value="site"><button class="bk-btn bk-outline">Test</button></form>{% endif %}{% endif %}
 <a class="bk-btn bk-quiet" href="{{ url_for('web.bw_sync_' ~ pre ~ '_connect') }}">{{ 'Change' if connected else 'Connect' }}</a>
 {% if connected and can_edit %}{% if not key_only %}<form method="post" action="{{ url_for('web.bw_sync_write', source=source, action='remove') }}">{{ csrf() }}<input type="hidden" name="next" value="site"><button class="bk-btn bk-quiet">Remove</button></form>{% elif key.origin != 'env' %}<form method="post" action="{{ url_for('web.bw_sync_' ~ pre ~ '_key') }}">{{ csrf() }}<input type="hidden" name="action" value="remove"><input type="hidden" name="next" value="site"><button class="bk-btn bk-quiet">Remove</button></form>{% endif %}{% endif %}</div></section>
 {% if key_only %}
 <section class="sr-card" data-rb-budget><h2>Today’s budget</h2>
-<p class="sr-lede">Every call to Brick Owl counts against one daily budget. When it is used up, a read does not start, and sends not made yet wait.</p>
-{% if budget %}<div class="sr-budget"><b>All calls</b><span class="mono">{{ '{:,}'.format(budget.used) }} of {{ '{:,}'.format(budget.budget) }}</span></div>{% endif %}</section>
+<p class="sr-lede">Every read from Brick Owl counts against one daily budget; sends do not count. When it is used up, a read does not start; sends still go, except a new lot whose set Brick Owl must first look up.</p>
+{% if budget %}<div class="sr-budget"><b>All reads</b><span>{{ '{:,}'.format(budget.used) }} of {{ '{:,}'.format(budget.budget) }} reads</span></div>{% endif %}</section>
 </div>
 {% endif %}
 {% if not key_only or runs or waiting %}

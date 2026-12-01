@@ -1,6 +1,8 @@
 """Import plan, apply and undo for Brick Work's own zip export (ADR 0040, #524)."""
+from datetime import datetime
 import io
 import json
+import re
 from uuid import uuid4
 import zipfile
 import zlib
@@ -295,6 +297,19 @@ def _count_unmatched_lines(table, row, find_item, find_color):
     return unmatched
 
 
+_PRICE_RE = re.compile(r'[0-9]+(?:\.[0-9]+)?')
+_CURRENCY_RE = re.compile(r'[A-Z]{3}')
+_DATE_RE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
+_MONEY_PAIRS = {
+    'copy': (('purchase_price', 'purchase_currency', 'Price'),
+             ('current_value', 'current_value_currency', 'Current value')),
+    'stock': (('purchase_price', 'purchase_currency', 'Price'),),
+    'wish': (('max_price', 'max_price_currency', 'Max price'),
+             ('max_price_boxed', 'max_price_boxed_currency', 'Boxed max price')),
+    'lot': (('purchase_price', 'purchase_currency', 'Price'),),
+}
+
+
 def _value_problem(table, row):
     """Name a value the store would refuse, so a row is never promised as new when it cannot be written."""
     def whole(name, low=0):
@@ -325,6 +340,34 @@ def _value_problem(table, row):
         return 'Priority must be 1 to 999'
     if table in ('copy', 'stock') and row.get('purchase_price') is not None and not row.get('purchase_currency'):
         return 'A price needs its currency'
+    for price_col, currency_col, label in _MONEY_PAIRS.get(table, ()):
+        price, currency = row.get(price_col), row.get(currency_col)
+        if price is not None and not (
+            (type(price) is int and price >= 0) or (isinstance(price, str) and _PRICE_RE.fullmatch(price))
+        ):
+            return f'{label} must be a non-negative number'
+        if price is not None and not currency:
+            return f'A {label.lower()} needs its currency'
+        if price is None and currency:
+            return 'A currency needs its price'
+        if currency and not (isinstance(currency, str) and _CURRENCY_RE.fullmatch(currency)):
+            return 'Currency must be three capital letters'
+    if table in ('copy', 'stock', 'lot'):
+        date = row.get('purchase_date')
+        if date is not None:
+            if not (isinstance(date, str) and _DATE_RE.fullmatch(date)):
+                return 'Purchase date must be YYYY-MM-DD'
+            try:
+                datetime.strptime(date, '%Y-%m-%d')
+            except ValueError:
+                return 'Purchase date must be YYYY-MM-DD'
+    if table == 'copy':
+        if row.get('completeness') not in (None, 'sealed', 'complete', 'incomplete'):
+            return 'Completeness must be sealed, complete or incomplete'
+        if row.get('completeness_source') not in (None, 'manual', 'derived'):
+            return 'Completeness source must be manual or derived'
+        if row.get('checked_by') not in (None, 'rebrickable'):
+            return 'Checked by must be rebrickable'
     return None
 
 
@@ -544,6 +587,7 @@ def _insert_row(db, table, columns, via, actor, *, read_back=False):
     db.execute(f'INSERT INTO main.{table}({cols}) VALUES({marks})', tuple(columns.values()))
     payload = dict(db.execute(f'SELECT * FROM main.{table} WHERE id=?', (columns['id'],)).fetchone()) if read_back else columns
     audit(db, f"{table}:{columns['id']}", 'created', None, payload, via=via, actor=actor)
+    return payload
 
 
 def _write_plain_tables(db, new_rows, receipt, stamp, via, actor):
@@ -553,14 +597,14 @@ def _write_plain_tables(db, new_rows, receipt, stamp, via, actor):
         columns = {'id': row['id'], 'name': row['name'], 'parent_id': row.get('parent_id'), 'note': row.get('note'), 'created_at': stamp}
         if row.get('type') is not None:
             columns['type'] = row['type']
-        _insert_row(db, 'storage', columns, via, actor)
+        receipt['rows']['storage'].append(_insert_row(db, 'storage', columns, via, actor, read_back=True))
         receipt['storages'].append(row['id'])
     for entry in new_rows.get('place', ()):
         row = entry['row']
         columns = {'id': row['id'], 'name': row['name'], 'created_at': stamp}
         if row.get('kind') is not None:
             columns['kind'] = row['kind']
-        _insert_row(db, 'place', columns, via, actor)
+        receipt['rows']['place'].append(_insert_row(db, 'place', columns, via, actor, read_back=True))
         receipt['places'].append(row['id'])
     existing_flags = {
         (shared.norm(r['name']), r['kind']): r['id']
@@ -581,7 +625,7 @@ def _write_plain_tables(db, new_rows, receipt, stamp, via, actor):
         }
         if row.get('kind') is not None:
             columns['kind'] = row['kind']
-        _insert_row(db, 'flag', columns, via, actor)
+        receipt['rows']['flag'].append(_insert_row(db, 'flag', columns, via, actor, read_back=True))
         receipt['flags'].append(row['id'])
         existing_flags[key] = row['id']
     for entry in new_rows.get('lot', ()):
@@ -593,7 +637,7 @@ def _write_plain_tables(db, new_rows, receipt, stamp, via, actor):
             'purchase_date': row.get('purchase_date'), 'purchase_price': price,
             'purchase_currency': currency, 'created_at': stamp, 'updated_at': stamp,
         }
-        _insert_row(db, 'lot', columns, via, actor, read_back=True)
+        receipt['rows']['lot'].append(_insert_row(db, 'lot', columns, via, actor, read_back=True))
         receipt['lots'].append(row['id'])
     wishlist_map = {'default': 'default'}
     for entry in new_rows.get('wishlist', ()):
@@ -601,7 +645,7 @@ def _write_plain_tables(db, new_rows, receipt, stamp, via, actor):
         columns = {'id': row['id'], 'name': row['name'], 'note': row.get('note'), 'created_at': stamp}
         if row.get('sort') is not None:
             columns['sort'] = row['sort']
-        _insert_row(db, 'wishlist', columns, via, actor, read_back=True)
+        receipt['rows']['wishlist'].append(_insert_row(db, 'wishlist', columns, via, actor, read_back=True))
         receipt['wishlists'].append(row['id'])
         wishlist_map[row['id']] = row['id']
     return wishlist_map, extra_skipped
@@ -766,6 +810,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
     stamp = store_now()
     receipt = dict(
         plan=plan_id, source=SOURCE, origin={}, storages=[], places=[], flags=[], lots=[], wishlists=[],
+        rows={'storage': [], 'place': [], 'flag': [], 'lot': [], 'wishlist': []},
         copies=[], guards={}, stock=[], wishes=[], copy_flags=[], stock_flags=[], wish_flags=[],
         unresolved=[], pending=[], jobs=[],
     )
@@ -895,6 +940,17 @@ def _check_undo_guards(db, r):
             ))
         ):
             raise ValueError(CHANGED_ERROR)
+    for table, rows in r.get('rows', {}).items():
+        if table not in ('storage', 'place', 'flag', 'lot', 'wishlist'):
+            continue
+        for recorded in rows:
+            current = db.execute(f'SELECT * FROM main.{table} WHERE id=?', (recorded['id'],)).fetchone()
+            if current is None:
+                raise ValueError(CHANGED_ERROR)
+            live = {k: v for k, v in dict(current).items() if k != 'archived_at'}
+            expected = {k: v for k, v in as_current(table, recorded, db).items() if k != 'archived_at'}
+            if live != expected:
+                raise ValueError(CHANGED_ERROR)
 
 
 def undo_receipt(db, event, via, actor):

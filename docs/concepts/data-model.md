@@ -37,7 +37,7 @@ The item page's address uses this id (`/collection/item/<id>`), and so does API 
 
 An item reaches other catalogues through **links**. One item can have several numbers at one catalogue, and a link can hold for one colour only. A leg part, for example, is one BrickLink number in Black and another in every other colour. Each link has a status that says where it came from: *matched*, *inferred*, *manual* or *to check*. "This item has no BrickLink number" is stored as a fact about the item, so a price update knows to skip it rather than fail.
 
-Brick Owl's id for a set is a link too, found by Brick Owl's lookup at the first sync and kept so the next run does not ask again.
+Brick Owl's id for a set is a link too. Brick Owl's lookup finds it the first time the set is sent there, and the next send does not ask again.
 
 Prices, BrickLink exports and order matching follow these links. When there is a choice, you set the preferred number ([See an item's links and its preferred number](../how-to/links-and-preferred-numbers.md)).
 

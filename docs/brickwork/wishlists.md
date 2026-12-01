@@ -82,9 +82,9 @@ All API operations use the existing authentication, write/read-only policy and i
 - `POST /api/v2/wishlists/{id}/transfer` with `{"ids":["<wish uuid>","<wish uuid>"],"copy":false}`; `id` is the target list; use `copy:true` to copy
 - Wishes expose `list_id`, accept it on create/patch, and filter with `GET /api/v2/wishes?list={id}`
 - `GET /api/v2/wishlists/{id}/export.xml` or `.csv?kind=sets|parts`; `id=all` includes every active list
+- Add `summary=true` to export for a JSON envelope with `content`, `summary`, `filename`, `mimetype`. A direct API download also supplies `X-Wishlist-Exported`, `X-Wishlist-Omitted`, and `X-Wishlist-Notes` counts.
 
 API v1 is retired and answers 410.
-- Add `summary=true` to export for a JSON envelope with `content`, `summary`, `filename`, `mimetype`. A direct API download also supplies `X-Wishlist-Exported`, `X-Wishlist-Omitted`, and `X-Wishlist-Notes` counts.
 
 ```sh
 brickwork wishlist list

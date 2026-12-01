@@ -239,7 +239,7 @@ What the 60 read operations (M.11b) and the 67 write operations (M.11c, further 
 | Lots | 7 | M.11b 3, M.11c 4 |
 | Places | 5 | M.11b 1, M.11c 4 |
 | Flags | 5 | M.11b 1, M.11c 4 |
-| Planning | 9 | M.11b 9 |
+| Planning | 11 | M.11b 11 |
 | Orders | 15 | M.11d 15 |
 | Events | 3 | M.11b 2, M.11c 1 |
 | Jobs | 7 | M.11d 7 |
@@ -477,7 +477,7 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 
 | Operation | What it does | Scope | Piece | v1 |
 |---|---|---|---|---|
-| `GET /export/brickwork.zip` | Brick Work's own export (#524): places, flags, the collection and the wishes as JSON Lines with a manifest, live rows only. | read | M.11b | **NEW** |
+| `GET /export/brickwork.zip` | Brick Work's own export (#524): places, flags, the collection and the wishes as JSON Lines with a manifest, live rows only. Refused (`409`) when a value holds a known secret; a secret in a note is masked. | read | M.11b | **NEW** |
 | `GET /export/collection.csv` | The owned collection in Brick Work's own columns, one row per copy or stock row (#470). | read | M.11b | **NEW** |
 | `GET /export/collection.rebrickable.csv` | The owned collection as Rebrickable CSV (#470). | read | M.11b | **NEW** |
 | `GET /export/collection.xml` | The owned collection as BrickLink wanted-list XML, summed per item, colour and condition (#470). | read | M.11b | **NEW** |

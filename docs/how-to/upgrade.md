@@ -29,6 +29,7 @@ The backup is also the way back. An upgrade that changes the schema is one-way.
 | 1.0.x | 1.1.0 | 4.2 to 4.6 | In place, at the first read/write start, one step per version. It is one way: an older version refuses a 4.6 file. | Restore the backup. 1.0.1 and older cannot open a 4.6 file. |
 | 1.1.0 | 1.1.1 | none (stays 4.6) | Nothing. | Start the older version on the same file. |
 | 1.1.1 | 1.2.0 | 4.6 to 4.7 | In place, at the first read/write start. It is one way: an older version refuses a 4.7 file, so back up first. | Restore the backup. 1.1.1 and older cannot open a 4.7 file. |
+| 1.2.0 | 1.2.1 | 4.7 to 4.9 | In place, at the first read/write start, one step per version (4.8: where a row came from; 4.9: rating and priority). It is one way: an older version refuses a 4.8 or 4.9 file, so back up first. | Restore the backup. 1.2.0 and older cannot open a 4.8 or 4.9 file. |
 
 You can skip versions from 0.6.0 on. Starting 0.9.0 on a 4.0 file runs both in-place steps one after the other, each in its own transaction. A step that fails leaves the file at the version before it. From 0.5.x you always run `brickwork migrate4` first, and it writes the schema of the version you are moving to.
 

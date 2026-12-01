@@ -77,3 +77,12 @@ def test_a_screen_name_with_capitals_is_not_a_screens_b_frame(tmp_path, monkeypa
     assert (frames / '17-Sync-Hub').is_dir()
     assert ds.screens_b_frame('b17-Sync-Hub') is False
     assert ds.screens_b_frame('b17-sync-hub') is True
+
+
+def test_the_b74_state_path_is_the_import_frame_world_id():
+    """states.json copies frames_import.IDS['74'] as a literal; this pins the copy to the constant frame_check uses."""
+    from pathlib import Path
+    from brickwork.demo import frames_import
+    states = json.loads((Path(__file__).resolve().parent.parent / 'design' / 'screens' / 'states.json').read_text(encoding='utf-8'))
+    b74 = [s for s in states['states'] if s['screen'] == 'b74-import-choose-file']
+    assert [(s['world'], s['path']) for s in b74] == [('frames-import', '/workbench/sync/import/' + frames_import.IDS['74'])]

@@ -8,7 +8,7 @@
     python3 scripts/screen_gate.py summary                the summary only (no rendering)
 
 The states are listed in design/screens/states.json (hand-kept; the maintainer sets `approved`, nobody else). A state is a screen section of
-design/screens/manifest.json reached in the built app by a path in an invented fixture world, at 1440 / 1024 / 390, light and dark. The
+design/screens/manifest.json, or a design/screens-b frame for a `b`-screen (scripts/design_screens.py), reached in the built app by a path in an invented fixture world, at 1440 / 1024 / 390, light and dark. The
 baselines are captures of the BUILT APP, never the design frames, which stay the design record. The app runs on invented data only
 (brickwork/demo/dataset.py on design/sources/test-data/; never anything under data/), with the clock fixed, animations off and the bundled
 fonts, rendered by the pinned Chrome for Testing (scripts/chrome.py). Run it from the app's venv (it imports the app)."""

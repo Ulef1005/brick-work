@@ -891,7 +891,17 @@ Environment values win over stored values: BrickLink uses `BW_BRICKLINK_CONSUMER
 
 ### 8.3 Budgets and throttling
 
-Per source daily budgets (UTC day), reserved before each call in a separate transaction: `BW_BRICKLINK_DAILY_BUDGET` (default 4,400), `BW_REBRICKABLE_DAILY_BUDGET` (1,000), Brickset 100 charged calls per day, `BW_BRICKOGNIZE_DAILY_BUDGET` (100); at least 1 s spacing between attempts (sources.md, pipeline.md). Surfacing:
+Per source daily budgets (UTC day), reserved before each call in a separate transaction. Each sits next to the site's documented limit:
+
+| Source | Brick Work's budget (default) | The site's documented limit |
+|---|---|---|
+| BrickLink | `BW_BRICKLINK_DAILY_BUDGET` (4,400), 1 s spacing | 5,000 calls a day (API Terms of Use); the gap is a margin for other tools on the key |
+| Rebrickable | `BW_REBRICKABLE_DAILY_BUDGET` (1,000), 1 s spacing, honours a 429's wait | No daily limit, about one request a second; the 1,000 is Brick Work's own cap |
+| Brickset | `BW_BRICKSET_DAILY_BUDGET` (100) | 100 calls a day per key, all calls (`checkKey`, `getKeyUsageStats` and `login` too); a higher limit on request |
+| Brick Owl | `BW_BRICKOWL_DAILY_BUDGET` (2,000, can only be lowered) | 2,000 reads a day per resource; lot writes 50,000 a day and not charged; a bulk batch charges one per lookup |
+| Brickognize | `BW_BRICKOGNIZE_DAILY_BUDGET` (100) | Brick Work's own cap |
+
+See sources.md and pipeline.md. Surfacing:
 
 * Queued work (refresh, import, retry): `202` job; when the budget is spent the job is `waiting_for_budget` with `retry_at` (next UTC midnight or the remote's wait). No error.
 * Synchronous source calls (`POST /orders/documents` with `source=api`, `POST /colors/sync`, `POST /catalogue/import`): `429 budget_exhausted` with `Retry-After` and `retry_after` seconds, plus `job_id` when `WaitingForBudget` holds a resumable request (`sources/base.py`). Remote throttle (`RemoteBudgetExceeded.retry_seconds`) is `429 source_throttled` with that wait.

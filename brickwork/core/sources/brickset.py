@@ -6,6 +6,7 @@ A set Brickset does not know gets `item_provider_status(brickset, unmatched, no_
 The Brickset number of an item is, in order: a confirmed `brickset` link (`item_link`), the Rebrickable number of a Rebrickable-born set
 (`6081-1` is Brickset's form too), else the BrickLink number of a BrickLink-born set (`6081` is read as `6081-1`)."""
 import json
+import os
 import re
 from decimal import Decimal
 from urllib.parse import urlencode
@@ -32,6 +33,13 @@ class Brickset(Source):
     minimum_spacing = 0
     credentials = ('BW_BRICKSET_API_KEY',)
 
+    def __init__(self, db, **kwargs):
+        super().__init__(db, **kwargs)
+        budget = os.environ.get('BW_BRICKSET_DAILY_BUDGET', '100')
+        if not re.fullmatch('[0-9]+', budget) or int(budget) <= 0:
+            raise SourceError('BW_BRICKSET_DAILY_BUDGET must be a positive integer')
+        self.daily_budget = int(budget)
+
     def call(self, method, params=None, *, normalize=None, job_id=None):
         if method not in ('getSets', 'checkKey', 'getKeyUsageStats'):
             raise ValueError('unsupported Brickset endpoint')
@@ -49,7 +57,7 @@ class Brickset(Source):
                 raise SourceError('Brickset API unsuccessful')
             return normalize(reply) if normalize else reply
         request = Request(BASE + '/' + method, data=urlencode(body).encode(), headers={'Content-Type': 'application/x-www-form-urlencoded'})
-        return self.request(method, json.dumps(params or {}, sort_keys=True), request, consume, charged=method == 'getSets', job_id=job_id)
+        return self.request(method, json.dumps(params or {}, sort_keys=True), request, consume, charged=True, job_id=job_id)
 
     def check_key(self):
         return self.call('checkKey')

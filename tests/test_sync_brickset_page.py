@@ -360,6 +360,37 @@ def test_a_failed_send_is_listed_on_the_result_with_a_retry_and_the_daily_budget
     assert remote.owned['2070-1'] == (1003, 1) and remote.owned['1000-3'] == (1004, 1)
 
 
+def test_the_brickset_budget_hint_shows_in_the_waiting_state_and_on_the_result_with_waiting_rows(client, remote, pair, monkeypatch):
+    csrf = connected(client, pair)
+    assert 'Brickset allows 100 calls a day per key.' not in soup(client.get(BASE)).get_text()
+    with db_of(pair) as db:
+        Coll(db).add_copy('1000-3')
+    run_id = start(client, csrf, owned_dir='to', wishlist_dir='off')
+    real = adapters.BricksetUser.send_set
+
+    def pause(self, rows, link, state):
+        raise base.WaitingForBudget(None, '2026-11-25T00:00:00+00:00')
+    monkeypatch.setattr(adapters.BricksetUser, 'send_set', pause)
+    page = soup(apply_run(client, csrf, run_id))
+    assert 'Brickset allows 100 calls a day per key.' in page.get_text()
+    link = page.select_one('a[href="https://brickset.com/article/52666/brickset-web-services"]')
+    assert link is not None and link.get_text(strip=True) == 'higher limit'
+    assert 'BW_BRICKSET_DAILY_BUDGET' in page.get_text()
+    monkeypatch.setattr(adapters.BricksetUser, 'send_set', real)
+    drain_jobs()
+    assert 'Brickset allows 100 calls a day per key.' not in soup(client.get(f'{BASE}/run/{run_id}/result')).get_text()
+    with db_of(pair) as db:
+        run = sync_run.load(db, run_id)[0]
+        run['stages']['send'].setdefault('counts', {})['paused'] = 1
+        sync._store_plan(db, run)
+    result = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    there = result.select_one('[data-rb-there]')
+    assert there is not None
+    assert 'Brickset allows 100 calls a day per key.' in there.get_text()
+    result_link = there.select_one('a[href="https://brickset.com/article/52666/brickset-web-services"]')
+    assert result_link is not None and result_link.get_text(strip=True) == 'higher limit'
+
+
 def test_a_run_of_the_other_site_opens_and_changes_nothing_here(client, remote, pair):
     csrf = connected(client, pair)
     run_id = start(client, csrf)

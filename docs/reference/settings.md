@@ -92,7 +92,8 @@ Stored paths are relative, so moving the media means moving the four folders. Th
 | `BW_BRICKSET_USER_HASH` | none | Your Brickset account hash for collection sync, instead of connecting it in the app. |
 | `BW_BRICKOWL_DAILY_BUDGET` | `2000` | Brick Owl API calls per day. Brick Owl allows 2,000 reads a day on each collection, wishlist and order list; this can only lower it. Must be a positive whole number. |
 | `BW_BRICKLINK_DAILY_BUDGET` | `4400` | BrickLink API calls per day. BrickLink allows 5,000; the rest is a margin for other tools on the same key. Must be a positive whole number. |
-| `BW_REBRICKABLE_DAILY_BUDGET` | `1000` | Rebrickable API calls per day. Must be a positive whole number. |
+| `BW_REBRICKABLE_DAILY_BUDGET` | `1000` | Rebrickable API calls per day. Rebrickable has no daily limit, only about one request a second; this is Brick Work's own cap. Must be a positive whole number. |
+| `BW_BRICKSET_DAILY_BUDGET` | `100` | Brickset API calls per day. Brickset allows 100 a day per key and counts every call; set this higher only after Brickset has raised your key's limit. Must be a positive whole number. |
 | `BW_BRICKOGNIZE_DAILY_BUDGET` | `100` | Photo identifications per day. |
 | `BW_PRICE_SETTINGS_LOCK` | on | Refuses changes to the BrickLink region and currency, which every stored price depends on. Only `0` unlocks them. |
 

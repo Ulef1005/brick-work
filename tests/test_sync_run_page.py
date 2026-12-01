@@ -6,12 +6,14 @@ from bs4 import BeautifulSoup
 import pytest
 
 from brickwork.core import sync
+from brickwork.core.sources import base
+from brickwork.core.sync import adapters
 from brickwork.core.sync import run as sync_run
 from brickwork.core.sync import run_job
 from werkzeug.datastructures import MultiDict
 
 from tests.app4 import app4, client  # noqa: F401
-from tests.test_sync_rebrickable_page import apply_run, connected, db_of, pair, remote, soup, start  # noqa: F401
+from tests.test_sync_rebrickable_page import apply_run, connected, copy_of, db_of, pair, raw, remote, soup, start  # noqa: F401
 from tests.test_sync_run_job import form_for, three_sends  # noqa: F401
 from brickwork.core.sync import lost_parts_send
 
@@ -752,3 +754,20 @@ def test_last_runs_says_what_a_record_only_run_did(client, remote, pair):  # noq
     assert rows[1] > rows[0] > 0, tuple(rows)
     last = text(soup(client.get('/workbench/sync/rebrickable')).select_one('[data-rb-runs] .sr-run'))
     assert f"Last synced from recorded on {rows[0]} row{'' if rows[0] == 1 else 's'}" in last and 'Nothing new' not in last, last
+
+
+def test_the_brickset_budget_hint_does_not_show_on_a_rebrickable_budget_pause(client, remote, pair, monkeypatch):  # noqa: F811
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        copy_of(db, '1000-1', marks=[('3001', '4', 3)])
+    remote.lists[1] = {'1000-1': 1}
+    remote.lost = [raw('1000-1', '3001', 4, 1, number=1)]
+    run_id = start(client, csrf, lost_dir='to', owned_dir='off', wishlist_dir='off', send_rule='per_part')
+
+    def pause(self, *args, **kwargs):
+        raise base.WaitingForBudget(None, '2026-11-25T00:00:00+00:00')
+
+    monkeypatch.setattr(adapters.RebrickableUser, 'lost_part_add', pause)
+    page = soup(apply_run(client, csrf, run_id, lostsend=[lost_parts_send.row_key('1000-1', '3001', 4, False)]))
+    assert 'Brickset allows 100 calls a day per key.' not in page.get_text()
+    assert 'waiting for the daily budget' in page.select_one('[data-rb-send]').get_text()

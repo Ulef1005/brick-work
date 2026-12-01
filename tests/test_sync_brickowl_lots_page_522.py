@@ -99,7 +99,7 @@ def test_a_run_adds_the_lot_and_the_result_says_so(client, remote, pair):
         quantity = db.execute("SELECT sum(s.quantity) FROM main.stock s JOIN main.lot l ON l.id=s.lot_id WHERE l.name='Brick Owl collection'").fetchone()[0]
         assert quantity == 3
     result = soup(client.get(f'{BASE}/run/{run_id}/result'))
-    assert '3 loose pieces added from 1 Brick Owl lot, in the lot Brick Owl collection.' in text(result.select_one('[data-bo-lots-result]'))
+    assert '3 loose pieces added from 1 Brick Owl lot, in the lot "Brick Owl collection".' in text(result.select_one('[data-bo-lots-result]'))
 
 
 def test_the_switch_off_shows_no_loose_card(client, remote, pair):
@@ -114,7 +114,7 @@ def test_what_syncs_names_the_loose_stock_as_pulled_only(client, remote, pair):
     csrf = token(client)
     choose(client, csrf)
     words = text(soup(client.get(BASE)))
-    assert 'Loose parts, minifigures and minibuilds' in words and 'Into one lot, Brick Owl collection' in words
+    assert 'Loose parts, minifigures and minibuilds' in words and 'Into one lot, "Brick Owl collection"' in words
 
 
 def test_what_syncs_says_pulled_only_for_to_brick_owl_and_both_ways(client, remote, pair):

@@ -236,7 +236,7 @@ def _sets_what_syncs(db, source):
         rows.append(dict(what='Minifigures', direction=labels[ch['minifigs']], linked=brickset_fields.minifigs_linked(ch)))
     if source == 'brickowl' and d['owned'] != 'off' and brickowl_lots.switch(db):      # #522 slice 7a: the lots other than sets
         rows.append(dict(what='Loose parts, minifigures and minibuilds',
-                         direction=labels['into'] if d['owned'] == 'into' else brickowl_lots.PULLED_ONLY, linked='Into one lot, Brick Owl collection'))
+                         direction=labels['into'] if d['owned'] == 'into' else brickowl_lots.PULLED_ONLY, linked='Into one lot, "Brick Owl collection"'))
     return rows
 
 

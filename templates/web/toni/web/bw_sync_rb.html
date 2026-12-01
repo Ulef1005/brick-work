@@ -133,7 +133,7 @@
 <section class="sr-card" data-rb-owned><h2>Owned sets</h2>{{ segment('owned_dir', 'owned', directions.owned) }}
 <p class="sr-lede">Brick Owl keeps one lot per set and condition. The count of a set is the sum of its lots, and Brick Work keeps one copy for each. A send that deletes a lot there is never ticked by default.{% if budget %} Reads and sends count against one daily budget of {{ '{:,}'.format(budget.budget) }} calls.{% endif %}</p>
 <label class="sr-linkrow"><input type="hidden" name="loose_posted" value="1"><input type="checkbox" name="loose" value="1" {{ 'checked' if loose }}> Everything else comes in as loose stock</label>
-<p class="sr-lede">Parts, minifigures and minibuilds in your Brick Owl collection are pulled into one lot, Brick Owl collection. Pulled only: nothing is sent to Brick Owl for them yet.</p></section>
+<p class="sr-lede">Parts, minifigures and minibuilds in your Brick Owl collection are pulled into one lot, &quot;Brick Owl collection&quot;. Pulled only: nothing is sent to Brick Owl for them yet.</p></section>
 <section class="sr-card" data-rb-wishlist><h2>Wanted sets</h2>{{ segment('wishlist_dir', 'wishlist', directions.wishlist) }}
 <label class="bk-field">Currency<select name="currency">{% for code in currencies %}<option value="{{ code }}" {{ 'selected' if code == currency }}>{{ code }}</option>{% endfor %}</select></label>
 <label class="bk-field">A lot Brick Work cannot place<select name="unmatched"><option value="ask" {{ 'selected' if unmatched == 'ask' }}>Ask me in the preview</option><option value="skip" {{ 'selected' if unmatched == 'skip' }}>Always skip</option></select></label>

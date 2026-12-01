@@ -199,7 +199,7 @@ def test_the_page_at_rest_shows_the_key_the_one_budget_and_what_syncs_without_a_
     assert 'per-endpoint' not in page.get_text()
     assert page.select_one('[data-rb-runs]') is None                      # frame 31: no Last runs before the first run
     table = [[text(c) for c in tr.select('td')] for tr in page.select('[data-rb-what] tbody tr')]
-    assert table == [['Owned sets', 'Into Brick Work', 'Quantity owned'], ['Wanted sets', 'To Brick Owl', 'Quantity wanted ↔ wishlist Wishlist'], ['Loose parts, minifigures and minibuilds', 'Into Brick Work', 'Into one lot, Brick Owl collection']]
+    assert table == [['Owned sets', 'Into Brick Work', 'Quantity owned'], ['Wanted sets', 'To Brick Owl', 'Quantity wanted ↔ wishlist Wishlist'], ['Loose parts, minifigures and minibuilds', 'Into Brick Work', 'Into one lot, "Brick Owl collection"']]
     assert page.select_one(f'form[action$="{BASE}/start"] button').get_text(strip=True) == 'Start a sync'
     assert page.select_one('[data-rb-what] a.bk-btn')['href'].endswith(BASE + '/choose')
     for word in ('user token', 'user hash', 'Rebrickable', 'Brickset'):

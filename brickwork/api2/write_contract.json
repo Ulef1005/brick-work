@@ -1333,7 +1333,7 @@
             "type": "boolean"
           },
           "loose": {
-            "description": "Brick Owl only: whether a pull brings the collection's parts, minifigures and minibuilds in as loose stock, in one lot, Brick Owl collection (#522 slice 7a). On when never set; pulled only, nothing is sent.",
+            "description": "Brick Owl only: whether a pull brings the collection's parts, minifigures and minibuilds in as loose stock, in one lot, \"Brick Owl collection\" (#522 slice 7a). On when never set; pulled only, nothing is sent.",
             "type": "boolean"
           },
           "lost_parts": {

@@ -85,16 +85,21 @@ def _storage_rows(db, secrets):
     remaining = sorted(by_id)
     while remaining:
         ready = [i for i in remaining if by_id[i]['parent_id'] not in by_id or by_id[i]['parent_id'] in done]
-        looped = not ready
-        if looped:
-            ready = [remaining[0]]                       # a parent loop: the first row of it is written without its parent
+        breaker = None
+        if not ready:
+            cur, seen = remaining[0], set()
+            while cur not in seen:
+                seen.add(cur)
+                cur = by_id[cur]['parent_id']
+            breaker = cur                                # repeated id is on the cycle; break only that row
+            ready = [breaker]
         for i in ready:
             r = by_id[i]
             ordered.append({
                 'id': r['id'],
                 'name': r['name'],
                 'type': r['type'],
-                'parent_id': None if looped else r['parent_id'],
+                'parent_id': None if i == breaker else r['parent_id'],
                 'note': _note(r['note'], secrets),
                 'created_at': r['created_at'],
             })
@@ -298,6 +303,23 @@ def _drop_dangling(tables):
                 r[column] = None
 
 
+def _credential_needles(secrets):
+    needles, seen = [], set()
+    for s in secrets:
+        if not s:
+            continue
+        for candidate in (s.encode('utf-8'), json.dumps(s, ensure_ascii=False)[1:-1].encode('utf-8')):
+            if candidate and candidate not in seen:
+                seen.add(candidate)
+                needles.append(candidate)
+    return tuple(needles)
+
+
+def _reject_credentials(payload, needles):
+    if needles and any(needle in payload for needle in needles):
+        raise errors.Conflict('Export contains credential material')
+
+
 def build(db, sections=None):
     """Build the portable export zip for the selected sections."""
     chosen = _parse_sections(sections)
@@ -331,12 +353,17 @@ def build(db, sections=None):
         'sections': chosen,
         'counts': counts,
     }
+    needles = _credential_needles(secrets)
+    manifest_bytes = (json.dumps(manifest, sort_keys=True, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+    _reject_credentials(manifest_bytes, needles)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr('manifest.json', json.dumps(manifest, sort_keys=True, ensure_ascii=False, indent=2) + '\n')
+        archive.writestr('manifest.json', manifest_bytes)
         while tables:
             name, rows = tables.pop(0)                   # one table at a time, each freed once written
             with archive.open(f'data/{name}.jsonl', 'w') as member:
                 for row in rows:
-                    member.write((json.dumps(row, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8'))
+                    line = (json.dumps(row, sort_keys=True, ensure_ascii=False) + '\n').encode('utf-8')
+                    _reject_credentials(line, needles)
+                    member.write(line)
     return {'content': buf.getvalue(), 'counts': counts, 'sections': chosen}

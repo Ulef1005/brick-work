@@ -245,3 +245,34 @@ def test_plan_refuses_a_missing_table_a_wrong_count_and_names_a_duplicate_or_imp
     assert own_import._value_problem('stock', {'kind': 'part', 'quantity': 2, 'missing': 3, 'color': {'key': 1}}) == 'Missing is more than the quantity'
     assert own_import._value_problem('wish', {'kind': 'set', 'quantity': 1, 'color': {'key': 1}}) == 'Only a part has a colour'
     assert own_import._value_problem('copy', {'purchase_price': 5, 'purchase_currency': None}) == 'A price needs its currency'
+
+
+def test_collection_only_export_skips_absent_place_and_storage_diffs(coll, world):
+    coll.sql('UPDATE lot SET storage_id=?, place_id=?', (world.shelf, world.shop))
+    coll.sql('UPDATE copy SET storage_id=?, place_id=?', (world.shelf, world.shop))
+    coll.sql('UPDATE stock SET storage_id=?, place_id=?', (world.shelf, world.shop))
+    content = own_export.build(coll.db, sections=['collection'])['content']
+
+    planned = own_import.plan(coll.db, content, store=False)
+    for table in ('lot', 'copy', 'stock'):
+        assert planned['counts'][table]['difference'] == 0
+        assert planned['counts'][table]['here'] == len(planned['tables'][table])
+        assert all(r['status'] != 'difference' for r in planned['rows'][table])
+
+    coll.sql('UPDATE copy SET note=? WHERE id=?', ('Changed note', world.copy_a))
+    edited = own_import.plan(coll.db, content)
+    assert edited['counts']['lot']['difference'] == 0
+    assert edited['counts']['stock']['difference'] == 0
+    assert edited['counts']['copy']['difference'] == 1
+    diff_rows = [r for r in edited['rows']['copy'] if r['status'] == 'difference']
+    assert len(diff_rows) == 1
+    assert diff_rows[0]['id'] == world.copy_a
+    assert diff_rows[0]['differs'] == ['note']
+
+    applied = own_import.apply(coll.db, edited['id'], queue=False)
+    assert applied['counts']['differences'] == 1
+    assert applied['counts']['copies'] == 0
+    live = coll.db.execute('SELECT storage_id, place_id, note FROM main.copy WHERE id=?', (world.copy_a,)).fetchone()
+    assert live['storage_id'] == world.shelf
+    assert live['place_id'] == world.shop
+    assert live['note'] == 'Changed note'

@@ -99,6 +99,43 @@ def test_note_redacts_stored_credential(coll, world, read, monkeypatch):
         assert copies[world.copy_a]['note'] == 'api [set] note'
 
 
+def test_storage_name_with_credential_refuses_export(coll, world, read, monkeypatch):
+    secret = ''.join(('synthetic', '-export-', 'value-0001'))  # built at runtime: a literal trips gitleaks
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    coll.storage(f'Bin {secret}', id='0000-leak', type='Bin', parent_id=world.shelf)
+    with read() as db:
+        with pytest.raises(errors.Conflict, match='Export contains credential material'):
+            own_export.build(db, sections=['places'])
+
+
+def test_checked_by_with_credential_refuses_export(coll, world, read, monkeypatch):
+    secret = ''.join(('synthetic', '-export-', 'value-0001'))  # built at runtime: a literal trips gitleaks
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    real = own_export._copy_rows
+    def leaky(db, items, colors, secrets):
+        rows = real(db, items, colors, secrets)
+        for row in rows:
+            row['checked_by'] = secret
+        return rows
+    monkeypatch.setattr(own_export, '_copy_rows', leaky)
+    with read() as db:
+        with pytest.raises(errors.Conflict, match='Export contains credential material'):
+            own_export.build(db, sections=['collection'])
+
+
+def test_note_with_credential_still_exports_redacted(coll, world, read, monkeypatch):
+    secret = ''.join(('synthetic', '-export-', 'value-0001'))  # built at runtime: a literal trips gitleaks
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', secret)
+    coll.sql('UPDATE copy SET note=? WHERE id=?', (f'api {secret} note', world.copy_a))
+    with read() as db:
+        built = own_export.build(db, sections=['collection'])
+    with _open(built['content']) as zf:
+        raw = zf.read('data/copy.jsonl').decode('utf-8')
+        assert secret not in raw
+        copies = {r['id']: r for r in _jsonl(zf, 'data/copy.jsonl')}
+        assert copies[world.copy_a]['note'] == 'api [set] note'
+
+
 def test_api_route_and_cli(app4, coll, world, tmp_path, capsys):
     secret = tokens.create(coll.db, 'x', ['read'])[0]['secret']
     api = app4.test_client()
@@ -142,3 +179,19 @@ def test_a_section_left_out_leaves_no_dangling_ids_and_a_parent_loop_is_cut(app4
     with zipfile.ZipFile(io.BytesIO(again['content'])) as zf:
         rows = {r['id']: r for r in _jsonl(zf, 'data/storage.jsonl')}
     assert rows[world.shelf]['parent_id'] is None
+
+
+def test_parent_loop_breaks_only_cycle_row_not_descendant(coll, world, read):
+    a = coll.storage('Loop A', id='A-loop', type='Shelf')
+    b = coll.storage('Loop B', id='B-loop', type='Shelf', parent_id=a)
+    c = coll.storage('Child C', id='0000-c', type='Bin', parent_id=a)
+    coll.sql('UPDATE storage SET parent_id=? WHERE id=?', (b, a))
+    with read() as db:
+        built = own_export.build(db, sections=['places'])
+    with _open(built['content']) as zf:
+        storages = _jsonl(zf, 'data/storage.jsonl')
+    by_id = {r['id']: r for r in storages}
+    order = {r['id']: idx for idx, r in enumerate(storages)}
+    assert by_id[c]['parent_id'] == a
+    assert sum(1 for row_id in (a, b, c) if by_id[row_id]['parent_id'] is None) == 1
+    assert all(order[r['parent_id']] < order[r['id']] for r in storages if r['parent_id'] is not None)

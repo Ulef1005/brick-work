@@ -567,7 +567,9 @@ def step_apply(source, run_id):
     try:
         with _db() as db, audit_origin('app'):
             _same_site(db, run_id, source)
-            run_job.queue(db, run_id, form, via='app')
+            _before, plans = sync_run.load(db, run_id)
+            refused = []      # #522 slice 6: a placement that cannot be made refuses only its own row, said below
+            run_job.queue(db, run_id, form, via='app', refused=refused)
             run, _plans = sync_run.load(db, run_id)
     except LOCAL as exc:   # the database or the run file could not be written, possibly after Rebrickable took changes: say so, never a 500
         flash(public(exc, _unsaved(source)), 'warning')
@@ -575,6 +577,12 @@ def step_apply(source, run_id):
     except (errors.BrickWorkError, *sync_run.FAILURES) as exc:
         flash(_message(exc, source), 'warning')
         return redirect(_to(source, 'preview', run_id=run_id))
+    unmatched = {u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())}
+    for key, reason in refused:
+        entry = unmatched.get(key) or {}
+        lot_ids = entry.get('lot_ids') or []
+        lot_id = lot_ids[0] if lot_ids else entry.get('remote_no') or key
+        flash(f'Lot {lot_id} not placed: {reason}', 'warning')
     if run.get('job'):                 # queued now, or by an earlier post: the page follows the job
         if not run.get('applied'):
             _wake_worker()
@@ -732,6 +740,7 @@ def step_result(source, run_id):
         entry = unmatched.get(p.get('key'), {})
         ids = entry.get('lot_ids') or ([entry['boid']] if entry.get('boid') else [])
         placed.append(dict(p, lot_id=str(ids[0]) if ids else p['key']))
+    skipped = [r for r in skipped if r['key'] not in {p['key'] for p in placed}]      # a placed lot is not also a skipped one
     stages = run['stages']
     send = stages.get('send') or {}
     failed_rows = [dict(rows.get(r['key'], {}), result=r) for r in send.get('results', ()) if r['result'] not in ('sent', 'unchanged')]

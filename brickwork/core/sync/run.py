@@ -470,7 +470,7 @@ def _add_linked(db, d, pull, send, found):
         return
     remote = (plan.get('remote') or {}).get('owned') or {}
     mapping = sync._translate(db, plan['source'], set(remote))
-    here = sync._here(db, (plan.get('link') or {}).get('wish_list') or 'default')['owned']
+    here = sync._here(db, (plan.get('link') or {}).get('wish_list') or 'default', plan.get('source'))['owned']
     numbers = {item_id: number for number, item_id in mapping.items() if item_id}
     same = [item_id for item_id in numbers if item_id not in found and here.get(item_id)]
     names = sync._names(db, same)
@@ -662,8 +662,8 @@ def rows(db, run, plans):
     out = []
     for row in merged.values():
         if row['reason'] and not row['options'] and row['state'] == 'info':
-            # #522 slice 6: a send that was refused is not a lot skipped there. A lot with no item at all stays 'unmatched' (and is still counted as skipped).
-            row['state'] = 'not_sent' if row['item_id'] is not None else 'unmatched'
+            # #522 slice 6, Brick Owl only: a send that was refused is not a lot skipped there. A lot with no item at all stays 'unmatched' (and is still counted as skipped).
+            row['state'] = 'not_sent' if source == 'brickowl' and row['item_id'] is not None else 'unmatched'
         if row['kept']:
             row['default'] = None
         if row['state'] == 'gone':     # gone here: nothing is sent or added unless chosen
@@ -680,6 +680,8 @@ def rows(db, run, plans):
             row = dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
                        **{k: u[k] for k in ('wish_list', 'wishlist_id', 'list_name') if u.get(k)},
                        default=None, state='unmatched', blocked=None, reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False)
+            if u.get('lot_ids'):
+                row['lot_ids'] = u['lot_ids']      # #522 slice 6: an unreadable lot has no number, so the page names it by its lot id
             if pull_source == 'brickowl' and sync.unmatched_choice(db, pull_source) == 'ask' and u.get('boid') and not u.get('unreadable'):
                 # #522 slice 6: a lot Brick Work cannot place is skipped unless the operator places it on one of the candidates, or types its number.
                 candidates = u.get('candidates') or []
@@ -817,32 +819,81 @@ def _getlist(form, key):
     return list(value) if isinstance(value, (list, tuple)) else [value]
 
 
-def _resolve_typed(db, form, chosen, keys=()):
-    """#522 slice 6: resolve a row's typed set number on submit, by the same born-key query the plan's candidates use. Any kind counts, and so
-    does a merged item; no item, or several, is a ValidationFailed. The result is a `place:<id>` that still has to pass the row's option check."""
-    for key in keys or list(chosen):
+def _refuse(chosen, key, reason, refused):
+    """A row that cannot go where it was sent: with a `refused` list its choice becomes `skip` and `(key, reason)` is kept for the flash; with
+    none (the API and MCP paths) it raises, so nothing is skipped silently."""
+    if refused is None:
+        raise errors.ValidationFailed(reason)
+    chosen[key] = 'skip'
+    refused.append((key, reason))
+
+
+def _resolve_typed(db, form, chosen, keys=(), refused=None):
+    """#522 slice 6: resolve each listed row's typed set number on submit, by the same born-key query the plan's candidates use. Any kind counts,
+    and so does a merged item; an empty box, no item, or several refuses only that row (`_refuse`). A unique match becomes `place:<id>`. No
+    keys means none."""
+    for key in keys:
         if chosen.get(key) != 'typed':
             continue
         number = str(form.get('typed:' + key) or '').strip()
         if not number:
-            raise errors.ValidationFailed('Type a set number or choose another option')
+            _refuse(chosen, key, 'Type a set number' if refused is not None else 'Type a set number or choose another option', refused)
+            continue
         found = sync._candidates(db, [number]).get(number) or []
         if not found:
-            raise errors.ValidationFailed(f'Set number {number} names no item here')
-        if len(found) > 1:
-            raise errors.ValidationFailed(f'Set number {number} names several items here')
-        chosen[key] = 'place:' + str(found[0]['item_id'])
+            _refuse(chosen, key, f'Set number {number} names no item here', refused)
+        elif len(found) > 1:
+            _refuse(chosen, key, f'Set number {number} names several items here', refused)
+        else:
+            chosen[key] = 'place:' + str(found[0]['item_id'])
 
 
-def validate_choices(db, run, plans, form):
-    """Validate the preview row choices as `apply` and `run_job.queue` require."""
+def _settle_placements(db, plans, chosen, refused):
+    """#522 slice 6: a chosen placement goes to the item a merged one was merged into (as `translate` does), is refused when that item is retired
+    or unknown, and is refused when the same Brick Owl item is already placed on a different item by an earlier row. The target's own send row
+    is unticked, so the lot is not sent back as a second Brick Owl lot."""
+    boids = {}
+    for entry in (plans['pull'] or {}).get('unmatched') or ():
+        key = entry['key']
+        choice = chosen.get(key)
+        if not (isinstance(choice, str) and choice.startswith('place:')):
+            continue
+        try:
+            item_id = int(choice[6:])
+        except ValueError:
+            raise errors.ValidationFailed('Unknown item for ' + key) from None
+        target, problem = sync.placement_target(db, item_id)
+        if problem:
+            _refuse(chosen, key, problem, refused)
+            continue
+        boid = entry.get('boid')
+        if boid and boids.setdefault(boid, target) != target:
+            _refuse(chosen, key, 'The same Brick Owl item is already placed on another item in this pull', refused)
+            continue
+        chosen[key] = f'place:{target}'
+        suffix = f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else ''
+        send_key = f"{entry['kind']}:{target}{suffix}"
+        if chosen.get(send_key) == 'send':
+            chosen[send_key] = 'keep'
+
+
+def validate_choices(db, run, plans, form, refused=None):
+    """Validate the preview row choices as `apply` and `run_job.queue` require. Typed set numbers are resolved into `place:<id>`, which is
+    accepted for that row. A placement that cannot be made (an empty, missing or ambiguous typed number, a retired target, a Brick Owl item
+    already placed elsewhere) refuses only that row: its choice becomes `skip` and `(key, reason)` goes to `refused`. With no `refused` list
+    it raises ValidationFailed. Other unknown choices raise ValidationFailed."""
     shown = rows(db, run, plans)
     allowed = {r['key']: {o['id'] for o in r['options']} for r in shown}
     by_key = {r['key']: r for r in shown}
     chosen = {k: form.get('choice:' + k) or ('skip' if by_key[k].get('default') == 'skip' else 'keep') for k, ids in allowed.items() if ids}
-    _resolve_typed(db, form, chosen, [k for k, v in chosen.items() if v == 'typed' and 'typed' in allowed[k]])
+    typed = [k for k, v in chosen.items() if v == 'typed' and 'typed' in allowed[k]]
+    _resolve_typed(db, form, chosen, typed, refused=refused)
+    for k in typed:
+        if isinstance(chosen[k], str) and chosen[k].startswith('place:'):
+            allowed[k].add(chosen[k])
     if any(v != 'keep' and v not in allowed[k] for k, v in chosen.items()):
         raise errors.ValidationFailed('Choose one of the offered changes for each row')
+    _settle_placements(db, plans, chosen, refused)
     return chosen
 
 

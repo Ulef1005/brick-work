@@ -1,0 +1,198 @@
+"""#522 slice 6: failing regression tests for typed placement and _resolve_typed bugs."""
+import json
+
+import pytest
+from werkzeug.datastructures import MultiDict
+
+from brickwork.core import errors, sync
+from brickwork.core.sync import run as sync_run
+from tests.app4 import Coll
+from tests.test_sync_brickowl_place_522 import LINK, count, db, pair, remote  # noqa: F401
+
+
+def test_typed_set_number_validates_and_places_lot_on_apply(db, remote):
+    """Finding 1 (Bug A): typing a unique born key resolves to place:<id> in validate_choices and places the lot on apply."""
+    remote.lots = {'owned': [['1', '7777-7', 1]], 'wanted': []}
+    remote.boids['7777-7'] = '977777'
+    target_id = Coll(db).local('set', 'Syn typed target', born_key='8888-1')
+    sync.link(db, 'brickowl', LINK)
+    run = sync_run.start(db, source='brickowl')
+    run, plans = sync_run.load(db, run['id'])
+    key = plans['pull']['unmatched'][0]['key']
+    form = MultiDict({f'choice:{key}': 'typed', f'typed:{key}': '8888-1'})
+
+    chosen = sync_run.validate_choices(db, run, plans, form)
+    assert chosen[key] == f'place:{target_id}'
+
+    before = count(db, 'copy', '8888-1')
+    sync_run.apply(db, run['id'], form)
+    assert count(db, 'copy', '8888-1') == before + 1
+    link_row = db.execute(
+        "SELECT item_id, provider, provider_kind, provider_key, status, method, origin, evidence_json FROM main.item_link WHERE item_id=?",
+        (target_id,),
+    ).fetchone()
+    assert link_row is not None
+    assert dict(link_row) == dict(
+        item_id=target_id, provider='brickowl', provider_kind='S', provider_key='977777',
+        status='manual', method='user', origin='user', evidence_json=json.dumps({'set_number': '7777-7'}, sort_keys=True),
+    )
+
+
+def test_bad_typed_number_skips_only_that_row_and_reports_refusal(db, remote):
+    """Finding 1 (Bug B): a typed number naming no item skips that row, keeps other placements, and reports the refusal."""
+    remote.lots = {'owned': [['1', '7777-7', 1], ['2', '6666-1', 1]], 'wanted': []}
+    remote.boids.update({'7777-7': '977777', '6666-1': '966661'})
+    fig_id = Coll(db).local('minifigure', 'Syn loose figure', born_key='6666-1')
+    sync.link(db, 'brickowl', LINK)
+    run = sync_run.start(db, source='brickowl')
+    run, plans = sync_run.load(db, run['id'])
+    keys = {e['remote_no']: e['key'] for e in plans['pull']['unmatched']}
+    bad_key, good_key = keys['7777-7'], keys['6666-1']
+    form = MultiDict({f'choice:{bad_key}': 'typed', f'typed:{bad_key}': '9999-9', f'choice:{good_key}': f'place:{fig_id}'})
+
+    refused = []
+    chosen = sync_run.validate_choices(db, run, plans, form, refused=refused)
+    assert chosen[bad_key] == 'skip'
+    assert chosen[good_key] == f'place:{fig_id}'
+    assert len(refused) == 1
+    ref_key, reason = refused[0]
+    assert ref_key == bad_key and 'names no item here' in reason
+
+
+def test_resolve_typed_with_empty_keys_leaves_chosen_unchanged(db):
+    """Finding 10 (Bug C): _resolve_typed with keys=[] resolves nothing and leaves chosen unchanged."""
+    Coll(db).local('set', 'Syn resolved target', born_key='8888-1')
+    chosen = {'k': 'typed'}
+    form = {'typed:k': '8888-1'}
+
+    sync_run._resolve_typed(db, form, chosen, keys=[])
+    assert chosen == {'k': 'typed'}
+
+
+# Review round 1 (#522 slice 6): the findings the review made, each with its own test.
+
+def _run(db, remote, owned=(), wanted=()):
+    remote.lots = {'owned': [list(l) for l in owned], 'wanted': [list(l) for l in wanted]}
+    for _, number, _q in [*owned, *wanted]:
+        if number:
+            remote.boids.setdefault(number, '9' + number.replace('-', ''))
+    sync.link(db, 'brickowl', LINK)
+    run = sync_run.start(db, source='brickowl')
+    return sync_run.load(db, run['id'])
+
+
+def _typed(**numbers):
+    """The preview form that types a set number on each row, `{row key: number}`."""
+    form = {}
+    for key, number in numbers.items():
+        form.update({f'choice:{key}': 'typed', f'typed:{key}': number})
+    return MultiDict(form)
+
+
+def _keys(plans):
+    return {(e['kind'], e['remote_no']): e['key'] for e in plans['pull']['unmatched']}
+
+
+def test_without_a_refused_list_a_bad_typed_number_raises(db, remote):
+    """The API and MCP path has no `refused` list: a bad typed number is an error, never a silent skip."""
+    run, plans = _run(db, remote, owned=[['1', '7777-7', 1]])
+    key = _keys(plans)[('owned', '7777-7')]
+    for form in ({f'choice:{key}': 'typed', f'typed:{key}': '9999-9'}, {f'choice:{key}': 'typed', f'typed:{key}': ''}):
+        with pytest.raises(errors.ValidationFailed):
+            sync_run.validate_choices(db, run, plans, MultiDict(form))
+
+
+def test_a_placement_only_pull_is_work_on_the_job_path(db, remote):
+    """Finding 2: a pull that only places lots queues a pull step and writes the copy."""
+    from brickwork.core.sync import run_job
+    run, plans = _run(db, remote, owned=[['1', '7777-7', 2]])
+    target = Coll(db).local('set', 'Syn placed set', born_key='8888-1')
+    key = _keys(plans)[('owned', '7777-7')]
+    run_job.queue(db, run['id'], _typed(**{key: '8888-1'}))
+    steps = db.execute('SELECT name, total FROM job_step').fetchall()
+    assert [(s['name'], s['total']) for s in steps] == [('pull', 1)]
+    run_job.drain(db)
+    assert count(db, 'copy', '8888-1') == 2
+
+
+def test_a_placement_unticks_the_targets_send_row(db, remote):
+    """Finding 8a: placing a lot on an item whose send row is ticked would send it back as a second lot; the send row is unticked."""
+    coll = Coll(db)
+    coll.add_copy('2070-1')
+    target = coll.item('sets', '2070-1')
+    run, plans = _run(db, remote, owned=[['1', '7777-7', 1]])
+    key = _keys(plans)[('owned', '7777-7')]
+    form = _typed(**{key: '2070-1'})
+    form[f'choice:owned:{target}'] = 'send'
+    chosen = sync_run.validate_choices(db, run, plans, form)
+    assert chosen[key] == f'place:{target}' and chosen[f'owned:{target}'] == 'keep'
+
+
+def test_one_brick_owl_item_in_two_lists_on_one_item_is_placed_once(db, remote):
+    """Finding 5: an owned lot and a wishlist lot of one Brick Owl item go to the same item; a different item refuses only the second row."""
+    a = Coll(db).local('set', 'Syn set A', born_key='8888-1')
+    b = Coll(db).local('set', 'Syn set B', born_key='8888-2')
+    run, plans = _run(db, remote, owned=[['1', '7777-7', 1]], wanted=[['201', '7777-7', 2]])
+    keys = _keys(plans)
+    owned_key, wanted_key = keys[('owned', '7777-7')], keys[('wanted', '7777-7')]
+    refused = []
+    chosen = sync_run.validate_choices(db, run, plans, _typed(**{owned_key: '8888-1', wanted_key: '8888-2'}), refused=refused)
+    assert chosen[owned_key] == f'place:{a}' and chosen[wanted_key] == 'skip' and [k for k, _ in refused] == [wanted_key]
+    same = sync_run.validate_choices(db, run, plans, _typed(**{owned_key: '8888-1', wanted_key: '8888-1'}), refused=[])
+    assert same[owned_key] == same[wanted_key] == f'place:{a}'
+    sync_run.apply(db, run['id'], _typed(**{owned_key: '8888-1', wanted_key: '8888-1'}))
+    assert count(db, 'copy', '8888-1') == 1
+    assert db.execute("SELECT count(*) FROM main.item_link WHERE provider='brickowl' AND status='manual' AND item_id=?", (a,)).fetchone()[0] == 1
+    assert db.execute('SELECT sum(quantity) FROM main.wish WHERE item_id=? AND archived_at IS NULL', (a,)).fetchone()[0] == 2
+
+
+def test_loose_stock_on_a_placed_part_counts_as_held_on_the_next_pull(db, remote):
+    """Finding 7: a placed part or minifigure holds its loose stock, so the next pull does not offer "Add N here" again."""
+    part = Coll(db).local('minifigure', 'Syn figure', born_key='8888-1')
+    run, plans = _run(db, remote, owned=[['1', '8888-1', 3]])
+    key = _keys(plans)[('owned', '8888-1')]
+    sync_run.apply(db, run['id'], _typed(**{key: '8888-1'}))
+    assert count(db, 'stock', '8888-1') == 3
+    again = sync.plan_pull(db, 'brickowl')
+    assert again['rows'] == [] and again['unmatched'] == []
+
+
+def test_two_lots_placed_on_one_item_add_what_plan_pull_would(db, remote):
+    """Finding 8b: the placed quantity is the sum over every lot on the item less what is here, not one lot's count each."""
+    part = Coll(db).local('minifigure', 'Syn figure', born_key='8888-1')
+    run, plans = _run(db, remote, owned=[['1', '7777-7', 2], ['2', '7777-8', 3]])
+    keys = _keys(plans)
+    sync_run.apply(db, run['id'], _typed(**{keys[('owned', '7777-7')]: '8888-1', keys[('owned', '7777-8')]: '8888-1'}))
+    assert count(db, 'stock', '8888-1') == 5
+
+
+def test_a_placement_follows_a_merged_item_and_refuses_a_retired_one(db, remote):
+    """Finding 10: the lot goes to the item a merged one was merged into; a retired target is refused; the result line names the item's own number."""
+    old = Coll(db).local('set', 'Syn old set', born_key='8888-1')
+    new = Coll(db).local('set', 'Syn new set', born_key='8888-2')
+    gone = Coll(db).local('set', 'Syn retired set', born_key='8888-3')
+    db.execute('UPDATE main.item SET merged_into=? WHERE id=?', (new, old))
+    db.execute("UPDATE main.item SET catalogue_retired_at='2026-01-01T00:00:00Z' WHERE id=?", (gone,))
+    db.commit()
+    run, plans = _run(db, remote, owned=[['1', '7777-7', 1], ['2', '7777-8', 1]])
+    keys = _keys(plans)
+    a, b = keys[('owned', '7777-7')], keys[('owned', '7777-8')]
+    refused = []
+    form = MultiDict({f'choice:{a}': 'typed', f'typed:{a}': '8888-2', f'choice:{b}': 'typed', f'typed:{b}': '8888-3'})
+    chosen = sync_run.validate_choices(db, run, plans, form, refused=refused)
+    assert chosen[a] == f'place:{new}' and chosen[b] == 'skip' and [k for k, _ in refused] == [b] and 'retired' in refused[0][1]
+    with pytest.raises(errors.ValidationFailed):
+        sync.apply_pull(db, plans['pull']['id'], placements={b: gone})
+    done = sync.apply_pull(db, plans['pull']['id'], placements={a: old})
+    assert count(db, 'copy', '8888-1') == 0 and count(db, 'copy', '8888-2') == 1
+    assert done['placed'][0]['item_id'] == new and done['placed'][0]['number'] == '8888-2' and done['placed'][0]['name'] == 'Syn new set'
+
+
+def test_an_unreadable_wishlist_lot_is_a_wanted_entry_with_its_lot_id(db, remote):
+    """Finding 4: an unreadable lot carries its lot id; one in a wishlist keeps its kind and is not counted as an owned one."""
+    run, plans = _run(db, remote, owned=[['1', None, 1]], wanted=[['201', None, 1]])
+    entries = {e['kind']: e for e in plans['pull']['unmatched'] if e.get('unreadable')}
+    assert entries['owned']['lot_ids'] == ['1'] and entries['wanted']['lot_ids'] == ['201']
+    assert entries['wanted']['key'].startswith('wanted:unreadable:')
+    shown = {r['key']: r for r in sync_run.rows(db, run, plans)}
+    assert shown[entries['owned']['key']]['lot_ids'] == ['1'] and shown[entries['wanted']['key']]['lot_ids'] == ['201']

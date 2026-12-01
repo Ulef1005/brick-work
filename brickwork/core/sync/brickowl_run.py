@@ -320,12 +320,14 @@ class BrickOwlUser(BrickOwl):
     def fetch(self, link):
         """Fetch owned set counts and the wanted set counts of every linked wishlist from Brick Owl. `wanted` and `lots['wanted']` are the first
         pair's, `lists` and `lots['lists']` hold each pair's by wishlist id."""
-        ids, unreadable = {}, []
+        ids, unreadable, unreadable_wishes = {}, [], []
         owned, owned_lots = _collect_sets(self.collection_lots(), ids, unreadable)
         lists, lots_lists = {}, {}
         for pair in pairs(link):
             wid = pair['wishlist_id']
-            lists[wid], lots_lists[wid] = _collect_sets(self.wishlist_lots(wid), ids, unreadable)
+            bad = []
+            lists[wid], lots_lists[wid] = _collect_sets(self.wishlist_lots(wid), ids, bad)
+            unreadable_wishes += [[wid, str(x)] for x in bad]      # a wishlist lot keeps its list: it is a wish, never counted as owned
         first = next(iter(lists), None)
         return dict(
             owned=owned,
@@ -333,8 +335,9 @@ class BrickOwlUser(BrickOwl):
             lists=lists,
             ids=ids,
             names={},
-            unreadable=len(unreadable),   # set lots with no set number or quantity
+            unreadable=len(unreadable) + len(unreadable_wishes),   # set lots with no set number or quantity
             unreadable_ids=[str(x) for x in unreadable],
+            unreadable_wishes=unreadable_wishes,
             lots=dict(owned=owned_lots, wanted=lots_lists[first] if first else {}, lists=lots_lists),
         )
 

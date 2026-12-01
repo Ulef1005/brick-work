@@ -5588,6 +5588,12 @@ paths:
                   pattern: ^[A-Z]{3}$
                   description: 'Brick Owl only: the currency of the maximum prices sent with new wishes (#522), chosen at the link step and kept on the
                     link; the configured currency when never set. A code the app has no rate for answers 422.'
+                unmatched:
+                  type: string
+                  enum:
+                  - ask
+                  - skip
+                  description: 'Brick Owl only: what a pull does with a lot Brick Work cannot place (#522): `ask` offers it in the preview (the default), `skip` always leaves it out.'
                 lost_parts:
                   type: boolean
                   description: 'Rebrickable only: the remembered switch "Bring in Lost Parts" of a pull (#457). On when never set.'

@@ -38,7 +38,7 @@ def _stage_total(run, plans, form_data, name):
         wanted = [k for k, v in form_data['chosen'].items() if v in ('pull', 'take', 'removehere') and not sync_run.is_field_key(k)]
         lost = form_data['lost'] or []
         lists = sum(1 for v in form_data['lists'].values() if v not in ('keep', 'skip'))
-        return len(wanted) + len(lost) + lists
+        return len(wanted) + len(lost) + lists + len(sync_run.pull_placements(plans, form_data) or {})      # a placement is work too (#522 slice 6)
     if name == 'parts':
         return len(form_data['part']) if plans['parts'] else 0
     if name == 'fields':
@@ -108,14 +108,15 @@ def _has_plan(run, plans, name):
     return bool(sync_run.lost_out(run)) if name == 'lost_out' else bool(plans.get(name))
 
 
-def queue(db, run_id, form, *, via='app', actor=None):
+def queue(db, run_id, form, *, via='app', actor=None, refused=None):
     """Queue a durable `sync_run` job for `run_id` and return its job id. A run that already has a job returns that job's id and a run
-    applied or being applied in a request returns None; neither queues anything."""
+    applied or being applied in a request returns None; neither queues anything. A Brick Owl placement that cannot be made (#522 slice 6) is
+    left out and appended to `refused` as `(row key, reason)` when a list is given, and raises when none is."""
     with sync_run._Claim(db, run_id):
         run, plans = sync_run.load(db, run_id)
         if run.get('job') or run.get('applied') or run.get('applying'):
             return run.get('job')
-        chosen = sync_run.validate_choices(db, run, plans, form)
+        chosen = sync_run.validate_choices(db, run, plans, form, refused=refused)
         form_data = sync_run._extract_form(run, plans, form, chosen)
         form_data['marks'] = sync_run.marked_rows(db, run, plans) > 0     # #531: a pull with no change to make can still have rows to mark
         steps = [(name, _stage_total(run, plans, form_data, name)) for name in STAGES]

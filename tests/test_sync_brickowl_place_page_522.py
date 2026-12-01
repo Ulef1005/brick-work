@@ -10,12 +10,14 @@ from tests.test_sync_brickowl_page import choose, start  # noqa: F401
 from tests.test_sync_brickowl_page_522 import remote  # noqa: F401
 
 
-def add_unmatched(client, pair, run_id, *, key='401', boid='401', number='7777-7', kind='wishlist', candidates=(), reason='No matching item here', unreadable=False):
+def add_unmatched(client, pair, run_id, *, key='401', boid='401', number='7777-7', kind='wishlist', candidates=(), reason='No matching item here', unreadable=False, lot_ids=None, remote=1):
     """Put one unmatched Brick Owl lot in the run's pull plan: the shape `sync_run.rows` reads (candidates, boid, reason)."""
-    entry = dict(key=key, kind=kind, remote_no=number, remote='1', reason=reason,
+    entry = dict(key=key, kind=kind, remote_no=number, remote=remote, reason=reason,
                  candidates=list(candidates), unreadable=unreadable)
     if boid is not None:
         entry.update(boid=boid, lot_ids=[boid])
+    if lot_ids is not None:
+        entry['lot_ids'] = lot_ids
     with db_of(pair) as db:
         run, plans = sync_run.load(db, run_id)
         plans['pull']['unmatched'] = list(plans['pull'].get('unmatched') or ()) + [entry]
@@ -82,27 +84,37 @@ def test_always_skip_shows_no_place_control_and_the_lot_is_skipped(client, remot
 
 def test_a_typed_number_places_one_item_and_a_bad_number_says_why(client, remote, pair, monkeypatch):
     csrf = token(client)
-    key = '402'
-    part = dict(item_id=55, number='8888-1', name='Syn part', kind='part')
-    run_id = preview_run(client, pair, csrf, key=key, boid='402', number='7777-7', kind='owned', candidates=[part])
-    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
-    assert page.select_one(f'input[name="typed:{key}"]') is not None
-
+    with db_of(pair) as db:
+        part_id = Coll(db).local('part', 'Syn part', born_key='8888-1')
+    part = dict(item_id=part_id, number='8888-1', name='Syn part', kind='part')
     # The typed number is resolved on submit by the same born-key query the plan's candidates use.
     monkeypatch.setattr(sync, '_candidates', lambda db, numbers: {
-        n: ([] if n == '0000-0' else [part, dict(part, item_id=56, name='Other part')] if n == '9999-9' else [part] if n == '8888-1' else [])
+        n: ([] if n == '0000-0' else [part, dict(part, item_id=part_id + 1, name='Other part')] if n == '9999-9' else [part] if n == '8888-1' else [])
         for n in numbers
     })
-    for number, reason in (('0000-0', 'Set number 0000-0 names no item here'),
-                           ('9999-9', 'Set number 9999-9 names several items here')):
-        response = client.post(f'{BASE}/run/{run_id}/run', data=run_data(page, csrf, **{f'choice:{key}': 'typed', f'typed:{key}': number}), follow_redirects=True)
-        assert reason in text(soup(response)), reason
+    # Two bad rows and one empty box in ONE post: each refused row says why on its own, the run still goes ahead.
+    run_id = preview_run(client, pair, csrf, key='402', boid='402', number='7777-7', kind='owned', candidates=[part])
+    add_unmatched(client, pair, run_id, key='403', boid='403', number='7777-8', kind='owned', candidates=[part])
+    add_unmatched(client, pair, run_id, key='404', boid='404', number='7777-9', kind='owned', candidates=[part])
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    assert page.select_one('input[name="typed:402"]') is not None
+    response = client.post(f'{BASE}/run/{run_id}/run', follow_redirects=True, data=run_data(
+        page, csrf, **{'choice:402': 'typed', 'typed:402': '0000-0', 'choice:403': 'typed', 'typed:403': '9999-9', 'choice:404': 'typed', 'typed:404': ''}))
+    words = text(soup(response))
+    assert 'Lot 402 not placed: Set number 0000-0 names no item here' in words, words
+    assert 'Lot 403 not placed: Set number 9999-9 names several items here' in words, words
+    assert 'Lot 404 not placed: Type a set number' in words, words
+    with db_of(pair) as db:
+        run, _plans = sync_run.load(db, run_id)
+    assert run['job_form']['chosen'] == {'402': 'skip', '403': 'skip', '404': 'skip'} | {k: v for k, v in run['job_form']['chosen'].items() if k not in ('402', '403', '404')}
 
-    response = client.post(f'{BASE}/run/{run_id}/run', data=run_data(page, csrf, **{f'choice:{key}': 'typed', f'typed:{key}': '8888-1'}))
+    run_id = preview_run(client, pair, csrf, key='405', boid='405', number='7777-7', kind='owned', candidates=[part])
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    response = client.post(f'{BASE}/run/{run_id}/run', data=run_data(page, csrf, **{'choice:405': 'typed', 'typed:405': '8888-1'}))
     assert response.status_code == 302
     with db_of(pair) as db:
         run, _plans = sync_run.load(db, run_id)
-    assert run['job_form']['chosen'][key] == 'place:55'
+    assert run['job_form']['chosen']['405'] == f'place:{part_id}'
 
 
 def test_a_refused_send_shows_its_reason_but_is_not_a_skipped_lot(client, remote, pair):
@@ -156,3 +168,36 @@ def test_an_unreadable_lot_shows_its_lot_id_and_reason_with_skip_only(client, re
     assert '909' in text(row) and 'no set number or quantity' in text(row) and 'Skip' in text(row)
     assert not row.select_one('select[name^="choice:"]') and not row.select_one('input[name^="typed:"]')
     assert 'Place as' not in text(row) and 'Set number here' not in text(row)
+
+
+def test_a_placed_lot_is_not_also_listed_as_skipped_on_the_result_page(client, remote, pair):
+    csrf = token(client)
+    with db_of(pair) as db:
+        target = Coll(db).local('set', 'Syn placed set', born_key='8888-1')
+    run_id = preview_run(client, pair, csrf, key='501', boid='501', number='7777-7', kind='owned',
+                         candidates=[dict(item_id=target, number='8888-1', name='Syn placed set', kind='set')])
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    name = next(r for r in page.select('[data-sy-row]') if '7777-7' in text(r)).select_one('select[name^="choice:"]')['name']
+    response = client.post(f'{BASE}/run/{run_id}/run', data=run_data(page, csrf, **{name: f'place:{target}'}))
+    assert response.status_code == 302
+    with db_of(pair) as db:
+        from brickwork.core.sync import run_job
+        run_job.drain(db)
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
+    assert 'placed as 8888-1 · Syn placed set' in words, words
+    assert 'Nothing was skipped.' in words and 'skipped:' not in words, words
+
+
+def test_an_unreadable_lot_is_named_by_its_lot_id(client, remote, pair):
+    csrf = token(client)
+    run_id = preview_run(client, pair, csrf, key='owned:unreadable:77', boid=None, number=None, kind='owned', unreadable=True, lot_ids=['77'],
+                         reason='no set number or quantity')
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/preview')))
+    assert 'Lot 77' in words and 'Lot None' not in words, words
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        run['applied'] = dict(at='2026-12-01T00:00:00+00:00', events=[])
+        run['stages'] = {}
+        sync._store_plan(db, run)
+    result = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
+    assert 'lot 77' in result and 'lot None' not in result, result

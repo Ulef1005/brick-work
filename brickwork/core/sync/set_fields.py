@@ -395,9 +395,9 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
                     items.ensure(db, r['item_id'])
                     wid = uuid4().hex
                     db.execute(
-                        "INSERT INTO main.wish(id, wishlist_id, kind, item_id, quantity, added_at, updated_at)"
-                        " VALUES(?, ?, 'minifigure', ?, 1, ?, ?)",
-                        (wid, wish_list, r['item_id'], stamp, stamp),
+                        "INSERT INTO main.wish(id, wishlist_id, kind, item_id, quantity, added_at, updated_at, added_via)"
+                        " VALUES(?, ?, 'minifigure', ?, 1, ?, ?, ?)",
+                        (wid, wish_list, r['item_id'], stamp, stamp, origins.current()),
                     )
                     receipt['wishes_added'].append(dict(id=wid, quantity=1))
             elif r['kind'] == 'minifig_remove':

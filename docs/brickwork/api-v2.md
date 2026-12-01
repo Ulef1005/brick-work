@@ -535,7 +535,7 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 | `PUT /sources/{source}/key` | Store an encrypted source key (replaces a stored one). Write-only. | admin | M.11d | same |
 | `POST /sources/{source}/key/test` | One budgeted call with the key in use; the result carries no key material. | admin | M.11d | same |
 
-Each source's daily budget, its variable and the site's documented limit are in [API v1 § 8.3](api-v1.md#83-budgets-and-throttling); `GET /sources` shows `budget` and `used_today` from the same counter.
+Each source's daily budget, its variable and the site's documented limit are in [api-v1.md](https://github.com/Ulef1005/brick-work/blob/main/docs/brickwork/api-v1.md) section 8.3; `GET /sources` shows `budget` and `used_today` from the same counter.
 
 #### Settings
 

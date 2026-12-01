@@ -12,7 +12,7 @@ def checked(cells, columns, secrets, *, mask=(), refuse=()):
     refused cell can fail the export, and its message names the column, never the value."""
     for i, value in enumerate(cells):
         if i in mask:
-            cells[i] = str(value) if value is None or value == '' else redact(str(value), secrets)
+            cells[i] = '' if value is None or value == '' else redact(str(value), secrets)
         elif i in refuse and any(s and s in str(value) for s in secrets):
             raise errors.Conflict(f'Export contains credential material in {columns[i]}')
     return cells

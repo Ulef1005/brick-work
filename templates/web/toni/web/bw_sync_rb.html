@@ -458,7 +458,10 @@
   (fields_stage.counts.notes ~ ' notes read from Brickset') if fields_stage.get('counts') and fields_stage.counts.notes else '',
   (fields_stage.counts.ratings ~ ' ratings read from Brickset') if fields_stage.get('counts') and fields_stage.counts.ratings else '',
   (fields_stage.counts.priorities ~ ' priorities read from Brickset') if fields_stage.get('counts') and fields_stage.counts.priorities else '',
-  (fields_stage.counts.flags ~ ' flag tags read from Brickset') if fields_stage.get('counts') and fields_stage.counts.flags else ''
+  (fields_stage.counts.flags ~ ' flag tags read from Brickset') if fields_stage.get('counts') and fields_stage.counts.flags else '',
+  (fields_stage.counts.minifig_loose ~ ' ' ~ ('loose minifigure' if fields_stage.counts.minifig_loose == 1 else 'loose minifigures') ~ ' added from Brickset') if fields_stage.get('counts') and fields_stage.counts.minifig_loose else '',
+  (fields_stage.counts.minifig_wishes_added ~ ' ' ~ ('minifigure wish' if fields_stage.counts.minifig_wishes_added == 1 else 'minifigure wishes') ~ ' added from Brickset') if fields_stage.get('counts') and fields_stage.counts.minifig_wishes_added else '',
+  (fields_stage.counts.minifig_wishes_removed ~ ' ' ~ ('minifigure wish' if fields_stage.counts.minifig_wishes_removed == 1 else 'minifigure wishes') ~ ' removed') if fields_stage.get('counts') and fields_stage.counts.minifig_wishes_removed else ''
 ]|select|join(' · ') }}.{% elif pull.marked and not undone %}Last synced from recorded on {{ '{:,}'.format(pull.marked) }} {{ 'row' if pull.marked == 1 else 'rows' }}.{% else %}Nothing changed here.{% endif %}</p>
 {% if lost_in and (lost_in.left_out or lost_in.skipped or lost_in.unmatched_sets) %}<ul class="sy-lost-list">
 {% for l in lost_in.left_out %}<li><span class="mono">{{ l.set_no }}</span> · {{ l.parts }} {{ 'part' if l.parts == 1 else 'parts' }} left out · {{ l.reason }}. Run again and pick the copy.</li>{% endfor %}

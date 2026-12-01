@@ -50,16 +50,17 @@ def rows(db, figures, wish_list='default'):
         name = fig.get('name') or item_name
         remote = fig.get('loose') or 0
         here = _loose_count(db, item_id)
-        if remote > here:
-            out.append(_row(
-                'minifig_loose', f'minifig:loose:{item_id}', item_id, number, name,
-                remote, here, 'add', True, True, quantity=remote - here,
-            ))
-        elif remote < here:
-            out.append(_row(
-                'minifig_fewer', f'minifig:fewer:{item_id}', item_id, number, name,
-                remote, here, 'info', None, False,
-            ))
+        if not fig.get('unlisted'):      # a figure Brickset never returned has no loose comparison at all: no false Fewer row
+            if remote > here:
+                out.append(_row(
+                    'minifig_loose', f'minifig:loose:{item_id}', item_id, number, name,
+                    remote, here, 'add', True, True, quantity=remote - here,
+                ))
+            elif remote < here:
+                out.append(_row(
+                    'minifig_fewer', f'minifig:fewer:{item_id}', item_id, number, name,
+                    remote, here, 'info', None, False,
+                ))
         wanted = bool(fig.get('wanted'))
         wishes = _live_wishes(db, item_id, wish_list)
         if wanted and not wishes:

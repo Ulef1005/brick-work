@@ -49,6 +49,7 @@ KINDS_BY = {'rebrickable': tuple(SEGMENTS), 'brickset': ('owned', 'wishlist'), '
 LIST_WORDS = {'rename': 'Rename it', 'keep': 'Keep', 'drop': 'Drop the name', 'skip': 'Skip'}
 LOG = logging.getLogger(__name__)
 FAILURES = (errors.BrickWorkError, ValueError, SourceError, sqlite3.Error)
+MINIFIG_ERROR = 'Minifigures were not read: Brickset did not answer'
 
 
 class LookupsPaused(SourceError):
@@ -315,14 +316,31 @@ def _lost_send(db, client):
     return planned
 
 
-def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None):
+def _unlisted_minifig_wishes(db, figures, wish_list):
+    """Live minifigure wishes of the linked wishlist whose number Brickset did not return. They go into `minifig_fields.rows` as not wanted and
+    loose=0, so each gets an unticked Remove here row; `unlisted` keeps the loose comparison off (no Fewer row for a figure Brickset never
+    listed). Figures Brickset did return are left to the normal rules."""
+    ids = [r[0] for r in db.execute(
+        "SELECT DISTINCT item_id FROM main.wish WHERE kind='minifigure' AND wishlist_id=? AND archived_at IS NULL", (wish_list,))]
+    if not ids:
+        return {}
+    numbers = sync.reverse(db, ids)
+    listed = set(figures or ())
+    return {number: dict(name='', loose=0, wanted=False, unlisted=True)
+            for item_id, number in numbers.items() if number and number not in listed}
+
+
+def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None, minifig_error=None):
     """Brickset only: the plan of the fields the person ticked (notes, flags, rating, priority) and minifigures read into Brick Work, from the fetches the run already made.
-    None when nothing of them is ticked or nothing comes in. The flag labels cost one call, and only when a ticked flag is set on some set."""
+    None when nothing of them is ticked or nothing comes in. The flag labels cost one call, and only when a ticked flag is set on some set. A
+    failed minifig read still makes a plan, so the Choose page can say why no minifig rows came in."""
     ch = brickset_fields.effective(db)
-    if source != 'brickset' or (fetched is None and minifigs is None) or not brickset_fields.any_pull(ch):
+    if source != 'brickset':
+        return None
+    if not minifig_error and ((fetched is None and minifigs is None) or not brickset_fields.any_pull(ch)):
         return None
     owned_in, wish_in = d['owned'] in ('into', 'both'), d['wishlist'] in ('into', 'both')
-    if not (owned_in or wish_in) and minifigs is None:
+    if not (owned_in or wish_in) and minifigs is None and not minifig_error:
         return None
     remote_fields = brickset_fields.filtered(fetched[2].get('fields') or {}, ch, wish_in) if fetched is not None else {}
     labels = brickset_fields.labels(db)
@@ -335,8 +353,12 @@ def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None):
         except FAILURES as exc:
             LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
     ticked = set(ch['flags'])
+    if minifigs is not None:
+        minifigs = {**minifigs, **_unlisted_minifig_wishes(db, minifigs, link.get('wish_list') or 'default')}
     plan = set_fields.plan(db, remote_fields, {n: l for n, l in (labels or {}).items() if n in ticked}, wish_list=link.get('wish_list') or 'default', minifigs=minifigs)
-    return plan if (plan['rows'] or plan.get('minifig_unmatched')) else None
+    if minifig_error:
+        plan['minifig_error'] = minifig_error
+    return plan if (plan['rows'] or plan.get('minifig_unmatched') or minifig_error) else None
 
 
 def read_labels_once(db, http=None):
@@ -362,10 +384,17 @@ def start(db, *, http=None, source=SOURCE):
     want_send = bool(send_kinds)
     presence = brickset_fields.presence(brickset_fields.choices(db)) if source == 'brickset' else ()
     fetched = sync._fetch(db, source, http) if (want_pull and want_send) or (want_pull and source == 'brickset' and brickset_fields.any_pull(brickset_fields.effective(db))) else None
-    minifig_read = adapters.adapter(db, source, http).minifig_fetch() if source == 'brickset' and brickset_fields.minifigs_pulled(brickset_fields.effective(db)) else None
+    minifig_error = None
+    try:
+        minifig_read = adapters.adapter(db, source, http).minifig_fetch() if source == 'brickset' and brickset_fields.minifigs_pulled(brickset_fields.effective(db)) else None
+    except FAILURES as exc:
+        LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
+        minifig_read = None
+        minifig_error = MINIFIG_ERROR
     pull = (sync.plan_pull(db, source, http=http, lost_parts_switch=lost_in_on, fetched=fetched) if source == 'rebrickable'
             else sync.plan_pull(db, source, http=http, fetched=fetched, presence=presence)) if want_pull else None
-    fields = _fields_plan(db, source, d, link, fetched, http=http, minifigs=minifig_read['figures'] if minifig_read is not None else None) if (want_pull or minifig_read is not None) else None
+    fields = (_fields_plan(db, source, d, link, fetched, http=http, minifigs=minifig_read['figures'] if minifig_read is not None else None,
+                           minifig_error=minifig_error) if (want_pull or minifig_read is not None or minifig_error) else None)
     send = sync.plan_send(db, source, http=http, kinds=send_kinds, fetched=fetched, presence=presence) if want_send else None
     lookups = ((send or {}).get('state') or {}).get('lookups')
     if lookups and lookups.get('budget', True):      # only the budget stops a start (a plan saved before the key existed was stopped by it); a
@@ -635,6 +664,11 @@ def rows(db, run, plans):
                             default=None, state='unmatched', blocked=None, reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False))
     for u in (plans.get('fields') or {}).get('minifig_unmatched', ()):
         out.append(dict(u, item_id=u.get('item_id'), kind_label='Loose minifigure', default=None, options=[], group='info', tag='Not matched', tone='unknown', calls=0, lookup=0, deletes_lot=False, blocked=None))
+    field_error = (plans.get('fields') or {}).get('minifig_error')
+    if field_error:      # the Choose page's one line for a minifig read that failed, from the fields plan's reason
+        out.append(dict(key='minifig:error', item_id=None, kind='minifig', kind_label='Minifigures', number='', name='Minifigures',
+                        remote='', here='', options=[], default=None, state='unmatched', blocked=None, reason=field_error,
+                        tag='Not matched', tone='unknown', group='info', remote_no='', calls=0, lookup=0, deletes_lot=False))
     return sorted(out, key=lambda r: (r['state'] != 'conflict', str(r['number'])))
 
 
@@ -885,7 +919,11 @@ def stage_fields(db, run, plans, form_data, *, via=None, actor=None, raise_budge
     if ticked or taken:
         try:
             result = set_fields.apply(db, plan['id'], ticked, choices=choices, via=via, actor=actor)
-            stages['fields'] = dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(ticked) + len(taken))
+            counts = dict(result['counts'])
+            counts['minifig_loose'] = sum(counts.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))   # #690: one figure per entry of the minifig receipt, whatever its quantity
+            counts['minifig_wishes_added'] = counts.get('wishes_added', 0)
+            counts['minifig_wishes_removed'] = counts.get('wishes_archived', 0)
+            stages['fields'] = dict(status='done', event=result['event_id'], counts=counts, rows=len(ticked) + len(taken))
         except WaitingForBudget as exc:
             stages['fields'] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc))
             if raise_budget:

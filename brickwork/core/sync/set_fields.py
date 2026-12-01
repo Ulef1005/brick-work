@@ -6,8 +6,9 @@ Each Brickset flag maps to one Brick Work tag (via setting `brickset_flag_tags`)
 import json
 from uuid import uuid4
 
+from ...store4 import origins
 from ...store4.connect import now as store_now
-from .. import errors
+from .. import errors, items, stock
 from .. import undo as undoing
 from ..admin import audit, origin
 from ..transaction import transaction
@@ -294,7 +295,7 @@ def _select_rows(value, ticked, choices):
 
 def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
     """Apply ticked rows and chosen conflict takes in one transaction with one receipt (`sync:<plan>` / `fields_receipt`)."""
-    from .. import plans
+    from .. import plans, wishlists
     sync = _sync()
     value = sync.load_plan(db, plan_id, 'fields')
     done = plans.applied(db, 'sync', plan_id)
@@ -364,21 +365,18 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
                     " ORDER BY archived_at IS NULL DESC, id",
                     (r['item_id'],),
                 ).fetchone()
-                if existing is not None and existing[2] is None:
-                    new_qty = existing[1] + r['quantity']
-                    db.execute('UPDATE main.stock SET quantity=?, updated_at=? WHERE id=?', (new_qty, stamp, existing[0]))
-                    receipt['stock_merged'].append(dict(id=existing[0], before=existing[1], after=new_qty))
-                elif existing is not None:
-                    db.execute('UPDATE main.stock SET archived_at=NULL, quantity=?, updated_at=? WHERE id=?', (r['quantity'], stamp, existing[0]))
-                    receipt['stock_restored'].append(dict(id=existing[0], quantity=r['quantity']))
-                else:
-                    sid = uuid4().hex
-                    db.execute(
-                        "INSERT INTO main.stock(id, kind, item_id, quantity, inventory_source, created_at, updated_at)"
-                        " VALUES(?, 'minifigure', ?, ?, 'none', ?, ?)",
-                        (sid, r['item_id'], r['quantity'], stamp, stamp),
-                    )
-                    receipt['stock_added'].append(dict(id=sid, item_id=r['item_id'], quantity=r['quantity']))
+                with origins.adding('brickset'):
+                    items.ensure(db, r['item_id'])
+                    if existing is not None and existing[2] is None:
+                        new_qty = existing[1] + r['quantity']
+                        db.execute('UPDATE main.stock SET quantity=?, updated_at=? WHERE id=?', (new_qty, stamp, existing[0]))
+                        receipt['stock_merged'].append(dict(id=existing[0], before=existing[1], after=new_qty))
+                    elif existing is not None:
+                        db.execute('UPDATE main.stock SET archived_at=NULL, quantity=?, updated_at=? WHERE id=?', (r['quantity'], stamp, existing[0]))
+                        receipt['stock_restored'].append(dict(id=existing[0], before=existing[1], quantity=r['quantity']))
+                    else:
+                        change = stock.add_loose(db, item_id=r['item_id'], quantity=r['quantity'], condition=None, via=via, actor=actor)
+                        receipt['stock_added'].append(change)
             elif r['kind'] == 'minifig_wish':
                 existing = db.execute(
                     "SELECT id FROM main.wish WHERE kind='minifigure' AND item_id=? AND wishlist_id=? AND archived_at IS NULL",
@@ -387,13 +385,16 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
                 if existing is not None:
                     receipt['skipped'].append(dict(table='wish', id=existing[0]))
                     continue
-                wid = uuid4().hex
-                db.execute(
-                    "INSERT INTO main.wish(id, wishlist_id, kind, item_id, quantity, added_at, updated_at)"
-                    " VALUES(?, ?, 'minifigure', ?, 1, ?, ?)",
-                    (wid, wish_list, r['item_id'], stamp, stamp),
-                )
-                receipt['wishes_added'].append(dict(id=wid, quantity=1))
+                with origins.adding('brickset'):
+                    wishlists.require(db, wish_list)
+                    items.ensure(db, r['item_id'])
+                    wid = uuid4().hex
+                    db.execute(
+                        "INSERT INTO main.wish(id, wishlist_id, kind, item_id, quantity, added_at, updated_at)"
+                        " VALUES(?, ?, 'minifigure', ?, 1, ?, ?)",
+                        (wid, wish_list, r['item_id'], stamp, stamp),
+                    )
+                    receipt['wishes_added'].append(dict(id=wid, quantity=1))
             elif r['kind'] == 'minifig_remove':
                 cur = db.execute(
                     'SELECT 1 FROM main.wish WHERE id=? AND archived_at IS NULL',
@@ -489,6 +490,7 @@ def _undo(db, event, via, actor):
         if (entry.get('after') is not None and row[0] != entry['after']) or db.execute("SELECT 1 FROM main.flag WHERE kind='tag' AND archived_at IS NULL AND lower(name)=lower(?) AND id<>?", (entry['before'], entry['flag_id'])).fetchone():
             raise ValueError('Something from this sync has changed since · undo the later change first')
     to_archive = []
+    to_undo_stock = []
     for key, tbl in (('stock_added', 'main.stock'), ('stock_restored', 'main.stock'), ('wishes_added', 'main.wish')):
         for entry in r.get(key) or ():
             row = db.execute(f'SELECT quantity, archived_at FROM {tbl} WHERE id=?', (entry['id'],)).fetchone()
@@ -497,7 +499,12 @@ def _undo(db, event, via, actor):
                 continue
             if row[0] != entry.get('quantity', 1):
                 raise ValueError('Something from this sync has changed since · undo the later change first')
-            to_archive.append((tbl, entry['id']))
+            if key == 'stock_added' and 'created' in entry:
+                to_undo_stock.append(entry)
+            elif key == 'stock_restored' and 'before' in entry:
+                to_archive.append((tbl, entry['id'], entry['before']))
+            else:
+                to_archive.append((tbl, entry['id'], None))
     to_unmerge = []
     for entry in r.get('stock_merged') or ():
         row = db.execute('SELECT quantity, archived_at FROM main.stock WHERE id=?', (entry['id'],)).fetchone()
@@ -524,8 +531,13 @@ def _undo(db, event, via, actor):
                    for t in ('copy_flag', 'stock_flag', 'wish_flag')):
             db.execute('DELETE FROM main.flag WHERE id=?', (fid,))
             deleted_tags.add(fid)
-    for tbl, row_id in reversed(to_archive):
-        db.execute(f'UPDATE {tbl} SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, row_id))
+    for entry in reversed(to_undo_stock):
+        stock.undo_added(db, entry, via=via, actor=actor)
+    for tbl, row_id, before_qty in reversed(to_archive):
+        if before_qty is not None:
+            db.execute(f'UPDATE {tbl} SET archived_at=?, quantity=?, updated_at=? WHERE id=?', (stamp, before_qty, stamp, row_id))
+        else:
+            db.execute(f'UPDATE {tbl} SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, row_id))
     for row_id, before in reversed(to_unmerge):
         db.execute('UPDATE main.stock SET quantity=?, updated_at=? WHERE id=?', (before, stamp, row_id))
     for entry in reversed(r.get('wishes_archived') or ()):

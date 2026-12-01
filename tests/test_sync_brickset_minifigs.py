@@ -1,12 +1,15 @@
 """#690 B2: Brickset minifigure pull (loose stock, wishes, unmatched, undo, direction setting)."""
+import json
 from uuid import uuid4
 
 import pytest
 
+from brickwork.core.sources import base
+from brickwork.core.sync import adapters
 from brickwork.core.sync import run as sync_run
 from tests.app4 import Coll, app4, client, pair, table_digest  # noqa: F401
 from tests.test_bw_sync import EXTRA
-from tests.test_sync_brickset_page import apply_run, choose, connected, db_of, preview_of, remote, start  # noqa: F401
+from tests.test_sync_brickset_page import BASE, apply_run, choose, connected, db_of, preview_of, remote, soup, start  # noqa: F401
 
 
 @pytest.fixture
@@ -303,3 +306,184 @@ def test_minifig_pull_never_calls_set_minifig_methods(client, remote, pair):
     apply_run(client, csrf, run_id, preview_of(client, run_id))
 
     assert not any(m.startswith('setMinifig') for m, _ in remote.calls)
+
+
+def test_catalogue_only_figure_is_projected_and_both_rows_read_added_via_brickset(client, remote, pair):
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        found = db.execute(
+            "SELECT id, born_key FROM catalogue.item WHERE born_key LIKE 'fig-%' ORDER BY born_key LIMIT 1",
+        ).fetchone()
+        assert found is not None
+        fig_id, number = found[0], found[1]
+        assert db.execute('SELECT 1 FROM main.item WHERE id=? OR born_key=?', (fig_id, number)).fetchone() is None
+    remote.minifigs[number] = dict(name='Catalogue Guard', loose=2, in_sets=0, wanted=True)
+
+    def added_via_brickset(db, row_id):
+        for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
+            for row in db.execute(f'SELECT * FROM main."{table}"'):
+                cells = [str(value) for value in row]
+                if any(row_id in cell for cell in cells) and any('brickset' in cell.lower() for cell in cells):
+                    return True
+        return False
+
+    run_id = _start_minifig_run(client, csrf)
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        kinds = {r['kind'] for r in plans['fields']['rows'] if r['item_id'] == fig_id}
+        assert kinds == {'minifig_loose', 'minifig_wish'}
+
+    apply_run(client, csrf, run_id, preview_of(client, run_id))
+    with db_of(pair) as db:
+        assert db.execute('SELECT 1 FROM main.item WHERE id=?', (fig_id,)).fetchone()
+        stock_rows, wish_rows = _stock(db, fig_id), _wishes(db, fig_id)
+        assert len(stock_rows) == 1 and stock_rows[0][1] == 'minifigure' and stock_rows[0][2] is None
+        assert stock_rows[0][3] == 2 and stock_rows[0][4] is None
+        assert len(wish_rows) == 1 and wish_rows[0][1] == 'default' and wish_rows[0][2] == 'minifigure'
+        assert wish_rows[0][3] == 1 and wish_rows[0][4] is None
+        receipt = json.loads(db.execute(
+            "SELECT new_value FROM event WHERE entity_kind='sync' AND field='fields_receipt' ORDER BY id DESC LIMIT 1",
+        ).fetchone()[0])
+        assert [entry['id'] for entry in receipt['stock_added']] == [stock_rows[0][0]]
+        assert [entry['id'] for entry in receipt['wishes_added']] == [wish_rows[0][0]]
+        assert added_via_brickset(db, stock_rows[0][0]) and added_via_brickset(db, wish_rows[0][0])
+
+
+def test_wish_of_a_number_brickset_never_returns_is_an_unticked_remove(client, remote, pair):
+    csrf = connected(client, pair)
+    fig_id = _add_minifig(pair, 'cas009', 'Lost Fig')
+    _add_stock(pair, fig_id, 2, condition=None)               # no false Fewer row for a number Brickset did not return
+    wish_id = _add_wish(pair, fig_id, quantity=1)
+
+    run_id = _start_minifig_run(client, csrf)
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        rows = [r for r in plans['fields']['rows'] if r['item_id'] == fig_id]
+        assert [r['kind'] for r in rows] == ['minifig_remove']
+        row = rows[0]
+        assert row['table'] == 'wish' and row['target_id'] == wish_id
+        assert row['default'] is False and row['tickable'] is True
+        key = row['key']
+
+    apply_run(client, csrf, run_id, preview_of(client, run_id))
+    with db_of(pair) as db:
+        assert _wishes(db, fig_id)[0][4] is None
+
+    run_id = _start_minifig_run(client, csrf)
+    apply_run(client, csrf, run_id, preview_of(client, run_id), **{f'choice:{key}': 'pull'})
+    with db_of(pair) as db:
+        assert _wishes(db, fig_id)[0][4] is not None
+
+
+def test_undo_of_a_restored_stock_row_brings_back_its_archived_quantity(client, remote, pair):
+    csrf = connected(client, pair)
+    fig_id = _add_minifig(pair, 'cas016', 'Restored Guard')
+    stock_id = _add_stock(pair, fig_id, 5, condition=None, archived=True)
+    remote.minifigs['cas016'] = dict(name='Restored Guard', loose=2, in_sets=0, wanted=False)
+
+    run_id = _start_minifig_run(client, csrf)
+    apply_run(client, csrf, run_id, preview_of(client, run_id))
+    with db_of(pair) as db:
+        restored = db.execute('SELECT quantity, archived_at FROM main.stock WHERE id=?', (stock_id,)).fetchone()
+        assert restored[0] == 2 and restored[1] is None
+
+    _assert_undo_guarded(pair, run_id, stock_id, 2)
+    with db_of(pair) as db:
+        undone = db.execute('SELECT quantity, archived_at FROM main.stock WHERE id=?', (stock_id,)).fetchone()
+        assert undone[0] == 5 and undone[1] is not None
+
+
+def test_result_page_lede_counts_only_the_minifigure_changes(client, remote, pair):
+    csrf = connected(client, pair)
+    for n in (1, 2):
+        fig_id = _add_minifig(pair, f'loose{n}', f'Loose {n}')
+        _add_stock(pair, fig_id, 1, condition='used')
+        remote.minifigs[f'loose{n}'] = dict(name=f'Loose {n}', loose=3, in_sets=0, wanted=False)
+        fig_id = _add_minifig(pair, f'wanted{n}', f'Wanted {n}')
+        remote.minifigs[f'wanted{n}'] = dict(name=f'Wanted {n}', loose=0, in_sets=0, wanted=True)
+        fig_id = _add_minifig(pair, f'removed{n}', f'Removed {n}')
+        _add_wish(pair, fig_id)
+        remote.minifigs[f'removed{n}'] = dict(name=f'Removed {n}', loose=0, in_sets=1, wanted=False)
+
+    run_id = _start_minifig_run(client, csrf)
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        keys = [r['key'] for r in plans['fields']['rows'] if r['kind'] == 'minifig_remove']
+        assert len(keys) == 2
+
+    apply_run(client, csrf, run_id, preview_of(client, run_id), **{f'choice:{key}': 'pull' for key in keys})
+    result = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    lede = result.select_one('[data-rb-here] .sr-lede').get_text(' ', strip=True)
+    assert '2 loose minifigures added from Brickset' in lede
+    assert '2 minifigure wishes added from Brickset' in lede
+    assert '2 minifigure wishes removed' in lede
+    assert 'Nothing changed here.' not in lede
+
+
+def test_a_failed_minifig_read_keeps_other_plans_and_says_so_on_preview(client, remote, pair, monkeypatch):
+    from brickwork.core import sync
+
+    csrf = connected(client, pair)
+
+    def refused(self, filters):
+        raise base.SourceError('Brickset did not answer')
+    monkeypatch.setattr(adapters.BricksetUser, '_minifigs', refused)
+
+    message = 'Minifigures were not read: Brickset did not answer'
+    assert sync_run.MINIFIG_ERROR == message
+    built = []
+    real_fields_plan = sync_run._fields_plan
+
+    def fields_plan(db, *args, **kwargs):
+        plan = real_fields_plan(db, *args, **kwargs)
+        if plan is not None:
+            built.append(plan)
+            if plan.get('minifig_error'):
+                sync._store_plan(db, plan)      # the reason has to travel with the saved plan the Choose page reads
+        return plan
+    monkeypatch.setattr(sync_run, '_fields_plan', fields_plan)
+
+    run_id = _start_minifig_run(client, csrf, sets_dir='both', field=['owned', 'wanted'])
+    assert built and built[-1]['minifig_error'] == message
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        assert plans['pull']['rows']
+        assert plans['fields']['minifig_error'] == message
+        assert not [r for r in plans['fields']['rows'] if r['kind'].startswith('minifig')]
+        assert not plans['fields']['minifig_unmatched']
+        assert next(r for r in sync_run.rows(db, run, plans) if r['key'] == 'minifig:error')['reason'] == message
+
+    assert message in preview_of(client, run_id).get_text()
+
+
+def test_minifig_fetch_treats_the_word_false_as_not_wanted_and_skips_bad_loose_counts(client, remote, pair, monkeypatch):
+    csrf = connected(client, pair)
+    fig_id = _add_minifig(pair, 'cas013', 'Knight')
+    too_many = _add_minifig(pair, 'cas014', 'Bad range')
+    _add_stock(pair, too_many, 2, condition=None)
+    not_a_number = _add_minifig(pair, 'cas015', 'Bad text')
+    _add_stock(pair, not_a_number, 2, condition=None)
+    rows = [
+        dict(minifigNumber='cas013', name='Knight', ownedLoose=0, ownedInSets=0, ownedTotal=0, wanted='false'),
+        dict(minifigNumber='cas014', name='Bad range', ownedLoose=10000, ownedInSets=0, ownedTotal=10000, wanted=True),
+        dict(minifigNumber='cas015', name='Bad text', ownedLoose='lots', ownedInSets=0, ownedTotal=0, wanted=True),
+    ]
+
+    def read_minifigs(self, filters):
+        return rows if filters.get('owned') else rows[1:]     # the bad counts must stay out even when the wanted pass names them
+    monkeypatch.setattr(adapters.BricksetUser, '_minifigs', read_minifigs)
+
+    with db_of(pair) as db:
+        figures = adapters.adapter(db, 'brickset', remote).minifig_fetch()['figures']
+    assert figures == {'cas013': dict(name='Knight', loose=0, wanted=False)}
+
+    run_id = _start_minifig_run(client, csrf)
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        rows = (plans['fields'] or {}).get('rows') or []
+        assert not [r for r in rows if r['item_id'] in (fig_id, too_many, not_a_number)]
+    apply_run(client, csrf, run_id, preview_of(client, run_id))
+    with db_of(pair) as db:
+        assert [r[3] for r in _stock(db, too_many)] == [2]
+        assert [r[3] for r in _stock(db, not_a_number)] == [2]
+        assert _wishes(db, fig_id) == []

@@ -453,8 +453,10 @@ class BricksetUser(Brickset):
                 raise SourceError('Brickset minifigure collection is too long')
 
     def minifig_fetch(self):
-        """Brickset loose and wanted minifigures: one charged call per page, two passes, nothing written."""
+        """Brickset loose and wanted minifigures: one charged call per page, two passes, nothing written. A figure whose loose count cannot be
+        read is left out of both passes: a wanted-only pass must not turn a bad count into a false Fewer row."""
         figures = {}
+        unreadable = set()
 
         def parse_id(row):
             if not isinstance(row, dict):
@@ -471,11 +473,15 @@ class BricksetUser(Brickset):
             number, name = parse_id(row)
             if number is None:
                 continue
-            figures[number] = dict(name=name, loose=_whole(row.get('ownedLoose'), 0, 9999) or 0,
-                                   wanted=bool(row.get('wanted')))
+            loose = _whole(row.get('ownedLoose'), 0, 9999)
+            if loose is None:
+                unreadable.add(number)
+                continue
+            figures[number] = dict(name=name, loose=loose,
+                                   wanted=str(row.get('wanted')).lower() in ('true', '1'))
         for row in self._minifigs({'wanted': 1}):
             number, name = parse_id(row)
-            if number is None:
+            if number is None or number in unreadable:
                 continue
             entry = figures.get(number)
             if entry is None:

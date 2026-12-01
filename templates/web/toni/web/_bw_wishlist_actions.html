@@ -20,7 +20,7 @@
 <fieldset class="bc-segments" data-wl-kind hidden><legend>Rebrickable list of</legend><div><label><input type="radio" name="kind" value="parts" checked><span>Parts</span></label><label><input type="radio" name="kind" value="sets"><span>Sets</span></label></div></fieldset>
 <p class="secondary wl-hint">BrickLink XML uploads into a BrickLink wanted list. The Rebrickable CSV imports into a Rebrickable set or part list.</p>
 <details data-wl-summary hidden><summary>Export summary</summary><div data-wl-summary-content></div></details>
-<div class="actions"><button class="primary bw-primary">Export</button></div><p class="secondary" data-wl-export-page>All export formats: <a href="{{ url_for('web.bw_export_choose', kind='wishlist') }}">Export</a></p></form></dialog>
+<div class="actions"><button class="primary bw-primary">Export</button></div><p class="secondary" data-wl-export-page>All export formats: <a href="{{ url_for('web.bw_export_choose', kind='wishlist', list=(None if list_id == 'all' else list_id)) }}">Export</a></p></form></dialog>
 
 {% if can_edit %}<dialog id="bw-manage-wishlists" class="bc-sheet wl-sheet" aria-labelledby="bw-manage-wishlists-title"><div class="actions wl-sheet-head"><h2 id="bw-manage-wishlists-title">Wishlists</h2><button type="button" data-wl-close>Close</button></div>
 <details class="wl-entry wl-new"><summary><span>New list</span></summary><form data-wl-action="save"><label>Name<input name="name" required maxlength="120"></label><label>Note<input name="note"></label><label>BrickLink wanted list id<input name="bricklink_id" inputmode="numeric" pattern="[0-9]+"></label><div class="actions"><button class="primary bw-primary">Create list</button></div></form></details>

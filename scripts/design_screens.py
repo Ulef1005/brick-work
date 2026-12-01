@@ -11,6 +11,7 @@ paths (`frames/<name>.png`, `sections/<Group>/<id>.html`); this script resolves 
 The build captures of the app are design/screens/approval/ and are not part of this manifest. design/screens/states.json (hand-kept, D3) says how
 each screen is reached in the built app and whether it is built and approved; `check` also keeps it and approval/baselines/ consistent:
 an approved state has all its baselines (1440 / 1024 / 390, light and dark: six, or fewer where the state names its own `sizes`), a built state that is not approved needs none (baselines are committed at approval only).
+A state may instead name a screens-b frame as `b` + the name of a numbered folder of design/screens-b/ (e.g. `b17-sync-hub` for design/screens-b/17-sync-hub/), with baselines in the same approval/baselines folder as any other screen.
 `check`: the manifest is what `manifest` writes, every PNG and HTML it lists exists, no PNG or HTML in the folders is unlisted.
 Standard library only. Modelled on engram's design/screens/manifest.json."""
 import json
@@ -24,6 +25,7 @@ FRAMES = ROOT / 'design' / 'sources' / 'frames.json'
 MANIFEST = SCREENS / 'manifest.json'
 STATES = SCREENS / 'states.json'
 BASELINES = SCREENS / 'approval' / 'baselines'
+SCREENS_B = ROOT / 'design' / 'screens-b'
 RETIRED = '_retired'
 THEMES = ('light', 'dark')
 PHONE = 390
@@ -128,8 +130,16 @@ def problems() -> list[str]:
     return found + state_problems(folders)
 
 
+def screens_b_frame(screen: str) -> bool:
+    """Whether `screen` is `b` + an existing lowercase numbered frame folder of design/screens-b/ (not a 00-* component sheet)."""
+    if not isinstance(screen, str) or not screen.startswith('b'):
+        return False
+    name = screen[1:]
+    return bool(re.fullmatch(r'\d\d-[a-z0-9-]+', name)) and not name.startswith('00-') and (SCREENS_B / name).is_dir()
+
+
 def state_problems(folders: set) -> list[str]:
-    """design/screens/states.json (the screenshot gate's list, hand-kept) against the manifest and the baseline files."""
+    """design/screens/states.json (the screenshot gate's list, hand-kept) against the manifest, the screens-b frames and the baseline files."""
     if not STATES.is_file():
         return ['design/screens/states.json is missing']
     found, listed, expected = [], set(), set()
@@ -137,8 +147,8 @@ def state_problems(folders: set) -> list[str]:
     for entry in states['states']:
         name = f'{entry["screen"]}{" [" + entry["state"] + "]" if entry["state"] else ""}'
         listed.add(entry['screen'])
-        if entry['screen'] not in folders:
-            found.append(f'states.json: {name} is not a screen folder of the manifest')
+        if entry['screen'] not in folders and not screens_b_frame(entry['screen']):
+            found.append(f'states.json: {name} is not a screen folder of design/screens/manifest.json or a frame folder of design/screens-b/')
         if entry['approved'] and not entry['built']:
             found.append(f'states.json: {name} is approved but not built')
         if entry['built'] and not (entry.get('world') and entry.get('path', '').startswith('/')):
@@ -162,7 +172,7 @@ def state_problems(folders: set) -> list[str]:
                     expected.add((entry['screen'], file))
                     if entry['approved'] and not (BASELINES / entry['screen'] / file).is_file():
                         found.append(f'states.json: {name} is approved but has no baseline approval/baselines/{entry["screen"]}/{file}')
-    found += [f'states.json lists no state of {folder}' for folder in sorted(folders - listed)]
+    found += [f'states.json lists no state of {folder}' for folder in sorted(folders - listed)]   # manifest folders only: unlisted screens-b frames are fine
     if BASELINES.is_dir():
         for folder in sorted(p for p in BASELINES.iterdir() if p.is_dir()):
             for file in sorted(p.name for p in folder.iterdir() if p.is_file()):

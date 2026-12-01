@@ -57,6 +57,7 @@
 #bw-planning[data-screen=order] .oo-num {display:block;margin-top:4px;text-align:left;font:400 12px var(--tw-mono);color:var(--tw-text-2)}
 #bw-planning[data-screen=order] .oo-num .mono,#bw-planning[data-screen=order] .oo-num .oo-sub {display:inline;font:400 12px var(--tw-mono);color:var(--tw-text-2)}
 #bw-planning[data-screen=order] .oo-gap {display:inline}
+#bw-planning[data-screen=order] .oo-gap + .oo-gap::before {content:" · "}     /* inline on the phone too, so the separator returns (bw-planning.css drops it there) */
 #bw-planning[data-screen=order] .oo-gap b {font-weight:400}
 #bw-planning[data-screen=order] .oo-num .oo-sub:not(:empty)::before {content:" · "}
 @media(min-width:1024px) {

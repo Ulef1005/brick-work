@@ -1,7 +1,8 @@
 """#523 Export page, slice 2 part A: the stateless GET flow for Wishlist (frames 76 and 77). Invented data.
 
 Every step is a GET and the choices live in the query string, so the checks are of the rendered screens, the
-download's bytes and the collection's row counts: an export leaves no state behind.
+download's bytes and the collection's row counts: an export changes nothing in the collection; a download records
+only its receipt (#518).
 """
 import csv
 import io
@@ -1208,6 +1209,16 @@ def test_file_download_records_one_export_receipt_and_is_not_undoable(client, co
     assert (row['entity_kind'], row['entity_id'], row['field']) == ('export', 'wishlist', 'receipt')
     assert json.loads(row['new_value']) == {'format': 'csv'}
     assert (row['entity_kind'], row['field']) not in undo.REGISTRY
+
+
+def test_head_cross_site_and_bad_format_record_no_export_event(client, coll, made):
+    count = lambda: coll.db.execute("SELECT count(*) FROM main.event WHERE entity_kind='export'").fetchone()[0]
+    before = count()
+    query = {'list': made, 'format': 'csv'}
+    assert client.head('/workbench/sync/export/wishlist/file', query_string=query).status_code == 200
+    assert client.get('/workbench/sync/export/wishlist/file', query_string=query, headers={'Sec-Fetch-Site': 'cross-site'}).status_code == 200
+    assert client.get('/workbench/sync/export/wishlist/file', query_string={'list': made, 'format': 'nope'}).status_code == 400
+    assert count() == before
 
 
 def test_failed_build_and_link_redirect_record_no_export_event(client, coll, made):

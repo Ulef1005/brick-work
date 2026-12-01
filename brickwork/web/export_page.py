@@ -1,7 +1,8 @@
 """The Export page (issue #523, slice 2): one stateless GET flow for every file Brick Work writes.
 
-The choices are in the query string, the file is built on each request from `core.export_page`, and nothing is
-stored: opening a step directly works and no step can change the collection.
+The choices are in the query string, the file is built on each request from `core.export_page`, and no step can
+change the collection: opening a step directly works. The one write is the download's own receipt (#518), for the Sync
+hub's Last export, made after the file is built and never on a read-only instance.
 """
 import logging
 import sqlite3
@@ -339,8 +340,8 @@ def _record_export(kind, fmt):
     A read-only instance writes nothing, not even this event (#68), as `admin_ops` does for the database export."""
     from contextlib import closing
     from ..api import read_only
-    if read_only():
-        return
+    if read_only() or request.method != 'GET' or request.headers.get('Sec-Fetch-Site') == 'cross-site':
+        return   # a HEAD or a cross-site navigation is not the person's own download
     from ..core.admin import audit
     from ..core.connect import connect
     from ..core.transaction import transaction
@@ -370,7 +371,7 @@ def bw_export_file(kind):
         return _no_store(response), status
     except (ValueError, sqlite3.Error, OSError) as exc:
         return _no_store(Response(public(exc, 'This export is not available'), status=400, mimetype='text/plain'))
-    _record_export(kind, fmt)
     response = Response(state['built']['content'], mimetype=state['built']['mimetype'])
     response.headers['Content-Disposition'] = 'attachment; filename=' + state['safe']
+    _record_export(kind, fmt)
     return _no_store(response)

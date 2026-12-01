@@ -1,0 +1,76 @@
+"""#690 B2: Brickset's loose and wanted minifigures as rows of the Brickset fields plan (no write here)."""
+
+
+def _sync():
+    from .. import sync                                   # the package imports this module
+    return sync
+
+
+def _loose_count(db, item_id):
+    row = db.execute(
+        "SELECT COALESCE(sum(quantity), 0) FROM main.stock WHERE kind='minifigure' AND item_id=? AND archived_at IS NULL",
+        (item_id,),
+    ).fetchone()
+    return row[0] if row else 0
+
+
+def _live_wishes(db, item_id, wish_list):
+    return db.execute(
+        "SELECT id, quantity FROM main.wish WHERE kind='minifigure' AND item_id=? AND wishlist_id=? AND archived_at IS NULL ORDER BY id",
+        (item_id, wish_list),
+    ).fetchall()
+
+
+def _row(kind, key, item_id, number, name, remote, here, state, default, tickable, *, table=None, target_id=None, **extra):
+    return dict(
+        key=key, kind=kind, table=table, target_id=target_id,
+        item_id=item_id, number=number, name=name, flag=None,
+        remote=remote, here=here, state=state, options=[],
+        default=default, tickable=tickable, **extra,
+    )
+
+
+def rows(db, figures, wish_list='default'):
+    """Build minifigure loose-stock and wish rows and unmatched numbers from Brickset's figures map."""
+    sync = _sync()
+    numbers = sorted(figures or {})
+    if not numbers:
+        return [], []
+    translated = sync.translate(db, numbers, kinds=('minifigure',))
+    item_ids = sorted({iid for iid in translated.values() if iid is not None})
+    names = sync._names(db, item_ids) if item_ids else {}
+    out, unmatched = [], []
+    for number in numbers:
+        item_id = translated.get(number)
+        if item_id is None:
+            unmatched.append(number)
+            continue
+        fig = figures[number] or {}
+        _, item_name = names.get(item_id, (number, ''))
+        name = fig.get('name') or item_name
+        remote = fig.get('loose') or 0
+        here = _loose_count(db, item_id)
+        if remote > here:
+            out.append(_row(
+                'minifig_loose', f'minifig:loose:{item_id}', item_id, number, name,
+                remote, here, 'add', True, True, quantity=remote - here,
+            ))
+        elif remote < here:
+            out.append(_row(
+                'minifig_fewer', f'minifig:fewer:{item_id}', item_id, number, name,
+                remote, here, 'info', None, False,
+            ))
+        wanted = bool(fig.get('wanted'))
+        wishes = _live_wishes(db, item_id, wish_list)
+        if wanted and not wishes:
+            out.append(_row(
+                'minifig_wish', f'minifig:wish:{item_id}', item_id, number, name,
+                1, None, 'add', True, True,
+            ))
+        elif not wanted and wishes:
+            for wish_id, wish_qty in wishes:
+                out.append(_row(
+                    'minifig_remove', f'minifig:remove:{wish_id}', item_id, number, name,
+                    None, wish_qty, 'remove', False, True, table='wish', target_id=wish_id,
+                ))
+    return out, unmatched

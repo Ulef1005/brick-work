@@ -339,18 +339,20 @@ def _stores(db):
     return ('main', 'catalogue') if has_catalogue(db) else ('main',)
 
 
-def translate(db, remote_numbers):
+def translate(db, remote_numbers, kinds=None):
     """Remote set number -> the item id it names, or None. A number is a Rebrickable number (Brickset's `number-variant` is the same
     numbering): the item whose born key it is (a local BrickLink-born item counts by its BrickLink number), else the one item a confirmed
-    BrickLink link names; a number that names several items, or none, or only a part or figure, is None (the plan lists it as not matched)."""
+    BrickLink link names; a number that names several items, or none, or only a part or figure, is None (the plan lists it as not matched).
+    Pass `kinds` to match those item kinds instead of `SETLIKE`."""
     numbers = sorted(set(remote_numbers))
     if not numbers:
         return {}
+    kinds_sql = _KINDS_SQL if kinds is None else ','.join(repr(k) for k in kinds)
     born = {n: {} for n in numbers}                              # number -> {item id: born provider}
     packed = json.dumps(numbers)
     for store in _stores(db):
         live = '' if store == 'main' else ' AND retired_at IS NULL AND id NOT IN (SELECT id FROM main.item)'
-        for row in db.execute(f'SELECT id, born_key, born_provider FROM {store}.item WHERE born_key IN (SELECT value FROM json_each(?)) AND kind IN ({_KINDS_SQL}){live}', (packed,)):
+        for row in db.execute(f'SELECT id, born_key, born_provider FROM {store}.item WHERE born_key IN (SELECT value FROM json_each(?)) AND kind IN ({kinds_sql}){live}', (packed,)):
             born[row['born_key']][items._merged_target(db, row['id'])] = row['born_provider']
     out = {}
     for number, found in born.items():
@@ -362,7 +364,7 @@ def translate(db, remote_numbers):
         live = '' if store == 'main' else ' AND i.retired_at IS NULL AND l.item_id NOT IN (SELECT id FROM main.item)'
         for row in db.execute(f"""SELECT l.item_id, l.provider_key FROM {store}.item_link l JOIN {store}.item i ON i.id=l.item_id
                                   WHERE l.provider='bricklink' AND l.provider_key IN (SELECT value FROM json_each(?)) AND l.status IN ({items._IN})
-                                  AND i.kind IN ({_KINDS_SQL}){live}""", (json.dumps(rest), *items.CONFIRMED)):
+                                  AND i.kind IN ({kinds_sql}){live}""", (json.dumps(rest), *items.CONFIRMED)):
             linked[row['provider_key']].add(items._merged_target(db, row['item_id']))
     out.update({n: next(iter(ids)) if len(ids) == 1 else None for n, ids in linked.items()})
     return out

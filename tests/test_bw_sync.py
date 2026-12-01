@@ -84,6 +84,7 @@ class Brickset:
         self.ratings = {}                         # number -> the user's rating; a set without an entry has 0 (none)
         self.priorities = {}                      # number -> wantedPriority; a set without an entry has 1, Brickset's default
         self.ids = {'1000-1': 1001, '1000-2': 1002, '2070-1': 1003, '1000-3': 1004, '1000-4': 1005}
+        self.minifigs = {}                        # number -> dict(name=..., loose=int, in_sets=int, wanted=bool)
         self.calls = []
 
     def __call__(self, request):
@@ -118,6 +119,17 @@ class Brickset:
             else:
                 rows = [row(n, self.ids[n]) for n in params['setNumber'].split(',') if n in self.ids]
             return {'status': 'success', 'matches': len(rows), 'sets': rows}
+        if method == 'getMinifigCollection':
+            params = json.loads(body['params'])
+            rows = [
+                dict(minifigNumber=number, name=fig.get('name', ''),
+                     ownedLoose=fig.get('loose', 0), ownedInSets=fig.get('in_sets', 0),
+                     ownedTotal=fig.get('loose', 0) + fig.get('in_sets', 0), wanted=bool(fig.get('wanted')))
+                for number, fig in self.minifigs.items()
+                if (params.get('owned') and (fig.get('loose', 0) > 0 or fig.get('in_sets', 0) > 0))
+                or (params.get('wanted') and fig.get('wanted'))
+            ]
+            return {'status': 'success', 'matches': len(rows), 'minifigs': rows}
         if method == 'setCollection':
             params = json.loads(body['params'])
             number = next(n for n, i in self.ids.items() if i == int(body['SetID']))

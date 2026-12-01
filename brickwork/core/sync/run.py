@@ -226,8 +226,8 @@ def _sets_what_syncs(db, source):
         elif ch is not None:
             linked = brickset_fields.wanted_linked(ch, wish_lists.get(link.get('wish_list') or 'default', 'Wanted'), d['wishlist'])
         rows.append(dict(what='Wanted sets', direction=labels[d['wishlist']], linked=linked))
-    if ch is not None and ch['minifigs'] != 'off':      # saved only until the minifigure sync is built (slice B)
-        rows.append(dict(what='Minifigures', direction=labels[ch['minifigs']], linked='Saved only, not synced yet'))
+    if ch is not None and ch['minifigs'] != 'off':
+        rows.append(dict(what='Minifigures', direction=labels[ch['minifigs']], linked=brickset_fields.minifigs_linked(ch)))
     return rows
 
 
@@ -315,16 +315,16 @@ def _lost_send(db, client):
     return planned
 
 
-def _fields_plan(db, source, d, link, fetched, http=None):
-    """Brickset only: the plan of the fields the person ticked (notes, flags, rating, priority) read into Brick Work, from the fetch the run already made.
-    None when nothing of them is ticked or no sets come in. The flag labels cost one call, and only when a ticked flag is set on some set."""
+def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None):
+    """Brickset only: the plan of the fields the person ticked (notes, flags, rating, priority) and minifigures read into Brick Work, from the fetches the run already made.
+    None when nothing of them is ticked or nothing comes in. The flag labels cost one call, and only when a ticked flag is set on some set."""
     ch = brickset_fields.effective(db)
-    if source != 'brickset' or fetched is None or not brickset_fields.any_pull(ch):
+    if source != 'brickset' or (fetched is None and minifigs is None) or not brickset_fields.any_pull(ch):
         return None
     owned_in, wish_in = d['owned'] in ('into', 'both'), d['wishlist'] in ('into', 'both')
-    if not (owned_in or wish_in):
+    if not (owned_in or wish_in) and minifigs is None:
         return None
-    remote_fields = brickset_fields.filtered(fetched[2].get('fields') or {}, ch, wish_in)
+    remote_fields = brickset_fields.filtered(fetched[2].get('fields') or {}, ch, wish_in) if fetched is not None else {}
     labels = brickset_fields.labels(db)
     if any(e.get('flags') for e in remote_fields.values()):
         try:
@@ -335,8 +335,8 @@ def _fields_plan(db, source, d, link, fetched, http=None):
         except FAILURES as exc:
             LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
     ticked = set(ch['flags'])
-    plan = set_fields.plan(db, remote_fields, {n: l for n, l in (labels or {}).items() if n in ticked}, wish_list=link.get('wish_list') or 'default')
-    return plan if plan['rows'] else None
+    plan = set_fields.plan(db, remote_fields, {n: l for n, l in (labels or {}).items() if n in ticked}, wish_list=link.get('wish_list') or 'default', minifigs=minifigs)
+    return plan if (plan['rows'] or plan.get('minifig_unmatched')) else None
 
 
 def read_labels_once(db, http=None):
@@ -362,9 +362,10 @@ def start(db, *, http=None, source=SOURCE):
     want_send = bool(send_kinds)
     presence = brickset_fields.presence(brickset_fields.choices(db)) if source == 'brickset' else ()
     fetched = sync._fetch(db, source, http) if (want_pull and want_send) or (want_pull and source == 'brickset' and brickset_fields.any_pull(brickset_fields.effective(db))) else None
+    minifig_read = adapters.adapter(db, source, http).minifig_fetch() if source == 'brickset' and brickset_fields.minifigs_pulled(brickset_fields.effective(db)) else None
     pull = (sync.plan_pull(db, source, http=http, lost_parts_switch=lost_in_on, fetched=fetched) if source == 'rebrickable'
             else sync.plan_pull(db, source, http=http, fetched=fetched, presence=presence)) if want_pull else None
-    fields = _fields_plan(db, source, d, link, fetched, http=http) if want_pull else None
+    fields = _fields_plan(db, source, d, link, fetched, http=http, minifigs=minifig_read['figures'] if minifig_read is not None else None) if (want_pull or minifig_read is not None) else None
     send = sync.plan_send(db, source, http=http, kinds=send_kinds, fetched=fetched, presence=presence) if want_send else None
     lookups = ((send or {}).get('state') or {}).get('lookups')
     if lookups and lookups.get('budget', True):      # only the budget stops a start (a plan saved before the key existed was stopped by it); a
@@ -398,7 +399,7 @@ def candidates(db, d, pull, send, lost_send, source=SOURCE, lists=None, fields=N
             if d['owned' if r['kind'] == 'owned' else 'wishlist'] in ways and _listed(r, lists):    # a kind that is Off in this direction, or a wishlist left out, is not a set this run touches
                 add(r['item_id'], r['number'], r['name'], r.get('lists') or ())
     for r in (fields or {}).get('rows', ()):
-        if d['owned' if r['table'] == 'copy' else 'wishlist'] in ('into', 'both'):
+        if not r['kind'].startswith('minifig') and d['owned' if r['table'] == 'copy' else 'wishlist'] in ('into', 'both'):
             add(r['item_id'], r['number'], r['name'])
     if d['lost'] in ('into', 'both'):
         for e in ((pull or {}).get('lost') or {}).get('sets', ()):
@@ -492,6 +493,7 @@ def save_pick(db, run_id, ids, keep_names=None, *, http=None, lists=None):
 
 
 _TAGS = {'add': ('New there', 'info'), 'send_add': ('Only here', 'dash'), 'change': ('Quantity differs', 'warning'), 'remove': ('Removes there', 'danger'),
+         'remove_here': ('Remove here', 'warning'), 'fewer': ('Fewer at Brickset', 'unknown'),
          'differs': ('Different', 'warning'), 'only_here': ('Only here', 'unknown'), 'conflict': ('Changed in both places', 'warning'),
          'unmatched': ('Not matched', 'unknown'), 'info': ('Same', 'unknown'), 'gone': ('Gone here', 'dash'), 'gone_there': ('Gone there', 'dash')}
 
@@ -592,13 +594,25 @@ def rows(db, run, plans):
             row['options'].append(dict(id='send', label=f"Quantity {r['remote']} to {r['send']}", note=_lot_note(r)))
         elif r.get('reason'):
             row['reason'] = r['reason']        # why the send side has nothing for this row; the row is not unmatched when it can still be pulled
+    field_kind_labels = {'note': 'Note', 'flag': 'Flag', 'rating': 'Rating', 'priority': 'Priority', 'counts': 'New and used counts',
+                         'minifig_loose': 'Loose minifigure', 'minifig_wish': 'Wanted minifigure',
+                         'minifig_remove': 'Wanted minifigure', 'minifig_fewer': 'Loose minifigure'}
     for r in (plans.get('fields') or {}).get('rows', ()):
-        if picked is not None and r['item_id'] not in picked:
+        is_minifig = r['kind'].startswith('minifig')
+        if not is_minifig and picked is not None and r['item_id'] not in picked:
             continue
-        if d['owned' if r['table'] == 'copy' else 'wishlist'] not in ('into', 'both'):
+        if not is_minifig and d['owned' if r['table'] == 'copy' else 'wishlist'] not in ('into', 'both'):
             continue
         take_note = '; '.join(r.get('names') or ()) or None if r['kind'] == 'counts' else None
-        merged[r['key']] = dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], kind_label={'note': 'Note', 'flag': 'Flag', 'rating': 'Rating', 'priority': 'Priority', 'counts': 'New and used counts'}[r['kind']], number=r['number'], name=r['name'], remote=str(r['remote']), here='' if r['here'] is None else str(r['here']), remote_no=r['number'], options=([dict(id='pull', label='Add here', note=None)] if r['state'] == 'add' else [dict(id='take', label='Take from ' + site, note=take_note)]), default='pull' if r['state'] == 'add' else None, state=r['state'], reason=None, kept=False)
+        if r['kind'] == 'minifig_fewer':
+            options, row_state, reason = [], 'fewer', 'Fewer at Brickset: kept here'
+        elif r['kind'] == 'minifig_remove':
+            options, row_state, reason = [dict(id='pull', label='Remove here', note=None)], 'remove_here', None
+        elif r['state'] == 'add':
+            options, row_state, reason = [dict(id='pull', label='Add here', note=None)], r['state'], None
+        else:
+            options, row_state, reason = [dict(id='take', label='Take from ' + site, note=take_note)], r['state'], None
+        merged[r['key']] = dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], kind_label=field_kind_labels.get(r['kind'], r['kind']), number=r['number'], name=r['name'], remote='' if r['remote'] is None else str(r['remote']), here='' if r['here'] is None else str(r['here']), remote_no=r['number'], options=options, default='pull' if r['state'] == 'add' else None, state=row_state, reason=reason, kept=False)
     out = []
     for row in merged.values():
         if row['reason'] and not row['options'] and row['state'] == 'info':
@@ -619,6 +633,8 @@ def rows(db, run, plans):
             out.append(dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
                             **{k: u[k] for k in ('wish_list', 'wishlist_id', 'list_name') if u.get(k)},
                             default=None, state='unmatched', blocked=None, reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False))
+    for u in (plans.get('fields') or {}).get('minifig_unmatched', ()):
+        out.append(dict(u, item_id=u.get('item_id'), kind_label='Loose minifigure', default=None, options=[], group='info', tag='Not matched', tone='unknown', calls=0, lookup=0, deletes_lot=False, blocked=None))
     return sorted(out, key=lambda r: (r['state'] != 'conflict', str(r['number'])))
 
 
@@ -775,7 +791,7 @@ def apply(db, run_id, form, *, http=None, via=None, actor=None):
         return run
 
 
-FIELD_KEY = re.compile(r'(note|rating|priority|counts|flag\d):')
+FIELD_KEY = re.compile(r'(note|rating|priority|counts|flag\d|minifig[^:]*):')
 
 
 def is_field_key(key):
@@ -863,7 +879,7 @@ def stage_fields(db, run, plans, form_data, *, via=None, actor=None, raise_budge
     stages = run['stages']
     chosen = {k: v for k, v in form_data['chosen'].items() if is_field_key(k)}
     by_key = {r['key']: r for r in plan['rows']}
-    ticked = [k for k, v in chosen.items() if v == 'pull' and k in by_key and by_key[k]['state'] == 'add']
+    ticked = [k for k, v in chosen.items() if v == 'pull' and k in by_key and by_key[k]['state'] in ('add', 'remove')]
     choices = {k: v for k, v in chosen.items() if k in by_key and by_key[k]['state'] == 'conflict' and v in by_key[k]['options']}
     taken = [k for k, v in choices.items() if v == 'take']
     if ticked or taken:

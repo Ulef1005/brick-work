@@ -329,7 +329,7 @@ def _whole(value, low, high):
 
 class BricksetUser(Brickset):
     """Brickset collection methods: login, checkUserHash, getSets (owned/wanted), setCollection."""
-    USER_METHODS = ('login', 'checkUserHash', 'getSets', 'setCollection', 'getUserFlagLabels')
+    USER_METHODS = ('login', 'checkUserHash', 'getSets', 'setCollection', 'getUserFlagLabels', 'getMinifigCollection')
 
     def __init__(self, db, **kwargs):
         super().__init__(db, **kwargs)
@@ -438,6 +438,53 @@ class BricksetUser(Brickset):
             ids[number] = int(row['setID'])
             note(number, collection, wanted=True)
         return dict(owned=owned, wanted=wanted, ids=ids, names={}, fields=fields)
+
+    def _minifigs(self, filters):
+        rows, page = [], 1
+        while True:
+            params = dict(filters, pageSize=500, pageNumber=page)
+            reply = self.user_call('getMinifigCollection', {'params': json.dumps(params)}, payload=params, charged=True)
+            batch = reply.get('minifigs') or []
+            rows.extend(batch)
+            if len(rows) >= int(reply.get('matches') or 0) or not batch:
+                return rows
+            page += 1
+            if page > 100:
+                raise SourceError('Brickset minifigure collection is too long')
+
+    def minifig_fetch(self):
+        """Brickset loose and wanted minifigures: one charged call per page, two passes, nothing written."""
+        figures = {}
+
+        def parse_id(row):
+            if not isinstance(row, dict):
+                return None, ''
+            raw = row.get('minifigNumber')
+            if not isinstance(raw, str):
+                return None, ''
+            number = raw.strip()
+            if not NUMBER.fullmatch(number):
+                return None, ''
+            return number, str(row.get('name') or '')
+
+        for row in self._minifigs({'owned': 1}):
+            number, name = parse_id(row)
+            if number is None:
+                continue
+            figures[number] = dict(name=name, loose=_whole(row.get('ownedLoose'), 0, 9999) or 0,
+                                   wanted=bool(row.get('wanted')))
+        for row in self._minifigs({'wanted': 1}):
+            number, name = parse_id(row)
+            if number is None:
+                continue
+            entry = figures.get(number)
+            if entry is None:
+                figures[number] = dict(name=name, loose=0, wanted=True)
+            else:
+                entry['wanted'] = True
+                if not entry['name']:
+                    entry['name'] = name
+        return dict(figures=figures)
 
     def flag_labels(self):
         """The names the person gave the eight flags at Brickset, `{flag number: label}`; a flag without a name is missing. One charged call."""

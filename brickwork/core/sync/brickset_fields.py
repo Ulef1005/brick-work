@@ -176,8 +176,13 @@ def filtered(fields, ch, wish_in):
     return out
 
 
+def minifigs_pulled(ch):
+    return ch.get('minifigs') in ('into', 'both')
+
+
 def any_pull(ch):
-    return bool(ch['fields']['notes'] or ch['fields']['rating'] or ch['fields']['priority'] or ch['fields']['counts'] or ch['flags'])
+    return bool(ch['fields']['notes'] or ch['fields']['rating'] or ch['fields']['priority']
+                or ch['fields']['counts'] or ch['flags'] or minifigs_pulled(ch))
 
 
 def flag_label(n, labels):
@@ -211,3 +216,15 @@ def wanted_linked(ch, wishlist_name, direction):
     words = [word for ticked, word in ((ch['fields']['qty_wanted'], 'quantity'),
                                        (into and ch['fields']['priority'], 'priority')) if ticked]
     return f'The {wishlist_name} wishlist' + (', with ' + ' and '.join(words) if words else '')
+
+
+_MINIFIG_LINKED = {
+    'into': 'Loose figures and the wanted list',
+    'both': 'Loose figures and the wanted list, pulled only',
+    'to': 'Pulled only',
+    'off': '',
+}
+
+
+def minifigs_linked(ch):
+    return _MINIFIG_LINKED.get(ch.get('minifigs'), '')

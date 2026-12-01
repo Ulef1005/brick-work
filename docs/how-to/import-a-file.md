@@ -5,6 +5,8 @@ verified: 1.2
 
 # Import a file
 
+*Since 1.2.1.*
+
 Do this to bring a collection or order file into Brick Work from **Workbench → Sync → Import** (`/workbench/sync/import`, linked from the Import card on the Sync hub). Brick Work reads these formats:
 
 - **BrickLink XML**: a wanted list or inventory

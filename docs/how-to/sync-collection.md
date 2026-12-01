@@ -33,7 +33,7 @@ You cannot remove a copy and give it Lost Parts in the same run. Tick both for o
 
 ## A Brickset run
 
-The **Brickset** page works like the Rebrickable one and has the same six steps. Brickset's side holds owned and wanted sets with counts, and that is all this page syncs. Notes, ratings, flags, wanted priority, new and used counts and loose minifigures are not all synced yet. New and used counts are read when you tick them; sending them to Brickset is off until it is checked live. Loose minifigures are not synced yet. Purchase date and price never leave Brick Work: Brickset has no field for them.
+The **Brickset** page works like the Rebrickable one and has the same six steps. It syncs owned and wanted sets with their counts. *Since 1.2.1*, a run also pulls the notes, flags, rating and wanted priority you tick into Brick Work, and the new and used counts when you tick them. These fields are pulled only: Brick Work does not send them to Brickset yet, and with **To Brickset** or **Both ways** their rows read **Pulled only**. Minifigures are not synced yet. Purchase date and price never leave Brick Work: Brickset has no field for them.
 
 The page shows your account (API key and today's budget, with **Test**, **Change** and **Remove**), the last runs with **Undo this run** and a table of **What syncs**. It reads nothing from Brickset until you start a run. The account name is the username you typed when you connected, and the Sync hub shows it on the site's card too. Brickset does not return it, so a pasted hash has none. The API key line says when the key last worked, for example **checked 18 Nov**: the day of the newest call that succeeded with it. A key you replaced shows no day until its first call.
 
@@ -47,7 +47,7 @@ Brickset allows 100 calls a day per key, and it counts every call. Brick Work co
 
 ## A Brick Owl run
 
-The **Brick Owl** page has the same six steps. It syncs owned and wanted sets with their counts, with one Brick Owl wishlist. Parts, minifigures, minibuilds, orders and your store are not read.
+*Since 1.2.1.* The **Brick Owl** page has the same six steps. It syncs owned and wanted sets with their counts, with one Brick Owl wishlist. Parts, minifigures, minibuilds, orders and your store are not read.
 
 The page shows your account (API key and speed, with **Test**, **Change** and **Remove**), **Today's budget** and a table of **What syncs**. After the first run it also shows the last runs, with **Undo this run**. It reads nothing from Brick Owl until you start a run. Reads share one daily budget of 2,000, or the lower number that `BW_BRICKOWL_DAILY_BUDGET` sets; creating, changing or deleting lots does not count. A key from the environment has no **Remove** here. To send a set, Brick Work asks Brick Owl for the set's own id once and keeps the answer. A later run asks only about sets it has not asked about. If the budget runs out during that, the start ends with a notice: Looked up 1,240 of 1,800 sets; the budget resets tomorrow, then Run continues. The next **Run** carries on with the rest. **Undo this run** leaves these kept ids.
 
@@ -55,6 +55,8 @@ The page shows your account (API key and speed, with **Test**, **Change** and **
 2. **Choose what.** A direction for **Owned sets** and one for **Wanted sets**: **Into Brick Work**, **Both ways**, **To Brick Owl** or **Off**. **Brick Owl wishlist** is the one wishlist there that gives and takes wishes. **Wishlist here** is the Brick Work wishlist for them. With **No wishlist**, wishes are not read or sent. Opening this step reads your wishlists with one call. If that read fails, the page shows the reason, and **Save** keeps the wishlist you linked before.
 3. **Pick sets.** The sets with a difference, **All linked**, **By theme**, **By year** or **One by one**. Each row shows the count at Brick Owl and the count here. Brick Owl keeps one lot per set and condition, and the count adds the lots up. A set you do not pick stays as it is on both sides.
 4. **Preview, run and result.** These steps work as on the [Brickset page](#a-brickset-run). A send that deletes a lot at Brick Owl is never ticked by default, whatever the condition of that lot. A change sent to Brick Owl cannot be undone here.
+
+A wish's maximum price and condition go across only when a run creates the wish or lot on the other side; an existing pair is not compared again. A pull that creates a wish takes its price, currency and condition. A send that creates a lot writes the maximum price in the link's currency, which you choose once (by default your BrickLink currency). A wish in another currency is not sent, and a set kept in several lots carries neither price nor condition; the row says why. A wish with condition **New** is sent as Brick Owl's lowest new condition. Brick Owl has no used-only minimum, so a **Used** wish goes without a condition (*Brick Owl has no used-only minimum: condition not sent*). A wish set to **Any** or no condition sends none. The condition and completeness of your copies never leave Brick Work.
 
 A send that deletes a lot at Brick Owl says *Deletes a lot there* and is not ticked. Brick Work deletes from the last lot first, whatever its condition. The run page also names a speed of one request a second, which is not the Brick Owl speed.
 

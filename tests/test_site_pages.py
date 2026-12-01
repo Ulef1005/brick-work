@@ -324,19 +324,19 @@ def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
     assert '--x:32;--y:128;--w:1116;--h:620;--full:1440' in sync_card  # the tile's title-to-chips crop
 
 
-def test_sync_picture_slots_pending_without_capture(site):
-    """#815: the sync hero shows the band crop, lazy at both widths; the Lost Parts slot still waits, with no sync-preview picture after it."""
+def test_sync_page_pictures(site):
+    """#815: the sync hero shows the band crop, lazy at both widths; How it works shows the Lost Parts card beside its steps; nothing is pending."""
     sync = (site / 'workflows/sync/index.html').read_text()
     before, how = sync.split('<h2>How it works</h2>', 1)
     assert 'sync-preview-desktop-1440-light.png' in before
     assert 'sync-preview-phone-390-light.png' in before
     assert '--x:32;--y:372;--w:1116;--h:375;--full:1440' in before
-    assert 'fetchpriority="high"' not in before                # both heroes lazy: a hidden eager desktop picture would load on phones too
-    comment = '<!-- picture pending: sync-preview (#815) -->'
-    assert comment not in before and comment in how            # Lost Parts still waits, the hero no longer does
-    after = how.split(comment, 1)[1]
-    assert not [attrs for tag, attrs in Elements(after).elements
-                if tag == 'img' and 'sync-preview' in attrs.get('src', '')]
+    assert 'fetchpriority="high"' not in sync                  # both heroes lazy: a hidden eager desktop picture would load on phones too
+    assert 'picture pending' not in sync
+    steps = how.split('</ol>', 1)
+    assert '<div class="stepgrid">' in steps[0] and '<div class="pic2">' in steps[1].split('<div class="sec">', 1)[0]
+    srcs = [attrs['src'] for tag, attrs in Elements(how).elements if tag == 'img' and '/img/' in attrs.get('src', '')]
+    assert [src.rsplit('/', 1)[1] for src in srcs] == ['lost-parts-phone-390-light.png']
 
 
 def test_landing_band_actions_sit_left_of_the_pending_slot(site):

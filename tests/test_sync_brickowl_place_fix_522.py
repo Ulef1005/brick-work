@@ -325,3 +325,17 @@ def test_a_retried_apply_names_the_lots_it_placed(db, remote):
     first = sync.apply_pull(db, plan['id'], placements={keys['7777-7']: target})
     again = sync.apply_pull(db, plan['id'], placements={keys['7777-7']: target})
     assert again['already_applied'] and again['placed'] == first['placed'] and first['placed']
+
+
+def test_a_refused_placement_names_the_lot_the_user_sees(db, remote):
+    """The API's refusals say `lot <id>`, never the internal row key."""
+    Coll(db).local('gear', 'Syn gear', born_key='8888-2')
+    Coll(db).local('book', 'Syn book', born_key='8888-2')
+    elsewhere = Coll(db).local('set', 'Syn elsewhere', born_key='8888-3')
+    plan, keys = _pull_of(db, remote, owned=[['1', '8888-2', 1]])
+    key = keys['8888-2']
+    with pytest.raises(errors.ValidationFailed) as got:
+        sync.apply_pull(db, plan['id'], placements={key: elsewhere})
+    assert 'Place lot ' in str(got.value) and key not in str(got.value)
+    assert sync._lot_label(dict(lot_ids=[], remote_no=None)) == 'Brick Owl lot'
+    assert sync._lot_label(dict(lot_ids=[], remote_no='8888-2')) == 'lot 8888-2'

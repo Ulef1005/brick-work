@@ -950,6 +950,13 @@ def placement_problem(db, entry, target, link=None):
     return None
 
 
+def _lot_label(entry):
+    """What the user sees for an unmatched lot: `lot <id>` (its Brick Owl lot id, else the set number), else `Brick Owl lot`."""
+    lots = entry.get('lot_ids') or ()
+    ident = (lots[0] if lots else None) or entry.get('remote_no')
+    return f'lot {ident}' if ident else 'Brick Owl lot'
+
+
 def _validate_placements(db, plan, placements):
     """Validate `{unmatched key: item_id}` placements before any write; return `[(key, entry, item_id)]`. A merged item is replaced by its
     target. The same Brick Owl item placed twice on the same item (an owned and a wishlist lot) is fine; on two items it is refused."""
@@ -973,12 +980,12 @@ def _validate_placements(db, plan, placements):
         item_id, problem = placement_target(db, item_id)
         problem = problem or placement_problem(db, entry, item_id, plan.get('link'))
         if problem:
-            raise errors.ValidationFailed(f'{problem} for {key}')
+            raise errors.ValidationFailed(f'{problem} for {_lot_label(entry)}')
         offered = {c.get('item_id') for c in entry.get('candidates') or ()}
         if plan.get('source') == 'brickowl' and unmatched_choice(db, 'brickowl') != 'ask':
-            raise errors.ValidationFailed(f'Placements are switched off for {key}: unmatched lots are always skipped')
+            raise errors.ValidationFailed(f'Placements are switched off for {_lot_label(entry)}: unmatched lots are always skipped')
         if item_id not in offered and any(c.get('kind') in SETLIKE for c in entry.get('candidates') or ()):
-            raise errors.ValidationFailed(f'Place {key} on one of the items offered for it')      # the typed box is for a lot with no set to place it on
+            raise errors.ValidationFailed(f'Place {_lot_label(entry)} on one of the items offered for it')      # the typed box is for a lot with no set to place it on
         if seen_boids.setdefault(boid, item_id) != item_id:
             raise errors.ValidationFailed(f'Two placements cannot name the same Brick Owl item ({boid}) on different items')
         out.append((key, entry, item_id))

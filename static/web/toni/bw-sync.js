@@ -46,7 +46,7 @@
     });
     const count = () => {
       const changedLists = [...form.querySelectorAll('[data-sy-listpick]')].filter((pick) => pick.value !== 'keep' && pick.value !== 'skip').length;   // a rename or a drop is a change
-      const ticked = form.querySelectorAll('[data-sy-tick]:checked').length + listTicks().length + [...form.querySelectorAll('[data-sy-pick]')].filter((pick) => pick.value).length + changedLists;
+      const ticked = form.querySelectorAll('[data-sy-tick]:checked').length + listTicks().length + [...form.querySelectorAll('[data-sy-pick]')].filter((pick) => pick.value).length + changedLists + [...form.querySelectorAll('[data-sy-place]')].filter((pick) => pick.value !== 'skip').length;   // #522: a placement is a change, a typed one with an empty box too (the server flashes it)
       if (submit) {
         const verb = submit.dataset.syVerb;
         submit.textContent = !plain && ticked ? verb + ' ' + ticked + (ticked === 1 ? ' change' : ' changes') : verb;

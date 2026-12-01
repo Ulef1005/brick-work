@@ -1,3 +1,4 @@
+from pathlib import Path
 """#522 slice 6, step B5: the Brick Owl preview of a lot Brick Work cannot place. The plan entries are made by hand so each page has one
 unmatched lot; the run, the fake remote and the pages are the ones the other Brick Owl page tests use. Invented data, no network."""
 from werkzeug.datastructures import MultiDict
@@ -50,6 +51,7 @@ def test_the_place_choice_defaults_to_skip_and_only_a_candidate_places_the_lot(c
     assert 'Cannot place' in text(row)
     select = row.select_one('select[name^="choice:"]')
     assert select is not None and select.select_one('option[selected]')['value'] == 'skip'
+    assert select.has_attr('data-sy-place')      # #522: bw-sync.js counts a placement (a choice other than skip) as a change
     assert [text(o) for o in select.select('option')] == ['Skip', 'Place as 8888-1 · Syn candidate']
     assert not row.select_one('input[checked]')       # unticked: Skip is not a placement
     assert not row.select_one('input[name^="typed:"]')
@@ -201,3 +203,8 @@ def test_an_unreadable_lot_is_named_by_its_lot_id(client, remote, pair):
         sync._store_plan(db, run)
     result = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
     assert 'lot 77' in result and 'lot None' not in result, result
+
+
+def test_the_script_counts_a_placement_as_one_change():
+    js = (Path(__file__).resolve().parents[1] / 'static/web/toni/bw-sync.js').read_text()
+    assert "[data-sy-place]" in js and "pick.value !== 'skip'" in js

@@ -329,7 +329,7 @@ def _whole(value, low, high):
 
 class BricksetUser(Brickset):
     """Brickset collection methods: login, checkUserHash, getSets (owned/wanted), setCollection."""
-    USER_METHODS = ('login', 'checkUserHash', 'getSets', 'setCollection', 'getUserFlagLabels')
+    USER_METHODS = ('login', 'checkUserHash', 'getSets', 'setCollection', 'getUserFlagLabels', 'getMinifigCollection')
 
     def __init__(self, db, **kwargs):
         super().__init__(db, **kwargs)
@@ -438,6 +438,77 @@ class BricksetUser(Brickset):
             ids[number] = int(row['setID'])
             note(number, collection, wanted=True)
         return dict(owned=owned, wanted=wanted, ids=ids, names={}, fields=fields)
+
+    def _minifigs(self, filters):
+        rows, page = [], 1
+        while True:
+            params = dict(filters, pageSize=500, pageNumber=page)
+            reply = self.user_call('getMinifigCollection', {'params': json.dumps(params)}, payload=params, charged=True)
+            batch = reply.get('minifigs')
+            if batch is None:
+                batch = []
+            elif not isinstance(batch, list):
+                raise SourceError('Brickset returned an invalid reply')
+            rows.extend(batch)
+            try:
+                matches = int(reply.get('matches') or 0)
+            except (TypeError, ValueError):
+                raise SourceError('Brickset returned an invalid reply') from None
+            if batch and matches <= 0:
+                self._minifig_complete = False
+            if len(rows) >= matches or not batch:
+                if len(rows) < matches:      # a short last page, or an empty page before all the matches were read
+                    self._minifig_complete = False
+                return rows
+            page += 1
+            if page > 100:
+                raise SourceError('Brickset minifigure collection is too long')
+
+    def minifig_fetch(self):
+        """Brickset loose and wanted minifigures: one charged call per page, two passes, nothing written. A figure whose loose count cannot be
+        read is left out of both passes: a wanted-only pass must not turn a bad count into a false Fewer row. `listed_numbers` keeps every
+        number Brickset sent, even one that is dropped, so a Remove here is decided by item and not by the figures left after parsing.
+        `complete` is False when a page read ended short."""
+        figures = {}
+        unreadable = set()
+        listed_numbers = set()
+        self._minifig_complete = True
+
+        def parse_id(row):
+            if not isinstance(row, dict):
+                return None, ''
+            raw = row.get('minifigNumber')
+            if raw is not None:
+                listed_numbers.add(str(raw).strip())
+            if not isinstance(raw, str):
+                return None, ''
+            number = raw.strip()
+            if not NUMBER.fullmatch(number):
+                return None, ''
+            return number, str(row.get('name') or '')
+
+        for row in self._minifigs({'owned': 1}):
+            number, name = parse_id(row)
+            if number is None:
+                continue
+            loose = _whole(row.get('ownedLoose'), 0, 9999)
+            if loose is None:
+                unreadable.add(number)
+                continue
+            figures[number] = dict(name=name, loose=loose,
+                                   wanted=str(row.get('wanted')).lower() in ('true', '1'))
+        for row in self._minifigs({'wanted': 1}):
+            number, name = parse_id(row)
+            if number is None or number in unreadable:
+                continue
+            entry = figures.get(number)
+            if entry is None:
+                figures[number] = dict(name=name, loose=0, wanted=True)
+            else:
+                entry['wanted'] = True
+                if not entry['name']:
+                    entry['name'] = name
+        return dict(figures=figures, listed_numbers=listed_numbers, complete=self._minifig_complete)
 
     def flag_labels(self):
         """The names the person gave the eight flags at Brickset, `{flag number: label}`; a flag without a name is missing. One charged call."""

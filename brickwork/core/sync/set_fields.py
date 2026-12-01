@@ -6,8 +6,9 @@ Each Brickset flag maps to one Brick Work tag (via setting `brickset_flag_tags`)
 import json
 from uuid import uuid4
 
+from ...store4 import origins
 from ...store4.connect import now as store_now
-from .. import errors
+from .. import errors, items, stock
 from .. import undo as undoing
 from ..admin import audit, origin
 from ..transaction import transaction
@@ -140,8 +141,9 @@ def _ensure_tag(db, flag_map, n, tag_name):
     return fid, True, None
 
 
-def plan(db, remote_fields, labels, *, wish_list='default'):
-    """Preview a pull of Brickset set notes and flags. Writes nothing to the collection."""
+def plan(db, remote_fields, labels, *, wish_list='default', minifigs=None, minifig_error=None, minifig_partial=None):
+    """Preview a pull of Brickset set notes and flags. Writes nothing to the collection. A minifig read that failed is kept on the plan
+    so the Choose page can say why no figures came in, even when there are no field rows."""
     sync = _sync()
     numbers = sorted(remote_fields or {})
     translated = sync.translate(db, numbers) if numbers else {}
@@ -231,6 +233,16 @@ def plan(db, remote_fields, labels, *, wish_list='default'):
                                     changes=changes, names=copy_names,
                                     state='conflict', options=['keep', 'take'], default='keep', tickable=False,
                                 ))
+    minifig_unmatched = []
+    if minifigs is not None:
+        from . import minifig_fields
+        mrows, munmatched = minifig_fields.rows(db, minifigs, wish_list)
+        rows.extend(mrows)
+        minifig_unmatched = [
+            dict(key=f'minifig:unmatched:{number}', kind='minifig', number=number, name='Not matched',
+                 remote=None, here=0, remote_no=number, reason='No minifigure here with this number', state='unmatched')
+            for number in munmatched
+        ]
     plan_labels = {str(n): lbl for n, lbl in (labels or {}).items() if lbl}
     renames = []                                            # a tag still named `Brickset flag N` whose flag has a label now: apply renames it, whatever is ticked
     for str_n, label in sorted(plan_labels.items()):
@@ -240,7 +252,7 @@ def plan(db, remote_fields, labels, *, wish_list='default'):
             renames.append(dict(flag=int(str_n), flag_id=fid, before=row[0], after=label))
     value = dict(
         id=uuid4().hex, created_at=sync.now().isoformat(), direction='fields', source='brickset',
-        rows=rows, unmatched=unmatched, not_kept=not_kept, labels=plan_labels, renames=renames,
+        rows=rows, unmatched=unmatched, minifig_unmatched=minifig_unmatched, not_kept=not_kept, labels=plan_labels, renames=renames,
         summary=dict(
             add=sum(1 for r in rows if r['state'] == 'add'),
             conflict=sum(1 for r in rows if r['state'] == 'conflict'),
@@ -252,19 +264,25 @@ def plan(db, remote_fields, labels, *, wish_list='default'):
             unmatched=len(unmatched), renames=len(renames),
         ),
     )
+    if minifigs is not None:
+        value['wish_list'] = wish_list
+    if minifig_error is not None:
+        value['minifig_error'] = minifig_error
+    if minifig_partial is not None:
+        value['minifig_partial'] = minifig_partial
     return sync._save_plan(db, value)
 
 
 def _select_rows(value, ticked, choices):
-    add_rows = [r for r in value['rows'] if r['state'] == 'add']
+    tickable_rows = [r for r in value['rows'] if r.get('tickable')]
     conflict_rows = [r for r in value['rows'] if r['state'] == 'conflict']
     if ticked is None:
-        chosen_keys = {r['key'] for r in add_rows}
+        chosen_keys = {r['key'] for r in tickable_rows if r.get('default') is not False}
     else:
         if isinstance(ticked, (str, bytes)) or not isinstance(ticked, (list, tuple, set)):
             raise errors.ValidationFailed('Send the ticked rows as a list of row keys')
-        add_keys = {r['key'] for r in add_rows}
-        if any(not isinstance(k, str) for k in ticked) or any(k not in add_keys for k in ticked):
+        tickable_keys = {r['key'] for r in tickable_rows}
+        if any(not isinstance(k, str) for k in ticked) or any(k not in tickable_keys for k in ticked):
             raise errors.ValidationFailed('Unknown set-field rows')
         chosen_keys = set(ticked)
     choices = {} if choices is None else choices
@@ -282,7 +300,7 @@ def _select_rows(value, ticked, choices):
 
 def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
     """Apply ticked rows and chosen conflict takes in one transaction with one receipt (`sync:<plan>` / `fields_receipt`)."""
-    from .. import plans
+    from .. import plans, wishlists
     sync = _sync()
     value = sync.load_plan(db, plan_id, 'fields')
     done = plans.applied(db, 'sync', plan_id)
@@ -292,7 +310,8 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
     if via is None:
         via, actor = origin()
     stamp = store_now()
-    receipt = dict(plan=plan_id, notes=[], ratings=[], priorities=[], conditions=[], links=[], tags_created=[], renamed=[], skipped=[], map_before=None)
+    wish_list = value.get('wish_list', 'default')
+    receipt = dict(plan=plan_id, notes=[], ratings=[], priorities=[], conditions=[], links=[], tags_created=[], renamed=[], skipped=[], stock_added=[], stock_merged=[], stock_restored=[], wishes_added=[], wishes_archived=[], map_before=None)
     with transaction(db):
         done = plans.applied(db, 'sync', plan_id)
         if done:
@@ -337,6 +356,65 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
                         continue
                     db.execute('UPDATE main.copy SET condition=?, updated_at=? WHERE id=?', (ch['after'], stamp, ch['id']))
                     receipt['conditions'].append(dict(table='copy', id=ch['id'], before=ch['before'], after=ch['after']))
+            elif r['kind'] == 'minifig_loose':
+                cur = db.execute(
+                    "SELECT COALESCE(sum(quantity), 0) FROM main.stock WHERE kind='minifigure' AND item_id=? AND archived_at IS NULL",
+                    (r['item_id'],),
+                ).fetchone()
+                if (cur[0] if cur else 0) != r['here']:
+                    receipt['skipped'].append(dict(table='stock', id=r['item_id']))
+                    continue
+                existing = db.execute(
+                    "SELECT id, quantity, archived_at FROM main.stock"
+                    " WHERE item_id=? AND color_key=0 AND condition_key='' AND lot_key='' AND storage_key=''"
+                    " ORDER BY archived_at IS NULL DESC, id",
+                    (r['item_id'],),
+                ).fetchone()
+                with origins.adding('brickset'):
+                    items.ensure(db, r['item_id'])
+                    if existing is not None and existing[2] is None:
+                        new_qty = existing[1] + r['quantity']
+                        db.execute('UPDATE main.stock SET quantity=?, updated_at=? WHERE id=?', (new_qty, stamp, existing[0]))
+                        receipt['stock_merged'].append(dict(id=existing[0], before=existing[1], after=new_qty))
+                    elif existing is not None:
+                        db.execute('UPDATE main.stock SET archived_at=NULL, quantity=?, updated_at=? WHERE id=?', (r['quantity'], stamp, existing[0]))
+                        receipt['stock_restored'].append(dict(id=existing[0], before=existing[1], quantity=r['quantity']))
+                    else:
+                        change = stock.add_loose(db, item_id=r['item_id'], quantity=r['quantity'], condition=None, via=via, actor=actor)
+                        receipt['stock_added'].append(change)
+            elif r['kind'] == 'minifig_wish':
+                existing = db.execute(
+                    "SELECT id FROM main.wish WHERE kind='minifigure' AND item_id=? AND wishlist_id=? AND archived_at IS NULL",
+                    (r['item_id'], wish_list),
+                ).fetchone()
+                if existing is not None:
+                    receipt['skipped'].append(dict(table='wish', id=existing[0]))
+                    continue
+                with origins.adding('brickset'):
+                    wishlists.require(db, wish_list)
+                    items.ensure(db, r['item_id'])
+                    wid = uuid4().hex
+                    db.execute(
+                        "INSERT INTO main.wish(id, wishlist_id, kind, item_id, quantity, added_at, updated_at, added_via)"
+                        " VALUES(?, ?, 'minifigure', ?, 1, ?, ?, ?)",
+                        (wid, wish_list, r['item_id'], stamp, stamp, origins.current()),
+                    )
+                    receipt['wishes_added'].append(dict(id=wid, quantity=1))
+            elif r['kind'] == 'minifig_remove':
+                cur = db.execute(
+                    'SELECT 1 FROM main.wish WHERE id=? AND archived_at IS NULL',
+                    (r['target_id'],),
+                ).fetchone()
+                if cur is None:
+                    receipt['skipped'].append(dict(table='wish', id=r['target_id']))
+                    continue
+                db.execute(
+                    'UPDATE main.wish SET archived_at=?, updated_at=? WHERE id=?',
+                    (stamp, stamp, r['target_id']),
+                )
+                receipt['wishes_archived'].append(dict(id=r['target_id'], quantity=r['here']))
+            elif r['kind'] == 'minifig_fewer':
+                continue
             else:
                 tbl = 'main.copy' if r['table'] == 'copy' else 'main.wish'
                 if db.execute(f'SELECT 1 FROM {tbl} WHERE id=? AND archived_at IS NULL', (r['target_id'],)).fetchone() is None:
@@ -368,6 +446,16 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
             counts['priorities'] = len(receipt['priorities'])
         if receipt['conditions']:
             counts['conditions'] = len(receipt['conditions'])
+        if receipt['stock_added']:
+            counts['stock_added'] = len(receipt['stock_added'])
+        if receipt['stock_merged']:
+            counts['stock_merged'] = len(receipt['stock_merged'])
+        if receipt['stock_restored']:
+            counts['stock_restored'] = len(receipt['stock_restored'])
+        if receipt['wishes_added']:
+            counts['wishes_added'] = len(receipt['wishes_added'])
+        if receipt['wishes_archived']:
+            counts['wishes_archived'] = len(receipt['wishes_archived'])
         if receipt['skipped']:
             counts['skipped'] = len(receipt['skipped'])      # rows whose note changed, or whose copy or wish was archived, after the plan: left as they are
         receipt['counts'] = counts
@@ -406,6 +494,31 @@ def _undo(db, event, via, actor):
             continue                                       # the tag is gone: nothing to restore
         if (entry.get('after') is not None and row[0] != entry['after']) or db.execute("SELECT 1 FROM main.flag WHERE kind='tag' AND archived_at IS NULL AND lower(name)=lower(?) AND id<>?", (entry['before'], entry['flag_id'])).fetchone():
             raise ValueError('Something from this sync has changed since · undo the later change first')
+    to_archive = []
+    to_undo_stock = []
+    for key, tbl in (('stock_added', 'main.stock'), ('stock_restored', 'main.stock'), ('wishes_added', 'main.wish')):
+        for entry in r.get(key) or ():
+            row = db.execute(f'SELECT quantity, archived_at FROM {tbl} WHERE id=?', (entry['id'],)).fetchone()
+            if row is None or row[1] is not None:
+                left += 1
+                continue
+            if row[0] != entry.get('quantity', 1):
+                raise ValueError('Something from this sync has changed since · undo the later change first')
+            if key == 'stock_added' and 'created' in entry:
+                to_undo_stock.append(entry)
+            elif key == 'stock_restored' and 'before' in entry:
+                to_archive.append((tbl, entry['id'], entry['before']))
+            else:
+                to_archive.append((tbl, entry['id'], None))
+    to_unmerge = []
+    for entry in r.get('stock_merged') or ():
+        row = db.execute('SELECT quantity, archived_at FROM main.stock WHERE id=?', (entry['id'],)).fetchone()
+        if row is None:
+            left += 1
+            continue
+        if row[1] is not None or row[0] != entry['after']:
+            raise ValueError('Something from this sync has changed since · undo the later change first')
+        to_unmerge.append((entry['id'], entry['before']))
     for key, fixed_tbl, col in undo_fields:
         for entry in reversed(r.get(key) or ()):
             if (key, entry['id']) in sealed:
@@ -423,6 +536,27 @@ def _undo(db, event, via, actor):
                    for t in ('copy_flag', 'stock_flag', 'wish_flag')):
             db.execute('DELETE FROM main.flag WHERE id=?', (fid,))
             deleted_tags.add(fid)
+    for entry in reversed(to_undo_stock):
+        stock.undo_added(db, entry, via=via, actor=actor)
+    for tbl, row_id, before_qty in reversed(to_archive):
+        if before_qty is not None:
+            db.execute(f'UPDATE {tbl} SET archived_at=?, quantity=?, updated_at=? WHERE id=?', (stamp, before_qty, stamp, row_id))
+        else:
+            db.execute(f'UPDATE {tbl} SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, row_id))
+    for row_id, before in reversed(to_unmerge):
+        db.execute('UPDATE main.stock SET quantity=?, updated_at=? WHERE id=?', (before, stamp, row_id))
+    for entry in reversed(r.get('wishes_archived') or ()):
+        row = db.execute('SELECT archived_at, item_id, wishlist_id FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
+        if row is None or row[0] is None:
+            left += 1
+            continue
+        if db.execute(
+            "SELECT 1 FROM main.wish WHERE kind='minifigure' AND item_id=? AND wishlist_id=? AND archived_at IS NULL",
+            (row[1], row[2]),
+        ).fetchone() is not None:
+            left += 1
+            continue
+        db.execute('UPDATE main.wish SET archived_at=NULL, updated_at=? WHERE id=?', (stamp, entry['id']))
     current_map = _get_map(db)
     restored = dict(current_map)
     for k, v in list(restored.items()):

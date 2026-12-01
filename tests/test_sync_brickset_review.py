@@ -114,7 +114,7 @@ def test_what_syncs_has_a_minifigures_row_only_when_its_direction_is_not_off(cli
     assert rows() == [['Owned sets', 'To Brickset', 'Quantities'], ['Wanted sets', 'To Brickset', 'The Wishlist wishlist, with quantity']]
     choose(client, csrf, start='0', fields_posted='1', field=fields, flag=[2], minifigs='both', sets_dir='to', sets_dir_was='to')
     remote.calls.clear()
-    assert rows()[-1] == ['Minifigures', 'Both ways', 'Saved only, not synced yet']
+    assert rows()[-1] == ['Minifigures', 'Both ways', 'Loose figures and the wanted list, pulled only']
     assert remote.calls == []
 
 

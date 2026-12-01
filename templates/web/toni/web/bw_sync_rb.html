@@ -167,8 +167,9 @@
 <p class="sr-lede">Brickset has eight flags with names you give them there. Brick Work shows them as tags on the copy.</p>
 <div class="sr-checks">{% for n in flag_numbers %}<label class="sr-check"><input type="checkbox" name="flag" value="{{ n }}" {{ 'checked' if n in fields.flags }}><span>{{ flag_names[n] }}</span></label>{% endfor %}</div></section>
 <section class="sr-card"><h2>Minifigures</h2>
-<div class="sr-seg" role="radiogroup" aria-label="Minifigures">{% for v in minifig_segments %}<label><input type="radio" name="minifigs" value="{{ v }}" {{ 'checked' if v == fields.minifigs }}><span>{{ segment_labels[v] }}</span></label>{% endfor %}</div>
-<p class="sr-lede">Loose minifigures: own, want, quantity and notes. A minifigure that comes with a set stays with that set.</p></section>
+<div class="sr-seg" role="radiogroup" aria-label="Minifigures">{% for v in minifig_segments %}<label><input type="radio" name="minifigs" value="{{ v }}" {{ 'checked' if v == fields.minifigs }}><span>{{ segment_labels[v] }}</span></label>{% endfor %}</div>{% if fields.minifigs in ('to', 'both') %}<span class="mono">Pulled only</span>{% endif %}
+<span class="mono">Not synced: Brickset does not return minifigure notes</span>
+<p class="sr-lede">Loose minifigures: own, want and quantity. A minifigure that comes with a set stays with that set.</p></section>
 <section class="sr-card"><h2>When both sides differ</h2><label class="bk-field"><span class="bc-visually-hidden">When both sides differ</span><select name="differ">{% for v, text in differ_options %}<option value="{{ v }}" {{ 'selected' if v == fields.differ }}>{{ text }}</option>{% endfor %}</select></label></section>
 <p class="sr-info">Purchase date and price are never sent: Brickset has no field for them.</p>
 </div></div>
@@ -287,7 +288,7 @@
 {% else %}
 {% if r.options %}{% set o = r.options[0] %}<label class="sr-tickbox"><input type="checkbox" name="choice:{{ r.key }}" value="{{ o.id }}" {{ 'checked' if r.default == o.id }} data-sy-tick{% if o.id in ('send', 'remove') %} data-sy-send{% if source == 'brickset' %} data-sy-set="{{ r.send_no or r.item_id }}"{% endif %}{% endif %}><span class="bc-visually-hidden">{{ o.label }}</span></label>{% else %}<span class="sr-tickbox"></span>{% endif %}
 <div class="sr-rowid">{{ tile(r.number) }}<span><b>{{ r.name or 'Name not recorded' }}</b><span>{{ r.number }} · {{ r.kind_label or ('Wishlist' if r.kind == 'wanted' else 'Owned') }}{% if r.kept %} · not taken at the last run{% endif %}</span></span></div>
-<div class="sr-rowdo">{{ tag(r.tag, r.tone in ('dash', 'warning', 'unknown'), r.tone == 'danger') }}<span>{% if r.options %}{{ r.options[0].label }}{% elif r.reason %}{{ r.reason }}{% else %}Keep here{% endif %}</span>{% if r.options and r.options[0].note %}<span class="sr-reason">{{ r.options[0].note }}</span>{% endif %}{% if r.options and r.reason %}<span class="sr-reason">Not sent: {{ r.reason }}</span>{% endif %}{% if r.terms_note %}<span class="sr-reason">{{ r.terms_note }}</span>{% endif %}</div>
+<div class="sr-rowdo">{{ tag(r.tag, r.tone in ('dash', 'warning', 'unknown'), r.tone == 'danger') }}<span>{% if r.options %}{{ r.options[0].label }}{% elif r.state == 'fewer' %}Fewer at Brickset: kept here{% elif r.reason %}{{ r.reason }}{% else %}Keep here{% endif %}</span>{% if r.options and r.options[0].note %}<span class="sr-reason">{{ r.options[0].note }}</span>{% endif %}{% if r.options and r.reason %}<span class="sr-reason">Not sent: {{ r.reason }}</span>{% endif %}{% if r.terms_note %}<span class="sr-reason">{{ r.terms_note }}</span>{% endif %}</div>
 {% endif %}</div>{% else %}<p class="bk-text">Nothing differs between the sets picked.</p>{% endfor %}</div></section>{% endif %}
 {% if lost_in or parts or parts_unmatched %}<div class="sr-cols">
 {% if lost_in %}{% set lost = lost_in %}<section class="sr-card sy-lost" data-rb-lost-in data-sy-card aria-labelledby="sy-lost-title"><h2 id="sy-lost-title">Lost Parts <span class="sr-count">{{ lost.sets|length + (lost.unmatched_sets|length if lost.status == 'read' else 0) }}</span></h2>
@@ -457,7 +458,10 @@
   (fields_stage.counts.notes ~ ' notes read from Brickset') if fields_stage.get('counts') and fields_stage.counts.notes else '',
   (fields_stage.counts.ratings ~ ' ratings read from Brickset') if fields_stage.get('counts') and fields_stage.counts.ratings else '',
   (fields_stage.counts.priorities ~ ' priorities read from Brickset') if fields_stage.get('counts') and fields_stage.counts.priorities else '',
-  (fields_stage.counts.flags ~ ' flag tags read from Brickset') if fields_stage.get('counts') and fields_stage.counts.flags else ''
+  (fields_stage.counts.flags ~ ' flag tags read from Brickset') if fields_stage.get('counts') and fields_stage.counts.flags else '',
+  (fields_stage.counts.minifig_loose ~ ' ' ~ ('loose minifigure' if fields_stage.counts.minifig_loose == 1 else 'loose minifigures') ~ ' added from Brickset') if fields_stage.get('counts') and fields_stage.counts.minifig_loose else '',
+  (fields_stage.counts.minifig_wishes_added ~ ' ' ~ ('minifigure wish' if fields_stage.counts.minifig_wishes_added == 1 else 'minifigure wishes') ~ ' added from Brickset') if fields_stage.get('counts') and fields_stage.counts.minifig_wishes_added else '',
+  (fields_stage.counts.minifig_wishes_removed ~ ' ' ~ ('minifigure wish' if fields_stage.counts.minifig_wishes_removed == 1 else 'minifigure wishes') ~ ' removed') if fields_stage.get('counts') and fields_stage.counts.minifig_wishes_removed else ''
 ]|select|join(' · ') }}.{% elif pull.marked and not undone %}Last synced from recorded on {{ '{:,}'.format(pull.marked) }} {{ 'row' if pull.marked == 1 else 'rows' }}.{% else %}Nothing changed here.{% endif %}</p>
 {% if lost_in and (lost_in.left_out or lost_in.skipped or lost_in.unmatched_sets) %}<ul class="sy-lost-list">
 {% for l in lost_in.left_out %}<li><span class="mono">{{ l.set_no }}</span> · {{ l.parts }} {{ 'part' if l.parts == 1 else 'parts' }} left out · {{ l.reason }}. Run again and pick the copy.</li>{% endfor %}

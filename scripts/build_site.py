@@ -228,7 +228,9 @@ def picture(name, alt, up, *, phone=None, eager=False, crop=None):
               f'<img{main} alt="{html.escape(alt)}" src="{src("light", "png")}" {size} {loading}></picture>')
     if crop is None:
         return markup
-    x, y, w, h = crop.split(',') if isinstance(crop, str) else crop
+    x, y, w, h = (int(v) for v in (crop.split(',') if isinstance(crop, str) else crop))
+    if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > width or y + h > height:
+        raise RuntimeError(f'{name}: the crop {x},{y},{w},{h} does not fit the {width}x{height} capture')   # a re-shot capture that shrank fails the build
     return f'<div class="crop" style="--x:{x};--y:{y};--w:{w};--h:{h};--full:{width}">{markup}</div>'
 
 

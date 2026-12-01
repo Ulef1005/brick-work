@@ -331,7 +331,7 @@ def test_sync_picture_slots_pending_without_capture(site):
     assert 'sync-preview-desktop-1440-light.png' in before
     assert 'sync-preview-phone-390-light.png' in before
     assert '--x:32;--y:372;--w:1116;--h:375;--full:1440' in before
-    assert 'fetchpriority="high"' in before                    # the desktop hero loads first
+    assert 'fetchpriority="high"' not in before                # both heroes lazy: a hidden eager desktop picture would load on phones too
     comment = '<!-- picture pending: sync-preview (#815) -->'
     assert comment not in before and comment in how            # Lost Parts still waits, the hero no longer does
     after = how.split(comment, 1)[1]
@@ -375,6 +375,9 @@ def test_crop_token_renders_the_region_and_missing_capture_fails():
     assert 'fetchpriority="high"' in fill('{pic:!sync-preview-desktop-1440@32,372,1116,460|alt}', '')
     with pytest.raises(FileNotFoundError):
         fill('{pic:missing@0,0,10,10|x}', '')
+    for bad in ('32,372,1116,600', '0,0,0,10', '-1,0,10,10', '0,0,10'):      # past the 1440x900 capture, empty, negative, short
+        with pytest.raises((RuntimeError, ValueError)):
+            fill('{pic:sync-preview-desktop-1440@' + bad + '|alt}', '')
 
 
 def test_use_cases_have_nine_cards_in_three_groups(site):
@@ -430,7 +433,8 @@ def picture_scale(name):
 def test_images_are_local_small_and_dimensioned(site):
     for png in (ROOT / 'scripts/site/img').glob('*.png'):
         assert png.stat().st_size < 300_000, png.name
-    for name in ('index.html', 'use-cases/index.html', 'workflows/index.html'):
+    for name in ('index.html', 'use-cases/index.html', 'workflows/index.html', 'workflows/sync/index.html', 'workflows/order-missing-parts/index.html',
+                 'workflows/sell-this-copy/index.html'):
         text = (site / name).read_text()
         for tag, attrs in Elements(text).elements:
             if tag == 'source' and attrs.get('srcset', '').endswith('.avif'):
@@ -439,7 +443,7 @@ def test_images_are_local_small_and_dimensioned(site):
             elif tag == 'source' and '/img/' in attrs.get('srcset', ''):
                 dimensions = struct.unpack('>II', local_target(site, site / name, attrs['srcset']).read_bytes()[16:24])
                 scale = picture_scale(attrs['srcset'])
-                assert dimensions == (scale * int(attrs['width']), scale * int(attrs['height']))
+                assert all(0 <= d - scale * int(attrs[k]) < scale for d, k in zip(dimensions, ('width', 'height')))   # a 2x capture of odd height rounds down
             if tag != 'img':
                 continue
             hero = attrs.get('fetchpriority') == 'high'      # the two screenshots above the fold on the home page load first; every other picture is lazy
@@ -449,10 +453,11 @@ def test_images_are_local_small_and_dimensioned(site):
             if attrs['src'].endswith('.png'):
                 dimensions = struct.unpack('>II', local_target(site, site / name, attrs['src']).read_bytes()[16:24])
                 scale = picture_scale(attrs['src'])
-                assert dimensions == (scale * int(attrs['width']), scale * int(attrs['height']))
+                assert all(0 <= d - scale * int(attrs[k]) < scale for d, k in zip(dimensions, ('width', 'height')))   # a 2x capture of odd height rounds down
         assert '<picture>' in text or '<picture ' in text
         assert 'media="(prefers-color-scheme: dark)"' in text
-        assert all(style.startswith('--x:') for style in re.findall(r'style="([^"]*)"', text))  # only #815 crop windows carry a style
+        assert all(re.fullmatch(r'--x:\d+;--y:\d+;--w:\d+;--h:\d+;--full:\d+', style) for style in re.findall(r'style="([^"]*)"', text))  # only #815 crop windows carry a style
+        assert "style='" not in text and 'style=--' not in text
         assert '{{' not in text and '<sc-' not in text
 
 
@@ -576,7 +581,8 @@ def test_every_image_the_readme_and_the_pages_show_exists_and_is_a_built_capture
     stems |= {stem for stem, spec in site_shots.SITE_PICTURES.items() if site_shots.README in spec[-1]}   # a real-world shot written to the README too (#502, #622)
     site_stems |= {'part-spotter-photo'}   # the Part Spotter tile is Ulf's own photo of a 2 x 2 brick (part-spotter/own-photos/test/3003, no overlay), not a capture (Ulf, 2026-11-23)
     shown = set()
-    for source in ('README.md', 'scripts/site/landing.html', 'scripts/site/use-cases.md', 'scripts/site/pages/workflows.html'):
+    details = tuple(str(p.relative_to(ROOT)) for p in sorted((ROOT / 'scripts/site/pages').glob('workflow-*.html')))   # the #815 detail pages
+    for source in ('README.md', 'scripts/site/landing.html', 'scripts/site/use-cases.md', 'scripts/site/pages/workflows.html') + details:
         text = (ROOT / source).read_text()
         names = re.findall(r'(?:src|srcset)="[^"]*?/img/(?:readme/)?([^"/]+\.png)"', text)
         names += [f'{stem.lstrip("!").partition("@")[0]}-{theme}.png' for stem in re.findall(r'\{pic:([^|}]+)\|', text) for theme in ('light', 'dark')]

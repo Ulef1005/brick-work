@@ -125,7 +125,7 @@ pre.code{margin:0;border:var(--hair);border-radius:var(--r2);background:var(--tw
 .walk .txt{display:flex;flex-direction:column;gap:14px}
 .walk .pic{display:flex;gap:10px;justify-content:center;align-items:flex-start}
 .walk .pic .shot{width:48%}.walk .pic .shot.w{width:100%}
-.walk .pic .shot.card{width:100%;max-width:380px}   /* a tall card capture: no .shot.hp aspect ratio to crop it */
+.walk .pic .shot.tall{width:100%;max-width:380px}   /* a tall card capture: no .shot.hp aspect ratio to crop it */
 .mini{display:grid;grid-template-columns:140px minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 0;border-bottom:var(--hair)}
 .mini:last-child{border-bottom:0}
 .mini.nopic{grid-template-columns:minmax(0,1fr) auto}

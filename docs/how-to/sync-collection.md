@@ -60,6 +60,8 @@ A wish's maximum price and condition go across only when a run creates the wish 
 
 A send that deletes a lot at Brick Owl says *Deletes a lot there* and is not ticked. Brick Work deletes from the last lot first, whatever its condition. The run page also names a speed of one request a second, which is not the Brick Owl speed.
 
+A lot Brick Work cannot place is skipped by default. The preview offers each set it could be, or a box for a set number you type, under "Cannot place." Choose one to add the lot to your collection and link it there. Undo takes the copy and the link back. On step 2, "A lot Brick Work cannot place" set to "Always skip" hides the choice, and such lots are skipped.
+
 ## A BrickLink run
 
 The **BrickLink** page has the same six steps, but its data is different: BrickLink's API has no personal collection and no wanted lists. This page pulls your **orders** into Orders. The price guide it reads is the one that already prices your sets and parts.

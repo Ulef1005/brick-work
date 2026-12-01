@@ -218,7 +218,8 @@ def step_choose(source):
             if source == 'brickowl':      # the price currency is chosen once here and kept on the link (#522 slice 5)
                 from ..core import currency
                 context.update(currencies=sorted({*currency.rates(db), currency.configured_currency(db), sync.link_currency(db, status['link'])}),
-                               currency=sync.link_currency(db, status['link']))
+                               currency=sync.link_currency(db, status['link']),
+                               unmatched=sync.unmatched_choice(db, source))
             if source == 'brickset':      # frame 26: the field choices, the flags and the minifigure direction
                 from ..core.sync import brickset_fields
                 fields = brickset_fields.choices(db)
@@ -257,6 +258,8 @@ def step_choose_save(source):
         values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), wish_list=form.get('wish_list') or 'default')
         if source == 'brickowl' and 'currency' in form:      # chosen on the choose step and kept on the link
             values['currency'] = form['currency']
+        if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: kept on the link
+            values['unmatched'] = form['unmatched']
         if source == 'brickset' and 'sets_dir' in form:
             values['sets_dir'] = form.get('sets_dir')
         if source == 'brickset' and form.get('fields_posted'):
@@ -723,6 +726,12 @@ def step_result(source, run_id):
         send_to_name = (sync_run._saved_names(db).get('set:' + str(send_to)) or f'List {send_to}') if send_to and source == SOURCE else None
         lost_in = lost_result(db, pull['event']) if pull.get('event') else None
         list_changes = pull.get('lists_changed', 0)                   # distinct lists renamed or dropped, as the preview names them
+    unmatched = {u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())}
+    placed = []
+    for p in (pull.get('placed') or []):       # the lots the pull placed: name the lot id, not the row key, wherever the plan has one
+        entry = unmatched.get(p.get('key'), {})
+        ids = entry.get('lot_ids') or ([entry['boid']] if entry.get('boid') else [])
+        placed.append(dict(p, lot_id=str(ids[0]) if ids else p['key']))
     stages = run['stages']
     send = stages.get('send') or {}
     failed_rows = [dict(rows.get(r['key'], {}), result=r) for r in send.get('results', ()) if r['result'] not in ('sent', 'unchanged')]
@@ -757,7 +766,7 @@ def step_result(source, run_id):
                 + (parts.get('counts') or {}).get('rows', 0) + list_changes + minifig_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
-                 calls_made=calls_made, skipped=skipped, archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
+                 calls_made=calls_made, skipped=skipped, placed=placed, archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], figures=figures, send_to_name=send_to_name, money=_money, **_steps(6))
 
 

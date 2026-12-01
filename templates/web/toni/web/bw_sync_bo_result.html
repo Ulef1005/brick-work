@@ -21,6 +21,7 @@
 <dl class="sr-kv"><dt>Calls this run</dt><dd class="mono">{{ read_calls + sent_calls }}: {{ read_calls }} read, {{ sent_calls }} sent</dd>{% if budget %}<dt>Collection reads today</dt><dd class="mono">{{ '{:,}'.format(budget.used) }} / {{ '{:,}'.format(budget.budget) }}</dd>{% endif %}</dl></section>
 </div>
 <section class="sr-card" data-rb-skipped><h2>Not changed</h2>
+{% if placed %}{% for p in placed %}<p class="sr-lede">Lot {{ p.lot_id or p.key }} placed as {{ p.number }} · {{ p.name }}.</p>{% endfor %}{% endif %}
 {% if skipped %}<p class="sr-lede">{{ skipped|length }} {{ 'lot' if skipped|length == 1 else 'lots' }} Brick Work cannot place {{ 'was' if skipped|length == 1 else 'were' }} skipped: {% for r in skipped %}{% set lots = lots_of(r) %}lot {{ lots[0].lot_id if lots else r.number }}{% if not loop.last %} · {% endif %}{% endfor %}.</p>{% else %}<p class="sr-lede">Nothing was skipped.</p>{% endif %}
 {% if archived %}<p class="sr-lede">{{ archived|length }} {{ 'wish' if archived|length == 1 else 'wishes' }} in an archived Brick Work wishlist {{ 'was' if archived|length == 1 else 'were' }} left as {{ 'it' if archived|length == 1 else 'they' }} {{ 'was' if archived|length == 1 else 'were' }}: {% for r in archived %}{{ r.number }} · {{ r.list_name }}{% if not loop.last %} · {% endif %}{% endfor %}.</p>{% endif %}
 <p class="sr-note">A copy's purchase date and price are never sent to Brick Owl: Brick Owl has no field for them.</p></section>

@@ -143,8 +143,8 @@ def save_choices(db, form, source=SOURCE):
 def _save_sets_choices(db, form, source):
     """Step 2 of a site with owned and wanted sets only: `owned_dir`, `wishlist_dir`, `wish_list` (the Brick Work wishlist that takes the wanted
     sets) and, for Brick Owl, the wishlists there: `wishlists` (the linked pairs `{wish_list, wishlist_id}`, several) or the older `wish_list` with
-    `wishlist_id`. Only one of the two forms is sent to the link; with neither the stored link stays (the wishlists could not be read). Brickset also keeps
-    which fields go each way. One transaction."""
+    `wishlist_id`. Only one of the two forms is sent to the link; with neither the stored link stays (the wishlists could not be read). Brick Owl also
+    keeps `unmatched` ('ask' or 'skip'), and Brickset which fields go each way. One transaction."""
     parsed = brickset_fields.parse(form) if source == 'brickset' and 'fields' in form else None
     dirs = {kind: form.get(kind + '_dir') for kind in KINDS_BY[source]}
     if source == 'brickset' and parsed is not None:
@@ -183,6 +183,8 @@ def _save_sets_choices(db, form, source):
             options = {}
         if source == 'brickowl' and form.get('currency'):      # the chosen price currency, kept on the link even without a wishlist field
             options['currency'] = form['currency']
+        if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: ask about unplaced lots in the preview, or always skip them
+            options['unmatched'] = form['unmatched']
         sync.link(db, source, options)
         if source == 'brickowl' and form.get('wishlist_names'):      # the Brick Owl names of the linked wishlists, kept in the same transaction as the link
             sync.remember_wishlist_names(db, source, form['wishlist_names'])
@@ -467,7 +469,7 @@ def _add_linked(db, d, pull, send, found):
     if d['owned'] == 'off' or not plan:
         return
     remote = (plan.get('remote') or {}).get('owned') or {}
-    mapping = sync.translate(db, set(remote))
+    mapping = sync._translate(db, plan['source'], set(remote))
     here = sync._here(db, (plan.get('link') or {}).get('wish_list') or 'default')['owned']
     numbers = {item_id: number for number, item_id in mapping.items() if item_id}
     same = [item_id for item_id in numbers if item_id not in found and here.get(item_id)]
@@ -538,7 +540,7 @@ def save_pick(db, run_id, ids, keep_names=None, *, http=None, lists=None):
 _TAGS = {'add': ('New there', 'info'), 'send_add': ('Only here', 'dash'), 'change': ('Quantity differs', 'warning'), 'remove': ('Removes there', 'danger'),
          'remove_here': ('Remove here', 'warning'), 'fewer': ('Fewer at Brickset', 'unknown'),
          'differs': ('Different', 'warning'), 'only_here': ('Only here', 'unknown'), 'conflict': ('Changed in both places', 'warning'),
-         'unmatched': ('Not matched', 'unknown'), 'info': ('Same', 'unknown'), 'gone': ('Gone here', 'dash'), 'gone_there': ('Gone there', 'dash')}
+         'unmatched': ('Not matched', 'unknown'), 'not_sent': ('Not sent', 'unknown'), 'info': ('Same', 'unknown'), 'gone': ('Gone here', 'dash'), 'gone_there': ('Gone there', 'dash')}
 
 
 def _lot_note(row):
@@ -557,6 +559,7 @@ def rows(db, run, plans):
     there (unticked), `keep` leaves both sides (the first of a row with a choice). `default` is the option chosen at first, if any."""
     d, picked, in_lists = run['directions'], picked_ids(run), picked_lists(run)
     source = run.get('source', SOURCE)
+    pull_source = (plans['pull'] or {}).get('source') or source
     site = sync.LABELS[source]
     merged = {}
 
@@ -659,7 +662,8 @@ def rows(db, run, plans):
     out = []
     for row in merged.values():
         if row['reason'] and not row['options'] and row['state'] == 'info':
-            row['state'] = 'unmatched'
+            # #522 slice 6: a send that was refused is not a lot skipped there. A lot with no item at all stays 'unmatched' (and is still counted as skipped).
+            row['state'] = 'not_sent' if row['item_id'] is not None else 'unmatched'
         if row['kept']:
             row['default'] = None
         if row['state'] == 'gone':     # gone here: nothing is sent or added unless chosen
@@ -673,9 +677,29 @@ def rows(db, run, plans):
         out.append(row)
     for u in (plans['pull'] or {}).get('unmatched', ()):
         if d['owned' if u['kind'] == 'owned' else 'wishlist'] in ('into', 'both') and _listed(u, in_lists):
-            out.append(dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
-                            **{k: u[k] for k in ('wish_list', 'wishlist_id', 'list_name') if u.get(k)},
-                            default=None, state='unmatched', blocked=None, reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False))
+            row = dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
+                       **{k: u[k] for k in ('wish_list', 'wishlist_id', 'list_name') if u.get(k)},
+                       default=None, state='unmatched', blocked=None, reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False)
+            if pull_source == 'brickowl' and sync.unmatched_choice(db, pull_source) == 'ask' and u.get('boid') and not u.get('unreadable'):
+                # #522 slice 6: a lot Brick Work cannot place is skipped unless the operator places it on one of the candidates, or types its number.
+                candidates = u.get('candidates') or []
+                row.update(candidates=candidates, boid=u['boid'])
+                options = [dict(id='skip', label='Skip', note=None)]
+                has_set = False
+                for candidate in candidates:
+                    kind = candidate.get('kind')
+                    if kind == 'set':
+                        has_set = True
+                        label = f"Place as {candidate['number']} · {candidate['name']}"
+                    elif u['kind'] == 'owned' and kind in ('part', 'minifigure', 'minibuild', 'figure'):
+                        label = f"Place as loose stock: {candidate['number']} · {candidate['name']}"
+                    else:
+                        continue      # a wanted entry has no loose-stock option
+                    options.append(dict(id='place:' + str(candidate['item_id']), label=label, note=None))
+                if not has_set:       # the typed field is for 'no matching item', not for a lot with a set to place it on
+                    options.append(dict(id='typed', label='Set number here', note=None))
+                row.update(options=options, default='skip')
+            out.append(row)
     for u in (plans.get('fields') or {}).get('minifig_unmatched', ()):
         out.append(dict(u, item_id=u.get('item_id'), kind_label='Loose minifigure', default=None, options=[], group='info', tag='Not matched', tone='unknown', calls=0, lookup=0, deletes_lot=False, blocked=None))
     field_error = (plans.get('fields') or {}).get('minifig_error')
@@ -793,18 +817,41 @@ def _getlist(form, key):
     return list(value) if isinstance(value, (list, tuple)) else [value]
 
 
+def _resolve_typed(db, form, chosen, keys=()):
+    """#522 slice 6: resolve a row's typed set number on submit, by the same born-key query the plan's candidates use. Any kind counts, and so
+    does a merged item; no item, or several, is a ValidationFailed. The result is a `place:<id>` that still has to pass the row's option check."""
+    for key in keys or list(chosen):
+        if chosen.get(key) != 'typed':
+            continue
+        number = str(form.get('typed:' + key) or '').strip()
+        if not number:
+            raise errors.ValidationFailed('Type a set number or choose another option')
+        found = sync._candidates(db, [number]).get(number) or []
+        if not found:
+            raise errors.ValidationFailed(f'Set number {number} names no item here')
+        if len(found) > 1:
+            raise errors.ValidationFailed(f'Set number {number} names several items here')
+        chosen[key] = 'place:' + str(found[0]['item_id'])
+
+
 def validate_choices(db, run, plans, form):
     """Validate the preview row choices as `apply` and `run_job.queue` require."""
     shown = rows(db, run, plans)
     allowed = {r['key']: {o['id'] for o in r['options']} for r in shown}
-    chosen = {k: form.get('choice:' + k) or 'keep' for k, ids in allowed.items() if ids}
+    by_key = {r['key']: r for r in shown}
+    chosen = {k: form.get('choice:' + k) or ('skip' if by_key[k].get('default') == 'skip' else 'keep') for k, ids in allowed.items() if ids}
+    _resolve_typed(db, form, chosen, [k for k, v in chosen.items() if v == 'typed' and 'typed' in allowed[k]])
     if any(v != 'keep' and v not in allowed[k] for k, v in chosen.items()):
         raise errors.ValidationFailed('Choose one of the offered changes for each row')
     return chosen
 
 
-def _extract_form(run, plans, form, chosen):
-    """Freeze the preview MultiDict into the plain dict a durable run job also uses."""
+def _extract_form(run, plans, form, chosen, db=None):
+    """Freeze the preview MultiDict into the plain dict a durable run job also uses. `db`, when given, resolves a typed set number before it is
+    frozen; `place:<id>` and `skip` pass through as they are, so a job run carries the operator's choice."""
+    if db is not None and any(value == 'typed' for value in chosen.values()):
+        typed_keys = {r['key'] for r in rows(db, run, plans) if any(o['id'] == 'typed' for o in r['options'])}
+        _resolve_typed(db, form, chosen, [k for k, v in chosen.items() if v == 'typed' and k in typed_keys])
     listed = lost_in(run, plans)
     lost = [s for s in _getlist(form, 'lost') if s in {e['set_no'] for e in listed['sets']}] if listed else None
     picks = {k.removeprefix('copy:'): v for k, v in form.items() if k.startswith('copy:') and v}
@@ -857,6 +904,23 @@ def pull_wanted(form_data):
     return [k for k, v in form_data['chosen'].items() if v in ('pull', 'take', 'removehere') and not is_field_key(k)]
 
 
+def pull_placements(plans, form_data):
+    """#522 slice 6: the operator's choice of item for a Brick Owl lot Brick Work could not place, as `{unmatched key: item id}` (None when
+    there are none, so a run with no placement makes exactly the old apply_pull call)."""
+    pull = plans['pull'] or {}
+    if pull.get('source') not in (None, 'brickowl'):
+        return None
+    keys = {e['key'] for e in (pull.get('unmatched') or ())}
+    out = {}
+    for key, choice in form_data['chosen'].items():
+        if key in keys and isinstance(choice, str) and choice.startswith('place:'):
+            try:
+                out[key] = int(choice[6:])
+            except ValueError:
+                raise errors.ValidationFailed('Unknown item for ' + key) from None
+    return out or None
+
+
 def kinds_in(ways):
     """The kinds of row ('owned', 'wanted') whose direction in `ways` (see `directions`) brings them into Brick Work (#531)."""
     return tuple(kind for kind, key in (('owned', 'owned'), ('wanted', 'wishlist')) if ways.get(key) in ('into', 'both'))
@@ -876,18 +940,20 @@ def stage_pull(db, run, plans, form_data, *, via=None, actor=None, raise_budget=
         return None
     stages, source = run['stages'], run.get('source', SOURCE)
     wanted = pull_wanted(form_data)
+    placements = pull_placements(plans, form_data)
     lost, picks, lists = form_data['lost'], form_data['copies'], form_data['lists']
     lines = {line['key']: line for line in (pull.get('lists') or {}).get('preview', ())}
     kept = [k for k, v in form_data['chosen'].items() if v == 'keep']       # the conflicts the person chose to Keep: remembered (#686)
     kept_covered, kept_skipped = keep_scope(run)
-    changes = bool(wanted or lost or picks or any(v not in ('keep', 'skip') for v in lists.values()))
+    changes = bool(wanted or placements or lost or picks or any(v not in ('keep', 'skip') for v in lists.values()))
     only_marked = 0 if changes else marked_rows(db, run, plans)      # nothing to take in: what the pull will record is all it does
     if changes or only_marked:
         try:
-            result = sync.apply_pull(db, pull['id'], wanted, lost=lost, picks=picks or None, lists=lists or None, kept=kept, kept_covered=kept_covered, kept_skipped=kept_skipped, incoming=kinds_in(run.get('directions') or {}), mark_only=not changes, via=via, actor=actor)
+            result = sync.apply_pull(db, pull['id'], wanted, lost=lost, picks=picks or None, lists=lists or None, kept=kept, kept_covered=kept_covered, kept_skipped=kept_skipped, incoming=kinds_in(run.get('directions') or {}), mark_only=not changes, placements=placements, via=via, actor=actor)
             effective = {k: lists.get(k, line['action']) for k, line in lines.items()}
             stages['pull'] = dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted),
-                                  lists_changed=sum(1 for k, v in effective.items() if v in ('rename', 'drop') and lines[k]['sets']) if changes else 0, marked=only_marked)
+                                  lists_changed=sum(1 for k, v in effective.items() if v in ('rename', 'drop') and lines[k]['sets']) if changes else 0, marked=only_marked,
+                                  **({'placed': result['placed']} if result.get('placed') else {}))
         except WaitingForBudget as exc:
             stages['pull'] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc, source))
             if raise_budget:
@@ -1182,7 +1248,7 @@ def remember_choices(db, run, plans, form_data):
 
 
 def _stages(db, run, plans, form, chosen, http, via, actor):
-    form_data = _extract_form(run, plans, form, chosen)
+    form_data = _extract_form(run, plans, form, chosen, db=db)
     remember_choices(db, run, plans, form_data)
     stage_pull(db, run, plans, form_data, via=via, actor=actor)
     stage_parts(db, run, plans, form_data, via=via, actor=actor)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Brick Owl: place a lot Brick Work cannot place** (#522). The preview offers Skip (the default), a set or loose stock here, or a typed set number. The choice is remembered for the next run. The Brick Owl link can say "Always skip". API v2 takes the choice as `placements` on the pull apply.
+
 - **Print labels: one label reads as one** (#815). For a single storage the dialog says "1 label" and "1 label · 1 sheet", and a tape layout says "1 image"; more storages keep the plural.
 
 - **Order missing parts on the phone: a separator between parts and figures**. A set row read "38 parts missing1 figure missing"; it now reads "38 parts missing · 1 figure missing", as on the desktop.

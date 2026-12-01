@@ -226,13 +226,31 @@ def cached_ids(db, items):
     if not wanted:
         return found
     for row in db.execute(f"""SELECT item_id, provider_key, evidence_json FROM main.item_link WHERE provider='brickowl' AND provider_kind=?
-                              AND status='matched' AND item_id IN (SELECT value FROM json_each(?)) ORDER BY id""", (LINK_KIND, json.dumps(sorted(wanted)))):
+                              AND status IN ('matched', 'manual') AND item_id IN (SELECT value FROM json_each(?)) ORDER BY id""", (LINK_KIND, json.dumps(sorted(wanted)))):
         try:
             number = (json.loads(row['evidence_json']) or {}).get('set_number')
         except (TypeError, ValueError, AttributeError):
             continue
         if number in wanted[row['item_id']]:
             found[number] = row['provider_key']
+    return found
+
+
+def placed(db, numbers):
+    """`{set number: item id}` for the numbers in `numbers` that have a manual Brick Owl set link in `main.item_link`: a placed lot is
+    remembered by hand, so the next run reads it as placed."""
+    wanted = set(numbers)
+    if not wanted:
+        return {}
+    found = {}
+    for row in db.execute("""SELECT item_id, evidence_json FROM main.item_link WHERE provider='brickowl' AND provider_kind=?
+                             AND status='manual' ORDER BY id""", (LINK_KIND,)):
+        try:
+            number = (json.loads(row['evidence_json']) or {}).get('set_number')
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if number in wanted:
+            found[number] = row['item_id']
     return found
 
 
@@ -316,6 +334,7 @@ class BrickOwlUser(BrickOwl):
             ids=ids,
             names={},
             unreadable=len(unreadable),   # set lots with no set number or quantity
+            unreadable_ids=[str(x) for x in unreadable],
             lots=dict(owned=owned_lots, wanted=lots_lists[first] if first else {}, lists=lots_lists),
         )
 

@@ -5785,6 +5785,11 @@ paths:
                     - keep
                     - drop
                     - skip
+                placements:
+                  type: object
+                  description: 'Brick Owl lots that cannot be placed (#522): the item each goes to, `{unmatched key: item id}`, from the plan''s `unmatched` entries. A lot left out is skipped. An unknown key or item answers 422.'
+                  additionalProperties:
+                    type: integer
       responses:
         '200':
           description: OK

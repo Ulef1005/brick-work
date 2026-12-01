@@ -1517,6 +1517,13 @@
             },
             "type": "array"
           },
+          "placements": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Brick Owl lots that cannot be placed (#522): the item each goes to, `{unmatched key: item id}`, from the plan's `unmatched` entries. A lot left out is skipped. An unknown key or item answers 422.",
+            "type": "object"
+          },
           "plan_id": {
             "type": "string"
           },

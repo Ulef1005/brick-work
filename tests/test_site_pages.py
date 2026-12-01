@@ -135,7 +135,7 @@ def test_landing_sections_and_copy(site):
     for label in ('Who it is for', 'The workbench', 'Install', 'Already use a collection tracker?', 'Documentation', "What's new"):
         assert f'<span class="label">{label}</span>' in body, label
     assert body.count('class="card"><h3>You ') == 6          # the six "Who it is for" boxes
-    assert body.count('class="card wf-card"') == 12          # six workflows and six more at the table
+    assert body.count('class="card wf-card"') == 11          # Sync and ten tiles in a three-up grid
     assert 'id="install"' in body and 'href="demo/"' in body and 'href="install/"' in body
     assert 'LEGO' not in body
     assert 'not affiliated with the LEGO Group, Rebrickable, Brickset or BrickLink' in text
@@ -144,14 +144,203 @@ def test_landing_sections_and_copy(site):
     assert len(text.encode()) + sum((site / 'assets' / n).stat().st_size for n in ('site.css', 'marketing.css', 'site.js')) < 130_000
 
 
+def test_landing_workbench_is_three_up_at_desktop(site):
+    """#815 round 8: the landing workbench is the approved frame's three-up grid, still holding its eleven cards and their links."""
+    from scripts.build_site import site_base
+
+    text = (site / 'index.html').read_text()
+    grid = re.search(r'<div class="([^"]*workbench-grid[^"]*)">', text)
+    assert grid
+    assert 'g3' in grid[1].split()                     # the frame's grid g3, not the old g2
+    workbench = text[grid.end():].split('<div class="btns">', 1)[0]
+    links = re.findall(r'<a class="card wf-card" href="([^"]+)">', workbench)
+    base = site_base()
+    assert [link[len(base):] if link.startswith(base) else link for link in links] == [
+        'workflows/sync/', 'docs/how-to/identify-a-minifigure/', 'workflows/#check-set-parts',
+        'workflows/part-runner/', 'workflows/#matcher', 'docs/how-to/receive-an-order/',
+        'docs/how-to/storage/', 'docs/how-to/find-sets-to-build/',
+        'docs/tutorials/find-the-sets-in-a-bulk-lot/', 'docs/tutorials/build-from-what-you-have/',
+        'docs/tutorials/value-and-selling/',
+    ]
+    assert len(links) == 11                            # Sync and ten tiles, unchanged
+    css = (ROOT / 'scripts/site/marketing.css').read_text()
+    assert '.workbench-grid>.wf-card:first-child{grid-column:1/-1}' in css, 'the approved frame'
+
+
 def test_workflow_walkthroughs_are_complete_without_javascript(site):
     text = (site / 'workflows/index.html').read_text()
-    for anchor, steps in (('part-spotter', 4), ('check-set-parts', 5), ('part-picker', 4), ('matcher', 2)):
-        section = text.split(f'id="{anchor}"')[1].split('<div class="sec')[0]
-        assert section.count('<li><span class="n">') == steps, anchor
-    assert text.count('class="mini') == 5               # Orders, Storage, Build Scout, Build it, Set detection
+    for anchor in ('part-spotter', 'check-set-parts', 'part-picker', 'matcher'):
+        assert f'id="{anchor}"' in text, anchor
+    assert text.count('class="card wf-card') == 11     # Sync and ten workflow cards in three groups
+    assert text.count('class="chip"') == 11
     assert 'to capture' not in text and 'data-walkthrough' not in text
-    assert 'The rest of the workbench.' in text
+    assert 'Sync your sites, then work at the table.' in text
+
+
+def test_workflows_hub_cards_groups_anchors_and_retired_names(site):
+    """#815: the hub shows Sync first with 'New in 1.2.1', then the ten workflow cards in three groups in order, keeping the four old anchors and dropping retired names."""
+    text = (site / 'workflows/index.html').read_text()
+    body = text.split('<main', 1)[1].split('</main>', 1)[0]
+    cards = re.findall(r'<a class="card wf-card[^"]*"[^>]*>.*?</a>', body, re.S)
+    assert len(cards) == 11
+    assert 'id="sync"' in cards[0]
+    assert 'New in 1.2.1' in cards[0]
+    assert re.search(r'href="(?:\.\./)?workflows/sync/"', cards[0])
+    assert re.findall(r'<h3>([^<]+)</h3>', cards[0]) == ['Sync']
+    groups = (
+        ('At the table', ['Part Spotter', 'Set Inspector', 'Part Runner', 'Matchmaker']),
+        ('Sort and place', ['Lot Sorter', 'Storage', 'Orders']),
+        ('Decide', ['Build Scout', 'Order missing parts', 'Sell this copy']),
+    )
+    positions = [body.index(f'<span class="label">{label}</span>') for label, _ in groups]
+    assert body.index('id="sync"') < positions[0] < positions[1] < positions[2]
+    for index, (label, expected_names) in enumerate(groups):
+        start = positions[index]
+        end = positions[index + 1] if index + 1 < len(groups) else len(body)
+        chunk = body[start:end]
+        assert re.findall(r'<h3>([^<]+)</h3>', chunk) == expected_names, label
+    for anchor in ('part-spotter', 'check-set-parts', 'part-picker', 'matcher'):
+        assert body.count(f'id="{anchor}"') == 1, anchor
+    card_text = re.sub(r'<[^>]+>', ' ', ''.join(cards))
+    assert 'Build it' not in card_text and 'Set detection' not in card_text
+
+
+def test_workflows_hub_keeps_every_old_anchor(site):
+    """#815: the hub keeps every anchor main's workflows.html had, as well as one for each new card."""
+    text = (site / 'workflows/index.html').read_text()
+    for anchor in ('part-spotter', 'check-set-parts', 'part-picker', 'matcher', 'rest'):
+        assert text.count(f'id="{anchor}"') == 1, anchor
+    for card_id in ('sync', 'lot-sorter', 'storage', 'orders', 'build-scout', 'order-missing-parts', 'sell-this-copy'):
+        assert text.count(f'id="{card_id}"') == 1, card_id
+
+
+def test_sync_page_gates_swap_only_their_own_copy(site, tmp_path, monkeypatch):
+    """#815: build_pages resolves the gates before it reads the header, so a gated title works and each flag swaps only its own copy."""
+    import scripts.build_site as build_site
+
+    original = dict(build_site.SYNC_SHIPPED)
+
+    def built(**flags):
+        monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, **flags})
+        out = tmp_path / '-'.join(sorted(flags))
+        build_site.build_pages(out)
+        return (out / 'workflows' / 'sync' / 'index.html').read_text()
+
+    shipped = (site / 'workflows' / 'sync' / 'index.html').read_text()   # the fixture's build: every flag off
+    owl = built(brickowl=True)
+    link = built(bricklink_sync_page=True)
+    details = built(brickset_details=True)
+
+    brick_owl_name = 'Brick Owl'                                               # #522, on-only
+    bricklink_on = 'orders you pick on the BrickLink page, with one Undo for the run'   # #521, IF MERGES text
+    brickset_on = 'notes, rating, wanted priority and the eight flags, each only if you tick it'   # #690, IF MERGES text
+    for text in (shipped, link, details):
+        assert brick_owl_name not in text
+    assert brick_owl_name in owl
+    assert '<title>Sync your LEGO® collection with Rebrickable, Brickset and Brick Owl · Brick Work</title>' in owl
+    assert '<title>Sync your LEGO® collection with Rebrickable and Brickset · Brick Work</title>' in shipped
+    for text in (shipped, owl, details):
+        assert bricklink_on not in text
+    assert bricklink_on in link
+    for text in (shipped, owl, link):
+        assert brickset_on not in text
+    assert brickset_on in details
+
+
+def test_brick_owl_absent_from_flag_off_build(tmp_path, monkeypatch):
+    """#815: with the brickowl flag off, no built site page and not llms.txt names Brick Owl or carries id="brickowl". Copy-check allowance: none.
+    docs/ and demo/ are built by other apps with their own content (a demo collection may name any shop); the gate governs this site's copy."""
+    import scripts.build_site as build_site
+
+    # Build with the flag off exactly as the shipped build uses it (test_sync_page_gates_swap_only_their_own_copy's way).
+    original = dict(build_site.SYNC_SHIPPED)
+    monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, 'brickowl': False})
+    assert build_site.SYNC_SHIPPED['brickowl'] is False
+    out = tmp_path / 'flag-off'
+    build_site.build(out)
+
+    # Glob the built site's pages; docs/ is Zensical's and demo/ is the app's, neither holds gated site copy.
+    pages = sorted(f for f in out.rglob('*.html') if f.relative_to(out).parts[0] not in ('docs', 'demo'))
+    assert pages
+    assert (out / 'llms.txt').is_file()
+    # Copy-check allowance: none. No built site copy may mention Brick Owl, in any page or in llms.txt.
+    for file in [*pages, out / 'llms.txt']:
+        text = file.read_text()
+        assert 'Brick Owl' not in text, file          # case-sensitive: the gated copy spells it so
+        if file.suffix == '.html':
+            assert all(attrs.get('id') != 'brickowl' for _, attrs in Elements(text).elements), file
+
+
+def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
+    """#815: the band follows the hero, Sync is the first workbench tile linking to the new page, and the Brick Owl drawer follows the flag."""
+    import scripts.build_site as build_site
+
+    original = dict(build_site.SYNC_SHIPPED)
+
+    def landing(**flags):
+        monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, **flags})
+        return build_site.home('')
+
+    shipped = landing()
+    owl = landing(brickowl=True)
+    band = '<div class="sec alt" id="sync">'
+    assert band in shipped
+    before = shipped.split(band, 1)[0]
+    assert before.count('<div class="sec') == 1      # the hero's section, nothing else, precedes the band
+    assert '<div class="hero">' in before and 'Who it is for' not in before
+    band_body = shipped.split(band, 1)[1].split('id="workbench"', 1)[0]
+    assert '<h2>Your sites, one place you host.</h2>' in band_body
+    assert 'Owned sets, wishlist, part lists and Lost Parts.' in band_body
+    assert 'Sets you own or want, with counts.' in band_body
+    assert 'Orders, prices and wanted-list files.' in band_body
+    assert 'How Sync works' in band_body and 'href="workflows/sync/"' in band_body
+    assert 'Every run shows a preview first. Nothing is sent until you have read it and pressed Run.' in band_body
+    assert 'Brick Owl' not in band_body
+    owl_band = owl.split(band, 1)[1].split('id="workbench"', 1)[0]
+    assert 'Brick Owl' in owl_band and 'Owned and wanted sets, and your wishlists.' in owl_band
+    assert '<!--gate' not in shipped and '<!--gate' not in owl
+
+    workbench = shipped.split('id="workbench"', 1)[1].split('<div class="btns">', 1)[0]
+    links = re.findall(r'<a class="card wf-card" href="([^"]+)">', workbench)
+    names = re.findall(r'<h3>([^<]+)</h3>', workbench)
+    assert len(links) == len(names) == 11
+    assert links[0] == 'workflows/sync/'
+    assert names == ['Sync', 'Part Spotter', 'Set Inspector', 'Part Runner', 'Matchmaker', 'Orders', 'Storage',
+                     'Build Scout', 'Lot Sorter', 'Order missing parts', 'Sell this copy']
+    assert 'Build it' not in shipped and 'Storage labels' not in shipped and 'Value and selling' not in shipped
+    assert '<!-- picture pending: sync-preview (#815) -->' in workbench
+
+
+def test_sync_picture_slots_pending_without_capture(site):
+    """#815: the landing band and the sync page's Lost Parts slot wait for the same capture: a pending comment, never an image named for it."""
+    comment = '<!-- picture pending: sync-preview (#815) -->'
+    landing = (site / 'index.html').read_text()
+    sync = (site / 'workflows/sync/index.html').read_text()
+    assert comment in landing
+    assert comment in sync
+    band = landing.split('<div class="sec alt" id="sync">', 1)[1].split('id="workbench"', 1)[0]
+    assert comment in band                                    # the band's slot, between its cells and its call to action
+    before, how = sync.split('<h2>How it works</h2>', 1)
+    assert comment in before and comment in how               # the hero's slot stays; Lost Parts gets its own
+    for tag, attrs in Elements(band).elements:
+        if tag == 'img':
+            assert 'sync-preview' not in attrs.get('src', '')  # no capture exists yet
+
+
+def test_landing_band_actions_sit_left_of_the_pending_slot(site):
+    """#815 round 8: the band's button and line sit in the left column under the drawers; the right column is only the pending picture slot."""
+    comment = '<!-- picture pending: sync-preview (#815) -->'
+    landing = (site / 'index.html').read_text()
+    band = landing.split('<div class="sec alt" id="sync">', 1)[1].split('id="workbench"', 1)[0]
+    assert comment in band and '<img' not in band                 # the slot waits, with no image named for the capture
+    # The element holding the drawers (band-cells or its left-column wrapper) also holds the actions.
+    open_left = re.search(r'<div class="(?:band-cells|band-left)">', band)
+    assert open_left
+    left = band[open_left.start():band.index(comment)]
+    assert 'Owned sets, wishlist, part lists and Lost Parts.' in left   # a drawer link
+    assert 'How Sync works' in left
+    assert 'Every run shows a preview first. Nothing is sent until you have read it and pressed Run.' in left
+    assert band.index('How Sync works') < band.index(comment)     # the pending slot follows the actions
 
 
 def test_use_cases_have_nine_cards_in_three_groups(site):
@@ -168,8 +357,8 @@ def test_site_pages_show_the_real_world_pictures_and_no_placeholder(site):
     """Ulf, 2026-11-13: the site shows the demo's real-sets world (#332) and never a placeholder. The home page and the workflows page carry the captures
     (scripts/site_shots.py, rendered with no_tiles); every picture they name is in the build, and no page carries a capture of the old drawings."""
     for name, wanted in (('index.html', ('1c-sets-desktop-1440', '3a-matcher-phone-390', '3e-start-phone-390', '3c-picker-sets-phone-390', '12b-count-what-arrived-desktop-1440')),
-                         ('workflows/index.html', ('3e-start-phone-390', '3e-part-phone-390', '3c-picker-sets-phone-390', '3c-picker-pick-phone-390', '3a-matcher-phone-390', '12b-count-what-arrived-desktop-1440',
-                                                  '12c-list-and-detail-desktop-1440', 'scout-list-desktop-1440', 'lot-pull-confirm-phone-390'))):   # Set detection has no tile in v1.2 (#526)
+                         ('workflows/index.html', ('part-spotter-photo', '3e-start-phone-390', '3c-picker-sets-phone-390', '3a-matcher-phone-390', 'lot-detect-desktop-1440',
+                                                  '12c-list-and-detail-desktop-1440', '12b-count-what-arrived-desktop-1440', 'scout-list-desktop-1440'))):
         text = (site / name).read_text()
         for stem in wanted:
             assert f'{stem}-light.png' in text and f'{stem}-dark.png' in text, (name, stem)
@@ -177,6 +366,26 @@ def test_site_pages_show_the_real_world_pictures_and_no_placeholder(site):
             for url in (attrs.get('src', '') + ' ' + attrs.get('srcset', '')).split():
                 if '/img/' in url:
                     assert (site / 'assets/img' / url.rsplit('/', 1)[1]).is_file(), (name, url)
+
+
+def test_picture_alt_describes_the_screen_and_avoids_the_brand(site):
+    """#815 round 8: each workflow picture's alt says what is on screen as "Tool: what is on screen"; no alt names the brand."""
+    slugs = ('sync', 'part-spotter', 'set-inspector', 'part-runner', 'matchmaker',
+             'lot-sorter', 'build-scout', 'orders', 'storage', 'order-missing-parts', 'sell-this-copy')
+    pages = [site / 'index.html', site / 'workflows/index.html']
+    pages += [site / f'workflows/{slug}/index.html' for slug in slugs]
+    for page in pages:
+        for tag, attrs in Elements(page.read_text()).elements:
+            if tag != 'img':
+                continue
+            alt = attrs.get('alt', '')
+            assert 'LEGO' not in alt, (page, alt)
+            if '/img/' not in attrs.get('src', ''):        # the wordmark and other chrome are not workflow pictures
+                continue
+            if alt.startswith('Brick Work on'):            # the landing's two hero shots
+                continue
+            assert 'alt' in attrs and attrs['alt'].strip(), (page, attrs)
+            assert ':' in alt and alt.split(':', 1)[1].strip(), (page, alt)
 
 
 def picture_scale(name):
@@ -809,6 +1018,118 @@ def test_question_pages_name_the_brand_correctly_and_carry_the_disclaimer(site):
     # The footer every site page shares passes the rule too, so the disclaimer's own wording is allowed where it stands.
     footer = (site / 'about/index.html').read_text().split('<footer', 1)[1]
     assert name_use_errors(footer) == []
+
+
+def test_workflow_pages_name_the_brand_only_in_title_og_and_h1(site):
+    """#815: the eleven detail pages use the brand only in the title, the two social titles and the first h1; the shared footer is exempt."""
+    pages = sorted(site.glob('workflows/*/index.html'))
+    assert [file.parent.name for file in pages] == sorted([
+        'sync', 'part-spotter', 'set-inspector', 'part-runner', 'matchmaker',
+        'lot-sorter', 'build-scout', 'orders', 'storage', 'order-missing-parts', 'sell-this-copy'])
+    for file in pages:
+        slug = file.parent.name
+        text = file.read_text()
+        assert name_use_errors(text) == [], slug
+        assert DISCLAIMER in text.split('<footer', 1)[1], slug
+        before = text.split('<footer', 1)[0]
+        title = html.unescape(re.search(r'<title>(.+?)</title>', before)[1])
+        assert title.endswith(TITLE_SUFFIX), slug
+        # Remove the four allowed spots before the footer; nothing else may name the brand.
+        allowed = re.sub(r'<title[^>]*>.*?</title>', '', before, flags=re.S)
+        allowed = re.sub(r'<meta\b[^>]*\b(?:og:title|twitter:title)\b[^>]*>', '', allowed)
+        allowed = re.sub(r'<h1[^>]*>.*?</h1>', '', allowed, count=1, flags=re.S)
+        assert 'LEGO' not in allowed, slug
+        description = re.search(r'<meta name="description" content="([^"]+)"', before)[1]
+        assert 'LEGO' not in description, slug
+
+
+def test_workflow_pages_have_balanced_divs():
+    """#815: each workflow page's source has one closer per div, so div.site wraps the Go further section too."""
+    pages = sorted((ROOT / 'scripts/site/pages').glob('workflow-*.html'))
+    assert len(pages) == 11
+    for file in pages:
+        text = file.read_text()
+        assert text.count('<div') == text.count('</div>'), file.name
+
+
+def test_workflow_pages_have_six_how_it_works_steps(site):
+    """#815: each built workflow detail page's How it works section has one steps list of exactly six steps."""
+    pages = sorted(site.glob('workflows/*/index.html'))
+    assert len(pages) == 11
+    for page in pages:
+        body = page.read_text().split('<main', 1)[1].split('</main>', 1)[0]
+        # Sections start at each <div class="sec">; slice the one whose heading reads "How it works",
+        # so the hub, the "What you need" lists and the "Go further" rows never fall into the count.
+        sections = re.split(r'<div class="sec', body)
+        how = [section for section in sections
+               if re.search(r'<h2[^>]*>\s*How it works\s*</h2>', section)]
+        assert len(how) == 1, (page, len(how))
+        section = how[0]
+        lists = re.findall(r'<ol class="steps">', section)
+        assert len(lists) == 1, (page, len(lists))
+        steps = re.search(r'<ol class="steps">(.*?)</ol>', section, re.S)
+        assert steps, page
+        count = len(re.findall(r'<li\b', steps.group(1)))
+        assert count == 6, (page, count)
+
+
+def test_llms_and_coming_from_pages_link_the_workflows(site):
+    """#815: llms.txt has one line per workflow, and the Rebrickable, Brickset and BrickLink coming-from pages each link once to Sync while its flag is off."""
+    import scripts.build_site as build_site
+    from scripts.build_site import origin, site_base
+
+    slugs = ('sync', 'part-spotter', 'set-inspector', 'part-runner', 'matchmaker',
+             'lot-sorter', 'build-scout', 'orders', 'storage', 'order-missing-parts', 'sell-this-copy')
+    base = origin() + site_base()
+    llms = (site / 'llms.txt').read_text()
+    assert '<!--' not in llms
+    assert build_site.SYNC_SHIPPED['brickowl'] is False   # the fixture builds with every flag off
+    assert 'Brick Owl sync is also available' not in llms
+    for slug in slugs:
+        links = re.findall(r'\[[^\]\n]+\]\(' + re.escape(base + 'workflows/' + slug + '/') + r'\)', llms)
+        assert len(links) == 1, slug
+    # build_pages fills {up} with '../' * depth: two levels up on coming-from/rebrickable/, one on the hub.
+    sync_link = re.compile(r'href="(?:\.\./)*workflows/sync/"')
+    for path in ('coming-from/rebrickable/', 'coming-from/'):
+        text = (site / path / 'index.html').read_text()
+        assert len(sync_link.findall(text)) == 1, path
+    bricklink = (site / 'coming-from/bricklink/' / 'index.html').read_text()
+    assert len(sync_link.findall(bricklink)) == 1
+    assert 'BrickLink has no API for a collection or wanted lists, so Brick Work brings in its orders, prices and files. The <a href="../../workflows/sync/">Sync workflow</a> shows what each site moves.' in bricklink
+    # Only the BrickLink sentence is gated: the Sync workflow link is in both branches.
+    source = (ROOT / 'scripts/site/pages/coming-from-bricklink.html').read_text()
+    with pytest.MonkeyPatch.context() as env:
+        env.setattr(build_site, 'SYNC_SHIPPED', {**build_site.SYNC_SHIPPED, 'bricklink_sync_page': True})
+        assert 'On the BrickLink page of the' in build_site.apply_gates(source)
+    off = build_site.apply_gates(source)
+    assert 'workflows/sync/' in off
+    assert 'BrickLink has no API for a collection or wanted lists, so Brick Work brings in its orders, prices and files. The <a href="{up}workflows/sync/">Sync workflow</a> shows what each site moves.' in off
+
+
+def test_bricklink_coming_from_link_always_and_sync_drawer_stays(site, tmp_path, monkeypatch):
+    """#815: the BrickLink coming-from page keeps its Sync workflow link with the flag off, and the Sync page keeps the BrickLink drawer and its no-API wording."""
+    import scripts.build_site as build_site
+
+    assert build_site.SYNC_SHIPPED['bricklink_sync_page'] is False   # the fixture builds with every flag off
+    sync_link = re.compile(r'href="(?:\.\./)*workflows/sync/"')
+    coming = (site / 'coming-from/bricklink/' / 'index.html').read_text()
+    assert len(sync_link.findall(coming)) == 1
+    assert 'BrickLink has no API for a collection or wanted lists, so Brick Work brings in its orders, prices and files. The <a href="../../workflows/sync/">Sync workflow</a> shows what each site moves.' in coming
+
+    sync = (site / 'workflows/sync/' / 'index.html').read_text()
+    assert sync.count('id="bricklink"') == 1
+    assert 'BrickLink has no API for them' in sync
+    assert 'Placed orders into Orders, price guide figures, and wanted-list and inventory files you upload.</p>' in sync
+    assert 'Wanted lists, as a file you upload on BrickLink.</p>' in sync
+
+    # The link stays with the flag on too: only the sentence changes.
+    original = dict(build_site.SYNC_SHIPPED)
+    monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, 'bricklink_sync_page': True})
+    out = tmp_path / 'flag-on'
+    build_site.build_pages(out)
+    on = (out / 'coming-from/bricklink/' / 'index.html').read_text()
+    assert len(sync_link.findall(on)) == 1
+    assert 'BrickLink has no API for a collection or wanted lists. On the BrickLink page of the <a href="../../workflows/sync/">Sync workflow</a> you pick the orders to bring in, with one Undo for the run.' in on
 
 
 def test_the_use_cases_heading_and_description_count_the_cards_alike():

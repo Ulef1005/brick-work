@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -278,8 +279,8 @@ def fill(text, up):
 
 
 def home(up):
-    """The home page body from scripts/site/landing.html."""
-    return fill((SITE / 'landing.html').read_text(), up)
+    """The home page body from scripts/site/landing.html, with the Sync band's gates resolved before the tokens are filled."""
+    return fill(apply_gates((SITE / 'landing.html').read_text()), up)
 
 
 def questions_markup(meta, body):
@@ -292,10 +293,22 @@ def questions_markup(meta, body):
         if old not in text:
             raise RuntimeError(f'{path}: the breadcrumb label {old!r} is missing, so the page would ship without its links')
         return text.replace(old, new, 1)
-    section = next((folder for folder in ('questions/', 'coming-from/') if path.startswith(folder)), None)
+    section = next((folder for folder in ('questions/', 'coming-from/', 'workflows/') if path.startswith(folder)), None)
     if section is None:
         return body, ''
     root, name = origin() + site_base(), html.unescape(meta['title'])
+    if section == 'workflows/':          # #815: a workflow detail page gets the same real breadcrumb links and data as a question page
+        if path == section:              # the hub keeps its own label and carries no structured data
+            return body, ''
+        found = re.search(r'<span class="label">Home / Workflows / ([^<>/]+)</span>', body)
+        if not found:
+            raise RuntimeError(f'{path}: no breadcrumb label found, so the BreadcrumbList and its links would be wrong')
+        label = html.unescape(found[1])
+        body = swap(body, found[0], f'<span class="label"><a href="{{up}}">Home</a> / <a href="{{up}}workflows/">Workflows</a> / {label}</span>')
+        crumbs = [('Home', root), ('Workflows', root + section), (label, root + path)]
+        data = [{'@context': 'https://schema.org', '@type': 'BreadcrumbList', 'itemListElement': [
+            {'@type': 'ListItem', 'position': n, 'name': text, 'item': url} for n, (text, url) in enumerate(crumbs, 1)]}]
+        return body, ''.join('<script type="application/ld+json">' + json.dumps(item, ensure_ascii=False).replace('</', '<\\/') + '</script>' for item in data)
     if section == 'coming-from/':       # #724: Home, the hub, then the page's own breadcrumb label; no HowTo or ItemList
         found = re.search(r'<span class="label">.*? / ([^<>/]+)</span>', body) if path != section else None
         if path != section and not found:
@@ -330,7 +343,8 @@ def build_pages(out):
     """Every scripts/site/pages/*.html is one page: a header of `key: value` lines (title, path, current), a line `---`, then the body.
     `path` is the folder from the site root (`install/`, `coming-from/rebrickable/`); `current` names the top-bar item to mark."""
     for source in sorted((SITE / 'pages').glob('*.html')):
-        header, _, body = source.read_text().partition('\n---\n')
+        text = apply_gates(source.read_text())   # before the header: a title or path may itself be gated
+        header, _, body = text.partition('\n---\n')
         meta = dict(line.split(': ', 1) for line in header.strip().splitlines())
         depth = len(Path(meta['path']).parts)
         folder = out / meta['path']
@@ -353,8 +367,62 @@ def json_ld():
     return '<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False).replace('</', '<\\/') + '</script>'
 
 
-# The folders whose pages sit one level down (coming-from/<tool>/, questions/<slug>/) and go into the sitemap.
-SECOND_LEVEL = ('coming-from', 'questions')
+# The folders whose pages sit one level down (coming-from/<tool>/, questions/<slug>/, workflows/<slug>/) and go into the sitemap.
+SECOND_LEVEL = ('coming-from', 'questions', 'workflows')
+
+# Build-time gates for the Sync page's copy (#815): off = shipped-now text, on = the "IF #NNN MERGES" text.
+SYNC_SHIPPED = {'brickowl': False,             # #522 (Brick Owl sync)
+                'bricklink_sync_page': False,   # #521 (BrickLink orders, loose stock and wanted-file work)
+                'brickset_details': False}      # #690 (Brickset notes, ratings, flags and wanted priority)
+
+GATE_START = re.compile(r'^\s*<!--gate (\w+) (on|off)-->\s*$')
+GATE_END = re.compile(r'^\s*<!--/gate (\w+)-->\s*$')
+
+
+def apply_gates(text):
+    """Resolve the `<!--gate flag on/off-->` blocks of one page source: keep the chosen branch and drop the markers.
+    Markers sit on their own lines; a block with only one branch keeps it only for that flag's value."""
+    out = []
+    lines = text.splitlines(keepends=True)
+    index = 0
+    while index < len(lines):
+        start = GATE_START.match(lines[index].rstrip())
+        if not start:
+            out.append(lines[index])
+            index += 1
+            continue
+        flag = start.group(1)
+        if flag not in SYNC_SHIPPED:
+            raise RuntimeError(f'unknown gate flag {flag!r}')
+        branch = start.group(2)
+        branches = {branch: []}
+        index += 1
+        closed = False
+        while index < len(lines):
+            line = lines[index].rstrip()
+            end = GATE_END.match(line)
+            if end:
+                if end.group(1) != flag:
+                    raise RuntimeError(f'gate {flag!r} closed by {end.group(1)!r}')
+                closed = True
+                index += 1
+                break
+            marker = GATE_START.match(line)
+            if marker:
+                if marker.group(1) != flag:
+                    raise RuntimeError(f'gate {flag!r} holds a branch for {marker.group(1)!r}')
+                branch = marker.group(2)
+                if branch in branches:
+                    raise RuntimeError(f'gate {flag!r} has two {branch!r} branches')
+                branches[branch] = []
+                index += 1
+                continue
+            branches[branch].append(lines[index])
+            index += 1
+        if not closed:
+            raise RuntimeError(f'unclosed gate {flag!r}')
+        out.extend(branches.get('on' if SYNC_SHIPPED[flag] else 'off', ()))
+    return ''.join(out)
 
 
 def site_urls(out):
@@ -390,7 +458,9 @@ def lastmod(path):
         day = subprocess.run(['git', 'log', '-1', '--format=%cs', '--', str(source)], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
-    return day or None
+    if not day:   # only a file not yet committed (an untracked draft) has no git date
+        return date.fromtimestamp(source.stat().st_mtime).isoformat()
+    return day
 
 
 def build_seo_files(out):
@@ -521,7 +591,7 @@ def llms_txt():
     """/llms.txt (llmstxt.org) from scripts/site/llms.md: the facts an AI assistant is most often asked, with the release's version
     filled in and every repository link turned into the raw Markdown file on GitHub, which an assistant reads best."""
     from brickwork.version import __version__
-    text = (SITE / 'llms.md').read_text().replace('{version}', __version__).replace('{repository}', repository()).replace('{site}', origin() + site_base()).replace('{tour_url}', TOUR_URL).replace('{tour_length}', TOUR_LENGTH)
+    text = apply_gates((SITE / 'llms.md').read_text()).replace('{version}', __version__).replace('{repository}', repository()).replace('{site}', origin() + site_base()).replace('{tour_url}', TOUR_URL).replace('{tour_length}', TOUR_LENGTH)
     raw = f'https://raw.githubusercontent.com/{repository()}/main/'
     return re.sub(r'\]\((?!https?://|#)([^)\s]+)\)', lambda m: f']({raw}{m[1]})', text)
 

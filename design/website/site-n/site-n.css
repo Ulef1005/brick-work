@@ -1,0 +1,67 @@
+/* Site N frames: only what the real site.css and marketing.css do not have. Direction A "Drawer fronts", B's sync preview as the picture.
+   The fonts are re-pointed at design/fonts because the frames do not sit beside the built assets/fonts folder. */
+@font-face{font-family:'IBM Plex Sans';font-weight:400;src:url('../../fonts/IBMPlexSans-Regular.woff2') format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-weight:500;src:url('../../fonts/IBMPlexSans-Medium.woff2') format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-weight:600;src:url('../../fonts/IBMPlexSans-SemiBold.woff2') format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-weight:700;src:url('../../fonts/IBMPlexSans-Bold.woff2') format('woff2')}
+@font-face{font-family:'IBM Plex Sans Condensed';font-weight:500;src:url('../../fonts/IBMPlexSansCondensed-Medium.woff2') format('woff2')}
+@font-face{font-family:'IBM Plex Sans Condensed';font-weight:600;src:url('../../fonts/IBMPlexSansCondensed-SemiBold.woff2') format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-weight:400;src:url('../../fonts/IBMPlexMono-Regular.woff2') format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-weight:500;src:url('../../fonts/IBMPlexMono-Medium.woff2') format('woff2')}
+
+/* the drawer: a card under violet tape; ink rule at the foot, no shadow, no gradient, no dashes */
+.drawer{display:flex;flex-direction:column;background:var(--tw-surface);border:1px solid var(--tw-divider);border-bottom:1.5px solid var(--tw-rule);border-radius:var(--tw-r-2);overflow:hidden;min-width:0}
+.tape{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 14px;background:#7334CF;color:#fff;font:600 13px/16px var(--tw-font-label);letter-spacing:.12em;text-transform:uppercase}
+.tape .tg{border:1.5px solid #fff;border-radius:3px;padding:0 6px;font-size:11px;line-height:16px;letter-spacing:.08em}
+.drawer .dbody{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;font-size:15px;line-height:22px;color:var(--tw-text-2)}
+a.drawer{color:inherit}
+/* picture crops: a region of an approved frame, light only, on the tile colour in both themes */
+.crop{position:relative;overflow:hidden;width:100%;aspect-ratio:var(--w)/var(--h);background:var(--tw-tile)}
+.crop img.main,.wf-card .tile .crop img.main{position:absolute;display:block;max-width:none;height:auto;width:calc(var(--full)/var(--w)*100%);left:calc(var(--x)/var(--w)*-100%);top:calc(var(--y)/var(--h)*-100%)}
+.wf-card .tile .crop{width:100%}
+.crop+.crop{border-top:1px solid var(--tw-divider)}
+.shot.tilebg{background:var(--tw-tile)}
+.only-m{display:none}
+/* landing band */
+.band{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-areas:"cells pic" "cta pic";gap:24px 40px;align-items:start}
+.band-cells{grid-area:cells;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.band-pic{grid-area:pic}.band-cta{grid-area:cta;display:flex;flex-direction:column;gap:12px}
+/* detail page: hero, steps with the second picture, the two cards */
+.dhero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:40px;align-items:start}
+.dhero .copy{display:flex;flex-direction:column;gap:16px}
+.stepgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.55fr);gap:12px 40px;align-items:start}
+.stepgrid .steps{display:contents}.stepgrid li{grid-column:1}.stepgrid li:nth-child(n+5){grid-column:1/-1}
+.stepgrid .pic2{grid-column:2;grid-row:1/5;align-self:start}
+.stepgrid .pic2 .shot.ph{max-width:230px;margin:0 auto;aspect-ratio:300/643}
+.shot.hp{max-width:340px;width:100%;aspect-ratio:340/400}
+.need .card.no{border-left:1.5px solid var(--tw-rule)}
+.need ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:15px;line-height:22px;color:var(--tw-text-2)}
+.site-sec{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px}
+.site-sec h4{margin:0 0 4px;font:600 11px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text-muted)}
+.site-sec p{margin:0;font-size:15px;line-height:22px;color:var(--tw-text-2)}
+.sites{display:flex;flex-direction:column;gap:16px}
+/* hub: the featured Sync card, full width */
+.feature{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:stretch}
+.feature .tile{border-bottom:0;border-right:1px solid var(--tw-divider);aspect-ratio:auto;align-items:center;padding:16px}
+.feature .tile .crop{border:1px solid var(--tw-divider)}
+.feature .body{justify-content:center;gap:10px;padding:24px}
+.feature h3{font-size:24px;line-height:30px}
+/* frame annotation, not part of the page */
+.fnote{border-left:3px solid var(--tw-text);background:var(--tw-surface-2);padding:8px 12px;font-size:13px;line-height:19px;color:var(--tw-text-2)}
+.fnote b{font:600 11px/14px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;color:var(--tw-text);margin-right:6px}
+@media (max-width:640px){
+  .band,.dhero,.stepgrid,.feature{grid-template-columns:minmax(0,1fr)}.stepgrid{grid-template-rows:none}
+  .band{grid-template-areas:"cells" "pic" "cta"}
+  .band-cells,.site-sec{grid-template-columns:minmax(0,1fr)}
+  .stepgrid .pic2{grid-column:1;grid-row:auto;order:1}.stepgrid li:nth-child(n+5){order:2}
+  .stepgrid li:nth-child(n){grid-row:auto}
+  .only-d{display:none}.only-m{display:block}
+  .feature .tile{border-right:0;border-bottom:1px solid var(--tw-divider)}
+}
+@media (max-width:640px){.wf-card .tile:has(.only-m),.wf-card .tile:has(.crop){aspect-ratio:auto;padding:12px}.shot.hp{aspect-ratio:340/300}}
+.feature .pill{align-self:flex-start}
+
+.crop img.th{position:absolute;max-width:none;object-fit:contain;background:#fff;width:auto;height:auto;left:auto;top:auto}
+.site .grid:has(.wf-card){align-items:stretch}.wf-card .body{flex:1}
+.dhero .walk .pic{justify-content:flex-end}
+@media (max-width:640px){.dhero .walk .pic{justify-content:center}.shot.hp{max-width:300px;aspect-ratio:300/360}}

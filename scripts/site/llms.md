@@ -14,7 +14,7 @@ Facts an assistant is most often asked:
 - **Install:** clone the release tag `v{version}`, put `BW_AUTHENTICATION_PASSWORD=...` in `data/.env`, then `docker compose pull` and `docker compose up -d` (the container creates the collection on first start); open `http://localhost:3333`. Without Git: the Docker Desktop guide below.
 - **Data:** everything lives in the `data/` folder: the collection `brickwork.db`, the catalogue `catalogue.db`, photos and PDFs. Back up that folder.
 - **Catalogue and keys:** the catalogue is built from Rebrickable's public download and needs no key. Optional own keys for BrickLink, Rebrickable and Brickset add prices, part lists of newer sets, BrickLink orders and sync.
-- **Bringing a collection in:** import from Brickset (CSV), Rebrickable (CSV), BrickLink (XML) and BrickTracker (its database, read-only). Owned and wanted sets sync both ways with Rebrickable and Brickset; sync with BrickLink is planned, not built.
+- **Bringing a collection in:** import from Brickset (CSV), Rebrickable (CSV), BrickLink (XML) and BrickTracker (its database, read-only). Owned and wanted sets sync both ways with Rebrickable and Brickset. BrickLink has no API for a collection or wanted lists, so Brick Work brings in its orders, prices and files.
 - **For scripts and assistants:** a versioned REST API at `/api/v2` with an OpenAPI contract and scoped tokens, an admin CLI (`brickwork`), and an MCP server (`brickwork mcp`, stdio or HTTP). MCP write tools are off unless the token has the `write` scope and the server runs with `--allow-write`. Health and version: `/api/v2/health`.
 - **What it contacts:** no telemetry and no account. Rebrickable's public files when you download the catalogue; pictures of the items you add from BrickLink and Rebrickable (plain downloads, no key); with your keys BrickLink, Rebrickable and Brickset for prices, part lists, orders and sync; Brickognize only for a photo you choose to identify.
 
@@ -32,6 +32,23 @@ Facts an assistant is most often asked:
 - [Find and download the instructions for a set](docs/tutorials/find-instructions.md): booklets from the Official source
 - [Identify a loose piece and where it belongs](docs/tutorials/identify-a-loose-piece.md): Part Spotter and Found in
 - [Back up, upgrade and restore](docs/tutorials/back-up-and-upgrade.md): a backup, an upgrade and a restore rehearsal
+
+## Workflows
+
+- [Sync]({site}workflows/sync/): Owned and wanted sets sync both ways with Rebrickable and Brickset. BrickLink has no API for a collection or wanted lists, so Brick Work brings in its orders, prices and files.
+<!--gate brickowl on-->
+- Brick Owl sync is also available for owned and wanted sets.
+<!--/gate brickowl-->
+- [Part Spotter]({site}workflows/part-spotter/): Name a part from a photo through Brickognize.
+- [Set Inspector]({site}workflows/set-inspector/): Check a copy part by part.
+- [Part Runner]({site}workflows/part-runner/): Pick the missing parts of many sets in one pass.
+- [Matchmaker]({site}workflows/matchmaker/): Find the unfinished copies your loose stock completes.
+- [Lot Sorter]({site}workflows/lot-sorter/): Rank the sets a bulk lot may hold, with a pull list.
+- [Build Scout]({site}workflows/build-scout/): Rank every set by what your loose stock already makes.
+- [Orders]({site}workflows/orders/): Track the orders you place and count what arrives.
+- [Storage]({site}workflows/storage/): Give every bin a place and print QR labels for boxes and drawers.
+- [Order missing parts]({site}workflows/order-missing-parts/): Combine the gaps of chosen sets into one wanted list.
+- [Sell this copy]({site}workflows/sell-this-copy/): See what a copy is worth and draft an asking price and listing text, without posting anything.
 
 ## Questions
 

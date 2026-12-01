@@ -157,3 +157,40 @@ def test_lost_parts_result_card(world):
             only_reads()
     finally:
         clock.thaw_clock(patched)
+
+
+def test_page_at_rest_names_one_day_and_only_into_for_lost_parts(world):
+    """b18 (#525): the head's last run and the newest Last runs row name the same day, and Lost Parts read Into Brick Work while their send is
+    locked: the page never shows a direction the run ignores."""
+    from bs4 import BeautifulSoup
+    assert lost_parts_send.SEND_LOCKED is True
+    patched = clock.freeze_clock()
+    try:
+        with frames_rebrickable.seams():
+            assert lost_parts_send.SEND_LOCKED is True
+            resp = make_app(world).test_client().get('/workbench/sync/rebrickable')
+            assert resp.status_code == 200
+            text = BeautifulSoup(resp.get_data(as_text=True), 'html.parser').get_text(' ', strip=True)
+            assert 'Last run 11 Oct · 08:00' in text and 'Run · 11 Oct · 08:00' in text and '12 Oct' not in text
+            assert 'Lost Parts Into Brick Work Rule: Rebrickable wins per part ' in text
+            assert 'Both ways Rule' not in text and 'per part out' not in text
+    finally:
+        clock.thaw_clock(patched)
+
+
+def test_showcase_reads_bricklink_store_lots(tmp_path):
+    """b27 (#525): the showcase world's BrickLink choices read store lots into loose stock, and the row is committed (the build closes its
+    connection without a commit of its own)."""
+    import sqlite3
+    from brickwork.core.sync import bricklink_run
+    from brickwork.demo import showcase
+    path = tmp_path / 'settings.db'
+    with sqlite3.connect(path) as setup:
+        setup.execute('CREATE TABLE setting(key TEXT PRIMARY KEY, value TEXT)')
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    showcase.Layer.bricklink_choices(None, db)
+    db.close()
+    with sqlite3.connect(path) as check:
+        check.row_factory = sqlite3.Row
+        assert bricklink_run.choices(check)['stock'] == 'into'

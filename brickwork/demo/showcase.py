@@ -327,8 +327,10 @@ class Layer:
         itself, not through `save_choices`: its audit event would move every later event id of the worlds built on this one (#525)."""
         import json
         from ..core.sync import bricklink_run
-        db.execute('INSERT OR REPLACE INTO main.setting(key, value) VALUES(?, ?)', (bricklink_run.CHOICES_KEY, json.dumps(
-            dict(orders='into', since_on=False, since=None, status='received_paid', stock='into'), sort_keys=True)))
+        from ..core.transaction import transaction
+        with transaction(db):
+            db.execute('INSERT OR REPLACE INTO main.setting(key, value) VALUES(?, ?)', (bricklink_run.CHOICES_KEY, json.dumps(
+                dict(orders='into', since_on=False, since=None, status='received_paid', stock='into'), sort_keys=True)))
 
     def illustrate(self, db):
         """Own illustrations (design/demo-art/, drawn by scripts/demo_art.py: original artwork, nothing from BrickLink, Rebrickable, Brickset or LEGO)

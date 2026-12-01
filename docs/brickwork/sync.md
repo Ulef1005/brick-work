@@ -5,7 +5,7 @@ verified: 1.0
 
 # Collection sync with Rebrickable, Brickset, and Brick Owl
 
-Issue #10, backend; on the 4.0 store since M.8j (issue #110). Owned and wanted sets with their counts, with Rebrickable, Brickset, and Brick Owl. Rebrickable also brings in Lost Parts (as missing parts) and part lists (into loose stock). Brickset also brings in the notes, flags, rating, wanted priority, and new and used split you tick. BrickLink has its own read-only page for orders, the price guide, and store lots. Minifigures, automatic merging, and scheduled sync are out of scope. Code: `brickwork/core/sync/` (service) and `brickwork/core/sync/adapters.py` (remote calls). The routes named below are API v2 (`brickwork/api2/`); API v1 is retired and answers 410, except `/api/v1/health`. The screens (Workbench → Sync) and `brickwork sync` run the same service.
+Issue #10, backend; on the 4.0 store since M.8j (issue #110). Owned and wanted sets with their counts, with Rebrickable, Brickset, and Brick Owl. Rebrickable also brings in Lost Parts (as missing parts) and part lists (into loose stock). Brickset also brings in the notes, flags, rating, wanted priority, and new and used split you tick, and loose and wanted minifigures. BrickLink has its own read-only page for orders, the price guide, and store lots. Automatic merging and scheduled sync are out of scope. Code: `brickwork/core/sync/` (service) and `brickwork/core/sync/adapters.py` (remote calls). The routes named below are API v2 (`brickwork/api2/`); API v1 is retired and answers 410, except `/api/v1/health`. The screens (Workbench → Sync) and `brickwork sync` run the same service.
 
 ## Credentials
 

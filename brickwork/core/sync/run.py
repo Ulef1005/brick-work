@@ -844,6 +844,8 @@ def _resolve_typed(db, form, chosen, keys=(), refused=None):
             _refuse(chosen, key, 'Type a set number' if refused is not None else 'Type a set number or choose another option', refused)
             continue
         found = sync._candidates(db, [number]).get(number) or []
+        if not found and '-' not in number:      # a set number without its version means version 1
+            found = sync._candidates(db, [number + '-1']).get(number + '-1') or []
         if not found:
             _refuse(chosen, key, f'Set number {number} names no item here', refused)
         elif len(found) > 1:

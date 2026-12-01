@@ -942,6 +942,15 @@ def placement_problem(db, entry, target, link=None):
     kind = _item_kind(db, target)
     if kind == 'part':
         return 'A part needs a colour: add it by hand'
+    boid = entry.get('boid')
+    if boid:      # one Brick Owl item has one manual placement: a second one on another item would silently move the first
+        other = db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl' AND provider_kind=? AND provider_key=? AND status='manual' "
+                           'AND color_key=0', (brickowl_run.LINK_KIND, boid)).fetchall()
+        elsewhere = [items._merged_target(db, r['item_id']) for r in other]
+        elsewhere = [i for i in elsewhere if i != target]
+        if elsewhere:
+            number = _names(db, elsewhere[:1]).get(elsewhere[0], (None, None))[0]
+            return f'Brick Owl item already placed on {number or "another item"}'
     if entry['kind'] == 'wanted':
         if kind not in SETLIKE:
             return 'A wishlist lot can only be placed on a set'

@@ -446,3 +446,26 @@ def test_a_refused_send_counts_as_not_sent_not_unmatched(db, remote):
     remote.lots['owned'][0][2] = 1
     send = sync.plan_send(db, 'brickowl')
     assert send['summary']['owned'].get('not_sent') == 1 and not send['summary']['owned'].get('unmatched')
+
+
+def test_one_brick_owl_item_has_one_placement(db, remote):
+    """R4 F1: a lot placed on a figure, then its wishlist lot on a set: refused, and the first placement stays."""
+    fig = Coll(db).local('minifigure', 'Syn figure', born_key='8888-1')
+    other = Coll(db).local('set', 'Syn other set', born_key='8888-2')
+    plan, keys = _pull_of(db, remote, owned=[['1', '7777-7', 1]], wanted=[['201', '7777-7', 1]])
+    sync.apply_pull(db, plan['id'], placements={next(e['key'] for e in plan['unmatched'] if e['kind'] == 'owned'): fig})
+    again = sync.plan_pull(db, 'brickowl')
+    wish = next(e['key'] for e in again['unmatched'] if e['kind'] == 'wanted')
+    assert 'already placed on 8888-1' in sync.placement_problem(db, next(e for e in again['unmatched'] if e['key'] == wish), other)
+    with pytest.raises(errors.ValidationFailed):
+        sync.apply_pull(db, again['id'], placements={wish: other})
+    assert sync._translate(db, 'brickowl', ['7777-7'])['7777-7'] == fig
+
+
+def test_a_typed_number_without_its_version_means_version_one(db, remote):
+    """R4 F6: 8888 finds 8888-1, unless a box with a hyphen says otherwise."""
+    item = Coll(db).local('set', 'Syn versioned', born_key='8888-1')
+    run, plans = _run(db, remote, owned=[['1', '7777-7', 1]])
+    key = _keys(plans)[('owned', '7777-7')]
+    chosen = sync_run.validate_choices(db, run, plans, _typed(**{key: '8888'}))
+    assert chosen[key] == f'place:{item}'

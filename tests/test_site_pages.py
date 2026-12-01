@@ -245,6 +245,13 @@ def test_sync_page_gates_swap_only_their_own_copy(site, tmp_path, monkeypatch):
     for text in (shipped, owl, link):
         assert brickset_on not in text
     assert brickset_on in details
+    card_on = 'orders, the price guide and your store lots come in and nothing goes back to your store'   # #521 store lots, on the card too
+    card_off = 'Sync BrickLink: it brings orders, prices and files'
+    assert card_on in link and card_off not in link
+    for text in (shipped, owl, details):
+        assert card_off in text and card_on not in text
+    for text in (shipped, owl, link, details):
+        assert "Send a copy&#x27;s purchase date" in text or "Send a copy's purchase date" in text   # a copy's, at every setting (#522 sends a wish's price)
 
 
 def test_brick_owl_absent_from_flag_off_build(tmp_path, monkeypatch):

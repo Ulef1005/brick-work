@@ -169,7 +169,7 @@
 <section class="sr-card"><h2>Minifigures</h2>
 <div class="sr-seg" role="radiogroup" aria-label="Minifigures">{% for v in minifig_segments %}<label><input type="radio" name="minifigs" value="{{ v }}" {{ 'checked' if v == fields.minifigs }}><span>{{ segment_labels[v] }}</span></label>{% endfor %}</div>{% if fields.minifigs in ('to', 'both') %}<span class="mono">Pulled only</span>{% endif %}
 <span class="mono">Not synced: Brickset does not return minifigure notes</span>
-<p class="sr-lede">Loose minifigures: own, want, quantity and notes. A minifigure that comes with a set stays with that set.</p></section>
+<p class="sr-lede">Loose minifigures: own, want and quantity. A minifigure that comes with a set stays with that set.</p></section>
 <section class="sr-card"><h2>When both sides differ</h2><label class="bk-field"><span class="bc-visually-hidden">When both sides differ</span><select name="differ">{% for v, text in differ_options %}<option value="{{ v }}" {{ 'selected' if v == fields.differ }}>{{ text }}</option>{% endfor %}</select></label></section>
 <p class="sr-info">Purchase date and price are never sent: Brickset has no field for them.</p>
 </div></div>

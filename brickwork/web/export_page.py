@@ -3,6 +3,7 @@
 The choices are in the query string, the file is built on each request from `core.export_page`, and nothing is
 stored: opening a step directly works and no step can change the collection.
 """
+import logging
 import sqlite3
 from datetime import datetime, timezone
 
@@ -16,9 +17,12 @@ from .safe_errors import public
 from .sync_views import _page, _unavailable
 from .views import web_page
 
+_log = logging.getLogger(__name__)
+
 
 def _db(kind=None):
-    """A read-only connection: no export step may write to the collection. A missing database raises what
+    """A read-only connection: no export step may write to the collection; the export's own audit line
+    (in `bw_export_file`, after the file is built) is the one write. A missing database raises what
     `_unavailable` turns into the setup notice (#68), as on the other Sync pages. A backup works without the
     catalogue attached (as `admin_ops.tools_export` does); every other kind keeps the usual requirement."""
     from contextlib import closing
@@ -330,6 +334,21 @@ def bw_export_result(kind):
     return _no_store(_render('result', 5, finished=_now(), **state))
 
 
+def _record_export(kind, fmt):
+    """Record one export receipt on a short write connection after the file is built; failures never block the download."""
+    from contextlib import closing
+    from ..core.admin import audit
+    from ..core.connect import connect
+    from ..core.transaction import transaction
+    from .admin_ops import brickwork_path
+    try:
+        with closing(connect(brickwork_path(), require_catalogue=(kind != 'database'))) as db:
+            with transaction(db):
+                audit(db, 'export:' + kind, 'receipt', new={'format': fmt})
+    except Exception:
+        _log.exception('Failed to record export receipt for %s (%s)', kind, fmt)
+
+
 @web_page.get('/workbench/sync/export/<kind>/file')
 @login_required
 @_unavailable
@@ -347,6 +366,7 @@ def bw_export_file(kind):
         return _no_store(response), status
     except (ValueError, sqlite3.Error, OSError) as exc:
         return _no_store(Response(public(exc, 'This export is not available'), status=400, mimetype='text/plain'))
+    _record_export(kind, fmt)
     response = Response(state['built']['content'], mimetype=state['built']['mimetype'])
     response.headers['Content-Disposition'] = 'attachment; filename=' + state['safe']
     return _no_store(response)

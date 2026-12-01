@@ -206,7 +206,7 @@ _SITE_DESCRIPTIONS = {
     'rebrickable': 'Set lists, wishlist, part lists and Lost Parts; minifigures as a check',
     'brickset': 'Owned and wanted sets with their counts; notes, flags, rating and priority when chosen; minifigures read only',
     'bricklink': 'Orders into Orders, the price guide and wanted lists by file; store lots are read, not sent yet',
-    'brickowl': 'Owned and wanted sets with their counts; one linked wishlist',
+    'brickowl': 'Owned and wanted sets with their counts and several wishlists; part, minifigure and minibuild lots from your collection, pulled only',
 }
 
 
@@ -241,6 +241,12 @@ def _state_tag(status, connected):
 def _last_import(db):
     """Newest file-import receipt time formatted with stamp, or 'Never'."""
     row = db.execute("SELECT at FROM event WHERE field='receipt' AND entity_kind IN ('import', 'add') ORDER BY id DESC LIMIT 1").fetchone()
+    return stamp(row['at']) if row and row['at'] else 'Never'
+
+
+def _last_export(db):
+    """Newest file-export receipt time formatted with stamp, or 'Never'."""
+    row = db.execute("SELECT at FROM event WHERE entity_kind='export' AND field='receipt' ORDER BY id DESC LIMIT 1").fetchone()
     return stamp(row['at']) if row and row['at'] else 'Never'
 
 
@@ -279,7 +285,7 @@ def bw_sync_hub():
         ))
         sites.append(card('brickowl'))
         import_url = url_for('web.bw_import_page')
-        import_export = dict(last_import=_last_import(db), last_export='Never', url=import_url)
+        import_export = dict(last_import=_last_import(db), last_export=_last_export(db), url=import_url)
         log = _log(db)
     return _page('web/toni/web/bw_sync_hub.html', title='Sync', sites=sites, import_export=import_export, log=log, labels=sync.LABELS)
 

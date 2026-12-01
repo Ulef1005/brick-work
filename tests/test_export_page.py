@@ -5,12 +5,14 @@ download's bytes and the collection's row counts: an export leaves no state behi
 """
 import csv
 import io
+import json
 import re
+import sqlite3
 
 import pytest
 from flask import url_for
 
-from brickwork.core import collection_export, export_page, gaps, list_exports, order_exports, orders, planning, valuation, wishlists
+from brickwork.core import collection_export, export_page, gaps, list_exports, order_exports, orders, planning, undo, valuation, wishlists
 from tests.api2 import call, v2  # noqa: F401 (fixtures)
 from tests.app4 import app4, client, coll, pair, world  # noqa: F401 (fixtures)
 from tests.test_bw_orders_storage import inventory, line_of, saved
@@ -1154,7 +1156,8 @@ def test_new_kinds_refuse_a_bad_table_and_brickset_csv(client, coll):
 def test_new_kind_file_routes_work_in_a_read_only_instance(client, coll, monkeypatch):
     monkeypatch.setenv('BW_READ_ONLY', '1')
     snapshot = {table: coll.db.execute(f'SELECT count(*) FROM main.{table}').fetchone()[0]
-                for table in ('wish', 'event', 'stock', 'copy')}
+                for table in ('wish', 'stock', 'copy')}
+    non_export_events = coll.db.execute("SELECT count(*) FROM main.event WHERE entity_kind != 'export'").fetchone()[0]
     routes = (('own_csv', {'table': 'part'}),
               ('formats', {'table': 'set', 'format': 'rebrickable_csv'}),
               ('formats', {'table': 'part', 'format': 'bricklink_xml'}))
@@ -1163,6 +1166,7 @@ def test_new_kind_file_routes_work_in_a_read_only_instance(client, coll, monkeyp
         assert page.status_code == 200, (kind, query, page.get_data(as_text=True))
     assert {table: coll.db.execute(f'SELECT count(*) FROM main.{table}').fetchone()[0]
             for table in snapshot} == snapshot
+    assert coll.db.execute("SELECT count(*) FROM main.event WHERE entity_kind != 'export'").fetchone()[0] == non_export_events
 
 
 def test_picker_lists_both_new_kinds_after_the_orders(client):
@@ -1192,3 +1196,39 @@ def test_formats_sets_owned_counts_sets_not_copies(client, coll):
 def test_formats_note_names_bricklink_xml_as_a_wanted_list(client, coll):
     text = client.get('/workbench/sync/export/formats').get_data(as_text=True)
     assert 'BrickLink opens it as a wanted list' in text and 'those sites read' not in text
+
+
+def test_file_download_records_one_export_receipt_and_is_not_undoable(client, coll, made):
+    before = coll.db.execute("SELECT count(*) FROM main.event WHERE entity_kind='export'").fetchone()[0]
+    page = client.get('/workbench/sync/export/wishlist/file', query_string={'list': made, 'format': 'csv'})
+    assert page.status_code == 200
+    rows = coll.db.execute(
+        "SELECT id, entity_kind, entity_id, field, new_value FROM main.event WHERE entity_kind='export' ORDER BY id"
+    ).fetchall()
+    assert len(rows) == before + 1
+    row = rows[-1]
+    assert (row['entity_kind'], row['entity_id'], row['field']) == ('export', 'wishlist', 'receipt')
+    assert json.loads(row['new_value']) == {'format': 'csv'}
+    assert (row['entity_kind'], row['field']) not in undo.REGISTRY
+
+
+def test_failed_build_and_link_redirect_record_no_export_event(client, coll, made):
+    coll.add_copy()
+    frozen = totals(coll)
+    assert client.get('/workbench/sync/export/wishlist/file', query_string={'list': 'no-such-list'}).status_code == 400
+    assert client.get('/workbench/sync/export/no-such-kind/file').status_code == 400
+    assert client.get('/workbench/sync/export/insurance/file', query_string={'format': 'pdf'}).status_code == 302
+    assert totals(coll) == frozen
+
+
+def test_audit_write_failure_still_returns_the_file(client, coll, made, monkeypatch, caplog):
+    from brickwork.core import admin
+
+    def fail(*args, **kwargs):
+        raise sqlite3.OperationalError('attempt to write a readonly database')
+
+    monkeypatch.setattr(admin, 'audit', fail)
+    page = client.get('/workbench/sync/export/wishlist/file', query_string={'list': made, 'format': 'csv'})
+    assert page.status_code == 200
+    assert page.mimetype == 'text/csv'
+    assert 'Failed to record export receipt' in caplog.text

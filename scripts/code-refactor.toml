@@ -24,6 +24,70 @@ radon = "6.0.1"
 vulture = "2.14"
 pylint = "3.3.4"
 
+# Never removed or merged: released users upgrade through this code. In every prompt, and checked in phase 4.
+[keep]
+text = """
+- The upgrade steps: `UPGRADES` in brickwork/store4/connect.py, its helpers, and every SQL file it loads.
+- `brickwork migrate4` (the 3.3 to 4.0 migration, brickwork/store4/migrate*.py, mint.py) and the vendored
+  BrickTracker migrations under brickwork/core/importer/bricktracker_migrations/.
+- `/api/v1/health` and the 410 answer of every other API v1 route (brickwork/api/).
+- The API v2 contract (docs/brickwork/openapi-v2.yaml, brickwork/api2/write_contract.json), every MCP tool
+  (brickwork/core/mcp/) and every CLI command (brickwork/web/cli.py, brickwork/store4/cli.py), with their names,
+  arguments and outputs.
+"""
+paths = [
+    "brickwork/store4/connect.py", "brickwork/store4/*.sql", "brickwork/store4/migrate*.py", "brickwork/store4/mint.py",
+    "brickwork/core/importer/bricktracker_migrations/**", "brickwork/api/__init__.py", "docs/brickwork/openapi-v2.yaml",
+    "brickwork/api2/write_contract.json", "brickwork/core/mcp/server.py", "brickwork/web/cli.py", "brickwork/store4/cli.py",
+]
+
+# The hard gate: green before the first package and for every one, the benchmark unchanged. A refactor PR changes
+# none of `frozen` without Ulf's word.
+[gate]
+command = "scripts/check.sh"
+bench = "tests/bench_reference.json"
+frozen = ["tests/**", "tests/bench_reference.json", "docs/brickwork/openapi-v2.yaml", "brickwork/api2/write_contract.json"]
+
+[[check]]                       # outside the gate: runs when a package touches these paths
+area = "screens"
+paths = ["templates/**", "static/**", "brickwork/web/**", "brickwork/demo/**"]
+command = "python3 scripts/frame_check.py --report"
+
+# Fable 5.2 for all three phases (Ulf, 2026-11-25). Thinking is always on; depth is effort. effort is open for Ulf.
+[phase.data_model]
+model = "claude-fable-5-2"
+route = "anthropic"
+effort = "high"
+max_tokens = 128000
+expect_output = 40000
+resends = 2
+files = ["brickwork/store4/*.sql", "brickwork/store4/connect.py", "brickwork/store4/copies.py", "brickwork/store4/identity.py",
+         "brickwork/core/collection.py", "brickwork/core/items.py"]
+
+[phase.modules]
+model = "claude-fable-5-2"
+route = "anthropic"
+effort = "high"
+max_tokens = 64000
+expect_output = 16000
+resends = 2
+
+[phase.synthesis]
+model = "claude-fable-5-2"
+route = "anthropic"
+effort = "high"
+max_tokens = 128000
+expect_output = 48000
+resends = 2
+
+# Per MTok, before the batch discount. Check against the pricing page before each estimate.
+[prices."claude-fable-5-2"]
+input = 8.0
+output = 40.0
+cache_read = 0.20
+cache_write = 10.0              # 1.25 x input (5-minute cache); confirm on the pricing page
+batch_discount = 0.5
+
 # --- core (about 372k tokens in five chunks) -------------------------------------------------------
 
 [[chunk]]

@@ -260,6 +260,7 @@ a.drawer{color:inherit}
 .feature .body{justify-content:center;gap:10px;padding:24px}
 .feature h3{font-size:24px;line-height:30px}
 .feature .pill{align-self:flex-start}
+.feature:not(:has(.tile)){grid-template-columns:minmax(0,1fr)}
 @media (max-width:640px){
   .feature{grid-template-columns:minmax(0,1fr)}
   .feature .tile{border-right:0;border-bottom:1px solid var(--tw-divider)}

@@ -9,7 +9,7 @@ import sqlite3
 
 from flask import current_app
 
-from ..core.secrets import secret_values
+from ..core.known_secrets import known_secrets
 
 
 SETUP_REQUIRED = "Database not set up. Run 'brickwork setup'."
@@ -596,6 +596,7 @@ def tools_export():
         if not locked:
             with db:
                 admin.audit(db, 'database', 'export')
+        known = known_secrets(db)
         with closing(sqlite3.connect(':memory:')) as snapshot:
             db.backup(snapshot)
             from ..core import keys
@@ -604,7 +605,7 @@ def tools_export():
             result = bytearray(snapshot.serialize())
             # A serialized WAL header cannot be opened without its sidecar.
             result[18:20] = bytes((1, 1))
-            if any(value.encode() in result for value in secret_values()):
+            if any(value.encode() in result for value in known):
                 raise ValueError('Export contains credential material')
             return bytes(result)
 

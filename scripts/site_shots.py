@@ -10,6 +10,7 @@ These are not gate baselines. A site picture fails its capture when the page sho
 Run it from the app's venv (it imports the app).
 """
 import argparse
+import html
 import http.cookiejar
 import json
 from pathlib import Path
@@ -112,6 +113,9 @@ def set_label_address(base, value):
     with opener.open(urllib.request.Request(url, data=form)) as response:
         if not 200 <= response.status < 300:
             raise SystemExit(f'set_label_address: POST {url} answered {response.status}')
+    with opener.open(url) as response:                       # the POST follows its redirect, so read the page again: the saved value must be in the form
+        if html.escape(value) not in response.read().decode():
+            raise SystemExit(f'set_label_address: {url} did not save {value!r}')
 
 
 # Hide what comes before the Set detection section, so that the clip (which always starts at the top of the page) begins at it.
@@ -381,12 +385,14 @@ OPEN_LABELS = ("const button = document.querySelector('[data-label-single=\"stor
                "button.click(); "
                "if (!document.querySelector('#st-labels').open) throw new Error('storage labels: the dialog did not open'); "
                "for (let i = 0; i < 100; i++) { const img = document.querySelector('#st-labels [data-label-preview]'); "
-               "if (img && img.complete && img.naturalWidth) break; await new Promise(r => setTimeout(r, 50)); }\n")
+               "if (img && img.complete && img.naturalWidth) break; await new Promise(r => setTimeout(r, 50)); }\n"
+               "{ const img = document.querySelector('#st-labels [data-label-preview]'); "
+               "if (!img || img.hidden || !img.complete || !img.naturalWidth) throw new Error('storage labels: the preview did not load'); }\n")
 SITE_PICTURES.update({
     'order-missing-parts-desktop-1440': ('/planning/order-missing-parts', 1440, 900, None, (SITE,)),          # whole page, clipped to the height
     'order-missing-parts-phone-390': ('/planning/order-missing-parts', 390, 844, None, (SITE,)),
-    'sell-this-copy-desktop-1440': (SELL_PATH, 1440, 900, None, (SITE,)),                                    # the card cut to .bc-sell and .bc-value
-    'sell-this-copy-phone-390': (SELL_PATH, 390, 844, None, (SITE,)),
+    'sell-this-copy-desktop-1440': (SELL_PATH, 1440, 3000, None, (SITE,)),                                    # the card cut to .bc-sell and .bc-value
+    'sell-this-copy-phone-390': (SELL_PATH, 390, 3000, None, (SITE,)),
     'storage-labels-desktop-1440': (STORAGE, 1440, 900, OPEN_LABELS, (SITE,)),                                # the "Print labels" dialog, isolated
     'storage-labels-phone-390': (STORAGE, 390, 844, OPEN_LABELS, (SITE,)),
 })

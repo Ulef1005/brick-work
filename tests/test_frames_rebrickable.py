@@ -136,3 +136,18 @@ def test_the_seams_put_everything_back():
     assert os.environ.get('BW_REBRICKABLE_USER_TOKEN') == prev_token
     assert base.transport is prev_transport
     assert lost_parts_send.SEND_LOCKED == prev_send_locked
+
+
+def test_lost_parts_result_card(world):
+    patched = clock.freeze_clock()
+    try:
+        with frames_rebrickable.seams():
+            client = make_app(world).test_client()
+            resp = client.get(frames_rebrickable.LOST_PATH, follow_redirects=True)
+            assert resp.status_code == 200
+            html = resp.get_data(as_text=True)
+            assert 'sy-lost-result' in html
+            assert 'Lost Parts from Rebrickable' in html
+            assert '3 parts marked on 1 set' in html
+    finally:
+        clock.thaw_clock(patched)

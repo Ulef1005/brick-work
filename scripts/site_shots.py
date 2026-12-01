@@ -402,12 +402,14 @@ EXTRAS['sell-this-copy-phone-390'] = {'scale': 2, 'crop': ['.bc-sell', '.bc-valu
 EXTRAS['storage-labels-desktop-1440'] = {'scale': 1, 'crop': ['#st-labels'], 'crop_pad': 28, 'after': isolate('#st-labels') + no_placeholders('#st-labels')}
 EXTRAS['storage-labels-phone-390'] = {'scale': 2, 'crop': ['#st-labels'], 'crop_pad': 28, 'after': isolate('#st-labels') + no_placeholders('#st-labels')}
 
-# Rebrickable's pull preview (the staged run of frame 22), on the frames-rebrickable world.
+# Rebrickable's pull preview (the staged run of frame 22) and Lost Parts result card (#815), on the frames-rebrickable world.
 SITE_PICTURES.update({
     'sync-preview-desktop-1440': (frames_rebrickable.TARGET_PATHS['22-rebrickable-preview'], 1440, 900, None, (SITE,)),
     'sync-preview-phone-390': (frames_rebrickable.TARGET_PATHS['22-rebrickable-preview'], 390, 844, None, (SITE,)),
+    'lost-parts-desktop-1440': (frames_rebrickable.LOST_PATH, 1440, 900, None, (SITE,)),
+    'lost-parts-phone-390': (frames_rebrickable.LOST_PATH, 390, 844, None, (SITE,)),
 })
-for _stem in ('sync-preview-desktop-1440', 'sync-preview-phone-390'):
+for _stem in ('sync-preview-desktop-1440', 'sync-preview-phone-390', 'lost-parts-desktop-1440', 'lost-parts-phone-390'):
     WORLD_OF[_stem] = 'frames-rebrickable'
 
 

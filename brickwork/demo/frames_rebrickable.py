@@ -21,6 +21,8 @@ RUN_NAMES = '5470' * 8
 RUN_RUNNING = '5230' * 8
 RUN_RESULT = '5240' * 8
 RUN_ID = RUN_PICK
+LOST_RECEIPT = 8150815
+LOST_PATH = '/manage/sync?pulled=' + str(LOST_RECEIPT)
 TOKEN = 'rbusertoken0123456789abcdef'
 FERNET_KEY = base64.urlsafe_b64encode(b'frames-rebrickable-invented-key!').decode()   # invented, built here so no key-shaped literal sits in the file
 ENV = {'BW_REBRICKABLE_API_KEY': 'invented-rebrickable-key', 'BW_SECRET_KEY': FERNET_KEY, 'BW_REBRICKABLE_USER_TOKEN': TOKEN}
@@ -330,6 +332,47 @@ def stage_state(db):
     ))
 
 
+def stage_lost_receipt(db):
+    """Stage a pull receipt with a Lost Parts section for the site picture (#815)."""
+    from ..core import sync
+    lost_section = dict(
+        status='read',
+        message=None,
+        rule='per_part',
+        clearing=False,
+        unreadable=[],
+        events=3,
+        sets=[dict(
+            set_no='7213-1',
+            name=Remote.NAMES['7213-1'],
+            copy_id='invented-copy',
+            added=3,
+            replaced=0,
+            cleared=0,
+            cleared_pieces=0,
+            unmatched=0,
+            same=0,
+            not_cleared=None,
+        )],
+        added=3,
+        replaced=0,
+        cleared=0,
+        unmatched=[],
+        left_out=[],
+        skipped=[],
+        labelled=0,
+        unmatched_sets=[],
+    )
+    receipt = dict(
+        plan=RUN_RESULT, source='rebrickable', copies=[], stock=[], wishes=[],
+        lists=dict(renamed=[], dropped=[]), lost=lost_section,
+    )
+    db.execute(
+        "INSERT INTO event(id, at, via, actor, entity_kind, entity_id, field, old_value, new_value, operation_key) VALUES(?, ?, 'app', NULL, 'sync', ?, 'receipt', NULL, ?, NULL)",
+        (LOST_RECEIPT, sync.now().isoformat(), RUN_RESULT, json.dumps(receipt, sort_keys=True)),
+    )
+
+
 def stage_fit(db):
     """Frame 22 shows "Mark the parts on" with Copy 2 selected: of the two copies of 7213-1 only the second holds lines for the parts Lost Parts
     names (3001 red, its spare, 3023 light bluish gray), so only it fits and is preselected."""
@@ -363,6 +406,7 @@ def stage(store):
             stage_preview(db)
             stage_names(db)
             stage_state(db)
+            stage_lost_receipt(db)
             # The frames show 140 of 1,000 used today.
             day = base.day_of()
             db.execute("INSERT OR IGNORE INTO source_budget(source, day) VALUES('rebrickable', ?)", (day,))

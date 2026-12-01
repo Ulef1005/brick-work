@@ -2,6 +2,7 @@
 from datetime import datetime
 import io
 import json
+import re
 from uuid import uuid4
 import zipfile
 import zlib
@@ -11,7 +12,7 @@ from ..store4.connect import as_current, has_catalogue, now as store_now
 from . import errors, items, own_export, stock, sync
 from . import undo as undoing
 from .admin import audit, origin
-from .collection import _currency, _price
+from . import collection
 from .importer import shared
 from .sources.base import now
 from .transaction import transaction
@@ -257,6 +258,16 @@ def _existing_rows(db, table):
 
 
 def _differs(table, row, existing, main_items, main_colors, skip=()):
+    if table == 'lot':
+        price, currency = row.get('purchase_price'), row.get('purchase_currency')
+        if price is None or not currency:
+            price, currency = None, None
+        elif _is_valid_price(price):
+            try:
+                price = collection._price(price)
+            except ValueError:
+                pass
+        row = {**row, 'purchase_price': price, 'purchase_currency': currency}
     diffs = [f for f in PLAIN_FIELDS[table]
              if f not in skip and _norm(existing[f], f in BOOL_FIELDS) != _norm(row.get(f), f in BOOL_FIELDS)]
     if table in ('copy', 'stock', 'wish'):
@@ -295,6 +306,17 @@ def _count_unmatched_lines(table, row, find_item, find_color):
             if not isinstance(part, dict) or find_item(part.get('item')) is None or find_color(part.get('color')) is None:
                 unmatched += 1
     return unmatched
+
+
+_PRICE_RE = re.compile(r'[0-9]{1,12}(\.[0-9]{1,8})?')
+_DATE_RE = re.compile(
+    r'[0-9]{4}-[0-9]{2}-[0-9]{2}'
+    r'([T ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,6})?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?'
+)
+
+
+def _is_valid_price(value):
+    return (type(value) is int and 0 <= value < 10**12) or (isinstance(value, str) and _PRICE_RE.fullmatch(value) is not None)
 
 
 _MONEY_PAIRS = {
@@ -340,15 +362,17 @@ def _value_problem(table, row):
     for price_col, currency_col, label in _MONEY_PAIRS.get(table, ()):
         price, currency = row.get(price_col), row.get(currency_col)
         if price is not None:
+            if not _is_valid_price(price):
+                return f'{label} must be zero or more'
             try:
-                _price(price)
+                collection._price(price)
             except ValueError:
                 return f'{label} must be zero or more'
         if table in ('copy', 'stock') and price_col == 'purchase_price' and price is None and currency:
             return 'A currency needs its price'
         if price is not None and currency:
             try:
-                valid_currency = isinstance(currency, str) and currency == _currency(currency)
+                valid_currency = isinstance(currency, str) and currency == collection._currency(currency)
             except ValueError:
                 valid_currency = False
             if not valid_currency:
@@ -356,7 +380,7 @@ def _value_problem(table, row):
     if table in ('copy', 'stock', 'lot'):
         date = row.get('purchase_date')
         if date is not None:
-            if not isinstance(date, str):
+            if not isinstance(date, str) or _DATE_RE.fullmatch(date) is None:
                 return 'Purchase date is not a valid date'
             try:
                 datetime.fromisoformat(date.replace('Z', '+00:00'))
@@ -579,7 +603,7 @@ def new_rows(db, tables, sections):
 def _price_pair(amount, currency):
     if amount is None or not currency:
         return None, None
-    return amount, currency
+    return collection._price(amount), currency
 
 
 def _insert_row(db, table, columns, via, actor, *, read_back=False):
@@ -948,10 +972,16 @@ def _check_undo_guards(db, r):
             current = db.execute(f'SELECT * FROM main.{table} WHERE id=?', (recorded['id'],)).fetchone()
             if current is None:
                 raise ValueError(CHANGED_ERROR)
-            live = {k: v for k, v in dict(current).items() if k not in ('archived_at', 'updated_at')}
-            expected = {k: v for k, v in as_current(table, recorded, db).items() if k not in ('archived_at', 'updated_at')}
-            if live != expected:
-                raise ValueError(CHANGED_ERROR)
+            current_dict = dict(current)
+            expected_dict = as_current(table, recorded, db)
+            if current_dict['archived_at'] is None:
+                if current_dict != expected_dict:
+                    raise ValueError(CHANGED_ERROR)
+            else:
+                live = {k: v for k, v in current_dict.items() if k not in ('archived_at', 'updated_at')}
+                expected = {k: v for k, v in expected_dict.items() if k not in ('archived_at', 'updated_at')}
+                if live != expected:
+                    raise ValueError(CHANGED_ERROR)
 
 
 def undo_receipt(db, event, via, actor):
@@ -985,14 +1015,14 @@ def undo_receipt(db, event, via, actor):
         audit(db, 'copy:' + copy_id, 'archived_at', None, stamp, via=via, actor=actor)
     for lot in r['lots']:
         if not shared.used(db, 'SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL LIMIT 1', lot):
-            db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, lot))
+            db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL', (stamp, stamp, lot))
     for wl in r.get('wishlists', ()):
         if not shared.used(db, 'SELECT 1 FROM main.wish WHERE wishlist_id=? AND archived_at IS NULL LIMIT 1', wl):
-            db.execute('UPDATE main.wishlist SET archived_at=? WHERE id=?', (stamp, wl))
+            db.execute('UPDATE main.wishlist SET archived_at=? WHERE id=? AND archived_at IS NULL', (stamp, wl))
     for ident in r['places']:
         if not any(shared.used(db, f'SELECT 1 FROM main.{t} WHERE place_id=? AND archived_at IS NULL LIMIT 1', ident)
                    for t in ('copy', 'stock', 'lot')):
-            db.execute('UPDATE main.place SET archived_at=? WHERE id=?', (stamp, ident))
+            db.execute('UPDATE main.place SET archived_at=? WHERE id=? AND archived_at IS NULL', (stamp, ident))
     for ident in reversed(r['storages']):
         if not any(shared.used(db, sql, ident) for sql in (
             'SELECT 1 FROM main.copy WHERE storage_id=? AND archived_at IS NULL LIMIT 1',
@@ -1000,14 +1030,14 @@ def undo_receipt(db, event, via, actor):
             'SELECT 1 FROM main.lot WHERE storage_id=? AND archived_at IS NULL LIMIT 1',
             'SELECT 1 FROM main.storage WHERE parent_id=? AND archived_at IS NULL LIMIT 1',
         )):
-            db.execute('UPDATE main.storage SET archived_at=? WHERE id=?', (stamp, ident))
+            db.execute('UPDATE main.storage SET archived_at=? WHERE id=? AND archived_at IS NULL', (stamp, ident))
     for ident in r['flags']:
         if not any(shared.used(db, sql, ident) for sql in (
             'SELECT 1 FROM main.copy_flag f JOIN main.copy c ON c.id=f.copy_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
             'SELECT 1 FROM main.stock_flag f JOIN main.stock c ON c.id=f.stock_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
             'SELECT 1 FROM main.wish_flag f JOIN main.wish c ON c.id=f.wish_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
         )):
-            db.execute('UPDATE main.flag SET archived_at=? WHERE id=?', (stamp, ident))
+            db.execute('UPDATE main.flag SET archived_at=? WHERE id=? AND archived_at IS NULL', (stamp, ident))
     audit(db, 'import:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))

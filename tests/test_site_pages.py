@@ -325,7 +325,7 @@ def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
 
 
 def test_sync_picture_slots_pending_without_capture(site):
-    """#815: the sync hero shows the eager band crop; the Lost Parts slot still waits, with no sync-preview picture after it."""
+    """#815: the sync hero shows the band crop, lazy at both widths; the Lost Parts slot still waits, with no sync-preview picture after it."""
     sync = (site / 'workflows/sync/index.html').read_text()
     before, how = sync.split('<h2>How it works</h2>', 1)
     assert 'sync-preview-desktop-1440-light.png' in before
@@ -456,8 +456,8 @@ def test_images_are_local_small_and_dimensioned(site):
                 assert all(0 <= d - scale * int(attrs[k]) < scale for d, k in zip(dimensions, ('width', 'height')))   # a 2x capture of odd height rounds down
         assert '<picture>' in text or '<picture ' in text
         assert 'media="(prefers-color-scheme: dark)"' in text
-        assert all(re.fullmatch(r'--x:\d+;--y:\d+;--w:\d+;--h:\d+;--full:\d+', style) for style in re.findall(r'style="([^"]*)"', text))  # only #815 crop windows carry a style
-        assert "style='" not in text and 'style=--' not in text
+        styles = [attrs['style'] for _, attrs in Elements(text).elements if 'style' in attrs]   # parsed, so quoting, case and spacing cannot hide one
+        assert all(re.fullmatch(r'--x:\d+;--y:\d+;--w:\d+;--h:\d+;--full:\d+', style) for style in styles)  # only #815 crop windows carry a style
         assert '{{' not in text and '<sc-' not in text
 
 

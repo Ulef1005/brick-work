@@ -215,7 +215,15 @@ def picture(name, alt, up, *, phone=None, eager=False, crop=None):
     """A light/dark screenshot of scripts/site/img as one <picture> with its real pixel size (phone captures are drawn at twice the pixels). Each
     comes as AVIF (written beside the PNG at build time, `write_avif`) and PNG; `eager` marks the one above the fold that is the page's largest paint.
     `crop` is x, y, w, h in the PNG's own pixels: the picture is positioned inside a window of that region, so only the region shows."""
-    width, height = struct.unpack('>II', (SITE / 'img' / f'{name}-light.png').read_bytes()[16:24])
+    sizes = {}
+    for mode in ('light', 'dark'):          # both themes must exist at the same size: the crop window and the dimensions are shared
+        head = (SITE / 'img' / f'{name}-{mode}.png').read_bytes()[:24]
+        if len(head) < 24 or head[:8] != b'\x89PNG\r\n\x1a\n':
+            raise RuntimeError(f'{name}-{mode}.png is not a PNG')
+        sizes[mode] = struct.unpack('>II', head[16:24])
+    if sizes['light'] != sizes['dark']:
+        raise RuntimeError(f'{name}: the light capture is {sizes["light"]} and the dark one {sizes["dark"]}')
+    width, height = sizes['light']
     scale = 2 if (phone if phone is not None else 'phone' in name) else 1
     size = f'width="{width // scale}" height="{height // scale}"'
     src = lambda mode, ext: f'{up}assets/img/{name}-{mode}.{ext}'

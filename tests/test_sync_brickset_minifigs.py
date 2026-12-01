@@ -4,6 +4,8 @@ from uuid import uuid4
 
 import pytest
 
+from brickwork.core.sources.base import SourceError
+
 from brickwork.core import sync
 from brickwork.core.sync import adapters, minifig_fields
 from brickwork.core.sync import run as sync_run
@@ -756,3 +758,20 @@ def test_two_unlisted_wishes_mapping_to_same_number_both_get_remove_rows(client,
         assert {(r['item_id'], r['target_id']) for r in remove_rows} == {(fig1, wish1), (fig2, wish2)}
         preview_rows = [r for r in sync_run.rows(db, run, plans) if r['kind'] == 'minifig_remove']
         assert {r['item_id'] for r in preview_rows} == {fig1, fig2}
+
+
+def test_unreadable_matches_is_a_failed_read_not_a_crash(client, remote, pair, monkeypatch):
+    connected(client, pair)
+    remote.minifigs['cas022'] = dict(name='Guard', loose=1, in_sets=0, wanted=False)
+    real = remote.__call__
+
+    def bad_matches(request):
+        reply = real(request)
+        if request.full_url.rsplit('/', 1)[1] == 'getMinifigCollection':
+            reply['matches'] = 'n/a'
+        return reply
+    monkeypatch.setattr(adapters, 'transport', bad_matches)
+
+    with db_of(pair) as db:
+        with pytest.raises(SourceError):
+            adapters.adapter(db, 'brickset').minifig_fetch()

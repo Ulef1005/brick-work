@@ -450,7 +450,10 @@ class BricksetUser(Brickset):
             elif not isinstance(batch, list):
                 raise SourceError('Brickset returned an invalid reply')
             rows.extend(batch)
-            matches = int(reply.get('matches') or 0)
+            try:
+                matches = int(reply.get('matches') or 0)
+            except (TypeError, ValueError):
+                raise SourceError('Brickset returned an invalid reply') from None
             if batch and matches <= 0:
                 self._minifig_complete = False
             if len(rows) >= matches or not batch:

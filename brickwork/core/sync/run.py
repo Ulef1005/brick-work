@@ -361,10 +361,8 @@ def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None, minifig
     if minifigs is not None and not minifig_complete:
         minifigs = {k: dict(v, partial=True) for k, v in minifigs.items()}
     plan = set_fields.plan(db, remote_fields, {n: l for n, l in (labels or {}).items() if n in ticked}, wish_list=link.get('wish_list') or 'default',
-                           minifigs=minifigs, minifig_error=minifig_error)
-    if minifigs is not None and not minifig_complete:
-        plan['minifig_partial'] = MINIFIG_PARTIAL
-        sync._store_plan(db, plan)
+                           minifigs=minifigs, minifig_error=minifig_error,
+                           minifig_partial=MINIFIG_PARTIAL if minifigs is not None and not minifig_complete else None)
     return plan if (plan['rows'] or plan.get('minifig_unmatched') or minifig_error or plan.get('minifig_partial')) else None
 
 

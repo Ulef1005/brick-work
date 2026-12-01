@@ -102,11 +102,11 @@ def test_invalid_arguments_raise_before_any_request(brickowl_source, monkeypatch
     assert net.requests == []
 
 
-def test_int_numbers_are_sent_and_keyed_as_strings(brickowl_source, monkeypatch):
+def test_int_numbers_are_sent_as_strings_and_keyed_by_input(brickowl_source, monkeypatch):
     keyed(monkeypatch, 'brickowl')
     net = Net([FOUND])
     client = BrickOwl(brickowl_source.db, http=net)
-    assert client.batch_id_lookup([16]) == {'16': ['544854']}
+    assert client.batch_id_lookup([16]) == {16: ['544854']}
     sent = json.loads(parse_qs(net.requests[0].data.decode())['requests'][0])['requests']
     assert sent[0]['params'][0]['id'] == '16'
 
@@ -144,9 +144,18 @@ def test_numbers_are_sent_stripped_and_a_repeat_is_refused(brickowl_source, monk
     keyed(monkeypatch, 'brickowl')
     net = Net([FOUND])
     client = BrickOwl(brickowl_source.db, http=net)
-    assert client.batch_id_lookup([' 0016-1 ']) == {'0016-1': ['544854']}
+    assert client.batch_id_lookup([' 0016-1 ']) == {' 0016-1 ': ['544854']}
     with pytest.raises(ValueError):
         client.batch_id_lookup(['0016-1', ' 0016-1'])
+
+
+def test_batch_returns_dict_keyed_by_unstripped_input(brickowl_source, monkeypatch):
+    keyed(monkeypatch, 'brickowl')
+    net = Net([FOUND])
+    client = BrickOwl(brickowl_source.db, http=net)
+    assert client.batch_id_lookup([' 1000-2 ']) == {' 1000-2 ': ['544854']}
+    sent = json.loads(parse_qs(net.requests[0].data.decode())['requests'][0])['requests']
+    assert sent[0]['params'][0]['id'] == '1000-2'
 
 
 def test_no_id_type_sends_no_id_type_key(brickowl_source, monkeypatch):

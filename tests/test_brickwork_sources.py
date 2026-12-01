@@ -78,6 +78,23 @@ def test_a_call_is_counted_on_source_budget_and_paced(coll, monkeypatch, clock):
     assert coll.db.execute("SELECT last_attempt_at FROM source_budget WHERE source='bricklink'").fetchone()[0].endswith('Z')
 
 
+@pytest.mark.parametrize('charged', [0.5, '1', None, -1])
+def test_reserve_refuses_invalid_charges_before_writing(coll, clock, charged):
+    client = BrickLink(coll.db, http=Net([]), sleep=clock.sleep, clock=clock)
+    with pytest.raises(ValueError, match='a charge must be a whole number, not negative'):
+        client.reserve(charged=charged)
+    assert used(coll.db) == []
+
+
+def test_reserve_accepts_bool_true_as_one_and_zero(coll, clock):
+    client = BrickLink(coll.db, http=Net([]), sleep=clock.sleep, clock=clock)
+    client.reserve(charged=True)
+    assert used(coll.db) == [('2026-10-27', 1, 0, None)]
+    clock.at += timedelta(seconds=1)
+    client.reserve(charged=0)
+    assert used(coll.db) == [('2026-10-27', 1, 0, None)]
+
+
 def test_the_daily_budget_is_shared_with_the_job_runner_and_waits_for_midnight(coll, monkeypatch, clock):
     keyed(monkeypatch, 'bricklink')
     monkeypatch.setenv('BW_BRICKLINK_DAILY_BUDGET', '3')

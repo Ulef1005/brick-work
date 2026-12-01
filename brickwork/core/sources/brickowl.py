@@ -23,6 +23,7 @@ _ENDPOINTS = {
 _WRITES = re.compile(r'(?:collection|wishlist)/(?:create_lot|update|delete_lot)')   # not charged against the daily read budget
 _ID_TYPES = ('item_no', 'design_id', 'bl_item_no', 'set_number')
 _TEXT_PATTERN = re.compile(r'[A-Za-z0-9_-]{1,64}')
+_BOID_START = re.compile(r'[A-Za-z0-9]')
 _INT_PATTERN = re.compile(r'[0-9]+')
 
 
@@ -91,13 +92,17 @@ def _batch_id_lookup(numbers):
                 req_num = entry['req_num']
                 if isinstance(req_num, bool) or req_num != position:
                     raise base.InvalidReply('Brick Owl returned an invalid batch reply')
+            if code == 429:
+                raise base.RemoteBudgetExceeded()
+            if code in (401, 403):
+                raise KeyRejected('Brick Owl API unsuccessful')
             if code != 200:      # only this number goes unanswered, whatever its body; the next run asks it again
                 continue
             body = entry.get('body')
             boids = body.get('boids') if isinstance(body, dict) else None
             if not isinstance(boids, list):
                 raise base.InvalidReply('Brick Owl returned an invalid batch reply')
-            if any(isinstance(b, bool) or not isinstance(b, (str, int)) or not _TEXT_PATTERN.fullmatch(str(b)) for b in boids):
+            if any(isinstance(b, bool) or not isinstance(b, (str, int)) or not _TEXT_PATTERN.fullmatch(str(b)) or not _BOID_START.match(str(b)) for b in boids):
                 boids = []      # an id that is not one: answered, but nothing to store (never 'None' or a repr)
             found[number] = [str(boid) for boid in boids]
         return found
@@ -251,8 +256,9 @@ class BrickOwl(Source):
             for n in values
         ]
         payload = json.dumps({'requests': requests})
-        return self.call('bulk/batch', {'requests': payload}, method='POST',
-                         normalize=_batch_id_lookup(values), charged=len(numbers))
+        reply = self.call('bulk/batch', {'requests': payload}, method='POST',
+                          normalize=_batch_id_lookup(values), charged=len(numbers))
+        return {original: reply[stripped] for original, stripped in zip(numbers, values) if stripped in reply}
 
     def create_collection_lot(self, boid, color_id=None):
         """Create a collection lot and return its lot id."""

@@ -318,8 +318,17 @@ class Layer:
                 self.flea_market(db)
                 if self.pictures:
                     self.illustrate(db)
+                self.bricklink_choices(db)
         finally:
             clock.thaw_clock(patched)
+
+    def bricklink_choices(self, db):
+        """BrickLink's step 2 with store lots read into loose stock, so its page at rest (b27) shows the row #521 built. Written as the setting
+        itself, not through `save_choices`: its audit event would move every later event id of the worlds built on this one (#525)."""
+        import json
+        from ..core.sync import bricklink_run
+        db.execute('INSERT OR REPLACE INTO main.setting(key, value) VALUES(?, ?)', (bricklink_run.CHOICES_KEY, json.dumps(
+            dict(orders='into', since_on=False, since=None, status='received_paid', stock='into'), sort_keys=True)))
 
     def illustrate(self, db):
         """Own illustrations (design/demo-art/, drawn by scripts/demo_art.py: original artwork, nothing from BrickLink, Rebrickable, Brickset or LEGO)

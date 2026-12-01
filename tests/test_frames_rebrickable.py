@@ -131,7 +131,7 @@ def test_the_seams_put_everything_back():
 
     with frames_rebrickable.seams():
         assert os.environ.get('BW_REBRICKABLE_USER_TOKEN')
-        assert lost_parts_send.SEND_LOCKED is False
+        assert lost_parts_send.SEND_LOCKED == prev_send_locked      # the lock stays as shipped (#525)
 
     assert os.environ.get('BW_REBRICKABLE_USER_TOKEN') == prev_token
     assert base.transport is prev_transport

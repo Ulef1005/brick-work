@@ -3,13 +3,12 @@ import json
 import os
 from pathlib import Path
 
-from cryptography.fernet import Fernet, InvalidToken
-
 from . import secrets
 
 
 def known_secrets(db):
     """Return known secret strings (longest first) from env, memory, key file and stored source keys."""
+    from cryptography.fernet import Fernet, InvalidToken
     found = set()
     env = os.environ.get('BW_SECRET_KEY')
     if env:
@@ -21,6 +20,7 @@ def known_secrets(db):
             return secrets.secret_values()
         if not key:
             return secrets.secret_values()
+        secrets.remember(key)
         if len(key) >= 8:
             found.add(key)
     try:
@@ -38,7 +38,7 @@ def known_secrets(db):
                 continue
             if not isinstance(bundle, dict):
                 continue
-            for value in bundle.values():
-                if isinstance(value, str) and len(value) >= 8:
-                    found.add(value)
+            values = [value for value in bundle.values() if isinstance(value, str) and len(value) >= 8]
+            found.update(values)
+            secrets.remember(*values)
     return sorted(found | set(secrets.secret_values()), key=len, reverse=True)

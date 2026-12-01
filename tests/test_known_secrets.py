@@ -151,9 +151,26 @@ def test_key_from_secret_key_file_is_known_on_first_call(coll, tmp_path, monkeyp
 
     secrets.forget()
     assert not secrets.REMEMBERED
-    found = known_secrets(coll.db)  # first scan in this process: the key file is read while decrypting
+    found = known_secrets(coll.db)  # first scan in this process: known_secrets reads the key file itself
     assert key in found
     assert key_path.read_text().strip() in found
+
+
+def test_scan_remembers_file_key_and_stored_key(coll, monkeypatch):
+    key = ''.join(['BW-842-', 'REMEMBER-', 'KEY-3e8f12'])
+    unkeyed(monkeypatch)
+    secrets.forget()
+    assert not secrets.REMEMBERED
+
+    keys.save(coll.db, 'rebrickable', {'key': key})
+    coll.db.commit()
+
+    secrets.forget()
+    assert not secrets.REMEMBERED
+    known_secrets(coll.db)
+    file_key = Path(secrets.key_file()).read_text().strip()
+    assert file_key in secrets.REMEMBERED
+    assert key in secrets.REMEMBERED
 
 
 def test_non_missing_table_database_error_propagates():

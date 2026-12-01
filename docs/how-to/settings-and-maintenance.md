@@ -64,7 +64,7 @@ Keys are optional, and each service's own terms apply. Brickognize needs no key.
 
 - **BrickLink** gives API access to registered sellers. Each access token is tied to one registered static IP address, so register the address your server calls from.
 - **Rebrickable** asks for about one request per second. Brick Work's own daily cap for it is `BW_REBRICKABLE_DAILY_BUDGET`.
-- **Brickset** keys allow 100 `getSets` calls a day unless Brickset raises the limit for you.
+- **Brickset** keys allow 100 calls a day, and every call counts. If Brickset raises the limit for you, set `BW_BRICKSET_DAILY_BUDGET` to it.
 
 The **Catalogue** card says what the catalogue file beside your collection holds, when it was built and last reconciled, and whether the optional BrickLink item lists are loaded. The pages below do the rest from the browser.
 

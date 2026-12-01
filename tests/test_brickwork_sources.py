@@ -8,6 +8,7 @@ import pytest
 from brickwork.core import items
 from brickwork.core.sources import base, images
 from brickwork.core.sources.bricklink import BrickLink, provider_key, signed_request
+from brickwork.core.sources.brickowl import BrickOwl
 from brickwork.core.sources.brickset import Brickset
 from brickwork.core.sources.rebrickable import Rebrickable
 from tests.app4 import coll, pair, world  # noqa: F401 (fixtures)
@@ -100,6 +101,23 @@ def test_an_invalid_budget_setting_is_refused(coll, monkeypatch, value):
     monkeypatch.setenv('BW_REBRICKABLE_DAILY_BUDGET', value)
     with pytest.raises(base.SourceError, match='BW_REBRICKABLE_DAILY_BUDGET'):
         Rebrickable(coll.db)
+
+
+def test_source_daily_budgets(coll, monkeypatch):
+    for cls, env_var, expected in (
+        (Brickset, 'BW_BRICKSET_DAILY_BUDGET', 100),
+        (Rebrickable, 'BW_REBRICKABLE_DAILY_BUDGET', 1000),
+        (BrickLink, 'BW_BRICKLINK_DAILY_BUDGET', 4400),
+        (BrickOwl, 'BW_BRICKOWL_DAILY_BUDGET', 2000),
+    ):
+        monkeypatch.delenv(env_var, raising=False)
+        assert cls(coll.db).daily_budget == expected
+    monkeypatch.setenv('BW_BRICKSET_DAILY_BUDGET', '500')
+    assert Brickset(coll.db).daily_budget == 500
+    for bad in ('0', 'x'):
+        monkeypatch.setenv('BW_BRICKSET_DAILY_BUDGET', bad)
+        with pytest.raises(base.SourceError, match='BW_BRICKSET_DAILY_BUDGET'):
+            Brickset(coll.db)
 
 
 def test_a_throttle_reply_pauses_the_source_until_the_time_it_names(coll, monkeypatch, clock):
@@ -491,9 +509,33 @@ def test_brickset_writes_properties_and_the_retail_price_of_the_country(coll, mo
     assert (row['item_id'], row['price'], row['currency'], row['region'], row['slot'], row['source'], row['condition']) == (keep, '79.99', 'EUR', 'DE', 'retail', 'brickset', None)
     body = net.requests[0].data.decode()
     assert 'setNumber' in body and '1000-1' in body and 'apiKey=synthetic-bw_brickset_api_key' in body
-    assert used(coll.db, 'brickset')[0][1] == 1                                   # getSets is charged; checkKey is not
+    assert used(coll.db, 'brickset')[0][1] == 1                                   # every call is charged (checkKey too, #818)
     Brickset(coll.db, http=Net({'status': 'success', 'matches': 0, 'sets': []})).check_key()
-    assert used(coll.db, 'brickset')[0][1] == 1
+    assert used(coll.db, 'brickset')[0][1] == 2
+
+
+def test_every_brickset_call_is_charged(coll, monkeypatch):
+    from brickwork.core.sync.adapters import BricksetUser
+    keyed(monkeypatch, 'brickset')
+    net = Net({'status': 'success'})
+    client = Brickset(coll.db, http=net)
+    total = 0
+    for method in ('getSets', 'checkKey', 'getKeyUsageStats'):
+        params = {'setNumber': '1000-1', 'pageSize': 500} if method == 'getSets' else None
+        client.call(method, params)
+        total += 1
+        assert sum(r[1] for r in used(coll.db, 'brickset')) == total
+    with pytest.raises(ValueError, match='unsupported Brickset endpoint'):
+        client.call('login')
+    assert sum(r[1] for r in used(coll.db, 'brickset')) == total
+    monkeypatch.setenv('BW_BRICKSET_USER_HASH', 'synthetic-user-hash')
+    user = BricksetUser(coll.db, http=net)
+    for method in BricksetUser.USER_METHODS:
+        if method == 'login':
+            continue
+        user.user_call(method, {}, payload={}, charged=True)
+        total += 1
+        assert sum(r[1] for r in used(coll.db, 'brickset')) == total
 
 
 def test_the_retail_country_setting_picks_the_prices_currency(coll, monkeypatch):

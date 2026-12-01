@@ -70,7 +70,7 @@ Before you confirm, the Add review warns **No picture known for this colour** on
 
 Prices are fetched for every colour a part is held in, new and used, as BrickLink's sold average (or the listings when nothing sold). **Update price** on an item page and **Update** on the Prices screen queue the same step for that item. Each price remembers the BrickLink number and colour it was asked for.
 
-Calls count against a daily budget per source (`BW_BRICKLINK_DAILY_BUDGET` and `BW_REBRICKABLE_DAILY_BUDGET` set the limits; Brickset allows 100 a day). When a day's budget is used up, or a source asks you to slow down, the job waits and carries on by itself. A price that already arrived is not asked for again.
+Calls count against a daily budget per source (`BW_BRICKLINK_DAILY_BUDGET`, `BW_REBRICKABLE_DAILY_BUDGET` and `BW_BRICKSET_DAILY_BUDGET` set the limits; Brickset allows 100 calls a day). When a day's budget is used up, or a source asks you to slow down, the job waits and carries on by itself. A price that already arrived is not asked for again.
 
 A collection moved from 3.3 may also hold Brickset's **New** and **Used** values for its sets. Brick Work 3.3 read them from Brickset's website; Brickset's API, which Brick Work uses now, has no such values, so they are never refreshed. The item page lists them under **Price records** marked *legacy · Brickset 3.3, not refreshed*, and an **Estimate** that comes from one says *legacy*. Current market prices are BrickLink's, above, and **Set estimate** on a copy sets your own.
 

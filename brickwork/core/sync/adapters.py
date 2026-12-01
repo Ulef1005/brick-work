@@ -1,8 +1,9 @@
 """Remote collection adapters for Rebrickable and Brickset (#10): owned sets and wanted sets only.
 
 Every call goes through the source's budgeted, recorded transport, except the one-time connect,
-which must not store anything it sends or receives. Job payloads and errors never carry the user
-token, the userHash or a password: paths are recorded as templates.
+which must not store anything it sends or receives; Brickset's login still counts against the
+key's daily budget (Brickset counts every call, #818). Job payloads and errors never carry the
+user token, the userHash or a password: paths are recorded as templates.
 """
 import json
 import re
@@ -14,11 +15,12 @@ from .. import errors, keys, secrets
 from ..sources.base import KeyRejected, RemoteBudgetExceeded, SourceError, WaitingForBudget, now, transport, USER_AGENT
 from ..sources.brickset import Brickset, BASE as BRICKSET
 from ..sources.rebrickable import Rebrickable
+from ..transaction import transaction
 from .brickowl_run import BrickOwlUser
 
 REBRICKABLE_USERS = 'https://rebrickable.com/api/v3/users'
 NUMBER = re.compile(r'[A-Za-z0-9][A-Za-z0-9.-]{0,63}')
-# Local ceilings for calls the sites do not count against the key.
+# Local per-day login caps; Brickset's login also counts against the key's budget (#818), so this cap is on top of that.
 LOGIN_PER_DAY = 10
 
 
@@ -353,7 +355,8 @@ class BricksetUser(Brickset):
 
     def connect(self, username, password):
         self.ready()
-        _day_counter(self.db, 'brickset', 'login', LOGIN_PER_DAY)
+        _day_counter(self.db, 'brickset', 'login', LOGIN_PER_DAY)   # the local cap first: a login it refuses never spends Brickset's budget
+        self.reserve(charged=1)
         request = Request(BRICKSET + '/login', data=urlencode(dict(
             apiKey=self.credential_values()[0], username=username, password=password)).encode(),
             headers={'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': USER_AGENT})
@@ -366,6 +369,10 @@ class BricksetUser(Brickset):
             secrets.remember(reply['hash'])
             return reply['hash']
         message = str(reply.get('message', '')) if isinstance(reply, dict) else ''
+        if message == 'API limit exceeded':
+            with transaction(self.db):
+                until = self.block()
+            raise WaitingForBudget(None, until)
         if re.search(r'invalid api key|api key', message, re.IGNORECASE):
             raise KeyRejected('Brickset refused the API key')
         raise ConnectRefused('Brickset did not accept that username and password')

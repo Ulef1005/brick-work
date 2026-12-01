@@ -205,6 +205,40 @@ def test_connect_stores_only_the_token(store, tmp_path, caplog):
     assert sync.test(store, 'brickset', http=bs)['ok'] and HASH not in everything(store)
 
 
+def test_brickset_connect_stops_when_daily_budget_is_used_up(store, monkeypatch):
+    monkeypatch.setenv('BW_BRICKSET_DAILY_BUDGET', '1')
+    bs = Brickset()
+    sync.connect(store, 'brickset', 'synthetic-user', PASSWORD, http=bs)
+    events = lambda: store.execute("SELECT count(*) FROM main.event WHERE entity_kind='sync' AND entity_id='brickset' AND field='login'").fetchone()[0]
+    before = events()
+    with pytest.raises(base.WaitingForBudget):
+        sync.connect(store, 'brickset', 'synthetic-user', PASSWORD, http=bs)
+    assert [c[0] for c in bs.calls] == ['login']                # the budget stops it: nothing more goes to Brickset
+    assert events() == before + 1                                # the local cap counted the attempt first
+
+
+def test_brickset_login_cap_never_spends_the_budget(store, monkeypatch):
+    from brickwork.core.sync import adapters
+    monkeypatch.setattr(adapters, "LOGIN_PER_DAY", 1)
+    bs = Brickset()
+    sync.connect(store, 'brickset', 'synthetic-user', PASSWORD, http=bs)
+    used = lambda: store.execute("SELECT coalesce(sum(used), 0) FROM source_budget WHERE source='brickset'").fetchone()[0]
+    spent = used()
+    for _ in range(3):
+        with pytest.raises(base.WaitingForBudget):
+            sync.connect(store, 'brickset', 'synthetic-user', PASSWORD, http=bs)
+    assert used() == spent                                       # refused by the local cap: Brickset's budget is untouched
+
+
+def test_brickset_connect_api_limit_exceeded_waits_for_budget(store):
+    remote = lambda request: {'status': 'error', 'message': 'API limit exceeded'}
+    with pytest.raises(base.WaitingForBudget) as wait:
+        sync.connect(store, 'brickset', 'synthetic-user', PASSWORD, http=remote)
+    assert not isinstance(wait.value, errors.ValidationFailed)
+    assert PASSWORD not in everything(store)
+    assert store.execute("SELECT blocked FROM source_budget WHERE source='brickset'").fetchone()[0] == 1
+
+
 def test_paste_remove_and_rejected_token(store):
     sync.paste(store, 'rebrickable', 'wrong-token-1234567')
     with pytest.raises(base.KeyRejected):

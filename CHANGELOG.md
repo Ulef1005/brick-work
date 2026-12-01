@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Brickset: every call counts against the daily budget** (#818). Brickset counts every API call, so Brick Work now charges key checks, key usage reads and logins as well as reads and sends. `BW_BRICKSET_DAILY_BUDGET` (default 100) raises the budget once Brickset has raised your key's limit. When the budget stops a Brickset run, the page says so and links to Brickset's web services page. A login that Brickset refuses for its limit now waits for the budget instead of reading as a wrong password. The docs list each site's documented limit next to Brick Work's own budget.
+
 - **Brick Owl send: the shown price and the terms after a failed create** (#821). The preview and the result show a wish's price as it is sent, up to three decimal places. A negative or non-finite price reads "Price not readable: not sent". A create Brick Owl refuses owes no terms, and a create cut off by a dying process still does.
 
 - **Brick Owl budget counts reads only, and lookups go in batches** (#522). Each call can look up to 50 set numbers, with one charge per number. The preview estimates batch calls separately from the read charge.

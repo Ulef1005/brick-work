@@ -59,6 +59,7 @@ def rows(db, kind='lines', date_from=None, date_to=None, store=None):
     named = items.labels(db, {(r['item_id'], r['color_id']) for r in lines})
     for line in lines:
         label = named.get((line['item_id'], line['color_id']))
+        line['user_named'] = items.user_named(label)
         key = label.bricklink if label else None
         line.update(item_type=key[0] if key else items.KIND_TYPE.get(line['kind']), item_no=key[1] if key else (label.number if label else None),
                     color_key=key[2] if key else None)
@@ -101,7 +102,7 @@ def to_csv(kind, data, *, secrets):
                                        r['name'] or '', r['colour'] or '', '' if r['color_key'] is None else r['color_key'],
                                        {'new': 'New', 'used': 'Used'}.get(r['condition'], r['condition'] or ''), r['qty'] or 0,
                                        r['unit_price'] or '', r['line_total'] or '', r['currency'] or ''],
-                                      LINES, secrets, refuse=(2, 3) + ((6,) if not r['item_no'] else ()))
+                                      LINES, secrets, refuse=(2, 3) + ((5, 6) if r.get('user_named') else ()))
                                      for r in data)
     else:
         out.writerow(SUMMARY)

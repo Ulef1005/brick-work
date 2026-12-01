@@ -3,7 +3,7 @@ from cryptography.fernet import Fernet
 from decimal import Decimal
 import pytest
 
-from brickwork.core import collection_export, errors, keys, list_exports, order_exports, secrets, wishlists
+from brickwork.core import collection_export, csv_safe, errors, keys, list_exports, order_exports, secrets, wishlists
 from brickwork.core.known_secrets import known_secrets
 from tests.api2 import call, v2  # noqa: F401 (fixtures)
 from tests.app4 import app4, client, coll, pair  # noqa: F401 (fixtures)
@@ -56,7 +56,17 @@ def test_collection_csv_refuses_key_in_unidentified_item_name(coll):
     coll.add_stock('part', item, colour=coll.colour('4'), quantity=1)
     with pytest.raises(errors.Conflict) as caught:
         collection_export.to_csv(coll.db, 'part')
-    assert ('Item number' in str(caught.value) or 'Name' in str(caught.value)) and KEY not in str(caught.value)
+    assert 'Item number' in str(caught.value) and KEY not in str(caught.value)
+
+
+def test_csv_safe_refuses_key_in_name_cell(coll):
+    """A refused Name cell alone is enough: the check is by column, not by the rest of the row."""
+    _store(coll)
+    name = collection_export.OWN_COLUMNS.index('Name')
+    cells = [''] * len(collection_export.OWN_COLUMNS)
+    cells[name] = KEY
+    with pytest.raises(errors.Conflict, match='Export contains credential material in Name'):
+        csv_safe.checked(cells, collection_export.OWN_COLUMNS, known_secrets(coll.db), refuse=(name,))
 
 
 def test_wishlist_csv_refuses_key_in_list_name(coll):
@@ -93,6 +103,22 @@ def test_missing_csv_refuses_key_in_name(coll):
         list_exports.to_csv('missing', [row], secrets=known_secrets(coll.db))
 
 
+def test_confirmed_link_does_not_make_user_name_catalogue_text(coll, monkeypatch):
+    _store(coll)
+    item = coll.local('part', KEY)                              # no born catalogue number
+    coll.link(item, '3001', kind='P', colour=coll.colour('4'), provider='bricklink', status='matched')
+    coll.add_stock('part', item, colour=coll.colour('4'), quantity=1)
+    with pytest.raises(errors.Conflict) as caught:
+        collection_export.to_csv(coll.db, 'part')
+    assert ('Item number' in str(caught.value) or 'Name' in str(caught.value)) and KEY not in str(caught.value)
+    monkeypatch.setattr(list_exports.gaps, 'copy_gaps',
+                        lambda db, copy_ids: [dict(item_id=item, color_id=coll.colour('4'), condition='new', quantity=1)])
+    rows = list_exports.missing(coll.db, [1])
+    assert rows[0]['user_named'] is True
+    with pytest.raises(errors.Conflict, match='Export contains credential material in Name'):
+        list_exports.to_csv('missing', rows, secrets=known_secrets(coll.db))
+
+
 def test_missing_csv_allows_login_password_in_catalogue_name(coll, monkeypatch):
     value = ''.join(['bw-846-', 'login-', 'pass'])
     monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', value)
@@ -111,6 +137,14 @@ def test_picker_csv_refuses_key_in_storage(coll):
         list_exports.to_csv('picker', [row], secrets=known_secrets(coll.db))
 
 
+def test_picker_csv_refuses_key_in_unresolved_name(coll):
+    _store(coll)
+    row = dict(rank=1, item_type='P', item_no='3001', name=KEY, colour='Red',
+               color_id=4, quantity=1, sets='1000-1', storage='', unresolved=True)
+    with pytest.raises(errors.Conflict, match='Export contains credential material in Name'):
+        list_exports.to_csv('picker', [row], secrets=known_secrets(coll.db))
+
+
 def test_order_csv_refuses_key_in_seller(coll):
     _store(coll)
     lines = [dict(label='O-1', date='2026-01-01', store='', seller=KEY, item_type='P', item_no='3001',
@@ -122,6 +156,16 @@ def test_order_csv_refuses_key_in_seller(coll):
         with pytest.raises(errors.Conflict) as caught:
             order_exports.to_csv(kind, rows, secrets=known_secrets(coll.db))
         assert 'Seller' in str(caught.value) and KEY not in str(caught.value)
+
+
+def test_order_csv_refuses_key_in_user_named_item_name(coll):
+    _store(coll)
+    lines = [dict(label='O-1', date='2026-01-01', store='', seller='', item_type='P', item_no='',
+                  name=KEY, colour=None, color_key=None, condition='new', qty=1,
+                  unit_price='1.00', line_total='1.00', currency='EUR', user_named=True)]
+    with pytest.raises(errors.Conflict) as caught:
+        order_exports.to_csv('lines', lines, secrets=known_secrets(coll.db))
+    assert ('Name' in str(caught.value) or 'Item number' in str(caught.value)) and KEY not in str(caught.value)
 
 
 def test_web_orders_csv_returns_conflict(client, coll, monkeypatch):

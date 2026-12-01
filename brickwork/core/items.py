@@ -117,6 +117,11 @@ class Label:
         return asdict(self) | {'text': self.text}
 
 
+def user_named(label):
+    """An item's name is the user's own text when it has no born catalogue number (a confirmed BrickLink link does not change that)."""
+    return label is None or not label.number
+
+
 def _label(row, found, color_id):
     number, source = row['born_key'], row['born_provider']
     also = found[1] if found and source == REBRICKABLE and found[1] != number else None

@@ -549,7 +549,7 @@ def step_preview(source, run_id):
         send_requests = -(-reads // 50) + sends      # up to 50 lookups per call, but one budget charge per lookup
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
     return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
-                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
+                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), wishlist_lots=(plans['parts'] or {}).get('wishlist_lots', 0), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
                  list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=sum(1 for c in run['candidates'] if c.get('differs', True)),
                  checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else [c for c in run['candidates'] if c.get('differs', True)]),

@@ -14,6 +14,7 @@ from tests.test_sync_brickowl_run import BrickOwl as Base
 class Lots(Base):
     def __init__(self):
         super().__init__()
+        self.wishlist_extra = []
         self.extra = [part_lot('2', '3001-55', 3), figure_lot('5', '771', 2), build_lot('6', '500-1', 1)]
 
     def __call__(self, request):
@@ -21,6 +22,9 @@ class Lots(Base):
         if path == 'collection/lots':
             self.calls.append((path, {}))
             return self._lots()
+        if path == 'wishlist/lots':
+            self.calls.append((path, {}))
+            return super().__call__(request) + self.wishlist_extra
         if path == 'catalog/color_list':
             self.calls.append((path, {}))
             return {'55': {'name': 'Red', 'bl_ids': [5]}}
@@ -122,3 +126,29 @@ def test_what_syncs_says_pulled_only_for_to_brick_owl_and_both_ways(client, remo
         rows[direction] = [c.get_text(' ', strip=True) for tr in table for c in [tr] if 'Loose parts' in tr.get_text()]
     assert 'Into Brick Work' in rows['into'][0]
     assert 'Pulled only' in rows['to'][0] and 'Pulled only' in rows['both'][0]
+
+
+@pytest.mark.parametrize('extra, line', [([('7', '3001-55', 2)], '1 wishlist lot of parts and minifigures is not pulled yet.'),
+                                         ([('7', '3001-55', 2), ('8', '3002-55', 1)], '2 wishlist lots of parts and minifigures are not pulled yet.')])
+def test_wishlist_lots_show_one_info_line_and_no_rows(client, remote, pair, extra, line):
+    remote.wishlist_extra = [part_lot(i, b, q) for i, b, q in extra]
+    run_id = to_preview(client, token(client))
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    card = page.select_one('[data-bo-lots]')
+    info = card.select_one('[data-bo-wishlist-lots]')
+    assert info is not None and text(info) == line
+    assert len([r for r in card.select('[data-sy-row]')]) == 3      # the collection's rows only: no row for a wishlist lot
+    assert 'wishlist' not in ' '.join(text(r) for r in card.select('[data-sy-row]')).lower()
+
+
+def test_no_info_line_without_wishlist_lots(client, remote, pair):
+    run_id = to_preview(client, token(client))
+    assert soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('[data-bo-wishlist-lots]') is None
+
+
+def test_the_pick_page_lede_names_what_comes_in_and_what_goes_back(client, remote, pair):
+    run_id = start(client, token(client))
+    page = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    assert text(page.select_one('[data-bo-lede]')) == ('Sets come in from your Brick Owl collection and wishlists; '
+                                                       'parts and minifigures from your collection. Only sets go back to Brick Owl.')
+    assert 'only sets have been read so far' not in text(page)

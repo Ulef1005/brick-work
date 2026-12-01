@@ -38,6 +38,7 @@ class BrickOwl:
         self.calls = []
         self.colours = {'55': {'name': 'Red', 'bl_ids': [5]}, '56': {'name': 'White', 'bl_ids': [1]}, '57': {'name': 'Odd', 'bl_ids': []}}
         self.figures = {}
+        self.wishlist = []      # wishlist lots of any type
 
     def __call__(self, request):
         url = urlparse(request.full_url)
@@ -49,7 +50,7 @@ class BrickOwl:
         if path == 'wishlist/lists':
             return [{'wishlist_id': '8101', 'name': 'Winter shelf', 'lot_count': '0'}]
         if path == 'wishlist/lots':
-            return []
+            return list(self.wishlist)
         if path == 'collection/lots':
             return list(self.lots)
         if path == 'catalog/color_list':
@@ -257,3 +258,21 @@ def test_a_known_figure_here_is_found_by_one_batched_lookup_and_linked(db, remot
     assert db.execute("SELECT provider_key FROM main.item_link WHERE provider='brickowl' AND provider_kind='M' AND item_id=?", (fig,)).fetchone()[0] == '5551'
     lots_plan(db)      # second run: the link is stored, no new lookup
     assert remote.paths().count('bulk/batch') == 1
+
+
+def test_wishlist_lots_of_parts_and_figures_are_counted_never_placed_or_written(db, remote):
+    remote.wishlist = [part_lot('9', '3001-55', 4), figure_lot('10', '771', 1), build_lot('11', '500-1', 1)]
+    run, plans = lots_plan(db)
+    plan = plans['parts']
+    assert plan['wishlist_lots'] == 3 and plan['rows'] == [] and plan['unmatched'] == []
+    result = brickowl_lots.apply(db, plan['id'], [], placements={})
+    assert result['counts']['pieces'] == 0
+    assert db.execute('SELECT count(*) FROM main.stock').fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM main.item_link WHERE provider='brickowl' AND provider_kind IN ('P', 'M')").fetchone()[0] == 0
+
+
+def test_wishlist_lots_do_not_disturb_the_collection_rows(db, remote):
+    remote.wishlist = [part_lot('9', '3001-55', 4)]
+    remote.lots += [part_lot('2', '3001-55', 3)]
+    plan = lots_plan(db)[1]['parts']
+    assert plan['wishlist_lots'] == 1 and [r['remote'] for r in plan['rows']] == [3]

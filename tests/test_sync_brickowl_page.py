@@ -358,7 +358,7 @@ def test_pick_lists_the_sets_of_the_run_with_their_counts(client, remote, pair):
     count = len(page.select('[data-sr-row]'))
     assert text(page.select_one('.sr-foot [data-sr-count]')) == f'{count} lots and 1 wishlist picked'
     words = text(page.select_one('form.sr-pick'))
-    for claim in ('Unverified', 'Orders', 'minifig', 'since the last run'):
+    for claim in ('Unverified', 'Orders', 'since the last run'):
         assert claim not in words, claim
     assert [c['name'] for c in page.select('input[type=checkbox]:not([name=item])')] == ['wishlist']      # one tick box for each linked wishlist
     assert page.select_one('.sr-foot a.sr-link')['href'].endswith(BASE + '/choose')

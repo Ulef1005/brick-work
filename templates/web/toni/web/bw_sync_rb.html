@@ -223,6 +223,7 @@
 <div class="sr-cols">
 <section class="sr-card"><h2>Which sets</h2>
 <p class="sr-lede">Brick Owl keeps one lot per set and condition; the counts here add a set’s lots up. Only sets with a difference are listed.</p>
+<p class="sr-lede" data-bo-lede>Sets come in from your Brick Owl collection and wishlists; parts and minifigures from your collection. Only sets go back to Brick Owl.</p>
 {{ modebar() }}
 <div class="sr-rows">{% for c in candidates %}
 <label class="sr-pickrow sr-notile" data-sr-row data-name="{{ c.number }} {{ c.name or '' }}" data-keys="{{ rowkeys(c) }}"{% if item_lists.get(c.item_id) %} data-sr-lists="{{ item_lists[c.item_id] }}"{% endif %}>

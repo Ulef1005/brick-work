@@ -62,6 +62,8 @@ Only loose stock here counts, so a part inside a set copy does not. Stock here i
 
 These lots are **Pulled only**: nothing is sent to Brick Owl for them, also on **To Brick Owl** or **Both ways**. **Undo this run** takes back everything the run added, the lot too. Untick the box and a run is as before.
 
+Wishlist lots of parts and minifigures are not pulled yet. The **Loose stock** card then says how many in one line, with no row and no choice.
+
 A wish's maximum price and condition go across only when a run creates the wish or lot on the other side; an existing pair is not compared again. A pull that creates a wish takes its price, currency and condition. A send that creates a lot writes the maximum price in the link's currency, which you choose once (by default your BrickLink currency). A wish in another currency is not sent, and a set kept in several lots carries neither price nor condition; the row says why. A wish with condition **New** is sent as Brick Owl's lowest new condition. Brick Owl has no used-only minimum, so a **Used** wish goes without a condition (*Brick Owl has no used-only minimum: condition not sent*). A wish set to **Any** or no condition sends none. The condition and completeness of your copies never leave Brick Work.
 
 A send that deletes a lot at Brick Owl says *Deletes a lot there* and is not ticked. Brick Work deletes from the last lot first, whatever its condition. The run page also names a speed of one request a second, which is not the Brick Owl speed.

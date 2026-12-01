@@ -262,10 +262,11 @@ def plan(db, *, client=None, http=None):
                               number=number, name=name, remote=group['remote'], here=0, reason=reason, state='unmatched',
                               options=_options(db, group, found if item_id is None else [], colour_id is not None), default='skip'))
     unmatched = [] if sync.unmatched_choice(db, 'brickowl') == 'skip' else unmatched
-    if not rows and not unmatched and not unreadable:
+    wishlist = int(getattr(client, 'wishlist_loose', 0) or 0)      # read, never pulled: one info line, nothing written
+    if not rows and not unmatched and not unreadable and not wishlist:
         return None      # nothing to show: the run has no lots stage, as before
     value = dict(id=uuid4().hex, created_at=sync.now().isoformat(), direction='parts', source='brickowl', lists=[], rows=rows, unmatched=unmatched,
-                 unreadable=unreadable, reads=state['reads'], stopped=state['stopped'],
+                 unreadable=unreadable, wishlist_lots=wishlist, reads=state['reads'], stopped=state['stopped'],
                  summary=dict(add=sum(1 for r in rows if r['state'] == 'add'), differs=sum(1 for r in rows if r['state'] == 'differs'), only_here=0,
                               unmatched=len(unmatched)))
     return sync._save_plan(db, value)

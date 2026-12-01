@@ -1269,15 +1269,7 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
             known.update(brickowl_run.cached_ids(db, wanted))
             todo = {n: i for n, i in wanted.items() if n not in known}
             if todo:
-                lookup = client.lookup_ids(todo)
-                if len(lookup) == 5:
-                    found, rest, resets_at, failed, slow = lookup
-                elif len(lookup) == 4:
-                    found, rest, resets_at, failed = lookup
-                    slow = []
-                else:
-                    found, rest, resets_at = lookup
-                    failed, slow = [], []
+                found, rest, resets_at, failed, slow = client.lookup_ids(todo)
                 known.update(found)
                 waiting, unanswered, throttled = set(rest), set(failed), set(slow)
             if waiting or unanswered or throttled:      # `budget`: the day's budget stopped the lookups, not a 429 or unanswered number

@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import add, errors, export_page, orders, own_export, own_import
+from . import add, errors, export_page, orders, own_export, own_import, plans, sync
 from .importer import bricktracker
 from .sources.base import audit_origin, redact
 
@@ -532,7 +532,7 @@ def _stored_result(meta):
     if isinstance(meta.get('result'), dict):
         return meta['result']
     keys = ('stage', 'finished', 'counts', 'batches', 'pending', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary',
-            'not_imported', 'not_changed', 'applied', 'undone', 'undone_at', 'duplicate', 'partial')
+            'not_imported', 'not_changed', 'unresolved_lines', 'applied', 'undone', 'undone_at', 'duplicate', 'partial')
     return {key: meta[key] for key in keys if key in meta}
 
 
@@ -944,8 +944,18 @@ def _plan_brickwork_zip(db, meta, ticks):
         plan = own_import.plan(db, data, sections=sections, store=True)
     except errors.ValidationFailed as error:
         raise ValueError(str(error)) from None
+    try:
+        fresh = _read_meta(work)
+    except (OSError, ValueError, KeyError, TypeError):
+        fresh = None
+    if isinstance(fresh, dict) and fresh.get('stage') in ('running', 'done'):
+        return plan
+    target = fresh if isinstance(fresh, dict) else dict(meta)
+    target['plan_id'] = plan['id']
+    target['plan_sections'] = sections
+    _write_meta(work, target)
     meta['plan_id'] = plan['id']
-    _write_meta(work, meta)
+    meta['plan_sections'] = sections
     return plan
 
 
@@ -959,7 +969,18 @@ def _preview_brickwork_zip(db, meta, ticks):
     not_matched = sum(c['unresolved'] for c in plan_counts.values())
     counts = dict(read=read, new=new, changed=changed, same=same, not_matched=not_matched)
     items = []
+    for entry in own_import.new_rows(db, plan['tables'], plan['sections']):
+        if len(items) >= SHOWN:
+            break
+        table = entry['table']
+        label = own_import.row_name(entry['row'])
+        items.append(dict(
+            label=label, number='', quantity='', condition='',
+            where=_OWN_TABLES.get(table, table), name=label, state='new',
+        ))
     for table, rows in plan['rows'].items():
+        if len(items) >= SHOWN:
+            break
         where = _OWN_TABLES.get(table, table)
         for row in rows:
             if len(items) >= SHOWN:
@@ -969,10 +990,8 @@ def _preview_brickwork_zip(db, meta, ticks):
                 label=label, number='', quantity='', condition='', where=where, name=label,
                 state=_OWN_STATES.get(row.get('status'), row.get('status') or 'same'),
             ))
-        if len(items) >= SHOWN:
-            break
-    non_new = changed + same + not_matched
-    notes = [f'and {non_new - SHOWN} more'] if non_new > SHOWN else []
+    total = new + changed + same + not_matched
+    notes = [f'and {total - len(items)} more'] if total > len(items) else []
     return dict(items=items, counts=counts, notes=notes)
 
 
@@ -1147,27 +1166,45 @@ def _format_summary_names(names, total):
     return f'{joined} and {rest} more' if rest else joined
 
 
-def _brickwork_zip_summary(plan, counts):
-    read = counts['read']
-    new_names, diff_names = [], []
-    for table, rows in plan['tables'].items():
-        non_new = plan['rows'].get(table) or ()
-        non_new_ids = {entry.get('id') for entry in non_new if entry.get('id') is not None}
-        for row in rows:
-            row_id = row.get('id')
-            if not isinstance(row_id, str) or not row_id or row_id in non_new_ids:
-                continue
-            new_names.append(own_import.row_name(row))
-        for entry in non_new:
-            if entry.get('status') == 'difference':
-                diff_names.append(own_import.row_name(entry))
+def _brickwork_zip_summary(db, plan):
+    plan_counts = plan['counts']
+    read = sum(len(rows) for rows in plan['tables'].values())
+    new = sum(c['new'] for c in plan_counts.values())
+    changed = sum(c['difference'] for c in plan_counts.values())
+    same = sum(c['here'] for c in plan_counts.values())
+    not_matched = sum(c['unresolved'] for c in plan_counts.values())
+    lines_unmatched = sum(
+        c.get('lines_unmatched', 0)
+        for table, c in plan_counts.items()
+        if table in ('copy', 'stock')
+    )
+    new_names = [
+        own_import.row_name(entry['row'])
+        for entry in own_import.new_rows(db, plan['tables'], plan['sections'])
+    ]
+    diff_names = [
+        own_import.row_name(entry)
+        for rows in plan['rows'].values()
+        for entry in rows
+        if entry.get('status') == 'difference'
+    ]
+    unresolved_entries = [
+        entry
+        for rows in plan['rows'].values()
+        for entry in rows
+        if entry.get('status') == 'unresolved'
+    ]
+    unresolved_lines = [
+        f"{own_import.row_name(entry)} · {entry.get('reason') or 'Not matched'}"
+        for entry in unresolved_entries[:10]
+    ]
+    if unresolved_lines and not_matched > len(unresolved_lines):
+        unresolved_lines.append(f'and {not_matched - len(unresolved_lines)} more')
     prefix = f"{read} {'row' if read == 1 else 'rows'} read"
     clauses = []
-    new = counts['new']
     if new:
         names_text = _format_summary_names(new_names, new)
         clauses.append(f'{new} added ({names_text})' if names_text else f'{new} added')
-    changed = counts['changed']
     if changed:
         names_text = _format_summary_names(diff_names, changed)
         clause = (
@@ -1177,18 +1214,49 @@ def _brickwork_zip_summary(plan, counts):
         if names_text:
             clause += f' ({names_text})'
         clauses.append(clause)
-    same = counts['same']
     if same:
         clauses.append(f'{same} same and skipped')
-    if not clauses:
-        not_matched = counts['not_matched']
-        return f'{prefix}: {not_matched} not matched.' if not_matched else f'{prefix}: nothing was added.'
-    return f"{prefix}: {'. '.join(clauses)}."
+    if not_matched:
+        clauses.append(f'{not_matched} not matched and skipped')
+    if lines_unmatched:
+        clauses.append(
+            f"{lines_unmatched} missing-part {'mark' if lines_unmatched == 1 else 'marks'} not matched"
+        )
+    summary = f"{prefix}: {'. '.join(clauses)}." if clauses else f'{prefix}: nothing was added.'
+    return summary, unresolved_lines
+
+
+def _brickwork_not_changed(applied):
+    not_changed = ['Keys are not included: re-enter your keys on each site page.']
+    if _num((applied or {}).get('copies')) > 0:
+        not_changed.append('Catalogue data is fetched again for the added sets.')
+    return not_changed
 
 
 def _run_brickwork_zip(db, meta, ticks):
-    plan = _plan_brickwork_zip(db, meta, ticks)
-    plan_id = plan['id']
+    plan_id = meta.get('plan_id')
+    if plan_id:
+        record = plans.applied(db, 'import', plan_id)
+        if record:
+            stored_counts = record['counts']
+            return dict(
+                stage='done', finished=_clock(), counts=stored_counts, applied=stored_counts,
+                event_id=record['event_id'], plan_id=plan_id, duplicate=True,
+                summary='This export was already imported · nothing was written.',
+                not_imported=[], not_changed=_brickwork_not_changed(stored_counts),
+                unresolved_lines=[], undone=False,
+            )
+    sections = _brickwork_sections(meta, ticks)
+    plan = None
+    if plan_id and sections and meta.get('plan_sections') == sections:
+        try:
+            plan = sync.load_plan(db, plan_id, own_import.DIRECTION)
+        except Exception:
+            plan = None
+    if plan is None:
+        plan = _plan_brickwork_zip(db, meta, ticks)
+        plan_id = plan['id']
+    summary, unresolved_lines = _brickwork_zip_summary(db, plan)
     with audit_origin('app'):
         result = own_import.apply(db, plan_id, via='app')
     applied = result.get('counts') or {}
@@ -1201,15 +1269,13 @@ def _run_brickwork_zip(db, meta, ticks):
     duplicate = bool(result.get('already_applied'))
     if duplicate:
         summary = 'This export was already imported · nothing was written.'
-    else:
-        summary = _brickwork_zip_summary(plan, counts)
-    not_changed = ['Keys are not included: re-enter your keys on each site page.']
-    if _num(applied.get('copies')) > 0 or _num(applied.get('stock_lines')) > 0:
-        not_changed.append('Catalogue data is fetched again for the added sets.')
+        unresolved_lines = []
+    not_changed = _brickwork_not_changed(applied)
     return dict(
         stage='done', finished=_clock(), counts=counts, applied=applied,
         event_id=result.get('event_id'), plan_id=plan_id, duplicate=duplicate,
-        summary=summary, not_imported=[], not_changed=not_changed, undone=False,
+        summary=summary, not_imported=[], not_changed=not_changed,
+        unresolved_lines=unresolved_lines, undone=False,
     )
 
 

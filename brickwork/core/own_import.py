@@ -511,6 +511,16 @@ def plan(db, content, sections=None, store=True):
     return result
 
 
+def new_rows(db, tables, sections):
+    """The rows of a stored plan's tables that would be added, as [{'table': t, 'row': row}], without writing."""
+    classified = _classify(db, tables, sections)
+    return [
+        {'table': table, 'row': entry['row']}
+        for table, entries in classified['new'].items()
+        for entry in entries
+    ]
+
+
 def _price_pair(amount, currency):
     if amount is None or not currency:
         return None, None

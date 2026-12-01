@@ -8,6 +8,7 @@ from contextlib import closing, contextmanager
 import io
 import json
 import re
+import zipfile
 
 import pytest
 
@@ -149,6 +150,37 @@ def _plan_names(db, content, section='places'):
     new_names = [own_import.row_name(row) for row in plan['tables']['storage'] if row['id'] not in changed_ids]
     diff_names = [own_import.row_name(row) for row in plan['rows'].get('storage') or () if row['status'] == 'difference']
     return new_names, diff_names
+
+
+def _zip_rows(content, table):
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        return [json.loads(line) for line in archive.read(f'data/{table}.jsonl').splitlines() if line.strip()]
+
+
+def _zip_with_rows(content, table, rows):
+    """Copy an export zip, replacing one data member (and its manifest count) with invented rows."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(content)) as source, zipfile.ZipFile(out, 'w') as target:
+        for name in source.namelist():
+            if name == 'manifest.json':
+                manifest = json.loads(source.read(name))
+                manifest.setdefault('counts', {})[table] = len(rows)
+                data = json.dumps(manifest).encode('utf-8')
+            elif name == f'data/{table}.jsonl':
+                data = b''.join(json.dumps(row).encode('utf-8') + b'\n' for row in rows)
+            else:
+                data = source.read(name)
+            target.writestr(name, data)
+    return out.getvalue()
+
+
+def _many_shelves(zip_data, coll):
+    """Seven exported storages: six already in the target and one that will be new there."""
+    for name in ('Shelf E', 'Shelf F', 'Shelf G'):
+        coll.storage(name)
+    zip_data['content'] = own_export.build(coll.db)['content']
+    zip_data['storages'] = {row['name']: dict(row) for row in coll.db.execute(
+        'SELECT id, name, type, parent_id, note, created_at FROM main.storage WHERE archived_at IS NULL')}
 
 
 # ---- 1. plan and preview counts ----
@@ -358,3 +390,108 @@ def test_the_picker_marks_brickwork_csv_as_not_built(client):
     text = page.get_data(as_text=True)
     option = next(o for o in re.findall(r'<option\b[^>]*>.*?</option>', text, re.S) if 'Brick Work CSV' in o)
     assert 'Not built yet' in option and 'disabled' in option
+
+
+# ---- 12. review round 1: applied plans, full new set, notes and result card ----
+
+def test_rerun_after_apply_returns_the_same_event_and_writes_nothing(zip_data, tmp_path):
+    with _target_db(tmp_path, zip_data, dropped=('Shelf D',)) as db:
+        ident = _create(db, zip_data['content'])['id']
+        first = import_page.run(db, ident, ticks=['places'])
+        assert first['event_id']
+        before = counts(db, 'storage', 'place', 'event')
+        loaded = import_page.load(db, ident)                     # the stored meta is done now
+        assert loaded['stage'] == 'done' and loaded['plan_id'] == first['plan_id']
+        for meta in (loaded, dict(loaded, stage='preview')):
+            again = import_page._run_brickwork_zip(db, meta, ['places'])
+            assert again['duplicate'] is True
+            assert again['event_id'] == first['event_id']
+            assert counts(db, 'storage', 'place', 'event') == before
+
+
+def test_names_come_from_the_full_new_set_not_the_capped_rows(zip_data, coll, tmp_path, monkeypatch):
+    monkeypatch.setattr(own_import, 'ROW_CAP', 5)
+    _many_shelves(zip_data, coll)
+    with _target_db(tmp_path, zip_data, dropped=('Shelf G',)) as db:
+        meta = _create(db, zip_data['content'])
+        view = import_page.preview(db, meta['id'], ticks=['places'])
+        assert view['items'][0]['state'] == 'new'
+        assert view['items'][0]['name'] == 'Shelf G'
+        done = import_page.run(db, meta['id'], ticks=['places'])
+        assert done['counts']['new'] == 1 and done['counts']['same'] == 7
+        assert re.search(r'1 added \(Shelf G\)', done['summary'])
+
+
+def test_preview_lists_new_rows_first_and_notes_real_totals(zip_data, coll, tmp_path, monkeypatch):
+    monkeypatch.setattr(own_import, 'ROW_CAP', 5)
+    _many_shelves(zip_data, coll)
+    with _target_db(tmp_path, zip_data, dropped=('Shelf G',)) as db:
+        view = import_page.preview(db, _create(db, zip_data['content'])['id'], ticks=['places'])
+    c = view['counts']
+    assert view['items'][0]['state'] == 'new'
+    missing = c['new'] + c['changed'] + c['same'] + c['not_matched'] - len(view['items'])
+    assert missing > 0 and len(view['items']) < c['read']
+    assert view['notes'] == [f'and {missing} more']
+
+
+def test_summary_adds_not_matched_and_unresolved_lines(zip_data, tmp_path):
+    def ghost(i):
+        return dict(id=f'syn-ghost-{i}', name=f'Ghost {i}', parent_id='syn-absent-parent', note=None)
+
+    content = _zip_with_rows(zip_data['content'], 'storage', [ghost(0)])   # invented row in a copy of the zip
+    with _target_db(tmp_path, zip_data) as db:
+        done = import_page.run(db, _create(db, content)['id'], ticks=['places'])
+        assert done['counts']['not_matched'] == 1
+        assert '1 not matched and skipped' in done['summary']
+        assert done['unresolved_lines'] == ['Ghost 0 · Parent storage not found']
+
+        many = _zip_with_rows(zip_data['content'], 'storage', [ghost(i) for i in range(11)])
+        second = import_page.run(db, _create(db, many)['id'], ticks=['places'])
+        assert second['counts']['not_matched'] == 11
+        assert second['unresolved_lines'][:10] == [f'Ghost {i} · Parent storage not found' for i in range(10)]
+        assert second['unresolved_lines'][-1] == 'and 1 more'
+        assert len(second['unresolved_lines']) == 11
+
+
+def test_catalogue_line_only_when_copies_were_added(zip_data, tmp_path):
+    with _target_db(tmp_path, zip_data, dropped=('Shelf D',)) as db:
+        places = import_page.run(db, _create(db, zip_data['content'])['id'], ticks=['places'])
+        assert not any('Catalogue data' in line for line in places['not_changed'])
+        copies = import_page.run(db, _create(db, zip_data['content'])['id'], ticks=['collection'])
+        assert copies['applied']['copies'] > 0
+        assert any('Catalogue data' in line for line in copies['not_changed'])
+
+
+def test_missing_part_marks_not_matched_clause(zip_data, tmp_path):
+    rows = _zip_rows(zip_data['content'], 'copy')
+    index = next(i for i, row in enumerate(rows) if (row.get('lines') or {}).get('parts'))
+    row = dict(rows[index])
+    lines = dict(row['lines'])
+    parts = [dict(part) for part in lines['parts']]
+    parts[0] = dict(parts[0], item=dict(provider='rebrickable', namespace='parts', key='syn-no-such-part', kind='part'))
+    lines['parts'] = parts
+    row['lines'] = lines
+    rows[index] = row
+    content = _zip_with_rows(zip_data['content'], 'copy', rows)   # invented part id in a copy of the zip
+    with _target_db(tmp_path, zip_data) as db:
+        done = import_page.run(db, _create(db, content)['id'], ticks=['collection'])
+        assert done['applied']['lines_unmatched'] >= 1
+        assert 'missing-part mark' in done['summary']
+        assert 'not matched' in done['summary']
+
+
+def test_result_card_heading_is_the_file_name(client, pair, coll, zip_data):
+    copies = _zip_rows(zip_data['content'], 'copy')
+    extra = dict(copies[0], id='syn-web-copy', lines={}, flags=[])
+    content = _zip_with_rows(zip_data['content'], 'copy', copies + [extra])
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'brickwork_zip', 'syn-export.zip', content))
+    step(client, ident, 'choose')
+    assert start_run(client, csrf, ident).status_code == 302
+    text = step(client, ident, 'result').get_data(as_text=True)
+    assert re.search(r'<h1[^>]*>.*?Re-import.*?</h1>', text, re.S)
+    heading = next(h for h in re.findall(r'<h2\b[^>]*>(.*?)</h2>', text, re.S) if 'syn-export.zip' in h)
+    assert text.index(heading) < text.index('Not changed')
+    assert 'Catalogue data' in text                             # the added copy is in the result
+    keys, catalogue = text.index('Keys are not included'), text.index('Catalogue data')
+    assert '</p>' not in text[keys:catalogue]                    # both lines are one paragraph

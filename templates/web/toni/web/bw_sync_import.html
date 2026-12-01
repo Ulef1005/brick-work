@@ -163,14 +163,14 @@
 {% elif screen == 'result' %}
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-import-card="result">
-<h2>{{ 'Re-import' if meta.format == 'brickwork_zip' else (LABEL[meta.format] if meta.format in LABEL else meta.format) }} {% if result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% elif result.partial %}{{ tag('Stopped early', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
+<h2>{{ meta.name if meta.format == 'brickwork_zip' else (LABEL[meta.format] if meta.format in LABEL else meta.format) }} {% if result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% elif result.partial %}{{ tag('Stopped early', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
 {% if result.duplicate %}
 <p class="sr-lede">Already imported · nothing was written.{% if result.order_id %} <a class="sr-link" href="{{ url_for('web.bw_order', order_id=result.order_id) }}">Open the order</a>{% endif %}</p>
 {% elif result.undone or meta.undone %}
 <p class="sr-lede">Undone on {{ stamp(result.undone_at or meta.undone_at) }}. Nothing this import changed remains.</p>
 {% else %}
-{% if meta.format == 'brickwork_zip' %}<div class="si-file"><span class="mono">{{ meta.name }}</span></div>{% endif %}
 <p class="sr-lede">{{ result.summary or '' }}</p>
+{% if result.unresolved_lines %}<ul class="si-notes">{% for line in result.unresolved_lines %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
 <hr class="si-rule">
 {% if can_undo %}<form method="post" action="{{ url_for('web.bw_import_undo_run', id=meta.id) }}" data-import-undo class="si-undo">{{ csrf() }}<button class="bk-btn bk-outline">Undo this import</button></form>{% endif %}
 <p class="sr-note">Undo takes back everything this import changed, in one step.</p>
@@ -180,7 +180,7 @@
 {% if result.not_changed %}
 <section class="sr-card si-card" data-import-not-changed>
 <h2>Not changed</h2>
-{% for line in result.not_changed %}<p class="sr-lede">{{ line }}</p>{% endfor %}
+<p class="sr-lede">{{ result.not_changed|join(' ') }}</p>
 </section>
 {% endif %}
 {% elif result.not_imported %}

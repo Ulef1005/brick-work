@@ -81,10 +81,12 @@ def digest(name):
 # Refreshed for schema 4.9 (#690): `copy.rating` and `wish.priority` are new NULL columns; compared table by table with main at 4.8, only `meta`,
 # `copy` and `wish` differ in each world, catalogue.db not at all. Refreshed again when the 4.9 step added the `brickowl` source row (#522): with that
 # one row left out of the `source` table the digests are the ones above, so the row is the only difference.
+# Refreshed for #525 (01.12.): the showcase world saves BrickLink's step 2 with store lots read (`showcase.Layer.bricklink_choices`); with that
+# call switched off the showcase and extras digests are the previous ones, so the one `setting` row is the only difference.
 BEFORE = {
     'demo': '564493d0482053793c1fcf78047c97fe5d948ce123fa3629be5fed5c30d1916e',
-    'showcase': '04c55ccce1e361e39987f1ee2f8cfda110e4d3dce77cdec466230c64ea8b1b9e',
-    'extras': '6de448bb30bfefb04434e154cfd86b76fd34a1c1668219800148fa2498ae48e1',
+    'showcase': '0376e4f584f8e923be9d116c4d8c9c95131c0e70e03e71548afc5688d52ad448',
+    'extras': '6eb1b1ed7543e7a786fca863180e5b1ae9b1112163e0fa4f712a8c4e1cfd8105',
 }
 
 

@@ -28,7 +28,7 @@ class Lots(Base):
             return super().__call__(request) + self.wishlist_extra
         if path == 'catalog/color_list':
             self.calls.append((path, {}))
-            return {'55': {'name': 'Red', 'bl_ids': [5]}}
+            return {'55': {'name': 'Red', 'bl_ids': [5]}, '56': {'name': 'White', 'bl_ids': [1]}}
         return super().__call__(request)
 
     def _lots(self):
@@ -171,7 +171,7 @@ def test_an_unreadable_lot_is_a_skip_only_row_and_a_stopped_lookup_says_so(clien
         value['stopped'] = True
         sync._store_plan(db, value)
     note = soup(client.get(f'{BASE}/run/{run_id}/preview')).select_one('[data-bo-lots-stopped]')
-    assert note is not None and text(note) == 'Not every minifigure could be looked up this time. The rest are asked again on the next run.'
+    assert note is not None and text(note) == 'Not every minifigure could be looked up this time. The rest are asked on a later run.'
 
 
 def sync_run_plan(db, run_id):
@@ -186,3 +186,29 @@ def test_a_refused_lot_placement_names_the_brick_owl_lot_id(client, remote, pair
     data.update(csrf_token=csrf, **{'lotpick:figure:771': 'typed', 'lottyped:figure:771': 'no-such-9'})
     response = client.post(f'{BASE}/run/{run_id}/run', data=data, follow_redirects=True)
     assert 'Lot 5 not placed' in text(soup(response))
+
+
+def test_a_budget_stop_at_the_colour_list_is_a_notice_on_the_choose_page_not_an_error(client, remote, pair, monkeypatch):
+    def stopped(self):
+        raise base.WaitingForBudget()
+    monkeypatch.setattr(brickowl.BrickOwl, 'color_list', stopped)
+    csrf = token(client)
+    response = choose(client, csrf)
+    assert response.status_code == 302 and '/run/' not in response.location
+    page = soup(client.get(response.location, follow_redirects=True))
+    assert 'budget' in text(page).lower()
+
+
+def test_the_choosable_count_leaves_out_rows_that_only_differ(client, remote, pair):
+    remote.extra = [part_lot('2', '3001-55', 3)]
+    csrf = token(client)
+    before = soup(client.get(f'{BASE}/run/{to_preview(client, csrf)}/preview')).select_one('[data-sy-of]')['data-sy-of']
+    remote.extra = [part_lot('2', '3001-55', 3), part_lot('3', '3001-56', 1)]
+    with db_of(pair) as db:
+        from tests.app4 import Coll
+        c = Coll(db)
+        c.add_stock('part', c.item('parts', '3001'), colour=c.colour('15'), quantity=4)      # here 4, there 1: differs, not tickable
+    page = soup(client.get(f'{BASE}/run/{to_preview(client, csrf)}/preview'))
+    rows = page.select_one('[data-bo-lots]').select('[data-state=parts]')
+    assert len(rows) == 2 and sum(1 for r in rows if r.select_one('input[name=part]:not([disabled])')) == 1
+    assert page.select_one('[data-sy-of]')['data-sy-of'] == before      # the differing row adds nothing to it

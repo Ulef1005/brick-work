@@ -54,6 +54,10 @@ def wanted(db, directions):
     return switch(db) and directions.get('owned') in ('into', 'both')
 
 
+def _today():
+    return _sync().now().toordinal()
+
+
 def _text(value):
     return isinstance(value, (str, int)) and not isinstance(value, bool) and bool(str(value).strip())
 
@@ -161,9 +165,9 @@ def _figure_numbers(db):
     return out
 
 
-def _lookup_figures(db, client, state):
+def _lookup_figures(db, client, sync, state):
     """One batched `bl_item_no` lookup of each figure here, stored as a link on an unambiguous answer. Nothing is stored for an answer that
-    names no boid or several, so those ask again next run. A stop (budget, a refused call) leaves the rest for the next run."""
+    names no boid or several, so those ask again next run. A failed call leaves the rest for a later run; a budget stop or a refused key stops the start."""
     numbers = _figure_numbers(db)
     by_number = {}
     for item_id, number in numbers.items():
@@ -171,11 +175,14 @@ def _lookup_figures(db, client, state):
     asked = sorted(by_number)
     if len(asked) > LOOKUP_CAP:      # a run asks about this many figures at most: each is one budget charge, and the rest are asked next run
         state['stopped'] = True
-        asked = asked[:LOOKUP_CAP]
+        offset = (_today() * LOOKUP_CAP) % len(asked)      # the window moves each day: a number nobody answers is not asked first for ever
+        asked = (asked[offset:] + asked[:offset])[:LOOKUP_CAP]
     for start in range(0, len(asked), 50):
         chunk = asked[start:start + 50]
         try:
             reply, throttled = client.batch_id_lookup(chunk, 'Minifigure', 'bl_item_no')
+        except (WaitingForBudget, KeyRejected):
+            raise      # the sets' own messages: the budget, a refused key
         except (SourceError, ValueError):
             state['stopped'] = True
             return
@@ -215,7 +222,7 @@ def plan(db, *, client=None, http=None):
     groups, unreadable = collect(reply)
     state = dict(reads=0, stopped=False)
     if any(g['kind'] == 'figure' and _linked(db, FIGURE, g['boid']) is None for g in groups):
-        _lookup_figures(db, client, state)
+        _lookup_figures(db, client, sync, state)
     colours = None
     colours_read = False
     rows, unmatched = [], []
@@ -302,7 +309,7 @@ def plan(db, *, client=None, http=None):
                               options=[dict(id='skip', label='Skip', note='')], default='skip'))
     unmatched = [] if sync.unmatched_choice(db, 'brickowl') == 'skip' else unmatched
     wishlist = int(getattr(client, 'wishlist_loose', 0) or 0)      # read, never pulled: one info line, nothing written
-    if not rows and not unmatched and not unreadable and not wishlist:
+    if not rows and not unmatched and not wishlist:      # an unreadable lot is an unmatched row
         return None      # nothing to show: the run has no lots stage, as before
     value = dict(id=uuid4().hex, created_at=sync.now().isoformat(), direction='parts', source='brickowl', lists=[], rows=rows, unmatched=unmatched,
                  unreadable=unreadable, wishlist_lots=wishlist, reads=state['reads'], stopped=state['stopped'],

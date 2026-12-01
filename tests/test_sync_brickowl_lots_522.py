@@ -486,3 +486,52 @@ def test_ticked_none_takes_every_tickable_row(db, remote):
     plan = lots_plan(db)[1]['parts']
     assert brickowl_lots.apply(db, plan['id'])['counts']['pieces'] == 2
     assert loose(db, '3001', red) == 2
+
+
+def test_the_lookup_window_moves_so_no_figure_is_left_out_for_ever(db, remote, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from brickwork.core.sync import brickowl_run
+    monkeypatch.setattr(brickowl_lots, 'LOOKUP_CAP', 2)
+    c = Coll(db)
+    for n in range(3):
+        fig = c.local('minifigure', f'Syn win {n}', born_key=f'syn80{n}')
+        c.add_stock('minifigure', fig, quantity=1, source='none')
+    remote.lots += [figure_lot('5', '8001', 1)]
+    asked = set()
+
+    def lookup(self, numbers, item_type='Set', id_type='set_number'):
+        asked.update(numbers)
+        return {}, []
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'batch_id_lookup', lookup)
+    day = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    for n in range(3):
+        monkeypatch.setattr(brickowl_lots, '_today', lambda d=(day + timedelta(days=n)).toordinal(): d)
+        lots_plan(db)
+    assert asked == {'syn800', 'syn801', 'syn802'}
+
+
+def test_a_budget_stop_or_a_refused_key_in_the_figure_lookup_stops_the_start(db, remote, monkeypatch):
+    from brickwork.core.sync import brickowl_run
+    c = Coll(db)
+    fig = c.local('minifigure', 'Syn stop', born_key='syn810')
+    c.add_stock('minifigure', fig, quantity=1, source='none')
+    remote.lots += [figure_lot('5', '8101', 1)]
+
+    def stopped(self, numbers, item_type='Set', id_type='set_number'):
+        raise base.WaitingForBudget()
+    monkeypatch.setattr(brickowl_run.BrickOwlUser, 'batch_id_lookup', stopped)
+    with pytest.raises(base.WaitingForBudget):
+        start(db)
+
+
+def test_a_part_placed_on_a_catalogue_only_item_lands_in_stock(db, remote):
+    only = db.execute("SELECT i.id, i.born_key FROM catalogue.item i WHERE i.kind='part' AND i.id NOT IN (SELECT id FROM main.item) LIMIT 1").fetchone()
+    assert only is not None
+    remote.lots += [part_lot('2', 'syn-p7-55', 2, design='unknown-a')]
+    plan = lots_plan(db)[1]['parts']
+    entry = plan['unmatched'][0]
+    form = {'lotpick:' + entry['key']: 'typed', 'lottyped:' + entry['key']: only['born_key']}
+    placed = brickowl_lots.settle(db, plan, form)
+    assert placed == {entry['key']: f"place:{only['id']}"}
+    brickowl_lots.apply(db, plan['id'], [], placements=placed)
+    assert db.execute('SELECT sum(quantity) FROM main.stock WHERE item_id=? AND archived_at IS NULL', (only['id'],)).fetchone()[0] == 2

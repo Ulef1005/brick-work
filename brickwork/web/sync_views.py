@@ -196,8 +196,8 @@ def _page(template, **context):
 
 _SITE_DESCRIPTIONS = {
     'rebrickable': 'Set lists, wishlist, part lists and Lost Parts; minifigures as a check',
-    'brickset': 'Owned and wanted sets with their counts',
-    'bricklink': 'Orders into Orders, the price guide; store inventory and wanted lists by file follow',
+    'brickset': 'Owned and wanted sets with their counts; notes, flags, rating and priority when chosen',
+    'bricklink': 'Orders into Orders, the price guide and wanted lists by file; store lots are read, not sent yet',
     'brickowl': 'Owned and wanted sets with their counts; one linked wishlist',
 }
 

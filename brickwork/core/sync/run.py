@@ -597,7 +597,8 @@ def rows(db, run, plans):
             continue
         if d['owned' if r['table'] == 'copy' else 'wishlist'] not in ('into', 'both'):
             continue
-        merged[r['key']] = dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], kind_label={'note': 'Note', 'flag': 'Flag', 'rating': 'Rating', 'priority': 'Priority'}[r['kind']], number=r['number'], name=r['name'], remote=str(r['remote']), here='' if r['here'] is None else str(r['here']), remote_no=r['number'], options=([dict(id='pull', label='Add here', note=None)] if r['state'] == 'add' else [dict(id='take', label='Take from ' + site, note=None)]), default='pull' if r['state'] == 'add' else None, state=r['state'], reason=None, kept=False)
+        take_note = '; '.join(r.get('names') or ()) or None if r['kind'] == 'counts' else None
+        merged[r['key']] = dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], kind_label={'note': 'Note', 'flag': 'Flag', 'rating': 'Rating', 'priority': 'Priority', 'counts': 'New and used counts'}[r['kind']], number=r['number'], name=r['name'], remote=str(r['remote']), here='' if r['here'] is None else str(r['here']), remote_no=r['number'], options=([dict(id='pull', label='Add here', note=None)] if r['state'] == 'add' else [dict(id='take', label='Take from ' + site, note=take_note)]), default='pull' if r['state'] == 'add' else None, state=r['state'], reason=None, kept=False)
     out = []
     for row in merged.values():
         if row['reason'] and not row['options'] and row['state'] == 'info':
@@ -774,7 +775,7 @@ def apply(db, run_id, form, *, http=None, via=None, actor=None):
         return run
 
 
-FIELD_KEY = re.compile(r'(note|rating|priority|flag\d):')
+FIELD_KEY = re.compile(r'(note|rating|priority|counts|flag\d):')
 
 
 def is_field_key(key):

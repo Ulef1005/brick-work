@@ -16,12 +16,17 @@ from ..sources.base import KeyRejected, RemoteBudgetExceeded, SourceError, Waiti
 from ..sources.brickset import Brickset, BASE as BRICKSET
 from ..sources.rebrickable import Rebrickable
 from ..transaction import transaction
+from . import brickset_fields
 from .brickowl_run import BrickOwlUser
 
 REBRICKABLE_USERS = 'https://rebrickable.com/api/v3/users'
 NUMBER = re.compile(r'[A-Za-z0-9][A-Za-z0-9.-]{0,63}')
 # Local per-day login caps; Brickset's login also counts against the key's budget (#818), so this cap is on top of that.
 LOGIN_PER_DAY = 10
+# UNVERIFIED: Brickset's live behaviour for the split write parameter names and partial splits is not confirmed.
+SPLIT_PUSH_VERIFIED = False
+SPLIT_PARAMS = dict(new='qtyOwnedNew', used='qtyOwnedLoose')
+PARTIAL_SPLIT_ACCEPTED = False
 
 
 class ConnectRefused(errors.ValidationFailed):
@@ -419,6 +424,10 @@ class BricksetUser(Brickset):
             owned[number] = int(collection.get('qtyOwned') or 1)
             ids[number] = int(row['setID'])
             note(number, collection)
+            new_count = _whole(collection.get('qtyOwnedNew'), 0, 9999)
+            used_count = _whole(collection.get('qtyOwnedUsed'), 0, 9999)
+            if new_count is not None or used_count is not None:
+                fields[number]['counts'] = dict(new=new_count, used=used_count)
         for row in self._sets({'wanted': 1}):
             number = _number(f"{row['number']}-{row['numberVariant']}")
             collection = row.get('collection') or {}
@@ -452,12 +461,27 @@ class BricksetUser(Brickset):
         if set_id is None:
             raise errors.ValidationFailed('Brickset does not know this set number')
         params = {}
+        counts_on = None
         for row in rows:
             n = row['send']
             if row['kind'] == 'wanted':
                 params.update({'qtyWanted': n} if n > 0 else {'want': 0})
             else:
                 params.update({'own': 1, 'qtyOwned': n} if n > 0 else {'own': 0})
+                if row['kind'] == 'owned' and n > 0:
+                    if counts_on is None:
+                        counts_on = brickset_fields.effective(self.db)['fields']['counts']
+                    if counts_on:
+                        copy_rows = self.db.execute(
+                            'SELECT condition, completeness FROM main.copy WHERE item_id=? AND archived_at IS NULL',
+                            (row['item_id'],),
+                        ).fetchall()
+                        new = sum(1 for cond, _ in copy_rows if cond == 'new')
+                        used = sum(1 for cond, _ in copy_rows if cond == 'used')
+                        unknown = sum(1 for cond, _ in copy_rows if cond is None)
+                        if new + used + unknown == n and (unknown == 0 or PARTIAL_SPLIT_ACCEPTED):
+                            params[SPLIT_PARAMS['new']] = new
+                            params[SPLIT_PARAMS['used']] = used
         self.user_call('setCollection', {'SetID': set_id, 'params': json.dumps(params)},
                        payload=dict(SetID=set_id, **params), charged=True)
         return 'sent'

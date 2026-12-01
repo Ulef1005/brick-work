@@ -77,19 +77,21 @@ def test_a_minifig_direction_is_saved_and_a_bad_choice_is_refused(client, remote
 
 
 def test_filtered_copies_the_input_and_drops_what_is_not_ticked():
-    fields = {'1000-1': dict(notes='fair', flags=[1, 2, 9], rating=4, priority=5)}
+    fields = {'1000-1': dict(notes='fair', flags=[1, 2, 9], rating=4, priority=5, counts=dict(new=1, used=2))}
     before = copy.deepcopy(fields)
     chosen = _choices(fields={key: key == 'notes' for key, _, _ in brickset_fields.FIELDS}, flags=[2])
     out = brickset_fields.filtered(fields, chosen, True)
     assert fields == before
-    assert out['1000-1'] == dict(notes='fair', flags=[2], rating=None, priority=None)
+    assert out['1000-1'] == dict(notes='fair', flags=[2], rating=None, priority=None, counts=None)
+    chosen_counts = _choices(fields={key: key == 'counts' for key, _, _ in brickset_fields.FIELDS}, flags=[])
+    assert brickset_fields.filtered(fields, chosen_counts, True)['1000-1']['counts'] == dict(new=1, used=2)
 
 
 def test_the_wording_of_what_syncs():
     all_on = _choices(fields={key: True for key, _, _ in brickset_fields.FIELDS}, flags=[1])
     notes = _choices(fields={key: key == 'notes' for key, _, _ in brickset_fields.FIELDS}, flags=[])
     nothing = _choices(fields={key: False for key, _, _ in brickset_fields.FIELDS}, flags=[])
-    assert brickset_fields.owned_linked(all_on, 'both') == 'Quantities, notes, rating and flags'
+    assert brickset_fields.owned_linked(all_on, 'both') == 'Quantities, new and used counts, notes, rating and flags'
     assert brickset_fields.wanted_linked(all_on, 'Wanted', 'both') == 'The Wanted wishlist, with quantity and priority'
     assert brickset_fields.owned_linked(all_on, 'to') == 'Quantities'
     assert brickset_fields.wanted_linked(all_on, 'Wanted', 'to') == 'The Wanted wishlist, with quantity'

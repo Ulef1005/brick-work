@@ -221,6 +221,101 @@ def test_labels_node_runtime():
     subprocess.run(['node','tests/toni_bw_labels_runtime.cjs'],check=True,capture_output=True,text=True)
 
 
+def test_label_dialog_uses_singular_for_one_storage():
+    """The real dialog JS writes '1 label', '1 label · 1 sheet' and '1 image' for one selection."""
+    rendered.need_node()
+    script = r'''
+const assert = require('assert');
+const path = require('path');
+class El {
+  constructor(tag, attrs = {}, text = '') {
+    this.tag = tag; this.attrs = attrs; this.dataset = {}; this.children = [];
+    this.listeners = {}; this.className = ''; this.value = attrs.value || '';
+    this.checked = false; this.hidden = false; this.disabled = false; this._text = text;
+    for (const [key, value] of Object.entries(attrs)) {
+      if (key.startsWith('data-')) this.dataset[key.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
+    }
+  }
+  get textContent() { return this._text; }
+  set textContent(value) { this._text = String(value); }
+  matches(selector) {
+    if (selector.startsWith('#')) {
+      const [id, ...classes] = selector.slice(1).split('.');
+      return this.attrs.id === id && classes.every(c => this.className.split(' ').includes(c));
+    }
+    const attribute = /^\[([^\]]+)\]$/.exec(selector)?.[1];
+    if (attribute) {
+      const name = attribute.startsWith('data-') ? attribute.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase()) : attribute;
+      return attribute.startsWith('data-') ? Object.prototype.hasOwnProperty.call(this.dataset, name) : name in this.attrs;
+    }
+    return this.tag === selector;
+  }
+  descendants() { return this.children.flatMap(child => [child, ...child.descendants()]); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  querySelectorAll(selector) { return this.descendants().filter(node => node.matches(selector)); }
+  addEventListener(type, handler) { (this.listeners[type] ||= []).push(handler); }
+  fire(type, event = {}) { (this.listeners[type] || []).forEach(handler => handler(event)); }
+  click() { this.fire('click', {currentTarget: this}); }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.fire('close'); }
+  append(...nodes) { this.children.push(...nodes); }
+  prepend(...nodes) { this.children.unshift(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
+  removeAttribute(name) { delete this.attrs[name]; }
+  setAttribute(name, value) { this.attrs[name] = value; }
+  hasAttribute(name) { return name in this.attrs; }
+  closest() { return this; }
+}
+const add = (parent, tag, attrs = {}, text = '') => {
+  const node = new El(tag, attrs, text);
+  parent.children.push(node);
+  return node;
+};
+const root = new El('div', {id: 'bw-ledger'});
+root.className = 'bw-storage';
+const dialog = add(root, 'dialog', {'data-label-dialog': '', 'data-base': '/labels/OUTPUT'});
+const total = add(dialog, 'span', {'data-label-total': ''});
+add(dialog, 'span', {'data-label-limit': ''});
+const layout = add(dialog, 'select', {'data-label-layout': ''});
+layout.value = 'a4-21';
+add(dialog, 'button', {'data-label-download': ''});
+const sheets = add(dialog, 'span', {'data-label-sheets': ''});
+add(dialog, 'p', {'data-label-status': ''});
+add(dialog, 'img', {'data-label-preview': ''});
+add(dialog, 'nav', {'data-label-pager': ''});
+add(dialog, 'button', {'data-label-prev': ''});
+add(dialog, 'button', {'data-label-next': ''});
+add(dialog, 'span', {'data-label-page': ''});
+add(dialog, 'span', {'data-label-size': ''});
+add(dialog, 'div', {'data-label-chips': ''});
+add(dialog, 'button', {'data-label-close': ''});
+add(dialog, 'button', {'data-label-close': ''});
+const first = add(root, 'input', {'data-label-id': 'one', 'data-label-name': 'One'});
+const second = add(root, 'input', {'data-label-id': 'two', 'data-label-name': 'Two'});
+const opener = add(root, 'button', {'data-label-open': ''});
+global.window = {location: {search: ''}};
+global.document = {
+  querySelector: selector => selector === '#bw-ledger.bw-storage' ? root : null,
+  createTextNode: text => new El('#text', {}, text),
+  createElement: tag => new El(tag)
+};
+global.fetch = () => new Promise(() => {});
+require(path.resolve('static/web/toni/bw-labels.js'));
+const read = count => {
+  first.checked = count > 0;
+  second.checked = count > 1;
+  opener.click();
+  return [total.textContent, sheets.textContent];
+};
+assert.deepStrictEqual(read(1), ['1 label', '1 label · 1 sheet']);
+assert.deepStrictEqual(read(2), ['2 labels', '2 labels · 1 sheet']);
+layout.value = 'tape-62';
+assert.deepStrictEqual(read(2), ['2 labels', '2 images']);
+assert.deepStrictEqual(read(1), ['1 label', '1 image']);
+'''
+    subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True)
+
+
 def test_address_setting_api_validation_undo_and_read_scope(v2,pair):
     from tests.api2 import write
     changed=write(v2,'/settings','patch',body={'labels_address':'https://bricks.example/'})

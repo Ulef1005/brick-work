@@ -42,12 +42,12 @@
   root.querySelector('[data-label-clear]')?.addEventListener('click',()=>{boxes.forEach(b=>b.checked=false);renderBar();});
   const update = () => {
     const model=state(ids,layout.value,page,phase);
-    q('[data-label-total]').textContent=`${ids.length} labels`;
+    q('[data-label-total]').textContent=`${ids.length} ${ids.length===1?'label':'labels'}`;
     q('[data-label-limit]').hidden=ids.length<=200;
     const busy=phase==='downloading';
     layout.disabled=busy;
     dialog.querySelectorAll('[data-label-close]').forEach(b=>b.disabled=busy);
-    q('[data-label-sheets]').textContent=layout.value==='tape-62'?`${ids.length} images`:`${ids.length} labels · ${model.pages} ${model.pages===1?'sheet':'sheets'}`;
+    q('[data-label-sheets]').textContent=layout.value==='tape-62'?`${ids.length} ${ids.length===1?'image':'images'}`:`${ids.length} ${ids.length===1?'label':'labels'} · ${model.pages} ${model.pages===1?'sheet':'sheets'}`;
     download.disabled=ids.length>200 || !ids.length || phase==='loading' || phase==='downloading';
     download.textContent=phase==='error'?'Retry':phase==='downloading'?'Downloading…':model.download;
     q('[data-label-status]').textContent=phase==='loading'?'Making preview…':ids.length>200?'200 labels at most per download':phase==='error'?(errorMessage || 'The PDF was not made. Nothing was changed. Retry makes it again.'):!ids.length?'Choose storages':'';

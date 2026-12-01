@@ -1768,8 +1768,8 @@
   {
    "screen": "b74-import-choose-file",
    "state": "",
-   "world": "showcase",
-   "path": "/workbench/sync/import",
+   "world": "frames-import",
+   "path": "/workbench/sync/import/52307474747474747474747474747474",
    "built": true,
    "approved": false
   },

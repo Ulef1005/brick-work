@@ -131,11 +131,11 @@ def problems() -> list[str]:
 
 
 def screens_b_frame(screen: str) -> bool:
-    """Whether `screen` is `b` + an existing numbered frame folder of design/screens-b/ (not a 00-* component sheet)."""
-    if not screen.startswith('b'):
+    """Whether `screen` is `b` + an existing lowercase numbered frame folder of design/screens-b/ (not a 00-* component sheet)."""
+    if not isinstance(screen, str) or not screen.startswith('b'):
         return False
     name = screen[1:]
-    return bool(re.fullmatch(r'\d\d-.+', name)) and not name.startswith('00-') and (SCREENS_B / name).is_dir()
+    return bool(re.fullmatch(r'\d\d-[a-z0-9-]+', name)) and not name.startswith('00-') and (SCREENS_B / name).is_dir()
 
 
 def state_problems(folders: set) -> list[str]:

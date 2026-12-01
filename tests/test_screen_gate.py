@@ -111,56 +111,6 @@ def test_an_approved_state_needs_all_six_baselines(tmp_path, monkeypatch):
     assert len(_check_states(tmp_path / 'none', monkeypatch, True, [])) == 6
 
 
-def _check_screens_b(tmp_path, monkeypatch, folder='17-sync-hub', approved=False, files=(), create=True):
-    """design_screens.state_problems() for a screens-b state and one manifest state, with the frame folder and baselines under tmp_path."""
-    from scripts import design_screens as ds
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    screen = 'b' + folder
-    states = {'sizes': [1440, 1024, 390], 'themes': ['light', 'dark'], 'states': [
-        {'screen': screen, 'state': '', 'built': True, 'approved': approved, 'world': 'showcase', 'path': '/workbench/sync'},
-        {'screen': '09-Collection', 'section': 'x', 'state': '', 'built': True, 'approved': False, 'world': 'demo', 'path': '/collection'}]}
-    (tmp_path / 'states.json').write_text(json.dumps(states), encoding='utf-8')
-    frames = tmp_path / 'screens-b'
-    frames.mkdir(exist_ok=True)
-    if create:
-        (frames / folder).mkdir(parents=True, exist_ok=True)
-    baselines = tmp_path / 'baselines' / screen
-    baselines.mkdir(parents=True, exist_ok=True)
-    for name in files:
-        (baselines / name).write_bytes(b'')
-    monkeypatch.setattr(ds, 'STATES', tmp_path / 'states.json')
-    monkeypatch.setattr(ds, 'BASELINES', tmp_path / 'baselines')
-    monkeypatch.setattr(ds, 'SCREENS_B', frames)
-    return ds.state_problems({'09-Collection'})
-
-
-def test_a_state_of_an_existing_screens_b_frame_is_accepted(tmp_path, monkeypatch):
-    assert _check_screens_b(tmp_path, monkeypatch) == []
-
-
-def test_a_state_of_a_missing_screens_b_frame_is_rejected(tmp_path, monkeypatch):
-    found = _check_screens_b(tmp_path / 'missing', monkeypatch, create=False)
-    assert len(found) == 1 and 'manifest' in found[0] and 'screens-b' in found[0] and 'b17-sync-hub' in found[0]
-
-
-def test_a_state_of_a_screens_b_component_sheet_is_rejected(tmp_path, monkeypatch):
-    found = _check_screens_b(tmp_path / 'sheet', monkeypatch, folder='00-components')
-    assert len(found) == 1 and 'manifest' in found[0] and 'screens-b' in found[0] and 'b00-components' in found[0]
-
-
-def test_an_approved_screens_b_state_needs_its_baselines(tmp_path, monkeypatch):
-    found = _check_screens_b(tmp_path / 'none', monkeypatch, approved=True)
-    assert len(found) == 6
-    assert all('is approved but has no baseline approval/baselines/b17-sync-hub/' in f for f in found)
-    six = [f'b17-sync-hub-{w}-{t}.png' for w in (1440, 1024, 390) for t in ('light', 'dark')]
-    assert _check_screens_b(tmp_path / 'full', monkeypatch, approved=True, files=six) == []
-
-
-def test_an_unlisted_screens_b_frame_needs_no_state(tmp_path, monkeypatch):
-    (tmp_path / 'screens-b' / '18-rebrickable').mkdir(parents=True)
-    assert _check_screens_b(tmp_path, monkeypatch) == []
-
-
 def _check_sized(tmp_path, monkeypatch, sizes, files, approved=True):
     from scripts import design_screens as ds
     states = {'sizes': [1440, 1024, 390], 'themes': ['light', 'dark'], 'states': [

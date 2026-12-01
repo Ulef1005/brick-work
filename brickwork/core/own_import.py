@@ -225,6 +225,9 @@ def _row_name(row):
     return row.get('id') or ''
 
 
+row_name = _row_name
+
+
 def _order_storage(rows):
     """Order storage rows parents-first so child rows see planned parents."""
     by_id = {r['id']: r for r in rows if isinstance(r.get('id'), str)}

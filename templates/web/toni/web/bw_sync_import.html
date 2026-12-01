@@ -12,14 +12,14 @@
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% endmacro %}
 {% macro flashes() %}{% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="{{ 'alert' if tone == 'warning' else 'status' }}">{{ text }}</p>{% endfor %}{% endmacro %}
 {% macro tag(text, dash=false) %}<span class="sr-tag{{ ' sr-dash' if dash }}">{{ text }}</span>{% endmacro %}
-{% set LABEL = {'bricklink_xml': 'BrickLink XML · wanted list or inventory', 'bricklink_orders': 'BrickLink order XML', 'rebrickable_csv': 'Rebrickable CSV', 'brickset_csv': 'Brickset My Sets', 'bricktracker': 'BrickTracker'} %}
-{% set LEDE = {'bricklink_xml': 'A wanted list becomes wishes; an inventory becomes loose stock. The file says which.', 'bricklink_orders': 'Each order becomes one order in Orders, with its lots. An order email can be pasted instead of a file.', 'rebrickable_csv': 'A sets file becomes sets, a parts file becomes loose stock: one lot per file, or one lot per part list when the file names the lists.', 'brickset_csv': 'Only what the file has can come in. Tick what this import applies.', 'bricktracker': 'The sets and their missing parts come in; BrickTracker’s own catalogue ids are matched to Brick Work’s.'} %}
+{% set LABEL = {'bricklink_xml': 'BrickLink XML · wanted list or inventory', 'bricklink_orders': 'BrickLink order XML', 'rebrickable_csv': 'Rebrickable CSV', 'brickset_csv': 'Brickset My Sets', 'bricktracker': 'BrickTracker', 'brickwork_zip': 'Brick Work complete export (zip)'} %}
+{% set LEDE = {'bricklink_xml': 'A wanted list becomes wishes; an inventory becomes loose stock. The file says which.', 'bricklink_orders': 'Each order becomes one order in Orders, with its lots. An order email can be pasted instead of a file.', 'rebrickable_csv': 'A sets file becomes sets, a parts file becomes loose stock: one lot per file, or one lot per part list when the file names the lists.', 'brickset_csv': 'Only what the file has can come in. Tick what this import applies.', 'bricktracker': 'The sets and their missing parts come in; BrickTracker’s own catalogue ids are matched to Brick Work’s.', 'brickwork_zip': 'Each section you tick comes in. Rows that differ from Brick Work are kept as they are.'} %}
 {% set UNVERIFIED_DEFAULT = 'The columns are checked against a real file of this format before it is built. Every row an import creates says <b>Added via File import</b>.' %}
 {% set UNVERIFIED = {'brickset_csv': 'The columns of Brickset’s file are checked against a real export before this is built; the list above is the expected one. A file has no purchase date or price from Brickset, so those stay as they are here.'} %}
 {% macro filesize(n) %}{% if n is none %}—{% elif n >= 1048576 %}{{ (n / 1048576)|round(1)|int }} MB{% elif n >= 1024 %}{{ (n / 1024)|round|int }} KB{% else %}{{ n }} B{% endif %}{% endmacro %}
 {% macro head(sub) %}
 <header class="bw-page-head sr-head si-head"><a class="bw-back" href="{{ url_for('web.bw_sync_hub') }}">{{ toni_icon('chevron-left') }}Sync</a>
-<div class="sr-headrow"><div><span class="sr-kicker">Workbench · Sync</span><h1>{{ label }}</h1><p>{{ sub }}</p></div><a class="sr-link" href="{{ url_for('web.bw_export_page') }}">Make a file</a></div></header>
+<div class="sr-headrow"><div><span class="sr-kicker">Workbench · Sync</span><h1>{{ 'Re-import' if screen == 'result' and meta is defined and meta.format == 'brickwork_zip' else label }}</h1><p>{{ sub }}</p></div><a class="sr-link" href="{{ url_for('web.bw_export_page') }}">Make a file</a></div></header>
 {% endmacro %}
 {% macro stepbar() %}
 {% set at = 1 if screen == 'choose' else step %}
@@ -42,7 +42,7 @@
 {{ csrf() }}
 {% set first = (formats.items()|list|first) %}
 <label class="si-field" for="si-format">Format
-<span class="si-select"><select id="si-format" name="format" data-si-format>{% for key, f in formats.items() %}<option value="{{ key }}" data-accept="{{ f.accept }}" data-hint="{{ f.hint }}"{{ ' selected' if loop.first }}>{{ f.label }}</option>{% endfor %}</select></span>
+<span class="si-select"><select id="si-format" name="format" data-si-format>{% for key, f in formats.items() %}{% if f.locked %}<option value="{{ key }}" disabled>{{ f.label }} · Not built yet</option>{% else %}<option value="{{ key }}" data-accept="{{ f.accept }}" data-hint="{{ f.hint }}"{{ ' selected' if loop.first }}>{{ f.label }}</option>{% endif %}{% endfor %}</select></span>
 </label>
 <p class="si-hint" data-si-hint aria-live="polite">{{ first[1].hint }}</p>
 <label class="si-field">File
@@ -83,6 +83,9 @@
 <dt>Size</dt><dd>{{ filesize(meta.size) }}</dd>
 <dt>Rows found</dt><dd>{{ meta.rows_found }}</dd>
 <dt>Columns read</dt><dd>{{ meta.columns_read or '—' }}</dd>
+{% elif meta.format == 'brickwork_zip' %}
+<dt>Rows found</dt><dd>{{ meta.rows_found }}</dd>
+<dt>Size</dt><dd>{{ filesize(meta.size) }}</dd>
 {% else %}
 <dt>Rows found</dt><dd>{{ meta.rows_found }}</dd>
 <dt>Columns read</dt><dd>{{ meta.columns_read or '—' }}</dd>
@@ -112,8 +115,10 @@
 </label>
 {% endif %}
 {% if meta.format == 'bricktracker' %}<p class="sr-note">Rows from BrickTracker read <b>Added via BrickTracker</b>, as those migrated before.</p>{% endif %}
+{% if meta.format != 'brickwork_zip' %}
 {% set unv_text = formats[meta.format].unverified if formats is defined and meta.format in formats else UNVERIFIED.get(meta.format, UNVERIFIED_DEFAULT) %}
 <p class="sr-info si-info"><span class="sr-tag sr-dash">Unverified</span>&nbsp; {{ unv_text|safe }}</p>
+{% endif %}
 </section>
 </div>
 <div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_import_page') }}">‹ Back</a><button class="bk-btn bk-outline" type="submit">Next: choose what</button></div>
@@ -126,16 +131,30 @@
 <section class="sr-card si-card" data-import-card="preview">
 <h2>3 · Preview</h2>
 <dl class="sr-kv si-kv">
+{% if meta.format == 'brickwork_zip' %}
+<dt>Rows read</dt><dd class="mono">{{ preview.counts.read }}</dd>
+<dt>New</dt><dd class="mono">{{ preview.counts.new }}</dd>
+<dt>Same and skipped</dt><dd class="mono">{{ preview.counts.same }}</dd>
+<dt>Differs · kept as it is</dt><dd class="mono">{{ preview.counts.changed }}</dd>
+<dt>Not matched and skipped</dt><dd class="mono">{{ preview.counts.not_matched }}</dd>
+{% else %}
 <dt>New</dt><dd class="mono">{{ preview.counts.new }}</dd>
 <dt>Already here and skipped</dt><dd class="mono">{{ preview.counts.same }}</dd>
 <dt>Not matched and skipped</dt><dd class="mono">{{ preview.counts.not_matched }}</dd>
+{% endif %}
 </dl>
 {% if preview['items'] %}
 <table class="sr-table si-table">
+{% if meta.format == 'brickwork_zip' %}
+<thead><tr><th>Item</th><th>Table</th><th>State</th></tr></thead>
+<tbody>{% for row in preview['items'] %}<tr><td>{{ row.name or row.label }}</td><td>{{ row.where }}</td><td>{{ tag(row.state, row.state != 'new') }}</td></tr>{% endfor %}</tbody>
+{% else %}
 <thead><tr><th>Item</th><th>Number</th><th>Quantity</th><th>Condition</th><th>Where</th><th>State</th></tr></thead>
 <tbody>{% for row in preview['items'] %}<tr><td>{{ row.label }}</td><td class="mono">{{ row.number }}</td><td>{{ row.quantity }}</td><td>{{ row.condition }}</td><td>{{ row.where }}</td><td>{{ tag(row.state, row.state != 'new') }}</td></tr>{% endfor %}</tbody>
+{% endif %}
 </table>
 {% endif %}
+{% if meta.format == 'brickwork_zip' %}<p class="sr-note">Rows that differ from Brick Work are kept as they are.</p>{% endif %}
 {% if preview.notes %}<ul class="si-notes">{% for note in preview.notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
 </section>
 <div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_import_choose', id=meta.id) }}{{ back_qs }}">‹ Back</a>
@@ -144,26 +163,34 @@
 {% elif screen == 'result' %}
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-import-card="result">
-<h2>{{ LABEL[meta.format] if meta.format in LABEL else meta.format }} {% if result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% elif result.partial %}{{ tag('Stopped early', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
+<h2>{{ 'Re-import' if meta.format == 'brickwork_zip' else (LABEL[meta.format] if meta.format in LABEL else meta.format) }} {% if result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% elif result.partial %}{{ tag('Stopped early', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
 {% if result.duplicate %}
 <p class="sr-lede">Already imported · nothing was written.{% if result.order_id %} <a class="sr-link" href="{{ url_for('web.bw_order', order_id=result.order_id) }}">Open the order</a>{% endif %}</p>
 {% elif result.undone or meta.undone %}
 <p class="sr-lede">Undone on {{ stamp(result.undone_at or meta.undone_at) }}. Nothing this import changed remains.</p>
 {% else %}
+{% if meta.format == 'brickwork_zip' %}<div class="si-file"><span class="mono">{{ meta.name }}</span></div>{% endif %}
 <p class="sr-lede">{{ result.summary or '' }}</p>
 <hr class="si-rule">
 {% if can_undo %}<form method="post" action="{{ url_for('web.bw_import_undo_run', id=meta.id) }}" data-import-undo class="si-undo">{{ csrf() }}<button class="bk-btn bk-outline">Undo this import</button></form>{% endif %}
 <p class="sr-note">Undo takes back everything this import changed, in one step.</p>
 {% endif %}
 </section>
-{% if result.not_imported %}
+{% if meta.format == 'brickwork_zip' %}
+{% if result.not_changed %}
+<section class="sr-card si-card" data-import-not-changed>
+<h2>Not changed</h2>
+{% for line in result.not_changed %}<p class="sr-lede">{{ line }}</p>{% endfor %}
+</section>
+{% endif %}
+{% elif result.not_imported %}
 <section class="sr-card si-card" data-import-not>
 <h2>Not imported</h2>
 {% for line in result.not_imported %}<p class="sr-lede">{{ line }}</p>{% endfor %}
 </section>
 {% endif %}
 </div>
-<div class="sr-foot si-foot"><a class="sr-link" href="{{ url_for('web.bw_import_page') }}">Import another file</a><a class="bk-btn bk-outline" href="{{ url_for('web.bw_sync_hub') }}">Done</a></div>
+<div class="sr-foot si-foot">{% if meta.format == 'brickwork_zip' %}<a class="sr-link" href="{{ url_for('web.bw_sync_hub') ~ '#sy-log-title' }}">Open sync log</a>{% else %}<a class="sr-link" href="{{ url_for('web.bw_import_page') }}">Import another file</a>{% endif %}<a class="bk-btn bk-outline" href="{{ url_for('web.bw_sync_hub') }}">Done</a></div>
 {% endif %}
 </div>
 {% endblock %}

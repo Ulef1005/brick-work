@@ -156,7 +156,7 @@ def refused_undo(client, csrf, ident):
 def test_the_import_page_opens_with_the_five_formats(client):
     page = client.get('/workbench/sync/import')
     assert page.status_code == 200 and b'data-screen="file"' in page.data
-    assert list(import_page.FORMATS) == ['bricklink_xml', 'bricklink_orders', 'rebrickable_csv', 'brickset_csv', 'bricktracker']
+    assert list(import_page.FORMATS) == ['bricklink_xml', 'bricklink_orders', 'rebrickable_csv', 'brickset_csv', 'bricktracker', 'brickwork_zip', 'brickwork_csv']
 
 
 def test_the_import_page_links_to_the_export_picker(client):

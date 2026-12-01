@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from . import add, orders
+from . import add, errors, export_page, orders, own_export, own_import
 from .importer import bricktracker
 from .sources.base import audit_origin, redact
 
@@ -40,6 +40,8 @@ FORMATS = OrderedDict([
                           unverified='The columns of Brickset’s file are checked against a real export before this is built; the list above is the expected one. A file has no purchase date or price from Brickset, so those stay as they are here.')),
     ('bricktracker', dict(label='BrickTracker', accept='.db', hint='The app.db file from BrickTracker.', origin=None,
                           unverified='The columns are checked against a real file of this format before it is built. Every row an import creates says <b>Added via File import</b>.')),
+    ('brickwork_zip', dict(label='Brick Work complete export (zip)', accept='.zip', hint='The zip from Export · Complete export.', origin=None)),
+    ('brickwork_csv', dict(label='Brick Work CSV', accept='.csv', hint='Not built yet.', origin=None, locked=True)),
 ])
 
 _RB_READ = {'part_num', 'part', 'set_num', 'set_number', 'minifig_num', 'quantity', 'color_id', 'color'}
@@ -49,6 +51,22 @@ _NOUNS = {'rating': 'ratings', 'spares': 'spare parts', 'fees': 'shipping or fee
           'max_price': 'maximum prices', 'remarks': 'remarks', 'currency': 'currency'}
 _NOT_READ = {'fees': 'Shipping and fees are not read by this import.',
              'rating': 'Ratings are not read by this import.'}
+_OWN_TABLES = {
+    'storage': 'Storage',
+    'place': 'Place',
+    'flag': 'Flag',
+    'lot': 'Lot',
+    'wishlist': 'Wishlist',
+    'copy': 'Set copy',
+    'stock': 'Loose stock',
+    'wish': 'Wish',
+}
+_OWN_STATES = {
+    'here': 'same',
+    'difference': 'changed',
+    'unresolved': 'not matched',
+}
+_OWN_APPLIED_ROW_KEYS = ('storages', 'places', 'flags', 'lots', 'wishlists', 'copies', 'stock_lines', 'wishes')
 
 
 def _clock():
@@ -349,12 +367,16 @@ def _bad_file(limit):
 
 
 def _check_format(fmt):
-    if fmt not in FORMATS:
+    if fmt not in FORMATS or FORMATS[fmt].get('locked'):
         raise ValueError('Choose a file format')
 
 
 def _max_bytes(fmt):
-    return TRACKER_LIMIT_MB * 1024 * 1024 if fmt == 'bricktracker' else LIMIT_MB * 1024 * 1024
+    if fmt == 'bricktracker':
+        return TRACKER_LIMIT_MB * 1024 * 1024
+    if fmt == 'brickwork_zip':
+        return own_import.MAX_ZIP_BYTES
+    return LIMIT_MB * 1024 * 1024
 
 
 def _store_upload(work, data, text, path, limit):
@@ -510,7 +532,7 @@ def _stored_result(meta):
     if isinstance(meta.get('result'), dict):
         return meta['result']
     keys = ('stage', 'finished', 'counts', 'batches', 'pending', 'event_id', 'order_id', 'document_id', 'plan_id', 'summary',
-            'not_imported', 'undone', 'undone_at', 'duplicate', 'partial')
+            'not_imported', 'not_changed', 'applied', 'undone', 'undone_at', 'duplicate', 'partial')
     return {key: meta[key] for key in keys if key in meta}
 
 
@@ -643,9 +665,36 @@ def _inspect_bricktracker(db, stored, name):
                 carries=_tracker_carries(summary), plan_id=plan.get('id'), plan_summary=summary)
 
 
+def _inspect_brickwork_zip(db, stored, name):
+    data = stored.read_bytes()
+    try:
+        plan = own_import.plan(db, data, store=False)
+    except errors.ValidationFailed as error:
+        raise ValueError(str(error)) from None
+    manifest = plan['manifest']
+    tables = plan['tables']
+    manifest_counts = manifest.get('counts') or {}
+    present = set(manifest.get('sections') or ())
+    section_labels = dict(export_page.COMPLETE_SECTIONS)
+    carries = []
+    for section in own_export.SECTIONS:
+        if section not in present:
+            continue
+        section_tables = [table for table, sec in own_import.TABLE_SECTION.items() if sec == section]
+        count = sum(
+            _num(manifest_counts[table]) if manifest_counts.get(table) is not None else len(tables.get(table) or ())
+            for table in section_tables
+        )
+        carries.append(dict(key=section, label=section_labels.get(section, section), count=count, tickable=True))
+    rows_found = sum(len(rows) for rows in tables.values())
+    return dict(rows_found=rows_found, columns_read=None, kind='brickwork_zip', carries=carries)
+
+
 def _inspect(db, fmt, stored, name, pasted=False):
     if fmt == 'bricktracker':
         return _inspect_bricktracker(db, stored, name)
+    if fmt == 'brickwork_zip':
+        return _inspect_brickwork_zip(db, stored, name)
     data = stored.read_bytes()
     _origin_guard(fmt, data, name)
     if fmt == 'bricklink_xml':
@@ -873,6 +922,60 @@ def _preview_tracker(db, meta):
     return dict(items=items[:SHOWN], counts=counts, notes=notes)
 
 
+def _brickwork_sections(meta, ticks):
+    carries = [carry['key'] for carry in (meta.get('carries') or []) if carry.get('key')]
+    if ticks is None:
+        return carries
+    if isinstance(ticks, dict):
+        return [key for key in carries if ticks.get(key)]
+    tick_set = set(ticks)
+    selected = [key for key in carries if key in tick_set]
+    extra = [key for key in ticks if key not in carries]
+    return selected + extra
+
+
+def _plan_brickwork_zip(db, meta, ticks):
+    sections = _brickwork_sections(meta, ticks)
+    if not sections:
+        raise ValueError('Tick at least one section')
+    work = _work(db, meta['id'])
+    data = (work / 'file').read_bytes()
+    try:
+        plan = own_import.plan(db, data, sections=sections, store=True)
+    except errors.ValidationFailed as error:
+        raise ValueError(str(error)) from None
+    meta['plan_id'] = plan['id']
+    _write_meta(work, meta)
+    return plan
+
+
+def _preview_brickwork_zip(db, meta, ticks):
+    plan = _plan_brickwork_zip(db, meta, ticks)
+    plan_counts = plan['counts']
+    read = sum(len(rows) for rows in plan['tables'].values())
+    new = sum(c['new'] for c in plan_counts.values())
+    changed = sum(c['difference'] for c in plan_counts.values())
+    same = sum(c['here'] for c in plan_counts.values())
+    not_matched = sum(c['unresolved'] for c in plan_counts.values())
+    counts = dict(read=read, new=new, changed=changed, same=same, not_matched=not_matched)
+    items = []
+    for table, rows in plan['rows'].items():
+        where = _OWN_TABLES.get(table, table)
+        for row in rows:
+            if len(items) >= SHOWN:
+                break
+            label = own_import.row_name(row)
+            items.append(dict(
+                label=label, number='', quantity='', condition='', where=where, name=label,
+                state=_OWN_STATES.get(row.get('status'), row.get('status') or 'same'),
+            ))
+        if len(items) >= SHOWN:
+            break
+    non_new = changed + same + not_matched
+    notes = [f'and {non_new - SHOWN} more'] if non_new > SHOWN else []
+    return dict(items=items, counts=counts, notes=notes)
+
+
 def preview(db, ident, ticks=None, options=None):
     _prune(db, ident)
     meta = load(db, ident)
@@ -882,6 +985,8 @@ def preview(db, ident, ticks=None, options=None):
             return _preview_order(db, meta)
         if meta['format'] == 'bricktracker':
             return _preview_tracker(db, meta)
+        if meta['format'] == 'brickwork_zip':
+            return _preview_brickwork_zip(db, meta, ticks)
         return _preview_add(db, meta, ticks, options)
     except ValueError:
         raise
@@ -1033,6 +1138,81 @@ def _run_tracker(db, meta):
                 duplicate=bool(result.get('already_applied')), summary=summary, not_imported=[], undone=False)
 
 
+def _format_summary_names(names, total):
+    shown = [name for name in names[:3] if name]
+    if not shown:
+        return ''
+    rest = max(total - len(shown), 0)
+    joined = ', '.join(shown)
+    return f'{joined} and {rest} more' if rest else joined
+
+
+def _brickwork_zip_summary(plan, counts):
+    read = counts['read']
+    new_names, diff_names = [], []
+    for table, rows in plan['tables'].items():
+        non_new = plan['rows'].get(table) or ()
+        non_new_ids = {entry.get('id') for entry in non_new if entry.get('id') is not None}
+        for row in rows:
+            row_id = row.get('id')
+            if not isinstance(row_id, str) or not row_id or row_id in non_new_ids:
+                continue
+            new_names.append(own_import.row_name(row))
+        for entry in non_new:
+            if entry.get('status') == 'difference':
+                diff_names.append(own_import.row_name(entry))
+    prefix = f"{read} {'row' if read == 1 else 'rows'} read"
+    clauses = []
+    new = counts['new']
+    if new:
+        names_text = _format_summary_names(new_names, new)
+        clauses.append(f'{new} added ({names_text})' if names_text else f'{new} added')
+    changed = counts['changed']
+    if changed:
+        names_text = _format_summary_names(diff_names, changed)
+        clause = (
+            f'{changed} {"differs" if changed == 1 else "differ"} from Brick Work '
+            f'and {"was kept as it is" if changed == 1 else "were kept as they are"}'
+        )
+        if names_text:
+            clause += f' ({names_text})'
+        clauses.append(clause)
+    same = counts['same']
+    if same:
+        clauses.append(f'{same} same and skipped')
+    if not clauses:
+        not_matched = counts['not_matched']
+        return f'{prefix}: {not_matched} not matched.' if not_matched else f'{prefix}: nothing was added.'
+    return f"{prefix}: {'. '.join(clauses)}."
+
+
+def _run_brickwork_zip(db, meta, ticks):
+    plan = _plan_brickwork_zip(db, meta, ticks)
+    plan_id = plan['id']
+    with audit_origin('app'):
+        result = own_import.apply(db, plan_id, via='app')
+    applied = result.get('counts') or {}
+    read = sum(len(rows) for rows in plan['tables'].values())
+    new = sum(_num(applied.get(key)) for key in _OWN_APPLIED_ROW_KEYS)
+    changed = _num(applied.get('differences'))
+    same = _num(applied.get('skipped'))
+    not_matched = _num(applied.get('unresolved'))
+    counts = dict(read=read, new=new, changed=changed, same=same, not_matched=not_matched)
+    duplicate = bool(result.get('already_applied'))
+    if duplicate:
+        summary = 'This export was already imported · nothing was written.'
+    else:
+        summary = _brickwork_zip_summary(plan, counts)
+    not_changed = ['Keys are not included: re-enter your keys on each site page.']
+    if _num(applied.get('copies')) > 0 or _num(applied.get('stock_lines')) > 0:
+        not_changed.append('Catalogue data is fetched again for the added sets.')
+    return dict(
+        stage='done', finished=_clock(), counts=counts, applied=applied,
+        event_id=result.get('event_id'), plan_id=plan_id, duplicate=duplicate,
+        summary=summary, not_imported=[], not_changed=not_changed, undone=False,
+    )
+
+
 def run(db, ident, ticks=None, options=None):
     if not isinstance(ident, str) or not ID.fullmatch(ident):
         raise ValueError('This import is no longer here · choose the file again')
@@ -1059,6 +1239,8 @@ def run(db, ident, ticks=None, options=None):
                 result = _run_order(db, meta)
             elif meta['format'] == 'bricktracker':
                 result = _run_tracker(db, meta)
+            elif meta['format'] == 'brickwork_zip':
+                result = _run_brickwork_zip(db, meta, ticks)
             else:
                 result = _run_add(db, meta, ticks, options)
         except ValueError:
@@ -1107,6 +1289,11 @@ def undo(db, ident):
                 if not event_id:
                     raise ValueError('This import has nothing to undo')
                 bricktracker.undo(db, event_id)
+            elif meta['format'] == 'brickwork_zip':
+                event_id = result.get('event_id')
+                if not event_id:
+                    raise ValueError('This import has nothing to undo')
+                own_import.undo(db, event_id)
             else:
                 batches = list(result.get('batches') or [])
                 pending = meta.get('pending') or result.get('pending')

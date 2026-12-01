@@ -25,6 +25,7 @@ _ID_TYPES = ('item_no', 'design_id', 'bl_item_no', 'set_number')
 _TEXT_PATTERN = re.compile(r'[A-Za-z0-9_-]{1,64}')
 _BOID_START = re.compile(r'[A-Za-z0-9]')
 _INT_PATTERN = re.compile(r'[0-9]+')
+_KEY_REFUSED = re.compile(r'access\s+denied|invalid\s+(?:api\s+)?key|(?:api\s+)?key\s+(?:is\s+)?invalid', re.IGNORECASE)
 
 
 def _validate_id(value, pattern, message):
@@ -76,7 +77,7 @@ def _created_lot(reply):
     return str(lot_id).strip()
 
 
-def _batch_id_lookup(numbers):
+def _batch_id_lookup(numbers, pause):
     """Build a normalizer for a bulk id_lookup reply, mapped by position to `numbers`."""
     def normalize(reply):
         if not isinstance(reply, list) or len(reply) != len(numbers):
@@ -93,8 +94,9 @@ def _batch_id_lookup(numbers):
                 if isinstance(req_num, bool) or req_num != position:
                     raise base.InvalidReply('Brick Owl returned an invalid batch reply')
             if code == 429:
-                raise base.RemoteBudgetExceeded()
-            if code in (401, 403):
+                pause()
+                continue
+            if code in (401, 403) and _KEY_REFUSED.search(_error_text(entry.get('body')) or ''):
                 raise KeyRejected('Brick Owl API unsuccessful')
             if code != 200:      # only this number goes unanswered, whatever its body; the next run asks it again
                 continue
@@ -177,7 +179,7 @@ class BrickOwl(Source):
             if text:
                 if re.search(r'quota\s+exceeded|rate\s+limit|too\s+many\s+requests', text, re.IGNORECASE):
                     raise base.RemoteBudgetExceeded()
-                if re.search(r'access\s+denied|invalid\s+(?:api\s+)?key|(?:api\s+)?key\s+(?:is\s+)?invalid', text, re.IGNORECASE):
+                if _KEY_REFUSED.search(text):
                     raise KeyRejected('Brick Owl API unsuccessful')
                 raise SourceError('Brick Owl API unsuccessful')
             return normalize(reply) if normalize else reply
@@ -257,7 +259,7 @@ class BrickOwl(Source):
         ]
         payload = json.dumps({'requests': requests})
         reply = self.call('bulk/batch', {'requests': payload}, method='POST',
-                          normalize=_batch_id_lookup(values), charged=len(numbers))
+                          normalize=_batch_id_lookup(values, self.block), charged=len(numbers))
         return {original: reply[stripped] for original, stripped in zip(numbers, values) if stripped in reply}
 
     def create_collection_lot(self, boid, color_id=None):

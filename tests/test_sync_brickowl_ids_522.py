@@ -321,14 +321,20 @@ def test_lookup_with_no_reads_left_makes_no_request(db, remote, lookup_day):
     assert links(db) == {}
 
 
-def test_an_inner_429_stops_the_lookups_after_one_batch(db, remote, monkeypatch, batch_entries):
-    numbers = ready_many(db, remote, monkeypatch, 120)
-    batch_entries[numbers[0]] = dict(code=429, body={'error': 'Too many requests'})
+def test_an_inner_429_keeps_the_other_answers_and_pauses(db, remote, monkeypatch, batch_entries):
+    numbers = ready_many(db, remote, monkeypatch, 50)
+    batch_entries[numbers[29]] = dict(code=429, body={'error': 'Too many requests'})
     with pytest.raises(sync_run.LookupsPaused) as stop:
         sync_run.start(db, source='brickowl')
-    assert str(stop.value).startswith('Looked up 0 of 120 sets;')
-    assert lookup_batches(remote) == [numbers[:50]]
-    assert links(db) == {}
+    assert str(stop.value).startswith('Looked up 49 of 50 sets;')
+    assert lookup_batches(remote) == [numbers]
+    stored = links(db)
+    assert len(stored) == 49
+    assert {json.loads(evidence)['set_number'] for evidence in stored} == set(numbers) - {numbers[29]}
+    before = len(lookup_batches(remote))
+    with pytest.raises((base.WaitingForBudget, sync_run.LookupsPaused)):
+        sync_run.start(db, source='brickowl')
+    assert len(lookup_batches(remote)) == before
 
 
 @pytest.mark.parametrize('code', [401, 403])
@@ -339,6 +345,17 @@ def test_an_inner_key_rejection_raises_and_stops_after_one_batch(db, remote, mon
         sync_run.start(db, source='brickowl')
     assert lookup_batches(remote) == [numbers[:50]]
     assert links(db) == {}
+
+
+def test_an_inner_403_without_key_error_leaves_that_number_unanswered(db, remote, monkeypatch, batch_entries):
+    numbers = ready_many(db, remote, monkeypatch, 120)
+    failed = numbers[10]
+    batch_entries[failed] = dict(code=403, body={'error': 'Temporary failure'})
+    _, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
+    assert lookup_batches(remote) == [numbers[:50], numbers[50:100], numbers[100:]]
+    assert len(links(db)) == 119
+    row = next(r for r in plans['send']['rows'] if r['remote_no'] == failed)
+    assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')
 
 
 def test_an_inner_404_in_a_multi_batch_run_leaves_that_number_unanswered(db, remote, monkeypatch, batch_entries):

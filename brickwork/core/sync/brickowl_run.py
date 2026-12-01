@@ -335,7 +335,7 @@ class BrickOwlUser(BrickOwl):
         `failed` the numbers asked whose inner reply was not a 200, which the next run asks again. Successful empty or ambiguous replies count
         as answered. `resets_at` is the budget retry time, if known, else None.
         """
-        found, failed = {}, []
+        found, failed, rest_extra = {}, [], []
         numbers = sorted(items)
         position, resets_at = 0, None
         while position < len(numbers):
@@ -350,16 +350,23 @@ class BrickOwlUser(BrickOwl):
             except (WaitingForBudget, RemoteBudgetExceeded) as stop:
                 resets_at = getattr(stop, 'retry_at', None)
                 break
+            unanswered = []
             for number in chunk:
                 if number not in reply:
-                    failed.append(number)
+                    unanswered.append(number)
                     continue
                 boid = _only_boid({'boids': reply[number]})
                 if boid is not None:
                     found[number] = boid
                     _store_id(self.db, items[number], number, boid)
             position += len(chunk)
-        return found, numbers[position:], resets_at, failed
+            until = self.db.execute('SELECT max(blocked_until) FROM source_budget WHERE source=?', (self.source,)).fetchone()[0]
+            if until and until > base.stamp(self.clock()):
+                resets_at = until
+                rest_extra = unanswered
+                break
+            failed.extend(unanswered)
+        return found, sorted(rest_extra + numbers[position:]), resets_at, failed
 
     def _state_lots(self, link, state):
         lots = state.get('lots')

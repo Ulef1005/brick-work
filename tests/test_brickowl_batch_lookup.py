@@ -37,9 +37,11 @@ def test_batch_maps_positions_and_sends_requests_json(brickowl_source, monkeypat
     keyed(monkeypatch, 'brickowl')
     net = Net([FOUND, SECOND, EMPTY])
     client = BrickOwl(brickowl_source.db, http=net)
-    assert client.batch_id_lookup(['0016-1', '3001', 'missing']) == {
+    found, throttled = client.batch_id_lookup(['0016-1', '3001', 'missing'])
+    assert found == {
         '0016-1': ['544854'], '3001': ['464956'], 'missing': [],
     }
+    assert throttled == []
     request = net.requests[0]
     assert request.get_method() == 'POST'
     assert request.full_url == 'https://api.brickowl.com/v1/bulk/batch'
@@ -58,9 +60,21 @@ def test_non_200_inner_entry_is_left_out(brickowl_source, monkeypatch):
     third = {'req_num': 3, 'code': 200, 'body': {'boids': ['464956']}}
     net = Net([FOUND, {'req_num': 2, 'code': 404, 'body': {}}, third])
     client = BrickOwl(brickowl_source.db, http=net)
-    assert client.batch_id_lookup(['0016-1', 'bad', '3001']) == {
+    found, throttled = client.batch_id_lookup(['0016-1', 'bad', '3001'])
+    assert found == {
         '0016-1': ['544854'], '3001': ['464956'],
     }
+    assert throttled == []
+
+
+def test_a_429_entry_is_returned_in_throttled_and_other_entries_kept(brickowl_source, monkeypatch):
+    keyed(monkeypatch, 'brickowl')
+    third = {'req_num': 3, 'code': 200, 'body': {'boids': ['464956']}}
+    net = Net([FOUND, {'req_num': 2, 'code': 429, 'body': {'error': 'Too many requests'}}, third])
+    client = BrickOwl(brickowl_source.db, http=net)
+    found, throttled = client.batch_id_lookup(['0016-1', 'slow', '3001'])
+    assert found == {'0016-1': ['544854'], '3001': ['464956']}
+    assert throttled == ['slow']
 
 
 @pytest.mark.parametrize('reply', [
@@ -106,7 +120,9 @@ def test_int_numbers_are_sent_as_strings_and_keyed_by_input(brickowl_source, mon
     keyed(monkeypatch, 'brickowl')
     net = Net([FOUND])
     client = BrickOwl(brickowl_source.db, http=net)
-    assert client.batch_id_lookup([16]) == {16: ['544854']}
+    found, throttled = client.batch_id_lookup([16])
+    assert found == {16: ['544854']}
+    assert throttled == []
     sent = json.loads(parse_qs(net.requests[0].data.decode())['requests'][0])['requests']
     assert sent[0]['params'][0]['id'] == '16'
 
@@ -137,14 +153,18 @@ def test_a_non_200_entry_is_left_out_whatever_its_body(brickowl_source, monkeypa
         entry['body'] = body
     net = Net([FOUND, entry])
     client = BrickOwl(brickowl_source.db, http=net)
-    assert client.batch_id_lookup(['0016-1', 'bad']) == {'0016-1': ['544854']}
+    found, throttled = client.batch_id_lookup(['0016-1', 'bad'])
+    assert found == {'0016-1': ['544854']}
+    assert throttled == []
 
 
 def test_numbers_are_sent_stripped_and_a_repeat_is_refused(brickowl_source, monkeypatch):
     keyed(monkeypatch, 'brickowl')
     net = Net([FOUND])
     client = BrickOwl(brickowl_source.db, http=net)
-    assert client.batch_id_lookup([' 0016-1 ']) == {' 0016-1 ': ['544854']}
+    found, throttled = client.batch_id_lookup([' 0016-1 '])
+    assert found == {' 0016-1 ': ['544854']}
+    assert throttled == []
     with pytest.raises(ValueError):
         client.batch_id_lookup(['0016-1', ' 0016-1'])
 
@@ -153,7 +173,9 @@ def test_batch_returns_dict_keyed_by_unstripped_input(brickowl_source, monkeypat
     keyed(monkeypatch, 'brickowl')
     net = Net([FOUND])
     client = BrickOwl(brickowl_source.db, http=net)
-    assert client.batch_id_lookup([' 1000-2 ']) == {' 1000-2 ': ['544854']}
+    found, throttled = client.batch_id_lookup([' 1000-2 '])
+    assert found == {' 1000-2 ': ['544854']}
+    assert throttled == []
     sent = json.loads(parse_qs(net.requests[0].data.decode())['requests'][0])['requests']
     assert sent[0]['params'][0]['id'] == '1000-2'
 
@@ -179,4 +201,6 @@ def test_a_boid_that_is_not_an_id_is_answered_with_nothing(brickowl_source, monk
     keyed(monkeypatch, 'brickowl')
     net = Net([{'req_num': 1, 'code': 200, 'body': {'boids': boids}}])
     client = BrickOwl(brickowl_source.db, http=net)
-    assert client.batch_id_lookup(['0016-1']) == {'0016-1': []}
+    found, throttled = client.batch_id_lookup(['0016-1'])
+    assert found == {'0016-1': []}
+    assert throttled == []

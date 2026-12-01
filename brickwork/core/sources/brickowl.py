@@ -77,12 +77,12 @@ def _created_lot(reply):
     return str(lot_id).strip()
 
 
-def _batch_id_lookup(numbers, pause):
+def _batch_id_lookup(numbers):
     """Build a normalizer for a bulk id_lookup reply, mapped by position to `numbers`."""
     def normalize(reply):
         if not isinstance(reply, list) or len(reply) != len(numbers):
             raise base.InvalidReply('Brick Owl returned an invalid batch reply')
-        found = {}
+        found, throttled = {}, []
         for position, (entry, number) in enumerate(zip(reply, numbers), 1):
             if not isinstance(entry, dict):
                 raise base.InvalidReply('Brick Owl returned an invalid batch reply')
@@ -94,10 +94,8 @@ def _batch_id_lookup(numbers, pause):
                 if isinstance(req_num, bool) or req_num != position:
                     raise base.InvalidReply('Brick Owl returned an invalid batch reply')
             if code == 429:
-                pause()
+                throttled.append(number)
                 continue
-            if code in (401, 403) and _KEY_REFUSED.search(_error_text(entry.get('body')) or ''):
-                raise KeyRejected('Brick Owl API unsuccessful')
             if code != 200:      # only this number goes unanswered, whatever its body; the next run asks it again
                 continue
             body = entry.get('body')
@@ -107,7 +105,7 @@ def _batch_id_lookup(numbers, pause):
             if any(isinstance(b, bool) or not isinstance(b, (str, int)) or not _TEXT_PATTERN.fullmatch(str(b)) or not _BOID_START.match(str(b)) for b in boids):
                 boids = []      # an id that is not one: answered, but nothing to store (never 'None' or a repr)
             found[number] = [str(boid) for boid in boids]
-        return found
+        return found, throttled
     return normalize
 
 
@@ -240,7 +238,11 @@ class BrickOwl(Source):
         return self.call('catalog/id_lookup', params)
 
     def batch_id_lookup(self, numbers, item_type='Set', id_type='set_number'):
-        """Look up many catalog ids in one bulk batch; reads are charged per inner lookup."""
+        """Look up many catalog ids in one bulk batch; reads are charged per inner lookup.
+
+        Return `(found, throttled)`: `found` maps each answered original input value to its list of boids,
+        and `throttled` lists the original input values whose inner reply was 429, in input order.
+        """
         if not isinstance(numbers, list) or not numbers or len(numbers) > 50:
             raise ValueError('invalid numbers')
         if any(isinstance(n, bool) or not isinstance(n, (str, int)) or not str(n).strip() for n in numbers):
@@ -258,9 +260,13 @@ class BrickOwl(Source):
             for n in values
         ]
         payload = json.dumps({'requests': requests})
-        reply = self.call('bulk/batch', {'requests': payload}, method='POST',
-                          normalize=_batch_id_lookup(values, self.block), charged=len(numbers))
-        return {original: reply[stripped] for original, stripped in zip(numbers, values) if stripped in reply}
+        found, throttled_values = self.call('bulk/batch', {'requests': payload}, method='POST',
+                                            normalize=_batch_id_lookup(values), charged=len(numbers))
+        throttled_set = set(throttled_values)
+        return (
+            {original: found[stripped] for original, stripped in zip(numbers, values) if stripped in found},
+            [original for original, stripped in zip(numbers, values) if stripped in throttled_set],
+        )
 
     def create_collection_lot(self, boid, color_id=None):
         """Create a collection lot and return its lot id."""

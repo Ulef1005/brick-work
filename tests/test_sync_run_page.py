@@ -662,6 +662,49 @@ def test_a_cut_off_lost_parts_stage_is_named_on_the_card(client, remote, pair): 
     assert 'Lost Parts were being sent when the server restarted' in page and 'No send was cut off' not in page
 
 
+def test_a_lost_parts_stage_cut_off_by_an_error_says_the_run_failed(client, remote, pair, monkeypatch):  # noqa: F811
+    from tests.test_bw_sync_lost_parts import copy_of, raw
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        copy_of(db, '1000-1', marks=[('3001', '4', 3)])
+    remote.lists[1] = {'1000-1': 1}
+    remote.lost = [raw('1000-1', '3001', 4, 1, number=1)]
+    run_id = start(client, csrf, lost_dir='to', owned_dir='off', wishlist_dir='off', send_rule='per_part')
+
+    def starts_then_fails(db, run, *args, **kwargs):
+        run['stages']['lost_out'] = {'status': 'started'}         # the worker stored the stage as started, then hit an unexpected error
+        sync._store_plan(db, run)
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(sync_run, 'stage_lost_out', starts_then_fails)
+    with db_of(pair) as db:
+        run_job.queue(db, run_id, MultiDict([('lostsend', lost_parts_send.row_key('1000-1', '3001', 4, False))]))
+        run_job.drain(db)
+        assert sync_run.load(db, run_id)[0]['stages']['lost_out'].get('cause') == 'error'
+    page = text(soup(page_of(client, run_id)))
+    assert 'Lost Parts were being sent when the run failed' in page and 'server restarted' not in page, page
+
+
+def test_a_read_only_viewer_of_an_interrupted_run_reads_what_happened(three_sends, app4, client):  # noqa: F811
+    pair, run_id, keys = three_sends
+    _interrupt(pair, run_id)
+    app4.config['BW_READ_ONLY'] = True
+    try:
+        page = soup(page_of(client, run_id))
+    finally:
+        app4.config['BW_READ_ONLY'] = False
+    card = text(page.select_one('[data-rb-send]'))
+    assert 'Interrupted' in text(page) and 'the server restarted' in text(page), text(page)
+    assert 'Not known' in card and 'Check the row marked Not known on Rebrickable.' in card, card
+    assert 'Send again' not in card and 'Send it too' not in card, card                  # no sentence names a control the viewer does not have
+
+
+def test_an_editor_of_an_interrupted_run_is_told_how_to_send_again(three_sends, client):  # noqa: F811
+    pair, run_id, keys = three_sends
+    _interrupt(pair, run_id)
+    card = text(soup(page_of(client, run_id)).select_one('[data-rb-send]'))
+    assert 'Tick Send it too only' in card and 'send the rest again' in card, card
+
 @pytest.mark.parametrize('copies_matching', [1, 2])
 def test_the_preview_of_a_matching_collection_offers_run_and_the_result_says_what_was_recorded(client, remote, pair, copies_matching):  # noqa: F811
     from tests.app4 import Coll

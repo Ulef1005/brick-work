@@ -1,6 +1,7 @@
 """Stored source keys remain known to export scans in a fresh process (#842)."""
 from contextlib import closing
 import io
+import os
 from pathlib import Path
 import sqlite3
 import zipfile
@@ -150,7 +151,9 @@ def test_key_from_secret_key_file_is_known_on_first_call(coll, tmp_path, monkeyp
 
     secrets.forget()
     assert not secrets.REMEMBERED
-    assert key in known_secrets(coll.db)  # first scan in this process: the key file is read while decrypting
+    found = known_secrets(coll.db)  # first scan in this process: the key file is read while decrypting
+    assert key in found
+    assert key_path.read_text().strip() in found
 
 
 def test_non_missing_table_database_error_propagates():
@@ -172,3 +175,31 @@ def test_non_missing_table_database_error_propagates():
         real.execute('CREATE TABLE source_key (ciphertext TEXT)')
         with pytest.raises(sqlite3.OperationalError, match='database is locked'):
             known_secrets(Locked(real))
+
+
+def test_key_file_is_known_even_without_stored_keys(coll, monkeypatch):
+    monkeypatch.delenv('BW_SECRET_KEY', raising=False)
+    file_key = Fernet.generate_key().decode()
+    key_path = Path(secrets.key_file())
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    key_path.write_text(file_key + '\n', encoding='ascii')
+    secrets.forget()
+    assert not secrets.REMEMBERED
+
+    assert file_key in known_secrets(coll.db)
+
+
+@pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root bypasses mode 000 permissions')
+def test_unreadable_key_file_returns_without_raising(coll, tmp_path, monkeypatch):
+    monkeypatch.delenv('BW_SECRET_KEY', raising=False)
+    blocked = tmp_path / 'blocked'
+    blocked.mkdir()
+    blocked.chmod(0o000)
+    monkeypatch.setattr(secrets, 'key_file', lambda: blocked)
+    secrets.forget()
+    assert not secrets.REMEMBERED
+
+    try:
+        assert set(known_secrets(coll.db)) == set(secrets.secret_values())
+    finally:
+        blocked.chmod(0o700)

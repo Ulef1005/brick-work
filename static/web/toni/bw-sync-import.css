@@ -52,6 +52,9 @@
   .si-steps.sr-steps { gap: 4px; }
   .si-steps.sr-steps li { padding: 0; height: 3px; border-top-width: 3px; font-size: 0; }
   .si-grid.sr-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  /* Export rows: on a phone the count goes under its label, so a long count ("1,555 parts · 33 figures") never runs over it */
+  .bw-sync-export-page .se-row.si-carry.sr-check:has(> .si-count, > .sr-note) { grid-template-columns: 22px minmax(0, 1fr); row-gap: 2px; }
+  .bw-sync-export-page .se-row.si-carry .si-count, .bw-sync-export-page .se-row.si-carry .sr-note { grid-column: 2; white-space: normal; }
 }
 .si-carry input[data-import-locked] { cursor: default; }
 /* #523 slice 2: Export reuses this sheet's head, steps, cards and tables; only its inputs need new rules. */

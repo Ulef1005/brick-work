@@ -2,11 +2,14 @@
 from contextlib import closing
 import io
 import json
+import time
+from types import SimpleNamespace
 import zipfile
 
 import pytest
 
-from brickwork.core import errors, own_export, own_import, sync
+from brickwork.core import collection, errors, own_export, own_import, sync
+import brickwork.core.undo as undo
 from brickwork.core.connect import connect
 from brickwork.web.cli import build_parser, main
 from tests.app4 import app4, coll, make_pair, pair, read, world  # noqa: F401
@@ -288,3 +291,502 @@ def test_collection_only_import_of_a_places_and_collection_file_still_reports_st
     assert len(diff_rows) == 1
     assert diff_rows[0]['status'] == 'difference'
     assert 'storage_id' in diff_rows[0]['differs']
+
+
+def _fresh_db(tmp_path):
+    empty_dir = tmp_path / 'empty'
+    empty_dir.mkdir()
+    return make_pair(empty_dir, rich=True)
+
+
+def _receipt(db, event_id):
+    row = db.execute('SELECT new_value FROM main.event WHERE id=?', (event_id,)).fetchone()
+    return json.loads(row[0])
+
+
+def _edit_jsonl(data, edit):
+    rows = [json.loads(line) for line in data.decode('utf-8').splitlines() if line]
+    edit(rows)
+    return ('\n'.join(json.dumps(r) for r in rows) + '\n').encode('utf-8')
+
+
+def test_problem_rows_money_pairs(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.copy_a:
+                        r['purchase_price'] = '-1.00'
+                    elif r['id'] == world.copy_b:
+                        r['current_value'] = '25.00'
+            return _edit_jsonl(data, edit)
+        if name == 'data/stock.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.stock_brick:
+                        r['purchase_currency'] = 'EUR'
+            return _edit_jsonl(data, edit)
+        if name == 'data/wish.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.wish_part:
+                        r['max_price_currency'] = 'eur'
+            return _edit_jsonl(data, edit)
+        if name == 'data/lot.jsonl':
+            return _edit_jsonl(data, lambda rows: rows.append(
+                {**rows[0], 'id': 'lot-bad-price', 'name': 'Bad Lot', 'purchase_price': '-5', 'purchase_currency': 'EUR'}
+            ))
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched, store=False)
+        copy_rows = {r['id']: r for r in planned['rows']['copy']}
+        assert copy_rows[world.copy_a]['status'] == 'unresolved'
+        assert copy_rows[world.copy_a]['reason'] == 'Price must be zero or more'
+        assert world.copy_b not in copy_rows
+        stock_rows = {r['id']: r for r in planned['rows']['stock']}
+        assert stock_rows[world.stock_brick]['status'] == 'unresolved'
+        assert stock_rows[world.stock_brick]['reason'] == 'A currency needs its price'
+        wish_rows = {r['id']: r for r in planned['rows']['wish']}
+        assert wish_rows[world.wish_part]['status'] == 'unresolved'
+        assert wish_rows[world.wish_part]['reason'] == 'Currency must be 3 to 8 capital letters'
+        lot_rows = {r['id']: r for r in planned['rows']['lot']}
+        assert lot_rows['lot-bad-price']['status'] == 'unresolved'
+        assert lot_rows['lot-bad-price']['reason'] == 'Price must be zero or more'
+
+        saved = own_import.plan(db, patched)
+        applied = own_import.apply(db, saved['id'], queue=False)
+        assert applied['counts']['copies'] == 2
+        assert applied['counts']['stock_lines'] == 3
+        assert applied['counts']['wishes'] == 1
+        assert applied['counts']['lots'] == 1
+
+
+def test_problem_rows_currency_code(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.copy_a:
+                        r['purchase_currency'] = 'EUROPEANX'
+            return _edit_jsonl(data, edit)
+        if name == 'data/stock.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.stock_brick:
+                        r['purchase_price'] = '1.00'
+                        r['purchase_currency'] = 'US'
+            return _edit_jsonl(data, edit)
+        if name == 'data/wish.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.wish_part:
+                        r['max_price_boxed'] = '2.00'
+                        r['max_price_boxed_currency'] = '123'
+            return _edit_jsonl(data, edit)
+        if name == 'data/lot.jsonl':
+            return _edit_jsonl(data, lambda rows: rows.append(
+                {**rows[0], 'id': 'lot-lower-currency', 'name': 'Lower Currency Lot',
+                 'purchase_price': '5.00', 'purchase_currency': 'eur'}
+            ))
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched, store=False)
+        assert {r['id']: r for r in planned['rows']['copy']}[world.copy_a]['status'] == 'unresolved'
+        assert {r['id']: r for r in planned['rows']['copy']}[world.copy_a]['reason'] == 'Currency must be 3 to 8 capital letters'
+        assert {r['id']: r for r in planned['rows']['stock']}[world.stock_brick]['status'] == 'unresolved'
+        assert {r['id']: r for r in planned['rows']['stock']}[world.stock_brick]['reason'] == 'Currency must be 3 to 8 capital letters'
+        assert {r['id']: r for r in planned['rows']['wish']}[world.wish_part]['status'] == 'unresolved'
+        assert {r['id']: r for r in planned['rows']['wish']}[world.wish_part]['reason'] == 'Currency must be 3 to 8 capital letters'
+        assert {r['id']: r for r in planned['rows']['lot']}['lot-lower-currency']['reason'] == 'Currency must be 3 to 8 capital letters'
+
+        saved = own_import.plan(db, patched)
+        applied = own_import.apply(db, saved['id'], queue=False)
+        assert applied['counts']['copies'] == 2
+        assert applied['counts']['stock_lines'] == 3
+        assert applied['counts']['wishes'] == 1
+
+
+def test_problem_rows_purchase_date(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.copy_a:
+                        r['purchase_date'] = '2026-02-30'
+                    elif r['id'] == world.copy_b:
+                        r['purchase_date'] = '2024-01-05T10:00:00Z'
+            return _edit_jsonl(data, edit)
+        if name == 'data/stock.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.stock_brick:
+                        r['purchase_date'] = '2026-5-1'
+            return _edit_jsonl(data, edit)
+        if name == 'data/lot.jsonl':
+            return _edit_jsonl(data, lambda rows: rows.append(
+                {**rows[0], 'id': 'lot-bad-date', 'name': 'Bad Date Lot', 'purchase_date': 'not-a-date'}
+            ))
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched, store=False)
+        assert {r['id']: r for r in planned['rows']['copy']}[world.copy_a]['status'] == 'unresolved'
+        assert {r['id']: r for r in planned['rows']['copy']}[world.copy_a]['reason'] == 'Purchase date is not a valid date'
+        assert world.copy_b not in {r['id']: r for r in planned['rows']['copy']}
+        assert {r['id']: r for r in planned['rows']['stock']}[world.stock_brick]['status'] == 'unresolved'
+        assert {r['id']: r for r in planned['rows']['stock']}[world.stock_brick]['reason'] == 'Purchase date is not a valid date'
+        assert {r['id']: r for r in planned['rows']['lot']}['lot-bad-date']['status'] == 'unresolved'
+        assert {r['id']: r for r in planned['rows']['lot']}['lot-bad-date']['reason'] == 'Purchase date is not a valid date'
+
+        saved = own_import.plan(db, patched)
+        applied = own_import.apply(db, saved['id'], queue=False)
+        copy_id = _receipt(db, applied['event_id'])['origin'][world.copy_b]
+        assert db.execute('SELECT purchase_date FROM main.copy WHERE id=?', (copy_id,)).fetchone()[0] == '2024-01-05T10:00:00Z'
+        assert applied['counts']['copies'] == 2
+        assert applied['counts']['stock_lines'] == 3
+        assert applied['counts']['wishes'] == 2
+        assert applied['counts']['lots'] == 1
+
+
+def test_minus_zero_price_is_problem_row(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.copy_a:
+                        r['purchase_price'] = '-0'
+                        r['purchase_currency'] = 'EUR'
+            return _edit_jsonl(data, edit)
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched, store=False)
+        copy_rows = {r['id']: r for r in planned['rows']['copy']}
+        assert copy_rows[world.copy_a]['status'] == 'unresolved'
+        assert copy_rows[world.copy_a]['reason'] == 'Price must be zero or more'
+        saved = own_import.plan(db, patched)
+        applied = own_import.apply(db, saved['id'], queue=False)
+        assert applied['counts']['copies'] == 2
+
+
+def test_lot_price_without_currency_imports_and_is_dropped(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/lot.jsonl':
+            return _edit_jsonl(data, lambda rows: rows.append(
+                {**rows[0], 'id': 'lot-price-only', 'name': 'Price Only Lot',
+                 'purchase_price': '5', 'purchase_currency': None}
+            ))
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched, store=False)
+        assert 'lot-price-only' not in {r['id']: r for r in planned['rows']['lot']}
+        saved = own_import.plan(db, patched)
+        applied = own_import.apply(db, saved['id'], queue=False)
+        lot_row = next(r for r in _receipt(db, applied['event_id'])['rows']['lot'] if r['id'] == 'lot-price-only')
+        assert lot_row['purchase_price'] is None
+        assert db.execute('SELECT purchase_price FROM main.lot WHERE id=?', (lot_row['id'],)).fetchone()[0] is None
+
+
+def test_problem_rows_completeness(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.copy_a:
+                        r['completeness'] = 'broken'
+                    elif r['id'] == world.copy_b:
+                        r['completeness_source'] = 'guessed'
+            return _edit_jsonl(data, edit)
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched, store=False)
+        copy_rows = {r['id']: r for r in planned['rows']['copy']}
+        assert copy_rows[world.copy_a]['status'] == 'unresolved'
+        assert copy_rows[world.copy_a]['reason'] == 'Completeness must be sealed, complete or incomplete'
+        assert copy_rows[world.copy_b]['status'] == 'unresolved'
+        assert copy_rows[world.copy_b]['reason'] == 'Completeness source must be manual or derived'
+
+        saved = own_import.plan(db, patched)
+        applied = own_import.apply(db, saved['id'], queue=False)
+        assert applied['counts']['copies'] == 1
+        assert applied['counts']['stock_lines'] == 4
+        assert applied['counts']['wishes'] == 2
+
+
+def test_problem_rows_checked_by(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.copy_a:
+                        r['checked_by'] = 'bricklink'
+                    elif r['id'] == world.copy_b:
+                        r['checked_by'] = 'rebrickable'
+            return _edit_jsonl(data, edit)
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched, store=False)
+        copy_rows = {r['id']: r for r in planned['rows']['copy']}
+        assert copy_rows[world.copy_a]['status'] == 'unresolved'
+        assert copy_rows[world.copy_a]['reason'] == 'Checked by must be rebrickable'
+        assert world.copy_b not in copy_rows
+
+        saved = own_import.plan(db, patched)
+        applied = own_import.apply(db, saved['id'], queue=False)
+        assert applied['counts']['copies'] == 2
+        assert applied['counts']['stock_lines'] == 4
+        assert applied['counts']['wishes'] == 2
+
+
+def test_undo_refused_when_imported_storage_renamed(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, content)
+        applied = own_import.apply(db, planned['id'], queue=False)
+        storage_id = _receipt(db, applied['event_id'])['storages'][0]
+
+        db.execute("UPDATE main.storage SET name='Renamed Shelf' WHERE id=?", (storage_id,))
+        db.commit()
+        with pytest.raises(ValueError, match='Something from this import has changed since · undo the later change first'):
+            undo.undo_event(db, applied['event_id'])
+        assert db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (applied['event_id'],)).fetchone() is None
+
+
+def test_undo_succeeds_when_imported_storage_unchanged(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, content)
+        applied = own_import.apply(db, planned['id'], queue=False)
+        storage_id = _receipt(db, applied['event_id'])['storages'][0]
+
+        undo.undo_event(db, applied['event_id'])
+        assert db.execute('SELECT archived_at FROM main.storage WHERE id=?', (storage_id,)).fetchone()[0] is not None
+
+
+def test_undo_succeeds_when_imported_lot_was_archived(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, content)
+        applied = own_import.apply(db, planned['id'], queue=False)
+        lot_id = _receipt(db, applied['event_id'])['rows']['lot'][0]['id']
+
+        db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=?',
+                   ('2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z', lot_id))
+        db.commit()
+        undo.undo_event(db, applied['event_id'])
+        assert db.execute('SELECT archived_at FROM main.lot WHERE id=?', (lot_id,)).fetchone()[0] is not None
+
+
+def test_undo_succeeds_on_old_style_receipt_without_rows(coll, world, tmp_path, monkeypatch):
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, content)
+        applied = own_import.apply(db, planned['id'], queue=False)
+        storage_id = _receipt(db, applied['event_id'])['storages'][0]
+
+        db.execute("UPDATE main.storage SET name='Renamed Shelf' WHERE id=?", (storage_id,))
+        db.commit()
+        # main.event is append-only by trigger (event_no_update/event_no_delete),
+        # so strip 'rows' from the receipt JSON when undo_receipt reads it.
+        real_loads = json.loads
+
+        def strip_rows(text, *args, **kwargs):
+            data = real_loads(text, *args, **kwargs)
+            if isinstance(data, dict) and data.get('source') == own_import.SOURCE:
+                data.pop('rows', None)
+            return data
+
+        monkeypatch.setattr(own_import, 'json', SimpleNamespace(loads=strip_rows, dumps=json.dumps, JSONDecodeError=json.JSONDecodeError))
+        undo.undo_event(db, applied['event_id'])
+        assert db.execute('SELECT archived_at FROM main.storage WHERE id=?', (storage_id,)).fetchone()[0] is not None
+
+
+def test_unbounded_and_non_canonical_prices_are_problem_rows(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+    bad_prices = [
+        ('lot-exp', '1e999999999'),
+        ('lot-plus', '+5'),
+        ('lot-space', ' 5'),
+        ('lot-underscore', '1_000'),
+        ('lot-arabic', '١٢'),
+        ('lot-float', 12.5),
+    ]
+
+    def mutate(name, data):
+        if name == 'data/lot.jsonl':
+            return _edit_jsonl(data, lambda rows: rows.extend(
+                {**rows[0], 'id': row_id, 'name': row_id, 'purchase_price': price, 'purchase_currency': 'EUR'}
+                for row_id, price in bad_prices
+            ))
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        started = time.monotonic()
+        planned = own_import.plan(db, patched, store=False)
+        elapsed = time.monotonic() - started
+        assert elapsed < 2.0
+        lot_rows = {r['id']: r for r in planned['rows']['lot']}
+        for row_id, _ in bad_prices:
+            assert lot_rows[row_id]['status'] == 'unresolved'
+            assert lot_rows[row_id]['reason'] == 'Price must be zero or more'
+
+
+def test_prices_are_normalised_when_stored(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.copy_a:
+                        r['purchase_price'] = '12.50'
+                        r['purchase_currency'] = 'EUR'
+                        r['current_value'] = '025.00'
+                        r['current_value_currency'] = 'EUR'
+            return _edit_jsonl(data, edit)
+        if name == 'data/stock.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.stock_brick:
+                        r['purchase_price'] = 12
+                        r['purchase_currency'] = 'EUR'
+            return _edit_jsonl(data, edit)
+        if name == 'data/lot.jsonl':
+            return _edit_jsonl(data, lambda rows: rows.append(
+                {**rows[0], 'id': 'lot-leading-zero', 'name': 'Leading Zero Lot',
+                 'purchase_price': '012.50', 'purchase_currency': 'EUR'}
+            ))
+        if name == 'data/wish.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.wish_part:
+                        r['max_price'] = '005.50'
+                        r['max_price_currency'] = 'EUR'
+            return _edit_jsonl(data, edit)
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched)
+        applied = own_import.apply(db, planned['id'], queue=False)
+        origin_map = _receipt(db, applied['event_id'])['origin']
+        copy_row = db.execute('SELECT purchase_price, current_value FROM main.copy WHERE id=?', (origin_map[world.copy_a],)).fetchone()
+        assert copy_row['purchase_price'] == collection._price('12.50')
+        assert copy_row['current_value'] == collection._price('025.00')
+        stock_price = db.execute('SELECT purchase_price FROM main.stock WHERE id=?', (origin_map[world.stock_brick],)).fetchone()[0]
+        assert stock_price == collection._price(12)
+        lot_price = db.execute('SELECT purchase_price FROM main.lot WHERE id=?', ('lot-leading-zero',)).fetchone()[0]
+        assert lot_price == collection._price('012.50')
+        wish_price = db.execute('SELECT max_price FROM main.wish WHERE id=?', (origin_map[world.wish_part],)).fetchone()[0]
+        assert wish_price == collection._price('005.50')
+
+
+def test_compact_and_week_dates_are_problem_rows(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.copy_a:
+                        r['purchase_date'] = '20240105'
+                    elif r['id'] == world.copy_b:
+                        r['purchase_date'] = '2024-01-05T10:00:00Z'
+            return _edit_jsonl(data, edit)
+        if name == 'data/lot.jsonl':
+            return _edit_jsonl(data, lambda rows: rows.append(
+                {**rows[0], 'id': 'lot-week-date', 'name': 'Week Date Lot', 'purchase_date': '2024-W01-1'}
+            ))
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched)
+        assert {r['id']: r for r in planned['rows']['copy']}[world.copy_a]['status'] == 'unresolved'
+        assert {r['id']: r for r in planned['rows']['copy']}[world.copy_a]['reason'] == 'Purchase date is not a valid date'
+        assert world.copy_b not in {r['id']: r for r in planned['rows']['copy']}
+        assert {r['id']: r for r in planned['rows']['lot']}['lot-week-date']['status'] == 'unresolved'
+        assert {r['id']: r for r in planned['rows']['lot']}['lot-week-date']['reason'] == 'Purchase date is not a valid date'
+        applied = own_import.apply(db, planned['id'], queue=False)
+        copy_id = _receipt(db, applied['event_id'])['origin'][world.copy_b]
+        assert db.execute('SELECT purchase_date FROM main.copy WHERE id=?', (copy_id,)).fetchone()[0] == '2024-01-05T10:00:00Z'
+
+
+def test_replan_after_lot_orphan_money_pair_reports_here(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/lot.jsonl':
+            return _edit_jsonl(data, lambda rows: rows.extend([
+                {**rows[0], 'id': 'lot-orphan-price', 'name': 'Orphan Price', 'purchase_price': '5', 'purchase_currency': None},
+                {**rows[0], 'id': 'lot-orphan-curr', 'name': 'Orphan Currency', 'purchase_price': None, 'purchase_currency': 'EUR'},
+            ]))
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched)
+        own_import.apply(db, planned['id'], queue=False)
+        replan = own_import.plan(db, patched, store=False)
+        assert replan['counts']['lot']['difference'] == 0
+        lot_rows = {r['id']: r for r in replan['rows']['lot']}
+        assert lot_rows['lot-orphan-price']['status'] == 'here'
+        assert lot_rows['lot-orphan-curr']['status'] == 'here'
+
+
+def test_undo_after_archiving_lot_via_collection_save_keeps_timestamps(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, content)
+        applied = own_import.apply(db, planned['id'], queue=False)
+        lot_id = _receipt(db, applied['event_id'])['rows']['lot'][0]['id']
+
+        collection.save(db, 'lot', [lot_id], {}, archive=True)
+        before = db.execute('SELECT archived_at, updated_at FROM main.lot WHERE id=?', (lot_id,)).fetchone()
+        assert before['archived_at'] is not None
+
+        undo.undo_event(db, applied['event_id'])
+        after = db.execute('SELECT archived_at, updated_at FROM main.lot WHERE id=?', (lot_id,)).fetchone()
+        assert after['archived_at'] == before['archived_at']
+        assert after['updated_at'] == before['updated_at']
+
+
+def test_undo_refused_when_live_imported_lot_updated_at_changed(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, content)
+        applied = own_import.apply(db, planned['id'], queue=False)
+        lot_id = _receipt(db, applied['event_id'])['rows']['lot'][0]['id']
+
+        db.execute("UPDATE main.lot SET updated_at='2099-01-01T00:00:00Z' WHERE id=?", (lot_id,))
+        db.commit()
+        with pytest.raises(ValueError, match=own_import.CHANGED_ERROR):
+            undo.undo_event(db, applied['event_id'])
+        assert db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (applied['event_id'],)).fetchone() is None

@@ -535,7 +535,7 @@ def test_a_run_both_ways_reads_each_list_once(client, remote, pair):
     assert len([p for p in reads if p.get('owned')]) == 1 and len([p for p in reads if p.get('wanted')]) == 1
 
 
-@pytest.mark.parametrize('owned_dir, wishlist_dir', [('both', 'both'), ('into', 'into'), ('to', 'to'), ('into', 'to'), ('to', 'into')])
+@pytest.mark.parametrize('owned_dir, wishlist_dir', [('both', 'both'), ('into', 'into'), ('to', 'to'), ('into', 'to'), ('to', 'into'), ('both', 'off'), ('off', 'both')])
 def test_a_run_reads_brickset_once_at_start_and_never_while_it_applies(client, remote, pair, owned_dir, wishlist_dir):
     """#690 B3: one read of the owned list and one of the wanted list per start, whatever the directions, and none while the run applies,
     even when it sends. At 100 calls a day, a second read would cost every Both ways run."""
@@ -554,8 +554,12 @@ def test_a_run_reads_brickset_once_at_start_and_never_while_it_applies(client, r
     apply_run(client, csrf, run_id)
     applied = [m for m, _ in remote.calls[before:]]
     assert 'getSets' not in applied, applied
-    if 'to' in (owned_dir, wishlist_dir) or 'both' in (owned_dir, wishlist_dir):
-        assert 'setCollection' in applied                                             # the run did send, so "no read" is not an empty run
+    if owned_dir in ('to', 'both'):        # the run did send, and the send landed: "no read" is not an empty or failed run
+        assert remote.owned['1000-3'][1] == 1
+    if wishlist_dir in ('to', 'both'):
+        assert remote.qty_wanted['1000-3'] == 2
+    if wishlist_dir in ('into', 'both'):   # the pull applied too
+        assert wishes(pair, '1000-2') == 3
 
 
 def test_a_wanted_quantity_at_brickset_is_pulled_as_the_quantity_of_the_wish(client, remote, pair):

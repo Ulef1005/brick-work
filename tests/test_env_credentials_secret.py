@@ -1,4 +1,7 @@
 """Every source credential read from the environment is a known secret, whatever its name (#888, review #886 R6-1)."""
+import os
+from pathlib import Path
+
 from cryptography.fernet import Fernet
 import pytest
 
@@ -67,7 +70,8 @@ def test_secrets_module_needs_no_keys_import():
     import sys
     code = ('import sys; from brickwork.core import secrets; secrets.secret_values(); '
             'assert "brickwork.core.keys" not in sys.modules, "secrets imported keys"')
-    subprocess.run([sys.executable, '-c', code], check=True)
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run([sys.executable, '-c', code], check=True, cwd=root, env={**os.environ, 'PYTHONPATH': str(root)})
 
 
 def test_keys_tables_are_the_secrets_tables():

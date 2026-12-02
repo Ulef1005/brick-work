@@ -245,11 +245,10 @@ def provider(path):
                 secrets.remember(value)      # #888: whatever its name, a credential read from the environment is a known secret
             return value
         names = _env(source)
-        if _env_complete(names):
-            value = os.environ.get(name) or None
-            if value:
-                secrets.remember(value)
-            return value
+        env = {n: os.environ.get(n) for n in names}      # read once: a variable removed meanwhile falls through to the store
+        if all(env.values()):
+            secrets.remember(*env.values())
+            return env[name]
         location = path() if callable(path) else path
         try:
             with closing(sqlite3.connect(Path(location).resolve().as_uri() + '?mode=ro', uri=True)) as db:

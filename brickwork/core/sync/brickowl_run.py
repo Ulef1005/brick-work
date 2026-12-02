@@ -286,6 +286,7 @@ class BrickOwlUser(BrickOwl):
     """Brick Owl sync adapter for collection and wishlist sets."""
 
     on_mark = None      # set by apply_send: stores the plan, so a create's mark is on disk before the create goes out (#821)
+    on_write = None     # set by apply_send: moves the send generation on before the first remote write of an apply
 
     def __init__(self, db, **kwargs):
         super().__init__(db, **kwargs)
@@ -296,6 +297,11 @@ class BrickOwlUser(BrickOwl):
     def _store_mark(self):
         if self.on_mark is not None:
             self.on_mark()
+
+    def _on_write(self):
+        """Immediately before every call that changes Brick Owl (create, update, delete, in either list)."""
+        if self.on_write is not None:
+            self.on_write()
 
     def _clear_mark(self, issued, key):
         if issued.pop(key, None):
@@ -456,12 +462,15 @@ class BrickOwlUser(BrickOwl):
         changed = 0
         for step in steps:
             if step[0] == 'delete':
+                self._on_write()
                 delete(step[1])
             elif step[0] == 'update':
+                self._on_write()
                 update(step[1], step[2])
             else:
                 boid = self._set_boid(number, state)      # its id lookup is no create: the mark comes after it
                 issued = state.setdefault('terms_created', {}) if marked else {}      # only a row that owes terms is marked
+                self._on_write()      # before every create, update and delete, and before the mark: a failed bump leaves no owed terms
                 if marked:
                     issued[key] = True      # before the call: a create whose reply is lost may still have made the lot, so the terms stay owed
                     self._store_mark()      # on disk before the create: a process killed inside the call still owes the terms
@@ -478,6 +487,7 @@ class BrickOwlUser(BrickOwl):
                     self._clear_mark(issued, key)      # the client refused to build the request (a bad id): nothing went out
                     raise
                 if step[2] > 1 or (kind == 'wanted' and (price is not None or condition is not None)):
+                    self._on_write()      # the follow-up call changes the lot too
                     if kind == 'wanted':
                         self.update_wishlist_lot(wid, new_id, minimum_quantity=step[2], maximum_price=price, minimum_condition=condition)
                         if key is not None and (price is not None or condition is not None):
@@ -489,6 +499,7 @@ class BrickOwlUser(BrickOwl):
                  and not any(step[0] == 'create' for step in steps))      # only on a lot this plan's own create may have made
         if retry and len(lots) == 1:
             # the create's follow-up never landed: send just the terms on the one lot that is already there
+            self._on_write()
             self.update_wishlist_lot(wid, lots[0]['lot_id'], maximum_price=price, minimum_condition=condition)
             if price is not None or condition is not None:      # a call carrying no terms claims no price
                 state.setdefault('terms_sent', {})[key] = True

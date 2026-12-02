@@ -13,6 +13,7 @@ key or through `items.bricklink_key`; an item with no number at all is left out 
 State per source lives in `sync_state` (link, baseline, last pull, last send; the migration carries only the link, so the first sync
 after the cutover shows a full comparison and `_changed_both` has nothing to compare against). Plans are JSON files under data/sync/ and
 expire after 24 hours; whether a plan was applied is the `plan` table's (`core/plans.py`)."""
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -62,6 +63,42 @@ def _put(db, source, name, value):
 
 def _root(db):
     return Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve().parent / 'data' / 'sync'
+
+
+_BO_GENERATION = 'brickowl-send.gen'
+
+
+def _bo_generation(db):
+    """The Brick Owl send generation: the token of the last write, or None before the first one. A missing file is the generation of an old
+    collection; no `last_send` is read here, so a failed final commit cannot leave a plan believing its lots are still current."""
+    try:
+        return (_root(db) / _BO_GENERATION).read_text().strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def _bo_bump(db):
+    """Move the Brick Owl send generation on, durably, before the first remote write of an apply. A crash after this leaves the new token on
+    disk, so every other plan re-reads the lots. The file is not matched by `_save_plan`'s `.json`, `.lock` or `.tmp` clean-up globs."""
+    root = _root(db)
+    root.mkdir(parents=True, exist_ok=True)
+    token = uuid4().hex
+    fd, name = tempfile.mkstemp(dir=root, prefix=_BO_GENERATION + '.', suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w') as handle:
+            handle.write(token)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(name, root / _BO_GENERATION)
+        directory = os.open(root, os.O_RDONLY)      # the rename itself survives a power cut only once the folder is synced
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+    return token
 
 
 # Credentials -------------------------------------------------------------------------------
@@ -505,7 +542,8 @@ def _save_plan(db, plan):
         except OSError:
             pass
     for lock in root.glob('*.lock'):                      # a run's lock file (core/sync/run.py) goes with its plan file
-        if not (root / (lock.stem + '.json')).exists():
+        # brickowl-send.lock is kept with its plan; brickowl-send.gen is a generation, not a lock or plan, and no glob above matches it
+        if lock.name != 'brickowl-send.lock' and not (root / (lock.stem + '.json')).exists():
             lock.unlink(missing_ok=True)
     _write_plan(root, plan)
     return plan
@@ -545,7 +583,13 @@ def _store_plan(db, plan):
 def _fetch(db, source, http):
     client = adapters.adapter(db, source, http)
     link_value = _setting(db, source, 'link', {})
-    remote = client.fetch(link_value)
+    if source != 'brickowl':
+        return client, link_value, client.fetch(link_value)
+    with _brickowl_send_lock(db):      # never between a send's generation bump and its writes: the lots read here match `gen`
+        gen = _bo_generation(db)
+        remote = client.fetch(link_value)
+    if isinstance(remote, dict):
+        remote['gen'] = gen      # carried with the read, also when `fetched` is handed to plan_send by a run
     return client, link_value, remote
 
 
@@ -1611,6 +1655,7 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
         extra['ids'] = {k: v for k, v in known.items()}
         if source == 'brickowl':
             extra['lots'] = remote['lots']
+            extra['lots_at'] = remote.get('gen')      # the generation read with the lots, before the site was called
             for row in out:      # a send that takes a whole lot away there, whatever its condition, says so and is never ticked by default
                 lots = brickowl_run.row_lots(remote['lots'], row)
                 changes = brickowl_run.lot_changes(lots, row['send']) if row['tickable'] else []
@@ -1676,11 +1721,36 @@ def credential_words(source):
     return 'key or user token' if source in USER else 'key'
 
 
+@contextmanager
+def _brickowl_send_lock(db):
+    """Serialise Brick Owl sends across plans and processes so no two sends write from the same lot snapshot."""
+    import fcntl      # Unix-only: importing it here keeps the rest of the sync core usable elsewhere
+    root = _root(db)
+    root.mkdir(parents=True, exist_ok=True)
+    handle = open(root / 'brickowl-send.lock', 'a')
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    finally:
+        handle.close()
+
+
 def apply_send(db, plan_id, ticked=None, *, http=None):
     """Perform the ticked remote calls in order. Each row records sent, unchanged, failed, paused
     (budget) or key_rejected. A budget stop pauses the rest; a rejected key or token stops the rest.
     Re-applying the same plan retries only rows that were not sent. Nothing is retried silently."""
     plan = load_plan(db, plan_id, 'send')
+    if plan['source'] == 'brickowl':
+        with _brickowl_send_lock(db):
+            return _apply_send(db, load_plan(db, plan_id, 'send'), ticked, http=http)
+    return _apply_send(db, plan, ticked, http=http)
+
+
+def _apply_send(db, plan, ticked=None, *, http=None):
+    plan_id = plan['id']
     source = plan['source']
     rows = _ticked(plan, ticked)
     results = plan.setdefault('results', {})
@@ -1694,8 +1764,27 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
     else:
         units = [[row] for row in pending_rows]
     stop = None
-    if source == 'brickowl' and plan['state'].pop('writing', None):      # the process died inside a call: what arrived there is not known
-        plan['state'].pop('lots', None)                                 # so the lots are read again before anything is written
+    if source == 'brickowl':
+        current = _bo_generation(db)
+        if current != plan['state'].get('lots_at'):      # another send wrote since these lots were read
+            plan['state'].pop('lots', None)
+            plan['state']['lots_at'] = current
+            plan['state']['reread_since_preview'] = True      # kept on the plan: a job applies this plan one unit per call
+            _store_plan(db, plan)
+        if plan['state'].pop('writing', None):      # the process died inside a call: what arrived there is not known
+            plan['state'].pop('lots', None)         # so the lots are read again before anything is written
+        bumped = False
+
+        def before_write():
+            """Move the generation on once, before the first call that changes Brick Owl in this apply. The lock held by `apply_send` keeps
+            another plan from writing from the old snapshot between the bump and the call."""
+            nonlocal bumped
+            if bumped:
+                return
+            bumped = True
+            plan['state']['lots_at'] = _bo_bump(db)
+            _store_plan(db, plan)      # durable before the remote call, even if the final commit never happens
+        client.on_write = before_write
     for group in units:
         if stop:
             for row in group:
@@ -1739,6 +1828,8 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
             entry = dict(outcome)
             if row['key'] in notes:
                 entry['detail'] = notes.pop(row['key'])
+            if plan['state'].get('reread_since_preview') and entry['result'] == 'unchanged' and not entry.get('detail'):
+                entry['detail'] = 'Brick Owl already holds this: a send since this preview made the change.'
             results[row['key']] = entry
         _store_plan(db, plan)
     sent = [r for r in rows if results.get(r['key'], {}).get('result') in ('sent', 'unchanged')]

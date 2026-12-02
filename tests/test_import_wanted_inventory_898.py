@@ -3,6 +3,8 @@
 Our own wishlist export writes an INVENTORY root; a QTY-only inventory stays loose stock.
 """
 from contextlib import closing
+
+import pytest
 from xml.etree import ElementTree as ET
 
 from brickwork.core import add, collection_export, export_page, gaps, import_page, orders, wishlists
@@ -281,15 +283,15 @@ def test_partly_filled_wanted_list_imports_as_wishes(coll, world, tmp_path):
         assert _stock(db) == before_stock
 
 
-def test_fully_filled_wanted_list_imports_as_loose_items(coll, world, tmp_path):
-    """A wanted-list INVENTORY where every item has QTYFILLED >= MINQTY imports as owned/loose items."""
-    # Accepted edge (option A): an INVENTORY whose every ITEM has QTYFILLED >= MINQTY imports as loose items even with WANTEDLISTID.
+def test_fully_filled_inventory_without_wanted_tags_imports_as_items(coll, world, tmp_path):
+    """An INVENTORY with neither NOTIFY nor WANTEDLISTID whose every item has QTYFILLED >= MINQTY imports as items (product, 02.12., option a)."""
+    # The remaining edge: a fully filled BrickLink list that carries neither tag imports as items (named in the how-to).
     part = _own_item(coll, world)
     xml = _inventory(
         f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
-        '<MINQTY>2</MINQTY><QTYFILLED>2</QTYFILLED><CONDITION>N</CONDITION><WANTEDLISTID>9898</WANTEDLISTID></ITEM>',
+        '<MINQTY>2</MINQTY><QTYFILLED>2</QTYFILLED><CONDITION>N</CONDITION></ITEM>',
         '<ITEM><ITEMTYPE>M</ITEMTYPE><ITEMID>syn-fig-0004</ITEMID>'
-        '<MINQTY>1</MINQTY><QTYFILLED>3</QTYFILLED><CONDITION>U</CONDITION><WANTEDLISTID>9898</WANTEDLISTID></ITEM>',
+        '<MINQTY>1</MINQTY><QTYFILLED>3</QTYFILLED><CONDITION>U</CONDITION></ITEM>',
     ).encode('utf-8')
 
     with closing(connect(_fresh_db(tmp_path))) as db:
@@ -364,3 +366,41 @@ def test_minqty_zero_with_nothing_filled_is_still_a_wanted_list(coll, world, tmp
         '<MINQTY>0</MINQTY><QTYFILLED>0</QTYFILLED><CONDITION>N</CONDITION></ITEM>',
     ).encode('utf-8')
     assert add.bricklink_where(ET.fromstring(xml)) == 'wishlist'
+
+
+def test_a_non_numeric_minqty_is_refused_not_read_as_one():
+    """Only -1 and 0 count as 1; any other value that is not a quantity still refuses the row, as before #898."""
+    import pytest
+    item = ET.fromstring('<ITEM><ITEMTYPE>P</ITEMTYPE><ITEMID>3001</ITEMID><MINQTY>1O</MINQTY></ITEM>')
+    with pytest.raises(Exception):
+        add._bricklink_quantity(item)
+    assert add._bricklink_quantity(ET.fromstring('<ITEM><MINQTY>0</MINQTY></ITEM>')) == 1
+
+
+@pytest.mark.parametrize('tag', ['NOTIFY', 'WANTEDLISTID'])
+def test_notify_or_wantedlistid_keeps_a_fully_filled_file_a_wanted_list(tag):
+    """Product, 02.12. (option a): NOTIFY or WANTEDLISTID on any item makes the file a wanted list, filled or not; empty counts as absent."""
+    filled = '<ITEM><ITEMTYPE>P</ITEMTYPE><ITEMID>3001</ITEMID><MINQTY>2</MINQTY><QTYFILLED>2</QTYFILLED>{}</ITEM>'
+    assert add.bricklink_where(ET.fromstring(_inventory(filled.format(f'<{tag}>N</{tag}>')))) == 'wishlist'
+    assert add.bricklink_where(ET.fromstring(_inventory(filled.format(f'<{tag}> </{tag}>')))) == 'loose'
+    assert add.bricklink_where(ET.fromstring(_inventory(filled.format('')))) == 'loose'
+
+
+def test_a_fully_filled_wish_in_our_wishlist_export_round_trips_as_a_wish(coll, world, tmp_path):
+    """The wishlist export writes QTYFILLED (#35) and NOTIFY; a wish that stock already fills still comes back as a wish, not as stock."""
+    part = coll.add_wish(coll.item('parts', '3001'), colour=world.red, condition='new', quantity=1)
+    ident, _event = wishlists.save(coll.db, data={'name': 'Gifts'})
+    wishlists.transfer(coll.db, [part], ident)
+    xml = export_page.build(coll.db, 'wishlist', ident, 'bricklink_xml')['content']
+    item = ET.fromstring(xml).find('ITEM')
+    assert item.findtext('QTYFILLED') == item.findtext('MINQTY') == '1'
+    assert item.findtext('NOTIFY') == 'N'
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        before_stock = _stock(db)
+        meta, preview, result = _import(db, xml)
+        assert meta['kind'] == 'wanted list'
+        assert preview['items'][0]['where'] == 'wishlist'
+        assert result['stage'] == 'done'
+        assert _wishes(db) == (1, 1)
+        assert _stock(db) == before_stock

@@ -31,7 +31,7 @@ MAX_REVIEW = 500
 SHOWN = 200
 
 FORMATS = OrderedDict([
-    ('bricklink_xml', dict(label='BrickLink XML · wanted list or inventory', accept='.xml', hint='A wanted list or an inventory; an inventory becomes loose stock.', origin='bricklink_xml',
+    ('bricklink_xml', dict(label='BrickLink XML · wanted list or inventory', accept='.xml', hint='A wanted list or an inventory: a wanted list becomes wishes, an inventory loose stock.', origin='bricklink_xml',
                            unverified='Not yet checked against a real file of this format. Every row an import creates says <b>Added via File import</b>.')),
     ('bricklink_orders', dict(label='BrickLink order XML', accept='.xml', hint='One order per file, or paste the order e-mail.', origin=None,
                               unverified='Not yet checked against a real file of this format. Every row an import creates says <b>Added via File import</b>.')),

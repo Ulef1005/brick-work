@@ -444,14 +444,20 @@ def _item_filled(item):
 
 
 def bricklink_where(root):
-    """'wishlist' for a BrickLink wanted list (#898): a WANTEDLIST root, or an INVENTORY with non-empty MINQTY or WANTEDLISTID unless
-    every ITEM is filled (QTYFILLED >= MINQTY); otherwise 'loose'."""
+    """'wishlist' for a BrickLink wanted list (#898): a WANTEDLIST root, or an INVENTORY in which an ITEM carries NOTIFY or WANTEDLISTID
+    (fields only a wanted list has; Brick Work's wishlist export writes NOTIFY on every item), or else MINQTY unless every ITEM is filled
+    (QTYFILLED >= MINQTY, as the collection export writes it); otherwise 'loose'. An empty element counts as absent."""
     if root.tag == 'WANTEDLIST':
         return 'wishlist'
     if root.tag == 'INVENTORY':
         entries = root.findall('ITEM')
-        if any((entry.findtext('MINQTY') or '').strip() or (entry.findtext('WANTEDLISTID') or '').strip() for entry in entries):
-            return 'loose' if entries and all(_item_filled(entry) for entry in entries) else 'wishlist'
+
+        def has(tag):
+            return any((entry.findtext(tag) or '').strip() for entry in entries)
+        if has('NOTIFY') or has('WANTEDLISTID'):
+            return 'wishlist'
+        if has('MINQTY'):
+            return 'loose' if all(_item_filled(entry) for entry in entries) else 'wishlist'
     return 'loose'
 
 
@@ -459,11 +465,9 @@ def _bricklink_quantity(entry):
     min_qty = (entry.findtext('MINQTY') or '').strip()
     if not min_qty:
         return quantity(entry.findtext('QTY') or '1')
-    try:
-        parsed = int(min_qty)
-    except ValueError:
+    if min_qty in ('-1', '0'):          # BrickLink's unset MINQTY counts as 1 (#898); any other value is checked as a quantity
         return 1
-    return quantity(min_qty) if parsed >= 1 else 1
+    return quantity(min_qty)
 
 
 def file_rows(data, filename, kind, where='owned'):

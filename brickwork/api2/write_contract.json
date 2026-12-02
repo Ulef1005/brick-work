@@ -1589,6 +1589,7 @@
             "type": "string"
           },
           "ticked": {
+            "description": "Row keys to send. Left out: every row that sends, an add or a change, also one that lowers a count. Removals, conflicts and rows that would delete a Brick Owl lot are left out.",
             "items": {
               "type": "string"
             },

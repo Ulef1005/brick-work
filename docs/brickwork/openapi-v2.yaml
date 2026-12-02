@@ -5853,8 +5853,8 @@ paths:
   /sync/{source}/send/apply:
     post:
       operationId: post_sync_by_source_send_apply
-      summary: Perform the ticked remote calls; each row reports sent, unchanged, failed, paused (budget) or key_rejected. Remote changes are not undone
-        by Brick Work's Undo; re-applying retries only rows not yet sent.
+      summary: Perform the ticked remote calls (left out, every row that sends); each row reports sent, unchanged, failed, paused (budget) or key_rejected.
+        Remote changes are not undone by Brick Work's Undo; re-applying retries only rows not yet sent.
       tags:
       - Sync
       security:
@@ -5885,6 +5885,8 @@ paths:
                   type: string
                 ticked:
                   type: array
+                  description: 'Row keys to send. Left out: every row that sends, an add or a change, also one that lowers a count. Removals, conflicts
+                    and rows that would delete a Brick Owl lot are left out.'
                   items:
                     type: string
       responses:

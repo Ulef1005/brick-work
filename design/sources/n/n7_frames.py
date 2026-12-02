@@ -102,14 +102,18 @@ def pg_result(ph):
 
 
 # ---- 82 to 86 import: the formats still undrawn (#523) ------------------------------------------------------------------
-UNCHECKED = (f'<div class="ninfo">{unv}&nbsp; The columns are checked against a real file of this format before it is built. '
-             'Every row an import creates says <b>Added via File import</b>.</div>')
+def unchecked(added):
+    # #889 (PR #911): every import names its source (brickwork/store4/origins.py); an order import adds no Added via.
+    said = (f'Every row an import creates says <b>Added via {added}</b>.' if added
+            else 'Orders come into Orders and carry no <b>Added via</b>.')
+    return f'<div class="ninfo">{unv}&nbsp; The columns are checked against a real file of this format before it is built. {said}</div>'
 
 
-def imp(fmt, fname, found, carries, ticks, note='', ph=False, title='Import'):
+
+def imp(fmt, fname, found, carries, ticks, note='', ph=False, title='Import', added='File import'):
     f = card('1 · The file', field('Format', fmt) + '<div class="input" style="min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px">'
              f'<span class="mono">{fname}</span><span class="btn q sm">Change</span></div>' + kv(found))
-    c = card('2 · What the file carries', f'<p class="n">{carries}</p>' + ''.join(chk(a, on, r) for a, on, r in ticks) + note + UNCHECKED)
+    c = card('2 · What the file carries', f'<p class="n">{carries}</p>' + ''.join(chk(a, on, r) for a, on, r in ticks) + note + unchecked(added))
     return (head(title, 'Bring a file into Brick Work.', ph) + steps_n(FILE, 'Choose file', ph) + two(f, c, ph)
             + foot(btn('‹ Back', 'q'), btn('Next: choose what', 'sec')))
 
@@ -117,27 +121,27 @@ def imp(fmt, fname, found, carries, ticks, note='', ph=False, title='Import'):
 def imp_bl_xml(ph):
     return imp('BrickLink XML · wanted list or inventory', 'wanted-list.xml', [('Items found', '14'), ('Kind', 'Wanted list')],
                'A wanted list becomes wishes; an inventory becomes loose stock. The file says which.',
-               [('Items and wanted quantity', True, '14'), ('Condition', True, 'New'), ('Maximum price', False, 'none in file'), ('Remarks', False, 'none in file')], ph=ph)
+               [('Items and wanted quantity', True, '14'), ('Condition', True, 'New'), ('Maximum price', False, 'none in file'), ('Remarks', False, 'none in file')], ph=ph, added='BrickLink file')
 
 
 def imp_bl_orders(ph):
     return imp('BrickLink order XML', 'order-6403217.xml', [('Orders found', '1'), ('Lots', '14')],
                'Each order becomes one order in Orders, with its lots. An order email can be pasted instead of a file.',
-               [('Seller, date and status', True, ''), ('Lots, quantity and price', True, '14'), ('Currency', True, 'EUR'), ('Shipping and fees', False, '')], ph=ph)
+               [('Seller, date and status', True, ''), ('Lots, quantity and price', True, '14'), ('Currency', True, 'EUR'), ('Shipping and fees', False, '')], ph=ph, added=None)
 
 
 def imp_rb_csv(ph):
     return imp('Rebrickable CSV', 'my-parts-lists.csv', [('Rows found', '412'), ('Columns read', '3 of 4')],
                'A sets file becomes sets, a parts file becomes loose stock: one lot per file, or one lot per part list when the file names the lists.',
                [('Parts and colours', True, '412'), ('Quantity', True, '412'), ('Spare parts', False, '0 rows')],
-               note='<div class="field">Put the loose parts in<div class="select">Bulk bin</div></div>', ph=ph)
+               note='<div class="field">Put the loose parts in<div class="select">Bulk bin</div></div>', ph=ph, added='Rebrickable file')
 
 
 def imp_bricktracker(ph):
     return imp('BrickTracker', 'bricktracker-export.zip', [('Sets found', '31'), ('Missing-part rows', '118')],
                'The sets and their missing parts come in; BrickTracker’s own catalogue ids are matched to Brick Work’s.',
                [('Sets and quantity', True, '31'), ('Missing parts per set', True, '118'), ('Storage places', False, '4')],
-               note='<p class="n">Rows from BrickTracker read <b>Added via BrickTracker</b>, as those migrated before.</p>', ph=ph)
+               note='<p class="n">Rows migrated from BrickTracker before read the same.</p>', ph=ph, added='BrickTracker import')
 
 
 def imp_bw_csv(ph):

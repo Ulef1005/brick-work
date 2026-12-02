@@ -60,7 +60,7 @@
     if (keyOf(location.href) === '/collection/sets') {
       const start = document.createElement('p');
       start.id = 'bw-demo-start';
-      start.append('Free, self-hosted app for your brick collection and its missing parts. Try: ');
+      start.append('Free, self-hosted workbench for your brick collection, synced with Rebrickable, Brickset and more. Try: ');
       [['Set Inspector', 'workbench/check-parts/'], ['Build Scout', 'workbench/build-scout/'], ['Lot Sorter', 'workbench/lot-sorter/'], ['Order missing parts', 'planning/order-missing-parts/']].forEach(([name, path], index) => {
         const link = document.createElement('a');
         link.href = base + path; link.textContent = name;

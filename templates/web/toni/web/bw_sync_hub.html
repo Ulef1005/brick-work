@@ -23,7 +23,7 @@
         <h2 class="sh-name">{{ site.label }}</h2>
         <div class="sh-tags">
           <span class="sh-tag{{ ' sh-tag-dash' if not site.connected or site.key_gap }}">{{ 'Key not set' if site.connected and site.key_gap else 'Connected' if site.connected else 'Not connected' }}</span>
-          {% if site.state_tag %}
+          {% if site.state_tag and not site.key_gap %}
           <span class="sh-tag{{ ' sh-tag-dash' if site.state_tag.dashed }}">{{ site.state_tag.text }}</span>
           {% endif %}
         </div>

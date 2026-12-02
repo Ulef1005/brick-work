@@ -111,12 +111,16 @@ def _load(db, run_id):
 
 def _run_counts(db, events):
     """The order and loose-stock receipt counts of one BrickLink run's event ids."""
-    fields = [
-        (db.execute('SELECT field FROM main.event WHERE id=?', (e,)).fetchone() or (None,))[0]
-        for e in events
-    ]
-    receipts = sum(1 for field in fields if field == 'bricklink_stock_receipt')
-    return len(fields) - receipts, receipts
+    orders = receipts = 0
+    for e in events:
+        row = db.execute('SELECT field FROM main.event WHERE id=?', (e,)).fetchone()
+        if row is None:
+            continue
+        if row[0] == 'bricklink_stock_receipt':
+            receipts += 1
+        else:
+            orders += 1
+    return orders, receipts
 
 
 def _stock_changed(db, events):
@@ -179,11 +183,12 @@ def _runs(db, limit=5):
             db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
             for e in events
         )
-        undoable = bool(events) and not undone
         changed = _run_changed(db, events)
+        undoable = bool(events) and changed and not undone
+        state = 'Undone' if undone else 'Done' if changed else 'Nothing changed'
         rows.append(dict(id=r['id'], at=r['at'], what=_run_what(db, events),
                          event=event, undoable=undoable, changed=changed,
-                         state='Done' if changed else 'Nothing changed'))
+                         state=state))
     return rows
 
 

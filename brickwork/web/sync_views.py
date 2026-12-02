@@ -80,7 +80,12 @@ def _log(db, limit=20, source=None):
             OR (e.field='run' AND e.entity_id='bricklink')) ORDER BY e.id DESC"""):
         if len(rows) >= limit:              # read until `limit` rows are found: a long run records every call, and those collapse into one row
             break
-        value = json.loads(r['new_value']) if r['new_value'] else None
+        try:
+            value = json.loads(r['new_value']) if r['new_value'] else None
+        except ValueError:
+            if r['field'] != 'run':
+                raise
+            value = None
         site = _row_source(db, r, value)
         if source is not None and site != source:
             continue
@@ -117,7 +122,7 @@ def _log(db, limit=20, source=None):
             rows.append(dict(id=r['id'], at=r['at'], source='brickset', direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
         elif r['field'] == 'run':
             from .sync_bricklink import _run_changed, _run_what      # one wording for a run, shared with its own page (#890)
-            events = (value or {}).get('events')
+            events = value.get('events') if isinstance(value, dict) else []
             events = events if isinstance(events, list) else []
             undone = bool(events) and all(
                 db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
@@ -128,7 +133,8 @@ def _log(db, limit=20, source=None):
             rows.append(dict(id=r['id'], at=r['at'], source='bricklink', direction='Pulled', what=_run_what(db, events),
                              state=state, event=r['id']))
         elif r['field'] == 'undo':
-            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Undone', what='Pull ' + str(value['undoes']) + ' undone', state='Done', event=None))
+            what = 'BrickLink run undone' if site == 'bricklink' else 'Pull ' + str(value['undoes']) + ' undone'
+            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Undone', what=what, state='Done', event=None))
         else:
             if (value or {}).get('plan') is not None and (value or {}).get('plan') in seen_sends:      # a long run sends one call at a time and records each: the newest record of a send plan stands for it
                 continue
@@ -254,10 +260,69 @@ def _state_tag(status, connected):
 
 
 def _last_import(db):
-    """Newest file-import receipt that has not been undone, formatted with stamp, or 'Never'."""
-    row = db.execute("""SELECT at FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
-                        AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
-                        ORDER BY e.id DESC LIMIT 1""").fetchone()
+    """Newest file-import receipt or finished Import page event that has not been undone, formatted with stamp, or 'Never'."""
+    from ..core import import_page
+
+    candidates = {
+        r['id']
+        for r in db.execute(
+            """SELECT e.id FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
+               AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
+               ORDER BY e.id DESC LIMIT 1"""
+        )
+    }
+    root = import_page._work_root(db)
+    if root.is_dir():
+        works = []
+        for work in root.iterdir():
+            if not (work.is_dir() and import_page.ID.fullmatch(work.name)):
+                continue
+            try:
+                mtime = work.stat().st_mtime
+            except OSError:
+                continue
+            works.append((mtime, work))
+        works.sort(key=lambda item: item[0], reverse=True)
+        for _mtime, work in works:
+            try:
+                meta = import_page._read_meta(work)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if not isinstance(meta, dict) or meta.get('stage') != 'done' or meta.get('undone'):
+                continue
+            live_ids = []
+            event_id = _event_id(meta.get('event_id'))
+            if event_id is not None:
+                row = db.execute(
+                    """SELECT e.id FROM main.event e WHERE e.id=?
+                       AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)""",
+                    (event_id,),
+                ).fetchone()
+                if row:
+                    live_ids.append(row['id'])
+            meta_batches = meta.get('batches')
+            batches = sorted({b for b in meta_batches if isinstance(b, str) and b}) if isinstance(meta_batches, list) else []
+            if batches:
+                row = db.execute(
+                    """SELECT e.id FROM main.event e WHERE e.entity_kind='add' AND e.field='receipt'
+                       AND e.entity_id IN (SELECT value FROM json_each(?))
+                       AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
+                       ORDER BY e.id DESC LIMIT 1""",
+                    (json.dumps(batches),),
+                ).fetchone()
+                if row:
+                    live_ids.append(row['id'])
+            if live_ids:
+                candidates.add(max(live_ids))
+                break
+    if not candidates:
+        return 'Never'
+    row = db.execute(
+        """SELECT e.at FROM main.event e WHERE e.id IN (SELECT value FROM json_each(?))
+           AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
+           ORDER BY e.id DESC LIMIT 1""",
+        (json.dumps(sorted(candidates)),),
+    ).fetchone()
     return stamp(row['at']) if row and row['at'] else 'Never'
 
 
@@ -278,7 +343,11 @@ def _last_bricklink_sync(db):
             continue
         events = value.get('events') if isinstance(value, dict) else None
         events = events if isinstance(events, list) else []
-        if row['at'] and _run_changed(db, events):
+        undone = bool(events) and all(
+            db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
+            for e in events
+        )
+        if row['at'] and not undone and _run_changed(db, events):
             return stamp(row['at'])
     return 'Never'
 
@@ -294,9 +363,10 @@ def bw_sync_hub():
             from .setup_state import key_missing
             status = sync.status(db, source)
             connected = _connected(status)
+            key_gap = key_missing(source)
             return dict(
                 key=source, label=sync.LABELS[source], description=_SITE_DESCRIPTIONS[source],
-                connected=connected, key_gap=key_missing(source), state_tag=_state_tag(status, connected),
+                connected=connected, key_gap=key_gap, state_tag=None if key_gap else _state_tag(status, connected),
                 account=(status.get('account') or 'Linked') if connected else 'none', last_sync=_last_sync(status),      # #686: the account name when it is known
                 action_label='Open' if connected else 'Connect',
                 url=url_for('web.bw_sync_site', source=source) if connected else _step_url(source, 'connect'),
@@ -315,7 +385,7 @@ def bw_sync_hub():
         import_url = url_for('web.bw_import_page')
         import_export = dict(last_import=_last_import(db), last_export=_last_export(db), url=import_url)
         log = _log(db)
-    return _page('web/toni/web/bw_sync_hub.html', title='Sync', sites=sites, import_export=import_export, log=log, labels=sync.LABELS)
+    return _page('web/toni/web/bw_sync_hub.html', title='Sync', sites=sites, import_export=import_export, log=log, labels=dict(sync.LABELS, bricklink='BrickLink'))
 
 
 @web_page.get('/workbench/sync/<source>')

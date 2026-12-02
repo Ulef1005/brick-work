@@ -39,7 +39,7 @@ def test_bricklink_run_and_its_undo_are_in_the_sync_log(pair, world):
 
         after = _log(db)
         assert next(r for r in after if r['id'] == audit_id)['state'] == 'Undone'
-        undo = next(r for r in after if r['direction'] == 'Undone' and r['what'] == f'Pull {stock_event} undone')
+        undo = next(r for r in after if r['direction'] == 'Undone' and r['what'] == 'BrickLink run undone')
         assert undo['source'] == 'bricklink'
 
 
@@ -86,9 +86,47 @@ def test_bricklink_run_that_changed_nothing_says_nothing_changed(pair, world):
 
         run = next(r for r in _runs(db) if r['id'] == audit_id)
         assert (run['what'], run['state'], run['changed']) == ('Nothing changed', 'Nothing changed', False)
-        assert run['event'] == receipt and run['undoable'] is True
+        assert run['event'] == receipt and run['undoable'] is False
         assert next(r for r in _log(db) if r['id'] == audit_id)['state'] == 'Nothing changed'
         assert _last_bricklink_sync(db) == 'Never'
+
+
+def test_bricklink_run_undone_is_undone_and_not_undoable(pair, world):
+    from brickwork.web.sync_bricklink import _runs
+
+    fake = FakeBrickLink(lots=[_lot(1002, quantity=100)], headers=[_header('1001')], items_by_order={'1001': _items()})
+    with closing(connect(pair)) as db:
+        bricklink_run.save_choices(db, dict(orders_dir='into', stock_dir='into', since_on='', since='',
+                                            status='received_paid', region='eu'))
+        run = bricklink_run.start(db, client=fake)
+        bricklink_run.save_pick(db, run['id'], {'1001'}, lot_ids=['1002'])
+        applied = bricklink_run.apply(db, run['id'], {'order:1001': 'pull', 'lot:1002': 'add'},
+                                      client=fake, via='cli', actor='tester')
+        order_event = applied['stages']['1001']['event']
+        assert order_event is not None
+        stock_event = db.execute("SELECT id FROM main.event WHERE entity_kind='sync' AND field=?",
+                                 (bricklink_stock.FIELD,)).fetchone()[0]
+        undone_audit_id = db.execute("SELECT id FROM main.event WHERE entity_kind='sync' AND entity_id='bricklink' "
+                                     "AND field='run' ORDER BY id DESC LIMIT 1").fetchone()[0]
+
+        before = next(r for r in _runs(db) if r['id'] == undone_audit_id)
+        assert (before['state'], before['undoable']) == ('Done', True)
+
+        sync_run.undo_run(db, order_event)
+        assert db.execute('SELECT count(*) FROM event_undo WHERE event_id IN (?, ?)',
+                          (order_event, stock_event)).fetchone()[0] == 2
+
+        undone_run = next(r for r in _runs(db) if r['id'] == undone_audit_id)
+        assert (undone_run['state'], undone_run['undoable']) == ('Undone', False)
+
+        zero_receipt = _failed_stock_receipt(db)
+        zero_audit_id = _run_row(db, [zero_receipt], '2026-12-01T10:00:00+00:00')
+        empty_audit_id = _run_row(db, [], '2026-12-01T11:00:00+00:00')
+        db.commit()
+
+        runs = {r['id']: r for r in _runs(db)}
+        assert (runs[zero_audit_id]['state'], runs[zero_audit_id]['undoable']) == ('Nothing changed', False)
+        assert (runs[empty_audit_id]['state'], runs[empty_audit_id]['undoable']) == ('Nothing changed', False)
 
 
 def test_bricklink_last_sync_ignores_runs_that_changed_nothing(pair, world):
@@ -102,6 +140,36 @@ def test_bricklink_last_sync_ignores_runs_that_changed_nothing(pair, world):
         db.commit()
 
         assert _last_bricklink_sync(db) == '20 Nov · 09:00'
+
+
+def test_bricklink_last_sync_skips_runs_that_are_all_undone(pair, world):
+    """Two invented BrickLink runs that pulled an order: undoing the newer falls back to the older, then Never (#890)."""
+    from brickwork.web.sync_views import _last_bricklink_sync
+
+    with closing(connect(pair)) as db:
+        def order_event():
+            cur = db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via, actor) "
+                             "VALUES('sync', 'bricklink', 'order', ?, '2026-11-20T09:00:00+00:00', 'app', 'tester')",
+                             (json.dumps(dict(number='1001-1')),))
+            return cur.lastrowid
+
+        older_event, newer_event = order_event(), order_event()
+        _run_row(db, [older_event], '2026-11-20T09:00:00+00:00')
+        _run_row(db, [newer_event], '2026-11-30T12:00:00+00:00')
+        db.commit()
+        assert _last_bricklink_sync(db) == '30 Nov · 12:00'
+
+        def undo(event_id):
+            undo_id = db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via, actor) "
+                                 "VALUES('sync', 'bricklink', 'undo', ?, '2026-12-01T10:00:00+00:00', 'app', 'tester')",
+                                 (json.dumps(dict(undoes=event_id)),)).lastrowid
+            db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event_id, undo_id))
+            db.commit()
+
+        undo(newer_event)
+        assert _last_bricklink_sync(db) == '20 Nov · 09:00'
+        undo(older_event)
+        assert _last_bricklink_sync(db) == 'Never'
 
 
 def test_last_import_is_the_last_file_import_not_undone(coll, world, tmp_path, monkeypatch):
@@ -223,3 +291,284 @@ def test_undoing_the_newest_pull_restores_the_last_sync(client, remote, pair, mo
         sync.undo(db, first)
         db.commit()
         assert 'Never' in card()[0] and 'In sync' not in card()[1]
+
+
+def test_last_import_counts_the_import_page_shapes_not_plain_adds(tmp_path, monkeypatch):
+    """Import page runs (CSV, BrickLink XML, order XML) count for Last import; plain Adds do not (#890). Invented data."""
+    from brickwork.core import add, import_page
+    from brickwork.core.sources.base import audit_origin
+    from brickwork.web import sync_views
+    from tests.app4 import make_pair
+    from tests.test_import_page import ORDER
+
+    monkeypatch.setattr(sync_views, 'stamp', str)
+
+    # 1. A plain Add (no import meta) leaves _last_import as 'Never'.
+    plain_dir = tmp_path / 'plain'
+    plain_dir.mkdir()
+    with closing(connect(make_pair(plain_dir, rich=True))) as db:
+        assert sync_views._last_import(db) == 'Never'
+        batch = 'a' * 32
+        proposal = add.resolve(db, [dict(kind='set', number='1000-1', quantity=1)], 'owned')['items']
+        for row in proposal:
+            row['decision'] = ''
+        checked = add.validate_edits(db, proposal, [dict(r) for r in proposal], batch=batch)
+        with audit_origin('app'):
+            assert add.confirm(db, checked, batch=batch)
+        assert sync_views._last_import(db) == 'Never'
+
+    imports_dir = tmp_path / 'imports'
+    imports_dir.mkdir()
+    with closing(connect(make_pair(imports_dir, rich=True))) as db:
+        def drive(fmt, name, data):
+            ident = import_page.create(db, fmt, name, data=data)['id']
+            import_page.preview(db, ident)
+            return ident, import_page.run(db, ident)
+
+        def batch_at(batch):
+            return db.execute(
+                "SELECT at FROM main.event WHERE entity_kind='add' AND field='receipt' AND entity_id=? ORDER BY id DESC LIMIT 1",
+                (batch,),
+            ).fetchone()[0]
+
+        def event_at(event_id):
+            return db.execute('SELECT at FROM main.event WHERE id=?', (event_id,)).fetchone()[0]
+
+        assert sync_views._last_import(db) == 'Never'
+
+        # 2. Rebrickable CSV, Brickset CSV and BrickLink XML wanted list each advance _last_import; undoing newest falls back.
+        _rb_id, rb_res = drive('rebrickable_csv', 'sets.csv', b'set_num,quantity\n1000-1,1\n')
+        assert rb_res['batches']
+        assert sync_views._last_import(db) == batch_at(rb_res['batches'][-1])
+
+        bs_csv = ('SetID,Number,Variant,Own,QtyOwned,QtyOwnedNew,QtyOwnedUsed,Want,QtyWanted\n'
+                  '"2","1000","2","X","1","0","1","","0"\n').encode()
+        _bs_id, bs_res = drive('brickset_csv', 'Brickset-list.csv', bs_csv)
+        assert bs_res['batches']
+        bs_stamp = sync_views._last_import(db)
+        assert bs_stamp == batch_at(bs_res['batches'][-1])
+
+        wl_xml = (b'<WANTEDLIST>'
+                  b'<ITEM><ITEMTYPE>P</ITEMTYPE><ITEMID>3001</ITEMID><COLOR>5</COLOR><MINQTY>1</MINQTY></ITEM>'
+                  b'<ITEM><ITEMTYPE>P</ITEMTYPE><ITEMID>3023</ITEMID><COLOR>15</COLOR><MINQTY>1</MINQTY></ITEM>'
+                  b'</WANTEDLIST>')
+        wl_id, wl_res = drive('bricklink_xml', 'wanted.xml', wl_xml)
+        assert wl_res['batches']
+        assert sync_views._last_import(db) == batch_at(wl_res['batches'][-1])
+
+        import_page.undo(db, wl_id)
+        assert sync_views._last_import(db) == bs_stamp
+
+        # 3. BrickLink order XML advances _last_import; undoing it falls back to the previous import.
+        ord_id, ord_res = drive('bricklink_orders', 'order.xml', ORDER)
+        assert ord_res['order_id'] and ord_res['event_id']
+        assert sync_views._last_import(db) == event_at(ord_res['event_id'])
+
+        import_page.undo(db, ord_id)
+        assert sync_views._last_import(db) == bs_stamp
+
+
+def test_last_import_stops_at_the_newest_live_import_folder(tmp_path, monkeypatch):
+    """Newest-first scan skips corrupt metas and stops at the first live finished import folder (#890). Invented data."""
+    import os
+    import time
+
+    from brickwork.core import import_page
+    from brickwork.web import sync_views
+    from tests.app4 import make_pair
+
+    monkeypatch.setattr(sync_views, 'stamp', str)
+
+    imports_dir = tmp_path / 'imports'
+    imports_dir.mkdir()
+    with closing(connect(make_pair(imports_dir, rich=True))) as db:
+        def drive(fmt, name, data):
+            ident = import_page.create(db, fmt, name, data=data)['id']
+            import_page.preview(db, ident)
+            return ident, import_page.run(db, ident)
+
+        def batch_at(batch):
+            return db.execute(
+                "SELECT at FROM main.event WHERE entity_kind='add' AND field='receipt' AND entity_id=? ORDER BY id DESC LIMIT 1",
+                (batch,),
+            ).fetchone()[0]
+
+        a_id, a_res = drive('rebrickable_csv', 'sets.csv', b'set_num,quantity\n1000-1,1\n')
+        a_stamp = batch_at(a_res['batches'][-1])
+
+        bs_csv = ('SetID,Number,Variant,Own,QtyOwned,QtyOwnedNew,QtyOwnedUsed,Want,QtyWanted\n'
+                  '"2","1000","2","X","1","0","1","","0"\n').encode()
+        b_id, b_res = drive('brickset_csv', 'Brickset-list.csv', bs_csv)
+        b_stamp = batch_at(b_res['batches'][-1])
+
+        corrupt_id = 'f' * 32
+        corrupt_work = import_page._work(db, corrupt_id)
+        corrupt_work.mkdir(parents=True)
+        (corrupt_work / 'meta.json').write_text('{not valid json', encoding='utf-8')
+
+        now = time.time()
+        os.utime(import_page._work(db, a_id), (now - 60, now - 60))
+        os.utime(import_page._work(db, b_id), (now, now))
+        os.utime(corrupt_work, (now + 60, now + 60))
+
+        read_ids = []
+        real_read_meta = import_page._read_meta
+
+        def spy_read_meta(work):
+            read_ids.append(work.name)
+            return real_read_meta(work)
+
+        monkeypatch.setattr(import_page, '_read_meta', spy_read_meta)
+
+        assert sync_views._last_import(db) == b_stamp
+        assert read_ids == [corrupt_id, b_id]
+
+        import_page.undo(db, b_id)
+        read_ids.clear()
+        assert sync_views._last_import(db) == a_stamp
+        assert read_ids == [corrupt_id, b_id, a_id]
+
+
+def test_bricklink_hub_card_with_key_gap_shows_no_in_sync_tag(client, remote, pair, monkeypatch):
+    """A connected card whose API key is missing shows only 'Key not set', never 'In sync' or 'changes waiting' (#890)."""
+    from bs4 import BeautifulSoup
+
+    from brickwork.core import sync
+    from tests.test_bw_sync import TOKEN
+
+    with closing(connect(pair)) as db:
+        sync.paste(db, 'rebrickable', TOKEN)
+        sync.link(db, 'rebrickable', {'owned': [1, 2], 'wishlist': 9, 'send_to': 1})
+        plan_id = sync.plan_pull(db, 'rebrickable', http=remote)['id']
+        sync.apply_pull(db, plan_id)
+        db.commit()
+
+    def card():
+        element = BeautifulSoup(client.get('/workbench/sync').data, 'html.parser').select_one('[data-sync-site=rebrickable]')
+        return [tag.get_text(strip=True) for tag in element.select('.sh-tag')], element.get_text(' ', strip=True)
+
+    assert card()[0] == ['Connected', 'In sync']
+
+    monkeypatch.delenv('BW_REBRICKABLE_API_KEY', raising=False)
+    tags, text = card()
+    assert tags == ['Key not set']
+    assert 'Key not set' in text and 'In sync' not in text and 'changes waiting' not in text
+
+    real_status = sync.status
+    monkeypatch.setattr(
+        sync,
+        'status',
+        lambda db_, source: dict(real_status(db_, source), waiting=2) if source == 'rebrickable' else real_status(db_, source),
+    )
+    monkeypatch.setenv('BW_REBRICKABLE_API_KEY', 'synthetic-rebrickable-key')
+    assert card()[0] == ['Connected', '2 changes waiting']
+
+    monkeypatch.delenv('BW_REBRICKABLE_API_KEY', raising=False)
+    tags, text = card()
+    assert tags == ['Key not set']
+    assert 'Key not set' in text and 'In sync' not in text and 'changes waiting' not in text
+
+
+def test_sync_log_names_bricklink_as_brick_link(client, pair):
+    """The Sync log on the hub shows BrickLink runs as 'BrickLink', not 'Bricklink' (#890). Invented data, no network."""
+    from bs4 import BeautifulSoup
+
+    with closing(connect(pair)) as db:
+        _run_row(db, [], '2026-11-30T10:00:00+00:00')
+        db.commit()
+
+    response = client.get('/workbench/sync')
+    assert response.status_code == 200
+    log = BeautifulSoup(response.data, 'html.parser').select_one('.sy-log')
+    sites = [row.find_all('span', recursive=False)[1].get_text(strip=True) for row in log.select('.sy-log-row')]
+    assert 'BrickLink' in sites
+    assert 'Bricklink' not in log.get_text(' ', strip=True)
+
+
+def test_undone_bricklink_stock_receipt_reads_brick_link_run_undone(pair, world):
+    """An undone BrickLink stock receipt shows 'BrickLink run undone' in `_log`, never 'Pull <id> undone' (#890)."""
+    from brickwork.web.sync_views import _log
+
+    fake = FakeBrickLink(lots=[_lot(1001, quantity=100)], headers=[_header('1001')], items_by_order={'1001': _items()})
+    with closing(connect(pair)) as db:
+        bricklink_run.save_choices(db, dict(orders_dir='into', stock_dir='into', since_on='', since='',
+                                            status='received_paid', region='eu'))
+        run = bricklink_run.start(db, client=fake)
+        bricklink_run.save_pick(db, run['id'], {'1001'}, lot_ids=['1001'])
+        applied = bricklink_run.apply(db, run['id'], {'order:1001': 'pull', 'lot:1001': 'add'},
+                                      client=fake, via='cli', actor='tester')
+        order_event = applied['stages']['1001']['event']
+        assert order_event is not None
+        audit_id = db.execute("SELECT id FROM main.event WHERE entity_kind='sync' AND entity_id='bricklink' "
+                              "AND field='run' ORDER BY id DESC LIMIT 1").fetchone()[0]
+
+        sync_run.undo_run(db, order_event)
+
+        after = _log(db)
+        assert next(r for r in after if r['id'] == audit_id)['state'] == 'Undone'
+        undo = next(r for r in after if r['direction'] == 'Undone' and r['source'] == 'bricklink')
+        assert undo['what'] == 'BrickLink run undone'
+        assert 'Pull' not in undo['what']
+
+
+def test_bricklink_run_counts_only_order_events_and_log_tolerates_bad_rows(pair, world):
+    """Missing event ids do not count as orders, and bad BrickLink run rows list as 'Nothing changed' (#890)."""
+    from brickwork.web.sync_bricklink import _run_counts, _runs
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        order_event = db.execute(
+            "INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via, actor) "
+            "VALUES('sync', 'bricklink', 'order', ?, '2026-11-29T10:00:00+00:00', 'app', 'tester')",
+            (json.dumps(dict(number='1001-1')),),
+        ).lastrowid
+        missing_id = order_event + 1000
+        assert _run_counts(db, [missing_id, order_event]) == (1, 0)
+        assert _run_counts(db, [missing_id]) == (0, 0)
+
+        run_id = _run_row(db, [missing_id, order_event], '2026-11-29T10:00:00+00:00')
+        list_row_id = db.execute(
+            "INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via, actor) "
+            "VALUES('sync', 'bricklink', 'run', ?, '2026-11-30T10:00:00+00:00', 'app', 'tester')",
+            (json.dumps([1, 2]),),
+        ).lastrowid
+        bad_json_id = db.execute(
+            "INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via, actor) "
+            "VALUES('sync', 'bricklink', 'run', '{not valid json', '2026-11-30T11:00:00+00:00', 'app', 'tester')",
+        ).lastrowid
+        db.commit()
+
+        runs = {r['id']: r for r in _runs(db)}
+        assert (runs[run_id]['what'], runs[run_id]['state']) == ('1 order pulled', 'Done')
+
+        log = {r['id']: r for r in _log(db)}
+        assert (log[run_id]['what'], log[run_id]['state']) == ('1 order pulled', 'Done')
+        assert (log[list_row_id]['what'], log[list_row_id]['state']) == ('Nothing changed', 'Nothing changed')
+        assert (log[bad_json_id]['what'], log[bad_json_id]['state']) == ('Nothing changed', 'Nothing changed')
+
+
+def test_bricklink_run_whose_orders_all_failed_says_nothing_changed(client, pair):
+    """A BrickLink run whose orders all failed (empty events list) shows 'Nothing changed' (#890). Invented data, no network."""
+    from bs4 import BeautifulSoup
+    from flask import url_for
+
+    from brickwork.web.sync_bricklink import _runs
+    from brickwork.web.sync_views import _last_bricklink_sync, _log
+
+    with closing(connect(pair)) as db:
+        audit_id = _run_row(db, [], '2026-11-30T10:00:00+00:00')
+        db.commit()
+
+        run = next(r for r in _runs(db) if r['id'] == audit_id)
+        assert (run['what'], run['state'], run['undoable'], run['changed']) == (
+            'Nothing changed', 'Nothing changed', False, False)
+        assert run['event'] is None
+        assert next(r for r in _log(db) if r['id'] == audit_id)['state'] == 'Nothing changed'
+        assert _last_bricklink_sync(db) == 'Never'
+
+    hub_response = client.get('/workbench/sync')
+    assert hub_response.status_code == 200
+    hub_log = BeautifulSoup(hub_response.data, 'html.parser').select_one('.sy-log')
+    rows = [[span.get_text(strip=True) for span in row.find_all('span', recursive=False)]
+            for row in hub_log.select('.sy-log-row')]
+    assert ['30 Nov · 10:00', 'BrickLink', 'Pulled', 'Nothing changed', 'Nothing changed'] in rows

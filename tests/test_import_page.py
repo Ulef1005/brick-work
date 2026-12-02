@@ -1037,5 +1037,6 @@ def test_bricktracker_unverified_note_and_choose_note_name_the_real_chip():
     from brickwork.store4 import origins
     note = import_page.FORMATS['bricktracker']['unverified']
     assert f"<b>Added via {origins.LABELS['bricktracker']}</b>" in note and 'File import' not in note
-    source = open('templates/web/toni/web/bw_sync_import.html', encoding='utf-8').read()
+    from tests.web_fixtures import ROOT
+    source = (ROOT / 'templates/web/toni/web/bw_sync_import.html').read_text(encoding='utf-8')
     assert f"Rows from BrickTracker read <b>Added via {origins.LABELS['bricktracker']}</b>" in source

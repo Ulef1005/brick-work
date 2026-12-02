@@ -173,7 +173,7 @@ Rows that are not in this Brick Work are added. Rows that differ from Brick Work
 
 Keys are not in the file, so re-enter your keys on each site page afterward. Catalogue data is fetched for the sets and parts the import adds.
 
-The result page has **Undo this import**, which takes back everything the import changed in one step. Undo is refused, and takes back nothing, when something the import wrote has changed since: a set, loose-stock pile or wish edited, moved or removed, or a storage, place, flag, lot or wishlist changed. Undo that later change first, then Undo this import again ([Import a file](import-a-file.md#undo)).
+The result page has **Undo this import**, which takes back everything the import changed in one step. Undo is refused, and takes back nothing, when something the import wrote has changed since: a set, loose-stock pile or wish edited or moved, or given something new since (marks, flags, a part check, a photo, a Take or Give, an order), or a storage, place, flag, lot or wishlist edited. Undo that later change first, then Undo this import again ([Import a file](import-a-file.md#undo)).
 
 ## API tokens
 

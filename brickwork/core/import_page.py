@@ -1273,10 +1273,10 @@ def _brickwork_zip_summary(plan, applied, names):
     prefix = f"{read} {'row' if read == 1 else 'rows'} read"
     clauses = []
     if new:
-        names_text = _format_summary_names(names['new'], new) if new == planned_new else ''
+        names_text = _format_summary_names(names['new'], new) if new == planned_new == len(names['new']) else ''
         clauses.append(f'{new} added ({names_text})' if names_text else f'{new} added')
     if changed:
-        names_text = _format_summary_names(names['diff'], changed) if changed == planned_changed else ''
+        names_text = _format_summary_names(names['diff'], changed) if changed == planned_changed == len(names['diff']) else ''
         clause = (
             f'{changed} {"differs" if changed == 1 else "differ"} from Brick Work '
             f'and {"was kept as it is" if changed == 1 else "were kept as they are"}'

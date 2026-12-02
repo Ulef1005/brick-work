@@ -37,6 +37,6 @@ A row for something you already have reads **already here** and is skipped. A wa
 
 **Undo this import** on the result takes back everything the import changed, in one step. Undo is offered for 30 days after an import.
 
-Undo is refused, and takes back nothing, when something this import wrote has changed since; the page still offers Undo. The change can be a set, loose-stock pile or wish that was edited, moved or removed, or a storage, place, flag, lot or wishlist that changed. The page then says **Something from this import has changed since · undo the later change first**. Undo that later change, then Undo this import again. Undo is also refused when the import is already undone or has nothing to undo.
+Undo is refused, and takes back nothing, when something this import wrote has changed since; the page still offers Undo. The change can be a set, loose-stock pile or wish that was edited or moved, or that has something new since (marks, flags, a part check, a photo, a Take or Give, an order), or a storage, place, flag, lot or wishlist that was edited. The page then says **Something from this import has changed since · undo the later change first**. Undo that later change, then Undo this import again. Undo is also refused while the import is still running, when it is already undone, or when it has nothing to undo.
 
 A Brick Work complete export that was already imported writes nothing more. Choose the file again to bring in other sections.

@@ -1,10 +1,10 @@
 """Issue #889, part A: the zip summary reports what apply wrote, not what the plan promised."""
 from contextlib import closing
-from pathlib import Path
 import re
 
 from brickwork.core import import_page, own_import
 from brickwork.core.connect import connect
+from tests.web_fixtures import ROOT
 from tests.app4 import app4, client, coll, make_pair, pair, world  # noqa: F401
 from tests.test_import_reimport import _create, _plan_names, _target_db, zip_data, ident_of, load_meta, no_worker, start_run, start_undo, step, token, upload  # noqa: F401
 
@@ -72,6 +72,8 @@ def test_running_result_shows_running_and_no_undo_line(client, pair, zip_data):
     h2 = re.search(r'data-import-card="result".*?<h2[^>]*>(.*?)</h2>', text, re.S).group(1)
     assert 'Running' in h2 and 'Imported' not in h2
     assert 'Undo takes back everything' not in text
+    assert 'The import is still running' in text
+    assert 'Finished ' not in text and 'si-rule' not in text
     assert 'Undo this import' not in text
 
 
@@ -128,10 +130,10 @@ def test_copy_pins(client, pair):
     body = step(client, ident, 'choose').get_data(as_text=True)
     assert 'No lot is made unless you pick one.' in body
 
-    source = Path('templates/web/toni/web/bw_sync_import.html').read_text(encoding='utf-8')
+    source = (ROOT / 'templates/web/toni/web/bw_sync_import.html').read_text(encoding='utf-8')
     assert 'No lot is made unless you pick one.' in source
     assert 'No lot unless you pick one' in source         # no lot is seeded in this fixture, so pin the option here
-    core = Path('brickwork/core/import_page.py').read_text(encoding='utf-8')
+    core = (ROOT / 'brickwork/core/import_page.py').read_text(encoding='utf-8')
     for text in (source, core):
         assert 'Added via File import' not in text
         assert 'One lot per file' not in text

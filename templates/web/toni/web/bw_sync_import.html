@@ -29,7 +29,7 @@
 </div>
 {% endmacro %}
 {% block main %}
-{% if screen == 'result' %}{% set sub = 'Finished ' ~ stamp(result.finished) %}{% else %}{% set sub = 'Bring a file into Brick Work.' %}{% endif %}
+{% if screen == 'result' and result.stage == 'running' %}{% set sub = 'Running' %}{% elif screen == 'result' %}{% set sub = 'Finished ' ~ stamp(result.finished) %}{% else %}{% set sub = 'Bring a file into Brick Work.' %}{% endif %}
 <div class="si-page" data-screen="{{ screen }}">
 {{ head(sub) }}
 {{ stepbar() }}
@@ -166,17 +166,19 @@
 <h2>{{ meta.name if meta.format == 'brickwork_zip' else (LABEL[meta.format] if meta.format in LABEL else meta.format) }} {% if result.stage == 'running' %}{{ tag('Running', true) }}{% elif result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% elif result.partial %}{{ tag('Stopped early', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
 {% if result.duplicate %}
 {% if meta.format == 'brickwork_zip' %}
-<p class="sr-lede">{{ result.summary or '' }}</p>
+<p class="sr-lede">{{ result.summary or 'Already imported · nothing was written.' }}</p>
 {% else %}
 <p class="sr-lede">Already imported · nothing was written.{% if result.order_id %} <a class="sr-link" href="{{ url_for('web.bw_order', order_id=result.order_id) }}">Open the order</a>{% endif %}</p>
 {% endif %}
 {% elif result.undone or meta.undone %}
 <p class="sr-lede">Undone on {{ stamp(result.undone_at or meta.undone_at) }}. Nothing this import changed remains.</p>
+{% elif result.stage == 'running' %}
+<p class="sr-lede">The import is still running · open this page again for the result.</p>
 {% else %}
 <p class="sr-lede">{{ result.summary or '' }}</p>
 {% if result.unresolved_lines %}<ul class="si-notes">{% for line in result.unresolved_lines %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
-<hr class="si-rule">
-{% if can_undo %}<form method="post" action="{{ url_for('web.bw_import_undo_run', id=meta.id) }}" data-import-undo class="si-undo">{{ csrf() }}<button class="bk-btn bk-outline">Undo this import</button></form>
+{% if can_undo %}<hr class="si-rule">
+<form method="post" action="{{ url_for('web.bw_import_undo_run', id=meta.id) }}" data-import-undo class="si-undo">{{ csrf() }}<button class="bk-btn bk-outline">Undo this import</button></form>
 <p class="sr-note">Undo takes back everything this import changed, in one step.</p>{% endif %}
 {% endif %}
 </section>

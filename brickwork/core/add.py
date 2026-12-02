@@ -429,16 +429,41 @@ def _brickowl_rows(root):
     return result
 
 
+def _xml_int(item, tag):
+    try:
+        return int((item.findtext(tag) or '').strip())
+    except ValueError:
+        return None
+
+
+def _item_filled(item):
+    """An ITEM whose QTYFILLED reaches its MINQTY; a MINQTY of -1 or 0 counts as 1, as on import (#898)."""
+    min_qty = _xml_int(item, 'MINQTY')
+    qty_filled = _xml_int(item, 'QTYFILLED')
+    return min_qty is not None and qty_filled is not None and qty_filled >= max(min_qty, 1)
+
+
 def bricklink_where(root):
-    """'wishlist' for a BrickLink wanted list (#898): a WANTEDLIST root, or an INVENTORY in which any ITEM carries
-    MINQTY or WANTEDLISTID; otherwise 'loose'."""
+    """'wishlist' for a BrickLink wanted list (#898): a WANTEDLIST root, or an INVENTORY with non-empty MINQTY or WANTEDLISTID unless
+    every ITEM is filled (QTYFILLED >= MINQTY); otherwise 'loose'."""
     if root.tag == 'WANTEDLIST':
         return 'wishlist'
-    if root.tag == 'INVENTORY' and any(
-            item.find('MINQTY') is not None or item.find('WANTEDLISTID') is not None
-            for item in root.findall('ITEM')):
-        return 'wishlist'
+    if root.tag == 'INVENTORY':
+        entries = root.findall('ITEM')
+        if any((entry.findtext('MINQTY') or '').strip() or (entry.findtext('WANTEDLISTID') or '').strip() for entry in entries):
+            return 'loose' if entries and all(_item_filled(entry) for entry in entries) else 'wishlist'
     return 'loose'
+
+
+def _bricklink_quantity(entry):
+    min_qty = (entry.findtext('MINQTY') or '').strip()
+    if not min_qty:
+        return quantity(entry.findtext('QTY') or '1')
+    try:
+        parsed = int(min_qty)
+    except ValueError:
+        return 1
+    return quantity(min_qty) if parsed >= 1 else 1
 
 
 def file_rows(data, filename, kind, where='owned'):
@@ -462,7 +487,7 @@ def file_rows(data, filename, kind, where='owned'):
             except errors.ValidationFailed:
                 result.append(dict(unresolved=entry.findtext('ITEMID') or letter, reason='Not a BrickLink item type'))
                 continue
-            result.append(dict(kind=row_kind, number=entry.findtext('ITEMID') or '', quantity=quantity(entry.findtext('MINQTY') or entry.findtext('QTY') or '1'),
+            result.append(dict(kind=row_kind, number=entry.findtext('ITEMID') or '', quantity=_bricklink_quantity(entry),
                 bl_color=entry.findtext('COLOR') or None, condition=BL_CONDITION.get(entry.findtext('CONDITION') or 'X', 'any'),
                 note=entry.findtext('REMARKS'), max_price=entry.findtext('MAXPRICE'), bricklink_list_id=entry.findtext('WANTEDLISTID'),
                 qtyfilled=entry.findtext('QTYFILLED')))

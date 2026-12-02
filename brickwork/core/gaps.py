@@ -68,14 +68,20 @@ def export(db, copy_ids):
     return export_lines(db, None, missing_lines(db, copy_ids))
 
 
-def export_lines(db, total, named=None):
-    """The same for quantities already combined (`total`, see `named_lines`), e.g. what a repair still has to buy."""
+def export_lines(db, total, named=None, filled=False):
+    """The same for quantities already combined (`total`, see `named_lines`), e.g. what a repair still has to buy.
+
+    When `filled` is true, each item also carries `QTYFILLED` equal to `MINQTY` (collection exports)."""
     lines, skipped = named if named is not None else named_lines(db, total)
     root = ET.Element('INVENTORY')
     for line in lines:
         kind, number, colour = line['bricklink']
         item = ET.SubElement(root, 'ITEM')
-        for tag, value in (('ITEMTYPE', kind), ('ITEMID', number), ('COLOR', colour), ('MINQTY', line['quantity']), ('CONDITION', line['condition'])):
+        fields = [('ITEMTYPE', kind), ('ITEMID', number), ('COLOR', colour), ('MINQTY', line['quantity'])]
+        if filled:
+            fields.append(('QTYFILLED', line['quantity']))
+        fields.append(('CONDITION', line['condition']))
+        for tag, value in fields:
             if value is not None:
                 ET.SubElement(item, tag).text = str(value)
     return dict(xml=ET.tostring(root, encoding='utf-8', xml_declaration=True), lines=lines, skipped=skipped)

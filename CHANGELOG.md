@@ -143,7 +143,7 @@
 
 - **Import: Undo of several batches is one step** (#887). A refused Undo takes back nothing: the copies and wishes stay, and the page still offers Undo.
 
-- **Import: Brick Work's BrickLink wishlist, gaps and short-order exports import as wishes** (#898). A BrickLink file with an `<INVENTORY>` root is a wanted list when any item carries `MINQTY` or `WANTEDLISTID`, and stays loose stock otherwise, so the wishlist, gaps and short-order exports round-trip and a BrickLink wanted list imports as wishes.
+- **Import: Brick Work's BrickLink wishlist, gaps and short-order exports import as wishes** (#898). A BrickLink file with an `<INVENTORY>` root is a wanted list when an item carries `MINQTY` or `WANTEDLISTID`, and stays loose stock otherwise, so the wishlist, gaps and short-order exports round-trip and a BrickLink wanted list imports as wishes. The collection export writes `QTYFILLED` equal to `MINQTY` on every item, and a file whose items are all filled imports as your items, so the collection export round-trips too. A `MINQTY` of -1 or 0 counts as 1, and an empty one counts as absent.
 
 ## Brick Work 1.2.0 (schema 4.7) · 2026-11-23
 

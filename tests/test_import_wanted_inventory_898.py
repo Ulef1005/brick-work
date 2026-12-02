@@ -5,7 +5,7 @@ Our own wishlist export writes an INVENTORY root; a QTY-only inventory stays loo
 from contextlib import closing
 from xml.etree import ElementTree as ET
 
-from brickwork.core import export_page, gaps, import_page, orders, wishlists
+from brickwork.core import add, collection_export, export_page, gaps, import_page, orders, wishlists
 from brickwork.core.connect import connect
 from tests.app4 import app4, coll, make_pair, pair, world  # noqa: F401
 
@@ -62,7 +62,8 @@ def _xml(item, quantity, wanted):
 
 def test_our_export_round_trips_as_a_wishlist(coll, world, tmp_path):
     """An export of a real wishlist has an INVENTORY root but MINQTY, and must not become loose stock."""
-    part = coll.add_wish(coll.item('parts', '3001'), colour=world.red, condition='new', quantity=2)
+    # Quantity exceeds what `coll` already owns of 3001 in red so the exported wish is not already filled (QTYFILLED >= MINQTY).
+    part = coll.add_wish(coll.item('parts', '3001'), colour=world.red, condition='new', quantity=50)
     ident, _event = wishlists.save(coll.db, data={'name': 'Gifts'})
     wishlists.transfer(coll.db, [part], ident)
     xml = export_page.build(coll.db, 'wishlist', ident, 'bricklink_xml')['content']
@@ -79,7 +80,7 @@ def test_our_export_round_trips_as_a_wishlist(coll, world, tmp_path):
         assert preview['counts'] == counts
         assert result['stage'] == 'done'
         assert result['counts'] == counts
-        assert _wishes(db) == (1, 2)
+        assert _wishes(db) == (1, 50)
         assert _stock(db) == before_stock
 
 
@@ -153,6 +154,7 @@ def test_gaps_export_reimports_as_wishes(coll, world, tmp_path):
     items = root.findall('ITEM')
     assert len(items) == 1
     assert items[0].find('MINQTY') is not None
+    assert all(item.find('QTYFILLED') is None for item in items)
     gap_qty = sum(int(item.findtext('MINQTY')) for item in items)
     assert gap_qty == 1
 
@@ -184,6 +186,7 @@ def test_short_order_export_reimports_as_wishes(coll, tmp_path):
     item_count = len(items)
     assert item_count == 2
     assert all(item.find('MINQTY') is not None for item in items)
+    assert all(item.find('QTYFILLED') is None for item in items)
     short_qty = sum(int(item.findtext('MINQTY')) for item in items)
     assert short_qty == 5
 
@@ -200,3 +203,164 @@ def test_short_order_export_reimports_as_wishes(coll, tmp_path):
         assert wish_count == item_count
         assert wish_qty == short_qty
         assert _stock(db) == before_stock
+
+
+def test_collection_export_round_trip(coll, world, tmp_path):
+    """Collection XML exports write QTYFILLED == MINQTY right after MINQTY and re-import as copies and loose stock."""
+    proposal = add.resolve(coll.db, [dict(item_id=coll.item('parts', '3001'), color_id=world.red, quantity=3, condition='new')], 'loose')
+    assert proposal['unresolved'] == []
+    add.confirm(coll.db, [{**row, 'decision': 'another'} for row in proposal['items']], batch='898-collection-loose')
+
+    sets_xml = collection_export.to_xml(coll.db, 'set')
+    parts_xml = collection_export.to_xml(coll.db, 'part')
+    set_items = ET.fromstring(sets_xml['content']).findall('ITEM')
+    part_items = ET.fromstring(parts_xml['content']).findall('ITEM')
+    assert sets_xml['rows'] >= 1 and len(set_items) == sets_xml['rows']
+    assert parts_xml['rows'] >= 1 and len(part_items) == parts_xml['rows']
+    for item in set_items + part_items:
+        tags = [child.tag for child in item]
+        assert tags.index('QTYFILLED') == tags.index('MINQTY') + 1
+        assert tags.index('CONDITION') == tags.index('QTYFILLED') + 1
+        assert item.findtext('QTYFILLED') == item.findtext('MINQTY')
+    set_qty = sum(int(item.findtext('MINQTY')) for item in set_items)
+    part_qty = sum(int(item.findtext('MINQTY')) for item in part_items)
+    assert set_qty >= 1 and part_qty >= 3
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        before_copies = db.execute('SELECT count(*) FROM main.copy WHERE archived_at IS NULL').fetchone()[0]
+        before_stock = _stock(db)
+        assert _wishes(db) == (0, 0)
+
+        meta_s, preview_s, result_s = _import(db, sets_xml['content'], name='collection-sets.xml')
+        assert meta_s['kind'] == 'inventory'
+        assert preview_s['counts']['read'] == len(set_items)
+        assert all(item['where'] == 'loose' for item in preview_s['items'])
+        assert result_s['stage'] == 'done'
+        assert _wishes(db) == (0, 0)
+        after_copies = db.execute('SELECT count(*) FROM main.copy WHERE archived_at IS NULL').fetchone()[0]
+        assert after_copies == before_copies + set_qty
+        assert _stock(db) == before_stock
+
+        meta_p, preview_p, result_p = _import(db, parts_xml['content'], name='collection-parts.xml')
+        assert meta_p['kind'] == 'inventory'
+        assert preview_p['counts']['read'] == len(part_items)
+        assert all(item['where'] == 'loose' for item in preview_p['items'])
+        assert result_p['stage'] == 'done'
+        assert result_p['counts']['new'] >= 1
+        assert _wishes(db) == (0, 0)
+        assert db.execute('SELECT count(*) FROM main.copy WHERE archived_at IS NULL').fetchone()[0] == after_copies
+        after_stock = _stock(db)
+        assert after_stock[0] >= before_stock[0] + result_p['counts']['new']
+        assert after_stock[1] >= before_stock[1] + 3
+        if preview_p['counts']['not_matched'] == 0:
+            assert after_stock[1] == before_stock[1] + part_qty
+
+
+def test_partly_filled_wanted_list_imports_as_wishes(coll, world, tmp_path):
+    """An INVENTORY with at least one unfilled item (QTYFILLED < MINQTY) imports as wishes."""
+    part = _own_item(coll, world)
+    xml = _inventory(
+        f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
+        '<MINQTY>4</MINQTY><QTYFILLED>1</QTYFILLED><CONDITION>N</CONDITION><WANTEDLISTID>9898</WANTEDLISTID></ITEM>',
+        '<ITEM><ITEMTYPE>M</ITEMTYPE><ITEMID>syn-fig-0004</ITEMID>'
+        '<MINQTY>2</MINQTY><QTYFILLED>2</QTYFILLED><CONDITION>N</CONDITION><WANTEDLISTID>9898</WANTEDLISTID></ITEM>',
+    ).encode('utf-8')
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        before_stock = _stock(db)
+        assert _wishes(db) == (0, 0)
+        meta, preview, result = _import(db, xml)
+        assert meta['kind'] == 'wanted list'
+        counts = dict(read=2, new=2, changed=0, same=0, not_matched=0)
+        assert preview['counts'] == counts
+        assert preview['items'][0]['where'] == 'wishlist'
+        assert preview['items'][1]['where'] == 'wishlist'
+        assert result['stage'] == 'done'
+        assert result['counts'] == counts
+        assert _wishes(db) == (2, 6)
+        assert _stock(db) == before_stock
+
+
+def test_fully_filled_wanted_list_imports_as_loose_items(coll, world, tmp_path):
+    """A wanted-list INVENTORY where every item has QTYFILLED >= MINQTY imports as owned/loose items."""
+    # Accepted edge (option A): an INVENTORY whose every ITEM has QTYFILLED >= MINQTY imports as loose items even with WANTEDLISTID.
+    part = _own_item(coll, world)
+    xml = _inventory(
+        f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
+        '<MINQTY>2</MINQTY><QTYFILLED>2</QTYFILLED><CONDITION>N</CONDITION><WANTEDLISTID>9898</WANTEDLISTID></ITEM>',
+        '<ITEM><ITEMTYPE>M</ITEMTYPE><ITEMID>syn-fig-0004</ITEMID>'
+        '<MINQTY>1</MINQTY><QTYFILLED>3</QTYFILLED><CONDITION>U</CONDITION><WANTEDLISTID>9898</WANTEDLISTID></ITEM>',
+    ).encode('utf-8')
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        before_stock = _stock(db)
+        assert _wishes(db) == (0, 0)
+        meta, preview, result = _import(db, xml)
+        assert meta['kind'] == 'inventory'
+        counts = dict(read=2, new=2, changed=0, same=0, not_matched=0)
+        assert preview['counts'] == counts
+        assert preview['items'][0]['where'] == 'loose'
+        assert preview['items'][1]['where'] == 'loose'
+        assert result['stage'] == 'done'
+        assert result['counts'] == counts
+        assert _wishes(db) == (0, 0)
+        assert _stock(db) == (before_stock[0] + 2, before_stock[1] + 3)
+
+
+def test_minqty_minus_one_with_wantedlistid_imports_as_wish_qty_one(coll, world, tmp_path):
+    """MINQTY -1 (BrickLink's sentinel for unset) imports as quantity 1 instead of raising."""
+    part = _own_item(coll, world)
+    xml = _inventory(
+        f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
+        '<MINQTY>-1</MINQTY><CONDITION>N</CONDITION><WANTEDLISTID>9898</WANTEDLISTID></ITEM>',
+    ).encode('utf-8')
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        before_stock = _stock(db)
+        assert _wishes(db) == (0, 0)
+        meta, preview, result = _import(db, xml)
+        assert meta['kind'] == 'wanted list'
+        counts = dict(read=1, new=1, changed=0, same=0, not_matched=0)
+        assert preview['counts'] == counts
+        assert preview['items'][0]['where'] == 'wishlist'
+        assert preview['items'][0]['quantity'] == 1
+        assert result['stage'] == 'done'
+        assert result['counts'] == counts
+        assert _wishes(db) == (1, 1)
+        assert _stock(db) == before_stock
+
+
+def test_empty_minqty_or_wantedlistid_with_qty_stays_loose_stock(coll, world, tmp_path):
+    """Empty MINQTY or WANTEDLISTID elements count as absent, so QTY stays loose stock."""
+    part = _own_item(coll, world)
+    xml = _inventory(
+        f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
+        '<MINQTY/><QTY>3</QTY><CONDITION>N</CONDITION></ITEM>',
+        '<ITEM><ITEMTYPE>M</ITEMTYPE><ITEMID>syn-fig-0004</ITEMID>'
+        '<WANTEDLISTID>  </WANTEDLISTID><QTY>2</QTY><CONDITION>U</CONDITION></ITEM>',
+    ).encode('utf-8')
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        before_stock = _stock(db)
+        assert _wishes(db) == (0, 0)
+        meta, preview, result = _import(db, xml)
+        assert meta['kind'] == 'inventory'
+        counts = dict(read=2, new=2, changed=0, same=0, not_matched=0)
+        assert preview['counts'] == counts
+        assert preview['items'][0]['where'] == 'loose'
+        assert preview['items'][1]['where'] == 'loose'
+        assert result['stage'] == 'done'
+        assert result['counts'] == counts
+        assert _wishes(db) == (0, 0)
+        assert _stock(db) == (before_stock[0] + 2, before_stock[1] + 5)
+        assert db.execute("SELECT coalesce(sum(quantity), 0) FROM main.stock WHERE added_via='bricklink_xml'").fetchone()[0] == 5
+
+
+def test_minqty_zero_with_nothing_filled_is_still_a_wanted_list(coll, world, tmp_path):
+    """MINQTY 0 counts as 1 when deciding filled too, so QTYFILLED 0 leaves the file a wanted list."""
+    part = _own_item(coll, world)
+    xml = _inventory(
+        f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
+        '<MINQTY>0</MINQTY><QTYFILLED>0</QTYFILLED><CONDITION>N</CONDITION></ITEM>',
+    ).encode('utf-8')
+    assert add.bricklink_where(ET.fromstring(xml)) == 'wishlist'

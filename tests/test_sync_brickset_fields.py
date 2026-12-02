@@ -91,7 +91,7 @@ def test_the_wording_of_what_syncs():
     all_on = _choices(fields={key: True for key, _, _ in brickset_fields.FIELDS}, flags=[1])
     notes = _choices(fields={key: key == 'notes' for key, _, _ in brickset_fields.FIELDS}, flags=[])
     nothing = _choices(fields={key: False for key, _, _ in brickset_fields.FIELDS}, flags=[])
-    assert brickset_fields.owned_linked(all_on, 'both') == 'Quantities; pulled only: new and used counts, notes, rating and flags'
+    assert brickset_fields.owned_linked(all_on, 'both') == 'Quantities. Pulled only: new and used counts, notes, rating and flags'
     assert brickset_fields.wanted_linked(all_on, 'Wanted', 'both') == 'The Wanted wishlist, with quantity and priority (pulled only)'
     assert brickset_fields.owned_linked(all_on, 'to') == 'Quantities'
     assert brickset_fields.wanted_linked(all_on, 'Wanted', 'to') == 'The Wanted wishlist, with quantity'

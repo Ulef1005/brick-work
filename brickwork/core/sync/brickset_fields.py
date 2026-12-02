@@ -206,10 +206,10 @@ def owned_linked(ch, direction):
                                         (into and ch['fields']['notes'], 'notes'),
                                         (into and ch['fields']['rating'], 'rating'),
                                         (into and bool(ch['flags']), 'flags')) if ticked]      # #895 R3-5: Brickset never takes these back
-    pulled_text = ('pulled only: ' + _english(pulled)[0].lower() + _english(pulled)[1:]) if pulled else ''
+    pulled_text = ('Pulled only: ' + _english(pulled)[0].lower() + _english(pulled)[1:]) if pulled else ''
     if ch['fields']['qty_owned']:
-        return 'Quantities' + ('; ' + pulled_text if pulled_text else '')
-    return (pulled_text[0].upper() + pulled_text[1:]) if pulled_text else 'Which sets only'
+        return 'Quantities' + ('. ' + pulled_text if pulled_text else '')
+    return pulled_text or 'Which sets only'
 
 
 def wanted_linked(ch, wishlist_name, direction):

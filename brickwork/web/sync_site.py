@@ -1,5 +1,5 @@
 """The Rebrickable, Brickset and Brick Owl sync pages and their six steps (#519, #520, #522): connect, choose what, pick sets, preview, run, result.
-Brick Owl signs in with its API key alone and links its wishlists; its pages are built up to the pick step.
+Brick Owl signs in with its API key alone and links its wishlists.
 
 The views only read and write through `core.sync` and `core.sync.run`; the plans, the applies and the choices are theirs. The run record is a plan
 file (24 hours), so the pick, preview, run and result pages take its id in the path. One view body serves every site: each step is registered

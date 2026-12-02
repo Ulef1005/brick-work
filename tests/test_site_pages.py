@@ -304,7 +304,7 @@ def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
     assert 'Every run shows a preview first. Nothing is sent until you have read it and pressed Run.' in band_body
     assert 'Brick Owl' not in band_body
     owl_band = owl.split(band, 1)[1].split('id="workbench"', 1)[0]
-    assert 'Brick Owl' in owl_band and 'Owned and wanted sets, and your wishlists.' in owl_band
+    assert 'Brick Owl' in owl_band and 'Owned and wanted sets, your wishlists, and the lots in your Brick Owl collection.' in owl_band
     assert '<!--gate' not in shipped and '<!--gate' not in owl
 
     pic = '<div class="band-pic">'

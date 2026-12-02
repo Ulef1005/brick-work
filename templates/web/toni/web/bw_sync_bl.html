@@ -42,7 +42,7 @@
 {% if connected and can_edit and key.origin != 'env' %}<form method="post" action="{{ url_for('web.bw_sync_bl_key') }}">{{ csrf() }}<input type="hidden" name="action" value="remove"><input type="hidden" name="next" value="site"><button class="sr-link sr-linkbtn">Remove</button></form>{% endif %}</div></section>
 <section class="sr-card" data-rb-runs><h2>Last runs</h2>
 {% for r in runs %}<div class="sr-run"><div class="sr-runid"><b>Run · {{ stamp(r.at) }}</b><span>{{ r.what }}</span></div>
-{{ tag('Done') }}
+{{ tag(r.state, not r.changed) }}
 {% if can_edit and r.undoable %}<span class="sr-runact"><form method="post" action="{{ url_for('web.bw_sync_bl_undo') }}">{{ csrf() }}<input type="hidden" name="event" value="{{ r.event }}"><button class="bk-btn bk-quiet">Undo this run</button></form></span>{% endif %}</div>
 {% else %}<p class="bk-text">Nothing has run yet.</p>{% endfor %}</section>
 </div>

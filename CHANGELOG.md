@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Undo takes back a Rebrickable or Brickset card's Last sync** (#890). Undoing the newest pull now puts Last sync back to the previous pull of that site that was not undone, or back to "Never" when there is none, and drops "In sync" with it.
+
+- **Rebrickable and Brickset cards show a missing API key** (#890). **Workbench → Sync** now reads "Key not set" on a card whose user token or hash is stored but whose API key is missing, instead of claiming the site is connected. Whether a site can sync and the site pages are unchanged.
+
+- **Last import is the last file import** (#890). **Workbench → Sync** now reads **Last import** from the newest file-import receipt that has not been undone: confirming an Add no longer moves it, and undoing the latest import falls back to the one before.
+
+- **BrickLink runs say what they changed** (#890). A run that pulled no orders and whose stock receipt changed nothing now reads "Nothing changed" instead of "Done" and "Stock updated" on the BrickLink page and in the Sync log, and no longer counts as the hub's last BrickLink sync.
+
+- **BrickLink runs are in the Sync log** (#890). A BrickLink pull now appears on **Workbench → Sync** as one Pulled row per run, worded as on the BrickLink page, and reads Undone once every event in the run is undone. Undoing pulled store lots now shows BrickLink as the Site instead of leaving it blank.
+
 - **A key or token set in the environment is always kept secret** (#888). Every site credential read from the environment, the Brickset user hash (`BW_BRICKSET_USER_HASH`) included, is now masked in the complete export, refused by the database exports and hidden in logs, error text and API replies, as stored keys already were.
 
 - **The Sync hub shows when you last exported** (#518). Downloading a file on the Export page records a receipt (not undoable and outside the sync log) so **Last export** on **Workbench → Sync** shows when you last exported instead of "Never"; failed builds and the printable insurance-report link record nothing. The Brick Owl card on the Sync hub now reads "Owned and wanted sets with their counts and several wishlists; part, minifigure and minibuild lots from your collection, pulled only".

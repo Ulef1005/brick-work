@@ -48,6 +48,27 @@ def test_complete_export_refuses_env_hash(coll, monkeypatch):
         own_export.build(coll.db, sections=['places'])
 
 
-def test_explicit_values_mapping_is_unchanged(monkeypatch):
+def test_explicit_mapping_knows_credential_names(monkeypatch):
+    monkeypatch.delenv('BW_BRICKSET_USER_HASH', raising=False)
+    assert secrets.secret_values({'BW_BRICKSET_USER_HASH': HASH}) == [HASH]
+    assert secrets.secret_values({'BW_BRICKSET_USER_HASH_LABEL': HASH}) == []
+
+
+def test_provider_remembers_env_credentials(tmp_path, monkeypatch):
     monkeypatch.setenv('BW_BRICKSET_USER_HASH', HASH)
-    assert secrets.secret_values({'BW_BRICKSET_USER_HASH': HASH}) == []
+    get = keys.provider(tmp_path / 'missing.db')
+    assert get('BW_BRICKSET_USER_HASH') == HASH
+    assert HASH in secrets.REMEMBERED
+
+
+def test_secrets_module_needs_no_keys_import():
+    """Redaction must not import keys (keys imports undo and much more): the names live in secrets (#888)."""
+    import subprocess
+    import sys
+    code = ('import sys; from brickwork.core import secrets; secrets.secret_values(); '
+            'assert "brickwork.core.keys" not in sys.modules, "secrets imported keys"')
+    subprocess.run([sys.executable, '-c', code], check=True)
+
+
+def test_keys_tables_are_the_secrets_tables():
+    assert keys.ENV is secrets.ENV and keys.USER_ENV is secrets.USER_ENV

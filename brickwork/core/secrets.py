@@ -4,6 +4,21 @@ import threading
 
 
 SECRET_WORDS = ('KEY', 'SECRET', 'TOKEN', 'PASSWORD')
+# Environment variable names per keyed source, in the order the clients use them.
+ENV = {
+    'bricklink': ('BW_BRICKLINK_CONSUMER_KEY', 'BW_BRICKLINK_CONSUMER_SECRET',
+                  'BW_BRICKLINK_TOKEN_VALUE', 'BW_BRICKLINK_TOKEN_SECRET'),
+    'rebrickable': ('BW_REBRICKABLE_API_KEY',),
+    'brickset': ('BW_BRICKSET_API_KEY',),
+    'brickowl': ('BW_BRICKOWL_API_KEY',),
+}
+# Per-user collection credentials (#10): only the site's token or hash, never a password.
+USER_ENV = {
+    'rebrickable_user': ('BW_REBRICKABLE_USER_TOKEN',),
+    'brickset_user': ('BW_BRICKSET_USER_HASH',),
+}
+# Every credential variable is secret whatever its name (#888): BW_BRICKSET_USER_HASH has none of SECRET_WORDS.
+CREDENTIAL_NAMES = frozenset(n for group in (*ENV.values(), *USER_ENV.values()) for n in group)
 # Stored source keys decrypted by this process: redaction must know them like environment keys.
 REMEMBERED = set()
 _LOCK = threading.Lock()
@@ -19,13 +34,6 @@ def forget():
         REMEMBERED.clear()
 
 
-def _credential_env_values():
-    """Every source credential set in the environment (keys.ENV and keys.USER_ENV), whatever its name: BW_BRICKSET_USER_HASH has no SECRET_WORDS."""
-    from . import keys      # lazy: keys imports this module
-    names = [n for group in (*keys.ENV.values(), *keys.USER_ENV.values()) for n in group]
-    return {str(os.environ[n]) for n in names if os.environ.get(n)}
-
-
 def secret_values(values=None):
     """Return secret values of at least eight characters, longest first.
 
@@ -37,10 +45,9 @@ def secret_values(values=None):
         values = os.environ
         with _LOCK:  # iterate a snapshot: other threads remember keys while redact() runs
             extra = {v for v in tuple(REMEMBERED) if len(v) >= 8}
-        extra |= {v for v in _credential_env_values() if len(v) >= 8}   # #888: a credential is secret whatever its name
     return sorted({str(value) for key, value in values.items()
                    if value and len(str(value)) >= 8
-                   and any(word in key for word in SECRET_WORDS)} | extra,
+                   and (key in CREDENTIAL_NAMES or any(word in key for word in SECRET_WORDS))} | extra,
                   key=len, reverse=True)
 
 

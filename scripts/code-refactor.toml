@@ -178,14 +178,15 @@ files = [
     "brickwork/core/sync/part_lists.py",
 ]
 
-# --- sources, MCP, importer, API, root (about 52k) -------------------------------------------------
+# --- sources, MCP, importer, API, root, store4 CLI (about 52k + 14k) -------------------------------
 
 [[chunk]]
 id = "sources-mcp-root"
-title = "core/sources, core/mcp, core/importer, api, root modules"
+title = "core/sources, core/mcp, core/importer, api, root modules, store4 CLI"
 files = [
     "brickwork/core/sources/*.py", "brickwork/core/mcp/*.py", "brickwork/core/importer/*.py", "brickwork/api/*.py",
     "brickwork/__init__.py", "brickwork/app.py", "brickwork/limits.py", "brickwork/settings.py", "brickwork/version.py",
+    "brickwork/store4/cli.py",  # moved from store4-migrate: count_tokens at v1.2.1 gave that chunk 116,969 tokens
 ]
 
 [[chunk]]
@@ -193,35 +194,36 @@ id = "api2"                     # about 80k
 title = "api2: REST API v2"
 files = ["brickwork/api2/*.py"]
 
-# --- store4 (about 243k tokens in three chunks) ----------------------------------------------------
+# --- store4 (three chunks; the store4 CLI sits in sources-mcp-root) --------------------------------
+# count_tokens at v1.2.1 (3869bf65) ran 25-37% above the byte estimate (about 2.6 bytes per token for
+# Python, 2.35 with the .sql files), so the byte figures below undercount; the budget check is count.
 
 [[chunk]]
-id = "store4-migrate"           # about 94k
-title = "store4: migrate, mint, reconcile, CLI"
+id = "store4-migrate"           # about 80k (bytes)
+title = "store4: migrate, mint, reconcile"
 files = [
     "brickwork/store4/migrate*.py", "brickwork/store4/mint.py", "brickwork/store4/seeds.py", "brickwork/store4/activate.py",
     "brickwork/store4/dump.py", "brickwork/store4/swap.py", "brickwork/store4/crosscheck.py", "brickwork/store4/reconcile*.py",
-    "brickwork/store4/cli.py",
 ]
 
 [[chunk]]
-id = "store4-schema-copies"     # about 86k
-title = "store4: schema, copies, identity, variants, builder, layers"
+id = "store4-schema-copies"     # about 73k (bytes)
+title = "store4: schema, copies, identity, variants, origins"
 files = [
     "brickwork/store4/*.sql", "brickwork/store4/copies.py", "brickwork/store4/found_copy.py", "brickwork/store4/identity.py",
-    "brickwork/store4/variant.py", "brickwork/store4/builder.py", "brickwork/store4/layers.py", "brickwork/store4/origins.py",
+    "brickwork/store4/variant.py", "brickwork/store4/origins.py",
     "brickwork/store4/pending.py", "brickwork/store4/status.py",
 ]
 
 [[chunk]]
-id = "store4-sources-jobs"      # about 63k
-title = "store4: BrickLink and Rebrickable reads, lookup, merge, jobs, connection"
+id = "store4-sources-jobs"      # about 76k (bytes)
+title = "store4: BrickLink and Rebrickable reads, lookup, merge, jobs, connection, builder, layers"
 files = [
     "brickwork/store4/__init__.py", "brickwork/store4/__main__.py", "brickwork/store4/bricklink_*.py", "brickwork/store4/bldigest.py",
     "brickwork/store4/rebrickable_api.py", "brickwork/store4/fetched.py", "brickwork/store4/lookup.py", "brickwork/store4/mappings.py",
     "brickwork/store4/merge.py", "brickwork/store4/jobs.py", "brickwork/store4/connect.py", "brickwork/store4/part_list_read.py",
     "brickwork/store4/rowlog.py", "brickwork/store4/audit.py", "brickwork/store4/errors.py", "brickwork/store4/keys.py",
-    "brickwork/store4/sizekey.py", "brickwork/store4/csv_safe.py",
+    "brickwork/store4/sizekey.py", "brickwork/store4/csv_safe.py", "brickwork/store4/builder.py", "brickwork/store4/layers.py",
 ]
 
 # --- web (about 153k tokens in two chunks) ---------------------------------------------------------

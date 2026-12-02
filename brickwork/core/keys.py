@@ -15,19 +15,10 @@ from . import errors, secrets
 from . import undo as undoing
 from .transaction import transaction
 
-# Environment variable names per keyed source, in the order the clients use them.
-ENV = {
-    'bricklink': ('BW_BRICKLINK_CONSUMER_KEY', 'BW_BRICKLINK_CONSUMER_SECRET',
-                  'BW_BRICKLINK_TOKEN_VALUE', 'BW_BRICKLINK_TOKEN_SECRET'),
-    'rebrickable': ('BW_REBRICKABLE_API_KEY',),
-    'brickset': ('BW_BRICKSET_API_KEY',),
-    'brickowl': ('BW_BRICKOWL_API_KEY',),
-}
-# Per-user collection credentials (#10): only the site's token or hash, never a password.
-USER_ENV = {
-    'rebrickable_user': ('BW_REBRICKABLE_USER_TOKEN',),
-    'brickset_user': ('BW_BRICKSET_USER_HASH',),
-}
+# Environment variable names per keyed source and per-user credentials: defined in secrets.py (#888), so redaction knows every
+# credential name without importing this module.
+ENV = secrets.ENV
+USER_ENV = secrets.USER_ENV
 KEYLESS = ('brickognize', 'bricklink_catalogue')
 LABELS = {'bricklink': 'BrickLink', 'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl',
           'rebrickable_user': 'Rebrickable user token', 'brickset_user': 'Brickset user hash'}
@@ -109,8 +100,10 @@ def credentials(db, source, names, *, label=None):
     """Resolve key values for a client: complete environment first, then the decrypted store."""
     from .sources.base import SourceNotConfigured
     label = label or LABELS.get(source, source)
-    if _env_complete(names):
-        return tuple(os.environ[n] for n in names)
+    values = tuple(os.environ.get(n) for n in names)      # read once: a variable removed meanwhile falls through to the store
+    if values and all(values):
+        secrets.remember(*values)      # #888: an environment credential is a known secret, as a stored one is
+        return values
     stored = _stored(db, source)
     if stored is not None:
         try:
@@ -247,10 +240,15 @@ def provider(path):
     def get(name):
         source = where.get(name)
         if source is None:
-            return os.environ.get(name) or None
+            value = os.environ.get(name) or None
+            if value:
+                secrets.remember(value)      # #888: whatever its name, a credential read from the environment is a known secret
+            return value
         names = _env(source)
-        if _env_complete(names):
-            return os.environ[name]
+        env = {n: os.environ.get(n) for n in names}      # read once: a variable removed meanwhile falls through to the store
+        if all(env.values()):
+            secrets.remember(*env.values())
+            return env[name]
         location = path() if callable(path) else path
         try:
             with closing(sqlite3.connect(Path(location).resolve().as_uri() + '?mode=ro', uri=True)) as db:

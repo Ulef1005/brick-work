@@ -4,6 +4,21 @@ import threading
 
 
 SECRET_WORDS = ('KEY', 'SECRET', 'TOKEN', 'PASSWORD')
+# Environment variable names per keyed source, in the order the clients use them.
+ENV = {
+    'bricklink': ('BW_BRICKLINK_CONSUMER_KEY', 'BW_BRICKLINK_CONSUMER_SECRET',
+                  'BW_BRICKLINK_TOKEN_VALUE', 'BW_BRICKLINK_TOKEN_SECRET'),
+    'rebrickable': ('BW_REBRICKABLE_API_KEY',),
+    'brickset': ('BW_BRICKSET_API_KEY',),
+    'brickowl': ('BW_BRICKOWL_API_KEY',),
+}
+# Per-user collection credentials (#10): only the site's token or hash, never a password.
+USER_ENV = {
+    'rebrickable_user': ('BW_REBRICKABLE_USER_TOKEN',),
+    'brickset_user': ('BW_BRICKSET_USER_HASH',),
+}
+# Every credential variable is secret whatever its name (#888): BW_BRICKSET_USER_HASH has none of SECRET_WORDS.
+CREDENTIAL_NAMES = frozenset(n for group in (*ENV.values(), *USER_ENV.values()) for n in group)
 # Stored source keys decrypted by this process: redaction must know them like environment keys.
 REMEMBERED = set()
 _LOCK = threading.Lock()
@@ -32,7 +47,7 @@ def secret_values(values=None):
             extra = {v for v in tuple(REMEMBERED) if len(v) >= 8}
     return sorted({str(value) for key, value in values.items()
                    if value and len(str(value)) >= 8
-                   and any(word in key for word in SECRET_WORDS)} | extra,
+                   and (key in CREDENTIAL_NAMES or any(word in key for word in SECRET_WORDS))} | extra,
                   key=len, reverse=True)
 
 

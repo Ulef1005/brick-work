@@ -287,3 +287,31 @@ def test_a_state_covered_by_another_names_a_built_state(tmp_path, monkeypatch):
     found = ds.state_problems({'09-Collection', '22-Minifigure-detail', '08-Devices'})
     assert any('08-Devices' in f and 'covered by 99-Nothing, which is not a built state' in f for f in found)
     assert not any('22-Minifigure' in f for f in found)
+
+
+def test_a_gate_world_clears_the_source_keys_and_makes_no_transport_call(monkeypatch):
+    import urllib.request
+    from bs4 import BeautifulSoup
+    from brickwork.core import secrets
+    from brickwork.core.sources import base
+    from brickwork.core.sync import adapters
+    fake = 'synthetic-key-0123456789'
+    for name in secrets.CREDENTIAL_NAMES:
+        monkeypatch.setenv(name, fake)
+    calls = []
+
+    def fail_transport(*args, **kwargs):
+        calls.append((args, kwargs))
+        raise AssertionError('network')
+
+    monkeypatch.setattr(base, 'transport', fail_transport)
+    monkeypatch.setattr(adapters, 'transport', fail_transport)
+    with gate.world('showcase') as base_url:
+        assert not any(name in os.environ for name in secrets.CREDENTIAL_NAMES)
+        with urllib.request.urlopen(base_url + '/workbench/sync/brickset', timeout=10) as response:
+            assert response.status == 200
+            html = response.read().decode('utf-8')
+        tag = BeautifulSoup(html, 'html.parser').select_one('[data-rb-account] .sr-tag')
+        assert tag is not None and tag.get_text(strip=True) == 'Not connected'
+        assert calls == []
+    assert all(os.environ.get(name) == fake for name in secrets.CREDENTIAL_NAMES)

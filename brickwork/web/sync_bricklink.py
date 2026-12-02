@@ -10,9 +10,7 @@ from flask import abort, current_app, flash, redirect, request, url_for
 from flask_login import login_required
 
 from .safe_errors import public
-from .sync_site import LOCAL, _day, _guard, _key_checked_day
-from .sync_views import _db, _event_id, _page, _unavailable, stamp
-from .views import web_page
+from .sync_common import LOCAL, _day, _guard, _key_checked_day
 
 SOURCE = 'bricklink'
 LABEL = 'BrickLink'
@@ -345,3 +343,8 @@ def step_start():
         flash(_error_text(exc), 'warning')
         return redirect(url_for('web.bw_sync_bl_choose'))
     return redirect(url_for('web.bw_sync_bl_pick', run_id=run['id']))
+
+
+# #907: import the views (and through them the fully loaded sync_views) only once this module's names exist, so views can import the steps
+from .views import web_page  # noqa: E402,F401
+from .sync_views import _db, _event_id, _page, _unavailable, stamp  # noqa: E402

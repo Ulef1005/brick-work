@@ -768,11 +768,10 @@ def step_result(source, run_id):
     sent_rows = [dict(r, result=results[r['key']]) for r in rows.values() if r['key'] in sent_keys]      # #883 item 2: copy, so the sent price below never changes the shared plan row
     unchanged_rows = [dict(r, result=results[r['key']]) for r in rows.values() if r['key'] in unchanged_keys]
     chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
-    # #883 items 4 and 7: every row the run left alone for a reason goes under Not changed with it: a set the id lookup held back, or a
-    # row refused here with nothing to choose (no wishlist linked, a number Brick Owl cannot take; its state is the pull side's when
-    # there is one). Not a row that was sent or failed, one pulled into Brick Work, an archived list's wish, or a lot the page names itself.
-    unanswered = [dict(r) for r in rows.values() if r['key'] not in results and not r.get('blocked') and r.get('reason') and r.get('state') != 'unmatched'
-                  and (r.get('reason') in HELD_BACK or not r.get('options')) and chosen.get(r['key']) not in ('pull', 'take', 'removehere')]
+    pull_stage = stages.get('pull') or {}
+    pulled_keys = {key for key, how in chosen.items() if how in ('pull', 'take', 'removehere')} if pull_stage.get('status') == 'done' else set()
+    # #883 items 4 and 7: a set the id lookup held back goes under Not changed with its reason, unless the run pulled it into Brick Work
+    unanswered = [dict(r) for r in rows.values() if r.get('reason') in HELD_BACK and r['key'] not in results and r['key'] not in pulled_keys]
     send_rows = {r['key']: r for r in ((plans['send'] or {}).get('rows') or ())}
     terms_sent = send_state.get('terms_sent') or {}      # only a price that really went out is claimed on the result card
     for r in sent_rows:      # #522 slice 5: the price sent with a wish travels with the row to the result card's lede
@@ -781,8 +780,7 @@ def step_result(source, run_id):
         r['send_price'] = _ExactAmount(send_price) if send_price is not None else None
         if r['send_price'] is not None:
             r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
-    pull_stage = stages.get('pull') or {}
-    pulled_rows = [r for r in rows.values() if chosen.get(r['key']) in ('pull', 'take', 'removehere')] if pull_stage.get('status') == 'done' else []
+    pulled_rows = [r for r in rows.values() if r['key'] in pulled_keys]
     counts = send.get('counts') or {}
     lost = stages.get('lost_out') or {}
     lost_counts = lost.get('counts') or {}

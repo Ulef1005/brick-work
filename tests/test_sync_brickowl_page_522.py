@@ -506,19 +506,16 @@ def test_883_r3_slowed_reason_is_plain_on_the_preview(client, remote, pair):
     assert 'Not sent: ' + SLOWED not in text(row), text(row)
 
 
-def test_883_r3_row_refused_here_is_named_on_the_result(client, remote, pair):
-    run_id, _ = _only_here_wish(client, remote, pair)
-    reason = 'Link a Brick Owl wishlist to send wishes to'
-    with db_of(pair) as db:      # the send row was refused here, so the run sends nothing for it
+
+@pytest.mark.parametrize('pull_status, listed', [('failed', True), ('done', False)])
+def test_883_r4_held_back_row_ticked_for_a_pull_is_named_unless_the_pull_finished(client, remote, pair, pull_status, listed):
+    run_id, _ = _slowed_wish_run(client, remote, pair)
+    with db_of(pair) as db:      # the row was ticked for the pull; whether it counts as pulled depends on the pull stage
         run, plans = sync_run.load(db, run_id)
-        for r in plans['send']['rows']:
-            if r['number'] == '1000-3':
-                r.update(action=None, tickable=False, reason=reason)
-        sync._store_plan(db, plans['send'])
+        key = next(r['key'] for r in plans['send']['rows'] if r['number'] == '1000-3')
+        run['job_form'] = dict(chosen={key: 'pull'})
         run['applied'] = dict(at='2026-12-01T00:00:00+00:00', events=[])
-        run['stages'] = {}
+        run['stages'] = dict(pull=dict(status=pull_status))
         sync._store_plan(db, run)
-    skipped = soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]')
-    lines = [text(p) for p in skipped.select('p.sr-lede') if reason in text(p)]
-    assert len(lines) == 1 and lines[0].startswith('1000-3 · ') and lines[0].endswith(': ' + reason), text(skipped)
-    assert 'Nothing was skipped.' not in text(skipped)
+    skipped = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]'))
+    assert (SLOWED in skipped) is listed, skipped

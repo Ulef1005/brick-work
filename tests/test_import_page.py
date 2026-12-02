@@ -1030,3 +1030,13 @@ def test_an_unreadable_identity_reads_as_none(monkeypatch):
     monkeypatch.setattr(jobs, 'start_ticks', undecodable)
     assert import_page._boot_id() is None                                     # a decode error must not escape a GET or a claim
     assert import_page._process_ticks(os.getpid()) is None
+
+
+def test_bricktracker_unverified_note_and_choose_note_name_the_real_chip():
+    """#889 R5-8: the BrickTracker copy names the chip store4/origins.py shows, never the retired "File import"."""
+    from brickwork.store4 import origins
+    note = import_page.FORMATS['bricktracker']['unverified']
+    assert f"<b>Added via {origins.LABELS['bricktracker']}</b>" in note and 'File import' not in note
+    from tests.web_fixtures import ROOT
+    source = (ROOT / 'templates/web/toni/web/bw_sync_import.html').read_text(encoding='utf-8')
+    assert f"Rows from BrickTracker read <b>Added via {origins.LABELS['bricktracker']}</b>" in source

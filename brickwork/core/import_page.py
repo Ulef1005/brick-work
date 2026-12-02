@@ -32,15 +32,15 @@ SHOWN = 200
 
 FORMATS = OrderedDict([
     ('bricklink_xml', dict(label='BrickLink XML · wanted list or inventory', accept='.xml', hint='A wanted list or an inventory: a wanted list becomes wishes, an inventory loose stock.', origin='bricklink_xml',
-                           unverified='Not yet checked against a real file of this format. Every row an import creates says <b>Added via File import</b>.')),
+                           unverified='Not yet checked against a real file of this format. Every row an import creates says <b>Added via BrickLink file</b>.')),
     ('bricklink_orders', dict(label='BrickLink order XML', accept='.xml', hint='One order per file, or paste the order e-mail.', origin=None,
-                              unverified='Not yet checked against a real file of this format. Every row an import creates says <b>Added via File import</b>.')),
+                              unverified='Not yet checked against a real file of this format. An order import adds no <b>Added via</b>: it makes orders, not copies or loose stock.')),
     ('rebrickable_csv', dict(label='Rebrickable CSV', accept='.csv', hint='Sets, parts or minifigures, as Rebrickable exports them.', origin='rebrickable_csv',
-                             unverified='Not yet checked against a real file of this format. Every row an import creates says <b>Added via File import</b>.')),
+                             unverified='Not yet checked against a real file of this format. Every row an import creates says <b>Added via Rebrickable file</b>.')),
     ('brickset_csv', dict(label='Brickset My Sets', accept='.csv', hint='My Sets or your minifigures, as Brickset exports them.', origin='brickset_csv',
                           unverified='Not yet checked against a real export. A file has no purchase date or price from Brickset, so those stay as they are here.')),
     ('bricktracker', dict(label='BrickTracker', accept='.db', hint='The app.db file from BrickTracker.', origin=None,
-                          unverified='Not yet checked against a real file of this format. Every row an import creates says <b>Added via File import</b>.')),
+                          unverified='Not yet checked against a real file of this format. Every row an import creates says <b>Added via BrickTracker import</b>.')),
     ('brickwork_zip', dict(label='Brick Work complete export (zip)', accept='.zip', hint='The zip from Export · Complete export.', origin=None)),
     ('brickwork_csv', dict(label='Brick Work CSV', accept='.csv', hint='Not built yet.', origin=None, locked=True)),
 ])
@@ -1231,18 +1231,8 @@ def _format_summary_names(names, total):
     return f'{joined} and {rest} more' if rest else joined
 
 
-def _brickwork_zip_summary(db, plan):
-    plan_counts = plan['counts']
-    read = sum(len(rows) for rows in plan['tables'].values())
-    new = sum(c['new'] for c in plan_counts.values())
-    changed = sum(c['difference'] for c in plan_counts.values())
-    same = sum(c['here'] for c in plan_counts.values())
-    not_matched = sum(c['unresolved'] for c in plan_counts.values())
-    lines_unmatched = sum(
-        c.get('lines_unmatched', 0)
-        for table, c in plan_counts.items()
-        if table in ('copy', 'stock')
-    )
+def _brickwork_zip_names(db, plan):
+    """Names from the fresh plan, before apply writes the new rows into the target."""
     new_names = [
         own_import.row_name(entry['row'])
         for entry in own_import.new_rows(db, plan['tables'], plan['sections'])
@@ -1259,19 +1249,34 @@ def _brickwork_zip_summary(db, plan):
         for entry in rows
         if entry.get('status') == 'unresolved'
     ]
+    not_matched = sum(_num(c.get('unresolved')) for c in plan['counts'].values())
     unresolved_lines = [
         f"{own_import.row_name(entry)} · {entry.get('reason') or 'Not matched'}"
         for entry in unresolved_entries[:10]
     ]
     if unresolved_lines and not_matched > len(unresolved_lines):
         unresolved_lines.append(f'and {not_matched - len(unresolved_lines)} more')
+    return dict(new=new_names, diff=diff_names, unresolved=unresolved_lines)
+
+
+def _brickwork_zip_summary(plan, applied, names):
+    plan_counts = plan['counts']
+    read = sum(len(rows) for rows in plan['tables'].values())
+    planned_new = sum(_num(c.get('new')) for c in plan_counts.values())
+    planned_changed = sum(_num(c.get('difference')) for c in plan_counts.values())
+    planned_not_matched = sum(_num(c.get('unresolved')) for c in plan_counts.values())
+    new = sum(_num(applied.get(key)) for key in _OWN_APPLIED_ROW_KEYS)
+    changed = _num(applied.get('differences'))
+    same = _num(applied.get('skipped'))
+    not_matched = _num(applied.get('unresolved'))
+    lines_unmatched = _num(applied.get('lines_unmatched'))
     prefix = f"{read} {'row' if read == 1 else 'rows'} read"
     clauses = []
     if new:
-        names_text = _format_summary_names(new_names, new)
+        names_text = _format_summary_names(names['new'], new) if new == planned_new == len(names['new']) else ''
         clauses.append(f'{new} added ({names_text})' if names_text else f'{new} added')
     if changed:
-        names_text = _format_summary_names(diff_names, changed)
+        names_text = _format_summary_names(names['diff'], changed) if changed == planned_changed else ''   # plan['rows'] is capped at own_import.ROW_CAP, so no length check here
         clause = (
             f'{changed} {"differs" if changed == 1 else "differ"} from Brick Work '
             f'and {"was kept as it is" if changed == 1 else "were kept as they are"}'
@@ -1288,6 +1293,7 @@ def _brickwork_zip_summary(db, plan):
             f"{lines_unmatched} missing-part {'mark' if lines_unmatched == 1 else 'marks'} not matched"
         )
     summary = f"{prefix}: {'. '.join(clauses)}." if clauses else f'{prefix}: nothing was added.'
+    unresolved_lines = names['unresolved'] if not_matched == planned_not_matched else []
     return summary, unresolved_lines
 
 
@@ -1313,10 +1319,11 @@ def _run_brickwork_zip(db, meta, ticks):
             )
     plan = _plan_brickwork_zip(db, meta, ticks)            # always a fresh plan: the summary must match what apply writes now
     plan_id = plan['id']
-    summary, unresolved_lines = _brickwork_zip_summary(db, plan)
+    names = _brickwork_zip_names(db, plan)                 # names only exist on the plan, before apply writes
     with audit_origin('app'):
         result = own_import.apply(db, plan_id, via='app')
     applied = result.get('counts') or {}
+    summary, unresolved_lines = _brickwork_zip_summary(plan, applied, names)
     read = sum(len(rows) for rows in plan['tables'].values())
     new = sum(_num(applied.get(key)) for key in _OWN_APPLIED_ROW_KEYS)
     changed = _num(applied.get('differences'))

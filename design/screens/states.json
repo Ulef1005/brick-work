@@ -12,6 +12,7 @@
  "worlds": {
   "demo": "the demo dataset (brickwork/demo/dataset.py on design/sources/test-data/), clock fixed at 2026-10-12T08:00:00Z",
   "showcase": "the demo world: the invented collection of brickwork/demo/showcase.py (orders, a lot, two-copy sets, staged checks), clock fixed at 2026-10-12T08:00:00Z",
+  "showcase-labels": "the showcase world plus a stored labels_address of http://127.0.0.1:5000 (scripts/screen_gate.py build_store): the label preview's address is a fixed loopback address with a port, still a warning address, closest to the approved picture",
   "extras": "the showcase world plus brickwork/demo/gate_extras.py (an instruction, boxes, a dollar wish), for the screens the others cannot show",
   "edge": "the extras world plus brickwork/demo/gate_edge.py (three unowned sets, a copy with spare lines and a spare pass under way, two pinned copies, a box with a listings record), with BrickLink looking configured and the photo recognition answered by a staged reply, for the states that were untested for want of data or a seam (#268)",
   "edge-read-only": "the edge world on an instance switched to read-only (the environment setting, BW_READ_ONLY)",
@@ -1232,6 +1233,7 @@
    "state": "labels-ready",
    "world": "edge",
    "path": "/workbench/storage?labels=ready",
+   "script": "const d=document.querySelector('[data-label-dialog]');const w=ms=>new Promise(r=>setTimeout(r,ms));const st=()=>d.querySelector('[data-label-status]').textContent;const p=d.querySelector('[data-label-preview]');const t0=Date.now();while(st()==='Making preview…'&&Date.now()-t0<15000)await w(100);if(st()==='Making preview…')throw new Error('label preview still being made after 15 s');if(d.querySelector('[data-label-download]').textContent==='Retry')throw new Error('label preview failed');while(p.hidden&&Date.now()-t0<15000)await w(100);if(p.hidden)throw new Error('label preview picture not shown after 15 s');await p.decode();",
    "built": true,
    "approved": true
   },
@@ -1239,8 +1241,9 @@
    "screen": "34-Storage",
    "section": "i31",
    "state": "labels-address-warning",
-   "world": "showcase",
+   "world": "showcase-labels",
    "path": "/workbench/storage?labels=warning",
+   "script": "const d=document.querySelector('[data-label-dialog]');const w=ms=>new Promise(r=>setTimeout(r,ms));const st=()=>d.querySelector('[data-label-status]').textContent;const p=d.querySelector('[data-label-preview]');const t0=Date.now();while(st()==='Making preview…'&&Date.now()-t0<15000)await w(100);if(st()==='Making preview…')throw new Error('label preview still being made after 15 s');if(d.querySelector('[data-label-download]').textContent==='Retry')throw new Error('label preview failed');while(p.hidden&&Date.now()-t0<15000)await w(100);if(p.hidden)throw new Error('label preview picture not shown after 15 s');await p.decode();",
    "built": true,
    "approved": true
   },
@@ -1250,6 +1253,7 @@
    "state": "labels-two-sheets",
    "world": "edge",
    "path": "/workbench/storage?labels=two-sheets",
+   "script": "const d=document.querySelector('[data-label-dialog]');const w=ms=>new Promise(r=>setTimeout(r,ms));const st=()=>d.querySelector('[data-label-status]').textContent;const p=d.querySelector('[data-label-preview]');const t0=Date.now();while(st()==='Making preview…'&&Date.now()-t0<15000)await w(100);if(st()==='Making preview…')throw new Error('label preview still being made after 15 s');if(d.querySelector('[data-label-download]').textContent==='Retry')throw new Error('label preview failed');while(p.hidden&&Date.now()-t0<15000)await w(100);if(p.hidden)throw new Error('label preview picture not shown after 15 s');await p.decode();",
    "built": true,
    "approved": true
   },

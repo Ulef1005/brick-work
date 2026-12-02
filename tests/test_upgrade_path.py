@@ -4,8 +4,18 @@
 One gap, said plainly: `migrate4` of this tree writes the current schema (4.3), not the 4.0 it wrote in 0.6.0, so no real 4.0 file can be made
 here. The 4.0 stage is the migrated file taken back to 4.0 shape: the tables of the 4.0 schema (today's `brickwork.sql` without the lines the 4.1
 4.2 and 4.3 steps add, as `test_store4_upgrade` does) filled with every row of the migrated file. The steps themselves are the real ones. The 0.5.0
-shape of the 3.3 file is `tests/legacy33` (the real 3.3 schema) filled by `store4_migrate_fixtures`. 0.7.0 to 0.8.1 changed no schema."""
+shape of the 3.3 file is `tests/legacy33` (the real 3.3 schema) filled by `store4_migrate_fixtures`. 0.7.0 to 0.8.1 changed no schema.
+
+Released databases (issue #917): `tests/fixtures/released/` holds the database each release's own code wrote, 0.5.0 to 1.2.1, filled with synthetic
+rows (`scripts/build_released_dbs.py` makes them from the tags; `manifest.json` names each file's tag, commit, stored schema version, builder, row
+counts and empty tables). `test_a_released_database_reaches_the_current_schema` upgrades a copy of each store4 file through the real `UPGRADES`;
+`test_a_released_050_database_migrates_to_the_current_schema` migrates the 3.3 file of 0.5.0. What is left: the tables the generator could not fill
+through a release's own code (`left_empty` in the manifest: job claims, provider sync links, tables no step touches) are empty in every file, and the
+0.5.0 file holds the rows of today's `build_33`, because 0.5.0 ships no fixture builder (its own `core.connect` made the empty 3.3 file, whose schema
+and seed rows are checked identical to `tests/legacy33`)."""
 from contextlib import closing
+import json
+from pathlib import Path
 import shutil
 import sqlite3
 
@@ -13,13 +23,15 @@ import pytest
 
 from brickwork.core.admin import check_all, check_ok
 from brickwork.store4 import connect as connect_module, origins
-from brickwork.store4.connect import SCHEMA_VERSION, connect
-from brickwork.store4.errors import UpgradeFailed
+from brickwork.store4.connect import SCHEMA_VERSION, UPGRADES, connect
+from brickwork.store4.errors import SchemaMismatch, UpgradeFailed
 from brickwork.store4.migrate_run import run
 from tests.store4_migrate_fixtures import build_33
 from tests.store4_mint_fixtures import FIXTURES, build_catalogue
 from tests.test_store4_upgrade import old_sql
 
+RELEASED = Path(__file__).parent / 'fixtures' / 'released'
+RELEASES = json.loads((RELEASED / 'manifest.json').read_text())['releases']
 STEPS = {'4.1': ('wish', ('max_price_boxed', 'max_price_boxed_currency')),
          '4.2': ('order_line', ('unplaced_reason',))}
 
@@ -143,4 +155,91 @@ def test_a_050_collection_reaches_the_current_schema_step_by_step(tmp_path, cata
         for name in counts(db):
             assert set(columns(live, name)) == {r[1] for r in fresh.execute(f'PRAGMA main.table_xinfo({name})')}, name
     with closing(connect(live, catalogue)) as db:
+        assert counts(db) == carried
+
+
+def released_copy(entry, tmp_path, catalogue=None):
+    """A copy of a released database in a folder of its own; the committed file is never opened in place.
+    A store4 file is bound to the catalogue it was made with; the test builds its own catalogue, so the copy (and only the copy) is bound to it."""
+    (tmp_path / 'data').mkdir()
+    path = Path(shutil.copy(RELEASED / entry['file'], tmp_path / 'data' / 'brickwork.db'))
+    if catalogue is not None:
+        with closing(sqlite3.connect(catalogue)) as cat, closing(sqlite3.connect(path)) as db:
+            db.execute("UPDATE meta SET value=? WHERE key='catalogue_id'",
+                       (cat.execute("SELECT value FROM meta WHERE key='catalogue_id'").fetchone()[0],))
+            db.commit()
+    return path
+
+
+def expected_after_upgrade(entry, path):
+    """Rows a released file must have once upgraded: its own counts plus what the later steps seed, worked out from the file's version."""
+    before = tuple(map(int, entry['schema_version'].split('.')))
+    expected = dict(entry['counts'])
+    if before < (4, 8):
+        expected['origin'] = len(origins.ORIGINS)                         # 4.8 (#551) seeds `origin`
+    if before < (4, 9):                                                   # 4.9 (#690) adds the Brick Owl source unless the file has it
+        with closing(sqlite3.connect(path)) as db:
+            expected['source'] += 0 if db.execute("SELECT 1 FROM source WHERE id='brickowl'").fetchone() else 1
+    for table in ('instruction_candidate', 'instruction_search', 'synced_from'):   # tables the later steps create, empty
+        expected.setdefault(table, 0)
+    return expected
+
+
+@pytest.mark.parametrize('entry', [e for e in RELEASES if e['tag'] != 'v0.5.0'], ids=lambda e: e['tag'])
+def test_a_released_database_reaches_the_current_schema(entry, tmp_path, catalogue):
+    path = released_copy(entry, tmp_path, catalogue)
+    assert version(path) == entry['schema_version']
+    with closing(sqlite3.connect(path)) as db:
+        assert counts(db) == entry['counts']                              # the file is what the manifest says
+    digest = path.read_bytes()
+    if entry['schema_version'] in UPGRADES:
+        with pytest.raises(UpgradeFailed):                                # a read-only open never upgrades
+            connect(path, catalogue, read_only=True)
+    else:
+        connect(path, catalogue, read_only=True).close()                  # the current version opens read-only
+    assert path.read_bytes() == digest
+    expected = expected_after_upgrade(entry, path)
+
+    with closing(connect(path, catalogue)) as db:                         # the real, unpatched UPGRADES
+        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == SCHEMA_VERSION
+        assert counts(db) == expected
+        assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+        assert db.execute('PRAGMA foreign_key_check').fetchall() == []
+        checked = check_all(db)
+        assert check_ok(checked), checked
+    assert version(path) == SCHEMA_VERSION
+
+    (tmp_path / 'fresh').mkdir()
+    with closing(connect(tmp_path / 'fresh' / 'brickwork.db', catalogue)) as fresh, closing(sqlite3.connect(path)) as db:
+        for name in counts(db):
+            assert set(columns(path, name)) == {r[1] for r in fresh.execute(f'PRAGMA main.table_xinfo({name})')}, name
+    with closing(connect(path, catalogue)) as db:                         # a second open changes nothing
+        assert counts(db) == expected
+
+
+def test_a_released_050_database_migrates_to_the_current_schema(tmp_path, catalogue, mappings):
+    entry = next(e for e in RELEASES if e['tag'] == 'v0.5.0')
+    old = released_copy(entry, tmp_path)
+    with closing(sqlite3.connect(old)) as db:
+        assert db.execute('SELECT version FROM schema_meta').fetchone()[0] == entry['schema_version'] == '3.3'
+        assert {t: db.execute(f'SELECT COUNT(*) FROM main."{t}"').fetchone()[0] for t in entry['counts']} == entry['counts']
+    with pytest.raises(SchemaMismatch):                                   # a 3.3 file is migrated, never opened
+        connect(old, catalogue, read_only=True)
+    digest = old.read_bytes()
+    result = run(old, catalogue, mappings, tmp_path / 'out' / 'brickwork.db', tmp_path / 'out' / 'report')
+    assert result.published and old.read_bytes() == digest
+    with closing(connect(result.out, catalogue)) as db:
+        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == SCHEMA_VERSION
+        carried = counts(db)
+        assert carried['copy'] == entry['counts']['copies'] and carried['wish'] == entry['counts']['wishlist']
+        assert carried['stock'] >= entry['counts']['loose_stock'] > 0
+        assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+        assert db.execute('PRAGMA foreign_key_check').fetchall() == []
+        checked = check_all(db)
+        assert check_ok(checked), checked
+    (tmp_path / 'fresh').mkdir()
+    with closing(connect(tmp_path / 'fresh' / 'brickwork.db', catalogue)) as fresh, closing(sqlite3.connect(result.out)) as db:
+        for name in counts(db):
+            assert set(columns(result.out, name)) == {r[1] for r in fresh.execute(f'PRAGMA main.table_xinfo({name})')}, name
+    with closing(connect(result.out, catalogue)) as db:
         assert counts(db) == carried

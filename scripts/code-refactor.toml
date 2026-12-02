@@ -31,6 +31,12 @@ generic_column_min_tables = 4                     # id, item_id, created_at, ...
 # Migration and import code that reads the old 3.3 database: 64 false reader hits otherwise (Opus review, 2026-12-02).
 exclude = ["brickwork/store4/migrate*.py", "brickwork/store4/mint.py", "brickwork/core/importer/bricktracker.py"]
 
+# Module-level SQL the reader map cannot evaluate (built by join): its tables, as representative SQL.
+[[readers.known]]
+file = "brickwork/core/identity_admin.py"
+name = "REFERENCED"
+sql = "EXISTS(SELECT 1 FROM main.copy) OR EXISTS(SELECT 1 FROM main.copy_figure) OR EXISTS(SELECT 1 FROM main.copy_part) OR EXISTS(SELECT 1 FROM main.stock) OR EXISTS(SELECT 1 FROM main.stock_part) OR EXISTS(SELECT 1 FROM main.wish)"
+
 # The budget target for the whole run (Ulf, 2026-12-02): not a console limit. The spending yes covers the ceiling
 # without resends; resends draw on the rest of the target, and the run stops and goes back to Ulf when it is used up.
 [spend]

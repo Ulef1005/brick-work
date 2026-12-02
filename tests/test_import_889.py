@@ -72,7 +72,7 @@ def test_running_result_shows_running_and_no_undo_line(client, pair, zip_data):
     h2 = re.search(r'data-import-card="result".*?<h2[^>]*>(.*?)</h2>', text, re.S).group(1)
     assert 'Running' in h2 and 'Imported' not in h2
     assert 'Undo takes back everything' not in text
-    assert 'The import is still running' in text
+    assert 'Running · open it again in a moment' in text
     assert 'Finished ' not in text and 'si-rule' not in text
     assert 'Undo this import' not in text
 

@@ -165,7 +165,7 @@
 <section class="sr-card si-card" data-import-card="result">
 <h2>{{ meta.name if meta.format == 'brickwork_zip' else (LABEL[meta.format] if meta.format in LABEL else meta.format) }} {% if result.stage == 'running' %}{{ tag('Running', true) }}{% elif result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% elif result.partial %}{{ tag('Stopped early', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
 {% if result.stage == 'running' %}
-<p class="sr-lede">The import is still running · open this page again for the result.</p>
+<p class="sr-lede">{{ result.summary }}</p>
 {% elif result.duplicate %}
 {% if meta.format == 'brickwork_zip' %}
 <p class="sr-lede">{{ result.summary or 'Already imported · nothing was written.' }}</p>

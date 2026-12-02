@@ -240,8 +240,8 @@ def test_sync_page_gates_swap_only_their_own_copy(site, tmp_path, monkeypatch):
     for text in (shipped, link, details):
         assert brick_owl_name not in text
     assert brick_owl_name in owl
-    assert '<title>Sync your LEGO® collection with Rebrickable, Brickset and Brick Owl · Brick Work</title>' in owl
-    assert '<title>Sync your LEGO® collection with Rebrickable and Brickset · Brick Work</title>' in shipped
+    assert '<title>Set sync: Rebrickable, Brickset and Brick Owl · Brick Work</title>' in owl
+    assert '<title>Set sync: Rebrickable and Brickset · Brick Work</title>' in shipped
     for text in (shipped, owl, details):
         assert bricklink_on not in text
     assert bricklink_on in link

@@ -778,6 +778,14 @@ def test_unreadable_matches_is_a_failed_read_not_a_crash(client, remote, pair, m
             adapters.adapter(db, 'brickset').minifig_fetch()
 
 
+def _last_fields_run(pair):
+    """The Last runs wording of the newest Brickset fields receipt, as the sync log builds it."""
+    from brickwork.web.sync_views import _log
+    with db_of(pair) as db:
+        event = db.execute("SELECT max(id) FROM event WHERE entity_kind='sync' AND field='fields_receipt'").fetchone()[0]
+        return next(r['what'] for r in _log(db, limit=200, source='brickset') if r['id'] == event)
+
+
 def test_condition_only_run_lede_and_last_runs_show_conditions_changed(client, counts_remote, pair):
     csrf = connected(client, pair)
     newer_id, older_id = _prepare_copies(pair, '2070-1', [
@@ -853,6 +861,7 @@ def test_condition_only_run_lede_and_last_runs_show_conditions_changed(client, c
         assert first_after
         entry_text = ' '.join(el.get_text(' ', strip=True) for el in first_after)
     assert '1 condition changed' in entry_text
+    assert _last_fields_run(pair) == '1 condition changed'      # this run's own entry, not any line in the section
 
 
 def test_result_page_lede_shows_one_loose_and_one_wish_added_from_brickset(client, remote, pair):
@@ -876,6 +885,7 @@ def test_result_page_lede_shows_one_loose_and_one_wish_added_from_brickset(clien
     assert '1 loose minifigure added from Brickset' in lede
     assert '1 minifigure wish added from Brickset' in lede
     assert 'Nothing changed here.' not in lede
+    assert _last_fields_run(pair) == '1 loose minifigure added · 1 minifigure wish added'      # Last runs reads the minifig receipt keys
 
 
 def test_copy_changed_between_preview_and_apply_is_skipped_and_noted_on_result(client, counts_remote, pair):

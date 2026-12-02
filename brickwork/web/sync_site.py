@@ -45,10 +45,11 @@ def _route(method, path, unavailable):
 
 
 def _render(source, **context):
-    from ..core.sync import UNANSWERED
+    from ..core.sync import HELD_BACK, UNANSWERED
     if source == 'brickowl' and 'steps' in context:
         context['steps'] = tuple('Pick lots' if name == 'Pick sets' else name for name in context['steps'])
     context.setdefault('unanswered_reason', UNANSWERED)      # #883: the pages name the one reason, not their own copy of its text
+    context.setdefault('held_back_reasons', HELD_BACK)
     return _page(TEMPLATE, source=source, label=LABEL[source], pre=PREFIX[source], **context)
 
 
@@ -389,7 +390,7 @@ def _owl_pick(run, plans):
     """What the Brick Owl pick step shows beside the sets (frame 71), from the run and its plans (no call to the site): per set its counts there and
     here, the linked wishlist, and the day's budget."""
     from ..core import wishlists
-    from ..core.sync import UNANSWERED, run as sync_run
+    from ..core.sync import HELD_BACK, run as sync_run
     from ..core import sync
     found, link = {}, {}
     for plan in (plans['pull'], plans['send']):
@@ -401,8 +402,8 @@ def _owl_pick(run, plans):
                                  f'{there} at Brick Owl' if there else 'not at Brick Owl', f'{here} here' if here else 'not here yet'))
                      for (kind, _wid), (there, here, name) in sorted(kinds.items())]
               for item, kinds in found.items()}
-    unanswered_items = {r['item_id'] for plan in (plans['pull'], plans['send']) for r in (plan or {}).get('rows', ())
-                        if r.get('reason') == UNANSWERED}      # #883 item 3: named on the pick row, not on the generic preview
+    unanswered_items = {r['item_id']: r['reason'] for plan in (plans['pull'], plans['send']) for r in (plan or {}).get('rows', ())
+                        if r.get('reason') in HELD_BACK}      # #883 item 3: named with its reason on the pick row, not on the generic preview
     with _db() as db:
         names = {w['id']: w['name'] for w in wishlists.listing(db)}
         budget = sync_run.budget(db, 'brickowl')
@@ -719,7 +720,7 @@ def step_stop(source, run_id):
 @_route('get', '/run/<run_id>/result', True)
 def step_result(source, run_id):
     from ..core import sync
-    from ..core.sync import UNANSWERED, lost_parts
+    from ..core.sync import HELD_BACK, lost_parts
     from ..core.sync import run as sync_run
     with _db() as db:
         run, plans = _load(db, run_id, source)
@@ -767,7 +768,7 @@ def step_result(source, run_id):
     unchanged_keys = {key for key, r in results.items() if r['result'] == 'unchanged'}
     sent_rows = [dict(r, result=results[r['key']]) for r in rows.values() if r['key'] in sent_keys]      # #883 item 2: copy, so the sent price below never changes the shared plan row
     unchanged_rows = [dict(r, result=results[r['key']]) for r in rows.values() if r['key'] in unchanged_keys]
-    unanswered = [dict(r) for r in rows.values() if r.get('reason') == UNANSWERED]      # #883 item 4: their reason goes on the result card
+    unanswered = [dict(r) for r in rows.values() if r.get('reason') in HELD_BACK]      # #883 item 4: every set the id lookup held back goes on the result card with its reason
     send_rows = {r['key']: r for r in ((plans['send'] or {}).get('rows') or ())}
     terms_sent = send_state.get('terms_sent') or {}      # only a price that really went out is claimed on the result card
     for r in sent_rows:      # #522 slice 5: the price sent with a wish travels with the row to the result card's lede

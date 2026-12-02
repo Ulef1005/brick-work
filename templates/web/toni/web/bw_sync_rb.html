@@ -229,7 +229,7 @@
 <div class="sr-rows">{% for c in candidates %}
 <label class="sr-pickrow sr-notile" data-sr-row data-name="{{ c.number }} {{ c.name or '' }}" data-keys="{{ rowkeys(c) }}"{% if item_lists.get(c.item_id) %} data-sr-lists="{{ item_lists[c.item_id] }}"{% endif %}>
 <input type="checkbox" name="item" value="{{ c.item_id }}" {{ 'checked' if (picked is none and mode != 'one') or (picked is not none and c.item_id in picked) }} data-sr-item>
-<span class="sr-pickid"><b>{{ c.number }} · {{ c.name or 'Name not recorded' }}</b>{% for line in counts.get(c.item_id, ()) %}<span>{{ line }}</span>{% endfor %}{% if c.item_id in unanswered_items %}<span class="sr-reason">{{ unanswered_reason }}</span>{% endif %}</span></label>
+<span class="sr-pickid"><b>{{ c.number }} · {{ c.name or 'Name not recorded' }}</b>{% for line in counts.get(c.item_id, ()) %}<span>{{ line }}</span>{% endfor %}{% if c.item_id in unanswered_items %}<span class="sr-reason">{{ unanswered_items[c.item_id] }}</span>{% endif %}</span></label>
 {% else %}<p class="bk-text">Nothing differs. Here and {{ label }} agree.</p>{% endfor %}</div></section>
 <section class="sr-card" data-rb-wishlist><h2>Wishlist</h2>
 <p class="sr-lede">{% if run.directions.wishlist == 'off' %}Wanted sets: Off in this run.{% elif linked %}{{ 'Several Brick Owl wishlists' if linked_many else 'One Brick Owl wishlist' }}, linked to {{ linked_here }} here. Change the links in step 2.{% else %}No Brick Owl wishlist is linked: wishes are not read, and a wish cannot be sent. Link one in step 2.{% endif %}</p>

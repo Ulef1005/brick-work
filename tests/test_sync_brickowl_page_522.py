@@ -6,7 +6,7 @@ import pytest
 
 from brickwork.core import sync
 from brickwork.core.sources import base
-from brickwork.core.sync import UNANSWERED, adapters
+from brickwork.core.sync import SLOWED, UNANSWERED, adapters
 from tests.app4 import app4, client  # noqa: F401
 from tests.sources4 import keyed, unkeyed
 from tests.app4 import Coll
@@ -475,3 +475,25 @@ def test_883_item4_unanswered_row_is_named_on_the_result(client, remote, pair):
     lines = [text(p) for p in page.select('[data-rb-skipped] p.sr-lede') if UNANSWERED in text(p)]
     assert len(lines) == 1 and lines[0].startswith('1000-3 · ') and lines[0].endswith(': ' + UNANSWERED), lines
     assert 'Nothing was skipped.' not in text(page.select_one('[data-rb-skipped]'))
+
+
+def _slowed_wish_run(client, remote, pair):
+    """A wished 1000-3 whose id lookup gets a 429: Brick Owl asked to slow down, so its send row waits for the next run."""
+    remote.batch_entries['1000-3'] = dict(code=429, body={'error': 'Too many requests'})
+    return _only_here_wish(client, remote, pair)
+
+
+def test_883_r2_slowed_row_is_named_on_the_pick_row_and_the_result(client, remote, pair):
+    run_id, _ = _slowed_wish_run(client, remote, pair)
+    row = next(r for r in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('[data-sr-row]')
+               if '1000-3' in (r.get('data-name') or ''))
+    assert [text(s) for s in row.select('.sr-reason')] == [SLOWED], text(row)
+    with db_of(pair) as db:      # the held-back row goes to the result without anything being sent
+        run, _plans = sync_run.load(db, run_id)
+        run['applied'] = dict(at='2026-12-01T00:00:00+00:00', events=[])
+        run['stages'] = {}
+        sync._store_plan(db, run)
+    skipped = soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]')
+    lines = [text(p) for p in skipped.select('p.sr-lede') if SLOWED in text(p)]
+    assert len(lines) == 1 and lines[0].startswith('1000-3 · ') and lines[0].endswith(': ' + SLOWED), lines
+    assert 'Nothing was skipped.' not in text(skipped)

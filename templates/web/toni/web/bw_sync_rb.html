@@ -161,16 +161,17 @@
 <section class="sr-card" data-rb-owned><h2>Sets: which fields go each way</h2>{{ segment('sets_dir', 'owned', sets_dir) }}<input type="hidden" name="sets_dir_was" value="{{ sets_dir }}">
 {% if sets_mixed %}<p class="sr-note" data-rb-mixed>{{ sets_mixed }} Pick one to change both.</p>{% endif %}
 <p class="sr-lede">Tick the fields Brick Work and Brickset share. An unticked field is never read or written.</p>
-<div class="sr-checks">{% for key, label, hint in field_defs %}<label class="sr-check"><input type="checkbox" name="field" value="{{ key }}" {{ 'disabled' if key in not_synced else ('checked' if fields.fields[key]) }}><span>{{ label }}</span>{% if key in not_synced %}<span class="mono">Not synced yet</span>{% elif key == 'counts' and (directions.owned in ('to', 'both') or sets_dir in ('to', 'both')) %}<span class="mono">Pulled only</span>{% elif hint %}<span class="mono">{{ hint }}</span>{% endif %}</label>{% endfor %}</div></section>
+<div class="sr-checks">{% for key, label, hint in field_defs %}<label class="sr-check"><input type="checkbox" name="field" value="{{ key }}" {{ 'disabled' if key in not_synced else ('checked' if fields.fields[key]) }}><span>{{ label }}</span>{% if key in not_synced %}<span class="mono">Not synced yet</span>{% elif key in ('counts', 'notes', 'rating', 'priority') %}<span class="mono">Pulled only{% if hint and hint != 'both' %} · {{ hint }}{% endif %}</span>{% elif hint %}<span class="mono">{{ hint }}</span>{% endif %}</label>{% endfor %}</div></section>
 <section class="sr-card" data-rb-wishlist><h2>Wishlist here</h2>
 <label class="bk-field">Wishlist here<select name="wish_list">{% for w in wish_lists %}<option value="{{ w.id }}" {{ 'selected' if (link.get('wish_list') or 'default') == w.id }}>{{ w.name }}</option>{% endfor %}</select></label></section>
 </div>
 <div class="sr-col">
 <section class="sr-card"><h2>Flags</h2>
 <p class="sr-lede">Brickset has eight flags with names you give them there. Brick Work shows them as tags on the copy.</p>
+<span class="mono">Pulled only</span>
 <div class="sr-checks">{% for n in flag_numbers %}<label class="sr-check"><input type="checkbox" name="flag" value="{{ n }}" {{ 'checked' if n in fields.flags }}><span>{{ flag_names[n] }}</span></label>{% endfor %}</div></section>
 <section class="sr-card"><h2>Minifigures</h2>
-<div class="sr-seg" role="radiogroup" aria-label="Minifigures">{% for v in minifig_segments %}<label><input type="radio" name="minifigs" value="{{ v }}" {{ 'checked' if v == fields.minifigs }}><span>{{ segment_labels[v] }}</span></label>{% endfor %}</div>{% if fields.minifigs in ('to', 'both') %}<span class="mono">Pulled only</span>{% endif %}
+<div class="sr-seg" role="radiogroup" aria-label="Minifigures">{% for v in minifig_segments %}<label><input type="radio" name="minifigs" value="{{ v }}" {{ 'checked' if v == fields.minifigs }}><span>{{ segment_labels[v] }}</span></label>{% endfor %}</div>{% if fields.minifigs != 'off' %}<span class="mono">Pulled only</span>{% endif %}
 <span class="mono">Not synced: Brickset does not return minifigure notes</span>
 <p class="sr-lede">Loose minifigures: own, want and quantity. A minifigure that comes with a set stays with that set.</p></section>
 <section class="sr-card"><h2>When both sides differ</h2><label class="bk-field"><span class="bc-visually-hidden">When both sides differ</span><select name="differ">{% for v, text in differ_options %}<option value="{{ v }}" {{ 'selected' if v == fields.differ }}>{{ text }}</option>{% endfor %}</select></label></section>

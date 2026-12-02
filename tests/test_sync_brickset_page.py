@@ -243,7 +243,7 @@ def test_choose_step_shows_only_what_the_back_end_can_do_and_saves_it(client, re
     assert again.select_one('input[name=sets_dir][checked]')['value'] == 'into'
 
 
-def test_choose_step_says_counts_are_pulled_only_for_to_and_both(client, remote, pair):
+def test_choose_step_says_counts_are_pulled_only_in_every_direction(client, remote, pair):
     csrf = connected(client, pair)
 
     def counts_hint(page):
@@ -254,7 +254,25 @@ def test_choose_step_says_counts_are_pulled_only_for_to_and_both(client, remote,
     choose(client, csrf, start='0', sets_dir='to', fields_posted='1', field=['owned', 'wanted'])
     assert 'Pulled only' in counts_hint(soup(client.get(BASE + '/choose')))
     choose(client, csrf, start='0', sets_dir='into', fields_posted='1', field=['owned', 'wanted'])
-    assert 'Pulled only' not in counts_hint(soup(client.get(BASE + '/choose')))
+    assert 'Pulled only' in counts_hint(soup(client.get(BASE + '/choose')))
+
+
+def test_choose_step_marks_every_pulled_only_field(client, remote, pair):
+    csrf = connected(client, pair)
+    page = soup(client.get(BASE + '/choose'))
+    for key in ('notes', 'rating', 'priority', 'counts'):
+        control = next(c for c in page.select('input[name=field]') if c['value'] == key)
+        assert 'Pulled only' in control.parent.get_text(' ', strip=True)
+    rating = next(c for c in page.select('input[name=field]') if c['value'] == 'rating')
+    assert 'Pulled only · 1 to 5' in rating.parent.get_text(' ', strip=True)      # the field's own hint stays beside the mark
+    flags_card = next((s for s in page.select('section.sr-card') if s.select_one('h2') and s.select_one('h2').get_text(strip=True) == 'Flags'), None)
+    assert flags_card is not None
+    assert 'Pulled only' in flags_card.get_text(' ', strip=True)
+    choose(client, csrf, start='0', sets_dir='into', fields_posted='1', field=['owned', 'wanted'], minifigs='into')
+    page = soup(client.get(BASE + '/choose'))
+    minifigs_card = next((s for s in page.select('section.sr-card') if s.select_one('h2') and s.select_one('h2').get_text(strip=True) == 'Minifigures'), None)
+    assert minifigs_card is not None
+    assert 'Pulled only' in minifigs_card.get_text(' ', strip=True)
 
 
 def test_a_bad_choice_saves_nothing_and_the_two_sites_keep_their_own_choices(client, remote, pair):

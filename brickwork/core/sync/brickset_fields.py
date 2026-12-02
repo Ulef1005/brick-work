@@ -202,24 +202,25 @@ def _english(words):
 
 def owned_linked(ch, direction):
     into = direction in ('into', 'both')
-    counts_word = 'new and used counts (pulled only)' if direction == 'both' else 'new and used counts'
-    parts = [word for ticked, word in ((ch['fields']['qty_owned'], 'quantities'),
-                                       (into and ch['fields']['counts'], counts_word),
-                                       (into and ch['fields']['notes'], 'notes'),
-                                       (into and ch['fields']['rating'], 'rating'),
-                                       (into and bool(ch['flags']), 'flags')) if ticked]
-    return _english(parts) if parts else 'Which sets only'
+    pulled = [word for ticked, word in ((into and ch['fields']['counts'], 'new and used counts'),
+                                        (into and ch['fields']['notes'], 'notes'),
+                                        (into and ch['fields']['rating'], 'rating'),
+                                        (into and bool(ch['flags']), 'flags')) if ticked]      # #895 R3-5: Brickset never takes these back
+    pulled_text = ('Pulled only: ' + _english(pulled)[0].lower() + _english(pulled)[1:]) if pulled else ''
+    if ch['fields']['qty_owned']:
+        return 'Quantities' + ('. ' + pulled_text if pulled_text else '')
+    return pulled_text or 'Which sets only'
 
 
 def wanted_linked(ch, wishlist_name, direction):
     into = direction in ('into', 'both')
     words = [word for ticked, word in ((ch['fields']['qty_wanted'], 'quantity'),
-                                       (into and ch['fields']['priority'], 'priority')) if ticked]
+                                       (into and ch['fields']['priority'], 'priority (pulled only)')) if ticked]
     return f'The {wishlist_name} wishlist' + (', with ' + ' and '.join(words) if words else '')
 
 
 _MINIFIG_LINKED = {
-    'into': 'Loose figures and the wanted list',
+    'into': 'Loose figures and the wanted list, pulled only',
     'both': 'Loose figures and the wanted list, pulled only',
     'to': 'Pulled only',
     'off': '',

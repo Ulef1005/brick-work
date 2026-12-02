@@ -11,7 +11,7 @@ from .sync_bricklink import (
     LABEL, ROUTES, UNSAVED,
     _error_text, _is_bricklink_event, _load, _order_url, _pick_lede, _render, _route, _run_audit, _steps,
 )
-from .sync_site import LOCAL, _guard
+from .sync_common import LOCAL, _guard
 from .sync_views import _db, _event_id, _unavailable
 from .views import web_page
 

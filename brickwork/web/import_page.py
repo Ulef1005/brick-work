@@ -6,9 +6,10 @@ from flask_login import login_required
 
 from ..core import import_page as service
 from .safe_errors import public
-from .sync_site import LOCAL, _guard
-from .sync_views import _db, _page, _unavailable
+from .sync_common import LOCAL, _guard
+# #907: views first, so sync_views is already loaded when views imports the sync pages
 from .views import bw_collection_editable, web_page
+from .sync_views import _db, _page, _unavailable
 
 STEPS = ('Choose file', 'Choose what', 'Preview', 'Run', 'Result')
 TEMPLATE = 'web/toni/web/bw_sync_import.html'

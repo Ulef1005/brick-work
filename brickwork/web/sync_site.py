@@ -12,7 +12,8 @@ from flask import abort, flash, redirect, request, url_for
 from flask_login import login_required
 
 from .safe_errors import public
-from .views import web_page, bw_add_csrf, bw_collection_editable
+from .sync_common import LOCAL, _day, _guard, _key_checked_day
+from .views import web_page
 from .sync_views import PREFIX, _by_id_unreached, _connected, _db, _event_id, _log, _message, _page, _receipt_source, _unavailable, _unreached_words, lost_result
 
 SOURCE = 'rebrickable'
@@ -20,8 +21,6 @@ LABEL = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Bric
 TEMPLATE = 'web/toni/web/bw_sync_rb.html'
 STEPS = ('Connect', 'Choose what', 'Pick sets', 'Preview', 'Run', 'Result')
 KEY_FIELD = 'key:key'
-# A local write failure: the database (sqlite3.Error) or a file (OSError), but never what the source layer reports (SourceError, BrickWorkError).
-LOCAL = (sqlite3.Error, OSError)
 UNSAVED = ('Brick Work could not write down this run: the data folder may be full or read-only. What Rebrickable already took stays there; '
            'check the sync log and Rebrickable before you start a new run.')
 STEPS_LIST = []
@@ -52,44 +51,8 @@ def _render(source, **context):
     return _page(TEMPLATE, source=source, label=LABEL[source], pre=PREFIX[source], **context)
 
 
-def _guard():
-    """The checks every write of the sync pages makes: same origin, the form's token, and a collection that can change."""
-    origin = request.headers.get('Origin')
-    if origin and origin.rstrip('/') != request.host_url.rstrip('/') or request.headers.get('Sec-Fetch-Site') == 'cross-site':
-        abort(403)
-    bw_add_csrf(request.form)
-    if not bw_collection_editable():
-        abort(403, 'Changes are switched off on this instance')
-
-
 def _steps(current):
     return dict(steps=STEPS, step=current)
-
-
-def _day(value):
-    from datetime import datetime
-    try:
-        return datetime.fromisoformat(str(value).replace('Z', '+00:00')).strftime('%d %b').lstrip('0')
-    except ValueError:
-        return None
-
-
-def _key_checked_day(key, last_success):
-    """The day the key last worked (#686): the newest successful call of the source, shown only when it is not older than the key's save time,
-    so a replaced key does not inherit the old key's day. None when there is no call yet."""
-    from datetime import datetime, timezone
-
-    def moment(value):
-        try:
-            when = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
-        except ValueError:
-            return None
-        return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
-    seen, saved_at = moment(last_success), (key or {}).get('saved_at')
-    saved = moment(saved_at) if saved_at else None
-    if seen is None or (saved_at and (saved is None or seen < saved)):        # a save time that cannot be read hides the day, never shows an old key's
-        return None
-    return _day(last_success)
 
 
 def _runs(db, source):

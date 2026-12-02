@@ -10,6 +10,7 @@ import sqlite3
 
 import pytest
 
+from brickwork.core import import_page
 from brickwork.core.connect import connect
 from brickwork.core.importer import bricktracker, bricktracker_upgrade
 from brickwork.core import undo as undoing
@@ -401,3 +402,44 @@ def test_the_import_queues_the_picture_step_for_what_it_adds(tmp_path, db):
     assert pictures_jobs(db, '1000-1') == 1
     assert pictures_jobs(db, '1000-2') == 0
     assert pictures_jobs(db, '2070-1') == 1
+
+
+def _fresh_887(tmp_path):
+    empty_dir = tmp_path / 'empty'
+    empty_dir.mkdir()
+    return make_pair(empty_dir, rich=True)
+
+
+def _one_set_file(path, version=30):
+    with closing(sqlite3.connect(path)) as db:
+        bricktracker_upgrade.apply(db, 0, version)
+        db.execute('PRAGMA foreign_keys=OFF')
+        put(db, 'bricktracker_sets', id='copy-1', set='1000-1')
+        db.commit()
+    return path
+
+
+def test_import_page_skips_a_set_already_here_887(tmp_path):
+    """#887 R5-3: an app.db row the preview marks 'already here' must not be added by the run."""
+    data = _one_set_file(tmp_path / 'app.db').read_bytes()
+
+    with closing(connect(_fresh_887(tmp_path))) as db:
+        probe = import_page.create(db, 'bricktracker', 'probe.db', data=data)
+        _work, probe_plan = import_page.bricktracker.load_plan(db, probe['plan_id'])
+        copies = [row for row in probe_plan.get('rows') or [] if row.get('kind') == 'copy']
+        assert len(copies) == 1 and copies[0]['number'] == '1000-1'
+
+        owned = import_page.create(db, 'rebrickable_csv', 'sets.csv', data=b'set_num,quantity\n1000-1,1\n')
+        assert import_page.run(db, owned['id'])['counts']['new'] == 1
+        before = db.execute('SELECT count(*) FROM main.copy WHERE archived_at IS NULL').fetchone()[0]
+
+        meta = import_page.create(db, 'bricktracker', 'app.db', data=data)
+        preview = import_page.preview(db, meta['id'])
+        assert preview['counts'] == {'read': 1, 'new': 0, 'changed': 0, 'same': 1, 'not_matched': 0}
+        assert [row['state'] for row in preview['items']] == ['same']
+
+        result = import_page.run(db, meta['id'])
+        assert result['stage'] == 'done' and result['duplicate'] is False
+        assert result['counts'] == preview['counts']
+        assert result['counts']['new'] == 0
+        assert db.execute('SELECT count(*) FROM main.copy WHERE archived_at IS NULL').fetchone()[0] == before

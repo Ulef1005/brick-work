@@ -1245,7 +1245,7 @@
    "path": "/workbench/storage?labels=warning",
    "script": "const w=ms=>new Promise(r=>setTimeout(r,ms));const q=sel=>document.querySelector('[data-label-dialog] '+sel);const making=()=>((q('[data-label-status]')||{}).textContent||'').trim()==='Making preview…';for(let i=0;i<150&&making();i++)await w(100);if(making())throw new Error('label preview still being made after 15 s');if(((q('[data-label-download]')||{}).textContent||'').trim()==='Retry')throw new Error('label preview failed');for(let i=0;i<150&&(!q('[data-label-preview]')||q('[data-label-preview]').hidden);i++)await w(100);const p=q('[data-label-preview]');if(!p||p.hidden)throw new Error('label preview picture not shown after 15 s');await Promise.race([p.decode(),w(15000).then(()=>{throw new Error('label preview picture not decoded after 15 s')})]);",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "34-Storage",
@@ -1735,7 +1735,7 @@
    "world": "showcase",
    "path": "/workbench/sync",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b18-rebrickable",
@@ -1751,7 +1751,7 @@
    "world": "frames-brickset",
    "path": "/workbench/sync/brickset",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b27-bricklink",
@@ -1767,7 +1767,7 @@
    "world": "frames-brickowl",
    "path": "/workbench/sync/brickowl",
    "built": true,
-   "approved": false
+   "approved": true
   },
   {
    "screen": "b74-import-choose-file",

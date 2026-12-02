@@ -19,6 +19,13 @@ def forget():
         REMEMBERED.clear()
 
 
+def _credential_env_values():
+    """Every source credential set in the environment (keys.ENV and keys.USER_ENV), whatever its name: BW_BRICKSET_USER_HASH has no SECRET_WORDS."""
+    from . import keys      # lazy: keys imports this module
+    names = [n for group in (*keys.ENV.values(), *keys.USER_ENV.values()) for n in group]
+    return {str(os.environ[n]) for n in names if os.environ.get(n)}
+
+
 def secret_values(values=None):
     """Return secret values of at least eight characters, longest first.
 
@@ -30,6 +37,7 @@ def secret_values(values=None):
         values = os.environ
         with _LOCK:  # iterate a snapshot: other threads remember keys while redact() runs
             extra = {v for v in tuple(REMEMBERED) if len(v) >= 8}
+        extra |= {v for v in _credential_env_values() if len(v) >= 8}   # #888: a credential is secret whatever its name
     return sorted({str(value) for key, value in values.items()
                    if value and len(str(value)) >= 8
                    and any(word in key for word in SECRET_WORDS)} | extra,

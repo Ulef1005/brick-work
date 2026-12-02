@@ -110,7 +110,9 @@ def credentials(db, source, names, *, label=None):
     from .sources.base import SourceNotConfigured
     label = label or LABELS.get(source, source)
     if _env_complete(names):
-        return tuple(os.environ[n] for n in names)
+        values = tuple(os.environ[n] for n in names)
+        secrets.remember(*values)      # #888: an environment credential is a known secret, as a stored one is
+        return values
     stored = _stored(db, source)
     if stored is not None:
         try:

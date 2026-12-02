@@ -1553,16 +1553,17 @@ def _undo_pull(db, event, via, actor):
         _put(db, r['source'], 'baseline', r['baseline_before'])
     last = _setting(db, r['source'], 'last_pull')
     if (last or {}).get('plan') == r['plan']:                    # only the pull still named as the latest one takes its Last sync back
-        earlier = db.execute("""SELECT e.at, e.new_value FROM main.event e
-                                WHERE NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
-                                  AND e.field='receipt' AND e.entity_kind='sync'
-                                  AND json_extract(e.new_value, '$.source')=? AND e.id < ?
-                                ORDER BY e.id DESC LIMIT 1""", (r['source'], event['id'])).fetchone()
-        if earlier:
+        previous = None
+        for earlier in db.execute("""SELECT e.at, e.new_value FROM main.event e
+                                     WHERE NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
+                                       AND e.field='receipt' AND e.entity_kind='sync'
+                                       AND json_extract(e.new_value, '$.source')=? AND e.id < ?
+                                     ORDER BY e.id DESC""", (r['source'], event['id'])):
             value = json.loads(earlier['new_value'])
-            previous = dict(at=earlier['at'], plan=value['plan'], counts=value['counts'])
-        else:
-            previous = None
+            if not isinstance(value, dict):
+                continue
+            previous = dict(at=earlier['at'], plan=value.get('plan'), counts=value.get('counts'))
+            break
         _put(db, r['source'], 'last_pull', previous)
     audit(db, 'sync:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]

@@ -273,8 +273,12 @@ def _last_import(db):
     }
     root = import_page._work_root(db)
     if root.is_dir():
+        try:
+            entries = list(root.iterdir())
+        except OSError:
+            entries = []
         works = []
-        for work in root.iterdir():
+        for work in entries:
             if not (work.is_dir() and import_page.ID.fullmatch(work.name)):
                 continue
             try:

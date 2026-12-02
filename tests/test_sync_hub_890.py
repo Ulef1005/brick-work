@@ -249,6 +249,32 @@ def test_rebrickable_card_without_api_key_says_key_not_set(client, remote, monke
     assert 'sh-tag-dash' not in present.get('class', [])
 
 
+def test_brickset_card_with_stored_hash_and_no_api_key_reads_key_not_set(client, monkeypatch):
+    """A stored Brickset user hash alone is not a connected site on the hub (#890). Invented data, no network."""
+    from bs4 import BeautifulSoup
+
+    from tests.test_bw_sync import TOKEN
+
+    # Store the user hash while the key is set, as the connect step does, then take the key away.
+    monkeypatch.setenv('BW_BRICKSET_API_KEY', 'synthetic-brickset-key')
+    client.get('/workbench/sync')
+    with client.session_transaction() as session:
+        csrf = session['bw_add_csrf']
+    assert client.post('/manage/sync/brickset/paste', data={'csrf_token': csrf, 'value': TOKEN}).status_code == 302
+
+    monkeypatch.delenv('BW_BRICKSET_API_KEY', raising=False)
+    card = BeautifulSoup(client.get('/workbench/sync').data, 'html.parser').select_one('[data-sync-site=brickset]')
+    missing = card.select_one('.sh-tag')
+    assert missing.get_text(strip=True) == 'Key not set'
+    assert 'sh-tag-dash' in missing.get('class', [])
+    assert 'Connected' not in card.get_text(' ', strip=True)
+
+    monkeypatch.setenv('BW_BRICKSET_API_KEY', 'synthetic-brickset-key')
+    present = BeautifulSoup(client.get('/workbench/sync').data, 'html.parser').select_one('[data-sync-site=brickset] .sh-tag')
+    assert present.get_text(strip=True) == 'Connected'
+    assert 'sh-tag-dash' not in present.get('class', [])
+
+
 def test_undoing_the_newest_pull_restores_the_last_sync(client, remote, pair, monkeypatch):
     """Two invented Rebrickable pulls, undone newest first: Last sync falls back to the older receipt, then to Never (#890)."""
     from unittest.mock import patch
@@ -291,6 +317,53 @@ def test_undoing_the_newest_pull_restores_the_last_sync(client, remote, pair, mo
         sync.undo(db, first)
         db.commit()
         assert 'Never' in card()[0] and 'In sync' not in card()[1]
+
+
+def test_brickset_undo_of_the_newest_pull_restores_last_sync(client, pair, monkeypatch):
+    """Two invented Brickset pulls, undone newest first: Last sync falls back to the older receipt, then to Never (#890)."""
+    from unittest.mock import patch
+
+    from bs4 import BeautifulSoup
+
+    from brickwork.core import sync
+    from brickwork.web import sync_views
+    from tests.test_bw_sync import TOKEN
+
+    monkeypatch.setattr(sync_views, 'stamp', str)      # show the stored times themselves, not rounded to the minute
+
+    with closing(connect(pair)) as db:
+        sync.paste(db, 'brickset', TOKEN)
+        sync.link(db, 'brickset', {'wish_list': 'default'})
+
+        def pull(at):
+            plan_id = sync.plan_pull(db, 'brickset', fetched=(None, {'wish_list': 'default'}, {'owned': {}, 'wanted': {}}))['id']
+            with patch.object(sync, 'store_now', return_value=at):
+                result = sync.apply_pull(db, plan_id)
+            db.commit()
+            return result['event_id']
+
+        def event_at(event_id):
+            return db.execute('SELECT at FROM main.event WHERE id=?', (event_id,)).fetchone()[0]
+
+        def last_sync_text():
+            element = BeautifulSoup(client.get('/workbench/sync').data, 'html.parser').select_one('[data-sync-site=brickset]')
+            return element.select_one('.sh-meta').get_text(' ', strip=True)
+
+        first_at, second_at = '2026-11-20T09:00:00.000Z', '2026-11-30T10:00:00.000Z'
+        first = pull(first_at)
+        second = pull(second_at)
+        assert sync_views._last_sync(sync.status(db, 'brickset')) == second_at
+        assert second_at in last_sync_text()
+
+        sync.undo(db, second)
+        db.commit()
+        assert sync_views._last_sync(sync.status(db, 'brickset')) == event_at(first)
+        assert event_at(first) in last_sync_text() and second_at not in last_sync_text()
+
+        sync.undo(db, first)
+        db.commit()
+        assert sync_views._last_sync(sync.status(db, 'brickset')) == 'Never'
+        assert 'Never' in last_sync_text()
 
 
 def test_last_import_counts_the_import_page_shapes_not_plain_adds(tmp_path, monkeypatch):
@@ -572,3 +645,51 @@ def test_bricklink_run_whose_orders_all_failed_says_nothing_changed(client, pair
     rows = [[span.get_text(strip=True) for span in row.find_all('span', recursive=False)]
             for row in hub_log.select('.sy-log-row')]
     assert ['30 Nov · 10:00', 'BrickLink', 'Pulled', 'Nothing changed', 'Nothing changed'] in rows
+
+
+def test_undo_of_newer_pull_survives_an_earlier_receipt_without_counts(remote, pair):
+    """Undoing a newer pull succeeds and restores last_pull with counts None when an older receipt lacks counts (#890)."""
+    from brickwork.core import sync
+    from tests.test_bw_sync import TOKEN
+
+    older_plan = '0' * 32
+    older_at = '2026-11-20T09:00:00.000Z'
+    with closing(connect(pair)) as db:
+        sync.paste(db, 'rebrickable', TOKEN)
+        sync.link(db, 'rebrickable', {'owned': [1, 2], 'wishlist': 9, 'send_to': 1})
+        db.execute(
+            "INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via, actor) "
+            "VALUES('sync', ?, 'receipt', ?, ?, 'app', 'tester')",
+            ('sync:' + older_plan, json.dumps(dict(source='rebrickable', plan=older_plan)), older_at),
+        )
+        db.commit()
+
+        plan_id = sync.plan_pull(db, 'rebrickable', http=remote)['id']
+        newer = sync.apply_pull(db, plan_id)
+        db.commit()
+        assert sync.status(db, 'rebrickable')['last_pull']['plan'] == plan_id
+
+        sync.undo(db, newer['event_id'])
+        db.commit()
+
+        assert sync.status(db, 'rebrickable')['last_pull'] == dict(at=older_at, plan=older_plan, counts=None)
+
+
+def test_last_import_gives_never_when_the_work_folder_cannot_be_listed(tmp_path, monkeypatch):
+    """An OSError listing the Import page work folder does not raise and returns 'Never' on a fresh db (#890)."""
+    from pathlib import Path
+
+    from brickwork.core import import_page
+    from brickwork.web import sync_views
+    from tests.app4 import make_pair
+
+    db_dir = tmp_path / 'db'
+    db_dir.mkdir()
+    with closing(connect(make_pair(db_dir, rich=True))) as db:
+        import_page._work_root(db).mkdir(parents=True, exist_ok=True)
+        assert import_page._work_root(db).is_dir()
+
+        def raise_oserror(self):
+            raise OSError('permission denied')
+
+        monkeypatch.setattr(Path, 'iterdir', raise_oserror)

@@ -109,6 +109,58 @@ def _load(db, run_id):
     return run
 
 
+def _run_counts(db, events):
+    """The order and loose-stock receipt counts of one BrickLink run's event ids."""
+    fields = [
+        (db.execute('SELECT field FROM main.event WHERE id=?', (e,)).fetchone() or (None,))[0]
+        for e in events
+    ]
+    receipts = sum(1 for field in fields if field == 'bricklink_stock_receipt')
+    return len(fields) - receipts, receipts
+
+
+def _stock_changed(db, events):
+    """Whether a stock receipt in this run changed a lot; all-zero counts mean every lot stage failed (#890)."""
+    for event in events:
+        row = db.execute('SELECT field, new_value FROM main.event WHERE id=?', (event,)).fetchone()
+        if not row or row['field'] != 'bricklink_stock_receipt':
+            continue
+        try:
+            value = json.loads(row['new_value']) if row['new_value'] else {}
+        except ValueError:
+            continue
+        counts = value.get('counts') if isinstance(value, dict) else None
+        if not isinstance(counts, dict):
+            continue
+        changed = 0
+        for key in ('lots_made', 'stock', 'edits', 'archived'):
+            try:
+                changed += int(counts.get(key) or 0)
+            except (TypeError, ValueError):
+                pass
+        if changed > 0:
+            return True
+    return False
+
+
+def _run_changed(db, events):
+    """A run changed something when it pulled an order or changed loose stock (#890)."""
+    orders, _ = _run_counts(db, events)
+    return bool(orders) or _stock_changed(db, events)
+
+
+def _run_what(db, events):
+    """One wording of a BrickLink run, shared by its page and the Sync log (#890)."""
+    orders, _ = _run_counts(db, events)
+    stock = _stock_changed(db, events)
+    if not orders and not stock:
+        return 'Nothing changed'
+    what = f"{orders} {'order' if orders == 1 else 'orders'} pulled"
+    if stock:
+        what = what + ' · stock updated' if orders else 'Stock updated'
+    return what
+
+
 def _runs(db, limit=5):
     """Newest BrickLink runs from `main.event`; Undo on every run that still has an event not in `event_undo`."""
     rows = []
@@ -122,23 +174,16 @@ def _runs(db, limit=5):
             data = {}
         events = data.get('events') if isinstance(data, dict) else []
         events = events if isinstance(events, list) else []
-        fields = [
-            (db.execute('SELECT field FROM main.event WHERE id=?', (e,)).fetchone() or (None,))[0]
-            for e in events
-        ]
-        receipts = sum(1 for field in fields if field == 'bricklink_stock_receipt')
-        orders = len(fields) - receipts
         event = events[0] if events else None
         undone = bool(events) and all(
             db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
             for e in events
         )
         undoable = bool(events) and not undone
-        what = f"{orders} {'order' if orders == 1 else 'orders'} pulled"
-        if receipts:
-            what = what + ' · stock updated' if orders else 'Stock updated'
-        rows.append(dict(id=r['id'], at=r['at'], what=what,
-                         event=event, undoable=undoable))
+        changed = _run_changed(db, events)
+        rows.append(dict(id=r['id'], at=r['at'], what=_run_what(db, events),
+                         event=event, undoable=undoable, changed=changed,
+                         state='Done' if changed else 'Nothing changed'))
     return rows
 
 

@@ -76,7 +76,8 @@ def _log(db, limit=20, source=None):
     rows = []
     seen_sends = set()
     for r in db.execute("""SELECT e.id, e.entity_id, e.field, e.new_value, e.at, EXISTS(SELECT 1 FROM event_undo u WHERE u.event_id=e.id) AS undone
-            FROM event e WHERE e.entity_kind='sync' AND e.field IN ('receipt', 'undo', 'send', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt') ORDER BY e.id DESC"""):
+            FROM event e WHERE e.entity_kind='sync' AND (e.field IN ('receipt', 'undo', 'send', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt')
+            OR (e.field='run' AND e.entity_id='bricklink')) ORDER BY e.id DESC"""):
         if len(rows) >= limit:              # read until `limit` rows are found: a long run records every call, and those collapse into one row
             break
         value = json.loads(r['new_value']) if r['new_value'] else None
@@ -114,6 +115,18 @@ def _log(db, limit=20, source=None):
             ) if p]
             what = ' · '.join(parts) + ' read from Brickset' if parts else 'Nothing new'
             rows.append(dict(id=r['id'], at=r['at'], source='brickset', direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
+        elif r['field'] == 'run':
+            from .sync_bricklink import _run_changed, _run_what      # one wording for a run, shared with its own page (#890)
+            events = (value or {}).get('events')
+            events = events if isinstance(events, list) else []
+            undone = bool(events) and all(
+                db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
+                for e in events
+            )
+            changed = _run_changed(db, events)
+            state = 'Undone' if undone else 'Done' if changed else 'Nothing changed'
+            rows.append(dict(id=r['id'], at=r['at'], source='bricklink', direction='Pulled', what=_run_what(db, events),
+                             state=state, event=r['id']))
         elif r['field'] == 'undo':
             rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Undone', what='Pull ' + str(value['undoes']) + ' undone', state='Done', event=None))
         else:
@@ -142,11 +155,13 @@ def _receipt_source(db, event_id):
     event_id = _event_id(event_id)
     if event_id is None:
         return ''
-    row = db.execute("SELECT new_value, field FROM event WHERE id=? AND entity_kind='sync' AND field IN ('receipt', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt')", (event_id,)).fetchone()
+    row = db.execute("SELECT new_value, field FROM event WHERE id=? AND entity_kind='sync' AND field IN ('receipt', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt', 'bricklink_stock_receipt')", (event_id,)).fetchone()
     if row and row['field'] == 'fields_receipt':
         return 'brickset'
     if row and row['field'] == 'brickowl_lots_receipt':
         return 'brickowl'
+    if row and row['field'] == 'bricklink_stock_receipt':
+        return 'bricklink'
     return ((json.loads(row['new_value']) if row and row['new_value'] else {}) or {}).get('source', '') or ('rebrickable' if row else '')
 
 
@@ -239,8 +254,10 @@ def _state_tag(status, connected):
 
 
 def _last_import(db):
-    """Newest file-import receipt time formatted with stamp, or 'Never'."""
-    row = db.execute("SELECT at FROM event WHERE field='receipt' AND entity_kind IN ('import', 'add') ORDER BY id DESC LIMIT 1").fetchone()
+    """Newest file-import receipt that has not been undone, formatted with stamp, or 'Never'."""
+    row = db.execute("""SELECT at FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
+                        AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
+                        ORDER BY e.id DESC LIMIT 1""").fetchone()
     return stamp(row['at']) if row and row['at'] else 'Never'
 
 
@@ -251,9 +268,19 @@ def _last_export(db):
 
 
 def _last_bricklink_sync(db):
-    """Newest BrickLink run time formatted with stamp, or 'Never'."""
-    row = db.execute("SELECT at FROM main.event WHERE entity_kind='sync' AND entity_id='bricklink' AND field='run' ORDER BY id DESC LIMIT 1").fetchone()
-    return stamp(row['at']) if row and row['at'] else 'Never'
+    """Newest BrickLink run that changed something, formatted with stamp, or 'Never' (#890)."""
+    from .sync_bricklink import _run_changed
+    for row in db.execute("SELECT at, new_value FROM main.event WHERE entity_kind='sync' AND entity_id='bricklink' "
+                          "AND field='run' ORDER BY id DESC"):
+        try:
+            value = json.loads(row['new_value']) if row['new_value'] else {}
+        except ValueError:
+            continue
+        events = value.get('events') if isinstance(value, dict) else None
+        events = events if isinstance(events, list) else []
+        if row['at'] and _run_changed(db, events):
+            return stamp(row['at'])
+    return 'Never'
 
 
 @web_page.get('/workbench/sync')
@@ -264,11 +291,12 @@ def bw_sync_hub():
     with _db() as db:
         sites = []
         def card(source):
+            from .setup_state import key_missing
             status = sync.status(db, source)
             connected = _connected(status)
             return dict(
                 key=source, label=sync.LABELS[source], description=_SITE_DESCRIPTIONS[source],
-                connected=connected, state_tag=_state_tag(status, connected),
+                connected=connected, key_gap=key_missing(source), state_tag=_state_tag(status, connected),
                 account=(status.get('account') or 'Linked') if connected else 'none', last_sync=_last_sync(status),      # #686: the account name when it is known
                 action_label='Open' if connected else 'Connect',
                 url=url_for('web.bw_sync_site', source=source) if connected else _step_url(source, 'connect'),

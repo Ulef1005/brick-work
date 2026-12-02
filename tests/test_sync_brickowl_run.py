@@ -1,7 +1,9 @@
 """#522 slice 1: Brick Owl as a source of the sync core, its runs and the API: owned and wanted sets on the adapter. Invented data against a small
 stateful fake of Brick Owl; no network."""
 from contextlib import closing
+import fcntl
 import json
+import threading
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -297,6 +299,185 @@ def test_lots_read_again_after_a_failure_are_kept_for_the_rows_that_follow(db, r
         sync.apply_send(db, plan['id'], [key])
     assert remote.paths().count('collection/lots') == before + 1
     assert all(remote.held('owned', n) == 1 for n in ('1000-1', '1000-2', '2070-1'))
+
+
+def test_two_plans_from_one_read_create_one_lot(db, remote):
+    sync.link(db, 'brickowl', LINK)
+    remote.lots = {'owned': [], 'wanted': []}
+    have(db, '1000-2', 1)
+    plan_a = sync.plan_send(db, 'brickowl')
+    plan_b = sync.plan_send(db, 'brickowl')
+    sync.apply_send(db, plan_a['id'])
+    second = sync.apply_send(db, plan_b['id'])
+    assert remote.held('owned', '1000-2') == 1
+    key = rows_by(plan_b)[('owned', '1000-2')]['key']
+    row = next(r for r in second['rows'] if r['key'] == key)
+    assert row['result'] == 'unchanged' and 'a send since this preview' in (row['detail'] or '')
+
+
+def test_the_same_plan_applied_twice_still_makes_one_lot(db, remote):
+    sync.link(db, 'brickowl', LINK)
+    remote.lots = {'owned': [], 'wanted': []}
+    have(db, '1000-2', 1)
+    plan = sync.plan_send(db, 'brickowl')
+    sync.apply_send(db, plan['id'])
+    sync.apply_send(db, plan['id'])
+    assert remote.held('owned', '1000-2') == 1
+    assert remote.paths().count('collection/create_lot') == 1
+
+
+def test_a_plan_applied_unit_by_unit_does_not_reread_lots_between_units(db, remote):
+    sync.link(db, 'brickowl', LINK)
+    remote.lots = {'owned': [], 'wanted': []}
+    have(db, '1000-2', 1)
+    have(db, '1000-3', 1)
+    plan = sync.plan_send(db, 'brickowl')
+    assert remote.paths().count('collection/lots') == 1
+    rows = rows_by(plan)
+    sync.apply_send(db, plan['id'], [rows[('owned', '1000-2')]['key']])
+    sync.apply_send(db, plan['id'], [rows[('owned', '1000-3')]['key']])
+    assert remote.paths().count('collection/lots') == 1
+    assert remote.held('owned', '1000-2') == 1 and remote.held('owned', '1000-3') == 1
+
+
+def test_a_send_killed_before_the_final_commit_still_forces_a_reread(db, remote, monkeypatch):
+    sync.link(db, 'brickowl', LINK)
+    remote.lots = {'owned': [], 'wanted': []}
+    have(db, '1000-2', 1)
+    plan_a = sync.plan_send(db, 'brickowl')
+    plan_b = sync.plan_send(db, 'brickowl')
+    real_put = sync._put
+
+    def refuse_last_send(connection, source, name, value):
+        if source == 'brickowl' and name == 'last_send':
+            raise RuntimeError('killed before the final commit')
+        return real_put(connection, source, name, value)
+
+    monkeypatch.setattr(sync, '_put', refuse_last_send)
+    try:
+        with pytest.raises(RuntimeError, match='killed before the final commit'):
+            sync.apply_send(db, plan_a['id'])      # the create goes out, the final commit never does
+    finally:
+        monkeypatch.setattr(sync, '_put', real_put)
+    assert sync._bo_generation(db)      # the bump was on disk before the create
+    second = sync.apply_send(db, plan_b['id'])
+    assert remote.held('owned', '1000-2') == 1
+    assert remote.paths().count('collection/create_lot') == 1
+    key = rows_by(plan_b)[('owned', '1000-2')]['key']
+    assert next(r for r in second['rows'] if r['key'] == key)['result'] == 'unchanged'
+
+
+def test_a_fetched_read_handed_to_two_plans_sees_a_send_between_them(db, remote):
+    sync.link(db, 'brickowl', LINK)
+    remote.lots = {'owned': [], 'wanted': []}
+    have(db, '1000-2', 1)
+    fetched = sync._fetch(db, 'brickowl', None)      # before either plan, and before the send
+    first = sync.plan_send(db, 'brickowl', fetched=fetched)
+    sync.apply_send(db, first['id'])
+    stale = sync.plan_send(db, 'brickowl', fetched=fetched)
+    second = sync.apply_send(db, stale['id'])
+    assert remote.held('owned', '1000-2') == 1
+    assert remote.paths().count('collection/create_lot') == 1
+    key = rows_by(stale)[('owned', '1000-2')]['key']
+    row = next(r for r in second['rows'] if r['key'] == key)
+    assert row['result'] == 'unchanged' and 'a send since this preview' in (row['detail'] or '')
+
+
+def test_an_apply_that_writes_nothing_leaves_the_generation_alone(db, remote):
+    sync.link(db, 'brickowl', LINK)
+    remote.lots = {'owned': [], 'wanted': []}
+    have(db, '1000-2', 1)
+    plan = sync.plan_send(db, 'brickowl')
+    next_plan = sync.plan_send(db, 'brickowl')      # from the same generation, before the empty apply
+    assert sync._bo_generation(db) is None
+    sync.apply_send(db, plan['id'], [])
+    assert sync._bo_generation(db) is None
+    before = remote.paths().count('collection/lots')
+    sync.apply_send(db, next_plan['id'])
+    assert remote.paths().count('collection/lots') == before      # no re-read: the empty apply did not move the generation
+    assert remote.held('owned', '1000-2') == 1
+
+
+def test_a_job_keeps_the_reread_reason_for_each_unit(db, remote):
+    sync.link(db, 'brickowl', LINK)
+    remote.lots = {'owned': [], 'wanted': []}
+    for number in ('1000-2', '1000-3'):
+        have(db, number, 1)
+    first = sync.plan_send(db, 'brickowl')
+    second = sync.plan_send(db, 'brickowl')
+    sync.apply_send(db, first['id'])
+    rows = rows_by(second)
+    results = {}
+    for number in ('1000-2', '1000-3'):      # one key per call, as a job sends a plan
+        result = sync.apply_send(db, second['id'], [rows[('owned', number)]['key']])
+        results.update({r['key']: r for r in result['rows']})      # a reply repeats the plan's earlier rows too
+    assert len(results) == 2
+    assert all(r['result'] == 'unchanged' and 'a send since this preview' in (r['detail'] or '') for r in results.values())
+    assert remote.held('owned', '1000-2') == 1 and remote.held('owned', '1000-3') == 1
+    assert remote.paths().count('collection/lots') == 3      # both plans, then one re-read for the stale one
+
+
+def test_the_send_lock_blocks_an_apply_until_it_is_released(db, pair, remote):
+    sync.link(db, 'brickowl', LINK)
+    remote.lots = {'owned': [], 'wanted': []}
+    have(db, '1000-2', 1)
+    plan = sync.plan_send(db, 'brickowl')
+    root = sync._root(db)
+    root.mkdir(parents=True, exist_ok=True)
+    failures, done = [], []
+    with open(root / 'brickowl-send.lock', 'a') as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+
+        def worker():
+            try:
+                with closing(connect(pair)) as conn:
+                    done.append(sync.apply_send(conn, plan['id']))
+            except BaseException as exc:
+                failures.append(exc)
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        try:
+            thread.join(0.3)      # not time.sleep: the remote fixture patches it out
+            assert thread.is_alive() and not done      # still waiting for the lock held here
+            assert 'collection/create_lot' not in remote.paths()
+        finally:
+            fcntl.flock(held, fcntl.LOCK_UN)
+        thread.join(timeout=10)
+    assert not failures and not thread.is_alive()
+    assert len(done) == 1
+    assert remote.held('owned', '1000-2') == 1
+    assert remote.paths().count('collection/create_lot') == 1
+
+
+def test_a_preview_read_waits_for_a_send_in_progress(db, pair, remote):
+    """A read taken between a send's generation bump and its writes would carry the new generation with old lots."""
+    sync.link(db, 'brickowl', LINK)
+    remote.lots = {'owned': [], 'wanted': []}
+    root = sync._root(db)
+    root.mkdir(parents=True, exist_ok=True)
+    failures, done = [], []
+    with open(root / 'brickowl-send.lock', 'a') as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+
+        def worker():
+            try:
+                with closing(connect(pair)) as conn:
+                    done.append(sync._fetch(conn, 'brickowl', None))
+            except BaseException as exc:
+                failures.append(exc)
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        try:
+            thread.join(0.3)
+            assert thread.is_alive() and not done      # the send holding the lock goes first
+            assert 'collection/lots' not in remote.paths()
+        finally:
+            fcntl.flock(held, fcntl.LOCK_UN)
+        thread.join(timeout=10)
+    assert not failures and len(done) == 1
+    assert 'collection/lots' in remote.paths()
 
 
 def test_a_conflict_whose_send_deletes_a_lot_says_so(db, remote):

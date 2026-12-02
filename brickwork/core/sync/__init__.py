@@ -35,9 +35,11 @@ from . import adapters, bricklink_stock, brickowl_run, brickset_fields, lost_par
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
 UNANSWERED = 'Brick Owl did not answer for this set: the next run asks again.'      # #883: one reason, shared with the sync pages
-SLOWED = 'Brick Owl asked to slow down: the next run asks again'
-NOT_ASKED = 'Brick Owl was not asked about this set yet: the budget resets tomorrow'
-HELD_BACK = (UNANSWERED, SLOWED, NOT_ASKED)      # #883: a set the id lookup could not settle; the pick and result pages name it with its reason
+SLOWED = 'Brick Owl asked to slow down: the next run asks again.'
+NOT_ASKED = 'Brick Owl was not asked about this set yet: the budget resets tomorrow.'
+# #883: a set the id lookup could not settle; the pick and result pages name it with its reason. The two texts without
+# a full stop are how plans stored before #883 carry them (a plan lives up to PLAN_TTL).
+HELD_BACK = (UNANSWERED, SLOWED, NOT_ASKED, SLOWED[:-1], NOT_ASKED[:-1])
 USER = {'rebrickable': 'rebrickable_user', 'brickset': 'brickset_user'}
 PLAN_TTL = timedelta(hours=24)
 KINDS = ('owned', 'wanted')      # the two kinds of row a comparison has

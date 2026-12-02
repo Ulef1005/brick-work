@@ -7,7 +7,7 @@ import json
 import pytest
 
 from brickwork.core import sync
-from brickwork.core.sync import UNANSWERED, brickowl_run, run as sync_run
+from brickwork.core.sync import SLOWED, UNANSWERED, brickowl_run, run as sync_run
 from brickwork.core.connect import connect
 from brickwork.core.sources import base
 from brickwork.store4 import fetched
@@ -332,7 +332,7 @@ def test_an_inner_429_stops_further_batches_without_pausing_and_retries_next_run
     throttled = {numbers[29]} | set(numbers[50:])
     assert {r['remote_no'] for r in plans['send']['rows'] if not r['tickable']} == throttled
     assert all(
-        (r['tickable'], r['reason']) == (False, 'Brick Owl asked to slow down: the next run asks again')
+        (r['tickable'], r['reason']) == (False, SLOWED)
         for r in plans['send']['rows'] if r['remote_no'] in throttled
     )
     remote.calls.clear()

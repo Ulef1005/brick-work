@@ -112,7 +112,7 @@ GTM = """<script>
         var f=d.getElementsByTagName(s)[0], j=d.createElement(s);j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i;f.parentNode.insertBefore(j,f);
     })(window,document,'script','dataLayer','GTM-PKVSLMMS');
 </script>"""
-HOME_TITLE = 'Brick Work: free, self-hosted app for your brick collection'     # the home page's <title> and share title (the other pages end in ' · Brick Work')
+HOME_TITLE = 'Brick Work: free, self-hosted brick collection workbench'     # the home page's <title> and share title (the other pages end in ' · Brick Work')
 HOME_DESCRIPTION = ('Free, open-source, self-hosted workbench for your brick collection, synced with Rebrickable, Brickset and more. '
                     'Check sets and pull parts from loose stock.')
 MD_DESCRIPTIONS = {'use-cases': 'Nine moments a collector knows, and how Brick Work helps with each: rebuilding used sets, sorted bulk, minifigures, bought collections and orders.',

@@ -1,5 +1,5 @@
 """The Rebrickable, Brickset and Brick Owl sync pages and their six steps (#519, #520, #522): connect, choose what, pick sets, preview, run, result.
-Brick Owl signs in with its API key alone and links one of its wishlists; its pages are built up to the pick step.
+Brick Owl signs in with its API key alone and links its wishlists; its pages are built up to the pick step.
 
 The views only read and write through `core.sync` and `core.sync.run`; the plans, the applies and the choices are theirs. The run record is a plan
 file (24 hours), so the pick, preview, run and result pages take its id in the path. One view body serves every site: each step is registered
@@ -211,7 +211,7 @@ def step_choose(source):
             flash('Connect your ' + LABEL[source] + ' account first.', 'warning')
             return redirect(_to(source, 'connect'))
         if source != SOURCE:           # owned and wanted sets with counts: two directions and the wishlist here that takes the wanted sets
-            there, there_error = _wishlists(db) if source == 'brickowl' else ([], None)      # Brick Owl also links one of its wishlists
+            there, there_error = _wishlists(db) if source == 'brickowl' else ([], None)      # Brick Owl also links its wishlists
             directions = sync_run.directions(db, source)
             context = dict(link=status['link'], directions=directions, segments=sync_run.segments(), send_locked=sync_run.lost_parts_send.SEND_LOCKED, segment_labels=sync_run.SEGMENT_LABELS_BY[source],
                           wish_lists=wishlists.listing(db), there=there, there_error=there_error, budget=sync_run.budget(db, source))

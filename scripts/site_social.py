@@ -135,7 +135,7 @@ HTML = """<!doctype html>
     <div class="left">
       <div class="brand">__ICON_TAG__</div>
       <h1>Don't just manage your collection. Work with it.</h1>
-      <p class="subtitle">Free, self-hosted app for your brick collection and its missing parts.</p>
+      <p class="subtitle">Free, self-hosted workbench for your brick collection, synced with Rebrickable, Brickset and more.</p>
       <div class="domain">brick-work.app</div>
     </div>
     <div class="shot-desktop"><img src="__DESKTOP_IMG__" alt=""></div>

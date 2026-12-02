@@ -113,8 +113,8 @@ GTM = """<script>
     })(window,document,'script','dataLayer','GTM-PKVSLMMS');
 </script>"""
 HOME_TITLE = 'Brick Work: free, self-hosted app for your brick collection'     # the home page's <title> and share title (the other pages end in ' · Brick Work')
-HOME_DESCRIPTION = ('Free, open-source, self-hosted app for your brick collection and its missing parts. Check sets, pull parts from loose stock, '
-                    'see what you can finish.')
+HOME_DESCRIPTION = ('Free, open-source, self-hosted workbench for your brick collection, synced with Rebrickable, Brickset and more. '
+                    'Check sets and pull parts from loose stock.')
 MD_DESCRIPTIONS = {'use-cases': 'Nine moments a collector knows, and how Brick Work helps with each: rebuilding used sets, sorted bulk, minifigures, bought collections and orders.',
                    'impressum': 'Impressum of the Brick Work website: who is responsible for it, in Linz, Austria.', 'privacy': 'What the Brick Work website loads and what it does not: which analytics it uses and which cookies it sets.'}
 DEFAULT_DESCRIPTION = 'Brick Work: the workbench for your brick collection: self-hosted, with a REST API and an MCP server.'

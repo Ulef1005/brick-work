@@ -84,7 +84,7 @@ The page shows your account (key and today's budget, with **Test**, **Change** a
 4. **Preview.** One row for each picked order. **Pull in** brings an order into Orders as a draft, with its lines placed on your items. Nothing changes until you run.
 5. **Result.** What each order did, with a link to it, and **Undo this run**. One Undo takes back every order the run pulled.
 
-Loose stock on BrickLink and the wanted-list file follow on this page. Until then, build a wanted-list file from a wishlist with **Export**.
+Loose stock on BrickLink and the wanted-list file are on the BrickLink page: **Loose stock on BrickLink** and **Wanted lists by file**.
 
 BrickLink's daily limit depends on your key. The page shows how many calls are used.
 

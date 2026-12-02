@@ -13,8 +13,8 @@
 {% macro flashes() %}{% for tone, text in messages %}<p class="bk-banner bk-{{ 'warning' if tone == 'warning' else 'success' }}" role="{{ 'alert' if tone == 'warning' else 'status' }}">{{ text }}</p>{% endfor %}{% endmacro %}
 {% macro tag(text, dash=false) %}<span class="sr-tag{{ ' sr-dash' if dash }}">{{ text }}</span>{% endmacro %}
 {% set LABEL = {'bricklink_xml': 'BrickLink XML · wanted list or inventory', 'bricklink_orders': 'BrickLink order XML', 'rebrickable_csv': 'Rebrickable CSV', 'brickset_csv': 'Brickset My Sets', 'bricktracker': 'BrickTracker', 'brickwork_zip': 'Brick Work complete export (zip)'} %}
-{% set LEDE = {'bricklink_xml': 'A wanted list becomes wishes; an inventory becomes loose stock. The file says which.', 'bricklink_orders': 'Each order becomes one order in Orders, with its lots. An order email can be pasted instead of a file.', 'rebrickable_csv': 'A sets file becomes sets, a parts file becomes loose stock: one lot per file, or one lot per part list when the file names the lists.', 'brickset_csv': 'Only what the file has can come in. Tick what this import applies.', 'bricktracker': 'The sets and their missing parts come in; BrickTracker’s own catalogue ids are matched to Brick Work’s.', 'brickwork_zip': 'Each section you tick comes in. Rows that differ from Brick Work are kept as they are.'} %}
-{% set UNVERIFIED_DEFAULT = 'Not yet checked against a real file of this format. Every row an import creates says <b>Added via File import</b>.' %}
+{% set LEDE = {'bricklink_xml': 'A wanted list becomes wishes; an inventory becomes loose stock. The file says which.', 'bricklink_orders': 'Each order becomes one order in Orders, with its lots. An order email can be pasted instead of a file.', 'rebrickable_csv': 'A sets file becomes sets, a parts file becomes loose stock. No lot is made unless you pick one.', 'brickset_csv': 'Only what the file has can come in. Tick what this import applies.', 'bricktracker': 'The sets and their missing parts come in; BrickTracker’s own catalogue ids are matched to Brick Work’s.', 'brickwork_zip': 'Each section you tick comes in. Rows that differ from Brick Work are kept as they are.'} %}
+{% set UNVERIFIED_DEFAULT = 'Not yet checked against a real file of this format.' %}
 {% set UNVERIFIED = {'brickset_csv': 'Not yet checked against a real export. A file has no purchase date or price from Brickset, so those stay as they are here.'} %}
 {% macro filesize(n) %}{% if n is none %}—{% elif n >= 1048576 %}{{ (n / 1048576)|round(1)|int }} MB{% elif n >= 1024 %}{{ (n / 1024)|round|int }} KB{% else %}{{ n }} B{% endif %}{% endmacro %}
 {% macro head(sub) %}
@@ -111,10 +111,10 @@
 {% endfor %}
 {% if meta.format == 'rebrickable_csv' and options.lots %}
 <label class="si-field">Put the loose parts in
-<span class="si-select"><select name="lot_id"><option value="">One lot per file</option>{% for lot in options.lots %}<option value="{{ lot.id }}"{{ ' selected' if options.lot_id|string == lot.id|string }}>{{ lot.name }}</option>{% endfor %}</select></span>
+<span class="si-select"><select name="lot_id"><option value="">No lot unless you pick one</option>{% for lot in options.lots %}<option value="{{ lot.id }}"{{ ' selected' if options.lot_id|string == lot.id|string }}>{{ lot.name }}</option>{% endfor %}</select></span>
 </label>
 {% endif %}
-{% if meta.format == 'bricktracker' %}<p class="sr-note">Rows from BrickTracker read <b>Added via BrickTracker</b>, as those migrated before.</p>{% endif %}
+{% if meta.format == 'bricktracker' %}<p class="sr-note">Rows from BrickTracker read <b>Added via BrickTracker import</b>, as those migrated before.</p>{% endif %}
 {% if meta.format != 'brickwork_zip' %}
 {% set unv_text = formats[meta.format].unverified if formats is defined and meta.format in formats else UNVERIFIED.get(meta.format, UNVERIFIED_DEFAULT) %}
 <p class="sr-info si-info"><span class="sr-tag sr-dash">Unverified</span>&nbsp; {{ unv_text|safe }}</p>
@@ -163,17 +163,21 @@
 {% elif screen == 'result' %}
 <div class="sr-grid si-grid">
 <section class="sr-card si-card" data-import-card="result">
-<h2>{{ meta.name if meta.format == 'brickwork_zip' else (LABEL[meta.format] if meta.format in LABEL else meta.format) }} {% if result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% elif result.partial %}{{ tag('Stopped early', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
+<h2>{{ meta.name if meta.format == 'brickwork_zip' else (LABEL[meta.format] if meta.format in LABEL else meta.format) }} {% if result.stage == 'running' %}{{ tag('Running', true) }}{% elif result.duplicate %}{{ tag('Already imported', true) }}{% elif result.undone or meta.undone %}{{ tag('Undone', true) }}{% elif result.partial %}{{ tag('Stopped early', true) }}{% else %}{{ tag('Imported') }}{% endif %}</h2>
 {% if result.duplicate %}
+{% if meta.format == 'brickwork_zip' %}
+<p class="sr-lede">{{ result.summary or '' }}</p>
+{% else %}
 <p class="sr-lede">Already imported · nothing was written.{% if result.order_id %} <a class="sr-link" href="{{ url_for('web.bw_order', order_id=result.order_id) }}">Open the order</a>{% endif %}</p>
+{% endif %}
 {% elif result.undone or meta.undone %}
 <p class="sr-lede">Undone on {{ stamp(result.undone_at or meta.undone_at) }}. Nothing this import changed remains.</p>
 {% else %}
 <p class="sr-lede">{{ result.summary or '' }}</p>
 {% if result.unresolved_lines %}<ul class="si-notes">{% for line in result.unresolved_lines %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
 <hr class="si-rule">
-{% if can_undo %}<form method="post" action="{{ url_for('web.bw_import_undo_run', id=meta.id) }}" data-import-undo class="si-undo">{{ csrf() }}<button class="bk-btn bk-outline">Undo this import</button></form>{% endif %}
-<p class="sr-note">Undo takes back everything this import changed, in one step.</p>
+{% if can_undo %}<form method="post" action="{{ url_for('web.bw_import_undo_run', id=meta.id) }}" data-import-undo class="si-undo">{{ csrf() }}<button class="bk-btn bk-outline">Undo this import</button></form>
+<p class="sr-note">Undo takes back everything this import changed, in one step.</p>{% endif %}
 {% endif %}
 </section>
 {% if meta.format == 'brickwork_zip' %}

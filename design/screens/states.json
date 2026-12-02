@@ -1744,7 +1744,7 @@
   {
    "screen": "b25-brickset",
    "state": "",
-   "world": "showcase",
+   "world": "frames-brickset",
    "path": "/workbench/sync/brickset",
    "built": true,
    "approved": false

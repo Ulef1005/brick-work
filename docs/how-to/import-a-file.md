@@ -29,7 +29,7 @@ In read-only mode the page shows no form.
 
 ## What an import makes
 
-Every row an import creates says **Added via** and its source: **Added via BrickLink file**, **Added via Rebrickable file**, **Added via Brickset file**, **Added via BrickTracker import** or **Added via Brick Work export**. An order import adds no **Added via**: it makes orders, not copies or loose stock.
+Every row an import creates says **Added via** and its source. The sources are **BrickLink file**, **Rebrickable file**, **Brickset file**, **BrickTracker import** and **Brick Work export**. An order import adds no **Added via**: it makes orders, not copies or loose stock.
 
 A row for something you already have reads **already here** and is skipped. A wanted-list row is already here when the item is wished; any other row when it is owned. A file can list the same item and colour twice, for example a BrickLink wanted list with one part in two conditions. The second row then adds another copy or adds to the wished quantity. When the two rows ask for different conditions, the wish's condition becomes any.
 
@@ -37,6 +37,6 @@ A row for something you already have reads **already here** and is skipped. A wa
 
 **Undo this import** on the result takes back everything the import changed, in one step. Undo is offered for 30 days after an import.
 
-Undo is refused, and takes back nothing, when something this import wrote has changed since; the page still offers Undo. The change can be a set, loose-stock pile or wish that was edited or moved, or that has something new since (marks, flags, a part check, a photo, a Take or Give, an order), or a storage, place, flag, lot or wishlist that was edited. The page then says that something changed later and asks you to undo that change first. Undo that later change, then Undo this import again. Undo is also refused while the import is still running, when it is already undone, or when it has nothing to undo.
+Undo is refused, and takes back nothing, when something this import wrote has changed since; the page still offers Undo. The change can be a set, loose-stock pile or wish that was edited or moved. It can be something new on one of them since: marks, flags, a part check, a photo, a Take or Give, an order. It can also be a storage, place, flag, lot or wishlist that was edited. The page then says that something changed later and asks you to undo that change first. Undo that later change, then Undo this import again. Undo is also refused while the import is still running, when it is already undone, or when it has nothing to undo.
 
 A Brick Work complete export that was already imported writes nothing more. Choose the file again to bring in other sections.

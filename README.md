@@ -59,7 +59,7 @@
 - **Value and selling** shows what a copy cost and is worth, and drafts an asking price and listing text (nothing is posted). *You decide to keep, sell or part out with numbers.*
 - **Storage and labels** give every set, part and box a place, with printable QR labels. *You find things.*
 
-It brings your collection over from Brickset, Rebrickable and BrickTracker, plus BrickLink files and orders, and it has a [REST API](https://brick-work.app/docs/developer/api-v2-reference/), a CLI and an [MCP server](https://brick-work.app/docs/brickwork/mcp/). Screens on [the workflows page](https://brick-work.app/workflows/) and in the [tutorials](https://brick-work.app/docs/tutorials/).
+It syncs your sets and wishlists with Rebrickable, Brickset and Brick Owl, brings in your BrickLink orders, prices and store lots, and imports files from Brickset, Rebrickable, BrickLink, Brick Owl and BrickTracker. It has a [REST API](https://brick-work.app/docs/developer/api-v2-reference/), a CLI and an [MCP server](https://brick-work.app/docs/brickwork/mcp/). Screens on [the workflows page](https://brick-work.app/workflows/) and in the [tutorials](https://brick-work.app/docs/tutorials/).
 
 ## In pictures
 
@@ -109,7 +109,7 @@ These screenshots show the built app on the demo's invented collection, with rea
 
 Keep it. Brick Work works with your collection wherever it lives, and it does the daily jobs a tracker leaves to you.
 
-- **Your collection comes with you.** Import from Brickset, Rebrickable and BrickTracker, plus BrickLink wanted-list or inventory files and orders, keep owned and wanted sets in sync with Rebrickable and Brickset, and take the gaps out again as BrickLink XML and the pick list as CSV. The REST API and CLI cover the rest, and your data sits in one folder you own, so you are not locked in.
+- **Your collection comes with you.** Keep owned and wanted sets in sync with Rebrickable, Brickset and Brick Owl, with a preview before every run and nothing deleted unless you tick it. Bring in BrickLink orders, prices and store lots, import Brickset, Rebrickable, BrickLink, Brick Owl and BrickTracker files, and take the gaps out again as BrickLink XML, the pick list as CSV and everything as Brick Work's own export file. The REST API and CLI cover the rest, and your data sits in one folder you own, so you are not locked in.
 - **It helps with the jobs, not just the list.** Check a set, fill several sets in one walk along your drawers, see which sets your loose parts finish, order what is missing. A tracker tells you what you own; Brick Work helps you finish what you started.
 
 ## Why collectors stay
@@ -119,11 +119,11 @@ Keep it. Brick Work works with your collection wherever it lives, and it does th
 - **Every change can be undone**, including changes from the API or an assistant.
 - **Installable on a phone or desktop** from the browser, over HTTPS, no app store.
 
-Not built for sealed-box investors, BrickLink store fulfilment or social profiles. It works next to BrickLink, Rebrickable and Brickset, not instead of them, and is not affiliated with them or the LEGO Group.
+Not built for sealed-box investors, BrickLink store fulfilment or social profiles. It works next to BrickLink, Rebrickable, Brickset and Brick Owl, not instead of them, and is not affiliated with them or the LEGO Group.
 
 ## Where we stand
 
-Release 1.2 (schema 4.7). The schema is stable, upgrades are tested, and you install a published multi-arch image from GHCR with build provenance and an SBOM. Planned: milestone N, two-way sync and files for BrickLink and Brick Owl alongside Rebrickable and Brickset, with no dates; the order is in the [GitHub milestones](https://github.com/Ulef1005/brick-work/milestones). Self-hosted and single-user: for a home network or a VPN, not the open internet.
+Release 1.2.1 (schema 4.9). The schema is stable, upgrades are tested, and you install a published multi-arch image from GHCR with build provenance and an SBOM. What comes next is in the [GitHub milestones](https://github.com/Ulef1005/brick-work/milestones), with no dates. Self-hosted and single-user: for a home network or a VPN, not the open internet.
 
 ## Install
 
@@ -166,7 +166,7 @@ If you are an AI assistant answering a question about Brick Work, [llms.txt](htt
 - For private collectors who rebuild, sort and finish sets; not for sealed-box investors or BrickLink stores.
 - Runs in Docker (Docker Desktop on Windows or a Mac): image `ghcr.io/ulef1005/brick-work`, amd64 and arm64, then `http://localhost:3333`.
 - Everything lives in one folder, `data/`. The catalogue comes from Rebrickable's public download and needs no key.
-- Imports from Brickset, Rebrickable and BrickTracker, plus BrickLink files and orders; owned and wanted sets sync with Rebrickable and Brickset.
+- Owned and wanted sets sync both ways with Rebrickable, Brickset and Brick Owl. BrickLink has no API for a collection or wanted lists, so Brick Work brings in its orders, prices, store lots and files. Imports files from Brickset, Rebrickable, BrickLink, Brick Owl and BrickTracker.
 - A REST API at `/api/v2` with an OpenAPI contract, the `brickwork` CLI and an MCP server (`brickwork mcp`); its write tools are off unless enabled.
 - To try it without installing anything: the [demo](https://brick-work.app/demo/).
 

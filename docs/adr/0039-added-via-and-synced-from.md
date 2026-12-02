@@ -1,6 +1,6 @@
 # 0039. Where a row came from: `added_via` and `synced_from`
 
-- **Status:** proposed (accepted when the pull request for #551 merges)
+- **Status:** accepted (the #551 pull requests merged; schema 4.8 is on main)
 - **Date:** 2026-11-22
 - **Decided by:** Ulf, issue #551 ("File it in N, parent of #531 (Recommended)", 2026-11-20; "Source detail (Recommended)" for the list names). The storage shape below is the build's proposal, open for review in the pull request.
 

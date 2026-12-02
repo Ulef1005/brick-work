@@ -46,7 +46,10 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0036](0036-b-prime-tokens-and-type.md) | B′ tokens and type: the layer takes the frames' values, IBM Plex is served | accepted; amends 0022 | 2026-11-19 |
 | [0037](0037-b-prime-shell-and-scoping.md) | The B′ shell: scoped component CSS, guarded legacy rules, four groups on top | accepted; builds on 0036 | 2026-11-20 |
 | [0038](0038-checked-by.md) | A copy records who checked it: a nullable `copy.checked_by`, schema 4.7 | accepted | 2026-11-20 |
-| [0039](0039-added-via-and-synced-from.md) | Where a row came from: `added_via` on copy, stock and wish, and `synced_from`, schema 4.8 | proposed | 2026-11-22 |
-| [0041](0041-rating-and-priority.md) | Your rating and priority: `copy.rating` and `wish.priority`, schema 4.9 | proposed | 2026-11-24 |
+| [0039](0039-added-via-and-synced-from.md) | Where a row came from: `added_via` on copy, stock and wish, and `synced_from`, schema 4.8 | accepted | 2026-11-22 |
+| [0041](0041-rating-and-priority.md) | Your rating and priority: `copy.rating` and `wish.priority`, schema 4.9 | accepted | 2026-11-24 |
 | [0042](0042-sync-run-as-a-job.md) | A sync run is a durable job in the shared job table, no schema change | accepted | 2026-11-24 |
 | [0043](0043-tests-on-github-land-tier-on-the-mac.md) | Tests run on GitHub; the Mac runs the land tier and the private patterns check | accepted; replaces the 2026-11-13 no-Chrome-on-PRs rule | 2026-11-26 |
+| [0044](0044-sync-run-undo-frozen.md) | Sync-run Undo is kept but frozen: no new Undo scope after v1.2.1 | accepted | 2026-12-02 |
+| [0045](0045-bricklink-inventory-wanted-list-or-items.md) | A BrickLink `<INVENTORY>` file is read as a wanted list or as items, no question on the page | accepted | 2026-12-02 |
+| [0046](0046-no-rc2-v1-2-1-after-gate.md) | No rc.2: v1.2.1 is tagged on main after gate #525 | accepted | 2026-12-02 |

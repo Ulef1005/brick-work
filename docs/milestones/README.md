@@ -17,6 +17,7 @@ The decks are Slides artifacts on claude.ai (private to the owner); the PDFs her
 | U — Brand and redesign | Every screen in the approved B′ look, light and dark, released as v1.2 before November ends | 20–23 Nov (built in four days; v1.2.0 on prod 23 Nov, a week early) | [deck](https://claude.ai/artifact/4Xbk6uKrVY5AKit9e4RpUk) | [status report PDF](u-brand-and-redesign.pdf) |
 | V — Question pages on the site | Seven question pages on the site that answer a search and end in the demo | Built before v1.2, live with the v1.2.0 tag on 23 Nov | [deck](https://claude.ai/artifact/3YgdKdCfJV94jHwNV3X64t) | [status report PDF](v-question-pages.pdf) |
 | N — Sync and files | Bring a collection kept on four sites into Brick Work and back, set by set, with a choice at every step | Built 22 Nov to 2 Dec; ships as v1.2.1 | [deck](https://claude.ai/artifact/F6GTwykE5raK4Tusb88P1v) | [status report PDF](n-sync-and-files.pdf) |
+| Y — Code refactor | One canonical reader per concept, then less complexity, with behaviour unchanged; built on the v1.2.1 tag | Plan approved 2 Dec; phase 4 in a two-week box from the phase 3 roadmap; gate #922 | [deck](https://claude.ai/artifact/CWMTA6Y2LWQmTD54p6Qp4z) | [plan PDF](y-code-refactor.pdf) |
 
 Milestone U's handoff for the next agent is [u-brand-and-redesign-handoff.md](u-brand-and-redesign-handoff.md).
 

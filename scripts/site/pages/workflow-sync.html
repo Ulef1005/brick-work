@@ -34,14 +34,14 @@ current: Workflows
 <div class="drawer" id="brickset"><div class="tape"><span>Brickset</span><span class="tg">Sync</span></div><div class="dbody"><div class="site-sec">
 <div><h4>What comes in</h4>
 <!--gate brickset_details on-->
-<p>Sets you own or want, with their counts, notes, rating, wanted priority and the eight flags, each only if you tick it.</p>
+<p>Sets you own or want, with their counts, notes, rating, wanted priority and the eight flags, each only if you tick it; minifigures you own loose or want come in too.</p>
 <!--gate brickset_details off-->
 <p>Sets you own or want, with their counts.</p>
 <!--/gate brickset_details-->
 </div>
 <div><h4>What goes out</h4><p>Owned and wanted counts, in the direction you choose.</p></div>
 <div><h4>What you need</h4><p>A Brickset API key and your Brickset login, entered once; Brickset allows 100 calls a day unless it raises the limit for your key.</p></div>
-<div><h4>What it does not do</h4><p>It does not sync minifigures and it never sends purchase date or price.</p></div>
+<div><h4>What it does not do</h4><p>It does not send minifigures, and it never sends purchase date or price.</p></div>
 </div></div></div>
 <div class="drawer" id="bricklink"><div class="tape"><span>BrickLink</span><span class="tg">Files</span></div><div class="dbody"><div class="site-sec">
 <div><h4>What comes in</h4>
@@ -63,10 +63,10 @@ current: Workflows
 </div></div></div>
 <!--gate brickowl on-->
 <div class="drawer" id="brickowl"><div class="tape"><span>Brick Owl</span><span class="tg">Sync</span></div><div class="dbody"><div class="site-sec">
-<div><h4>What comes in</h4><p>Owned and wanted sets with their counts, and the Brick Owl wishlists you link.</p></div>
-<div><h4>What goes out</h4><p>Set counts and wishlist changes, after a preview; a send that would delete a lot there is never ticked for you.</p></div>
+<div><h4>What comes in</h4><p>Owned and wanted sets with their counts, the Brick Owl wishlist you link, and the part, minifigure and minibuild lots in your collection.</p></div>
+<div><h4>What goes out</h4><p>Owned and wanted set counts, after a preview; a send that would delete a lot there is never ticked for you.</p></div>
 <div><h4>What you need</h4><p>A Brick Owl API key with Collection, Wishlist and Orders (view) permissions; one shared budget of 2,000 calls a day.</p></div>
-<div><h4>What it does not do</h4><p>It does not read your parts, minifigures or store, and it does not place or pay for an order.</p></div>
+<div><h4>What it does not do</h4><p>It does not send part, minifigure or minibuild lots, it does not bring in your orders yet, and it does not place or pay for an order.</p></div>
 </div></div></div>
 <!--/gate brickowl-->
 </div>
@@ -81,7 +81,7 @@ current: Workflows
 <!--gate bricklink_sync_page off-->
 <li>Sync BrickLink: it brings orders, prices and files, because BrickLink has no API for a collection or wanted lists.</li>
 <!--/gate bricklink_sync_page-->
-<li>Sync minifigures, or send your Lost Parts to Rebrickable.</li><li>Undo a change at a site: Undo covers what changed in Brick Work.</li><li>Send a copy's purchase date, price, condition, completeness, box, instructions or storage.</li></ul></div></div></div></div>
+<li>Send minifigures to a site, or your Lost Parts to Rebrickable.</li><li>Undo a change at a site: Undo covers what changed in Brick Work.</li><li>Send a copy's purchase date, price, condition, completeness, box, instructions or storage.</li></ul></div></div></div></div>
 <div class="sec alt"><div class="inner"><div class="head"><h2>Go further</h2></div>
 <div class="rows">
 <a href="{up}docs/how-to/sync-collection/"><span><b>Guide</b></span><span>Sync a collection</span></a>

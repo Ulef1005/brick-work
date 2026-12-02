@@ -1507,6 +1507,8 @@ def _baseline_changed(before, after):
                 new = a_items.get(item_id)
                 if old != new:
                     changed.setdefault(section, {}).setdefault(name, {})[item_id] = [old, new]
+    if (before or {}).get('at') != (after or {}).get('at'):
+        changed['at'] = [(before or {}).get('at'), (after or {}).get('at')]      # when the baseline was read: put back with the entries
     return changed
 
 
@@ -1527,6 +1529,8 @@ def _restore_baseline(current, changed, before):
                     touched_pairs.add((name, item_id))
                     break
     for section, buckets in (changed or {}).items():
+        if section == 'at':
+            continue
         sec = out.setdefault(section, {})
         for name, items_ in buckets.items():
             bucket_map = sec.setdefault(name, {})
@@ -1539,13 +1543,24 @@ def _restore_baseline(current, changed, before):
                         bucket_map.pop(item_id, None)
                     else:
                         bucket_map[item_id] = old
-    for section in ('remote', 'here', 'kept'):
-        if section in out:
-            cleaned = {b: items_ for b, items_ in (out[section] or {}).items() if items_}
-            if cleaned:
-                out[section] = cleaned
-            else:
-                del out[section]
+    if 'at' in (changed or {}) and out.get('at') == changed['at'][1]:      # no later write moved the read time on
+        if changed['at'][0] is None:
+            out.pop('at', None)
+        else:
+            out['at'] = changed['at'][0]
+    for section in ('remote', 'here', 'kept'):      # buckets as before the pull: an empty one there is kept, an empty one the pull made goes
+        had = prev.get(section)
+        sec = out.get(section)
+        if sec is not None:
+            for name in [n for n, items_ in sec.items() if not items_ and n not in (had or {})]:
+                del sec[name]
+        if had is not None:
+            sec = out.setdefault(section, {})
+            for name, items_ in had.items():
+                if not items_:
+                    sec.setdefault(name, {})
+        if section in out and not out[section] and had is None:
+            del out[section]
     if before is None and not any(out.get(s) for s in ('remote', 'here', 'kept')):
         return None
     return out

@@ -165,6 +165,31 @@ def test_r1_2_partial_send_counts_only_succeeded_rows(three_sends, monkeypatch):
         assert tuple(step) == ('send', 'done', len(keys), len(keys))
 
 
+def test_r1_2_a_retry_that_still_fails_counts_what_went_out(three_sends, remote, monkeypatch):  # noqa: F811
+    pair_, run_id, keys = three_sends
+    remote.fail_sets = True
+    with db_of(pair_) as db_:
+        job_id = run_job.queue(db_, run_id, form_for(db_, run_id))
+        run_job.drain(db_)
+        remote.fail_sets = False
+        real = adapters.RebrickableUser.send
+        state = {'n': 0}
+
+        def one_then_down(self, row, link, st):
+            state['n'] += 1
+            if state['n'] > 1:
+                raise SourceError('down')
+            return real(self, row, link, st)
+
+        monkeypatch.setattr(adapters.RebrickableUser, 'send', one_then_down)
+        retried = sync_run.retry_send(db_, run_id)
+        assert retried['stages']['send']['status'] == 'partial'
+        job = db_.execute('SELECT state, error FROM job WHERE id=?', (job_id,)).fetchone()
+        assert tuple(job) == ('done', 'Some changes were not made; see the result')
+        step = db_.execute("SELECT count, total FROM job_step WHERE job_id=? AND name='send'", (job_id,)).fetchone()
+        assert tuple(step) == (1, len(keys))
+
+
 def test_r2_2_brickowl_500_not_stored_as_miss_and_next_plan_retries(db, bo_remote, monkeypatch):  # noqa: F811
     fig = Coll(db).local('minifigure', 'Syn figure', born_key='sw0001')
     Coll(db).add_stock('minifigure', fig, quantity=1)

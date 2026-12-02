@@ -1787,7 +1787,12 @@ def test_running_take_archives_the_copy_and_undo_restores_it_and_the_baseline(cl
         receipt_event = next(e['id'] for e in pulled if '"removed": [{' in e['new_value'])
         sync.undo(db, receipt_event)
         assert db.execute('SELECT archived_at FROM copy WHERE id=?', (ids[-1],)).fetchone()[0] is None
-        assert sync._setting(db, 'rebrickable', 'baseline') == baseline
+        restored = sync._setting(db, 'rebrickable', 'baseline')
+        sent = {k for k in restored['remote']['owned'] if k not in baseline['remote']['owned']}      # the run's send stage wrote these (#894 R1-1)
+        assert sent and all(restored['here']['owned'].get(k) == restored['remote']['owned'][k] for k in sent)
+        assert {s: {b: {k: v for k, v in items.items() if k not in sent} for b, items in restored[s].items()} for s in ('remote', 'here')} \
+            == {s: baseline[s] for s in ('remote', 'here')}      # the pull's own entries are back; the send's stay
+        assert restored['at'] == baseline['at']
 
 
 def test_undo_of_a_take_is_refused_after_the_copy_changed(client, remote, pair):      # frame 22 (#798)

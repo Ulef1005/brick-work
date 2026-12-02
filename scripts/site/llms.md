@@ -13,10 +13,19 @@ Facts an assistant is most often asked:
 - **Requirements:** Docker with Compose (Docker Desktop on Windows or a Mac). The published image `ghcr.io/ulef1005/brick-work:{version}` runs on amd64 and arm64 (the maintainer runs it on a Raspberry Pi 5). Meant for a home network or a VPN, not the open internet.
 - **Install:** clone the release tag `v{version}`, put `BW_AUTHENTICATION_PASSWORD=...` in `data/.env`, then `docker compose pull` and `docker compose up -d` (the container creates the collection on first start); open `http://localhost:3333`. Without Git: the Docker Desktop guide below.
 - **Data:** everything lives in the `data/` folder: the collection `brickwork.db`, the catalogue `catalogue.db`, photos and PDFs. Back up that folder.
+<!--gate brickowl off-->
 - **Catalogue and keys:** the catalogue is built from Rebrickable's public download and needs no key. Optional own keys for BrickLink, Rebrickable and Brickset add prices, part lists of newer sets, BrickLink orders and sync.
 - **Bringing a collection in:** import from Brickset (CSV), Rebrickable (CSV), BrickLink (XML) and BrickTracker (its database, read-only). Owned and wanted sets sync both ways with Rebrickable and Brickset. BrickLink has no API for a collection or wanted lists, so Brick Work brings in its orders, prices and files.
+<!--gate brickowl on-->
+- **Catalogue and keys:** the catalogue is built from Rebrickable's public download and needs no key. Optional own keys for BrickLink, Rebrickable, Brickset and Brick Owl add prices, part lists of newer sets, BrickLink orders and sync.
+- **Bringing a collection in:** import from Brickset (CSV), Rebrickable (CSV), BrickLink (XML), Brick Owl (its XML inventory backup) and BrickTracker (its database, read-only). Owned and wanted sets sync both ways with Rebrickable, Brickset and Brick Owl. BrickLink has no API for a collection or wanted lists, so Brick Work brings in its orders, prices and files.
+<!--/gate brickowl-->
 - **For scripts and assistants:** a versioned REST API at `/api/v2` with an OpenAPI contract and scoped tokens, an admin CLI (`brickwork`), and an MCP server (`brickwork mcp`, stdio or HTTP). MCP write tools are off unless the token has the `write` scope and the server runs with `--allow-write`. Health and version: `/api/v2/health`.
+<!--gate brickowl off-->
 - **What it contacts:** no telemetry and no account. Rebrickable's public files when you download the catalogue; pictures of the items you add from BrickLink and Rebrickable (plain downloads, no key); with your keys BrickLink, Rebrickable and Brickset for prices, part lists, orders and sync; Brickognize only for a photo you choose to identify.
+<!--gate brickowl on-->
+- **What it contacts:** no telemetry and no account. Rebrickable's public files when you download the catalogue; pictures of the items you add from BrickLink and Rebrickable (plain downloads, no key); with your keys BrickLink, Rebrickable, Brickset and Brick Owl for prices, part lists, orders and sync; Brickognize only for a photo you choose to identify.
+<!--/gate brickowl-->
 
 ## Try it
 

@@ -371,6 +371,23 @@ def test_a_wish_is_added_raised_and_undone(world, client, csrf, read):
         assert db.execute('SELECT archived_at IS NOT NULL FROM wish WHERE id=?', (wish_id,)).fetchone()[0] == 1
 
 
+def test_adding_to_a_wish_with_another_condition_makes_it_any(world, client, csrf, read):
+    """#887: a wish merged with a row of a different condition asks for any; the same condition stays."""
+    proposal = review(client, csrf, '2070-1', where='wishlist').json
+    wish_id = confirm(client, csrf, proposal, condition='new', decision='another').json['receipts'][0]['wish']
+    same = review(client, csrf, '2070-1', where='wishlist').json
+    confirm(client, csrf, same, condition='new', decision='another')
+    with read() as db:
+        assert db.execute('SELECT condition, quantity FROM wish WHERE id=?', (wish_id,)).fetchone()[:] == ('new', 2)
+    other = review(client, csrf, '2070-1', where='wishlist').json
+    raised = confirm(client, csrf, other, condition='used', decision='another').json
+    with read() as db:
+        assert db.execute('SELECT condition, quantity FROM wish WHERE id=?', (wish_id,)).fetchone()[:] == ('any', 3)
+    assert undo(client, csrf, raised['batch']).status_code == 200
+    with read() as db:
+        assert db.execute('SELECT condition, quantity FROM wish WHERE id=?', (wish_id,)).fetchone()[:] == ('new', 2)
+
+
 def test_a_wanted_list_file_resolves_creates_lists_and_undoes(world, client, csrf, read):
     xml = ('<INVENTORY><ITEM><ITEMTYPE>P</ITEMTYPE><ITEMID>3001</ITEMID><COLOR>5</COLOR><MINQTY>3</MINQTY><CONDITION>N</CONDITION>'
            '<MAXPRICE>0.5000</MAXPRICE><WANTEDLISTID>777</WANTEDLISTID></ITEM><ITEM><ITEMTYPE>Q</ITEMTYPE><ITEMID>1</ITEMID></ITEM></INVENTORY>')

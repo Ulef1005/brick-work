@@ -123,7 +123,7 @@
 
 - **Import: Undo of an export that brought a status flag works** (#887). Undo keeps a system status flag the import created (it is never archived) and removes only the links the import added, so it no longer fails with "Set is checked", "Box present" or "Instructions present". A status flag that is not a system flag is archived.
 
-- **Import: the same item twice in one file imports** (#887). A second row for an item and colour already in the file, or already added by the run, is added as another copy, or its wish is merged into the wish already there (quantities add up; the condition becomes any when the two rows differ); the preview counts it as new.
+- **Import: the same item twice in one file imports** (#887). A second row for an item and colour already in the file, or already added by the run, is added as another copy, or its wish is merged into the wish already there (quantities add up; the condition becomes any when the two rows differ); the preview counts it as new. The same rule holds when you add to a wish on the Add page with another condition.
 
 - **Import: a BrickTracker duplicate is not added again** (#887). A row the preview marks "already here" is skipped by the run, as on the API.
 

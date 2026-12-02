@@ -272,7 +272,6 @@ def test_bricklink_wanted_list_round_trip_merges_two_conditions_into_any(coll, w
     used.find('CONDITION').text = 'U'
     used.find('MINQTY').text = '3'
     root.append(used)
-    root.tag = 'WANTEDLIST'                         # the importer reads this root as wishes, not loose stock
     spliced = ET.tostring(root, encoding='utf-8', xml_declaration=True)
 
     items = ET.fromstring(spliced).findall('ITEM')

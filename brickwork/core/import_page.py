@@ -605,7 +605,7 @@ def _inspect_bricklink_xml(data, name):
     root = _xml_root(text)
     if root.tag not in ('INVENTORY', 'WANTEDLIST'):
         raise ValueError('Choose a BrickLink wanted list or inventory')
-    where = 'wishlist' if root.tag == 'WANTEDLIST' else 'loose'
+    where = add.bricklink_where(root)
     rows = add.file_rows(data, name, 'set', where)
     conditions = sorted({(row.get('condition') or '') for row in rows if (row.get('condition') or '') not in ('', 'any')})
     remarks = sum(1 for row in rows if (row.get('note') or '').strip())
@@ -856,7 +856,7 @@ def _groups(db, meta, ticks):
         root = _xml_root(text)
         if root.tag not in ('INVENTORY', 'WANTEDLIST'):
             raise ValueError('Choose a BrickLink wanted list or inventory')
-        where = 'wishlist' if root.tag == 'WANTEDLIST' else 'loose'
+        where = add.bricklink_where(root)
         rows = add.file_rows(data, name, 'set', where)
         _strip_notes(meta, ticks, 'remarks', rows)
         return [(where, rows)] if rows else []

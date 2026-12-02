@@ -429,6 +429,18 @@ def _brickowl_rows(root):
     return result
 
 
+def bricklink_where(root):
+    """'wishlist' for a BrickLink wanted list (#898): a WANTEDLIST root, or an INVENTORY in which any ITEM carries
+    MINQTY or WANTEDLISTID; otherwise 'loose'."""
+    if root.tag == 'WANTEDLIST':
+        return 'wishlist'
+    if root.tag == 'INVENTORY' and any(
+            item.find('MINQTY') is not None or item.find('WANTEDLISTID') is not None
+            for item in root.findall('ITEM')):
+        return 'wishlist'
+    return 'loose'
+
+
 def file_rows(data, filename, kind, where='owned'):
     """Rows of a BrickLink XML, Brick Owl XML inventory, Rebrickable CSV or Brickset CSV. Nothing is looked up here."""
     text = data.decode('utf-8-sig')

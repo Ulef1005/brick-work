@@ -28,6 +28,8 @@ allow_names = [
 schema = ["brickwork/store4/*.sql"]
 alter_files = ["brickwork/store4/connect.py"]     # its UPGRADES hold ALTER TABLE ... ADD COLUMN
 generic_column_min_tables = 4                     # id, item_id, created_at, ...: table entries only
+# Migration and import code that reads the old 3.3 database: 64 false reader hits otherwise (Opus review, 2026-12-02).
+exclude = ["brickwork/store4/migrate*.py", "brickwork/store4/mint.py", "brickwork/core/importer/bricktracker.py"]
 
 # The budget target for the whole run (Ulf, 2026-12-02): not a console limit. The spending yes covers the ceiling
 # without resends; resends draw on the rest of the target, and the run stops and goes back to Ulf when it is used up.

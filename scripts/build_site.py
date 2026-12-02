@@ -390,9 +390,9 @@ def json_ld():
 SECOND_LEVEL = ('coming-from', 'questions', 'workflows')
 
 # Build-time gates for the Sync page's copy (#815): off = shipped-now text, on = the "IF #NNN MERGES" text.
-SYNC_SHIPPED = {'brickowl': False,             # #522 (Brick Owl sync)
-                'bricklink_sync_page': False,   # #521 (BrickLink orders, loose stock and wanted-file work)
-                'brickset_details': False}      # #690 (Brickset notes, ratings, flags and wanted priority)
+SYNC_SHIPPED = {'brickowl': True,             # #522 (Brick Owl sync)
+                'bricklink_sync_page': True,   # #521 (BrickLink orders, loose stock and wanted-file work)
+                'brickset_details': True}      # #690 (Brickset notes, ratings, flags and wanted priority)
 
 GATE_START = re.compile(r'^\s*<!--gate (\w+) (on|off)-->\s*$')
 GATE_END = re.compile(r'^\s*<!--/gate (\w+)-->\s*$')

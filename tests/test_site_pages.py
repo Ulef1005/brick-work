@@ -47,7 +47,10 @@ def local_target(site, page, url):
 @pytest.fixture(scope='module', params=['default', pytest.param('apex', marks=pytest.mark.xdist_group('site-pages-apex'))])
 def site(tmp_path_factory, request):
     from scripts.build_site import build
+    import scripts.build_site as build_site
     with pytest.MonkeyPatch.context() as env:
+        # v1.2.1 ships every Sync flag on; the fixture keeps building with every flag off, so the flag-off copy stays tested.
+        env.setattr(build_site, 'SYNC_SHIPPED', {key: False for key in build_site.SYNC_SHIPPED})
         env.setenv('GITHUB_REPOSITORY', 'Ulef1005/brick-work')
         env.delenv('SITE_BASE', raising=False)
         if request.param == 'apex':
@@ -267,7 +270,8 @@ def test_brick_owl_absent_from_flag_off_build(tmp_path, monkeypatch):
     build_site.build(out)
 
     # Glob the built site's pages; docs/ is Zensical's and demo/ is the app's, neither holds gated site copy.
-    pages = sorted(f for f in out.rglob('*.html') if f.relative_to(out).parts[0] not in ('docs', 'demo'))
+    # changelog/ renders CHANGELOG.md, whose released notes name Brick Owl since 1.2.1; it holds no gated copy either.
+    pages = sorted(f for f in out.rglob('*.html') if f.relative_to(out).parts[0] not in ('docs', 'demo', 'changelog'))
     assert pages
     assert (out / 'llms.txt').is_file()
     # Copy-check allowance: none. No built site copy may mention Brick Owl, in any page or in llms.txt.
@@ -288,7 +292,7 @@ def test_landing_sync_band_and_workbench_sync_tile(monkeypatch):
         monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**original, **flags})
         return build_site.home('')
 
-    shipped = landing()
+    shipped = landing(brickowl=False)
     owl = landing(brickowl=True)
     band = '<div class="sec alt" id="sync">'
     assert band in shipped

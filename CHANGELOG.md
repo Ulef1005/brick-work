@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## Brick Work 1.2.1 (schema 4.9) · 2026-12-02
+
 - **API v2: what a send does when no rows are ticked** (#891). `POST /sync/{source}/send/apply` without `ticked` sends every add and every change, also a change that lowers a count; removals, conflicts and rows that would delete a Brick Owl lot are sent only when ticked. The behaviour is unchanged; the contract and the sync docs now say so.
 
 - **Undo takes back a Rebrickable or Brickset card's Last sync** (#890). Undoing the newest pull now puts Last sync back to the previous pull of that site that was not undone, or back to "Never" when there is none, and drops "In sync" with it.

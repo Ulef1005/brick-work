@@ -9,7 +9,7 @@ verified: 1.2
 
 Do this to bring a collection or order file into Brick Work from **Workbench → Sync → Import** (`/workbench/sync/import`, linked from the Import card on the Sync hub). Brick Work reads these formats:
 
-- **BrickLink XML**: a wanted list or inventory. An `<INVENTORY>` file is a wanted list when an item carries `NOTIFY` or `WANTEDLISTID`. Brick Work's own BrickLink wishlist export writes `NOTIFY` on every item. Without those two, a file with `MINQTY` is a wanted list too, unless every item has `QTYFILLED` at or above `MINQTY`: that file is loose stock, as Brick Work's collection export writes it. So a fully filled BrickLink wanted list that carries neither `NOTIFY` nor `WANTEDLISTID` imports as your items. A file with `QTY` alone is loose stock
+- **BrickLink XML**: a wanted list or an inventory. An `<INVENTORY>` file is a wanted list when an item carries `NOTIFY` or `WANTEDLISTID` (Brick Work's own BrickLink wishlist export writes `NOTIFY` on every item). Without those two, a file with `MINQTY` is a wanted list too, unless every item has `QTYFILLED` at or above `MINQTY`: that file is loose stock, as Brick Work's collection export writes it. So a fully filled BrickLink wanted list without `NOTIFY` or `WANTEDLISTID` imports as loose stock. A file with `QTY` alone is loose stock
 - **BrickLink order XML** (or paste an order e-mail for BrickLink orders)
 - **Rebrickable CSV**
 <!-- vale Microsoft.FirstPerson = NO -->

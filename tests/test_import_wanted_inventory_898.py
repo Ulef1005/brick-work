@@ -1,4 +1,4 @@
-"""#898 Wanted-list inventories: an INVENTORY with MINQTY or WANTEDLISTID imports as wishes. Invented data.
+"""#898 Wanted-list inventories: an INVENTORY with NOTIFY or WANTEDLISTID imports as wishes, and one with MINQTY too unless every item is filled. Invented data.
 
 Our own wishlist export writes an INVENTORY root; a QTY-only inventory stays loose stock.
 """
@@ -53,7 +53,7 @@ def _own_item(coll, world):
 
 
 def _xml(item, quantity, wanted):
-    """An ITEM with no XML declaration: MINQTY and WANTEDLISTID mean a wanted list, QTY alone means loose stock."""
+    """An ITEM with no XML declaration: WANTEDLISTID (with MINQTY) means a wanted list, QTY alone means loose stock."""
     fields = [('ITEMTYPE', item['ITEMTYPE']), ('ITEMID', item['ITEMID']), ('COLOR', item['COLOR']),
               ('MINQTY' if wanted else 'QTY', str(quantity)), ('CONDITION', 'N')]
     if wanted:
@@ -372,7 +372,7 @@ def test_a_non_numeric_minqty_is_refused_not_read_as_one():
     """Only -1 and 0 count as 1; any other value that is not a quantity still refuses the row, as before #898."""
     import pytest
     item = ET.fromstring('<ITEM><ITEMTYPE>P</ITEMTYPE><ITEMID>3001</ITEMID><MINQTY>1O</MINQTY></ITEM>')
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         add._bricklink_quantity(item)
     assert add._bricklink_quantity(ET.fromstring('<ITEM><MINQTY>0</MINQTY></ITEM>')) == 1
 
@@ -404,3 +404,17 @@ def test_a_fully_filled_wish_in_our_wishlist_export_round_trips_as_a_wish(coll, 
         assert result['stage'] == 'done'
         assert _wishes(db) == (1, 1)
         assert _stock(db) == before_stock
+
+
+
+def test_a_qtyfilled_of_odd_digits_is_ignored_not_an_error(coll, world, tmp_path):
+    """QTYFILLED is read only as plain digits: a superscript digit passes isdigit() but int() refuses it (#898 review round 2)."""
+    part = _own_item(coll, world)
+    xml = _inventory(
+        f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
+        '<MINQTY>2</MINQTY><QTYFILLED>\u00b2</QTYFILLED><NOTIFY>N</NOTIFY></ITEM>').encode('utf-8')
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        meta, preview, result = _import(db, xml)
+        assert meta['kind'] == 'wanted list'
+        assert result['stage'] == 'done'
+        assert _wishes(db) == (1, 2)

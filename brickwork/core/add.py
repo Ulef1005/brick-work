@@ -691,7 +691,7 @@ def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True):
             if condition == 'any' and where != 'wishlist':
                 condition = 'used'
             filled = row.get('qtyfilled')
-            filled = int(filled) if where == 'wishlist' and isinstance(filled, str) and filled.strip().isdigit() and int(filled) > 0 else None
+            filled = int(filled) if where == 'wishlist' and isinstance(filled, str) and re.fullmatch('[0-9]{1,5}', filled.strip()) and int(filled) > 0 else None
             base = {'quantity': quantity(row.get('quantity', 1)), 'list_id': target, 'list_name': list_name, 'bricklink_list_id': wanted_id,
                     'qty_filled': filled, 'max_price': maximum, 'max_price_currency': currency if maximum is not None else None,
                     'import_notes': ([f"Max price {money(maximum, currency, fixed=True)} · BrickLink currency setting: {currency}"] if maximum is not None else []) +

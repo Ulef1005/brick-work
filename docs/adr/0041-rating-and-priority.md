@@ -1,6 +1,6 @@
 # 0041. Your rating and priority: `copy.rating` and `wish.priority`
 
-- **Status:** proposed (accepted when the pull request for #690 merges)
+- **Status:** accepted (PR #694 for #690 merged; schema 4.9 is on main)
 - **Date:** 2026-11-24
 - **Decided by:** Ulf, issue #690 ("Reduce nothing: build the full frames"), 2026-11-24. The two columns and their ranges are the build's proposal.
 

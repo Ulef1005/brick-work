@@ -12,6 +12,7 @@
  "worlds": {
   "demo": "the demo dataset (brickwork/demo/dataset.py on design/sources/test-data/), clock fixed at 2026-10-12T08:00:00Z",
   "showcase": "the demo world: the invented collection of brickwork/demo/showcase.py (orders, a lot, two-copy sets, staged checks), clock fixed at 2026-10-12T08:00:00Z",
+  "showcase-labels": "the showcase world plus a stored labels_address of http://127.0.0.1:5000 (scripts/screen_gate.py build_store): the label preview's address is a fixed loopback address with a port, still a warning address, closest to the approved picture",
   "extras": "the showcase world plus brickwork/demo/gate_extras.py (an instruction, boxes, a dollar wish), for the screens the others cannot show",
   "edge": "the extras world plus brickwork/demo/gate_edge.py (three unowned sets, a copy with spare lines and a spare pass under way, two pinned copies, a box with a listings record), with BrickLink looking configured and the photo recognition answered by a staged reply, for the states that were untested for want of data or a seam (#268)",
   "edge-read-only": "the edge world on an instance switched to read-only (the environment setting, BW_READ_ONLY)",
@@ -1232,6 +1233,7 @@
    "state": "labels-ready",
    "world": "edge",
    "path": "/workbench/storage?labels=ready",
+   "script": "const w=ms=>new Promise(r=>setTimeout(r,ms));const q=sel=>document.querySelector('[data-label-dialog] '+sel);const making=()=>((q('[data-label-status]')||{}).textContent||'').trim()==='Making preview…';for(let i=0;i<150&&making();i++)await w(100);if(making())throw new Error('label preview still being made after 15 s');if(((q('[data-label-download]')||{}).textContent||'').trim()==='Retry')throw new Error('label preview failed');for(let i=0;i<150&&(!q('[data-label-preview]')||q('[data-label-preview]').hidden);i++)await w(100);const p=q('[data-label-preview]');if(!p||p.hidden)throw new Error('label preview picture not shown after 15 s');await Promise.race([p.decode(),w(15000).then(()=>{throw new Error('label preview picture not decoded after 15 s')})]);",
    "built": true,
    "approved": true
   },
@@ -1239,8 +1241,9 @@
    "screen": "34-Storage",
    "section": "i31",
    "state": "labels-address-warning",
-   "world": "showcase",
+   "world": "showcase-labels",
    "path": "/workbench/storage?labels=warning",
+   "script": "const w=ms=>new Promise(r=>setTimeout(r,ms));const q=sel=>document.querySelector('[data-label-dialog] '+sel);const making=()=>((q('[data-label-status]')||{}).textContent||'').trim()==='Making preview…';for(let i=0;i<150&&making();i++)await w(100);if(making())throw new Error('label preview still being made after 15 s');if(((q('[data-label-download]')||{}).textContent||'').trim()==='Retry')throw new Error('label preview failed');for(let i=0;i<150&&(!q('[data-label-preview]')||q('[data-label-preview]').hidden);i++)await w(100);const p=q('[data-label-preview]');if(!p||p.hidden)throw new Error('label preview picture not shown after 15 s');await Promise.race([p.decode(),w(15000).then(()=>{throw new Error('label preview picture not decoded after 15 s')})]);",
    "built": true,
    "approved": true
   },
@@ -1250,6 +1253,7 @@
    "state": "labels-two-sheets",
    "world": "edge",
    "path": "/workbench/storage?labels=two-sheets",
+   "script": "const w=ms=>new Promise(r=>setTimeout(r,ms));const q=sel=>document.querySelector('[data-label-dialog] '+sel);const making=()=>((q('[data-label-status]')||{}).textContent||'').trim()==='Making preview…';for(let i=0;i<150&&making();i++)await w(100);if(making())throw new Error('label preview still being made after 15 s');if(((q('[data-label-download]')||{}).textContent||'').trim()==='Retry')throw new Error('label preview failed');for(let i=0;i<150&&(!q('[data-label-preview]')||q('[data-label-preview]').hidden);i++)await w(100);const p=q('[data-label-preview]');if(!p||p.hidden)throw new Error('label preview picture not shown after 15 s');await Promise.race([p.decode(),w(15000).then(()=>{throw new Error('label preview picture not decoded after 15 s')})]);",
    "built": true,
    "approved": true
   },

@@ -1116,7 +1116,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
     if not per_key:
         try:
             result = sync.apply_send(db, plans['send']['id'], wanted, http=http)
-            stages['send'] = dict(status='partial' if result['counts'].get('failed') else 'done', counts=result['counts'], rows=len(wanted), results=result['rows'])
+            stages['send'] = dict(status='done' if all(r['result'] in ('sent', 'unchanged') for r in result['rows']) else 'partial', counts=result['counts'], rows=len(wanted), results=result['rows'])      # a paused or refused row is not done either (#894)
         except FAILURES as exc:
             stages['send'] = dict(status='failed', message=_message(exc, source))
         sync._store_plan(db, run)
@@ -1500,7 +1500,7 @@ def retry_send(db, run_id, *, http=None, also=()):
             with transaction(db):
                 audit(db, 'sync:' + run.get('source', SOURCE), 'send', None, dict(plan=send['id'], counts=counts, interrupted=True, run=run_id, pulls=pull_events(run)))
         else:
-            run['stages']['send'] = dict(status='partial' if counts.get('failed') else 'done', counts=counts, rows=len(rows), results=rows)
+            run['stages']['send'] = dict(status='done' if all(r['result'] in ('sent', 'unchanged') for r in rows) else 'partial', counts=counts, rows=len(rows), results=rows)      # a paused or refused row is not done either (#894)
         sync._store_plan(db, run)      # the run first: if this fails, the job must not say more than the run does
         if run.get('job') and all(r['result'] in ('sent', 'unchanged') for r in run['stages']['send']['results']):
             _job_send_done(db, run)

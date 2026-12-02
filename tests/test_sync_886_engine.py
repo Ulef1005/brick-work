@@ -3,7 +3,7 @@ import json
 
 from brickwork.core import sync
 from brickwork.core.admin import audit
-from brickwork.core.sources.base import SourceError
+from brickwork.core.sources.base import SourceError, WaitingForBudget
 from brickwork.core.sync import adapters, brickowl_lots, brickset_fields, run as sync_run, run_job
 from brickwork.core.transaction import transaction
 from tests.app4 import Coll, app4, client  # noqa: F401
@@ -188,6 +188,25 @@ def test_r1_2_a_retry_that_still_fails_counts_what_went_out(three_sends, remote,
         assert tuple(job) == ('done', 'Some changes were not made; see the result')
         step = db_.execute("SELECT count, total FROM job_step WHERE job_id=? AND name='send'", (job_id,)).fetchone()
         assert tuple(step) == (1, len(keys))
+
+
+def test_r1_2_a_retry_that_pauses_is_partial_not_done(three_sends, remote, monkeypatch):  # noqa: F811
+    pair_, run_id, keys = three_sends
+    remote.fail_sets = True
+    with db_of(pair_) as db_:
+        job_id = run_job.queue(db_, run_id, form_for(db_, run_id))
+        run_job.drain(db_)
+        remote.fail_sets = False
+
+        def budget_spent(self, row, link, st):
+            raise WaitingForBudget('rebrickable', None)
+
+        monkeypatch.setattr(adapters.RebrickableUser, 'send', budget_spent)
+        retried = sync_run.retry_send(db_, run_id)
+        assert retried['stages']['send']['status'] == 'partial'      # a paused row did not go out: the send is not done (#894)
+        assert retried['stages']['send']['counts'].get('paused')
+        step = db_.execute("SELECT count FROM job_step WHERE job_id=? AND name='send'", (job_id,)).fetchone()
+        assert step[0] == 0
 
 
 def test_r2_2_brickowl_500_not_stored_as_miss_and_next_plan_retries(db, bo_remote, monkeypatch):  # noqa: F811

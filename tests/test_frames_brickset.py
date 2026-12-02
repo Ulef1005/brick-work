@@ -20,13 +20,17 @@ APP_ENV = ('BW_DB_PATH', 'BW_EMBEDDED_WORKER', 'BW_ALLOW_NO_LOGIN', 'BW_AUTHENTI
 
 
 @pytest.fixture(autouse=True)
-def _restore_app_env(monkeypatch):
+def _restore_app_env():
     """make_app() writes these into os.environ; keep them out of the rest of the test session."""
-    for key in APP_ENV:
-        if key in os.environ:
-            monkeypatch.setenv(key, os.environ[key])
-        else:
-            monkeypatch.delenv(key, raising=False)
+    saved = {key: os.environ.get(key) for key in APP_ENV}
+    try:
+        yield
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 @pytest.fixture(scope='module')
@@ -34,7 +38,10 @@ def world(tmp_path_factory):
     store = tmp_path_factory.mktemp('bsworld') / 'brickwork.db'
     from scripts import screen_gate as gate
     gate.build_store('frames-brickset', store)
-    assert frames_brickset.FAKE.calls == []
+    methods = {method for method, _ in frames_brickset.FAKE.calls}
+    assert methods, 'the staged run sent nothing to the invented Brickset'
+    assert 'setCollection' not in methods, 'staging wrote to Brickset'
+    frames_brickset.FAKE.calls.clear()
     yield store
 
 

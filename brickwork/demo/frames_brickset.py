@@ -126,42 +126,39 @@ FAKE = Remote()
 
 @contextmanager
 def seams():
-    """The invented Fernet key and the fake Brickset, put back afterwards; no source key is exported into the environment."""
+    """The invented Fernet key and the fake Brickset, put back afterwards. Every `BW_BRICKSET_*` variable (the source keys and the daily budget)
+    is taken out of the environment while it runs, so the world shows only what the key store holds. The adapter keeps no spacing here:
+    under the gate's frozen clock no time passes, so a spaced call would wait for ever."""
     from ..core.sources import base
     from ..core.sync import adapters
-    cleared = ('BW_BRICKSET_API_KEY', 'BW_BRICKSET_USER_HASH')
+    cleared = [k for k in os.environ if k.startswith('BW_BRICKSET_')]
     saved_keys = {k: os.environ.get(k) for k in (*ENV, *cleared)}
     saved = base.transport, adapters.transport
-    has_spacing = hasattr(adapters.BricksetUser, 'minimum_spacing')
-    spacing = vars(adapters.BricksetUser).get('minimum_spacing') if has_spacing else None
+    spacing = vars(adapters.BricksetUser).get('minimum_spacing')
     os.environ.update(ENV)
     for key in cleared:
         os.environ.pop(key, None)
     base.transport = adapters.transport = FAKE
-    if has_spacing:
-        adapters.BricksetUser.minimum_spacing = 0
+    adapters.BricksetUser.minimum_spacing = 0
     try:
         yield
     finally:
         base.transport, adapters.transport = saved
-        if has_spacing:
-            if spacing is None:
-                del adapters.BricksetUser.minimum_spacing
-            else:
-                adapters.BricksetUser.minimum_spacing = spacing
+        if spacing is None:
+            del adapters.BricksetUser.minimum_spacing
+        else:
+            adapters.BricksetUser.minimum_spacing = spacing
         for key, value in saved_keys.items():
             if value is None:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
 
-
 FORM = {'owned_dir': 'both', 'wishlist_dir': 'both', 'wish_list': 'default'}
 
 
-def link(db):
+def link(db, sync_run):
     """Save Brickset's choices through the app's own call."""
-    from ..core.sync import run as sync_run
     sync_run.save_choices(db, copy.deepcopy(FORM), source='brickset')
 
 
@@ -170,17 +167,18 @@ def layer():
     return frames.Layer()
 
 
-def stage_run(db):
+def stage_run(db, sync_run):
     """Stage a finished Brickset run a day back so the page shows its last run and receipt."""
     from datetime import timedelta
     from ..core import sync
-    from ..core.sync import run as sync_run
     frozen = clock.FIXED_NOW
     clock.FIXED_NOW = frozen - timedelta(days=1)
     try:
         run = sync_run.start(db, source='brickset')
         sync._store_plan(db, dict(run, id=RUN_ID))
         picked = [c['item_id'] for c in run['candidates']]
+        if not picked:
+            raise ValueError('the staged Brickset run found no candidates; the page would show an empty last run')
         sync_run.save_pick(db, RUN_ID, picked)
         sync_run.apply(db, RUN_ID, {f'choice:wanted:{item_id}': 'pull' for item_id in picked})
     finally:
@@ -192,19 +190,20 @@ def stage(store):
     from ..core import keys
     from ..core.admin import database
     from ..core.sources import base
+    from ..core.sync import run as sync_run   # imported before the freeze, as the other worlds do
+    FAKE.__init__()   # a fresh invented Brickset for every build; its call log stays for the caller to check
     patched = clock.freeze_clock()
     try:
         with seams(), database(store) as db:
             keys.save(db, 'brickset', {'key': API_KEY})
             keys.save(db, 'brickset_user', {'hash': HASH})
-            link(db)
-            stage_run(db)
+            link(db, sync_run)
+            stage_run(db, sync_run)
             day = base.day_of()
             db.execute("INSERT OR IGNORE INTO source_budget(source, day) VALUES('brickset', ?)", (day,))
             db.execute("UPDATE source_budget SET used = 12 WHERE source = 'brickset' AND day = ?", (day,))
             db.commit()
     finally:
-        FAKE.calls.clear()
         clock.thaw_clock(patched)
 
 

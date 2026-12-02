@@ -429,6 +429,47 @@ def _brickowl_rows(root):
     return result
 
 
+def _xml_int(item, tag):
+    try:
+        return int((item.findtext(tag) or '').strip())
+    except ValueError:
+        return None
+
+
+def _item_filled(item):
+    """An ITEM whose QTYFILLED reaches its MINQTY; a MINQTY of -1 or 0 counts as 1, as on import (#898)."""
+    min_qty = _xml_int(item, 'MINQTY')
+    qty_filled = _xml_int(item, 'QTYFILLED')
+    return min_qty is not None and qty_filled is not None and qty_filled >= max(min_qty, 1)
+
+
+def bricklink_where(root):
+    """'wishlist' for a BrickLink wanted list (#898): a WANTEDLIST root, or an INVENTORY in which an ITEM carries NOTIFY or WANTEDLISTID
+    (fields only a wanted list has; Brick Work's wishlist export writes NOTIFY on every item), or else MINQTY unless every ITEM is filled
+    (QTYFILLED >= MINQTY, as the collection export writes it); otherwise 'loose'. An empty element counts as absent."""
+    if root.tag == 'WANTEDLIST':
+        return 'wishlist'
+    if root.tag == 'INVENTORY':
+        entries = root.findall('ITEM')
+
+        def has(tag):
+            return any((entry.findtext(tag) or '').strip() for entry in entries)
+        if has('NOTIFY') or has('WANTEDLISTID'):
+            return 'wishlist'
+        if has('MINQTY'):
+            return 'loose' if all(_item_filled(entry) for entry in entries) else 'wishlist'
+    return 'loose'
+
+
+def _bricklink_quantity(entry):
+    min_qty = (entry.findtext('MINQTY') or '').strip()
+    if not min_qty:
+        return quantity(entry.findtext('QTY') or '1')
+    if min_qty in ('-1', '0'):          # BrickLink's unset MINQTY counts as 1 (#898); any other value is checked as a quantity
+        return 1
+    return quantity(min_qty)
+
+
 def file_rows(data, filename, kind, where='owned'):
     """Rows of a BrickLink XML, Brick Owl XML inventory, Rebrickable CSV or Brickset CSV. Nothing is looked up here."""
     text = data.decode('utf-8-sig')
@@ -450,7 +491,7 @@ def file_rows(data, filename, kind, where='owned'):
             except errors.ValidationFailed:
                 result.append(dict(unresolved=entry.findtext('ITEMID') or letter, reason='Not a BrickLink item type'))
                 continue
-            result.append(dict(kind=row_kind, number=entry.findtext('ITEMID') or '', quantity=quantity(entry.findtext('MINQTY') or entry.findtext('QTY') or '1'),
+            result.append(dict(kind=row_kind, number=entry.findtext('ITEMID') or '', quantity=_bricklink_quantity(entry),
                 bl_color=entry.findtext('COLOR') or None, condition=BL_CONDITION.get(entry.findtext('CONDITION') or 'X', 'any'),
                 note=entry.findtext('REMARKS'), max_price=entry.findtext('MAXPRICE'), bricklink_list_id=entry.findtext('WANTEDLISTID'),
                 qtyfilled=entry.findtext('QTYFILLED')))
@@ -650,7 +691,7 @@ def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True):
             if condition == 'any' and where != 'wishlist':
                 condition = 'used'
             filled = row.get('qtyfilled')
-            filled = int(filled) if where == 'wishlist' and isinstance(filled, str) and filled.strip().isdigit() and int(filled) > 0 else None
+            filled = int(filled) if where == 'wishlist' and isinstance(filled, str) and re.fullmatch('[0-9]{1,5}', filled.strip()) and int(filled) > 0 else None
             base = {'quantity': quantity(row.get('quantity', 1)), 'list_id': target, 'list_name': list_name, 'bricklink_list_id': wanted_id,
                     'qty_filled': filled, 'max_price': maximum, 'max_price_currency': currency if maximum is not None else None,
                     'import_notes': ([f"Max price {money(maximum, currency, fixed=True)} · BrickLink currency setting: {currency}"] if maximum is not None else []) +

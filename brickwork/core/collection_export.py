@@ -133,7 +133,7 @@ def to_xml(db, kind, ids=None, limit=MAX_IDS):
         color_id = r.get('color_id') if kind == 'part' else None
         total[r['item_id'], color_id, gaps.CONDITION.get(r.get('condition'), 'U')] += _quantity(r)
     named = gaps.named_lines(db, total)
-    exported = gaps.export_lines(db, None, named)
+    exported = gaps.export_lines(db, None, named, filled=True)
     skipped = [{'name': s['name'] or '', 'why': s['why']} for s in exported['skipped']]
     return dict(content=exported['xml'], rows=len(exported['lines']), skipped=skipped)
 

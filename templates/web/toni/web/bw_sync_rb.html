@@ -131,7 +131,7 @@
 <form method="post" class="sr-choose" action="{{ url_for('web.bw_sync_bo_choose_save') }}" data-sy-busy>{{ csrf() }}
 <div class="sr-cols">
 <section class="sr-card" data-rb-owned><h2>Owned sets</h2>{{ segment('owned_dir', 'owned', directions.owned) }}
-<p class="sr-lede">Brick Owl keeps one lot per set and condition. The count of a set is the sum of its lots, and Brick Work keeps one copy for each. A send that deletes a lot there is never ticked by default.{% if budget %} Reads and sends count against one daily budget of {{ '{:,}'.format(budget.budget) }} calls.{% endif %}</p>
+<p class="sr-lede">Brick Owl keeps one lot per set and condition. The count of a set is the sum of its lots, and Brick Work keeps one copy for each. A send that deletes a lot there is never ticked by default.{% if budget %} Reads count against one daily budget of {{ '{:,}'.format(budget.budget) }} calls; sends do not.{% endif %}</p>
 <label class="sr-linkrow"><input type="hidden" name="loose_posted" value="1"><input type="checkbox" name="loose" value="1" {{ 'checked' if loose }}> Everything else comes in as loose stock</label>
 <p class="sr-lede">Parts, minifigures and minibuilds in your Brick Owl collection are pulled into one lot, &quot;Brick Owl collection&quot;. Pulled only: nothing is sent to Brick Owl for them yet.</p></section>
 <section class="sr-card" data-rb-wishlist><h2>Wanted sets</h2>{{ segment('wishlist_dir', 'wishlist', directions.wishlist) }}
@@ -229,7 +229,7 @@
 <div class="sr-rows">{% for c in candidates %}
 <label class="sr-pickrow sr-notile" data-sr-row data-name="{{ c.number }} {{ c.name or '' }}" data-keys="{{ rowkeys(c) }}"{% if item_lists.get(c.item_id) %} data-sr-lists="{{ item_lists[c.item_id] }}"{% endif %}>
 <input type="checkbox" name="item" value="{{ c.item_id }}" {{ 'checked' if (picked is none and mode != 'one') or (picked is not none and c.item_id in picked) }} data-sr-item>
-<span class="sr-pickid"><b>{{ c.number }} · {{ c.name or 'Name not recorded' }}</b>{% for line in counts.get(c.item_id, ()) %}<span>{{ line }}</span>{% endfor %}</span></label>
+<span class="sr-pickid"><b>{{ c.number }} · {{ c.name or 'Name not recorded' }}</b>{% for line in counts.get(c.item_id, ()) %}<span>{{ line }}</span>{% endfor %}{% if c.item_id in unanswered_items %}<span class="sr-reason">{{ unanswered_items[c.item_id] }}</span>{% endif %}</span></label>
 {% else %}<p class="bk-text">Nothing differs. Here and {{ label }} agree.</p>{% endfor %}</div></section>
 <section class="sr-card" data-rb-wishlist><h2>Wishlist</h2>
 <p class="sr-lede">{% if run.directions.wishlist == 'off' %}Wanted sets: Off in this run.{% elif linked %}{{ 'Several Brick Owl wishlists' if linked_many else 'One Brick Owl wishlist' }}, linked to {{ linked_here }} here. Change the links in step 2.{% else %}No Brick Owl wishlist is linked: wishes are not read, and a wish cannot be sent. Link one in step 2.{% endif %}</p>
@@ -450,7 +450,7 @@
 {% set fields_stage = stages.get('fields') or {} %}
 {% if fields_stage.status == 'failed' %}<p class="bk-banner bk-warning" role="alert">{{ fields_stage.message }}</p>{% endif %}
 {% set c = pull.get('counts') or {} %}
-<p class="sr-lede">{% if here %}{{ [
+{% set here_parts = [
   (c.copies ~ ' ' ~ ('set' if c.copies == 1 else 'sets') ~ ' added') if c.copies else '',
   (c.removed ~ ' ' ~ ('copy' if c.removed == 1 else 'copies') ~ ' removed') if c.removed else '',
   (c.stock ~ ' loose added') if c.stock else '',
@@ -464,10 +464,13 @@
   (fields_stage.counts.ratings ~ ' ratings read from Brickset') if fields_stage.get('counts') and fields_stage.counts.ratings else '',
   (fields_stage.counts.priorities ~ ' priorities read from Brickset') if fields_stage.get('counts') and fields_stage.counts.priorities else '',
   (fields_stage.counts.flags ~ ' flag tags read from Brickset') if fields_stage.get('counts') and fields_stage.counts.flags else '',
+  (fields_stage.counts.conditions ~ ' ' ~ ('condition' if fields_stage.counts.conditions == 1 else 'conditions') ~ ' changed') if fields_stage.get('counts') and fields_stage.counts.conditions else '',
   (fields_stage.counts.minifig_loose ~ ' ' ~ ('loose minifigure' if fields_stage.counts.minifig_loose == 1 else 'loose minifigures') ~ ' added from Brickset') if fields_stage.get('counts') and fields_stage.counts.minifig_loose else '',
   (fields_stage.counts.minifig_wishes_added ~ ' ' ~ ('minifigure wish' if fields_stage.counts.minifig_wishes_added == 1 else 'minifigure wishes') ~ ' added from Brickset') if fields_stage.get('counts') and fields_stage.counts.minifig_wishes_added else '',
   (fields_stage.counts.minifig_wishes_removed ~ ' ' ~ ('minifigure wish' if fields_stage.counts.minifig_wishes_removed == 1 else 'minifigure wishes') ~ ' removed') if fields_stage.get('counts') and fields_stage.counts.minifig_wishes_removed else ''
-]|select|join(' · ') }}.{% elif pull.marked and not undone %}Last synced from recorded on {{ '{:,}'.format(pull.marked) }} {{ 'row' if pull.marked == 1 else 'rows' }}.{% else %}Nothing changed here.{% endif %}</p>
+]|select|join(' · ') %}
+<p class="sr-lede">{% if here_parts %}{{ here_parts }}.{% elif pull.marked and not undone %}Last synced from recorded on {{ '{:,}'.format(pull.marked) }} {{ 'row' if pull.marked == 1 else 'rows' }}.{% else %}Nothing changed here.{% endif %}</p>
+{% if fields_stage.get('counts') and fields_stage.counts.skipped %}<p class="sr-lede">{{ fields_stage.counts.skipped }} {{ 'row' if fields_stage.counts.skipped == 1 else 'rows' }} changed since the preview, so they were skipped.</p>{% endif %}
 {% if lost_in and (lost_in.left_out or lost_in.skipped or lost_in.unmatched_sets) %}<ul class="sy-lost-list">
 {% for l in lost_in.left_out %}<li><span class="mono">{{ l.set_no }}</span> · {{ l.parts }} {{ 'part' if l.parts == 1 else 'parts' }} left out · {{ l.reason }}. Run again and pick the copy.</li>{% endfor %}
 {% for l in lost_in.skipped %}<li><span class="mono">{{ l.set_no }}</span> · left out · {{ l.reason }}</li>{% endfor %}

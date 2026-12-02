@@ -34,6 +34,12 @@ from . import adapters, bricklink_stock, brickowl_run, brickset_fields, lost_par
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
+UNANSWERED = 'Brick Owl did not answer for this set: the next run asks again.'      # #883: one reason, shared with the sync pages
+SLOWED = 'Brick Owl asked to slow down: the next run asks again.'
+NOT_ASKED = 'Brick Owl was not asked about this set yet: the budget resets tomorrow.'
+# #883: a set the id lookup could not settle; the pick and result pages name it with its reason. The two texts without
+# a full stop are how plans stored before #883 carry them (a plan lives up to PLAN_TTL).
+HELD_BACK = (UNANSWERED, SLOWED, NOT_ASKED, SLOWED[:-1], NOT_ASKED[:-1])
 USER = {'rebrickable': 'rebrickable_user', 'brickset': 'brickset_user'}
 PLAN_TTL = timedelta(hours=24)
 KINDS = ('owned', 'wanted')      # the two kinds of row a comparison has
@@ -1739,13 +1745,13 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None)
         for row in out:
             if row['remote_no'] and row['remote_no'] not in known and row['state'] != 'unmatched' and (source == 'brickset' or row['tickable']):
                 if row['remote_no'] in throttled:      # Brick Owl asked to slow down: the next run asks again
-                    row.update(action=None, tickable=False, reason='Brick Owl asked to slow down: the next run asks again')
+                    row.update(action=None, tickable=False, reason=SLOWED)
                     continue
                 if row['remote_no'] in waiting:        # not asked yet, which is not "does not know": the next run asks
-                    row.update(action=None, tickable=False, reason='Brick Owl was not asked about this set yet: the budget resets tomorrow')
+                    row.update(action=None, tickable=False, reason=NOT_ASKED)
                     continue
                 if row['remote_no'] in unanswered:     # asked, but no 200 for this number: the next run asks again
-                    row.update(action=None, tickable=False, reason='Brick Owl did not answer for this set: the next run asks again.')
+                    row.update(action=None, tickable=False, reason=UNANSWERED)
                     continue
                 row.update(state='unmatched', action=None, tickable=False, reason=LABELS[source] + ' does not know this set number')
         extra['ids'] = {k: v for k, v in known.items()}

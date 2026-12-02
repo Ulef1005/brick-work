@@ -112,13 +112,23 @@ def _log(db, limit=20, source=None):
             rows.append(dict(id=r['id'], at=r['at'], source=value['source'], direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
         elif r['field'] == 'fields_receipt':
             c = value.get('counts', {})
-            parts = [p for p in (
+            read_parts = [p for p in (
                 f"{c['notes']} {'note' if c['notes'] == 1 else 'notes'}" if c.get('notes') else '',
                 f"{c['ratings']} {'rating' if c['ratings'] == 1 else 'ratings'}" if c.get('ratings') else '',
                 f"{c['priorities']} {'priority' if c['priorities'] == 1 else 'priorities'}" if c.get('priorities') else '',
                 f"{c['flags']} {'flag tag' if c['flags'] == 1 else 'flag tags'}" if c.get('flags') else '',
             ) if p]
-            what = ' · '.join(parts) + ' read from Brickset' if parts else 'Nothing new'
+            minifig_loose = sum(c.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))
+            minifig_added = c.get('wishes_added', 0)
+            minifig_removed = c.get('wishes_archived', 0)
+            other_parts = [p for p in (
+                f"{c['conditions']} {'condition' if c['conditions'] == 1 else 'conditions'} changed" if c.get('conditions') else '',
+                f"{minifig_loose} {'loose minifigure' if minifig_loose == 1 else 'loose minifigures'} added" if minifig_loose else '',
+                f"{minifig_added} {'minifigure wish' if minifig_added == 1 else 'minifigure wishes'} added" if minifig_added else '',
+                f"{minifig_removed} {'minifigure wish' if minifig_removed == 1 else 'minifigure wishes'} removed" if minifig_removed else '',
+            ) if p]
+            read = ' · '.join(read_parts) + ' read from Brickset' if read_parts else ''
+            what = ' · '.join(p for p in (read, ' · '.join(other_parts)) if p) or 'Nothing new'
             rows.append(dict(id=r['id'], at=r['at'], source='brickset', direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
         elif r['field'] == 'run':
             from .sync_bricklink import _run_changed, _run_what      # one wording for a run, shared with its own page (#890)

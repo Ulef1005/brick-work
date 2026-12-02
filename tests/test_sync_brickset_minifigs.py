@@ -11,6 +11,7 @@ from brickwork.core.sync import adapters, minifig_fields
 from brickwork.core.sync import run as sync_run
 from tests.app4 import Coll, app4, client, pair, table_digest  # noqa: F401
 from tests.test_bw_sync import EXTRA
+from tests.test_sync_brickset_counts import _condition_by_id, _prepare_copies, counts_remote  # noqa: F401
 from tests.test_sync_brickset_page import BASE, apply_run, choose, connected, db_of, preview_of, remote, soup, start  # noqa: F401
 
 
@@ -775,3 +776,147 @@ def test_unreadable_matches_is_a_failed_read_not_a_crash(client, remote, pair, m
     with db_of(pair) as db:
         with pytest.raises(SourceError):
             adapters.adapter(db, 'brickset').minifig_fetch()
+
+
+def _last_fields_run(pair):
+    """The Last runs wording of the newest Brickset fields receipt, as the sync log builds it."""
+    from brickwork.web.sync_views import _log
+    with db_of(pair) as db:
+        event = db.execute("SELECT max(id) FROM event WHERE entity_kind='sync' AND field='fields_receipt'").fetchone()[0]
+        assert event is not None, 'the run wrote no fields receipt'
+        return next((r['what'] for r in _log(db, limit=200, source='brickset') if r['id'] == event), None)
+
+
+def test_condition_only_run_lede_and_last_runs_show_conditions_changed(client, counts_remote, pair):
+    csrf = connected(client, pair)
+    newer_id, older_id = _prepare_copies(pair, '2070-1', [
+        ('used', 'complete', '2026-02-01T10:00:00+00:00'),
+        ('used', 'complete', '2026-01-01T10:00:00+00:00'),
+    ])
+    counts_remote.owned.clear()
+    counts_remote.owned['2070-1'] = (1003, 2)
+    counts_remote.counts['2070-1'] = (1, 1)
+
+    choose(client, csrf, start='0', fields_posted='1', field=['owned', 'counts'], sets_dir='into')
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        row = next(r for r in plans['fields']['rows'] if r['kind'] == 'counts')
+        key = row['key']
+
+    apply_run(client, csrf, run_id, preview_of(client, run_id), **{f'choice:{key}': 'take'})
+    assert _condition_by_id(pair, older_id) == 'new'
+    assert _condition_by_id(pair, newer_id) == 'used'
+    with db_of(pair) as db:
+        counts = sync_run.load(db, run_id)[0]['stages']['fields']['counts']
+        assert counts.get('conditions') == 1 and not any(counts.get(k) for k in (
+            'notes', 'flags', 'ratings', 'priorities', 'minifig_loose', 'minifig_wishes_added', 'minifig_wishes_removed'))
+
+    result = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    card = result.select_one('[data-rb-here]').get_text(' ', strip=True)
+    lede = result.select_one('[data-rb-here] .sr-lede').get_text(' ', strip=True)
+    assert '1 condition changed' in card and '0 changed' not in card, card
+    assert '1 condition changed' in lede
+    assert 'Nothing changed here.' not in lede
+
+    heading = None
+    for url in (BASE, BASE.rsplit('/', 1)[0], f'{BASE}/run/{run_id}'):
+        page = soup(client.get(url, follow_redirects=True))
+        heading = page.find(string=lambda s: s and 'Last runs' in s)
+        if heading is not None:
+            break
+    assert heading is not None
+
+    box = heading
+    run_link = None
+    after = []
+    first_after = None
+    while box is not None:
+        siblings = box.find_next_siblings()
+        if first_after is None and siblings:
+            first_after = siblings
+        run_link = next(
+            (a for el in siblings for a in ([el] if getattr(el, 'name', None) == 'a' and el.has_attr('href') else el.select('a[href]'))
+             if f'/run/{run_id}/' in a['href'] or a['href'].endswith(f'/run/{run_id}')),
+            None,
+        )
+        if run_link is not None:
+            after = siblings
+            break
+        box = box.parent
+
+    if run_link is not None:
+        entry = run_link.find_parent(['li', 'tr'])
+        if entry is None:
+            container = next(el for el in after if el is run_link or run_link in el.descendants)
+            if container is run_link:
+                entry = run_link.parent
+            elif sum(1 for a in container.select('a[href]') if '/run/' in a['href']) <= 1:
+                entry = container
+            else:
+                entry = run_link
+                while entry.parent is not None and entry.parent is not container:
+                    entry = entry.parent
+        entry_text = entry.get_text(' ', strip=True)
+    else:
+        assert first_after
+        entry_text = ' '.join(el.get_text(' ', strip=True) for el in first_after)
+    assert '1 condition changed' in entry_text
+    assert _last_fields_run(pair) == '1 condition changed'      # this run's own entry, not any line in the section
+
+
+def test_result_page_lede_shows_one_loose_and_one_wish_added_from_brickset(client, remote, pair):
+    csrf = connected(client, pair)
+    loose_id = _add_minifig(pair, 'cas101', 'Loose Guard')
+    _add_stock(pair, loose_id, 1, condition='used')
+    remote.minifigs['cas101'] = dict(name='Loose Guard', loose=3, in_sets=0, wanted=False)
+
+    _add_minifig(pair, 'cas102', 'Wanted Guard')
+    remote.minifigs['cas102'] = dict(name='Wanted Guard', loose=0, in_sets=0, wanted=True)
+
+    run_id = _start_minifig_run(client, csrf, minifigs='both')
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        keys = [r['key'] for r in plans['fields']['rows'] if r['kind'] in ('minifig_loose', 'minifig_wish', 'minifig_remove')]
+        assert len(keys) == 2
+
+    apply_run(client, csrf, run_id, preview_of(client, run_id), **{f'choice:{key}': 'pull' for key in keys})
+    result = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    lede = result.select_one('[data-rb-here] .sr-lede').get_text(' ', strip=True)
+    assert '1 loose minifigure added from Brickset' in lede
+    assert '1 minifigure wish added from Brickset' in lede
+    assert 'Nothing changed here.' not in lede
+    assert _last_fields_run(pair) == '1 loose minifigure added · 1 minifigure wish added'      # Last runs reads the minifig receipt keys
+
+
+def test_copy_changed_between_preview_and_apply_is_skipped_and_noted_on_result(client, counts_remote, pair):
+    csrf = connected(client, pair)
+    newer_id, older_id = _prepare_copies(pair, '2070-1', [
+        ('used', 'complete', '2026-02-01T10:00:00+00:00'),
+        ('used', 'complete', '2026-01-01T10:00:00+00:00'),
+    ])
+    counts_remote.owned.clear()
+    counts_remote.owned['2070-1'] = (1003, 2)
+    counts_remote.counts['2070-1'] = (1, 1)
+
+    choose(client, csrf, start='0', fields_posted='1', field=['owned', 'counts'], sets_dir='into')
+    run_id = start(client, csrf, owned_dir='into', wishlist_dir='off')
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        row = next(r for r in plans['fields']['rows'] if r['kind'] == 'counts')
+        assert row['changes'] == [dict(id=older_id, before='used', after='new')]
+        key = row['key']
+
+    page = preview_of(client, run_id)
+    with db_of(pair) as db:
+        db.execute('UPDATE copy SET condition=NULL WHERE id=?', (older_id,))
+        db.commit()
+
+    apply_run(client, csrf, run_id, page, **{f'choice:{key}': 'take'})
+    assert _condition_by_id(pair, older_id) is None
+    assert _condition_by_id(pair, newer_id) == 'used'
+
+    result = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    ledes = [el.get_text(' ', strip=True) for el in result.select('[data-rb-here] .sr-lede')]
+    assert len(ledes) >= 2
+    assert '1 row changed since the preview, so they were skipped.' in ledes[1]

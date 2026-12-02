@@ -45,8 +45,10 @@ def _route(method, path, unavailable):
 
 
 def _render(source, **context):
+    from ..core.sync import HELD_BACK
     if source == 'brickowl' and 'steps' in context:
         context['steps'] = tuple('Pick lots' if name == 'Pick sets' else name for name in context['steps'])
+    context.setdefault('held_back_reasons', HELD_BACK)      # #883: the pages name the held-back reasons, not their own copy of the texts
     return _page(TEMPLATE, source=source, label=LABEL[source], pre=PREFIX[source], **context)
 
 
@@ -387,7 +389,7 @@ def _owl_pick(run, plans):
     """What the Brick Owl pick step shows beside the sets (frame 71), from the run and its plans (no call to the site): per set its counts there and
     here, the linked wishlist, and the day's budget."""
     from ..core import wishlists
-    from ..core.sync import run as sync_run
+    from ..core.sync import HELD_BACK, run as sync_run
     from ..core import sync
     found, link = {}, {}
     for plan in (plans['pull'], plans['send']):
@@ -399,6 +401,8 @@ def _owl_pick(run, plans):
                                  f'{there} at Brick Owl' if there else 'not at Brick Owl', f'{here} here' if here else 'not here yet'))
                      for (kind, _wid), (there, here, name) in sorted(kinds.items())]
               for item, kinds in found.items()}
+    unanswered_items = {r['item_id']: r['reason'] for plan in (plans['pull'], plans['send']) for r in (plan or {}).get('rows', ())
+                        if r.get('reason') in HELD_BACK}      # #883 item 3: named with its reason on the pick row, not on the generic preview
     with _db() as db:
         names = {w['id']: w['name'] for w in wishlists.listing(db)}
         budget = sync_run.budget(db, 'brickowl')
@@ -416,7 +420,7 @@ def _owl_pick(run, plans):
     off = set(run.get('unpicked_lists') or ())
     shown = [dict(id=p['wishlist_id'], here=names.get(p['wish_list'], p['wish_list']), sets=len(sets.get(p['wishlist_id'], ())), lots=lot_counts.get(p['wishlist_id']),
                   name=owl_names.get(p['wishlist_id']) or 'Brick Owl wishlist ' + p['wishlist_id'], picked=p['wishlist_id'] not in off) for p in pairs]
-    return dict(counts=counts, budget=budget, shown=shown, item_lists=item_lists, linked=bool(pairs), linked_here=' and '.join(here) if here else 'Wanted', linked_many=len(pairs) > 1)
+    return dict(counts=counts, unanswered_items=unanswered_items, budget=budget, shown=shown, item_lists=item_lists, linked=bool(pairs), linked_here=' and '.join(here) if here else 'Wanted', linked_many=len(pairs) > 1)
 
 
 def _lots_of(lots):
@@ -715,7 +719,7 @@ def step_stop(source, run_id):
 @_route('get', '/run/<run_id>/result', True)
 def step_result(source, run_id):
     from ..core import sync
-    from ..core.sync import lost_parts
+    from ..core.sync import HELD_BACK, lost_parts
     from ..core.sync import run as sync_run
     with _db() as db:
         run, plans = _load(db, run_id, source)
@@ -757,9 +761,17 @@ def step_result(source, run_id):
     skipped = [r for r in skipped if r['key'] not in {p['key'] for p in placed}]      # a placed lot is not also a skipped one
     stages = run['stages']
     send = stages.get('send') or {}
-    failed_rows = [dict(rows.get(r['key'], {}), result=r) for r in send.get('results', ()) if r['result'] not in ('sent', 'unchanged')]
-    sent_keys = {r['key'] for r in (stages.get('send') or {}).get('results', ()) if r['result'] == 'sent'}
-    sent_rows = [r for r in rows.values() if r['key'] in sent_keys]
+    results = {r['key']: r for r in send.get('results', ())}
+    failed_rows = [dict(rows.get(key, {}), result=r) for key, r in results.items() if r['result'] not in ('sent', 'unchanged')]
+    sent_keys = {key for key, r in results.items() if r['result'] == 'sent'}
+    unchanged_keys = {key for key, r in results.items() if r['result'] == 'unchanged'}
+    sent_rows = [dict(r, result=results[r['key']]) for r in rows.values() if r['key'] in sent_keys]      # #883 item 2: copy, so the sent price below never changes the shared plan row
+    unchanged_rows = [dict(r, result=results[r['key']]) for r in rows.values() if r['key'] in unchanged_keys]
+    chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
+    pull_stage = stages.get('pull') or {}
+    pulled_keys = {key for key, how in chosen.items() if how in ('pull', 'take', 'removehere')} if pull_stage.get('status') == 'done' else set()
+    # #883 items 4 and 7: a set the id lookup held back goes under Not changed with its reason, unless the run pulled it into Brick Work
+    unanswered = [dict(r) for r in rows.values() if r.get('reason') in HELD_BACK and r['key'] not in results and r['key'] not in pulled_keys]
     send_rows = {r['key']: r for r in ((plans['send'] or {}).get('rows') or ())}
     terms_sent = send_state.get('terms_sent') or {}      # only a price that really went out is claimed on the result card
     for r in sent_rows:      # #522 slice 5: the price sent with a wish travels with the row to the result card's lede
@@ -768,9 +780,7 @@ def step_result(source, run_id):
         r['send_price'] = _ExactAmount(send_price) if send_price is not None else None
         if r['send_price'] is not None:
             r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
-    chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
-    pull_stage = stages.get('pull') or {}
-    pulled_rows = [r for r in rows.values() if chosen.get(r['key']) in ('pull', 'take', 'removehere')] if pull_stage.get('status') == 'done' else []
+    pulled_rows = [r for r in rows.values() if r['key'] in pulled_keys]
     counts = send.get('counts') or {}
     lost = stages.get('lost_out') or {}
     lost_counts = lost.get('counts') or {}
@@ -782,14 +792,14 @@ def step_result(source, run_id):
     field_counts = (stages.get('fields') or {}).get('counts') or {}      # #690: a minifig-only run still changed things here
     minifig_changes = sum(field_counts.get(k, 0) for k in ('minifig_loose', 'minifig_wishes_added', 'minifig_wishes_removed'))
     here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_added', 0)
-            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + (parts.get('counts') or {}).get('placed', 0) + list_changes + sum(field_counts.get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities')) + minifig_changes)
+            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + (parts.get('counts') or {}).get('placed', 0) + list_changes + sum(field_counts.get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities', 'conditions')) + minifig_changes)
     if source == SOURCE:      # frame 24 (#798): the run counts a change as the run's own total does, Lost Parts per set
         here = (changed.get('copies', 0) + changed.get('removed', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0)
                 + (changed['lost_sets'] if 'lost_sets' in changed else changed.get('lost_added', 0) + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0))
                 + (parts.get('counts') or {}).get('rows', 0) + (parts.get('counts') or {}).get('placed', 0) + list_changes + minifig_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
-                 calls_made=calls_made, skipped=skipped, placed=placed, late_refused=pull.get('late_refused') or [], archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
+                 calls_made=calls_made, skipped=skipped, placed=placed, late_refused=pull.get('late_refused') or [], archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, unchanged_rows=unchanged_rows, unanswered=unanswered, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], figures=figures, send_to_name=send_to_name, money=_money, **_steps(6))
 
 

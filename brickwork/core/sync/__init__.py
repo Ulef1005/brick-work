@@ -30,7 +30,7 @@ from .. import undo as undoing
 from ..admin import audit
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
-from . import adapters, bricklink_stock, brickowl_run, lost_parts, removal
+from . import adapters, bricklink_stock, brickowl_run, brickset_fields, lost_parts, removal
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
@@ -803,12 +803,14 @@ def _list_choices(plan, chosen):
     return {key: chosen.get(key, line['action']) for key, line in lines.items()}
 
 
-def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=None, fetched=None, presence=()):
+def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=None, fetched=None, presence=None):
     """What the site has that Brick Work lacks. Writes nothing to the collection. A Rebrickable plan also holds the Lost Parts section
     (`plan['lost']`, `lost_parts.plan_section`) unless the switch is off: `lost_parts_switch` (true or false) sets and remembers the switch,
     None keeps the remembered one. A Lost Parts list that cannot be read never stops the set comparison. `keep_list_names` sets and
-    remembers the #531 switch the same way. `presence` names the kinds whose quantity is unticked on the Brickset page: those compare presence only."""
+    remembers the #531 switch the same way. `presence` names the kinds whose quantity is unticked on the Brickset page: those compare presence only (None reads Brickset's saved choices)."""
     _source(source)
+    if presence is None:
+        presence = brickset_fields.presence(brickset_fields.choices(db)) if source == 'brickset' else ()
     if lost_parts_switch is not None and source == 'rebrickable' and lost_parts_switch != lost_parts_on(db, source):
         link(db, source, {'lost_parts': bool(lost_parts_switch)})
     client, link_value, remote = _fetch(db, source, http) if fetched is None else fetched
@@ -1263,7 +1265,9 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
             receipt['marked'] = pull_marked_rows(db, plan, incoming, left_out)      # rows, not Last synced from lines: Last runs names the count
         else:
             receipt['baseline_before'] = _setting(db, source, 'baseline')
-            _put(db, source, 'baseline', _baseline(db, plan, wish_list, kept, [r['key'] for r in rows], (receipt['baseline_before'] or {}).get('kept'), kept_covered, kept_skipped, receipt['baseline_before']))
+            baseline_after = _baseline(db, plan, wish_list, kept, [r['key'] for r in rows], (receipt['baseline_before'] or {}).get('kept'), kept_covered, kept_skipped, receipt['baseline_before'])
+            receipt['baseline_changed'] = _baseline_changed(receipt['baseline_before'], baseline_after)
+            _put(db, source, 'baseline', baseline_after)
         counts = dict(copies=len(receipt['copies']), stock=sum(c['quantity'] for c in receipt['stock']),
                       wishes_added=sum(1 for w in receipt['wishes'] if w['created']),
                       wishes_changed=sum(1 for w in receipt['wishes'] if not w['created']))
@@ -1489,6 +1493,64 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
     return out
 
 
+def _baseline_changed(before, after):
+    """Per section (`remote`, `here`, `kept`), bucket and string item id whose value changed from `before` to `after`: `[old, new]`."""
+    changed = {}
+    for section in ('remote', 'here', 'kept'):
+        b_sec = (before or {}).get(section) or {}
+        a_sec = (after or {}).get(section) or {}
+        for name in sorted(set(b_sec) | set(a_sec)):
+            b_items = b_sec.get(name) or {}
+            a_items = a_sec.get(name) or {}
+            for item_id in sorted(set(b_items) | set(a_items)):
+                old = b_items.get(item_id)
+                new = a_items.get(item_id)
+                if old != new:
+                    changed.setdefault(section, {}).setdefault(name, {})[item_id] = [old, new]
+    return changed
+
+
+def _restore_baseline(current, changed, before):
+    """Restore only the baseline entries this pull changed whose value still equals what this pull wrote."""
+    out = json.loads(json.dumps(current)) if current else {}
+    cur = current or {}
+    prev = before or {}
+    touched_pairs = set()      # a send or later run updates (remote, here) together: if either side moved, leave both
+    for name in sorted({*(changed.get('remote') or {}), *(changed.get('here') or {})}):
+        ids = {*(changed.get('remote', {}).get(name) or {}), *(changed.get('here', {}).get(name) or {})}
+        for item_id in ids:
+            for section in ('remote', 'here'):
+                entry = (changed.get(section) or {}).get(name, {}).get(item_id)
+                wrote = entry[1] if entry is not None else (prev.get(section) or {}).get(name, {}).get(item_id)
+                now_val = (cur.get(section) or {}).get(name, {}).get(item_id)
+                if now_val != wrote:
+                    touched_pairs.add((name, item_id))
+                    break
+    for section, buckets in (changed or {}).items():
+        sec = out.setdefault(section, {})
+        for name, items_ in buckets.items():
+            bucket_map = sec.setdefault(name, {})
+            for item_id, pair in items_.items():
+                old, new = pair
+                if section in ('remote', 'here') and (name, item_id) in touched_pairs:
+                    continue
+                if bucket_map.get(item_id) == new:
+                    if old is None:
+                        bucket_map.pop(item_id, None)
+                    else:
+                        bucket_map[item_id] = old
+    for section in ('remote', 'here', 'kept'):
+        if section in out:
+            cleaned = {b: items_ for b, items_ in (out[section] or {}).items() if items_}
+            if cleaned:
+                out[section] = cleaned
+            else:
+                del out[section]
+    if before is None and not any(out.get(s) for s in ('remote', 'here', 'kept')):
+        return None
+    return out
+
+
 def _undo_pull(db, event, via, actor):
     """Reverse one pull exactly: the wishes, the stock, the copies it made (each still untouched), its flag and the baseline. Refused whole when
     anything it wrote was changed since."""
@@ -1550,7 +1612,10 @@ def _undo_pull(db, event, via, actor):
             db.execute('UPDATE main.item_link SET status=?, method=?, origin=?, evidence_json=? WHERE id=?',
                        (prev['status'], prev['method'], prev['origin'], prev['evidence_json'], entry['link_id']))
     if not r.get('marks_only'):
-        _put(db, r['source'], 'baseline', r['baseline_before'])
+        if 'baseline_changed' in r:
+            _put(db, r['source'], 'baseline', _restore_baseline(_setting(db, r['source'], 'baseline'), r['baseline_changed'], r['baseline_before']))
+        else:
+            _put(db, r['source'], 'baseline', r['baseline_before'])
     last = _setting(db, r['source'], 'last_pull')
     if (last or {}).get('plan') == r['plan']:                    # only the pull still named as the latest one takes its Last sync back
         previous = None
@@ -1604,9 +1669,11 @@ def _one_item_per_number(db, source, rows):
         row.update(state='not_sent', action=None, tickable=False, reason=reason)      # refused here, not a lot there that Brick Work cannot place (#522 slice 6)
 
 
-def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=()):
-    """The remote calls a send would make: one row per set whose count differs. Removals unticked. A kind in `presence` compares presence only."""
+def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None):
+    """The remote calls a send would make: one row per set whose count differs. Removals unticked. A kind in `presence` compares presence only (None reads Brickset's saved choices)."""
     _source(source)
+    if presence is None:
+        presence = brickset_fields.presence(brickset_fields.choices(db)) if source == 'brickset' else ()
     client, link_value, remote = _fetch(db, source, http) if fetched is None else fetched
     rows, unmatched, mapping = _compare(db, source, link_value, remote, presence)
     if kinds is not None:

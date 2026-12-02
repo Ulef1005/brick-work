@@ -264,7 +264,7 @@ def _finish_stopped(db, job, run, plans, form_data, start_idx):
     _drop_unsent_lost_parts(db, job['id'], run)
     for name in STAGES[start_idx:]:
         existing = run['stages'].get(name)
-        if existing and existing.get('status') in ('done', 'none', 'failed', 'stopped'):
+        if existing and existing.get('status') in ('done', 'none', 'failed', 'partial', 'stopped'):
             continue
         if not _has_plan(run, plans, name):
             continue
@@ -337,7 +337,7 @@ def _run_one(db, job, http):
         sync_run.remember_choices(db, run, plans, form_data)
     for idx, name in enumerate(STAGES):
         existing = run['stages'].get(name)
-        if existing and existing.get('status') in ('done', 'none', 'failed', 'stopped'):
+        if existing and existing.get('status') in ('done', 'none', 'failed', 'partial', 'stopped'):
             continue
         if existing and existing.get('status') == 'started':
             run['stages'][name] = _interrupted(db, run, plans, form_data, name)
@@ -427,7 +427,8 @@ def _run_one(db, job, http):
             if status == 'failed':
                 _set_step(db, job_id, name, 'failed', count=done_holder['count'], error=stage.get('message'))
             else:
-                _set_step(db, job_id, name, 'done', count=total)
+                done = sum(1 for r in (stage or {}).get('results') or () if r.get('result') in ('sent', 'unchanged')) if name == 'send' else total
+                _set_step(db, job_id, name, 'done', count=done)
 
     _settle_done(db, job, run)
 

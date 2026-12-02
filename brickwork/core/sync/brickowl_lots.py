@@ -192,8 +192,8 @@ def _miss(db, number):
 
 
 def _lookup_figures(db, client, sync, state):
-    """One batched `bl_item_no` lookup of each figure here, stored as a link on an unambiguous answer. Nothing is stored for an answer that
-    names no boid or several, so those ask again next run. A failed call, a budget stop or a refused key leaves the rest for a later run: the lookup never stops the set sync."""
+    """One batched `bl_item_no` lookup of each figure here, stored as a link on an unambiguous answer. A 200 answer with no single boid is stored as
+    a miss for MISS_DAYS days; a 429, another non-200 inner reply, a failed call, a budget stop or a refused key sets `stopped` and leaves those numbers for the next run: the lookup never stops the set sync."""
     numbers = _figure_numbers(db)
     missed = _missed(db)
     by_number = {}
@@ -216,10 +216,12 @@ def _lookup_figures(db, client, sync, state):
         state['reads'] += len(chunk)
         if throttled:
             state['stopped'] = True      # said on the preview: those numbers are asked again next run
-        unanswered = {str(n) for n in throttled or () if isinstance(n, (str, int))}
-        for number in chunk:      # an answer without a single boid is remembered, so it is not paid for again
-            if number not in unanswered and brickowl_run._only_boid({'boids': reply.get(number)}) is None:
-                _miss(db, number)
+        for number in chunk:
+            if number in reply:      # answered 200 without a single boid: remembered, so it is not paid for again
+                if brickowl_run._only_boid({'boids': reply[number]}) is None:
+                    _miss(db, number)
+            else:                    # 429 or another non-200 answer: left for the next run and shown on the preview
+                state['stopped'] = True
         for number, boids in reply.items():
             boid = brickowl_run._only_boid({'boids': boids})
             if boid is None or len(by_number.get(number, ())) != 1:

@@ -546,23 +546,32 @@ def _row_state(row):
     return 'new'
 
 
-def _row_key(row):
+def _row_key(row, db=None):
     """JSON-safe identity key matching add.validate_edits, or None for unmatched items."""
-    item_id = row.get('item_id')
-    if item_id is None or row.get('unknown') or row.get('unresolved'):
+    if row.get('unknown') or row.get('unresolved'):
         return None
-    color_id = row.get('color_id') if row.get('kind') == 'part' else None
+    item_id = row.get('item_id')
+    from_set = row.get('from_set')
+    if item_id is None and not from_set:
+        return None
+    list_key = None
     if row.get('where') == 'wishlist':
         wanted_id = row.get('bricklink_list_id')
         list_id = row.get('list_id') or 'default'
         if wanted_id:
-            list_key = f'bl:{wanted_id}'
-        elif isinstance(list_id, str) and list_id.startswith('new-bl:'):
-            list_key = f"bl:{list_id.split(':', 1)[1]}"
+            if db is not None:
+                linked = {l['bricklink_id']: l for l in add.wishlists(db) if l['bricklink_id']}
+                list_key = linked[wanted_id]['id'] if wanted_id in linked else 'new-bl:' + wanted_id
+            elif row.get('list_id'):
+                list_key = list_id
+            else:
+                list_key = 'new-bl:' + wanted_id
         else:
             list_key = list_id
-        return ['wishlist', item_id, color_id, list_key]
-    return ['owned', item_id, color_id, None]
+    if item_id is None:
+        return ['from_set', from_set, row.get('kind'), list_key]
+    color_id = row.get('color_id') if row.get('kind') == 'part' else None
+    return ['wishlist' if row.get('where') == 'wishlist' else 'owned', item_id, color_id, list_key]
 
 
 def _added_by_import(row, seen):
@@ -1110,6 +1119,21 @@ def _run_add(db, meta, ticks, options):
                     if confirmed:
                         if batch not in batches:
                             batches.append(batch)
+                        for receipt in confirmed:
+                            created_id = receipt.get('created_item')
+                            wish_list_id = ((receipt.get('wish') or {}).get('after') or {}).get('wishlist_id')
+                            idx = receipt.get('index')
+                            if isinstance(idx, int) and 0 <= idx < len(checked) and (
+                                created_id is not None or (wish_list_id is not None and wish_list_id != checked[idx].get('list_id'))
+                            ):
+                                updated = dict(checked[idx])
+                                if created_id is not None:
+                                    updated['item_id'] = created_id
+                                if wish_list_id is not None:
+                                    updated['list_id'] = wish_list_id
+                                created_key = _row_key(updated, db=db)
+                                if created_key is not None and created_key not in chunk_keys:
+                                    chunk_keys.append(created_key)
                     new += chunk_new
                     same += chunk_same
                     not_matched += chunk_not_matched

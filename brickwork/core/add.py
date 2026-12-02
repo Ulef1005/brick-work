@@ -906,9 +906,10 @@ def _add_wish(db, row, receipt, via, actor):
     stamp = now()
     if old:
         before = dict(old)
+        condition = old['condition'] if old['condition'] == row['condition'] else 'any'
         db.execute('''UPDATE main.wish SET quantity=?, condition=?, updated_at=?, note=?, max_price=?, max_price_currency=?,
                       qty_filled_manual=coalesce(?, qty_filled_manual) WHERE id=?''',
-                   (old['quantity'] + row['quantity'], row['condition'], stamp, row.get('note') if row.get('note') is not None else old['note'],
+                   (old['quantity'] + row['quantity'], condition, stamp, row.get('note') if row.get('note') is not None else old['note'],
                     row.get('max_price') if row.get('max_price') is not None else old['max_price'],
                     row.get('max_price_currency') if row.get('max_price') is not None else old['max_price_currency'], row.get('qty_filled'), old['id']))
         wish_id = old['id']

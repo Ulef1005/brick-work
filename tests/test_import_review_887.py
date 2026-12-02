@@ -21,7 +21,7 @@ def _fresh_db(tmp_path):
 
 
 def test_undo_after_import_with_a_system_status_flag(coll, world, tmp_path):
-    """Undo may archive an imported system flag: the flag check forbids system=1 with archived_at."""
+    """Undo keeps an imported system flag (archived_at stays NULL) and only removes its links."""
     flag_id = 'flag-system-887'
     flag_name = 'Review status 887'
     coll.db.execute(
@@ -51,9 +51,9 @@ def test_undo_after_import_with_a_system_status_flag(coll, world, tmp_path):
 
         undo.undo_event(db, applied['event_id'])
 
-        archived = db.execute('SELECT system, archived_at FROM main.flag WHERE id=?', (imported_flag['id'],)).fetchone()
-        assert archived['archived_at'] is not None
-        assert archived['system'] == 0
+        kept = db.execute('SELECT system, archived_at FROM main.flag WHERE id=?', (imported_flag['id'],)).fetchone()
+        assert kept is not None
+        assert kept['system'] == 1 and kept['archived_at'] is None
         assert db.execute('SELECT 1 FROM main.copy_flag WHERE flag_id=? LIMIT 1', (imported_flag['id'],)).fetchone() is None
         assert {r[0] for r in db.execute('SELECT id FROM main.copy WHERE archived_at IS NULL')} == copies_before
         assert all(db.execute('SELECT archived_at FROM main.copy WHERE id=?', (copy_id,)).fetchone()[0] is not None
@@ -116,6 +116,8 @@ def test_rebrickable_parts_duplicate_across_chunk_boundary(tmp_path, monkeypatch
     monkeypatch.setattr(import_page, 'MAX_REVIEW', 1)
     csv_data = b'part_num,color_id,quantity,is_spare\n3023,15,4,False\n3023,15,1,True\n'
     with closing(connect(_fresh_db(tmp_path))) as db:
+        before = db.execute('SELECT coalesce(sum(quantity), 0) FROM main.stock WHERE archived_at IS NULL').fetchone()[0]
+        live_before = {r[0] for r in db.execute('SELECT id FROM main.stock WHERE archived_at IS NULL')}
         meta = import_page.create(db, 'rebrickable_csv', 'parts.csv', data=csv_data)
         preview = import_page.preview(db, meta['id'])
         assert preview['counts']['new'] == 2
@@ -123,10 +125,24 @@ def test_rebrickable_parts_duplicate_across_chunk_boundary(tmp_path, monkeypatch
         assert result['stage'] == 'done'
         assert result['counts'] == {'read': 2, 'new': 2, 'changed': 0, 'same': 0, 'not_matched': 0}
         assert len(result['batches']) == 2
+        added = {r[0] for r in db.execute('SELECT id FROM main.stock WHERE archived_at IS NULL')} - live_before
+        assert added
+        assert sum(db.execute('SELECT quantity FROM main.stock WHERE id=?', (ident,)).fetchone()[0] for ident in added) == 5
         stock_total = db.execute(
             "SELECT coalesce(sum(quantity), 0) FROM main.stock WHERE archived_at IS NULL AND added_via='rebrickable_csv'"
         ).fetchone()[0]
         assert stock_total == 5
+        assert db.execute('SELECT coalesce(sum(quantity), 0) FROM main.stock WHERE archived_at IS NULL').fetchone()[0] == before + 5
+
+        # A plain file import has batch receipts, not one import event: Undo walks its batches.
+        import_page.undo(db, meta['id'])
+        assert all(db.execute('SELECT archived_at FROM main.stock WHERE id=?', (ident,)).fetchone()[0] is not None
+                   for ident in added)
+        assert db.execute(
+            "SELECT coalesce(sum(quantity), 0) FROM main.stock WHERE archived_at IS NULL AND added_via='rebrickable_csv'"
+        ).fetchone()[0] == 0
+        assert db.execute('SELECT coalesce(sum(quantity), 0) FROM main.stock WHERE archived_at IS NULL').fetchone()[0] == before
+        assert import_page.load(db, meta['id'])['undone'] is True
 
 
 def _one_set_tracker(path, version=30):
@@ -237,14 +253,17 @@ def test_brickset_multi_batch_undo_refusal_keeps_all_rows_and_undone_false(tmp_p
         wish_id = next(iter(new_wishes))
 
         qty = db.execute('SELECT quantity FROM main.wish WHERE id=?', (wish_id,)).fetchone()[0]
-        db.execute('UPDATE main.wish SET quantity=? WHERE id=?', (qty + 1, wish_id))
+        db.execute("UPDATE main.copy SET note=? WHERE id=?", ('Changed after import', copy_id))
         db.commit()
 
-        with pytest.raises(ValueError, match='Item changed'):
+        # The wish batch is undone first; the refusal on the copy must roll that back.
+        with pytest.raises(ValueError, match='changed'):
             import_page.undo(db, meta['id'])
 
-        assert db.execute('SELECT archived_at FROM main.copy WHERE id=?', (copy_id,)).fetchone()[0] is None
         assert db.execute('SELECT archived_at FROM main.wish WHERE id=?', (wish_id,)).fetchone()[0] is None
+        assert db.execute('SELECT quantity FROM main.wish WHERE id=?', (wish_id,)).fetchone()[0] == qty
+        assert db.execute('SELECT archived_at FROM main.copy WHERE id=?', (copy_id,)).fetchone()[0] is None
+        assert db.execute('SELECT note FROM main.copy WHERE id=?', (copy_id,)).fetchone()[0] == 'Changed after import'
         assert import_page.load(db, meta['id'])['undone'] is False
 
 
@@ -266,11 +285,16 @@ def test_brickset_multi_batch_undo_archives_both_copy_and_wish(tmp_path):
         new_copies = {r[0] for r in db.execute('SELECT id FROM main.copy WHERE archived_at IS NULL')} - copies_before
         new_wishes = {r[0] for r in db.execute('SELECT id FROM main.wish WHERE archived_at IS NULL')} - wishes_before
         assert len(new_copies) == 1 and len(new_wishes) == 1
-        copy_id = next(iter(new_copies))
-        wish_id = next(iter(new_wishes))
+
+        import_page.undo(db, meta['id'])
+        assert all(db.execute('SELECT archived_at FROM main.copy WHERE id=?', (ident,)).fetchone()[0] is not None
+                   for ident in new_copies)
+        assert all(db.execute('SELECT archived_at FROM main.wish WHERE id=?', (ident,)).fetchone()[0] is not None
+                   for ident in new_wishes)
+        assert import_page.load(db, meta['id'])['undone'] is True
 
 
-def test_bricklink_wanted_list_round_trip_keeps_both_conditions(coll, world, tmp_path):
+def test_bricklink_wanted_list_round_trip_merges_two_conditions_into_any(coll, world, tmp_path):
     """A wishlist file with both conditions imports as one live wish, and its import undoes it."""
     wish_id = coll.add_wish(world.brick, colour=world.red, condition='new', quantity=2)
     ident, _event = wishlists.save(coll.db, data={'name': 'Round trip 887'})
@@ -306,8 +330,85 @@ def test_bricklink_wanted_list_round_trip_keeps_both_conditions(coll, world, tmp
         assert db.execute(
             "SELECT coalesce(sum(quantity), 0) FROM main.wish WHERE archived_at IS NULL AND added_via='bricklink_xml'"
         ).fetchone()[0] == 5
+        assert db.execute(
+            "SELECT condition FROM main.wish WHERE archived_at IS NULL AND added_via='bricklink_xml'"
+        ).fetchone()[0] == 'any'
         assert db.execute('SELECT coalesce(sum(quantity), 0) FROM main.wish WHERE archived_at IS NULL').fetchone()[0] == before + 5
 
         import_page.undo(db, meta['id'])            # a plain add import undoes its batches, not one event
         assert db.execute("SELECT count(*) FROM main.wish WHERE archived_at IS NULL AND added_via='bricklink_xml'").fetchone()[0] == 0
         assert db.execute('SELECT coalesce(sum(quantity), 0) FROM main.wish WHERE archived_at IS NULL').fetchone()[0] == before
+
+
+def test_two_box_rows_for_one_set_in_one_file_both_import(tmp_path, monkeypatch):
+    xml_data = (
+        b'<INVENTORY>'
+        b'<ITEM><ITEMTYPE>O</ITEMTYPE><ITEMID>1000-2</ITEMID><QTY>2</QTY><CONDITION>N</CONDITION></ITEM>'
+        b'<ITEM><ITEMTYPE>O</ITEMTYPE><ITEMID>1000-2</ITEMID><QTY>1</QTY><CONDITION>U</CONDITION></ITEM>'
+        b'</INVENTORY>'
+    )
+    decisions = []
+    real_confirm = import_page.add.confirm
+
+    def capture_confirm(db, rows, **kwargs):
+        decisions.extend(row['decision'] for row in rows)
+        return real_confirm(db, rows, **kwargs)
+
+    monkeypatch.setattr(import_page.add, 'confirm', capture_confirm)
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        meta = import_page.create(db, 'bricklink_xml', 'boxes.xml', data=xml_data)
+        preview = import_page.preview(db, meta['id'])
+        assert preview['counts'] == {'read': 2, 'new': 2, 'changed': 0, 'same': 0, 'not_matched': 0}
+
+        result = import_page.run(db, meta['id'])
+        assert result['stage'] == 'done'
+        assert result['counts'] == preview['counts']
+        assert decisions == ['', 'another']
+        assert db.execute(
+            "SELECT coalesce(sum(quantity), 0) FROM main.stock WHERE archived_at IS NULL AND kind='box' AND added_via='bricklink_xml'"
+        ).fetchone()[0] == 3
+        assert db.execute(
+            "SELECT count(*) FROM main.item WHERE kind='box' AND born_key='1000-2' AND merged_into IS NULL"
+        ).fetchone()[0] == 1
+
+
+def test_wanted_list_rows_with_and_without_wantedlistid_share_the_linked_list(coll, world, tmp_path):
+    bl_list_id = '9887'
+    wish_id = coll.add_wish(world.brick, colour=world.red, condition='new', quantity=2)
+    ident, _event = wishlists.save(coll.db, data={'name': 'Linked list 887'})
+    wishlists.transfer(coll.db, [wish_id], ident)
+    xml_bytes = export_page.build(coll.db, 'wishlist', ident, 'bricklink_xml')['content']
+
+    root = ET.fromstring(xml_bytes)
+    root.tag = 'WANTEDLIST'
+    items = root.findall('ITEM')
+    assert len(items) == 1
+    first = items[0]
+    second = deepcopy(first)
+    for elem in list(second.findall('WANTEDLISTID')):
+        second.remove(elem)
+    wanted_elem = first.find('WANTEDLISTID')
+    if wanted_elem is None:
+        wanted_elem = ET.SubElement(first, 'WANTEDLISTID')
+    wanted_elem.text = bl_list_id
+    second.find('CONDITION').text = 'U'
+    second.find('MINQTY').text = '3'
+    root.append(second)
+    xml_data = ET.tostring(root, encoding='utf-8', xml_declaration=True)
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        db.execute("UPDATE main.wishlist SET bricklink_id=? WHERE id='default'", (bl_list_id,))
+        db.commit()
+
+        rows = import_page.add.file_rows(xml_data, 'wanted.xml', 'part', 'wishlist')
+        resolved = import_page.add.resolve(db, rows, 'wishlist')['items']
+        assert len(resolved) == 2
+        keys = [import_page._row_key(row) for row in resolved]
+        assert keys[0] == keys[1]
+        assert keys[0][-1] == 'default'
+
+        meta = import_page.create(db, 'bricklink_xml', 'wanted.xml', data=xml_data)
+        preview = import_page.preview(db, meta['id'])
+        result = import_page.run(db, meta['id'])
+        assert result['counts'] == preview['counts']

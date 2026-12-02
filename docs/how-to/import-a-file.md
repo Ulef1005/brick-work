@@ -30,7 +30,7 @@ In read-only mode the page shows no form.
 
 Every row an import creates says **Added via File import** (BrickTracker rows say **Added via BrickTracker**).
 
-A row for something you already have reads **already here** and is skipped: a wanted-list row when the item is already wished, any other row when it is already owned. When a file lists the same item and colour twice, for example a BrickLink wanted list with one part in two conditions, the second row adds another copy or adds to the wished quantity.
+A row for something you already have reads **already here** and is skipped: a wanted-list row when the item is already wished, any other row when it is already owned. When a file lists the same item and colour twice, for example a BrickLink wanted list with one part in two conditions, the second row adds another copy or adds to the wished quantity; when the two rows ask for different conditions, the wish's condition becomes any.
 
 ## Undo
 

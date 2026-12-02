@@ -176,3 +176,53 @@ def test_the_key_day_is_the_last_good_call_and_a_replaced_key_does_not_inherit_i
     assert _key_checked_day({'saved_at': None}, '2026-11-18T12:00:00Z') == '18 Nov'                         # no save time known: the call counts
     assert _key_checked_day({'saved_at': 'not a time'}, '2026-11-18T12:00:00Z') is None                      # a save time that cannot be read hides it
     assert _key_checked_day({'saved_at': '2026-11-10T09:00:00Z'}, None) is None and _key_checked_day(None, 'x') is None
+
+
+def test_883_item8_brick_owl_card_shows_last_run_time(client, remote, pair, monkeypatch):
+    import datetime as dt
+
+    from brickwork.core import sync
+    from brickwork.core.sources import brickowl
+    from brickwork.core.sync import adapters
+    from brickwork.web.sync_views import stamp
+    from tests.sources4 import keyed, unkeyed
+    from tests.test_sync_brickowl_page import BASE, db_of, preview_apply, start
+    from tests.test_sync_brickowl_run import BrickOwl
+
+    unkeyed(monkeypatch)
+    keyed(monkeypatch, 'brickowl')
+    monkeypatch.setattr(base.time, 'sleep', lambda _: None)
+    bo_remote = BrickOwl()
+    bo_remote.minimum_spacing = 0
+
+    def batch_id_lookup(_client, numbers, item_type='Set', id_type='set_number'):
+        return {number: [str(bo_remote.boids[number])] if number in bo_remote.boids else [] for number in numbers}, []
+
+    monkeypatch.setattr(brickowl.BrickOwl, 'batch_id_lookup', batch_id_lookup)
+    monkeypatch.setattr(base, 'transport', bo_remote)
+    monkeypatch.setattr(adapters, 'transport', bo_remote)
+
+    csrf = csrf_token(client)
+    run_id = start(client, csrf)
+    pick_page = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    pick_ids = [i['value'] for i in pick_page.select('input[name=item]')]
+    assert pick_ids
+    pick_resp = client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': pick_ids[:1]})
+    assert pick_resp.status_code == 302 and pick_resp.location.endswith(f'{BASE}/run/{run_id}/preview')
+    preview_apply(client, bo_remote, pair, run_id, csrf)
+
+    with db_of(pair) as db:
+        status = sync.status(db, 'brickowl')
+    stamps = [t for t in ((status.get('last_pull') or {}).get('at'), (status.get('last_send') or {}).get('at')) if t]
+    assert stamps
+    latest = max(
+        stamps,
+        key=lambda v: (lambda m: m.astimezone(dt.timezone.utc) if m.tzinfo else m.replace(tzinfo=dt.timezone.utc))(
+            dt.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
+        ),
+    )
+
+    card = soup(client.get('/workbench/sync')).select_one('[data-sync-site=brickowl]')
+    meta = card.select_one('.sh-meta').get_text()
+    assert 'Never' not in meta
+    assert stamp(latest) in meta

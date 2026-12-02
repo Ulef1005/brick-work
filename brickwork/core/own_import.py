@@ -1037,7 +1037,7 @@ def undo_receipt(db, event, via, actor):
             'SELECT 1 FROM main.stock_flag f JOIN main.stock c ON c.id=f.stock_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
             'SELECT 1 FROM main.wish_flag f JOIN main.wish c ON c.id=f.wish_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
         )):
-            db.execute('UPDATE main.flag SET archived_at=? WHERE id=? AND archived_at IS NULL', (stamp, ident))
+            db.execute('UPDATE main.flag SET archived_at=?, system=0 WHERE id=? AND archived_at IS NULL', (stamp, ident))
     audit(db, 'import:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))

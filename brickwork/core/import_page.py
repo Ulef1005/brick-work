@@ -16,6 +16,7 @@ from xml.etree import ElementTree as ET
 from . import add, errors, export_page, orders, own_export, own_import, plans
 from .importer import bricktracker
 from .sources.base import audit_origin, redact
+from .transaction import transaction
 
 logger = logging.getLogger(__name__)
 
@@ -539,9 +540,34 @@ def _stored_result(meta):
 def _row_state(row):
     if row.get('unknown') or row.get('unresolved'):
         return 'not matched'
-    if row.get('owned') or row.get('wished'):
+    here = row.get('wished') if row.get('where') == 'wishlist' else row.get('owned')
+    if here:
         return 'same'
     return 'new'
+
+
+def _row_key(row):
+    """JSON-safe identity key matching add.validate_edits, or None for unmatched items."""
+    item_id = row.get('item_id')
+    if item_id is None or row.get('unknown') or row.get('unresolved'):
+        return None
+    color_id = row.get('color_id') if row.get('kind') == 'part' else None
+    if row.get('where') == 'wishlist':
+        wanted_id = row.get('bricklink_list_id')
+        list_id = row.get('list_id') or 'default'
+        if wanted_id:
+            list_key = f'bl:{wanted_id}'
+        elif isinstance(list_id, str) and list_id.startswith('new-bl:'):
+            list_key = f"bl:{list_id.split(':', 1)[1]}"
+        else:
+            list_key = list_id
+        return ['wishlist', item_id, color_id, list_key]
+    return ['owned', item_id, color_id, None]
+
+
+def _added_by_import(row, seen):
+    key = _row_key(row)
+    return key is not None and tuple(key) in seen
 
 
 def _order_item(row):
@@ -861,8 +887,8 @@ def _resolve_all(db, groups):
             resolution = add.resolve(db, rows[start:start + MAX_REVIEW], where)
             for row in resolution['items']:
                 row = dict(row)
-                row['state'] = _row_state(row)
                 row['where'] = row.get('where') or where
+                row['state'] = _row_state(row)
                 items.append(row)
             unresolved.extend(resolution['unresolved'])
     return items, unresolved, read
@@ -1039,6 +1065,7 @@ def _run_add(db, meta, ticks, options):
     running['stage'] = 'running'
     running['batches'] = batches
     running['pending'] = None
+    running['added_keys'] = list(meta.get('added_keys') or [])
     running['heartbeat'] = _clock()
     _write_meta(work, running)                        # before the first chunk: a kill now is recoverable
     with audit_origin('app'):
@@ -1050,15 +1077,27 @@ def _run_add(db, meta, ticks, options):
                 try:
                     resolution = add.resolve(db, rows[start:start + MAX_REVIEW], where)
                     proposal = [dict(row) for row in resolution['items']]
+                    seen = {tuple(item) for item in running.get('added_keys') or ()}
+                    chunk_keys = []
                     for row in proposal:
                         state = _row_state(row)
+                        key = _row_key(row)
+                        if _added_by_import(row, seen):
+                            state = 'new'
+                            row['decision'] = 'another'
+                        elif state == 'new':
+                            row['decision'] = 'another' if (row.get('owned') or row.get('wished')) else ''
+                            if key is not None:
+                                seen.add(tuple(key))
+                                chunk_keys.append(key)
+                        else:
+                            row['decision'] = 'skip'
                         if state == 'new':
                             chunk_new += 1
                         elif state == 'same':
                             chunk_same += 1
                         else:
                             chunk_not_matched += 1
-                        row['decision'] = 'skip' if state in ('same', 'not matched') else ''
                         if lot_id is not None and row.get('where') == 'loose':
                             row['lot_id'] = lot_id
                     chunk_not_matched += len(resolution['unresolved'])
@@ -1074,6 +1113,8 @@ def _run_add(db, meta, ticks, options):
                     new += chunk_new
                     same += chunk_same
                     not_matched += chunk_not_matched
+                    if chunk_keys:
+                        running['added_keys'] = list(running.get('added_keys') or []) + chunk_keys
                     running['batches'] = batches
                     running['pending'] = None
                     running['heartbeat'] = _clock()
@@ -1140,7 +1181,7 @@ def _run_order(db, meta):
 def _run_tracker(db, meta):
     _plan_work, plan = bricktracker.load_plan(db, meta['plan_id'])
     rows = plan.get('rows') or []
-    decisions = {row['key']: ('skip' if row.get('locked') else 'add') for row in rows}
+    decisions = {row['key']: ('skip' if row.get('locked') or row.get('action') == 'skip' else 'add') for row in rows}
     with audit_origin('app'):
         result = bricktracker.apply(db, meta['plan_id'], decisions)
     applied = result.get('counts') or {}
@@ -1364,8 +1405,9 @@ def undo(db, ident):
                         batches.append(pending)       # a failed receipts read left this batch pending on a done meta
                 if not batches:
                     raise ValueError('This import has nothing to undo')
-                for batch in batches:
-                    add.undo(db, batch)
+                with transaction(db):
+                    for batch in reversed(batches):
+                        add.undo(db, batch)
     except ValueError:
         raise
     except Exception as error:

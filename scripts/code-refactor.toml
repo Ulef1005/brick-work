@@ -3,8 +3,12 @@
 # a chunk stays under chunk_budget_tokens. Estimates at v1.2.1-rc.1 (1d315708) are in the comments.
 
 app = "brick-work"
+package = "brickwork"              # top-level import package (import graph)
 scope = ["brickwork/*.py", "brickwork/**/*.py", "brickwork/**/*.sql"]    # the first: root modules, for a glob whose ** needs a folder
-exclude = ["brickwork/core/importer/bricktracker_migrations/**"]    # vendored from BrickTracker
+exclude = [
+    "brickwork/core/importer/bricktracker_migrations/**",    # vendored from BrickTracker
+    "brickwork/demo/**",                                     # the website demo: out of scope (Ulf, 2026-12-02)
+]
 bytes_per_token = 3.2           # estimate only; the token count comes later
 chunk_budget_tokens = 110000
 
@@ -19,10 +23,16 @@ allow_names = [
     "brickwork/web/token_rows.py",
 ]
 
-[tools]                         # pinned, run through `uv run --with`
-radon = "6.0.1"
-vulture = "2.14"
-pylint = "3.3.4"
+# The phase 1 reader map (refactor.py readers): which functions read or write each table and column.
+[readers]
+schema = ["brickwork/store4/*.sql"]
+alter_files = ["brickwork/store4/connect.py"]     # its UPGRADES hold ALTER TABLE ... ADD COLUMN
+generic_column_min_tables = 4                     # id, item_id, created_at, ...: table entries only
+
+# The budget target for the whole run (Ulf, 2026-12-02): not a console limit. The spending yes covers the ceiling
+# without resends; resends draw on the rest of the target, and the run stops and goes back to Ulf when it is used up.
+[spend]
+target_usd = 70
 
 # Never removed or merged: released users upgrade through this code. In every prompt, and checked in phase 4.
 [keep]
@@ -61,14 +71,13 @@ effort = "high"
 max_tokens = 128000
 expect_output = 70000             # reply plus thinking (thinking is billed as output)
 resends = 2
-files = ["brickwork/store4/*.sql", "brickwork/store4/connect.py", "brickwork/store4/copies.py", "brickwork/store4/identity.py",
-         "brickwork/core/collection.py", "brickwork/core/items.py"]
+files = ["brickwork/store4/**"]  # all of store4 (about 242k tokens at origin/main), plus the reader map
 
 [phase.modules]
 model = "claude-fable-5-2"
 route = "anthropic"
 effort = "high"
-max_tokens = 64000
+max_tokens = 128000
 expect_output = 45000             # reply about 16k plus thinking 25-30k (project page)
 resends = 2
 
@@ -80,12 +89,13 @@ max_tokens = 128000
 expect_output = 80000             # reply plus thinking
 resends = 2
 
-# Per MTok, before the batch discount. Check against the pricing page before each estimate.
+# Per MTok, before the batch discount (claude-api skill models.md, 2026-11-03: $8 / $40, cache read $0.20,
+# 5-minute cache write $10, batch $4 / $20). Check against the pricing page before each estimate.
 [prices."claude-fable-5-2"]
 input = 8.0
 output = 40.0
 cache_read = 0.20
-cache_write = 10.0              # 1.25 x input (5-minute cache); confirm on the pricing page
+cache_write = 10.0              # 1.25 x input (5-minute cache)
 batch_discount = 0.5
 
 # --- core (about 372k tokens in five chunks) -------------------------------------------------------
@@ -226,10 +236,3 @@ files = [
     "brickwork/web/ported.py", "brickwork/web/pull_page.py", "brickwork/web/safe_errors.py", "brickwork/web/setup_state.py",
     "brickwork/web/stats_charts.py", "brickwork/web/ui.py", "brickwork/web/valuation_views.py",
 ]
-
-# --- demo (about 74k; in scope until Ulf decides) --------------------------------------------------
-
-[[chunk]]
-id = "demo"
-title = "demo: the invented collection, frames and gate states"
-files = ["brickwork/demo/*.py"]

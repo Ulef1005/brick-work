@@ -1276,7 +1276,7 @@ def _brickwork_zip_summary(plan, applied, names):
         names_text = _format_summary_names(names['new'], new) if new == planned_new == len(names['new']) else ''
         clauses.append(f'{new} added ({names_text})' if names_text else f'{new} added')
     if changed:
-        names_text = _format_summary_names(names['diff'], changed) if changed == planned_changed == len(names['diff']) else ''
+        names_text = _format_summary_names(names['diff'], changed) if changed == planned_changed else ''   # plan['rows'] is capped at own_import.ROW_CAP, so no length check here
         clause = (
             f'{changed} {"differs" if changed == 1 else "differ"} from Brick Work '
             f'and {"was kept as it is" if changed == 1 else "were kept as they are"}'

@@ -97,6 +97,24 @@ def test_done_import_shows_undo_line_only_when_undoable(client, pair, coll, zip_
     assert 'Undo takes back everything' not in text
 
 
+def test_done_import_that_cannot_be_undone_shows_no_undo_line_or_rule(client, pair, coll, zip_data, monkeypatch):
+    """A done import whose Undo is not offered (here: the collection is not editable) shows neither the Undo note nor the rule above it."""
+    coll.sql('DELETE FROM storage WHERE id=?', (zip_data['storages']['Shelf D']['id'],))
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'brickwork_zip', 'export.zip', zip_data['content']))
+    step(client, ident, 'choose')
+    step(client, ident, 'preview')
+    assert start_run(client, csrf, ident).status_code == 302
+
+    from brickwork.web import import_page as import_view
+    monkeypatch.setattr(import_view, 'bw_collection_editable', lambda: False)
+    text = step(client, ident, 'result').get_data(as_text=True)
+    assert 'added' in text
+    assert 'Undo this import' not in text
+    assert 'Undo takes back everything' not in text
+    assert 'si-rule' not in text
+
+
 def test_repeat_zip_import_shows_the_summary_not_the_fixed_sentence(client, pair, coll, zip_data):
     """The duplicate zip result passes the repeat advice through instead of the fixed order sentence."""
     coll.sql('UPDATE storage SET name=? WHERE id=?', ('Renamed Shelf A', zip_data['shelf_a']))

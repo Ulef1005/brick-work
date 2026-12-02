@@ -105,7 +105,7 @@ def pg_result(ph):
 def unchecked(added):
     # #889 (PR #911): every import names its source (brickwork/store4/origins.py); an order import adds no Added via.
     said = (f'Every row an import creates says <b>Added via {added}</b>.' if added
-            else 'Orders come into Orders and carry no <b>Added via</b>.')
+            else 'An order import adds no <b>Added via</b>: it makes orders, not copies or loose stock.')
     return f'<div class="ninfo">{unv}&nbsp; The columns are checked against a real file of this format before it is built. {said}</div>'
 
 
@@ -147,7 +147,7 @@ def imp_bricktracker(ph):
 def imp_bw_csv(ph):
     return imp('Brick Work CSV', 'loose-stock.csv', [('Rows found', '1,830'), ('Table', 'Loose stock')],
                'A file in Brick Work’s own columns. Each column must match by name; the preview lists any that do not.',
-               [('Part, colour and quantity', True, '1,830'), ('Storage place', True, '2'), ('Notes', False, '0 rows')], ph=ph)
+               [('Part, colour and quantity', True, '1,830'), ('Storage place', True, '2'), ('Notes', False, '0 rows')], ph=ph, added='Brick Work CSV')
 
 
 # ---- 87 to 92 export: the formats still undrawn (#523, #470) ---------------------------------------------------------

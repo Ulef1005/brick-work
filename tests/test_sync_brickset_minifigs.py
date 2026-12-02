@@ -798,9 +798,15 @@ def test_condition_only_run_lede_and_last_runs_show_conditions_changed(client, c
     apply_run(client, csrf, run_id, preview_of(client, run_id), **{f'choice:{key}': 'take'})
     assert _condition_by_id(pair, older_id) == 'new'
     assert _condition_by_id(pair, newer_id) == 'used'
+    with db_of(pair) as db:
+        counts = sync_run.load(db, run_id)[0]['stages']['fields']['counts']
+        assert counts.get('conditions') == 1 and not any(counts.get(k) for k in (
+            'notes', 'flags', 'ratings', 'priorities', 'minifig_loose', 'minifig_wishes_added', 'minifig_wishes_removed'))
 
     result = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    card = result.select_one('[data-rb-here]').get_text(' ', strip=True)
     lede = result.select_one('[data-rb-here] .sr-lede').get_text(' ', strip=True)
+    assert '1 condition changed' in card and '0 changed' not in card, card
     assert '1 condition changed' in lede
     assert 'Nothing changed here.' not in lede
 

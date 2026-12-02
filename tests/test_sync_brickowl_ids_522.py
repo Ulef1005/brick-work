@@ -7,7 +7,7 @@ import json
 import pytest
 
 from brickwork.core import sync
-from brickwork.core.sync import brickowl_run, run as sync_run
+from brickwork.core.sync import UNANSWERED, brickowl_run, run as sync_run
 from brickwork.core.connect import connect
 from brickwork.core.sources import base
 from brickwork.store4 import fetched
@@ -266,7 +266,7 @@ def test_an_inner_non_200_is_left_unasked_and_retried_next_run(db, remote, batch
     assert lookup_batches(remote) == [sorted(SETS)]
     assert (plan['complete'], plan['unasked'], plan['resets_at']) == (False, 1, None)
     assert {row['remote_no'] for row in plan['rows'] if not row['tickable']} == {number}
-    assert {row['reason'] for row in plan['rows'] if not row['tickable']} == {'Brick Owl did not answer for this set: the next run asks again.'}
+    assert {row['reason'] for row in plan['rows'] if not row['tickable']} == {UNANSWERED}
     assert links(db) == {json.dumps({'set_number': n}, sort_keys=True): remote.boids[n] for n in SETS if n != number}
     remote.calls.clear()
     del batch_entries[number]
@@ -281,7 +281,7 @@ def test_a_number_brick_owl_never_answers_does_not_hold_the_start(db, remote, ba
     for _ in range(2):      # asked again on every start, and the start goes on each time
         run, plans = sync_run.load(db, sync_run.start(db, source='brickowl')['id'])
         row = next(r for r in plans['send']['rows'] if r['remote_no'] == SETS[1])
-        assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')
+        assert (row['tickable'], row['reason']) == (False, UNANSWERED)
         assert {r['remote_no'] for r in plans['send']['rows'] if r['tickable']} == set(SETS) - {SETS[1]}
     assert [n for chunk in lookup_batches(remote) for n in chunk].count(SETS[1]) == 2
     assert len(links(db)) == 2
@@ -364,7 +364,7 @@ def test_an_inner_403_with_key_error_text_leaves_that_number_unanswered(db, remo
     assert lookup_batches(remote) == [numbers[:50], numbers[50:100], numbers[100:]]
     assert len(links(db)) == 119
     row = next(r for r in plans['send']['rows'] if r['remote_no'] == failed)
-    assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')
+    assert (row['tickable'], row['reason']) == (False, UNANSWERED)
 
 
 def test_an_inner_403_without_key_error_leaves_that_number_unanswered(db, remote, monkeypatch, batch_entries):
@@ -375,7 +375,7 @@ def test_an_inner_403_without_key_error_leaves_that_number_unanswered(db, remote
     assert lookup_batches(remote) == [numbers[:50], numbers[50:100], numbers[100:]]
     assert len(links(db)) == 119
     row = next(r for r in plans['send']['rows'] if r['remote_no'] == failed)
-    assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')
+    assert (row['tickable'], row['reason']) == (False, UNANSWERED)
 
 
 def test_an_inner_404_in_a_multi_batch_run_leaves_that_number_unanswered(db, remote, monkeypatch, batch_entries):
@@ -386,7 +386,7 @@ def test_an_inner_404_in_a_multi_batch_run_leaves_that_number_unanswered(db, rem
     assert lookup_batches(remote) == [numbers[:50], numbers[50:100], numbers[100:]]
     assert len(links(db)) == 119
     row = next(r for r in plans['send']['rows'] if r['remote_no'] == missing)
-    assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')
+    assert (row['tickable'], row['reason']) == (False, UNANSWERED)
 
 
 def test_an_inner_500_in_a_multi_batch_run_leaves_that_number_unanswered(db, remote, monkeypatch, batch_entries):
@@ -397,4 +397,4 @@ def test_an_inner_500_in_a_multi_batch_run_leaves_that_number_unanswered(db, rem
     assert lookup_batches(remote) == [numbers[:50], numbers[50:100], numbers[100:]]
     assert len(links(db)) == 119
     row = next(r for r in plans['send']['rows'] if r['remote_no'] == failed)
-    assert (row['tickable'], row['reason']) == (False, 'Brick Owl did not answer for this set: the next run asks again.')
+    assert (row['tickable'], row['reason']) == (False, UNANSWERED)

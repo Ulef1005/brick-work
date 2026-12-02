@@ -6,7 +6,7 @@ import pytest
 
 from brickwork.core import sync
 from brickwork.core.sources import base
-from brickwork.core.sync import adapters
+from brickwork.core.sync import UNANSWERED, adapters
 from tests.app4 import app4, client  # noqa: F401
 from tests.sources4 import keyed, unkeyed
 from tests.app4 import Coll
@@ -306,6 +306,23 @@ def _only_here_wish(client, remote, pair, number='1000-3', price=None):
     return run_id, csrf
 
 
+def _two_only_here_wishes(client, remote, pair):
+    """Two wished sets only here, the first with a maximum price, for a result with both an unchanged and a sent row."""
+    remote.lots = {'owned': [], 'wanted': [], 'w2': []}
+    with db_of(pair) as db:
+        first, second = Coll(db).item('sets', '1000-3'), Coll(db).item('sets', '1000-4')
+        for item in (first, second):
+            db.execute("UPDATE main.wish SET archived_at='2026-11-30T00:00:00Z' WHERE item_id=? AND archived_at IS NULL", (item,))
+            Coll(db).add_wish(item)
+        db.execute("UPDATE main.wish SET max_price='40', max_price_currency='EUR' WHERE item_id=? AND archived_at IS NULL", (first,))
+        db.commit()
+    csrf = token(client)
+    run_id = re.search(r'/run/([0-9a-f]{32})/pick', post(client, csrf, currency='EUR', wishlist_id=['8101'], **{'wish_list:8101': 'default'}).location)[1]
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    return run_id, csrf
+
+
 def test_only_here_priced_wish_shows_the_maximum_price_line_in_the_preview(client, remote, pair):
     run_id, _ = _only_here_wish(client, remote, pair, price='40')
     page = text(soup(client.get(f'{BASE}/run/{run_id}/preview')))
@@ -344,8 +361,8 @@ def test_result_hides_the_maximum_price_when_the_terms_did_not_go_out(client, re
 
 # --- issue #883: the wording of the Brick Owl choose, pick, preview and result pages -----------------------------------------
 
-DID_NOT_ANSWER = 'Brick Owl did not answer for this set: the next run asks again.'
 RETRY_DETAIL = 'Price and condition not sent: the retry found no single lot to send them to.'
+SENT_DETAIL = 'Maximum price and condition sent with the lot.'
 
 
 def _unanswered_wish_run(client, remote, pair):
@@ -359,8 +376,8 @@ def test_883_item1_did_not_answer_reason_is_a_plain_reason_on_the_preview(client
     page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
     row = next(r for r in page.select('[data-sy-row]') if '1000-3' in text(r))
     reasons = [text(s) for s in row.select('.sr-reason')]
-    assert DID_NOT_ANSWER in reasons, reasons
-    assert 'Not sent: ' + DID_NOT_ANSWER not in text(page), text(page)
+    assert UNANSWERED in reasons, reasons
+    assert 'Not sent: ' + UNANSWERED not in text(page), text(page)
 
 
 def test_883_item2_priced_wish_result_line_replaces_the_old_clause(client, remote, pair):
@@ -371,70 +388,48 @@ def test_883_item2_priced_wish_result_line_replaces_the_old_clause(client, remot
     assert 'maximum price €40 on' not in lede, lede
 
 
-def test_883_item3_did_not_answer_reason_is_on_the_pick_row(client, remote, pair, monkeypatch):
-    from brickwork.web import sync_site
+def test_883_item7_priced_wish_in_the_middle_ends_its_clause_with_a_separator(client, remote, pair):
+    run_id, csrf = _two_only_here_wishes(client, remote, pair)
+    preview_apply(client, remote, pair, run_id, csrf)
+    lede = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-there] .sr-lede'))
+    assert 'maximum price €40 · ' in lede, lede
+    assert lede.endswith('.') and '€40. ·' not in lede and '.  ·' not in lede, lede
 
+
+def test_883_item3_did_not_answer_reason_is_on_the_pick_row(client, remote, pair):
     run_id, _ = _unanswered_wish_run(client, remote, pair)
-    with db_of(pair) as db:
-        item = Coll(db).item('sets', '1000-3')
-    real_render = sync_site._render
-
-    def with_reason(source, **ctx):
-        counts = {k: list(v) for k, v in (ctx.get('counts') or {}).items()}
-        counts[item] = counts.get(item, []) + [DID_NOT_ANSWER]
-        ctx['counts'] = counts
-        return real_render(source, **ctx)
-
-    monkeypatch.setattr(sync_site, '_render', with_reason)
     row = next(r for r in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('[data-sr-row]')
                if '1000-3' in (r.get('data-name') or ''))
-    assert DID_NOT_ANSWER in text(row), text(row)
+    assert [text(s) for s in row.select('.sr-reason')] == [UNANSWERED], text(row)
 
 
-def test_883_item4_retry_detail_is_shown_and_a_failed_row_keeps_its_form(client, remote, pair, monkeypatch):
-    from brickwork.web import sync_site
-
-    run_id, _ = _only_here_wish(client, remote, pair, price='40')
-    with db_of(pair) as db:      # the priced follow-up was lost, and the retry finds no lot to carry it
+def test_883_item4_retry_details_name_their_sets(client, remote, pair):
+    run_id, _ = _two_only_here_wishes(client, remote, pair)
+    with db_of(pair) as db:      # the priced follow-up was lost; one row stays unchanged and the other goes out
         _run, plans = sync_run.load(db, run_id)
         send = plans['send']
-        key = next(r['key'] for r in send['rows'] if r['kind'] == 'wanted')
-        send['state']['terms_pending'] = {key: 'retry'}
-        send['state']['terms_created'] = {key: True}
+        keys = {r['number']: r['key'] for r in send['rows'] if r['kind'] == 'wanted'}
+        unchanged_key, sent_key = keys['1000-3'], keys['1000-4']
+        send['state']['terms_pending'] = {unchanged_key: 'retry'}
+        send['state']['terms_created'] = {unchanged_key: True}
+        send['state']['terms_note'] = {unchanged_key: RETRY_DETAIL, sent_key: SENT_DETAIL}
         send['state']['lots'] = dict(owned={}, wanted={}, lists={'8101': {}})
         for row in send['rows']:
-            if row['key'] == key:
+            if row['key'] == unchanged_key:
                 row['send'] = 0
         sync._store_plan(db, send)
-        result = sync.apply_send(db, send['id'], [key])
-        held = sync.load_plan(db, send['id'], 'send')
-        for row in held['rows']:
-            if row['key'] == key:
-                row['detail'] = RETRY_DETAIL
-        sync._store_plan(db, held)
+        result = sync.apply_send(db, send['id'], [unchanged_key, sent_key])
+        got = {r['key']: r for r in result['rows']}
+        assert (got[unchanged_key]['result'], got[sent_key]['result']) == ('unchanged', 'sent')
+        assert (got[unchanged_key]['detail'], got[sent_key]['detail']) == (RETRY_DETAIL, SENT_DETAIL)
+        results = [got[unchanged_key], got[sent_key]]
         run, _plans = sync_run.load(db, run_id)
         run['applied'] = dict(at='2026-12-01T00:00:00+00:00', events=[])
-        run['stages'] = {}
+        run['stages'] = dict(send=dict(status='done', counts=dict(sent=1, unchanged=1), results=results))
         sync._store_plan(db, run)
-    got = next(r for r in result['rows'] if r['key'] == key)
-    assert (got['result'], got['detail']) == ('unchanged', RETRY_DETAIL)
-    real_render = sync_site._render
-
-    def with_rows(source, **ctx):
-        ctx['sent_rows'] = [dict(number='1000-3', name='Syn Castle Tower', kind='wanted', here=1, remote=None,
-                                 list_name=None, send_price='40', send_price_currency='EUR', detail=got['detail'],
-                                 result={'result': got['result'], 'detail': got['detail']})]
-        ctx['unchanged_rows'] = []
-        ctx['failed_rows'] = [dict(number='1000-4', name='Syn failed set',
-                                   result={'result': 'failed', 'detail': 'synthetic refusal'})]
-        return real_render(source, **ctx)
-
-    monkeypatch.setattr(sync_site, '_render', with_rows)
-    there = soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-there]')
-    assert RETRY_DETAIL in text(there) and 'Not sent: ' + RETRY_DETAIL not in text(there), text(there)
-    failed = there.select_one('.sr-prow.sr-solo')
-    assert failed and 'synthetic refusal' in text(failed), text(there)
-    assert failed.select_one('form[action$="/retry"] button').get_text(strip=True) == 'Retry'
+    there = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-there]'))
+    assert f'1000-3: {RETRY_DETAIL}' in there, there
+    assert f'1000-4: {SENT_DETAIL}' in there, there
 
 
 def test_883_item5_choose_what_says_reads_share_one_budget(client, remote, pair):
@@ -443,36 +438,40 @@ def test_883_item5_choose_what_says_reads_share_one_budget(client, remote, pair)
     assert 'Reads and sends count' not in words
 
 
-def test_883_item7_nothing_was_skipped_only_when_nothing_was(client, remote, pair, monkeypatch):
-    from brickwork.web import sync_site
-
+def test_883_item7_nothing_was_skipped_with_loose_lots_and_no_skips(client, remote, pair):
     run_id, csrf = _only_here_wish(client, remote, pair, price='40')
     preview_apply(client, remote, pair, run_id, csrf)
     skipped = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]'))
     assert 'Nothing was skipped.' in skipped, skipped
-    with db_of(pair) as db:      # a loose lot held back by the parts stage is a skip
+    with db_of(pair) as db:      # the parts stage's counts with loose lots placed and nothing held back
         run, _plans = sync_run.load(db, run_id)
         stages = dict(run.get('stages') or {})
-        stages['parts'] = dict(status='done', counts=dict(skipped_lots=1))
+        stages['parts'] = dict(status='done', counts=dict(rows=1, pieces=2, lots=1, placed=1, late=[], lots_made=1))
         run['stages'] = stages
         sync._store_plan(db, run)
     skipped = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]'))
-    assert 'Nothing was skipped.' not in skipped, skipped
-    with db_of(pair) as db:      # no late or stage skip behind the two rows below
+    assert 'Nothing was skipped.' in skipped, skipped
+    with db_of(pair) as db:      # a lot that arrived late is still a reason not to say nothing was skipped
         run, _plans = sync_run.load(db, run_id)
+        stages = dict(run.get('stages') or {})
+        stages['parts'] = dict(status='done', counts=dict(rows=1, pieces=2, lots=1, placed=1, late=[dict(reason='A late Brick Owl lot')], lots_made=1))
+        run['stages'] = stages
+        sync._store_plan(db, run)
+    page = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    here = text(page.select_one('[data-rb-here]'))
+    skipped = text(page.select_one('[data-rb-skipped]'))
+    assert 'A late Brick Owl lot.' in here, here
+    assert 'Nothing was skipped.' not in skipped, skipped
+
+
+def test_883_item4_unanswered_row_is_named_on_the_result(client, remote, pair):
+    run_id, _ = _unanswered_wish_run(client, remote, pair)
+    with db_of(pair) as db:      # the plan's unanswered row goes to the result without anything being sent
+        run, _plans = sync_run.load(db, run_id)
+        run['applied'] = dict(at='2026-12-01T00:00:00+00:00', events=[])
         run['stages'] = {}
         sync._store_plan(db, run)
-    skipped_rows = []
-    real_render = sync_site._render
-
-    def with_skipped(source, **ctx):
-        ctx['skipped'] = list(skipped_rows)
-        return real_render(source, **ctx)
-
-    monkeypatch.setattr(sync_site, '_render', with_skipped)
-    skipped_rows = [dict(number='7777-7', lot_ids=['401'], lots=[], reason='No matching item here')]
-    skipped = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]'))
-    assert '1 lot Brick Work cannot place was skipped' in skipped and 'Nothing was skipped.' not in skipped, skipped
-    skipped_rows = [dict(number='1000-3', name='Syn Castle Tower', lots=[], reason=DID_NOT_ANSWER)]
-    skipped = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]'))
-    assert DID_NOT_ANSWER in skipped and 'Nothing was skipped.' not in skipped, skipped
+    page = soup(client.get(f'{BASE}/run/{run_id}/result'))
+    lines = [text(p) for p in page.select('[data-rb-skipped] p.sr-lede') if UNANSWERED in text(p)]
+    assert len(lines) == 1 and lines[0].startswith('1000-3 · ') and lines[0].endswith(': ' + UNANSWERED), lines
+    assert 'Nothing was skipped.' not in text(page.select_one('[data-rb-skipped]'))

@@ -34,6 +34,7 @@ from . import adapters, bricklink_stock, brickowl_run, brickset_fields, lost_par
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
+UNANSWERED = 'Brick Owl did not answer for this set: the next run asks again.'      # #883: one reason, shared with the sync pages
 USER = {'rebrickable': 'rebrickable_user', 'brickset': 'brickset_user'}
 PLAN_TTL = timedelta(hours=24)
 KINDS = ('owned', 'wanted')      # the two kinds of row a comparison has
@@ -1745,7 +1746,7 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None)
                     row.update(action=None, tickable=False, reason='Brick Owl was not asked about this set yet: the budget resets tomorrow')
                     continue
                 if row['remote_no'] in unanswered:     # asked, but no 200 for this number: the next run asks again
-                    row.update(action=None, tickable=False, reason='Brick Owl did not answer for this set: the next run asks again.')
+                    row.update(action=None, tickable=False, reason=UNANSWERED)
                     continue
                 row.update(state='unmatched', action=None, tickable=False, reason=LABELS[source] + ' does not know this set number')
         extra['ids'] = {k: v for k, v in known.items()}

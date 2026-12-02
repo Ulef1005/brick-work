@@ -497,3 +497,28 @@ def test_883_r2_slowed_row_is_named_on_the_pick_row_and_the_result(client, remot
     lines = [text(p) for p in skipped.select('p.sr-lede') if SLOWED in text(p)]
     assert len(lines) == 1 and lines[0].startswith('1000-3 · ') and lines[0].endswith(': ' + SLOWED), lines
     assert 'Nothing was skipped.' not in text(skipped)
+
+
+def test_883_r3_slowed_reason_is_plain_on_the_preview(client, remote, pair):
+    run_id, _ = _slowed_wish_run(client, remote, pair)
+    row = next(r for r in soup(client.get(f'{BASE}/run/{run_id}/preview')).select('[data-sy-row]') if '1000-3' in text(r))
+    assert SLOWED in [text(s) for s in row.select('.sr-reason')], text(row)
+    assert 'Not sent: ' + SLOWED not in text(row), text(row)
+
+
+def test_883_r3_row_refused_here_is_named_on_the_result(client, remote, pair):
+    run_id, _ = _only_here_wish(client, remote, pair)
+    reason = 'Link a Brick Owl wishlist to send wishes to'
+    with db_of(pair) as db:      # the send row was refused here, so the run sends nothing for it
+        run, plans = sync_run.load(db, run_id)
+        for r in plans['send']['rows']:
+            if r['number'] == '1000-3':
+                r.update(action=None, tickable=False, reason=reason)
+        sync._store_plan(db, plans['send'])
+        run['applied'] = dict(at='2026-12-01T00:00:00+00:00', events=[])
+        run['stages'] = {}
+        sync._store_plan(db, run)
+    skipped = soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]')
+    lines = [text(p) for p in skipped.select('p.sr-lede') if reason in text(p)]
+    assert len(lines) == 1 and lines[0].startswith('1000-3 · ') and lines[0].endswith(': ' + reason), text(skipped)
+    assert 'Nothing was skipped.' not in text(skipped)

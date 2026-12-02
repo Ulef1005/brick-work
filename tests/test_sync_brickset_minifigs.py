@@ -783,7 +783,8 @@ def _last_fields_run(pair):
     from brickwork.web.sync_views import _log
     with db_of(pair) as db:
         event = db.execute("SELECT max(id) FROM event WHERE entity_kind='sync' AND field='fields_receipt'").fetchone()[0]
-        return next(r['what'] for r in _log(db, limit=200, source='brickset') if r['id'] == event)
+        assert event is not None, 'the run wrote no fields receipt'
+        return next((r['what'] for r in _log(db, limit=200, source='brickset') if r['id'] == event), None)
 
 
 def test_condition_only_run_lede_and_last_runs_show_conditions_changed(client, counts_remote, pair):

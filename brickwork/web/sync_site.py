@@ -45,11 +45,10 @@ def _route(method, path, unavailable):
 
 
 def _render(source, **context):
-    from ..core.sync import HELD_BACK, UNANSWERED
+    from ..core.sync import HELD_BACK
     if source == 'brickowl' and 'steps' in context:
         context['steps'] = tuple('Pick lots' if name == 'Pick sets' else name for name in context['steps'])
-    context.setdefault('unanswered_reason', UNANSWERED)      # #883: the pages name the one reason, not their own copy of its text
-    context.setdefault('held_back_reasons', HELD_BACK)
+    context.setdefault('held_back_reasons', HELD_BACK)      # #883: the pages name the held-back reasons, not their own copy of the texts
     return _page(TEMPLATE, source=source, label=LABEL[source], pre=PREFIX[source], **context)
 
 
@@ -768,7 +767,12 @@ def step_result(source, run_id):
     unchanged_keys = {key for key, r in results.items() if r['result'] == 'unchanged'}
     sent_rows = [dict(r, result=results[r['key']]) for r in rows.values() if r['key'] in sent_keys]      # #883 item 2: copy, so the sent price below never changes the shared plan row
     unchanged_rows = [dict(r, result=results[r['key']]) for r in rows.values() if r['key'] in unchanged_keys]
-    unanswered = [dict(r) for r in rows.values() if r.get('reason') in HELD_BACK]      # #883 item 4: every set the id lookup held back goes on the result card with its reason
+    chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
+    # #883 items 4 and 7: every row the run left alone for a reason goes under Not changed with it: a set the id lookup held back, or a
+    # row refused here with nothing to choose (no wishlist linked, a number Brick Owl cannot take; its state is the pull side's when
+    # there is one). Not a row that was sent or failed, one pulled into Brick Work, an archived list's wish, or a lot the page names itself.
+    unanswered = [dict(r) for r in rows.values() if r['key'] not in results and not r.get('blocked') and r.get('reason') and r.get('state') != 'unmatched'
+                  and (r.get('reason') in HELD_BACK or not r.get('options')) and chosen.get(r['key']) not in ('pull', 'take', 'removehere')]
     send_rows = {r['key']: r for r in ((plans['send'] or {}).get('rows') or ())}
     terms_sent = send_state.get('terms_sent') or {}      # only a price that really went out is claimed on the result card
     for r in sent_rows:      # #522 slice 5: the price sent with a wish travels with the row to the result card's lede
@@ -777,7 +781,6 @@ def step_result(source, run_id):
         r['send_price'] = _ExactAmount(send_price) if send_price is not None else None
         if r['send_price'] is not None:
             r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
-    chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
     pull_stage = stages.get('pull') or {}
     pulled_rows = [r for r in rows.values() if chosen.get(r['key']) in ('pull', 'take', 'removehere')] if pull_stage.get('status') == 'done' else []
     counts = send.get('counts') or {}

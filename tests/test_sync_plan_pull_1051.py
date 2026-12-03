@@ -2,6 +2,7 @@
 pinned against a snapshot taken before `_compare`, `_plan_lists`, `plan_pull` and `_validate_placements` were split into helpers.
 Invented data; no network. A case missing from the snapshot is recorded and fails once; delete a case from the file only when its intended output changes."""
 import json
+import os
 import re
 from contextlib import closing
 from pathlib import Path
@@ -136,8 +137,12 @@ def check(name, got):
     got = json.loads(json.dumps(got))
     stored = json.loads(SNAPSHOT.read_text()) if SNAPSHOT.exists() else {}
     if name not in stored:
+        if os.environ.get('BW_RECORD') != '1':
+            pytest.fail(f'{name} is missing from {SNAPSHOT.name}; record it on purpose with BW_RECORD=1')
         stored[name] = got
-        SNAPSHOT.write_text(json.dumps(stored, indent=1, sort_keys=True) + '\n')
+        tmp = SNAPSHOT.with_suffix('.tmp')
+        tmp.write_text(json.dumps(stored, indent=1, sort_keys=True) + '\n')
+        os.replace(tmp, SNAPSHOT)                  # a killed run never leaves a half-written baseline
         pytest.fail(f'recorded {name} in {SNAPSHOT.name}; run again')
     assert got == stored[name]
 

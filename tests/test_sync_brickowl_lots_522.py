@@ -646,6 +646,14 @@ def test_a_placement_that_wrote_nothing_is_not_counted(db, remote):
     assert second['counts']['placed'] == 0 and second['counts']['pieces'] == 0      # no link for a minibuild, no stock to add
 
 
+def test_an_applied_lots_plan_answers_already_applied_once_its_file_is_gone(db, remote):      # #1205
+    remote.lots += [part_lot('2', '3001-55', 3)]
+    plan = lots_plan(db)[1]['parts']
+    first = brickowl_lots.apply(db, plan['id'])
+    (sync._root(db) / (plan['id'] + '.json')).unlink()
+    assert brickowl_lots.apply(db, plan['id']) == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+
+
 def test_a_lots_plan_applied_twice_is_applied_once_even_after_a_lost_file_write_and_a_rollback_leaves_nothing(db, remote):
     from brickwork.core.transaction import transaction
     remote.lots += [part_lot('2', '3001-55', 3)]

@@ -1380,10 +1380,10 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
     from .. import pictures, plans
     from ..admin import origin
     from ..pipeline import queue_new_items
-    plan = load_plan(db, plan_id, 'pull')
-    done = plans.applied(db, 'sync', plan_id)           # the database decides; the plan file can say applied for a write that rolled back
+    done = plans.applied(db, 'sync', plan_id)           # the database decides, and before the plan file: an applied plan whose file is gone still answers already applied (#1205)
     if done:
         return _already(db, done)
+    plan = load_plan(db, plan_id, 'pull')
     rows = _ticked(plan, ticked)
     placed = _validate_placements(db, plan, placements, late)
     placed_report = []

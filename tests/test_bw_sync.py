@@ -289,6 +289,17 @@ def test_pull_plan_rows(store):
     assert not live_copies(store, '1000-1')
 
 
+def test_an_applied_pull_plan_answers_already_applied_once_its_file_is_gone(store):      # #1205
+    remote = rebrickable_ready(store)
+    plan = sync.plan_pull(store, 'rebrickable', http=remote)
+    first = sync.apply_pull(store, plan['id'])
+    (sync._root(store) / (plan['id'] + '.json')).unlink()
+    again = sync.apply_pull(store, plan['id'])
+    assert again['already_applied'] and again['event_id'] == first['event_id']
+    with pytest.raises(errors.ValidationFailed, match='expired'):
+        sync.apply_pull(store, 'f' * 32)      # a plan that was never applied still says expired
+
+
 def test_apply_pull_one_event_flag_and_exact_undo(store):
     remote = rebrickable_ready(store)
     plan = sync.plan_pull(store, 'rebrickable', http=remote)

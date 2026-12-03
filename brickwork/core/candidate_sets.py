@@ -108,20 +108,8 @@ def sticker_flags(flags):
     return {k: {STICKER} for k, names in flags.items() if any(n.casefold() == STICKER for n in names)}
 
 
-def candidates(db, lot_id, *, min_score=0.0, theme=None, year_from=None, year_to=None, parts_min=None, parts_max=None,
-               ignore_common=True, limit=20, offset=0):
-    """The ranked candidate sets of a lot, `dict(catalogue, input, total, limit, offset, results)`; `ValueError` for no such lot or theme.
-
-    Each result: `rank`, `set_item_id`, `score`, `evidence`, `coverage`, `reasons`, `covered_lines`, `set_lines`, `distinctive_found`,
-    `distinctive_total`, `distinctive_found_parts` and `distinctive_missing_parts` (up to `PARTS_SHOWN` each, heaviest first; each line is
-    `item_id, color_id, quantity, need, weight, only_in_set, printed`) and `flags`."""
-    if not 1 <= limit <= MAX_LIMIT or offset < 0:
-        raise ValueError(f'limit is 1 to {MAX_LIMIT}, offset from 0')
-    parts, flags = engine.from_lot(db, lot_id)
-    index, _ = engine.index_for(db)
-    n = common_max(db)
-    given = engine.clean(parts)
-    stickers = engine.stickers_of(given, flags)
+def _without_common(index, given, stickers, n, ignore_common):
+    """`(lines, ignored)`: the pile without the lines held by more than `n` sets (a sticker line stays), and how many were dropped."""
     lines, ignored = {}, 0
     for k, quantity in given.items():
         held = index.posting.get(k)
@@ -129,37 +117,30 @@ def candidates(db, lot_id, *, min_score=0.0, theme=None, year_from=None, year_to
             ignored += 1
             continue
         lines[k] = quantity
-    marks = engine.marks_of(lines, sticker_flags(flags))
-    stickers = engine.stickers_of(lines, flags)
-    grouped = engine.by_item_of(lines)
-    index, held, _, _ = engine.ranking(db, lines)
-    ranked = engine.apply_stickers(index, held[0], lines, stickers)
-    rows = [r for r in ranked if r[1] > 0]
-    if theme not in (None, '') or year_from is not None or year_to is not None or parts_min is not None or parts_max is not None:
-        wanted = theme_ids(db, theme) if theme not in (None, '') else None
-        facts = _facts(db, {index.set_item[r[0]] for r in rows})
-        kept = []
-        for r in rows:
-            year, size, theme_id = facts.get(index.set_item[r[0]], (None, None, None))
-            if wanted is not None and theme_id not in wanted:
-                continue
-            if (year_from is not None and (year is None or year < year_from)) or (year_to is not None and (year is None or year > year_to)):
-                continue
-            if (parts_min is not None and (size is None or size < parts_min)) or (parts_max is not None and (size is None or size > parts_max)):
-                continue
-            kept.append(r)
-        rows = kept
-    top = rows[0][1] if rows else 0.0
-    scored = [(round(100 * r[1] / top) if top else 0, r) for r in rows]
-    scored = [s for s in scored if s[0] >= min_score]
-    page = scored[offset:offset + limit]
-    listed = []
-    for score, row in page:
-        found, missing = distinctive_of(index, row[0], lines)
-        listed.append((score, row, found, missing))
-    single = {engine.unkey(f['key'])[0] for _, _, found, missing in listed for f in found + missing if f['only_in_set']}
-    prints = printed(db, single) if single else set()
-    numbers = set_numbers(db, {i for v in stickers.values() for i in v})
+    return lines, ignored
+
+
+def _filter_sets(db, index, rows, theme, year_from, year_to, parts_min, parts_max):
+    """The engine's rows whose set passes the theme, year and part count filters (all of them when none is given)."""
+    if theme in (None, '') and year_from is None and year_to is None and parts_min is None and parts_max is None:
+        return rows
+    wanted = theme_ids(db, theme) if theme not in (None, '') else None
+    facts = _facts(db, {index.set_item[r[0]] for r in rows})
+    kept = []
+    for r in rows:
+        year, size, theme_id = facts.get(index.set_item[r[0]], (None, None, None))
+        if wanted is not None and theme_id not in wanted:
+            continue
+        if (year_from is not None and (year is None or year < year_from)) or (year_to is not None and (year is None or year > year_to)):
+            continue
+        if (parts_min is not None and (size is None or size < parts_min)) or (parts_max is not None and (size is None or size > parts_max)):
+            continue
+        kept.append(r)
+    return kept
+
+
+def _result(index, lines, marks, grouped, stickers, offset, numbers, prints, listed):
+    """The answer's `results`: one dict per listed `(score, row, found, missing)` with its printed marks, reasons and the parts shown."""
     out = []
     for i, (score, row, found, missing) in enumerate(listed):
         for f in found + missing:
@@ -175,6 +156,43 @@ def candidates(db, lot_id, *, min_score=0.0, theme=None, year_from=None, year_to
                      distinctive_found_parts=[_public(f) for f in found[:PARTS_SHOWN]],
                      distinctive_missing_parts=[_public(f) for f in missing[:PARTS_SHOWN]])
         out.append(shown)
+    return out
+
+
+def candidates(db, lot_id, *, min_score=0.0, theme=None, year_from=None, year_to=None, parts_min=None, parts_max=None,
+               ignore_common=True, limit=20, offset=0):
+    """The ranked candidate sets of a lot, `dict(catalogue, input, total, limit, offset, results)`; `ValueError` for no such lot or theme.
+
+    Each result: `rank`, `set_item_id`, `score`, `evidence`, `coverage`, `reasons`, `covered_lines`, `set_lines`, `distinctive_found`,
+    `distinctive_total`, `distinctive_found_parts` and `distinctive_missing_parts` (up to `PARTS_SHOWN` each, heaviest first; each line is
+    `item_id, color_id, quantity, need, weight, only_in_set, printed`) and `flags`.
+    New branches go into its helpers (`_without_common`, `_filter_sets`, `_result`), not back into the body."""
+    if not 1 <= limit <= MAX_LIMIT or offset < 0:
+        raise ValueError(f'limit is 1 to {MAX_LIMIT}, offset from 0')
+    parts, flags = engine.from_lot(db, lot_id)
+    index, _ = engine.index_for(db)
+    n = common_max(db)
+    given = engine.clean(parts)
+    stickers = engine.stickers_of(given, flags)
+    lines, ignored = _without_common(index, given, stickers, n, ignore_common)
+    marks = engine.marks_of(lines, sticker_flags(flags))
+    stickers = engine.stickers_of(lines, flags)
+    grouped = engine.by_item_of(lines)
+    index, held, _, _ = engine.ranking(db, lines)
+    ranked = engine.apply_stickers(index, held[0], lines, stickers)
+    rows = _filter_sets(db, index, [r for r in ranked if r[1] > 0], theme, year_from, year_to, parts_min, parts_max)
+    top = rows[0][1] if rows else 0.0
+    scored = [(round(100 * r[1] / top) if top else 0, r) for r in rows]
+    scored = [s for s in scored if s[0] >= min_score]
+    page = scored[offset:offset + limit]
+    listed = []
+    for score, row in page:
+        found, missing = distinctive_of(index, row[0], lines)
+        listed.append((score, row, found, missing))
+    single = {engine.unkey(f['key'])[0] for _, _, found, missing in listed for f in found + missing if f['only_in_set']}
+    prints = printed(db, single) if single else set()
+    numbers = set_numbers(db, {i for v in stickers.values() for i in v})
+    out = _result(index, lines, marks, grouped, stickers, offset, numbers, prints, listed)
     return dict(catalogue=index.describe(), common_max=n if ignore_common else None,
                 input=dict(lines=len(lines), quantity=sum(lines.values()), ignored_common_lines=ignored,
                            unmatched_lines=sum(1 for k in lines if k not in index.posting)),

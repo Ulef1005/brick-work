@@ -43,6 +43,7 @@ def _rows(db, kind, ids=None, limit=MAX_IDS):
 
 
 def _quantity(row):
+    """The quantity of an instance row, none counting as 1. The single place for it: use it instead of writing a copy."""
     qty = row.get('quantity')
     return 1 if qty is None else int(qty)
 

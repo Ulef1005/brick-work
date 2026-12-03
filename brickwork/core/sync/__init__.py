@@ -1451,20 +1451,28 @@ def _synced_targets(db, plan, wish_list, choices, left, kinds=KINDS, left_out=()
     if plan['source'] == 'rebrickable' and lists and lists['keep']:
         yield from _synced_targets_by_list(db, wish_list, mapping, lists, str(plan['link'].get('wishlist') or ''), choices or {}, left, kinds)
         return
-    owned = json.dumps(sorted({mapping[n] for n, q in plan['remote']['owned'].items() if q and mapping.get(n) and ('owned', mapping[n]) not in left}))
-    for table, sql, args in _target_queries(wish_list, owned if 'owned' in kinds else None):
-        for r in db.execute(sql, args).fetchall():
-            yield table, r[0], '', None
+    owned = json.dumps(_held(mapping, plan['remote']['owned'], 'owned', left))
+    yield from _rows_of(db, _target_queries(wish_list, owned if 'owned' in kinds else None))
     if 'wanted' not in kinds:
         return
     for slot in _wanted_slots(plan['source'], plan.get('link') or {}, plan['remote']):      # a plan made before links were stored has none
         name = bucket(dict(kind='wanted', wishlist_id=slot['wid']))
         if slot['wid'] and (slot['wid'] in left_out or not _list_is_live(db, slot['wish_list'])):      # a wishlist the run left out, or an archived Brick Work list, is left alone
             continue
-        wanted = json.dumps(sorted({mapping[n] for n, q in slot['there'].items() if q and mapping.get(n) and (name, mapping[n]) not in left}))
-        for table, sql, args in _target_queries(slot['wish_list'], None, wanted):
-            for r in db.execute(sql, args).fetchall():
-                yield table, r[0], '', None
+        wanted = json.dumps(_held(mapping, slot['there'], name, left))
+        yield from _rows_of(db, _target_queries(slot['wish_list'], None, wanted))
+
+
+def _held(mapping, counts, name, left):
+    """The sorted item ids of the numbers in `counts` that the site holds and that are not in `left` under `name`; single place, use it rather than writing a copy."""
+    return sorted({mapping[n] for n, q in counts.items() if q and mapping.get(n) and (name, mapping[n]) not in left})
+
+
+def _rows_of(db, queries, key='', name=None):
+    """`(table, row id, key, name)` for each row the `queries` find, read lazily one query at a time; single place, use it rather than writing a copy."""
+    for table, sql, args in queries:
+        for r in db.execute(sql, args).fetchall():
+            yield table, r[0], key, name
 
 
 def _target_queries(wish_list, owned=None, wanted=None):
@@ -1490,9 +1498,7 @@ def _synced_targets_by_list(db, wish_list, mapping, lists, wish, choices, left, 
         if kind not in kinds:
             continue
         items = json.dumps(sorted({mapping[n] for n in lists['members'][key] if mapping.get(n) and (kind, mapping[n]) not in left}))
-        for table, sql, args in _target_queries(wish_list, **{kind: items}):
-            for r in db.execute(sql, args).fetchall():
-                yield table, r[0], key, name
+        yield from _rows_of(db, _target_queries(wish_list, **{kind: items}), key, name)
 
 
 def _lost_report(section, report):

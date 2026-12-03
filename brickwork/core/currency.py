@@ -25,6 +25,7 @@ def configured_currency(db):
 
 
 def display_currency(db):
+    # The single place the display currency is read; use it instead of writing a copy.
     row = db.execute("SELECT value FROM setting WHERE key='display_currency'").fetchone()
     if row and row[0]:
         return row[0]
@@ -33,6 +34,7 @@ def display_currency(db):
 
 def rates(db):
     """{currency: dict(per_eur=Decimal, as_of, source)} including EUR = 1."""
+    # The single reader of the exchange_rate table; use it instead of writing a copy.
     out = {'EUR': dict(per_eur=Decimal(1), as_of=None, source='fixed')}
     for r in db.execute('SELECT currency,per_eur,as_of,source FROM exchange_rate'):
         try:

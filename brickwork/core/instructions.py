@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from . import instruction_sources as sources
 from .official_instructions import LOCALES
 from .pipeline import Pipeline, setting
+from .retail import country as retail_country
 from .transaction import transaction
 from ..store4.connect import now
 
@@ -20,8 +21,7 @@ MAX_PAUSE = timedelta(hours=1)  # a source's Retry-After pauses every download f
 
 
 def region_for(db):
-    raw = setting(db, 'retail_country')
-    return raw if raw else 'DE'
+    return retail_country(db)
 
 
 REGION_LABELS = {'AT': 'Austria · English', 'DE': 'Germany · German', 'UK': 'United Kingdom · English', 'GB': 'United Kingdom · English',

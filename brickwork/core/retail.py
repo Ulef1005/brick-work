@@ -10,10 +10,12 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 import json
 
+from .currency import display_currency  # noqa: F401  (re-export: selling and valuation import it from here)
 from .sources.base import now
 
 
 def country(db):
+    # The single reader of the retail country setting; use it instead of writing a copy (Brickset.country keeps its own, validated read).
     row = db.execute("SELECT value FROM setting WHERE key='retail_country'").fetchone()
     return row[0] if row and row[0] else 'DE'
 
@@ -121,12 +123,3 @@ def spent_vs_retail(db):
                            pct=int(round((retail_sum - paid_sum) / retail_sum * 100)) if retail_sum else None)
     return dict(totals=rows({'All': totals}) if totals else [], years=rows(years), themes=rows(themes),
                 not_comparable=not_comparable, converted=converted, overall=overall, country=country(db))
-
-
-def display_currency(db):
-    """The currency totals are shown in: `display_currency`, else the BrickLink currency, else EUR."""
-    for key in ('display_currency', 'bricklink_currency'):
-        row = db.execute('SELECT value FROM setting WHERE key=?', (key,)).fetchone()
-        if row and row[0]:
-            return row[0]
-    return 'EUR'

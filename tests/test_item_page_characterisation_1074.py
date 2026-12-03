@@ -1,7 +1,6 @@
 """#1074: the item page as it is today, pinned before bw_collection_item is split: a set, a part with two colours, and a figure with
 `?place=`, `?copy=`, `?stock=` and `?figure=` (which place's comparison the page shows). Invented data, no network."""
 from bs4 import BeautifulSoup
-import pytest
 
 from tests.app4 import STAMP, app4, client, coll, pair, read, world  # noqa: F401  (fixtures)
 from tests.test_bw_figures_55 import figure  # noqa: F401  (the fixture)
@@ -35,14 +34,14 @@ def shown(soup):
 
 
 def test_a_set_page(client, world):
-    response, soup = page(client, f'/collection/item/{world.keep}')
+    _, soup = page(client, f'/collection/item/{world.keep}')
     assert 'Syn Castle Keep' in soup.get_text()
     assert soup.select_one('[data-module=figure-comparison]') is None
 
 
 def test_a_part_with_two_colours_asks_for_a_colour(client, coll, world):
     coll.add_stock('part', world.plate, colour=coll.colour('4'), quantity=1, condition='new')
-    response, soup = page(client, f'/collection/item/{world.plate}')
+    _, soup = page(client, f'/collection/item/{world.plate}')
     choices = sorted(a['href'] for a in soup.select('a[href*="colour="]') if f'/item/{world.plate}' in a['href'])
     assert choices == [f'/collection/item/{world.plate}?colour={c}' for c in sorted((coll.colour('4'), world.white), key=str)]
     assert page(client, f'/collection/item/{world.plate}?colour={world.white}')[0].status_code == 200

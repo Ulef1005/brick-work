@@ -647,8 +647,46 @@ def _pick(db, kind, number):
     return hits[0]['item_id'] if hits else None
 
 
+def _bricklink_part(db, row, number):
+    # The single place for a BrickLink part number and colour read as `(item id, colour)` or None, setting `identity_note`: use it, do not write a copy.
+    try:
+        return identity.resolve_inverse(db, 'P', number, str(row['bl_color']), exhaustive=True)
+    except AmbiguousIdentity as many:
+        # #140: BrickLink files several Rebrickable parts under one number (3001 also names the old mould 3556). The one with the
+        # same Rebrickable number is taken, and the review names the others; without one, the row says which parts it could be.
+        keys = {i: _born_key(db, i) for i in many.items}
+        same = [i for i, key in keys.items() if key == number]
+        others = sorted(str(key) for i, key in keys.items() if i not in same)
+        if len(same) != 1:
+            raise ValueError(f'BrickLink {number} names several catalogue parts ({", ".join(sorted(map(str, keys.values())))}) · '
+                             'add the one you mean by its Rebrickable number') from None
+        found = same[0], _bricklink_colour(db, row['bl_color'])
+        row['identity_note'] = f'BrickLink {number} also names {", ".join(others)} · taken as {number}, the same number'
+        return found
+
+
+def _from_set(db, row, kind, number):
+    # The single place for a box or instructions read as its set's number (#382), setting `from_set` when it is yet to be created: use it, do not write a copy.
+    item_id = _existing_from_set(db, kind, number)
+    if item_id is None:
+        set_id = _pick(db, 'set', number)
+        if set_id is not None:
+            row['from_set'] = set_id
+    return item_id
+
+
+def _given_colour(db, row):
+    # The single place for the colour a row names by its BrickLink or Rebrickable key, None when it names none: use it, do not write a copy.
+    if row.get('bl_color') is not None:
+        return _bricklink_colour(db, row['bl_color'])
+    if row.get('rb_color') is not None:
+        return _rebrickable_colour(db, row['rb_color'])
+    return None
+
+
 def _identify(db, row):
-    """`(item id or None, colour id or None)` of an input row. None for the item: the number is unknown to the catalogue."""
+    """`(item id or None, colour id or None)` of an input row. None for the item: the number is unknown to the catalogue. New branches go
+    into its helpers, not back into this body."""
     colour = row.get('color_id')
     if row.get('item_id') is not None:
         found = lookup(db, row['item_id'])
@@ -662,35 +700,15 @@ def _identify(db, row):
         item_id = None
         row.pop('from_set', None)                                         # only this function says which set a box or instructions comes from (#382)
         if kind == 'part' and row.get('bl_color') is not None:
-            try:
-                found = identity.resolve_inverse(db, 'P', number, str(row['bl_color']), exhaustive=True)
-            except AmbiguousIdentity as many:
-                # #140: BrickLink files several Rebrickable parts under one number (3001 also names the old mould 3556). The one with the
-                # same Rebrickable number is taken, and the review names the others; without one, the row says which parts it could be.
-                keys = {i: _born_key(db, i) for i in many.items}
-                same = [i for i, key in keys.items() if key == number]
-                others = sorted(str(key) for i, key in keys.items() if i not in same)
-                if len(same) != 1:
-                    raise ValueError(f'BrickLink {number} names several catalogue parts ({", ".join(sorted(map(str, keys.values())))}) · '
-                                     'add the one you mean by its Rebrickable number') from None
-                item_id, colour = same[0], _bricklink_colour(db, row['bl_color'])
-                row['identity_note'] = f'BrickLink {number} also names {", ".join(others)} · taken as {number}, the same number'
-                found = None
+            found = _bricklink_part(db, row, number)
             if found:
                 item_id, colour = found
-        if item_id is None and kind in FROM_SET:                        # a box or instructions is its set's number (#382)
-            item_id = _existing_from_set(db, kind, number)
-            if item_id is None:
-                set_id = _pick(db, 'set', number)
-                if set_id is not None:
-                    row['from_set'] = set_id
+        if item_id is None and kind in FROM_SET:
+            item_id = _from_set(db, row, kind, number)
         if item_id is None and not row.get('from_set'):
             item_id = _pick(db, kind, number)
         if colour is None:                                              # a known colour stays known for an unknown item too
-            if row.get('bl_color') is not None:
-                colour = _bricklink_colour(db, row['bl_color'])
-            elif row.get('rb_color') is not None:
-                colour = _rebrickable_colour(db, row['rb_color'])
+            colour = _given_colour(db, row)
     if colour not in (None, '') and not _colour_known(db, int(colour)):
         raise ValueError('Colour needs manual matching')
     return item_id, (int(colour) if colour not in (None, '') else None)
@@ -714,80 +732,112 @@ def offers(db, kind, number):
     return out
 
 
+def _wanted_target(row, where, list_id, linked, map_wanted_ids):
+    # The single place for the list a row lands in and the BrickLink wanted list id it names, use it rather than writing a copy.
+    target = list_id
+    wanted_id = row.get('bricklink_list_id') if map_wanted_ids and where == 'wishlist' else None
+    if wanted_id:
+        if not wanted_id.isdecimal():
+            raise ValueError('BrickLink wanted list id must be numeric')
+        target = linked[wanted_id]['id'] if wanted_id in linked else 'new-bl:' + wanted_id
+    return target, wanted_id
+
+
+def _max_price_text(value):
+    # The single place for a row's MAXPRICE as plain decimal text or None, use it rather than writing a copy.
+    if value is None:
+        return None
+    try:
+        amount = Decimal(value)
+    except InvalidOperation:
+        raise ValueError('Invalid MAXPRICE') from None
+    if not amount.is_finite():
+        raise ValueError('Invalid MAXPRICE')
+    return format(amount, 'f') if amount >= 0 else None      # BrickLink exports use a negative sentinel for no limit
+
+
+def _filled(row, where):
+    # The single place for a wishlist row's QTYFILLED as a positive number or None, use it rather than writing a copy.
+    filled = row.get('qtyfilled')
+    return int(filled) if where == 'wishlist' and isinstance(filled, str) and re.fullmatch('[0-9]{1,5}', filled.strip()) and int(filled) > 0 else None
+
+
+def _box_row(db, row, base, box_checks):
+    # The single place for the review row of a box or instructions yet to be created, counting its BrickLink lookup in `box_checks[0]`: use it, do not write a copy.
+    kind, parent = row['kind'], lookup(db, row['from_set'])
+    shown = decorate(db, dict(item_id=parent['item_id'], kind='set'))
+    state, bl_name = _bricklink_box(db, kind, parent['number']) if box_checks[0] < BOX_CHECKS else ('unchecked', None)
+    box_checks[0] += 1
+    flag = [f'BrickLink does not list {"an" if kind == "instructions" else "a"} {KIND_NAMES[kind].lower()} for set {parent["number"]} · check the number before adding'] if state == 'unknown' else []
+    return {**base, 'item_id': None, 'from_set': parent['item_id'], 'kind': kind, 'type_name': KIND_NAMES[kind],
+            'number': parent['number'], 'name': bl_name or parent['name'], 'label': parent['label'], 'image': shown.get('image'),
+            'owned': 0, 'wished': False, 'wished_colors': [], 'wished_by_list': {}, 'to_check': False, 'part_list': None,
+            'no_picture': None, 'import_notes': base['import_notes'] + [f'The {KIND_NAMES[kind].lower()} of set {parent["number"]} is created when you add it'], 'bricklink': state, 'bricklink_name': bl_name,
+            'check_note': flag[0] if flag else None}
+
+
+def _unknown_row(db, row, base):
+    # The single place for the review row of a number the catalogue does not know, use it rather than writing a copy.
+    kind, number = row['kind'], str(row['number'])
+    return {**base, 'item_id': None, 'unknown': True, 'kind': kind, 'type_name': KIND_NAMES[kind], 'number': number,
+            'name': number, 'label': number, 'offers': offers(db, kind, number), 'owned': 0, 'wished': False,
+            'wished_colors': [], 'wished_by_list': {}, 'to_check': False, 'image': None}
+
+
+def _proposal(db, row, where, context, resolved):
+    # The single place for one input row's review row, appended to `resolved`: new branches go into its helpers, not back into resolve.
+    from ..web.formatting import money
+    if row.get('unresolved'):
+        raise ValueError(row['reason'])
+    item_id, color = _identify(db, row)
+    target, wanted_id = _wanted_target(row, where, context['list_id'], context['linked'], context['map_wanted_ids'])
+    list_name = next((l['name'] for l in context['lists'] if l['id'] == target), 'BrickLink ' + (wanted_id or ''))
+    maximum = _max_price_text(row.get('max_price'))
+    condition = row.get('condition') or 'used'
+    if condition == 'any' and where != 'wishlist':
+        condition = 'used'
+    filled, currency = _filled(row, where), context['currency']
+    base = {'quantity': quantity(row.get('quantity', 1)), 'list_id': target, 'list_name': list_name, 'bricklink_list_id': wanted_id,
+            'qty_filled': filled, 'max_price': maximum, 'max_price_currency': currency if maximum is not None else None,
+            'import_notes': ([f"Max price {money(maximum, currency, fixed=True)} · BrickLink currency setting: {currency}"] if maximum is not None else []) +
+                            ([f'Filled so far {filled} (BrickLink QTYFILLED)'] if filled is not None else []) +
+                            (['Create ' + list_name + ' on confirm'] if target.startswith('new-bl:') else []) +
+                            ([row['identity_note']] if row.get('identity_note') else []),
+            'where': where, 'color_id': color, 'note': row.get('note'), 'condition': condition, 'completeness': '', 'decision': ''}
+    if item_id is None and row.get('from_set'):
+        resolved.append(_box_row(db, row, base, context['box_checks']))
+    elif item_id is None:
+        resolved.append(_unknown_row(db, row, base))
+    else:
+        resolved.append(decorate(db, {**base, 'item_id': item_id}))
+        resolved[-1]['import_notes'] += _list_note(db, resolved[-1], where)
+        resolved[-1]['part_list'] = part_list_options(db, item_id) if resolved[-1]['kind'] == 'set' else None
+        resolved[-1]['no_picture'] = picture_warning(db, resolved[-1])
+
+
 def resolve(db, rows, where, *, list_id='default', map_wanted_ids=True):
     """Review proposal for input rows: `{items, unresolved}`. Writes no collection data; with a BrickLink key it makes up to `BOX_CHECKS`
-    BrickLink lookups for box and instruction picks, which count against the source's daily budget (#382)."""
+    BrickLink lookups for box and instruction picks, which count against the source's daily budget (#382). New branches go into
+    `_proposal` and its helpers, not back into this body."""
     if where not in WHERE:
         raise ValueError('Choose where to add')
     if not isinstance(rows, list) or len(rows) > 500:
         raise ValueError('Review up to 500 items at a time')
     require_catalogue(db)
     from .currency import configured_currency
-    from ..web.formatting import money
     currency = configured_currency(db)
     lists = wishlists(db)
     linked = {l['bricklink_id']: l for l in lists if l['bricklink_id']}
     if where == 'wishlist':
         _require_wishlist(db, list_id)
     resolved, unresolved = [], []
-    box_checks = 0
+    context = dict(list_id=list_id, map_wanted_ids=map_wanted_ids, lists=lists, linked=linked, currency=currency, box_checks=[0])
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError('Choose items from the catalogue')
         original = dict(row)
         try:
-            if row.get('unresolved'):
-                raise ValueError(row['reason'])
-            item_id, color = _identify(db, row)
-            target = list_id
-            wanted_id = row.get('bricklink_list_id') if map_wanted_ids and where == 'wishlist' else None
-            if wanted_id:
-                if not wanted_id.isdecimal():
-                    raise ValueError('BrickLink wanted list id must be numeric')
-                target = linked[wanted_id]['id'] if wanted_id in linked else 'new-bl:' + wanted_id
-            list_name = next((l['name'] for l in lists if l['id'] == target), 'BrickLink ' + (wanted_id or ''))
-            maximum = row.get('max_price')
-            if maximum is not None:
-                try:
-                    amount = Decimal(maximum)
-                except InvalidOperation:
-                    raise ValueError('Invalid MAXPRICE') from None
-                if not amount.is_finite():
-                    raise ValueError('Invalid MAXPRICE')
-                maximum = format(amount, 'f') if amount >= 0 else None      # BrickLink exports use a negative sentinel for no limit
-            condition = row.get('condition') or 'used'
-            if condition == 'any' and where != 'wishlist':
-                condition = 'used'
-            filled = row.get('qtyfilled')
-            filled = int(filled) if where == 'wishlist' and isinstance(filled, str) and re.fullmatch('[0-9]{1,5}', filled.strip()) and int(filled) > 0 else None
-            base = {'quantity': quantity(row.get('quantity', 1)), 'list_id': target, 'list_name': list_name, 'bricklink_list_id': wanted_id,
-                    'qty_filled': filled, 'max_price': maximum, 'max_price_currency': currency if maximum is not None else None,
-                    'import_notes': ([f"Max price {money(maximum, currency, fixed=True)} · BrickLink currency setting: {currency}"] if maximum is not None else []) +
-                                    ([f'Filled so far {filled} (BrickLink QTYFILLED)'] if filled is not None else []) +
-                                    (['Create ' + list_name + ' on confirm'] if target.startswith('new-bl:') else []) +
-                                    ([row['identity_note']] if row.get('identity_note') else []),
-                    'where': where, 'color_id': color, 'note': row.get('note'), 'condition': condition, 'completeness': '', 'decision': ''}
-            if item_id is None and row.get('from_set'):
-                kind, parent = row['kind'], lookup(db, row['from_set'])
-                shown = decorate(db, dict(item_id=parent['item_id'], kind='set'))
-                state, bl_name = _bricklink_box(db, kind, parent['number']) if box_checks < BOX_CHECKS else ('unchecked', None)
-                box_checks += 1
-                flag = [f'BrickLink does not list {"an" if kind == "instructions" else "a"} {KIND_NAMES[kind].lower()} for set {parent["number"]} · check the number before adding'] if state == 'unknown' else []
-                resolved.append({**base, 'item_id': None, 'from_set': parent['item_id'], 'kind': kind, 'type_name': KIND_NAMES[kind],
-                                 'number': parent['number'], 'name': bl_name or parent['name'], 'label': parent['label'], 'image': shown.get('image'),
-                                 'owned': 0, 'wished': False, 'wished_colors': [], 'wished_by_list': {}, 'to_check': False, 'part_list': None,
-                                 'no_picture': None, 'import_notes': base['import_notes'] + [f'The {KIND_NAMES[kind].lower()} of set {parent["number"]} is created when you add it'], 'bricklink': state, 'bricklink_name': bl_name,
-                                 'check_note': flag[0] if flag else None})
-            elif item_id is None:
-                kind, number = row['kind'], str(row['number'])
-                resolved.append({**base, 'item_id': None, 'unknown': True, 'kind': kind, 'type_name': KIND_NAMES[kind], 'number': number,
-                                 'name': number, 'label': number, 'offers': offers(db, kind, number), 'owned': 0, 'wished': False,
-                                 'wished_colors': [], 'wished_by_list': {}, 'to_check': False, 'image': None})
-            else:
-                resolved.append(decorate(db, {**base, 'item_id': item_id}))
-                resolved[-1]['import_notes'] += _list_note(db, resolved[-1], where)
-                resolved[-1]['part_list'] = part_list_options(db, item_id) if resolved[-1]['kind'] == 'set' else None
-                resolved[-1]['no_picture'] = picture_warning(db, resolved[-1])
+            _proposal(db, row, where, context, resolved)
         except (ValueError, Store4Error, TypeError, KeyError) as error:
             unresolved.append({'number': original.get('unresolved') or original.get('number') or original.get('item_id'), 'reason': str(error)})
     return dict(items=resolved, unresolved=unresolved)
@@ -844,8 +894,48 @@ def _list_note(db, row, where):
     return ['Part list: Rebrickable ' + (version['label'].lower() if version else 'version %s' % choice['version'])]
 
 
+def _edited_row(db, original, edit):
+    # The single place for a review row merged with its edit and checked, use it rather than writing a copy.
+    row = {**original, **{k: edit.get(k, original.get(k)) for k in
+                          ('quantity', 'where', 'color_id', 'condition', 'completeness', 'decision', 'note', 'list_id', 'storage_id', 'lot_id', 'part_list_choice', 'use_for_new')}}
+    row['quantity'] = quantity(row['quantity'])
+    row['completeness'] = row['completeness'] or ''
+    if row['where'] not in WHERE or row['condition'] not in CONDITIONS[row['where']] or row['completeness'] not in COMPLETENESS:
+        raise ValueError('Choose a destination, condition and completeness')
+    unknown = bool(row.get('unknown'))
+    if unknown and row['decision'] not in UNKNOWN_DECISIONS:
+        raise ValueError(f'{row["number"]} is not in the catalogue · choose to add it as unidentified, fetch it or skip it')
+    row['color_id'] = None if row['color_id'] in ('', None) else int(row['color_id'])
+    if row['kind'] == 'part':
+        if row['color_id'] is None or not _colour_known(db, row['color_id']):
+            raise ValueError('Choose a colour for each part')
+    else:
+        row['color_id'] = None
+    picker = original.get('part_list')
+    if row['kind'] == 'set' and picker:
+        row['part_list_choice'] = row.get('part_list_choice') or picker['preselected']
+        if row['part_list_choice'] not in [o['key'] for o in picker['options']]:
+            raise ValueError('Choose a part list from the list')
+        row['use_for_new'] = row.get('use_for_new') is True and row['part_list_choice'] != picker['preselected']
+    else:
+        row['part_list_choice'], row['use_for_new'] = None, False
+    for key, table in (('storage_id', 'storage'), ('lot_id', 'lot')):
+        if row.get(key) is not None and not db.execute(f'SELECT 1 FROM main.{table} WHERE id=? AND archived_at IS NULL', (row[key],)).fetchone():
+            raise ValueError('Choose an active ' + key.replace('_id', ''))
+    if row['where'] == 'wishlist':
+        row['list_id'] = row.get('list_id') or 'default'
+        if not str(row['list_id']).startswith('new-bl:'):
+            _require_wishlist(db, row['list_id'])
+        elif row['list_id'] != original.get('list_id'):
+            raise ValueError('Choose an existing wishlist')
+    if unknown and row['decision'] == 'fetch' and not (row['offers']['fetch'] or {}).get('available'):
+        raise ValueError((row['offers']['fetch'] or {}).get('why') or f'{row["number"]} cannot be fetched from Rebrickable')
+    return row
+
+
 def validate_edits(db, proposal, edits, *, batch=None):
-    """The review rows as the person edited them, validated against the proposal (identity never comes from the edit)."""
+    """The review rows as the person edited them, validated against the proposal (identity never comes from the edit). New checks go
+    into `_edited_row`, not back into this body."""
     if not isinstance(edits, list) or len(edits) != len(proposal):
         raise ValueError('Review the items before adding')
     result, wishes, owned = [], set(), set()
@@ -856,41 +946,8 @@ def validate_edits(db, proposal, edits, *, batch=None):
         if index in saved:
             result.append(original)
             continue
-        row = {**original, **{k: edit.get(k, original.get(k)) for k in
-                              ('quantity', 'where', 'color_id', 'condition', 'completeness', 'decision', 'note', 'list_id', 'storage_id', 'lot_id', 'part_list_choice', 'use_for_new')}}
-        row['quantity'] = quantity(row['quantity'])
-        row['completeness'] = row['completeness'] or ''
-        if row['where'] not in WHERE or row['condition'] not in CONDITIONS[row['where']] or row['completeness'] not in COMPLETENESS:
-            raise ValueError('Choose a destination, condition and completeness')
-        unknown = bool(row.get('unknown'))
-        if unknown and row['decision'] not in UNKNOWN_DECISIONS:
-            raise ValueError(f'{row["number"]} is not in the catalogue · choose to add it as unidentified, fetch it or skip it')
-        row['color_id'] = None if row['color_id'] in ('', None) else int(row['color_id'])
-        if row['kind'] == 'part':
-            if row['color_id'] is None or not _colour_known(db, row['color_id']):
-                raise ValueError('Choose a colour for each part')
-        else:
-            row['color_id'] = None
-        picker = original.get('part_list')
-        if row['kind'] == 'set' and picker:
-            row['part_list_choice'] = row.get('part_list_choice') or picker['preselected']
-            if row['part_list_choice'] not in [o['key'] for o in picker['options']]:
-                raise ValueError('Choose a part list from the list')
-            row['use_for_new'] = row.get('use_for_new') is True and row['part_list_choice'] != picker['preselected']
-        else:
-            row['part_list_choice'], row['use_for_new'] = None, False
-        for key, table in (('storage_id', 'storage'), ('lot_id', 'lot')):
-            if row.get(key) is not None and not db.execute(f'SELECT 1 FROM main.{table} WHERE id=? AND archived_at IS NULL', (row[key],)).fetchone():
-                raise ValueError('Choose an active ' + key.replace('_id', ''))
-        if row['where'] == 'wishlist':
-            row['list_id'] = row.get('list_id') or 'default'
-            if not str(row['list_id']).startswith('new-bl:'):
-                _require_wishlist(db, row['list_id'])
-            elif row['list_id'] != original.get('list_id'):
-                raise ValueError('Choose an existing wishlist')
-        if unknown:
-            if row['decision'] == 'fetch' and not (row['offers']['fetch'] or {}).get('available'):
-                raise ValueError((row['offers']['fetch'] or {}).get('why') or f'{row["number"]} cannot be fetched from Rebrickable')
+        row = _edited_row(db, original, edit)
+        if row.get('unknown'):
             result.append(row)
             continue
         if row.get('from_set'):                           # the item does not exist yet: nothing to be a duplicate of (#382)

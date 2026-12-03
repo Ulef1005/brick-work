@@ -19,7 +19,7 @@ import uuid
 
 from ..store4.audit import value_text
 from ..store4.connect import now
-from . import errors, part_groups
+from . import collection, errors, part_groups
 from . import undo as undoing
 from .admin import OPERATION_KEY, audit, origin
 from .completeness import derived_state
@@ -134,13 +134,8 @@ _FIGURES = '''SELECT f.id,f.item_id,NULL AS color_id,0 AS is_spare,f.quantity,f.
               FROM main.copy_figure f JOIN main.item i ON i.id=f.item_id WHERE f.copy_id=? AND f.retired_at IS NULL ORDER BY f.id'''
 
 
-def rows(db, copy_id, images=True, tokens=None, decorate=True, figure=None):
-    """The sequence of a check: the required parts, the whole figures and the spare lines of a copy, all live.
-
-    With `figure` (a `copy_figure` id) the rows are exactly that figure's required (non-spare) component lines. `decorate=False` is the
-    write path's light read (names and item numbers for ordering, no picture lookups); `images=False` leaves the pictures out of
-    the decorated rows. Each row: `token`, `kind` (`part`, `figure`, `spare`), `id`, `item_id`, `color_id`, `quantity`, `missing`,
-    `damaged`, `checked` (a figure line has no `damaged` or `checked`: its `missing` is the answer)."""
+def _sequence(db, copy_id, figure, tokens):
+    """Single place for the live lines of a check with token, kind, figure part counts and category, use it rather than writing a copy."""
     result = []
     if figure:
         sources = [('part', _PARTS + 'p.copy_figure_id=? AND p.is_spare=0 ORDER BY p.id', (copy_id, figure))]
@@ -160,56 +155,85 @@ def rows(db, copy_id, images=True, tokens=None, decorate=True, figure=None):
             if table == 'figure':
                 r['parts_lines'], r['parts_missing'] = components.get(r['id'], (0, 0))
             result.append(r)
-    from . import collection
     names = collection._names(db, [r['item_id'] for r in result])
     for r in result:
         r['category'] = (names.get(r['item_id'], {}).get('category_name') or '').strip() or None
-    if decorate and result:
-        from . import collection
-        for r, d in zip(result, collection.decorate(db, result)):
-            kind = r['kind']
-            r.update(d)
-            r['kind'] = kind                                           # the row's role in the check, not the item's kind
-            r['name'] = _tidy(d['name']) or d['item_no']
-            r['color_name'] = d.get('color_name') or 'Unknown colour'
-            r['rgb'] = '#' + d['rgb'] if d.get('rgb') else None
-            if not r['rgb']:
-                r['ink'] = None
-            if not images:
-                r.pop('image', None)
-    if not decorate and result:
-        # Match the decorated sort keys without looking up pictures.
-        from . import items
-        labels = items.labels(db, [(r['item_id'], r['color_id']) for r in result])
-        for r in result:
-            label = labels.get((r['item_id'], r['color_id']))
-            r['item_no'] = (label.number if label else None) or ''
-            r['name'] = _tidy(r['name'] or (label.name if label else '')) or r['item_no']
-            r['color_name'] = r['color_name'] or 'Unknown colour'
-    if decorate and tokens is None:
-        # Server-computed positions keep optimistic offline spare ordering identical.
-        position = {r['token']: i for i, r in enumerate(result)}
-        for mode in ('group', 'largest'):
-            for rank, r in enumerate(sorted(result, key=sorter(mode, position, part_groups.overrides(db)))):
-                r[mode + '_order'] = rank
     return result
+
+
+def _decorated(db, result, images):
+    """Single place for the names, colours and pictures of the sequence rows, use it rather than writing a copy."""
+    for r, d in zip(result, collection.decorate(db, result)):
+        kind = r['kind']
+        r.update(d)
+        r['kind'] = kind                                           # the row's role in the check, not the item's kind
+        r['name'] = _tidy(d['name']) or d['item_no']
+        r['color_name'] = d.get('color_name') or 'Unknown colour'
+        r['rgb'] = '#' + d['rgb'] if d.get('rgb') else None
+        if not r['rgb']:
+            r['ink'] = None
+        if not images:
+            r.pop('image', None)
+
+
+def _plain_labels(db, result):
+    """Single place for the light read of names and item numbers (no pictures), use it rather than writing a copy."""
+    # Match the decorated sort keys without looking up pictures.
+    from . import items
+    labels = items.labels(db, [(r['item_id'], r['color_id']) for r in result])
+    for r in result:
+        label = labels.get((r['item_id'], r['color_id']))
+        r['item_no'] = (label.number if label else None) or ''
+        r['name'] = _tidy(r['name'] or (label.name if label else '')) or r['item_no']
+        r['color_name'] = r['color_name'] or 'Unknown colour'
+
+
+def _orders(db, result):
+    """Single place for the group and largest ranks of the sequence rows, use it rather than writing a copy."""
+    # Server-computed positions keep optimistic offline spare ordering identical.
+    position = {r['token']: i for i, r in enumerate(result)}
+    for mode in ('group', 'largest'):
+        for rank, r in enumerate(sorted(result, key=sorter(mode, position, part_groups.overrides(db)))):
+            r[mode + '_order'] = rank
+
+
+def rows(db, copy_id, images=True, tokens=None, decorate=True, figure=None):
+    """The sequence of a check: the required parts, the whole figures and the spare lines of a copy, all live.
+
+    With `figure` (a `copy_figure` id) the rows are exactly that figure's required (non-spare) component lines. `decorate=False` is the
+    write path's light read (names and item numbers for ordering, no picture lookups); `images=False` leaves the pictures out of
+    the decorated rows. Each row: `token`, `kind` (`part`, `figure`, `spare`), `id`, `item_id`, `color_id`, `quantity`, `missing`,
+    `damaged`, `checked` (a figure line has no `damaged` or `checked`: its `missing` is the answer)."""
+    # New branches go into the helpers, not back into this body.
+    result = _sequence(db, copy_id, figure, tokens)
+    if decorate and result:
+        _decorated(db, result, images)
+    if not decorate and result:
+        _plain_labels(db, result)
+    if decorate and tokens is None:
+        _orders(db, result)
+    return result
+
+
+def _describe(c, decorated, ordinal, set_checked):
+    """Single place for the copy header fields of a set (label, name, set number, picture, flag), use it rather than writing a copy."""
+    c['label'] = 'Set ' + str(ordinal)
+    c['name'] = _tidy(decorated['name']) or decorated['number_text']
+    c['set_no'] = decorated['number_text'] or ''
+    c['item_type'] = 'S'
+    c['image'] = decorated['image']
+    c['set_checked'] = set_checked
+    return c
 
 
 def header(db, copy_id):
     c = copy(db, copy_id)
-    from . import collection
     base = collection.decorate(db, [dict(item_id=c['item_id'])])[0]
     siblings = [r[0] for r in db.execute('SELECT id FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY created_at,id', (c['item_id'],))]
-    c['label'] = 'Set ' + str(siblings.index(copy_id) + 1)
     c['copy_no'], c['copy_count'] = siblings.index(copy_id) + 1, len(siblings)          # "Copy 2 of 2" on the Set Inspector's header
     place = db.execute('SELECT name FROM main.place WHERE id=?', (c['place_id'],)).fetchone() if c.get('place_id') else None
     c['place'] = place[0] if place else None
-    c['name'] = _tidy(base['name']) or base['number_text']
-    c['set_no'] = base['number_text'] or ''
-    c['item_type'] = 'S'
-    c['image'] = base['image']
-    c['set_checked'] = checked(db, copy_id)
-    return c
+    return _describe(c, base, c['copy_no'], checked(db, copy_id))
 
 
 # ---------- the session ----------
@@ -344,7 +368,6 @@ def figure_view(db, copy_id, figure_id):
     whole = db.execute('SELECT * FROM main.copy_figure WHERE copy_id=? AND id=? AND retired_at IS NULL', (copy_id, figure_id)).fetchone()
     if not whole:
         raise ValueError('This figure is not in this copy')
-    from . import collection
     label = collection.decorate(db, [dict(item_id=whole['item_id'])])[0]
     inventory = rows(db, copy_id, figure=figure_id)
     info = dict(id=figure_id, item_id=whole['item_id'], item_type='M', item_no=label['item_no'], quantity=whole['quantity'], missing=whole['missing'],
@@ -353,20 +376,26 @@ def figure_view(db, copy_id, figure_id):
     return dict(copy=c, figure=info, rows=inventory, session=s)
 
 
-def choices(db):
-    """The chooser: every live copy with its counts and its set-level session. A fixed number of queries, however many copies."""
-    from . import collection
-    flagged = {r[0] for r in db.execute("""SELECT cf.copy_id FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
-                                           WHERE f.kind='status' AND f.name=?""", (CHECKED_FLAG,))}
-    sessions = {r['copy_id']: _model(r) for r in db.execute('SELECT * FROM main.part_check WHERE copy_figure_id IS NULL')}
+def _required_tokens(db, copy_ids):
+    """Single place for the required line tokens (parts, then figures) of each copy, use it rather than writing a copy."""
     required = defaultdict(set)
-    if sessions:
-        wanted = json.dumps(sorted(sessions))
+    if copy_ids:
+        wanted = json.dumps(sorted(copy_ids))
         for r in db.execute('''SELECT copy_id,id FROM main.copy_part WHERE retired_at IS NULL AND is_spare=0 AND copy_figure_id IS NULL
                                AND copy_id IN (SELECT value FROM json_each(?))''', (wanted,)):
             required[r[0]].add('p:' + str(r[1]))
         for r in db.execute('SELECT copy_id,id FROM main.copy_figure WHERE retired_at IS NULL AND copy_id IN (SELECT value FROM json_each(?))', (wanted,)):
             required[r[0]].add('f:' + str(r[1]))
+    return required
+
+
+def choices(db):
+    """The chooser: every live copy with its counts and its set-level session. A fixed number of queries, however many copies."""
+    # New branches go into the helpers, not back into this body.
+    flagged = {r[0] for r in db.execute("""SELECT cf.copy_id FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
+                                           WHERE f.kind='status' AND f.name=?""", (CHECKED_FLAG,))}
+    sessions = {r['copy_id']: _model(r) for r in db.execute('SELECT * FROM main.part_check WHERE copy_figure_id IS NULL')}
+    required = _required_tokens(db, sessions)
     counts = {r[0]: (r[1], r[2]) for r in db.execute('''SELECT copy_id,count(*),sum(is_spare=0) FROM main.copy_part
                                                          WHERE retired_at IS NULL AND copy_figure_id IS NULL GROUP BY copy_id''')}
     figures = {r[0]: r[1] for r in db.execute('SELECT copy_id,count(*) FROM main.copy_figure WHERE retired_at IS NULL GROUP BY copy_id')}
@@ -375,13 +404,7 @@ def choices(db):
     result, ordinals = [], defaultdict(int)
     for c in base:
         ordinals[c['item_id']] += 1
-        d = decorated[c['item_id']]
-        c['label'] = 'Set ' + str(ordinals[c['item_id']])
-        c['name'] = _tidy(d['name']) or d['number_text']
-        c['set_no'] = d['number_text'] or ''
-        c['item_type'] = 'S'
-        c['image'] = d['image']
-        c['set_checked'] = c['id'] in flagged
+        _describe(c, decorated[c['item_id']], ordinals[c['item_id']], c['id'] in flagged)
         stored = sessions.get(c['id'])
         wanted_tokens = required.get(c['id'], set())
         completed = sum((stored or {}).get('answers', {}).get(t) == 'answered' for t in wanted_tokens)   # skipped tokens stay to check
@@ -675,9 +698,8 @@ def _mark(db, copy_id, edits, source):
         return _record(db, copy_id, old, new)
 
 
-def found_one(db, copy_id, token):
-    """#215: Found 1 outside a check session (the set page's missing-part card): the line's missing count drops by one, as Found 1 in the
-    Set Inspector does, and loose stock stays as it is. One `part_check` receipt, so Undo takes it back. Returns the event id."""
+def _found(db, copy_id, token, everything):
+    """Single place for Found 1 and Found all on a missing line (one receipt), use it rather than writing a copy."""
     kind, _, identifier = str(token).partition(':')
     table = {'p': 'copy_part', 'f': 'copy_figure'}.get(kind)
     if table is None or not identifier.isdigit():
@@ -689,7 +711,13 @@ def found_one(db, copy_id, token):
             raise errors.NotFound('No such line in this copy')
         if not (row['missing'] or 0) > 0:
             raise errors.ValidationFailed('This part is not missing')
-        return mark(db, copy_id, [(token, dict(missing=row['missing'] - 1))])
+        return mark(db, copy_id, [(token, dict(missing=0 if everything else row['missing'] - 1))])
+
+
+def found_one(db, copy_id, token):
+    """#215: Found 1 outside a check session (the set page's missing-part card): the line's missing count drops by one, as Found 1 in the
+    Set Inspector does, and loose stock stays as it is. One `part_check` receipt, so Undo takes it back. Returns the event id."""
+    return _found(db, copy_id, token, False)
 
 
 def save_missing(db, copy_id, rows):
@@ -727,18 +755,7 @@ def save_missing(db, copy_id, rows):
 
 def found_all(db, copy_id, token):
     """#401: Found all on a part line that is missing: its missing count goes to 0 as one receipt (Found 1 lowers it by one). Returns the event id."""
-    kind, _, identifier = str(token).partition(':')
-    table = {'p': 'copy_part', 'f': 'copy_figure'}.get(kind)
-    if table is None or not identifier.isdigit():
-        raise errors.ValidationFailed('Choose a part from this copy')
-    with transaction(db):
-        copy(db, copy_id)
-        row = db.execute(f'SELECT missing FROM main.{table} WHERE copy_id=? AND id=? AND retired_at IS NULL', (copy_id, int(identifier))).fetchone()
-        if row is None:
-            raise errors.NotFound('No such line in this copy')
-        if not (row['missing'] or 0) > 0:
-            raise errors.ValidationFailed('This part is not missing')
-        return mark(db, copy_id, [(token, dict(missing=0))])
+    return _found(db, copy_id, token, True)
 
 
 def set_checked(db, copy_id, wanted):

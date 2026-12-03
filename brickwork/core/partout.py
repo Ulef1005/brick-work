@@ -14,6 +14,7 @@ from decimal import Decimal
 import json
 
 from . import collection, items, planning
+from .gaps import live_set_line
 from .sources.base import now
 
 MARGIN = Decimal('0.10')
@@ -39,8 +40,8 @@ def values(db, copy_ids):
         return {}
     packed = json.dumps(copy_ids)
     lines = defaultdict(list)
-    for r in db.execute('''SELECT copy_id,item_id,color_id,sum(quantity-missing) present FROM copy_part
-            WHERE copy_id IN (SELECT value FROM json_each(?)) AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL
+    for r in db.execute(f'''SELECT copy_id,item_id,color_id,sum(quantity-missing) present FROM copy_part
+            WHERE copy_id IN (SELECT value FROM json_each(?)) AND {live_set_line()}
             GROUP BY 1,2,3''', (packed,)):
         if r['present'] > 0:
             lines[r['copy_id']].append((r['item_id'], r['color_id'], r['present']))

@@ -25,7 +25,7 @@ under one receipt, and `move_kind_in` refuses whatever it would lose."""
 import json
 import uuid
 
-from .audit import transaction, value_text
+from .audit import Events, transaction
 from .connect import now
 from .errors import MergeRefused, NotInCatalogue, Store4Error
 from .rowlog import RowLog
@@ -44,10 +44,7 @@ def _need_transaction(db, what):
 
 
 def _event(db, via, actor, operation_key, kind, ident, field, old=None, new=None):
-    text = value_text
-    return db.execute('''INSERT INTO main.event(at, via, actor, entity_kind, entity_id, field, old_value, new_value, operation_key)
-                         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                      (now(), via, actor, kind, None if ident is None else str(ident), field, text(old), text(new), operation_key)).lastrowid
+    return Events(db, via, actor, operation_key).write(kind, ident, field, old, new)
 
 
 def _load_undoable(db, event_id, entity_kind, field, not_it, refuse=MergeRefused):

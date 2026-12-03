@@ -32,14 +32,10 @@ REFERENCED = ' OR '.join(f'EXISTS(SELECT 1 FROM main.{table} WHERE item_id=i.id)
 REASONS = ('merge', 'link', 'status', 'unidentified')
 
 
-def _stores(db):
-    return ('main', 'catalogue') if has_catalogue(db) else ('main',)
-
-
 def is_guess(db, letter, number):
     """Whether a `to_check` BrickLink link names this number: the only numbers the Unresolved screen may fetch a guess picture for."""
     return any(db.execute(f"SELECT 1 FROM {store}.item_link WHERE provider='bricklink' AND provider_kind=? AND provider_key=? AND status='to_check' LIMIT 1",
-                          (letter, number)).fetchone() for store in _stores(db))
+                          (letter, number)).fetchone() for store in items.stores(db))
 
 
 def _candidates(db, item):
@@ -49,14 +45,14 @@ def _candidates(db, item):
     item's BrickLink number). A catalogue item not yet in the collection counts (it is projected when the merge needs it)."""
     found = {}
     for link in db.execute("SELECT provider_key, provider_kind FROM main.item_link WHERE item_id=? AND status='to_check' AND provider='rebrickable' ORDER BY id", (item['id'],)):
-        for store in _stores(db):
+        for store in items.stores(db):
             row = db.execute(f'SELECT id FROM {store}.item WHERE born_provider=\'rebrickable\' AND born_namespace=? AND born_key=? AND kind=?',
                              (link['provider_kind'], link['provider_key'], item['kind'])).fetchone()
             if row:
                 found.setdefault(row['id'], 'to_check')
                 break
     if item['born_provider'] == 'bricklink' and item['born_key'] is not None:
-        for store in _stores(db):
+        for store in items.stores(db):
             for row in db.execute(f'''SELECT DISTINCT k.item_id FROM {store}.item_link k WHERE k.provider='bricklink' AND k.provider_kind=? AND k.provider_key=?
                                       AND k.status IN ({",".join("?" * len(CONFIRMED))}) AND k.item_id!=? ORDER BY k.item_id''',
                                   (item['born_namespace'], item['born_key'], *CONFIRMED, item['id'])):
@@ -136,7 +132,7 @@ def _guess_name(db, letter, number):
         row = db.execute('SELECT name FROM catalogue.bricklink_item WHERE item_type=? AND item_no=?', (letter, number)).fetchone()
         if row:
             return row[0]
-    for store in _stores(db):
+    for store in items.stores(db):
         row = db.execute(f"SELECT i.name FROM {store}.item_link k JOIN {store}.item i ON i.id=k.item_id WHERE k.provider='bricklink' AND k.provider_kind=? "
                          f"AND k.provider_key=? AND k.status!='to_check' AND i.name IS NOT NULL LIMIT 1", (letter, number)).fetchone()
         if row:
@@ -375,7 +371,7 @@ def add_link(db, item_id, number, color_id=None):
                       (item_id, letter, number, color_id or 0)).fetchone():
             raise errors.Conflict(f'The item has the BrickLink number {number} already')
         scope = '' if color_id is None else ' AND coalesce(color_id,0)=?'              # an unscoped number is held by any link of it; a scoped one by that scope's
-        others = [r['item_id'] for store in _stores(db) for r in db.execute(
+        others = [r['item_id'] for store in items.stores(db) for r in db.execute(
             f"SELECT item_id FROM {store}.item_link WHERE provider='bricklink' AND provider_kind=? AND provider_key=? AND status IN ('manual','matched','inferred') "
             f"AND item_id!=?{scope}", (letter, number, item_id, *([] if color_id is None else [color_id])))]
         if others:
@@ -542,7 +538,7 @@ def _colours(db, ids):
     """`{colour id: dict(name, rgb, ink)}` from the collection's colours, else the catalogue's."""
     from . import add
     found = {}
-    for store in _stores(db):
+    for store in items.stores(db):
         left = [i for i in ids if i is not None and i not in found]
         for r in db.execute(f'SELECT id, name, rgb FROM {store}.color WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(left),)):
             found.setdefault(r['id'], dict(name=r['name'], rgb=r['rgb'], ink=add.colour_ink(r['rgb'])))
@@ -607,7 +603,7 @@ def _identified(db, item_id, store, item):
 
 
 def _item_row(db, item_id):
-    for store in _stores(db):
+    for store in items.stores(db):
         row = db.execute(f'SELECT name, born_key, kind FROM {store}.item WHERE id=?', (item_id,)).fetchone()
         if row:
             return row
@@ -737,13 +733,13 @@ def variants(db, item_id, text, limit=12):
         if row['born_provider'] == 'bricklink' and row['born_key'] is not None:
             keys.add(row['born_key'])
         found = {}
-        for store in _stores(db):
+        for store in items.stores(db):
             for other in db.execute(f"""SELECT item_id FROM {store}.item_link WHERE provider='bricklink' AND item_id!=? AND provider_key IN (SELECT value FROM json_each(?))
                                         UNION SELECT id FROM {store}.item WHERE born_provider='bricklink' AND id!=? AND born_key IN (SELECT value FROM json_each(?)) ORDER BY 1""",
                                     (item_id, json.dumps(sorted(keys)), item_id, json.dumps(sorted(keys)))):
                 found.setdefault(other[0], 'same_number')
         for link in db.execute("SELECT provider, provider_kind, provider_key FROM main.item_link WHERE item_id=? AND status='to_check' ORDER BY id", (item_id,)):
-            for store in _stores(db):
+            for store in items.stores(db):
                 named = db.execute(f'SELECT id FROM {store}.item WHERE born_provider=? AND born_namespace=? AND born_key=?', (link['provider'], link['provider_kind'], link['provider_key'])).fetchone()
                 if named:
                     found.setdefault(named['id'], 'to_check')

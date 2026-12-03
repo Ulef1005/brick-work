@@ -21,7 +21,7 @@ import warnings
 from PIL import Image, ImageOps
 
 from ..store4 import identity
-from ..store4.connect import has_catalogue, now as stamp_now
+from ..store4.connect import now as stamp_now
 from ..store4.seeds import LOCAL_BASE
 from . import errors, items
 from . import undo as undoing
@@ -56,7 +56,7 @@ def _linked(db, letter, number):
     a number that names different items in different colours is as ambiguous as one that names two in all colours."""
     found = set()
     marks = ','.join('?' * len(identity.CONFIRMED))
-    for store in ('main', 'catalogue') if has_catalogue(db) else ('main',):
+    for store in items.stores(db):
         owned = '' if store == 'main' else 'AND item_id NOT IN (SELECT id FROM main.item)'
         found.update(r[0] for r in db.execute(f"""SELECT item_id FROM {store}.item_link WHERE provider='bricklink' AND provider_kind=? AND provider_key=?
                                                  AND status IN ({marks}) {owned}""", (letter, number, *identity.CONFIRMED)))

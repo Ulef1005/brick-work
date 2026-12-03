@@ -46,6 +46,13 @@ def _fetched(db, item_id):
     return copies._latest_fetched(db, item_id, 'bricklink')
 
 
+def _state(db, copy, job):
+    """'ready' (job done, list fetched), 'failed' (failed for good) or 'waiting'. The single place for this; use it rather than writing a copy."""
+    if job['state'] == 'done' and _fetched(db, copy['item_id']) is not None:
+        return 'ready'
+    return 'failed' if _final_failure(job) else 'waiting'
+
+
 def pending_offer(db, copy_id):
     """None when the copy is not pending, else what a screen says about it:
 
@@ -58,11 +65,10 @@ def pending_offer(db, copy_id):
     if copy['inventory_pending'] is None:
         return None
     job = _job(db, copy['pending_job_id'])
-    if job['state'] == 'done' and _fetched(db, copy['item_id']) is not None:
+    state = _state(db, copy, job)
+    if state == 'ready':
         return {'state': 'ready', 'job': job, 'marked': has_marks(db, copy_id), 'preview': copies.preview_switch(db, copy_id, BRICKLINK)}
-    if _final_failure(job):
-        return {'state': 'failed', 'job': job}
-    return {'state': 'waiting', 'job': job}
+    return {'state': state, 'job': job}
 
 
 def pending_preference(db, copy):
@@ -90,7 +96,7 @@ def accept_pending_in(db, copy_id, *, via, actor=None):
     if copy['inventory_pending'] is None:
         raise NotPending(f'copy {copy_id} is not waiting for a BrickLink list')
     job = _job(db, copy['pending_job_id'])
-    if job['state'] != 'done' or _fetched(db, copy['item_id']) is None:
+    if _state(db, copy, job) != 'ready':
         raise NotReady(f'the BrickLink list for copy {copy_id} is not fetched yet (job {job["id"]} is {job["state"]})')
     return copies.switch_part_list_in(db, copy_id, BRICKLINK, via=via, actor=actor, while_pending_on=job['id'],
                                       trigger={'accepted': True, 'job_id': job['id']}, carry_preference=pending_preference(db, copy))
@@ -153,10 +159,10 @@ def cancel_pending_in(db, copy_id, *, via, actor=None):
     `cancel_pending` inside the caller's open write transaction (it opens none and commits nothing)."""
     if not db.in_transaction:
         raise Store4Error('cancel_pending_in needs the caller\'s open write transaction; use cancel_pending()')
-    return _release(db, copy_id, CANCEL, via, actor, why=None)
+    return _release(db, copy_id, CANCEL, via, actor)
 
 
-def _release(db, copy_id, field, via, actor, *, why, job_id=None):
+def _release(db, copy_id, field, via, actor, *, job_id=None):
     copy = copies._copy_row(db, copy_id)
     if copy['inventory_pending'] is None or (job_id is not None and copy['pending_job_id'] != job_id):
         raise NotPending(f'copy {copy_id} is not waiting for a BrickLink list' + (f' from job {job_id}' if job_id else ''))
@@ -168,7 +174,7 @@ def _release(db, copy_id, field, via, actor, *, why, job_id=None):
     db.execute('UPDATE main.copy SET inventory_pending=NULL, pending_job_id=NULL, updated_at=? WHERE id=?', (now(), copy_id))
     new = {'job_id': job['id'], 'job_state': job['state'], 'inventory_source': copy['inventory_source'],
            'inventory_version': copy['inventory_version']}
-    if why:
+    if field == FAILED:
         new.update(error_code=job['error_code'], error=job['error'])
     Events(db, via, actor).write('copy', copy_id, field, old={'inventory_pending': 'bricklink', 'pending_job_id': job['id']}, new=new)
     return new
@@ -196,7 +202,8 @@ def settle_pending(db, job_id=None, *, via, actor=None):
             continue
         job = _job(db, copy['pending_job_id'])
         entry = {'copy_id': copy_id, 'job_id': job['id']}
-        if job['state'] == 'done' and _fetched(db, copy['item_id']) is not None:
+        state = _state(db, copy, job)                               # new branches go into _state and the helpers
+        if state == 'ready':
             try:
                 receipt = copies.switch_part_list(db, copy_id, BRICKLINK, via=via, actor=actor, unless_marked=True,
                                                   while_pending_on=job['id'], trigger={'automatic': True, 'job_id': job['id']},
@@ -209,10 +216,10 @@ def settle_pending(db, job_id=None, *, via, actor=None):
                 out.append({**entry, 'outcome': 'error', 'error': str(exc)})
             else:
                 out.append({**entry, 'outcome': 'switched', 'event_id': receipt['event_id']})
-        elif _final_failure(job):
+        elif state == 'failed':
             try:
                 with transaction(db, 'releasing a pending copy'):
-                    _release(db, copy_id, FAILED, via, actor, why=True, job_id=job['id'])
+                    _release(db, copy_id, FAILED, via, actor, job_id=job['id'])
             except NotPending:                                      # cancelled or settled by another connection meanwhile
                 continue
             out.append({**entry, 'outcome': 'released', 'error_code': job['error_code']})

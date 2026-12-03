@@ -88,18 +88,10 @@ def save_choices(db, form, source=SOURCE):
     """Save step 2 in one transaction. `form` holds the checked values: `owned_dir`, `wishlist_dir`, `parts_dir`, `lost_dir`, `owned`
     (list ids), `wishlist`, `send_to`, `wish_list`, `part_lists`, `lost_rule`, `send_rule`, `keep_list_names`. A value that does not fit
     raises ValidationFailed and nothing is saved."""
+    # new branches go into the helpers, not back into this body
     if source != SOURCE:
         return _save_sets_choices(db, form, source)
-    if lost_parts_send.SEND_LOCKED and form.get('lost_dir') in ('to', 'both'):
-        raise errors.ValidationFailed(lost_parts_send.LOCKED_MESSAGE)
-    for kind in SEGMENTS:
-        if form.get(kind + '_dir') not in segments()[kind]:
-            raise errors.ValidationFailed('Choose a direction for ' + kind)
-    try:
-        lost_parts.valid_rule(form['lost_rule'])
-        lost_parts_send.valid_rule(form['send_rule'])
-    except ValueError as exc:
-        raise errors.ValidationFailed(str(exc)) from None
+    _check_choices(form)
     lost = form['lost_dir']
     with transaction(db):
         before = dict(directions=_setting_row(db, DIRECTIONS_KEY))
@@ -108,10 +100,10 @@ def save_choices(db, form, source=SOURCE):
         names = dict(form.get('names') or {})
         if form.get('keep_set_links'):       # the set lists could not be read, so the form carried none: those links and their names stay
             form.update(owned=stored.get('owned') or [], wishlist=stored.get('wishlist'), send_to=stored.get('send_to'))
-            names = {**{k: v for k, v in names.items() if not k.startswith('set:')}, **{k: v for k, v in stored_names.items() if k.startswith('set:')}}
+            names = _kept_names(names, stored_names, 'set:')
         if form.get('keep_part_links'):      # the same for the part lists
             form.update(part_lists=stored.get('part_lists') or [])
-            names = {**{k: v for k, v in names.items() if not k.startswith('part:')}, **{k: v for k, v in stored_names.items() if k.startswith('part:')}}
+            names = _kept_names(names, stored_names, 'part:')
         form['names'] = names
         sync.link(db, SOURCE, dict(wish_list=form['wish_list'], owned=form['owned'], wishlist=form['wishlist'], send_to=form['send_to'],
                                    part_lists=form['part_lists'], lost_parts=lost in ('into', 'both'), keep_list_names=bool(form['keep_list_names'])))
@@ -128,28 +120,73 @@ def save_choices(db, form, source=SOURCE):
     return directions(db)
 
 
+def _check_choices(form):
+    """The checks of step 2 before the transaction opens; single place, use it rather than writing a copy."""
+    if lost_parts_send.SEND_LOCKED and form.get('lost_dir') in ('to', 'both'):
+        raise errors.ValidationFailed(lost_parts_send.LOCKED_MESSAGE)
+    for kind in SEGMENTS:
+        if form.get(kind + '_dir') not in segments()[kind]:
+            raise errors.ValidationFailed('Choose a direction for ' + kind)
+    try:
+        lost_parts.valid_rule(form['lost_rule'])
+        lost_parts_send.valid_rule(form['send_rule'])
+    except ValueError as exc:
+        raise errors.ValidationFailed(str(exc)) from None
+
+
+def _kept_names(names, stored_names, prefix):
+    """`names` with the stored names under `prefix` in place of the posted ones; single place, use it rather than writing a copy."""
+    return {**{k: v for k, v in names.items() if not k.startswith(prefix)}, **{k: v for k, v in stored_names.items() if k.startswith(prefix)}}
+
+
+def _brickset_dirs(db, form, parsed):
+    """The directions of owned and wanted sets from the posted fields and `sets_dir`; single place, use it rather than writing a copy."""
+    stored = directions(db, 'brickset')
+    posted, was = form.get('sets_dir'), form.get('sets_dir_was') or ''
+    if posted is not None and posted not in SEGMENTS['owned']:
+        raise errors.ValidationFailed('Choose a direction for sets')
+    changed = posted is not None and posted != was
+    dirs = {}
+    for kind, key in (('owned', 'owned'), ('wishlist', 'wanted')):
+        if not parsed['fields'][key]:
+            dirs[kind] = 'off'                       # unticked: only this kind is off
+        elif changed:
+            dirs[kind] = posted
+        elif stored[kind] != 'off':
+            dirs[kind] = stored[kind]                 # untouched: what was stored stays, even when the two kinds differ
+        else:                                         # ticked again after being off
+            dirs[kind] = posted if posted not in (None, 'off') else was if was not in ('', 'off') else 'both'
+    return dirs
+
+
+def _link_options(source, form):
+    """The options sent to the link of a site with owned and wanted sets; single place, use it rather than writing a copy."""
+    if source != 'brickowl':
+        options = dict(wish_list=form.get('wish_list') or 'default')
+    elif 'wishlists' in form:
+        options = dict(wishlists=form['wishlists'])
+    elif 'wishlist_id' in form:
+        options = dict(wish_list=form.get('wish_list') or 'default', wishlist_id=form['wishlist_id'] or None)
+    else:
+        options = {}
+    if source == 'brickowl' and form.get('currency'):      # the chosen price currency, kept on the link even without a wishlist field
+        options['currency'] = form['currency']
+    if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: ask about unplaced lots in the preview, or always skip them
+        options['unmatched'] = form['unmatched']
+    if source == 'brickowl' and 'loose' in form:      # #522 slice 7a: Everything else comes in as loose stock
+        options['loose'] = form['loose']      # link() accepts only a bool
+    return options
+
+
 def _save_sets_choices(db, form, source):
     """Step 2 of a site with owned and wanted sets only: `owned_dir`, `wishlist_dir`, `wish_list` (the Brick Work wishlist that takes the wanted
     sets) and, for Brick Owl, the wishlists there: `wishlists` (the linked pairs `{wish_list, wishlist_id}`, several) or the older `wish_list` with
     `wishlist_id`. Only one of the two forms is sent to the link; with neither the stored link stays (the wishlists could not be read). Brick Owl also
     keeps `unmatched` ('ask' or 'skip'), and Brickset which fields go each way. One transaction."""
+    # new branches go into the helpers, not back into this body
     parsed = brickset_fields.parse(form) if source == 'brickset' and 'fields' in form else None
     if source == 'brickset' and parsed is not None:
-        stored = directions(db, source)
-        posted, was = form.get('sets_dir'), form.get('sets_dir_was') or ''
-        if posted is not None and posted not in SEGMENTS['owned']:
-            raise errors.ValidationFailed('Choose a direction for sets')
-        changed = posted is not None and posted != was
-        dirs = {}
-        for kind, key in (('owned', 'owned'), ('wishlist', 'wanted')):
-            if not parsed['fields'][key]:
-                dirs[kind] = 'off'                       # unticked: only this kind is off
-            elif changed:
-                dirs[kind] = posted
-            elif stored[kind] != 'off':
-                dirs[kind] = stored[kind]                 # untouched: what was stored stays, even when the two kinds differ
-            else:                                         # ticked again after being off
-                dirs[kind] = posted if posted not in (None, 'off') else was if was not in ('', 'off') else 'both'
+        dirs = _brickset_dirs(db, form, parsed)
     elif source == 'brickset' and all(form.get(kind + '_dir') is None for kind in KINDS_BY[source]):
         stored = directions(db, source)
         dirs = {kind: stored[kind] for kind in KINDS_BY[source]}
@@ -160,21 +197,7 @@ def _save_sets_choices(db, form, source):
         dirs = {kind: form.get(kind + '_dir') for kind in KINDS_BY[source]}
     with transaction(db):
         before = dict(directions=_setting_row(db, DIRECTIONS_KEYS[source]))
-        if source != 'brickowl':
-            options = dict(wish_list=form.get('wish_list') or 'default')
-        elif 'wishlists' in form:
-            options = dict(wishlists=form['wishlists'])
-        elif 'wishlist_id' in form:
-            options = dict(wish_list=form.get('wish_list') or 'default', wishlist_id=form['wishlist_id'] or None)
-        else:
-            options = {}
-        if source == 'brickowl' and form.get('currency'):      # the chosen price currency, kept on the link even without a wishlist field
-            options['currency'] = form['currency']
-        if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: ask about unplaced lots in the preview, or always skip them
-            options['unmatched'] = form['unmatched']
-        if source == 'brickowl' and 'loose' in form:      # #522 slice 7a: Everything else comes in as loose stock
-            options['loose'] = form['loose']      # link() accepts only a bool
-        sync.link(db, source, options)
+        sync.link(db, source, _link_options(source, form))
         if source == 'brickowl' and form.get('wishlist_names'):      # the Brick Owl names of the linked wishlists, kept in the same transaction as the link
             sync.remember_wishlist_names(db, source, form['wishlist_names'])
         saved = json.dumps({k: dirs[k] for k in KINDS_BY[source]}, sort_keys=True)
@@ -322,33 +345,49 @@ def _unlisted_minifig_wishes(db, figures, wish_list, listed_items=None):
             for item_id, number in numbers.items() if number and number not in listed and item_id not in listed_items}
 
 
+def _fields_wanted(source, ch, d, fetched, minifigs, minifig_error):
+    """Whether a Brickset fields plan is worth building: Brickset only, something fetched or a minifig error, a ticked pull and a direction that comes in."""
+    if source != 'brickset':
+        return False
+    if not minifig_error and ((fetched is None and minifigs is None) or not brickset_fields.any_pull(ch)):
+        return False
+    owned_in, wish_in = d['owned'] in ('into', 'both'), d['wishlist'] in ('into', 'both')
+    return bool((owned_in or wish_in) or minifigs is not None or minifig_error)
+
+
+def _refresh_flag_labels(db, http):
+    """Read the Brickset flag names (the charged call, outside the write lock), store them and return them; None when the read or the storing of the labels failed. Single place, use it rather than writing a copy."""
+    try:
+        found = adapters.adapter(db, 'brickset', http).flag_labels()
+        with transaction(db):
+            brickset_fields.store_labels(db, found)
+    except FAILURES as exc:
+        LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
+        return None
+    return found
+
+
 def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None, minifig_error=None, listed_items=None, minifig_complete=True):
     """Brickset only: the plan of the fields the person ticked (notes, flags, rating, priority) and minifigures read into Brick Work, from the fetches the run already made.
     None when nothing of them is ticked or nothing comes in. The flag labels cost one call, and only when a ticked flag is set on some set. A
     failed minifig read still makes a plan, so the Choose page can say why no minifig rows came in."""
+    # New branches go into the helpers (_fields_wanted, _refresh_flag_labels), not back into this body.
     ch = brickset_fields.effective(db)
-    if source != 'brickset':
+    if not _fields_wanted(source, ch, d, fetched, minifigs, minifig_error):
         return None
-    if not minifig_error and ((fetched is None and minifigs is None) or not brickset_fields.any_pull(ch)):
-        return None
-    owned_in, wish_in = d['owned'] in ('into', 'both'), d['wishlist'] in ('into', 'both')
-    if not (owned_in or wish_in) and minifigs is None and not minifig_error:
-        return None
+    wish_in = d['wishlist'] in ('into', 'both')
     remote_fields = brickset_fields.filtered(fetched[2].get('fields') or {}, ch, wish_in) if fetched is not None else {}
     labels = brickset_fields.labels(db)
     if any(e.get('flags') for e in remote_fields.values()):
-        try:
-            found = adapters.adapter(db, source, http).flag_labels()      # the charged call, outside the write lock
-            with transaction(db):
-                brickset_fields.store_labels(db, found)
+        found = _refresh_flag_labels(db, http)
+        if found is not None:
             labels = found
-        except FAILURES as exc:
-            LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
     ticked = set(ch['flags'])
-    if minifigs is not None and minifig_complete:
-        minifigs = {**minifigs, **_unlisted_minifig_wishes(db, minifigs, link.get('wish_list') or 'default', listed_items)}
-    if minifigs is not None and not minifig_complete:
-        minifigs = {k: dict(v, partial=True) for k, v in minifigs.items()}
+    if minifigs is not None:
+        if minifig_complete:
+            minifigs = {**minifigs, **_unlisted_minifig_wishes(db, minifigs, link.get('wish_list') or 'default', listed_items)}
+        else:
+            minifigs = {k: dict(v, partial=True) for k, v in minifigs.items()}
     plan = set_fields.plan(db, remote_fields, {n: l for n, l in (labels or {}).items() if n in ticked}, wish_list=link.get('wish_list') or 'default',
                            minifigs=minifigs, minifig_error=minifig_error,
                            minifig_partial=MINIFIG_PARTIAL if minifigs is not None and not minifig_complete else None)
@@ -358,16 +397,30 @@ def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None, minifig
 def read_labels_once(db, http=None):
     """Brickset: read the flag names once when a flag is ticked and none were ever cached (the Choose page's POST, never its GET). Not fatal."""
     if brickset_fields.choices(db)['flags'] and brickset_fields.labels(db) is None:
-        try:
-            found = adapters.adapter(db, 'brickset', http).flag_labels()  # the charged call, outside the write lock
-            with transaction(db):
-                brickset_fields.store_labels(db, found)
-        except FAILURES as exc:
-            LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
+        _refresh_flag_labels(db, http)
+
+
+def _read_minifigs(db, source, http, ch):
+    """Brickset minifigures when the choices pull them: `(read or None, error text or None, listed item ids)`. Single place, use it rather than writing a copy."""
+    if source != 'brickset' or not brickset_fields.minifigs_pulled(ch):
+        return None, None, set()
+    try:
+        read = adapters.adapter(db, source, http).minifig_fetch()
+    except (WaitingForBudget, KeyRejected) as exc:
+        LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
+        return None, _message(exc, source), set()
+    except SourceError as exc:
+        LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
+        return None, MINIFIG_ERROR, set()
+    listed_items = set()
+    if read is not None and read.get('listed_numbers'):
+        listed_items = {item_id for item_id in sync.translate(db, read['listed_numbers'], kinds=('minifigure',)).values() if item_id}
+    return read, None, listed_items
 
 
 def start(db, *, http=None, source=SOURCE):
-    """Read what the saved choices cover and save the run. Writes nothing to the collection. Raises what a read of the site raises."""
+    """Read what the saved choices cover and save the run. Writes nothing to the collection. Raises what a read of the site raises.
+    New branches go into its helpers (_read_minifigs, _fields_plan), not back into this body."""
     read_from = now().isoformat()   # before the reads; `created_at` is stamped after them and again when the run job starts
     d = directions(db, source)
     link = link_value(db, source)
@@ -376,36 +429,37 @@ def start(db, *, http=None, source=SOURCE):
     lost_in_on = d['lost'] in ('into', 'both')
     want_pull = sets_in or lost_in_on
     want_send = bool(send_kinds)
-    presence = brickset_fields.presence(brickset_fields.choices(db)) if source == 'brickset' else ()
+    ch = brickset_fields.effective(db) if source == 'brickset' else None
+    presence = brickset_fields.presence(ch) if source == 'brickset' else ()
     lots_in = source == 'brickowl' and want_pull and brickowl_lots.wanted(db, d)      # #522 slice 7a: the lots read the collection reply the sets read
-    fetched = sync._fetch(db, source, http) if (want_pull and want_send) or lots_in or (want_pull and source == 'brickset' and brickset_fields.any_pull(brickset_fields.effective(db))) else None
-    minifig_error = None
-    try:
-        minifig_read = adapters.adapter(db, source, http).minifig_fetch() if source == 'brickset' and brickset_fields.minifigs_pulled(brickset_fields.effective(db)) else None
-    except (WaitingForBudget, KeyRejected) as exc:
-        LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
-        minifig_read = None
-        minifig_error = _message(exc, source)
-    except SourceError as exc:
-        LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
-        minifig_read = None
-        minifig_error = MINIFIG_ERROR
-    listed_items = set()
-    if minifig_read is not None and minifig_read.get('listed_numbers'):
-        listed_items = {item_id for item_id in sync.translate(db, minifig_read['listed_numbers'], kinds=('minifigure',)).values() if item_id}
-    pull = (sync.plan_pull(db, source, http=http, lost_parts_switch=lost_in_on, fetched=fetched) if source == 'rebrickable'
-            else sync.plan_pull(db, source, http=http, fetched=fetched, presence=presence)) if want_pull else None
-    fields = (_fields_plan(db, source, d, link, fetched, http=http, minifigs=minifig_read['figures'] if minifig_read is not None else None,
-                           minifig_error=minifig_error, listed_items=listed_items,
-                           minifig_complete=minifig_read.get('complete', True) if minifig_read is not None else True)
-              if (want_pull or minifig_read is not None or minifig_error) else None)
-    send = sync.plan_send(db, source, http=http, kinds=send_kinds, fetched=fetched, presence=presence) if want_send else None
+    brickset_fields_pulled = want_pull and source == 'brickset' and brickset_fields.any_pull(ch)
+    if (want_pull and want_send) or lots_in or brickset_fields_pulled:
+        fetched = sync._fetch(db, source, http)
+    else:
+        fetched = None
+    minifig_read, minifig_error, listed_items = _read_minifigs(db, source, http, ch)
+    if not want_pull:
+        pull = None
+    elif source == 'rebrickable':
+        pull = sync.plan_pull(db, source, http=http, lost_parts_switch=lost_in_on, fetched=fetched)
+    else:
+        pull = sync.plan_pull(db, source, http=http, fetched=fetched, presence=presence)
+    fields = None
+    if want_pull or minifig_read is not None or minifig_error:
+        minifigs = minifig_read['figures'] if minifig_read is not None else None
+        minifig_complete = minifig_read.get('complete', True) if minifig_read is not None else True
+        fields = _fields_plan(db, source, d, link, fetched, http=http, minifigs=minifigs, minifig_error=minifig_error,
+                              listed_items=listed_items, minifig_complete=minifig_complete)
+    send =sync.plan_send(db, source, http=http, kinds=send_kinds, fetched=fetched, presence=presence) if want_send else None
     lookups = ((send or {}).get('state') or {}).get('lookups')
     if lookups and lookups.get('budget', True):      # only the budget stops a start (a plan saved before the key existed was stopped by it); a
         # number Brick Owl did not answer leaves its row unsendable with the reason, so one number that never gets a 200 cannot hold every run
         raise LookupsPaused(f"Looked up {lookups['done']:,} of {lookups['total']:,} sets; the budget resets tomorrow, then Run continues.")
-    parts = (part_lists.plan(db, http=http) if d['parts'] == 'into' and link.get('part_lists') else
-             brickowl_lots.plan(db, client=fetched[0], wishlist_in=d['wishlist'] in ('into', 'both')) if lots_in else None)
+    parts = None
+    if d['parts'] == 'into' and link.get('part_lists'):
+        parts = part_lists.plan(db, http=http)
+    elif lots_in:
+        parts = brickowl_lots.plan(db, client=fetched[0], wishlist_in=d['wishlist'] in ('into', 'both'))
     lost_send = _lost_send(db, adapters.adapter(db, SOURCE, http)) if d['lost'] in ('to', 'both') else None
     run = dict(id=uuid4().hex, created_at=now().isoformat(), read_from=read_from, direction='run', source=source, directions=d,
                pull=pull and pull['id'], send=send and send['id'], parts=parts and parts['id'], fields=fields and fields['id'], lost_out=lost_send, picked=None, stages={})
@@ -499,6 +553,7 @@ def save_pick(db, run_id, ids, keep_names=None, *, http=None, lists=None):
     """Save the sets picked, under the run's lock and on the run as it is then: a run that is applying or applied is not changed. `keep_names`
     (True or False), when it differs from the plan's, reads the pull again with the other list-name switch (#531), because the plan decides
     which list names the preview offers. Returns the run."""
+    # new branches go into the helpers, not back into this body
     with _Claim(db, run_id):
         run = sync.load_plan(db, run_id, 'run')
         if run.get('applied') or run.get('applying') or run.get('job'):
@@ -506,24 +561,43 @@ def save_pick(db, run_id, ids, keep_names=None, *, http=None, lists=None):
         ids = set(ids)
         if ids - {c['item_id'] for c in run['candidates']}:
             raise errors.ValidationFailed('Pick sets from the list')
-        if lists is not None:      # Brick Owl: a wishlist left out stays out of the run, as an unpicked set does
-            plan_id = run.get('pull') or run.get('send')
-            linked = {p['wishlist_id'] for p in sync.pairs((sync.load_plan(db, plan_id).get('link') if plan_id else None) or {})}
-            if set(lists) - linked:
-                raise errors.ValidationFailed('Pick wishlists from the list')
-            run['picked_lists'] = sorted(set(lists))
-            run['unpicked_lists'] = sorted(linked - set(lists))
-            covered = {c['item_id'] for c in candidates(db, run['directions'], sync.load_plan(db, run['pull']) if run.get('pull') else None,
-                                                        sync.load_plan(db, run['send']) if run.get('send') else None, run.get('lost_out'), run.get('source', SOURCE), set(lists))}
-            ids &= covered      # a set only in a wishlist left out is not picked: the footer says what the run does
-        pull = sync.load_plan(db, run['pull']) if run.get('pull') else None
+        plans = _plan_memo(db)
+        if lists is not None:
+            ids = _pick_lists(db, run, plans, lists, ids)
+        pull = plans(run.get('pull'))
         if keep_names is not None and pull and run.get('source', SOURCE) == SOURCE and bool((pull.get('lists') or {}).get('keep')) != bool(keep_names):
             pull = sync.plan_pull(db, SOURCE, http=http, lost_parts_switch=run['directions']['lost'] in ('into', 'both'), keep_list_names=bool(keep_names))
             run['pull'] = pull['id']
-            run['candidates'] = candidates(db, run['directions'], pull, sync.load_plan(db, run['send']) if run.get('send') else None, run.get('lost_out'), SOURCE, fields=sync.load_plan(db, run['fields']) if run.get('fields') else None)
+            run['candidates'] = candidates(db, run['directions'], pull, plans(run.get('send')), run.get('lost_out'), SOURCE, fields=plans(run.get('fields')))
         run['picked'] = sorted(ids & {c['item_id'] for c in run['candidates']})
         sync._store_plan(db, run)
         return run
+
+
+def _plan_memo(db):
+    """A loader of plans by id that reads each on first use and keeps it, so a plan that is never asked for is never read (None for no id);
+    single place, use it rather than writing a copy."""
+    loaded = {}
+
+    def plan(plan_id):
+        if not plan_id:
+            return None
+        if plan_id not in loaded:
+            loaded[plan_id] = sync.load_plan(db, plan_id)
+        return loaded[plan_id]
+    return plan
+
+
+def _pick_lists(db, run, plans, lists, ids):
+    """Brick Owl: a wishlist left out stays out of the run, as an unpicked set does. Writes `picked_lists` and `unpicked_lists` on the run and
+    returns `ids` narrowed to the sets those wishlists cover; single place, use it rather than writing a copy."""
+    linked = {p['wishlist_id'] for p in sync.pairs((plans(run.get('pull') or run.get('send')) or {}).get('link') or {})}
+    if set(lists) - linked:
+        raise errors.ValidationFailed('Pick wishlists from the list')
+    run['picked_lists'] = sorted(set(lists))
+    run['unpicked_lists'] = sorted(linked - set(lists))
+    covered = {c['item_id'] for c in candidates(db, run['directions'], plans(run.get('pull')), plans(run.get('send')), run.get('lost_out'), run.get('source', SOURCE), set(lists))}
+    return ids & covered      # a set only in a wishlist left out is not picked: the footer says what the run does
 
 
 _TAGS = {'add': ('New there', 'info'), 'send_add': ('Only here', 'dash'), 'change': ('Quantity differs', 'warning'), 'remove': ('Removes there', 'danger'),
@@ -542,22 +616,76 @@ def _gone_note(row):
     return 'Takes the set off the list there' + (' · deletes a lot there' if row.get('deletes_lot') else '')
 
 
-def rows(db, run, plans):
-    """The preview rows: one per set and kind, with the choices each has. An option is `dict(id, label, note)`: `pull` adds the difference here,
-    `take` takes Rebrickable's count (a pull only raises a count here), `send` sends the count here, `remove` takes the set off the list
-    there (unticked), `keep` leaves both sides (the first of a row with a choice). `default` is the option chosen at first, if any."""
-    d, picked, in_lists = run['directions'], picked_ids(run), picked_lists(run)
-    source = run.get('source', SOURCE)
-    pull_source = (plans['pull'] or {}).get('source') or source
-    site = sync.LABELS[source]
-    merged = {}
+def _minifig_notice(key, reason, tag):
+    """The Choose page's one line for a minifig read that failed or came back partial; single place, use it rather than writing a copy."""
+    return dict(key=key, item_id=None, kind='minifig', kind_label='Minifigures', number='', name='Minifigures',
+                remote='', here='', options=[], default=None, state='unmatched', blocked=None, reason=reason,
+                tag=tag, tone='unknown', group='info', remote_no='', calls=0, lookup=0, deletes_lot=False)
 
-    def row_of(r):
-        kept_gone = bool(r.get('kept_gone'))
-        return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
-                                                **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name', 'terms_note') if r.get(k)},
-                                                here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, blocked=None, calls=0, lookup=0, deletes_lot=False,
-                                                kept=not kept_gone and (bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here'])), kept_gone=kept_gone, gone_there=bool(r.get('gone_there'))))
+
+def _placement_options(u):
+    """The choices for a Brick Owl lot Brick Work cannot place: skip, place on a candidate, or type a number when no set fits; single place,
+    use it rather than writing a copy."""
+    options = [dict(id='skip', label='Skip', note=None)]
+    has_set = False
+    for candidate in u.get('candidates') or []:
+        kind = candidate.get('kind')
+        if kind == 'set':
+            has_set = True
+            label = f"Place as {candidate['number']} · {candidate['name']}"
+        elif kind in sync.SETLIKE:      # a gear, a book...: a wish for a wanted lot, loose stock for an owned one
+            has_set = True
+            label = (f"Place as loose stock: {candidate['number']} · {candidate['name']}" if u['kind'] == 'owned'
+                     else f"Place as {candidate['number']} · {candidate['name']}")
+        elif u['kind'] == 'owned' and kind == 'minifigure':
+            label = f"Place as loose stock: {candidate['number']} · {candidate['name']}"
+        else:
+            continue      # a wanted entry has no loose-stock option; a part needs a colour a lot does not give
+        options.append(dict(id='place:' + str(candidate['item_id']), label=label, note=None))
+    if not has_set:       # the typed field is for 'no matching item', not for a lot with a set to place it on
+        options.append(dict(id='typed', label='Set number here', note=None))
+    return options
+
+
+def _unmatched_rows(db, plans, d, in_lists, pull_source):
+    """The rows of the lots the pull could not place; single place, use it rather than writing a copy."""
+    out = []
+    for u in (plans['pull'] or {}).get('unmatched', ()):
+        if d['owned' if u['kind'] == 'owned' else 'wishlist'] in ('into', 'both') and _listed(u, in_lists):
+            row = dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
+                       **{k: u[k] for k in ('wish_list', 'wishlist_id', 'list_name') if u.get(k)},
+                       default=None, state='unmatched', blocked=None, reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False)
+            if u.get('lot_ids'):
+                row['lot_ids'] = u['lot_ids']      # #522 slice 6: an unreadable lot has no number, so the page names it by its lot id
+            if pull_source == 'brickowl' and sync.unmatched_choice(db, pull_source) == 'ask' and u.get('boid') and not u.get('unreadable'):
+                # #522 slice 6: a lot Brick Work cannot place is skipped unless the operator places it on one of the candidates, or types its number.
+                row.update(candidates=u.get('candidates') or [], boid=u['boid'], options=_placement_options(u), default='skip')
+            out.append(row)
+    return out
+
+
+def _finish(row, source):
+    """The state, kept, gone relabel, Keep option, tag and group of one merged row, once its plans are read; single place, use it rather than
+    writing a copy."""
+    if row['reason'] and not row['options'] and row['state'] == 'info':
+        # #522 slice 6, Brick Owl only: a send that was refused is not a lot skipped there. A lot with no item at all stays 'unmatched' (and is still counted as skipped).
+        row['state'] = 'not_sent' if source == 'brickowl' and row['item_id'] is not None else 'unmatched'
+    if row['kept']:
+        row['default'] = None
+    if row['state'] == 'gone':     # gone here: nothing is sent or added unless chosen
+        row['options'] = [dict(o, label=('Add back here' if o['id'] == 'pull' else o['label'])) for o in row['options']]
+        row['default'] = None
+    if row['state'] == 'conflict' or len(row['options']) > 1 or row['state'] == 'gone':
+        row['options'].insert(0, dict(id='keep', label=f"Keep {row['here']} here", note='Nothing sent'))
+    row['tag'], row['tone'] = _TAGS[row['state']]
+    row['group'] = ('both' if row['state'] == 'conflict' else 'into' if any(o['id'] in ('pull', 'take', 'removehere') for o in row['options'])
+                    else 'to' if row['options'] else 'info')
+    return row
+
+
+def _pull_into(plans, d, picked, in_lists, site, row_of):
+    """The pull plan's rows into the merged rows (`row_of` makes or finds the row of a key); runs before the send loop, which reads what this sets;
+    single place, use it rather than writing a copy."""
     for r in (plans['pull'] or {}).get('rows', ()):
         if (picked is not None and r['item_id'] not in picked) or not _listed(r, in_lists):
             continue
@@ -588,6 +716,11 @@ def rows(db, run, plans):
                 row['reason'] = r['remove_reason']
         else:
             row['state'] = r['state']
+
+
+def _send_into(plans, d, picked, in_lists, site, row_of):
+    """The send plan's rows into the merged rows, after the pull loop (it reads the pull option, a blocked row and `gone_there` that loop sets);
+    single place, use it rather than writing a copy."""
     for r in (plans['send'] or {}).get('rows', ()):
         if (picked is not None and r['item_id'] not in picked) or not _listed(r, in_lists):
             continue
@@ -629,6 +762,11 @@ def rows(db, run, plans):
             row['options'].append(dict(id='send', label=f"Quantity {r['remote']} to {r['send']}", note=_lot_note(r)))
         elif r.get('reason'):
             row['reason'] = r['reason']        # why the send side has nothing for this row; the row is not unmatched when it can still be pulled
+
+
+def _fields_into(plans, d, picked, site, merged):
+    """The fields plan's rows into `merged` by key, last: a key a pull or send row already has is replaced in its place; single place, use it
+    rather than writing a copy."""
     field_kind_labels = {'note': 'Note', 'flag': 'Flag', 'rating': 'Rating', 'priority': 'Priority', 'counts': 'New and used counts',
                          'minifig_loose': 'Loose minifigure', 'minifig_wish': 'Wanted minifigure',
                          'minifig_remove': 'Wanted minifigure', 'minifig_fewer': 'Loose minifigure'}
@@ -648,65 +786,38 @@ def rows(db, run, plans):
         else:
             options, row_state, reason = [dict(id='take', label='Take from ' + site, note=take_note)], r['state'], None
         merged[r['key']] = dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], kind_label=field_kind_labels.get(r['kind'], r['kind']), number=r['number'], name=r['name'], remote='' if r['remote'] is None else str(r['remote']), here='' if r['here'] is None else str(r['here']), remote_no=r['number'], options=options, default='pull' if r['state'] == 'add' else None, state=row_state, reason=reason, kept=False)
-    out = []
-    for row in merged.values():
-        if row['reason'] and not row['options'] and row['state'] == 'info':
-            # #522 slice 6, Brick Owl only: a send that was refused is not a lot skipped there. A lot with no item at all stays 'unmatched' (and is still counted as skipped).
-            row['state'] = 'not_sent' if source == 'brickowl' and row['item_id'] is not None else 'unmatched'
-        if row['kept']:
-            row['default'] = None
-        if row['state'] == 'gone':     # gone here: nothing is sent or added unless chosen
-            row['options'] = [dict(o, label=('Add back here' if o['id'] == 'pull' else o['label'])) for o in row['options']]
-            row['default'] = None
-        if row['state'] == 'conflict' or len(row['options']) > 1 or row['state'] == 'gone':
-            row['options'].insert(0, dict(id='keep', label=f"Keep {row['here']} here", note='Nothing sent'))
-        row['tag'], row['tone'] = _TAGS[row['state']]
-        row['group'] = ('both' if row['state'] == 'conflict' else 'into' if any(o['id'] in ('pull', 'take', 'removehere') for o in row['options'])
-                        else 'to' if row['options'] else 'info')
-        out.append(row)
-    for u in (plans['pull'] or {}).get('unmatched', ()):
-        if d['owned' if u['kind'] == 'owned' else 'wishlist'] in ('into', 'both') and _listed(u, in_lists):
-            row = dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
-                       **{k: u[k] for k in ('wish_list', 'wishlist_id', 'list_name') if u.get(k)},
-                       default=None, state='unmatched', blocked=None, reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False)
-            if u.get('lot_ids'):
-                row['lot_ids'] = u['lot_ids']      # #522 slice 6: an unreadable lot has no number, so the page names it by its lot id
-            if pull_source == 'brickowl' and sync.unmatched_choice(db, pull_source) == 'ask' and u.get('boid') and not u.get('unreadable'):
-                # #522 slice 6: a lot Brick Work cannot place is skipped unless the operator places it on one of the candidates, or types its number.
-                candidates = u.get('candidates') or []
-                row.update(candidates=candidates, boid=u['boid'])
-                options = [dict(id='skip', label='Skip', note=None)]
-                has_set = False
-                for candidate in candidates:
-                    kind = candidate.get('kind')
-                    if kind == 'set':
-                        has_set = True
-                        label = f"Place as {candidate['number']} · {candidate['name']}"
-                    elif kind in sync.SETLIKE:      # a gear, a book...: a wish for a wanted lot, loose stock for an owned one
-                        has_set = True
-                        label = (f"Place as loose stock: {candidate['number']} · {candidate['name']}" if u['kind'] == 'owned'
-                                 else f"Place as {candidate['number']} · {candidate['name']}")
-                    elif u['kind'] == 'owned' and kind == 'minifigure':
-                        label = f"Place as loose stock: {candidate['number']} · {candidate['name']}"
-                    else:
-                        continue      # a wanted entry has no loose-stock option; a part needs a colour a lot does not give
-                    options.append(dict(id='place:' + str(candidate['item_id']), label=label, note=None))
-                if not has_set:       # the typed field is for 'no matching item', not for a lot with a set to place it on
-                    options.append(dict(id='typed', label='Set number here', note=None))
-                row.update(options=options, default='skip')
-            out.append(row)
+
+
+def rows(db, run, plans):
+    """The preview rows: one per set and kind, with the choices each has. An option is `dict(id, label, note)`: `pull` adds the difference here,
+    `take` takes Rebrickable's count (a pull only raises a count here), `send` sends the count here, `remove` takes the set off the list
+    there (unticked), `keep` leaves both sides (the first of a row with a choice). `default` is the option chosen at first, if any."""
+    # new branches go into the helpers, not back into this body
+    d, picked, in_lists = run['directions'], picked_ids(run), picked_lists(run)
+    source = run.get('source', SOURCE)
+    pull_source = (plans['pull'] or {}).get('source') or source
+    site = sync.LABELS[source]
+    merged = {}
+
+    def row_of(r):
+        kept_gone = bool(r.get('kept_gone'))
+        return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
+                                                **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name', 'terms_note') if r.get(k)},
+                                                here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, blocked=None, calls=0, lookup=0, deletes_lot=False,
+                                                kept=not kept_gone and (bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here'])), kept_gone=kept_gone, gone_there=bool(r.get('gone_there'))))
+    _pull_into(plans, d, picked, in_lists, site, row_of)
+    _send_into(plans, d, picked, in_lists, site, row_of)
+    _fields_into(plans, d, picked, site, merged)
+    out = [_finish(row, source) for row in merged.values()]
+    out += _unmatched_rows(db, plans, d, in_lists, pull_source)
     for u in (plans.get('fields') or {}).get('minifig_unmatched', ()):
         out.append(dict(u, item_id=u.get('item_id'), kind_label='Loose minifigure', default=None, options=[], group='info', tag='Not matched', tone='unknown', calls=0, lookup=0, deletes_lot=False, blocked=None))
     field_error = (plans.get('fields') or {}).get('minifig_error')
     if field_error:      # the Choose page's one line for a failed minifig read, straight from the fields plan the run saved (even with no rows)
-        out.append(dict(key='minifig:error', item_id=None, kind='minifig', kind_label='Minifigures', number='', name='Minifigures',
-                        remote='', here='', options=[], default=None, state='unmatched', blocked=None, reason=field_error,
-                        tag='Not matched', tone='unknown', group='info', remote_no='', calls=0, lookup=0, deletes_lot=False))
+        out.append(_minifig_notice('minifig:error', field_error, 'Not matched'))
     field_partial = (plans.get('fields') or {}).get('minifig_partial')
     if field_partial:    # the Choose page's one line for a partial minifig read, straight from the fields plan the run saved
-        out.append(dict(key='minifig:partial', item_id=None, kind='minifig', kind_label='Minifigures', number='', name='Minifigures',
-                        remote='', here='', options=[], default=None, state='unmatched', blocked=None, reason=field_partial,
-                        tag='Partial', tone='unknown', group='info', remote_no='', calls=0, lookup=0, deletes_lot=False))
+        out.append(_minifig_notice('minifig:partial', field_partial, 'Partial'))
     return sorted(out, key=lambda r: (r['state'] != 'conflict', str(r['number'])))
 
 
@@ -890,24 +1001,30 @@ def _extract_form(run, plans, form, chosen, db=None):
     if db is not None and any(value == 'typed' for value in chosen.values()):
         typed_keys = {r['key'] for r in rows(db, run, plans) if any(o['id'] == 'typed' for o in r['options'])}
         _resolve_typed(db, form, chosen, [k for k, v in chosen.items() if v == 'typed' and k in typed_keys])
+    # new branches go into the helpers, not back into this body
     listed = lost_in(run, plans)
-    lost = [s for s in _getlist(form, 'lost') if s in {e['set_no'] for e in listed['sets']}] if listed else None
-    picks = {k.removeprefix('copy:'): v for k, v in form.items() if k.startswith('copy:') and v}
+    set_nos = {e['set_no'] for e in listed['sets']} if listed else set()
+    lost = [s for s in _getlist(form, 'lost') if s in set_nos] if listed else None
+    picks = {k: v for k, v in _prefixed(form, 'copy:') if v and k in set_nos}
     if listed:
-        picks = {k: v for k, v in picks.items() if k in {e['set_no'] for e in listed['sets']}}
         lost = sorted(set(lost or ()) | set(picks))        # choosing a copy for a set is ticking it
-    else:
-        picks = {}
     lines = {line['key']: line for line in ((plans['pull'] or {}).get('lists') or {}).get('preview', ())}
-    lists = {k.removeprefix('list:'): v for k, v in form.items() if k.startswith('list:') and k.removeprefix('list:') in lines}
+    lists = {k: v for k, v in _prefixed(form, 'list:') if k in lines}
     for key, line in lines.items():                                 # #798: a list row is one tick box; ticked is the row's action, unticked is Skip
         if f'listseen:{key}' in form and key not in lists:
             lists[key] = 'keep' if 'keep' in line['choices'] else 'skip'
-    part = [k for k in _getlist(form, 'part') if k in {r['key'] for r in part_rows(plans)}]
-    lots = {k.removeprefix('lot:'): v for k, v in form.items() if k.startswith('lot:') and v and k.removeprefix('lot:') in part}
+    part_keys = {r['key'] for r in part_rows(plans)}
+    part = [k for k in _getlist(form, 'part') if k in part_keys]
+    lots = {k: v for k, v in _prefixed(form, 'lot:') if v and k in part}
     section = lost_out(run)
-    lostsend = [k for k in _getlist(form, 'lostsend') if k in {r['key'] for r in section['rows'] if r.get('tickable')}] if section else []
+    tickable = {r['key'] for r in section['rows'] if r.get('tickable')} if section else set()
+    lostsend = [k for k in _getlist(form, 'lostsend') if k in tickable]
     return dict(chosen=chosen, lost=lost, copies=picks, lists=lists, part=part, lots=lots, lostsend=lostsend)
+
+
+def _prefixed(form, prefix):
+    """`(key without the prefix, value)` of each form field whose key starts with `prefix`; single place, use it rather than writing a copy."""
+    return [(k.removeprefix(prefix), v) for k, v in form.items() if k.startswith(prefix)]
 
 
 def apply(db, run_id, form, *, http=None, via=None, actor=None):
@@ -971,12 +1088,41 @@ def marked_rows(db, run, plans):
     return sync.pull_marked_rows(db, plans['pull'], kinds, set(run.get('unpicked_lists') or ())) if plans['pull'] and kinds else 0
 
 
+def _guarded(db, run, name, work, raise_budget, label_source=SOURCE):
+    # The one place stage_pull, stage_parts and stage_fields turn their apply into a stored outcome (stage_send's non-per-key path keeps its own copy); use it for a new stage like these rather than writing another. `work` returns the done record (None: nothing to do).
+    stages = run['stages']
+    if work:
+        try:
+            stages[name] = work()
+        except WaitingForBudget as exc:
+            stages[name] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc, label_source))
+            if raise_budget:
+                sync._store_plan(db, run)
+                raise
+        except FAILURES as exc:
+            stages[name] = dict(status='failed', message=_message(exc, label_source))
+    else:
+        stages[name] = dict(status='none')
+    sync._store_plan(db, run)
+    return stages[name]
+
+
+def _field_counts(result):
+    # The single place the Brickset fields stage derives its minifig counts; use it rather than writing a copy.
+    counts = dict(result['counts'])
+    counts['minifig_loose'] = sum(counts.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))   # #690: one figure per entry of the minifig receipt, whatever its quantity
+    counts['minifig_wishes_added'] = counts.get('wishes_added', 0)
+    counts['minifig_wishes_removed'] = counts.get('wishes_archived', 0)
+    return counts
+
+
 def stage_pull(db, run, plans, form_data, *, via=None, actor=None, raise_budget=False):
     """Run the pull stage (sets, wishes, Lost Parts in, list names) and store its outcome on `run`."""
+    # New branches go into helpers, not back into this body.
     pull = plans['pull']
     if not pull:
         return None
-    stages, source = run['stages'], run.get('source', SOURCE)
+    source = run.get('source', SOURCE)
     wanted = pull_wanted(form_data)
     placements = pull_placements(plans, form_data)
     late = []      # a placement refused only now (a setting or an item changed since the queue): that lot is skipped and said so, the pull goes on
@@ -986,83 +1132,49 @@ def stage_pull(db, run, plans, form_data, *, via=None, actor=None, raise_budget=
     kept_covered, kept_skipped = keep_scope(run)
     changes = bool(wanted or placements or lost or picks or any(v not in ('keep', 'skip') for v in lists.values()))
     only_marked = 0 if changes else marked_rows(db, run, plans)      # nothing to take in: what the pull will record is all it does
-    if changes or only_marked:
-        try:
-            result = sync.apply_pull(db, pull['id'], wanted, lost=lost, picks=picks or None, lists=lists or None, kept=kept, kept_covered=kept_covered, kept_skipped=kept_skipped, incoming=kinds_in(run.get('directions') or {}), mark_only=not changes, placements=placements, late=late, via=via, actor=actor)
-            effective = {k: lists.get(k, line['action']) for k, line in lines.items()}
-            stages['pull'] = dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted),
-                                  lists_changed=sum(1 for k, v in effective.items() if v in ('rename', 'drop') and lines[k]['sets']) if changes else 0, marked=only_marked,
-                                  **({'placed': result['placed']} if result.get('placed') else {}), **({'late_refused': late} if late else {}))
-        except WaitingForBudget as exc:
-            stages['pull'] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc, source))
-            if raise_budget:
-                sync._store_plan(db, run)
-                raise
-        except FAILURES as exc:
-            stages['pull'] = dict(status='failed', message=_message(exc, source))
-    else:
-        stages['pull'] = dict(status='none')
-    sync._store_plan(db, run)
-    return stages['pull']
+
+    def work():
+        result = sync.apply_pull(db, pull['id'], wanted, lost=lost, picks=picks or None, lists=lists or None, kept=kept, kept_covered=kept_covered, kept_skipped=kept_skipped, incoming=kinds_in(run.get('directions') or {}), mark_only=not changes, placements=placements, late=late, via=via, actor=actor)
+        effective = {k: lists.get(k, line['action']) for k, line in lines.items()}
+        return dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted),
+                    lists_changed=sum(1 for k, v in effective.items() if v in ('rename', 'drop') and lines[k]['sets']) if changes else 0, marked=only_marked,
+                    **({'placed': result['placed']} if result.get('placed') else {}), **({'late_refused': late} if late else {}))
+    return _guarded(db, run, 'pull', work if changes or only_marked else None, raise_budget, source)
 
 
 def stage_parts(db, run, plans, form_data, *, via=None, actor=None, raise_budget=False):
     """Run the part-list stage and store its outcome on `run`."""
+    # New branches go into helpers, not back into this body.
     if not plans['parts']:
         return None
-    stages = run['stages']
     wanted, lots = form_data['part'], form_data['lots']
     lot_pieces = placed_pieces(plans, form_data)
-    if wanted or lot_pieces:
-        try:
-            if plans['parts'].get('source') == 'brickowl':
-                result = brickowl_lots.apply(db, plans['parts']['id'], wanted, placements=lot_pieces, via=via, actor=actor)
-            else:
-                result = part_lists.apply(db, plans['parts']['id'], wanted, lots=lots or None, via=via, actor=actor)
-            stages['parts'] = dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted))
-        except WaitingForBudget as exc:
-            stages['parts'] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc))
-            if raise_budget:
-                sync._store_plan(db, run)
-                raise
-        except FAILURES as exc:
-            stages['parts'] = dict(status='failed', message=_message(exc))
-    else:
-        stages['parts'] = dict(status='none')
-    sync._store_plan(db, run)
-    return stages['parts']
+
+    def work():
+        if plans['parts'].get('source') == 'brickowl':
+            result = brickowl_lots.apply(db, plans['parts']['id'], wanted, placements=lot_pieces, via=via, actor=actor)
+        else:
+            result = part_lists.apply(db, plans['parts']['id'], wanted, lots=lots or None, via=via, actor=actor)
+        return dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted))
+    return _guarded(db, run, 'parts', work if wanted or lot_pieces else None, raise_budget)
 
 
 def stage_fields(db, run, plans, form_data, *, via=None, actor=None, raise_budget=False):
     """Run the Brickset fields stage (notes, flags, rating, priority into Brick Work) and store its outcome on `run`."""
+    # New branches go into helpers, not back into this body.
     plan = plans.get('fields')
     if not plan:
         return None
-    stages = run['stages']
     chosen = {k: v for k, v in form_data['chosen'].items() if is_field_key(k)}
     by_key = {r['key']: r for r in plan['rows']}
     ticked = [k for k, v in chosen.items() if v == 'pull' and k in by_key and by_key[k]['state'] in ('add', 'remove')]
     choices = {k: v for k, v in chosen.items() if k in by_key and by_key[k]['state'] == 'conflict' and v in by_key[k]['options']}
     taken = [k for k, v in choices.items() if v == 'take']
-    if ticked or taken:
-        try:
-            result = set_fields.apply(db, plan['id'], ticked, choices=choices, via=via, actor=actor)
-            counts = dict(result['counts'])
-            counts['minifig_loose'] = sum(counts.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))   # #690: one figure per entry of the minifig receipt, whatever its quantity
-            counts['minifig_wishes_added'] = counts.get('wishes_added', 0)
-            counts['minifig_wishes_removed'] = counts.get('wishes_archived', 0)
-            stages['fields'] = dict(status='done', event=result['event_id'], counts=counts, rows=len(ticked) + len(taken))
-        except WaitingForBudget as exc:
-            stages['fields'] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc))
-            if raise_budget:
-                sync._store_plan(db, run)
-                raise
-        except FAILURES as exc:
-            stages['fields'] = dict(status='failed', message=_message(exc))
-    else:
-        stages['fields'] = dict(status='none')
-    sync._store_plan(db, run)
-    return stages['fields']
+
+    def work():
+        result = set_fields.apply(db, plan['id'], ticked, choices=choices, via=via, actor=actor)
+        return dict(status='done', event=result['event_id'], counts=_field_counts(result), rows=len(ticked) + len(taken))
+    return _guarded(db, run, 'fields', work if ticked or taken else None, raise_budget)
 
 
 def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_stop=None, on_call=None):
@@ -1473,25 +1585,38 @@ def figures_check(db, run):
         return []
     picked = picked_ids(run)
     ids = sorted(picked if picked is not None else {c['item_id'] for c in run['candidates'] if c.get('differs', True)})
+    # new branches go into the helpers, not back into this body
     names = sync._names(db, ids)
+    catalogue = sync.has_catalogue(db)
     out = []
     for item_id in ids:
-        listed = {}
-        inventory = db.execute('SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL', (item_id,)).fetchone() if sync.has_catalogue(db) else None
-        if inventory:
-            listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=?', (inventory[0],))}
-        else:
-            fetched = db.execute("SELECT id, source FROM main.fetched_inventory WHERE item_id=? AND is_latest=1 AND source='rebrickable_api' ORDER BY fetched_at DESC, id DESC", (item_id,)).fetchone()
-            if fetched:
-                listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM main.fetched_inventory_figure WHERE fetched_inventory_id=?', (fetched[0],))}
+        listed = _listed_figures(db, item_id, catalogue)
         if not listed:
             continue
-        lacks = []
-        for copy in db.execute('SELECT id FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY id', (item_id,)).fetchall():
-            have = {r[0]: r[1] for r in db.execute(
-                'SELECT item_id, sum(quantity - missing) FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL GROUP BY item_id', (copy['id'],))}
-            lacks.append(sum(max(0, quantity - have.get(figure, 0)) for figure, quantity in listed.items()))
+        lacks = _copy_lacks(db, item_id, listed)
         if any(lacks):
             number, name = names.get(item_id, (None, None))
             out.append(dict(item_id=item_id, number=number, name=name, missing=max(lacks), copies=sum(1 for n in lacks if n), held=len(lacks)))
     return out
+
+
+def _listed_figures(db, item_id, catalogue):
+    """`{figure id: quantity}` of a set's latest catalogue part list, else of the newest Rebrickable fetch (empty when neither is held);
+    single place, use it rather than writing a copy."""
+    inventory = db.execute('SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL', (item_id,)).fetchone() if catalogue else None
+    if inventory:
+        return {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=?', (inventory[0],))}
+    fetched = db.execute("SELECT id, source FROM main.fetched_inventory WHERE item_id=? AND is_latest=1 AND source='rebrickable_api' ORDER BY fetched_at DESC, id DESC", (item_id,)).fetchone()
+    if fetched:
+        return {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM main.fetched_inventory_figure WHERE fetched_inventory_id=?', (fetched[0],))}
+    return {}
+
+
+def _copy_lacks(db, item_id, listed):
+    """How many of the `listed` figures each live copy of the set lacks, one number per copy in id order; single place, use it rather than writing a copy."""
+    lacks = []
+    for copy in db.execute('SELECT id FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY id', (item_id,)).fetchall():
+        have = {r[0]: r[1] for r in db.execute(
+            'SELECT item_id, sum(quantity - missing) FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL GROUP BY item_id', (copy['id'],))}
+        lacks.append(sum(max(0, quantity - have.get(figure, 0)) for figure, quantity in listed.items()))
+    return lacks

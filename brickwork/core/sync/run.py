@@ -1325,10 +1325,9 @@ def _stages(db, run, plans, form, chosen, http, via, actor):
     stage_fields(db, run, plans, form_data, via=via, actor=actor)
     stage_send(db, run, plans, form_data, http=http)
     stage_lost_out(db, run, form_data, http=http)
-    events = [run['stages'][s]['event'] for s in ('pull', 'parts', 'fields') if (run['stages'].get(s) or {}).get('event') is not None]
-    source = run.get('source', SOURCE)
+    events = pull_events(run)
     with transaction(db):
-        audit(db, 'sync:' + source, 'run', None, dict(run=run['id'], events=events), via=via, actor=actor)
+        audit_run(db, run, events, via, actor)
     run['applied_events'] = events
 
 
@@ -1424,8 +1423,13 @@ def _apply_lost_out(db, run, wanted, http):
     return result
 
 
+def audit_run(db, run, events, via, actor):
+    # single place for a run's audit entry (the caller owns the transaction), use it rather than writing a copy
+    audit(db, 'sync:' + run.get('source', SOURCE), 'run', None, dict(run=run['id'], events=events), via=via, actor=actor)
+
+
 def pull_events(run):
-    """The pull events of a run (the pull, the part-list pull and the Brickset fields), the ones its Undo takes back."""
+    """The pull events of a run (the pull, the part-list pull and the Brickset fields), the ones its Undo takes back. Single place for this list, use it rather than writing a copy."""
     return [run['stages'][s]['event'] for s in ('pull', 'parts', 'fields') if (run['stages'].get(s) or {}).get('event') is not None]
 
 

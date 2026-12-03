@@ -971,12 +971,41 @@ def marked_rows(db, run, plans):
     return sync.pull_marked_rows(db, plans['pull'], kinds, set(run.get('unpicked_lists') or ())) if plans['pull'] and kinds else 0
 
 
+def _guarded(db, run, name, work, raise_budget, label_source=SOURCE):
+    # The single place a stage turns its apply into a stored outcome; use it rather than writing a copy. `work` returns the done record (None: nothing to do).
+    stages = run['stages']
+    if work:
+        try:
+            stages[name] = work()
+        except WaitingForBudget as exc:
+            stages[name] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc, label_source))
+            if raise_budget:
+                sync._store_plan(db, run)
+                raise
+        except FAILURES as exc:
+            stages[name] = dict(status='failed', message=_message(exc, label_source))
+    else:
+        stages[name] = dict(status='none')
+    sync._store_plan(db, run)
+    return stages[name]
+
+
+def _field_counts(result):
+    # The single place the Brickset fields stage derives its minifig counts; use it rather than writing a copy.
+    counts = dict(result['counts'])
+    counts['minifig_loose'] = sum(counts.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))   # #690: one figure per entry of the minifig receipt, whatever its quantity
+    counts['minifig_wishes_added'] = counts.get('wishes_added', 0)
+    counts['minifig_wishes_removed'] = counts.get('wishes_archived', 0)
+    return counts
+
+
 def stage_pull(db, run, plans, form_data, *, via=None, actor=None, raise_budget=False):
     """Run the pull stage (sets, wishes, Lost Parts in, list names) and store its outcome on `run`."""
+    # New branches go into helpers, not back into this body.
     pull = plans['pull']
     if not pull:
         return None
-    stages, source = run['stages'], run.get('source', SOURCE)
+    source = run.get('source', SOURCE)
     wanted = pull_wanted(form_data)
     placements = pull_placements(plans, form_data)
     late = []      # a placement refused only now (a setting or an item changed since the queue): that lot is skipped and said so, the pull goes on
@@ -986,83 +1015,49 @@ def stage_pull(db, run, plans, form_data, *, via=None, actor=None, raise_budget=
     kept_covered, kept_skipped = keep_scope(run)
     changes = bool(wanted or placements or lost or picks or any(v not in ('keep', 'skip') for v in lists.values()))
     only_marked = 0 if changes else marked_rows(db, run, plans)      # nothing to take in: what the pull will record is all it does
-    if changes or only_marked:
-        try:
-            result = sync.apply_pull(db, pull['id'], wanted, lost=lost, picks=picks or None, lists=lists or None, kept=kept, kept_covered=kept_covered, kept_skipped=kept_skipped, incoming=kinds_in(run.get('directions') or {}), mark_only=not changes, placements=placements, late=late, via=via, actor=actor)
-            effective = {k: lists.get(k, line['action']) for k, line in lines.items()}
-            stages['pull'] = dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted),
-                                  lists_changed=sum(1 for k, v in effective.items() if v in ('rename', 'drop') and lines[k]['sets']) if changes else 0, marked=only_marked,
-                                  **({'placed': result['placed']} if result.get('placed') else {}), **({'late_refused': late} if late else {}))
-        except WaitingForBudget as exc:
-            stages['pull'] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc, source))
-            if raise_budget:
-                sync._store_plan(db, run)
-                raise
-        except FAILURES as exc:
-            stages['pull'] = dict(status='failed', message=_message(exc, source))
-    else:
-        stages['pull'] = dict(status='none')
-    sync._store_plan(db, run)
-    return stages['pull']
+
+    def work():
+        result = sync.apply_pull(db, pull['id'], wanted, lost=lost, picks=picks or None, lists=lists or None, kept=kept, kept_covered=kept_covered, kept_skipped=kept_skipped, incoming=kinds_in(run.get('directions') or {}), mark_only=not changes, placements=placements, late=late, via=via, actor=actor)
+        effective = {k: lists.get(k, line['action']) for k, line in lines.items()}
+        return dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted),
+                    lists_changed=sum(1 for k, v in effective.items() if v in ('rename', 'drop') and lines[k]['sets']) if changes else 0, marked=only_marked,
+                    **({'placed': result['placed']} if result.get('placed') else {}), **({'late_refused': late} if late else {}))
+    return _guarded(db, run, 'pull', work if changes or only_marked else None, raise_budget, source)
 
 
 def stage_parts(db, run, plans, form_data, *, via=None, actor=None, raise_budget=False):
     """Run the part-list stage and store its outcome on `run`."""
+    # New branches go into helpers, not back into this body.
     if not plans['parts']:
         return None
-    stages = run['stages']
     wanted, lots = form_data['part'], form_data['lots']
     lot_pieces = placed_pieces(plans, form_data)
-    if wanted or lot_pieces:
-        try:
-            if plans['parts'].get('source') == 'brickowl':
-                result = brickowl_lots.apply(db, plans['parts']['id'], wanted, placements=lot_pieces, via=via, actor=actor)
-            else:
-                result = part_lists.apply(db, plans['parts']['id'], wanted, lots=lots or None, via=via, actor=actor)
-            stages['parts'] = dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted))
-        except WaitingForBudget as exc:
-            stages['parts'] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc))
-            if raise_budget:
-                sync._store_plan(db, run)
-                raise
-        except FAILURES as exc:
-            stages['parts'] = dict(status='failed', message=_message(exc))
-    else:
-        stages['parts'] = dict(status='none')
-    sync._store_plan(db, run)
-    return stages['parts']
+
+    def work():
+        if plans['parts'].get('source') == 'brickowl':
+            result = brickowl_lots.apply(db, plans['parts']['id'], wanted, placements=lot_pieces, via=via, actor=actor)
+        else:
+            result = part_lists.apply(db, plans['parts']['id'], wanted, lots=lots or None, via=via, actor=actor)
+        return dict(status='done', event=result['event_id'], counts=result['counts'], rows=len(wanted))
+    return _guarded(db, run, 'parts', work if wanted or lot_pieces else None, raise_budget)
 
 
 def stage_fields(db, run, plans, form_data, *, via=None, actor=None, raise_budget=False):
     """Run the Brickset fields stage (notes, flags, rating, priority into Brick Work) and store its outcome on `run`."""
+    # New branches go into helpers, not back into this body.
     plan = plans.get('fields')
     if not plan:
         return None
-    stages = run['stages']
     chosen = {k: v for k, v in form_data['chosen'].items() if is_field_key(k)}
     by_key = {r['key']: r for r in plan['rows']}
     ticked = [k for k, v in chosen.items() if v == 'pull' and k in by_key and by_key[k]['state'] in ('add', 'remove')]
     choices = {k: v for k, v in chosen.items() if k in by_key and by_key[k]['state'] == 'conflict' and v in by_key[k]['options']}
     taken = [k for k, v in choices.items() if v == 'take']
-    if ticked or taken:
-        try:
-            result = set_fields.apply(db, plan['id'], ticked, choices=choices, via=via, actor=actor)
-            counts = dict(result['counts'])
-            counts['minifig_loose'] = sum(counts.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))   # #690: one figure per entry of the minifig receipt, whatever its quantity
-            counts['minifig_wishes_added'] = counts.get('wishes_added', 0)
-            counts['minifig_wishes_removed'] = counts.get('wishes_archived', 0)
-            stages['fields'] = dict(status='done', event=result['event_id'], counts=counts, rows=len(ticked) + len(taken))
-        except WaitingForBudget as exc:
-            stages['fields'] = dict(status='waiting' if raise_budget else 'failed', message=_message(exc))
-            if raise_budget:
-                sync._store_plan(db, run)
-                raise
-        except FAILURES as exc:
-            stages['fields'] = dict(status='failed', message=_message(exc))
-    else:
-        stages['fields'] = dict(status='none')
-    sync._store_plan(db, run)
-    return stages['fields']
+
+    def work():
+        result = set_fields.apply(db, plan['id'], ticked, choices=choices, via=via, actor=actor)
+        return dict(status='done', event=result['event_id'], counts=_field_counts(result), rows=len(ticked) + len(taken))
+    return _guarded(db, run, 'fields', work if ticked or taken else None, raise_budget)
 
 
 def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_stop=None, on_call=None):

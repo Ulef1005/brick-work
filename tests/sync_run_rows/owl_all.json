@@ -1,0 +1,1325 @@
+[
+ {
+  "key": "owned:11",
+  "item_id": 11,
+  "kind": "owned",
+  "number": "1000-11",
+  "name": "Set 1000-11",
+  "remote": 4,
+  "here": 1,
+  "remote_no": "1000-11",
+  "options": [
+   {
+    "id": "keep",
+    "label": "Keep 1 here",
+    "note": "Nothing sent"
+   },
+   {
+    "id": "take",
+    "label": "Take 4 from Brick Owl",
+    "note": "Brick Work becomes 4"
+   }
+  ],
+  "default": null,
+  "state": "conflict",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": true,
+  "kept_gone": false,
+  "gone_there": false,
+  "tag": "Changed in both places",
+  "tone": "warning",
+  "group": "both"
+ },
+ {
+  "key": "owned:19",
+  "item_id": 19,
+  "kind": "owned",
+  "number": "1000-19",
+  "name": "Set 1000-19",
+  "remote": 2,
+  "here": 5,
+  "remote_no": "1000-19",
+  "options": [
+   {
+    "id": "keep",
+    "label": "Keep 5 here",
+    "note": "Nothing sent"
+   }
+  ],
+  "default": null,
+  "state": "conflict",
+  "reason": "No wishlist linked",
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-19",
+  "tag": "Changed in both places",
+  "tone": "warning",
+  "group": "both"
+ },
+ {
+  "key": "owned:4",
+  "item_id": 4,
+  "kind": "owned",
+  "number": "1000-4",
+  "name": "Set 1000-4",
+  "remote": 1,
+  "here": 3,
+  "remote_no": "1000-4",
+  "options": [
+   {
+    "id": "keep",
+    "label": "Keep 3 here",
+    "note": "Nothing sent"
+   },
+   {
+    "id": "take",
+    "label": "Take 1 from Brick Owl",
+    "note": "removes the copy added 2026-01-01"
+   }
+  ],
+  "default": null,
+  "state": "conflict",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "tag": "Changed in both places",
+  "tone": "warning",
+  "group": "both"
+ },
+ {
+  "key": "owned:5",
+  "item_id": 5,
+  "kind": "owned",
+  "number": "1000-5",
+  "name": "Set 1000-5",
+  "remote": 0,
+  "here": 2,
+  "remote_no": "1000-5",
+  "options": [
+   {
+    "id": "keep",
+    "label": "Keep 2 here",
+    "note": "Nothing sent"
+   },
+   {
+    "id": "take",
+    "label": "Remove 2 here",
+    "note": "removes 2 copies, added 2026-01-01 and 2026-02-02"
+   }
+  ],
+  "default": null,
+  "state": "conflict",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "tag": "Changed in both places",
+  "tone": "warning",
+  "group": "both"
+ },
+ {
+  "key": "owned:6",
+  "item_id": 6,
+  "kind": "owned",
+  "number": "1000-6",
+  "name": "Set 1000-6",
+  "remote": 1,
+  "here": 2,
+  "remote_no": "1000-6",
+  "options": [
+   {
+    "id": "keep",
+    "label": "Keep 2 here",
+    "note": "Nothing sent"
+   }
+  ],
+  "default": null,
+  "state": "conflict",
+  "reason": "A copy is in a build",
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "tag": "Changed in both places",
+  "tone": "warning",
+  "group": "both"
+ },
+ {
+  "key": "minifig:error",
+  "item_id": null,
+  "kind": "minifig",
+  "kind_label": "Minifigures",
+  "number": "",
+  "name": "Minifigures",
+  "remote": "",
+  "here": "",
+  "options": [],
+  "default": null,
+  "state": "unmatched",
+  "blocked": null,
+  "reason": "Brickset did not answer",
+  "tag": "Not matched",
+  "tone": "unknown",
+  "group": "info",
+  "remote_no": "",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false
+ },
+ {
+  "key": "minifig:partial",
+  "item_id": null,
+  "kind": "minifig",
+  "kind_label": "Minifigures",
+  "number": "",
+  "name": "Minifigures",
+  "remote": "",
+  "here": "",
+  "options": [],
+  "default": null,
+  "state": "unmatched",
+  "blocked": null,
+  "reason": "Only 20 of 40 read",
+  "tag": "Partial",
+  "tone": "unknown",
+  "group": "info",
+  "remote_no": "",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false
+ },
+ {
+  "key": "owned:1",
+  "item_id": 1,
+  "kind": "owned",
+  "number": "1000-1",
+  "name": "Set 1000-1",
+  "remote": 2,
+  "here": 0,
+  "remote_no": "1000-1",
+  "options": [
+   {
+    "id": "pull",
+    "label": "Add 2 here",
+    "note": null
+   }
+  ],
+  "default": "pull",
+  "state": "add",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "tag": "New there",
+  "tone": "info",
+  "group": "into"
+ },
+ {
+  "key": "owned:10",
+  "item_id": 10,
+  "kind": "owned",
+  "number": "1000-10",
+  "name": "Set 1000-10",
+  "remote": 2,
+  "here": 1,
+  "remote_no": "1000-10",
+  "options": [],
+  "default": null,
+  "state": "differs",
+  "reason": "Not sent: unchanged",
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-10",
+  "tag": "Different",
+  "tone": "warning",
+  "group": "info"
+ },
+ {
+  "key": "owned:12",
+  "item_id": 12,
+  "kind": "owned",
+  "number": "1000-12",
+  "name": "Set 1000-12",
+  "remote": 0,
+  "here": 1,
+  "remote_no": "1000-12",
+  "options": [
+   {
+    "id": "removehere",
+    "label": "Remove here",
+    "note": "removes the copy added 2026-04-04"
+   }
+  ],
+  "default": null,
+  "state": "gone_there",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": true,
+  "gone_there": false,
+  "tag": "Gone there",
+  "tone": "dash",
+  "group": "into"
+ },
+ {
+  "key": "owned:13",
+  "item_id": 13,
+  "kind": "owned",
+  "number": "1000-13",
+  "name": "Set 1000-13",
+  "remote": 4,
+  "here": 1,
+  "remote_no": "1000-13",
+  "options": [
+   {
+    "id": "pull",
+    "label": "Add 3 here",
+    "note": null
+   }
+  ],
+  "default": null,
+  "state": "add",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": true,
+  "kept_gone": false,
+  "gone_there": false,
+  "tag": "New there",
+  "tone": "info",
+  "group": "into"
+ },
+ {
+  "key": "owned:14",
+  "item_id": 14,
+  "kind": "owned",
+  "number": "1000-14",
+  "name": "Set 1000-14",
+  "remote": 0,
+  "here": 2,
+  "remote_no": "1000-14",
+  "options": [
+   {
+    "id": "send",
+    "label": "Add 2 there",
+    "note": null
+   }
+  ],
+  "default": null,
+  "state": "send_add",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": true,
+  "gone_there": false,
+  "send_no": "1000-14",
+  "tag": "Only here",
+  "tone": "dash",
+  "group": "to"
+ },
+ {
+  "key": "owned:15",
+  "item_id": 15,
+  "kind": "owned",
+  "number": "1000-15",
+  "name": "Set 1000-15",
+  "remote": 3,
+  "here": 0,
+  "remote_no": "1000-15",
+  "options": [
+   {
+    "id": "keep",
+    "label": "Keep 0 here",
+    "note": "Nothing sent"
+   },
+   {
+    "id": "pull",
+    "label": "Add back here",
+    "note": null
+   },
+   {
+    "id": "remove",
+    "label": "Remove from Brick Owl",
+    "note": "Takes the set off the list there \u00b7 deletes a lot there"
+   }
+  ],
+  "default": null,
+  "state": "gone",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": true,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-15",
+  "tag": "Gone here",
+  "tone": "dash",
+  "group": "into"
+ },
+ {
+  "key": "owned:16",
+  "item_id": 16,
+  "kind": "owned",
+  "number": "1000-16",
+  "name": "Set 1000-16",
+  "remote": 3,
+  "here": 0,
+  "remote_no": "1000-16",
+  "options": [
+   {
+    "id": "keep",
+    "label": "Keep 0 here",
+    "note": "Nothing sent"
+   },
+   {
+    "id": "pull",
+    "label": "Add back here",
+    "note": null
+   },
+   {
+    "id": "send",
+    "label": "Quantity 3 to 2",
+    "note": null
+   }
+  ],
+  "default": null,
+  "state": "gone",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-16",
+  "tag": "Gone here",
+  "tone": "dash",
+  "group": "into"
+ },
+ {
+  "key": "owned:17",
+  "item_id": 17,
+  "kind": "owned",
+  "number": "1000-17",
+  "name": "Set 1000-17",
+  "remote": 3,
+  "here": 0,
+  "remote_no": "1000-17",
+  "options": [
+   {
+    "id": "pull",
+    "label": "Add 3 here",
+    "note": null
+   }
+  ],
+  "default": "pull",
+  "state": "add",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-17",
+  "tag": "New there",
+  "tone": "info",
+  "group": "into"
+ },
+ {
+  "key": "wanted:18",
+  "item_id": 18,
+  "kind": "wanted",
+  "number": "1000-18",
+  "name": "Set 1000-18",
+  "remote": 1,
+  "here": 0,
+  "remote_no": "1000-18",
+  "options": [
+   {
+    "id": "pull",
+    "label": "Add to wishlist here",
+    "note": null
+   }
+  ],
+  "default": "pull",
+  "state": "add",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "tag": "New there",
+  "tone": "info",
+  "group": "into"
+ },
+ {
+  "key": "wanted:2",
+  "item_id": 2,
+  "kind": "wanted",
+  "number": "1000-2",
+  "name": "Set 1000-2",
+  "remote": 1,
+  "wish_list": "Main",
+  "wishlist_id": 5,
+  "list_name": "Main",
+  "terms_note": "new",
+  "here": 0,
+  "remote_no": "1000-2",
+  "options": [
+   {
+    "id": "keep",
+    "label": "Keep 0 here",
+    "note": "Nothing sent"
+   },
+   {
+    "id": "pull",
+    "label": "Add to wishlist here",
+    "note": null
+   },
+   {
+    "id": "send",
+    "label": "Add 1 there",
+    "note": null
+   }
+  ],
+  "default": "pull",
+  "state": "send_add",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-2",
+  "tag": "Only here",
+  "tone": "dash",
+  "group": "into"
+ },
+ {
+  "key": "owned:20",
+  "item_id": 20,
+  "kind": "owned",
+  "number": "1000-20",
+  "name": "Set 1000-20",
+  "remote": 2,
+  "here": 0,
+  "remote_no": "1000-20",
+  "options": [
+   {
+    "id": "remove",
+    "label": "Remove from Brick Owl",
+    "note": "Deletes a lot there"
+   }
+  ],
+  "default": null,
+  "state": "remove",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": true,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-20",
+  "tag": "Removes there",
+  "tone": "danger",
+  "group": "to"
+ },
+ {
+  "key": "owned:21",
+  "item_id": 21,
+  "kind": "owned",
+  "number": "1000-21",
+  "name": "Set 1000-21",
+  "remote": 1,
+  "here": 2,
+  "remote_no": "1000-21",
+  "options": [
+   {
+    "id": "send",
+    "label": "Quantity 1 to 2",
+    "note": null
+   }
+  ],
+  "default": "send",
+  "state": "change",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-21",
+  "tag": "Quantity differs",
+  "tone": "warning",
+  "group": "to"
+ },
+ {
+  "key": "owned:22",
+  "item_id": 22,
+  "kind": "owned",
+  "number": "1000-22",
+  "name": "Set 1000-22",
+  "remote": 1,
+  "here": 4,
+  "remote_no": "1000-22",
+  "options": [
+   {
+    "id": "send",
+    "label": "Quantity 1 to 4",
+    "note": "Deletes a lot there"
+   }
+  ],
+  "default": null,
+  "state": "change",
+  "reason": null,
+  "blocked": null,
+  "calls": 1,
+  "lookup": 0,
+  "deletes_lot": true,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-22",
+  "tag": "Quantity differs",
+  "tone": "warning",
+  "group": "to"
+ },
+ {
+  "key": "owned:23",
+  "item_id": 23,
+  "kind": "owned",
+  "number": "1000-23",
+  "name": "Set 1000-23",
+  "remote": 1,
+  "here": 1,
+  "remote_no": "1000-23",
+  "options": [],
+  "default": null,
+  "state": "not_sent",
+  "reason": "Nothing to send",
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-23",
+  "tag": "Not sent",
+  "tone": "unknown",
+  "group": "info"
+ },
+ {
+  "key": "owned:24",
+  "item_id": 24,
+  "kind": "owned",
+  "number": "1000-24",
+  "name": "Set 1000-24",
+  "remote": 1,
+  "here": 0,
+  "remote_no": "1000-24",
+  "options": [],
+  "default": null,
+  "state": "unmatched",
+  "reason": "Archived list",
+  "blocked": "The list is archived",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "tag": "Not matched",
+  "tone": "unknown",
+  "group": "info"
+ },
+ {
+  "key": "wanted:25",
+  "item_id": 25,
+  "kind": "wanted",
+  "number": "1000-25",
+  "name": "Set 1000-25",
+  "remote": 1,
+  "wishlist_id": 7,
+  "here": 0,
+  "remote_no": "1000-25",
+  "options": [
+   {
+    "id": "send",
+    "label": "Add 0 there",
+    "note": null
+   }
+  ],
+  "default": "send",
+  "state": "send_add",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-25",
+  "tag": "Only here",
+  "tone": "dash",
+  "group": "to"
+ },
+ {
+  "key": "owned:3",
+  "item_id": 3,
+  "kind": "flag",
+  "kind_label": "Flag",
+  "number": "1000-3",
+  "name": "Set 1000-3",
+  "remote": "a",
+  "here": "b",
+  "remote_no": "1000-3",
+  "options": [
+   {
+    "id": "take",
+    "label": "Take from Brick Owl",
+    "note": null
+   }
+  ],
+  "default": null,
+  "state": "differs",
+  "reason": null,
+  "kept": false,
+  "tag": "Different",
+  "tone": "warning",
+  "group": "into"
+ },
+ {
+  "key": "note:owned:30",
+  "item_id": 30,
+  "kind": "note",
+  "kind_label": "Note",
+  "number": "1000-30",
+  "name": "Set 1000-30",
+  "remote": "hello",
+  "here": "",
+  "remote_no": "1000-30",
+  "options": [
+   {
+    "id": "pull",
+    "label": "Add here",
+    "note": null
+   }
+  ],
+  "default": "pull",
+  "state": "add",
+  "reason": null,
+  "kept": false,
+  "tag": "New there",
+  "tone": "info",
+  "group": "into"
+ },
+ {
+  "key": "counts:owned:31",
+  "item_id": 31,
+  "kind": "counts",
+  "kind_label": "New and used counts",
+  "number": "1000-31",
+  "name": "Set 1000-31",
+  "remote": "2/1",
+  "here": "1/1",
+  "remote_no": "1000-31",
+  "options": [
+   {
+    "id": "take",
+    "label": "Take from Brick Owl",
+    "note": "Used; New"
+   }
+  ],
+  "default": null,
+  "state": "differs",
+  "reason": null,
+  "kept": false,
+  "tag": "Different",
+  "tone": "warning",
+  "group": "into"
+ },
+ {
+  "key": "counts:owned:32",
+  "item_id": 32,
+  "kind": "counts",
+  "kind_label": "New and used counts",
+  "number": "1000-32",
+  "name": "Set 1000-32",
+  "remote": "1/1",
+  "here": "",
+  "remote_no": "1000-32",
+  "options": [
+   {
+    "id": "take",
+    "label": "Take from Brick Owl",
+    "note": null
+   }
+  ],
+  "default": null,
+  "state": "differs",
+  "reason": null,
+  "kept": false,
+  "tag": "Different",
+  "tone": "warning",
+  "group": "into"
+ },
+ {
+  "key": "priority:wanted:33",
+  "item_id": 33,
+  "kind": "priority",
+  "kind_label": "Priority",
+  "number": "1000-33",
+  "name": "Set 1000-33",
+  "remote": "3",
+  "here": "1",
+  "remote_no": "1000-33",
+  "options": [
+   {
+    "id": "take",
+    "label": "Take from Brick Owl",
+    "note": null
+   }
+  ],
+  "default": null,
+  "state": "differs",
+  "reason": null,
+  "kept": false,
+  "tag": "Different",
+  "tone": "warning",
+  "group": "into"
+ },
+ {
+  "key": "rating:owned:34",
+  "item_id": 34,
+  "kind": "rating",
+  "kind_label": "Rating",
+  "number": "1000-34",
+  "name": "Set 1000-34",
+  "remote": "4",
+  "here": "0",
+  "remote_no": "1000-34",
+  "options": [
+   {
+    "id": "pull",
+    "label": "Add here",
+    "note": null
+   }
+  ],
+  "default": "pull",
+  "state": "add",
+  "reason": null,
+  "kept": false,
+  "tag": "New there",
+  "tone": "info",
+  "group": "into"
+ },
+ {
+  "key": "note:wanted:35",
+  "item_id": 35,
+  "kind": "note",
+  "kind_label": "Note",
+  "number": "1000-35",
+  "name": "Set 1000-35",
+  "remote": "x",
+  "here": "",
+  "remote_no": "1000-35",
+  "options": [
+   {
+    "id": "pull",
+    "label": "Add here",
+    "note": null
+   }
+  ],
+  "default": "pull",
+  "state": "add",
+  "reason": null,
+  "kept": false,
+  "tag": "New there",
+  "tone": "info",
+  "group": "into"
+ },
+ {
+  "key": "owned:7",
+  "item_id": 7,
+  "kind": "owned",
+  "number": "1000-7",
+  "name": "Set 1000-7",
+  "remote": 0,
+  "here": 1,
+  "remote_no": "1000-7",
+  "options": [
+   {
+    "id": "removehere",
+    "label": "Remove here",
+    "note": "removes the copy added 2026-03-03"
+   }
+  ],
+  "default": null,
+  "state": "gone_there",
+  "reason": null,
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-7",
+  "tag": "Gone there",
+  "tone": "dash",
+  "group": "into"
+ },
+ {
+  "key": "owned:8",
+  "item_id": 8,
+  "kind": "owned",
+  "number": "1000-8",
+  "name": "Set 1000-8",
+  "remote": 0,
+  "here": 1,
+  "remote_no": "1000-8",
+  "options": [],
+  "default": null,
+  "state": "gone_there",
+  "reason": "A copy is in a build",
+  "blocked": null,
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "tag": "Gone there",
+  "tone": "dash",
+  "group": "info"
+ },
+ {
+  "key": "owned:9",
+  "item_id": 9,
+  "kind": "owned",
+  "number": "1000-9",
+  "name": "Set 1000-9",
+  "remote": 1,
+  "here": 0,
+  "remote_no": "1000-9",
+  "options": [],
+  "default": null,
+  "state": "unmatched",
+  "reason": "Archived list",
+  "blocked": "The list is archived",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "tag": "Not matched",
+  "tone": "unknown",
+  "group": "info"
+ },
+ {
+  "key": "u:1",
+  "item_id": null,
+  "kind": "owned",
+  "number": "9001",
+  "name": "Not matched",
+  "remote": 1,
+  "here": 0,
+  "options": [
+   {
+    "id": "skip",
+    "label": "Skip",
+    "note": null
+   },
+   {
+    "id": "place:101",
+    "label": "Place as 9001-1 \u00b7 Nine",
+    "note": null
+   },
+   {
+    "id": "place:102",
+    "label": "Place as loose stock: G1 \u00b7 Gear",
+    "note": null
+   },
+   {
+    "id": "place:103",
+    "label": "Place as loose stock: fig-9 \u00b7 Mini",
+    "note": null
+   }
+  ],
+  "wish_list": "Main",
+  "default": "skip",
+  "state": "unmatched",
+  "blocked": null,
+  "reason": "Not in the catalogue",
+  "tag": "Not matched",
+  "tone": "unknown",
+  "group": "info",
+  "remote_no": "9001",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "lot_ids": [
+   11,
+   12
+  ],
+  "candidates": [
+   {
+    "kind": "set",
+    "item_id": 101,
+    "number": "9001-1",
+    "name": "Nine"
+   },
+   {
+    "kind": "gear",
+    "item_id": 102,
+    "number": "G1",
+    "name": "Gear"
+   },
+   {
+    "kind": "minifigure",
+    "item_id": 103,
+    "number": "fig-9",
+    "name": "Mini"
+   },
+   {
+    "kind": "part",
+    "item_id": 104,
+    "number": "3001",
+    "name": "Brick"
+   }
+  ],
+  "boid": "b1"
+ },
+ {
+  "key": "u:2",
+  "item_id": null,
+  "kind": "wanted",
+  "number": "9002",
+  "name": "Not matched",
+  "remote": 1,
+  "here": 0,
+  "options": [
+   {
+    "id": "skip",
+    "label": "Skip",
+    "note": null
+   },
+   {
+    "id": "place:105",
+    "label": "Place as B1 \u00b7 Book",
+    "note": null
+   }
+  ],
+  "wishlist_id": 5,
+  "default": "skip",
+  "state": "unmatched",
+  "blocked": null,
+  "reason": "Not in the catalogue",
+  "tag": "Not matched",
+  "tone": "unknown",
+  "group": "info",
+  "remote_no": "9002",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "candidates": [
+   {
+    "kind": "book",
+    "item_id": 105,
+    "number": "B1",
+    "name": "Book"
+   },
+   {
+    "kind": "minifigure",
+    "item_id": 106,
+    "number": "fig-8",
+    "name": "Mini 2"
+   },
+   {
+    "kind": "part",
+    "item_id": 107,
+    "number": "3002",
+    "name": "Plate"
+   }
+  ],
+  "boid": "b2"
+ },
+ {
+  "key": "u:3",
+  "item_id": null,
+  "kind": "owned",
+  "number": "9003",
+  "name": "Not matched",
+  "remote": 1,
+  "here": 0,
+  "options": [
+   {
+    "id": "skip",
+    "label": "Skip",
+    "note": null
+   },
+   {
+    "id": "place:108",
+    "label": "Place as loose stock: fig-7 \u00b7 Mini 3",
+    "note": null
+   },
+   {
+    "id": "typed",
+    "label": "Set number here",
+    "note": null
+   }
+  ],
+  "list_name": "Side",
+  "default": "skip",
+  "state": "unmatched",
+  "blocked": null,
+  "reason": "Not in the catalogue",
+  "tag": "Not matched",
+  "tone": "unknown",
+  "group": "info",
+  "remote_no": "9003",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "candidates": [
+   {
+    "kind": "minifigure",
+    "item_id": 108,
+    "number": "fig-7",
+    "name": "Mini 3"
+   },
+   {
+    "kind": "part",
+    "item_id": 109,
+    "number": "3003",
+    "name": "Tile"
+   }
+  ],
+  "boid": "b3"
+ },
+ {
+  "key": "u:4",
+  "item_id": null,
+  "kind": "wanted",
+  "number": "9004",
+  "name": "Not matched",
+  "remote": 1,
+  "here": 0,
+  "options": [
+   {
+    "id": "skip",
+    "label": "Skip",
+    "note": null
+   },
+   {
+    "id": "typed",
+    "label": "Set number here",
+    "note": null
+   }
+  ],
+  "default": "skip",
+  "state": "unmatched",
+  "blocked": null,
+  "reason": "Not in the catalogue",
+  "tag": "Not matched",
+  "tone": "unknown",
+  "group": "info",
+  "remote_no": "9004",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "candidates": [],
+  "boid": "b4"
+ },
+ {
+  "key": "u:5",
+  "item_id": null,
+  "kind": "owned",
+  "number": "9005",
+  "name": "Not matched",
+  "remote": 1,
+  "here": 0,
+  "options": [],
+  "default": null,
+  "state": "unmatched",
+  "blocked": null,
+  "reason": "Unreadable lot",
+  "tag": "Not matched",
+  "tone": "unknown",
+  "group": "info",
+  "remote_no": "9005",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "lot_ids": [
+   13
+  ]
+ },
+ {
+  "key": "u:6",
+  "item_id": null,
+  "kind": "owned",
+  "number": "9006",
+  "name": "Not matched",
+  "remote": 1,
+  "here": 0,
+  "options": [],
+  "default": null,
+  "state": "unmatched",
+  "blocked": null,
+  "reason": "No Brick Owl id",
+  "tag": "Not matched",
+  "tone": "unknown",
+  "group": "info",
+  "remote_no": "9006",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false
+ },
+ {
+  "key": "minifig:fig-1",
+  "item_id": null,
+  "kind": "minifig_fewer",
+  "kind_label": "Loose minifigure",
+  "number": "fig-1",
+  "name": "Fig",
+  "remote": "1",
+  "here": "2",
+  "remote_no": "fig-1",
+  "options": [],
+  "default": null,
+  "state": "fewer",
+  "reason": "Fewer at Brickset: kept here",
+  "kept": false,
+  "tag": "Fewer at Brickset",
+  "tone": "unknown",
+  "group": "info"
+ },
+ {
+  "key": "minifig:fig-2",
+  "item_id": null,
+  "kind": "minifig_remove",
+  "kind_label": "Wanted minifigure",
+  "number": "fig-2",
+  "name": "Fig 2",
+  "remote": "",
+  "here": "1",
+  "remote_no": "fig-2",
+  "options": [
+   {
+    "id": "pull",
+    "label": "Remove here",
+    "note": null
+   }
+  ],
+  "default": null,
+  "state": "remove_here",
+  "reason": null,
+  "kept": false,
+  "tag": "Remove here",
+  "tone": "warning",
+  "group": "into"
+ },
+ {
+  "key": "minifig:fig-3",
+  "item_id": null,
+  "kind": "minifig_wish",
+  "kind_label": "Wanted minifigure",
+  "number": "fig-3",
+  "name": "Fig 3",
+  "remote": "1",
+  "here": "",
+  "remote_no": "fig-3",
+  "options": [
+   {
+    "id": "pull",
+    "label": "Add here",
+    "note": null
+   }
+  ],
+  "default": "pull",
+  "state": "add",
+  "reason": null,
+  "kept": false,
+  "tag": "New there",
+  "tone": "info",
+  "group": "into"
+ },
+ {
+  "key": "minifig:u1",
+  "kind": "minifig",
+  "number": "fig-u",
+  "name": "Unknown fig",
+  "remote": 1,
+  "here": "",
+  "state": "unmatched",
+  "reason": "Not in the catalogue",
+  "remote_no": "fig-u",
+  "tone": "unknown",
+  "item_id": null,
+  "kind_label": "Loose minifigure",
+  "default": null,
+  "options": [],
+  "group": "info",
+  "tag": "Not matched",
+  "calls": 0,
+  "lookup": 0,
+  "deletes_lot": false,
+  "blocked": null
+ }
+]

@@ -650,3 +650,23 @@ def test_a_removal_of_the_one_copy_lost_parts_names_refuses_the_pull(store):
         sync.apply_pull(store, plan['id'], [removing['key']])
     assert store.execute('SELECT archived_at FROM copy WHERE id=?', (copies[0],)).fetchone()[0] is None
     assert sync.apply_pull(store, plan['id'], [removing['key']], lost=[])['counts']['removed'] == 1
+
+
+def test_the_live_set_lines_of_a_copy_are_its_live_non_figure_parts_by_id(store):
+    from brickwork.core.sync import lost_parts_send
+    copy_id = copy_of(store, '1000-1')
+    ids = [r[0] for r in store.execute('SELECT id FROM copy_part WHERE copy_id=? AND copy_figure_id IS NULL ORDER BY id', (copy_id,))]
+    assert len(ids) >= 3
+    retired, figure_own, live = ids[0], ids[1], ids[2:]
+    figure = store.execute('SELECT id FROM copy_figure WHERE copy_id=?', (copy_id,)).fetchone()[0]
+    store.execute('UPDATE copy_part SET copy_figure_id=? WHERE id=?', (figure, figure_own))
+    store.execute("UPDATE copy_part SET retired_at='2026-01-01' WHERE id=?", (retired,))
+    store.commit()
+    lines, _ = lost_parts._lines(store, copy_id)
+    assert [l['id'] for l in lines] == live
+    assert set(lines[0]) == {'id', 'item_id', 'color_id', 'is_spare', 'quantity', 'missing'}
+    store.execute("UPDATE copy_part SET retired_at='2026-01-01' WHERE copy_id=?", (copy_id,))
+    store.commit()
+    assert lost_parts._lines(store, copy_id)[0] == []
+    held = [dict(id=copy_id, condition=None, completeness=None, missing=0, created_at='2026-01-01')]
+    assert lost_parts_send._collect_set_lines(store, '1000-1', held)[4] is True

@@ -21,7 +21,7 @@ from ..store4.audit import value_text
 from ..store4.connect import now
 from . import collection, errors, part_groups
 from . import undo as undoing
-from .admin import OPERATION_KEY, audit, origin
+from .admin import OPERATION_KEY, audit, audit_returning_id, origin
 from .completeness import derived_state
 from .transaction import transaction
 
@@ -817,8 +817,7 @@ def _undo_save(db, event, via, actor):
     _restore(db, copy_id, previous, figure)
     request = _REQUEST.get()
     note = dict(undoes=event['id'], **({'operation': request[0], 'tokens': request[1]} if request else {}))
-    audit(db, 'part_check:' + event['entity_id'], 'undo', None, note, via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = audit_returning_id(db, 'part_check:' + event['entity_id'], 'undo', None, note, via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

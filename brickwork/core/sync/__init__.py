@@ -27,7 +27,7 @@ from ...store4 import origins, pending
 from ...store4.connect import as_current, has_catalogue, now as store_now
 from .. import errors, items, keys, stock
 from .. import undo as undoing
-from ..admin import audit
+from ..admin import audit, audit_returning_id
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
 from . import adapters, bricklink_stock, brickowl_run, brickset_fields, loose_stock, lost_parts, removal
@@ -1445,8 +1445,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
         if placed_report:
             receipt['placed_report'] = placed_report      # what the result page names; a retried job reads it back
         _put(db, source, 'last_pull', dict(at=stamp, plan=plan_id, counts=counts))
-        audit(db, 'sync:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
-        event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+        event = audit_returning_id(db, 'sync:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
         plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=counts, at=stamp), source=source, created_at=plan['created_at'])
     pictures.queue_missing(db, touched, via=via, actor=actor)     # #183: items that had a job but still lack a picture (new ones are queued above)
     plan['applied'] = dict(event_id=event, counts=counts, at=stamp)
@@ -1828,8 +1827,7 @@ def _undo_pull(db, event, via, actor):
             previous = dict(at=earlier['at'], plan=value.get('plan'), counts=value.get('counts'))
             break
         _put(db, r['source'], 'last_pull', previous)
-    audit(db, 'sync:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = audit_returning_id(db, 'sync:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

@@ -31,7 +31,7 @@ from ..store4.connect import as_current, has_catalogue, now
 from ..store4.errors import AmbiguousIdentity, Store4Error
 from . import errors, items, pictures, size_search, stock
 from . import undo as undoing
-from .admin import audit, origin
+from .admin import audit, audit_returning_id, origin
 from .pipeline import Pipeline
 from .sources.base import NotFoundAtSource, SourceError
 from .transaction import transaction
@@ -509,7 +509,7 @@ def _bricklink_quantity(entry):
 
 
 def xml_root(text):
-    """The one XML declaration guard, single place, use it rather than writing a copy. ParseError is the caller's to handle."""
+    """The one XML declaration guard, single place, use it rather than writing a copy (also `orders.parse_xml`). ParseError is the caller's to handle."""
     if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper():
         raise ValueError('Choose XML without document declarations')
     return ET.fromstring(text)
@@ -977,8 +977,7 @@ def receipts(db, batch):
 
 
 def _event(db, entity, field, old, new, via, actor):
-    audit(db, entity, field, old, new, via=via, actor=actor)
-    return db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    return audit_returning_id(db, entity, field, old, new, via=via, actor=actor)
 
 
 def _unidentified_item(db, kind, number, via, actor):

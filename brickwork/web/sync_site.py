@@ -11,7 +11,7 @@ from flask import abort, flash, redirect, request, url_for
 from flask_login import login_required
 
 from .safe_errors import public
-from .sync_common import LOCAL, _day, _guard, _key_checked_day, _same_site
+from .sync_common import LOCAL, _day, _guard, _key_checked_day, _run_site, _same_site
 from .views import web_page
 from .sync_views import PREFIX, _by_id_unreached, _connected, _db, _event_id, _log, _message, _page, _receipt_source, _unavailable, _unreached_words, lost_result
 
@@ -343,8 +343,7 @@ def _load(db, run_id, source):
     except errors.BrickWorkError as exc:
         flash(str(exc), 'warning')
         return None, None
-    if run.get('source', SOURCE) != source:
-        abort(404)
+    _run_site(run, source)
     return run, plans
 
 

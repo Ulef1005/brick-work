@@ -30,7 +30,7 @@ from ...store4 import copies, lookup as store_lookup, origins
 from ...store4.connect import as_current, has_catalogue, now as store_now
 from .. import errors, items, stock
 from .. import undo as undoing
-from ..admin import audit, origin
+from ..admin import audit, audit_returning_id, origin
 from ..currency import configured_currency
 from ..sources.base import now
 from ..transaction import transaction
@@ -549,8 +549,7 @@ def apply(db, plan_id, decisions=None, *, queue=True):
                       wishes=len(receipt['wishes']), storages=len(receipt['storages']), purchase_locations=len(receipt['places']),
                       flags=len(receipt['flags']))
         receipt['counts'] = counts
-        audit(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
-        event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+        event = audit_returning_id(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
         plans.mark(db, 'import', plan_id, dict(event_id=event, counts=counts, at=stamp), source=meta['source'], created_at=meta['created_at'])
     if queue:
         pictures.queue_missing(db, touched, via=via, actor=actor)     # #183: items that had a job but still lack a picture (new ones are queued above)

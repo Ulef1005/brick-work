@@ -10,7 +10,7 @@ from flask import abort, current_app, flash, redirect, request, url_for
 from flask_login import login_required
 
 from .safe_errors import public
-from .sync_common import LOCAL, _day, _guard, _key_checked_day, _same_site
+from .sync_common import LOCAL, _day, _guard, _key_checked_day, _run_site, _same_site
 
 SOURCE = 'bricklink'
 LABEL = 'BrickLink'
@@ -91,8 +91,7 @@ def _load(db, run_id):
     except errors.BrickWorkError as exc:
         flash(str(exc), 'warning')
         return None
-    if run.get('source') != SOURCE:
-        abort(404)
+    _run_site(run, SOURCE)
     return run
 
 

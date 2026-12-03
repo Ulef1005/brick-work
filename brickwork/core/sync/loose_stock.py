@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from ...store4 import origins
 from .. import stock
-from ..admin import audit
+from ..admin import audit, audit_returning_id
 from .removal import CHANGED
 
 
@@ -46,8 +46,7 @@ def load_or_done(db, plan_id, direction):
 def _record_applied(db, plan_id, field, receipt, counts, stamp, source, created_at, via, actor):
     # single place for a plan's receipt and applied marker inside its transaction (the plan file is written after it), use it rather than writing a copy
     from .. import plans
-    audit(db, 'sync:' + plan_id, field, None, receipt, via=via, actor=actor)
-    event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    event = audit_returning_id(db, 'sync:' + plan_id, field, None, receipt, via=via, actor=actor)
     plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=counts, at=stamp), source=source, created_at=created_at)
     return event
 

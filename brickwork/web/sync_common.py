@@ -32,6 +32,11 @@ def _same_site(db, run_id, source):
         run = sync.load_plan(db, run_id, 'run')
     except errors.BrickWorkError:
         return
+    _run_site(run, source)
+
+
+def _run_site(run, source):
+    """404 when a loaded run belongs to another site (a run without a site is Rebrickable's). The single place: use it rather than writing a copy."""
     if run.get('source', 'rebrickable') != source:
         abort(404)
 

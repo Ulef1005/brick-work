@@ -11,7 +11,7 @@ from ..store4 import origins
 from ..store4.connect import as_current, has_catalogue, now as store_now
 from . import add, errors, items, own_export, stock, sync
 from . import undo as undoing
-from .admin import audit, origin
+from .admin import audit, audit_returning_id, origin
 from . import collection
 from .importer import shared
 from .sources.base import now
@@ -994,8 +994,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
         counts = _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched)
         receipt['counts'] = counts
-        audit(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
-        event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+        event = audit_returning_id(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
         plans.mark(db, 'import', plan_id, dict(event_id=event, counts=counts, at=stamp),
                    source=SOURCE, created_at=saved['created_at'])
     if queue:

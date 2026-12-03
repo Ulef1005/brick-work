@@ -25,7 +25,7 @@ from ..store4.connect import now as stamp_now
 from ..store4.seeds import LOCAL_BASE
 from . import errors, items
 from . import undo as undoing
-from .admin import audit
+from .admin import audit, audit_returning_id
 from .transaction import on_rollback, transaction
 
 PREDICTED_KINDS = {'P': 'part', 'M': 'minifigure', 'S': 'set'}
@@ -178,8 +178,7 @@ def _undo(db, event, via, actor):
         if row[0] != value['archived_at']:
             raise ValueError('Item changed · undo the later save first')
         db.execute('UPDATE main.identification SET archived_at=NULL WHERE id=?', (identifier,))
-    audit(db, 'identification:' + identifier, 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = audit_returning_id(db, 'identification:' + identifier, 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

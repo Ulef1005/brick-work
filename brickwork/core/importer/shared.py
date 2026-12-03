@@ -68,8 +68,7 @@ def archive_copies(db, r, stamp, via, actor):
 
 def record_undo(db, r, event, via, actor):
     # single place for the closing record of an import undo, use it rather than writing a copy
-    from ..admin import audit
-    audit(db, 'import:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    from ..admin import audit_returning_id
+    undo_id = audit_returning_id(db, 'import:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}

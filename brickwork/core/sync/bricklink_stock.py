@@ -11,7 +11,7 @@ from ...store4 import origins
 from ...store4.connect import now as store_now
 from .. import errors, items, stock
 from .. import undo as undoing
-from ..admin import audit, origin
+from ..admin import audit_returning_id, origin
 from ..transaction import transaction
 from . import loose_stock
 
@@ -330,8 +330,7 @@ def apply(db, run, form, *, via=None, actor=None):
                 stages[row['id']] = dict(status='done', action=action, message=None)
         receipt['counts'] = dict(lots_made=len(receipt['lots_made']), stock=len(receipt['stock']),
                                  edits=len(receipt['edits']), archived=len(receipt['archived']))
-        audit(db, 'sync:' + SITE, FIELD, None, receipt, via=via, actor=actor)
-        event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+        event = audit_returning_id(db, 'sync:' + SITE, FIELD, None, receipt, via=via, actor=actor)
         plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=dict(receipt['counts'], stages=stages), at=stamp), source=SITE, created_at=run.get('created_at'))
     return dict(event=event, stages=stages)
 
@@ -365,8 +364,7 @@ def _undo(db, event, via, actor):
         origins.untouch(db, entry)
     for lot_id in reversed(r.get('lots_made') or []):
         loose_stock._archive_if_empty(db, lot_id, stamp, via, actor)
-    audit(db, 'sync:' + SITE, 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = audit_returning_id(db, 'sync:' + SITE, 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

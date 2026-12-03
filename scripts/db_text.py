@@ -30,6 +30,20 @@ def is_db(path):
     return bool(DB_NAME.search(str(path)))
 
 
+def nul_lines(connection):
+    """iterdump() writes values through SQL quote(), which stops at an embedded NUL: a comment line per such TEXT value, NULs as spaces."""
+    names = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    lines = []
+    for name in names:
+        quoted = '"' + name.replace('"', '""') + '"'
+        for row in connection.execute(f'SELECT * FROM {quoted}'):
+            for value in row:
+                if isinstance(value, str) and '\x00' in value:
+                    text = value.replace('\x00', ' ').replace('\n', ' ').replace('\r', ' ')
+                    lines.append(f'-- NUL-text in {quoted}: {text}')
+    return lines
+
+
 def dump_lines(path, label=None):
     """The dump of the SQLite file at `path` as a list of text lines; DbTextError (naming `label` or the path) when unreadable."""
     label = label or str(path)
@@ -46,7 +60,9 @@ def dump_lines(path, label=None):
         connection = sqlite3.connect(uri, uri=True)
         try:
             connection.text_factory = lambda raw: raw.decode('utf-8', 'replace')
-            return list(connection.iterdump())
+            lines = list(connection.iterdump())
+            lines.extend(nul_lines(connection))
+            return lines
         finally:
             connection.close()
     except sqlite3.Error as error:

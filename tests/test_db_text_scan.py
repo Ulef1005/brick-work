@@ -56,6 +56,12 @@ def test_clean_database_passes(tmp_path):
     assert private_hits(lines, 'clean.db', generic()) == []
 
 
+def test_text_after_an_embedded_nul_reaches_the_dump_and_the_scan(tmp_path):
+    lines = dump_lines(make_db(tmp_path / 'nul.db', 'ok\x00' + f'host {LAN} key {KEY}'), 'nul.db')
+    assert any(KEY in line and LAN in line for line in lines)
+    assert private_hits(lines, 'nul.db', generic()) != []
+
+
 def test_dump_leaves_nothing_beside_the_source(tmp_path):
     make_db(tmp_path / 'a.db', 'x')
     before = sorted(p.name for p in tmp_path.iterdir())

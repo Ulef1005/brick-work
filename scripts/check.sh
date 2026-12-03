@@ -19,8 +19,8 @@
 #                               the secrets step, here and in CI)               (scripts/db_text.py, read-only, immutable);
 #                                                                             the dump goes through the private-names
 #                                                                             patterns and `gitleaks dir`. A file that
-#                                                                             cannot be dumped fails the gate. In CI shard 1
-#                                                                             installs a pinned gitleaks (version and SHA-256
+#                                                                             cannot be dumped fails the gate. In CI every
+#                                                                             shard installs a pinned gitleaks (version and SHA-256
 #                                                                             in check.yml) for the dump scan, since the
 #                                                                             action scans git history only; the marker
 #                                                                             still means the action passed, and the secrets

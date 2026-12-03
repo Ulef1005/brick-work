@@ -72,16 +72,15 @@ def _interrupted(db, run, plans, form_data, name):
         wanted = [k for k, v in form_data['chosen'].items() if v in ('send', 'remove')]
         flight = (run.get('job_progress') or {}).get('in_flight')
         in_flight = {flight} if flight in wanted else set()
-        if in_flight and plan.get('source') == 'brickset':
+        if in_flight:
             by_key = {r['key']: r for r in plan['rows']}
-            in_flight = {k for k in wanted if by_key[k]['remote_no'] == by_key[flight]['remote_no']}
-        in_flight = {k for k in in_flight if kept.get(k, {}).get('result') not in ('sent', 'unchanged')}     # the call was made and its result saved before the restart: that is known
+            units = [{r['key'] for r in unit} for unit in sync.send_units(plan.get('source'), [by_key.get(k, dict(key=k)) for k in wanted])]
+            in_flight = next(unit for unit in units if flight in unit)
+        in_flight = {k for k in in_flight if kept.get(k, {}).get('result') not in sync.WENT}     # the call was made and its result saved before the restart: that is known
         rows = [dict(key=k, **(dict(result='unknown', detail=INTERRUPTED_MESSAGE) if k in in_flight else kept[k] if k in kept else dict(result='failed', detail=INTERRUPTED_MESSAGE))) for k in wanted]
-        counts = {}
-        for row in rows:
-            counts[row['result']] = counts.get(row['result'], 0) + 1
+        counts = sync._result_counts(rows)
         stage.update(counts=counts, rows=len(rows), results=rows)
-        if not counts.get('unknown') and not counts.get('failed') and all(r['result'] in ('sent', 'unchanged') for r in rows):
+        if not counts.get('unknown') and not counts.get('failed') and all(r['result'] in sync.WENT for r in rows):
             stage = dict(stage, status='done')           # the restart came after the last result was saved: nothing is left to check
             stage.pop('message')
     return stage
@@ -426,7 +425,7 @@ def _run_one(db, job, http):
             if status == 'failed':
                 _set_step(db, job_id, name, 'failed', count=done_holder['count'], error=stage.get('message'))
             else:
-                done = sum(1 for r in (stage or {}).get('results') or () if r.get('result') in ('sent', 'unchanged')) if name == 'send' else total
+                done = sum(1 for r in (stage or {}).get('results') or () if r.get('result') in sync.WENT) if name == 'send' else total
                 _set_step(db, job_id, name, 'done', count=done)
 
     _settle_done(db, job, run)

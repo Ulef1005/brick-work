@@ -1105,7 +1105,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
     if not per_key:
         try:
             result = sync.apply_send(db, plans['send']['id'], wanted, http=http)
-            stages['send'] = dict(status='done' if all(r['result'] in ('sent', 'unchanged') for r in result['rows']) else 'partial', counts=result['counts'], rows=len(wanted), results=result['rows'])      # a paused or refused row is not done either (#894)
+            stages['send'] = dict(status=sync._send_status(result['rows']), counts=result['counts'], rows=len(wanted), results=result['rows'])
         except FAILURES as exc:
             stages['send'] = dict(status='failed', message=_message(exc, source))
         sync._store_plan(db, run)
@@ -1114,26 +1114,19 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
     plan_id = plans['send']['id']
     send_plan = sync.load_plan(db, plan_id, 'send')
     existing = send_plan.get('results') or {}
-    went = ('sent', 'unchanged')
-    if source == 'brickset':      # one call per set number, as `apply_send` makes it: a set's owned and wanted rows go together
-        by_key = {r['key']: r for r in send_plan['rows']}
-        grouped = {}
-        for key in wanted:
-            grouped.setdefault(by_key[key]['remote_no'], []).append(key)
-        units = list(grouped.values())
-    else:
-        units = [[key] for key in wanted]
-    done_count = sum(1 for k in wanted if existing.get(k, {}).get('result') in went)
+    by_key = {r['key']: r for r in send_plan['rows']}
+    units = [[r['key'] for r in unit] for unit in sync.send_units(source, [by_key.get(k, dict(key=k)) for k in wanted])]
+    done_count = sum(1 for k in wanted if existing.get(k, {}).get('result') in sync.WENT)
     stopped, paused_retry_at, paused_exc, stopped_keys, failure = False, None, None, {}, None
     for idx, unit in enumerate(units):
         key = unit[0]
         later = [k for u in units[idx + 1:] for k in u]
-        if all(existing.get(k, {}).get('result') in went for k in unit):
+        if all(existing.get(k, {}).get('result') in sync.WENT for k in unit):
             continue
         if should_stop and should_stop():
             stopped = True
             for rem in [k for u in units[idx:] for k in u]:
-                if existing.get(rem, {}).get('result') not in went:
+                if existing.get(rem, {}).get('result') not in sync.WENT:
                     stopped_keys[rem] = dict(result='stopped', detail='Stopped at your request')
             break
         if on_call:
@@ -1148,7 +1141,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
             for k in unit:
                 res_map[k] = dict(result='paused', detail=_message(exc, source), retry_at=exc.retry_at)
             for rem in later:
-                if res_map.get(rem, {}).get('result') not in went:
+                if res_map.get(rem, {}).get('result') not in sync.WENT:
                     res_map[rem] = dict(result='paused', detail=None)
             sync._store_plan(db, send_plan)
             if on_call:
@@ -1163,7 +1156,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
             send_plan = sync.load_plan(db, plan_id, 'send')
             res_map = send_plan.setdefault('results', {})
             for rem in later:
-                if res_map.get(rem, {}).get('result') not in went:
+                if res_map.get(rem, {}).get('result') not in sync.WENT:
                     res_map[rem] = dict(result=stop_kind, detail=None)
             sync._store_plan(db, send_plan)
             if stop_kind == 'paused':
@@ -1175,7 +1168,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
                 if on_call:
                     on_call('after', key, done_count)
             break
-        done_count += sum(1 for r in reply['rows'] if r['key'] in unit and r['result'] in went)      # a failed row is not done (#894)
+        done_count += sum(1 for r in reply['rows'] if r['key'] in unit and r['result'] in sync.WENT)      # a failed row is not done (#894)
         if on_call:
             on_call('after', key, done_count)
 
@@ -1188,9 +1181,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
             agg_rows.append(dict(key=key, **res_map[key]))
         elif failure:
             agg_rows.append(dict(key=key, result='failed', detail=failure))
-    counts = {}
-    for row in agg_rows:
-        counts[row['result']] = counts.get(row['result'], 0) + 1
+    counts = sync._result_counts(agg_rows)
     if failure:
         stages['send'] = dict(status='failed', message=failure, counts=counts, rows=len(wanted), results=agg_rows)
     elif counts.get('paused'):
@@ -1472,7 +1463,7 @@ def retry_send(db, run_id, *, http=None, also=()):
             raise errors.ValidationFailed('This run is still running')
         if not send or not stage or not stage.get('results'):
             raise errors.ValidationFailed('This run sent nothing that can be retried')
-        again = [r['key'] for r in stage['results'] if r['result'] not in ('sent', 'unchanged') and (r['result'] != 'unknown' or r['key'] in set(also))]
+        again = [r['key'] for r in stage['results'] if r['result'] not in sync.WENT and (r['result'] != 'unknown' or r['key'] in set(also))]
         if not again:
             if any(r['result'] == 'unknown' for r in stage['results']):
                 raise errors.ValidationFailed('Only a row that may have gone out is left. Check it, then choose Send it too on that row')
@@ -1483,9 +1474,7 @@ def retry_send(db, run_id, *, http=None, also=()):
         kept_unknown = [r for r in stage['results'] if r['result'] == 'unknown' and r['key'] not in again]    # a row left out stays as it was, whatever the send plan says of it
         left_keys = {r['key'] for r in kept_unknown}
         rows = [r for r in result['rows'] if r['key'] not in left_keys] + kept_unknown
-        counts = {}
-        for r in rows:
-            counts[r['result']] = counts.get(r['result'], 0) + 1
+        counts = sync._result_counts(rows)
         left = len(kept_unknown)
         if left:     # a row that may have gone out is still unchecked: the run stays interrupted, here and in the sync log
             run['stages']['send'] = dict(status='failed', message=INTERRUPTED_MESSAGE, counts=counts, rows=len(rows), results=rows,
@@ -1493,12 +1482,12 @@ def retry_send(db, run_id, *, http=None, also=()):
             with transaction(db):
                 audit(db, 'sync:' + run.get('source', SOURCE), 'send', None, dict(plan=send['id'], counts=counts, interrupted=True, run=run_id, pulls=pull_events(run)))
         else:
-            run['stages']['send'] = dict(status='done' if all(r['result'] in ('sent', 'unchanged') for r in rows) else 'partial', counts=counts, rows=len(rows), results=rows)      # a paused or refused row is not done either (#894)
+            run['stages']['send'] = dict(status=sync._send_status(rows), counts=counts, rows=len(rows), results=rows)
         sync._store_plan(db, run)      # the run first: if this fails, the job must not say more than the run does
-        if run.get('job') and all(r['result'] in ('sent', 'unchanged') for r in run['stages']['send']['results']):
+        if run.get('job') and all(r['result'] in sync.WENT for r in run['stages']['send']['results']):
             _job_send_done(db, run)
         elif run.get('job'):      # some rows still failed: the step counts what has gone out so far, and the job keeps its error
-            sent = sum(1 for r in run['stages']['send']['results'] if r['result'] in ('sent', 'unchanged'))
+            sent = sum(1 for r in run['stages']['send']['results'] if r['result'] in sync.WENT)
             with transaction(db):
                 db.execute("UPDATE job_step SET count=? WHERE job_id=? AND name='send'", (sent, run['job']))
         return run

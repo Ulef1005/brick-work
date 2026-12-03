@@ -1845,20 +1845,39 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
     return _apply_send(db, plan, ticked, http=http)
 
 
+WENT = ('sent', 'unchanged')      # single place for "a send row went through": use it rather than writing the tuple again
+
+
+def _result_counts(rows):
+    """Single place for the per-result count of send rows (dicts with a `result`): use it rather than writing a copy."""
+    counts = {}
+    for row in rows:
+        counts[row['result']] = counts.get(row['result'], 0) + 1
+    return counts
+
+
+def _send_status(rows):
+    """Single place for the done/partial status of a send stage: use it rather than writing a copy."""
+    return 'done' if all(r['result'] in WENT for r in rows) else 'partial'      # a paused or refused row is not done either (#894)
+
+
+def send_units(source, rows):
+    """Single place for how send rows go out, one list per call: Brickset gets one call per set number, any other source one per row. Use it rather than writing a copy."""
+    if source != 'brickset':
+        return [[row] for row in rows]
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(row['remote_no'], []).append(row)
+    return list(grouped.values())
+
+
 def _apply_send(db, plan, ticked=None, *, http=None):
     plan_id = plan['id']
     source = plan['source']
     rows = _ticked(plan, ticked)
     results = plan.setdefault('results', {})
     client = adapters.adapter(db, source, http)
-    pending_rows = [r for r in rows if results.get(r['key'], {}).get('result') not in ('sent', 'unchanged')]
-    if source == 'brickset':
-        grouped = {}
-        for row in pending_rows:
-            grouped.setdefault(row['remote_no'], []).append(row)
-        units = list(grouped.values())
-    else:
-        units = [[row] for row in pending_rows]
+    units = send_units(source, [r for r in rows if results.get(r['key'], {}).get('result') not in WENT])
     stop = None
     if source == 'brickowl':
         current = _bo_generation(db)
@@ -1928,11 +1947,9 @@ def _apply_send(db, plan, ticked=None, *, http=None):
                 entry['detail'] = 'Brick Owl already holds this: a send since this preview made the change.'
             results[row['key']] = entry
         _store_plan(db, plan)
-    sent = [r for r in rows if results.get(r['key'], {}).get('result') in ('sent', 'unchanged')]
+    sent = [r for r in rows if results.get(r['key'], {}).get('result') in WENT]
     stamp = now().isoformat()
-    summary = {}
-    for value in results.values():
-        summary[value['result']] = summary.get(value['result'], 0) + 1
+    summary = _result_counts(results.values())
     report = dict(at=stamp, plan=plan_id, counts=summary,
                   rows=[dict(key=k, result=v['result'], detail=v.get('detail')) for k, v in results.items()])   # #514: the reason stays with the row
     with transaction(db):

@@ -15,7 +15,7 @@ from .sources.base import now
 
 
 def country(db):
-    # The single reader of the retail country setting; use it instead of writing a copy.
+    # The single reader of the retail country setting; use it instead of writing a copy (Brickset.country keeps its own, validated read).
     row = db.execute("SELECT value FROM setting WHERE key='retail_country'").fetchone()
     return row[0] if row and row[0] else 'DE'
 

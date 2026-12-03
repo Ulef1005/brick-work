@@ -1555,6 +1555,7 @@ def retry_send(db, run_id, *, http=None, also=()):
     """Send again the rows of the run's send stage that did not go through (failed, paused or refused). The send plan keeps what was sent. Under
     the run's lock, so two requests do not send the same row twice: the second finds nothing left to retry. A row whose result is `unknown` (a send a
     restart cut off: it may have gone out) is sent again only when its key is in `also`; by default it is left."""
+    # New branches go into helpers, not back into this body.
     with _Claim(db, run_id):
         run, plans = load(db, run_id)
         send = plans['send']
@@ -1563,7 +1564,7 @@ def retry_send(db, run_id, *, http=None, also=()):
             raise errors.ValidationFailed('This run is still running')
         if not send or not stage or not stage.get('results'):
             raise errors.ValidationFailed('This run sent nothing that can be retried')
-        again = [r['key'] for r in stage['results'] if r['result'] not in sync.WENT and (r['result'] != 'unknown' or r['key'] in set(also))]
+        again = _again(stage, also)
         if not again:
             if any(r['result'] == 'unknown' for r in stage['results']):
                 raise errors.ValidationFailed('Only a row that may have gone out is left. Check it, then choose Send it too on that row')
@@ -1584,13 +1585,26 @@ def retry_send(db, run_id, *, http=None, also=()):
         else:
             run['stages']['send'] = dict(status=sync._send_status(rows), counts=counts, rows=len(rows), results=rows)
         sync._store_plan(db, run)      # the run first: if this fails, the job must not say more than the run does
-        if run.get('job') and all(r['result'] in sync.WENT for r in run['stages']['send']['results']):
-            _job_send_done(db, run)
-        elif run.get('job'):      # some rows still failed: the step counts what has gone out so far, and the job keeps its error
-            sent = sum(1 for r in run['stages']['send']['results'] if r['result'] in sync.WENT)
-            with transaction(db):
-                db.execute("UPDATE job_step SET count=? WHERE job_id=? AND name='send'", (sent, run['job']))
+        _sync_job_step(db, run)
         return run
+
+
+def _again(stage, also):
+    """Single place for the keys a Send again sends: the rows that did not go through, an `unknown` one only when its key is in `also`. Use it rather than writing a copy."""
+    return [r['key'] for r in stage['results'] if r['result'] not in sync.WENT and (r['result'] != 'unknown' or r['key'] in set(also))]
+
+
+def _sync_job_step(db, run):
+    """Single place for the job's send step after a Send again, use it rather than writing a copy."""
+    if not run.get('job'):
+        return
+    results = run['stages']['send']['results']
+    if all(r['result'] in sync.WENT for r in results):
+        _job_send_done(db, run)
+        return
+    sent = sum(1 for r in results if r['result'] in sync.WENT)      # some rows still failed: the step counts what has gone out so far, and the job keeps its error
+    with transaction(db):
+        db.execute("UPDATE job_step SET count=? WHERE job_id=? AND name='send'", (sent, run['job']))
 
 
 def figures_check(db, run):

@@ -98,39 +98,47 @@ def _pending_words(db, copy_id):
             'detail': f"{why}. The copy stays usable on Rebrickable's list and switches by itself when the list arrives."}
 
 
+def _changed_plan(db, copy, changes):
+    """The switch plan for the first changed entry's choice, or None when no entry is changed or the target cannot be built. Single place, use it rather than writing a copy."""
+    own_choice = next((c['choice'] for c in changes if c['choice'] and c['kind'] == copies.CHANGED), None)
+    if own_choice is None:
+        return None
+    try:                                                                               # reading a stored copy never needs credentials
+        return copies._plan(db, copy, copies.build_target(db, copy['item_id'], own_choice), now())     # what the real switch runs: it counts the lines that differ
+    except Store4Error:
+        return None
+
+
+def _describe_change(db, c, plan):
+    """Adds `choice_key`, `needs_key`, `title` and, when the plan says so, `differ` to one change entry. Single place, use it rather than writing a copy."""
+    c['choice_key'] = choice_key(c['choice'])
+    c['title'] = None
+    c['needs_key'] = bool(c['choice'] and c['choice']['source'] == 'bricklink' and not jobs._configured('bricklink'))
+    if c['kind'] == copies.CHANGED and plan is not None:
+        fig = c['figure_item_id']
+        differ = sum(1 for o in plan['lines'] if (o['key'][0] if o.get('key') else None) == fig)
+        what = source_label(db, c['source'], c['version'], fig if fig is not None else c['item_id'])[0]
+        subject = what if fig is None else "this figure's list, " + what.replace('Rebrickable · ', '')
+        c['differ'] = differ
+        c['title'] = (f"Rebrickable changed {what.replace('Rebrickable · ', '')} since this copy was built" if fig is None else
+                      f"Rebrickable changed {subject} since this copy was built") + (
+            f" · {differ} {'line differs' if differ == 1 else 'lines differ'}" if differ else ' · no line differs')
+
+
 def copy_part_list(db, copy_id):
     """Everything the copy page's Part list control and notes say. `choices` is the Add picker's read for the set; `control` is
-    whether the Switch action is offered (only when there is a choice, or the copy's own list is gone or migrated)."""
+    whether the Switch action is offered (only when there is a choice, or the copy's own list is gone or migrated).
+    New branches go into its helpers, not back into this body."""
     copy = copies._copy_row(db, copy_id)
     label, latest = source_label(db, copy['inventory_source'], copy['inventory_version'], copy['item_id'], copy['fetched_inventory_id'])
     picker = copies.part_list_choices(db, copy['item_id'])
-    lines = db.execute('''SELECT count(*) FROM main.copy_part WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL AND is_spare=0''',
-                       (copy_id,)).fetchone()[0]
-    spare = db.execute('''SELECT count(*) FROM main.copy_part WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL AND is_spare=1''',
-                       (copy_id,)).fetchone()[0]
+    lines, spare = db.execute('''SELECT coalesce(sum(is_spare=0), 0), coalesce(sum(is_spare=1), 0) FROM main.copy_part
+                                 WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL''', (copy_id,)).fetchone()
     figures = db.execute('SELECT count(*) FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL', (copy_id,)).fetchone()[0]
     changes = copies.part_list_changes(db, copy_id) if has_catalogue(db) else []
-    plan = None
-    if any(c['choice'] and c['kind'] == copies.CHANGED for c in changes):
-        copy_row = copies._copy_row(db, copy_id)                                       # `_plan` is what the real switch runs: it counts the lines that differ
-        own_choice = next(c['choice'] for c in changes if c['choice'] and c['kind'] == copies.CHANGED)
-        try:                                                                           # reading a stored copy never needs credentials
-            plan = copies._plan(db, copy_row, copies.build_target(db, copy_row['item_id'], own_choice), now())
-        except Store4Error:
-            plan = None
+    plan = _changed_plan(db, copy, changes)
     for c in changes:
-        c['choice_key'] = choice_key(c['choice'])
-        c['title'] = None
-        c['needs_key'] = bool(c['choice'] and c['choice']['source'] == 'bricklink' and not jobs._configured('bricklink'))
-        if c['kind'] == copies.CHANGED and plan is not None:
-            fig = c['figure_item_id']
-            differ = sum(1 for o in plan['lines'] if (o['key'][0] if o.get('key') else None) == fig)
-            what = source_label(db, c['source'], c['version'], fig if fig is not None else c['item_id'])[0]
-            subject = what if fig is None else "this figure's list, " + what.replace('Rebrickable · ', '')
-            c['differ'] = differ
-            c['title'] = (f"Rebrickable changed {what.replace('Rebrickable · ', '')} since this copy was built" if fig is None else
-                          f"Rebrickable changed {subject} since this copy was built") + (
-                f" · {differ} {'line differs' if differ == 1 else 'lines differ'}" if differ else ' · no line differs')
+        _describe_change(db, c, plan)
     own = next((c for c in changes if c['figure_id'] is None), None)
     figure_changes = {c['figure_id']: c for c in changes if c['figure_id'] is not None}
     gone = own is not None and own['kind'] == copies.GONE

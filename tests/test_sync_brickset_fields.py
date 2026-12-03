@@ -3,6 +3,7 @@ import copy
 import pytest
 
 from brickwork.core.sources import base
+from brickwork.core.transaction import transaction
 from brickwork.core.sync import adapters, brickset_fields
 from brickwork.core.sync import run as sync_run
 from tests.app4 import Coll, app4, client, pair  # noqa: F401
@@ -98,6 +99,50 @@ def test_the_wording_of_what_syncs():
     assert brickset_fields.owned_linked(notes, 'into') == 'Pulled only: notes'
     assert brickset_fields.owned_linked(nothing, 'both') == 'Which sets only'
     assert brickset_fields.wanted_linked(nothing, 'Wanted', 'both') == 'The Wanted wishlist'
+
+
+class _Labels:
+    def __init__(self, result):
+        self.result = result
+
+    def flag_labels(self):
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def _labelled_run(db, monkeypatch, result, cached):
+    values = _choices(fields={key: key == 'notes' for key, _, _ in brickset_fields.FIELDS}, flags=[2])
+    with transaction(db):
+        brickset_fields.save(db, values)
+        if cached is not None:
+            brickset_fields.store_labels(db, cached)
+    monkeypatch.setattr(adapters, 'adapter', lambda db, source, http=None: _Labels(result))
+    seen = []
+    monkeypatch.setattr(sync_run.set_fields, 'plan', lambda db, remote, labels, **kw: seen.append(labels) or dict(rows=[]))
+    return seen
+
+
+@pytest.mark.parametrize('result, cached, stored, planned', [
+    ({}, {2: 'Old'}, {}, {}),
+    ({2: 'Gift'}, None, {2: 'Gift'}, {2: 'Gift'}),
+    (base.SourceError('offline'), {2: 'Old'}, {2: 'Old'}, {2: 'Old'}),
+    (base.WaitingForBudget(), None, None, {}),
+])
+def test_the_flag_label_read_in_a_plan_stores_and_plans_the_result(pair, monkeypatch, result, cached, stored, planned):
+    fetched = (None, None, dict(fields={'1000-1': dict(notes='x', flags=[2])}))
+    with db_of(pair) as db:
+        seen = _labelled_run(db, monkeypatch, result, cached)
+        sync_run._fields_plan(db, 'brickset', dict(owned='into', wishlist='off'), {}, fetched)
+        assert brickset_fields.labels(db) == stored and seen == [planned]
+
+
+@pytest.mark.parametrize('result, stored', [({}, {}), ({2: 'Gift'}, {2: 'Gift'}), (base.SourceError('offline'), None)])
+def test_the_flag_label_read_once_stores_the_result_and_swallows_a_failure(pair, monkeypatch, result, stored):
+    with db_of(pair) as db:
+        _labelled_run(db, monkeypatch, result, None)
+        assert sync_run.read_labels_once(db) is None
+        assert brickset_fields.labels(db) == stored
 
 
 def test_the_default_page_and_a_save_with_sets_dir(client, remote, pair):

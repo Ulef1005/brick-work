@@ -8,11 +8,11 @@ def listed(v2, path, identifier):
 
 
 def test_the_stock_parts_a_write_answers_are_the_parts_the_list_holds(v2, world, pair):
-    line = row(pair, 'SELECT * FROM main.stock_part WHERE stock_id=? AND is_spare=0 LIMIT 1', (world.stock_figure,))
+    line = row(pair, 'SELECT * FROM main.stock_part WHERE stock_id=? AND is_spare=0 AND retired_at IS NULL ORDER BY id LIMIT 1', (world.stock_figure,))
     entry = {'item': {'id': line['item_id']}, 'color': line['color_id'], 'spare': 0, 'missing': 1, 'checked': True}
     answered = write(v2, f'/stock/{world.stock_figure}/parts', 'patch', {'parts': [entry]})
     assert answered.status_code == 200
-    assert answered.json['data']['parts'] == call(v2, f'/stock/{world.stock_figure}/parts').json['data']
+    assert answered.json['data']['parts'] == call(v2, f'/stock/{world.stock_figure}/parts?limit=200').json['data']
     assert any(p['checked'] is True for p in answered.json['data']['parts'])
 
 

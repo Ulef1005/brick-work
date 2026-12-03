@@ -45,14 +45,23 @@ class NoPicture(Exception):
 
 def order(db, kind):
     """The picture sources to try for an item of `kind`, in order: the stored setting (`kind`, else `*`), else design 6.8's default.
-    A source this module does not know is ignored, so an old value never breaks a job."""
+    A source this module does not know is ignored, so an old value never breaks a job.
+    Single place for the picture order: `pipeline.sources_for` and the grid's picture choice read it, use it rather than writing a copy."""
     raw = pipeline.setting(db, 'source_priority')
     try:
         stored = (json.loads(raw) if raw else {}).get('pictures') or {}
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, AttributeError):
         stored = {}
+    return order_from(stored, kind)
+
+
+def order_from(stored, kind, *, known_only=True):
+    """`order` for a `pictures` table already read (a kind's list, else `*`, else the default; an empty list counts as missing).
+    `known_only=False` keeps a source this module does not know, as the pipeline's step list does."""
+    stored = stored if isinstance(stored, dict) else {}
     wanted = stored.get(kind) or stored.get('*') or DEFAULT_ORDER.get(kind, DEFAULT_ORDER['*'])
-    return [s for s in pipeline.translate_picture_sources(str(s) for s in wanted) if s in SOURCES]
+    names = pipeline.translate_picture_sources(str(s) for s in wanted)
+    return [s for s in names if s in SOURCES] if known_only else names
 
 
 # ---------- what an item's pictures are for ----------

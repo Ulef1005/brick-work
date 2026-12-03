@@ -185,11 +185,18 @@ def sources_for(db, step, kind):
     (the setting when it names the step, else `DEFAULT_PRIORITY`)."""
     if step in LOCAL:
         return ['catalogue']
+    if step == 'pictures':
+        from . import pictures
+        stored = setting(db, 'source_priority')
+        try:
+            table = (json.loads(stored) if stored else {}).get('pictures')
+        except (TypeError, ValueError, AttributeError):
+            table = None
+        return pictures.order_from(table, kind, known_only=False)
     stored = setting(db, 'source_priority')
     table = json.loads(stored).get(step) if stored else None
     table = table or DEFAULT_PRIORITY.get(step) or {}
-    wanted = list(table.get(kind, table.get('*', [])))
-    return translate_picture_sources(wanted) if step == 'pictures' else wanted
+    return list(table.get(kind, table.get('*', [])))
 
 
 class Pipeline:

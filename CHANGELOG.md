@@ -22,6 +22,7 @@
 
 - **A huge repair amount is refused** (#1224). `PATCH /settings` and the Planning settings form now refuse a repair shipping, fees or minimum order of 10^16 or more (`1e1000000000` used to build a gigabyte string and overflow the Planning views); the API answers 422 "Price is too large (below 10^16)". More than 12 decimals are rounded off. A stored value that is out of range, or longer than 64 characters, is read as the default, and saving another setting leaves it as it is. Planning now reads the repair settings the way the Settings page does: an incomplete-set discount above 95 %, which the Planning form used to accept, now counts as the 30 % default there too, so Planning figures for such a file change; the form refuses it.
 
+- **One picture order for the jobs and the grid** (#1227). A picture order with no `*` entry, or an empty list for a kind, now falls back to the default in the picture job as well; the grid picks its picture by the same order, so `rebrickable_dump` and `rebrickable_api` no longer rank equally.
 - **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.
 
 ## Brick Work 1.2.1 (schema 4.9) · 2026-12-02

@@ -353,6 +353,25 @@ def test_only_the_picture_order_drops_a_source_it_does_not_know(coll):
     assert pictures.order(coll.db, 'part') == ['bricklink']
 
 
+@pytest.mark.parametrize('table', [{'part': ['bricklink']}, {'part': ['bricklink'], 'set': []}])
+def test_a_picture_table_without_a_star_or_with_an_empty_kind_falls_back_to_the_default_in_every_reader(coll, table):
+    from brickwork.core import collection
+    coll.setting('source_priority', json.dumps({'pictures': table}))
+    expected = pictures.DEFAULT_ORDER['*']
+    assert pictures.order(coll.db, 'set') == expected
+    assert pipeline.sources_for(coll.db, 'pictures', 'set') == expected
+    rank = collection._picture_rank(table, 'set')
+    assert [rank(s) for s in expected] == [0, 1] and rank('rebrickable_api') == 2
+
+
+def test_the_grid_ranks_the_two_rebrickable_sources_apart_and_translates_the_legacy_name():
+    from brickwork.core import collection
+    rank = collection._picture_rank({'part': ['rebrickable_api', 'rebrickable_dump']}, 'part')
+    assert rank('rebrickable_api') == 0 and rank('rebrickable_dump') == 1
+    legacy = collection._picture_rank({'part': ['rebrickable', 'bricklink']}, 'part')
+    assert [legacy(s) for s in ('rebrickable_dump', 'rebrickable_api', 'bricklink')] == [0, 1, 2]
+
+
 def test_the_dump_serves_a_set_or_figure_by_its_img_url(coll, world, pair):
     # #122: a set or a figure has no colour; the dump's own `img_url` of the item serves it.
     import sqlite3

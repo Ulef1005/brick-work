@@ -1871,6 +1871,44 @@ def send_units(source, rows):
     return list(grouped.values())
 
 
+def _resync_lots(db, plan, client):
+    """Before a Brick Owl send writes: the lots are read again when another send wrote since or this process died mid-call, and `client` bumps the generation before its first write."""
+    current = _bo_generation(db)
+    if current != plan['state'].get('lots_at'):      # another send wrote since these lots were read
+        plan['state'].pop('lots', None)
+        plan['state']['lots_at'] = current
+        plan['state']['reread_since_preview'] = True      # kept on the plan: a job applies this plan one unit per call
+        _store_plan(db, plan)
+    if plan['state'].pop('writing', None):      # the process died inside a call: what arrived there is not known
+        plan['state'].pop('lots', None)         # so the lots are read again before anything is written
+    bumped = False
+
+    def before_write():
+        """Move the generation on once, before the first call that changes Brick Owl in this apply. The lock held by `apply_send` keeps
+        another plan from writing from the old snapshot between the bump and the call."""
+        nonlocal bumped
+        if bumped:
+            return
+        bumped = True
+        plan['state']['lots_at'] = _bo_bump(db)
+        _store_plan(db, plan)      # durable before the remote call, even if the final commit never happens
+    client.on_write = before_write
+
+
+def _send_unit(client, source, group, plan):
+    """One call for one unit of rows: `(outcome, stop)`, where `stop` is the result that stops the units after it (a paused budget or a refused key), else None."""
+    try:
+        result = client.send_set(group, plan['link'], plan['state']) if source == 'brickset' else client.send(group[0], plan['link'], plan['state'])
+        return dict(result=result, detail=None, at=now().isoformat()), None
+    except WaitingForBudget as paused:
+        return dict(result='paused', detail='Waiting for the daily budget', retry_at=paused.retry_at), 'paused'
+    except KeyRejected:
+        return dict(result='key_rejected', detail=LABELS[source] + ' refused the ' + credential_words(source)), 'key_rejected'
+    except (SourceError, errors.BrickWorkError, ValueError) as failure:
+        return dict(result='failed', detail=LABELS[source] + ' could not be reached'
+                    if str(failure).startswith(source + ' could not be reached') else str(failure)), None
+
+
 def _apply_send(db, plan, ticked=None, *, http=None):
     plan_id = plan['id']
     source = plan['source']
@@ -1880,26 +1918,7 @@ def _apply_send(db, plan, ticked=None, *, http=None):
     units = send_units(source, [r for r in rows if results.get(r['key'], {}).get('result') not in WENT])
     stop = None
     if source == 'brickowl':
-        current = _bo_generation(db)
-        if current != plan['state'].get('lots_at'):      # another send wrote since these lots were read
-            plan['state'].pop('lots', None)
-            plan['state']['lots_at'] = current
-            plan['state']['reread_since_preview'] = True      # kept on the plan: a job applies this plan one unit per call
-            _store_plan(db, plan)
-        if plan['state'].pop('writing', None):      # the process died inside a call: what arrived there is not known
-            plan['state'].pop('lots', None)         # so the lots are read again before anything is written
-        bumped = False
-
-        def before_write():
-            """Move the generation on once, before the first call that changes Brick Owl in this apply. The lock held by `apply_send` keeps
-            another plan from writing from the old snapshot between the bump and the call."""
-            nonlocal bumped
-            if bumped:
-                return
-            bumped = True
-            plan['state']['lots_at'] = _bo_bump(db)
-            _store_plan(db, plan)      # durable before the remote call, even if the final commit never happens
-        client.on_write = before_write
+        _resync_lots(db, plan, client)
     for group in units:
         if stop:
             for row in group:
@@ -1919,18 +1938,7 @@ def _apply_send(db, plan, ticked=None, *, http=None):
             _store_plan(db, plan)
         if source == 'brickowl':
             client.on_mark = lambda: _store_plan(db, plan)      # #821: a create's mark is stored before the create goes out
-        try:
-            result = client.send_set(group, plan['link'], plan['state']) if source == 'brickset' else client.send(group[0], plan['link'], plan['state'])
-            outcome = dict(result=result, detail=None, at=now().isoformat())
-        except WaitingForBudget as paused:
-            stop = 'paused'
-            outcome = dict(result='paused', detail='Waiting for the daily budget', retry_at=paused.retry_at)
-        except KeyRejected:
-            stop = 'key_rejected'
-            outcome = dict(result='key_rejected', detail=LABELS[source] + ' refused the ' + credential_words(source))
-        except (SourceError, errors.BrickWorkError, ValueError) as failure:
-            outcome = dict(result='failed', detail=LABELS[source] + ' could not be reached'
-                           if str(failure).startswith(source + ' could not be reached') else str(failure))
+        outcome, stop = _send_unit(client, source, group, plan)
         plan['state'].pop('writing', None)
         if outcome['result'] in ('paused', 'key_rejected', 'failed'):
             created = plan['state'].get('terms_created') or {}
@@ -1948,10 +1956,16 @@ def _apply_send(db, plan, ticked=None, *, http=None):
             results[row['key']] = entry
         _store_plan(db, plan)
     sent = [r for r in rows if results.get(r['key'], {}).get('result') in WENT]
-    stamp = now().isoformat()
     summary = _result_counts(results.values())
-    report = dict(at=stamp, plan=plan_id, counts=summary,
+    report = dict(at=now().isoformat(), plan=plan_id, counts=summary,
                   rows=[dict(key=k, result=v['result'], detail=v.get('detail')) for k, v in results.items()])   # #514: the reason stays with the row
+    _record_send(db, source, plan, sent, report)
+    return dict(plan=plan_id, counts=summary, rows=[dict(key=k, **v) for k, v in results.items()],
+                note='Remote changes are not undone by Brick Work\'s Undo.')
+
+
+def _record_send(db, source, plan, sent, report):
+    """The closing transaction of a send: the baseline moves for the rows that went, the report is kept and the audit is written."""
     with transaction(db):
         baseline = _setting(db, source, 'baseline', {'remote': {'owned': {}, 'wanted': {}}, 'here': {'owned': {}, 'wanted': {}}})
         legacy = _legacy(source, plan['link'])
@@ -1972,9 +1986,7 @@ def _apply_send(db, plan, ticked=None, *, http=None):
         _put(db, source, 'baseline', baseline)
         _put(db, source, 'last_send', report)
         # A record, not an undoable receipt: remote changes cannot be taken back from here.
-        audit(db, 'sync:' + source, 'send', None, dict(plan=plan_id, counts=summary))
-    return dict(plan=plan_id, counts=summary, rows=[dict(key=k, **v) for k, v in results.items()],
-                note='Remote changes are not undone by Brick Work\'s Undo.')
+        audit(db, 'sync:' + source, 'send', None, dict(plan=report['plan'], counts=report['counts']))
 
 from . import part_lists  # noqa: E402,F401 — registers the part-list pull's Undo (#471)
 from . import set_fields  # noqa: E402,F401 — registers the set-fields pull's Undo (#690)

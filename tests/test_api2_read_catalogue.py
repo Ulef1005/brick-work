@@ -412,3 +412,84 @@ def test_an_all_digit_photo_id_is_still_a_photo(v2, coll, pair, world):
     (pair.parent / 'data/images/own/digits.png').write_bytes(b'\x89PNG\r\n\x1a\ndigits')
     coll.sql("INSERT INTO photo(id,item_id,local_path,created_at) VALUES(?,?,'data/images/own/digits.png','2026-10-26T12:00:00.000Z')", (photo, world.keep))
     assert call(v2, f'/images/{photo}/content').data.endswith(b'digits')
+
+
+def _walk(v2, query):
+    """Every page of /catalogue/items?<query>&limit=2 until next_cursor is null: (ids, total, cursors)."""
+    found, cursors, cursor = [], [], None
+    for _ in range(20):
+        response = call(v2, '/catalogue/items?' + query + '&limit=2' + (f'&cursor={cursor}' if cursor else ''))
+        assert response.status_code == 200
+        found += [e['item']['id'] for e in data(response)]
+        total, cursor = response.json['page']['total'], response.json['page']['next_cursor']
+        if cursor is None:
+            return found, total, cursors
+        cursors.append(cursor)
+    raise AssertionError('no end')
+
+
+WALKS = ['sort=number&direction=asc', 'sort=number&direction=desc', 'sort=name&direction=asc', 'sort=name&direction=desc']
+
+
+RECORDED = {
+    'sort=number&direction=asc': ([5, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], 18, 8, '4ff79bae614b'),
+    'sort=number&direction=desc': ([18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 4, 3, 2, 1, 5], 18, 8, '83eed48af4f1'),
+    'sort=name&direction=asc': ([7, 3, 6, 16, 15, 14, 10, 11, 12, 18, 9, 8, 4, 5, 2, 1, 17, 13], 18, 8, '08cb5d2db2ce'),
+    'sort=name&direction=desc': ([13, 17, 1, 2, 5, 4, 8, 9, 18, 12, 11, 10, 14, 15, 16, 6, 3, 7], 18, 8, '019eb0da9789'),
+    'kind=set&sort=number&direction=asc': ([1, 2, 4], 3, 1, 'a9fcb3a2a0ec'),
+    'kind=set&sort=number&direction=desc': ([4, 2, 1], 3, 1, '61155edafe4d'),
+    'kind=set&sort=name&direction=asc': ([4, 2, 1], 3, 1, '0200de86666a'),
+    'kind=set&sort=name&direction=desc': ([1, 2, 4], 3, 1, '66d9f7ca9676'),
+    'q=castle&sort=number&direction=asc': ([1, 2, 3], 3, 1, '5e44429cc104'),
+    'q=castle&sort=number&direction=desc': ([3, 2, 1], 3, 1, '8bcae7904879'),
+    'q=castle&sort=name&direction=asc': ([3, 2, 1], 3, 1, '9954649802ed'),
+    'q=castle&sort=name&direction=desc': ([1, 2, 3], 3, 1, '964311c1d77f'),
+    'q=castle&kind=set&sort=number&direction=asc': ([1, 2], 2, 0, 'da39a3ee5e6b'),
+    'q=castle&kind=set&sort=number&direction=desc': ([2, 1], 2, 0, 'da39a3ee5e6b'),
+    'q=castle&kind=set&sort=name&direction=asc': ([2, 1], 2, 0, 'da39a3ee5e6b'),
+    'q=castle&kind=set&sort=name&direction=desc': ([1, 2], 2, 0, 'da39a3ee5e6b'),
+    'q=3001&sort=number&direction=asc': ([7], 1, 0, 'da39a3ee5e6b'),
+    'q=3001&sort=number&direction=desc': ([7], 1, 0, 'da39a3ee5e6b'),
+    'q=3001&sort=name&direction=asc': ([7], 1, 0, 'da39a3ee5e6b'),
+    'q=3001&sort=name&direction=desc': ([7], 1, 0, 'da39a3ee5e6b'),
+    'q=o&sort=number&direction=asc': ([13, 6, 5, 9, 10, 14, 15, 16, 17, 18], 10, 4, '12c968b43eb5'),
+    'q=o&sort=number&direction=desc': ([18, 17, 16, 15, 14, 10, 9, 5, 6, 13], 10, 4, '27221310ad21'),
+    'q=o&sort=name&direction=asc': ([6, 16, 15, 14, 10, 18, 9, 5, 17, 13], 10, 4, 'bd57b45d78cc'),
+    'q=o&sort=name&direction=desc': ([13, 17, 5, 9, 18, 10, 14, 15, 16, 6], 10, 4, 'ccabf7652597'),
+}
+
+
+def test_catalogue_items_page_with_and_without_text_by_sort_and_direction(v2, coll, world):
+    import hashlib
+    seen = {}
+    for base in ('', 'kind=set&', 'q=castle&', 'q=castle&kind=set&', 'q=3001&', 'q=o&'):
+        for walk in WALKS:
+            found, total, cursors = _walk(v2, base + walk)
+            seen[base + walk] = (found, total, len(cursors), hashlib.sha1('|'.join(cursors).encode()).hexdigest()[:12])
+    assert seen == RECORDED
+
+
+def test_catalogue_and_price_history_cursors_are_checked_by_signature_and_shape(v2, coll, world):
+    import base64
+    import json
+
+    def cursor(signature, after):
+        return base64.urlsafe_b64encode(json.dumps({'s': signature, 'after': after}).encode()).decode().rstrip('=')
+
+    first = call(v2, '/catalogue/items?q=castle&sort=number&limit=1').json['page']['next_cursor']
+    assert call(v2, f'/catalogue/items?q=castle&sort=number&limit=1&cursor={first}').status_code == 200
+    for other in ('q=castle&sort=name', 'q=gate&sort=number', 'sort=number'):
+        assert call(v2, f'/catalogue/items?{other}&limit=1&cursor={first}').status_code == 400
+    signature = json.dumps([None, '', 'number', 'asc'])
+    assert call(v2, f'/catalogue/items?limit=1&cursor={cursor(signature, 5)}').status_code == 400
+    assert call(v2, f'/catalogue/items?limit=1&cursor={cursor(signature, [1])}').status_code == 400
+    assert call(v2, f'/catalogue/items?limit=1&cursor={cursor(signature, ["1000-1", 1])}').status_code == 200
+    assert call(v2, '/catalogue/items?limit=1&cursor=!!').status_code == 400
+    prices = f'/items/{world.brick}/prices/history'
+    signature = json.dumps([world.brick, None, None, 'desc'])
+    assert call(v2, f'{prices}?cursor={cursor(signature, ["1000-1", 1])}').status_code == 400
+    assert call(v2, f'{prices}?cursor={cursor(signature, 3)}').status_code == 200
+    assert call(v2, f'{prices}?cursor={cursor("x", 3)}').status_code == 400
+    for limit in ('', 'x', '0', '201'):
+        assert call(v2, f'/catalogue/items?limit={limit}').status_code == 400
+        assert call(v2, f'{prices}?limit={limit}').status_code == 400

@@ -24,32 +24,53 @@ def sell_flag(name):
     return any(re.search(rf'\b{re.escape(word)}\b', text) for word in LEAVE_OUT)
 
 
-def candidates(db):
-    """Every live copy with a gap, in set-number order: the ranking row plus `parts` and `figures` (the recorded gap), `size` (the copy's pieces), `gain` (the net
-    gain of repairing it, or None where the ranking gives none), `to_sell` (the matching flag's name or None) and `checking`."""
-    rows = [dict(r) for r in planning.ranking(db)['rows']]
-    ids = [r['id'] for r in rows]
+def _copy_flags(db, ids):
+    """`{copy id: [status and tag flag names]}` of the live flags, by name."""
     flags = defaultdict(list)
     for r in db.execute('''SELECT cf.copy_id,f.name FROM copy_flag cf JOIN flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
                            WHERE f.kind IN ('status','tag') AND cf.copy_id IN (SELECT value FROM json_each(?)) ORDER BY f.name''', (json.dumps(ids),)):
         flags[r[0]].append(r[1])
-    checking = {r[0] for r in db.execute('SELECT copy_id FROM part_check WHERE copy_figure_id IS NULL AND finished=0')}
-    size = {r[0]: r[1] for r in db.execute('''SELECT copy_id,sum(quantity) FROM copy_part WHERE copy_figure_id IS NULL AND is_spare=0 AND retired_at IS NULL
+    return flags
+
+
+def _copy_sizes(db, ids):
+    """`{copy id: pieces}`: the sum of the copy's live, non-spare part quantities."""
+    return {r[0]: r[1] for r in db.execute('''SELECT copy_id,sum(quantity) FROM copy_part WHERE copy_figure_id IS NULL AND is_spare=0 AND retired_at IS NULL
                                               AND copy_id IN (SELECT value FROM json_each(?)) GROUP BY copy_id''', (json.dumps(ids),))}
+
+
+def _describe(r, flags, size, checking):
+    """Add `parts`, `figures`, `size`, `gain`, `to_sell` and `checking` to the ranking row `r`."""
+    r['parts'] = sum(i['original_gap'] for i in r['items'] if i['type'] != 'M')
+    r['figures'] = sum(i['original_gap'] for i in r['items'] if i['type'] == 'M')
+    r['size'] = size.get(r['id'], 0)                                                 # the copy's pieces: the row's bar is drawn to this scale
+    r['gain'] = r['net_gain'] if r['group'] in ('ranked', 'free_repairs') and r['net_gain'] > 0 else None
+    r['to_sell'] = next((n for n in flags[r['id']] if sell_flag(n)), None)
+    r['checking'] = r['id'] in checking
+
+
+def _label(r, sets):
+    """Add `copy_no`, `show_label` and `source_label` to `r`; `sets` counts the copies of each set."""
+    number = re.search(r'Set\s+(\d+)', r['label'] or '')                            # the "Set N" label carries the copy's number
+    r['copy_no'] = int(number.group(1)) if number else 1
+    r['show_label'] = sets[r['item_no']] > 1 or r['label'] != 'Set 1'               # "Set 2" says which copy, as Complete sets does
+    r['source_label'] = (r['number_text'] or r['item_no'] or r['name'] or '') + (f' · {r["label"]}' if r['show_label'] else '')
+
+
+def candidates(db):
+    """Every live copy with a gap, in set-number order: the ranking row plus `parts` and `figures` (the recorded gap), `size` (the copy's pieces), `gain` (the net
+    gain of repairing it, or None where the ranking gives none), `to_sell` (the matching flag's name or None) and `checking`.
+    New branches go into the helpers above, not back into this body."""
+    rows = [dict(r) for r in planning.ranking(db)['rows']]
+    ids = [r['id'] for r in rows]
+    flags, size = _copy_flags(db, ids), _copy_sizes(db, ids)
+    checking = {r[0] for r in db.execute('SELECT copy_id FROM part_check WHERE copy_figure_id IS NULL AND finished=0')}
     sets = defaultdict(int)
     for r in rows:
         sets[r['item_no']] += 1
-        r['parts'] = sum(i['original_gap'] for i in r['items'] if i['type'] != 'M')
-        r['figures'] = sum(i['original_gap'] for i in r['items'] if i['type'] == 'M')
-        r['size'] = size.get(r['id'], 0)                                                 # the copy's pieces: the row's bar is drawn to this scale
-        r['gain'] = r['net_gain'] if r['group'] in ('ranked', 'free_repairs') and r['net_gain'] > 0 else None
-        r['to_sell'] = next((n for n in flags[r['id']] if sell_flag(n)), None)
-        r['checking'] = r['id'] in checking
+        _describe(r, flags, size, checking)
     for r in rows:
-        number = re.search(r'Set\s+(\d+)', r['label'] or '')                            # the "Set N" label carries the copy's number
-        r['copy_no'] = int(number.group(1)) if number else 1
-        r['show_label'] = sets[r['item_no']] > 1 or r['label'] != 'Set 1'               # "Set 2" says which copy, as Complete sets does
-        r['source_label'] = (r['number_text'] or r['item_no'] or r['name'] or '') + (f' · {r["label"]}' if r['show_label'] else '')
+        _label(r, sets)
     return sorted(rows, key=lambda r: (r['set_num'], r['id']))
 
 

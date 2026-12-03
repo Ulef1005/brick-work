@@ -226,7 +226,7 @@ def test_a_fetched_figure_is_compared_with_its_latest_catalogue_list_not_the_ver
     assert copies.part_list_changes(world.db) == []
 
 
-def test_the_three_readers_of_a_changed_part_list_agree_on_retired_versions_and_differ_on_the_missing_edge(world):
+def test_crosscheck_and_the_list_count_a_retired_version_as_gone_and_reconcile_and_the_missing_edge_still_differ(world):
     def inventory(c, inv, version, latest, parts):
         c.execute('INSERT INTO inventory VALUES(?, ?, ?, ?, ?, NULL, 1, ?, NULL, ?, 0, 0, NULL)',
                   (inv, NEWER_SET, version, version, latest, inventory_digest(parts, []), len(parts)))

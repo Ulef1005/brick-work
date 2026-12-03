@@ -1533,12 +1533,9 @@ def _baseline_changed(before, after):
     return changed
 
 
-def _restore_baseline(current, changed, before):
-    """Restore only the baseline entries this pull changed whose value still equals what this pull wrote."""
-    out = json.loads(json.dumps(current)) if current else {}
-    cur = current or {}
-    prev = before or {}
-    touched_pairs = set()      # a send or later run updates (remote, here) together: if either side moved, leave both
+def _moved_pairs(cur, prev, changed):
+    """The (bucket, item id) pairs a later write moved: a send or later run updates (remote, here) together, so if either side moved, both are left. Single place, use it rather than writing a copy."""
+    touched_pairs = set()
     for name in sorted({*(changed.get('remote') or {}), *(changed.get('here') or {})}):
         ids = {*(changed.get('remote', {}).get(name) or {}), *(changed.get('here', {}).get(name) or {})}
         for item_id in ids:
@@ -1549,6 +1546,11 @@ def _restore_baseline(current, changed, before):
                 if now_val != wrote:
                     touched_pairs.add((name, item_id))
                     break
+    return touched_pairs
+
+
+def _put_back(out, changed, moved):
+    """Put each entry the pull changed back to its old value in `out` when it still holds the pull's, unless its pair was `moved`. Single place, use it rather than writing a copy."""
     for section, buckets in (changed or {}).items():
         if section == 'at':
             continue
@@ -1557,19 +1559,27 @@ def _restore_baseline(current, changed, before):
             bucket_map = sec.setdefault(name, {})
             for item_id, pair in items_.items():
                 old, new = pair
-                if section in ('remote', 'here') and (name, item_id) in touched_pairs:
+                if section in ('remote', 'here') and (name, item_id) in moved:
                     continue
                 if bucket_map.get(item_id) == new:
                     if old is None:
                         bucket_map.pop(item_id, None)
                     else:
                         bucket_map[item_id] = old
-    if 'at' in (changed or {}) and out.get('at') == changed['at'][1]:      # no later write moved the read time on
+
+
+def _put_back_at(out, changed):
+    """Put the read time back when no later write moved it on. Single place, use it rather than writing a copy."""
+    if 'at' in (changed or {}) and out.get('at') == changed['at'][1]:
         if changed['at'][0] is None:
             out.pop('at', None)
         else:
             out['at'] = changed['at'][0]
-    for section in ('remote', 'here', 'kept'):      # buckets as before the pull: an empty one there is kept, an empty one the pull made goes
+
+
+def _tidy_buckets(out, prev):
+    """Buckets as before the pull: an empty one there is kept, an empty one the pull made goes. Single place, use it rather than writing a copy."""
+    for section in ('remote', 'here', 'kept'):
         had = prev.get(section)
         sec = out.get(section)
         if sec is not None:
@@ -1582,6 +1592,16 @@ def _restore_baseline(current, changed, before):
                     sec.setdefault(name, {})
         if section in out and not out[section] and had is None:
             del out[section]
+
+
+def _restore_baseline(current, changed, before):
+    """Restore only the baseline entries this pull changed whose value still equals what this pull wrote."""
+    # new rules go into the helpers above, not back into this body
+    out = json.loads(json.dumps(current)) if current else {}
+    prev = before or {}
+    _put_back(out, changed, _moved_pairs(current or {}, prev, changed))
+    _put_back_at(out, changed)
+    _tidy_buckets(out, prev)
     if before is None and not any(out.get(s) for s in ('remote', 'here', 'kept')):
         return None
     return out

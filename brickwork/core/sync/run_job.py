@@ -136,9 +136,10 @@ def queue(db, run_id, form, *, via='app', actor=None, refused=None):
     applied or being applied in a request returns None; neither queues anything. A Brick Owl placement that cannot be made (#522 slice 6) is
     left out and appended to `refused` as `(row key, reason)` when a list is given, and raises when none is."""
     with sync_run._Claim(db, run_id):
-        run, plans = sync_run.load(db, run_id)
+        run = sync.load_plan(db, run_id, 'run')      # the run record alone first: a run already queued or applied answers even when a sub-plan has expired
         if run.get('job') or run.get('applied') or run.get('applying'):
             return run.get('job')
+        plans = sync_run.load_plans(db, run)
         chosen = sync_run.validate_choices(db, run, plans, form, refused=refused)
         form_data = sync_run._extract_form(run, plans, form, chosen)
         form_data['marks'] = sync_run.marked_rows(db, run, plans) > 0     # #531: a pull with no change to make can still have rows to mark
@@ -341,7 +342,8 @@ def _run_one(db, job, http):
     job_id = job['id']
     run_id = json.loads(job['payload'])['run']
     with sync_run._Claim(db, run_id):        # `queue` stores the form under this lock, after it commits the job
-        run, plans = sync_run.load(db, run_id)
+        run = sync.load_plan(db, run_id, 'run')
+        plans = None if run.get('applied') else sync_run.load_plans(db, run)      # a settled run closes its job without its sub-plans
     form_data = run.get('job_form')
     if form_data is None:
         raise ValueError('Run has no job_form')
@@ -469,8 +471,10 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
     job = run = plans = None
     try:
         job = db.execute('SELECT * FROM job WHERE id=?', (job_id,)).fetchone()
-        run, plans = sync_run.load(db, json.loads(job['payload'])['run'])
+        run = sync.load_plan(db, json.loads(job['payload'])['run'], 'run')
+        plans = None if run.get('applied') else sync_run.load_plans(db, run)
     except Exception as exc:
+        run = plans = None      # a run whose plans could not be read is not half-read
         LOG.warning('sync_run job %s: its run could not be read: %s', job_id, type(exc).__name__)
     settled = bool(run and run.get('applied'))
     began = bool(run and any(st.get('status') != 'none' for st in run['stages'].values()))        # a `none` record is written before any work

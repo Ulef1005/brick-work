@@ -474,7 +474,12 @@ def start(db, *, http=None, source=SOURCE):
 def load(db, run_id):
     """`(run, plans)`: the run record and the plans it read (`pull`, `send`, `parts`, `fields`; None where the run read none)."""
     run = sync.load_plan(db, run_id, 'run')
-    return run, {name: (sync.load_plan(db, run[name]) if run.get(name) else None) for name in ('pull', 'send', 'parts', 'fields')}
+    return run, load_plans(db, run)
+
+
+def load_plans(db, run):
+    """The plans a run read (`pull`, `send`, `parts`, `fields`; None where it read none). A caller that may stop on the run record alone (applied, queued) loads the run first and these after."""
+    return {name: (sync.load_plan(db, run[name]) if run.get(name) else None) for name in ('pull', 'send', 'parts', 'fields')}
 
 
 def candidates(db, d, pull, send, lost_send, source=SOURCE, lists=None, fields=None):
@@ -1562,11 +1567,11 @@ def retry_send(db, run_id, *, http=None, also=()):
     restart cut off: it may have gone out) is sent again only when its key is in `also`; by default it is left."""
     # New branches go into helpers, not back into this body.
     with _Claim(db, run_id):
-        run, plans = load(db, run_id)
-        send = plans['send']
-        stage = (run.get('stages') or {}).get('send')
+        run = sync.load_plan(db, run_id, 'run')
         if run.get('job') and not run.get('applied'):
             raise errors.ValidationFailed('This run is still running')
+        send = load_plans(db, run)['send']
+        stage = (run.get('stages') or {}).get('send')
         if not send or not stage or not stage.get('results'):
             raise errors.ValidationFailed('This run sent nothing that can be retried')
         again = _again(stage, also)

@@ -1,6 +1,6 @@
 """The steps the three loose-stock pulls (BrickLink stock, Brick Owl lots, Rebrickable part lists) and the set-fields pull share (#968).
 
-A leaf module: it imports nothing of `sync/__init__`, so every pull can use it."""
+A leaf module: it imports `sync/__init__` only lazily, inside `load_or_done`, so every pull can use it."""
 from uuid import uuid4
 
 from ...store4 import origins

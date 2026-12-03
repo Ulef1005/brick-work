@@ -43,20 +43,21 @@ def item_id(text):
     return int(text)
 
 
-def moved(old, live):
+def moved(old, live, segments=('items', 'minifigures')):
     """The `307` of a merged id: where the survivor is, with the rest of the path and the query kept."""
-    location = re.sub(rf'(/(?:items|minifigures)/){old}(?=[/?]|$)', rf'\g<1>{live}', request.full_path.rstrip('?'), count=1)
+    # The single place that builds the 307 of a merged id (`segments` name the path segments that carry it): use it, do not write another copy.
+    location = re.sub(rf'(/(?:{"|".join(segments)})/){old}(?=[/?]|$)', rf'\g<1>{live}', request.full_path.rstrip('?'), count=1)
     return errors.Moved(f'Item {old} was merged into item {live}', location=location, survivor=live)
 
 
-def live(db, text):
+def live(db, text, segments=('items', 'minifigures')):
     """The id of the live item a path names, or `Moved` / `NotFound`. For reads."""
     old = item_id(text)
     found = lookup.live_id(db, old)
     if found is None:
         raise errors.NotFound('No such item')
     if found[1]:
-        raise moved(old, found[0])
+        raise moved(old, found[0], segments)
     return old
 
 

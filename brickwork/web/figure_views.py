@@ -31,7 +31,7 @@ def _sort_key(sort):
 
 
 def listing(rows, args, currency='EUR'):
-    # new branches go into the helpers above (_shown, _field, _sort_key, pager), not back into this body
+    # new branches go into the helpers above (_shown, _field, _sort_key) or valuation_views.pager, not back into this body
     params = {k: args.get(k, '').strip()[:100] for k in ('q', 'where', 'recommendation', 'theme', 'storage', 'sort')}
     if params['sort'] not in dict(SORTS):
         params['sort'] = 'gain'

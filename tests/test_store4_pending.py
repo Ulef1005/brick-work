@@ -403,3 +403,53 @@ def test_a_rebrickable_preference_without_a_catalogue_version_falls_through_to_t
     assert copies.part_list_choices(db, NEWER_SET)['preselected'] is None
     fetch(db, NEWER_SET, 'rebrickable_api', [(11, 3, 0, 2)])
     assert copies.part_list_choices(db, NEWER_SET)['preselected'] == {'source': 'rebrickable_api'}
+
+
+# ---------- one reading of a pending copy's state (characterisation, #995) ----------
+
+def _set_job(db, cid, state, retry_at=None, error_code=None, error=None):
+    with db:
+        db.execute('UPDATE job SET state=?, retry_at=?, error_code=?, error=? WHERE id=?', (state, retry_at, error_code, error, job_of(db, cid)))
+
+
+@pytest.mark.parametrize('case, state, retry_at, offer, refusal, outcome', [
+    ('queued', 'queued', None, 'waiting', 'is queued', None),
+    ('running', 'running', None, 'waiting', 'is running', None),
+    ('budget', 'waiting_for_budget', None, 'waiting', 'is waiting_for_budget', None),
+    ('retry', 'failed', '2999-01-01T00:00:00Z', 'waiting', 'is failed', None),
+    ('final', 'failed', None, 'failed', 'is failed', 'released'),
+    ('no_list', 'done', None, 'waiting', 'is done', None),
+    ('list', 'done', None, 'ready', None, 'offered'),
+])
+def test_the_pending_state_reads_the_same_in_offer_accept_and_settle(db, key, case, state, retry_at, offer, refusal, outcome):
+    cid = add_pending(db)['copy']['id']
+    job = job_of(db, cid)
+    if case == 'list':
+        mark(db, cid, 11, 3, 0, checked=1)                                               # a marked copy stays pending when the list arrives
+        run(db, job, ok())
+    else:
+        _set_job(db, cid, state, retry_at, 'not_found' if case == 'final' else None, 'gone' if case == 'final' else None)
+    assert pending.pending_offer(db, cid)['state'] == offer
+    if refusal:
+        with pytest.raises(pending.NotReady) as exc:
+            pending.accept_pending(db, cid, via='app')
+        assert str(exc.value) == f'the BrickLink list for copy {cid} is not fetched yet (job {job} {refusal})'
+    settled = pending.settle_pending(db, via='cli')
+    assert [(s['copy_id'], s['job_id'], s['outcome']) for s in settled] == ([(cid, job, outcome)] if outcome else [])
+    if case == 'final':
+        assert settled[0]['error_code'] == 'not_found' and copy_row(db, cid) == ('rebrickable', 2, None, None, None)
+        new = json.loads(q(db, "SELECT new_value FROM event WHERE field='pending_failed'")[0][0])
+        assert (new['error_code'], new['error']) == ('not_found', 'gone')
+    else:
+        assert copy_row(db, cid)[3] == 'bricklink'
+    if case == 'list':
+        assert pending.accept_pending(db, cid, via='app')['trigger'] == {'accepted': True, 'job_id': job}
+        assert copy_row(db, cid)[0] == 'bricklink'
+
+
+def test_a_cancel_event_carries_no_error_fields(db, key):
+    cid = add_pending(db)['copy']['id']
+    _set_job(db, cid, 'failed', None, 'not_found', 'gone')
+    new = pending.cancel_pending(db, cid, via='app')
+    assert 'error_code' not in new and 'error' not in new
+    assert 'error_code' not in json.loads(q(db, "SELECT new_value FROM event WHERE field='pending_cancel'")[0][0])

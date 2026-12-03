@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field
 import html
 import re
 
-from . import fetched, identity
+from . import fetched, identity, lookup
 from .bldigest import bl_digest
 from .connect import has_catalogue
 from .errors import AmbiguousIdentity
@@ -121,13 +121,6 @@ class LoadResult:
         return asdict(self)
 
 
-def _item_row(db, item_id):
-    row = db.execute('SELECT born_provider, born_namespace, born_key, origin FROM main.item WHERE id=?', (item_id,)).fetchone()
-    if row is None and has_catalogue(db):
-        row = db.execute('SELECT born_provider, born_namespace, born_key, 0 AS origin FROM catalogue.item WHERE id=?', (item_id,)).fetchone()
-    return row
-
-
 class _Loader:
     def __init__(self, db, set_item_id, set_number, events):
         self.db, self.set_item_id, self.set_number, self.events = db, set_item_id, set_number, events
@@ -207,8 +200,9 @@ class _Loader:
         self.ambiguous_seen.add((kind, number))
         # The local item an earlier list made for this number is no candidate: this set's context decides again, and a set the
         # context cannot settle gets that same item back (create_local_item is idempotent on the born key).
-        rows = {c: _item_row(db, c) for c in candidates}
-        candidates = [c for c in candidates if rows[c] is None or tuple(rows[c][:3]) != ('bricklink', kind, number)]
+        rows = {c: lookup.item_row(db, c) for c in candidates}
+        rows = {c: None if found is None else found[1] for c, found in rows.items()}
+        candidates = [c for c in candidates if rows[c] is None or (rows[c]['born_provider'], rows[c]['born_namespace'], rows[c]['born_key']) != ('bricklink', kind, number)]
         settled = [c for c in candidates if c in self.in_context(kind)]
         if len(settled) == 1:
             self.by_context += first

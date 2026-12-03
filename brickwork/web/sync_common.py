@@ -1,4 +1,4 @@
-"""Shared sync-page helpers (LOCAL, _guard, _day, _key_checked_day): a leaf module with no module-level brickwork imports, so sync_bricklink_steps, sync_bricklink and import_page no longer load sync_site half-built (#907)."""
+"""Shared sync-page helpers (LOCAL, _same_origin, _guard, _day, _key_checked_day): a leaf module with no module-level brickwork imports, so sync_bricklink_steps, sync_bricklink and import_page no longer load sync_site half-built (#907)."""
 import sqlite3
 
 from flask import abort, request

@@ -3,7 +3,6 @@
 The catalogue is the attached `catalogue.db` (Rebrickable's dump plus the BrickLink item lists, design 3.1), not v1's BrickLink file. A
 catalogue entry is read as the catalogue holds it; an item the collection projected is read from the collection (`store4.lookup`).
 `/catalogue/items` pages in SQL (the catalogue is 100,000 rows), the other lists filter and sort in Python like every v2 list."""
-import base64
 import json
 import re
 
@@ -15,7 +14,7 @@ from ..store4 import lookup
 from ..store4.connect import has_catalogue
 from . import route
 from .items import known_kind
-from .read import also, arguments, bodies, integer_id, page, reading, record, respond
+from .read import also, arguments, bodies, decode_cursor, encode_cursor, integer_id, limit_of, page, reading, record, respond
 
 CAP = 5000                                                    # hits ordered for a text search; the exact count is not promised beyond it
 
@@ -125,23 +124,51 @@ def _text_hits(db, kind, query):
     return list(dict.fromkeys(found))
 
 
-def _cursor(signature, after):
-    return base64.urlsafe_b64encode(json.dumps({'s': signature, 'after': after}).encode()).decode().rstrip('=')
+def _after(args, signature):
+    after = decode_cursor(args['cursor'], signature)
+    if not isinstance(after, list) or len(after) != 2:
+        raise errors.BadRequest('Invalid cursor')
+    return after
 
 
-def _after(cursor, signature):
-    try:
-        decoded = json.loads(base64.urlsafe_b64decode(cursor + '=' * (-len(cursor) % 4)))
-        if decoded['s'] != signature or not isinstance(decoded['after'], list) or len(decoded['after']) != 2:
-            raise ValueError
-        return decoded['after']
-    except (ValueError, TypeError, KeyError):
-        raise errors.BadRequest('Invalid cursor') from None
+def _text_page(db, kind, query, sort, direction, args, limit, signature):
+    ids = _text_hits(db, kind, query)
+    keys = {r['id']: r for r in db.execute('SELECT id, born_key, name_key FROM catalogue.item WHERE retired_at IS NULL AND id IN (SELECT value FROM json_each(?))',
+                                           (json.dumps(sorted(ids)),))}
+    ids = [i for i in ids if i in keys]
+    pick = (lambda i: natural(keys[i]['born_key'])) if sort == 'number' else (lambda i: keys[i]['name_key'])
+    ordered = sorted(ids, key=lambda i: (pick(i), i), reverse=direction == 'desc')
+    start = 0
+    if args.get('cursor'):
+        anchor = _after(args, signature)[1]
+        start = next((n + 1 for n, i in enumerate(ordered) if i == anchor), None)
+        if start is None:
+            raise errors.BadRequest('Invalid cursor')
+    chosen, total = ordered[start:start + limit], len(ordered)
+    more = start + limit < total
+    return chosen, total, [None, chosen[-1]] if more else None
+
+
+def _key_page(db, kind, sort, direction, args, limit, signature):
+    column = 'born_key' if sort == 'number' else 'name_key'
+    compare, order = ('>', 'ASC') if direction == 'asc' else ('<', 'DESC')
+    where, params = 'retired_at IS NULL', []
+    if kind:
+        where, params = where + ' AND kind=?', [kind]
+    total = db.execute(f'SELECT count(*) FROM catalogue.item WHERE {where}', params).fetchone()[0]
+    if args.get('cursor'):
+        key, anchor = _after(args, signature)
+        where += f' AND ({column}, id) {compare} (?, ?)'
+        params += [key, anchor]
+    rows = db.execute(f'SELECT id, {column} AS k FROM catalogue.item WHERE {where} ORDER BY {column} {order}, id {order} LIMIT ?', (*params, limit + 1)).fetchall()
+    chosen = [r['id'] for r in rows[:limit]]
+    return chosen, total, [rows[limit - 1]['k'], rows[limit - 1]['id']] if len(rows) > limit else None
 
 
 @route('/catalogue/items')
 @reading
 def get_catalogue_items(db):
+    # New branches go into _text_page and _key_page, not back into this body.
     args = arguments()
     _require(db)
     kind, query = args.get('kind') or None, (args.get('q') or '').strip()
@@ -149,45 +176,14 @@ def get_catalogue_items(db):
     known_kind(kind)
     if sort not in ('number', 'name') or direction not in ('asc', 'desc'):
         raise errors.UnknownFilter('The catalogue sorts by number or name')
-    try:
-        limit = int(args.get('limit', 50))
-        if not 1 <= limit <= 200:
-            raise ValueError
-    except ValueError:
-        raise errors.BadRequest('Limit must be between 1 and 200') from None
+    limit = limit_of(args.get('limit', 50))
     signature = json.dumps([kind, query, sort, direction])
     if query:
-        ids = _text_hits(db, kind, query)
-        keys = {r['id']: r for r in db.execute('SELECT id, born_key, name_key FROM catalogue.item WHERE retired_at IS NULL AND id IN (SELECT value FROM json_each(?))',
-                                               (json.dumps(sorted(ids)),))}
-        ids = [i for i in ids if i in keys]
-        pick = (lambda i: natural(keys[i]['born_key'])) if sort == 'number' else (lambda i: keys[i]['name_key'])
-        ordered = sorted(ids, key=lambda i: (pick(i), i), reverse=direction == 'desc')
-        start = 0
-        if args.get('cursor'):
-            anchor = _after(args['cursor'], signature)[1]
-            start = next((n + 1 for n, i in enumerate(ordered) if i == anchor), None)
-            if start is None:
-                raise errors.BadRequest('Invalid cursor')
-        chosen, total = ordered[start:start + limit], len(ordered)
-        more = start + limit < total
-        after = [None, chosen[-1]] if more else None
+        chosen, total, after = _text_page(db, kind, query, sort, direction, args, limit, signature)
     else:
-        column = 'born_key' if sort == 'number' else 'name_key'
-        compare, order = ('>', 'ASC') if direction == 'asc' else ('<', 'DESC')
-        where, params = 'retired_at IS NULL', []
-        if kind:
-            where, params = where + ' AND kind=?', [kind]
-        total = db.execute(f'SELECT count(*) FROM catalogue.item WHERE {where}', params).fetchone()[0]
-        if args.get('cursor'):
-            key, anchor = _after(args['cursor'], signature)
-            where += f' AND ({column}, id) {compare} (?, ?)'
-            params += [key, anchor]
-        rows = db.execute(f'SELECT id, {column} AS k FROM catalogue.item WHERE {where} ORDER BY {column} {order}, id {order} LIMIT ?', (*params, limit + 1)).fetchall()
-        chosen = [r['id'] for r in rows[:limit]]
-        after = [rows[limit - 1]['k'], rows[limit - 1]['id']] if len(rows) > limit else None
+        chosen, total, after = _key_page(db, kind, sort, direction, args, limit, signature)
     data = catalogue_rows(db, chosen)
-    return respond(data, page={'next_cursor': _cursor(signature, after) if after else None, 'limit': limit, 'total': total})
+    return respond(data, page={'next_cursor': encode_cursor(signature, after) if after else None, 'limit': limit, 'total': total})
 
 
 @route('/catalogue/items/<id>')

@@ -1,0 +1,35 @@
+# 0047. 3D set models: LDraw OMR by set number, converted in Python to an instanced GLB
+
+- **Status:** accepted
+- **Date:** 2026-12-03
+- **Decided by:** product session, #1097 C1
+
+## Context
+
+Milestone X shows sets in 3D for every user of the open-source app (#1101 to #1113). The LDraw Official Model Repository (OMR) has models for about 1,500 sets; the LDraw parts library holds the part shapes. The POC #1097 tested access, licences, viewers, formats on a phone, matching against Brick Work's inventories, and a Python converter against the three.js one.
+
+## Decision
+
+- **Source:** a set's models are looked up on the OMR by set number (`/omr/set/{setnumber}`), on Add and from a settings button, one request at a time, cached, with a user agent naming Brick Work. No crawl. All of a set's models are kept with their flags.
+- **Parts library:** the LDraw parts library is a catalogue source in the normal sync: `complete.zip` first, the monthly update zips after, in the data folder, never in the image or the browser.
+- **Conversion:** on the server, in Python, once per model and again after a library update, as a background job. The output is an instanced GLB per part and colour, with meshopt and quantization and no conditional lines. It uses numpy, pygltflib and meshoptimizer; the image gets a builder stage for meshoptimizer's C++ build. The converter is a module with no Brick Work imports, so it can be released as its own package.
+- **Display:** three.js GLTFLoader in the browser, with an instance table (part, colour, step, sub-model) in the GLB's `extras` for pick, tint and steps. Large models get a triangle budget.
+- **Matching:** LDraw numbers map to Brick Work's through Rebrickable's `part_mappings.csv` and `color_mappings.csv` with a small rule layer; minifigures, split parts, prints and stickers, spares and alternate builds are matched separately and never counted as a gap.
+- **Licence and credit:** models and parts are CC BY 2.0/4.0 or CC0. Every view names the model's author, licence and OMR page and says the model was converted; LDraw.org is credited in the notices and the viewer.
+
+## Alternatives
+
+- **Conversion in Node (three.js LDrawLoader and gltf-transform):** works, but adds about 160 to 180 MB to the image and a second runtime. In the POC it was 4 to 6 times slower and used twice the memory of the Python converter, and the spike's transform step dropped the transforms of nested part groups.
+- **The OMR's own viewer (ldbi):** fast, but it merges by colour: no pick, tint or steps.
+- **The raw or packed `.mpd` in the browser:** about 5 s to parse and about 420 MB heap per model; too heavy for a phone.
+- **Conversion in the browser:** phones run out of memory on large models.
+- **A crawl of the OMR, or a bulk download:** there is no bulk download, and a crawl from every install would load a volunteer site. A JSON route or bulk zip could be proposed to LDraw later.
+
+## Consequences
+
+- No new runtime in the image; a C++ builder stage for meshoptimizer, which is an alpha published only as source. The wrapper lacks the octahedral filter encoder (called through ctypes) and has a broken 16-bit index decode; both are pinned and tested.
+- The parts library takes about 620 MB unpacked in the data folder of installs that use 3D.
+- Conversion on arm64 Linux is not measured yet (M1: 1.5 s for a normal set, 6 to 7 s for the largest); it is the first task of #1168.
+- Primitives referenced directly by a sub-model are not drawn yet; #1168 draws them or records why not.
+- The OMR set page's HTML is parsed; a test against a saved page shows when it changes.
+- Large models (about 4.5 M triangles) turn at 28 to 40 fps on a current phone until the triangle budget lands.

@@ -53,3 +53,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0044](0044-sync-run-undo-frozen.md) | Sync-run Undo is kept but frozen: no new Undo scope after v1.2.1 | accepted | 2026-12-02 |
 | [0045](0045-bricklink-inventory-wanted-list-or-items.md) | A BrickLink `<INVENTORY>` file is read as a wanted list or as items, no question on the page | accepted | 2026-12-02 |
 | [0046](0046-no-rc2-v1-2-1-after-gate.md) | No rc.2: v1.2.1 is tagged on main after gate #525 | accepted | 2026-12-02 |
+| [0047](0047-3d-set-models-omr-python-glb.md) | 3D set models: LDraw OMR by set number, converted in Python to an instanced GLB | accepted | 2026-12-03 |

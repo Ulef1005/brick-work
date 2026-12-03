@@ -234,7 +234,7 @@ _NAV_DYNAMIC = {'web.bw_admin': _admin_current, 'web.bw_planning': _planning_cur
 
 
 def _current(endpoint, view_args):
-    """The rail title of the page: a handler for the dynamic endpoints, the exact table, the prefix rules, then the blueprint."""
+    """The rail title of the page: a handler for the dynamic endpoints, the exact table, the prefix rules, then Tools & Admin."""
     handler = _NAV_DYNAMIC.get(endpoint)
     title = handler(view_args) if handler else None
     if title:

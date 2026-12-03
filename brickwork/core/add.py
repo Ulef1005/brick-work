@@ -100,44 +100,51 @@ def search(db, kind, query='', sort='number'):
     return _search_items(db, kind, query, sort)
 
 
+def _catalogue_listing(db, sql, args, sort):
+    # The single place for the catalogue listing (size and empty-query searches): use it, do not write a copy.
+    count = db.execute(f'SELECT count(*) FROM catalogue.item WHERE {sql}', args).fetchone()[0]
+    order = 'name_key, id' if sort == 'name' else 'born_key, id'
+    found = [r[0] for r in db.execute(f'SELECT id FROM catalogue.item WHERE {sql} ORDER BY {order} LIMIT ?', (*args, LIMIT))]
+    rows = _item_rows(db, found)
+    return {'items': decorate_rows(db, [rows[i] for i in found if i in rows]), 'count': count}
+
+
+def _name_hits(db, kind, query):
+    # The single place for the name search reads: use it, do not write a copy. Returns (exact, found, total).
+    exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT)]
+    found, total = [], 0
+    tokens = re.findall(r'[^\W_]+', query.lower())
+    if tokens:
+        match = ' '.join(f'"{t}"*' for t in tokens)
+        found = [r[0] for r in db.execute('SELECT item_id FROM catalogue.item_fts WHERE item_fts MATCH ? AND kind=? ORDER BY rank LIMIT ?',
+                                          (match, kind, CAP))]
+        if len(found) == CAP:                                              # more hits than are ordered: the count is still exact
+            total = db.execute('SELECT count(*) FROM catalogue.item_fts WHERE item_fts MATCH ? AND kind=?', (match, kind)).fetchone()[0]
+        clause, args = _name_clause(tokens)
+        found += [r[0] for r in db.execute(f"SELECT id FROM main.item WHERE origin='local' AND kind=? AND merged_into IS NULL AND {clause} LIMIT ?",
+                                           (kind, *args, CAP))]
+    return exact, found, total
+
+
 def _search_items(db, kind, query, sort):
-    """The catalogue and local items of one kind that match a query (the body of `search`)."""
+    """The catalogue and local items of one kind that match a query (the body of `search`).
+
+    New branches go into its helpers (`_catalogue_listing`, `_name_hits`), not back into this body."""
     full, partial, rest = size_search.parse(query)
-    exact, found, total = [], [], 0
-    if full or partial:
+    if full or partial or not query:
         sql, args = 'kind=? AND retired_at IS NULL', [kind]
-        if full:
-            sql += ' AND size_key=?'
-            args.append(full)
-        else:
-            sql += " AND ('x'||size_key||'x') LIKE ?"
-            args.append(f'%x{partial}x%')
-        for word in rest.split():
-            sql += " AND name_key LIKE ? ESCAPE '\\'"
-            args.append('%' + _escape(word) + '%')
-        count = db.execute(f'SELECT count(*) FROM catalogue.item WHERE {sql}', args).fetchone()[0]
-        order = 'name_key, id' if sort == 'name' else 'born_key, id'
-        found = [r[0] for r in db.execute(f'SELECT id FROM catalogue.item WHERE {sql} ORDER BY {order} LIMIT ?', (*args, LIMIT))]
-        rows = _item_rows(db, found)
-        return {'items': decorate_rows(db, [rows[i] for i in found if i in rows]), 'count': count}
-    elif query:
-        exact = [hit['item_id'] for hit in items.find(db, kind, query, limit=LIMIT)]
-        tokens = re.findall(r'[^\W_]+', query.lower())
-        if tokens:
-            match = ' '.join(f'"{t}"*' for t in tokens)
-            found = [r[0] for r in db.execute('SELECT item_id FROM catalogue.item_fts WHERE item_fts MATCH ? AND kind=? ORDER BY rank LIMIT ?',
-                                              (match, kind, CAP))]
-            if len(found) == CAP:                                              # more hits than are ordered: the count is still exact
-                total = db.execute('SELECT count(*) FROM catalogue.item_fts WHERE item_fts MATCH ? AND kind=?', (match, kind)).fetchone()[0]
-            clause, args = _name_clause(tokens)
-            found += [r[0] for r in db.execute(f"SELECT id FROM main.item WHERE origin='local' AND kind=? AND merged_into IS NULL AND {clause} LIMIT ?",
-                                               (kind, *args, CAP))]
-    else:
-        count = db.execute('SELECT count(*) FROM catalogue.item WHERE kind=? AND retired_at IS NULL', (kind,)).fetchone()[0]
-        order = 'name_key, id' if sort == 'name' else 'born_key, id'
-        found = [r[0] for r in db.execute(f'SELECT id FROM catalogue.item WHERE kind=? AND retired_at IS NULL ORDER BY {order} LIMIT ?', (kind, LIMIT))]
-        rows = _item_rows(db, found)
-        return {'items': decorate_rows(db, [rows[i] for i in found if i in rows]), 'count': count}
+        if full or partial:
+            if full:
+                sql += ' AND size_key=?'
+                args.append(full)
+            else:
+                sql += " AND ('x'||size_key||'x') LIKE ?"
+                args.append(f'%x{partial}x%')
+            for word in rest.split():
+                sql += " AND name_key LIKE ? ESCAPE '\\'"
+                args.append('%' + _escape(word) + '%')
+        return _catalogue_listing(db, sql, args, sort)
+    exact, found, total = _name_hits(db, kind, query)
     ids = list(dict.fromkeys(exact + found))
     rows = _item_rows(db, ids)
     ids = [i for i in ids if i in rows]
@@ -240,20 +247,12 @@ def picture_order(db, kind):
     return pictures.order(db, kind)
 
 
-def decorate_rows(db, rows):
-    """Rows with an `item_id` (and optionally `color_id`, `list_id`) gain the numbers to show (`label`, `number`, `also`), the best
-    picture, what is owned and wished already and whether a link waits to be checked. A handful of queries for any number of rows."""
-    rows = [dict(r) for r in rows]
-    ids = sorted({r['item_id'] for r in rows if r.get('item_id') is not None})
-    if not ids:
-        return rows
-    packed = json.dumps(ids)
-    labels = items.labels(db, {(r['item_id'], r.get('color_id')) for r in rows if r.get('item_id') is not None})
-    ranks = {}
-    pictures = {}
+def _holdings(db, packed):
+    # The single place for the grouped reads of decorate_rows: use it, do not write a copy.
+    pictures_of = {}
     for r in db.execute('SELECT id, item_id, color_id, source FROM main.picture WHERE item_id IN (SELECT value FROM json_each(?)) '
                         'ORDER BY fetched_at DESC, id DESC', (packed,)):
-        pictures.setdefault(r['item_id'], []).append(r)
+        pictures_of.setdefault(r['item_id'], []).append(r)
     copies_of = dict(db.execute('SELECT item_id, count(*) FROM main.copy WHERE archived_at IS NULL AND item_id IN (SELECT value FROM json_each(?)) '
                                 'GROUP BY item_id', (packed,)).fetchall())
     stock_of = {}
@@ -265,6 +264,28 @@ def decorate_rows(db, rows):
         wished.setdefault(r['item_id'], []).append((r['wishlist_id'], r['color_id']))
     to_check = {r[0] for r in db.execute("SELECT DISTINCT item_id FROM main.item_link WHERE status='to_check' AND item_id IN "
                                          '(SELECT value FROM json_each(?))', (packed,))}
+    return pictures_of, copies_of, stock_of, wished, to_check
+
+
+def _best_picture(order, candidates, color_id):
+    # The single place for the picture choice: use it, do not write a copy. A stable sort keeps the newest picture of a source first.
+    usable = [p for p in candidates if p['color_id'] in (None, color_id)]
+    usable.sort(key=lambda p: order.index(p['source']) if p['source'] in order else len(order))
+    return usable[0]['id'] if usable else None
+
+
+def decorate_rows(db, rows):
+    """Rows with an `item_id` (and optionally `color_id`, `list_id`) gain the numbers to show (`label`, `number`, `also`), the best
+    picture, what is owned and wished already and whether a link waits to be checked. A handful of queries for any number of rows.
+
+    New reads go into `_holdings` and new picture rules into `_best_picture`, not back into this body."""
+    rows = [dict(r) for r in rows]
+    ids = sorted({r['item_id'] for r in rows if r.get('item_id') is not None})
+    if not ids:
+        return rows
+    labels = items.labels(db, {(r['item_id'], r.get('color_id')) for r in rows if r.get('item_id') is not None})
+    candidates, copies_of, stock_of, wished, to_check = _holdings(db, json.dumps(ids))
+    ranks = {}
     for row in rows:
         item_id = row.get('item_id')
         if item_id is None:
@@ -277,9 +298,7 @@ def decorate_rows(db, rows):
         if kind not in ranks:
             ranks[kind] = picture_order(db, kind)
         order = ranks[kind]
-        usable = [p for p in pictures.get(item_id, []) if p['color_id'] in (None, row.get('color_id'))]
-        usable.sort(key=lambda p: order.index(p['source']) if p['source'] in order else len(order))
-        row['image'] = usable[0]['id'] if usable else None
+        row['image'] = _best_picture(order, candidates.get(item_id, []), row.get('color_id'))
         row['type_name'] = KIND_NAMES[kind]
         color = row.get('color_id')
         row['owned'] = copies_of.get(item_id, 0) + sum(q for c, q in stock_of.get(item_id, {}).items() if color is None or c == color)

@@ -297,3 +297,46 @@ def test_project_color_refuses_a_colour_from_an_unactivated_build(tmp_path):
     with closing(connect(col, cat)) as db:
         with pytest.raises(CatalogueError, match=r'\[3\].*not activated'):
             identity.project_color(db, 8)
+
+
+def second_catalogue_holder(tmp_path):
+    """A collection connected to a catalogue that also links BrickLink part 3023 to item 16 (the catalogue is read-only once connected)."""
+    col, cat = pair(tmp_path)
+    with closing(sqlite3.connect(cat)) as c:
+        c.execute("INSERT INTO item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, evidence_digest, build_id)"
+                  " VALUES(16, NULL, 'bricklink', 'P', '3023', 'matched', 'external_ids', 'shipped', 'e', 2)")
+        c.commit()
+    return connect(col, cat)
+
+
+def test_candidate_items_and_the_first_store_inverse_keep_their_own_policies(tmp_path):
+    # candidate_items pools the stores and lets a collection `manual` link decide alone; resolve_inverse stops at the first store, manual ignored
+    with closing(second_catalogue_holder(tmp_path)) as db:
+        projected(db, 11)
+        db.execute("INSERT INTO main.item(id, origin, kind, kind_source, name, born_provider, born_namespace, born_key, created_at, updated_at)"
+                   " VALUES(1000000001, 'local', 'part', 'bricklink', 'BrickLink only', 'bricklink', 'P', '3023', ?, ?)", (NOW, NOW))
+        db.execute("INSERT INTO main.item_link(item_id, provider, provider_kind, provider_key, status, method, origin, decided_at)"
+                   " VALUES(1000000001, 'bricklink', 'P', '3023', 'manual', 'manual', 'user', ?)", (NOW,))
+        assert identity.candidate_items(db, 'P', '3023', 5) == [1000000001]
+        with pytest.raises(AmbiguousIdentity) as err:
+            identity.resolve_inverse(db, 'P', '3023', '1')
+        assert err.value.items == (11, 1000000001)
+        assert identity.resolve_inverse(db, 'P', '3023', '1', exhaustive=True) == (1000000001, 5)
+
+
+def test_candidate_items_pools_the_catalogue_where_the_first_store_inverse_raises(tmp_path):
+    with closing(second_catalogue_holder(tmp_path)) as db:
+        assert identity.candidate_items(db, 'P', '3023', 5) == [11, 16]
+        with pytest.raises(AmbiguousIdentity) as err:
+            identity.resolve_inverse(db, 'P', '3023', '1')
+        assert err.value.items == (11, 16)
+
+
+def test_candidate_items_pools_a_projected_item_with_a_catalogue_only_one_without_a_manual_link(tmp_path):
+    # the pool is across stores: item 11 from the collection and item 16 from the catalogue, with no manual link to decide
+    with closing(second_catalogue_holder(tmp_path)) as db:
+        projected(db, 11)
+        assert identity.candidate_items(db, 'P', '3023', 5) == [11, 16]
+        with pytest.raises(AmbiguousIdentity) as err:
+            identity.resolve_inverse(db, 'P', '3023', '1', exhaustive=True)
+        assert err.value.items == (11, 16)

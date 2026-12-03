@@ -189,6 +189,22 @@ def _inverse_color(db, provider, key):
     return next(iter(found))
 
 
+def _store_candidates(db, store, provider_kind, provider_key, colour, provider):
+    """`(rows, items)` of one store for a provider key in a colour: the single per-store candidate query, use it rather than writing a copy.
+
+    rows are the confirmed links (the catalogue's only for items not projected); items are the sorted item ids that apply in the colour."""
+    owned = '' if store == 'main' else 'AND item_id NOT IN (SELECT id FROM main.item)'
+    rows = db.execute(f'''SELECT item_id, color_id, status FROM {store}.item_link
+                          WHERE provider=? AND provider_kind=? AND provider_key=? AND status IN ({_IN}) {owned}''',
+                      (provider, provider_kind, provider_key, *CONFIRMED)).fetchall()
+    items = sorted({
+        r['item_id'] for r in rows
+        if r['color_id'] == colour or (r['color_id'] is None and not db.execute(
+            f'''SELECT 1 FROM {store}.item_link WHERE item_id=? AND provider=? AND color_id=? AND status IN ({_IN})''',
+            (r['item_id'], provider, colour, *CONFIRMED)).fetchone())})
+    return rows, items
+
+
 def candidate_items(db, provider_kind, provider_key, color_id, provider='bricklink'):
     """Every item a provider key stands for in a Brick Work colour (the exhaustive inverse of design 3.2), sorted by id.
 
@@ -198,15 +214,7 @@ def candidate_items(db, provider_kind, provider_key, color_id, provider='brickli
     finds the unscoped links. resolve_inverse(exhaustive=True) is this plus the colour lookup and the ambiguity error."""
     pooled = set()
     for store in ['main'] + (['catalogue'] if has_catalogue(db) else []):
-        owned = '' if store == 'main' else 'AND item_id NOT IN (SELECT id FROM main.item)'
-        rows = db.execute(f'''SELECT item_id, color_id, status FROM {store}.item_link
-                              WHERE provider=? AND provider_kind=? AND provider_key=? AND status IN ({_IN}) {owned}''',
-                          (provider, provider_kind, provider_key, *CONFIRMED)).fetchall()
-        items = sorted({
-            r['item_id'] for r in rows
-            if r['color_id'] == color_id or (r['color_id'] is None and not db.execute(
-                f'''SELECT 1 FROM {store}.item_link WHERE item_id=? AND provider=? AND color_id=? AND status IN ({_IN})''',
-                (r['item_id'], provider, color_id, *CONFIRMED)).fetchone())})
+        rows, items = _store_candidates(db, store, provider_kind, provider_key, color_id, provider)
         manual = sorted({r['item_id'] for r in rows if r['status'] == 'manual' and r['item_id'] in items}) if store == 'main' else []
         if manual:
             return manual
@@ -250,15 +258,7 @@ def resolve_inverse(db, provider_kind, provider_key, provider_color_key, provide
             return figure_as_part(db, provider_key)            # #150: the exhaustive callers build lines, and a part line is one of them
         return (items[0], colour) if items else None
     for store in ['main'] + (['catalogue'] if has_catalogue(db) else []):
-        owned = '' if store == 'main' else 'AND item_id NOT IN (SELECT id FROM main.item)'
-        rows = db.execute(f'''SELECT item_id, color_id, status FROM {store}.item_link
-                              WHERE provider=? AND provider_kind=? AND provider_key=? AND status IN ({_IN}) {owned}''',
-                          (provider, provider_kind, provider_key, *CONFIRMED)).fetchall()
-        items = sorted({
-            r['item_id'] for r in rows
-            if r['color_id'] == colour or (r['color_id'] is None and not db.execute(
-                f'''SELECT 1 FROM {store}.item_link WHERE item_id=? AND provider=? AND color_id=? AND status IN ({_IN})''',
-                (r['item_id'], provider, colour, *CONFIRMED)).fetchone())})
+        items = _store_candidates(db, store, provider_kind, provider_key, colour, provider)[1]
         if len(items) > 1:
             raise AmbiguousIdentity(f'{provider} {provider_kind} {provider_key} (colour {provider_color_key}) names items {items}', items)
         if items:

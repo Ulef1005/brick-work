@@ -20,17 +20,23 @@ def _shown(db, rows):
     return collection.decorate(db, rows)
 
 
+def _listed(db, rows):
+    """The decorated rows with `colour` and `user_named` set. The single place for it: use it rather than writing a copy."""
+    shown = _shown(db, rows)
+    labels = items.labels(db, {(r['item_id'], r.get('color_id')) for r in shown})
+    for r in shown:
+        r['colour'] = r['color_name']
+        r['user_named'] = items.user_named(labels.get((r['item_id'], r.get('color_id'))))
+    return shown
+
+
 def missing(db, copy_ids):
     """Missing items of the chosen copies, combined per item, colour and condition, as the XML export does, except that items with no
     BrickLink number stay on the list (marked) instead of being left out: a printout is still useful while they wait to be matched."""
     lines = defaultdict(int)
     for gap in gaps.copy_gaps(db, copy_ids):
         lines[gap['item_id'], gap['color_id'], gap['condition'] or 'used'] += gap['quantity']
-    shown = _shown(db, [dict(item_id=i, color_id=c, condition=cond, quantity=q) for (i, c, cond), q in lines.items()])
-    labels = items.labels(db, {(r['item_id'], r.get('color_id')) for r in shown})
-    for r in shown:
-        r['colour'] = r['color_name']
-        r['user_named'] = items.user_named(labels.get((r['item_id'], r.get('color_id'))))
+    shown = _listed(db, [dict(item_id=i, color_id=c, condition=cond, quantity=q) for (i, c, cond), q in lines.items()])
     return sorted(shown, key=lambda r: ((r['number_text'] or r['name'] or '').lower(), r['color_id'] or 0, r['condition']))
 
 
@@ -49,39 +55,48 @@ def wishlist(db, list_id='all'):
         raise ValueError('Choose an existing wishlist')
     rows = [dict(r) for r in db.execute('''SELECT w.*,l.name AS list_name,l.sort AS list_sort FROM main.wish w JOIN main.wishlist l ON l.id=w.wishlist_id
         WHERE w.archived_at IS NULL AND l.archived_at IS NULL AND (?='all' OR w.wishlist_id=?)''', (list_id, list_id))]
-    shown = _shown(db, rows)
-    labels = items.labels(db, {(r['item_id'], r.get('color_id')) for r in shown})
-    for r in shown:
-        r['colour'] = r['color_name']
-        r['user_named'] = items.user_named(labels.get((r['item_id'], r.get('color_id'))))
+    shown = _listed(db, rows)
     return sorted(shown, key=lambda r: (r['list_sort'], r['list_name'], r['item_type'], (r['number_text'] or r['name'] or '').lower(), r['color_id'] or 0, r['id']))
 
 
+def _name_refused(r, columns):
+    """The Name column when the row is user-named or unresolved, else none. The single place for it: use it rather than writing a copy."""
+    return (columns.index('Name'),) if r.get('user_named') or r.get('unresolved') else ()
+
+
+def _missing_cells(r):
+    """Cells, mask and refuse of a missing row; Note is system text and is never refused."""
+    cells = [r['item_type'], r['item_no'], r['name'] or '', r['colour'] or '', '' if r['color_id'] is None else r['color_id'],
+             (r['condition'] or '').capitalize(), r['quantity'], 'Not matched yet' if r.get('unresolved') else '']
+    return cells, (), _name_refused(r, MISSING)
+
+
+def _picker_cells(r):
+    """Cells, mask and refuse of a Part Runner row; Storage is user text, so is a user-named or unresolved Name."""
+    cells = [r['rank'], r['item_type'], r['item_no'], r['name'] or '', r['colour'] or '',
+             '' if r['color_id'] is None else r['color_id'], r['quantity'], r['sets'], r['storage']]
+    return cells, (), (8,) + _name_refused(r, PICKER)
+
+
+def _wishlist_cells(r):
+    """Cells, mask and refuse of a wishlist row; the list name is refused, the Note is masked."""
+    cells = [r['list_name'], r['item_type'], r['item_no'], r['name'] or '', r['colour'] or '',
+             '' if r['color_id'] is None else r['color_id'], r['quantity'], (r['condition'] or '').capitalize(),
+             r['max_price'] or '', r['max_price_currency'] or '', r.get('max_price_boxed') or '',
+             r.get('max_price_boxed_currency') or '', r['note'] or '']
+    return cells, (12,), (0,) + _name_refused(r, WISHLIST)
+
+
+_KINDS = {'missing': (MISSING, _missing_cells), 'picker': (PICKER, _picker_cells), 'wishlist': (WISHLIST, _wishlist_cells)}
+
+
 def to_csv(kind, rows, *, secrets):
-    """CSV for one of the list kinds; callers pass `known_secrets(db)` so a key never leaves in a file."""
+    """CSV for one of the list kinds; callers pass `known_secrets(db)` so a key never leaves in a file. New branches go into the helpers, not back into this body."""
+    columns, cells_of = _KINDS.get(kind, _KINDS['wishlist'])
     stream = io.StringIO(newline='')
     out = csv_safe.writer(stream)
-    if kind == 'missing':
-        out.writerow(MISSING)
-        for r in rows:
-            cells = [r['item_type'], r['item_no'], r['name'] or '', r['colour'] or '', '' if r['color_id'] is None else r['color_id'],
-                     (r['condition'] or '').capitalize(), r['quantity'], 'Not matched yet' if r.get('unresolved') else '']
-            refuse = ((MISSING.index('Name'),) if r.get('user_named') or r.get('unresolved') else ())  # Name is refused when the row is user-named or unresolved; Note is system text and is never refused
-            out.writerow(csv_safe.checked(cells, MISSING, secrets, refuse=refuse))
-    elif kind == 'picker':
-        out.writerow(PICKER)
-        for r in rows:
-            cells = [r['rank'], r['item_type'], r['item_no'], r['name'] or '', r['colour'] or '',
-                     '' if r['color_id'] is None else r['color_id'], r['quantity'], r['sets'], r['storage']]
-            refuse = (8,) + ((PICKER.index('Name'),) if r.get('user_named') or r.get('unresolved') else ())  # Storage is user text; so is a user-named or unresolved Name
-            out.writerow(csv_safe.checked(cells, PICKER, secrets, refuse=refuse))
-    else:
-        out.writerow(WISHLIST)
-        for r in rows:
-            cells = [r['list_name'], r['item_type'], r['item_no'], r['name'] or '', r['colour'] or '',
-                     '' if r['color_id'] is None else r['color_id'], r['quantity'], (r['condition'] or '').capitalize(),
-                     r['max_price'] or '', r['max_price_currency'] or '', r.get('max_price_boxed') or '',
-                     r.get('max_price_boxed_currency') or '', r['note'] or '']
-            refuse = (0,) + ((WISHLIST.index('Name'),) if r.get('user_named') or r.get('unresolved') else ())
-            out.writerow(csv_safe.checked(cells, WISHLIST, secrets, mask=(12,), refuse=refuse))
+    out.writerow(columns)
+    for r in rows:
+        cells, mask, refuse = cells_of(r)
+        out.writerow(csv_safe.checked(cells, columns, secrets, mask=mask, refuse=refuse))
     return stream.getvalue()

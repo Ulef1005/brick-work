@@ -4,7 +4,7 @@
 
 Exports the tracked files of REF (default HEAD) into OUT_DIR, which must not exist, leaving out the
 paths in scripts/public-snapshot.txt. Then it scans the exported tree for private material (host names,
-LAN addresses, home paths, vault references) and, when gitleaks is installed, for secrets. Exit 0 means
+LAN addresses, home paths, vault references) and, with gitleaks (required: without it the run fails), for secrets. Exit 0 means
 the tree is clean; exit 1 lists every hit and the snapshot must not be published.
 """
 import argparse
@@ -138,7 +138,8 @@ def main(argv=None):
             leaks = leaks or dump_result.returncode
             print(dump_result.stdout + dump_result.stderr)
     else:
-        print('NOTE: gitleaks is not installed; secrets were not scanned.')
+        print('FAILED: gitleaks is not installed; secrets were not scanned, so the snapshot is NOT CLEAN.')
+        return 1
     if hits or leaks:
         print(f'NOT CLEAN: {len(hits)} private line(s), gitleaks exit {leaks}')
         return 1

@@ -64,9 +64,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # The action scans git history, where a SQLite file is binary and reads as empty: scripts/check.sh also scans the text dumps of the databases
       # (scripts/db_text.py) with `gitleaks dir`, which needs gitleaks here. Pinned by version and SHA-256 (release checksums, linux_x64); a mismatch
-      # or a missing binary fails the job, and check.sh's secrets step fails without gitleaks.
+      # or a missing binary fails the job, and check.sh's secrets step fails without gitleaks. Installed on every shard: the dump test
+      # (tests/test_db_text_scan.py) needs gitleaks and runs on whichever shard pytest's sharding puts it on.
       - name: Install gitleaks (pinned, for the database dumps)
-        if: matrix.shard == 1
         env:
           GITLEAKS_VERSION: "8.30.1"
           GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb

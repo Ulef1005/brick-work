@@ -75,3 +75,14 @@ def test_tracked_tree_holds_no_private_material():
             continue
         hits += [f'{name}:{n}' for n, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)]
     assert not hits, hits[:20]
+
+
+def test_snapshot_fails_closed_without_gitleaks(tmp_path, monkeypatch, capsys):
+    # check.sh fails without gitleaks; the snapshot must not report "clean" for a tree whose secrets were never scanned.
+    import shutil
+    from scripts import public_snapshot
+    monkeypatch.setattr(shutil, 'which', lambda name, *a, **k: None)
+    assert public_snapshot.main([str(tmp_path / 'out')]) == 1
+    output = capsys.readouterr().out
+    assert 'FAILED: gitleaks is not installed' in output
+    assert 'clean\n' not in output.replace('NOT CLEAN', '')

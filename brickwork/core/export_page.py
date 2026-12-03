@@ -608,8 +608,17 @@ def _scope_line(db, from_kind, query, filters, rows, count):
     return dict(title=collection.TYPES[from_kind], labels=labels, count=count)
 
 
+def _annotate(decoded, rows, filters, stock):
+    """Add the fields the display records lack (flag ids, stock) to the decoded rows; single place, use it rather than writing a copy."""
+    for row, source in zip(decoded, rows):
+        if 'flag' in filters:                              # flag ids are not in the display records
+            row['flag_ids'] = [f['id'] for instance in source['instances'] for f in instance['flags']]
+        if stock:
+            row['stock'] = ['all', 'loose'] if row.get('quantity') else ['all']
+
+
 def collection_scope(db, table, from_kind, query='', filters=None):
-    """Export these (#470): return selected ids and scope data, or neither for a whole table."""
+    """Export these (#470): return selected ids and scope data, or neither for a whole table. New branches go into its helpers, not back into the body."""
     if table not in collection_export.KINDS or collection.TYPE_KIND.get(from_kind) != table:
         return None, None
     filters = {key: value for key, value in (filters or {}).items() if value not in (None, '')}
@@ -621,11 +630,7 @@ def collection_scope(db, table, from_kind, query='', filters=None):
     rows = collection.listing(db, from_kind)
     records = json.loads(list_records.payload(rows))['rows']
     decoded = list_records.decode(records)
-    for row, source in zip(decoded, rows):
-        if 'flag' in filters:                              # flag ids are not in the display records
-            row['flag_ids'] = [f['id'] for instance in source['instances'] for f in instance['flags']]
-        if stock:
-            row['stock'] = ['all', 'loose'] if row.get('quantity') else ['all']
+    _annotate(decoded, rows, filters, stock)
     # Subtheme is a list facet, but is not in the shared filter registry.
     shown = listing.filter_rows(decoded, query, {key: value for key, value in filters.items() if key != 'subtheme'}, sort='index')
     if 'subtheme' in filters:

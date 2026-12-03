@@ -102,3 +102,20 @@ def test_compute_stale_complete_value_and_foreign_override_reasons():
     g, t = data['needs_evidence']
     assert g['reasons'] == ['Currency mismatch · current-value override'] and g['current_value'] is None
     assert t['reasons'] == ['stale quote · complete value']
+
+
+def test_compute_complete_value_from_a_stock_listing_sets_listing_and_every_field_of_outside_and_free():
+    listed = run([copy('k', [line('3001', 2)], source='bricklink_stock')])['ranked'][0]
+    assert listed['listing'] is True                               # only the complete value is a BrickLink stock listing
+    o = run([copy('o', [line('3001', 1, '2'), line('fig1', 0, type='M')], value='60')])['outside'][0]
+    assert (o['missing_count'], o['missing_parts'], o['missing_figures']) == (1, 1, 0)
+    assert o['listing'] is False and o['reasons'] == [] and o['unresolved_items'] == 0 and o['rank'] is None
+    assert o['valuation_basis'] == 'default discount estimate'
+    assert (o['value_when_complete'], o['current_value'], o['gross_gain']) == (Decimal(60), Decimal(48), Decimal(12))
+    assert o['breakdown'] == dict(items=Decimal(2), shipping=Decimal(3), fees=Decimal(1), minimum_order_extra=Decimal(8))
+    f = run([copy('f', [line('3001', 3, '0'), line('fig2', 1, '0', type='M')])], FREE)['free_repairs'][0]
+    assert (f['missing_count'], f['missing_parts'], f['missing_figures']) == (4, 3, 1)
+    assert f['listing'] is False and f['reasons'] == [] and f['unresolved_items'] == 0 and f['rank'] is None
+    assert f['valuation_basis'] == 'default discount estimate'
+    assert (f['value_when_complete'], f['current_value'], f['gross_gain']) == (Decimal(100), Decimal(80), Decimal(20))
+    assert f['breakdown'] == dict(items=Decimal(0), shipping=Decimal(0), fees=Decimal(0), minimum_order_extra=Decimal(0))

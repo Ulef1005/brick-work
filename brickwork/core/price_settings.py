@@ -62,7 +62,40 @@ def region_locked():
     return os.environ.get('BW_PRICE_SETTINGS_LOCK', '1') != '0'
 
 
+def _amount(value):
+    """A repair amount as the text stored, or ValidationFailed (single place, use it rather than writing a copy)."""
+    try:
+        if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
+            raise InvalidOperation
+        amount = Decimal(str(value))
+        if not amount.is_finite() or amount < 0:
+            raise InvalidOperation
+        return format(amount, 'f')
+    except (InvalidOperation, ValueError):
+        raise ValidationFailed('Price must be a finite non-negative Decimal') from None
+
+
+def _validated(old, data):
+    """`old` with `data` laid over it and every field checked, in order, or the refusal (single place, use it rather than writing a copy)."""
+    new = {**old, **data}
+    if 'bricklink_region' in data and new['bricklink_region'] not in REGIONS:
+        raise ValidationFailed('Invalid bricklink_region')
+    if 'bricklink_currency' in data and (not isinstance(new['bricklink_currency'], str) or not re.fullmatch('[A-Z]{3}', new['bricklink_currency'])):
+        raise ValidationFailed('Currency must be three uppercase ISO 4217 letters')
+    if 'incomplete_discount_pct' in data and (type(new['incomplete_discount_pct']) is not int or not 0 <= new['incomplete_discount_pct'] <= 95):
+        raise ValidationFailed('incomplete_discount_pct must be an integer from 0 to 95')
+    if region_locked() and any(
+            new[k] != old[k] for k in ('bricklink_region', 'bricklink_currency')):
+        raise Conflict('BrickLink region and currency are locked; set BW_PRICE_SETTINGS_LOCK=0 to unlock')
+    for key in ('repair_shipping', 'repair_fees', 'repair_min_order'):
+        new[key] = _amount(new[key])
+    if type(new['repair_use_loose_stock']) is not bool:
+        raise ValidationFailed('repair_use_loose_stock must be true or false')
+    return new
+
+
 def save(db, data):
+    # New checks go into _validated, not back into this body.
     from .admin import audit
     from .sources.base import now
     if not isinstance(data, dict):
@@ -72,29 +105,7 @@ def save(db, data):
     from .transaction import transaction
     with transaction(db):  # a savepoint inside a larger write (PATCH /settings), else BEGIN IMMEDIATE
         old, invalid = _read(db)
-        new = {**old, **data}
-        if 'bricklink_region' in data and new['bricklink_region'] not in REGIONS:
-            raise ValidationFailed('Invalid bricklink_region')
-        if 'bricklink_currency' in data and (not isinstance(new['bricklink_currency'], str) or not re.fullmatch('[A-Z]{3}', new['bricklink_currency'])):
-            raise ValidationFailed('Currency must be three uppercase ISO 4217 letters')
-        if 'incomplete_discount_pct' in data and (type(new['incomplete_discount_pct']) is not int or not 0 <= new['incomplete_discount_pct'] <= 95):
-            raise ValidationFailed('incomplete_discount_pct must be an integer from 0 to 95')
-        if region_locked() and any(
-                new[k] != old[k] for k in ('bricklink_region', 'bricklink_currency')):
-            raise Conflict('BrickLink region and currency are locked; set BW_PRICE_SETTINGS_LOCK=0 to unlock')
-        for key in ('repair_shipping', 'repair_fees', 'repair_min_order'):
-            try:
-                value = new[key]
-                if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
-                    raise InvalidOperation
-                amount = Decimal(str(value))
-                if not amount.is_finite() or amount < 0:
-                    raise InvalidOperation
-                new[key] = format(amount, 'f')
-            except (InvalidOperation, ValueError):
-                raise ValidationFailed('Price must be a finite non-negative Decimal') from None
-        if type(new['repair_use_loose_stock']) is not bool:
-            raise ValidationFailed('repair_use_loose_stock must be true or false')
+        new = _validated(old, data)
         if invalid.intersection(data) or any(new[k] != old[k] for k in data):
             new['changed_at'] = now().isoformat()
             db.executemany('INSERT OR REPLACE INTO setting(key,value) VALUES(?,?)',

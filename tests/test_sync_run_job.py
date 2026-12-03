@@ -542,3 +542,85 @@ def test_undo_removes_exactly_the_records_a_run_wrote_under_the_rule(client, rem
         sync_run.undo_run(db, sync_run.load(db, run_id)[0]['stages']['pull']['event'])
         left = [tuple(r) for r in db.execute('SELECT site FROM main.synced_from')]
         assert left == [('brickset',)]
+
+
+def _jobs_by_state(db):
+    """One job per state x retry_at case; returns {case: id}."""
+    from datetime import datetime, timedelta, timezone
+    t = datetime.now(timezone.utc)
+    past, future = jobs._stamp(t - timedelta(hours=1)), jobs._stamp(t + timedelta(hours=1))
+    cases = {
+        'queued': ('sync_run', 'queued', None), 'running': ('sync_run', 'running', None),
+        'waiting_due': ('sync_run', 'waiting_for_budget', past), 'waiting_not_due': ('sync_run', 'waiting_for_budget', future),
+        'waiting_null': ('sync_run', 'waiting_for_budget', None), 'failed_retry': ('sync_run', 'failed', past),
+        'done': ('sync_run', 'done', None), 'other_kind': ('other', 'queued', None),
+    }
+    ids = {}
+    for case, (kind, state, retry_at) in cases.items():
+        ids[case] = db.execute(
+            "INSERT INTO job(source, kind, state, retry_at, via, created_at, updated_at) VALUES(?, ?, ?, ?, 'app', ?, ?)",
+            (sync_run.SOURCE, kind, state, retry_at, jobs._stamp(t), jobs._stamp(t))).lastrowid
+    db.commit()
+    return ids
+
+
+RUNNABLE = {'queued', 'running', 'waiting_due'}
+
+
+def test_drain_takes_the_runnable_jobs_by_state_and_retry_time(pair, monkeypatch):
+    ran = []
+    monkeypatch.setattr(run_job, '_run_one', lambda db, job, http: ran.append(job['id']))
+    with db_of(pair) as db:
+        ids = _jobs_by_state(db)
+        run_job.drain(db)
+    assert sorted(ran) == sorted(ids[c] for c in RUNNABLE)
+
+
+def test_claim_takes_the_runnable_jobs_by_state_and_retry_time(pair):
+    from datetime import datetime, timezone
+    with db_of(pair) as db:
+        ids = _jobs_by_state(db)
+        got = {case: run_job._claim(db, job_id, datetime.now(timezone.utc)) is not None for case, job_id in ids.items()}
+        assert run_job._claim(db, 99999, datetime.now(timezone.utc)) is None
+        for job_id in ids.values():
+            jobs._CLAIMED.discard((os.getpid(), jobs._path(db), job_id))
+    assert {c for c, ok in got.items() if ok} == RUNNABLE
+
+
+def test_a_stage_total_counts_its_own_work_per_stage():
+    plans = dict(pull={'source': 'brickowl', 'unmatched': [{'key': 'u1'}]}, parts={'source': 'brickowl'}, fields={'x': 1}, send={'id': 1})
+    form_data = dict(
+        chosen={'a': 'pull', 'b': 'take', 'c': 'removehere', 'note:1': 'pull', 'rating:2': 'take', 'd': 'keep', 'u1': 'place:5',
+                'e': 'send', 'f': 'remove', 'piece:k1': 'place:3'},
+        lost=['x', 'y'], lists={'l1': 'keep', 'l2': 'skip', 'l3': 'rename', 'l4': 'other'}, part=['p1', 'p2'], lostsend=['k1', 'k2', 'k3'])
+    run = {'lost_out': {'rows': [{'item_id': 1}]}}
+    totals = {name: run_job._stage_total(run, plans, form_data, name) for name in run_job.STAGES}
+    assert totals == dict(pull=3 + 2 + 2 + 1, parts=2 + 1, fields=2, send=2, lost_out=3)
+    assert run_job._stage_total(run, plans, form_data, 'nope') == 0
+    none = dict(pull=None, parts=None, fields=None, send=None)
+    assert [run_job._stage_total({}, none, form_data, n) for n in run_job.STAGES] == [0] * 5
+    assert run_job._stage_total(run, dict(none, pull={}), form_data, 'pull') == 0
+
+
+def test_progress_reports_the_rate_and_the_time_left_from_one_clock_read(three_sends, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    pair, run_id, keys = three_sends
+    fixed = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    ts = fixed.timestamp()
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id))
+        run = sync_run.load(db, run_id)[0]
+        monkeypatch.setattr(run_job, 'now', lambda: fixed)
+
+        def shown(calls, started_at, count):
+            run['job_progress'] = dict(calls=calls, started_at=started_at)
+            sync._store_plan(db, run)
+            db.execute("UPDATE job_step SET count=? WHERE job_id=? AND name='send'", (count, job_id))
+            return run_job.progress(db, run_id)
+
+        first = shown([ts - 5, ts - 1], (fixed - timedelta(seconds=10)).isoformat(), 0)
+        assert first['requests_per_second'] == 2 / 30.0 and first['seconds_left'] is None
+        assert shown([ts - 1, ts - 45], None, 0)['requests_per_second'] is None
+        later = shown([ts - 5], (fixed - timedelta(seconds=10)).isoformat(), 1)
+        assert later['requests_per_second'] is None and later['done'] == 1
+        assert later['seconds_left'] == pytest.approx(10 * (later['total'] - 1))

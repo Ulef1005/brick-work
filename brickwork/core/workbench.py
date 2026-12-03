@@ -499,11 +499,13 @@ def reduce_gap(db, tracker, gap, amount, *, update_completeness=True):
 
 def _line_id(target_id):
     """Single place, use it rather than writing a copy: the line id as an int, or None when it is not one."""
-    try:
-        number = int(target_id)
-    except (TypeError, ValueError):
+    text = str(target_id).strip() if isinstance(target_id, (int, str)) and not isinstance(target_id, bool) else ''
+    if text[:1] == '-':
+        text = text[1:]
+    if not (text.isascii() and text.isdigit()) or len(text) > 19:      # no '1_0', no non-ASCII digits, no 5000-digit string
         return None
-    return number if abs(number) <= 2 ** 63 - 1 else None          # SQLite cannot bind a wider integer
+    number = int(text)
+    return int(target_id) if number <= 2 ** 63 - 1 else None          # SQLite cannot bind a wider integer
 
 
 def _stock_part_gap(db, skey, copy_id, target_id):

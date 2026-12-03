@@ -40,10 +40,10 @@ def _setting(lot_id, set_item_id):
 
 def _set_id(set_item_id):
     """The set id as an int; anything else is a validation answer, not a bare TypeError."""
-    try:
-        return int(set_item_id)
-    except (TypeError, ValueError):
-        raise ValueError('Choose a set') from None
+    text = str(set_item_id).strip() if isinstance(set_item_id, (int, str)) and not isinstance(set_item_id, bool) else ''
+    if not (text.isascii() and text.isdigit()) or len(text) > 19 or int(text) > 2 ** 63 - 1:      # ASCII digits that SQLite can bind
+        raise ValueError('Choose a set')
+    return int(text)
 
 
 def _lot(db, lot_id):

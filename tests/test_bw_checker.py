@@ -872,3 +872,8 @@ def test_a_found_token_that_is_not_plain_digits_is_refused_as_a_validation_error
     for token in ('p:²', 'p:٣', 'p:' + '9' * 20):
         with pytest.raises(errors.ValidationFailed):
             checker.found_one(coll.db, copy, token)
+
+
+def test_a_found_token_of_five_thousand_digits_is_a_validation_error_1208(coll, copy):
+    with pytest.raises(errors.ValidationFailed):
+        checker.found_one(coll.db, copy, 'p:' + '9' * 5000)

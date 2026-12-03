@@ -240,3 +240,9 @@ def test_a_missing_set_id_is_a_validation_answer_not_a_type_error(world):
     """#1208: `_set(db, None)` raised a bare TypeError."""
     with pytest.raises(ValueError, match='Choose a set'):
         P._set(world.db, None)
+
+
+def test_a_set_id_that_sqlite_cannot_bind_is_refused_1208(world):
+    for bad in ('9' * 20, '１２', '1_0', 2 ** 70, True):
+        with pytest.raises(ValueError, match='Choose a set'):
+            P._set(world.db, bad)

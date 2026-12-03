@@ -48,6 +48,7 @@ def rows(db, kind='lines', date_from=None, date_to=None, store=None):
     if kind not in ('lines', 'summary'):
         raise ValueError('Choose lines or summary')
     where, params = _filters(date_from, date_to, store)
+    # The SQL twin of orders.saved_lines: keep the saved, unpaired rule in step with it.
     lines = [dict(r) for r in db.execute(f'''SELECT o.id AS order_id,coalesce(o.bricklink_order_id,'O-'||o.id) AS label,
             substr(coalesce(o.date_ordered,o.created_at),1,10) AS date,o.store,o.seller,o.status,o.cost,o.currency,
             l.item_id,l.color_id,i.name,i.kind,c.name AS colour,l.raw_item_type,l.raw_item_no,l.raw_color_id,

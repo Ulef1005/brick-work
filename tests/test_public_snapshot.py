@@ -1,6 +1,7 @@
 """The public snapshot rules: what is left out, what is kept, and what the private scan catches."""
 import pytest
 
+from scripts.db_text import dump_lines, is_db, private_hits
 from scripts.public_snapshot import PRIVATE, included, rules, tree_modes
 
 RULES = rules("""
@@ -65,9 +66,23 @@ def test_tracked_tree_holds_no_private_material():
     for name in listed:
         if not name or name in skip:
             continue
+        if is_db(name) and (root / name).is_file():  # a database is scanned as its text dump (scripts/db_text.py); an unreadable one fails here
+            hits += private_hits(dump_lines(root / name, name), name, PRIVATE)
+            continue
         try:
             text = (root / name).read_text(encoding='utf-8')
         except (UnicodeDecodeError, OSError):
             continue
         hits += [f'{name}:{n}' for n, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)]
     assert not hits, hits[:20]
+
+
+def test_snapshot_fails_closed_without_gitleaks(tmp_path, monkeypatch, capsys):
+    # check.sh fails without gitleaks; the snapshot must not report "clean" for a tree whose secrets were never scanned.
+    import shutil
+    from scripts import public_snapshot
+    monkeypatch.setattr(shutil, 'which', lambda name, *a, **k: None)
+    assert public_snapshot.main([str(tmp_path / 'out')]) == 1
+    output = capsys.readouterr().out
+    assert 'FAILED: gitleaks is not installed' in output
+    assert 'clean\n' not in output.replace('NOT CLEAN', '')

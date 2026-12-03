@@ -78,9 +78,15 @@ def _resolve(db, row, store, color_id):
                                                WHERE item_id=? AND provider='bricklink' AND status IN ({_IN})''', (item_id, *CONFIRMED))]
         best = identity.best_item_link(links, color_id)
         found = (best['provider_kind'], best['provider_key'], _colour_key(db, color_id)) if best else None
-    if found is None and row['born_provider'] == BRICKLINK and row['born_key'] is not None:
-        found = (row['born_namespace'], row['born_key'], _colour_key(db, color_id))
+    born = _born_bricklink(row) if found is None else None
+    if born:
+        found = (*born, _colour_key(db, color_id))
     return found
+
+
+def _born_bricklink(row):
+    """(type, number) of a local BrickLink-born item, which is its own BrickLink key when no link names it; None otherwise. The single place for that fallback: use it, do not write a copy."""
+    return (row['born_namespace'], row['born_key']) if row['born_provider'] == BRICKLINK and row['born_key'] is not None else None
 
 
 @dataclass(frozen=True)
@@ -152,20 +158,20 @@ def _colour_keys(db, color_ids):
     return keys
 
 
-def labels(db, pairs):
-    """`{(item_id, color_id): Label}` for many pairs at once (list screens): the same answers as `label`, in a handful of queries
-    (items, links, colours). A pair whose item neither file knows is left out."""
-    pairs = {(item_id, color_id) for item_id, color_id in pairs}
-    if not pairs:
-        return {}
-    wanted = {item_id for item_id, _ in pairs}
+def _rows_by_store(db, wanted):
+    """`{item id: (row, store)}` for the items either file knows: the collection's row wins over the catalogue's."""
     rows = {}
-    for store in stores(db):                                      # the collection's row wins over the catalogue's
+    for store in stores(db):
         missing = sorted(wanted - rows.keys())
         if not missing:
             break
         for r in db.execute(f'SELECT id, kind, name, born_provider, born_namespace, born_key FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(missing),)):
             rows[r['id']] = (r, store)
+    return rows
+
+
+def _bricklink_links(db, rows):
+    """`{item id: confirmed BrickLink links}` of `_rows_by_store` rows, each read from the file that holds its row."""
     links = {}
     for store in stores(db):
         ids = sorted(i for i, (_, s) in rows.items() if s == store)
@@ -174,14 +180,24 @@ def labels(db, pairs):
         for r in db.execute(f"""SELECT item_id, provider_kind, provider_key, color_id, preferred, status FROM {store}.item_link
                                 WHERE provider='bricklink' AND status IN ({_IN}) AND item_id IN (SELECT value FROM json_each(?))""", (*CONFIRMED, json.dumps(ids))):
             links.setdefault(r['item_id'], []).append(dict(r))
+    return links
+
+
+def labels(db, pairs):
+    """`{(item_id, color_id): Label}` for many pairs at once (list screens): the same answers as `label`, in a handful of queries
+    (items, links, colours). A pair whose item neither file knows is left out. New branches go into its helpers."""
+    pairs = {(item_id, color_id) for item_id, color_id in pairs}
+    if not pairs:
+        return {}
+    rows = _rows_by_store(db, {item_id for item_id, _ in pairs})
+    links = _bricklink_links(db, rows)
     found = {}
     for item_id, color_id in pairs:
         if item_id not in rows:
             continue
         row, _ = rows[item_id]
         best = identity.best_item_link(links.get(item_id, []), color_id)
-        found[item_id, color_id] = (best['provider_kind'], best['provider_key']) if best else (
-            (row['born_namespace'], row['born_key']) if row['born_provider'] == BRICKLINK and row['born_key'] is not None else None)
+        found[item_id, color_id] = (best['provider_kind'], best['provider_key']) if best else _born_bricklink(row)
     colours = _colour_keys(db, [c for (i, c), f in found.items() if f is not None])
     return {(i, c): _label(rows[i][0], (*f, colours.get(c)) if f else None, c) for (i, c), f in found.items()}
 

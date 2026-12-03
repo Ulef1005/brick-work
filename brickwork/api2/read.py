@@ -6,6 +6,7 @@ A read is a projection the web screens already use (`core/collection.py`, `workb
 colour body; a list is filtered and sorted in Python over the rows its projection returns (the collection is thousands of rows, not
 millions) and paged with `core/listing.py`'s cursor, as v1 did. Strings leave through `respond`, which redacts the secret list once."""
 from functools import wraps
+import base64
 import hashlib
 import json
 import re
@@ -46,6 +47,33 @@ def direction_of(args, default):
     if direction not in ('asc', 'desc'):
         raise errors.UnknownFilter('direction is asc or desc')
     return direction
+
+
+def encode_cursor(signature, after):
+    # The single place for the paging cursor's encoding: use this, do not write another copy.
+    return base64.urlsafe_b64encode(json.dumps({'s': signature, 'after': after}).encode()).decode().rstrip('=')
+
+
+def decode_cursor(cursor, signature):
+    # The single place for reading a paging cursor back (the `after` value): use this, do not write another copy; the caller checks its shape.
+    try:
+        decoded = json.loads(base64.urlsafe_b64decode(cursor + '=' * (-len(cursor) % 4)))
+        if decoded['s'] != signature:
+            raise ValueError
+        return decoded['after']
+    except (ValueError, TypeError, KeyError):
+        raise errors.BadRequest('Invalid cursor') from None
+
+
+def limit_of(value):
+    # The single place for the 1..200 page limit and its message: use this, do not write another copy.
+    try:
+        limit = int(value)
+        if not 1 <= limit <= 200:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise errors.BadRequest('Limit must be between 1 and 200') from None
+    return limit
 
 
 def flag(args, name):

@@ -3,7 +3,6 @@
 A price is a `price_observation` row; `price_current` names the observation that is current for each (item, colour, condition, guide,
 slot, region, currency). A voided observation is never shown (design 5). The freshness rule is the source's `prices` rule in
 `source_freshness` (`collection.decorate_prices` applies it)."""
-import base64
 import json
 
 from ..core import admin, collection, errors
@@ -11,7 +10,7 @@ from ..core.collection_prices import dated
 from ..core.sources.base import now
 from . import route
 from .items import DEFAULT_PROVIDER, live
-from .read import direction_of, arguments, bodies, color_id_for, identity_filter, key_text, narrow, page, reading, record, respond
+from .read import decode_cursor, direction_of, encode_cursor, limit_of, arguments, bodies, color_id_for, identity_filter, key_text, narrow, page, reading, record, respond
 
 CURRENT = '''SELECT p.item_id, p.color_id, p.condition, p.guide, p.slot, p.region, p.currency, p.observation_id, i.kind, i.name, i.born_key,
     o.source, o.price, o.min, o.max, o.qty, o.sold, o.observed_at, o.error, o.provider_key, f.max_age_days
@@ -85,26 +84,18 @@ def get_items_by_id_prices(db, id):
 
 def sql_page(db, select, params, *, direction, signature, cursor, limit, identity='o.id'):
     """A page of an append-only history by its integer key, in SQL: `(rows, next_cursor)`. The cursor holds the last key."""
-    try:
-        limit = int(limit)
-        if not 1 <= limit <= 200:
-            raise ValueError
-    except (TypeError, ValueError):
-        raise errors.BadRequest('Limit must be between 1 and 200') from None
+    limit = limit_of(limit)
     clause = ''
     if cursor:
-        try:
-            decoded = json.loads(base64.urlsafe_b64decode(cursor + '=' * (-len(cursor) % 4)))
-            if decoded['s'] != signature or type(decoded['after']) is not int:
-                raise ValueError
-        except (ValueError, TypeError, KeyError):
-            raise errors.BadRequest('Invalid cursor') from None
-        clause, params = f' AND {identity}{">" if direction == "asc" else "<"}?', [*params, decoded['after']]
+        after = decode_cursor(cursor, signature)
+        if type(after) is not int:
+            raise errors.BadRequest('Invalid cursor')
+        clause, params = f' AND {identity}{">" if direction == "asc" else "<"}?', [*params, after]
     rows = db.execute(f'{select}{clause} ORDER BY {identity} {"ASC" if direction == "asc" else "DESC"} LIMIT ?', (*params, limit + 1)).fetchall()
     after = None
     if len(rows) > limit:
         rows = rows[:limit]
-        after = base64.urlsafe_b64encode(json.dumps({'s': signature, 'after': rows[-1][identity.split('.')[-1]]}).encode()).decode().rstrip('=')
+        after = encode_cursor(signature, rows[-1][identity.split('.')[-1]])
     return rows, after, limit
 
 

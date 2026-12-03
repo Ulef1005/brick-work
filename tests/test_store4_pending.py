@@ -8,7 +8,7 @@ import pytest
 from brickwork.store4 import copies, identity, jobs, pending
 from brickwork.store4.errors import Store4Error
 from tests.test_store4_bricklink_subsets import entry, reply
-from tests.test_store4_copies import FIG_A, NEWER_SET, SET, add, db, fetch, key, no_key, q, set_preference   # noqa: F401  (fixtures)
+from tests.test_store4_copies import FIG_A, KEYS, NEWER_SET, SET, add, db, fetch, key, no_key, q, set_preference   # noqa: F401  (fixtures)
 from tests.test_store4_switch import events, live, live_figures, line_id, rows
 
 BL = {'source': 'bricklink'}
@@ -453,3 +453,18 @@ def test_a_cancel_event_carries_no_error_fields(db, key):
     new = pending.cancel_pending(db, cid, via='app')
     assert 'error_code' not in new and 'error' not in new
     assert 'error_code' not in json.loads(q(db, "SELECT new_value FROM event WHERE field='pending_cancel'")[0][0])
+
+
+def test_the_part_list_read_works_for_a_ready_pending_copy_after_the_key_is_removed(db, key, monkeypatch):
+    """#1206: the list is fetched, then the BrickLink key goes: the copy page's read still answers and simply has no switch offer."""
+    from brickwork.store4 import part_list_read
+    cid = add_pending(db)['copy']['id']
+    mark(db, cid, 11, 3, 0, missing=1)
+    run(db, job_of(db, cid), ok())
+    assert pending.pending_offer(db, cid)['preview'] is not None
+    for k in KEYS:
+        monkeypatch.delenv('BW_BRICKLINK_' + k, raising=False)
+    offer = pending.pending_offer(db, cid)
+    assert offer['state'] == 'ready' and offer['marked'] is True and offer['preview'] is None
+    words = part_list_read.copy_part_list(db, cid)['pending']
+    assert words['state'] == 'ready' and words['marked'] is True

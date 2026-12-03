@@ -13,7 +13,6 @@ which links one of its wishlists too (`wishlist_id`) and gets one send per row, 
 Choices are kept without a schema change: the link (`sync.link`), the setting the Lost Parts pull rule already uses, the two settings of the
 Lost Parts send (`lost_parts_send.KEY`, `RULE_KEY`) and `DIRECTIONS_KEY` here.
 """
-import fcntl
 import json
 import logging
 import re
@@ -135,7 +134,6 @@ def _save_sets_choices(db, form, source):
     `wishlist_id`. Only one of the two forms is sent to the link; with neither the stored link stays (the wishlists could not be read). Brick Owl also
     keeps `unmatched` ('ask' or 'skip'), and Brickset which fields go each way. One transaction."""
     parsed = brickset_fields.parse(form) if source == 'brickset' and 'fields' in form else None
-    dirs = {kind: form.get(kind + '_dir') for kind in KINDS_BY[source]}
     if source == 'brickset' and parsed is not None:
         stored = directions(db, source)
         posted, was = form.get('sets_dir'), form.get('sets_dir_was') or ''
@@ -268,15 +266,10 @@ def what_syncs(db, source=SOURCE):
 
 def _facts(db, item_ids):
     """`{item id: (theme, year)}` from the collection's row, else the catalogue's."""
-    out = {}
-    packed = json.dumps(sorted(set(item_ids)))
-    for r in db.execute('SELECT id, theme_name, year FROM main.item WHERE id IN (SELECT value FROM json_each(?))', (packed,)):
-        out[r['id']] = (r['theme_name'], r['year'])
-    if sync.has_catalogue(db):
-        for r in db.execute('SELECT i.id, t.name AS theme, i.year FROM catalogue.item i LEFT JOIN catalogue.theme t ON t.id=i.theme_id '
-                            'WHERE i.id IN (SELECT value FROM json_each(?))', (packed,)):
-            out.setdefault(r['id'], (r['theme'], r['year']))
-    return out
+    selects = dict(main='SELECT id, theme_name AS theme, year FROM main.item WHERE id IN (SELECT value FROM json_each(?))',
+                   catalogue='SELECT i.id, t.name AS theme, i.year FROM catalogue.item i LEFT JOIN catalogue.theme t ON t.id=i.theme_id '
+                             'WHERE i.id IN (SELECT value FROM json_each(?))')
+    return {i: (r['theme'], r['year']) for i, r in sync._item_rows(db, item_ids, selects).items()}
 
 
 def _over_one_copy(db, rows):
@@ -792,29 +785,10 @@ def _checked(run_id):
     return run_id
 
 
-class _Claim:
+def _Claim(db, run_id):
     """An exclusive lock on one run, across processes: a file next to its plan file. A second request for the same run waits here, then re-reads
     the run and finds the first one's marker. The lock files go with their plan files (`sync._save_plan`)."""
-
-    def __init__(self, db, run_id):
-        root = sync._root(db)
-        root.mkdir(parents=True, exist_ok=True)
-        self.path = root / (_checked(run_id) + '.lock')
-
-    def __enter__(self):
-        self.file = open(self.path, 'a')
-        try:
-            fcntl.flock(self.file, fcntl.LOCK_EX)
-        except BaseException:
-            self.file.close()
-            raise
-        return self
-
-    def __exit__(self, *exc):
-        try:
-            fcntl.flock(self.file, fcntl.LOCK_UN)
-        finally:
-            self.file.close()
+    return sync._file_lock(sync._root(db) / (_checked(run_id) + '.lock'))
 
 
 def _getlist(form, key):
@@ -881,8 +855,7 @@ def _settle_placements(db, plans, chosen, refused):
             _refuse(chosen, key, 'The same Brick Owl item is already placed on another item in this pull', refused)
             continue
         chosen[key] = f'place:{target}'
-        suffix = f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else ''
-        send_key = f"{entry['kind']}:{target}{suffix}"
+        send_key = sync.row_key(entry['kind'], target, entry.get('wishlist_id'))
         if chosen.get(send_key) == 'send':
             chosen[send_key] = 'keep'
 
@@ -1105,7 +1078,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
     if not per_key:
         try:
             result = sync.apply_send(db, plans['send']['id'], wanted, http=http)
-            stages['send'] = dict(status='done' if all(r['result'] in ('sent', 'unchanged') for r in result['rows']) else 'partial', counts=result['counts'], rows=len(wanted), results=result['rows'])      # a paused or refused row is not done either (#894)
+            stages['send'] = dict(status=sync._send_status(result['rows']), counts=result['counts'], rows=len(wanted), results=result['rows'])
         except FAILURES as exc:
             stages['send'] = dict(status='failed', message=_message(exc, source))
         sync._store_plan(db, run)
@@ -1114,26 +1087,19 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
     plan_id = plans['send']['id']
     send_plan = sync.load_plan(db, plan_id, 'send')
     existing = send_plan.get('results') or {}
-    went = ('sent', 'unchanged')
-    if source == 'brickset':      # one call per set number, as `apply_send` makes it: a set's owned and wanted rows go together
-        by_key = {r['key']: r for r in send_plan['rows']}
-        grouped = {}
-        for key in wanted:
-            grouped.setdefault(by_key[key]['remote_no'], []).append(key)
-        units = list(grouped.values())
-    else:
-        units = [[key] for key in wanted]
-    done_count = sum(1 for k in wanted if existing.get(k, {}).get('result') in went)
+    by_key = {r['key']: r for r in send_plan['rows']}
+    units = [[r['key'] for r in unit] for unit in sync.send_units(source, [by_key.get(k, dict(key=k)) for k in wanted])]
+    done_count = sum(1 for k in wanted if existing.get(k, {}).get('result') in sync.WENT)
     stopped, paused_retry_at, paused_exc, stopped_keys, failure = False, None, None, {}, None
     for idx, unit in enumerate(units):
         key = unit[0]
         later = [k for u in units[idx + 1:] for k in u]
-        if all(existing.get(k, {}).get('result') in went for k in unit):
+        if all(existing.get(k, {}).get('result') in sync.WENT for k in unit):
             continue
         if should_stop and should_stop():
             stopped = True
             for rem in [k for u in units[idx:] for k in u]:
-                if existing.get(rem, {}).get('result') not in went:
+                if existing.get(rem, {}).get('result') not in sync.WENT:
                     stopped_keys[rem] = dict(result='stopped', detail='Stopped at your request')
             break
         if on_call:
@@ -1148,7 +1114,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
             for k in unit:
                 res_map[k] = dict(result='paused', detail=_message(exc, source), retry_at=exc.retry_at)
             for rem in later:
-                if res_map.get(rem, {}).get('result') not in went:
+                if res_map.get(rem, {}).get('result') not in sync.WENT:
                     res_map[rem] = dict(result='paused', detail=None)
             sync._store_plan(db, send_plan)
             if on_call:
@@ -1163,7 +1129,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
             send_plan = sync.load_plan(db, plan_id, 'send')
             res_map = send_plan.setdefault('results', {})
             for rem in later:
-                if res_map.get(rem, {}).get('result') not in went:
+                if res_map.get(rem, {}).get('result') not in sync.WENT:
                     res_map[rem] = dict(result=stop_kind, detail=None)
             sync._store_plan(db, send_plan)
             if stop_kind == 'paused':
@@ -1175,7 +1141,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
                 if on_call:
                     on_call('after', key, done_count)
             break
-        done_count += sum(1 for r in reply['rows'] if r['key'] in unit and r['result'] in went)      # a failed row is not done (#894)
+        done_count += sum(1 for r in reply['rows'] if r['key'] in unit and r['result'] in sync.WENT)      # a failed row is not done (#894)
         if on_call:
             on_call('after', key, done_count)
 
@@ -1188,9 +1154,7 @@ def stage_send(db, run, plans, form_data, *, http=None, per_key=False, should_st
             agg_rows.append(dict(key=key, **res_map[key]))
         elif failure:
             agg_rows.append(dict(key=key, result='failed', detail=failure))
-    counts = {}
-    for row in agg_rows:
-        counts[row['result']] = counts.get(row['result'], 0) + 1
+    counts = sync._result_counts(agg_rows)
     if failure:
         stages['send'] = dict(status='failed', message=failure, counts=counts, rows=len(wanted), results=agg_rows)
     elif counts.get('paused'):
@@ -1269,9 +1233,7 @@ def stage_lost_out(db, run, form_data, *, http=None, per_key=False, should_stop=
         if on_call:
             on_call('after', key, done_count)
 
-    if failed_msg and not called:
-        stages['lost_out'] = dict(status='failed', message=failed_msg)
-    elif failed_msg and not any(r.get('outcome') in ('sent', 'failed', 'waiting') for r in planned['rows'] if r['key'] in set(wanted)):
+    if failed_msg and not any(r.get('outcome') in ('sent', 'failed', 'waiting') for r in planned['rows'] if r['key'] in set(wanted)):
         stages['lost_out'] = dict(status='failed', message=failed_msg)
     else:
         by_key = {r['key']: r for r in planned['rows'] if r['key'] in set(wanted)}
@@ -1472,7 +1434,7 @@ def retry_send(db, run_id, *, http=None, also=()):
             raise errors.ValidationFailed('This run is still running')
         if not send or not stage or not stage.get('results'):
             raise errors.ValidationFailed('This run sent nothing that can be retried')
-        again = [r['key'] for r in stage['results'] if r['result'] not in ('sent', 'unchanged') and (r['result'] != 'unknown' or r['key'] in set(also))]
+        again = [r['key'] for r in stage['results'] if r['result'] not in sync.WENT and (r['result'] != 'unknown' or r['key'] in set(also))]
         if not again:
             if any(r['result'] == 'unknown' for r in stage['results']):
                 raise errors.ValidationFailed('Only a row that may have gone out is left. Check it, then choose Send it too on that row')
@@ -1483,9 +1445,7 @@ def retry_send(db, run_id, *, http=None, also=()):
         kept_unknown = [r for r in stage['results'] if r['result'] == 'unknown' and r['key'] not in again]    # a row left out stays as it was, whatever the send plan says of it
         left_keys = {r['key'] for r in kept_unknown}
         rows = [r for r in result['rows'] if r['key'] not in left_keys] + kept_unknown
-        counts = {}
-        for r in rows:
-            counts[r['result']] = counts.get(r['result'], 0) + 1
+        counts = sync._result_counts(rows)
         left = len(kept_unknown)
         if left:     # a row that may have gone out is still unchecked: the run stays interrupted, here and in the sync log
             run['stages']['send'] = dict(status='failed', message=INTERRUPTED_MESSAGE, counts=counts, rows=len(rows), results=rows,
@@ -1493,12 +1453,12 @@ def retry_send(db, run_id, *, http=None, also=()):
             with transaction(db):
                 audit(db, 'sync:' + run.get('source', SOURCE), 'send', None, dict(plan=send['id'], counts=counts, interrupted=True, run=run_id, pulls=pull_events(run)))
         else:
-            run['stages']['send'] = dict(status='done' if all(r['result'] in ('sent', 'unchanged') for r in rows) else 'partial', counts=counts, rows=len(rows), results=rows)      # a paused or refused row is not done either (#894)
+            run['stages']['send'] = dict(status=sync._send_status(rows), counts=counts, rows=len(rows), results=rows)
         sync._store_plan(db, run)      # the run first: if this fails, the job must not say more than the run does
-        if run.get('job') and all(r['result'] in ('sent', 'unchanged') for r in run['stages']['send']['results']):
+        if run.get('job') and all(r['result'] in sync.WENT for r in run['stages']['send']['results']):
             _job_send_done(db, run)
         elif run.get('job'):      # some rows still failed: the step counts what has gone out so far, and the job keeps its error
-            sent = sum(1 for r in run['stages']['send']['results'] if r['result'] in ('sent', 'unchanged'))
+            sent = sum(1 for r in run['stages']['send']['results'] if r['result'] in sync.WENT)
             with transaction(db):
                 db.execute("UPDATE job_step SET count=? WHERE job_id=? AND name='send'", (sent, run['job']))
         return run

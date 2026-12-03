@@ -27,7 +27,6 @@ RULES = (
      "Every synced set becomes exactly Rebrickable's list. A set with no Lost Parts there loses its missing marks."))
 RULE_VALUES = tuple(r[0] for r in RULES)
 RULE_LABELS = {r[0]: r[1] for r in RULES}
-RULE_NOTES = {r[0]: r[2] for r in RULES}
 
 
 def valid_rule(value):

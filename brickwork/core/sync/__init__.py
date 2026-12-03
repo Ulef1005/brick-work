@@ -89,22 +89,46 @@ def _bo_bump(db):
     root = _root(db)
     root.mkdir(parents=True, exist_ok=True)
     token = uuid4().hex
-    fd, name = tempfile.mkstemp(dir=root, prefix=_BO_GENERATION + '.', suffix='.tmp')
+    _write_atomic(root, _BO_GENERATION, token, durable=True)
+    return token
+
+
+def _write_atomic(root, name, text, durable=False, prefix=None):
+    """Write `root/name` whole or not at all (single place, use it rather than writing a copy): a temporary file in the same folder, then `os.replace`.
+    With `durable` the file is synced before the rename and the folder after it."""
+    fd, temp = tempfile.mkstemp(dir=root, prefix=prefix or name + '.', suffix='.tmp')
     try:
         with os.fdopen(fd, 'w') as handle:
-            handle.write(token)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(name, root / _BO_GENERATION)
-        directory = os.open(root, os.O_RDONLY)      # the rename itself survives a power cut only once the folder is synced
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+            handle.write(text)
+            if durable:
+                handle.flush()
+                os.fsync(handle.fileno())
+        os.replace(temp, root / name)
+        if durable:
+            directory = os.open(root, os.O_RDONLY)      # the rename itself survives a power cut only once the folder is synced
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     except BaseException:
-        Path(name).unlink(missing_ok=True)
+        Path(temp).unlink(missing_ok=True)
         raise
-    return token
+
+
+@contextmanager
+def _file_lock(path):
+    """An exclusive flock on `path` across processes (single place, use it rather than writing a copy); the folder and the file are made if missing."""
+    import fcntl      # Unix-only: importing it here keeps the rest of the sync core usable elsewhere
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, 'a')
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    finally:
+        handle.close()
 
 
 # Credentials -------------------------------------------------------------------------------
@@ -516,13 +540,21 @@ def _gone_row(row):
             and (row.get('here') or 0) > 0)
 
 
+def _item_rows(db, item_ids, selects):
+    """`{item id: row}` from the collection's row, else the catalogue's. `selects` is a column list read from `item` in each store, or a
+    `{store: SELECT text}` whose one `?` takes the ids and whose columns include `id`. Single place for this walk, use it rather than writing a copy."""
+    packed = json.dumps(sorted(set(item_ids)))
+    out = {}
+    for store in _stores(db):
+        sql = f'SELECT {selects} FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))' if isinstance(selects, str) else selects[store]
+        for r in db.execute(sql, (packed,)):
+            out.setdefault(r['id'], r)
+    return out
+
+
 def _names(db, item_ids):
     """`{item id: (born number or None, name)}` from the collection's row, else the catalogue's."""
-    out, packed = {}, json.dumps(sorted(set(item_ids)))
-    for store in _stores(db):
-        for r in db.execute(f'SELECT id, born_key, name FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))', (packed,)):
-            out.setdefault(r['id'], (r['born_key'], r['name']))
-    return out
+    return {i: (r['born_key'], r['name']) for i, r in _item_rows(db, item_ids, 'id, born_key, name').items()}
 
 
 # Plans -------------------------------------------------------------------------------------
@@ -554,14 +586,7 @@ def _save_plan(db, plan):
 def _write_plan(root, plan):
     """Write a plan file whole or not at all: a temporary file in the same folder, then `os.replace`, so a reader or a crash never sees half of it."""
     text = json.dumps(plan)
-    fd, name = tempfile.mkstemp(dir=root, prefix=plan['id'] + '.', suffix='.tmp')
-    try:
-        with os.fdopen(fd, 'w') as handle:
-            handle.write(text)
-        os.replace(name, root / (plan['id'] + '.json'))
-    except BaseException:
-        Path(name).unlink(missing_ok=True)
-        raise
+    _write_atomic(root, plan['id'] + '.json', text, prefix=plan['id'] + '.')
 
 
 def load_plan(db, plan_id, direction=None):
@@ -610,10 +635,7 @@ def _candidates(db, numbers):
     if not all_ids:
         return {n: [] for n in wanted}
     names = _names(db, all_ids)
-    kinds, packed_ids = {}, json.dumps(all_ids)
-    for store in _stores(db):
-        for row in db.execute(f'SELECT id, kind FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))', (packed_ids,)):
-            kinds.setdefault(row['id'], row['kind'])
+    kinds = {i: r['kind'] for i, r in _item_rows(db, all_ids, 'id, kind').items()}
     out = {}
     for number in wanted:
         entries = []
@@ -622,6 +644,11 @@ def _candidates(db, numbers):
             entries.append(dict(item_id=item_id, kind=kinds.get(item_id), number=item_number or number, name=label))
         out[number] = entries
     return out
+
+
+def row_key(kind, item_id, wishlist_id=None):
+    """The key of a plan row: `<kind>:<item id>`, plus `@<wishlist id>` for a Brick Owl pair. Single place, use it rather than writing a copy."""
+    return f'{kind}:{item_id}' + (f'@{wishlist_id}' if wishlist_id else '')
 
 
 def _slot_lot_ids(lots, kind, wid, number):
@@ -659,14 +686,13 @@ def _compare(db, source, link_value, remote, presence=()):
     for slot in slots:
         kind, wid, here = slot['kind'], slot['wid'], slot['here']
         extra = dict(wish_list=slot['wish_list'], wishlist_id=wid, list_name=list_names.get(slot['wish_list'], slot['wish_list'])) if wid else {}
-        suffix = f'@{wid}' if wid else ''
         there, numbers_of = {}, {}
         for number, quantity in slot['there'].items():
             target = mapping.get(number)
             if kind == 'wanted' and source == 'brickowl' and number in no_wish:
                 target = None      # a wishlist lot of its own: the owned lot's placement on a figure or gear does not carry to it
             if target is None:
-                entry = dict(key=f'{kind}:?{number}{suffix}', kind=kind, remote_no=number, remote=quantity,
+                entry = dict(key=row_key(kind, f'?{number}', wid), kind=kind, remote_no=number, remote=quantity,
                              state='unmatched', reason='No unique set in Brick Work for this number', **extra)
                 if source == 'brickowl':
                     entry.update(boid=ids.get(number),
@@ -687,7 +713,7 @@ def _compare(db, source, link_value, remote, presence=()):
             number, label = names.get(item_id, (None, None))
             entry = base_kept.get(str(item_id))
             here_count = here.get(item_id, 0)
-            row = dict(key=f'{kind}:{item_id}{suffix}', kind=kind, item_id=item_id, number=number or label, name=label, remote_no=remote_no,
+            row = dict(key=row_key(kind, item_id, wid), kind=kind, item_id=item_id, number=number or label, name=label, remote_no=remote_no,
                        remote=r, here=here_count,
                        baseline_remote=base_remote.get(str(item_id)), baseline_here=base_here.get(str(item_id)),
                        kept=isinstance(entry, list) and len(entry) == 2 and entry == [r, here_count],      # #686: a Keep counts while both counts are still the ones kept
@@ -962,15 +988,14 @@ def placement_target(db, item_id):
     """#522 slice 6: `(item id, problem)` for a placement onto `item_id`: a merged item is replaced by the item it was merged into, as
     `translate` does; an unknown or retired target has a problem (a sentence) and no placement."""
     target = items._merged_target(db, item_id)
-    live = False
+    live = found = False
     for store in _stores(db):
         column = 'catalogue_retired_at' if store == 'main' else 'retired_at'
         row = db.execute(f'SELECT {column} FROM {store}.item WHERE id=?', (target,)).fetchone()
         if row is not None:
-            if row[0] is None:
-                live = True
+            found, live = True, row[0] is None
             break
-    if not live and not any(db.execute(f'SELECT 1 FROM {store}.item WHERE id=?', (target,)).fetchone() for store in _stores(db)):
+    if not found:
         return target, f'Unknown item {item_id}'
     if not live:
         return target, f'Item {item_id} is retired'
@@ -978,11 +1003,8 @@ def placement_target(db, item_id):
 
 
 def _item_kind(db, item_id):
-    for store in _stores(db):
-        row = db.execute(f'SELECT kind FROM {store}.item WHERE id=?', (item_id,)).fetchone()
-        if row is not None:
-            return row[0]
-    return None
+    rows = _item_rows(db, [item_id], 'id, kind')
+    return next(iter(rows.values()))['kind'] if rows else None
 
 
 def placement_problem(db, entry, target, link=None):
@@ -1082,9 +1104,7 @@ def _place_link(db, key, entry, item_id, stamp):
 
 def _placed_row(entry, item_id, name, here_count, count, wish_list):
     """Synthetic pull row for a placed Brick Owl lot, matching `_ticked` row shape."""
-    wid = entry.get('wishlist_id')
-    suffix = f'@{wid}' if wid else ''
-    row = dict(key=f"{entry['kind']}:{item_id}{suffix}", kind=entry['kind'], item_id=item_id,
+    row = dict(key=row_key(entry['kind'], item_id, entry.get('wishlist_id')), kind=entry['kind'], item_id=item_id,
                number=entry['remote_no'], name=name, remote_no=entry['remote_no'], remote=entry['remote'],
                here=here_count, baseline_remote=None, baseline_here=None, kept=False, kept_gone=False,
                state='add', action='add', count=count, tickable=True, removable=False)
@@ -1156,7 +1176,6 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
         via, actor = origin()
     source, stamp = plan['source'], store_now()
     wish_list = plan['link'].get('wish_list') or 'default'
-    legacy = _legacy(source, plan['link'])
     receipt = dict(plan=plan_id, source=source, copies=[], stock=[], wishes=[], pending=[], flag=None, flag_created=None, baseline_before=None,
                    stock_flags=[], guards={}, jobs=[], synced=[], removed=[])
     from .. import wishlists
@@ -1176,12 +1195,11 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
             names = _names(db, [item_id for _, _, item_id in placed])
             per_row = {}
             for _, entry, item_id in placed:
-                row_key = f"{entry['kind']}:{item_id}" + (f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else '')
-                per_row[row_key] = per_row.get(row_key, 0) + 1
+                plan_key = row_key(entry['kind'], item_id, entry.get('wishlist_id'))
+                per_row[plan_key] = per_row.get(plan_key, 0) + 1
             for key, entry, item_id in placed:
                 receipt['placed'].append(_place_link(db, key, entry, item_id, stamp))
-                suffix = f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else ''
-                row_key = f"{entry['kind']}:{item_id}{suffix}"
+                plan_key = row_key(entry['kind'], item_id, entry.get('wishlist_id'))
                 if entry['kind'] == 'owned':
                     here_count = owned_here.get(item_id, 0)
                 else:
@@ -1191,19 +1209,19 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
                     here_count = wanted_here[entry_list].get(item_id, 0)
                 # plan_pull's rule over every lot on the item: the remote counts of all lots against what is here; what the item's own plan row
                 # (a lot Brick Work already matched) adds is not added twice
-                if row_key in by_key:
-                    matched = by_key[row_key]['remote']
+                if plan_key in by_key:
+                    matched = by_key[plan_key]['remote']
                 elif entry['kind'] == 'owned' and item_id not in counted and _item_kind(db, item_id) not in SETLIKE:
                     matched = 0      # loose stock the plan never counted: same count here is a link only, a different one the usual row (#522 slice 6)
                 else:
                     matched = here_count
-                before = total.get(row_key, matched)
-                total[row_key] = before + (entry.get('remote') or 0)
-                count = max(0, total[row_key] - here_count) - max(0, before - here_count)
+                before = total.get(plan_key, matched)
+                total[plan_key] = before + (entry.get('remote') or 0)
+                count = max(0, total[plan_key] - here_count) - max(0, before - here_count)
                 if count > 0:
                     _, label = names.get(item_id, (None, None))
                     rows.append(_placed_row(entry, item_id, label, here_count, count, wish_list))
-                    rows[-1]['several_lots'] = per_row[row_key] > 1 or row_key in by_key      # one row's terms are for one lot only
+                    rows[-1]['several_lots'] = per_row[plan_key] > 1 or plan_key in by_key      # one row's terms are for one lot only
             for link, (key, entry, item_id) in zip(receipt['placed'], placed):
                 candidate = next((c for c in entry.get('candidates') or () if c.get('item_id') == item_id), None)
                 kind = 'set' if ((candidate or {}).get('kind') == 'set' or (candidate is None and _is_set(db, item_id))) else 'loose'
@@ -1700,12 +1718,7 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None)
         if r == h:
             continue
         remote_no = row['remote_no'] or targets.get(row['item_id'])
-        if row['kind'] == 'wanted':
-            send = h
-            if send == r:
-                continue
-        else:
-            send = h
+        send = h
         state = 'conflict' if _changed_both(row) else 'remove' if h == 0 else 'add' if r == 0 else 'change'
         unmatched_here = remote_no is None
         out.append(dict(row, remote_no=remote_no, send=send, state='unmatched' if unmatched_here else state,
@@ -1817,21 +1830,9 @@ def credential_words(source):
     return 'key or user token' if source in USER else 'key'
 
 
-@contextmanager
 def _brickowl_send_lock(db):
     """Serialise Brick Owl sends across plans and processes so no two sends write from the same lot snapshot."""
-    import fcntl      # Unix-only: importing it here keeps the rest of the sync core usable elsewhere
-    root = _root(db)
-    root.mkdir(parents=True, exist_ok=True)
-    handle = open(root / 'brickowl-send.lock', 'a')
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
-    finally:
-        handle.close()
+    return _file_lock(_root(db) / 'brickowl-send.lock')
 
 
 def apply_send(db, plan_id, ticked=None, *, http=None):
@@ -1845,42 +1846,80 @@ def apply_send(db, plan_id, ticked=None, *, http=None):
     return _apply_send(db, plan, ticked, http=http)
 
 
+WENT = ('sent', 'unchanged')      # single place for "a send row went through": use it rather than writing the tuple again
+
+
+def _result_counts(rows):
+    """Single place for the per-result count of send rows (dicts with a `result`): use it rather than writing a copy."""
+    counts = {}
+    for row in rows:
+        counts[row['result']] = counts.get(row['result'], 0) + 1
+    return counts
+
+
+def _send_status(rows):
+    """Single place for the done/partial status of a send stage: use it rather than writing a copy."""
+    return 'done' if all(r['result'] in WENT for r in rows) else 'partial'      # a paused or refused row is not done either (#894)
+
+
+def send_units(source, rows):
+    """Single place for how send rows go out, one list per call: Brickset gets one call per set number, any other source one per row. Use it rather than writing a copy."""
+    if source != 'brickset':
+        return [[row] for row in rows]
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(row['remote_no'], []).append(row)
+    return list(grouped.values())
+
+
+def _resync_lots(db, plan, client):
+    """Before a Brick Owl send writes: the lots are read again when another send wrote since or this process died mid-call, and `client` bumps the generation before its first write."""
+    current = _bo_generation(db)
+    if current != plan['state'].get('lots_at'):      # another send wrote since these lots were read
+        plan['state'].pop('lots', None)
+        plan['state']['lots_at'] = current
+        plan['state']['reread_since_preview'] = True      # kept on the plan: a job applies this plan one unit per call
+        _store_plan(db, plan)
+    if plan['state'].pop('writing', None):      # the process died inside a call: what arrived there is not known
+        plan['state'].pop('lots', None)         # so the lots are read again before anything is written
+    bumped = False
+
+    def before_write():
+        """Move the generation on once, before the first call that changes Brick Owl in this apply. The lock held by `apply_send` keeps
+        another plan from writing from the old snapshot between the bump and the call."""
+        nonlocal bumped
+        if bumped:
+            return
+        bumped = True
+        plan['state']['lots_at'] = _bo_bump(db)
+        _store_plan(db, plan)      # durable before the remote call, even if the final commit never happens
+    client.on_write = before_write
+
+
+def _send_unit(client, source, group, plan):
+    """One call for one unit of rows: `(outcome, stop)`, where `stop` is the result that stops the units after it (a paused budget or a refused key), else None."""
+    try:
+        result = client.send_set(group, plan['link'], plan['state']) if source == 'brickset' else client.send(group[0], plan['link'], plan['state'])
+        return dict(result=result, detail=None, at=now().isoformat()), None
+    except WaitingForBudget as paused:
+        return dict(result='paused', detail='Waiting for the daily budget', retry_at=paused.retry_at), 'paused'
+    except KeyRejected:
+        return dict(result='key_rejected', detail=LABELS[source] + ' refused the ' + credential_words(source)), 'key_rejected'
+    except (SourceError, errors.BrickWorkError, ValueError) as failure:
+        return dict(result='failed', detail=LABELS[source] + ' could not be reached'
+                    if str(failure).startswith(source + ' could not be reached') else str(failure)), None
+
+
 def _apply_send(db, plan, ticked=None, *, http=None):
     plan_id = plan['id']
     source = plan['source']
     rows = _ticked(plan, ticked)
     results = plan.setdefault('results', {})
     client = adapters.adapter(db, source, http)
-    pending_rows = [r for r in rows if results.get(r['key'], {}).get('result') not in ('sent', 'unchanged')]
-    if source == 'brickset':
-        grouped = {}
-        for row in pending_rows:
-            grouped.setdefault(row['remote_no'], []).append(row)
-        units = list(grouped.values())
-    else:
-        units = [[row] for row in pending_rows]
+    units = send_units(source, [r for r in rows if results.get(r['key'], {}).get('result') not in WENT])
     stop = None
     if source == 'brickowl':
-        current = _bo_generation(db)
-        if current != plan['state'].get('lots_at'):      # another send wrote since these lots were read
-            plan['state'].pop('lots', None)
-            plan['state']['lots_at'] = current
-            plan['state']['reread_since_preview'] = True      # kept on the plan: a job applies this plan one unit per call
-            _store_plan(db, plan)
-        if plan['state'].pop('writing', None):      # the process died inside a call: what arrived there is not known
-            plan['state'].pop('lots', None)         # so the lots are read again before anything is written
-        bumped = False
-
-        def before_write():
-            """Move the generation on once, before the first call that changes Brick Owl in this apply. The lock held by `apply_send` keeps
-            another plan from writing from the old snapshot between the bump and the call."""
-            nonlocal bumped
-            if bumped:
-                return
-            bumped = True
-            plan['state']['lots_at'] = _bo_bump(db)
-            _store_plan(db, plan)      # durable before the remote call, even if the final commit never happens
-        client.on_write = before_write
+        _resync_lots(db, plan, client)
     for group in units:
         if stop:
             for row in group:
@@ -1900,18 +1939,7 @@ def _apply_send(db, plan, ticked=None, *, http=None):
             _store_plan(db, plan)
         if source == 'brickowl':
             client.on_mark = lambda: _store_plan(db, plan)      # #821: a create's mark is stored before the create goes out
-        try:
-            result = client.send_set(group, plan['link'], plan['state']) if source == 'brickset' else client.send(group[0], plan['link'], plan['state'])
-            outcome = dict(result=result, detail=None, at=now().isoformat())
-        except WaitingForBudget as paused:
-            stop = 'paused'
-            outcome = dict(result='paused', detail='Waiting for the daily budget', retry_at=paused.retry_at)
-        except KeyRejected:
-            stop = 'key_rejected'
-            outcome = dict(result='key_rejected', detail=LABELS[source] + ' refused the ' + credential_words(source))
-        except (SourceError, errors.BrickWorkError, ValueError) as failure:
-            outcome = dict(result='failed', detail=LABELS[source] + ' could not be reached'
-                           if str(failure).startswith(source + ' could not be reached') else str(failure))
+        outcome, stop = _send_unit(client, source, group, plan)
         plan['state'].pop('writing', None)
         if outcome['result'] in ('paused', 'key_rejected', 'failed'):
             created = plan['state'].get('terms_created') or {}
@@ -1928,13 +1956,17 @@ def _apply_send(db, plan, ticked=None, *, http=None):
                 entry['detail'] = 'Brick Owl already holds this: a send since this preview made the change.'
             results[row['key']] = entry
         _store_plan(db, plan)
-    sent = [r for r in rows if results.get(r['key'], {}).get('result') in ('sent', 'unchanged')]
-    stamp = now().isoformat()
-    summary = {}
-    for value in results.values():
-        summary[value['result']] = summary.get(value['result'], 0) + 1
-    report = dict(at=stamp, plan=plan_id, counts=summary,
+    sent = [r for r in rows if results.get(r['key'], {}).get('result') in WENT]
+    summary = _result_counts(results.values())
+    report = dict(at=now().isoformat(), plan=plan_id, counts=summary,
                   rows=[dict(key=k, result=v['result'], detail=v.get('detail')) for k, v in results.items()])   # #514: the reason stays with the row
+    _record_send(db, source, plan, sent, report)
+    return dict(plan=plan_id, counts=summary, rows=[dict(key=k, **v) for k, v in results.items()],
+                note='Remote changes are not undone by Brick Work\'s Undo.')
+
+
+def _record_send(db, source, plan, sent, report):
+    """The closing transaction of a send: the baseline moves for the rows that went, the report is kept and the audit is written."""
     with transaction(db):
         baseline = _setting(db, source, 'baseline', {'remote': {'owned': {}, 'wanted': {}}, 'here': {'owned': {}, 'wanted': {}}})
         legacy = _legacy(source, plan['link'])
@@ -1955,9 +1987,7 @@ def _apply_send(db, plan, ticked=None, *, http=None):
         _put(db, source, 'baseline', baseline)
         _put(db, source, 'last_send', report)
         # A record, not an undoable receipt: remote changes cannot be taken back from here.
-        audit(db, 'sync:' + source, 'send', None, dict(plan=plan_id, counts=summary))
-    return dict(plan=plan_id, counts=summary, rows=[dict(key=k, **v) for k, v in results.items()],
-                note='Remote changes are not undone by Brick Work\'s Undo.')
+        audit(db, 'sync:' + source, 'send', None, dict(plan=report['plan'], counts=report['counts']))
 
 from . import part_lists  # noqa: E402,F401 — registers the part-list pull's Undo (#471)
 from . import set_fields  # noqa: E402,F401 — registers the set-fields pull's Undo (#690)

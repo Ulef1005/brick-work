@@ -682,3 +682,148 @@ def test_an_unpicked_set_keeps_its_old_pair_as_one(store):
     baseline = json.loads(store.execute("SELECT baseline_json FROM sync_state WHERE source='rebrickable'").fetchone()[0])
     a = str(key(store, '1000-1'))
     assert baseline['remote']['owned'][a] == 1 and a not in baseline['here']['owned']
+
+
+def _send_plan(db, source, rows, link, state):
+    """A send plan made by hand: the rows the three send callers group and count, without a fetch."""
+    from uuid import uuid4
+    plan = dict(id=uuid4().hex, created_at=base.now().isoformat(), direction='send', source=source, link=link, state=state, rows=rows, unmatched=[])
+    return sync._save_plan(db, plan)
+
+
+def _send_row(db, number, kind='owned', send=1):
+    item = key(db, number)
+    return dict(key=f'{kind}:{item}', kind=kind, item_id=item, number=number, name=number, remote_no=number, remote=0, here=send, send=send,
+                state='send', action='send', tickable=True, removable=False)
+
+
+def _stored(db, source, column):
+    return json.loads(db.execute(f'SELECT {column} FROM sync_state WHERE source=?', (source,)).fetchone()[0])
+
+
+def _rejecting(remote, nth):
+    """An http that answers the nth call with a refused token and every other call as `remote` does."""
+    calls = []
+
+    def http(request):
+        calls.append(request.full_url)
+        if len(calls) == nth:
+            reply = base.Reply(json.dumps({'detail': 'Invalid token.'}))
+            reply.status = 401
+            return reply
+        return remote(request)
+    return http, calls
+
+
+def test_apply_send_on_rebrickable_stops_at_a_rejected_key_and_records_the_report(store):
+    remote = rebrickable_ready(store)
+    rows = [_send_row(store, n) for n in ('1000-1', '1000-2', '2070-1')]
+    plan = _send_plan(store, 'rebrickable', rows, {'send_to': 1}, {'per_list': {}})
+    http, calls = _rejecting(remote, 2)
+    result = sync.apply_send(store, plan['id'], http=http)
+    assert [r['result'] for r in result['rows']] == ['sent', 'key_rejected', 'key_rejected']
+    assert result['counts'] == {'sent': 1, 'key_rejected': 2} and len(calls) == 2
+    assert [r['key'] for r in result['rows']] == [r['key'] for r in rows]
+    assert result['rows'][2]['detail'] is None and result['rows'][1]['detail'] == 'Rebrickable refused the key or user token'
+    baseline = _stored(store, 'rebrickable', 'baseline_json')
+    first = str(rows[0]['item_id'])
+    assert baseline['remote']['owned'] == {first: 1} and baseline['here']['owned'] == {first: 1}
+    last = _stored(store, 'rebrickable', 'last_send_json')
+    assert last['plan'] == plan['id'] and last['counts'] == result['counts']
+    assert [(r['key'], r['result']) for r in last['rows']] == [(r['key'], r['result']) for r in result['rows']]
+
+
+def test_apply_send_on_rebrickable_pauses_on_the_budget_and_a_resend_goes_on(store, monkeypatch):
+    remote = rebrickable_ready(store)
+    rows = [_send_row(store, n) for n in ('1000-1', '1000-2', '2070-1')]
+    plan = _send_plan(store, 'rebrickable', rows, {'send_to': 1}, {'per_list': {}})
+    monkeypatch.setenv('BW_REBRICKABLE_DAILY_BUDGET', str(base.budget_used(store, 'rebrickable', base.now().date().isoformat()) + 1))
+    result = sync.apply_send(store, plan['id'], http=remote)
+    assert [r['result'] for r in result['rows']] == ['sent', 'paused', 'paused']
+    assert result['counts'] == {'sent': 1, 'paused': 2}
+    assert result['rows'][1]['detail'] == 'Waiting for the daily budget' and result['rows'][2]['detail'] is None
+    assert _stored(store, 'rebrickable', 'last_send_json')['counts'] == {'sent': 1, 'paused': 2}
+    monkeypatch.setenv('BW_REBRICKABLE_DAILY_BUDGET', '1000')
+    again = sync.apply_send(store, plan['id'], http=remote)
+    assert again['counts'] == {'sent': 3}
+    baseline = _stored(store, 'rebrickable', 'baseline_json')
+    assert baseline['remote']['owned'] == {str(r['item_id']): 1 for r in rows}
+
+
+def _brickset_send_plan(store):
+    """Owned and wanted rows of 1000-1 share a set number; 1000-2 and 2070-1 stand alone: three Brickset calls, not five."""
+    sync.paste(store, 'brickset', HASH)
+    rows = [_send_row(store, '1000-1'), _send_row(store, '1000-2'), _send_row(store, '1000-1', 'wanted'), _send_row(store, '2070-1'),
+            _send_row(store, '2070-1', 'wanted')]
+    state = dict(ids={'1000-1': 1001, '1000-2': 1002, '2070-1': 1003})
+    return rows, _send_plan(store, 'brickset', rows, {}, state)
+
+
+def _set_calls(bs):
+    return [int(c[1]['SetID']) for c in bs.calls if c[0] == 'setCollection']
+
+
+def test_apply_send_on_brickset_makes_one_call_per_set_number_and_a_rejected_hash_stops_the_rest(store):
+    bs = Brickset()
+    rows, plan = _brickset_send_plan(store)
+    result = sync.apply_send(store, plan['id'], http=bs)
+    assert _set_calls(bs) == [1001, 1002, 1003]
+    assert result['counts'] == {'sent': 5} and [r['key'] for r in result['rows']] == [rows[i]['key'] for i in (0, 2, 1, 3, 4)]
+    baseline = _stored(store, 'brickset', 'baseline_json')
+    owned = {str(r['item_id']) for r in rows if r['kind'] == 'owned'}
+    assert set(baseline['remote']['owned']) == owned == set(baseline['here']['owned']) and len(owned) == 3
+    assert set(baseline['remote']['wanted']) == {str(r['item_id']) for r in rows if r['kind'] == 'wanted'} == set(baseline['here']['wanted'])
+    last = _stored(store, 'brickset', 'last_send_json')
+    assert last['plan'] == plan['id'] and last['counts'] == {'sent': 5} and len(last['rows']) == 5
+    other = Brickset()
+    rows, plan = _brickset_send_plan(store)
+    seen = []
+
+    def refusing(request):
+        if request.full_url.endswith('setCollection'):
+            seen.append(1)
+            if len(seen) == 2:
+                return {'status': 'error', 'message': 'Invalid user hash'}
+        return other(request)
+    stopped = sync.apply_send(store, plan['id'], http=refusing)
+    assert [r['result'] for r in stopped['rows']] == ['sent', 'sent', 'key_rejected', 'key_rejected', 'key_rejected']
+    assert stopped['counts'] == {'sent': 2, 'key_rejected': 3} and len(seen) == 2    # one call per set number: the third set is not called
+    assert _stored(store, 'brickset', 'last_send_json')['counts'] == {'sent': 2, 'key_rejected': 3}
+
+
+def _per_key_run(source, plan):
+    return dict(id=plan['id'][::-1], source=source, stages={})
+
+
+def test_stage_send_per_key_and_an_interrupted_send_group_rows_as_apply_send_does(store):
+    from brickwork.core.sync import run_job
+    bs = Brickset()
+    rows, plan = _brickset_send_plan(store)
+    keys = [r['key'] for r in rows]
+    before = []
+    run = _per_key_run('brickset', plan)
+    stage = sync_run_stage_send(store, run, plan, keys, bs, before)
+    assert before == [keys[0], keys[1], keys[3]]            # the wanted row rides with its owned row: its key is never a unit's first
+    assert _set_calls(bs) == [1001, 1002, 1003] and stage['status'] == 'done' and stage['counts'] == {'sent': 5}
+    fresh = _send_plan(store, 'brickset', rows, {}, dict(ids={}))
+    for flight, together in ((keys[0], {keys[0], keys[2]}), (keys[1], {keys[1]}), (keys[4], {keys[3], keys[4]})):
+        run = dict(job_progress=dict(in_flight=flight))
+        interrupted = run_job._interrupted(store, run, {'send': fresh}, dict(chosen={k: 'send' for k in keys}), 'send')
+        assert {r['key'] for r in interrupted['results'] if r['result'] == 'unknown'} == together
+        assert interrupted['counts'] == {'unknown': len(together), 'failed': 5 - len(together)} and interrupted['status'] == 'failed'
+    remote = rebrickable_ready(store)
+    rows = [_send_row(store, n) for n in ('1000-1', '1000-2', '2070-1')]
+    keys = [r['key'] for r in rows]
+    plan = _send_plan(store, 'rebrickable', rows, {'send_to': 1}, {'per_list': {}})
+    before = []
+    stage = sync_run_stage_send(store, _per_key_run('rebrickable', plan), plan, keys, remote, before)
+    assert before == keys and stage['status'] == 'done' and stage['counts'] == {'sent': 3}
+    again = _send_plan(store, 'rebrickable', rows, {'send_to': 1}, {'per_list': {}})
+    interrupted = run_job._interrupted(store, dict(job_progress=dict(in_flight=keys[1])), {'send': again}, dict(chosen={k: 'send' for k in keys}), 'send')
+    assert [r['result'] for r in interrupted['results']] == ['failed', 'unknown', 'failed']
+
+
+def sync_run_stage_send(db, run, plan, keys, http, before):
+    from brickwork.core.sync import run as sync_run
+    return sync_run.stage_send(db, run, {'send': plan}, dict(chosen={k: 'send' for k in keys}), http=http, per_key=True,
+                               on_call=lambda step, k, done, **extra: before.append(k) if step == 'before' else None)

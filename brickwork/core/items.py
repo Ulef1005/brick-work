@@ -64,7 +64,8 @@ def _row(db, item_id):
 
 def _colour_key(db, color_id):
     """The BrickLink colour number of a colour (best confirmed link; the collection's links win over the catalogue's), or None."""
-    return _colour_keys(db, [color_id]).get(color_id)
+    key = int(color_id) if isinstance(color_id, str) and color_id.isdigit() else color_id    # SQLite read '5' as 5 here before
+    return _colour_keys(db, [key]).get(key)
 
 
 def _resolve(db, row, store, color_id):

@@ -581,18 +581,31 @@ def _identified(db, item_id, store, item):
     return bool(db.execute(f"SELECT 1 FROM {store}.item_link WHERE item_id=? AND provider='bricklink' AND status IN ('manual','matched','inferred')", (item_id,)).fetchone())
 
 
+def _item_row(db, item_id):
+    for store in _stores(db):
+        row = db.execute(f'SELECT name, born_key, kind FROM {store}.item WHERE id=?', (item_id,)).fetchone()
+        if row:
+            return row
+    return None
+
+
+def _item_name(db, item_id):
+    # The single place for an item's name in a refusal sentence: use it, do not write a copy.
+    row = _item_row(db, item_id)
+    return (row['name'] or row['born_key'] or f'item {item_id}') if row else f'item {item_id}'
+
+
+def _both_items_sentence(text, closing):
+    # The single place that turns the 'holds ... for both items' refusal into words: use it, do not write a copy.
+    sentence = re.sub(r'^copy \S+ holds', 'One of your copies holds', text.split(' · ')[0])
+    sentence = re.sub(r'^loose figure \S+ holds', 'One of your loose figures holds', sentence)
+    sentence = re.sub(r'^fetched (part|figure) list \S+ holds', r'A fetched \1 list holds', sentence)
+    return sentence + closing
+
+
 def explain_refusal(db, text, loser=None, survivor=None):
     """A `MergeRefused` message in plain words for the merge screen (the refusals of design 3.6)."""
-    def row_of(item_id):
-        for store in _stores(db):
-            row = db.execute(f'SELECT name, born_key, kind FROM {store}.item WHERE id=?', (item_id,)).fetchone()
-            if row:
-                return row
-        return None
-
-    def name(item_id):
-        row = row_of(item_id)
-        return (row['name'] or row['born_key'] or f'item {item_id}') if row else f'item {item_id}'
+    name = lambda item_id: _item_name(db, item_id)
     if 'live catalogue item' in text:
         return f'{name(loser)} is part of the catalogue, so it cannot be merged into another item. Only items you added yourself, or ones the catalogue has retired, can be.'
     if 'merged itself' in text:
@@ -602,15 +615,12 @@ def explain_refusal(db, text, loser=None, survivor=None):
     if 'into itself' in text:
         return 'An item cannot be merged into itself. Pick another item.'
     if ' is a ' in text and 'merges only into one of its own kind' in text:
-        a, b = row_of(loser), row_of(survivor)
+        a, b = _item_row(db, loser), _item_row(db, survivor)
         return f'{name(loser)} is a {a["kind"]} and {name(survivor)} is a {b["kind"]}. An item merges only into one of its own kind; change the kind first.'
     if 'still in flight' in text or 'in flight' in text:
         return 'A job for one of these items is still running. Let it finish, or cancel it in Jobs, then merge.'
     if ' holds ' in text and 'for both items' in text:
-        sentence = re.sub(r'^copy \S+ holds', 'One of your copies holds', text.split(' · ')[0])
-        sentence = re.sub(r'^loose figure \S+ holds', 'One of your loose figures holds', sentence)
-        sentence = re.sub(r'^fetched (part|figure) list \S+ holds', r'A fetched \1 list holds', sentence)
-        return sentence + '. Correct that line by hand first, then merge again.'
+        return _both_items_sentence(text, '. Correct that line by hand first, then merge again.')
     if 'dangling' in text:
         return 'The merge would leave a row pointing at nothing, so nothing was changed.'
     return text[0].upper() + text[1:]
@@ -718,12 +728,7 @@ def variants(db, item_id, text, limit=12):
 
 def explain_variant_refusal(db, text, from_id, to_id):
     """A `MergeRefused` message of the change of a variant in plain words for its screen (the refusals of issue #151)."""
-    def name(item_id):
-        for store in _stores(db):
-            row = db.execute(f'SELECT name, born_key FROM {store}.item WHERE id=?', (item_id,)).fetchone()
-            if row:
-                return row['name'] or row['born_key'] or f'item {item_id}'
-        return f'item {item_id}'
+    name = lambda item_id: _item_name(db, item_id)
     live = re.match(r'item (\d+) is not a live catalogue item', text)
     if live:
         return (f'{name(int(live.group(1)))} is not a live catalogue item: you added it yourself, or the catalogue has retired it. '
@@ -744,10 +749,7 @@ def explain_variant_refusal(db, text, from_id, to_id):
     if 'in flight' in text:
         return 'A job for one of these items is still running. Let it finish, or cancel it in Jobs, then change the variant.'
     if ' holds ' in text and 'for both items' in text:
-        sentence = re.sub(r'^copy \S+ holds', 'One of your copies holds', text.split(' · ')[0])
-        sentence = re.sub(r'^loose figure \S+ holds', 'One of your loose figures holds', sentence)
-        sentence = re.sub(r'^fetched (part|figure) list \S+ holds', r'A fetched \1 list holds', sentence)
-        return sentence + '. Correct that line by hand first, then change the variant.'
+        return _both_items_sentence(text, '. Correct that line by hand first, then change the variant.')
     if ' would meet ' in text:
         what = 'loose stock row' if text.startswith('stock') else 'wish'
         return (f'One of your {what}s would meet a {what} you already have of {name(to_id)} (the same colour, condition, lot and storage, or the same wish list and colour). '

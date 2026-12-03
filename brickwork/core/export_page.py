@@ -575,34 +575,36 @@ def _matching_instance_ids(db, table, shown, filters):
     return [ident for group in groups for ident in group], sum(bool(group) for group in groups)
 
 
+def _filter_label(db, key, value, rows):
+    """The words one filter shows in the scope line; single place, use it rather than writing a copy."""
+    if key in ('storage', 'place', 'lot', 'flag'):
+        if value == 'null' and key != 'flag':
+            return 'No ' + key
+        if key == 'lot' and value == 'any':
+            return 'In a lot'
+        return collection_export._lookup_names(db, key, [value]).get(value) or 'Unknown ' + key
+    if key == 'color_id':
+        return next((r['color_name'] for r in rows if str(r.get('color_id')) == value and r.get('color_name')), 'Unknown colour')
+    if key == 'list':
+        return next((r['list_labels'][value] for r in rows if value in r.get('list_labels', {})), 'Unknown list')
+    if key == 'via':
+        return collection.source_words().get(value, value)
+    if key in ('type', 'item_type'):
+        return collection.TYPES.get(value, value)
+    if key == 'duplicates':
+        return 'Duplicates' if value == 'true' else 'No duplicates'
+    if key in ('condition', 'status', 'inventory', 'problem'):
+        return value.capitalize()
+    return value
+
+
 def _scope_line(db, from_kind, query, filters, rows, count):
-    """The list title, filter labels and number of grouped rows selected for export (#470)."""
+    """The list title, filter labels and number of grouped rows selected for export (#470). New branches go into `_filter_label`, not back into the body."""
     labels = ['“' + query.strip() + '”'] if query.strip() else []
     for key, value in filters.items():
         if key == 'stock':
             continue                                       # stock is implicit in the file, not a filter label
-        if key in ('storage', 'place', 'lot', 'flag'):
-            if value == 'null' and key != 'flag':
-                label = 'No ' + key
-            elif key == 'lot' and value == 'any':
-                label = 'In a lot'
-            else:
-                label = collection_export._lookup_names(db, key, [value]).get(value) or 'Unknown ' + key
-        elif key == 'color_id':
-            label = next((r['color_name'] for r in rows if str(r.get('color_id')) == value and r.get('color_name')), 'Unknown colour')
-        elif key == 'list':
-            label = next((r['list_labels'][value] for r in rows if value in r.get('list_labels', {})), 'Unknown list')
-        elif key == 'via':
-            label = collection.source_words().get(value, value)
-        elif key in ('type', 'item_type'):
-            label = collection.TYPES.get(value, value)
-        elif key == 'duplicates':
-            label = 'Duplicates' if value == 'true' else 'No duplicates'
-        elif key in ('condition', 'status', 'inventory', 'problem'):
-            label = value.capitalize()
-        else:
-            label = value
-        labels.append(label)
+        labels.append(_filter_label(db, key, value, rows))
     return dict(title=collection.TYPES[from_kind], labels=labels, count=count)
 
 

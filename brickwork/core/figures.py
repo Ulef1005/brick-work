@@ -53,9 +53,9 @@ def project(row, config):
     return row
 
 
-def compare(db, item_id=None):
-    """All live places with component data, optionally scoped to one figure. Fixed query count."""
-    rows = [dict(r) for r in db.execute('''SELECT 'stock:'||s.id place, s.id stock_id, NULL copy_id,
+def _places(db):
+    """The live places: loose figure stock and live figure lines in set copies, in place order."""
+    return [dict(r) for r in db.execute('''SELECT 'stock:'||s.id place, s.id stock_id, NULL copy_id,
         NULL copy_figure_id,s.item_id,s.quantity,s.storage_id,i.name,i.year,i.theme_name theme
         FROM stock s JOIN item i ON i.id=s.item_id WHERE s.kind='minifigure'
         AND s.archived_at IS NULL AND s.quantity>0
@@ -63,8 +63,11 @@ def compare(db, item_id=None):
         FROM copy_figure f JOIN copy c ON c.id=f.copy_id JOIN item i ON i.id=f.item_id
         WHERE c.archived_at IS NULL AND f.retired_at IS NULL AND f.quantity>f.missing
         ORDER BY place''')]
-    places = {r['place']: r for r in rows}
-    components = [dict(r) for r in db.execute('''SELECT 'stock:'||p.stock_id place,p.item_id,p.color_id,p.quantity,p.missing,p.damaged
+
+
+def _components(db, places):
+    """The component lines of those places (stock parts and copy parts with the missing share of absent figures taken off)."""
+    return [dict(r) for r in db.execute('''SELECT 'stock:'||p.stock_id place,p.item_id,p.color_id,p.quantity,p.missing,p.damaged
         FROM stock_part p JOIN stock s ON s.id=p.stock_id WHERE p.retired_at IS NULL AND p.is_spare=0 AND p.quantity>0
         AND s.archived_at IS NULL
         UNION ALL SELECT 'figure:'||p.copy_figure_id,p.item_id,p.color_id,
@@ -73,6 +76,35 @@ def compare(db, item_id=None):
         max(0,p.damaged-max(0,(p.quantity/f.quantity)*f.missing-p.missing))
         FROM copy_part p JOIN copy_figure f ON f.id=p.copy_figure_id WHERE p.retired_at IS NULL AND p.is_spare=0 AND p.quantity>0
         ''') if r['place'] in places]
+
+
+def _loose_pool(db, config):
+    """Loose part stock available per (item, colour), less the pending missing-part allocations; a pure read."""
+    pool = defaultdict(int)
+    if config['repair_use_loose_stock']:
+        for stock in db.execute("SELECT * FROM stock WHERE kind='part' AND archived_at IS NULL"):
+            pool[stock['item_id'], stock['color_id']] += workbench.available(db, stock)
+        for held in db.execute("SELECT item_id,color_id,sum(qty) qty FROM allocation WHERE state='pending' AND kind='missing_part' GROUP BY item_id,color_id"):
+            pool[held['item_id'], held['color_id']] = max(0, pool[held['item_id'], held['color_id']] - held['qty'])
+    return pool
+
+
+def _describe(r, identities, storages, names, labels, set_ids, quotes, grouped):
+    """The per-row labels, complete quote and component lines of one place."""
+    label = identities[r['item_id'], None]
+    r['number_text'] = label.bricklink[1] if label.bricklink else label.number
+    r['storage_name'] = storages.get(r['storage_id'])
+    r['where'] = 'sets' if r['copy_id'] else 'loose'
+    r['place_label'] = ('In ' + names[set_ids[r['copy_id']], None].text + ' ' + labels[r['copy_id']]) if r['copy_id'] else 'Loose'
+    r['complete_quote'] = quotes.get((r['item_id'], None))
+    r['parts'] = grouped[r['place']]
+
+
+def compare(db, item_id=None):
+    """All live places with component data, optionally scoped to one figure. Fixed query count. New branches go into the helpers, not back into this body."""
+    rows = _places(db)
+    places = {r['place']: r for r in rows}
+    components = _components(db, places)
     grouped = defaultdict(list)
     for p in collection.decorate(db, components):
         grouped[p['place']].append(p)
@@ -82,12 +114,7 @@ def compare(db, item_id=None):
     market = collection.prices(db, pairs=scope) if scope else {}
     quotes = {k: planning.quote([q for q in market.get(k, []) if q.get('slot') != 'boxed'], 'used', config, stamp) for k in scope}
     # Allocate available loose parts once, in the same deterministic place order on every reader.
-    pool = defaultdict(int)
-    if config['repair_use_loose_stock']:
-        for stock in db.execute("SELECT * FROM stock WHERE kind='part' AND archived_at IS NULL"):
-            pool[stock['item_id'], stock['color_id']] += workbench.available(db, stock)
-        for held in db.execute("SELECT item_id,color_id,sum(qty) qty FROM allocation WHERE state='pending' AND kind='missing_part' GROUP BY item_id,color_id"):
-            pool[held['item_id'], held['color_id']] = max(0, pool[held['item_id'], held['color_id']] - held['qty'])
+    pool = _loose_pool(db, config)
     storages = dict(db.execute('SELECT id,name FROM storage WHERE archived_at IS NULL'))
     identities = items.labels(db, {(r['item_id'], None) for r in rows})
     labels = collection.copy_labels(db, [r['copy_id'] for r in rows if r['copy_id']])
@@ -95,13 +122,7 @@ def compare(db, item_id=None):
     names = items.labels(db, {(set_ids[r['copy_id']], None) for r in rows if r['copy_id']})
     rows.sort(key=lambda r: (r['copy_id'] is not None, r['place']))
     for r in rows:
-        label = identities[r['item_id'], None]
-        r['number_text'] = label.bricklink[1] if label.bricklink else label.number
-        r['storage_name'] = storages.get(r['storage_id'])
-        r['where'] = 'sets' if r['copy_id'] else 'loose'
-        r['place_label'] = ('In ' + names[set_ids[r['copy_id']], None].text + ' ' + labels[r['copy_id']]) if r['copy_id'] else 'Loose'
-        r['complete_quote'] = quotes.get((r['item_id'], None))
-        r['parts'] = grouped[r['place']]
+        _describe(r, identities, storages, names, labels, set_ids, quotes, grouped)
         for p in r['parts']:
             key = p['item_id'], p['color_id']
             p['quote'] = quotes.get(key)

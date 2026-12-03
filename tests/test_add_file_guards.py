@@ -24,11 +24,10 @@ def test_the_three_callers_answer_a_doctype_and_a_broken_xml_each_their_own_way(
         import_page._xml_root(broken.decode())
 
 
-def test_a_brickset_header_with_both_kinds_is_a_set_file_to_add_and_a_minifigure_file_to_the_import_page():
-    # The Import page tests MinifigNumber first, so it asks for a minifigure file and Add's set reader then refuses it.
+def test_a_brickset_header_with_both_kinds_is_a_set_file_to_add_and_to_the_import_page():
+    # #1208: both read it as sets; the Import page used to test MinifigNumber first and then Add's set reader refused it.
     assert [row['kind'] for row in add.file_rows(BOTH, 'b.csv', 'set')] == ['set']
-    with pytest.raises(ValueError, match='A Brickset file lists sets'):
-        import_page._inspect_brickset(BOTH, 'b.csv')
+    assert import_page._inspect_brickset(BOTH, 'b.csv')['kind'] == 'sets'
     assert add.file_origin(BOTH, 'b.csv') == 'brickset_csv'
 
 

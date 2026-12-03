@@ -25,11 +25,13 @@ FIELD_KEYS = frozenset(key for key, _, _ in FIELDS)
 
 
 def _setting_row(db, key):
+    # The single place sync reads a setting row; use it rather than writing a copy.
     row = db.execute('SELECT value FROM main.setting WHERE key=?', (key,)).fetchone()
     return row[0] if row else None
 
 
 def _put_setting(db, key, value):
+    # The single place sync writes or clears a setting row; use it rather than writing a copy.
     if value is None:
         db.execute('DELETE FROM main.setting WHERE key=?', (key,))
     else:

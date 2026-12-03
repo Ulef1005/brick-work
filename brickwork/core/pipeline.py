@@ -137,6 +137,7 @@ def validate_priority(value):
 
 
 def setting(db, key):
+    # The single place the app reads a raw setting value; use it rather than writing a copy.
     row = db.execute('SELECT value FROM main.setting WHERE key=?', (key,)).fetchone()
     return row[0] if row else None
 

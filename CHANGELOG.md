@@ -18,6 +18,8 @@
 
 - **An applied sync plan says so after its file is gone** (#1205). Applying a sync plan again after its file has expired or been removed now answers "already applied" instead of "expired", for pulls, part lists, Brick Owl lots and set fields.
 
+- **A huge repair amount is refused** (#1224). `PATCH /settings` and the Planning settings form now refuse a repair shipping, fees or minimum order of 10^16 or more (`1e1000000000` used to build a gigabyte string and overflow the Planning views); the API answers 422 "Price is too large (below 10^16)". More than 12 decimals are rounded off. A stored value that is out of range, or longer than 64 characters, is read as the default, and saving another setting leaves it as it is.
+
 - **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.
 
 ## Brick Work 1.2.1 (schema 4.9) · 2026-12-02

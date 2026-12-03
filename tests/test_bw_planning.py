@@ -232,6 +232,24 @@ def test_pin_settings_undo_conflict(coll, client, app4, read):
     assert submit(c, token, 'pin', id=e.copy, pinned=True).status_code == 403
 
 
+def test_planning_settings_refuse_an_absurd_price_and_read_a_stored_one_as_unset(coll, client, read):
+    """#1224: the planning form shares the price bound; a stored huge value reads as the default, so the views do not overflow."""
+    token = csrf(client)
+    values = dict(repair_shipping='4.5', repair_fees='0', repair_min_order='12', repair_use_loose_stock='1', incomplete_discount_pct='30')
+    for key, bad in (('repair_shipping', '1e1000000000'), ('repair_fees', '1e16'), ('repair_min_order', '10000000000000000')):
+        refused = submit(client, token, 'settings', values=dict(values, **{key: bad}))
+        assert refused.status_code == 400 and 'too large' in refused.json['message']
+    assert coll.db.execute("SELECT count(*) FROM setting WHERE key='repair_shipping'").fetchone()[0] == 0
+    assert submit(client, token, 'settings', values=dict(values, repair_fees='1e-1000000000')).status_code == 200
+    assert coll.db.execute("SELECT value FROM setting WHERE key='repair_fees'").fetchone()[0] == '0.000000000000'
+    for stored in ('1e1000000000', '9' * 500):
+        coll.setting('repair_shipping', stored)
+        with read() as db:
+            config = planning.configuration(db)
+            assert config['repair_shipping'] == '3.00'
+            planning.ranking(db)
+
+
 def test_settings_that_were_never_stored_come_back_absent_after_undo(coll, world, client, read):
     token = csrf(client)
     values = dict(repair_shipping='4.5', repair_fees='0', repair_min_order='12', repair_use_loose_stock='1', incomplete_discount_pct='30')

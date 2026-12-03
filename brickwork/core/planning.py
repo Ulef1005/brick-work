@@ -154,8 +154,13 @@ def _switch(value):
 
 def configuration(db):
     """The repair and price settings from `setting`, with the documented defaults for what is not stored."""
-    from .price_settings import DEFAULTS
-    config = {**DEFAULTS, **{k: v for k, v in db.execute('SELECT key,value FROM setting') if k in DEFAULTS}}
+    from .price_settings import DEFAULTS, MAX_STORED, PRICE_KEYS, price_amount
+    config = {**DEFAULTS, **{k: v for k, v in db.execute('SELECT key,value FROM setting WHERE length(value)<=?', (MAX_STORED,)) if k in DEFAULTS}}
+    for key in PRICE_KEYS:                                       # a stored value outside the bound reads as unset (#1224)
+        try:
+            price_amount(config[key])
+        except ValueError:
+            config[key] = DEFAULTS[key]
     config['incomplete_discount_pct'] = Decimal(str(config['incomplete_discount_pct']))
     config['repair_use_loose_stock'] = _switch(config['repair_use_loose_stock'])
     return config
@@ -526,6 +531,7 @@ def save(db, action, data):
             values = data.get('values')
             if not isinstance(values, dict) or set(values) != set(REPAIR_KEYS):
                 raise ValueError('Choose all repair settings')
+            from .price_settings import PRICE_KEYS, price_amount
             for k, v in values.items():
                 try:
                     n = Decimal(str(v))
@@ -533,8 +539,13 @@ def save(db, action, data):
                     raise ValueError('Use a non-negative number') from exc
                 if not n.is_finite() or n < 0 or (k == 'incomplete_discount_pct' and n > 100) or (k == 'repair_use_loose_stock' and n not in (0, 1)):
                     raise ValueError('Repair setting is out of range')
+                if k in PRICE_KEYS:
+                    try:
+                        price_amount(v)
+                    except errors.ValidationFailed as exc:
+                        raise ValueError(str(exc)) from None
             before = _stored(db, REPAIR_KEYS)
-            after = {k: str(v) for k, v in values.items()}
+            after = {k: format(price_amount(v), 'f') if k in PRICE_KEYS else str(v) for k, v in values.items()}
             db.executemany('INSERT OR REPLACE INTO setting(key,value) VALUES(?,?)', sorted(after.items()))
             audit(db, ENTITY, 'settings', before, after)
         else:

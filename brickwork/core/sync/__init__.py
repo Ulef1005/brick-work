@@ -1206,6 +1206,53 @@ def _lost_removal_clash(section, rows, lost, picks):
             raise errors.ValidationFailed(f"Set {row['number']}: the same copy can't be removed and get Lost Parts; untick one")
 
 
+def _place_lots(db, plan, placed, rows, receipt, wish_list, stamp):
+    """Link the lots the person placed, add the rows their counts call for to `rows`, and return the placed report; single place, use it rather than writing a copy."""
+    source, placed_report = plan['source'], []
+    receipt['placed'] = []
+    by_key = {r['key']: r for r in plan.get('rows') or ()}
+    held = frozenset(item_id for _, _, item_id in placed)      # loose stock of a placed part or minifigure counts as held
+    counted = _placed_ids(db, source)      # items whose stock this pull's plan already counted: before any link is made here
+    owned_here = _here_owned(db, held | counted) if any(e['kind'] == 'owned' for _, e, _ in placed) else {}
+    wanted_here, total = {}, {}
+    names = _names(db, [item_id for _, _, item_id in placed])
+    per_row = {}
+    for _, entry, item_id in placed:
+        plan_key = row_key(entry['kind'], item_id, entry.get('wishlist_id'))
+        per_row[plan_key] = per_row.get(plan_key, 0) + 1
+    for key, entry, item_id in placed:
+        receipt['placed'].append(_place_link(db, key, entry, item_id, stamp))
+        plan_key = row_key(entry['kind'], item_id, entry.get('wishlist_id'))
+        if entry['kind'] == 'owned':
+            here_count = owned_here.get(item_id, 0)
+        else:
+            entry_list = entry.get('wish_list') or wish_list
+            if entry_list not in wanted_here:
+                wanted_here[entry_list] = _here_wanted(db, entry_list)
+            here_count = wanted_here[entry_list].get(item_id, 0)
+        # plan_pull's rule over every lot on the item: the remote counts of all lots against what is here; what the item's own plan row
+        # (a lot Brick Work already matched) adds is not added twice
+        if plan_key in by_key:
+            matched = by_key[plan_key]['remote']
+        elif entry['kind'] == 'owned' and item_id not in counted and _item_kind(db, item_id) not in SETLIKE:
+            matched = 0      # loose stock the plan never counted: same count here is a link only, a different one the usual row (#522 slice 6)
+        else:
+            matched = here_count
+        before = total.get(plan_key, matched)
+        total[plan_key] = before + (entry.get('remote') or 0)
+        count = max(0, total[plan_key] - here_count) - max(0, before - here_count)
+        if count > 0:
+            _, label = names.get(item_id, (None, None))
+            rows.append(_placed_row(entry, item_id, label, here_count, count, wish_list))
+            rows[-1]['several_lots'] = per_row[plan_key] > 1 or plan_key in by_key      # one row's terms are for one lot only
+    for link, (key, entry, item_id) in zip(receipt['placed'], placed):
+        candidate = next((c for c in entry.get('candidates') or () if c.get('item_id') == item_id), None)
+        kind = 'set' if ((candidate or {}).get('kind') == 'set' or (candidate is None and _is_set(db, item_id))) else 'loose'
+        own_number, own_name = names.get(item_id, (None, None))
+        placed_report.append(dict(key=link['key'], item_id=item_id, number=own_number or entry['remote_no'], name=own_name, kind=kind))
+    return placed_report
+
+
 def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, lists=None, kept=None, kept_covered=KINDS, kept_skipped=(), incoming=None, mark_only=False, placements=None, via=None, actor=None):
     """Place one copy per missing unit of a set (design 4.3's preselection; flagged, condition and completeness unset), loose stock of the
     other kinds, and the missing wishes, in one transaction with one receipt. A ticked removal row (`removable`, with its `remove_ids`) archives
@@ -1252,47 +1299,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
         if source != 'brickowl':      # Brick Owl: each wanted row needs its own list (below), so one archived list blocks only its rows
             wishlists.require(db, wish_list)
         if placed and not mark_only:
-            receipt['placed'] = []
-            by_key = {r['key']: r for r in plan.get('rows') or ()}
-            held = frozenset(item_id for _, _, item_id in placed)      # loose stock of a placed part or minifigure counts as held
-            counted = _placed_ids(db, source)      # items whose stock this pull's plan already counted: before any link is made here
-            owned_here = _here_owned(db, held | _placed_ids(db, source)) if any(e['kind'] == 'owned' for _, e, _ in placed) else {}
-            wanted_here, total = {}, {}
-            names = _names(db, [item_id for _, _, item_id in placed])
-            per_row = {}
-            for _, entry, item_id in placed:
-                plan_key = row_key(entry['kind'], item_id, entry.get('wishlist_id'))
-                per_row[plan_key] = per_row.get(plan_key, 0) + 1
-            for key, entry, item_id in placed:
-                receipt['placed'].append(_place_link(db, key, entry, item_id, stamp))
-                plan_key = row_key(entry['kind'], item_id, entry.get('wishlist_id'))
-                if entry['kind'] == 'owned':
-                    here_count = owned_here.get(item_id, 0)
-                else:
-                    entry_list = entry.get('wish_list') or wish_list
-                    if entry_list not in wanted_here:
-                        wanted_here[entry_list] = _here_wanted(db, entry_list)
-                    here_count = wanted_here[entry_list].get(item_id, 0)
-                # plan_pull's rule over every lot on the item: the remote counts of all lots against what is here; what the item's own plan row
-                # (a lot Brick Work already matched) adds is not added twice
-                if plan_key in by_key:
-                    matched = by_key[plan_key]['remote']
-                elif entry['kind'] == 'owned' and item_id not in counted and _item_kind(db, item_id) not in SETLIKE:
-                    matched = 0      # loose stock the plan never counted: same count here is a link only, a different one the usual row (#522 slice 6)
-                else:
-                    matched = here_count
-                before = total.get(plan_key, matched)
-                total[plan_key] = before + (entry.get('remote') or 0)
-                count = max(0, total[plan_key] - here_count) - max(0, before - here_count)
-                if count > 0:
-                    _, label = names.get(item_id, (None, None))
-                    rows.append(_placed_row(entry, item_id, label, here_count, count, wish_list))
-                    rows[-1]['several_lots'] = per_row[plan_key] > 1 or plan_key in by_key      # one row's terms are for one lot only
-            for link, (key, entry, item_id) in zip(receipt['placed'], placed):
-                candidate = next((c for c in entry.get('candidates') or () if c.get('item_id') == item_id), None)
-                kind = 'set' if ((candidate or {}).get('kind') == 'set' or (candidate is None and _is_set(db, item_id))) else 'loose'
-                own_number, own_name = names.get(item_id, (None, None))
-                placed_report.append(dict(key=link['key'], item_id=item_id, number=own_number or entry['remote_no'], name=own_name, kind=kind))
+            placed_report = _place_lots(db, plan, placed, rows, receipt, wish_list, stamp)
         if incoming is None:      # no run says: the saved directions, and whatever this pull takes in, which comes in by that
             from . import run as sync_run
             incoming = tuple({*sync_run.kinds_in(sync_run.directions(db, source)), *(r['kind'] for r in rows)})

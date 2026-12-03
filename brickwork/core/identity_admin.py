@@ -15,6 +15,7 @@ Add's leftover). Every decision is one transaction and one event with a receipt,
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
 
 from ..store4 import merge as moves, variant
 from ..store4.connect import has_catalogue, now
@@ -251,7 +252,7 @@ def _run(db, function, *args, **kwargs):
     except CatalogueError:
         raise errors.Conflict(NOT_ACTIVATED) from None
     except sqlite3.OperationalError as exc:
-        if 'no such table' in str(exc) or 'unable to open' in str(exc):           # the catalogue file is not attached: the same answer as the preview's
+        if _not_attached(exc):                                    # the catalogue file is not attached: the same answer as the preview's
             raise errors.Conflict(NOT_ACTIVATED) from None
         raise
 
@@ -508,6 +509,30 @@ PREVIEW_WAIT_MS = 1500
 NOT_ACTIVATED = "The catalogue isn't activated yet, so this item cannot be brought into your collection. Activate it in Tools & Admin › Catalogues & keys."
 
 
+_BUSY = 'Brick Work is busy with something else, such as a sync or a job. Try again in a moment.'
+
+
+def _is_busy(exc):
+    # The single place that tells a locked or busy database: use it, do not write a copy.
+    return 'locked' in str(exc) or 'busy' in str(exc)
+
+
+def _not_attached(exc):
+    # The single place that tells a catalogue file that is not attached: use it, do not write a copy.
+    return 'no such table' in str(exc) or 'unable to open' in str(exc)
+
+
+@contextmanager
+def _short_wait(db):
+    # The single place for the short busy timeout of a preview: use it, do not write a copy.
+    wait = db.execute('PRAGMA busy_timeout').fetchone()[0]
+    db.execute(f'PRAGMA busy_timeout={PREVIEW_WAIT_MS}')            # a screen must not hang behind a sync or a job that holds the write lock
+    try:
+        yield
+    finally:
+        db.execute(f'PRAGMA busy_timeout={wait}')
+
+
 def _store_of(db, item_id):
     return 'main' if db.execute('SELECT 1 FROM main.item WHERE id=?', (item_id,)).fetchone() else 'catalogue'
 
@@ -632,18 +657,15 @@ def merge_preview(db, loser, survivor):
     has (kept as they are, the loser's go); `refusal` = plain-words reason, or None."""
     via, actor = origin()
     out = dict(ok=False, refusal=None, busy=False, rows=[], dropped=0, counts={})
-    wait = db.execute('PRAGMA busy_timeout').fetchone()[0]
-    db.execute(f'PRAGMA busy_timeout={PREVIEW_WAIT_MS}')            # a screen must not hang behind a sync or a job that holds the write lock
-    try:
-        db.execute('BEGIN IMMEDIATE')
-    except sqlite3.OperationalError as exc:
-        if 'locked' not in str(exc) and 'busy' not in str(exc):
-            raise
-        out['busy'] = True
-        out['refusal'] = 'Brick Work is busy with something else, such as a sync or a job. Try again in a moment.'
-        return out
-    finally:
-        db.execute(f'PRAGMA busy_timeout={wait}')
+    with _short_wait(db):
+        try:
+            db.execute('BEGIN IMMEDIATE')
+        except sqlite3.OperationalError as exc:
+            if not _is_busy(exc):
+                raise
+            out['busy'] = True
+            out['refusal'] = _BUSY
+            return out
     try:
         try:
             counts = moves.merge_in(db, int(loser), int(survivor), via=via, actor=actor, operation_key=None)['counts']
@@ -773,29 +795,26 @@ def variant_preview(db, from_id, to_id):
     `dict(ok, refusal, busy, rows, photos, number, counts)`: `rows` = `[(label, n)]` for the rows that move, zeros included (loose stock, the lines of
     figures or parts in copies, wishes); `photos` = the photos that go with the stock; `number` = BrickLink's number that follows, or None."""
     out = dict(ok=False, refusal=None, busy=False, rows=[], photos=0, number=None, counts={})
-    wait = db.execute('PRAGMA busy_timeout').fetchone()[0]
-    db.execute(f'PRAGMA busy_timeout={PREVIEW_WAIT_MS}')            # a screen must not hang behind a sync or a job that holds the write lock
-    try:
-        counts = variant.preview_change_variant(db, int(from_id), int(to_id))
-    except sqlite3.OperationalError as exc:
-        if 'no such table' in str(exc) or 'unable to open' in str(exc):
-            out['refusal'] = NOT_ACTIVATED                       # the catalogue file is gone or unreadable
-        elif 'locked' not in str(exc) and 'busy' not in str(exc):
-            raise
+    with _short_wait(db):
+        try:
+            counts = variant.preview_change_variant(db, int(from_id), int(to_id))
+        except sqlite3.OperationalError as exc:
+            if _not_attached(exc):
+                out['refusal'] = NOT_ACTIVATED                       # the catalogue file is gone or unreadable
+            elif not _is_busy(exc):
+                raise
+            else:
+                out.update(busy=True, refusal=_BUSY)
+        except MergeRefused as exc:
+            out['refusal'] = explain_variant_refusal(db, str(exc), int(from_id), int(to_id))
+        except CatalogueError:
+            out['refusal'] = NOT_ACTIVATED
         else:
-            out.update(busy=True, refusal='Brick Work is busy with something else, such as a sync or a job. Try again in a moment.')
-    except MergeRefused as exc:
-        out['refusal'] = explain_variant_refusal(db, str(exc), int(from_id), int(to_id))
-    except CatalogueError:
-        out['refusal'] = NOT_ACTIVATED
-    else:
-        moved = lambda table: sum(counts['counts'].get(table, {}).get(op, 0) for op in ('changed', 'inserted'))
-        kind = (db.execute('SELECT kind FROM main.item WHERE id=?', (int(from_id),)).fetchone() or ['part'])[0]
-        rows = [('Loose figures' if kind == 'minifigure' else 'Loose parts', moved('stock'))]
-        rows += [('Figure lines in copies', moved('copy_figure'))] if kind == 'minifigure' else [('Part lines in copies', moved('copy_part')), ('Part lines in figures', moved('stock_part'))]
-        out.update(ok=True, rows=rows + [('Wishes', moved('wish'))], photos=moved('photo'), number=counts['number'], counts=counts['counts'])
-    finally:
-        db.execute(f'PRAGMA busy_timeout={wait}')
+            moved = lambda table: sum(counts['counts'].get(table, {}).get(op, 0) for op in ('changed', 'inserted'))
+            kind = (db.execute('SELECT kind FROM main.item WHERE id=?', (int(from_id),)).fetchone() or ['part'])[0]
+            rows = [('Loose figures' if kind == 'minifigure' else 'Loose parts', moved('stock'))]
+            rows += [('Figure lines in copies', moved('copy_figure'))] if kind == 'minifigure' else [('Part lines in copies', moved('copy_part')), ('Part lines in figures', moved('stock_part'))]
+            out.update(ok=True, rows=rows + [('Wishes', moved('wish'))], photos=moved('photo'), number=counts['number'], counts=counts['counts'])
     return out
 
 

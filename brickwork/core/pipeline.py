@@ -37,7 +37,7 @@ TYPES = set(items.KINDS)                        # the keys of `import_order:<kin
 KIND, SOURCE = 'item', 'import'                  # design 5.2 and the user journey: `job(source=import, kind=item, item_id)` + six `job_step`
 LOCAL = ('identity', 'inventory', 'matching')
 SKIPPED = 'skipped: no source handler is registered for this step'
-DEFAULT_PRIORITY = {                            # design 6.8 for the pictures; `core.pictures.DEFAULT_ORDER` is the same table
+DEFAULT_PRIORITY = {                            # design 6.8 for the pictures; single place, `core.pictures.DEFAULT_ORDER` is its `pictures` entry, use it rather than a copy
     'pictures': {'part': ['rebrickable_dump', 'bricklink', 'rebrickable_api'], '*': ['bricklink', 'rebrickable_dump']},
     'metadata': {'set': ['brickset']}, 'market_price': {'*': ['bricklink']},
 }
@@ -46,6 +46,14 @@ LABELS = {'identity': 'Checking identity', 'inventory': 'Checking the part list'
 NAMES = {'bricklink': 'BrickLink', 'rebrickable': 'Rebrickable', 'rebrickable_dump': 'Rebrickable', 'rebrickable_api': 'Rebrickable',
          'brickset': 'Brickset', 'catalogue': 'Catalogue', 'picture_refresh': 'Pictures'}
 LEGACY_PICTURE_SOURCES = {'rebrickable': ('rebrickable_dump', 'rebrickable_api')}
+
+
+def translate_picture_sources(names):
+    """The picture source ids of `names` without a suffix, 3.3's `rebrickable` translated, repeats dropped. Single place, use it rather than writing a copy."""
+    bare = [n.split(':')[0] for n in names]
+    return list(dict.fromkeys(n for s in bare for n in LEGACY_PICTURE_SOURCES.get(s, (s,))))
+
+
 HANDLERS = {}                                   # (step, source) -> handler(db, job, step); filled by `core.source_ops.register_handlers`
 _CLAIMED_JOBS = set()                           # (pid, path, job) this process is running
 
@@ -160,10 +168,7 @@ def sources_for(db, step, kind):
     table = json.loads(stored).get(step) if stored else None
     table = table or DEFAULT_PRIORITY.get(step) or {}
     wanted = list(table.get(kind, table.get('*', [])))
-    if step == 'pictures':                                          # 3.3's `rebrickable` in a file written before the migration translated it
-        wanted = [s.split(':')[0] for s in wanted]                  # a suffix means nothing for a picture source (`core.pictures.order` drops it too)
-        wanted = list(dict.fromkeys(n for s in wanted for n in LEGACY_PICTURE_SOURCES.get(s, (s,))))
-    return wanted
+    return translate_picture_sources(wanted) if step == 'pictures' else wanted
 
 
 class Pipeline:

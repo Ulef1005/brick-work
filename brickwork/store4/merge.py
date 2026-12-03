@@ -44,7 +44,9 @@ def _need_transaction(db, what):
 
 
 def _event(db, via, actor, operation_key, kind, ident, field, old=None, new=None):
-    return Events(db, via, actor, operation_key).write(kind, ident, field, old, new)
+    events = Events(db, via, actor)
+    events.operation_key = operation_key   # as given: identity_admin passes OPERATION_KEY.get(), and no operation writes NULL (core/admin.py)
+    return events.write(kind, ident, field, old, new)
 
 
 def _load_undoable(db, event_id, entity_kind, field, not_it, refuse=MergeRefused):

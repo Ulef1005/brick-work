@@ -141,3 +141,15 @@ def test_events_write_gives_the_row_its_values_under_the_callers_or_ambient_key(
         finally:
             audit.OPERATION_KEY.reset(token)
         assert events(db)[-1][1:] == (AT, 'cli', 'a', 'copy', '7', 'f', '{"b": 1}', None, expected)
+
+
+def test_merge_event_keeps_the_callers_key_as_given_so_no_operation_writes_null(db):
+    """identity_admin writes through moves._event with OPERATION_KEY.get(): outside an operation that is None and the row's key stays NULL (core/admin.py)."""
+    first = moves._event(db, 'cli', None, None, 'item_link', 7, 'confirm', None, dict(a=1))
+    token = audit.OPERATION_KEY.set('ambient')
+    try:
+        second = moves._event(db, 'cli', None, None, 'item_link', 7, 'confirm_undo', None, dict(undoes=first))
+    finally:
+        audit.OPERATION_KEY.reset(token)
+    third = moves._event(db, 'api', 'ulf', 'k1', 'item_link', 7, 'reject')
+    assert [row(db, i)[-1] for i in (first, second, third)] == [None, None, 'k1']

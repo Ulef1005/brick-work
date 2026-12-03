@@ -13,7 +13,7 @@ Every write is its own transaction with one event on the copy: `part_list_switch
 import json
 
 from . import copies, identity, jobs
-from .audit import Events, transaction
+from .audit import Events, need_transaction, transaction
 from .connect import now
 from .errors import Store4Error
 
@@ -90,8 +90,7 @@ def accept_pending(db, copy_id, *, via, actor=None):
 
 def accept_pending_in(db, copy_id, *, via, actor=None):
     """`accept_pending` inside the caller's open write transaction (it opens none and commits nothing)."""
-    if not db.in_transaction:
-        raise Store4Error('accept_pending_in needs the caller\'s open write transaction; use accept_pending()')
+    need_transaction(db, 'accept_pending_in', 'accept_pending()')
     copy = copies._copy_row(db, copy_id)
     if copy['inventory_pending'] is None:
         raise NotPending(f'copy {copy_id} is not waiting for a BrickLink list')
@@ -114,8 +113,7 @@ def request_bricklink(db, copy_id, *, via, actor=None, remember=False):
 
 def request_bricklink_in(db, copy_id, *, via, actor=None, remember=False):
     """`request_bricklink` inside the caller's open write transaction (it opens none and commits nothing)."""
-    if not db.in_transaction:
-        raise Store4Error('request_bricklink_in needs the caller\'s open write transaction; use request_bricklink()')
+    need_transaction(db, 'request_bricklink_in', 'request_bricklink()')
     copy = copies._copy_row(db, copy_id)
     if copy['archived_at'] is not None:
         raise Store4Error(f'copy {copy_id} is archived')
@@ -157,8 +155,7 @@ def cancel_pending_in(db, copy_id, *, via, actor=None):
     for one, and a fetched list is useful to the set's next copy anyway. Returns the event's `new_value`.
 
     `cancel_pending` inside the caller's open write transaction (it opens none and commits nothing)."""
-    if not db.in_transaction:
-        raise Store4Error('cancel_pending_in needs the caller\'s open write transaction; use cancel_pending()')
+    need_transaction(db, 'cancel_pending_in', 'cancel_pending()')
     return _release(db, copy_id, CANCEL, via, actor)
 
 

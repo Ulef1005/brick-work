@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from brickwork.store4 import bricklink_api, copies, jobs, keys, pending, rebrickable_api
+from brickwork.store4 import bricklink_api, copies, found_copy, jobs, keys, pending, rebrickable_api, variant
 from brickwork.store4.errors import Store4Error
 from tests.test_store4_copies import KEYS as BL_KEYS, SET, add, db, key, no_key, q   # noqa: F401  (fixtures)
 from tests.test_store4_pending import add_pending, mark, ok
@@ -175,6 +175,29 @@ def outer(db):
 def test_each_in_variant_refuses_without_an_open_transaction(db, call):
     with pytest.raises(Store4Error, match='open write transaction'):
         call(db)
+    assert not db.in_transaction
+
+
+REFUSAL = "{} needs the caller's open write transaction"
+
+
+@pytest.mark.parametrize('call, text', [
+    (lambda db: copies.create_copy_in(db, SET, V2, via='cli'), REFUSAL.format('create_copy_in') + '; use create_copy()'),
+    (lambda db: copies.switch_part_list_in(db, 'x', V1, via='cli'), REFUSAL.format('switch_part_list_in') + '; use switch_part_list()'),
+    (lambda db: copies.undo_switch_in(db, 1, via='cli'), REFUSAL.format('undo_switch_in') + '; use undo_switch()'),
+    (lambda db: copies.restore_part_list_preference_in(db, SET, None, via='cli'), REFUSAL.format('restore_part_list_preference_in')),
+    (lambda db: copies.set_part_list_preference_in(db, SET, V1, via='cli'), REFUSAL.format('set_part_list_preference_in') + '; use set_part_list_preference()'),
+    (lambda db: copies.set_prefer_bricklink_in(db, True, via='cli'), REFUSAL.format('set_prefer_bricklink_in') + '; use set_prefer_bricklink()'),
+    (lambda db: pending.accept_pending_in(db, 'x', via='cli'), REFUSAL.format('accept_pending_in') + '; use accept_pending()'),
+    (lambda db: pending.request_bricklink_in(db, 'x', via='cli'), REFUSAL.format('request_bricklink_in') + '; use request_bricklink()'),
+    (lambda db: pending.cancel_pending_in(db, 'x', via='cli'), REFUSAL.format('cancel_pending_in') + '; use cancel_pending()'),
+    (lambda db: found_copy.make_copy_in(db, SET, [], via='cli'), REFUSAL.format('make_copy_in') + '; use the version that opens its own'),
+    (lambda db: variant.change_variant_in(db, 1, 2, via='cli'), REFUSAL.format('change_variant_in') + '; use the version that opens its own'),
+])
+def test_each_refusal_text_is_exact(db, call, text):
+    with pytest.raises(Store4Error) as refused:
+        call(db)
+    assert str(refused.value) == text
     assert not db.in_transaction
 
 

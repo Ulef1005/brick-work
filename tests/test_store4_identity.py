@@ -75,6 +75,16 @@ def test_project_refused_without_catalogue(tmp_path):
             identity.project_color(db, 4)
 
 
+def test_the_catalogue_refusals_keep_their_text(tmp_path):
+    with closing(connect(tmp_path / 'brickwork.db', tmp_path / 'absent.db')) as db:
+        with pytest.raises(CatalogueError) as refused:
+            identity.project(db, 12)
+        assert str(refused.value) == 'projecting item 12 needs the catalogue, which is not attached'
+        with pytest.raises(CatalogueError) as refused:
+            identity.project_color(db, 4)
+        assert str(refused.value) == 'projecting colour 4 needs the catalogue, which is not attached'
+
+
 def test_project_refused_when_the_build_is_not_activated(tmp_path):
     cat = tmp_path / 'catalogue.db'
     make_catalogue(cat)

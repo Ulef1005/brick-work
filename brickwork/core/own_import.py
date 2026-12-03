@@ -873,8 +873,68 @@ def _finish_wish(db, wish_entry, row):
     wish_entry['after'] = dict(db.execute('SELECT * FROM main.wish WHERE id=?', (wish_entry['id'],)).fetchone())
 
 
+def _write_stock(db, entry, receipt, flag_rows, find_item, find_color, via, actor):
+    """Add one new stock row and record it; returns (lines unmatched, skipped) for the loop to add up."""
+    row, item_id, color_id = entry['row'], entry['item_id'], entry['color_id']
+    if _already_here(db, 'stock', row, item_id, color_id):
+        return 0, 1                                                # the store would merge it into that pile and change it
+    items.ensure(db, item_id)
+    change = stock.add_loose(
+        db, item_id=item_id, color_id=color_id, quantity=row['quantity'], condition=row.get('condition'),
+        lot_id=row.get('lot_id'), storage_id=row.get('storage_id'), note=row.get('note'), via=via, actor=actor,
+    )
+    unmatched = _finish_stock(db, change, row, find_item, find_color)
+    flag_rows('stock_flag', 'stock_id', change['id'], row.get('flags'))
+    receipt['stock'].append(change)
+    receipt['origin'][row['id']] = change['id']
+    return unmatched, 0
+
+
+def _write_wish(db, entry, receipt, flag_rows, wishlist_map, via, actor):
+    """Add one new wish and record it; returns 1 when it was skipped, else 0."""
+    row, item_id, color_id = entry['row'], entry['item_id'], entry['color_id']
+    raw_wl = row.get('wishlist_id')
+    list_id = 'default' if raw_wl == 'default' else wishlist_map.get(raw_wl, raw_wl)
+    if _live_wish(db, list_id, item_id, color_id):
+        return 1                                                   # the store would merge it into that wish and change it
+    items.ensure(db, item_id)
+    kind = row.get('kind') or db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()['kind']
+    scratch = {}
+    add._add_wish(
+        db,
+        dict(list_id=list_id, item_id=item_id, kind=kind, color_id=color_id,
+             quantity=row['quantity'], condition=row.get('condition') or 'any', decision='another'),
+        scratch, via, actor,
+    )
+    wish_entry = scratch['wish']
+    _finish_wish(db, wish_entry, row)
+    receipt['wishes'].append(wish_entry)
+    receipt['origin'][row['id']] = wish_entry['id']
+    flag_rows('wish_flag', 'wish_id', wish_entry['id'], row.get('flags'))
+    return 0
+
+
+def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched):
+    return dict(
+        storages=len(receipt['storages']),
+        places=len(receipt['places']),
+        flags=len(receipt['flags']),
+        lots=len(receipt['lots']),
+        wishlists=len(receipt['wishlists']),
+        copies=len(receipt['copies']),
+        stock_lines=len(receipt['stock']),
+        stock=sum(c['quantity'] for c in receipt['stock']),
+        wishes=len(receipt['wishes']),
+        skipped=sum(c['here'] for c in live_counts.values()) + extra_skipped,
+        differences=sum(c['difference'] for c in live_counts.values()),
+        unresolved=sum(c['unresolved'] for c in live_counts.values()),
+        lines_unmatched=lines_unmatched,
+    )
+
+
 def apply(db, plan_id, *, via=None, actor=None, queue=True):
     """Apply a stored own-file import plan in one transaction and record an undoable receipt."""
+    # Copies, stock and wishes go through _write_copy, _write_stock and _write_wish: a new write goes into its helper, not back into this body.
     from . import pictures, plans, wishlists
     from .pipeline import queue_new_items
     saved = sync.load_plan(db, plan_id, DIRECTION)
@@ -919,60 +979,20 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
             touched.add(entry['item_id'])
             lines_unmatched += _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor)
         for entry in new_rows.get('stock', ()):
-            row, item_id, color_id = entry['row'], entry['item_id'], entry['color_id']
-            if row.get('kind') != 'minifigure' and _live_pile(db, row, item_id, color_id):
-                extra_skipped += 1                                 # the store would merge it into that pile and change it
-                continue
-            items.ensure(db, item_id)
-            touched.add(item_id)
-            change = stock.add_loose(
-                db, item_id=item_id, color_id=color_id, quantity=row['quantity'], condition=row.get('condition'),
-                lot_id=row.get('lot_id'), storage_id=row.get('storage_id'), note=row.get('note'), via=via, actor=actor,
-            )
-            lines_unmatched += _finish_stock(db, change, row, find_item, find_color)
-            flag_rows('stock_flag', 'stock_id', change['id'], row.get('flags'))
-            receipt['stock'].append(change)
-            receipt['origin'][row['id']] = change['id']
+            unmatched, skipped = _write_stock(db, entry, receipt, flag_rows, find_item, find_color, via, actor)
+            lines_unmatched += unmatched
+            extra_skipped += skipped
+            if not skipped:
+                touched.add(entry['item_id'])
         if any(e['row'].get('wishlist_id') == 'default' for e in new_rows.get('wish', ())):
             wishlists.require(db, 'default')
         for entry in new_rows.get('wish', ()):
-            row, item_id, color_id = entry['row'], entry['item_id'], entry['color_id']
-            raw_wl = row.get('wishlist_id')
-            list_id = 'default' if raw_wl == 'default' else wishlist_map.get(raw_wl, raw_wl)
-            if _live_wish(db, list_id, item_id, color_id):
-                extra_skipped += 1                                 # the store would merge it into that wish and change it
-                continue
-            items.ensure(db, item_id)
-            touched.add(item_id)
-            kind = row.get('kind') or db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()['kind']
-            scratch = {}
-            add._add_wish(
-                db,
-                dict(list_id=list_id, item_id=item_id, kind=kind, color_id=color_id,
-                     quantity=row['quantity'], condition=row.get('condition') or 'any', decision='another'),
-                scratch, via, actor,
-            )
-            wish_entry = scratch['wish']
-            _finish_wish(db, wish_entry, row)
-            receipt['wishes'].append(wish_entry)
-            receipt['origin'][row['id']] = wish_entry['id']
-            flag_rows('wish_flag', 'wish_id', wish_entry['id'], row.get('flags'))
+            skipped = _write_wish(db, entry, receipt, flag_rows, wishlist_map, via, actor)
+            extra_skipped += skipped
+            if not skipped:
+                touched.add(entry['item_id'])
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
-        counts = dict(
-            storages=len(receipt['storages']),
-            places=len(receipt['places']),
-            flags=len(receipt['flags']),
-            lots=len(receipt['lots']),
-            wishlists=len(receipt['wishlists']),
-            copies=len(receipt['copies']),
-            stock_lines=len(receipt['stock']),
-            stock=sum(c['quantity'] for c in receipt['stock']),
-            wishes=len(receipt['wishes']),
-            skipped=sum(c['here'] for c in live_counts.values()) + extra_skipped,
-            differences=sum(c['difference'] for c in live_counts.values()),
-            unresolved=sum(c['unresolved'] for c in live_counts.values()),
-            lines_unmatched=lines_unmatched,
-        )
+        counts = _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched)
         receipt['counts'] = counts
         audit(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
         event = db.execute('SELECT last_insert_rowid()').fetchone()[0]

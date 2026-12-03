@@ -139,7 +139,7 @@ def to_xml(db, kind, ids=None, limit=MAX_IDS):
 
 
 def _rebrickable_colours(db, color_ids):
-    """Rebrickable colour id strings keyed by Brick Work colour id."""
+    """Rebrickable colour id strings keyed by Brick Work colour id. Not wishlists._rebrickable_colours: that returns sets of keys (born key plus confirmed links) from main only."""
     wanted = sorted({c for c in color_ids if c is not None})
     if not wanted:
         return {}

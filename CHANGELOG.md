@@ -8,6 +8,7 @@
 
 - **Spent against retail ignores the case of a currency code** (#1204). A purchase in `eur` against a retail price in `EUR` is no longer shown as converted.
 
+- **A retried Found 1 no longer lowers the count twice** (#1209). Found 1 on a copy page names the missing count it saw; a call sent again after it went through is refused and asks for a reload.
 - **The copy page's part list reads without a BrickLink key** (#1206). A copy waiting on a fetched BrickLink list no longer makes the page's part-list read fail after the key is removed; the switch offer is left out.
 - **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.
 

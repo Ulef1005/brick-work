@@ -15,6 +15,7 @@ from brickwork.store4.builder import build
 from brickwork.store4.connect import connect, now
 from brickwork.store4.dump import HEADERS
 from brickwork.store4.errors import BuildBusy, CatalogueMismatch, DumpError
+from tests.store4_builder_expected import EXPECTED
 from tests.store4_dump import INVENTORIES, default, write_dump, write_mappings
 
 STAMP = '2026-10-23T12:00:00.000Z'
@@ -661,3 +662,48 @@ def test_the_fingerprints_describe_the_bytes_that_are_loaded(tmp_path):
     assert [r[0] for r in loaded][0] == '6081-1' and len(loaded) == 6
     assert dump.files()[[f['name'] for f in dump.files()].index('sets.csv.gz')]['sha256'] == recorded['sets.csv.gz']
     assert recorded['sets.csv.gz'] != __import__('hashlib').sha256((tmp_path / 'd' / 'sets.csv.gz').read_bytes()).hexdigest()
+
+
+def every_table(path):
+    """{table: sorted rows} of the whole catalogue file, but for the dump fingerprints and the catalogue id, which vary per run."""
+    out = {}
+    with closing(sqlite3.connect(f'file:{path}?mode=ro', uri=True)) as db:
+        names = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'item_fts%' ORDER BY name")]
+        for name in names:
+            cols = [r[1] for r in db.execute(f'PRAGMA table_info({name})')]
+            data = [tuple(r) for r in db.execute(f'SELECT * FROM {name}')]
+            if name == 'build':
+                data = [tuple(None if c == 'files_json' else v for c, v in zip(cols, r)) for r in data]
+            if name == 'meta':
+                data = [r for r in data if r[0] != 'catalogue_id']
+            out[name] = sorted(data, key=repr)
+    return out
+
+
+def test_a_redownload_over_adoption_merges_and_vanishings_reports_every_count_and_row(tmp_path):
+    t = default()
+    t['sets'] = [s for s in t['sets'] if s[0] != '9999-1']
+    t['inventories'] = [i for i in t['inventories'] if i[2] != '9999-1']
+    t['inventory_sets'] = []
+    t['themes'].append(('9003', 'Extra Theme', ''))
+    t['part_categories'].append(('99', 'Extra Category'))
+    _, cat = run(tmp_path, **t)
+    col = activated(tmp_path, cat, ref_keys=('6081-1', '3023', '3001'))
+    t2 = dict(t, parts=[p for p in t['parts'] if p[0] != '3001'], part_relationships=[],
+              inventory_parts=[p for p in t['inventory_parts'] if p[1] != '3001'], elements=[e for e in t['elements'] if e[1] != '3001'])
+    run(tmp_path, 'd2', collection=col, **t2)                       # 3001 retires
+    merge_away(col, cat, '3001', into='3023')
+    with closing(connect(col, cat)) as db:
+        local_item(db, 1_000_000_003, '9999-1')                       # adopted by the next build
+        local_item(db, 1_000_000_004, '8888-1')                       # merged away before it is numbered: never adopted
+        local_item(db, 1_000_000_005, '5001-1')                       # the catalogue numbers this key already: shadowed
+        db.execute("UPDATE item SET merged_into=(SELECT id FROM item WHERE born_key='6081-1') WHERE id=1000000004")
+        db.commit()
+    t3 = default()
+    t3['sets'] = [s for s in t3['sets'] if s[0] != '5004-1'] + [('8888-1', 'Other 1 x 1', '2000', '186', '1', '')]
+    t3['colors'] = [c for c in t3['colors'] if c[0] != '43'] + [('77', 'Brand New', '123456', 'False')]
+    t3['inventories'] = [i for i in t3['inventories'] if i[:2] != (2, 2)]
+    t3['inventory_parts'] = [p for p in t3['inventory_parts'] if p[0] != 2]
+    report, _ = run(tmp_path, 'd3', collection=col, **t3)
+    assert report['counts'] == EXPECTED['counts']
+    assert every_table(cat) == EXPECTED['tables']

@@ -96,7 +96,74 @@ def test_download_is_not_repeated_when_today_is_complete(world, capsys):
     assert calls == []
     assert 'at most one download a day' in out.out and 'catalogue import' in out.out
     world.run(capsys, 'download', '--date', '2026-10-23', '--force', fetch=fake_fetch(calls=calls))
-    assert len(calls) == 12
+    assert len(calls) == 14                                                  # the twelve files and Rebrickable's two LDraw files
+
+
+LDRAW = dict(part_mappings=[('3001', 'LD', '3001', 'True', 'True')], color_mappings=[('4', 'LD', '4', '["Red"]', 'True', 'True')])
+
+
+def test_download_also_fetches_the_two_ldraw_files_and_lists_them(world, capsys):
+    out = world.run(capsys, 'download', '--date', '2026-10-23', fetch=fake_fetch({**tables(), **LDRAW}))
+    d = world.download_dir('2026-10-23')
+    manifest = json.loads((d / 'manifest.json').read_text())
+    assert [f['name'] for f in manifest['files']] == [f'{n}.csv.gz' for n in (*HEADERS, 'part_mappings', 'color_mappings')]
+    assert 'part_mappings.csv.gz' in out.out and (d / 'color_mappings.csv.gz').is_file()
+    cli.check_download(d, verify=True)
+
+
+def test_a_download_without_the_ldraw_files_is_complete_and_says_they_are_missing(world, capsys):
+    out = world.run(capsys, 'download', '--date', '2026-10-23', fetch=fake_fetch())            # this fake serves the twelve only
+    d = world.download_dir('2026-10-23')
+    assert len(json.loads((d / 'manifest.json').read_text())['files']) == 12
+    assert 'part_mappings.csv.gz was not downloaded' in out.out and 'color_mappings.csv.gz was not downloaded' in out.out
+    assert not list(d.glob('*.part')) and not (d / 'part_mappings.csv.gz').exists()
+    cli.check_download(d, verify=True)
+
+
+def test_a_failing_ldraw_file_never_fails_the_download_and_a_forced_one_drops_the_old_copy(world, capsys):
+    world.run(capsys, 'download', '--date', '2026-10-23', fetch=fake_fetch({**tables(), **LDRAW}))
+    d = world.download_dir('2026-10-23')
+    world.run(capsys, 'download', '--date', '2026-10-23', '--force', fetch=fake_fetch({**tables(), **LDRAW}, fail_on='part_mappings'))
+    manifest = json.loads((d / 'manifest.json').read_text())
+    assert 'part_mappings.csv.gz' not in [f['name'] for f in manifest['files']] and not (d / 'part_mappings.csv.gz').exists()
+    assert 'color_mappings.csv.gz' in [f['name'] for f in manifest['files']]
+    cli.check_download(d, verify=True)
+
+
+def test_a_manifest_made_before_the_ldraw_files_stays_complete(world):
+    d = world.make_download('2026-10-23')                                                      # twelve files, as an older version wrote them
+    assert len(cli.check_download(d, verify=True)['files']) == 12
+    assert cli.newest_download(world_paths(world))[0] == d
+
+
+def test_a_listed_ldraw_file_is_checked_like_the_others(world):
+    d = world.make_download('2026-10-23', **LDRAW)
+    entries = json.loads((d / 'manifest.json').read_text())['files']
+    for name in ('part_mappings', 'color_mappings'):
+        body = (d / f'{name}.csv.gz').read_bytes()
+        entries.append(dict(name=f'{name}.csv.gz', bytes=len(body), sha256=hashlib.sha256(body).hexdigest(), last_modified=None))
+    cli.write_manifest(d, entries, '2026-10-23')
+    assert len(cli.check_download(d, verify=True)['files']) == 14
+    body = (d / 'part_mappings.csv.gz').read_bytes()
+    (d / 'part_mappings.csv.gz').write_bytes(body[:-5] + bytes([body[-5] ^ 1]) + body[-4:])
+    cli.check_download(d)                                                                      # same size
+    with pytest.raises(cli.DownloadError, match='sha256'):
+        cli.check_download(d, verify=True)
+    (d / 'part_mappings.csv.gz').unlink()
+    with pytest.raises(cli.DownloadError, match='part_mappings.csv.gz'):
+        cli.check_download(d)
+
+
+def test_import_builds_the_ldraw_tables_from_a_download_that_has_the_files(world, capsys):
+    world.make_download('2026-10-23', **LDRAW)
+    world.run(capsys, 'import')
+    with closing(connect(world.col, world.cat)) as db:
+        assert db.execute('SELECT count(*) FROM catalogue.ldraw_part').fetchone()[0] == 1
+        assert db.execute('SELECT count(*) FROM catalogue.ldraw_color').fetchone()[0] == 1
+
+
+def world_paths(world):
+    return cli.Paths(world.data)
 
 
 def test_interrupted_download_has_no_manifest_and_import_refuses_it(world, capsys):

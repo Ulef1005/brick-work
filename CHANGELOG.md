@@ -8,6 +8,8 @@
 
 - **The workbench's To check / Unidentified link can be followed with Enter** (#933). The part picker's Enter key no longer takes the key from a link, button, field or summary.
 
+- **LDraw part and colour numbers in the catalogue** (#1098). The catalogue now holds Rebrickable's LDraw numbers for parts and colours, from two optional files of its download, kept apart from the BrickLink and Brickset links. Re-download fetches them with the twelve others; a catalogue built before this has none until the next day's download. **Maintenance → Catalogue** and **Mappings** show where they come from, and `GET /catalogue/ldraw` and the MCP tool `resolve_ldraw` answer which part and colour an LDraw id and colour code stand for, saying whether Rebrickable maps it or a rule infers it. Nothing in your collection changes. ADR 0048.
+
 ## Brick Work 1.2.2 (schema 4.9) · 2026-12-04
 
 - **Undo of a Planning save and an API retry of an applied sync plan** (#1309). Undoing a Planning settings save puts back a repair setting longer than 64 characters as it was stored, instead of removing it (for saves made from this version on). `POST /sync/{source}/pull/apply` and `POST /sync/rebrickable/parts/apply` answer "already applied" for a plan applied before whose file has expired or been removed, as the web pages do (#1205).

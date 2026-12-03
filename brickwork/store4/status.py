@@ -6,7 +6,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 
-from . import identity
+from . import identity, ldraw
 from .cli import MANIFEST, _ro, newest_download, newest_lists, part_list_summary, summary
 from .mappings import MAPPINGS_DIR, read_mapping
 
@@ -28,6 +28,7 @@ def _catalogue_facts(paths):
                           'ORDER BY id DESC LIMIT 1').fetchone()
         newest = db.execute('SELECT id, kind, finished_at FROM build ORDER BY id DESC LIMIT 1').fetchone()
         build_ids = [r[0] for r in db.execute('SELECT id FROM build ORDER BY id')]
+        ld = ldraw.summary(db, 'main')                      # None: no LDraw ids in this catalogue (built before them, or from a download without them)
     counts = _counts(dump) if dump else {}
     first = dump or newest
     return dict(path=str(paths.catalogue), bytes=paths.catalogue.stat().st_size, build_id=newest['id'] if newest else None,
@@ -37,7 +38,7 @@ def _catalogue_facts(paths):
                 items=counts.get('live_items', counts.get('items', 0)), colours=counts.get('colours', 0),
                 retired_items=counts.get('retired_items', 0), retired_colours=counts.get('retired_colours', 0),
                 retired_inventories=counts.get('retired_inventories', 0),
-                previous=paths.catalogue.with_name('catalogue.db.prev').exists()), build_ids
+                previous=paths.catalogue.with_name('catalogue.db.prev').exists(), ldraw=ld), build_ids
 
 
 def _collection_facts(paths, build_ids):
@@ -144,7 +145,11 @@ def mapping_layers(paths):
             manifest = p.with_name(p.stem + '.manifest.json')
             row['manifest'] = manifest.is_file()
             local.append(row)
-    return dict(shipped=shipped, local=local, local_dir=f'{paths.data.name}/{paths.mappings.name}/')
+    found = None
+    if paths.catalogue.exists():
+        with closing(_ro(paths.catalogue)) as db:
+            found = ldraw.summary(db, 'main')
+    return dict(shipped=shipped, local=local, local_dir=f'{paths.data.name}/{paths.mappings.name}/', ldraw=found)
 
 
 def coverage(paths):

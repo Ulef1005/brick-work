@@ -23,7 +23,7 @@ from .activate import activate
 from .builder import build
 from .bricklink_list import import_bricklink
 from .connect import _uri, connect, has_catalogue
-from .dump import HEADERS
+from .dump import HEADERS, OPTIONAL_HEADERS
 from .errors import BuildBusy, Store4Error
 from .mappings import MAPPINGS_DIR
 from .migrate import MigrationError, NeedsDecision
@@ -74,7 +74,8 @@ class Paths:
 
 def check_download(directory, *, verify=False):
     """The manifest of a complete download, else DownloadError. Complete = a manifest naming all 12 files, each present
-    with the recorded size (and, with `verify`, the recorded sha256)."""
+    with the recorded size (and, with `verify`, the recorded sha256). The two LDraw mapping files are checked the same way when the
+    manifest lists them; a manifest made before they were fetched stays complete."""
     directory = Path(directory)
     manifest = directory / MANIFEST
     if not manifest.is_file():
@@ -88,7 +89,7 @@ def check_download(directory, *, verify=False):
             files[f['name']] = f
     except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
         raise DownloadError(f'{manifest} is malformed, so the download counts as incomplete: {exc!r}') from exc
-    for name in HEADERS:
+    for name in (*HEADERS, *(n for n in OPTIONAL_HEADERS if f'{n}.csv.gz' in files)):     # an optional file counts only when the manifest lists it
         entry, path = files.get(f'{name}.csv.gz'), directory / f'{name}.csv.gz'
         if entry is None:
             raise DownloadError(f'{manifest} does not list {name}.csv.gz')
@@ -167,6 +168,20 @@ def _download(paths, directory, day, fetch, say):
             raise DownloadError(f'downloading {file} failed ({exc}); the download is not complete and has no manifest') from exc
         part.write_bytes(body)
         os.replace(part, directory / file)
+        entries.append(dict(name=file, bytes=len(body), sha256=hashlib.sha256(body).hexdigest(), last_modified=modified))
+        say(f'  {file}  {len(body):,} bytes')
+    for name in OPTIONAL_HEADERS:                         # Rebrickable's LDraw ids (#1098): a failure here costs the mapping, not the download
+        file = f'{name}.csv.gz'
+        part = directory / (file + '.part')
+        try:
+            body, modified = fetch(BASE_URL.format(name))
+            part.write_bytes(body)
+            os.replace(part, directory / file)
+        except Exception as exc:
+            part.unlink(missing_ok=True)
+            (directory / file).unlink(missing_ok=True)
+            say(f'  {file} was not downloaded ({exc}); the download is complete without it and has no LDraw ids')
+            continue
         entries.append(dict(name=file, bytes=len(body), sha256=hashlib.sha256(body).hexdigest(), last_modified=modified))
         say(f'  {file}  {len(body):,} bytes')
     write_manifest(directory, entries, day)
@@ -656,7 +671,7 @@ def build_parser():
     root.add_argument('--json', action='store_true', help='print the result as JSON')
     commands = root.add_subparsers(dest='group', required=True)
     cat = commands.add_parser('catalogue').add_subparsers(dest='command', required=True)
-    dl = cat.add_parser('download', help='fetch the 12 Rebrickable dump files into today\'s directory')
+    dl = cat.add_parser('download', help='fetch the 12 Rebrickable dump files (and the 2 LDraw mapping files, when they can be had) into today\'s directory')
     dl.add_argument('--date', help='directory name, YYYY-MM-DD (default: today)')
     dl.add_argument('--force', action='store_true', help='download again although today\'s directory is complete')
     imp = cat.add_parser('import', help='build from a download, seeded from the catalogue and the collection; activate; reconcile')

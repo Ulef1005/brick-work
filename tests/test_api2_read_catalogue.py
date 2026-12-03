@@ -56,6 +56,13 @@ def test_catalogue_status_says_what_is_loaded_and_how_links_stand(v2, coll):
     assert status['last_reconcile'] is None or set(status['last_reconcile']) == {'at', 'summary'}
 
 
+def test_a_catalogue_built_without_the_ldraw_files_has_no_mapping_to_resolve(v2, coll):
+    from tests.api2 import validate
+    assert data(call(v2, '/catalogue/status'))['ldraw'] is None
+    body = data(validate(call(v2, '/catalogue/ldraw?part=3001&color=4'), 'get_catalogue_ldraw'))
+    assert body == {'available': False, 'part': None, 'colour': None}
+
+
 def test_catalogue_status_counts_links_by_status(v2, coll):
     brick = coll.item('parts', '3001')
     coll.link(brick, 'maybe-3001', status='to_check')

@@ -88,7 +88,7 @@ def test_a_fresh_install_reaches_a_checkable_set_with_no_key(fresh):
     assert started.status_code == 302 and started.location.endswith('/manage/get-started')      # the job's progress shows on the flow page (#497)
     state = wait(paths)
     assert state['state'] == 'done' and state['kind'] == 'first', state
-    assert len(fetched) == 12 and {p.name for p in data.glob('*.db')} == {'brickwork.db', 'catalogue.db'}
+    assert len(fetched) == 14 and {p.name for p in data.glob('*.db')} == {'brickwork.db', 'catalogue.db'}
     with closing(connect(data / 'brickwork.db', read_only=True)) as db:        # activated and bound, the collection seeded as `setup` seeds it
         assert db.execute('SELECT count(*) FROM main.catalogue_build').fetchone()[0] == 1
         assert db.execute("SELECT value FROM main.meta WHERE key='catalogue_id'").fetchone() is not None
@@ -110,20 +110,20 @@ def test_a_fresh_install_reaches_a_checkable_set_with_no_key(fresh):
     assert started.status_code == 302
     state = json.loads(soup(client, row['href'] + '?run=1').select_one('script[data-check-state]').text)
     assert state['rows']
-    assert len(fetched) == 12                                                  # nothing else was fetched
+    assert len(fetched) == 14                                                  # nothing else was fetched
 
 
 def test_todays_files_on_disk_are_offered_and_not_fetched_again(fresh):
     client, data, fetched = fresh
     paths = cli.Paths(data)
     assert catalogue_jobs.start(paths, 'first', background=False)['state'] == 'done'
-    assert len(fetched) == 12
+    assert len(fetched) == 14
     (data / 'catalogue.db').unlink()                                           # the catalogue is lost, today's files are not
     page = soup(client, '/manage/get-started')
     assert step(page, 1).select_one('.fr-actions button').get_text(strip=True) == "Build from today's files"
     client.post('/manage/first-run/catalogue', data={'csrf_token': token(client), 'action': 'first'})
     state = wait(paths)
-    assert state['state'] == 'done' and state['result']['download']['downloaded'] is False and len(fetched) == 12
+    assert state['state'] == 'done' and state['result']['download']['downloaded'] is False and len(fetched) == 14
     assert (data / 'catalogue.db').is_file()
 
 

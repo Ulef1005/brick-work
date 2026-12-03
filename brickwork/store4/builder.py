@@ -19,7 +19,7 @@ from .dump import Dump
 from .errors import DumpError
 from .bldigest import inventory_digest
 from .bricklink_list import _stamp, carry_lists
-from .layers import DEFAULT_LAYERS, FTS_INSERT, _insert, _name_key, shipped_version
+from .layers import DEFAULT_LAYERS, FTS_INSERT, _insert, _name_key, read_ldraw, shipped_version
 from .lookup import REBRICKABLE_NAMESPACE
 from .mappings import MAPPINGS_DIR, read_mapping
 from .seeds import FIXED_COLORS, LOCAL_BASE, CollectionSeed, OldCatalogue, Seeds
@@ -50,6 +50,7 @@ class Context:
         self.incomplete_inventories = set(incomplete_inventories)   # new inventory ids that lost a dump line: no bl_digest
         self.mappings_dir, self.local_dir = Path(mappings_dir), Path(local_dir) if local_dir else None
         self.report = {}                                      # what the layers add to counts_json
+        self.ldraw = None                                     # read_ldraw(dump): the optional LDraw rows, set by _load
 
 
 Colours = namedtuple('Colours', 'colors color_ids live_color_ids new_colors retired_colors next_color')   # what _colours hands _load
@@ -439,6 +440,7 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
     item_hw = max(seeds.item_hw, next_item)
     color_hw = max(seeds.color_hw, next_color)
     finished_at = _stamp(now)
+    ldraw = read_ldraw(dump)                                  # optional files (#1098): read before files_json is taken, inserted by the ldraw_mappings layer
     build_row = dict(
         id=build_id, kind='rebrickable_dump', seeded_from=seeded_from, started_at=started_at, finished_at=finished_at,
         app_version=app_version, mapping_version=None, files_json=json.dumps(dump.files()), counts_json=json.dumps(counts),
@@ -452,6 +454,7 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
                   # line lost to a missing item, or an unmapped one), and its lines may be truncated, so never risk a false match.
                   incomplete_inventories=invs.incomplete | {row['id'] for row, *_ in carried if row.get('bl_digest') is None},
                   mappings_dir=mappings_dir, local_dir=local_dir, old=old)
+    ctx.ldraw = ldraw
     for layer in LAYERS:
         layer(db, ctx)
     if ctx.report:

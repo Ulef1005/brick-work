@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .bldigest import bl_digest
 from . import identity
+from .errors import DumpError
 from .identity import color_link_order, item_link_order
 from .mappings import COLUMNS, MAPPINGS_DIR, leg_rule, read_mapping
 
@@ -295,7 +296,91 @@ def bl_digests(db, ctx):
     ctx.report['bl_digest_incomplete'] = len(ctx.incomplete_inventories)
 
 
-DEFAULT_LAYERS = [colour_links, item_links, bl_digests]
+LDRAW_PART_COLS = ('ldraw_id', 'item_id', 'is_import', 'is_export', 'build_id')
+LDRAW_COLOUR_COLS = ('ldraw_code', 'color_id', 'ldraw_name', 'is_import', 'is_export', 'status', 'inverse_preferred', 'build_id')
+
+
+def read_ldraw(dump):
+    """The LDraw rows of Rebrickable's two optional files, `{present, parts, colours, error}`. The files are optional and a file that
+    cannot be read or whose header changed only costs this layer: it is skipped and `error` says why, the catalogue is built."""
+    if not (dump.has('part_mappings') and dump.has('color_mappings')):
+        lost = [n for n in ('part_mappings', 'color_mappings') if n in dump.unreadable]
+        if lost:
+            return dict(present=False, parts=[], colours=[], error=f'{lost[0]} cannot be read: {dump.unreadable[lost[0]]}')
+        both = dump.has('part_mappings') or dump.has('color_mappings')
+        return dict(present=False, parts=[], colours=[], error='only one of part_mappings and color_mappings is in the download' if both else None)
+    try:
+        parts = [r for r in dump.rows('part_mappings') if r[1] == 'LD']
+        colours = [r for r in dump.rows('color_mappings') if r[1] == 'LD']
+    except DumpError as exc:
+        return dict(present=False, parts=[], colours=[], error=str(exc))
+    return dict(present=True, parts=parts, colours=colours, error=None)
+
+
+def _flag(text):
+    return int(text == 'True')
+
+
+def ldraw_mappings(db, ctx):
+    """part_mappings.csv.gz and color_mappings.csv.gz (system LD) -> ldraw_part, ldraw_color (#1098). A row naming an item or colour
+    the new file lacks is skipped and counted. One colour per LDraw code is marked `inverse_preferred`: the only import row; of
+    several import rows the colour whose Rebrickable id is the code, else the lowest id (`inferred`, Rebrickable did not choose);
+    none when no row is an import row. Every row is kept, so the direction Rebrickable to LDraw stays complete."""
+    found = ctx.ldraw or dict(present=False, parts=[], colours=[], error=None)
+    report = dict(present=found['present'], part_rows=0, ldraw_ids=0, multi_item_ids=0, colour_rows=0, colour_codes=0,
+                  multi_colour_codes=0, error=found['error'])
+    ctx.report['ldraw'] = report
+    seen, part_rows = set(), []
+    for r in found['parts']:
+        item_id = ctx.item_ids.get(('parts', r[0]))
+        if item_id is None:
+            _count(ctx.report, 'mapping_skipped', 'ldraw_part_not_in_file')
+            continue
+        key = (r[2].lower(), item_id)
+        if key in seen:
+            _count(ctx.report, 'mapping_skipped', 'ldraw_part_duplicate')
+            continue
+        seen.add(key)
+        part_rows.append(dict(ldraw_id=key[0], item_id=item_id, is_import=_flag(r[4]), is_export=_flag(r[3]), build_id=ctx.build_id))
+    db.executemany(f"INSERT INTO ldraw_part({','.join(LDRAW_PART_COLS)}) VALUES({','.join(':' + c for c in LDRAW_PART_COLS)})", part_rows)
+    per_id = defaultdict(set)
+    for row in part_rows:
+        per_id[row['ldraw_id']].add(row['item_id'])
+    report.update(part_rows=len(part_rows), ldraw_ids=len(per_id), multi_item_ids=sum(1 for v in per_id.values() if len(v) > 1))
+    seen, by_code = set(), defaultdict(list)
+    for r in found['colours']:
+        color_id = ctx.color_ids.get(r[0])
+        if color_id is None:
+            _count(ctx.report, 'mapping_skipped', 'ldraw_colour_not_in_file')
+            continue
+        try:
+            code = int(r[2])
+        except ValueError:
+            _count(ctx.report, 'mapping_skipped', 'ldraw_colour_code_not_a_number')
+            continue
+        if (code, color_id) in seen:
+            _count(ctx.report, 'mapping_skipped', 'ldraw_colour_duplicate')
+            continue
+        seen.add((code, color_id))
+        by_code[code].append(dict(ldraw_code=code, color_id=color_id, ldraw_name=r[3] or None, is_import=_flag(r[5]), is_export=_flag(r[4]),
+                                  status='matched', inverse_preferred=0, build_id=ctx.build_id, _key=r[0]))
+    for code, rows in by_code.items():
+        if len(rows) == 1:
+            rows[0]['inverse_preferred'] = 1
+            continue
+        imports = [x for x in rows if x['is_import']]
+        if len(imports) == 1:
+            imports[0]['inverse_preferred'] = 1
+        elif imports:
+            pick = next((x for x in imports if x['_key'] == str(code)), None) or min(imports, key=lambda x: x['color_id'])
+            pick['inverse_preferred'], pick['status'] = 1, 'inferred'
+    colour_rows = [x for rows in by_code.values() for x in rows]
+    db.executemany(f"INSERT INTO ldraw_color({','.join(LDRAW_COLOUR_COLS)}) VALUES({','.join(':' + c for c in LDRAW_COLOUR_COLS)})", colour_rows)
+    report.update(colour_rows=len(colour_rows), colour_codes=len(by_code), multi_colour_codes=sum(1 for v in by_code.values() if len(v) > 1))
+
+
+# The LDraw layer sits before bl_digests, which stays last: builder.LAYERS puts the BrickLink list carry between the two.
+DEFAULT_LAYERS = [colour_links, item_links, ldraw_mappings, bl_digests]
 
 # FTS keys: the born key plus every linked provider key (all statuses: a to_check candidate is searchable too). The builder
 # fills it for every live item; the BrickLink list import refreshes the rows of the items it changed (`AND i.id IN (...)`).

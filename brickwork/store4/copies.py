@@ -12,10 +12,9 @@ A choice is a dict: `{'source': 'rebrickable', 'version': n}` (`version` None = 
 (the latest fetched BrickLink list) or `{'source': 'rebrickable_api'}` (the latest fetched Rebrickable list, for a set newer than
 the catalogue). Nothing here touches the network."""
 from dataclasses import dataclass, field
-import json
 import uuid
 
-from . import identity, jobs, origins
+from . import identity, jobs, merge, origins
 from .connect import check_compatible
 from .audit import Events, need_catalogue, transaction
 from .connect import has_catalogue, now
@@ -611,12 +610,8 @@ def undo_switch_in(db, event_id, *, via, actor=None):
     `undo_switch` inside the caller's open write transaction (it opens none and commits nothing)."""
     if not db.in_transaction:
         raise Store4Error('undo_switch_in needs the caller\'s open write transaction; use undo_switch()')
-    event = db.execute('SELECT * FROM main.event WHERE id=?', (event_id,)).fetchone()
-    if event is None or event['entity_kind'] != 'copy' or event['field'] != FIELD:
-        raise SwitchUndoRefused(f'event {event_id} is not a part list switch')
-    if db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (event_id,)).fetchone():
-        raise SwitchUndoRefused(f'event {event_id} was undone already')
-    copy_id, receipt, stamp = event['entity_id'], json.loads(event['new_value']), now()
+    event, receipt = merge._load_undoable(db, event_id, 'copy', FIELD, 'a part list switch', SwitchUndoRefused)
+    copy_id, stamp = event['entity_id'], now()
     copy = _copy_row(db, copy_id)
 
     def without_stamp(columns, row):

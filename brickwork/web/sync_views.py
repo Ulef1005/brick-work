@@ -132,16 +132,16 @@ def _log(db, limit=20, source=None):
             what = ' · '.join(p for p in (read, ' · '.join(other_parts)) if p) or 'Nothing new'
             rows.append(dict(id=r['id'], at=r['at'], source='brickset', direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
         elif r['field'] == 'run':
-            from .sync_bricklink import _run_changed, _run_what      # one wording for a run, shared with its own page (#890)
-            events = value.get('events') if isinstance(value, dict) else []
-            events = events if isinstance(events, list) else []
+            from .sync_bricklink import _run_changed, _run_events, _run_result, _run_what      # one wording for a run, shared with its own page (#890)
+            events = _run_events(value)
             undone = bool(events) and all(
                 db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
                 for e in events
             )
-            changed = _run_changed(db, events)
+            result = _run_result(db, events)
+            changed = _run_changed(result)
             state = 'Undone' if undone else 'Done' if changed else 'Nothing changed'
-            rows.append(dict(id=r['id'], at=r['at'], source='bricklink', direction='Pulled', what=_run_what(db, events),
+            rows.append(dict(id=r['id'], at=r['at'], source='bricklink', direction='Pulled', what=_run_what(result),
                              state=state, event=r['id']))
         elif r['field'] == 'undo':
             what = 'BrickLink run undone' if site == 'bricklink' else 'Pull ' + str(value['undoes']) + ' undone'
@@ -349,20 +349,13 @@ def _last_export(db):
 
 def _last_bricklink_sync(db):
     """Newest BrickLink run that changed something, formatted with stamp, or 'Never' (#890)."""
-    from .sync_bricklink import _run_changed
-    for row in db.execute("SELECT at, new_value FROM main.event WHERE entity_kind='sync' AND entity_id='bricklink' "
-                          "AND field='run' ORDER BY id DESC"):
-        try:
-            value = json.loads(row['new_value']) if row['new_value'] else {}
-        except ValueError:
-            continue
-        events = value.get('events') if isinstance(value, dict) else None
-        events = events if isinstance(events, list) else []
+    from .sync_bricklink import _run_changed, _run_result, _run_rows
+    for row, _, events in _run_rows(db):
         undone = bool(events) and all(
             db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
             for e in events
         )
-        if row['at'] and not undone and _run_changed(db, events):
+        if row['at'] and not undone and _run_changed(_run_result(db, events)):
             return stamp(row['at'])
     return 'Never'
 

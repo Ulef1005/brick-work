@@ -11,6 +11,7 @@ from .sync_common import LOCAL, _guard
 from .views import bw_collection_editable, web_page
 from .sync_views import _db, _page, _unavailable
 
+# Keep the step views short: new branches go into their helpers, not back into the body.
 STEPS = ('Choose file', 'Choose what', 'Preview', 'Run', 'Result')
 TEMPLATE = 'web/toni/web/bw_sync_import.html'
 
@@ -28,6 +29,24 @@ def _lots(db, meta):
     if meta.get('format') != 'rebrickable_csv' or meta.get('kind') == 'sets':
         return []
     return [dict(row) for row in db.execute('SELECT id, name FROM main.lot WHERE archived_at IS NULL ORDER BY name, id')]
+
+
+# The best-effort worker start: single place, use it rather than writing a copy.
+def _start_worker():
+    try:
+        from .views import bw_start_worker
+        bw_start_worker()                         # best effort: the import is already saved
+    except Exception:
+        current_app.logger.warning('import: worker start failed', exc_info=True)
+
+
+# The load that flashes and gives None when the import is gone: single place, use it rather than writing a copy.
+def _load_or_none(db, id):
+    try:
+        return service.load(db, id)
+    except (ValueError, *LOCAL) as exc:
+        flash(public(exc, 'This import is no longer here · choose the file again'), 'warning')
+        return None
 
 
 def _options(db, meta, form=None):
@@ -76,10 +95,8 @@ def bw_import_file():
 @_unavailable
 def bw_import_choose(id):
     with _db() as db:
-        try:
-            meta = service.load(db, id)
-        except (ValueError, *LOCAL) as exc:
-            flash(public(exc, 'This import is no longer here · choose the file again'), 'warning')
+        meta = _load_or_none(db, id)
+        if meta is None:
             return redirect(url_for('web.bw_import_page'))
         options = _options(db, meta)
     return _render('choose', 2, meta=meta, carries=meta.get('carries') or [], options=options, ticks=_default_ticks(meta))
@@ -92,10 +109,8 @@ def bw_import_preview(id):
     ticks_posted = 'ticks_posted' in request.args
     raw_ticks = request.args.getlist('tick')
     with _db() as db:
-        try:
-            meta = service.load(db, id)
-        except (ValueError, *LOCAL) as exc:
-            flash(public(exc, 'This import is no longer here · choose the file again'), 'warning')
+        meta = _load_or_none(db, id)
+        if meta is None:
             return redirect(url_for('web.bw_import_page'))
         if meta.get('stage') == 'done':
             return redirect(url_for('web.bw_import_result', id=id))
@@ -136,20 +151,12 @@ def bw_import_run(id):
         if saved.get('batches') or saved.get('event_id') or saved.get('order_id'):
             flash(public(exc, 'The import stopped early · Undo takes back what was saved'), 'warning')
             if (saved.get('counts') or {}).get('new'):
-                try:
-                    from .views import bw_start_worker
-                    bw_start_worker()                 # best effort: the import is already saved
-                except Exception:
-                    current_app.logger.warning('import: worker start failed', exc_info=True)
+                _start_worker()
             return redirect(url_for('web.bw_import_result', id=id))
         flash(public(exc, 'The import could not run · nothing was changed'), 'warning')
         return redirect(url_for('web.bw_import_preview', id=id))
     if (result.get('counts') or {}).get('new'):
-        try:
-            from .views import bw_start_worker
-            bw_start_worker()                         # best effort: the import is already saved
-        except Exception:
-            current_app.logger.warning('import: worker start failed', exc_info=True)
+        _start_worker()
     return redirect(url_for('web.bw_import_result', id=id))
 
 
@@ -158,10 +165,8 @@ def bw_import_run(id):
 @_unavailable
 def bw_import_result(id):
     with _db() as db:
-        try:
-            meta = service.load(db, id)
-        except (ValueError, *LOCAL) as exc:
-            flash(public(exc, 'This import is no longer here · choose the file again'), 'warning')
+        meta = _load_or_none(db, id)
+        if meta is None:
             return redirect(url_for('web.bw_import_page'))
         if meta.get('stage') == 'running':            # a live run is not a result yet: say so, and offer nothing to undo
             result = dict(stage='running', summary='Running · open it again in a moment',

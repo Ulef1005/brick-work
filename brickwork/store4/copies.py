@@ -158,10 +158,15 @@ def _fetched_lines(db, fetched_id):
     return row['digest'], parts, figures
 
 
+def _latest_version(db, item_id):
+    """Single place for the catalogue's live latest version row of an item, use it rather than writing a copy."""
+    return db.execute('SELECT version FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL',
+                      (item_id,)).fetchone()
+
+
 def _figure_target(db, item_id, quantity):
     """The figure's own Rebrickable list, whatever the set's list is (Q15): catalogue latest, else fetched, else none."""
-    latest = db.execute('SELECT version FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL',
-                        (item_id,)).fetchone() if has_catalogue(db) else None
+    latest = _latest_version(db, item_id) if has_catalogue(db) else None
     if latest:
         digest, parts, _ = _catalogue_lines(db, item_id, latest['version'])
         return FigureTarget(item_id, quantity, 'rebrickable', version=latest['version'], digest=digest, parts=parts)
@@ -184,8 +189,7 @@ def build_target(db, set_item_id, choice):
         need_catalogue(db, 'a Rebrickable part list')
         version = choice.get('version')
         if version is None:
-            row = db.execute('SELECT version FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL',
-                             (set_item_id,)).fetchone()
+            row = _latest_version(db, set_item_id)
             if row is None:
                 raise NoPartList(f'the catalogue has no part list for set {set_item_id}')
             version = row['version']
@@ -287,18 +291,14 @@ def create_copy_in(db, set_item_id, choice, *, via, actor=None, condition=None, 
     figure_rows = []
     figure_ids = {}
     for fig in target.figures:
-        figure_ids[fig.item_id] = db.execute('''INSERT INTO main.copy_figure(copy_id, item_id, inventory_source, inventory_version,
-            fetched_inventory_id, inventory_digest, quantity, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)''',
-            (copy_id, fig.item_id, fig.source, fig.version, fig.fetched_inventory_id, fig.digest, fig.quantity, stamp)).lastrowid
-        figure_rows.append({'id': figure_ids[fig.item_id], 'item_id': fig.item_id, 'inventory_source': fig.source,
-                            'inventory_version': fig.version, 'fetched_inventory_id': fig.fetched_inventory_id,
-                            'inventory_digest': fig.digest, 'quantity': fig.quantity})
+        row = {'id': None, 'item_id': fig.item_id, 'inventory_source': fig.source, 'inventory_version': fig.version,
+               'fetched_inventory_id': fig.fetched_inventory_id, 'inventory_digest': fig.digest, 'quantity': fig.quantity}
+        row['id'] = figure_ids[fig.item_id] = _insert_figure(db, copy_id, {**row, 'updated_at': stamp})
+        figure_rows.append(row)
     part_rows = []
-    for (figure, item, colour, spare), quantity in sorted(target.lines().items(), key=lambda kv: tuple(-1 if x is None else x for x in kv[0])):
+    for (figure, item, colour, spare), quantity in sorted(target.lines().items(), key=lambda kv: _order(kv[0])):
         figure_id = None if figure is None else figure_ids[figure]
-        part_id = db.execute('''INSERT INTO main.copy_part(copy_id, copy_figure_id, item_id, color_id, is_spare, quantity)
-                                VALUES(?, ?, ?, ?, ?, ?)''', (copy_id, figure_id, item, colour, spare, quantity)).lastrowid
-        part_rows.append([part_id, figure_id, item, colour, spare, quantity])
+        part_rows.append([_insert_part(db, copy_id, figure_id, item, colour, spare, quantity), figure_id, item, colour, spare, quantity])
     receipt = {'copy': {'id': copy_id, 'item_id': set_item_id, 'inventory_source': target.source, 'inventory_version': target.version,
                         'fetched_inventory_id': target.fetched_inventory_id, 'inventory_digest': target.digest,
                         'materialised_at': stamp, 'condition': condition, 'completeness': completeness, 'note': note},
@@ -350,23 +350,32 @@ def _plan(db, copy, target, stamp):
     """Steps 2-5 and 7 of § 4.4 as data, reading only: the figure and line operations the switch needs and the lines whose
     state does not carry over. `preview_switch` and `switch_part_list` both run this, so they cannot disagree.
 
-    An operation is `{'op': 'update'|'insert'|'retire', 'before': dict|None, 'after': dict}`; an insert's `after` has no id yet."""
+    An operation is `{'op': 'update'|'insert'|'retire', 'before': dict|None, 'after': dict}`; an insert's `after` has no id yet.
+
+    New branches go into its helpers, not back into the body."""
     copy_id = copy['id']
-    wanted = target.lines()
-    wanted_figs = {f.item_id: f for f in target.figures}
     have_figs = {r['item_id']: r for r in db.execute('SELECT * FROM main.copy_figure WHERE copy_id=?', (copy_id,))}
     have_lines = {(r['fig_item'], r['item_id'], r['color_id'], r['is_spare']): r for r in db.execute(
         '''SELECT p.*, f.item_id AS fig_item FROM main.copy_part p LEFT JOIN main.copy_figure f ON f.id=p.copy_figure_id
            WHERE p.copy_id=?''', (copy_id,))}
-    figures, lines, retired, capped = [], [], [], []
+    figures, f_retired, f_capped = _plan_figures(have_figs, {f.item_id: f for f in target.figures}, stamp)
+    lines, l_retired, l_capped = _plan_lines(have_lines, target.lines(), stamp)
+    return {'figures': figures, 'lines': lines,
+            'not_carried_over': {'retired': f_retired + l_retired, 'capped': f_capped + l_capped}}
 
-    def detail(kind, key, before, after):
-        figure, item, colour, spare = key
-        return {'kind': kind, 'id': before['id'], 'figure_item': figure, 'item_id': item, 'color_id': colour, 'is_spare': spare,
-                'quantity': [before['quantity'], after['quantity']], 'missing': [before['missing'], after['missing']],
-                'damaged': [before['damaged'], after['damaged']] if kind == 'part' else None,
-                'checked': before['checked'] if kind == 'part' else None}
 
+def _detail(kind, key, before, after):
+    """Single place for a not-carried-over entry, use it rather than writing a copy."""
+    figure, item, colour, spare = key
+    return {'kind': kind, 'id': before['id'], 'figure_item': figure, 'item_id': item, 'color_id': colour, 'is_spare': spare,
+            'quantity': [before['quantity'], after['quantity']], 'missing': [before['missing'], after['missing']],
+            'damaged': [before['damaged'], after['damaged']] if kind == 'part' else None,
+            'checked': before['checked'] if kind == 'part' else None}
+
+
+def _plan_figures(have_figs, wanted_figs, stamp):
+    """The figure operations, the retired and the capped figure lines; pure."""
+    figures, retired, capped = [], [], []
     for item, fig in sorted(wanted_figs.items()):
         new = {'item_id': item, 'inventory_source': fig.source, 'inventory_version': fig.version,
                'fetched_inventory_id': fig.fetched_inventory_id, 'inventory_digest': fig.digest, 'quantity': fig.quantity,
@@ -379,13 +388,18 @@ def _plan(db, copy, target, stamp):
         if any(after[c] != old[c] for c in FIGURE_COLUMNS if c != 'updated_at'):
             figures.append({'op': 'update', 'before': dict(old), 'after': {**after, 'updated_at': stamp}})
             if after['missing'] < old['missing']:
-                capped.append(detail('figure', (item, None, None, None), old, after))
+                capped.append(_detail('figure', (item, None, None, None), old, after))
     for item, old in sorted(have_figs.items()):
         if item not in wanted_figs and old['retired_at'] is None:
             figures.append({'op': 'retire', 'before': dict(old), 'after': {**dict(old), 'retired_at': stamp, 'updated_at': stamp}})
             if old['missing']:
-                retired.append(detail('figure', (item, None, None, None), old, old))
+                retired.append(_detail('figure', (item, None, None, None), old, old))
+    return figures, retired, capped
 
+
+def _plan_lines(have_lines, wanted, stamp):
+    """The line operations, the retired and the capped lines; pure."""
+    lines, retired, capped = [], [], []
     for key in sorted(wanted, key=_order):
         old, quantity = have_lines.get(key), wanted[key]
         if old is None:
@@ -398,13 +412,73 @@ def _plan(db, copy, target, stamp):
         if any(after[c] != old[c] for c in LINE_COLUMNS):
             lines.append({'op': 'update', 'before': dict(old), 'after': after, 'key': key})
             if after['missing'] < old['missing'] or after['damaged'] < old['damaged']:
-                capped.append(detail('part', key, old, after))
+                capped.append(_detail('part', key, old, after))
     for key, old in sorted(have_lines.items(), key=lambda kv: _order(kv[0])):
         if key not in wanted and old['retired_at'] is None:
             lines.append({'op': 'retire', 'before': dict(old), 'after': {**dict(old), 'retired_at': stamp}, 'key': key})
             if old['missing'] or old['damaged'] or old['checked']:
-                retired.append(detail('part', key, old, old))
-    return {'figures': figures, 'lines': lines, 'not_carried_over': {'retired': retired, 'capped': capped}}
+                retired.append(_detail('part', key, old, old))
+    return lines, retired, capped
+
+
+# ---------- the writers a switch, its undo and a create share ----------
+
+def _put_figure(db, row):
+    """Single place for the copy_figure UPDATE, use it rather than writing a copy."""
+    db.execute('''UPDATE main.copy_figure SET inventory_source=?, inventory_version=?, fetched_inventory_id=?,
+                  inventory_digest=?, quantity=?, missing=?, retired_at=?, updated_at=? WHERE id=?''',
+               (row['inventory_source'], row['inventory_version'], row['fetched_inventory_id'], row['inventory_digest'],
+                row['quantity'], row['missing'], row['retired_at'], row['updated_at'], row['id']))
+
+
+def _put_line(db, row):
+    """Single place for the copy_part UPDATE, use it rather than writing a copy."""
+    db.execute('UPDATE main.copy_part SET quantity=?, missing=?, damaged=?, checked=?, retired_at=? WHERE id=?',
+               (row['quantity'], row['missing'], row['damaged'], row['checked'], row['retired_at'], row['id']))
+
+
+def _insert_figure(db, copy_id, row):
+    """Single place for the copy_figure INSERT (missing takes its default 0), use it rather than writing a copy."""
+    return db.execute('''INSERT INTO main.copy_figure(copy_id, item_id, inventory_source, inventory_version, fetched_inventory_id,
+                         inventory_digest, quantity, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)''',
+                      (copy_id, row['item_id'], row['inventory_source'], row['inventory_version'], row['fetched_inventory_id'],
+                       row['inventory_digest'], row['quantity'], row['updated_at'])).lastrowid
+
+
+def _insert_part(db, copy_id, figure_id, item, colour, spare, quantity):
+    """Single place for the copy_part INSERT, use it rather than writing a copy."""
+    return db.execute('''INSERT INTO main.copy_part(copy_id, copy_figure_id, item_id, color_id, is_spare, quantity)
+                         VALUES(?, ?, ?, ?, ?, ?)''', (copy_id, figure_id, item, colour, spare, quantity)).lastrowid
+
+
+def _apply_figures(db, copy_id, plan):
+    """Write the plan's figure operations; returns the figure ids by item and the receipt's figure ops."""
+    figure_ids = {r['item_id']: r['id'] for r in db.execute('SELECT id, item_id FROM main.copy_figure WHERE copy_id=?', (copy_id,))}
+    figure_ops = []
+    for op in plan['figures']:
+        after = op['after']
+        if op['op'] == 'insert':
+            after['id'] = figure_ids[after['item_id']] = _insert_figure(db, copy_id, after)
+        else:
+            _put_figure(db, after)
+        figure_ops.append([op['op'], None if op['before'] is None else _row(op['before'], FIGURE_COLUMNS), _row(after, FIGURE_COLUMNS)])
+    return figure_ids, figure_ops
+
+
+def _apply_lines(db, copy_id, plan, figure_ids):
+    """Write the plan's line operations; returns the receipt's line ops."""
+    line_ops = []
+    for op in plan['lines']:
+        after = op['after']
+        if op['op'] == 'insert':
+            figure = op['key'][0]
+            after['copy_figure_id'] = None if figure is None else figure_ids[figure]
+            after['id'] = _insert_part(db, copy_id, after['copy_figure_id'], after['item_id'], after['color_id'], after['is_spare'],
+                                       after['quantity'])
+        else:
+            _put_line(db, after)
+        line_ops.append([op['op'], None if op['before'] is None else _row(op['before'], LINE_COLUMNS), _row(after, LINE_COLUMNS)])
+    return line_ops
 
 
 def _same_list(copy, target):
@@ -510,7 +584,9 @@ def switch_part_list_in(db, copy_id, choice, *, via, actor=None, trigger=None, u
     written, and the receipt carries the old and new preference so Undo puts it back with the switch. `carry_preference` (the settling
     switch of a pending request that remembered BrickLink) puts that already written `{'old', 'new'}` in the receipt without writing again.
 
-    `switch_part_list` inside the caller's open write transaction (it opens none and commits nothing)."""
+    `switch_part_list` inside the caller's open write transaction (it opens none and commits nothing).
+
+    New branches go into its helpers, not back into the body."""
     need_transaction(db, 'switch_part_list_in', 'switch_part_list()')
     if has_catalogue(db):
         check_compatible(db)
@@ -526,35 +602,8 @@ def switch_part_list_in(db, copy_id, choice, *, via, actor=None, trigger=None, u
     if not plan['figures'] and not plan['lines'] and _same_list(copy, target):
         raise NothingToSwitch(f'copy {copy_id} already carries this part list')
     _project(db, target)
-    figure_ids = {r['item_id']: r['id'] for r in db.execute('SELECT id, item_id FROM main.copy_figure WHERE copy_id=?', (copy_id,))}
-    figure_ops = []
-    for op in plan['figures']:
-        after = op['after']
-        if op['op'] == 'insert':
-            after['id'] = figure_ids[after['item_id']] = db.execute(
-                '''INSERT INTO main.copy_figure(copy_id, item_id, inventory_source, inventory_version, fetched_inventory_id,
-                   inventory_digest, quantity, missing, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, 0, ?)''',
-                (copy_id, after['item_id'], after['inventory_source'], after['inventory_version'], after['fetched_inventory_id'],
-                 after['inventory_digest'], after['quantity'], stamp)).lastrowid
-        else:
-            db.execute('''UPDATE main.copy_figure SET inventory_source=?, inventory_version=?, fetched_inventory_id=?,
-                          inventory_digest=?, quantity=?, missing=?, retired_at=?, updated_at=? WHERE id=?''',
-                       (after['inventory_source'], after['inventory_version'], after['fetched_inventory_id'], after['inventory_digest'],
-                        after['quantity'], after['missing'], after['retired_at'], after['updated_at'], after['id']))
-        figure_ops.append([op['op'], None if op['before'] is None else _row(op['before'], FIGURE_COLUMNS), _row(after, FIGURE_COLUMNS)])
-    line_ops = []
-    for op in plan['lines']:
-        after = op['after']
-        if op['op'] == 'insert':
-            figure = op['key'][0]
-            after['copy_figure_id'] = None if figure is None else figure_ids[figure]
-            after['id'] = db.execute('''INSERT INTO main.copy_part(copy_id, copy_figure_id, item_id, color_id, is_spare, quantity)
-                                        VALUES(?, ?, ?, ?, ?, ?)''', (copy_id, after['copy_figure_id'], after['item_id'],
-                                                                     after['color_id'], after['is_spare'], after['quantity'])).lastrowid
-        else:
-            db.execute('UPDATE main.copy_part SET quantity=?, missing=?, damaged=?, retired_at=? WHERE id=?',
-                       (after['quantity'], after['missing'], after['damaged'], after['retired_at'], after['id']))
-        line_ops.append([op['op'], None if op['before'] is None else _row(op['before'], LINE_COLUMNS), _row(after, LINE_COLUMNS)])
+    figure_ids, figure_ops = _apply_figures(db, copy_id, plan)
+    line_ops = _apply_lines(db, copy_id, plan, figure_ids)
     # A pull's label covered the old list only: the new list's lines are not checked (#489; Argon review, 23.11.). Undo puts it back.
     db.execute('''UPDATE main.copy SET inventory_source=?, inventory_version=?, fetched_inventory_id=?, inventory_digest=?,
                   materialised_at=?, inventory_pending=NULL, pending_job_id=NULL, checked_by=NULL, updated_at=? WHERE id=?''',
@@ -631,18 +680,12 @@ def undo_switch_in(db, event_id, *, via, actor=None):
         if op == 'insert':
             db.execute('UPDATE main.copy_figure SET retired_at=?, updated_at=? WHERE id=?', (stamp, stamp, after[0]))
         else:
-            old = dict(zip(receipt['figures']['columns'], before))
-            db.execute('''UPDATE main.copy_figure SET inventory_source=?, inventory_version=?, fetched_inventory_id=?,
-                          inventory_digest=?, quantity=?, missing=?, retired_at=?, updated_at=? WHERE id=?''',
-                       (old['inventory_source'], old['inventory_version'], old['fetched_inventory_id'], old['inventory_digest'],
-                        old['quantity'], old['missing'], old['retired_at'], stamp, old['id']))
+            _put_figure(db, {**dict(zip(receipt['figures']['columns'], before)), 'updated_at': stamp})
     for op, before, after in receipt['parts']['ops']:
         if op == 'insert':
             db.execute('UPDATE main.copy_part SET retired_at=? WHERE id=?', (stamp, after[0]))
         else:
-            old = dict(zip(receipt['parts']['columns'], before))
-            db.execute('UPDATE main.copy_part SET quantity=?, missing=?, damaged=?, checked=?, retired_at=? WHERE id=?',
-                       (old['quantity'], old['missing'], old['damaged'], old['checked'], old['retired_at'], old['id']))
+            _put_line(db, dict(zip(receipt['parts']['columns'], before)))
     old = dict(zip(c_cols, receipt['copy']['before']))
     db.execute('''UPDATE main.copy SET inventory_source=?, inventory_version=?, fetched_inventory_id=?, inventory_digest=?,
                   materialised_at=?, inventory_pending=?, pending_job_id=?, completeness=?, updated_at=? WHERE id=?''',

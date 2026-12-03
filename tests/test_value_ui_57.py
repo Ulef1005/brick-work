@@ -213,6 +213,15 @@ def test_all_copies_without_a_price_paid_show_the_worth_only_with_the_count(coll
     assert 'No copy has a price paid, so there is no gain' in text and 'Without a price paid 3 copies no gain to show' in text
     assert not node.select('.bv-bar .o') and node.select('.bv-bar .s') and "Add a price paid in a copy's Edit sheet to compare." in text
 
+def test_the_worth_only_title_counts_only_the_copies_in_its_total(coll, client):
+    # #1203: a copy with no quote adds nothing to the worth total, so the title must not count it.
+    quote(coll, '40.00')
+    themed(coll, '1000-1', 'Castle')
+    coll.add_copy('1000-1', condition='used', completeness='complete')
+    coll.add_copy('2070-1', condition='used', completeness='complete')                    # no quote: left out of the total
+    node, _ = section(client)
+    assert node['data-state'] == 'no_price' and node.select_one('.bv-title').get_text() == 'Worth €40.00 across 1 copy'
+
 
 def test_no_quotes_at_all_say_no_worth_yet_and_offer_update_prices(coll, client):
     paid_copy(coll, '1000-1', '20.00')

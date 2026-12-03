@@ -169,14 +169,14 @@ def _no_quotes(out, rows, cur, n):
     out['update_url'] = url_for('web.bw_admin', page='refresh')
 
 
-def _worth_only(out, worth_only, cur, n):
+def _worth_only(out, worth_only, cur):
     """The state with no price paid on any copy: the worth total and its themes."""
     out['state'] = 'no_price'
     total = sum((r['worth']['amount'] for r in worth_only), Decimal(0))
     out['worth'] = text(total, cur)
     if note := _conversion_note(worth_only, cur):
         out['notes'].insert(0, note)
-    out['title'] = f'Worth {out["worth"]} across {n} {"copy" if n == 1 else "copies"}'
+    out['title'] = f'Worth {out["worth"]} across {len(worth_only)} {"copy" if len(worth_only) == 1 else "copies"}'
     out['sub'] = 'No copy has a price paid, so there is no gain · used and new sold averages'
     by_theme = {}
     for r in worth_only:
@@ -227,7 +227,7 @@ def paid_vs_value(db):
     if stats['without_quote'] == n:
         _no_quotes(out, rows, cur, n)
     elif stats['without_price_paid'] == n and worth_only:
-        _worth_only(out, worth_only, cur, n)
+        _worth_only(out, worth_only, cur)
     else:
         _filled(out, stats, rows, cur, n)
     return out

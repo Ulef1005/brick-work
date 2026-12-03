@@ -616,6 +616,54 @@ def _gone_note(row):
     return 'Takes the set off the list there' + (' · deletes a lot there' if row.get('deletes_lot') else '')
 
 
+def _minifig_notice(key, reason, tag):
+    """The Choose page's one line for a minifig read that failed or came back partial; single place, use it rather than writing a copy."""
+    return dict(key=key, item_id=None, kind='minifig', kind_label='Minifigures', number='', name='Minifigures',
+                remote='', here='', options=[], default=None, state='unmatched', blocked=None, reason=reason,
+                tag=tag, tone='unknown', group='info', remote_no='', calls=0, lookup=0, deletes_lot=False)
+
+
+def _placement_options(u):
+    """The choices for a Brick Owl lot Brick Work cannot place: skip, place on a candidate, or type a number when no set fits; single place,
+    use it rather than writing a copy."""
+    options = [dict(id='skip', label='Skip', note=None)]
+    has_set = False
+    for candidate in u.get('candidates') or []:
+        kind = candidate.get('kind')
+        if kind == 'set':
+            has_set = True
+            label = f"Place as {candidate['number']} · {candidate['name']}"
+        elif kind in sync.SETLIKE:      # a gear, a book...: a wish for a wanted lot, loose stock for an owned one
+            has_set = True
+            label = (f"Place as loose stock: {candidate['number']} · {candidate['name']}" if u['kind'] == 'owned'
+                     else f"Place as {candidate['number']} · {candidate['name']}")
+        elif u['kind'] == 'owned' and kind == 'minifigure':
+            label = f"Place as loose stock: {candidate['number']} · {candidate['name']}"
+        else:
+            continue      # a wanted entry has no loose-stock option; a part needs a colour a lot does not give
+        options.append(dict(id='place:' + str(candidate['item_id']), label=label, note=None))
+    if not has_set:       # the typed field is for 'no matching item', not for a lot with a set to place it on
+        options.append(dict(id='typed', label='Set number here', note=None))
+    return options
+
+
+def _unmatched_rows(db, plans, d, in_lists, pull_source):
+    """The rows of the lots the pull could not place; single place, use it rather than writing a copy."""
+    out = []
+    for u in (plans['pull'] or {}).get('unmatched', ()):
+        if d['owned' if u['kind'] == 'owned' else 'wishlist'] in ('into', 'both') and _listed(u, in_lists):
+            row = dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
+                       **{k: u[k] for k in ('wish_list', 'wishlist_id', 'list_name') if u.get(k)},
+                       default=None, state='unmatched', blocked=None, reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False)
+            if u.get('lot_ids'):
+                row['lot_ids'] = u['lot_ids']      # #522 slice 6: an unreadable lot has no number, so the page names it by its lot id
+            if pull_source == 'brickowl' and sync.unmatched_choice(db, pull_source) == 'ask' and u.get('boid') and not u.get('unreadable'):
+                # #522 slice 6: a lot Brick Work cannot place is skipped unless the operator places it on one of the candidates, or types its number.
+                row.update(candidates=u.get('candidates') or [], boid=u['boid'], options=_placement_options(u), default='skip')
+            out.append(row)
+    return out
+
+
 def rows(db, run, plans):
     """The preview rows: one per set and kind, with the choices each has. An option is `dict(id, label, note)`: `pull` adds the difference here,
     `take` takes Rebrickable's count (a pull only raises a count here), `send` sends the count here, `remove` takes the set off the list
@@ -738,49 +786,15 @@ def rows(db, run, plans):
         row['group'] = ('both' if row['state'] == 'conflict' else 'into' if any(o['id'] in ('pull', 'take', 'removehere') for o in row['options'])
                         else 'to' if row['options'] else 'info')
         out.append(row)
-    for u in (plans['pull'] or {}).get('unmatched', ()):
-        if d['owned' if u['kind'] == 'owned' else 'wishlist'] in ('into', 'both') and _listed(u, in_lists):
-            row = dict(key=u['key'], item_id=None, kind=u['kind'], number=u['remote_no'], name='Not matched', remote=u['remote'], here=0, options=[],
-                       **{k: u[k] for k in ('wish_list', 'wishlist_id', 'list_name') if u.get(k)},
-                       default=None, state='unmatched', blocked=None, reason=u['reason'], tag='Not matched', tone='unknown', group='info', remote_no=u['remote_no'], calls=0, lookup=0, deletes_lot=False)
-            if u.get('lot_ids'):
-                row['lot_ids'] = u['lot_ids']      # #522 slice 6: an unreadable lot has no number, so the page names it by its lot id
-            if pull_source == 'brickowl' and sync.unmatched_choice(db, pull_source) == 'ask' and u.get('boid') and not u.get('unreadable'):
-                # #522 slice 6: a lot Brick Work cannot place is skipped unless the operator places it on one of the candidates, or types its number.
-                candidates = u.get('candidates') or []
-                row.update(candidates=candidates, boid=u['boid'])
-                options = [dict(id='skip', label='Skip', note=None)]
-                has_set = False
-                for candidate in candidates:
-                    kind = candidate.get('kind')
-                    if kind == 'set':
-                        has_set = True
-                        label = f"Place as {candidate['number']} · {candidate['name']}"
-                    elif kind in sync.SETLIKE:      # a gear, a book...: a wish for a wanted lot, loose stock for an owned one
-                        has_set = True
-                        label = (f"Place as loose stock: {candidate['number']} · {candidate['name']}" if u['kind'] == 'owned'
-                                 else f"Place as {candidate['number']} · {candidate['name']}")
-                    elif u['kind'] == 'owned' and kind == 'minifigure':
-                        label = f"Place as loose stock: {candidate['number']} · {candidate['name']}"
-                    else:
-                        continue      # a wanted entry has no loose-stock option; a part needs a colour a lot does not give
-                    options.append(dict(id='place:' + str(candidate['item_id']), label=label, note=None))
-                if not has_set:       # the typed field is for 'no matching item', not for a lot with a set to place it on
-                    options.append(dict(id='typed', label='Set number here', note=None))
-                row.update(options=options, default='skip')
-            out.append(row)
+    out += _unmatched_rows(db, plans, d, in_lists, pull_source)
     for u in (plans.get('fields') or {}).get('minifig_unmatched', ()):
         out.append(dict(u, item_id=u.get('item_id'), kind_label='Loose minifigure', default=None, options=[], group='info', tag='Not matched', tone='unknown', calls=0, lookup=0, deletes_lot=False, blocked=None))
     field_error = (plans.get('fields') or {}).get('minifig_error')
     if field_error:      # the Choose page's one line for a failed minifig read, straight from the fields plan the run saved (even with no rows)
-        out.append(dict(key='minifig:error', item_id=None, kind='minifig', kind_label='Minifigures', number='', name='Minifigures',
-                        remote='', here='', options=[], default=None, state='unmatched', blocked=None, reason=field_error,
-                        tag='Not matched', tone='unknown', group='info', remote_no='', calls=0, lookup=0, deletes_lot=False))
+        out.append(_minifig_notice('minifig:error', field_error, 'Not matched'))
     field_partial = (plans.get('fields') or {}).get('minifig_partial')
     if field_partial:    # the Choose page's one line for a partial minifig read, straight from the fields plan the run saved
-        out.append(dict(key='minifig:partial', item_id=None, kind='minifig', kind_label='Minifigures', number='', name='Minifigures',
-                        remote='', here='', options=[], default=None, state='unmatched', blocked=None, reason=field_partial,
-                        tag='Partial', tone='unknown', group='info', remote_no='', calls=0, lookup=0, deletes_lot=False))
+        out.append(_minifig_notice('minifig:partial', field_partial, 'Partial'))
     return sorted(out, key=lambda r: (r['state'] != 'conflict', str(r['number'])))
 
 

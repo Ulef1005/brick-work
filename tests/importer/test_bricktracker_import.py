@@ -488,6 +488,9 @@ def test_project_apply_and_undo_keep_their_order_and_receipt(tmp_path, db):
         (2, None, None, 'Two knights', None)]
     assert len(projected['stock'][2]['marks']) == 1 and 'marks' not in projected['stock'][0]
     assert [[list(f) for f in e['flags']] for e in projected['wishes']] == [[['owner', 'Invented owner']], []]
+    lot = projected['lots'][0]
+    assert {k: lot[k] for k in ('name', 'note', 'storage', 'place', 'date', 'price', 'created')} == dict(
+        name='Invented lot', note='From a flea market', storage='Shelf A', place='Shop', date='2024-06-01', price='7.00', created='2024-06-01')
     assert list(projected['kinds']) == list(dict.fromkeys(e['item'] for kind in ('copies', 'stock', 'wishes') for e in projected[kind]))
 
     result = bricktracker.apply(db, bricktracker.plan(db, source)['id'])
@@ -510,6 +513,9 @@ def test_project_apply_and_undo_keep_their_order_and_receipt(tmp_path, db):
     assert receipt['pending'] == [] and receipt['jobs'] == [1, 2, 3, 4, 5, 6]
     assert receipt['guards'][receipt['copies'][0]]['lines'].startswith('[[1, 1, 1, 1, null], [2, 1, 0, 0, null]')
     assert receipt['guards'][receipt['copies'][1]]['flags'] == []
+    assert [tuple(r) for r in db.execute('SELECT l.name, l.note, s.name, p.name, l.purchase_date, l.purchase_price, l.purchase_currency, l.created_at '
+                                         'FROM main.lot l LEFT JOIN main.storage s ON s.id=l.storage_id LEFT JOIN main.place p ON p.id=l.place_id')] == [
+        ('Invented lot', 'From a flea market', 'Shelf A', 'Shop', '2024-06-01', '7.00', 'EUR', '2024-06-01T00:00:00.000Z')]   # storage and place not swapped
 
     ids = {t: [r[0] for r in db.execute(f'SELECT id FROM {t} ORDER BY rowid')] for t in ('copy', 'stock', 'wish', 'lot', 'storage', 'place', 'flag')}
     assert not bricktracker.undo(db, result['event_id'])['already_undone']

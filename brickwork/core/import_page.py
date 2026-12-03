@@ -773,20 +773,22 @@ def create(db, fmt, name, data=None, text=None, path=None, *, actor=None, via=No
         raise
 
 
+def _with_pending(db, batches, pending):
+    """The batches plus a pending one that left receipts, and whether the pending one was dropped as empty."""
+    if not pending or pending in batches:
+        return batches, False
+    try:
+        has_receipts = bool(add.receipts(db, pending))
+    except Exception:
+        has_receipts = True                           # an unreadable list is not proof that nothing was saved
+    if has_receipts:
+        return batches + [pending], False             # a kill inside a chunk left receipts under `pending`
+    return batches, True                              # nothing was saved: no Undo for an empty batch
+
+
 def _recover_running(db, work, meta):
     """The process died mid-run. What was confirmed stays undoable, so show it as a partial done."""
-    batches = list(meta.get('batches') or [])
-    pending = meta.get('pending')
-    drop_pending = False
-    if pending and pending not in batches:
-        try:
-            has_receipts = bool(add.receipts(db, pending))
-        except Exception:
-            has_receipts = True                       # an unreadable list is not proof that nothing was saved
-        if has_receipts:
-            batches.append(pending)                   # a kill inside a chunk left receipts under `pending`
-        else:
-            drop_pending = True                       # nothing was saved: no Undo for an empty batch
+    batches, drop_pending = _with_pending(db, list(meta.get('batches') or []), meta.get('pending'))
     new = sum(len(add.receipts(db, batch)) for batch in batches)
     counts = dict(meta.get('counts') if isinstance(meta.get('counts'), dict) else {})
     counts.update(read=0, new=new)
@@ -903,18 +905,26 @@ def _resolve_all(db, groups):
     return items, unresolved, read
 
 
+def _table_row(row):
+    return dict(label=row.get('label') or row.get('number') or '', number=row.get('number') or '',
+                name=row.get('name') or '', quantity=row.get('quantity') or '', condition=row.get('condition') or '',
+                where=row.get('where') or '', state=row.get('state'))
+
+
+def _state_counts(read, states, extra_not_matched=0):
+    return dict(read=read, new=states.count('new'), changed=0, same=states.count('same'),
+                not_matched=states.count('not matched') + extra_not_matched)
+
+
 def _preview_add(db, meta, ticks, options):
+    # Simplified: new branches go into _table_row and _state_counts, not back into this body.
     items, unresolved, read = _resolve_all(db, _groups(db, meta, ticks))
-    counts = dict(read=read, new=sum(1 for row in items if row['state'] == 'new'), changed=0,
-                  same=sum(1 for row in items if row['state'] == 'same'),
-                  not_matched=sum(1 for row in items if row['state'] == 'not matched') + len(unresolved))
+    counts = _state_counts(read, [row['state'] for row in items], len(unresolved))
     notes = [f"{row.get('number') or '?'} · {row.get('reason')}" for row in unresolved]
     notes += [f"{row.get('number') or '?'} is not in the catalogue" for row in items if row.get('unknown')]
     if len(items) > SHOWN:
         notes.append(f'and {len(items) - SHOWN} more')
-    table = [dict(label=row.get('label') or row.get('number') or '', number=row.get('number') or '',
-                  name=row.get('name') or '', quantity=row.get('quantity') or '', condition=row.get('condition') or '',
-                  where=row.get('where') or '', state=row.get('state')) for row in items[:SHOWN]]
+    table = [_table_row(row) for row in items[:SHOWN]]
     lots = _lots(db) if meta['format'] == 'rebrickable_csv' and meta.get('kind') != 'sets' else []
     return dict(items=table, counts=counts, notes=notes, lots=lots)
 
@@ -1048,19 +1058,71 @@ def preview(db, ident, ticks=None, options=None):
         raise ValueError(_message(error)) from None
 
 
-def _partial_run(work, meta, batches, read, new, same, not_matched):
+def _partial_run(work, meta, batches, read, new, same, not_matched, pending=None, summary=None):
     """A chunk failed: save what was confirmed so far as a done import that Undo can take back."""
     partial = dict(meta)
     partial.update(stage='done', partial=True, finished=_clock(), batches=list(batches),
                    counts=dict(read=read, new=new, changed=0, same=same, not_matched=not_matched),
-                   summary=f'Stopped after {new} rows were saved · Undo takes them back.',
+                   summary=summary or f'Stopped after {new} rows were saved · Undo takes them back.',
                    not_imported=_not_imported(meta), undone=False)
+    if pending:
+        partial['pending'] = pending
     partial['result'] = _stored_result(partial)
+    if pending:
+        partial['result']['pending'] = pending        # even with no recorded batch, Undo can find the receipts
     _write_meta(work, partial)
     _remove_raw(work)
 
 
+def _decide(proposal, seen, lot_id):
+    """Set `decision` (and `lot_id`) on each resolved row; return (new, same, not_matched, chunk_keys)."""
+    new = same = not_matched = 0
+    chunk_keys = []
+    for row in proposal:
+        state = _row_state(row)
+        key = _row_key(row)
+        if _added_by_import(row, seen):
+            state = 'new'
+            row['decision'] = 'another'
+        elif state == 'new':
+            row['decision'] = 'another' if (row.get('owned') or row.get('wished')) else ''
+            if key is not None:
+                seen.add(tuple(key))
+                chunk_keys.append(key)
+        else:
+            row['decision'] = 'skip'
+        if state == 'new':
+            new += 1
+        elif state == 'same':
+            same += 1
+        else:
+            not_matched += 1
+        if lot_id is not None and row.get('where') == 'loose':
+            row['lot_id'] = lot_id
+    return new, same, not_matched, chunk_keys
+
+
+def _created_keys(db, confirmed, checked, chunk_keys):
+    """Add the keys of items and wishlists the confirmed receipts created to `chunk_keys`."""
+    for receipt in confirmed:
+        created_id = receipt.get('created_item')
+        wish_list_id = ((receipt.get('wish') or {}).get('after') or {}).get('wishlist_id')
+        idx = receipt.get('index')
+        if isinstance(idx, int) and 0 <= idx < len(checked) and (
+            created_id is not None or (wish_list_id is not None and wish_list_id != checked[idx].get('list_id'))
+        ):
+            updated = dict(checked[idx])
+            if created_id is not None:
+                updated['item_id'] = created_id
+            if wish_list_id is not None:
+                updated['list_id'] = wish_list_id
+            created_key = _row_key(updated, db=db)
+            if created_key is not None and created_key not in chunk_keys:
+                chunk_keys.append(created_key)
+
+
 def _run_add(db, meta, ticks, options):
+    # Simplified: new branches go into _decide, _created_keys and _partial_run, not back into this body.
     batches, read, new, same, not_matched = [], 0, 0, 0, 0
     work = _work(db, meta['id'])
     groups = _groups(db, meta, ticks)
@@ -1082,33 +1144,11 @@ def _run_add(db, meta, ticks, options):
             read += len(rows)
             for start in range(0, len(rows), MAX_REVIEW):
                 batch = uuid.uuid4().hex
-                chunk_new = chunk_same = chunk_not_matched = 0
                 try:
                     resolution = add.resolve(db, rows[start:start + MAX_REVIEW], where)
                     proposal = [dict(row) for row in resolution['items']]
                     seen = {tuple(item) for item in running.get('added_keys') or ()}
-                    chunk_keys = []
-                    for row in proposal:
-                        state = _row_state(row)
-                        key = _row_key(row)
-                        if _added_by_import(row, seen):
-                            state = 'new'
-                            row['decision'] = 'another'
-                        elif state == 'new':
-                            row['decision'] = 'another' if (row.get('owned') or row.get('wished')) else ''
-                            if key is not None:
-                                seen.add(tuple(key))
-                                chunk_keys.append(key)
-                        else:
-                            row['decision'] = 'skip'
-                        if state == 'new':
-                            chunk_new += 1
-                        elif state == 'same':
-                            chunk_same += 1
-                        else:
-                            chunk_not_matched += 1
-                        if lot_id is not None and row.get('where') == 'loose':
-                            row['lot_id'] = lot_id
+                    chunk_new, chunk_same, chunk_not_matched, chunk_keys = _decide(proposal, seen, lot_id)
                     chunk_not_matched += len(resolution['unresolved'])
                     edits = [dict(row) for row in proposal]
                     running['pending'] = batch
@@ -1119,21 +1159,7 @@ def _run_add(db, meta, ticks, options):
                     if confirmed:
                         if batch not in batches:
                             batches.append(batch)
-                        for receipt in confirmed:
-                            created_id = receipt.get('created_item')
-                            wish_list_id = ((receipt.get('wish') or {}).get('after') or {}).get('wishlist_id')
-                            idx = receipt.get('index')
-                            if isinstance(idx, int) and 0 <= idx < len(checked) and (
-                                created_id is not None or (wish_list_id is not None and wish_list_id != checked[idx].get('list_id'))
-                            ):
-                                updated = dict(checked[idx])
-                                if created_id is not None:
-                                    updated['item_id'] = created_id
-                                if wish_list_id is not None:
-                                    updated['list_id'] = wish_list_id
-                                created_key = _row_key(updated, db=db)
-                                if created_key is not None and created_key not in chunk_keys:
-                                    chunk_keys.append(created_key)
+                        _created_keys(db, confirmed, checked, chunk_keys)
                     new += chunk_new
                     same += chunk_same
                     not_matched += chunk_not_matched
@@ -1155,15 +1181,8 @@ def _run_add(db, meta, ticks, options):
                         batches.append(batch)
                         new += len(saved)
                     if receipts_failed:               # an unreadable receipt list is not proof that nothing was saved
-                        partial = dict(meta)
-                        partial.update(stage='done', partial=True, finished=_clock(), batches=list(batches), pending=batch,
-                                       counts=dict(read=read, new=new, changed=0, same=same, not_matched=not_matched),
-                                       summary='Stopped early · some rows may be saved; open the import again to see them.',
-                                       not_imported=_not_imported(meta), undone=False)
-                        partial['result'] = _stored_result(partial)
-                        partial['result']['pending'] = batch   # even with no recorded batch, Undo can find the receipts
-                        _write_meta(work, partial)
-                        _remove_raw(work)
+                        _partial_run(work, meta, batches, read, new, same, not_matched, pending=batch,
+                                     summary='Stopped early · some rows may be saved; open the import again to see them.')
                     elif not batches:                 # the receipts read was empty and nothing was saved: leave the import as it was
                         back = dict(meta)
                         back['stage'] = 'preview'     # the step this run was launched from
@@ -1259,16 +1278,30 @@ def _brickwork_zip_names(db, plan):
     return dict(new=new_names, diff=diff_names, unresolved=unresolved_lines)
 
 
-def _brickwork_zip_summary(plan, applied, names):
+def _applied_counts(plan, applied):
+    return dict(read=sum(len(rows) for rows in plan['tables'].values()),
+                new=sum(_num(applied.get(key)) for key in _OWN_APPLIED_ROW_KEYS),
+                changed=_num(applied.get('differences')), same=_num(applied.get('skipped')),
+                not_matched=_num(applied.get('unresolved')))
+
+
+def _kept_clause(changed, names_text):
+    clause = (
+        f'{changed} {"differs" if changed == 1 else "differ"} from Brick Work '
+        f'and {"was kept as it is" if changed == 1 else "were kept as they are"}'
+    )
+    if names_text:
+        clause += f' ({names_text})'
+    return clause
+
+
+def _brickwork_zip_summary(plan, applied, names, counts):
+    # Simplified: new branches go into _applied_counts and _kept_clause, not back into this body.
     plan_counts = plan['counts']
-    read = sum(len(rows) for rows in plan['tables'].values())
+    read, new, changed, same, not_matched = (counts[key] for key in ('read', 'new', 'changed', 'same', 'not_matched'))
     planned_new = sum(_num(c.get('new')) for c in plan_counts.values())
     planned_changed = sum(_num(c.get('difference')) for c in plan_counts.values())
     planned_not_matched = sum(_num(c.get('unresolved')) for c in plan_counts.values())
-    new = sum(_num(applied.get(key)) for key in _OWN_APPLIED_ROW_KEYS)
-    changed = _num(applied.get('differences'))
-    same = _num(applied.get('skipped'))
-    not_matched = _num(applied.get('unresolved'))
     lines_unmatched = _num(applied.get('lines_unmatched'))
     prefix = f"{read} {'row' if read == 1 else 'rows'} read"
     clauses = []
@@ -1277,13 +1310,7 @@ def _brickwork_zip_summary(plan, applied, names):
         clauses.append(f'{new} added ({names_text})' if names_text else f'{new} added')
     if changed:
         names_text = _format_summary_names(names['diff'], changed) if changed == planned_changed else ''   # plan['rows'] is capped at own_import.ROW_CAP, so no length check here
-        clause = (
-            f'{changed} {"differs" if changed == 1 else "differ"} from Brick Work '
-            f'and {"was kept as it is" if changed == 1 else "were kept as they are"}'
-        )
-        if names_text:
-            clause += f' ({names_text})'
-        clauses.append(clause)
+        clauses.append(_kept_clause(changed, names_text))
     if same:
         clauses.append(f'{same} same and skipped')
     if not_matched:
@@ -1323,13 +1350,8 @@ def _run_brickwork_zip(db, meta, ticks):
     with audit_origin('app'):
         result = own_import.apply(db, plan_id, via='app')
     applied = result.get('counts') or {}
-    summary, unresolved_lines = _brickwork_zip_summary(plan, applied, names)
-    read = sum(len(rows) for rows in plan['tables'].values())
-    new = sum(_num(applied.get(key)) for key in _OWN_APPLIED_ROW_KEYS)
-    changed = _num(applied.get('differences'))
-    same = _num(applied.get('skipped'))
-    not_matched = _num(applied.get('unresolved'))
-    counts = dict(read=read, new=new, changed=changed, same=same, not_matched=not_matched)
+    counts = _applied_counts(plan, applied)
+    summary, unresolved_lines = _brickwork_zip_summary(plan, applied, names, counts)
     duplicate = bool(result.get('already_applied'))
     if duplicate:
         summary = 'This export was already imported · nothing was written.'
@@ -1409,31 +1431,15 @@ def undo(db, ident):
     result = _stored_result(meta)
     try:
         with audit_origin('app'):
-            if meta['format'] == 'bricklink_orders':
+            event_undo = {'bricklink_orders': orders.undo, 'bricktracker': bricktracker.undo,
+                          'brickwork_zip': own_import.undo}.get(meta['format'])
+            if event_undo:
                 event_id = result.get('event_id')
                 if not event_id:
                     raise ValueError('This import has nothing to undo')
-                orders.undo(db, event_id)
-            elif meta['format'] == 'bricktracker':
-                event_id = result.get('event_id')
-                if not event_id:
-                    raise ValueError('This import has nothing to undo')
-                bricktracker.undo(db, event_id)
-            elif meta['format'] == 'brickwork_zip':
-                event_id = result.get('event_id')
-                if not event_id:
-                    raise ValueError('This import has nothing to undo')
-                own_import.undo(db, event_id)
+                event_undo(db, event_id)
             else:
-                batches = list(result.get('batches') or [])
-                pending = meta.get('pending') or result.get('pending')
-                if pending and pending not in batches:
-                    try:
-                        has_receipts = bool(add.receipts(db, pending))
-                    except Exception:
-                        has_receipts = True           # the read may still be broken; add.undo checks the receipts itself
-                    if has_receipts:
-                        batches.append(pending)       # a failed receipts read left this batch pending on a done meta
+                batches, _ = _with_pending(db, list(result.get('batches') or []), meta.get('pending') or result.get('pending'))
                 if not batches:
                     raise ValueError('This import has nothing to undo')
                 with transaction(db):

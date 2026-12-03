@@ -133,20 +133,32 @@ def value_rows(db, group):
             for row in rows]
 
 
+def _value_name(name):
+    """The stripped name of a value, or the refusal; single place, use it rather than writing a copy."""
+    if not name or not name.strip() or len(name.strip()) > 120:
+        raise ValueError('Enter a name of up to 120 characters')
+    return name.strip()
+
+
+def _storage_value_write(db, action, identifier, name, confirmed):
+    """A storage location goes through the ledger (it strips the name itself); single place, use it rather than writing a copy."""
+    from . import ledger
+    if action == 'delete':
+        if not confirmed:
+            raise ValueError('Confirm deletion and its reference count')
+        return ledger.storage_archive(db, identifier)
+    return ledger.storage_save(db, identifier if action == 'rename' else None, name)[1]
+
+
 def value_write(db, group, action, identifier=None, name=None, confirmed=False):
     """Add, rename or archive a value; returns the event id of the change (Undo takes it back)."""
+    # new branches go into the helpers, not into this body
     if group not in VALUES or action not in ('add', 'rename', 'delete'):
         raise ValueError('Unknown value action')
     table, kind = VALUES[group]
-    if action != 'delete' and (not name or not name.strip() or len(name.strip()) > 120):
-        raise ValueError('Enter a name of up to 120 characters')
+    stripped = None if action == 'delete' else _value_name(name)
     if table == 'storage':
-        from . import ledger
-        if action == 'delete':
-            if not confirmed:
-                raise ValueError('Confirm deletion and its reference count')
-            return ledger.storage_archive(db, identifier)
-        return ledger.storage_save(db, identifier if action == 'rename' else None, name)[1]
+        return _storage_value_write(db, action, identifier, name, confirmed)
     with transaction(db):
         from .collection import receipt, snapshot
         before = snapshot(db, table, [identifier]) if action != 'add' else []
@@ -157,11 +169,11 @@ def value_write(db, group, action, identifier=None, name=None, confirmed=False):
         if action == 'add':
             identifier = uuid.uuid4().hex
             if table == 'flag':
-                db.execute('INSERT INTO main.flag(id,name,kind,shown_on_grid,created_at) VALUES(?,?,?,1,?)', (identifier, name.strip(), kind, store4_now()))
+                db.execute('INSERT INTO main.flag(id,name,kind,shown_on_grid,created_at) VALUES(?,?,?,1,?)', (identifier, stripped, kind, store4_now()))
             else:
-                db.execute('INSERT INTO main.place(id,name,created_at) VALUES(?,?,?)', (identifier, name.strip(), store4_now()))
+                db.execute('INSERT INTO main.place(id,name,created_at) VALUES(?,?,?)', (identifier, stripped, store4_now()))
         elif action == 'rename':
-            db.execute(f'UPDATE main.{table} SET name=? WHERE id=?', (name.strip(), identifier))
+            db.execute(f'UPDATE main.{table} SET name=? WHERE id=?', (stripped, identifier))
         else:
             if not confirmed:
                 raise ValueError('Confirm deletion and its reference count')
@@ -870,22 +882,39 @@ def display(value, secrets=None):
     return value
 
 
+def _candidate_list(raw):
+    """The candidate dicts of a stored `candidates` value (a list, or a dict with `items` / `candidates`; anything else is none); single place, use it rather than writing a copy."""
+    try:
+        raw = json.loads(raw or '[]')
+    except ValueError:
+        raw = []
+    if isinstance(raw, dict):
+        raw = raw.get('items', raw.get('candidates', []))
+    return [c for c in raw if isinstance(c, dict)] if isinstance(raw, list) else []
+
+
+def _choice(candidate, labels, images, types):
+    """One candidate as the history shows it, or None when it has no usable number; single place, use it rather than writing a copy."""
+    item_id = candidate.get('item_id') if isinstance(candidate.get('item_id'), int) else None
+    label = labels.get((item_id, None)) if item_id is not None else None
+    number = (label.number if label and label.number else None) or candidate.get('number') or candidate.get('id') or candidate.get('part_num') \
+        or candidate.get('part') or candidate.get('item_no')
+    if not isinstance(number, (str, int)):
+        return None
+    return dict(item_id=item_id, item_no=str(number), item_type=types.get(candidate.get('type'), label.kind if label else 'part'),
+                name=candidate.get('name') or (label.name if label and label.name else 'Name not recorded'),
+                score=candidate.get('score', candidate.get('confidence')), image=images.get(item_id))
+
+
 def history(db):
     """Saved identifications (newest first) with the candidates each offered, for Identify history. A candidate names its item when it
     has one (`item_id`: the number shown is the item's, the picture its cached one); older or foreign rows are read as they are."""
+    # new branches go into the helpers, not into this body
     from . import items
     result = []
     types = {'part': 'part', 'minifig': 'minifigure', 'minifigure': 'minifigure', 'set': 'set'}
     rows = [dict(r) for r in db.execute('SELECT * FROM main.identification WHERE archived_at IS NULL ORDER BY created_at DESC,id')]
-    parsed = {}
-    for entry in rows:
-        try:
-            raw = json.loads(entry['candidates'] or '[]')
-        except ValueError:
-            raw = []
-        if isinstance(raw, dict):
-            raw = raw.get('items', raw.get('candidates', []))
-        parsed[entry['id']] = [c for c in raw if isinstance(c, dict)] if isinstance(raw, list) else []
+    parsed = {entry['id']: _candidate_list(entry['candidates']) for entry in rows}
     wanted = {c['item_id'] for found in parsed.values() for c in found if isinstance(c.get('item_id'), int)}
     labels = items.labels(db, {(i, None) for i in wanted}) if wanted else {}
     images = {}
@@ -894,18 +923,8 @@ def history(db):
                                               (json.dumps(sorted(wanted)),)):
             images[item_id] = identifier
     for entry in rows:
-        choices = []
-        for candidate in parsed[entry['id']]:
-            item_id = candidate.get('item_id') if isinstance(candidate.get('item_id'), int) else None
-            label = labels.get((item_id, None)) if item_id is not None else None
-            number = (label.number if label and label.number else None) or candidate.get('number') or candidate.get('id') or candidate.get('part_num') \
-                or candidate.get('part') or candidate.get('item_no')
-            if not isinstance(number, (str, int)):
-                continue
-            choices.append(dict(item_id=item_id, item_no=str(number), item_type=types.get(candidate.get('type'), label.kind if label else 'part'),
-                                name=candidate.get('name') or (label.name if label and label.name else 'Name not recorded'),
-                                score=candidate.get('score', candidate.get('confidence')), image=images.get(item_id)))
-        entry['candidates'] = choices
+        choices = (_choice(candidate, labels, images, types) for candidate in parsed[entry['id']])
+        entry['candidates'] = [choice for choice in choices if choice is not None]
         result.append(entry)
     return result
 

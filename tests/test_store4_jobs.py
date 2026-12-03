@@ -645,3 +645,16 @@ def test_start_ticks_is_field_22_of_the_stat_line(tmp_path, monkeypatch):
     monkeypatch.setattr(builtins, 'open', lambda path, *a, **k: real_open(tmp_path / 'stat', *a, **k) if path == '/proc/4242/stat' else real_open(path, *a, **k))
     (tmp_path / 'stat').write_text(stat)
     assert jobs.start_ticks(4242) == 987654
+
+
+@pytest.mark.parametrize('kind', ['bricklink_subsets', 'rebrickable_set'])
+def test_a_job_with_a_corrupt_payload_fails_cleanly_and_drain_goes_on(db, kind):
+    bad = bricklink_job(db) if kind == 'bricklink_subsets' else rebrickable_job(db, 'BAD-1')
+    db.execute("UPDATE job SET payload='not json' WHERE id=?", (bad,))
+    db.commit()
+    good = rebrickable_job(db)
+    net = Net(rb=rebrickable())
+    results = jobs.drain(db, now=T0, http=net)
+    assert [(r['id'], r['state']) for r in results] == [(bad, 'failed'), (good, 'done')]
+    assert results[0]['error_code'] == 'invalid_reply' and results[0]['retry_at'] is None
+    assert q(db, 'SELECT count(*) FROM job_owner') == [(0,)]

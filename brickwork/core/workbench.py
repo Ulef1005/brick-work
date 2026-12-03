@@ -22,6 +22,7 @@ from . import add, collection, items, pictures, part_groups
 from . import stock as stock_module
 from . import undo as undoing
 from .errors import StaleMatch
+from .gaps import figure_gap_sql, part_gap_sql
 from .transaction import transaction
 from ..store4 import fetched
 from ..store4.connect import has_catalogue, now as stamp_now
@@ -117,8 +118,8 @@ def _copy_headers(db, scope):
 def _part_gaps(db, copies, scope):
     clause, args = _in_scope('p.copy_id', scope[0])
     result = []
-    for r in db.execute('''SELECT p.* FROM main.copy_part p JOIN main.copy c ON c.id=p.copy_id AND c.archived_at IS NULL
-                           WHERE p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL AND (p.missing>0 OR p.damaged>0)''' + clause + ' ORDER BY p.id', args):
+    for r in db.execute(f'''SELECT p.* FROM main.copy_part p JOIN main.copy c ON c.id=p.copy_id AND c.archived_at IS NULL
+                           WHERE p.retired_at IS NULL AND {part_gap_sql('p.')}''' + clause + ' ORDER BY p.id', args):
         need = part_gap(r)
         if need and r['copy_id'] in copies:
             result.append(dict(target='part', target_id=r['id'], copy_id=r['copy_id'], need=need, item_id=r['item_id'], color_id=r['color_id'],
@@ -129,8 +130,8 @@ def _part_gaps(db, copies, scope):
 def _figure_gaps(db, copies, scope):
     clause, args = _in_scope('f.copy_id', scope[0])
     result = []
-    for r in db.execute('''SELECT f.* FROM main.copy_figure f JOIN main.copy c ON c.id=f.copy_id AND c.archived_at IS NULL
-                           WHERE f.retired_at IS NULL AND f.missing>0''' + clause + ' ORDER BY f.id', args):
+    for r in db.execute(f'''SELECT f.* FROM main.copy_figure f JOIN main.copy c ON c.id=f.copy_id AND c.archived_at IS NULL
+                           WHERE f.retired_at IS NULL AND {figure_gap_sql('f.')}''' + clause + ' ORDER BY f.id', args):
         if r['copy_id'] in copies:
             result.append(dict(target='figure', target_id=r['id'], copy_id=r['copy_id'], need=r['missing'], item_id=r['item_id'], color_id=None,
                                quantity=r['quantity'], missing=r['missing'], damaged=0, key=(r['item_id'], None), copy=copies[r['copy_id']]))
@@ -207,9 +208,8 @@ def relevant(db, item_id, colour, kind, *, copy_ids=(), stock_ids=()):
     if kind in BOOKLET_KIND.values():
         copies.update(r[0] for r in db.execute('SELECT id FROM main.copy WHERE archived_at IS NULL'))
         return copies, stock
-    copies.update(r[0] for r in db.execute('''SELECT DISTINCT copy_id FROM main.copy_part WHERE item_id=? AND color_id IS ? AND is_spare=0 AND retired_at IS NULL
-                                              AND copy_figure_id IS NULL AND (missing>0 OR damaged>0)''', (item_id, colour)))
-    copies.update(r[0] for r in db.execute('SELECT DISTINCT copy_id FROM main.copy_figure WHERE item_id=? AND retired_at IS NULL AND missing>0', (item_id,)))
+    copies.update(r[0] for r in db.execute(f'SELECT DISTINCT copy_id FROM main.copy_part WHERE item_id=? AND color_id IS ? AND retired_at IS NULL AND {part_gap_sql()}', (item_id, colour)))
+    copies.update(r[0] for r in db.execute(f'SELECT DISTINCT copy_id FROM main.copy_figure WHERE item_id=? AND retired_at IS NULL AND {figure_gap_sql()}', (item_id,)))
     stock.update(r[0] for r in db.execute('SELECT DISTINCT stock_id FROM main.stock_part WHERE item_id=? AND color_id IS ? AND is_spare=0 AND retired_at IS NULL AND missing>0', (item_id, colour)))
     return copies, stock
 
@@ -520,8 +520,7 @@ def _copy_part_gap(db, skey, copy_id, target_id):
     part_id = _line_id(target_id)
     if part_id is None:
         return None
-    row = db.execute('''SELECT * FROM main.copy_part WHERE copy_id=? AND id=? AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL
-                        AND (missing>0 OR damaged>0)''', (copy_id, part_id)).fetchone()
+    row = db.execute(f'SELECT * FROM main.copy_part WHERE copy_id=? AND id=? AND retired_at IS NULL AND {part_gap_sql()}', (copy_id, part_id)).fetchone()
     if not row or (row['item_id'], row['color_id']) != skey:
         return None
     return dict(row, copy_id=copy_id, target='part', target_id=row['id'], need=part_gap(row), key=skey)
@@ -531,7 +530,7 @@ def _figure_gap(db, skey, copy_id, target_id):
     figure_id = _line_id(target_id)
     if figure_id is None:
         return None
-    row = db.execute('SELECT * FROM main.copy_figure WHERE id=? AND copy_id=? AND retired_at IS NULL AND missing>0', (figure_id, copy_id)).fetchone()
+    row = db.execute(f'SELECT * FROM main.copy_figure WHERE id=? AND copy_id=? AND retired_at IS NULL AND {figure_gap_sql()}', (figure_id, copy_id)).fetchone()
     if not row or (row['item_id'], None) != skey:
         return None
     return dict(row, color_id=None, copy_id=copy_id, target='figure', target_id=row['id'], need=row['missing'], key=skey)
@@ -622,11 +621,10 @@ def take_for_gap(db, copy_id, item_id, color_id, quantity_wanted):
         sample = stock[0]
         wanted = []
         if figure:
-            rows = db.execute('SELECT id FROM main.copy_figure WHERE copy_id=? AND item_id=? AND retired_at IS NULL AND missing>0 ORDER BY id', (copy_id, item_id)).fetchall()
+            rows = db.execute(f'SELECT id FROM main.copy_figure WHERE copy_id=? AND item_id=? AND retired_at IS NULL AND {figure_gap_sql()} ORDER BY id', (copy_id, item_id)).fetchall()
             target = 'figure'
         else:
-            rows = db.execute('''SELECT id FROM main.copy_part WHERE copy_id=? AND item_id=? AND color_id=? AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL
-                                 AND (missing>0 OR damaged>0) ORDER BY id''', (copy_id, item_id, color_id)).fetchall()
+            rows = db.execute(f'SELECT id FROM main.copy_part WHERE copy_id=? AND item_id=? AND color_id=? AND retired_at IS NULL AND {part_gap_sql()} ORDER BY id', (copy_id, item_id, color_id)).fetchall()
             target = 'part'
         for row in rows:
             gap = requested_gap(db, sample, copy_id, target, row['id'])

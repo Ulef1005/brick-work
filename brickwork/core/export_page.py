@@ -365,7 +365,7 @@ def _missing_rows(db, total):
     """Row dicts for `list_exports.to_csv('missing', rows)` from combined repair totals (both named and skipped lines)."""
     named, skipped = gaps.named_lines(db, total)
     raw = [dict(item_id=line['item_id'], color_id=line['color_id'],
-                condition='new' if line['condition'] == 'N' else 'used',
+                condition=gaps.CONDITION_WORD.get(line['condition'], 'used'),
                 quantity=line['quantity'], _skipped=is_skipped)
            for is_skipped, group in ((False, named), (True, skipped)) for line in group]
     shown = list_exports._shown(db, raw)

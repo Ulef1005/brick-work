@@ -33,12 +33,6 @@ def _copy_flags(db, ids):
     return flags
 
 
-def _copy_sizes(db, ids):
-    """`{copy id: pieces}`: the sum of the copy's live, non-spare part quantities."""
-    return {r[0]: r[1] for r in db.execute('''SELECT copy_id,sum(quantity) FROM copy_part WHERE copy_figure_id IS NULL AND is_spare=0 AND retired_at IS NULL
-                                              AND copy_id IN (SELECT value FROM json_each(?)) GROUP BY copy_id''', (json.dumps(ids),))}
-
-
 def _describe(r, flags, size, checking):
     """Add `parts`, `figures`, `size`, `gain`, `to_sell` and `checking` to the ranking row `r`."""
     r['parts'] = sum(i['original_gap'] for i in r['items'] if i['type'] != 'M')
@@ -63,7 +57,7 @@ def candidates(db):
     New branches go into the helpers above, not back into this body."""
     rows = [dict(r) for r in planning.ranking(db)['rows']]
     ids = [r['id'] for r in rows]
-    flags, size = _copy_flags(db, ids), _copy_sizes(db, ids)
+    flags, size = _copy_flags(db, ids), {copy_id: counts[0] for copy_id, counts in gaps.piece_counts(db, ids).items()}
     checking = {r[0] for r in db.execute('SELECT copy_id FROM part_check WHERE copy_figure_id IS NULL AND finished=0')}
     sets = defaultdict(int)
     for r in rows:

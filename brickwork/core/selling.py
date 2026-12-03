@@ -17,6 +17,7 @@ import sqlite3
 
 from . import collection, deductions, items, partout, valuation
 from . import currency as fx
+from .gaps import piece_counts, set_line_sql
 from .retail import display_currency
 from .sources.base import now
 from ..web.formatting import money, part_name, short_age
@@ -38,8 +39,7 @@ def plain(text):
 
 def _count(db, copy_id):
     """`(pieces, missing pieces, figures, missing figures)` of the copy's live lines (spares and a figure's own parts are none)."""
-    parts = db.execute("""SELECT coalesce(sum(quantity),0), coalesce(sum(missing),0) FROM copy_part
-        WHERE copy_id=? AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL""", (copy_id,)).fetchone()
+    parts = piece_counts(db, [copy_id])[copy_id]
     figures = db.execute('SELECT coalesce(sum(quantity),0), coalesce(sum(missing),0) FROM copy_figure WHERE copy_id=? AND retired_at IS NULL', (copy_id,)).fetchone()
     return parts[0], parts[1], figures[0], figures[1]
 
@@ -145,8 +145,8 @@ def card(db, copy_id, stamp=None):
     lines = _named(db, raw['parts'] + raw['figures'])
     damaged_lines = []
     if checked:
-        damaged_lines.extend(dict(r, group='part') for r in db.execute('''SELECT item_id, color_id, sum(damaged) damaged FROM copy_part
-            WHERE copy_id=? AND retired_at IS NULL AND is_spare=0 AND copy_figure_id IS NULL
+        damaged_lines.extend(dict(r, group='part') for r in db.execute(f'''SELECT item_id, color_id, sum(damaged) damaged FROM copy_part
+            WHERE copy_id=? AND retired_at IS NULL AND {set_line_sql()}
             GROUP BY item_id, color_id HAVING sum(damaged)>0''', (copy_id,)))
         damaged_lines.extend(dict(r, group='figure') for r in db.execute('''SELECT f.item_id, NULL AS color_id, sum(min(f.quantity-f.missing, (SELECT max(p.damaged) FROM copy_part p
                 WHERE p.copy_figure_id=f.id AND p.retired_at IS NULL AND p.is_spare=0))) damaged

@@ -333,7 +333,7 @@ def _item_inverse(db, provider, kind, key, base):
 
 
 def _item_links(run, report):
-    db, changes = run.db, run.changes
+    db = run.db
     live = "m.origin='catalogue' AND m.merged_into IS NULL"
     theirs, mine = defaultdict(dict), defaultdict(dict)
     for r in db.execute(f'SELECT l.* FROM catalogue.item_link l JOIN main.item m ON m.id=l.item_id WHERE {live} ORDER BY l.id'):
@@ -348,70 +348,83 @@ def _item_links(run, report):
         for key, c in links.items():
             m = mine[item_id].get(key)
             if m is None or (m['status'] != 'manual' and c['status'] == 'matched' and m['status'] != 'matched'):
-                idents = [(c['provider'], c['provider_kind'], c['provider_key'])]
-                if c['color_id'] is not None:      # a scoped row suppresses the item's unscoped rows in that colour: their inverse answers are at stake too
-                    idents += [(r['provider'], r['provider_kind'], r['provider_key']) for r in baseline.get(item_id, [])
-                               if r['color_id'] is None and r['provider'] == c['provider']]
-                for ident in idents:
+                base = [r for r in baseline.get(item_id, []) if r['provider'] == c['provider']]
+                for ident in _link_idents(c, base):
                     if ident not in inverse:
                         inverse[ident] = _inverse_state(db, *ident)
-
-    def refuse(item_id, c, refusal, **extra):
-        out.append(dict(reason='would_change_resolution', item_id=item_id, provider=c['provider'], color_id=c['color_id'], provider_kind=c['provider_kind'],
-                        catalogue_key=c['provider_key'], catalogue_status=c['status'], **refusal, **extra))
 
     def check(item_id, c):
         base = [r for r in baseline.get(item_id, []) if r['provider'] == c['provider']]
         found = _item_forward(db, base, dict(c, item_id=item_id))
-        idents = [(c['provider'], c['provider_kind'], c['provider_key'])]
-        if c['color_id'] is not None:
-            idents += [(r['provider'], r['provider_kind'], r['provider_key']) for r in base if r['color_id'] is None]
-        for ident in idents:
+        for ident in _link_idents(c, base):
             found = found or _item_inverse(db, *ident, inverse[ident])
         return found
 
+    # new branches go into the helpers, not back into this body
     for item_id in sorted(set(theirs) | set(mine)):
         for key, c in theirs[item_id].items():
-            m = mine[item_id].get(key)
-            if m is None:
-                insert = lambda: db.execute('''INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin,
-                                       preferred, evidence_digest, catalogue_build_id, decided_at, decided_by) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                                       RETURNING id''', (item_id, c['color_id'], c['provider'], c['provider_kind'], c['provider_key'], c['status'],
-                                                         c['method'], c['origin'], 0, c['evidence_digest'], c['build_id'], run.stamp,
-                                                         run.events.actor)).fetchone()[0]
-                new_id, refusal = _guarded(run, insert, lambda: check(item_id, c))
-                if refusal:
-                    refuse(item_id, c, refusal, action='insert')
-                    continue
-                run.event('item_link', new_id, 'inserted', None, dict(item_id=item_id, provider=c['provider'], provider_kind=c['provider_kind'],
-                                                                      provider_key=c['provider_key'], color_id=c['color_id'], status=c['status']))
-                changes['links_inserted'] += 1
-                if c['status'] == 'matched':
-                    _clear_provider_status(run, item_id, c['provider'])
-            elif m['status'] != 'manual' and c['status'] != m['status']:
-                if c['status'] == 'matched':                           # inferred -> matched, or matched replaces a to_check of the same key
-                    evidence = dict(was=m['status'], method=c['method'], origin=c['origin'], evidence_digest=c['evidence_digest'], build_id=c['build_id'])
-                    upgrade = lambda: db.execute('''UPDATE main.item_link SET status='matched', method=?, origin=?, evidence_digest=?, evidence_json=?,
-                                  catalogue_build_id=?, decided_at=?, decided_by=? WHERE id=?''',
-                                                 (c['method'], c['origin'], c['evidence_digest'], json.dumps(evidence, sort_keys=True), c['build_id'],
-                                                  run.stamp, run.events.actor, m['id']))
-                    _, refusal = _guarded(run, upgrade, lambda: check(item_id, c))
-                    if refusal:
-                        refuse(item_id, c, refusal, action='upgrade', link_id=m['id'])
-                        continue
-                    run.event('item_link', m['id'], 'status', m['status'], 'matched')
-                    changes['links_upgraded' if m['status'] == 'inferred' else 'links_replaced'] += 1
-                    _clear_provider_status(run, item_id, c['provider'])
-                elif identity.RANK[c['status']] > identity.RANK[m['status']]:            # a downgrade is never applied
-                    out.append(dict(reason='downgrade', item_id=item_id, link_id=m['id'], provider=c['provider'],
-                                    provider_kind=c['provider_kind'], provider_key=c['provider_key'], color_id=c['color_id'],
-                                    collection_status=m['status'], catalogue_status=c['status']))
+            _mirror_item_link(run, out, item_id, c, mine[item_id].get(key), check)
         _preferred(run, report, item_id, [c for c in theirs[item_id].values() if c['preferred']], baseline)
-        for key, m in mine[item_id].items():
-            if key not in theirs[item_id] and m['catalogue_build_id'] is not None and m['origin'] in CATALOGUE_ORIGINS:
-                out.append(dict(reason='vanished', item_id=item_id, link_id=m['id'], provider=m['provider'],
-                                provider_kind=m['provider_kind'], provider_key=m['provider_key'], color_id=m['color_id'],
-                                collection_status=m['status']))
+        _vanished_item_links(out, item_id, mine[item_id], theirs[item_id])
+
+
+def _link_idents(c, base):
+    # single place, use it rather than writing a copy
+    idents = [(c['provider'], c['provider_kind'], c['provider_key'])]
+    if c['color_id'] is not None:      # a scoped row suppresses the item's unscoped rows in that colour: their inverse answers are at stake too
+        idents += [(r['provider'], r['provider_kind'], r['provider_key']) for r in base if r['color_id'] is None]
+    return idents
+
+
+def _refuse_link(out, item_id, c, refusal, **extra):
+    # single place, use it rather than writing a copy
+    out.append(dict(reason='would_change_resolution', item_id=item_id, provider=c['provider'], color_id=c['color_id'], provider_kind=c['provider_kind'],
+                    catalogue_key=c['provider_key'], catalogue_status=c['status'], **refusal, **extra))
+
+
+def _mirror_item_link(run, out, item_id, c, m, check):
+    db, changes = run.db, run.changes
+    if m is None:
+        insert = lambda: db.execute('''INSERT INTO main.item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin,
+                               preferred, evidence_digest, catalogue_build_id, decided_at, decided_by) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               RETURNING id''', (item_id, c['color_id'], c['provider'], c['provider_kind'], c['provider_key'], c['status'],
+                                                 c['method'], c['origin'], 0, c['evidence_digest'], c['build_id'], run.stamp,
+                                                 run.events.actor)).fetchone()[0]
+        new_id, refusal = _guarded(run, insert, lambda: check(item_id, c))
+        if refusal:
+            _refuse_link(out, item_id, c, refusal, action='insert')
+            return
+        run.event('item_link', new_id, 'inserted', None, dict(item_id=item_id, provider=c['provider'], provider_kind=c['provider_kind'],
+                                                              provider_key=c['provider_key'], color_id=c['color_id'], status=c['status']))
+        changes['links_inserted'] += 1
+        if c['status'] == 'matched':
+            _clear_provider_status(run, item_id, c['provider'])
+    elif m['status'] != 'manual' and c['status'] != m['status']:
+        if c['status'] == 'matched':                           # inferred -> matched, or matched replaces a to_check of the same key
+            evidence = dict(was=m['status'], method=c['method'], origin=c['origin'], evidence_digest=c['evidence_digest'], build_id=c['build_id'])
+            upgrade = lambda: db.execute('''UPDATE main.item_link SET status='matched', method=?, origin=?, evidence_digest=?, evidence_json=?,
+                          catalogue_build_id=?, decided_at=?, decided_by=? WHERE id=?''',
+                                         (c['method'], c['origin'], c['evidence_digest'], json.dumps(evidence, sort_keys=True), c['build_id'],
+                                          run.stamp, run.events.actor, m['id']))
+            _, refusal = _guarded(run, upgrade, lambda: check(item_id, c))
+            if refusal:
+                _refuse_link(out, item_id, c, refusal, action='upgrade', link_id=m['id'])
+                return
+            run.event('item_link', m['id'], 'status', m['status'], 'matched')
+            changes['links_upgraded' if m['status'] == 'inferred' else 'links_replaced'] += 1
+            _clear_provider_status(run, item_id, c['provider'])
+        elif identity.RANK[c['status']] > identity.RANK[m['status']]:            # a downgrade is never applied
+            out.append(dict(reason='downgrade', item_id=item_id, link_id=m['id'], provider=c['provider'],
+                            provider_kind=c['provider_kind'], provider_key=c['provider_key'], color_id=c['color_id'],
+                            collection_status=m['status'], catalogue_status=c['status']))
+
+
+def _vanished_item_links(out, item_id, mine, theirs):
+    for key, m in mine.items():
+        if key not in theirs and m['catalogue_build_id'] is not None and m['origin'] in CATALOGUE_ORIGINS:
+            out.append(dict(reason='vanished', item_id=item_id, link_id=m['id'], provider=m['provider'],
+                            provider_kind=m['provider_kind'], provider_key=m['provider_key'], color_id=m['color_id'],
+                            collection_status=m['status']))
 
 
 def _preferred(run, report, item_id, preferred, baseline):
@@ -440,8 +453,7 @@ def _preferred(run, report, item_id, preferred, baseline):
         base = [r for r in baseline.get(item_id, []) if r['provider'] == c['provider']]
         _, refusal = _guarded(run, move, lambda: _item_forward(db, base, dict(c, item_id=item_id)))
         if refusal:
-            out.append(dict(reason='would_change_resolution', item_id=item_id, provider=c['provider'], color_id=c['color_id'], provider_kind=c['provider_kind'],
-                            catalogue_key=c['provider_key'], catalogue_status=c['status'], action='prefer', **refusal))
+            _refuse_link(out, item_id, c, refusal, action='prefer')
             continue
         if cur:
             run.event('item_link', cur['id'], 'preferred', 1, 0)
@@ -523,51 +535,64 @@ def _colour_links(run, report):
                 return dict(direction='inverse', before=list(before), after=after and list(after))
         return None
 
-    def refuse(color_id, c, refusal, **extra):
-        out.append(dict(reason='would_change_resolution', color_id=color_id, provider=c['provider'], catalogue_key=c['provider_key'],
-                        catalogue_status=c['status'], **refusal, **extra))
-
+    # new branches go into the helpers, not back into this body
     for color_id in sorted(set(theirs) | set(mine)):
         for key, c in theirs[color_id].items():
             m = mine[color_id].get(key)
             if m is None:
-                flag = c['inverse_preferred'] and not db.execute('SELECT 1 FROM main.color_link WHERE provider=? AND provider_key=? AND inverse_preferred=1',
-                                                                 (c['provider'], c['provider_key'])).fetchone()
-                insert = lambda: db.execute('''INSERT INTO main.color_link(color_id, provider, provider_key, provider_name, status, method, inverse_preferred,
-                                       catalogue_build_id, decided_at, decided_by) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id''',
-                                           (color_id, c['provider'], c['provider_key'], c['provider_name'], c['status'], c['method'], int(bool(flag)),
-                                            c['build_id'], run.stamp, run.events.actor)).fetchone()[0]
-                new_id, refusal = _guarded(run, insert, lambda: check(color_id, c))
-                if refusal:
-                    refuse(color_id, c, refusal, action='insert')
-                    continue
-                run.event('color_link', new_id, 'inserted', None, dict(color_id=color_id, provider=c['provider'], provider_key=c['provider_key'],
-                                                                       status=c['status']))
-                run.changes['colour_links_inserted'] += 1
-                if bool(flag) != bool(c['inverse_preferred']):    # the collection's holder keeps the preference: the move is reported, not applied
-                    out.append(dict(reason='inverse_preferred_differs', color_id=color_id, link_id=new_id, provider=c['provider'],
-                                    provider_key=c['provider_key'], collection=0, catalogue=1))
-                continue
-            if m['status'] != 'manual' and c['status'] != m['status']:
-                if c['status'] == 'matched':
-                    upgrade = lambda: db.execute("UPDATE main.color_link SET status='matched', method=?, catalogue_build_id=?, decided_at=?, decided_by=? WHERE id=?",
-                                                 (c['method'], c['build_id'], run.stamp, run.events.actor, m['id']))
-                    _, refusal = _guarded(run, upgrade, lambda: check(color_id, c))
-                    if refusal:
-                        refuse(color_id, c, refusal, action='upgrade', link_id=m['id'])
-                    else:
-                        run.event('color_link', m['id'], 'status', m['status'], 'matched')
-                        run.changes['colour_links_upgraded'] += 1
-                elif identity.RANK[c['status']] > identity.RANK[m['status']]:
-                    out.append(dict(reason='downgrade', color_id=color_id, link_id=m['id'], provider=c['provider'], provider_key=c['provider_key'],
-                                    collection_status=m['status'], catalogue_status=c['status']))
-            if m['inverse_preferred'] != c['inverse_preferred'] and m['status'] in ('manual', 'matched'):
-                out.append(dict(reason='inverse_preferred_differs', color_id=color_id, link_id=m['id'], provider=c['provider'],
-                                provider_key=c['provider_key'], collection=m['inverse_preferred'], catalogue=c['inverse_preferred']))
+                _insert_colour_link(run, out, color_id, c, check)
+            else:
+                _update_colour_link(run, out, color_id, c, m, check)
         for key, m in mine[color_id].items():
             if key not in theirs[color_id] and m['catalogue_build_id'] is not None:
                 out.append(dict(reason='vanished', color_id=color_id, link_id=m['id'], provider=m['provider'], provider_key=m['provider_key'],
                                 collection_status=m['status']))
+
+
+def _refuse_colour_link(out, color_id, c, refusal, **extra):
+    # single place, use it rather than writing a copy
+    out.append(dict(reason='would_change_resolution', color_id=color_id, provider=c['provider'], catalogue_key=c['provider_key'],
+                    catalogue_status=c['status'], **refusal, **extra))
+
+
+def _insert_colour_link(run, out, color_id, c, check):
+    db = run.db
+    flag = c['inverse_preferred'] and not db.execute('SELECT 1 FROM main.color_link WHERE provider=? AND provider_key=? AND inverse_preferred=1',
+                                                     (c['provider'], c['provider_key'])).fetchone()
+    insert = lambda: db.execute('''INSERT INTO main.color_link(color_id, provider, provider_key, provider_name, status, method, inverse_preferred,
+                           catalogue_build_id, decided_at, decided_by) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id''',
+                                (color_id, c['provider'], c['provider_key'], c['provider_name'], c['status'], c['method'], int(bool(flag)),
+                                 c['build_id'], run.stamp, run.events.actor)).fetchone()[0]
+    new_id, refusal = _guarded(run, insert, lambda: check(color_id, c))
+    if refusal:
+        _refuse_colour_link(out, color_id, c, refusal, action='insert')
+        return
+    run.event('color_link', new_id, 'inserted', None, dict(color_id=color_id, provider=c['provider'], provider_key=c['provider_key'],
+                                                           status=c['status']))
+    run.changes['colour_links_inserted'] += 1
+    if bool(flag) != bool(c['inverse_preferred']):    # the collection's holder keeps the preference: the move is reported, not applied
+        out.append(dict(reason='inverse_preferred_differs', color_id=color_id, link_id=new_id, provider=c['provider'],
+                        provider_key=c['provider_key'], collection=0, catalogue=1))
+
+
+def _update_colour_link(run, out, color_id, c, m, check):
+    db = run.db
+    if m['status'] != 'manual' and c['status'] != m['status']:
+        if c['status'] == 'matched':
+            upgrade = lambda: db.execute("UPDATE main.color_link SET status='matched', method=?, catalogue_build_id=?, decided_at=?, decided_by=? WHERE id=?",
+                                         (c['method'], c['build_id'], run.stamp, run.events.actor, m['id']))
+            _, refusal = _guarded(run, upgrade, lambda: check(color_id, c))
+            if refusal:
+                _refuse_colour_link(out, color_id, c, refusal, action='upgrade', link_id=m['id'])
+            else:
+                run.event('color_link', m['id'], 'status', m['status'], 'matched')
+                run.changes['colour_links_upgraded'] += 1
+        elif identity.RANK[c['status']] > identity.RANK[m['status']]:
+            out.append(dict(reason='downgrade', color_id=color_id, link_id=m['id'], provider=c['provider'], provider_key=c['provider_key'],
+                            collection_status=m['status'], catalogue_status=c['status']))
+    if m['inverse_preferred'] != c['inverse_preferred'] and m['status'] in ('manual', 'matched'):
+        out.append(dict(reason='inverse_preferred_differs', color_id=color_id, link_id=m['id'], provider=c['provider'],
+                        provider_key=c['provider_key'], collection=m['inverse_preferred'], catalogue=c['inverse_preferred']))
 
 
 # ---------- report only: merges (rule 6) ----------
@@ -591,6 +616,7 @@ def _merge_report(run, report):
 # ---------- report only: part lists whose digest changed (rule 7) ----------
 
 def _inventory_report(run, report):
+    # Per row over copy, copy_figure and stock, with a reason each; the copy-level SQL of the same test is in copies.py (LIST_DIGEST_DIFFERS).
     db = run.db
     queries = ('''SELECT 'copy' AS tbl, x.id, x.item_id, x.inventory_version, x.inventory_digest FROM main.copy x
                   WHERE x.inventory_source='rebrickable' AND x.archived_at IS NULL''',

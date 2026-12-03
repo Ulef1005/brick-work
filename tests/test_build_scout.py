@@ -506,3 +506,64 @@ def test_a_ranked_row_and_the_set_detail_keep_their_key_lists_in_order(world):
     one = B.set_detail(w.db, w.set('9103-1'))
     assert list(one) == ['set_item_id', 'year', 'theme', 'parts_available', 'parts_total', 'percent', 'missing_parts', 'missing_lines',
                          'figures_available', 'figures_required', 'missing_figures', 'nested', 'input', 'gaps', 'figure_gaps', 'cost', 'swaps']
+
+
+def receipt_dump():
+    import copy
+    dump = copy.deepcopy(SYN)
+    dump['sets'].append(['9109-1', 'Syn Receipt Set', 2009, 600, 0, ''])
+    dump['inventories'].append([9109, 1, '9109-1'])
+    dump['inventory_parts'] += [[9109, '3001', 4, 4, 'False', ''], [9109, '3023', 15, 3, 'False', ''], [9109, '3023', 14, 4, 'True', '']]
+    dump['inventory_minifigs'].append([9109, 'fig-000004', 2])
+    return dump
+
+
+def test_make_copy_in_pins_the_receipt_the_transfers_and_the_leftover_refusal(tmp_path):
+    from brickwork.core.admin import origin
+    from brickwork.core.transaction import transaction
+    from brickwork.store4 import found_copy
+    path = make_pair(tmp_path, extra_dump=receipt_dump())
+    with closing(connect(path)) as db:
+        coll = Coll(db)
+        red, white, yellow = (colour_id(db, n) for n in ('4', '15', '14'))
+        pack = item_id(db, 'sets', '9109-1')
+        brick, plate = item_id(db, 'parts', '3001'), item_id(db, 'parts', '3023')
+        small = coll.add_stock('part', brick, colour=red, quantity=2, condition='used')
+        big = coll.add_stock('part', brick, colour=red, quantity=5, lot=coll.lot('Bag'))
+        hurt = coll.add_stock('part', plate, colour=white, quantity=3, condition='damaged')
+        spare = coll.add_stock('part', plate, colour=yellow, quantity=1)
+        figure = coll.add_stock('minifigure', item_id(db, 'minifigs', 'fig-000004'), quantity=1)
+        via, actor = origin()
+        with pytest.raises(found_copy.MergeRefused) as refused, transaction(db):
+            found_copy.make_copy_in(db, pack, [(small, 2), (spare, 1)], via=via, actor=actor)
+        assert str(refused.value) == f'stock {spare} gives 1 more of item {plate} than the copy has lines for'
+        assert db.execute('SELECT count(*) FROM copy').fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM event WHERE field='make_from_stock'").fetchone()[0] == 0
+        with transaction(db):
+            made = found_copy.make_copy_in(db, pack, [(big, 1), (small, 2), (hurt, 2), (figure, 1), (big, 1)], via=via, actor=actor, operation_key='k', note='n')
+        event = json.loads(db.execute('SELECT new_value FROM event WHERE id=?', (made['event_id'],)).fetchone()[0])
+        shown = [(c['t'], 'insert' if c['b'] is None else 'update',
+                  {k: v for k, v in (c['a'] or {}).items() if k in ('item_id', 'color_id', 'is_spare', 'quantity', 'missing', 'damaged', 'completeness')}) for c in event['changes']]
+        figure_item = item_id(db, 'minifigs', 'fig-000004')
+        part_lines = [s for s in shown if s[0] == 'copy_part']
+        assert [s[:2] for s in shown] == [('copy', 'insert'), ('copy_figure', 'insert')] + [('copy_part', 'insert')] * 7 +[('stock', 'update')] * 4
+        assert shown[0][2] == dict(completeness='incomplete', item_id=pack) and shown[1][2] == dict(item_id=figure_item, missing=1, quantity=2)
+        assert [s[2] for s in part_lines[:3]] == [dict(color_id=red, damaged=0, is_spare=0, item_id=brick, missing=0, quantity=4),
+                                                  dict(color_id=yellow, damaged=0, is_spare=1, item_id=plate, missing=0, quantity=4),
+                                                  dict(color_id=white, damaged=2, is_spare=0, item_id=plate, missing=1, quantity=3)]
+        assert [(s[2]['missing'], s[2]['quantity'], s[2]['damaged'], s[2]['is_spare']) for s in part_lines[3:]] == [(1, 2, 0, 0)] * 4
+        assert [s[2]['quantity'] for s in shown[-4:]] == [3, 0, 1, 0] and [s[2]['item_id'] for s in shown[-4:]] == [brick, brick, plate, figure_item]
+        assert event['taken'] == [[big, 2], [small, 2], [hurt, 2], [figure, 1]]
+        assert {k: v for k, v in event.items() if k not in ('changes', 'copy', 'taken', 'item')} == dict(pieces=6, figures=1, missing_parts=1, missing_figures=1, damaged_parts=2)
+        assert made == dict(event_id=made['event_id'], copy_id=event['copy'], pieces=6, figures=1, missing_parts=1, missing_figures=1, damaged_parts=2,
+                            completeness='incomplete')
+        rows = [(r['kind'], r['stock_id'], r['quantity'], r['item_id'], r['color_id'], r['copy_part_id'] is None, r['copy_figure_id'] is None,
+                 json.loads(r['source_snapshot'])['quantity'], json.loads(r['source_snapshot'])['condition'])
+                for r in db.execute('SELECT * FROM stock_transfer ORDER BY id')]
+        assert rows == [('figure', figure, 1, figure_item, None, True, False, 1, 'used'), ('part', big, 2, brick, red, False, True, 5, 'used'),
+                        ('part', small, 2, brick, red, False, True, 2, 'used'), ('part', hurt, 2, plate, white, False, True, 3, 'damaged')]
+        lines = [db.execute('SELECT copy_id, item_id, color_id FROM copy_part WHERE id=?', (r['copy_part_id'],)).fetchone() if r['kind'] == 'part' else
+                 db.execute('SELECT copy_id, item_id, NULL FROM copy_figure WHERE id=?', (r['copy_figure_id'],)).fetchone()
+                 for r in db.execute('SELECT * FROM stock_transfer ORDER BY id')]
+        assert [tuple(x) for x in lines] == [(made['copy_id'], figure_item, None), (made['copy_id'], brick, red), (made['copy_id'], brick, red),
+                                             (made['copy_id'], plate, white)]          # each transfer points at the new copy's matching line

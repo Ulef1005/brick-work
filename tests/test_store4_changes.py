@@ -2,10 +2,11 @@
 differs from the catalogue's after a re-download, for each source; the choice each entry offers really switches. Invented data."""
 from contextlib import closing
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
-from brickwork.store4 import copies
+from brickwork.store4 import copies, crosscheck, reconcile
 from brickwork.store4.bldigest import inventory_digest
 from brickwork.store4.connect import connect
 from tests.store4_fixtures import pair
@@ -223,3 +224,35 @@ def test_a_fetched_figure_is_compared_with_its_latest_catalogue_list_not_the_ver
     copies.switch_part_list(world.db, cid, e['choice'], via='cli')
     assert q(world.db, 'SELECT inventory_source, inventory_version FROM copy_figure WHERE item_id=?', FIG_B) == [('rebrickable', 2)]
     assert copies.part_list_changes(world.db) == []
+
+
+def test_the_three_readers_of_a_changed_part_list_differ_on_the_retired_and_missing_edges(world):
+    def inventory(c, inv, version, latest, parts):
+        c.execute('INSERT INTO inventory VALUES(?, ?, ?, ?, ?, NULL, 1, ?, NULL, ?, 0, 0, NULL)',
+                  (inv, NEWER_SET, version, version, latest, inventory_digest(parts, []), len(parts)))
+        c.executemany('INSERT INTO inventory_part VALUES(?, ?, ?, ?, ?)', [(inv, *p) for p in parts])
+
+    with closing(sqlite3.connect(world.cat)) as c:
+        inventory(c, 4, 1, 0, [(11, 3, 0, 2)])
+        inventory(c, 5, 2, 1, [(11, 3, 0, 3)])
+        c.commit()
+    changed = add(world.db)['copy']['id']                                              # set 10 v2
+    retired_other = add(world.db, {'source': 'rebrickable', 'version': 1})['copy']['id']        # set 10 v1
+    retired_same = add(world.db, {'source': 'rebrickable', 'version': 1}, item=NEWER_SET)['copy']['id']
+    missing = add(world.db, {'source': 'rebrickable', 'version': 2}, item=NEWER_SET)['copy']['id']
+    world.redownload(2, V2, [(FIG_A, 2), (FIG_B, 1)])
+    with closing(sqlite3.connect(world.cat)) as c:
+        c.execute("UPDATE inventory SET retired_at='2026-10-25T00:00:00Z', digest='other' WHERE id=1")
+        c.execute("UPDATE inventory SET retired_at='2026-10-25T00:00:00Z' WHERE id=4")
+        c.execute('DELETE FROM inventory_part WHERE inventory_id=5')
+        c.execute('DELETE FROM inventory WHERE id=5')
+        c.commit()
+    assert sorted((e['copy_id'], e['kind']) for e in copies.part_list_changes(world.db) if e['figure_id'] is None) == \
+        sorted([(changed, 'changed'), (retired_other, 'gone'), (retired_same, 'gone'), (missing, 'gone')])
+    check = crosscheck.digests(world.db)
+    assert (check['ok'], check['count']) == (False, 1) and '2 copies carry a part list that changed' in check['message']
+    report = {}
+    reconcile._inventory_report(SimpleNamespace(db=world.db), report)
+    reasons = {x['id']: x['reasons'] for x in report['inventory_changes'] if x['table'] == 'copy'}
+    assert reasons == {changed: ['digest_changed'], retired_other: ['version_retired', 'digest_changed'],
+                       retired_same: ['version_retired'], missing: ['version_missing']}

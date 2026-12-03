@@ -11,7 +11,7 @@ import uuid
 from .connect import connect
 from ..store4.audit import OPERATION_KEY, value_text
 from ..store4.connect import SCHEMA_VERSION, now as store4_now
-from .pipeline import Pipeline, TYPES, setting, validate_priority
+from .pipeline import LIVE_STATES, Pipeline, TYPES, setting, validate_priority
 from .sources.base import now, redact
 
 VALUES = {'owners': ('flag', 'owner'), 'statuses': ('flag', 'status'),
@@ -133,20 +133,32 @@ def value_rows(db, group):
             for row in rows]
 
 
+def _value_name(name):
+    """The stripped name of a value, or the refusal; single place, use it rather than writing a copy."""
+    if not name or not name.strip() or len(name.strip()) > 120:
+        raise ValueError('Enter a name of up to 120 characters')
+    return name.strip()
+
+
+def _storage_value_write(db, action, identifier, name, confirmed):
+    """A storage location goes through the ledger (it strips the name itself); single place, use it rather than writing a copy."""
+    from . import ledger
+    if action == 'delete':
+        if not confirmed:
+            raise ValueError('Confirm deletion and its reference count')
+        return ledger.storage_archive(db, identifier)
+    return ledger.storage_save(db, identifier if action == 'rename' else None, name)[1]
+
+
 def value_write(db, group, action, identifier=None, name=None, confirmed=False):
     """Add, rename or archive a value; returns the event id of the change (Undo takes it back)."""
+    # new branches go into the helpers, not into this body
     if group not in VALUES or action not in ('add', 'rename', 'delete'):
         raise ValueError('Unknown value action')
     table, kind = VALUES[group]
-    if action != 'delete' and (not name or not name.strip() or len(name.strip()) > 120):
-        raise ValueError('Enter a name of up to 120 characters')
+    stripped = None if action == 'delete' else _value_name(name)
     if table == 'storage':
-        from . import ledger
-        if action == 'delete':
-            if not confirmed:
-                raise ValueError('Confirm deletion and its reference count')
-            return ledger.storage_archive(db, identifier)
-        return ledger.storage_save(db, identifier if action == 'rename' else None, name)[1]
+        return _storage_value_write(db, action, identifier, name, confirmed)
     with transaction(db):
         from .collection import receipt, snapshot
         before = snapshot(db, table, [identifier]) if action != 'add' else []
@@ -157,11 +169,11 @@ def value_write(db, group, action, identifier=None, name=None, confirmed=False):
         if action == 'add':
             identifier = uuid.uuid4().hex
             if table == 'flag':
-                db.execute('INSERT INTO main.flag(id,name,kind,shown_on_grid,created_at) VALUES(?,?,?,1,?)', (identifier, name.strip(), kind, store4_now()))
+                db.execute('INSERT INTO main.flag(id,name,kind,shown_on_grid,created_at) VALUES(?,?,?,1,?)', (identifier, stripped, kind, store4_now()))
             else:
-                db.execute('INSERT INTO main.place(id,name,created_at) VALUES(?,?,?)', (identifier, name.strip(), store4_now()))
+                db.execute('INSERT INTO main.place(id,name,created_at) VALUES(?,?,?)', (identifier, stripped, store4_now()))
         elif action == 'rename':
-            db.execute(f'UPDATE main.{table} SET name=? WHERE id=?', (name.strip(), identifier))
+            db.execute(f'UPDATE main.{table} SET name=? WHERE id=?', (stripped, identifier))
         else:
             if not confirmed:
                 raise ValueError('Confirm deletion and its reference count')
@@ -226,7 +238,7 @@ def ensure_collection(path):
 
 def effective_priority(raw):
     """The source order per step as the pipeline uses it: the stored `source_priority` where it names the step, else design 6.8's default."""
-    from .pipeline import DEFAULT_PRIORITY, LEGACY_PICTURE_SOURCES
+    from .pipeline import DEFAULT_PRIORITY, translate_picture_sources
     try:
         stored = json.loads(raw) if raw else {}
     except ValueError:
@@ -235,8 +247,7 @@ def effective_priority(raw):
     result = {step: stored.get(step) or DEFAULT_PRIORITY[step] for step in SOURCE_STEPS}
     # 3.3 knew one `rebrickable` picture source; 4.0 has the catalogue's picture and the API. A value the migration did not translate is
     # shown (and saved) as the order the jobs use (`pictures.order` reads it the same way).
-    result['pictures'] = {kind: list(dict.fromkeys(n for s in sources for n in LEGACY_PICTURE_SOURCES.get(s.split(':')[0], (s.split(':')[0],))))
-                          for kind, sources in result['pictures'].items()}
+    result['pictures'] = {kind: translate_picture_sources(sources) for kind, sources in result['pictures'].items()}
     return result
 
 
@@ -262,8 +273,8 @@ def patch_settings(db, data):
     copies take BrickLink's part list, design 4.4); candidate_sets_common_max: a whole number of 25 or more (Lot Detective ignores lines held by more
     sets than this, #200; default 300).
     """
+    # New branches go into its helpers (_check_patch_values, _freshness_rules, _patch_common_max, _patch_import_order), not back into this body.
     from . import errors, price_settings
-    from .pipeline import STEPS, TYPES
     allowed = {'labels_address', 'retail_country', 'bricklink_region', 'bricklink_currency', 'incomplete_discount_pct',
                'source_priority', 'import_order', 'freshness', 'repair', 'display_currency', 'prefer_bricklink_inventory', 'candidate_sets_common_max', 'part_list_grouping', 'part_group_overrides', 'rebrickable_lost_parts_rule',
                'rebrickable_lost_parts_send', 'rebrickable_lost_parts_send_rule'}
@@ -271,6 +282,48 @@ def patch_settings(db, data):
         raise errors.ValidationFailed('Send at least one setting')
     if set(data) - allowed:
         raise errors.UnsupportedSetting('Unsupported setting: ' + ', '.join(sorted(set(data) - allowed)))
+    price = _check_patch_values(data)
+    with transaction(db):
+        if price:
+            price_settings.save(db, price)
+        if {'retail_country', 'source_priority', 'freshness', 'part_list_grouping', 'part_group_overrides', 'rebrickable_lost_parts_rule',
+                                                                                                  'rebrickable_lost_parts_send', 'rebrickable_lost_parts_send_rule'} & set(data):
+            current = settings(db)
+            rules = _freshness_rules(data, current)
+            try:
+                save_settings(db, data.get('retail_country', current['retail_country']),
+                              data.get('source_priority', current['priority']), rules, part_list_grouping=data.get('part_list_grouping'),
+                              part_group_overrides=(data['part_group_overrides'] or {}) if 'part_group_overrides' in data else None,
+                              rebrickable_lost_parts_rule=data.get('rebrickable_lost_parts_rule'),
+                              rebrickable_lost_parts_send=data.get('rebrickable_lost_parts_send'),
+                              rebrickable_lost_parts_send_rule=data.get('rebrickable_lost_parts_send_rule'))
+            except ValueError as exc:
+                raise errors.ValidationFailed(str(exc)) from None
+        if 'labels_address' in data:
+            from .labels import save_address
+            try:
+                save_address(db, data['labels_address'])
+            except ValueError as exc:
+                raise errors.ValidationFailed(str(exc)) from None
+        if 'display_currency' in data:
+            from .currency import set_display
+            set_display(db, data['display_currency'])
+        if 'prefer_bricklink_inventory' in data:
+            if type(data['prefer_bricklink_inventory']) is not bool:
+                raise errors.ValidationFailed('prefer_bricklink_inventory is true or false')
+            from ..store4 import copies
+            via, actor = origin()
+            copies.set_prefer_bricklink_in(db, data['prefer_bricklink_inventory'], via=via, actor=actor)
+        if 'candidate_sets_common_max' in data:
+            _patch_common_max(db, data['candidate_sets_common_max'])
+        if 'import_order' in data:
+            _patch_import_order(db, data['import_order'])
+        return settings(db)
+
+
+def _check_patch_values(data):
+    """The checks of a PATCH /settings body that run before its transaction, in order; returns the price fields to save (single place, use it rather than writing a copy)."""
+    from . import errors
     if 'part_list_grouping' in data:
         from .part_groups import MODES
         if data['part_list_grouping'] not in MODES:
@@ -305,69 +358,53 @@ def patch_settings(db, data):
         if not isinstance(repair, dict) or set(repair) - {'shipping', 'fees', 'min_order', 'use_loose_stock'}:
             raise errors.ValidationFailed('repair takes shipping, fees, min_order and use_loose_stock')
         price.update({'repair_' + k: v for k, v in repair.items()})
-    with transaction(db):
-        if price:
-            price_settings.save(db, price)
-        if {'retail_country', 'source_priority', 'freshness', 'part_list_grouping', 'part_group_overrides', 'rebrickable_lost_parts_rule',
-                                                                                                  'rebrickable_lost_parts_send', 'rebrickable_lost_parts_send_rule'} & set(data):
-            current = settings(db)
-            rules = [(r['source'], r['kind'], '' if r['max_age_days'] is None else r['max_age_days']) for r in current['freshness']]
-            if 'freshness' in data:
-                if not isinstance(data['freshness'], list) or any(not isinstance(r, dict) or set(r) - {'source', 'kind', 'max_age_days'}
-                                                                  for r in data['freshness']):
-                    raise errors.ValidationFailed('freshness is a list of {source, kind, max_age_days}')
-                rules = []
-                for r in data['freshness']:
-                    days = r.get('max_age_days')
-                    if days is not None and (type(days) is not int or days < 0):
-                        raise errors.ValidationFailed('Freshness days must be a whole number of zero or more')
-                    rules.append((r.get('source'), r.get('kind'), '' if days is None else days))
-            try:
-                save_settings(db, data.get('retail_country', current['retail_country']),
-                              data.get('source_priority', current['priority']), rules, part_list_grouping=data.get('part_list_grouping'),
-                              part_group_overrides=(data['part_group_overrides'] or {}) if 'part_group_overrides' in data else None,
-                              rebrickable_lost_parts_rule=data.get('rebrickable_lost_parts_rule'),
-                              rebrickable_lost_parts_send=data.get('rebrickable_lost_parts_send'),
-                              rebrickable_lost_parts_send_rule=data.get('rebrickable_lost_parts_send_rule'))
-            except ValueError as exc:
-                raise errors.ValidationFailed(str(exc)) from None
-        if 'labels_address' in data:
-            from .labels import save_address
-            try:
-                save_address(db, data['labels_address'])
-            except ValueError as exc:
-                raise errors.ValidationFailed(str(exc)) from None
-        if 'display_currency' in data:
-            from .currency import set_display
-            set_display(db, data['display_currency'])
-        if 'prefer_bricklink_inventory' in data:
-            if type(data['prefer_bricklink_inventory']) is not bool:
-                raise errors.ValidationFailed('prefer_bricklink_inventory is true or false')
-            from ..store4 import copies
-            via, actor = origin()
-            copies.set_prefer_bricklink_in(db, data['prefer_bricklink_inventory'], via=via, actor=actor)
-        if 'candidate_sets_common_max' in data:
-            from .candidate_sets import SETTING_KEY, common_max, valid_common_max
-            try:
-                value = valid_common_max(data['candidate_sets_common_max'])
-            except ValueError as exc:
-                raise errors.ValidationFailed(str(exc)) from None
-            before = common_max(db)
-            if value != before:
-                db.execute('INSERT OR REPLACE INTO main.setting(key,value) VALUES(?,?)', (SETTING_KEY, str(value)))
-                audit(db, 'settings', 'candidate_sets', {SETTING_KEY: before}, {SETTING_KEY: value})
-        if 'import_order' in data:
-            orders = data['import_order']
-            if not isinstance(orders, dict) or not orders:
-                raise errors.ValidationFailed('import_order is {item kind: [steps]}')
-            for kind, order in orders.items():
-                if kind not in TYPES or not isinstance(order, list) or len(order) != len(STEPS) or set(order) != set(STEPS):
-                    raise errors.ValidationFailed('Each import order lists all six steps once')
-            before = {k: json.loads(v) for k, v in db.execute("SELECT key,value FROM main.setting WHERE key LIKE 'import_order:%'")}
-            db.executemany('INSERT OR REPLACE INTO main.setting(key,value) VALUES(?,?)',
-                           [('import_order:' + k, json.dumps(v)) for k, v in sorted(orders.items())])
-            audit(db, 'settings', 'import_order', before, {'import_order:' + k: v for k, v in orders.items()})
-        return settings(db)
+    return price
+
+
+def _freshness_rules(data, current):
+    """The freshness rules `save_settings` gets for a PATCH: the stored ones, or the body's `freshness` once its shape and days check out (single place, use it rather than writing a copy)."""
+    from . import errors
+    rules = [(r['source'], r['kind'], '' if r['max_age_days'] is None else r['max_age_days']) for r in current['freshness']]
+    if 'freshness' in data:
+        if not isinstance(data['freshness'], list) or any(not isinstance(r, dict) or set(r) - {'source', 'kind', 'max_age_days'}
+                                                          for r in data['freshness']):
+            raise errors.ValidationFailed('freshness is a list of {source, kind, max_age_days}')
+        rules = []
+        for r in data['freshness']:
+            days = r.get('max_age_days')
+            if days is not None and (type(days) is not int or days < 0):
+                raise errors.ValidationFailed('Freshness days must be a whole number of zero or more')
+            rules.append((r.get('source'), r.get('kind'), '' if days is None else days))
+    return rules
+
+
+def _patch_common_max(db, value):
+    """Save Lot Detective's `candidate_sets_common_max` with its audit when it changed (single place, use it rather than writing a copy)."""
+    from . import errors
+    from .candidate_sets import SETTING_KEY, common_max, valid_common_max
+    try:
+        value = valid_common_max(value)
+    except ValueError as exc:
+        raise errors.ValidationFailed(str(exc)) from None
+    before = common_max(db)
+    if value != before:
+        db.execute('INSERT OR REPLACE INTO main.setting(key,value) VALUES(?,?)', (SETTING_KEY, str(value)))
+        audit(db, 'settings', 'candidate_sets', {SETTING_KEY: before}, {SETTING_KEY: value})
+
+
+def _patch_import_order(db, orders):
+    """Check and save the import order per item kind, with its audit (single place, use it rather than writing a copy)."""
+    from . import errors
+    from .pipeline import STEPS
+    if not isinstance(orders, dict) or not orders:
+        raise errors.ValidationFailed('import_order is {item kind: [steps]}')
+    for kind, order in orders.items():
+        if kind not in TYPES or not isinstance(order, list) or len(order) != len(STEPS) or set(order) != set(STEPS):
+            raise errors.ValidationFailed('Each import order lists all six steps once')
+    before = {k: json.loads(v) for k, v in db.execute("SELECT key,value FROM main.setting WHERE key LIKE 'import_order:%'")}
+    db.executemany('INSERT OR REPLACE INTO main.setting(key,value) VALUES(?,?)',
+                   [('import_order:' + k, json.dumps(v)) for k, v in sorted(orders.items())])
+    audit(db, 'settings', 'import_order', before, {'import_order:' + k: v for k, v in orders.items()})
 
 
 def _stored_pair(db, keys):
@@ -385,37 +422,11 @@ def save_settings(db, country, priority, freshness, part_list_grouping=None, par
     `{category: group}`; `{}` clears them, None leaves them) from the Settings page; returns the event id (None when nothing
     differs from what is stored). `rebrickable_lost_parts_rule` is the sync's Lost Parts rule (None leaves it). Refused whole on a value that
     does not fit."""
-    from .part_groups import MODES, OVERRIDES_KEY, encode_overrides, parse_overrides
+    # New checks go into _check_settings and the write into _apply_settings, not back into this body.
+    from .part_groups import OVERRIDES_KEY, encode_overrides, parse_overrides
     from .sync import lost_parts, lost_parts_send
-    if official_download_limit_mb is not None:
-        if not str(official_download_limit_mb).isdecimal() or not 1 <= int(official_download_limit_mb) <= 5000:
-            raise ValueError('Choose an Official download limit from 1 to 5000 MB')
-        official_download_limit_mb = str(int(official_download_limit_mb))
-    if part_list_grouping is not None and part_list_grouping not in MODES:
-        raise ValueError('Choose grouped, bricklink or none for part_list_grouping')
-    if rebrickable_lost_parts_rule is not None:
-        lost_parts.valid_rule(rebrickable_lost_parts_rule)
-    if rebrickable_lost_parts_send_rule is not None:
-        lost_parts_send.valid_rule(rebrickable_lost_parts_send_rule)
-    if rebrickable_lost_parts_send is not None and type(rebrickable_lost_parts_send) is not bool:
-        raise ValueError('rebrickable_lost_parts_send is true or false')
-    if rebrickable_lost_parts_send and lost_parts_send.SEND_LOCKED:
-        raise ValueError(lost_parts_send.LOCKED_MESSAGE)
-    moves = None if part_group_overrides is None else encode_overrides(part_group_overrides)     # ValueError on a move that does not fit
-    if country not in COUNTRIES:
-        raise ValueError('Choose a supported retail country')
-    validate_priority(priority)
-    known = {r[0] for r in db.execute('SELECT id FROM main.source')}
-    for sources in (s for kinds in priority.values() for s in kinds.values()):
-        for name in sources:
-            if name.split(':')[0] not in known:
-                raise ValueError('Unknown source ' + name)
-    rules = {}
-    for source, kind, days in freshness:
-        days = None if days == '' or days is None else int(days)
-        if days is not None and days < 0:
-            raise ValueError('Freshness days must be zero or more')
-        rules[f'{source}/{kind}'] = days
+    official_download_limit_mb, moves, rules = _check_settings(db, country, priority, freshness, part_list_grouping, part_group_overrides, official_download_limit_mb,
+                                                               rebrickable_lost_parts_rule, rebrickable_lost_parts_send, rebrickable_lost_parts_send_rule)
     with transaction(db):
         stored = _stored_pair(db, ('retail_country', 'source_priority', 'part_list_grouping', OVERRIDES_KEY, 'official_download_limit_mb', lost_parts.KEY, lost_parts_send.KEY, lost_parts_send.RULE_KEY))
         wanted = {'retail_country': country, 'source_priority': json.dumps(priority, sort_keys=True)}
@@ -450,29 +461,64 @@ def save_settings(db, country, priority, freshness, part_list_grouping=None, par
             return None
         old = {'setting': {k: stored[k] for k in changed}, 'freshness': {k: current[k] for k in moved}}
         new = {'setting': changed, 'freshness': moved}
-        for key, value in changed.items():
-            if value is None:
-                db.execute('DELETE FROM main.setting WHERE key=?', (key,))
-            else:
-                db.execute('INSERT OR REPLACE INTO main.setting(key,value) VALUES(?,?)', (key, value))
-        for key, days in moved.items():
-            source, kind = key.split('/')
-            db.execute('UPDATE main.source_freshness SET max_age_days=? WHERE source=? AND kind=?', (days, source, kind))
+        _apply_settings(db, changed, moved)
         return audit_returning_id(db, 'settings', 'save', old, new)
+
+
+def _apply_settings(db, setting, freshness):
+    """Write a `{setting: value}` (None deletes) and a `{source/kind: days}` pair, for a save and for its undo (single place, use it rather than writing a copy)."""
+    for key, value in setting.items():
+        if value is None:
+            db.execute('DELETE FROM main.setting WHERE key=?', (key,))
+        else:
+            db.execute('INSERT OR REPLACE INTO main.setting(key,value) VALUES(?,?)', (key, value))
+    for key, days in freshness.items():
+        source, kind = key.split('/')
+        db.execute('UPDATE main.source_freshness SET max_age_days=? WHERE source=? AND kind=?', (days, source, kind))
+
+
+def _check_settings(db, country, priority, freshness, part_list_grouping, part_group_overrides, official_download_limit_mb,
+                    rebrickable_lost_parts_rule, rebrickable_lost_parts_send, rebrickable_lost_parts_send_rule):
+    """The checks of `save_settings` before its transaction, in order; returns the normalised download limit, the encoded category moves and the freshness rules by key (single place, use it rather than writing a copy)."""
+    from .part_groups import MODES, encode_overrides
+    from .sync import lost_parts, lost_parts_send
+    if official_download_limit_mb is not None:
+        if not str(official_download_limit_mb).isdecimal() or not 1 <= int(official_download_limit_mb) <= 5000:
+            raise ValueError('Choose an Official download limit from 1 to 5000 MB')
+        official_download_limit_mb = str(int(official_download_limit_mb))
+    if part_list_grouping is not None and part_list_grouping not in MODES:
+        raise ValueError('Choose grouped, bricklink or none for part_list_grouping')
+    if rebrickable_lost_parts_rule is not None:
+        lost_parts.valid_rule(rebrickable_lost_parts_rule)
+    if rebrickable_lost_parts_send_rule is not None:
+        lost_parts_send.valid_rule(rebrickable_lost_parts_send_rule)
+    if rebrickable_lost_parts_send is not None and type(rebrickable_lost_parts_send) is not bool:
+        raise ValueError('rebrickable_lost_parts_send is true or false')
+    if rebrickable_lost_parts_send and lost_parts_send.SEND_LOCKED:
+        raise ValueError(lost_parts_send.LOCKED_MESSAGE)
+    moves = None if part_group_overrides is None else encode_overrides(part_group_overrides)     # ValueError on a move that does not fit
+    if country not in COUNTRIES:
+        raise ValueError('Choose a supported retail country')
+    validate_priority(priority)
+    known = {r[0] for r in db.execute('SELECT id FROM main.source')}
+    for sources in (s for kinds in priority.values() for s in kinds.values()):
+        for name in sources:
+            if name.split(':')[0] not in known:
+                raise ValueError('Unknown source ' + name)
+    rules = {}
+    for source, kind, days in freshness:
+        days = None if days == '' or days is None else int(days)
+        if days is not None and days < 0:
+            raise ValueError('Freshness days must be zero or more')
+        rules[f'{source}/{kind}'] = days
+    return official_download_limit_mb, moves, rules
 
 
 def _undo_settings(db, event, via, actor):
     old, new = json.loads(event['old_value']), json.loads(event['new_value'])
     if _stored_pair(db, new['setting']) != new['setting'] or _stored_freshness(db, new['freshness']) != new['freshness']:
         raise ValueError('Item changed · undo the later save first')
-    for key, value in old['setting'].items():
-        if value is None:
-            db.execute('DELETE FROM main.setting WHERE key=?', (key,))
-        else:
-            db.execute('INSERT OR REPLACE INTO main.setting(key,value) VALUES(?,?)', (key, value))
-    for key, days in old['freshness'].items():
-        source, kind = key.split('/')
-        db.execute('UPDATE main.source_freshness SET max_age_days=? WHERE source=? AND kind=?', (days, source, kind))
+    _apply_settings(db, old['setting'], old['freshness'])
     undo_id = audit_returning_id(db, 'settings', 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
@@ -527,7 +573,7 @@ def stale_prices(db):
 
 def live_import_job(db, item_id):
     """The id of an item's pipeline job that has not finished (queued, running or waiting for a budget), else None."""
-    row = db.execute("SELECT id FROM main.job WHERE kind='item' AND item_id=? AND state IN ('queued','running','waiting_for_budget') ORDER BY id LIMIT 1",
+    row = db.execute(f"SELECT id FROM main.job WHERE kind='item' AND item_id=? AND state IN {LIVE_STATES} ORDER BY id LIMIT 1",
                      (item_id,)).fetchone()
     return row[0] if row else None
 
@@ -836,22 +882,39 @@ def display(value, secrets=None):
     return value
 
 
+def _candidate_list(raw):
+    """The candidate dicts of a stored `candidates` value (a list, or a dict with `items` / `candidates`; anything else is none); single place, use it rather than writing a copy."""
+    try:
+        raw = json.loads(raw or '[]')
+    except ValueError:
+        raw = []
+    if isinstance(raw, dict):
+        raw = raw.get('items', raw.get('candidates', []))
+    return [c for c in raw if isinstance(c, dict)] if isinstance(raw, list) else []
+
+
+def _choice(candidate, labels, images, types):
+    """One candidate as the history shows it, or None when it has no usable number; single place, use it rather than writing a copy."""
+    item_id = candidate.get('item_id') if isinstance(candidate.get('item_id'), int) else None
+    label = labels.get((item_id, None)) if item_id is not None else None
+    number = (label.number if label and label.number else None) or candidate.get('number') or candidate.get('id') or candidate.get('part_num') \
+        or candidate.get('part') or candidate.get('item_no')
+    if not isinstance(number, (str, int)):
+        return None
+    return dict(item_id=item_id, item_no=str(number), item_type=types.get(candidate.get('type'), label.kind if label else 'part'),
+                name=candidate.get('name') or (label.name if label and label.name else 'Name not recorded'),
+                score=candidate.get('score', candidate.get('confidence')), image=images.get(item_id))
+
+
 def history(db):
     """Saved identifications (newest first) with the candidates each offered, for Identify history. A candidate names its item when it
     has one (`item_id`: the number shown is the item's, the picture its cached one); older or foreign rows are read as they are."""
+    # new branches go into the helpers, not into this body
     from . import items
     result = []
     types = {'part': 'part', 'minifig': 'minifigure', 'minifigure': 'minifigure', 'set': 'set'}
     rows = [dict(r) for r in db.execute('SELECT * FROM main.identification WHERE archived_at IS NULL ORDER BY created_at DESC,id')]
-    parsed = {}
-    for entry in rows:
-        try:
-            raw = json.loads(entry['candidates'] or '[]')
-        except ValueError:
-            raw = []
-        if isinstance(raw, dict):
-            raw = raw.get('items', raw.get('candidates', []))
-        parsed[entry['id']] = [c for c in raw if isinstance(c, dict)] if isinstance(raw, list) else []
+    parsed = {entry['id']: _candidate_list(entry['candidates']) for entry in rows}
     wanted = {c['item_id'] for found in parsed.values() for c in found if isinstance(c.get('item_id'), int)}
     labels = items.labels(db, {(i, None) for i in wanted}) if wanted else {}
     images = {}
@@ -860,18 +923,8 @@ def history(db):
                                               (json.dumps(sorted(wanted)),)):
             images[item_id] = identifier
     for entry in rows:
-        choices = []
-        for candidate in parsed[entry['id']]:
-            item_id = candidate.get('item_id') if isinstance(candidate.get('item_id'), int) else None
-            label = labels.get((item_id, None)) if item_id is not None else None
-            number = (label.number if label and label.number else None) or candidate.get('number') or candidate.get('id') or candidate.get('part_num') \
-                or candidate.get('part') or candidate.get('item_no')
-            if not isinstance(number, (str, int)):
-                continue
-            choices.append(dict(item_id=item_id, item_no=str(number), item_type=types.get(candidate.get('type'), label.kind if label else 'part'),
-                                name=candidate.get('name') or (label.name if label and label.name else 'Name not recorded'),
-                                score=candidate.get('score', candidate.get('confidence')), image=images.get(item_id)))
-        entry['candidates'] = choices
+        choices = (_choice(candidate, labels, images, types) for candidate in parsed[entry['id']])
+        entry['candidates'] = [choice for choice in choices if choice is not None]
         result.append(entry)
     return result
 

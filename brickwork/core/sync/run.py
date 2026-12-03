@@ -1037,9 +1037,10 @@ def apply(db, run_id, form, *, http=None, via=None, actor=None):
     A stage that fails says so in the run, and the next one still runs. The run is claimed first (a lock, then `applying` written before the
     first call to Rebrickable), so a second request for it, at once or later, changes nothing and gets the run as it is. Returns the run, saved."""
     with _Claim(db, run_id):
-        run, plans = load(db, run_id)
+        run = sync.load_plan(db, run_id, 'run')      # the run record alone first: an applied run answers even when a sub-plan has expired
         if run.get('applied') or run.get('applying') or (run.get('job') and not run.get('applied')):
             return run
+        run, plans = load(db, run_id)
         chosen = validate_choices(db, run, plans, form)
         run['applying'] = now().isoformat()
         sync._store_plan(db, run)

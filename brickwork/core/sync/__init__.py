@@ -19,7 +19,7 @@ import os
 import re
 import tempfile
 from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
 
@@ -1870,7 +1870,7 @@ def _one_item_per_number(db, source, rows):
 def _price_words(raw):
     """A positive price that rounds to nothing, as the note names it: at most 12 places, so a stored value of a million zeros stays a short note."""
     floor = Decimal('1e-12')
-    return format(raw.quantize(floor), 'f').rstrip('0') if raw >= floor else 'below ' + format(floor, 'f')
+    return format(raw.quantize(floor, rounding=ROUND_DOWN), 'f').rstrip('0') if raw >= floor else 'below ' + format(floor, 'f')
 
 
 def _send_terms(db, link_value, row):

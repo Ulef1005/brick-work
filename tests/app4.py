@@ -351,7 +351,7 @@ def undo_trail(db, since):
     events = [tuple(r) for r in db.execute("SELECT entity_kind, field FROM event WHERE id>? AND entity_kind IN ('wish', 'copy', 'import') ORDER BY id", (since,))]
     wishes = [tuple(r) for r in db.execute('SELECT archived_at, quantity, updated_at FROM wish ORDER BY rowid')]
     copies = [tuple(r) for r in db.execute('SELECT archived_at, inventory_pending, updated_at FROM copy ORDER BY rowid')]
-    final = db.execute("SELECT id, new_value FROM event WHERE entity_kind='import' AND field='undo'").fetchone()
+    final = db.execute("SELECT id, new_value FROM event WHERE id>? AND entity_kind='import' AND field='undo'", (since,)).fetchone()
     return events, wishes, copies, tuple(final), [tuple(r) for r in db.execute('SELECT event_id, undo_event_id FROM event_undo')]
 
 

@@ -1,9 +1,6 @@
 """Helpers the import of another app's database and the import of Brick Work's own file share."""
 import json
 
-from ...store4 import pending
-from ..admin import audit
-
 
 def norm(text):
     return ' '.join(str(text or '').casefold().split())
@@ -44,6 +41,7 @@ def used(db, sql, ident):
 
 def reverse_wishes(db, r, stamp, via, actor):
     # single place for the wish reversal of an import undo, use it rather than writing a copy
+    from ..admin import audit      # here, not at the top: admin imports the importers through undo, so shared stays a leaf
     for entry in reversed(r['wishes']):
         row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
         if entry['created']:
@@ -56,6 +54,8 @@ def reverse_wishes(db, r, stamp, via, actor):
 
 def archive_copies(db, r, stamp, via, actor):
     # single place for the copy archive loop of an import undo, use it rather than writing a copy
+    from ...store4 import pending
+    from ..admin import audit
     for copy_id in reversed(r['copies']):
         row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
         if row['archived_at'] is not None:
@@ -68,6 +68,7 @@ def archive_copies(db, r, stamp, via, actor):
 
 def record_undo(db, r, event, via, actor):
     # single place for the closing record of an import undo, use it rather than writing a copy
+    from ..admin import audit
     audit(db, 'import:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))

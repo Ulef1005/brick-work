@@ -562,3 +562,8 @@ def test_make_copy_in_pins_the_receipt_the_transfers_and_the_leftover_refusal(tm
                 for r in db.execute('SELECT * FROM stock_transfer ORDER BY id')]
         assert rows == [('figure', figure, 1, figure_item, None, True, False, 1, 'used'), ('part', big, 2, brick, red, False, True, 5, 'used'),
                         ('part', small, 2, brick, red, False, True, 2, 'used'), ('part', hurt, 2, plate, white, False, True, 3, 'damaged')]
+        lines = [db.execute('SELECT copy_id, item_id, color_id FROM copy_part WHERE id=?', (r['copy_part_id'],)).fetchone() if r['kind'] == 'part' else
+                 db.execute('SELECT copy_id, item_id, NULL FROM copy_figure WHERE id=?', (r['copy_figure_id'],)).fetchone()
+                 for r in db.execute('SELECT * FROM stock_transfer ORDER BY id')]
+        assert [tuple(x) for x in lines] == [(made['copy_id'], figure_item, None), (made['copy_id'], brick, red), (made['copy_id'], brick, red),
+                                             (made['copy_id'], plate, white)]          # each transfer points at the new copy's matching line

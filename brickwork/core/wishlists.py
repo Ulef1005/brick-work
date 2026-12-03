@@ -145,29 +145,28 @@ def transfer(db, ids, target, *, copy=False):
         return collection.receipt(db, [('wish', before, collection.snapshot(db, 'wish', ids))], 'save')
 
 
-def _rebrickable_numbers(db, item_ids):
-    """`{item id: {Rebrickable numbers}}`: the born key of a Rebrickable-born item, else the confirmed Rebrickable links of a local one."""
-    packed = json.dumps(sorted(item_ids))
-    found = {r['id']: {r['born_key']} for r in db.execute("""SELECT id,born_key FROM main.item WHERE born_provider='rebrickable' AND born_key IS NOT NULL
+def _rebrickable_keys(db, ids, table, link_table, column, require_key):
+    """`{id: {Rebrickable keys}}`: the born key of a Rebrickable-born row, else its confirmed Rebrickable links. The single place for this lookup, use it rather than writing a copy; collection_export._rebrickable_colours differs on purpose (one string per colour, born key only, catalogue store too)."""
+    packed = json.dumps(sorted(ids))
+    born = ' AND born_key IS NOT NULL' if require_key else ''
+    found = {r['id']: {r['born_key']} for r in db.execute(f"""SELECT id,born_key FROM main.{table} WHERE born_provider='rebrickable'{born}
         AND id IN (SELECT value FROM json_each(?))""", (packed,))}
     linked = defaultdict(set)
     marks = ','.join('?' * len(items.CONFIRMED))
-    for r in db.execute(f"""SELECT item_id,provider_key FROM main.item_link WHERE provider='rebrickable' AND status IN ({marks})
-        AND item_id IN (SELECT value FROM json_each(?))""", (*items.CONFIRMED, packed)):
-        linked[r['item_id']].add(r['provider_key'])
+    for r in db.execute(f"""SELECT {column},provider_key FROM main.{link_table} WHERE provider='rebrickable' AND status IN ({marks})
+        AND {column} IN (SELECT value FROM json_each(?))""", (*items.CONFIRMED, packed)):
+        linked[r[column]].add(r['provider_key'])
     return {**linked, **found}
+
+
+def _rebrickable_numbers(db, item_ids):
+    """`{item id: {Rebrickable numbers}}`: the born key of a Rebrickable-born item, else the confirmed Rebrickable links of a local one."""
+    return _rebrickable_keys(db, item_ids, 'item', 'item_link', 'item_id', True)
 
 
 def _rebrickable_colours(db, color_ids):
     """`{colour id: {Rebrickable colour numbers}}`: the born key of a Rebrickable-born colour, else its confirmed Rebrickable links."""
-    packed = json.dumps(sorted(c for c in color_ids if c is not None))
-    found = {r['id']: {r['born_key']} for r in db.execute("SELECT id,born_key FROM main.color WHERE born_provider='rebrickable' AND id IN (SELECT value FROM json_each(?))", (packed,))}
-    linked = defaultdict(set)
-    marks = ','.join('?' * len(items.CONFIRMED))
-    for r in db.execute(f"""SELECT color_id,provider_key FROM main.color_link WHERE provider='rebrickable' AND status IN ({marks})
-        AND color_id IN (SELECT value FROM json_each(?))""", (*items.CONFIRMED, packed)):
-        linked[r['color_id']].add(r['provider_key'])
-    return {**linked, **found}
+    return _rebrickable_keys(db, [c for c in color_ids if c is not None], 'color', 'color_link', 'color_id', False)
 
 
 def export(db, identifier='all', *, format='bricklink', kind='parts', include='all', condition=None):

@@ -453,7 +453,7 @@ def test_a_loose_check_ignores_unknown_members_and_a_reference_and_all_of_pass_i
         writes.validate({'a': 1}, {'properties': {'a': {}}, 'required': ['b']}, loose=True)
 
 
-@pytest.mark.parametrize('endpoint', ['post_imports_bricktracker', 'post_imports_brickwork_plan', 'post_instruction_files'])
+@pytest.mark.parametrize('endpoint', sorted(e for e, s in writes.SPEC.items() if s['multipart'] and e.startswith('post_imports_')) + ['post_instruction_files'])
 def test_a_json_request_on_a_multipart_endpoint_is_415_before_any_upload_check(app4, endpoint):
     from brickwork.core import errors
     spec = writes.SPEC[endpoint]

@@ -468,3 +468,12 @@ def test_the_part_list_read_works_for_a_ready_pending_copy_after_the_key_is_remo
     assert offer['state'] == 'ready' and offer['marked'] is True and offer['preview'] is None
     words = part_list_read.copy_part_list(db, cid)['pending']
     assert words['state'] == 'ready' and words['marked'] is True
+    assert words['switchable'] is False and 'needs a BrickLink key' in words['detail']       # no Switch now button, and it says why
+
+
+def test_the_part_list_read_marks_a_ready_offer_switchable_while_the_key_is_set(db, key):
+    from brickwork.store4 import part_list_read
+    cid = add_pending(db)['copy']['id']
+    mark(db, cid, 11, 3, 0, missing=1)
+    run(db, job_of(db, cid), ok())
+    assert part_list_read.copy_part_list(db, cid)['pending']['switchable'] is True

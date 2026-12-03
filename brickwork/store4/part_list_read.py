@@ -83,7 +83,10 @@ def _pending_words(db, copy_id):
     job, state = offer['job'], offer['state']
     retry = (job.get('retry_at') or '')[:16].replace('T', ' ')
     if state == 'ready':
-        return {'state': 'ready', 'marked': offer['marked'], 'title': 'BrickLink list ready',
+        if offer['preview'] is None:                            # no BrickLink key: the switch is not offered (#1206)
+            return {'state': 'ready', 'marked': offer['marked'], 'title': 'BrickLink list ready', 'switchable': False,
+                    'detail': "Fetched, but switching needs a BrickLink key. The copy stays on Rebrickable's list.", 'job_id': job['id']}
+        return {'state': 'ready', 'marked': offer['marked'], 'title': 'BrickLink list ready', 'switchable': True,
                 'detail': "Fetched. This copy has marks, so it stays on Rebrickable's list until you switch.", 'job_id': job['id']}
     if state == 'failed':
         return {'state': 'failed', 'title': 'BrickLink list not fetched',

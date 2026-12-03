@@ -14,9 +14,10 @@ import pytest
 from brickwork.core import import_page
 from brickwork.core.connect import connect
 from brickwork.core.importer import bricktracker, bricktracker_upgrade
+from brickwork.store4 import bricklink_api
 from brickwork.core import undo as undoing
 from brickwork.web import cli
-from tests.app4 import Coll, make_pair, table_digest
+from tests.app4 import Coll, make_pair, table_digest, undo_trail
 
 DAY = 1717200000.0                                   # 2024-06-01 in epoch seconds
 
@@ -522,3 +523,28 @@ def test_project_apply_and_undo_keep_their_order_and_receipt(tmp_path, db):
     archived = {t: [r[0] for r in db.execute(f'SELECT id FROM {t} WHERE archived_at IS NOT NULL ORDER BY rowid')] for t in ids}
     assert {t: len(v) for t, v in archived.items()} == dict(copy=2, stock=3, wish=2, lot=1, storage=1, place=1, flag=5)
     assert archived == {t: [i for i in v if i in archived[t]] for t, v in ids.items()}
+
+
+def test_an_undo_reverses_wishes_copies_and_stock_in_a_fixed_order_977(tmp_path, db, monkeypatch):
+    for name in bricklink_api.KEY_ENVS:
+        monkeypatch.setenv(name, 'x')
+    coll = Coll(db)
+    coll.setting('prefer_bricklink_inventory', 'true')                    # a copy waits for BrickLink's list: Undo cancels that first
+    coll.add_stock('part', coll.item('parts', '3023'), colour=coll.colour('15'), quantity=1, condition=None)       # the import's 3023 merges onto it
+    plan = bricktracker.plan(db, upstream(tmp_path / 'app.db'))
+    coll.add_wish(coll.item('sets', '1000-2'), quantity=2, condition='any')                    # made after the plan: the import's wish for 1000-2 merges onto it
+    merged = tuple(db.execute('SELECT archived_at, quantity, updated_at FROM wish').fetchone())
+    result = bricktracker.apply(db, plan['id'], {'stock:loose-2': 'add'})
+    receipt = bricktracker.receipt_of(db, result['event_id'])
+    assert [w['created'] for w in receipt['wishes']] == [False, True] and len(receipt['pending']) == 2 and [c['created'] for c in receipt['stock']] == [True, False, True]
+    assert db.execute('SELECT quantity FROM wish WHERE id=?', (receipt['wishes'][0]['id'],)).fetchone()[0] == 3
+    last = db.execute('SELECT max(id) FROM event').fetchone()[0]
+    undone = bricktracker.undo(db, result['event_id'])
+    events, wishes, copies, final, linked = undo_trail(db, last)
+    assert events == [('wish', 'undo_import'), ('wish', 'undo_import'), ('copy', 'pending_cancel'), ('copy', 'archived_at'),
+                      ('copy', 'pending_cancel'), ('copy', 'archived_at'), ('import', 'undo')]
+    stamp = wishes[1][2]
+    assert wishes == [merged, (stamp, 1, stamp)] and stamp != merged[2]                      # the merged wish is put back, the created one archived
+    assert copies == [(stamp, None, stamp)] * 2
+    assert db.execute("SELECT quantity FROM stock s JOIN item i ON i.id=s.item_id WHERE i.born_key='3023' AND s.archived_at IS NULL").fetchone()[0] == 1
+    assert final[0] == undone['undo_event_id'] and json.loads(final[1]) == {'undoes': result['event_id']} and linked == [(result['event_id'], final[0])]

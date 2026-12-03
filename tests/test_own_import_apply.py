@@ -6,7 +6,8 @@ import pytest
 
 from brickwork.core import errors, own_export, own_import, undo
 from brickwork.core.connect import connect
-from tests.app4 import app4, coll, make_pair, pair, world  # noqa: F401
+from brickwork.store4 import bricklink_api
+from tests.app4 import Coll, app4, coll, make_pair, pair, undo_trail, world  # noqa: F401
 
 
 def _fresh_db(tmp_path):
@@ -142,6 +143,27 @@ def test_undo_reverses_only_imported_rows_and_refuses_after_edit(coll, world, tm
         assert db.execute("SELECT archived_at FROM main.wishlist WHERE id='keep-wl'").fetchone()[0] is None
         assert db.execute("SELECT archived_at FROM main.wishlist WHERE id='wl-extra'").fetchone()[0] is not None
         assert db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (applied['event_id'],)).fetchone() is not None
+
+
+def test_an_undo_reverses_wishes_copies_and_stock_in_a_fixed_order_977(coll, world, tmp_path, monkeypatch):
+    for name in bricklink_api.KEY_ENVS:
+        monkeypatch.setenv(name, 'x')
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        Coll(db).setting('prefer_bricklink_inventory', 'true')              # a copy waits for BrickLink's list: Undo cancels that first
+        applied = own_import.apply(db, own_import.plan(db, content)['id'], queue=False)
+        receipt = _receipt(db, applied['event_id'])
+        assert len(receipt['wishes']) == 2 and all(w['created'] for w in receipt['wishes'])
+        assert len(receipt['stock']) == 4 and len(receipt['copies']) == 3 and len(receipt['pending']) == 3
+        last = db.execute('SELECT max(id) FROM main.event').fetchone()[0]
+        undone = undo.undo_event(db, applied['event_id'])
+        events, wishes, copies, final, linked = undo_trail(db, last)
+        assert events == [('wish', 'undo_import')] * 2 + [('copy', 'pending_cancel'), ('copy', 'archived_at')] * 3 + [('import', 'undo')]
+        stamp = wishes[0][2]
+        assert len(wishes) == 2 and all(archived == stamp and updated == stamp for archived, _, updated in wishes)
+        assert copies == [(stamp, None, stamp)] * 3
+        assert db.execute('SELECT count(*) FROM main.stock WHERE archived_at IS NULL').fetchone()[0] == 0
+        assert final[0] == undone['undo_event_id'] and json.loads(final[1]) == {'undoes': applied['event_id']} and linked == [(applied['event_id'], final[0])]
 
 
 def test_apply_skips_id_created_meanwhile(coll, world, tmp_path):

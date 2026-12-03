@@ -400,7 +400,8 @@ def _plan_copies_to_stock(db, log, item_id, new_kind):
         if copy['pending_job_id'] is not None or copy['inventory_pending'] is not None:
             raise MergeRefused(f'copy {cid} waits for a part list · cancel that first')
         if copy['rating'] is not None:
-            raise MergeRefused(f'copy {cid} has a rating of {copy["rating"]} stars, which a stock row cannot hold · clear the rating first')
+            stars = '1 star' if copy['rating'] == 1 else f"{copy['rating']} stars"
+            raise MergeRefused(f'copy {cid} has a rating of {stars}, which a stock row cannot hold · clear the rating first')
         if copy['archived_at'] is None:
             key = (copy['condition'], copy['storage_id'])
             if key in seen:

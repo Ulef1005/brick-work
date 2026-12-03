@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.app4 import app4, client, coll, pair, world  # noqa: F401
+from tests.app4 import app4, client, coll, pair  # noqa: F401
 
 CASES = [
     ('web.bw_admin', {'page': 'appearance'}, None, 'Appearance'),
@@ -110,7 +110,7 @@ CASES = [
 
 
 @pytest.mark.parametrize('endpoint,view_args,nav_type,expected', CASES)
-def test_active_rail_entry(app4, world, endpoint, view_args, nav_type, expected):
+def test_active_rail_entry(app4, endpoint, view_args, nav_type, expected):
     from flask import g, request
     from brickwork.web.ui import navigation
     with app4.test_request_context('/'):

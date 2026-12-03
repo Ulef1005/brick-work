@@ -648,13 +648,19 @@ def test_start_ticks_is_field_22_of_the_stat_line(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('kind', ['bricklink_subsets', 'rebrickable_set'])
-def test_a_job_with_a_corrupt_payload_fails_cleanly_and_drain_goes_on(db, kind):
+@pytest.mark.parametrize('payload', ['not json', '{}', '{"number": ["1234"]}', '{"number": {}}', '{"number": 5}', '{"number": null}'])
+def test_a_job_with_a_corrupt_payload_fails_cleanly_and_drain_goes_on(db, kind, payload):
     bad = bricklink_job(db) if kind == 'bricklink_subsets' else rebrickable_job(db, 'BAD-1')
-    db.execute("UPDATE job SET payload='not json' WHERE id=?", (bad,))
+    db.execute('UPDATE job SET payload=? WHERE id=?', (payload, bad))
     db.commit()
     good = rebrickable_job(db)
-    net = Net(rb=rebrickable())
-    results = jobs.drain(db, now=T0, http=net)
+    results = jobs.drain(db, now=T0, http=Net(rb=rebrickable()))
     assert [(r['id'], r['state']) for r in results] == [(bad, 'failed'), (good, 'done')]
     assert results[0]['error_code'] == 'invalid_reply' and results[0]['retry_at'] is None
     assert q(db, 'SELECT count(*) FROM job_owner') == [(0,)]
+
+
+def test_a_valid_payload_number_still_runs(db):
+    job = rebrickable_job(db)
+    r = jobs.run(db, job, http=Net(rb=rebrickable()), now=T0)
+    assert r['state'] == 'done'

@@ -353,11 +353,12 @@ def _claim(db, job_id, now):
 
 
 def _payload_number(job):
-    """The set number in the job's payload; None when the payload is not readable (`run` then fails the job)."""
+    """The set number in the job's payload, only when it is a string a number may be; None otherwise (`run` then fails the job)."""
     try:
-        return json.loads(job['payload'])['number']
+        number = json.loads(job['payload'])['number']
     except (ValueError, KeyError, TypeError):
         return None
+    return number if isinstance(number, str) and NUMBER.fullmatch(number) else None
 
 
 def _configured(source):
@@ -389,10 +390,9 @@ def run(db, job_id, *, http=None, now=None):
     result = None
     try:
         try:
-            try:
-                number = json.loads(job['payload'])['number']
-            except (ValueError, KeyError, TypeError):                   # a row nothing in the app writes: fail it, never leave the claim or stop the drain
-                raise InvalidReply('the job has no readable payload') from None
+            number = _payload_number(job)
+            if number is None:                                          # a row nothing in the app writes: fail it, never leave the claim or stop the drain
+                raise InvalidReply('the job has no readable payload')
             if job['kind'] == 'bricklink_subsets':
                 bl_number = _bricklink_number(db, job)                  # once: the reply is stored under the number it was asked for
                 reply = bricklink_api.fetch_subsets(bl_number, http=calls)

@@ -644,6 +644,7 @@ def jobs(db, limit=300, *, batches=True):
             number = (json.loads(r['payload'] or '{}') or {}).get('number')
         except (TypeError, ValueError, AttributeError):
             number = None
+        number = number if number is None or isinstance(number, str) else str(number)     # a corrupt payload must not break the whole listing
         label = labels.get((r['item_id'], None))
         shown = label.text if label else (f"item {r['item_id']}" if r['item_id'] is not None else None)
         r['steps'] = steps[r['id']]

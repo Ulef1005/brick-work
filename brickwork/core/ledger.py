@@ -298,9 +298,10 @@ def move(db, identifier, selections):
         if any(s.get('entity') not in ('copy', 'stock', 'lot') for s in selections):
             raise ValueError('Choose copies, loose stock or lots')
         # New branches go into the helpers (_carried_stock, _limit_refusal), not into this body.
-        ids = {entity: sorted({s['id'] for s in selections if s['entity'] == entity}) for entity in ('copy', 'stock', 'lot')}
+        ids = {entity: sorted({s['id'] for s in selections if s['entity'] == entity}) for entity in ('stock', 'lot')}
         carried = _carried_stock(db, ids['lot'], set(ids['stock']))      # read before any write moves their lot; counted against the same limit
         _limit_refusal(ids['lot'], carried, len(selections))
+        ids['copy'] = sorted({s['id'] for s in selections if s['entity'] == 'copy'})    # after the limit, as before: a copy without an id fails here
         tracker = workbench.Tracker(db)
         stock_ids = sorted(set(ids['stock']) | set(carried))
         for entity in ('copy', 'stock', 'lot'):

@@ -17,6 +17,15 @@ class RowLog:
         self.changes = list(changes or [])
         self._cache = {}
 
+    def counts(self, label='changed'):
+        """{table: {op: n}} of the changes, in first-occurrence order; `label` names a row that is neither inserted nor deleted. The single place for these receipt counts: use it rather than writing the loop again."""
+        counts = {}
+        for change in self.changes:
+            op = 'inserted' if change['b'] is None else 'deleted' if change['a'] is None else label
+            counts.setdefault(change['t'], {}).setdefault(op, 0)
+            counts[change['t']][op] += 1
+        return counts
+
     # ---- table facts
     def cols(self, table):
         if ('cols', table) not in self._cache:

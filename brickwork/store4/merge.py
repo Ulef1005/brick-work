@@ -28,6 +28,7 @@ import uuid
 from .audit import Events, transaction
 from .connect import now
 from .errors import MergeRefused, NotInCatalogue, Store4Error
+from .jobs import ACTIVE
 from .rowlog import RowLog
 
 MOVES = (('copy', 'item_id'), ('copy_figure', 'item_id'), ('copy_part', 'item_id'), ('stock_part', 'item_id'),
@@ -91,8 +92,7 @@ def _refuse_active_jobs(db, *item_ids):
     marks = ','.join('?' * len(item_ids))
     job = db.execute(f"""SELECT id, kind, state, item_id FROM main.job WHERE (item_id IN ({marks}) OR (kind='instruction_download' AND EXISTS(
                          SELECT 1 FROM main.job_step s JOIN main.instruction_candidate c ON c.id=CAST(s.name AS INTEGER)
-                         WHERE s.job_id=job.id AND c.item_id IN ({marks})))) AND (state IN ('queued','running','waiting_for_budget')
-                         OR (state='failed' AND retry_at IS NOT NULL)) ORDER BY id LIMIT 1""", (*item_ids, *item_ids)).fetchone()
+                         WHERE s.job_id=job.id AND c.item_id IN ({marks})))) AND {ACTIVE} ORDER BY id LIMIT 1""", (*item_ids, *item_ids)).fetchone()
     if job is not None:
         raise MergeRefused(f'job {job["id"]} ({job["kind"]}, {job["state"]}) is still in flight for item {job["item_id"]} · '
                            'let it finish, or cancel it, then try again')

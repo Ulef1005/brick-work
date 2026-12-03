@@ -447,6 +447,19 @@ def test_a_live_owners_claim_is_left_alone(db):
     assert jobs.drain(db, now=T0, http=net) == [] and q(db, 'SELECT pid FROM job_owner') == [(os.getppid(),)]
 
 
+def test_a_live_owners_job_is_not_failed_by_a_guard_even_when_its_key_is_missing(db, monkeypatch):
+    job = bricklink_job(db)
+    db.execute("UPDATE job SET state='running', attempts=1 WHERE id=?", (job,))
+    db.execute('INSERT INTO job_owner(job_id, pid, claimed_at, boot_id, start_ticks) VALUES(?, ?, ?, ?, ?)',
+               (job, os.getppid(), '2026-10-25T11:00:00.000Z', *jobs.owner_identity(os.getppid())))
+    db.commit()
+    monkeypatch.delenv('BW_BRICKLINK_TOKEN_SECRET')
+    before = (db.total_changes, q(db, 'SELECT * FROM job'), q(db, 'SELECT * FROM job_step'), q(db, 'SELECT * FROM job_owner'))
+    r = jobs.run(db, job, http=Net(), now=T0)
+    assert (r['ran'], r['state'], r['attempts']) == (False, 'running', 1)
+    assert (db.total_changes, q(db, 'SELECT * FROM job'), q(db, 'SELECT * FROM job_step'), q(db, 'SELECT * FROM job_owner')) == before
+
+
 def test_this_pid_is_alive_only_while_this_process_holds_the_job(db):
     job = bricklink_job(db)
     db.execute("UPDATE job SET state='running' WHERE id=?", (job,))

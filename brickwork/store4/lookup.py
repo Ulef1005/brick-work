@@ -75,11 +75,6 @@ def bricklink_colors(db, color_ids):
     return found
 
 
-def _bricklink_color(db, color_id):
-    """The BrickLink colour id of a Brick Work colour (confirmed links, best first), or None."""
-    return bricklink_colors(db, [color_id])[color_id]
-
-
 def color_bodies(db, color_ids):
     """`{colour id: {id, name, rgb, bricklink_id, rebrickable_id}}` (design 7); an unknown colour is left out."""
     wanted = {c for c in color_ids if c is not None}

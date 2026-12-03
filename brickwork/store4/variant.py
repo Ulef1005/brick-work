@@ -116,37 +116,48 @@ def _same_scope(row, scope):
     return (row['color_id'] or 0) == (scope or 0)
 
 
-def _links(log, a, b):
-    """BrickLink's number moves to `b`; returns the number or None (see the module doc)."""
-    mine = log.select('item_link', "item_id=? AND provider='bricklink' ORDER BY id", (a,))
-    theirs = log.select('item_link', "item_id=? AND provider='bricklink' ORDER BY id", (b,))
+def _variant_number(mine, theirs):
+    """The number that moves: `a`'s preferred unscoped confirmed one, else the single unscoped one `b` holds to check, else None. The single place for this choice: use it rather than writing a copy."""
     number = next((r['provider_key'] for r in mine if r['preferred'] and r['color_id'] is None and r['status'] != 'to_check'), None)
     if number is None:
         waiting = {r['provider_key'] for r in theirs if r['status'] == 'to_check' and r['color_id'] is None}
         number = waiting.pop() if len(waiting) == 1 else None
+    return number
+
+
+def _give_scope(log, a, b, number, letter, scope):
+    """Give `b` the number in one colour scope and set `a`'s link of it to check. The single place for one scope: use it rather than writing a copy."""
+    now_ = now()
+    row = next((r for r in log.select('item_link', "item_id=? AND provider='bricklink' AND provider_key=?", (b, number)) if _same_scope(r, scope)), None)
+    for other in log.select('item_link', "item_id=? AND provider='bricklink' AND preferred=1", (b,)):
+        if _same_scope(other, scope) and (row is None or other['id'] != row['id']):
+            log.update('item_link', other, preferred=0)
+    if row is None:
+        log.insert('item_link', item_id=b, color_id=scope, provider='bricklink', provider_kind=letter, provider_key=number, status='manual', method='user',
+                   origin='user', preferred=1, evidence_digest=None, evidence_json=json.dumps({'changed_variant_from': a}), catalogue_build_id=None,
+                   decided_at=now_, decided_by='user')
+    else:
+        sets = {} if row['status'] == 'manual' and row['origin'] == 'user' and row['preferred'] else dict(
+            status='manual', method='user', origin='user', preferred=1, decided_at=now_, decided_by='user')
+        if sets:
+            log.update('item_link', row, **sets)
+    for old in log.select('item_link', "item_id=? AND provider='bricklink' AND provider_key=? AND status!='to_check'", (a, number)):
+        if _same_scope(old, scope):
+            log.update('item_link', old, status='to_check', preferred=0)
+
+
+def _links(log, a, b):
+    """BrickLink's number moves to `b`; returns the number or None (see the module doc). New branches go into its helpers, not back into this body."""
+    mine = log.select('item_link', "item_id=? AND provider='bricklink' ORDER BY id", (a,))
+    theirs = log.select('item_link', "item_id=? AND provider='bricklink' ORDER BY id", (b,))
+    number = _variant_number(mine, theirs)
     if number is None:
         return None
     held = [r for r in mine if r['provider_key'] == number and r['status'] != 'to_check']
     letter = next(r['provider_kind'] for r in held + [r for r in theirs if r['provider_key'] == number])
     scopes = list(dict.fromkeys([r['color_id'] for r in held] + [r['color_id'] for r in theirs if r['provider_key'] == number]))
     for scope in scopes:
-        now_ = now()
-        row = next((r for r in log.select('item_link', "item_id=? AND provider='bricklink' AND provider_key=?", (b, number)) if _same_scope(r, scope)), None)
-        for other in log.select('item_link', "item_id=? AND provider='bricklink' AND preferred=1", (b,)):
-            if _same_scope(other, scope) and (row is None or other['id'] != row['id']):
-                log.update('item_link', other, preferred=0)
-        if row is None:
-            log.insert('item_link', item_id=b, color_id=scope, provider='bricklink', provider_kind=letter, provider_key=number, status='manual', method='user',
-                       origin='user', preferred=1, evidence_digest=None, evidence_json=json.dumps({'changed_variant_from': a}), catalogue_build_id=None,
-                       decided_at=now_, decided_by='user')
-        else:
-            sets = {} if row['status'] == 'manual' and row['origin'] == 'user' and row['preferred'] else dict(
-                status='manual', method='user', origin='user', preferred=1, decided_at=now_, decided_by='user')
-            if sets:
-                log.update('item_link', row, **sets)
-        for old in log.select('item_link', "item_id=? AND provider='bricklink' AND provider_key=? AND status!='to_check'", (a, number)):
-            if _same_scope(old, scope):
-                log.update('item_link', old, status='to_check', preferred=0)
+        _give_scope(log, a, b, number, letter, scope)
     return number
 
 

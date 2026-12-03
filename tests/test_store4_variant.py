@@ -120,6 +120,34 @@ def test_without_a_number_on_either_side_only_the_rows_move(coll, world):
     assert result['number'] is None and 'item_link' not in result['counts'] and db.execute('SELECT item_id FROM main.stock WHERE id=?', (world.stock_figure,)).fetchone()[0] == b
 
 
+def test_the_number_moves_in_every_colour_scope_clearing_the_other_preferred_and_upgrading_a_held_link(coll, world):
+    db = coll.db
+    a, b = world.figure, coll.project(coll.item('minifigs', 'fig-000005'))
+    white = world.white
+    coll.link(a, NUMBER, kind='M', colour=white, status='matched', preferred=1)       # a holds the number for two scopes: unscoped (fixture) and white
+    coll.link(b, 'syn-other', kind='M', status='manual', preferred=1)                  # b prefers another number unscoped
+    coll.link(b, NUMBER, kind='M', colour=white, status='manual', preferred=0)         # b holds the number in white, not preferred
+    before = table_digest(db)
+    result = variant.change_variant(db, a, b, via='cli')
+    assert result['number'] == NUMBER and result['counts']['item_link'] == {'changed': 4, 'inserted': 1}
+
+    def state(item):
+        return sorted((r['color_id'] or 0, r['provider_key'], r['status'], r['preferred'], r['method'], r['origin'])
+                      for r in db.execute("SELECT * FROM main.item_link WHERE item_id=? AND provider='bricklink'", (item,)))
+    assert state(a) == [(0, NUMBER, 'to_check', 0, 'composition_leg_rule', 'local'), (white, NUMBER, 'to_check', 0, 'external_ids', 'shipped')]
+    assert state(b) == [(0, NUMBER, 'manual', 1, 'user', 'user'), (0, 'syn-other', 'manual', 0, 'user', 'user'), (white, NUMBER, 'manual', 1, 'user', 'user')]
+    event = db.execute('SELECT new_value FROM main.event WHERE id=?', (result['event_id'],)).fetchone()
+    steps = [((c['b'] or {}).get('color_id') or (c['a'] or {}).get('color_id') or 0, (c['b'] or c['a'])['provider_key'],
+              (c['b'] or {}).get('status'), (c['b'] or {}).get('preferred'), (c['a'] or {}).get('status'), (c['a'] or {}).get('preferred'))
+             for c in json.loads(event['new_value'])['changes'] if c['t'] == 'item_link']
+    assert steps == [(0, 'syn-other', 'manual', 1, 'manual', 0), (0, NUMBER, None, None, 'manual', 1), (0, NUMBER, 'matched', 1, 'to_check', 0),
+                     (white, NUMBER, 'manual', 0, 'manual', 1), (white, NUMBER, 'matched', 1, 'to_check', 0)]
+    db.execute('BEGIN IMMEDIATE')
+    variant.undo_change_variant_in(db, result['event_id'], via='cli')
+    db.commit()
+    assert table_digest(db) == before
+
+
 @pytest.mark.parametrize('case', ['kind', 'self', 'merged_from', 'merged_to', 'unknown', 'set'])
 def test_the_refusals_leave_nothing_changed(coll, world, case):
     db = coll.db

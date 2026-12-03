@@ -722,7 +722,7 @@ def restore_part_list_preference_in(db, set_item_id, stored, *, via, actor=None)
     Events(db, via, actor).write('set_preference', set_item_id, 'preference', old=current, new=stored)
 
 
-# The single reader of set_preference: use it rather than selecting the row again.
+# The single reader of a set's part-list preference (crosscheck reads the table only for integrity): use it rather than selecting the row again.
 def part_list_preference(db, set_item_id):
     """The set's own preference as `{'source', 'version'}`, None when it has none."""
     row = db.execute('SELECT inventory_source, inventory_version FROM main.set_preference WHERE item_id=?', (set_item_id,)).fetchone()

@@ -1,4 +1,6 @@
 """Identity: projecting catalogue rows into the collection, and the one provider-link resolution function."""
+from contextlib import contextmanager
+
 from .connect import has_catalogue, now
 from .errors import AmbiguousIdentity, CatalogueError, NotInCatalogue
 
@@ -26,6 +28,20 @@ def _savepoint(db, name):
     db.execute(f'SAVEPOINT {name}')
 
 
+# The single place for a rollback-or-release savepoint around a write: use it rather than writing the scaffold again.
+@contextmanager
+def savepoint(db, name):
+    """A savepoint around the body: rolled back to on any failure, released always, the caller's transaction kept open."""
+    _savepoint(db, name)
+    try:
+        yield
+    except BaseException:
+        db.execute(f'ROLLBACK TO {name}')
+        raise
+    finally:
+        db.execute(f'RELEASE {name}')
+
+
 def project(db, item_id):
     """Copy a catalogue item, its links and the colours they name into the collection (design 6.3).
 
@@ -42,8 +58,7 @@ def project(db, item_id):
     links = db.execute('SELECT * FROM catalogue.item_link WHERE item_id=? ORDER BY id', (item_id,)).fetchall()
     _activated(db, [row['build_id']] + [k['build_id'] for k in links], f'item {item_id}')
     stamp = now()
-    _savepoint(db, 'project')
-    try:
+    with savepoint(db, 'project'):
         for color_id in sorted({k['color_id'] for k in links if k['color_id'] is not None}):
             project_color(db, color_id)
         db.execute('''INSERT INTO main.item(id, origin, kind, kind_source, name, year, num_parts, theme_name, category_name, size_key,
@@ -56,11 +71,6 @@ def project(db, item_id):
                           preferred, evidence_digest, catalogue_build_id, decided_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                        [(item_id, k['color_id'], k['provider'], k['provider_kind'], k['provider_key'], k['status'], k['method'],
                          k['origin'], k['preferred'], k['evidence_digest'], k['build_id'], stamp) for k in links])
-    except BaseException:
-        db.execute('ROLLBACK TO project')
-        raise
-    finally:
-        db.execute('RELEASE project')
     return item_id
 
 
@@ -98,8 +108,7 @@ def project_color(db, color_id, held=None):
     # the colour is projected without that link, and reconcile inserts it under its resolution guard (or reports it).
     held = held_colour_keys(db) if held is None else held
     links = [k for k in links if not held.get((k['provider'], k['provider_key']), set()) - {color_id}]
-    _savepoint(db, 'project_color')
-    try:
+    with savepoint(db, 'project_color'):
         if not exists:
             db.execute('''INSERT INTO main.color(id, origin, name, rgb, is_trans, born_provider, born_key, created_at, updated_at)
                           VALUES(?, 'catalogue', ?, ?, ?, ?, ?, ?, ?)''',
@@ -108,11 +117,6 @@ def project_color(db, color_id, held=None):
                           catalogue_build_id, decided_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                        [(color_id, k['provider'], k['provider_key'], k['provider_name'], k['status'], k['method'],
                          int(bool(k['inverse_preferred']) and (k['provider'], k['provider_key']) not in taken), k['build_id'], stamp) for k in links])
-    except BaseException:
-        db.execute('ROLLBACK TO project_color')
-        raise
-    finally:
-        db.execute('RELEASE project_color')
     return color_id
 
 

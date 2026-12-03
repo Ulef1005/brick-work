@@ -10,7 +10,7 @@ import json
 from .bldigest import inventory_digest
 from .connect import has_catalogue, now
 from .errors import AmbiguousIdentity, Store4Error
-from .identity import _RANK, _inverse_color, _savepoint
+from .identity import _RANK, _inverse_color, savepoint
 from .seeds import LOCAL_BASE
 
 
@@ -57,8 +57,7 @@ def create_local_item(db, *, kind, born_provider, born_namespace, born_key, name
                                         (born_provider, born_namespace, born_key)).fetchone():
         raise LocalItemError(f'the catalogue holds {born_provider} {born_namespace} {born_key}; project that item instead of creating a local one')
     stamp = now()
-    _savepoint(db, 'create_local_item')
-    try:
+    with savepoint(db, 'create_local_item'):
         new_id = max(LOCAL_BASE - 1, db.execute('SELECT coalesce(max(id), 0) FROM main.item WHERE id>=?', (LOCAL_BASE,)).fetchone()[0]) + 1
         db.execute('''INSERT INTO main.item(id, origin, kind, kind_source, name, year, num_parts, born_provider, born_namespace, born_key,
                       created_at, updated_at) VALUES(?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
@@ -66,11 +65,6 @@ def create_local_item(db, *, kind, born_provider, born_namespace, born_key, name
         if events:
             events.write('item', new_id, 'created', new={'kind': kind, 'born_provider': born_provider, 'born_namespace': born_namespace,
                                                          'born_key': born_key, 'name': name})
-    except BaseException:
-        db.execute('ROLLBACK TO create_local_item')
-        raise
-    finally:
-        db.execute('RELEASE create_local_item')
     return new_id
 
 
@@ -88,8 +82,7 @@ def create_local_color(db, *, bricklink_key, name, events=None):
     if owner is not None:
         raise LocalItemError(f'BrickLink colour {key} already belongs to colour {owner}; use that one instead of creating a local colour')
     stamp = now()
-    _savepoint(db, 'create_local_color')
-    try:
+    with savepoint(db, 'create_local_color'):
         new_id = max(LOCAL_BASE - 1, db.execute('SELECT coalesce(max(id), 0) FROM main.color WHERE id>=?', (LOCAL_BASE,)).fetchone()[0]) + 1
         db.execute('''INSERT INTO main.color(id, origin, name, rgb, is_trans, born_provider, born_key, created_at, updated_at)
                       VALUES(?, 'local', ?, NULL, 0, 'bricklink', ?, ?, ?)''', (new_id, name, key, stamp, stamp))
@@ -97,11 +90,6 @@ def create_local_color(db, *, bricklink_key, name, events=None):
                       VALUES(?, 'bricklink', ?, ?, 'matched', 'bricklink_api', 1, ?)''', (new_id, key, name, stamp))
         if events:
             events.write('color', new_id, 'created', new={'born_provider': 'bricklink', 'born_key': key, 'name': name})
-    except BaseException:
-        db.execute('ROLLBACK TO create_local_color')
-        raise
-    finally:
-        db.execute('RELEASE create_local_color')
     return new_id
 
 
@@ -114,8 +102,7 @@ def add_item_link(db, item_id, *, provider, provider_kind, provider_key, status,
     evidence_json = None if evidence is None else json.dumps(evidence, sort_keys=True)
     if row and (row['status'] in ('manual', 'matched') or _RANK.get(status, 3) >= _RANK.get(row['status'], 3)):
         return row['id']
-    _savepoint(db, 'add_item_link')
-    try:
+    with savepoint(db, 'add_item_link'):
         if row:
             link_id = row['id']
             db.execute('UPDATE main.item_link SET status=?, method=?, origin=?, evidence_json=?, decided_at=? WHERE id=?',
@@ -131,11 +118,6 @@ def add_item_link(db, item_id, *, provider, provider_kind, provider_key, status,
                 events.write('item_link', link_id, 'created', new={'item_id': item_id, 'color_id': color_id, 'provider': provider,
                                                                    'provider_kind': provider_kind, 'provider_key': provider_key,
                                                                    'status': status, 'method': method})
-    except BaseException:
-        db.execute('ROLLBACK TO add_item_link')
-        raise
-    finally:
-        db.execute('RELEASE add_item_link')
     return link_id
 
 
@@ -181,8 +163,7 @@ def write_fetched(db, item_id, source, part_lines, figure_lines=(), *, provider_
     part_rows = [(i, c, s, q) for (i, c, s), q in parts.items()]
     figure_rows = list(figures.items())
     digest = inventory_digest(part_rows, figure_rows)
-    _savepoint(db, 'write_fetched')
-    try:
+    with savepoint(db, 'write_fetched'):
         seq = db.execute('SELECT coalesce(max(seq), 0) + 1 FROM main.fetched_inventory WHERE item_id=? AND source=?', (item_id, source)).fetchone()[0]
         db.execute('UPDATE main.fetched_inventory SET is_latest=0 WHERE item_id=? AND source=? AND is_latest=1', (item_id, source))
         fid = db.execute('''INSERT INTO main.fetched_inventory(item_id, source, seq, is_latest, provider_version, job_id, source_record_id,
@@ -196,9 +177,4 @@ def write_fetched(db, item_id, source, part_lines, figure_lines=(), *, provider_
         if events:
             events.write('fetched_inventory', fid, 'created', new={'item_id': item_id, 'source': source, 'seq': seq, 'digest': digest,
                                                                    'part_lines': len(part_rows), 'figure_lines': len(figure_rows)})
-    except BaseException:
-        db.execute('ROLLBACK TO write_fetched')
-        raise
-    finally:
-        db.execute('RELEASE write_fetched')
     return fid

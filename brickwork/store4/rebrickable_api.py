@@ -23,7 +23,7 @@ from . import fetched, identity, keys
 from .connect import has_catalogue
 from .errors import Store4Error
 from .fetched import InventoryError
-from .identity import _savepoint
+from .identity import savepoint
 
 BASE = 'https://rebrickable.com/api/v3/lego'
 KEY_ENV = 'BW_REBRICKABLE_API_KEY'
@@ -376,8 +376,7 @@ def load_rebrickable_set(db, set_num, replies, *, job_id=None, events=None):
     part_lines, names, colour_names, duplicates = parse_part_lines(replies.pages[path + 'parts/'], path + 'parts/')
     figure_lines, figure_names = parse_figure_lines(replies.pages[path + 'minifigs/'], path + 'minifigs/')
     figure_parts = {}
-    _savepoint(db, 'load_rebrickable_set')
-    try:
+    with savepoint(db, 'load_rebrickable_set'):
         if _catalogue_item(db, 'sets', set_num) is not None or db.execute(
                 "SELECT 1 FROM main.item WHERE origin='catalogue' AND born_provider='rebrickable' AND born_namespace='sets' AND born_key=?",
                 (set_num,)).fetchone():
@@ -424,9 +423,4 @@ def load_rebrickable_set(db, set_num, replies, *, job_id=None, events=None):
             local_items_created=count(created), local_items_reused=count(used - created),
             items_projected=loader.projected, colours_projected=loader.projected_colours, calls=replies.calls,
             matches_version=_catalogue_version(db, set_item, digest))
-    except BaseException:
-        db.execute('ROLLBACK TO load_rebrickable_set')
-        raise
-    finally:
-        db.execute('RELEASE load_rebrickable_set')
     return result

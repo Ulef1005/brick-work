@@ -16,7 +16,7 @@ from .bldigest import bl_digest
 from .connect import has_catalogue
 from .errors import AmbiguousIdentity
 from .fetched import InventoryError
-from .identity import _inverse_color, _savepoint
+from .identity import _inverse_color, savepoint
 from .seeds import LOCAL_BASE
 
 TYPES = {'PART': 'P', 'MINIFIG': 'M'}
@@ -231,8 +231,7 @@ def load_subsets(db, set_item_id, set_number, reply, *, job_id=None, events=None
     if not isinstance(reply, dict):
         raise InventoryError('the BrickLink subsets reply is not an object')
     parsed = parse_subsets(reply.get('data'))
-    _savepoint(db, 'load_subsets')
-    try:
+    with savepoint(db, 'load_subsets'):
         row = db.execute('SELECT kind FROM main.item WHERE id=?', (set_item_id,)).fetchone()
         if row is None:
             if not has_catalogue(db) or not db.execute('SELECT 1 FROM catalogue.item WHERE id=?', (set_item_id,)).fetchone():
@@ -275,9 +274,4 @@ def load_subsets(db, set_item_id, set_number, reply, *, job_id=None, events=None
             local_colours_created=loader.local_colours, ambiguous_by_context=loader.by_context, ambiguous_made_local=loader.made_local,
             skipped=parsed.skipped, figure_extras_dropped=parsed.figure_extras_dropped,
             bl_digest=digest_bl, bl_digest_matches=version is not None, matches_version=version)
-    except BaseException:
-        db.execute('ROLLBACK TO load_subsets')
-        raise
-    finally:
-        db.execute('RELEASE load_subsets')
     return result

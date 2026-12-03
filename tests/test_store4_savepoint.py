@@ -33,15 +33,9 @@ def rows(db):
 
 
 def guarded(db, name, body):
-    """The scaffold as the store4 sites write it today: savepoint, try, rollback to it on any failure, release it always."""
-    identity._savepoint(db, name)
-    try:
+    """The savepoint around a body, as the store4 sites use it."""
+    with identity.savepoint(db, name):
         body()
-    except BaseException:
-        db.execute(f'ROLLBACK TO {name}')
-        raise
-    finally:
-        db.execute(f'RELEASE {name}')
 
 
 def test_a_failing_body_leaves_no_row_re_raises_and_keeps_the_outer_transaction_open(scratch):

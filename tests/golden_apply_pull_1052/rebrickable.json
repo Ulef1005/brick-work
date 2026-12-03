@@ -1,0 +1,184 @@
+{
+ "receipt": {
+  "baseline_before": {
+   "at": "TS",
+   "here": {
+    "owned": {
+     "6": 1
+    },
+    "wanted": {}
+   },
+   "remote": {
+    "owned": {
+     "6": 2
+    },
+    "wanted": {}
+   }
+  },
+  "baseline_changed": {
+   "at": [
+    "TS",
+    "TS"
+   ],
+   "remote": {
+    "owned": {
+     "6": [
+      2,
+      1
+     ]
+    }
+   }
+  },
+  "copies": [],
+  "counts": {
+   "copies": 0,
+   "lost_added": 1,
+   "lost_cleared": 0,
+   "lost_replaced": 0,
+   "lost_sets": 1,
+   "removed": 1,
+   "stock": 0,
+   "wishes_added": 0,
+   "wishes_changed": 0
+  },
+  "flag": null,
+  "flag_created": null,
+  "guards": {},
+  "jobs": [
+   1
+  ],
+  "lists": {
+   "dropped": [],
+   "renamed": []
+  },
+  "lost": {
+   "added": 1,
+   "cleared": 0,
+   "clearing": true,
+   "events": [
+    10
+   ],
+   "labelled": [],
+   "left_out": [],
+   "message": null,
+   "replaced": 0,
+   "rule": "per_part",
+   "sets": [
+    {
+     "added": 1,
+     "cleared": 0,
+     "cleared_pieces": 0,
+     "copy_id": "ID1",
+     "not_cleared": null,
+     "replaced": 0,
+     "same": 0,
+     "set_no": "2070-1",
+     "unmatched": 0
+    }
+   ],
+   "skipped": [],
+   "status": "read",
+   "unmatched": [],
+   "unmatched_sets": [],
+   "unreadable": 0
+  },
+  "pending": [],
+  "plan": "ID2",
+  "removed": [
+   {
+    "after": {
+     "added_via": "hand",
+     "archived_at": "TS",
+     "checked_by": null,
+     "completeness": null,
+     "completeness_source": null,
+     "condition": null,
+     "created_at": "TS",
+     "current_value": null,
+     "current_value_currency": null,
+     "fetched_inventory_id": null,
+     "id": "ID3",
+     "inventory_digest": "ID4",
+     "inventory_pending": null,
+     "inventory_source": "rebrickable",
+     "inventory_version": 2,
+     "item_id": 6,
+     "materialised_at": "TS",
+     "note": null,
+     "pending_job_id": null,
+     "pinned": 0,
+     "place_id": null,
+     "purchase_currency": null,
+     "purchase_date": null,
+     "purchase_price": null,
+     "rating": null,
+     "storage_id": null,
+     "updated_at": "TS"
+    },
+    "before": {
+     "added_via": "hand",
+     "archived_at": null,
+     "checked_by": null,
+     "completeness": null,
+     "completeness_source": null,
+     "condition": null,
+     "created_at": "TS",
+     "current_value": null,
+     "current_value_currency": null,
+     "fetched_inventory_id": null,
+     "id": "ID3",
+     "inventory_digest": "ID4",
+     "inventory_pending": null,
+     "inventory_source": "rebrickable",
+     "inventory_version": 2,
+     "item_id": 6,
+     "materialised_at": "TS",
+     "note": null,
+     "pending_job_id": null,
+     "pinned": 0,
+     "place_id": null,
+     "purchase_currency": null,
+     "purchase_date": null,
+     "purchase_price": null,
+     "rating": null,
+     "storage_id": null,
+     "updated_at": "TS"
+    },
+    "id": "ID3"
+   }
+  ],
+  "source": "rebrickable",
+  "stock": [],
+  "stock_flags": [],
+  "synced": {
+   "copy": [
+    {
+     "a": [
+      "List 1",
+      "TS"
+     ],
+     "b": null,
+     "id": 1
+    }
+   ],
+   "stock": [],
+   "wish": []
+  },
+  "wishes": []
+ },
+ "result": {
+  "already_applied": false,
+  "counts": {
+   "copies": 0,
+   "lost_added": 1,
+   "lost_cleared": 0,
+   "lost_replaced": 0,
+   "lost_sets": 1,
+   "removed": 1,
+   "stock": 0,
+   "wishes_added": 0,
+   "wishes_changed": 0
+  },
+  "event_id": 12
+ }
+}

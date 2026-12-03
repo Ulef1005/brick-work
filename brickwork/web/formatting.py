@@ -32,6 +32,14 @@ def money(value, currency='EUR', signed=False, precision=2, fixed=False):
     return prefix + number + direction
 
 
+def parse_stamp(value):
+    # The single place to read a stored timestamp ('…Z' or an offset, as stored) into a datetime, or None: use it rather than writing a copy.
+    try:
+        return datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+
+
 def short_date(value, with_time=False):
     if not value:
         return 'Date not recorded'

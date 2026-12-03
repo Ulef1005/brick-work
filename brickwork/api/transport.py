@@ -18,13 +18,12 @@ from ..store4 import origins
 
 
 def read_only():
-    # The single place for "is the instance read-only": use it rather than parsing BW_READ_ONLY again.
     return current_app.config.get('BW_READ_ONLY', False) or os.environ.get('BW_READ_ONLY', '').lower() in ('1', 'true', 'yes', 'on')
 
 
 def db_path():
     if not os.environ.get('BW_DB_PATH'):
-        current_app.config  # outside an app context this raises, as it always did; the path itself is database_path's
+        current_app.config  # keeps the RuntimeError outside an app context
     return database_path()
 
 

@@ -54,3 +54,9 @@ def test_read_only_config_inside_an_app_context(monkeypatch):
     with _app(BW_READ_ONLY=True).app_context():
         assert transport.read_only()
 
+
+
+def test_read_only_outside_an_app_context_raises(monkeypatch):
+    monkeypatch.setenv('BW_READ_ONLY', '1')
+    with pytest.raises(RuntimeError):
+        transport.read_only()

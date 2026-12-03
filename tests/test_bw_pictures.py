@@ -329,6 +329,30 @@ def test_a_suffix_on_a_picture_source_means_nothing_in_the_order_and_in_the_queu
     assert json.loads({s['name']: s for s in job['steps']}['pictures']['sources']) == ['bricklink', 'rebrickable_dump']
 
 
+@pytest.mark.parametrize('stored, expected', [
+    (['rebrickable'], ['rebrickable_dump', 'rebrickable_api']),
+    (['bricklink:x', 'rebrickable_api', 'bricklink'], ['bricklink', 'rebrickable_api']),
+    (['rebrickable', 'rebrickable_dump'], ['rebrickable_dump', 'rebrickable_api']),
+    (None, ['rebrickable_dump', 'bricklink', 'rebrickable_api'])])
+def test_the_three_readers_of_the_picture_order_agree_on_the_translated_list(coll, stored, expected):
+    from brickwork.core import admin
+    value = {'metadata': {'set': ['brickset']}} if stored is None else {'pictures': {'part': stored}}
+    coll.setting('source_priority', json.dumps(value))
+    raw = pipeline.setting(coll.db, 'source_priority')
+    assert pipeline.sources_for(coll.db, 'pictures', 'part') == expected
+    assert admin.effective_priority(raw)['pictures']['part'] == expected
+    assert pictures.order(coll.db, 'part') == expected
+
+
+def test_only_the_picture_order_drops_a_source_it_does_not_know(coll):
+    from brickwork.core import admin
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['gone', 'bricklink']}}))
+    raw = pipeline.setting(coll.db, 'source_priority')
+    assert pipeline.sources_for(coll.db, 'pictures', 'part') == ['gone', 'bricklink']
+    assert admin.effective_priority(raw)['pictures']['part'] == ['gone', 'bricklink']
+    assert pictures.order(coll.db, 'part') == ['bricklink']
+
+
 def test_the_dump_serves_a_set_or_figure_by_its_img_url(coll, world, pair):
     # #122: a set or a figure has no colour; the dump's own `img_url` of the item serves it.
     import sqlite3

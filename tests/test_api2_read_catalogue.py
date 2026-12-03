@@ -456,13 +456,17 @@ RECORDED = {
     'q=o&sort=number&direction=desc': ([18, 17, 16, 15, 14, 10, 9, 5, 6, 13], 10, 4, '27221310ad21'),
     'q=o&sort=name&direction=asc': ([6, 16, 15, 14, 10, 18, 9, 5, 17, 13], 10, 4, 'bd57b45d78cc'),
     'q=o&sort=name&direction=desc': ([13, 17, 5, 9, 18, 10, 14, 15, 16, 6], 10, 4, 'ccabf7652597'),
+    'q=o&kind=part&sort=number&direction=asc': ([13, 6, 5, 9, 10, 14, 15, 16, 17], 9, 4, '653a75348a1b'),
+    'q=o&kind=part&sort=number&direction=desc': ([17, 16, 15, 14, 10, 9, 5, 6, 13], 9, 4, 'db54a2e08508'),
+    'q=o&kind=part&sort=name&direction=asc': ([6, 16, 15, 14, 10, 9, 5, 17, 13], 9, 4, 'eda127602c05'),
+    'q=o&kind=part&sort=name&direction=desc': ([13, 17, 5, 9, 10, 14, 15, 16, 6], 9, 4, '3b9c3ad84b7f'),
 }
 
 
 def test_catalogue_items_page_with_and_without_text_by_sort_and_direction(v2, coll, world):
     import hashlib
     seen = {}
-    for base in ('', 'kind=set&', 'q=castle&', 'q=castle&kind=set&', 'q=3001&', 'q=o&'):
+    for base in ('', 'kind=set&', 'q=castle&', 'q=castle&kind=set&', 'q=3001&', 'q=o&', 'q=o&kind=part&'):
         for walk in WALKS:
             found, total, cursors = _walk(v2, base + walk)
             seen[base + walk] = (found, total, len(cursors), hashlib.sha1('|'.join(cursors).encode()).hexdigest()[:12])

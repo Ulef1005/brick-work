@@ -35,6 +35,26 @@ def history(db, *, actions=None, limit=200):
                  undo_available=bool(r['undoable']) and not r['undone']) for r in rows]
 
 
+def _guard_created_storage(db, new_rows):
+    for r in new_rows:
+        if storage_contents(db, r['id']) or db.execute('SELECT 1 FROM main.storage WHERE parent_id=? AND archived_at IS NULL', (r['id'],)).fetchone():
+            raise ValueError('Move the items before undoing location creation')
+
+
+def _guard_moved_lot(db, old_rows, new_rows, receipt_stock):
+    for was, now in zip(old_rows, new_rows):
+        if was['storage_id'] != now['storage_id']:
+            gained = [r[0] for r in db.execute('SELECT id FROM main.stock WHERE archived_at IS NULL AND lot_id=? AND storage_id IS ?', (now['id'], now['storage_id']))
+                      if r[0] not in receipt_stock]
+            if gained:
+                raise ValueError('This lot has gained parts in its new storage · move them out before undoing the move')
+
+
+def _guard_live_storages(db, old_rows, restored):
+    for storage_id in sorted({r['storage_id'] for r in old_rows if r['storage_id'] and r['storage_id'] not in restored}):
+        require_storage(db, storage_id)
+
+
 def undo_guard(db, event, via, actor):
     """The storage guards, then the generic undo: a created location with contents or sub-locations stays; a moved lot that gained parts
     in its new storage stays; an item put back into a location that is no longer live stays."""
@@ -42,22 +62,14 @@ def undo_guard(db, event, via, actor):
     pairs = list(zip(before, after))
     restored = {r['id'] for old, new in pairs if old['table'] == 'storage' for r in old['rows'] if r['archived_at'] is None}
     receipt_stock = {r['id'] for old, new in pairs if new['table'] == 'stock' for r in new['rows']}
-    for old, new in pairs:
+    for old, new in pairs:                                                    # new branches go into the _guard_* helpers, not here
         table = new['table']
         if table == 'storage' and not old['rows']:
-            for r in new['rows']:
-                if storage_contents(db, r['id']) or db.execute('SELECT 1 FROM main.storage WHERE parent_id=? AND archived_at IS NULL', (r['id'],)).fetchone():
-                    raise ValueError('Move the items before undoing location creation')
+            _guard_created_storage(db, new['rows'])
         if table == 'lot':
-            for was, now in zip(old['rows'], new['rows']):
-                if was['storage_id'] != now['storage_id']:
-                    gained = [r[0] for r in db.execute('SELECT id FROM main.stock WHERE archived_at IS NULL AND lot_id=? AND storage_id IS ?', (now['id'], now['storage_id']))
-                              if r[0] not in receipt_stock]
-                    if gained:
-                        raise ValueError('This lot has gained parts in its new storage · move them out before undoing the move')
+            _guard_moved_lot(db, old['rows'], new['rows'], receipt_stock)
         if table in ('copy', 'stock', 'lot'):
-            for storage_id in sorted({r['storage_id'] for r in old['rows'] if r['storage_id'] and r['storage_id'] not in restored}):
-                require_storage(db, storage_id)
+            _guard_live_storages(db, old['rows'], restored)
     return collection._undo_collection(db, event, via, actor)
 
 
@@ -181,9 +193,7 @@ def require_storage(db, identifier):
 
 # ---------- writes ----------
 
-def storage_save(db, identifier, name, *, type=KEEP, parent_id=KEEP, note=KEEP):
-    """Create or change a storage: type (STORAGE_TYPES or empty), parent_id (another live storage, never itself or one inside it) and
-    note; fields left at KEEP stay as they are. Returns `(storage id, event id)`."""
+def _storage_fields(name, type, note):
     name = str(name).strip()
     if not name or len(name) > 160:
         raise ValueError('Use a location name between 1 and 160 characters')
@@ -198,19 +208,30 @@ def storage_save(db, identifier, name, *, type=KEEP, parent_id=KEEP, note=KEEP):
         if note is not None and len(note) > 500:
             raise ValueError('Keep the note under 500 characters')
         fields['note'] = note
+    return fields
+
+
+def _check_parent(db, identifier, parent_id):
+    require_storage(db, parent_id)
+    # Walk up from the new parent: reaching this storage would make a loop.
+    seen, current = set(), parent_id
+    while current is not None and current not in seen:
+        if current == identifier:
+            raise ValueError('A storage cannot sit inside itself or a storage inside it')
+        seen.add(current)
+        row = db.execute('SELECT parent_id FROM main.storage WHERE id=?', (current,)).fetchone()
+        current = row[0] if row else None
+
+
+def storage_save(db, identifier, name, *, type=KEEP, parent_id=KEEP, note=KEEP):
+    """Create or change a storage: type (STORAGE_TYPES or empty), parent_id (another live storage, never itself or one inside it) and
+    note; fields left at KEEP stay as they are. Returns `(storage id, event id)`."""
+    fields = _storage_fields(name, type, note)                                 # new branches go into the helpers, not here
     with transaction(db):
         if parent_id is not KEEP:
             parent_id = parent_id or None
             if parent_id is not None:
-                require_storage(db, parent_id)
-                # Walk up from the new parent: reaching this storage would make a loop.
-                seen, current = set(), parent_id
-                while current is not None and current not in seen:
-                    if current == identifier:
-                        raise ValueError('A storage cannot sit inside itself or a storage inside it')
-                    seen.add(current)
-                    row = db.execute('SELECT parent_id FROM main.storage WHERE id=?', (current,)).fetchone()
-                    current = row[0] if row else None
+                _check_parent(db, identifier, parent_id)
             fields['parent_id'] = parent_id
         tracker = workbench.Tracker(db)
         if identifier:
@@ -252,6 +273,21 @@ def _put_stock_in(db, tracker, ids, storage_id):
     stock_module.apply_edit(db, rows, edits, plan, stamp=workbench.stamp())
 
 
+def _carried_stock(db, lots, selected_stock):
+    if not lots:
+        return []
+    carried = [r[0] for r in db.execute('SELECT s.id FROM main.stock s JOIN main.lot l ON l.id=s.lot_id WHERE s.archived_at IS NULL AND s.storage_id IS l.storage_id '
+                                        'AND l.id IN (SELECT value FROM json_each(?)) ORDER BY s.id', (json.dumps(lots),))]
+    return [k for k in carried if k not in selected_stock]
+
+
+def _limit_refusal(lots, carried, selected):
+    if selected + len(carried) > 1000:
+        if carried:
+            raise ValueError(('This lot holds ' if len(lots) == 1 else 'These lots hold ') + str(len(carried)) + ' parts · move it in parts or archive the storage')
+        raise ValueError('Choose up to 1000 items to move')
+
+
 def move(db, identifier, selections):
     """Move copies, loose stock and lots to a storage (None: Not stored). A lot carries its parts that sit in the lot's own storage."""
     if not selections or len(selections) > 1000:
@@ -261,29 +297,23 @@ def move(db, identifier, selections):
             require_storage(db, identifier)
         if any(s.get('entity') not in ('copy', 'stock', 'lot') for s in selections):
             raise ValueError('Choose copies, loose stock or lots')
-        # Read the carried parts before any write moves their lot; they count against the same limit.
-        lots = sorted({s['id'] for s in selections if s['entity'] == 'lot'})
-        done = {s['id'] for s in selections if s['entity'] == 'stock'}
-        carried = [r[0] for r in db.execute('SELECT s.id FROM main.stock s JOIN main.lot l ON l.id=s.lot_id WHERE s.archived_at IS NULL AND s.storage_id IS l.storage_id '
-                                            'AND l.id IN (SELECT value FROM json_each(?)) ORDER BY s.id', (json.dumps(lots),))] if lots else []
-        carried = [k for k in carried if k not in done]
-        if len(selections) + len(carried) > 1000:
-            if carried:
-                raise ValueError(('This lot holds ' if len(lots) == 1 else 'These lots hold ') + str(len(carried)) + ' parts · move it in parts or archive the storage')
-            raise ValueError('Choose up to 1000 items to move')
+        # New branches go into the helpers (_carried_stock, _limit_refusal), not into this body.
+        ids = {entity: sorted({s['id'] for s in selections if s['entity'] == entity}) for entity in ('copy', 'stock', 'lot')}
+        carried = _carried_stock(db, ids['lot'], set(ids['stock']))      # read before any write moves their lot; counted against the same limit
+        _limit_refusal(ids['lot'], carried, len(selections))
         tracker = workbench.Tracker(db)
-        stock_ids = sorted({s['id'] for s in selections if s['entity'] == 'stock'} | set(carried))
+        stock_ids = sorted(set(ids['stock']) | set(carried))
         for entity in ('copy', 'stock', 'lot'):
-            ids = sorted({s['id'] for s in selections if s['entity'] == entity})
-            if not ids:
+            entity_ids = ids[entity]
+            if not entity_ids:
                 continue
-            live = {r[0] for r in db.execute(f'SELECT id FROM main.{entity} WHERE archived_at IS NULL AND id IN (SELECT value FROM json_each(?))', (json.dumps(ids),))}
-            if len(live) != len(ids):
+            live = {r[0] for r in db.execute(f'SELECT id FROM main.{entity} WHERE archived_at IS NULL AND id IN (SELECT value FROM json_each(?))', (json.dumps(entity_ids),))}
+            if len(live) != len(entity_ids):
                 raise ValueError('An item changed · review this location again')
             if entity == 'stock':
                 continue                                                      # moved below with the parts a lot carries
-            tracker.touch(entity, *ids)
-            db.execute(f'UPDATE main.{entity} SET storage_id=?,updated_at=? WHERE id IN (SELECT value FROM json_each(?))', (identifier, workbench.stamp(), json.dumps(ids)))
+            tracker.touch(entity, *entity_ids)
+            db.execute(f'UPDATE main.{entity} SET storage_id=?,updated_at=? WHERE id IN (SELECT value FROM json_each(?))', (identifier, workbench.stamp(), json.dumps(entity_ids)))
         # A lot carries its parts: stock that sits in the lot's own storage follows it in the same receipt, so one Undo restores both.
         _put_stock_in(db, tracker, stock_ids, identifier)
         return tracker.write('move', ENTITY)

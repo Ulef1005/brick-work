@@ -192,30 +192,41 @@ def element_ids(db, lines):
     return {(r[0], r[1]): str(r[2]) for r in found}
 
 
+def _place_line(line, elements, prefer, chosen):
+    """Set `key`, `element_id`, `source` and `price` on one order line."""
+    line['key'] = line_key(line)
+    line['element_id'] = elements.get((line['item_id'], line['color_id']))
+    wanted = chosen.get(line['key'])
+    if wanted == PAB and not line['element_id']:
+        wanted = None
+    line['source'] = wanted or (PAB if prefer and line['element_id'] else BL)
+    quote = line.get('quote')
+    line['price'] = Decimal(str(quote['price'])) if quote and quote.get('price') is not None else None
+
+
+def _split_totals(lines, config):
+    """The `split` dict of the placed `lines`: the totals per source, the shipping and the estimate."""
+    parts = {src: [l for l in lines if l['source'] == src] for src in (BL, PAB)}
+    bl_total = sum((l['price'] * l['quantity'] for l in parts[BL] if l['price'] is not None), Decimal(0))
+    shipping = Decimal(str(config['repair_shipping'])) if parts[BL] else None
+    return dict(
+        bl=dict(lines=len(parts[BL]), pieces=sum(l['quantity'] for l in parts[BL]), total=bl_total, no_sales=sum(1 for l in parts[BL] if l['price'] is None)),
+        pab=dict(lines=len(parts[PAB]), rows=len({l['element_id'] for l in parts[PAB]}), pieces=sum(l['quantity'] for l in parts[PAB])),   # rows: the file's, one per element id
+        shipping=shipping, estimate=bl_total + (shipping or Decimal(0)), no_element=[l for l in lines if not l['element_id']])
+
+
 def split(db, order, *, prefer, chosen, config):
     """`order` (from `order_list`) with every line placed: `source` ('bl' or 'pab'), `element_id` (or None), `key` and `price`
     (the BrickLink quote's price as a Decimal, or None), then `split`: the totals per source.
 
     A line goes where the query's `chosen` says; else to Pick a Brick when `prefer` is on and the line has an element id; else to BrickLink.
     A choice of Pick a Brick for a line with no element id is ignored. Pick a Brick has no price here (its prices are not looked up);
-    the BrickLink total counts the lines with a quote and says how many have none. Shipping is the Repair settings' for the BrickLink part."""
+    the BrickLink total counts the lines with a quote and says how many have none. Shipping is the Repair settings' for the BrickLink part.
+    New branches go into the helpers above, not back into this body."""
     elements = element_ids(db, order['lines'])
     for line in order['lines']:
-        line['key'] = line_key(line)
-        line['element_id'] = elements.get((line['item_id'], line['color_id']))
-        wanted = chosen.get(line['key'])
-        if wanted == PAB and not line['element_id']:
-            wanted = None
-        line['source'] = wanted or (PAB if prefer and line['element_id'] else BL)
-        quote = line.get('quote')
-        line['price'] = Decimal(str(quote['price'])) if quote and quote.get('price') is not None else None
-    parts = {src: [l for l in order['lines'] if l['source'] == src] for src in (BL, PAB)}
-    bl_total = sum((l['price'] * l['quantity'] for l in parts[BL] if l['price'] is not None), Decimal(0))
-    shipping = Decimal(str(config['repair_shipping'])) if parts[BL] else None
-    order['split'] = dict(
-        bl=dict(lines=len(parts[BL]), pieces=sum(l['quantity'] for l in parts[BL]), total=bl_total, no_sales=sum(1 for l in parts[BL] if l['price'] is None)),
-        pab=dict(lines=len(parts[PAB]), rows=len({l['element_id'] for l in parts[PAB]}), pieces=sum(l['quantity'] for l in parts[PAB])),   # rows: the file's, one per element id
-        shipping=shipping, estimate=bl_total + (shipping or Decimal(0)), no_element=[l for l in order['lines'] if not l['element_id']])
+        _place_line(line, elements, prefer, chosen)
+    order['split'] = _split_totals(order['lines'], config)
     return order
 
 

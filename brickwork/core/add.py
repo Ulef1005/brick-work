@@ -1122,20 +1122,51 @@ def confirm(db, rows, *, batch, via=None, actor=None, photo=None, keep_photo=Fal
     return result
 
 
+def _add_copies(db, row, receipt, via, actor):
+    # The single place for the copy loop of an Add row (confirm and a settled fetch): use it, do not write a copy.
+    for _ in range(row['quantity']):
+        copy_id, waiting = _add_copy(db, row, via, actor)
+        receipt['copies'].append(copy_id)
+        receipt['guards'][copy_id] = dict(db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone())
+        if waiting:
+            receipt['pending'].append(dict(waiting, copy_id=copy_id))
+
+
+def _queue_instructions(db, into, item_id, via, actor):
+    # The single place for the queue_find call of an Add receipt: use it, do not write a copy.
+    from .instructions import queue_find
+    into['instruction_jobs'] = queue_find(db, [item_id], via=via, actor=actor)
+
+
+def _remember_choice(db, row, via, actor):
+    # The single place for "use this for new copies of this set": use it, do not write a copy.
+    if row.get('use_for_new') and row.get('part_list_choice') not in (None, 'rebrickable_api'):
+        picked = part_list_read.parse_choice(row['part_list_choice'])
+        newest = any(v['is_latest'] and v['version'] == picked.get('version') for v in copies.part_list_choices(db, row['item_id'])['rebrickable'])
+        copies.remember_part_list_preference_in(db, row['item_id'], {'source': picked['source'], 'version': None if newest else picked.get('version')},
+                                           via=via, actor=actor)
+
+
+def _queue_fetch(db, row, receipt, via, actor):
+    # The single place for the fetch decision of an unknown set: use it, do not write a copy. Returns the saved receipt.
+    job, created = jobs.queue_in(db, 'rebrickable_set', payload=row['number'], via=via, actor=actor)
+    ask = {k: row.get(k) for k in ASK_KEYS}
+    if origins.current() != origins.HAND:
+        ask['origin'] = origins.current()
+    receipt.update(fetch_job=job, name=row['number'], label=row['number'], job_reused=not created,
+                   ask=ask)            # what to create when the job is done (`settle_fetches`)
+    return _save_receipt(db, receipt, via, actor)
+
+
 def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_instructions=False):
+    # New branches go into its helpers, not back into this body.
     receipt = dict(batch=batch, index=index, item_id=row.get('item_id'), kind=row['kind'], where=row['where'], quantity=row['quantity'],
                    copies=[], guards={}, stock=None, wish=None, created_wishlist=None, created_item=None, fetch_job=None, job_id=None, pending=[], photos=[])
     if find_instructions and row['kind'] == 'set':
         receipt['find_instructions'] = True
     if row.get('unknown'):
         if row['decision'] == 'fetch':
-            job, created = jobs.queue_in(db, 'rebrickable_set', payload=row['number'], via=via, actor=actor)
-            ask = {k: row.get(k) for k in ASK_KEYS}
-            if origins.current() != origins.HAND:
-                ask['origin'] = origins.current()
-            receipt.update(fetch_job=job, name=row['number'], label=row['number'], job_reused=not created,
-                           ask=ask)            # what to create when the job is done (`settle_fetches`)
-            return _save_receipt(db, receipt, via, actor)
+            return _queue_fetch(db, row, receipt, via, actor)
         row = {**row, 'item_id': _unidentified_item(db, row['kind'], row['number'], via, actor)}
         receipt.update(item_id=row['item_id'], created_item=row['item_id'])
     elif row.get('from_set'):
@@ -1151,17 +1182,8 @@ def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_i
     if row['where'] == 'wishlist':
         _add_wish(db, {**row, 'kind': live['kind']}, receipt, via, actor)
     elif live['kind'] == 'set':
-        if row.get('use_for_new') and row.get('part_list_choice') not in (None, 'rebrickable_api'):        # "use this for new copies of this set"
-            picked = part_list_read.parse_choice(row['part_list_choice'])
-            newest = any(v['is_latest'] and v['version'] == picked.get('version') for v in copies.part_list_choices(db, row['item_id'])['rebrickable'])
-            copies.remember_part_list_preference_in(db, row['item_id'], {'source': picked['source'], 'version': None if newest else picked.get('version')},
-                                               via=via, actor=actor)
-        for _ in range(row['quantity']):
-            copy_id, waiting = _add_copy(db, row, via, actor)
-            receipt['copies'].append(copy_id)
-            receipt['guards'][copy_id] = dict(db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone())
-            if waiting:
-                receipt['pending'].append(dict(waiting, copy_id=copy_id))
+        _remember_choice(db, row, via, actor)
+        _add_copies(db, row, receipt, via, actor)
     else:
         receipt['stock'] = stock.add_loose(db, item_id=row['item_id'], color_id=row['color_id'], quantity=row['quantity'], condition=row['condition'],
                                            lot_id=row.get('lot_id'), storage_id=row.get('storage_id'), note=row.get('note'), via=via, actor=actor)
@@ -1176,8 +1198,7 @@ def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_i
 
 def _save_receipt(db, receipt, via, actor):
     if receipt.get('find_instructions') and receipt.get('item_id'):
-        from .instructions import queue_find
-        receipt['instruction_jobs'] = queue_find(db, [receipt['item_id']], via=via, actor=actor)
+        _queue_instructions(db, receipt, receipt['item_id'], via, actor)
     event = _event(db, 'add:' + receipt['batch'], 'receipt', None, receipt, via, actor)
     return {**receipt, 'event_id': event}
 
@@ -1246,16 +1267,10 @@ def _create_fetched(db, event, receipt, item_id, via, actor):
             if ask.get('where') == 'wishlist':
                 _add_wish(db, row, made, via, actor)
             else:
-                for _ in range(row['quantity']):
-                    copy_id, waiting = _add_copy(db, row, via, actor)
-                    made['copies'].append(copy_id)
-                    made['guards'][copy_id] = dict(db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone())
-                    if waiting:
-                        made['pending'].append(dict(waiting, copy_id=copy_id))
+                _add_copies(db, row, made, via, actor)
         made['job_id'] = Pipeline(db).queue_steps(item_id, via=via, actor=actor)
         if receipt.get('find_instructions'):
-            from .instructions import queue_find
-            made['instruction_jobs'] = queue_find(db, [item_id], via=via, actor=actor)
+            _queue_instructions(db, made, item_id, via, actor)
         _event(db, 'add:' + receipt['batch'], 'fetched', None, made, via, actor)
     return made['copies']
 

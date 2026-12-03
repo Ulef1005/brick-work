@@ -1206,6 +1206,23 @@ def _lost_removal_clash(section, rows, lost, picks):
             raise errors.ValidationFailed(f"Set {row['number']}: the same copy can't be removed and get Lost Parts; untick one")
 
 
+def _lot_terms(db, plan, row):
+    """The Brick Owl price and condition of a wanted row, or None when its lot is not exactly one; single place, use it rather than writing a copy."""
+    plan_lots = (plan.get('remote') or {}).get('lots') or (plan.get('state') or {}).get('lots') or plan.get('lots') or {}
+    lots = brickowl_run.row_lots(plan_lots, row) if plan_lots else []
+    if len(lots) == 1 and not row.get('several_lots'):      # Q5: one lot in this wishlist; several (or none) carry no price and no condition
+        lot = lots[0]
+        price = lot.get('price')
+        max_price = None
+        if price is not None:
+            q = Decimal(price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            max_price = str(q) if q > 0 else None
+        return dict(max_price=max_price,
+                    max_price_currency=link_currency(db, plan['link']) if max_price is not None else None,
+                    condition=lot.get('condition') or 'any')
+    return None
+
+
 def _place_lots(db, plan, placed, rows, receipt, wish_list, stamp):
     """Link the lots the person placed, add the rows their counts call for to `rows`, and return the placed report; single place, use it rather than writing a copy."""
     source, placed_report = plan['source'], []
@@ -1314,20 +1331,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
             if row['kind'] == 'wanted':
                 row_list = row.get('wish_list') or wish_list
                 wishlists.require(db, row_list)
-                terms = None
-                if source == 'brickowl':
-                    plan_lots = (plan.get('remote') or {}).get('lots') or (plan.get('state') or {}).get('lots') or plan.get('lots') or {}
-                    lots = brickowl_run.row_lots(plan_lots, row) if plan_lots else []
-                    if len(lots) == 1 and not row.get('several_lots'):      # Q5: one lot in this wishlist; several (or none) carry no price and no condition
-                        lot = lots[0]
-                        price = lot.get('price')
-                        max_price = None
-                        if price is not None:
-                            q = Decimal(price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-                            max_price = str(q) if q > 0 else None
-                        terms = dict(max_price=max_price,
-                                     max_price_currency=link_currency(db, plan['link']) if max_price is not None else None,
-                                     condition=lot.get('condition') or 'any')
+                terms = _lot_terms(db, plan, row) if source == 'brickowl' else None
                 receipt['wishes'].append(_placed_wish(db, row_list, item_id, kind, row['count'], via, actor, terms))
             elif kind == 'set' and row.get('removable'):
                 receipt['removed'] += removal.archive(db, row, via, actor)      # #798: Take N from the site, Remove here

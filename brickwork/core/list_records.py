@@ -26,41 +26,60 @@ def decode(records):
     return [dict(zip(FIELDS, [record.get(KEYS[i], DEFAULTS.get(i)) for i in range(len(FIELDS))]), id=str(i), index=i) for i, record in enumerate(records)]
 
 
-def payload(rows,query="", filters=None, sort="index", direction="asc"):
-    from .listing import filter_rows
-    records = []
-    for r in rows:
-        p = r.get('price')
-        wish = r.get('entity') == 'wish'
-        wanted = r.get('quantity') or r.get('need') or 0
-        missing = 0 if wish else r.get('missing') or r.get('need') or 0
-        values = [r['item_type'], r.get('item_no') or '', r.get('name'), r.get('color_name'),
+def _head(r, wish, wanted, missing):
+    """Fields 0-17: identity and counts; single place, use it rather than writing a copy."""
+    return [r['item_type'], r.get('item_no') or '', r.get('name'), r.get('color_name'),
             r.get('color_id'), r.get('rgb'), r.get('ink'), r.get('category'),
             r.get('theme'), r.get('year'), wanted if wish else r.get('quantity') or 0,
             missing, r.get('damaged') or 0,
             r.get('in_sets') or 0, r.get('image'), r.get('unresolved') or False,
-            r.get('entity'), [r['id']] if r.get('entity') == 'wish' else r.get('ids', []),
-            r.get('conditions') or [r.get('condition') or ''],
+            r.get('entity'), [r['id']] if wish else r.get('ids', [])]
+
+
+def _facets(r, wish):
+    """Fields 18-24: instance facets; single place, use it rather than writing a copy."""
+    return [r.get('conditions') or [r.get('condition') or ''],
             r.get('statuses') or [r.get('completeness') or ''],
             r.get('storages') or [r.get('storage_id') or 'null'],
             r.get('places') or [r.get('place_id') or 'null'],
             r.get('flag_names') or [], r.get('lots') or [r.get('lot_id') or 'null'],
-            (r.get('quantity') or 0) > 1 if r['item_type'] == 'S' and not wish else len(r.get('instances', [])) > 1,
-            [p.get('currency') or 'Currency not recorded', p['price'], p['age'], p['stale'],
+            (r.get('quantity') or 0) > 1 if r['item_type'] == 'S' and not wish else len(r.get('instances', [])) > 1]
+
+
+def _price_group(r, p, wish, wanted, missing):
+    """Fields 25-28: price, lot links, defects, price basis; single place, use it rather than writing a copy."""
+    return [[p.get('currency') or 'Currency not recorded', p['price'], p['age'], p['stale'],
              money(p['price'], p.get('currency') or 'Currency not recorded', fixed=True),
              short_age(p['age'])] if p else None,
             [[i['lot_id'], i.get('lot_name') or i['lot_id']] for i in r.get('instances', []) if i.get('lot_id')],
             f'{wanted} wanted' if wish else defects(missing, r.get('damaged')),
-            [p.get('condition'), p.get('guide'), p.get('source')] if p else None,
-            r.get('missing_parts') or 0, r.get('missing_figures') or 0, r.get('pdf_available') or False,
+            [p.get('condition'), p.get('guide'), p.get('source')] if p else None]
+
+
+def _rest(r, wish):
+    """Fields 29-44: the rest; single place, use it rather than writing a copy."""
+    return [r.get('missing_parts') or 0, r.get('missing_figures') or 0, r.get('pdf_available') or False,
             (money(r.get('max_price'), r.get('max_price_currency') or '', fixed=True) if wish and r.get('max_price') is not None else None),
             ((r.get('properties') or {}).get('subtheme') or {}).get('value') if r['item_type'] == 'S' and not wish else None,
             sorted({f['name'] for i in r.get('instances', []) for f in i.get('flags', []) if f.get('kind') == 'tag' and f.get('shown_on_grid') and f.get('name')}),
             r.get('item_id'), r.get('also'), 'bricklink' if r.get('number_source') == 'bricklink' else None,
             r.get('added'), r.get('in_sets_missing') or 0, r.get('in_sets_damaged') or 0, defects(r.get('in_sets_missing'), r.get('in_sets_damaged')),
             r.get('bars') or [], r.get('via') or [], r.get('list') or []]   # a set row's bars: [found, missing, total, figures missing] per copy (null: a copy with no part list), in the order of its statuses (core/collection.py `_copy_bars`)
-        packed = {KEYS[i]: v for i, v in enumerate(values) if (i == 4 and v is not None) or (v != DEFAULTS.get(i) and v not in EMPTY)}
-        records.append(packed)
+
+
+def _record(r):
+    """One packed record from the four field groups in FIELDS order; new branches go into the group helpers, not back into this body."""
+    wish = r.get('entity') == 'wish'
+    wanted = r.get('quantity') or r.get('need') or 0
+    missing = 0 if wish else r.get('missing') or r.get('need') or 0
+    values = _head(r, wish, wanted, missing) + _facets(r, wish) + _price_group(r, r.get('price'), wish, wanted, missing) + _rest(r, wish)
+    return {KEYS[i]: v for i, v in enumerate(values) if (i == 4 and v is not None) or (v != DEFAULTS.get(i) and v not in EMPTY)}
+
+
+def payload(rows, query="", filters=None, sort="index", direction="asc"):
+    """Display records of a list; new branches go into the record helpers, not back into this body."""
+    from .listing import filter_rows
+    records = [_record(r) for r in rows]
     if query or filters or sort != 'index' or direction != 'asc':
         # No query, filter or sort keeps every row in its order (`filter_rows` by index ascending): only another view decodes and orders.
         ordered = filter_rows(decode(records), query, filters, sort, direction)

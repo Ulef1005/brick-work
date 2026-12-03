@@ -58,12 +58,31 @@ def _steps(current):
 def _runs(db, source):
     """The last runs for the page at rest, newest first, from the sync log; Undo only on the newest pull that was not undone. An interrupted run
     stays listed, with the rows of its pull, while that pull is not undone and is among the site's newest 200 log rows."""
-    found = _log(db, limit=200, source=source)
-    live = {r['event'] for r in found if r['direction'] == 'Pulled' and r['state'] == 'Done'}
+    return _shown_runs(_log(db, limit=200, source=source))      # new branches go into the helpers, not back into this body
+
+
+def _live_pull(r):
+    """A pull that is done (single place, use it rather than writing a copy)."""
+    return r['direction'] == 'Pulled' and r['state'] == 'Done'
+
+
+def _retryable(r):
+    """A send that is neither done nor interrupted and not lost (single place, use it rather than writing a copy)."""
+    return r['direction'] == 'Sent' and r['state'] not in ('Done', 'Interrupted') and not r.get('lost')
+
+
+def _run_row(r, undo):
+    """One listed run: the log row with its Undo, retry and title marks (single place, use it rather than writing a copy)."""
+    return dict(r, undoable=r['id'] == undo, retry=_retryable(r), title=('Undo' if r['direction'] == 'Undone' else 'Run'))
+
+
+def _shown_runs(found):
+    """The rows `_runs` lists, from the log rows `found` (newest first): pure, no read (single place, use it rather than writing a copy)."""
+    live = {r['event'] for r in found if _live_pull(r)}
     kept = {e for r in found if r['state'] == 'Interrupted' for e in r.get('pulls', ()) if e in live}
     rows = [r for i, r in enumerate(found) if i < 5 or r.get('event') in kept or (r['state'] == 'Interrupted' and kept.intersection(r.get('pulls', ())))]
-    undo = next((r['id'] for r in found if r['direction'] == 'Pulled' and r['state'] == 'Done' and r.get('event')), None)
-    return [dict(r, undoable=r['id'] == undo, retry=r['direction'] == 'Sent' and r['state'] not in ('Done', 'Interrupted') and not r.get('lost'), title=('Undo' if r['direction'] == 'Undone' else 'Run')) for r in rows]
+    undo = next((r['id'] for r in found if _live_pull(r) and r.get('event')), None)
+    return [_run_row(r, undo) for r in rows]
 
 
 def site_page(source):
@@ -220,25 +239,7 @@ def step_choose_save(source):
     from ..core.sync import run as sync_run
     _guard()
     form = request.form
-    if source != SOURCE:
-        values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), wish_list=form.get('wish_list') or 'default')
-        if source == 'brickowl' and 'currency' in form:      # chosen on the choose step and kept on the link
-            values['currency'] = form['currency']
-        if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: kept on the link
-            values['unmatched'] = form['unmatched']
-        if source == 'brickowl' and 'loose_posted' in form:      # #522 slice 7a: an unticked box is absent from a form
-            values['loose'] = 'loose' in form
-        if source == 'brickset' and 'sets_dir' in form:
-            values['sets_dir'] = form.get('sets_dir')
-        if source == 'brickset' and form.get('fields_posted'):
-            values.update(fields=form.getlist('field'), flags=_ids(form.getlist('flag')), minifigs=form.get('minifigs'), differ=form.get('differ'), sets_dir_was=form.get('sets_dir_was', ''))
-        if source == 'brickowl' and 'wishlists_read' in form:      # the wishlists were read: each ticked one with the list here that takes it; no field: the stored link stays
-            values['wishlists'] = [dict(wish_list=form.get('wish_list:' + wid) or 'default', wishlist_id=wid) for wid in form.getlist('wishlist_id')]
-            values['wishlist_names'] = {k.removeprefix('wishlist_name:'): v for k, v in form.items() if k.startswith('wishlist_name:')}      # kept with the link, in its transaction
-        elif source == 'brickowl' and 'wishlist_id' in form:       # the older form: one wishlist with the list here
-            values['wishlist_id'] = form['wishlist_id']
-    else:
-        values = _rebrickable_values(form)
+    values = _site_values(form, source) if source != SOURCE else _rebrickable_values(form)      # new branches go into the helpers, not back into this body
     try:
         with _db() as db, audit_origin('app'):
             sync_run.save_choices(db, values, source)
@@ -264,6 +265,43 @@ def _colours_note(stop, source):
         return None
     exc = WaitingForBudget(retry_at=stop.get('retry_at')) if stop.get('kind') == 'budget' else KeyRejected('rejected')
     return _message(exc, source)
+
+
+def _site_values(form, source):
+    """The checked values of step 2 of the Brickset and Brick Owl pages (single place, use it rather than writing a copy)."""
+    values = dict(owned_dir=form.get('owned_dir'), wishlist_dir=form.get('wishlist_dir'), wish_list=form.get('wish_list') or 'default')
+    if source == 'brickowl':
+        values.update(_brickowl_values(form))
+    if source == 'brickset':
+        values.update(_brickset_values(form))
+    return values
+
+
+def _brickowl_values(form):
+    """The Brick Owl part of `_site_values` (single place, use it rather than writing a copy)."""
+    values = {}
+    if 'currency' in form:      # chosen on the choose step and kept on the link
+        values['currency'] = form['currency']
+    if 'unmatched' in form:      # #522 slice 6: kept on the link
+        values['unmatched'] = form['unmatched']
+    if 'loose_posted' in form:      # #522 slice 7a: an unticked box is absent from a form
+        values['loose'] = 'loose' in form
+    if 'wishlists_read' in form:      # the wishlists were read: each ticked one with the list here that takes it; no field: the stored link stays
+        values['wishlists'] = [dict(wish_list=form.get('wish_list:' + wid) or 'default', wishlist_id=wid) for wid in form.getlist('wishlist_id')]
+        values['wishlist_names'] = {k.removeprefix('wishlist_name:'): v for k, v in form.items() if k.startswith('wishlist_name:')}      # kept with the link, in its transaction
+    elif 'wishlist_id' in form:       # the older form: one wishlist with the list here
+        values['wishlist_id'] = form['wishlist_id']
+    return values
+
+
+def _brickset_values(form):
+    """The Brickset part of `_site_values` (single place, use it rather than writing a copy)."""
+    values = {}
+    if 'sets_dir' in form:
+        values['sets_dir'] = form.get('sets_dir')
+    if form.get('fields_posted'):
+        values.update(fields=form.getlist('field'), flags=_ids(form.getlist('flag')), minifigs=form.get('minifigs'), differ=form.get('differ'), sets_dir_was=form.get('sets_dir_was', ''))
+    return values
 
 
 def _rebrickable_values(form):
@@ -317,6 +355,7 @@ def _gone(source):
 
 @_route('get', '/run/<run_id>/pick', True)
 def step_pick(source, run_id):
+    # new branches go into the helpers, not back into this body
     from ..core.sync import run as sync_run
     mode = request.args.get('by', 'all')
     if mode not in [m for m, _ in sync_run.MODE_LABELS_BY[source]]:
@@ -329,23 +368,50 @@ def step_pick(source, run_id):
         return redirect(_to(source, 'result', run_id=run_id))
     picked = sync_run.picked_ids(run)
     candidates = run['candidates']
-    keys = {'list': lambda c: c['lists'], 'theme': lambda c: [c['theme']] if c['theme'] else [], 'year': lambda c: [str(c['year'])] if c['year'] else []}
+    chips = _chips(candidates, mode, _CHIP_KEYS)
+    ticked, pressed = _ticked_and_pressed(candidates, picked, mode, _CHIP_KEYS, chips)
+    lists = (plans['pull'] or {}).get('lists') or {}
+    keep = lists.get('keep')
+    extra = _owl_pick(run, plans) if source == 'brickowl' else {}
+    return _render(source, screen='pick', **extra, title=LABEL[source], subtitle=(
+        'Pick the sets this run covers. A set you do not pick keeps its copies, counts and fields; only its list names follow their lists.' if mode == 'list' and keep
+        else 'Pick the sets this run covers. Sets you do not pick stay as they are on both sides.'), run=run, mode=mode, modes=sync_run.MODE_LABELS_BY[source],
+        candidates=candidates, picked=picked, ticked=ticked, pressed=pressed, chips=chips, group=mode, keep_names=bool(keep), list_names=sorted((lists.get('names') or {}).values()),
+        loose=_loose_names(run, plans), lost_on=run['directions']['lost'] != 'off', **_steps(3))
+
+
+_CHIP_KEYS = {'list': lambda c: c['lists'], 'theme': lambda c: [c['theme']] if c['theme'] else [], 'year': lambda c: [str(c['year'])] if c['year'] else []}
+
+
+def _chips(candidates, mode, keys):
+    """The chips of a pick mode as `(name, count)`; none for the modes without chips (single place, use it rather than writing a copy)."""
     chips = {}
     if mode in keys:
         for c in candidates:
             for k in keys[mode](c):
                 chips[k] = chips.get(k, 0) + 1
-    chips = list(chips.items()) if mode == 'theme' else sorted(chips.items(), key=lambda kv: (kv[0] if mode != 'year' else -int(kv[0]) if kv[0].isdigit() else 0, kv[0]))      # frame 21: theme chips in the order the rows first name them
-    # What is ticked, worked out here and not by script: a run not yet picked ticks the sets with a difference (frame 21), and a chip is pressed when every set it names is ticked
+    return list(chips.items()) if mode == 'theme' else sorted(chips.items(), key=lambda kv: (kv[0] if mode != 'year' else -int(kv[0]) if kv[0].isdigit() else 0, kv[0]))      # frame 21: theme chips in the order the rows first name them
+
+
+def _ticked_and_pressed(candidates, picked, mode, keys, chips):
+    """What is ticked, worked out here and not by script: a run not yet picked ticks the sets with a difference (frame 21), and a chip is pressed when every set it names is ticked (single place, use it rather than writing a copy)."""
     ticked = {c['item_id'] for c in candidates if (c['item_id'] in picked if picked is not None else mode != 'one' and c.get('differs', True))}
     pressed = {k for k, _n in chips if all(c['item_id'] in ticked for c in candidates if k in keys[mode](c))} if mode in keys else set()
-    lists = (plans['pull'] or {}).get('lists') or {}
-    extra = _owl_pick(run, plans) if source == 'brickowl' else {}
-    return _render(source, screen='pick', **extra, title=LABEL[source], subtitle=(
-        'Pick the sets this run covers. A set you do not pick keeps its copies, counts and fields; only its list names follow their lists.' if mode == 'list' and lists.get('keep')
-        else 'Pick the sets this run covers. Sets you do not pick stay as they are on both sides.'), run=run, mode=mode, modes=sync_run.MODE_LABELS_BY[source],
-        candidates=candidates, picked=picked, ticked=ticked, pressed=pressed, chips=chips, group=mode, keep_names=bool(lists.get('keep')), list_names=sorted((lists.get('names') or {}).values()),
-        loose=_loose_names(run, plans), lost_on=run['directions']['lost'] != 'off', **_steps(3))
+    return ticked, pressed
+
+
+def _live_rows(run, plans):
+    """The plan rows (pull, then send) whose direction is not off in the run (single place, use it rather than writing a copy)."""
+    for plan in (plans['pull'], plans['send']):
+        for r in (plan or {}).get('rows', ()):
+            if run['directions']['owned' if r['kind'] == 'owned' else 'wishlist'] != 'off':
+                yield r
+
+
+def _count_words(kind, there, here, name, many):
+    """One count line of a set on the Brick Owl pick step (single place, use it rather than writing a copy)."""
+    return ' · '.join(('Set' if kind == 'owned' else 'Wanted' + (f' ({name})' if name and many else ''),
+                       f'{there} at Brick Owl' if there else 'not at Brick Owl', f'{here} here' if here else 'not here yet'))
 
 
 def _owl_pick(run, plans):
@@ -354,31 +420,26 @@ def _owl_pick(run, plans):
     from ..core import wishlists
     from ..core.sync import HELD_BACK, run as sync_run
     from ..core import sync
-    found, link = {}, {}
+    link = {}      # new branches go into the helpers, not back into this body
     for plan in (plans['pull'], plans['send']):
         link = (plan or {}).get('link') or link
-        for r in (plan or {}).get('rows', ()):
-            if run['directions']['owned' if r['kind'] == 'owned' else 'wishlist'] != 'off':
-                found.setdefault(r['item_id'], {})[(r['kind'], r.get('wishlist_id') or '')] = (r['remote'], r['here'], r.get('list_name'))
-    counts = {item: [' · '.join(('Set' if kind == 'owned' else 'Wanted' + (f' ({name})' if name and len(sync.pairs(link)) > 1 else ''),
-                                 f'{there} at Brick Owl' if there else 'not at Brick Owl', f'{here} here' if here else 'not here yet'))
-                     for (kind, _wid), (there, here, name) in sorted(kinds.items())]
+    pairs = sync.pairs(link)
+    found, plain, by_list = {}, set(), {}      # a set only in wishlists counts for a run only while one of them is picked
+    for r in _live_rows(run, plans):
+        found.setdefault(r['item_id'], {})[(r['kind'], r.get('wishlist_id') or '')] = (r['remote'], r['here'], r.get('list_name'))
+        (by_list.setdefault(r['item_id'], set()).add(r['wishlist_id']) if r.get('wishlist_id') else plain.add(r['item_id']))
+    counts = {item: [_count_words(kind, there, here, name, len(pairs) > 1) for (kind, _wid), (there, here, name) in sorted(kinds.items())]
               for item, kinds in found.items()}
     unanswered_items = {r['item_id']: r['reason'] for plan in (plans['pull'], plans['send']) for r in (plan or {}).get('rows', ())
                         if r.get('reason') in HELD_BACK}      # #883 item 3: named with its reason on the pick row, not on the generic preview
     with _db() as db:
         names = {w['id']: w['name'] for w in wishlists.listing(db)}
         budget = sync_run.budget(db, 'brickowl')
-    plain, by_list = set(), {}      # a set only in wishlists counts for a run only while one of them is picked
-    for plan in (plans['pull'], plans['send']):
-        for r in (plan or {}).get('rows', ()):
-            if run['directions']['owned' if r['kind'] == 'owned' else 'wishlist'] != 'off':
-                (by_list.setdefault(r['item_id'], set()).add(r['wishlist_id']) if r.get('wishlist_id') else plain.add(r['item_id']))
     item_lists = {item: ' '.join(sorted(wids)) for item, wids in by_list.items() if item not in plain}
-    pairs = sync.pairs(link)
     here = [names.get(p['wish_list'], p['wish_list']) for p in pairs]
-    sets = ((plans['pull'] or plans['send'] or {}).get('remote') or {}).get('lists') or {}
-    lot_counts = ((plans['pull'] or plans['send'] or {}).get('remote') or {}).get('lot_counts') or {}
+    remote = (plans['pull'] or plans['send'] or {}).get('remote') or {}
+    sets = remote.get('lists') or {}
+    lot_counts = remote.get('lot_counts') or {}
     owl_names = link.get('wishlist_names') or {}
     off = set(run.get('unpicked_lists') or ())
     shown = [dict(id=p['wishlist_id'], here=names.get(p['wish_list'], p['wish_list']), sets=len(sets.get(p['wishlist_id'], ())), lots=lot_counts.get(p['wishlist_id']),

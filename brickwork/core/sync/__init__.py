@@ -1176,7 +1176,6 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
         via, actor = origin()
     source, stamp = plan['source'], store_now()
     wish_list = plan['link'].get('wish_list') or 'default'
-    legacy = _legacy(source, plan['link'])
     receipt = dict(plan=plan_id, source=source, copies=[], stock=[], wishes=[], pending=[], flag=None, flag_created=None, baseline_before=None,
                    stock_flags=[], guards={}, jobs=[], synced=[], removed=[])
     from .. import wishlists
@@ -1719,12 +1718,7 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None)
         if r == h:
             continue
         remote_no = row['remote_no'] or targets.get(row['item_id'])
-        if row['kind'] == 'wanted':
-            send = h
-            if send == r:
-                continue
-        else:
-            send = h
+        send = h
         state = 'conflict' if _changed_both(row) else 'remove' if h == 0 else 'add' if r == 0 else 'change'
         unmatched_here = remote_no is None
         out.append(dict(row, remote_no=remote_no, send=send, state='unmatched' if unmatched_here else state,

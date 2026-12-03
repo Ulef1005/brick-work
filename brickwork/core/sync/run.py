@@ -134,7 +134,6 @@ def _save_sets_choices(db, form, source):
     `wishlist_id`. Only one of the two forms is sent to the link; with neither the stored link stays (the wishlists could not be read). Brick Owl also
     keeps `unmatched` ('ask' or 'skip'), and Brickset which fields go each way. One transaction."""
     parsed = brickset_fields.parse(form) if source == 'brickset' and 'fields' in form else None
-    dirs = {kind: form.get(kind + '_dir') for kind in KINDS_BY[source]}
     if source == 'brickset' and parsed is not None:
         stored = directions(db, source)
         posted, was = form.get('sets_dir'), form.get('sets_dir_was') or ''
@@ -1234,9 +1233,7 @@ def stage_lost_out(db, run, form_data, *, http=None, per_key=False, should_stop=
         if on_call:
             on_call('after', key, done_count)
 
-    if failed_msg and not called:
-        stages['lost_out'] = dict(status='failed', message=failed_msg)
-    elif failed_msg and not any(r.get('outcome') in ('sent', 'failed', 'waiting') for r in planned['rows'] if r['key'] in set(wanted)):
+    if failed_msg and not any(r.get('outcome') in ('sent', 'failed', 'waiting') for r in planned['rows'] if r['key'] in set(wanted)):
         stages['lost_out'] = dict(status='failed', message=failed_msg)
     else:
         by_key = {r['key']: r for r in planned['rows'] if r['key'] in set(wanted)}

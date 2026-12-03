@@ -156,12 +156,6 @@ def store_labels(db, labels):
     _put_setting(db, LABELS_KEY, json.dumps(dict(labels=clean, at=now().isoformat()), sort_keys=True))
 
 
-def refresh_labels(db, reader):
-    found = reader.flag_labels()
-    store_labels(db, found)
-    return found
-
-
 def filtered(fields, ch, wish_in):
     """A copy of the adapter's fields narrowed to the ticks: what the run may read or write."""
     out = {}

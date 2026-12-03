@@ -247,7 +247,7 @@ def _every_skip_path_snapshot(tmp_path):
                 digests=q(cat, 'SELECT id, bl_digest FROM inventory ORDER BY id'))
 
 
-def test_every_skip_path_keeps_its_rows_counts_key_order_and_digests(tmp_path):
+def test_the_skip_paths_of_the_fixture_dump_keep_their_rows_counts_key_order_and_digests(tmp_path):
     got = _every_skip_path_snapshot(tmp_path)
     assert got['skipped'] == [('colour_links_colour_not_in_file', 1), ('parts_csv_item_not_in_file', 1), ('parts_csv_colour_not_in_file', 1),
                               ('leg_rule_colour_not_in_file', 1), ('parts_csv_replaced_by_leg_rule', 3), ('set_exceptions_item_not_in_file', 1),

@@ -1298,6 +1298,20 @@ def _take_row(db, plan, row, receipt, touched, flag, wish_list, via, actor):
         loose_stock._add_tagged(db, receipt, flag, change)
 
 
+def _pull_counts(receipt):
+    """The counts a pull's result page and receipt name, from what its receipt holds; single place, use it rather than writing a copy."""
+    counts = dict(copies=len(receipt['copies']), stock=sum(c['quantity'] for c in receipt['stock']),
+                  wishes_added=sum(1 for w in receipt['wishes'] if w['created']),
+                  wishes_changed=sum(1 for w in receipt['wishes'] if not w['created']))
+    if receipt['removed']:
+        counts['removed'] = len(receipt['removed'])      # #798: only a pull that took copies off says so
+    if receipt.get('lost', {}).get('sets'):
+        lost_counts = receipt['lost']
+        counts.update(lost_sets=len(lost_counts['sets']), lost_added=lost_counts['added'], lost_replaced=lost_counts['replaced'],
+                      lost_cleared=lost_counts['cleared'])
+    return counts
+
+
 def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, lists=None, kept=None, kept_covered=KINDS, kept_skipped=(), incoming=None, mark_only=False, placements=None, via=None, actor=None):
     """Place one copy per missing unit of a set (design 4.3's preselection; flagged, condition and completeness unset), loose stock of the
     other kinds, and the missing wishes, in one transaction with one receipt. A ticked removal row (`removable`, with its `remove_ids`) archives
@@ -1314,6 +1328,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
     `mark_only`: a run with nothing to take in. The pull then writes its receipt and Last synced from and nothing else: no row, no Lost Parts
     step, no list rename or drop. It leaves the baseline as it is, and so does its Undo: a new baseline would make a set gone here read as
     already seen, and no longer offer to remove it at the site."""
+    # A driver over its helpers: new branches go into the helpers, not back into this body.
     from .. import pictures, plans
     from ..admin import origin
     from ..pipeline import queue_new_items
@@ -1368,16 +1383,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
             baseline_after = _baseline(db, plan, wish_list, kept, [r['key'] for r in rows], (receipt['baseline_before'] or {}).get('kept'), kept_covered, kept_skipped, receipt['baseline_before'])
             receipt['baseline_changed'] = _baseline_changed(receipt['baseline_before'], baseline_after)
             _put(db, source, 'baseline', baseline_after)
-        counts = dict(copies=len(receipt['copies']), stock=sum(c['quantity'] for c in receipt['stock']),
-                      wishes_added=sum(1 for w in receipt['wishes'] if w['created']),
-                      wishes_changed=sum(1 for w in receipt['wishes'] if not w['created']))
-        if receipt['removed']:
-            counts['removed'] = len(receipt['removed'])      # #798: only a pull that took copies off says so
-        if receipt.get('lost', {}).get('sets'):
-            lost_counts = receipt['lost']
-            counts.update(lost_sets=len(lost_counts['sets']), lost_added=lost_counts['added'], lost_replaced=lost_counts['replaced'],
-                          lost_cleared=lost_counts['cleared'])
-        receipt['counts'] = counts
+        counts = receipt['counts'] = _pull_counts(receipt)
         if placed_report:
             receipt['placed_report'] = placed_report      # what the result page names; a retried job reads it back
         _put(db, source, 'last_pull', dict(at=stamp, plan=plan_id, counts=counts))

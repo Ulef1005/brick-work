@@ -108,7 +108,7 @@ def _load(db, run_id):
 
 
 def _run_result(db, events):
-    """`(orders, receipts, stock_changed)` of one BrickLink run's event ids, in one pass; the single place for what a run changed (#890). All-zero stock counts mean every lot stage failed."""
+    """`(orders, receipts, stock_changed)` of one BrickLink run's event ids, in one pass; the single place for what a run changed (#890): use it rather than writing a copy. All-zero stock counts mean every lot stage failed."""
     orders = receipts = 0
     stock_changed = False
     for e in events:
@@ -160,7 +160,7 @@ def _run_what(result):
 
 
 def _run_events(value):
-    """The event ids of a decoded run audit value: its list, else none."""
+    """The event ids of a decoded run audit value: its list, else none. The single place: use it rather than writing a copy."""
     events = value.get('events') if isinstance(value, dict) else None
     return events if isinstance(events, list) else []
 

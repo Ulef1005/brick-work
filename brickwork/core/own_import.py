@@ -1005,16 +1005,30 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
 
 def _check_undo_guards(db, r):
     """Refuse Undo when any copy, stock row or wish from this import changed since."""
+    # One guard per kind of row, in this order: a new check goes into its guard, not back into this body.
+    _guard_wishes(db, r)
+    _guard_stock(db, r)
+    _guard_copies(db, r)
+    _guard_plain_rows(db, r)
+
+
+def _guard_wishes(db, r):
     for entry in {e['id']: e for e in r['wishes']}.values():
         row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
         if row is None or dict(row) != as_current('wish', entry['after']):
             raise ValueError(CHANGED_ERROR)
+
+
+def _guard_stock(db, r):
     for change in {c['id']: c for c in r['stock']}.values():
         row = db.execute('SELECT * FROM main.stock WHERE id=?', (change['id'],)).fetchone()
         if row is None or dict(row) != as_current('stock', change['after']):
             raise ValueError(CHANGED_ERROR)
         if change['created'] and (stock.dependents(db, change['id']) or (change.get('parts') is not None and stock.part_digest(db, change['id']) != change['parts'])):
             raise ValueError(CHANGED_ERROR)
+
+
+def _guard_copies(db, r):
     for copy_id in r['copies']:
         guard = r['guards'][copy_id]
         row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
@@ -1027,6 +1041,9 @@ def _check_undo_guards(db, r):
             or any(db.execute(sql, (copy_id,)).fetchone() for sql in add.copy_work_record_sqls())
         ):
             raise ValueError(CHANGED_ERROR)
+
+
+def _guard_plain_rows(db, r):
     for table, rows in r.get('rows', {}).items():
         if table not in ('storage', 'place', 'flag', 'lot', 'wishlist'):
             continue

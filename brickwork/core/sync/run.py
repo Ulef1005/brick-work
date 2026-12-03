@@ -88,18 +88,10 @@ def save_choices(db, form, source=SOURCE):
     """Save step 2 in one transaction. `form` holds the checked values: `owned_dir`, `wishlist_dir`, `parts_dir`, `lost_dir`, `owned`
     (list ids), `wishlist`, `send_to`, `wish_list`, `part_lists`, `lost_rule`, `send_rule`, `keep_list_names`. A value that does not fit
     raises ValidationFailed and nothing is saved."""
+    # new branches go into the helpers, not back into this body
     if source != SOURCE:
         return _save_sets_choices(db, form, source)
-    if lost_parts_send.SEND_LOCKED and form.get('lost_dir') in ('to', 'both'):
-        raise errors.ValidationFailed(lost_parts_send.LOCKED_MESSAGE)
-    for kind in SEGMENTS:
-        if form.get(kind + '_dir') not in segments()[kind]:
-            raise errors.ValidationFailed('Choose a direction for ' + kind)
-    try:
-        lost_parts.valid_rule(form['lost_rule'])
-        lost_parts_send.valid_rule(form['send_rule'])
-    except ValueError as exc:
-        raise errors.ValidationFailed(str(exc)) from None
+    _check_choices(form)
     lost = form['lost_dir']
     with transaction(db):
         before = dict(directions=_setting_row(db, DIRECTIONS_KEY))
@@ -108,10 +100,10 @@ def save_choices(db, form, source=SOURCE):
         names = dict(form.get('names') or {})
         if form.get('keep_set_links'):       # the set lists could not be read, so the form carried none: those links and their names stay
             form.update(owned=stored.get('owned') or [], wishlist=stored.get('wishlist'), send_to=stored.get('send_to'))
-            names = {**{k: v for k, v in names.items() if not k.startswith('set:')}, **{k: v for k, v in stored_names.items() if k.startswith('set:')}}
+            names = _kept_names(names, stored_names, 'set:')
         if form.get('keep_part_links'):      # the same for the part lists
             form.update(part_lists=stored.get('part_lists') or [])
-            names = {**{k: v for k, v in names.items() if not k.startswith('part:')}, **{k: v for k, v in stored_names.items() if k.startswith('part:')}}
+            names = _kept_names(names, stored_names, 'part:')
         form['names'] = names
         sync.link(db, SOURCE, dict(wish_list=form['wish_list'], owned=form['owned'], wishlist=form['wishlist'], send_to=form['send_to'],
                                    part_lists=form['part_lists'], lost_parts=lost in ('into', 'both'), keep_list_names=bool(form['keep_list_names'])))
@@ -128,28 +120,73 @@ def save_choices(db, form, source=SOURCE):
     return directions(db)
 
 
+def _check_choices(form):
+    """The checks of step 2 before the transaction opens; single place, use it rather than writing a copy."""
+    if lost_parts_send.SEND_LOCKED and form.get('lost_dir') in ('to', 'both'):
+        raise errors.ValidationFailed(lost_parts_send.LOCKED_MESSAGE)
+    for kind in SEGMENTS:
+        if form.get(kind + '_dir') not in segments()[kind]:
+            raise errors.ValidationFailed('Choose a direction for ' + kind)
+    try:
+        lost_parts.valid_rule(form['lost_rule'])
+        lost_parts_send.valid_rule(form['send_rule'])
+    except ValueError as exc:
+        raise errors.ValidationFailed(str(exc)) from None
+
+
+def _kept_names(names, stored_names, prefix):
+    """`names` with the stored names under `prefix` in place of the posted ones; single place, use it rather than writing a copy."""
+    return {**{k: v for k, v in names.items() if not k.startswith(prefix)}, **{k: v for k, v in stored_names.items() if k.startswith(prefix)}}
+
+
+def _brickset_dirs(db, form, parsed):
+    """The directions of owned and wanted sets from the posted fields and `sets_dir`; single place, use it rather than writing a copy."""
+    stored = directions(db, 'brickset')
+    posted, was = form.get('sets_dir'), form.get('sets_dir_was') or ''
+    if posted is not None and posted not in SEGMENTS['owned']:
+        raise errors.ValidationFailed('Choose a direction for sets')
+    changed = posted is not None and posted != was
+    dirs = {}
+    for kind, key in (('owned', 'owned'), ('wishlist', 'wanted')):
+        if not parsed['fields'][key]:
+            dirs[kind] = 'off'                       # unticked: only this kind is off
+        elif changed:
+            dirs[kind] = posted
+        elif stored[kind] != 'off':
+            dirs[kind] = stored[kind]                 # untouched: what was stored stays, even when the two kinds differ
+        else:                                         # ticked again after being off
+            dirs[kind] = posted if posted not in (None, 'off') else was if was not in ('', 'off') else 'both'
+    return dirs
+
+
+def _link_options(source, form):
+    """The options sent to the link of a site with owned and wanted sets; single place, use it rather than writing a copy."""
+    if source != 'brickowl':
+        options = dict(wish_list=form.get('wish_list') or 'default')
+    elif 'wishlists' in form:
+        options = dict(wishlists=form['wishlists'])
+    elif 'wishlist_id' in form:
+        options = dict(wish_list=form.get('wish_list') or 'default', wishlist_id=form['wishlist_id'] or None)
+    else:
+        options = {}
+    if source == 'brickowl' and form.get('currency'):      # the chosen price currency, kept on the link even without a wishlist field
+        options['currency'] = form['currency']
+    if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: ask about unplaced lots in the preview, or always skip them
+        options['unmatched'] = form['unmatched']
+    if source == 'brickowl' and 'loose' in form:      # #522 slice 7a: Everything else comes in as loose stock
+        options['loose'] = form['loose']      # link() accepts only a bool
+    return options
+
+
 def _save_sets_choices(db, form, source):
     """Step 2 of a site with owned and wanted sets only: `owned_dir`, `wishlist_dir`, `wish_list` (the Brick Work wishlist that takes the wanted
     sets) and, for Brick Owl, the wishlists there: `wishlists` (the linked pairs `{wish_list, wishlist_id}`, several) or the older `wish_list` with
     `wishlist_id`. Only one of the two forms is sent to the link; with neither the stored link stays (the wishlists could not be read). Brick Owl also
     keeps `unmatched` ('ask' or 'skip'), and Brickset which fields go each way. One transaction."""
+    # new branches go into the helpers, not back into this body
     parsed = brickset_fields.parse(form) if source == 'brickset' and 'fields' in form else None
     if source == 'brickset' and parsed is not None:
-        stored = directions(db, source)
-        posted, was = form.get('sets_dir'), form.get('sets_dir_was') or ''
-        if posted is not None and posted not in SEGMENTS['owned']:
-            raise errors.ValidationFailed('Choose a direction for sets')
-        changed = posted is not None and posted != was
-        dirs = {}
-        for kind, key in (('owned', 'owned'), ('wishlist', 'wanted')):
-            if not parsed['fields'][key]:
-                dirs[kind] = 'off'                       # unticked: only this kind is off
-            elif changed:
-                dirs[kind] = posted
-            elif stored[kind] != 'off':
-                dirs[kind] = stored[kind]                 # untouched: what was stored stays, even when the two kinds differ
-            else:                                         # ticked again after being off
-                dirs[kind] = posted if posted not in (None, 'off') else was if was not in ('', 'off') else 'both'
+        dirs = _brickset_dirs(db, form, parsed)
     elif source == 'brickset' and all(form.get(kind + '_dir') is None for kind in KINDS_BY[source]):
         stored = directions(db, source)
         dirs = {kind: stored[kind] for kind in KINDS_BY[source]}
@@ -160,21 +197,7 @@ def _save_sets_choices(db, form, source):
         dirs = {kind: form.get(kind + '_dir') for kind in KINDS_BY[source]}
     with transaction(db):
         before = dict(directions=_setting_row(db, DIRECTIONS_KEYS[source]))
-        if source != 'brickowl':
-            options = dict(wish_list=form.get('wish_list') or 'default')
-        elif 'wishlists' in form:
-            options = dict(wishlists=form['wishlists'])
-        elif 'wishlist_id' in form:
-            options = dict(wish_list=form.get('wish_list') or 'default', wishlist_id=form['wishlist_id'] or None)
-        else:
-            options = {}
-        if source == 'brickowl' and form.get('currency'):      # the chosen price currency, kept on the link even without a wishlist field
-            options['currency'] = form['currency']
-        if source == 'brickowl' and 'unmatched' in form:      # #522 slice 6: ask about unplaced lots in the preview, or always skip them
-            options['unmatched'] = form['unmatched']
-        if source == 'brickowl' and 'loose' in form:      # #522 slice 7a: Everything else comes in as loose stock
-            options['loose'] = form['loose']      # link() accepts only a bool
-        sync.link(db, source, options)
+        sync.link(db, source, _link_options(source, form))
         if source == 'brickowl' and form.get('wishlist_names'):      # the Brick Owl names of the linked wishlists, kept in the same transaction as the link
             sync.remember_wishlist_names(db, source, form['wishlist_names'])
         saved = json.dumps({k: dirs[k] for k in KINDS_BY[source]}, sort_keys=True)

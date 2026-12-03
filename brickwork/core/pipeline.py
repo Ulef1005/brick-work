@@ -495,6 +495,7 @@ LOCAL_STEPS = {'identity': _identity, 'inventory': _inventory, 'matching': _matc
 # ---- module-level seams the app and the drainer use ----
 
 def database_path(path=None):
+    # The single place for the path of the collection file: use it rather than resolving BW_DB_PATH again.
     if path is not None:
         return Path(path)
     if os.environ.get('BW_DB_PATH'):

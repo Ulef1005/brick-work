@@ -294,6 +294,47 @@ def test_undo_restores_the_previous_lines_exactly(db, key):
     assert q(db, 'PRAGMA foreign_key_check') == []
 
 
+def test_the_receipt_lists_figures_before_lines_in_retired_and_capped_and_undo_restores(db, key):
+    fetch(db, SET, 'bricklink', [(11, 3, 0, 6), (12, 4, 0, 1)], [(FIG_A, 1)])           # caps figure A and line (12,4); drops figure B and (11,4,1)
+    cid = add(db)['copy']['id']
+    capped_line, dropped_line = line_id(db, cid, 12, 4, 0), line_id(db, cid, 11, 4, 1)
+    with db:
+        db.execute('UPDATE copy_part SET missing=2, damaged=1 WHERE id=?', (capped_line,))
+        db.execute('UPDATE copy_part SET missing=1, checked=1 WHERE id=?', (dropped_line,))
+        db.execute('UPDATE copy_figure SET missing=2 WHERE item_id=?', (FIG_A,))
+        db.execute('UPDATE copy_figure SET missing=1 WHERE item_id=?', (FIG_B,))
+    fig_a, fig_b = (q(db, 'SELECT id FROM copy_figure WHERE item_id=?', f)[0][0] for f in (FIG_A, FIG_B))
+    start = strip(db, cid)
+    r = switch(db, cid, BL)
+    assert (fig_a, fig_b, capped_line, dropped_line) == (1, 2, 3, 2)
+    assert r['counts'] == {'figures_update': 1, 'figures_insert': 0, 'figures_retire': 1,
+                           'lines_update': 5, 'lines_insert': 0, 'lines_retire': 1}
+    assert r['not_carried_over'] == {
+        'retired': [
+            {'kind': 'figure', 'id': 2, 'figure_item': FIG_B, 'item_id': None, 'color_id': None, 'is_spare': None,
+             'quantity': [1, 1], 'missing': [1, 1], 'damaged': None, 'checked': None},
+            {'kind': 'part', 'id': 2, 'figure_item': None, 'item_id': 11, 'color_id': 4, 'is_spare': 1,
+             'quantity': [1, 1], 'missing': [1, 1], 'damaged': [0, 0], 'checked': 1}],
+        'capped': [
+            {'kind': 'figure', 'id': 1, 'figure_item': FIG_A, 'item_id': None, 'color_id': None, 'is_spare': None,
+             'quantity': [2, 1], 'missing': [2, 1], 'damaged': None, 'checked': None},
+            {'kind': 'part', 'id': 3, 'figure_item': None, 'item_id': 12, 'color_id': 4, 'is_spare': 0,
+             'quantity': [2, 1], 'missing': [2, 1], 'damaged': [1, 1], 'checked': 0}]}
+    assert [[op, b and b[:-1], a[:-1] if op != 'retire' else a[:-2] + a[-1:]] for op, b, a in r['figures']['ops']] == [
+        ['update', [1, FIG_A, 'rebrickable', 1, None, r['figures']['ops'][0][1][5], 2, 2, None], [1, FIG_A, 'rebrickable', 1, None, r['figures']['ops'][0][1][5], 1, 1, None]],
+        ['retire', [2, FIG_B, 'none', None, None, None, 1, 1, None], [2, FIG_B, 'none', None, None, None, 1, 1, r['figures']['ops'][1][2][8]]]]
+    assert r['parts']['ops'][:5] == [
+        ['update', [1, None, 11, 3, 0, 5, 0, 0, 0, None], [1, None, 11, 3, 0, 6, 0, 0, 0, None]],
+        ['update', [3, None, 12, 4, 0, 2, 2, 1, 0, None], [3, None, 12, 4, 0, 1, 1, 1, 0, None]],
+        ['update', [4, 1, 16, 3, 1, 2, 0, 0, 0, None], [4, 1, 16, 3, 1, 1, 0, 0, 0, None]],
+        ['update', [5, 1, 16, 4, 0, 2, 0, 0, 0, None], [5, 1, 16, 4, 0, 1, 0, 0, 0, None]],
+        ['update', [6, 1, 17, 5, 0, 4, 0, 0, 0, None], [6, 1, 17, 5, 0, 2, 0, 0, 0, None]]]
+    assert r['parts']['ops'][5][:2] == ['retire', [2, None, 11, 4, 1, 1, 1, 0, 1, None]] and r['parts']['ops'][5][2][-1] is not None
+    u = copies.undo_switch(db, r['event_id'], via='cli', actor='t')
+    assert_restored(db, cid, start)
+    assert u['counts'] == r['counts']
+
+
 def test_two_switches_undone_in_reverse_order_restore_the_start(db, key):
     fetch_bricklink(db)
     cid = add(db)['copy']['id']

@@ -28,7 +28,7 @@ from xml.etree import ElementTree as ET
 from ..store4 import fetched, identity, lookup
 from ..store4.connect import as_current, has_catalogue, now as stamp_now
 from ..store4.errors import AmbiguousIdentity, Store4Error
-from . import add, collection, errors, items, pictures, stock as stock_module
+from . import add, collection, errors, gaps, items, pictures, stock as stock_module
 from . import undo as undoing
 from . import workbench as w
 from .transaction import transaction
@@ -39,7 +39,7 @@ LIVE = "('applied','pending','conflict','undoing')"
 ORDER_TABLES = ('purchase_order', 'order_document', 'order_line', 'line_receipt', 'line_receipt_log', 'allocation')
 KEYS = {'line_receipt': 'line_id'}                                     # every other order table is keyed by `id`
 CONDITIONS = {'N': 'new', 'U': 'used', 'new': 'new', 'used': 'used'}
-LETTERS = {'new': 'N', 'used': 'U'}
+LETTERS = gaps.CONDITION
 GAP_KINDS = {'part': 'missing_part', 'figure': 'missing_figure', 'instructions': 'instructions', 'box': 'box'}
 CHANGED = 'This item changed after saving · undo the later save first'
 
@@ -434,6 +434,12 @@ def _listed_local(db, letter, number):
     return item
 
 
+def _born_bricklink(db, letter, number):
+    """Single place, use it rather than writing a copy: the ids of the live local items born with a BrickLink key (each is its own BrickLink key, `items.bricklink_key`), by id."""
+    return [r[0] for r in db.execute("SELECT id FROM main.item WHERE born_provider='bricklink' AND born_namespace=? AND born_key=? AND merged_into IS NULL ORDER BY id",
+                                     (letter, number))]
+
+
 def _place(db, letter, number, colour_key):
     """`(item id, colour id, suggestions, why)` for a BrickLink key through the pooled inverse. A key that names several items, or a colour
     that does, places nothing: the candidates are returned for the person to choose from."""
@@ -452,8 +458,7 @@ def _place(db, letter, number, colour_key):
     except AmbiguousIdentity as exc:
         return None, colour, [_label(db, i) for i in exc.items[:10]], 'The BrickLink number matches several items'
     if found is None:                                  # a local BrickLink-born item is its own BrickLink key (`items.bricklink_key`)
-        born = [r[0] for r in db.execute("SELECT id FROM main.item WHERE born_provider='bricklink' AND born_namespace=? AND born_key=? AND merged_into IS NULL ORDER BY id",
-                                         (letter, number))]
+        born = _born_bricklink(db, letter, number)
         if len(born) > 1:
             return None, colour, [_label(db, i) for i in born[:10]], 'The BrickLink number matches several items'
         if born:
@@ -482,17 +487,21 @@ def _names(db, queries):
     return found
 
 
-def _by_name(db, row, hits):
-    """`(item id, colour id, suggestions, why)` of an e-mail line from its exact name (and BrickLink colour name)."""
-    colour = None
-    if row.get('color_id') is not None:
-        try:
-            colour = identity._inverse_color(db, 'bricklink', str(row['color_id']))
-        except AmbiguousIdentity:
-            colour = None
+def _named_colour(db, row):
+    """The colour id of a line's BrickLink colour number; None when the line names none or the number matches several colours."""
+    if row.get('color_id') is None:
+        return None
+    try:
+        return identity._inverse_color(db, 'bricklink', str(row['color_id']))
+    except AmbiguousIdentity:
+        return None
+
+
+def _name_hits(db, row, hits):
+    """`(ids, figure_parts, unheld)` of the hits of an exact name: the items it names, those of them that are a BrickLink figure held as a part (#150), and the BrickLink keys no item holds yet (#154)."""
     ids = set()
     figure_parts = set()
-    unheld = set()                                                     # BrickLink keys of the name that no item holds yet (#154)
+    unheld = set()
     for hit in hits:
         if hit[0] == 'item':
             ids.add(hit[1])
@@ -508,6 +517,13 @@ def _by_name(db, row, hits):
                     figure_parts.add(found[0])                          # #150: a BrickLink figure the catalogue holds as a part has no colour
             else:
                 unheld.add((hit[1], hit[2]))
+    return ids, figure_parts, unheld
+
+
+def _by_name(db, row, hits):
+    """`(item id, colour id, suggestions, why)` of an e-mail line from its exact name (and BrickLink colour name). New branches go into its helpers, not back into this body."""
+    colour = _named_colour(db, row)
+    ids, figure_parts, unheld = _name_hits(db, row, hits)
     if not ids and len(unheld) == 1:                                   # the name is exactly one BrickLink item and nothing holds it
         local = _listed_local(db, *unheld.pop())
         if local is not None:
@@ -530,8 +546,46 @@ SUGGESTED = 10                                                         # as the 
 WORDS = re.compile('[a-z0-9]+')
 
 
+def _prefix_hits(db, words):
+    """`[(item type, item no)]` of the longest listed name that starts the words at a word boundary (two words at least), in key order."""
+    prefixes = [' '.join(words[:n]) for n in range(len(words), 1, -1)]
+    if not prefixes:
+        return []
+    hits = db.execute('SELECT item_type,item_no,lower(name) AS n FROM catalogue.bricklink_item WHERE lower(name) IN (SELECT value FROM json_each(?))',
+                      (json.dumps(prefixes),)).fetchall()
+    if not hits:
+        return []
+    longest = max(len(h['n']) for h in hits)
+    return sorted(((h['item_type'], h['item_no']) for h in hits if len(h['n']) == longest), key=lambda key: (key[0], key[1]))
+
+
+def _all_word_hits(db, query):
+    """`[(item type, item no)]` of the listed names that hold every word of the query, nearest in length first."""
+    tokens = sorted(set(WORDS.findall(query)))
+    long_tokens = sorted((t for t in tokens if len(t) >= 3), key=lambda t: -len(t))[:2]
+    if len(tokens) < 2 or not long_tokens:
+        return []
+    clauses = ' AND '.join('lower(name) LIKE ?' for _ in long_tokens)
+    near = []
+    for h in db.execute(f'SELECT item_type,item_no,lower(name) AS n FROM catalogue.bricklink_item WHERE {clauses} ORDER BY length(name),item_type,item_no LIMIT 400',
+                        [f'%{t}%' for t in long_tokens]):
+        held = set(WORDS.findall(h['n']))
+        if set(tokens) <= held:
+            near.append((len(held) - len(tokens), h['n'], h['item_type'], h['item_no']))
+    return [(t, n) for _, _, t, n in sorted(near)]
+
+
+def _holding_items(db, letter, number, row, colour):
+    """The item ids that hold a BrickLink key: the pooled inverse, else the local BrickLink-born items, as in `_place`; the candidates when it is ambiguous."""
+    try:
+        hit = identity.resolve_inverse(db, letter, number, str(row['color_id']) if letter == 'P' and colour is not None else None, exhaustive=True)
+        return [hit[0]] if hit else _born_bricklink(db, letter, number)
+    except AmbiguousIdentity as exc:
+        return list(exc.items)
+
+
 def _near(db, row, colour):
-    """Suggestions for a line whose name no item has exactly (#155), from the loaded BrickLink item list's names; `[]` when it is not
+    """New branches go into its helpers, not back into this body. Suggestions for a line whose name no item has exactly (#155), from the loaded BrickLink item list's names; `[]` when it is not
     loaded. **Suggestions only**: the person chooses, nothing here places a line. In rank order, then name:
 
     1. *prefix*: the longest name of the list that starts the line's name at a word boundary (two words at least, the whole name included):
@@ -544,37 +598,12 @@ def _near(db, row, colour):
     if not has_catalogue(db):
         return []
     query = row.get('name_query') or ''
-    words = query.split()
-    found = []
-    prefixes = [' '.join(words[:n]) for n in range(len(words), 1, -1)]
-    if prefixes:
-        hits = db.execute('SELECT item_type,item_no,lower(name) AS n FROM catalogue.bricklink_item WHERE lower(name) IN (SELECT value FROM json_each(?))',
-                          (json.dumps(prefixes),)).fetchall()
-        if hits:
-            longest = max(len(h['n']) for h in hits)
-            found += sorted(((h['item_type'], h['item_no']) for h in hits if len(h['n']) == longest), key=lambda key: (key[0], key[1]))
-    tokens = sorted(set(WORDS.findall(query)))
-    long_tokens = sorted((t for t in tokens if len(t) >= 3), key=lambda t: -len(t))[:2]
-    if len(tokens) >= 2 and long_tokens:
-        clauses = ' AND '.join('lower(name) LIKE ?' for _ in long_tokens)
-        near = []
-        for h in db.execute(f'SELECT item_type,item_no,lower(name) AS n FROM catalogue.bricklink_item WHERE {clauses} ORDER BY length(name),item_type,item_no LIMIT 400',
-                            [f'%{t}%' for t in long_tokens]):
-            held = set(WORDS.findall(h['n']))
-            if set(tokens) <= held:
-                near.append((len(held) - len(tokens), h['n'], h['item_type'], h['item_no']))
-        found += [(t, n) for _, _, t, n in sorted(near)]
+    found = _prefix_hits(db, query.split()) + _all_word_hits(db, query)
     suggestions, seen = [], set()
     for letter, number in found:
         if len(suggestions) >= SUGGESTED:
             break
-        try:
-            hit = identity.resolve_inverse(db, letter, number, str(row['color_id']) if letter == 'P' and colour is not None else None, exhaustive=True)
-            held = [hit[0]] if hit else [r[0] for r in db.execute(     # a local BrickLink-born item is its own BrickLink key, as in `_place`
-                "SELECT id FROM main.item WHERE born_provider='bricklink' AND born_namespace=? AND born_key=? AND merged_into IS NULL ORDER BY id", (letter, number))]
-        except AmbiguousIdentity as exc:
-            held = list(exc.items)
-        for item_id in held:
+        for item_id in _holding_items(db, letter, number, row, colour):
             item_id = items._merged_target(db, item_id)
             if item_id not in seen and len(suggestions) < SUGGESTED:
                 seen.add(item_id)

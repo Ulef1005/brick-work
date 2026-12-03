@@ -103,6 +103,29 @@ def test_brickset_refuses_a_bad_sets_direction_and_keeps_the_stored_one_without_
         sync_run.save_choices(db, dict(owned_dir='both'), 'brickset')
 
 
+def test_brickset_refuses_a_forged_sets_dir_was_and_stores_nothing(db):      # #1233
+    from brickwork.core import errors
+    _stored(db, 'off', 'off')
+    before = sync_run._setting_row(db, sync_run.DIRECTIONS_KEYS['brickset'])
+    with pytest.raises(errors.ValidationFailed, match='Choose a direction for sets'):
+        sync_run.save_choices(db, dict(fields=['owned', 'wanted'], sets_dir_was='bogus'), 'brickset')
+    assert sync_run._setting_row(db, sync_run.DIRECTIONS_KEYS['brickset']) == before
+
+
+def test_brickset_reads_the_stored_directions_inside_the_transaction(db, monkeypatch):      # #1233
+    _stored(db, 'to', 'into')
+    db.commit()      # no open transaction of the test's own: only the save's transaction can make `in_transaction` true
+    seen = []
+    real = sync_run.directions
+    monkeypatch.setattr(sync_run, 'directions', lambda conn, source=sync_run.SOURCE: (seen.append(conn.in_transaction), real(conn, source))[1])
+    sync_run.save_choices(db, dict(fields=['owned', 'wanted'], sets_dir_was=''), 'brickset')
+    first = seen[0]      # the read that decides what is stored; the last one is the reply, read after the commit
+    db.commit()
+    seen.clear()
+    sync_run.save_choices(db, dict(wish_list='default'), 'brickset')
+    assert first and seen[0]
+
+
 def test_brickowl_options_reach_the_link(db):
     pairs = [dict(wish_list='default', wishlist_id='11')]
     sync_run.save_choices(db, dict(owned_dir='off', wishlist_dir='both', wishlists=pairs, unmatched='skip', loose=True), 'brickowl')

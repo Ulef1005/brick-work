@@ -143,7 +143,7 @@ def _brickset_dirs(db, form, parsed):
     """The directions of owned and wanted sets from the posted fields and `sets_dir`; single place, use it rather than writing a copy."""
     stored = directions(db, 'brickset')
     posted, was = form.get('sets_dir'), form.get('sets_dir_was') or ''
-    if posted is not None and posted not in SEGMENTS['owned']:
+    if (posted is not None and posted not in SEGMENTS['owned']) or (was and was not in SEGMENTS['owned']):      # the stored `was` gets the check `posted` gets (#1233)
         raise errors.ValidationFailed('Choose a direction for sets')
     changed = posted is not None and posted != was
     dirs = {}
@@ -178,6 +178,19 @@ def _link_options(source, form):
     return options
 
 
+def _sets_dirs(db, form, source, parsed):
+    """The directions `_save_sets_choices` stores: from the posted fields, else the stored ones; single place, use it rather than writing a copy."""
+    if source == 'brickset' and parsed is not None:
+        return _brickset_dirs(db, form, parsed)
+    if source == 'brickset' and all(form.get(kind + '_dir') is None for kind in KINDS_BY[source]):
+        stored = directions(db, source)
+        return {kind: stored[kind] for kind in KINDS_BY[source]}
+    for kind in KINDS_BY[source]:
+        if form.get(kind + '_dir') not in SEGMENTS[kind]:
+            raise errors.ValidationFailed('Choose a direction for ' + kind)
+    return {kind: form.get(kind + '_dir') for kind in KINDS_BY[source]}
+
+
 def _save_sets_choices(db, form, source):
     """Step 2 of a site with owned and wanted sets only: `owned_dir`, `wishlist_dir`, `wish_list` (the Brick Work wishlist that takes the wanted
     sets) and, for Brick Owl, the wishlists there: `wishlists` (the linked pairs `{wish_list, wishlist_id}`, several) or the older `wish_list` with
@@ -185,17 +198,8 @@ def _save_sets_choices(db, form, source):
     keeps `unmatched` ('ask' or 'skip'), and Brickset which fields go each way. One transaction."""
     # new branches go into the helpers, not back into this body
     parsed = brickset_fields.parse(form) if source == 'brickset' and 'fields' in form else None
-    if source == 'brickset' and parsed is not None:
-        dirs = _brickset_dirs(db, form, parsed)
-    elif source == 'brickset' and all(form.get(kind + '_dir') is None for kind in KINDS_BY[source]):
-        stored = directions(db, source)
-        dirs = {kind: stored[kind] for kind in KINDS_BY[source]}
-    else:
-        for kind in KINDS_BY[source]:
-            if form.get(kind + '_dir') not in SEGMENTS[kind]:
-                raise errors.ValidationFailed('Choose a direction for ' + kind)
-        dirs = {kind: form.get(kind + '_dir') for kind in KINDS_BY[source]}
-    with transaction(db):
+    with transaction(db):      # the stored directions are read here, under the write lock: an overlapping save cannot write back their old value (#1233)
+        dirs = _sets_dirs(db, form, source, parsed)
         before = dict(directions=_setting_row(db, DIRECTIONS_KEYS[source]))
         sync.link(db, source, _link_options(source, form))
         if source == 'brickowl' and form.get('wishlist_names'):      # the Brick Owl names of the linked wishlists, kept in the same transaction as the link

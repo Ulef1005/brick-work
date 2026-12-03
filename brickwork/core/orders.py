@@ -118,6 +118,7 @@ def get(db, order_id):
 
 
 def listing(db):
+    # The SQL twin of saved_lines: keep the saved, unpaired rule in step with it.
     rows = [dict(r) for r in db.execute("""WITH a AS (
       SELECT line_id,sum(qty) AS allocated FROM main.allocation WHERE state IN """ + LIVE + """ GROUP BY line_id),
       l AS (SELECT l.order_id,count(*) AS lots,sum(l.qty) AS pieces,
@@ -147,6 +148,16 @@ def lines(db, order_id):
       LEFT JOIN main.line_receipt r ON r.line_id=l.id
       LEFT JOIN (SELECT line_id,sum(qty) AS allocated FROM main.allocation WHERE state IN ''' + LIVE + ''' GROUP BY line_id) a ON a.line_id=l.id
       LEFT JOIN main.item i ON i.id=l.item_id WHERE l.order_id=? ORDER BY l.document_id,l.line_no''', (order_id,))]
+
+
+def _is_saved(row):
+    # The single place for "a saved, unpaired line": use it, or saved_lines, instead of writing the test again.
+    return row['phase'] == 'saved' and row['paired_line_id'] is None
+
+
+def saved_lines(db, order_id):
+    # The single place for "the saved, unpaired lines of an order" (the SQL twins in listing and order_exports.rows say the same).
+    return [r for r in lines(db, order_id) if _is_saved(r)]
 
 
 def decorate_lines(db, rows):
@@ -225,7 +236,7 @@ def allocation_rows(db, order_id, line_rows):
 def detail(db, order_id):
     order = get(db, order_id)
     rows = decorate_lines(db, lines(db, order_id))
-    saved = [r for r in rows if r['phase'] == 'saved' and r['paired_line_id'] is None]
+    saved = [r for r in rows if _is_saved(r)]
     documents = [dict(r) for r in db.execute('SELECT * FROM main.order_document WHERE order_id=? ORDER BY id', (order_id,))]
     return dict(order=order, documents=documents, lines=rows, saved=saved, allocations=allocation_rows(db, order_id, rows),
                 ordered=sum(r['qty'] or 0 for r in saved), received=sum(r['received'] for r in saved), allocated=sum(r['allocated'] for r in saved),
@@ -786,7 +797,7 @@ def phase(db, order_id, document_id, action, pairs=None):
                                       for r in current.values()):
             raise ValueError('Match each unresolved line before finishing the review')
         if action == 'save':
-            existing = {r['id']: r for r in rows if r['phase'] == 'saved' and r['paired_line_id'] is None}
+            existing = {r['id']: r for r in rows if _is_saved(r)}
             pairs = {int(k): int(v) for k, v in (pairs or {}).items() if v not in ('', None)}
             if len(set(pairs.values())) != len(pairs):
                 raise ValueError('Pair an existing line only once')
@@ -803,7 +814,7 @@ def phase(db, order_id, document_id, action, pairs=None):
 
 def received(db, order_id, counts):
     with transaction(db):
-        current = {r['id']: r for r in lines(db, order_id) if r['phase'] == 'saved' and r['paired_line_id'] is None}
+        current = {r['id']: r for r in saved_lines(db, order_id)}
         journal = Journal(db)
         total = 0
         for key, value in counts.items():
@@ -847,7 +858,7 @@ def allocate(db, order_id, chosen):
     if not chosen or len(chosen) > 1000:
         raise ValueError('Choose up to 1000 allocations')
     with transaction(db):
-        saved = {r['id']: r for r in lines(db, order_id) if r['phase'] == 'saved' and r['paired_line_id'] is None}
+        saved = {r['id']: r for r in saved_lines(db, order_id)}
         journal = Journal(db)
         confirm = uuid4().hex
         affected, total, placed = set(), 0, set()
@@ -913,7 +924,7 @@ def hold(db, order_id, line_id, held):
     if type(held) is not bool:
         raise ValueError('Choose hold or release')
     with transaction(db):
-        row = next((r for r in lines(db, order_id) if r['id'] == line_id and r['phase'] == 'saved' and r['paired_line_id'] is None), None)
+        row = next((r for r in saved_lines(db, order_id) if r['id'] == line_id), None)
         if not row or row['state'] not in ('matched', 'confirmed', 'held'):
             raise ValueError('Choose a matched saved line')
         journal = Journal(db)
@@ -923,14 +934,12 @@ def hold(db, order_id, line_id, held):
         return journal.write('hold' if held else 'release', order_id)
 
 
-def short_export(db, order_id):
-    """The BrickLink wanted-list XML of what is still short: `dict(xml, skipped)`. A line the BrickLink key cannot name (no confirmed number
-    or colour) is left out and listed."""
-    get(db, order_id)
-    root = ET.Element('INVENTORY')
-    skipped = []
-    for r in lines(db, order_id):
-        if r['phase'] != 'saved' or r['paired_line_id'] is not None or r['received'] >= r['qty']:
+def short_lines(db, order_id):
+    """`(kept, skipped)` of the saved lines still short: `kept` is `[(line, (letter, number, colour))]`, `skipped` the lines the BrickLink key
+    cannot name (no confirmed number or colour). The single place for which lines a short list carries: use it instead of writing a copy."""
+    kept, skipped = [], []
+    for r in saved_lines(db, order_id):
+        if r['received'] >= r['qty']:
             continue
         try:
             letter, number, colour = items.bricklink_key(db, r['item_id'], r['color_id'])
@@ -940,6 +949,17 @@ def short_export(db, order_id):
         if r['color_id'] is not None and colour is None:
             skipped.append(dict(line_no=r['line_no'], raw_item_no=r['raw_item_no'], why='no BrickLink colour'))
             continue
+        kept.append((r, (letter, number, colour)))
+    return kept, skipped
+
+
+def short_export(db, order_id):
+    """The BrickLink wanted-list XML of what is still short: `dict(xml, skipped)`. A line the BrickLink key cannot name (no confirmed number
+    or colour) is left out and listed."""
+    get(db, order_id)
+    root = ET.Element('INVENTORY')
+    kept, skipped = short_lines(db, order_id)
+    for r, (letter, number, colour) in kept:
         item = ET.SubElement(root, 'ITEM')
         for key, value in (('ITEMTYPE', letter), ('ITEMID', number), ('COLOR', colour if letter == 'P' else None), ('MINQTY', r['qty'] - r['received']),
                            ('CONDITION', LETTERS.get(r['condition']))):
@@ -954,7 +974,7 @@ def short_xml(db, order_id):
 
 def allocation_review(db, order_id):
     get(db, order_id)
-    saved = [r for r in decorate_lines(db, lines(db, order_id)) if r['phase'] == 'saved' and r['paired_line_id'] is None]
+    saved = [r for r in decorate_lines(db, lines(db, order_id)) if _is_saved(r)]    # decorate every line first, as before: the gap table reads them all
     where = destinations(db, saved)
     return [dict(id=r['id'], line=r, available=r['received'] - r['allocated'], destinations=where[r['id']]) for r in saved]
 

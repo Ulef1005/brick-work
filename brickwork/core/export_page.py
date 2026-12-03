@@ -434,17 +434,7 @@ def _orders(db, choice, fmt):
         omitted = [dict(item_no=s.get('raw_item_no') or '',
                         reason=(s['why'][0].upper() + s['why'][1:]) if s.get('why') else '')
                    for s in result['skipped']]
-        short = []
-        for r in orders.lines(db, matched):
-            if r['phase'] != 'saved' or r['paired_line_id'] is not None or r['received'] >= r['qty']:
-                continue
-            try:
-                _letter, _number, colour = items.bricklink_key(db, r['item_id'], r['color_id'])
-            except errors.Unidentified:
-                continue
-            if r['color_id'] is not None and colour is None:
-                continue
-            short.append(r)
+        short = [r for r, _key in orders.short_lines(db, matched)[0]]
         decorated = orders.decorate_lines(db, short)
         labels = items.labels(db, {(r['item_id'], r['color_id']) for r in short})
         rows = []

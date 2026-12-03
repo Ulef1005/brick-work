@@ -41,13 +41,9 @@ def _target(db, set_item_id):
         raise NothingToBuild(str(error)) from None
 
 
-def make_copy_in(db, set_item_id, takes, *, via, actor=None, operation_key=None, note=None):
-    """Make the copy inside the caller's open write transaction. Returns `dict(event_id, copy_id, pieces, figures, missing_parts, missing_figures,
-    completeness)`; the receipt is the event's `new_value`."""
-    moves._need_transaction(db, 'make_copy_in')
-    target = _target(db, set_item_id)
-    copies._project(db, target)
-    log = RowLog(db)
+def _checked_takes(log, takes):
+    """The single place a take list is validated (summed per stock row, each row live and holding enough) and sorted into the pool of what is taken per
+    line key; use it rather than writing a copy. Returns `(taken, rows, pool)`: stock id -> amount, stock id -> row, (item, colour or None) -> [[stock id, amount]]."""
     taken = {}                                                    # stock id -> amount (a stock row named twice is summed)
     for stock_id, amount in takes:
         if int(amount) < 1:
@@ -59,32 +55,51 @@ def make_copy_in(db, set_item_id, takes, *, via, actor=None, operation_key=None,
         if not found or found[0]['quantity'] < amount:
             raise MergeRefused(f'stock {stock_id} is not live or holds less than {amount}')
         rows[stock_id] = found[0]
-    # what is taken per line key: (item, colour or None) -> [(stock id, amount)]
     pool = {}
     for stock_id, amount in taken.items():
         row = rows[stock_id]
         pool.setdefault((row['item_id'], None if row['kind'] == 'minifigure' else row['color_id']), []).append([stock_id, amount])
+    return taken, rows, pool
+
+
+def _draw(pool, key, wanted):
+    """The single place the pool of a line key is drawn from; use it rather than writing a copy. Up to `wanted` from the pool of `key`: `[(stock id, amount)]`."""
+    got, rest = [], wanted
+    for entry in pool.get(key, ()):
+        step = min(rest, entry[1])
+        if step:
+            got.append((entry[0], step))
+            entry[1] -= step
+            rest -= step
+        if not rest:
+            break
+    return got
+
+
+def _write_transfers(db, transfers, before, stamp, copy_id, event):
+    """The single place the `stock_transfer` rows of a make are inserted; use it rather than writing a copy."""
+    for kind, stock_id, table, line_id, item, colour, amount in transfers:
+        db.execute('''INSERT INTO main.stock_transfer(at, kind, stock_id, copy_id, copy_part_id, copy_figure_id, stock_part_id, item_id, color_id, quantity,
+                      source_snapshot, event_id) VALUES(?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)''',
+                   (stamp, kind, stock_id, copy_id, line_id if table == 'copy_part' else None, line_id if table == 'copy_figure' else None, item, colour,
+                    amount, before[stock_id], event))
+
+
+def make_copy_in(db, set_item_id, takes, *, via, actor=None, operation_key=None, note=None):
+    """Make the copy inside the caller's open write transaction. Returns `dict(event_id, copy_id, pieces, figures, missing_parts, missing_figures,
+    completeness)`; the receipt is the event's `new_value`. New branches go into its helpers, not back into this body."""
+    moves._need_transaction(db, 'make_copy_in')
+    target = _target(db, set_item_id)
+    copies._project(db, target)
+    log = RowLog(db)
+    taken, rows, pool = _checked_takes(log, takes)
     stamp = now()
     copy_id = str(uuid.uuid4())
     lines = target.lines()
     transfers = []                                                # (kind, stock id, line table, line id, item, colour, amount)
-
-    def draw(key, wanted):
-        """Up to `wanted` from the pool of `key`: `[(stock id, amount)]`."""
-        got, rest = [], wanted
-        for entry in pool.get(key, ()):
-            step = min(rest, entry[1])
-            if step:
-                got.append((entry[0], step))
-                entry[1] -= step
-                rest -= step
-            if not rest:
-                break
-        return got
-
     figure_rows, figure_taken = {}, {}
     for fig in target.figures:
-        got = draw((fig.item_id, None), fig.quantity)
+        got = _draw(pool, (fig.item_id, None), fig.quantity)
         figure_taken[fig.item_id] = got
     taken_figs = {item: sum(a for _, a in got) for item, got in figure_taken.items()}
     log_copy = log.insert('copy', id=copy_id, item_id=set_item_id, inventory_source=target.source, inventory_version=target.version,
@@ -102,23 +117,21 @@ def make_copy_in(db, set_item_id, takes, *, via, actor=None, operation_key=None,
             transfers.append(('figure', stock_id, 'copy_figure', row['id'], fig.item_id, None, amount))
     missing_parts = damaged_parts = 0
     for (figure, item, colour, spare), quantity in sorted(lines.items(), key=lambda kv: tuple(-1 if x is None else x for x in kv[0])):
+        own = figure is None and not spare
+        got = _draw(pool, (item, colour), quantity) if own else []
         figure_id, missing = None, 0
         if figure is not None:
             figure_id, figure_quantity, figure_missing = figure_rows[figure]
             missing = min(quantity, figure_missing * quantity // figure_quantity) if figure_quantity else 0
-        elif not spare:
-            got = draw((item, colour), quantity)
+        elif own:
             missing = quantity - sum(a for _, a in got)
             missing_parts += missing
-        hurt = 0
-        if figure is None and not spare:                            # pieces taken from a damaged stock row arrive damaged (present, to be replaced)
-            hurt = sum(a for s, a in got if rows[s]['condition'] == 'damaged')
-            damaged_parts += hurt
+        hurt = sum(a for s, a in got if rows[s]['condition'] == 'damaged')      # pieces taken from a damaged stock row arrive damaged (present, to be replaced)
+        damaged_parts += hurt
         part = log.insert('copy_part', copy_id=copy_id, copy_figure_id=figure_id, item_id=item, color_id=colour, is_spare=spare, quantity=quantity, missing=missing,
                           damaged=hurt)
-        if figure is None and not spare:
-            for stock_id, amount in got:
-                transfers.append(('part', stock_id, 'copy_part', part['id'], item, colour, amount))
+        for stock_id, amount in got:
+            transfers.append(('part', stock_id, 'copy_part', part['id'], item, colour, amount))
     left = [(key, entry) for key, entries in pool.items() for entry in entries if entry[1]]
     if left:
         key, entry = left[0]
@@ -136,11 +149,7 @@ def make_copy_in(db, set_item_id, takes, *, via, actor=None, operation_key=None,
     receipt = dict(copy=copy_id, item=set_item_id, taken=[[s, a] for s, a in taken.items()], pieces=pieces, figures=figures, missing_parts=missing_parts,
                    missing_figures=missing_figures, damaged_parts=damaged_parts, changes=log.changes)
     event = moves._event(db, via, actor, operation_key or uuid.uuid4().hex, 'copy', copy_id, FIELD, None, receipt)
-    for kind, stock_id, table, line_id, item, colour, amount in transfers:
-        db.execute('''INSERT INTO main.stock_transfer(at, kind, stock_id, copy_id, copy_part_id, copy_figure_id, stock_part_id, item_id, color_id, quantity,
-                      source_snapshot, event_id) VALUES(?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)''',
-                   (stamp, kind, stock_id, copy_id, line_id if table == 'copy_part' else None, line_id if table == 'copy_figure' else None, item, colour,
-                    amount, before[stock_id], event))
+    _write_transfers(db, transfers, before, stamp, copy_id, event)
     return dict(event_id=event, copy_id=copy_id, pieces=pieces, figures=figures, missing_parts=missing_parts, missing_figures=missing_figures,
                 damaged_parts=damaged_parts, completeness='complete' if complete else 'incomplete')
 

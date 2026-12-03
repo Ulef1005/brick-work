@@ -39,43 +39,37 @@ def _bad(why):
     raise InventoryError(f'invalid BrickLink subsets reply: {why}')
 
 
-def parse_subsets(data):
-    """The reply's `data` array -> `Parsed`; InventoryError for an invalid or empty reply."""
-    if not isinstance(data, list):
-        _bad('"data" is not a list')
-    summed, names, skipped = {}, {}, {}
-    for group in data:
-        if not isinstance(group, dict) or not isinstance(group.get('entries'), list):
-            _bad('a group has no entries list')
-        for entry in group['entries']:
-            if not isinstance(entry, dict) or not isinstance(entry.get('item'), dict):
-                _bad('an entry has no item')
-            for flag in ('is_counterpart', 'is_alternate'):
-                if entry.get(flag):
-                    skipped[flag[3:]] = skipped.get(flag[3:], 0) + 1
-            if entry.get('is_counterpart') or entry.get('is_alternate'):
-                continue
-            item = entry['item']
-            kind = TYPES.get(item.get('type')) if isinstance(item.get('type'), str) else None
-            if kind is None:
-                key = f"type:{item.get('type')}"
-                skipped[key] = skipped.get(key, 0) + 1
-                continue
-            number, quantity = item.get('no'), entry.get('quantity')
-            extra, colour = entry.get('extra_quantity', 0), entry.get('color_id')
-            if not isinstance(number, str) or not NUMBER.fullmatch(number):
-                _bad(f'item number {number!r}')
-            if type(quantity) is not int or quantity <= 0:
-                _bad(f'{number} has quantity {quantity!r}')
-            if type(extra) is not int or not 0 <= extra <= quantity:
-                _bad(f'{number} has extra quantity {extra!r} with quantity {quantity}')
-            if kind == 'P' and (type(colour) is not int or colour < 0):
-                _bad(f'{number} has colour {colour!r}')
-            key = (kind, number, colour if kind == 'P' else None)
-            old = summed.get(key, (0, 0))
-            summed[key] = (old[0] + quantity, old[1] + extra)
-            if isinstance(item.get('name'), str) and item['name']:
-                names.setdefault((kind, number), html.unescape(item['name']))   # BrickLink sends HTML entities
+def _entry(entry, skipped):
+    """One entry -> (kind, number, colour, quantity, extra, name), or None for a skipped one (counted in `skipped`); the single place, use it rather than writing a copy."""
+    if not isinstance(entry, dict) or not isinstance(entry.get('item'), dict):
+        _bad('an entry has no item')
+    for flag in ('is_counterpart', 'is_alternate'):
+        if entry.get(flag):
+            skipped[flag[3:]] = skipped.get(flag[3:], 0) + 1
+    if entry.get('is_counterpart') or entry.get('is_alternate'):
+        return None
+    item = entry['item']
+    kind = TYPES.get(item.get('type')) if isinstance(item.get('type'), str) else None
+    if kind is None:
+        key = f"type:{item.get('type')}"
+        skipped[key] = skipped.get(key, 0) + 1
+        return None
+    number, quantity = item.get('no'), entry.get('quantity')
+    extra, colour = entry.get('extra_quantity', 0), entry.get('color_id')
+    if not isinstance(number, str) or not NUMBER.fullmatch(number):
+        _bad(f'item number {number!r}')
+    if type(quantity) is not int or quantity <= 0:
+        _bad(f'{number} has quantity {quantity!r}')
+    if type(extra) is not int or not 0 <= extra <= quantity:
+        _bad(f'{number} has extra quantity {extra!r} with quantity {quantity}')
+    if kind == 'P' and (type(colour) is not int or colour < 0):
+        _bad(f'{number} has colour {colour!r}')
+    name = html.unescape(item['name']) if isinstance(item.get('name'), str) and item['name'] else None   # BrickLink sends HTML entities
+    return kind, number, colour, quantity, extra, name
+
+
+def _parsed(summed, names, skipped):
+    """The summed lines -> `Parsed`: the required / spare split, the digest lines and the empty-reply refusal; the single place, use it rather than writing a copy."""
     parsed = Parsed(names=names, skipped=dict(sorted(skipped.items())))
     for (kind, number, colour), (quantity, extra) in sorted(summed.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2] or 0)):
         required = quantity - extra
@@ -94,6 +88,27 @@ def parse_subsets(data):
     if not parsed.part_lines and not parsed.figure_lines:
         raise InventoryError('the BrickLink subsets reply has no usable lines (empty, or only counterparts, alternates, other types or extras)')
     return parsed
+
+
+def parse_subsets(data):
+    """The reply's `data` array -> `Parsed`; InventoryError for an invalid or empty reply. New branches go into _entry and _parsed, not back into this body."""
+    if not isinstance(data, list):
+        _bad('"data" is not a list')
+    summed, names, skipped = {}, {}, {}
+    for group in data:
+        if not isinstance(group, dict) or not isinstance(group.get('entries'), list):
+            _bad('a group has no entries list')
+        for entry in group['entries']:
+            got = _entry(entry, skipped)
+            if got is None:
+                continue
+            kind, number, colour, quantity, extra, name = got
+            key = (kind, number, colour if kind == 'P' else None)
+            old = summed.get(key, (0, 0))
+            summed[key] = (old[0] + quantity, old[1] + extra)
+            if name:
+                names.setdefault((kind, number), name)
+    return _parsed(summed, names, skipped)
 
 
 @dataclass

@@ -534,6 +534,18 @@ def test_a_kind_move_records_its_changes_in_a_fixed_order(coll, world):
                      'stock_flag': {'inserted': 1}, 'synced_from': {'changed': 1}})
 
 
+def test_a_kind_move_gives_each_copy_the_columns_of_its_stock_row(coll, world):
+    item = coll.local('gear', 'Column thing')
+    stock = coll.add_stock('gear', item, quantity=1, condition='used', storage=world.shelf, note='kept dry', price='4.50', currency='EUR')
+    coll.sql("UPDATE stock SET purchase_date='2024-05-06', created_at=?, updated_at=? WHERE id=?", (STAMP, STAMP, stock))
+    cols = 'condition, storage_id, place_id, purchase_date, purchase_price, purchase_currency, note, created_at, updated_at, archived_at, added_via'
+    before = tuple(coll.db.execute(f'SELECT {cols} FROM main.stock WHERE id=?', (stock,)).fetchone())
+    moves.move_kind(coll.db, item, 'set', via='app')
+    rows = [tuple(r) for r in coll.db.execute(f'SELECT {cols}, pinned, inventory_source FROM main.copy WHERE item_id=? ORDER BY id', (item,))]
+    assert rows == [before + (0, 'none')]
+    assert before[1] == world.shelf and before[3:7] == ('2024-05-06', '4.50', 'EUR', 'kept dry')
+
+
 @pytest.mark.parametrize('evidence, source', [({'from': 'gear', 'to': 'book'}, 'bricklink'), ({'from': 'gear', 'to': 'box'}, 'manual'), ('{not json', 'manual')])
 def test_the_kind_source_follows_what_the_kind_differs_status_names(coll, world, evidence, source):
     coll.sql("INSERT INTO item_provider_status(item_id,provider,status,reason,evidence_json,checked_at) VALUES(?,'bricklink','to_check','kind_differs',?,?)",

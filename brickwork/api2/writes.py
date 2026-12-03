@@ -132,44 +132,54 @@ def resolved(schema):
     return schema
 
 
+def _read_upload(spec):
+    """The multipart branch of `read_body`: `(form, content)`."""
+    if request.mimetype != 'multipart/form-data':
+        raise errors.UnsupportedMediaType()
+    if spec['endpoint'] == 'post_imports_bricktracker':
+        return upload_database(spec)
+    if spec['endpoint'] == 'post_imports_brickwork_plan':
+        return upload_zip(spec)
+    kind = 'identification' if 'identifications' in spec['endpoint'] else 'photos' if 'photos' in spec['endpoint'] else 'instruction'
+    limit = UPLOAD_LIMITS[kind] * 1024 * 1024
+    file = request.files.get('file')
+    if file is None:
+        raise errors.ValidationFailed('Choose a PDF' if kind == 'instruction' else 'Choose a photo')
+    if kind != 'instruction' and not (file.mimetype or '').startswith('image/'):
+        raise errors.UnsupportedMediaType()
+    content = file.read(limit + 1)
+    if len(content) > limit:
+        raise errors.PayloadTooLarge()
+    form = request.form.to_dict()
+    if 'item' in form:                                          # a form field cannot nest: the item key is JSON text in it
+        try:
+            form['item'] = json.loads(form['item'])
+        except ValueError:
+            raise errors.ValidationFailed('item is a JSON object, such as {"id": 15011}') from None
+    validate(dict(form, file='upload'), spec['schema'])
+    return form, content
+
+
+def _read_json(spec):
+    """The JSON branch of `read_body`: `(body, None)`."""
+    if not request.get_data():
+        return validate({}, spec['schema']), None               # a body may be left out only where an empty object is a valid one (else 422, naming what is missing)
+    if request.mimetype != 'application/json':
+        raise errors.UnsupportedMediaType()
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise errors.BadRequest('Expected a JSON object')
+    if spec['endpoint'] == 'patch_settings' and set(body) - set(SCHEMAS['SettingsPatch']['properties']):
+        raise errors.UnsupportedSetting('Unsupported setting: ' + ', '.join(sorted(set(body) - set(SCHEMAS['SettingsPatch']['properties']))))
+    return validate(body, spec['schema']), None
+
+
 def read_body(spec):
-    """`(body, content)`: the checked JSON object (or the form fields of an upload) and the uploaded bytes, else `(None, None)`."""
+    """`(body, content)`: the checked JSON object (or the form fields of an upload) and the uploaded bytes, else `(None, None)`. A new branch goes into its helper, not back into this body."""
     if spec['multipart']:
-        if request.mimetype != 'multipart/form-data':
-            raise errors.UnsupportedMediaType()
-        if spec['endpoint'] == 'post_imports_bricktracker':
-            return upload_database(spec)
-        if spec['endpoint'] == 'post_imports_brickwork_plan':
-            return upload_zip(spec)
-        kind = 'identification' if 'identifications' in spec['endpoint'] else 'photos' if 'photos' in spec['endpoint'] else 'instruction'
-        limit = UPLOAD_LIMITS[kind] * 1024 * 1024
-        file = request.files.get('file')
-        if file is None:
-            raise errors.ValidationFailed('Choose a PDF' if kind == 'instruction' else 'Choose a photo')
-        if kind != 'instruction' and not (file.mimetype or '').startswith('image/'):
-            raise errors.UnsupportedMediaType()
-        content = file.read(limit + 1)
-        if len(content) > limit:
-            raise errors.PayloadTooLarge()
-        form = request.form.to_dict()
-        if 'item' in form:                                          # a form field cannot nest: the item key is JSON text in it
-            try:
-                form['item'] = json.loads(form['item'])
-            except ValueError:
-                raise errors.ValidationFailed('item is a JSON object, such as {"id": 15011}') from None
-        validate(dict(form, file='upload'), spec['schema'])
-        return form, content
+        return _read_upload(spec)
     if spec['schema']:
-        if not request.get_data():
-            return validate({}, spec['schema']), None               # a body may be left out only where an empty object is a valid one (else 422, naming what is missing)
-        if request.mimetype != 'application/json':
-            raise errors.UnsupportedMediaType()
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            raise errors.BadRequest('Expected a JSON object')
-        if spec['endpoint'] == 'patch_settings' and set(body) - set(SCHEMAS['SettingsPatch']['properties']):
-            raise errors.UnsupportedSetting('Unsupported setting: ' + ', '.join(sorted(set(body) - set(SCHEMAS['SettingsPatch']['properties']))))
-        return validate(body, spec['schema']), None
+        return _read_json(spec)
     if request.get_data():
         raise errors.BadRequest('This action accepts no body')
     return {}, None

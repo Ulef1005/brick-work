@@ -20,6 +20,7 @@ from .. import errors, stock
 from .. import undo as undoing
 from ..admin import audit, origin
 from ..transaction import transaction
+from . import loose_stock
 
 FIELD = 'parts_receipt'
 
@@ -36,10 +37,6 @@ def chosen(db):
 
 def _lots(db):
     return dict(_sync()._setting(db, 'rebrickable', 'link', {}).get('part_list_lots') or {})
-
-
-def _live_lot(db, lot_id):
-    return lot_id and db.execute('SELECT 1 FROM main.lot WHERE id=? AND archived_at IS NULL', (lot_id,)).fetchone() is not None
 
 
 def _part_item(db, number):
@@ -62,7 +59,7 @@ def _colour(db, key):
 def _numbers(db, item, colour):
     """(Rebrickable part number, Rebrickable colour id) of a row only here, for the preview's words."""
     found = [None, None]
-    for store in ('main', 'catalogue') if db.execute("SELECT 1 FROM pragma_database_list WHERE name='catalogue'").fetchone() else ('main',):
+    for store in _sync()._stores(db):
         if found[0] is None:
             part = db.execute(f'SELECT born_key FROM {store}.item WHERE id=?', (item,)).fetchone()
             if part is not None and part[0] is not None:
@@ -88,7 +85,7 @@ def plan(db, *, http=None):
     lots = _lots(db)
     rows, unmatched, out_lists = [], [], []
     for list_id in wanted:
-        lot = lots.get(str(list_id)) if _live_lot(db, lots.get(str(list_id))) else None
+        lot = lots.get(str(list_id)) if loose_stock._live_lot(db, lots.get(str(list_id))) else None
         there = {}
         for raw in client.part_list_parts(list_id):
             if raw is None:
@@ -151,7 +148,7 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
         if done:
             return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
         for lot in set(lots.values()):
-            if not _live_lot(db, lot):
+            if not loose_stock._live_lot(db, lot):
                 raise errors.ValidationFailed('Choose a lot that exists')
         link_value = sync._setting(db, 'rebrickable', 'link', {})
         receipt['link_before'] = link_value
@@ -159,11 +156,8 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
         flag = receipt['flag'] = sync._flag(db, 'rebrickable', receipt) if rows else None
         for entry in value['lists']:
             needed = any(r['list_id'] == entry['id'] and r['key'] not in lots for r in rows)
-            if needed and not _live_lot(db, own.get(str(entry['id']))):
-                lot_id = uuid4().hex
-                db.execute('INSERT INTO main.lot(id, name, note, created_at, updated_at) VALUES(?, ?, ?, ?, ?)',
-                           (lot_id, entry['name'] or f'Rebrickable part list {entry["id"]}', 'From Rebrickable', stamp, stamp))
-                audit(db, 'lot:' + lot_id, 'created', None, dict(db.execute('SELECT * FROM main.lot WHERE id=?', (lot_id,)).fetchone()), via=via, actor=actor)
+            if needed and not loose_stock._live_lot(db, own.get(str(entry['id']))):
+                lot_id = loose_stock._make_lot(db, entry['name'] or f'Rebrickable part list {entry["id"]}', 'From Rebrickable', stamp, via, actor)
                 receipt['lots_made'][str(entry['id'])] = lot_id
                 own[str(entry['id'])] = lot_id
         names = {e['id']: e['name'] for e in value['lists']}
@@ -172,9 +166,7 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
             change = stock.add_loose(db, item_id=row['item_id'], color_id=row['color_id'], quantity=row['count'], condition=None, lot_id=lot_id,
                                      via=via, actor=actor)
             receipt['stock'].append(change)
-            if not db.execute('SELECT 1 FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (change['id'], flag)).fetchone():
-                db.execute('INSERT INTO main.stock_flag(stock_id, flag_id) VALUES(?, ?)', (change['id'], flag))
-                receipt['stock_flags'].append([change['id'], flag])
+            loose_stock._add_tagged(db, receipt, flag, change)
             receipt['synced'].append(origins.touch(db, 'stock', change['id'], 'rebrickable', at=stamp, list_key=f'part:{row["list_id"]}',
                                                    list_name=names[row['list_id']]))
         if own != (link_value.get('part_list_lots') or {}):
@@ -193,27 +185,16 @@ def _undo(db, event, via, actor):
     """Reverse one part-list pull exactly: the stock it added, its tag links, the lots it made (still empty) and Last synced from."""
     r = json.loads(event['new_value'])
     sync = _sync()
-    for entry in reversed(r['synced']):
-        origins.untouch(db, entry)
-    for change in reversed(r['stock']):
-        try:
-            stock.undo_added(db, change, via=via, actor=actor)
-        except ValueError:
-            raise ValueError('Something from this sync has changed since · undo the later change first') from None
-        if [change['id'], r['flag']] in r['stock_flags']:
-            db.execute('DELETE FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (change['id'], r['flag']))
+    loose_stock._undo_stock(db, r, via, actor)
     stamp = store_now()
     lots_made = r['lots_made']
     made_items = lots_made.items() if isinstance(lots_made, dict) else [(None, lid) for lid in lots_made]
     archived = set()
     for _, lot_id in made_items:
-        if _live_lot(db, lot_id) and not db.execute('SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL', (lot_id,)).fetchone():
-            db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL', (stamp, stamp, lot_id))
-            audit(db, 'lot:' + lot_id, 'archived_at', None, stamp, via=via, actor=actor)
+        if loose_stock._archive_if_empty(db, lot_id, stamp, via, actor):
             archived.add(lot_id)
-    if r.get('flag_created') and not any(db.execute(f'SELECT 1 FROM main.{t} WHERE flag_id=? LIMIT 1', (r['flag'],)).fetchone()
-                                         for t in ('copy_flag', 'stock_flag', 'wish_flag')):
-        db.execute('DELETE FROM main.flag WHERE id=?', (r['flag_created'],))
+    if r.get('flag_created'):
+        loose_stock._drop_unused_flag(db, r['flag_created'])
     current = sync._setting(db, 'rebrickable', 'link', {})
     after_lots = dict(current.get('part_list_lots') or {})
     changed = False

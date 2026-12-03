@@ -11,7 +11,7 @@ import uuid
 from .connect import connect
 from ..store4.audit import OPERATION_KEY, value_text
 from ..store4.connect import SCHEMA_VERSION, now as store4_now
-from .pipeline import Pipeline, TYPES, setting, validate_priority
+from .pipeline import LIVE_STATES, Pipeline, TYPES, setting, validate_priority
 from .sources.base import now, redact
 
 VALUES = {'owners': ('flag', 'owner'), 'statuses': ('flag', 'status'),
@@ -526,7 +526,7 @@ def stale_prices(db):
 
 def live_import_job(db, item_id):
     """The id of an item's pipeline job that has not finished (queued, running or waiting for a budget), else None."""
-    row = db.execute("SELECT id FROM main.job WHERE kind='item' AND item_id=? AND state IN ('queued','running','waiting_for_budget') ORDER BY id LIMIT 1",
+    row = db.execute(f"SELECT id FROM main.job WHERE kind='item' AND item_id=? AND state IN {LIVE_STATES} ORDER BY id LIMIT 1",
                      (item_id,)).fetchone()
     return row[0] if row else None
 

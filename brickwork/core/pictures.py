@@ -354,11 +354,11 @@ def matrix(db):
     return result
 
 
-def _busy(db, states=('queued', 'running', 'waiting_for_budget')):
+def _busy(db, states=pipeline.LIVE_STATES):
     """The items with a `pictures` step in one of `states` (by default every live one: queued, running or waiting for budget)."""
     marks = ','.join('?' * len(states))
     return {r[0] for r in db.execute(f"""SELECT DISTINCT j.item_id FROM main.job j JOIN main.job_step s ON s.job_id=j.id
-            WHERE j.kind=? AND s.name='pictures' AND s.state IN ({marks}) AND j.state IN ('queued','running','waiting_for_budget')""",
+            WHERE j.kind=? AND s.name='pictures' AND s.state IN ({marks}) AND j.state IN {pipeline.LIVE_STATES}""",
                                   (pipeline.KIND, *states))}
 
 

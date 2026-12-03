@@ -56,6 +56,27 @@ def translate_picture_sources(names):
 
 HANDLERS = {}                                   # (step, source) -> handler(db, job, step); filled by `core.source_ops.register_handlers`
 _CLAIMED_JOBS = set()                           # (pid, path, job) this process is running
+# A job that may run now (one `?` bound to now()); the single place for this predicate, use it rather than writing a copy.
+RUNNABLE_SQL = "(state IN ('queued','running') OR (state IN ('waiting_for_budget','failed') AND retry_at IS NOT NULL AND retry_at<=?))"
+# The states of a job (or step) that has not finished; the single place for this tuple, use it rather than writing a copy.
+LIVE_STATES = ('queued', 'running', 'waiting_for_budget')
+
+
+def _claim_key(path, job):
+    # The key of a job in `_CLAIMED_JOBS`; the single place for it, use it rather than writing a copy.
+    return (os.getpid(), str(Path(path).resolve()), job)
+
+
+def _own(db, job, stamp):
+    # Write this process as the job's owner; the single place for the owner row, use it rather than writing a copy.
+    from ..store4.jobs import owner_identity
+    db.execute('INSERT OR REPLACE INTO main.job_owner(job_id, pid, claimed_at, boot_id, start_ticks) VALUES(?, ?, ?, ?, ?)',
+               (job, os.getpid(), stamp, *owner_identity()))
+
+
+def _settled(step):
+    # A step the run leaves alone (done, failed, or waiting for a retry still ahead); the single place for it, use it rather than writing a copy.
+    return step['state'] in ('done', 'failed') or step['state'] == 'waiting_for_budget' and step['retry_at'] and step['retry_at'] > now()
 
 
 class StepWait(Exception):
@@ -124,7 +145,7 @@ def owner_pid_alive(pid, boot_id=None, start_ticks=None, *, path=None, job=None)
     if pid is None:
         return False
     if pid == os.getpid():
-        return (pid, str(Path(path).resolve()), job) in _CLAIMED_JOBS if path is not None else False
+        return _claim_key(path, job) in _CLAIMED_JOBS if path is not None else False
     from ..store4.jobs import pid_alive
     return pid_alive(pid, boot_id, start_ticks)
 
@@ -250,11 +271,9 @@ class Pipeline:
             if not (snapshot['state'] in ('queued', 'running') or due) or self.owner_alive(job):
                 return None
             stamp = now()
-            from ..store4.jobs import owner_identity
-            self.db.execute('INSERT OR REPLACE INTO main.job_owner(job_id, pid, claimed_at, boot_id, start_ticks) VALUES(?, ?, ?, ?, ?)',
-                            (job, os.getpid(), stamp, *owner_identity()))
+            _own(self.db, job, stamp)
             self.db.execute("UPDATE main.job SET state='running', attempts=attempts+1, retry_at=NULL, updated_at=? WHERE id=?", (stamp, job))
-            _CLAIMED_JOBS.add((os.getpid(), str(self.path.resolve()), job))
+            _CLAIMED_JOBS.add(_claim_key(self.path, job))
             return self.status(job)
 
     def _put(self, job, step, state, *, source=None, error=None, code=None, retry_at=None, count=0, total=1):
@@ -268,24 +287,13 @@ class Pipeline:
             return self.status(job)
         try:
             for saved in cooperative(self.db, snapshot['steps']):
-                if saved['state'] in ('done', 'failed'):
-                    continue
-                if saved['state'] == 'waiting_for_budget' and saved['retry_at'] and saved['retry_at'] > now():
+                if _settled(saved):
                     continue
                 current = next(s for s in self.status(job)['steps'] if s['name'] == saved['name'])
-                if current['state'] in ('done', 'failed'):
-                    continue
-                if current['state'] == 'waiting_for_budget' and current['retry_at'] and current['retry_at'] > now():
+                if _settled(current):
                     continue
                 self._step(snapshot, current)
-            steps = self.status(job)['steps']
-            waits = [s['retry_at'] for s in steps if s['state'] == 'waiting_for_budget' and s['retry_at']]
-            failures = [s for s in steps if s['state'] == 'failed']
-            state = 'waiting_for_budget' if waits else 'failed' if failures else 'done'
-            with transaction(self.db):
-                self.db.execute('UPDATE main.job SET state=?, error=?, error_code=?, retry_at=?, updated_at=? WHERE id=?',
-                                (state, failures[0]['error'] if failures else None, failures[0]['error_code'] if failures else None,
-                                 min(waits) if waits else None, now(), job))
+            self._finish(job)
         except BaseException:
             if self.db.in_transaction:
                 self.db.rollback()
@@ -297,8 +305,19 @@ class Pipeline:
                 self.db.rollback()
             with transaction(self.db):
                 self.db.execute('DELETE FROM main.job_owner WHERE job_id=?', (job,))
-            _CLAIMED_JOBS.discard((os.getpid(), str(self.path.resolve()), job))
+            _CLAIMED_JOBS.discard(_claim_key(self.path, job))
         return self.status(job)
+
+    def _finish(self, job):
+        # The job's final state from its steps; the single place for it, use it rather than writing a copy.
+        steps = self.status(job)['steps']
+        waits = [s['retry_at'] for s in steps if s['state'] == 'waiting_for_budget' and s['retry_at']]
+        failures = [s for s in steps if s['state'] == 'failed']
+        state = 'waiting_for_budget' if waits else 'failed' if failures else 'done'
+        with transaction(self.db):
+            self.db.execute('UPDATE main.job SET state=?, error=?, error_code=?, retry_at=?, updated_at=? WHERE id=?',
+                            (state, failures[0]['error'] if failures else None, failures[0]['error_code'] if failures else None,
+                             min(waits) if waits else None, now(), job))
 
     def _step(self, job, saved):
         name, sources = saved['name'], json.loads(saved['sources'])
@@ -357,8 +376,7 @@ class Pipeline:
         refresh of thousands of items never keeps a new set waiting for more than the job in hand."""
         ran, seen = [], []
         while len(seen) < limit:
-            row = self.db.execute(f'''SELECT id, {BATCH_SQL} IS NOT NULL batch FROM main.job WHERE kind=? AND (state IN ('queued','running')
-                OR (state IN ('waiting_for_budget','failed') AND retry_at IS NOT NULL AND retry_at<=?))
+            row = self.db.execute(f'''SELECT id, {BATCH_SQL} IS NOT NULL batch FROM main.job WHERE kind=? AND {RUNNABLE_SQL}
                 AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY {BATCH_SQL} IS NOT NULL, id LIMIT 1''',
                                   (self.kind, now(), json.dumps(seen))).fetchone()
             if row is None:
@@ -400,12 +418,10 @@ def claim_batchmates(db, step, source, *, exclude, limit, accept=lambda item_id:
                 if (db.execute(sql.format(only='AND j.id=?'), (step, source, KIND, exclude, row['id'])).fetchone() is None
                         or pipeline.owner_alive(row['id'])):
                     continue
-                from ..store4.jobs import owner_identity
                 stamp = now()
-                db.execute('INSERT OR REPLACE INTO main.job_owner(job_id, pid, claimed_at, boot_id, start_ticks) VALUES(?, ?, ?, ?, ?)',
-                           (row['id'], os.getpid(), stamp, *owner_identity()))
+                _own(db, row['id'], stamp)
                 db.execute("UPDATE main.job SET state='running', updated_at=? WHERE id=?", (stamp, row['id']))
-            _CLAIMED_JOBS.add((os.getpid(), str(pipeline.path.resolve()), row['id']))
+            _CLAIMED_JOBS.add(_claim_key(pipeline.path, row['id']))
             claims.append({'job': row['id'], 'item_id': row['item_id'], 'prior': tuple(seen)})
     except BaseException:
         release_batchmates(db, claims)                  # a claim that fails part-way never strands the ones already taken
@@ -414,7 +430,7 @@ def claim_batchmates(db, step, source, *, exclude, limit, accept=lambda item_id:
 
 
 def _unclaim(db, claim, step=None, **done):
-    path = Path(db.execute('PRAGMA database_list').fetchone()['file']).resolve()
+    key = _claim_key(db.execute('PRAGMA database_list').fetchone()['file'], claim['job'])
     with transaction(db):
         if step is not None:                                                          # the step ends done with its own result
             db.execute('''UPDATE main.job_step SET state='done', error=?, error_code=?, retry_at=NULL, count=1, total=1, source=?, updated_at=?
@@ -424,7 +440,7 @@ def _unclaim(db, claim, step=None, **done):
             state, retry_at, attempts = claim['prior']
             db.execute('UPDATE main.job SET state=?, retry_at=?, attempts=?, updated_at=? WHERE id=?', (state, retry_at, attempts, now(), claim['job']))
         db.execute('DELETE FROM main.job_owner WHERE job_id=?', (claim['job'],))
-    _CLAIMED_JOBS.discard((os.getpid(), str(path), claim['job']))
+    _CLAIMED_JOBS.discard(key)
 
 
 def finish_batchmate(db, claim, step, source, code=None, message=None):
@@ -520,8 +536,7 @@ BATCH_SQL = "json_extract(payload, '$.batch')"
 def fetch_waiting(db):
     """A fetch job (store4's kinds: an Add's Rebrickable set or BrickLink part list) may run now: a batch job lets it go first."""
     from ..store4 import jobs as fetch_jobs
-    return db.execute(f'''SELECT 1 FROM main.job WHERE kind IN {fetch_jobs.OWN_KINDS} AND (state IN ('queued','running')
-        OR (state IN ('waiting_for_budget','failed') AND retry_at IS NOT NULL AND retry_at<=?)) LIMIT 1''', (now(),)).fetchone() is not None
+    return db.execute(f'''SELECT 1 FROM main.job WHERE kind IN {fetch_jobs.OWN_KINDS} AND {RUNNABLE_SQL} LIMIT 1''', (now(),)).fetchone() is not None
 
 
 def requeue_for_key(db, source):

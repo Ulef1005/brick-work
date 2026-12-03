@@ -178,8 +178,7 @@ def fetch_set_replies(set_num, *, http=None, catalogue_has_figure, headers=None)
 def catalogue_figure_check(db):
     """A `catalogue_has_figure` over an open connection: the attached catalogue holds the figure's Rebrickable born key."""
     def has(fig):
-        return has_catalogue(db) and db.execute("SELECT 1 FROM catalogue.item WHERE born_provider='rebrickable' AND born_namespace='minifigs' "
-                                                'AND born_key=?', (fig,)).fetchone() is not None
+        return _catalogue_item(db, 'minifigs', fig) is not None
     return has
 
 
@@ -302,6 +301,13 @@ def _catalogue_item(db, namespace, key):
     return row[0] if row else None
 
 
+def catalogue_has_set(db, number):
+    # The single place for "the catalogue (or the collection, as a catalogue item) holds this Rebrickable set"; use it rather than writing a copy.
+    return _catalogue_item(db, 'sets', number) is not None or db.execute(
+        "SELECT 1 FROM main.item WHERE origin='catalogue' AND born_provider='rebrickable' AND born_namespace='sets' AND born_key=?",
+        (number,)).fetchone() is not None
+
+
 def _catalogue_version(db, item_id, digest):
     if not has_catalogue(db):
         return None
@@ -377,9 +383,7 @@ def load_rebrickable_set(db, set_num, replies, *, job_id=None, events=None):
     figure_lines, figure_names = parse_figure_lines(replies.pages[path + 'minifigs/'], path + 'minifigs/')
     figure_parts = {}
     with savepoint(db, 'load_rebrickable_set'):
-        if _catalogue_item(db, 'sets', set_num) is not None or db.execute(
-                "SELECT 1 FROM main.item WHERE origin='catalogue' AND born_provider='rebrickable' AND born_namespace='sets' AND born_key=?",
-                (set_num,)).fetchone():
+        if catalogue_has_set(db, set_num):
             raise SetInCatalogue(f'the catalogue already has set {set_num}; use the catalogue\'s part list instead of fetching one')
         loader = _Loader(db, events)
         # Figure lists first: a figure the catalogue lacks must have its parts reply before anything is written.

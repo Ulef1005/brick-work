@@ -92,9 +92,7 @@ def _check_number(number):
 
 def in_catalogue(db, number):
     """The catalogue (or the collection, as a catalogue item) holds this Rebrickable set: its own list is used, nothing is fetched."""
-    return rebrickable_api._catalogue_item(db, 'sets', number) is not None or db.execute(
-        "SELECT 1 FROM main.item WHERE origin='catalogue' AND born_provider='rebrickable' AND born_namespace='sets' AND born_key=?",
-        (number,)).fetchone() is not None
+    return rebrickable_api.catalogue_has_set(db, number)
 
 
 def queue(db, kind, *, item_id=None, payload, via, actor=None, now=None):

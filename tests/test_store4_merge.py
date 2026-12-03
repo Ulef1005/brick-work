@@ -448,3 +448,13 @@ def test_a_shared_booklet_candidate_keeps_the_download_of_the_loser_and_unmerge_
     assert db.execute('PRAGMA foreign_key_check').fetchall() == []
     moves.unmerge(db, result['merge_id'], via='cli')
     assert table_digest(db) == before
+
+
+def test_the_receipt_counts_keep_their_labels_and_key_order(coll, world):
+    local, brick = merged_world(coll, world)
+    assert json.dumps(moves.merge(coll.db, local, brick, via='cli')['counts']) == ('{"item_link": {"deleted": 2, "moved": 1, "inserted": 1}, "item_provider_status": {"deleted": 2}, "item_property": {"deleted": 1, "moved": 1}, '
+                                                                                  '"picture": {"deleted": 1}, "price_current": {"deleted": 1, "moved": 1}, "price_watch": {"deleted": 1}, "stock": {"moved": 2}, '
+                                                                                  '"wish": {"moved": 2}, "price_observation": {"moved": 2}}')
+    coll.add_wish(world.mystery, quantity=1)
+    add_status(coll, world.mystery, 'book')
+    assert json.dumps(moves.move_kind(coll.db, world.mystery, 'book', via='app')['counts']) == ('{"stock": {"deleted": 1, "inserted": 1}, "wish": {"deleted": 1, "inserted": 1}, "item": {"changed": 1}, "item_provider_status": {"deleted": 1}}')

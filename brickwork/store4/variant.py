@@ -179,11 +179,7 @@ def change_variant_in(db, from_id, to_id, *, via, actor=None, operation_key=None
     _move_rows(db, log, from_id, to_id)
     number = _links(log, from_id, to_id)
     moves._foreign_keys(db, log.tables())
-    counts = {}
-    for change in log.changes:
-        op = 'inserted' if change['b'] is None else 'deleted' if change['a'] is None else 'changed'
-        counts.setdefault(change['t'], {}).setdefault(op, 0)
-        counts[change['t']][op] += 1
+    counts = log.counts('changed')
     receipt = dict(item=to_id, **{'from': from_id, 'to': to_id}, number=number, counts=counts, changes=log.changes, dependents=moves._dependents(db, log))
     event = moves._event(db, via, actor, operation_key or uuid.uuid4().hex, 'item', to_id, FIELD, from_id, receipt)
     return {'event_id': event, 'from': from_id, 'to': to_id, 'number': number, 'counts': counts}

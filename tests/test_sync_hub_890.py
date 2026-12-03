@@ -779,15 +779,40 @@ def test_bricklink_run_result_counts_orders_and_stock_in_every_mix(pair, world):
 
 
 def test_a_malformed_event_row_does_not_fail_the_sync_log_1210(pair, world):
-    """#1210: one event with bad or empty JSON in `new_value` re-raised the ValueError and turned the sync hub into a 500."""
+    """#1210: one event with bad or empty JSON, or with wrong types, turned the sync hub into a 500; such a row is skipped."""
     from brickwork.core import admin
     from brickwork.web.sync_views import _log
 
     with closing(connect(pair)) as db:
         good = admin.audit_returning_id(db, 'sync:rebrickable', 'receipt', None, dict(source='rebrickable', counts=dict(copies=2)))
-        for field, text in (('receipt', '{not json'), ('receipt', ''), ('receipt', '[1]'), ('parts_receipt', 'oops'), ('undo', 'oops'),
-                            ('fields_receipt', '{"counts": 5}'), ('send', 'oops'), ('run', 'oops')):
-            db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via) VALUES('sync', 'rebrickable', ?, ?, '2026-12-03T00:00:00Z', 'app')", (field, text))
+        bad = [('receipt', 'rebrickable', '{not json'), ('receipt', 'rebrickable', ''), ('receipt', 'rebrickable', '[1]'),
+               ('parts_receipt', 'rebrickable', 'oops'), ('undo', 'rebrickable', 'oops'), ('undo', 'rebrickable', '{}'),
+               ('undo', 'rebrickable', '{"undoes": "x"}'), ('fields_receipt', 'brickset', '{"counts": 5}'), ('send', 'brickset', 'oops'),
+               ('send', 'brickset', '{}'), ('run', 'bricklink', 'oops'),
+               ('receipt', 'rebrickable', '{"source": "rebrickable", "counts": {"lost_added": null, "lost_sets": 1}}'),
+               ('receipt', 'rebrickable', '{"source": "rebrickable", "counts": {}, "lists": {"renamed": [{"a": 5}]}}')]
+        for field, entity, text in bad:
+            db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via) VALUES('sync', ?, ?, ?, '2026-12-03T00:00:00Z', 'app')", (entity, field, text))
+        # an undo that points at a corrupt receipt, and one at no receipt at all
+        broken = db.execute("SELECT id FROM main.event WHERE field='receipt' AND new_value='{not json'").fetchone()[0]
+        admin.audit_returning_id(db, 'sync:rebrickable', 'undo', None, dict(undoes=broken))
+        admin.audit_returning_id(db, 'sync:rebrickable', 'undo', None, dict(undoes=999999))
         db.commit()
         rows = _log(db, limit=50)
         assert next(r for r in rows if r['id'] == good)['what'] == '2 copies added'
+        assert all(r['what'] != 'Pull None undone' and r['what'] != '0 changes sent' for r in rows)
+        assert [r['direction'] for r in _log(db, limit=50, source='brickowl')] == []
+
+
+def test_a_corrupt_receipt_names_no_site_for_pulled_and_the_undo_log_1210(pair, world, client, remote):
+    from brickwork.web.sync_views import _receipt_source
+
+    with closing(connect(pair)) as db:
+        for text in ('{not json', '[1]', ''):
+            db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via) VALUES('sync', 'rebrickable', 'receipt', ?, '2026-12-03T00:00:00Z', 'app')", (text,))
+            event = db.execute('SELECT max(id) FROM main.event').fetchone()[0]
+            assert _receipt_source(db, event) in ('', 'rebrickable')
+        bad = db.execute("SELECT id FROM main.event WHERE new_value='{not json'").fetchone()[0]
+        assert _receipt_source(db, bad) == ''
+        db.commit()
+    assert client.get('/workbench/sync/rebrickable', query_string={'pulled': str(bad)}).status_code == 200

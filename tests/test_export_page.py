@@ -1279,3 +1279,13 @@ def test_summary_reads_in_one_snapshot_1210(coll, monkeypatch):
     monkeypatch.setattr(export_page, 'build', lambda db, *a, **k: seen.append(db.in_transaction) or dict(rows=[], count=0, omitted=[]))
     export_page.summary(coll.db, 'insurance', None, 'csv')
     assert seen == [True] and not coll.db.in_transaction
+
+
+def test_the_file_download_reads_in_one_snapshot_1210(client, coll, monkeypatch):
+    from brickwork.web import export_page as web_export
+    seen = []
+    real = web_export.service.build
+    monkeypatch.setattr(web_export.service, 'build', lambda db, *a, **k: seen.append(db.in_transaction) or real(db, *a, **k))
+    made, _ = wishlists.save(coll.db, data={'name': 'Snap'})
+    assert client.get('/workbench/sync/export/wishlist/file', query_string={'list': made, 'format': 'csv'}).status_code == 200
+    assert seen == [True]

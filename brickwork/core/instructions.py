@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from . import instruction_sources as sources
 from .official_instructions import LOCALES
-from .pipeline import Pipeline
+from .pipeline import Pipeline, setting
 from .transaction import transaction
 from ..store4.connect import now
 
@@ -20,8 +20,8 @@ MAX_PAUSE = timedelta(hours=1)  # a source's Retry-After pauses every download f
 
 
 def region_for(db):
-    row = db.execute("SELECT value FROM main.setting WHERE key='retail_country'").fetchone()
-    return row[0] if row and row[0] else 'DE'
+    raw = setting(db, 'retail_country')
+    return raw if raw else 'DE'
 
 
 REGION_LABELS = {'AT': 'Austria · English', 'DE': 'Germany · German', 'UK': 'United Kingdom · English', 'GB': 'United Kingdom · English',
@@ -171,8 +171,8 @@ def matches_region(candidate, region):
 def download_limit(db, source):
     if source != 'official':
         return sources.LIMIT
-    row = db.execute("SELECT value FROM main.setting WHERE key='official_download_limit_mb'").fetchone()
-    return int(row[0] if row else 500) * 1024 * 1024
+    raw = setting(db, 'official_download_limit_mb')
+    return int(raw if raw is not None else 500) * 1024 * 1024
 
 
 def tick_defaults(files, region, official_limit=500 * 1024 * 1024):

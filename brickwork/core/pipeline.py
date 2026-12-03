@@ -136,14 +136,14 @@ def validate_priority(value):
     return value
 
 
-def _setting(db, key):
+def setting(db, key):
     row = db.execute('SELECT value FROM main.setting WHERE key=?', (key,)).fetchone()
     return row[0] if row else None
 
 
 def order_for(db, kind):
     """The steps to run for an item of `kind`: `import_order:<kind>`, else every step in `STEPS` order."""
-    raw = _setting(db, 'import_order:' + kind)
+    raw = setting(db, 'import_order:' + kind)
     order = json.loads(raw) if raw else list(STEPS)
     if not isinstance(order, list) or len(order) != len(STEPS) or set(order) != set(STEPS):
         raise ValueError('Check the import order in Tools & Admin')
@@ -155,7 +155,7 @@ def sources_for(db, step, kind):
     (the setting when it names the step, else `DEFAULT_PRIORITY`)."""
     if step in LOCAL:
         return ['catalogue']
-    stored = _setting(db, 'source_priority')
+    stored = setting(db, 'source_priority')
     table = json.loads(stored).get(step) if stored else None
     table = table or DEFAULT_PRIORITY.get(step) or {}
     wanted = list(table.get(kind, table.get('*', [])))

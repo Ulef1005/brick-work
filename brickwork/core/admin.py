@@ -11,7 +11,7 @@ import uuid
 from .connect import connect
 from ..store4.audit import OPERATION_KEY, value_text
 from ..store4.connect import SCHEMA_VERSION, now as store4_now
-from .pipeline import Pipeline, TYPES, validate_priority
+from .pipeline import Pipeline, TYPES, setting, validate_priority
 from .sources.base import now, redact
 
 VALUES = {'owners': ('flag', 'owner'), 'statuses': ('flag', 'status'),
@@ -365,7 +365,7 @@ def patch_settings(db, data):
 
 
 def _stored_pair(db, keys):
-    return {k: (db.execute('SELECT value FROM main.setting WHERE key=?', (k,)).fetchone() or [None])[0] for k in keys}
+    return {k: setting(db, k) for k in keys}
 
 
 def _stored_freshness(db, which=None):
@@ -641,9 +641,9 @@ def check_ok(result):
 
 def last_check(db):
     """The stored result of the last explicit database check, or None. Never runs a check."""
-    row = db.execute('SELECT value FROM main.setting WHERE key=?', (CHECK_KEY,)).fetchone()
+    raw = setting(db, CHECK_KEY)
     try:
-        value = json.loads(row[0]) if row and row[0] else None
+        value = json.loads(raw) if raw else None
     except ValueError:
         return None
     return value if isinstance(value, dict) and 'integrity_check' in value else None

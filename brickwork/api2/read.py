@@ -18,7 +18,7 @@ from ..core.secrets import secret_values
 from ..store4 import lookup
 from . import database, serializers
 from .serializers import clean
-from .items import DEFAULT_PROVIDER, snapshot
+from .items import DEFAULT_PROVIDER, known_kind, snapshot
 
 BOOLEAN = {'true', 'false'}
 ARCHIVED = {'true': 'include', 'include': 'include', 'only': 'only'}
@@ -122,8 +122,7 @@ def item_ids_for(db, provider, number, kind=None, color_id=None):
     """The live item ids a provider number stands for (any kind unless `kind` says), for the `number` filter of a list."""
     if provider not in lookup.PROVIDERS:
         raise errors.ValidationFailed('number is given with provider bricklink or rebrickable (a Brick Work id is not a number)')
-    if kind is not None and kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     kinds = [kind] if kind else [k for k in lookup.KINDS if provider == 'bricklink' or k in lookup.REBRICKABLE_NAMESPACE]
     if kind in ('instructions', 'box') and 'set' not in kinds:
         kinds = kinds + ['set']                      # a booklet's or box's number is its set's, and the Workbench's gaps name the set

@@ -14,6 +14,7 @@ from ..core.listing import natural
 from ..store4 import lookup
 from ..store4.connect import has_catalogue
 from . import route
+from .items import known_kind
 from .read import also, arguments, bodies, integer_id, page, reading, record, respond
 
 CAP = 5000                                                    # hits ordered for a text search; the exact count is not promised beyond it
@@ -145,8 +146,7 @@ def get_catalogue_items(db):
     _require(db)
     kind, query = args.get('kind') or None, (args.get('q') or '').strip()
     sort, direction = args.get('sort', 'number'), args.get('direction', 'asc')
-    if kind is not None and kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     if sort not in ('number', 'name') or direction not in ('asc', 'desc'):
         raise errors.UnknownFilter('The catalogue sorts by number or name')
     try:
@@ -208,8 +208,7 @@ def get_catalogue_items_by_id(db, id):
 def get_items(db):
     args = arguments()
     kind = args.get('kind') or None
-    if kind is not None and kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     rows = db.execute('''SELECT id, kind, name, year, theme_name, category_name, born_key FROM main.item WHERE merged_into IS NULL'''
                       + (' AND kind=?' if kind else ''), (kind,) if kind else ()).fetchall()
     owned, _ = owned_counts(db, [r['id'] for r in rows])

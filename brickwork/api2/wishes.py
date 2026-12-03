@@ -8,6 +8,7 @@ from flask import Response
 from ..core import errors, wishlists
 from ..store4 import lookup
 from . import route
+from .items import known_kind
 from .read import arguments, etag as etag_of, flag, identity_filter, narrow, page, reading, record, respond
 from .shapes import wish_bodies, wish_rows
 
@@ -18,8 +19,7 @@ def get_wishes(db):
     args = arguments()
     flag(args, 'under_max')
     kind = args.get('kind') or None
-    if kind is not None and kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     items, color = identity_filter(db, args)
     archived = args.get('archived', '') in ('true', 'include', 'only')
     rows = wish_rows(db, '' if archived else 'WHERE w.archived_at IS NULL')

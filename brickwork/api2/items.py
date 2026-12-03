@@ -29,6 +29,12 @@ def snapshot(db):
 DEFAULT_PROVIDER = 'bricklink'                            # decision 3: what every current client, order e-mail and the House API speak
 
 
+def known_kind(kind):
+    # The single place for the kind check and its message: use this, do not write another copy.
+    if kind is not None and kind not in lookup.KINDS:
+        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+
+
 def item_id(text):
     """The integer of a path segment; an id that is not one names no item."""
     # Canonical only (no sign, no leading zero): a Location built from the id must differ from the URL it answers.
@@ -76,8 +82,7 @@ def resolve(db, provider, kind, key, color):
     """The item body for a provider number (and colour, in the provider's space), or 404, 409 ambiguous, 422."""
     if provider not in lookup.PROVIDERS:
         raise errors.ValidationFailed('provider is bricklink or rebrickable for an item number (a Brick Work colour id goes on /items/{id} paths)')
-    if kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     if not key or len(key) > 64:
         raise errors.ValidationFailed('Enter an item number of 1 to 64 characters')
     color_id = None

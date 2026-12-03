@@ -15,7 +15,7 @@ from ..store4.connect import has_catalogue
 from . import route
 from .catalogue import owned_counts
 from .copies import gap_bodies, match_bodies
-from .items import live
+from .items import known_kind, live
 from .prices import current_body, current_rows
 from .read import also, arguments, bodies, key_text, page, reading, record, respond
 from .shapes import copy_bodies, stock_bodies, wish_bodies, wish_rows
@@ -246,8 +246,7 @@ def get_links(db):
     status, provider, kind = args.get('status'), args.get('provider'), args.get('kind')
     if status is not None and status not in ('matched', 'inferred', 'manual', 'to_check'):
         raise errors.UnknownFilter('status is matched, inferred, manual or to_check')
-    if kind is not None and kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     where, params = 'i.merged_into IS NULL' + (' AND i.kind=?' if kind else ''), [kind] if kind else []
     records = []
     link_where = where + (' AND l.status=?' if status else '') + (' AND l.provider=?' if provider else '')

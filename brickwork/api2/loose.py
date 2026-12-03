@@ -6,6 +6,7 @@ Gaps and matches are `core/workbench.py`'s, over every copy and loose figure."""
 from ..core import collection, errors, workbench
 from ..store4 import lookup
 from . import route
+from .items import known_kind
 from .copies import gap_bodies, gap_records, match_bodies, match_records
 from .read import (also, arguments, bodies, etag as etag_of, identity_filter, narrow, page, reading, record, respond, used_prices)
 from .shapes import stock_bodies
@@ -23,8 +24,7 @@ def stock_row(db, stock_id):
 def get_stock(db):
     args = arguments()
     kind = args.get('kind') or None
-    if kind is not None and kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     items, color = identity_filter(db, args)
     rows = collection.instances(db, kind, include_archived=args.get('archived', '') in ('true', 'include', 'only'), stock_only=True)
     records = [record(r['id'], r['number'] or '', also=r['also'] or '', name=r['name'] or '', colour=r['color_name'] or '', kind=r['kind'],

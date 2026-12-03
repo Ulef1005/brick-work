@@ -135,34 +135,42 @@ def label(db, item_id, color_id=None):
     return _label(row, _resolve(db, row, store, color_id), color_id)
 
 
-def _colour_keys(db, color_ids):
-    """`{colour id: BrickLink colour number or None}` for many colours, in two queries. The single place for the BrickLink colour number rule: use it, do not write a copy."""
+def _colour_keys(db, color_ids, in_stores=None):
+    """`{colour id: BrickLink colour number or None}` for many colours: the collection's links first, the catalogue's only for the
+    colours still open, so one colour found in the collection costs one query. The single place for the BrickLink colour number rule:
+    use it, do not write a copy."""
     wanted = sorted({c for c in color_ids if c is not None})
     keys = dict.fromkeys(wanted)
-    if not wanted:
+    left = wanted
+    if not left:
         return keys
-    packed = json.dumps(wanted)
-    projected = {r[0] for r in db.execute('SELECT id FROM main.color WHERE id IN (SELECT value FROM json_each(?))', (packed,))}
-    found, found_stores = {}, stores(db)
-    for store in found_stores:
+    for store in in_stores or stores(db):
+        if store == 'catalogue':
+            projected = {r[0] for r in db.execute('SELECT id FROM main.color WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(left),))}
+            left = [c for c in left if c not in projected]      # a projected colour is the collection's: no links there means none
+            if not left:
+                break
+        found = {}
         for r in db.execute(f"""SELECT color_id, provider_key, status FROM {store}.color_link WHERE provider='bricklink' AND status IN ({_IN})
-                                AND color_id IN (SELECT value FROM json_each(?))""", (*CONFIRMED, packed)):
-            found.setdefault((store, r['color_id']), []).append(dict(r))
-    for colour in wanted:
-        for store in found_stores:
-            if store == 'catalogue' and colour in projected:
-                break                                           # a projected colour is the collection's: no links there means none
-            best = identity.best_color_link(found.get((store, colour), []))
+                                AND color_id IN (SELECT value FROM json_each(?))""", (*CONFIRMED, json.dumps(left))):
+            found.setdefault(r['color_id'], []).append(dict(r))
+        still = []
+        for colour in left:
+            best = identity.best_color_link(found.get(colour, []))
             if best:
                 keys[colour] = best['provider_key']
-                break
+            else:
+                still.append(colour)
+        left = still
+        if not left:
+            break
     return keys
 
 
-def _rows_by_store(db, wanted):
+def _rows_by_store(db, wanted, in_stores):
     """`{item id: (row, store)}` for the items either file knows: the collection's row wins over the catalogue's."""
     rows = {}
-    for store in stores(db):
+    for store in in_stores:
         missing = sorted(wanted - rows.keys())
         if not missing:
             break
@@ -171,10 +179,10 @@ def _rows_by_store(db, wanted):
     return rows
 
 
-def _bricklink_links(db, rows):
+def _bricklink_links(db, rows, in_stores):
     """`{item id: confirmed BrickLink links}` of `_rows_by_store` rows, each read from the file that holds its row."""
     links = {}
-    for store in stores(db):
+    for store in in_stores:
         ids = sorted(i for i, (_, s) in rows.items() if s == store)
         if not ids:
             continue
@@ -190,8 +198,9 @@ def labels(db, pairs):
     pairs = {(item_id, color_id) for item_id, color_id in pairs}
     if not pairs:
         return {}
-    rows = _rows_by_store(db, {item_id for item_id, _ in pairs})
-    links = _bricklink_links(db, rows)
+    in_stores = stores(db)                                       # read once: each read of it is a statement
+    rows = _rows_by_store(db, {item_id for item_id, _ in pairs}, in_stores)
+    links = _bricklink_links(db, rows, in_stores)
     found = {}
     for item_id, color_id in pairs:
         if item_id not in rows:
@@ -199,7 +208,7 @@ def labels(db, pairs):
         row, _ = rows[item_id]
         best = identity.best_item_link(links.get(item_id, []), color_id)
         found[item_id, color_id] = (best['provider_kind'], best['provider_key']) if best else _born_bricklink(row)
-    colours = _colour_keys(db, [c for (i, c), f in found.items() if f is not None])
+    colours = _colour_keys(db, [c for (i, c), f in found.items() if f is not None], in_stores)
     return {(i, c): _label(rows[i][0], (*f, colours.get(c)) if f else None, c) for (i, c), f in found.items()}
 
 

@@ -81,6 +81,36 @@ def _latest_fetched(db, item_id, source):
                          WHERE item_id=? AND source=? AND is_latest=1''', (item_id, source)).fetchone()
 
 
+# The single place for "the pinned version the catalogue still lists": use it rather than writing the test again.
+def _pinned_version(pref, versions):
+    """The Rebrickable version the set's preference pins when the catalogue still lists it, else None."""
+    if pref and pref['source'] == 'rebrickable' and pref['version'] is not None and any(v['version'] == pref['version'] for v in versions):
+        return pref['version']
+    return None
+
+
+# The picker's preselection chain: a new rule goes in here, not into part_list_choices.
+def _preselected(db, pref, versions, latest, key, api, bricklink):
+    """The choice the Add picker shows first: the first rule that applies, None when the set has no list at all."""
+    if pref and pref['source'] == 'bricklink' and key:                                  # 1. the set's own preference
+        return {'source': 'bricklink'}
+    pinned = _pinned_version(pref, versions)
+    if pinned is not None:
+        return {'source': 'rebrickable', 'version': pinned}
+    if pref and pref['source'] == 'rebrickable' and pref['version'] is None and latest is not None:
+        return {'source': 'rebrickable', 'version': latest}
+    setting = db.execute("SELECT value FROM main.setting WHERE key='prefer_bricklink_inventory'").fetchone()
+    if key and setting and setting['value'] == 'true':                                  # 2. the global switch, only with a key
+        return {'source': 'bricklink'}
+    if latest is not None:                                                              # 3. the latest Rebrickable version
+        return {'source': 'rebrickable', 'version': latest}
+    if api:                                                                             # a set newer than the catalogue
+        return {'source': 'rebrickable_api'}
+    if bricklink and bricklink['fetched_inventory_id'] is not None:                     # BrickLink's list is the only one
+        return {'source': 'bricklink'}
+    return None
+
+
 def part_list_choices(db, set_item_id):
     """The Add picker for a set (design 4.3).
 
@@ -99,26 +129,9 @@ def part_list_choices(db, set_item_id):
     fetched = _latest_fetched(db, set_item_id, 'bricklink')
     bricklink = {'fetched_inventory_id': fetched['id'] if fetched else None} if key else None
 
-    pref = db.execute('SELECT inventory_source, inventory_version FROM main.set_preference WHERE item_id=?', (set_item_id,)).fetchone()
+    pref = part_list_preference(db, set_item_id)
     latest = next((v['version'] for v in versions if v['is_latest']), versions[-1]['version'] if versions else None)
-    choice = None
-    if pref and pref['inventory_source'] == 'bricklink' and key:                       # 1. the set's own preference
-        choice = {'source': 'bricklink'}
-    elif pref and pref['inventory_source'] == 'rebrickable' and pref['inventory_version'] is not None \
-            and any(v['version'] == pref['inventory_version'] for v in versions):
-        choice = {'source': 'rebrickable', 'version': pref['inventory_version']}
-    elif pref and pref['inventory_source'] == 'rebrickable' and pref['inventory_version'] is None and latest is not None:
-        choice = {'source': 'rebrickable', 'version': latest}
-    if choice is None:
-        setting = db.execute("SELECT value FROM main.setting WHERE key='prefer_bricklink_inventory'").fetchone()
-        if key and setting and setting['value'] == 'true':                              # 2. the global switch, only with a key
-            choice = {'source': 'bricklink'}
-        elif latest is not None:                                                        # 3. the latest Rebrickable version
-            choice = {'source': 'rebrickable', 'version': latest}
-        elif api:                                                                       # a set newer than the catalogue
-            choice = {'source': 'rebrickable_api'}
-        elif bricklink and bricklink['fetched_inventory_id'] is not None:               # BrickLink's list is the only one
-            choice = {'source': 'bricklink'}
+    choice = _preselected(db, pref, versions, latest, key, api, bricklink)
     return {'set_item_id': set_item_id, 'rebrickable': rebrickable, 'rebrickable_api': api, 'bricklink': bricklink,
             'preselected': choice, 'needs_choice': total + bool(api) + bool(bricklink) > 1}
 
@@ -214,11 +227,11 @@ def _pending_base(db, set_item_id):
     preference names one the catalogue has, else the catalogue's latest. Pending sits on a catalogue version only (CHECK)."""
     if not has_catalogue(db):
         raise NoPartList(f'set {set_item_id} has no Rebrickable list to use while BrickLink\'s is pending: the catalogue is not attached')
-    pref = db.execute('SELECT inventory_source, inventory_version FROM main.set_preference WHERE item_id=?', (set_item_id,)).fetchone()
-    if pref and pref['inventory_source'] == 'rebrickable' and pref['inventory_version'] is not None and any(
-            v['version'] == pref['inventory_version'] for v in _versions(db, set_item_id)):
-        return {'source': 'rebrickable', 'version': pref['inventory_version']}
-    if not any(v['is_latest'] for v in _versions(db, set_item_id)):
+    versions = _versions(db, set_item_id)
+    pinned = _pinned_version(part_list_preference(db, set_item_id), versions)
+    if pinned is not None:
+        return {'source': 'rebrickable', 'version': pinned}
+    if not any(v['is_latest'] for v in versions):
         raise NoPartList(f'set {set_item_id} has no Rebrickable list in the catalogue to use while BrickLink\'s is pending')
     return {'source': 'rebrickable'}
 
@@ -709,6 +722,7 @@ def restore_part_list_preference_in(db, set_item_id, stored, *, via, actor=None)
     Events(db, via, actor).write('set_preference', set_item_id, 'preference', old=current, new=stored)
 
 
+# The single reader of set_preference: use it rather than selecting the row again.
 def part_list_preference(db, set_item_id):
     """The set's own preference as `{'source', 'version'}`, None when it has none."""
     row = db.execute('SELECT inventory_source, inventory_version FROM main.set_preference WHERE item_id=?', (set_item_id,)).fetchone()

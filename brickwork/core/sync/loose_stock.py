@@ -23,7 +23,7 @@ def _make_lot(db, name, note, stamp, via, actor):
 
 
 def _already(db, plan_id):
-    # single place for the answer of a plan that was applied before, use it rather than writing a copy
+    # single place for the loose-stock applies' (lots, part lists, set fields) answer to a plan applied before, use it rather than writing a copy; apply_pull keeps its own _already, which adds the placed report
     from .. import plans
     done = plans.applied(db, 'sync', plan_id)
     if done:

@@ -658,8 +658,10 @@ def test_a_lots_plan_applied_twice_is_applied_once_even_after_a_lost_file_write_
     assert not db.execute('SELECT 1 FROM main.stock WHERE archived_at IS NULL').fetchone()
     first = brickowl_lots.apply(db, plan['id'])
     assert not first['already_applied']
+    before = db.execute('SELECT count(*) FROM event').fetchone()[0]
     again = brickowl_lots.apply(db, plan['id'])
     assert again == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+    assert db.execute('SELECT count(*) FROM event').fetchone()[0] == before      # the second apply writes no event
     stale = sync.load_plan(db, plan['id'], 'parts')
     stale.pop('applied')
     sync._store_plan(db, stale)

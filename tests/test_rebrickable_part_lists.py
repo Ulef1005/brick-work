@@ -92,8 +92,10 @@ def test_a_part_lists_plan_applied_twice_is_applied_once_even_after_a_lost_file_
     assert not store.execute('SELECT 1 FROM stock WHERE archived_at IS NULL').fetchone()
     first = part_lists.apply(store, plan['id'])
     assert not first['already_applied']
+    before = store.execute('SELECT count(*) FROM event').fetchone()[0]
     again = part_lists.apply(store, plan['id'])
     assert again == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+    assert store.execute('SELECT count(*) FROM event').fetchone()[0] == before      # the second apply writes no event
     stale = sync.load_plan(store, plan['id'], 'parts')
     stale.pop('applied')
     sync._store_plan(store, stale)

@@ -9,7 +9,7 @@ from brickwork.store4 import cli
 from brickwork.store4.connect import connect
 from tests.store4_fixtures import pair
 from tests.test_store4_changes import FIG_A_NEW, V2, World
-from tests.test_store4_copies import FIG_A, FIG_B, NEWER_SET, SET, add_catalogue, key, no_key, q   # noqa: F401  (fixtures)
+from tests.test_store4_copies import FIG_A, FIG_B, KEYS, NEWER_SET, SET, add_catalogue, key, no_key, q   # noqa: F401  (fixtures)
 from tests.test_store4_pending import ok
 
 
@@ -112,6 +112,18 @@ def test_a_pending_copy_is_listed_settled_by_the_drain_and_a_marked_one_is_offer
     assert 'switched to BrickLink' in accepted and 'not carried over' in accepted
     assert 'no copy is waiting' in run(data, capsys, 'copy', 'pending').out
     run(data, capsys, 'copy', 'pending', 'accept', marked, expect=1)
+
+
+def test_a_ready_offer_after_the_key_is_removed_prints_no_traceback(data, capsys, key, monkeypatch):
+    """#1206: `copy show` and `copy pending` say the switch needs a key instead of reading a preview that is not there."""
+    marked = add(data, capsys, '--bricklink')
+    with closing(connect(data / 'brickwork.db', data / 'catalogue.db')) as db, db:
+        db.execute('UPDATE copy_part SET checked=1 WHERE copy_id=? AND item_id=11 AND color_id=3', (marked,))
+    run(data, capsys, 'jobs', 'drain', http=ok())
+    for k in KEYS:
+        monkeypatch.delenv('BW_BRICKLINK_' + k, raising=False)
+    assert 'ready (job 1, done), needs a BrickLink key to switch' in run(data, capsys, 'copy', 'show', marked).out
+    assert 'ready (job 1, done), needs a BrickLink key to switch' in run(data, capsys, 'copy', 'pending', marked).out
 
 
 def test_cancel_declines_and_keeps_the_rebrickable_list(data, capsys, key):

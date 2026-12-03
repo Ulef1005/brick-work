@@ -59,7 +59,8 @@ def pending_offer(db, copy_id):
     - `{'state': 'waiting', 'job': {...}}`: "BrickLink list pending"; the job is queued, running, waiting for budget or retrying.
     - `{'state': 'ready', 'job': {...}, 'marked': bool, 'preview': preview_switch(...)}`: "BrickLink list ready, switch now?";
       `preview['not_carried_over']` lists what the switch would not carry over. A copy with no marks is switched by
-      `settle_pending` on its own; `ready` is what a marked copy shows.
+      `settle_pending` on its own; `ready` is what a marked copy shows. `preview` is None once the BrickLink key is removed (the
+      switch is no longer offered; the read itself still works).
     - `{'state': 'failed', 'job': {...}}`: the job failed for good and `settle_pending` has not released the copy yet."""
     copy = copies._copy_row(db, copy_id)
     if copy['inventory_pending'] is None:
@@ -67,7 +68,9 @@ def pending_offer(db, copy_id):
     job = _job(db, copy['pending_job_id'])
     state = _state(db, copy, job)
     if state == 'ready':
-        return {'state': 'ready', 'job': job, 'marked': has_marks(db, copy_id), 'preview': copies.preview_switch(db, copy_id, BRICKLINK)}
+        offered = jobs._configured('bricklink')                # without the key BrickLink's list is not offered: no preview, the read still works
+        return {'state': 'ready', 'job': job, 'marked': has_marks(db, copy_id),
+                'preview': copies.preview_switch(db, copy_id, BRICKLINK) if offered else None}
     return {'state': state, 'job': job}
 
 

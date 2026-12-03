@@ -490,7 +490,9 @@ def show_offer(p, say):
     if not p:
         return
     line = f"  BrickLink list {p['state']} (job {p['job']['id']}, {p['job']['state']})"
-    if p['state'] == 'ready':
+    if p['state'] == 'ready' and p['preview'] is None:
+        line += ', needs a BrickLink key to switch'
+    elif p['state'] == 'ready':
         nco = p['preview']['not_carried_over']
         line += f", switch now? not carried over: retired {nco['retired']}, capped {nco['capped']}" + (', copy is marked' if p['marked'] else '')
     say(line)

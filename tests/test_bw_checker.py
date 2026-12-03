@@ -611,6 +611,31 @@ def test_found_one_outside_a_check_lowers_the_missing_count_with_an_undo(coll, c
     assert client.post(url, json=dict(copy_id=copy, token='x:1', csrf_token=token)).status_code == 400
 
 
+def test_a_retried_found_one_does_not_lower_the_count_twice(coll, copy, client):
+    """#1209: the caller names the missing count it saw; the same call sent again finds another count and changes nothing."""
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 3)
+    token = csrf(client)
+    url = '/collection/save/found-one'
+    body = dict(copy_id=copy, token=part['token'], missing=3, csrf_token=token)
+    assert client.post(url, json=body).status_code == 200
+    retried = client.post(url, json=body)
+    assert retried.status_code == 400 and 'reload' in retried.json['message']
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 2
+    with pytest.raises(errors.ValidationFailed):
+        checker.found_one(db, copy, part['token'], 3)
+    for bad in (True, '2', 2.0, -1):                                           # #1209: the count must be a real non-negative int
+        with pytest.raises(errors.ValidationFailed, match='reload'):
+            checker.found_one(db, copy, part['token'], bad)
+    checker.found_one(db, copy, part['token'], 2)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+    mark_missing(db, copy, part['token'], 2)
+    checker.found_one(db, copy, part['token'])                                  # no count: as before
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+
+
 def test_the_set_page_offers_found_one_and_check_missing_only_for_a_copy_with_missing_parts(coll, copy, client):
     db = coll.db
     state = start(db, copy)

@@ -698,7 +698,7 @@ def _mark(db, copy_id, edits, source):
         return _record(db, copy_id, old, new)
 
 
-def _found(db, copy_id, token, everything):
+def _found(db, copy_id, token, everything, expected=None):
     """Single place for Found 1 and Found all on a missing line (one receipt), use it rather than writing a copy."""
     kind, _, identifier = str(token).partition(':')
     table = {'p': 'copy_part', 'f': 'copy_figure'}.get(kind)
@@ -711,13 +711,17 @@ def _found(db, copy_id, token, everything):
             raise errors.NotFound('No such line in this copy')
         if not (row['missing'] or 0) > 0:
             raise errors.ValidationFailed('This part is not missing')
+        if expected is not None and (type(expected) is not int or expected < 0 or row['missing'] != expected):          # a retried Found 1: the first call already lowered it
+            raise errors.ValidationFailed('This part changed since you opened the page; reload to see its missing count')
         return mark(db, copy_id, [(token, dict(missing=0 if everything else row['missing'] - 1))])
 
 
-def found_one(db, copy_id, token):
+def found_one(db, copy_id, token, expected=None):
     """#215: Found 1 outside a check session (the set page's missing-part card): the line's missing count drops by one, as Found 1 in the
-    Set Inspector does, and loose stock stays as it is. One `part_check` receipt, so Undo takes it back. Returns the event id."""
-    return _found(db, copy_id, token, False)
+    Set Inspector does, and loose stock stays as it is. One `part_check` receipt, so Undo takes it back. Returns the event id.
+    #1209: `expected` is the missing count the caller saw; when the line no longer has it (a retry of a call that went through) nothing
+    is lowered and the call is refused, so a retry cannot drop the count twice."""
+    return _found(db, copy_id, token, False, expected)
 
 
 def save_missing(db, copy_id, rows):

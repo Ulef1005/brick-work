@@ -2327,7 +2327,7 @@ def bw_collection_write(action):
                 message='Took '+str(int(data['quantity']))
             elif action=='found-one':
                 from ..core import checker
-                event=checker.found_one(db,data['copy_id'],data['token'])
+                event=checker.found_one(db,data['copy_id'],data['token'],data.get('missing'))
                 message='Found 1'
             elif action=='found-all':
                 from ..core import checker

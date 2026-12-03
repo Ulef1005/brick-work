@@ -56,24 +56,69 @@ def invalid(path, message):
     raise errors.ValidationFailed((path + ': ' if path else '') + message)
 
 
+def _one_of(value, schema, path):
+    passed = 0
+    for part in schema['oneOf']:
+        try:
+            validate(value, part, path)
+            passed += 1
+        except errors.ValidationFailed:
+            pass
+    if passed != 1:
+        invalid(path, 'name the item by id, or by kind and key (not both)')
+
+
+def _conditional(value, schema, path):
+    try:
+        validate(value, schema['if'], path, loose=True)             # a condition looks at the members it names and leaves the others alone
+        holds = True
+    except errors.ValidationFailed:
+        holds = False
+    if holds and 'then' in schema:
+        validate(value, schema['then'], path)
+
+
+def _array(value, schema, path):
+    if len(value) < schema.get('minItems', 0):
+        invalid(path, f"needs at least {schema['minItems']} items")
+    if len(value) > schema.get('maxItems', len(value)):
+        invalid(path, f"takes at most {schema['maxItems']} items")
+    for n, item in enumerate(value):
+        validate(item, schema.get('items', {}), f'{path}[{n}]')
+
+
+def _object(value, schema, path, loose):
+    if len(value) < schema.get('minProperties', 0):
+        invalid(path, 'supply at least one field')
+    pattern = schema.get('propertyNames', {}).get('pattern')
+    if pattern is not None and any(not re.search(pattern, name) for name in value):
+        invalid(path, 'has a member with an invalid name')
+    fields = schema.get('properties')
+    if fields is not None:
+        unknown = sorted(set(value) - set(fields))
+        if unknown and not loose:
+            invalid(path, 'unknown field ' + ', '.join(unknown))
+        for name, member in value.items():
+            if name in fields:
+                validate(member, fields[name], f'{path}.{name}' if path else name)
+    missing = [r for r in schema.get('required', ()) if r not in value]
+    if missing:
+        invalid(path, 'missing ' + ', '.join(missing))
+    if fields is None and isinstance(schema.get('additionalProperties'), dict):
+        for name, member in value.items():
+            validate(member, schema['additionalProperties'], f'{path}.{name}' if path else name)
+
+
 def validate(value, schema, path='', loose=False):
     """Fail with `422` unless `value` is what the schema says. Understands what the write contract uses: `$ref`, `allOf`, `oneOf`, `if`/`then`, `const`, `propertyNames`,
     `type` (a list too), `enum`, `pattern`, `minimum`, `minItems`/`maxItems`/`minProperties`, `items`, `properties` with `required` (an object that
-    lists properties is closed: an unknown member is refused), and `additionalProperties` as a schema."""
+    lists properties is closed: an unknown member is refused), and `additionalProperties` as a schema. A new keyword goes into its helper, not back into this body."""
     if '$ref' in schema:
         return validate(value, SCHEMAS[schema['$ref'].rsplit('/', 1)[-1]], path, loose)
     for part in schema.get('allOf', ()):
         validate(value, part, path, loose)
     if 'oneOf' in schema:
-        passed = 0
-        for part in schema['oneOf']:
-            try:
-                validate(value, part, path)
-                passed += 1
-            except errors.ValidationFailed:
-                pass
-        if passed != 1:
-            invalid(path, 'name the item by id, or by kind and key (not both)')
+        _one_of(value, schema, path)
     types = schema.get('type', [])
     types = [types] if isinstance(types, str) else types
     kind = kind_of(value)
@@ -84,44 +129,15 @@ def validate(value, schema, path='', loose=False):
     if 'const' in schema and value != schema['const']:
         invalid(path, f"expected {schema['const']}")
     if 'if' in schema:                                              # a condition on the value: what `then` asks holds only where `if` does
-        try:
-            validate(value, schema['if'], path, loose=True)         # a condition looks at the members it names and leaves the others alone
-            holds = True
-        except errors.ValidationFailed:
-            holds = False
-        if holds and 'then' in schema:
-            validate(value, schema['then'], path)
+        _conditional(value, schema, path)
     if kind in ('integer', 'number') and value < schema.get('minimum', value):
         invalid(path, f"must be at least {schema['minimum']}")
     if kind == 'string' and 'pattern' in schema and not re.search(schema['pattern'], value):
         invalid(path, 'has an invalid format')
     if kind == 'array':
-        if len(value) < schema.get('minItems', 0):
-            invalid(path, f"needs at least {schema['minItems']} items")
-        if len(value) > schema.get('maxItems', len(value)):
-            invalid(path, f"takes at most {schema['maxItems']} items")
-        for n, item in enumerate(value):
-            validate(item, schema.get('items', {}), f'{path}[{n}]')
+        _array(value, schema, path)
     if kind == 'object':
-        if len(value) < schema.get('minProperties', 0):
-            invalid(path, 'supply at least one field')
-        pattern = schema.get('propertyNames', {}).get('pattern')
-        if pattern is not None and any(not re.search(pattern, name) for name in value):
-            invalid(path, 'has a member with an invalid name')
-        fields = schema.get('properties')
-        if fields is not None:
-            unknown = sorted(set(value) - set(fields))
-            if unknown and not loose:
-                invalid(path, 'unknown field ' + ', '.join(unknown))
-            for name, member in value.items():
-                if name in fields:
-                    validate(member, fields[name], f'{path}.{name}' if path else name)
-        missing = [r for r in schema.get('required', ()) if r not in value]
-        if missing:
-            invalid(path, 'missing ' + ', '.join(missing))
-        if fields is None and isinstance(schema.get('additionalProperties'), dict):
-            for name, member in value.items():
-                validate(member, schema['additionalProperties'], f'{path}.{name}' if path else name)
+        _object(value, schema, path, loose)
     return value
 
 
@@ -132,44 +148,54 @@ def resolved(schema):
     return schema
 
 
+def _read_upload(spec):
+    """The multipart branch of `read_body`: `(form, content)`."""
+    if request.mimetype != 'multipart/form-data':
+        raise errors.UnsupportedMediaType()
+    if spec['endpoint'] == 'post_imports_bricktracker':
+        return upload_database(spec)
+    if spec['endpoint'] == 'post_imports_brickwork_plan':
+        return upload_zip(spec)
+    kind = 'identification' if 'identifications' in spec['endpoint'] else 'photos' if 'photos' in spec['endpoint'] else 'instruction'
+    limit = UPLOAD_LIMITS[kind] * 1024 * 1024
+    file = request.files.get('file')
+    if file is None:
+        raise errors.ValidationFailed('Choose a PDF' if kind == 'instruction' else 'Choose a photo')
+    if kind != 'instruction' and not (file.mimetype or '').startswith('image/'):
+        raise errors.UnsupportedMediaType()
+    content = file.read(limit + 1)
+    if len(content) > limit:
+        raise errors.PayloadTooLarge()
+    form = request.form.to_dict()
+    if 'item' in form:                                          # a form field cannot nest: the item key is JSON text in it
+        try:
+            form['item'] = json.loads(form['item'])
+        except ValueError:
+            raise errors.ValidationFailed('item is a JSON object, such as {"id": 15011}') from None
+    validate(dict(form, file='upload'), spec['schema'])
+    return form, content
+
+
+def _read_json(spec):
+    """The JSON branch of `read_body`: `(body, None)`."""
+    if not request.get_data():
+        return validate({}, spec['schema']), None               # a body may be left out only where an empty object is a valid one (else 422, naming what is missing)
+    if request.mimetype != 'application/json':
+        raise errors.UnsupportedMediaType()
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise errors.BadRequest('Expected a JSON object')
+    if spec['endpoint'] == 'patch_settings' and set(body) - set(SCHEMAS['SettingsPatch']['properties']):
+        raise errors.UnsupportedSetting('Unsupported setting: ' + ', '.join(sorted(set(body) - set(SCHEMAS['SettingsPatch']['properties']))))
+    return validate(body, spec['schema']), None
+
+
 def read_body(spec):
-    """`(body, content)`: the checked JSON object (or the form fields of an upload) and the uploaded bytes, else `(None, None)`."""
+    """`(body, content)`: the checked JSON object (or the form fields of an upload) and the uploaded bytes, else `(None, None)`. A new branch goes into its helper, not back into this body."""
     if spec['multipart']:
-        if request.mimetype != 'multipart/form-data':
-            raise errors.UnsupportedMediaType()
-        if spec['endpoint'] == 'post_imports_bricktracker':
-            return upload_database(spec)
-        if spec['endpoint'] == 'post_imports_brickwork_plan':
-            return upload_zip(spec)
-        kind = 'identification' if 'identifications' in spec['endpoint'] else 'photos' if 'photos' in spec['endpoint'] else 'instruction'
-        limit = UPLOAD_LIMITS[kind] * 1024 * 1024
-        file = request.files.get('file')
-        if file is None:
-            raise errors.ValidationFailed('Choose a PDF' if kind == 'instruction' else 'Choose a photo')
-        if kind != 'instruction' and not (file.mimetype or '').startswith('image/'):
-            raise errors.UnsupportedMediaType()
-        content = file.read(limit + 1)
-        if len(content) > limit:
-            raise errors.PayloadTooLarge()
-        form = request.form.to_dict()
-        if 'item' in form:                                          # a form field cannot nest: the item key is JSON text in it
-            try:
-                form['item'] = json.loads(form['item'])
-            except ValueError:
-                raise errors.ValidationFailed('item is a JSON object, such as {"id": 15011}') from None
-        validate(dict(form, file='upload'), spec['schema'])
-        return form, content
+        return _read_upload(spec)
     if spec['schema']:
-        if not request.get_data():
-            return validate({}, spec['schema']), None               # a body may be left out only where an empty object is a valid one (else 422, naming what is missing)
-        if request.mimetype != 'application/json':
-            raise errors.UnsupportedMediaType()
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            raise errors.BadRequest('Expected a JSON object')
-        if spec['endpoint'] == 'patch_settings' and set(body) - set(SCHEMAS['SettingsPatch']['properties']):
-            raise errors.UnsupportedSetting('Unsupported setting: ' + ', '.join(sorted(set(body) - set(SCHEMAS['SettingsPatch']['properties']))))
-        return validate(body, spec['schema']), None
+        return _read_json(spec)
     if request.get_data():
         raise errors.BadRequest('This action accepts no body')
     return {}, None
@@ -413,22 +439,42 @@ def refuse_claimed(db, actor, key):
         raise errors.IdempotencyConflict('This Idempotency-Key is still being processed')
 
 
-def execute(db, spec, function, values, body, content):
-    """Run one write: replay, or the function and its answer, in one transaction."""
+def idempotency_key(spec):
+    """The request's Idempotency-Key (None when absent); `428` where the operation requires one, `400` for a malformed one. The single place for this check: use it rather than writing a copy."""
     key = request.headers.get('Idempotency-Key')
     if not key and spec['required']:
         raise errors.IdempotencyKeyRequired()
     if key is not None and not KEY.fullmatch(key):
         raise errors.BadRequest('Invalid Idempotency-Key')
+    return key
+
+
+def replayed(db, key, body, content, actor):
+    """The replay answer `(response, status, headers, True)` when this key has a stored one, else None after `refuse_claimed`. The single place for this step: use it rather than writing a copy."""
+    saved = replay_of(db, key, body, content, actor)
+    if saved:
+        return dict(saved['response'], idempotent_replay=True), saved['status'], saved.get('headers', {}), True
+    refuse_claimed(db, actor, key)
+    return None
+
+
+def store_receipt(db, key, spec, result, status, done, digest):
+    """Store the answer as the replay record of `key`. The single place for this write: use it rather than writing a copy."""
+    admin.audit(db, 'bw_api:' + key, 'op:' + key, new=dict(v=FINGERPRINT, digest=digest, status=status, response=receipt_of(spec, result), headers=done.headers,
+                                                           method=request.method, path=request.path))
+
+
+def execute(db, spec, function, values, body, content):
+    """Run one write: replay, or the function and its answer, in one transaction."""
+    key = idempotency_key(spec)
     actor = g.api_identity['name']
     digest = digest_of(body, content)
     preview = body.get('dry_run') is True
     with transaction(db):
         if key:
-            saved = replay_of(db, key, body, content, actor)
-            if saved:
-                return dict(saved['response'], idempotent_replay=True), saved['status'], saved.get('headers', {}), True
-            refuse_claimed(db, actor, key)
+            replay = replayed(db, key, body, content, actor)
+            if replay:
+                return replay
         before = db.execute('SELECT coalesce(max(id), 0) FROM main.event').fetchone()[0]
         if preview:
             db.execute('SAVEPOINT api_preview')
@@ -444,8 +490,7 @@ def execute(db, spec, function, values, body, content):
                 db.execute('RELEASE api_preview')
                 return result, status, done.headers, False
             if key:
-                admin.audit(db, 'bw_api:' + key, 'op:' + key, new=dict(v=FINGERPRINT, digest=digest, status=status, response=receipt_of(spec, result), headers=done.headers,
-                                                                       method=request.method, path=request.path))
+                store_receipt(db, key, spec, result, status, done, digest)
     return result, status, done.headers, False
 
 
@@ -453,19 +498,14 @@ def execute_detached(db, spec, function, values, body, content):
     """Run a write whose work reaches the network (or is long) outside any transaction: the function opens its own short transactions
     through the core writers, then the answer is stored in one more. A claim row keeps a concurrent duplicate of the same key from
     running the call twice; a failed call releases it, so the key can be sent again and no receipt is stored."""
-    key = request.headers.get('Idempotency-Key')
-    if not key and spec['required']:
-        raise errors.IdempotencyKeyRequired()
-    if key is not None and not KEY.fullmatch(key):
-        raise errors.BadRequest('Invalid Idempotency-Key')
+    key = idempotency_key(spec)
     actor = g.api_identity['name']
     claim = None
     with transaction(db):
         if key:
-            saved = replay_of(db, key, body, content, actor)
-            if saved:
-                return dict(saved['response'], idempotent_replay=True), saved['status'], saved.get('headers', {}), True
-            refuse_claimed(db, actor, key)
+            replay = replayed(db, key, body, content, actor)
+            if replay:
+                return replay
             claim = claim_name(actor, key)
             db.execute('INSERT OR REPLACE INTO main.setting(key,value) VALUES(?,?)', (claim, now_text()))
     try:
@@ -482,8 +522,7 @@ def execute_detached(db, spec, function, values, body, content):
                     done = Done(done)
                 result, status = envelope(db, spec, done, before, operation)
                 if key:
-                    admin.audit(db, 'bw_api:' + key, 'op:' + key, new=dict(v=FINGERPRINT, digest=digest_of(body, content), status=status, response=receipt_of(spec, result),
-                                                                           headers=done.headers, method=request.method, path=request.path))
+                    store_receipt(db, key, spec, result, status, done, digest_of(body, content))
                 if claim:
                     db.execute('DELETE FROM main.setting WHERE key=?', (claim,))
     except BaseException:

@@ -393,3 +393,86 @@ def test_drain_runs_confirmed_instruction_download(v2, coll, monkeypatch):
     response = write(v2, '/jobs/drain', 'post', None)
     assert response.status_code == 200
     assert coll.db.execute('SELECT state FROM job WHERE id=?', (job,)).fetchone()[0] == 'done'
+
+
+# ---------- the request check pins its message per keyword ----------
+
+ONE_OF = {'oneOf': [{'required': ['id']}, {'required': ['kind']}]}
+PINNED = [
+    ({'type': 'string'}, 3, 'expected string'),
+    ({'type': ['string', 'null']}, 3, 'expected string or null'),
+    ({'type': 'number'}, 3, None),
+    ({'enum': ['a', 'b']}, 'c', 'expected one of a, b'),
+    ({'const': 'x'}, 'y', 'expected x'),
+    ({'type': 'string', 'enum': ['a']}, 3, 'expected string'),
+    ({'if': {'properties': {'a': {'const': 1}}}, 'then': {'required': ['b']}}, {'a': 1}, 'missing b'),
+    ({'if': {'properties': {'a': {'const': 1}}}, 'then': {'required': ['b']}}, {'a': 1, 'extra': 2, 'b': 1}, None),
+    ({'if': {'properties': {'a': {'const': 1}}}, 'then': {'required': ['b']}}, {'a': 2}, None),
+    ({'if': {'properties': {'a': {'const': 1}}}, 'then': {'properties': {'b': {}}}}, {'a': 1, 'extra': 2}, 'unknown field a, extra'),
+    ({'minimum': 2}, 1, 'must be at least 2'),
+    ({'pattern': '^a'}, 'b', 'has an invalid format'),
+    ({'minItems': 2}, [1], 'needs at least 2 items'),
+    ({'maxItems': 1}, [1, 2], 'takes at most 1 items'),
+    ({'items': {'type': 'string'}}, ['a', 1], '[1]: expected string'),
+    ({'minProperties': 1}, {}, 'supply at least one field'),
+    ({'propertyNames': {'pattern': '^a'}}, {'b': 1}, 'has a member with an invalid name'),
+    ({'properties': {'a': {}}}, {'a': 1, 'z': 1, 'y': 1}, 'unknown field y, z'),
+    ({'properties': {'a': {'type': 'string'}}}, {'a': 1}, 'a: expected string'),
+    ({'properties': {'a': {}}, 'required': ['a', 'b']}, {'a': 1}, 'missing b'),
+    ({'properties': {'a': {}}, 'required': ['b']}, {'z': 1}, 'unknown field z'),
+    ({'additionalProperties': {'type': 'string'}}, {'k': 1}, 'k: expected string'),
+    ({'allOf': [{'type': 'object'}, {'required': ['a']}]}, {}, 'missing a'),
+    (ONE_OF, {'id': 1, 'kind': 2}, 'name the item by id, or by kind and key (not both)'),
+    (ONE_OF, {}, 'name the item by id, or by kind and key (not both)'),
+    (ONE_OF, {'id': 1}, None),
+    ({'properties': {'o': ONE_OF}}, {'o': {'id': 1, 'z': 1}}, None),
+    ({'properties': {'o': {'properties': {'a': {}}}}}, {'o': {'a': 1, 'z': 1}}, 'o: unknown field z'),
+    ({'items': {'properties': {'a': {}}}}, [{'a': 1, 'z': 1}], '[0]: unknown field z'),
+]
+
+
+@pytest.mark.parametrize('schema,value,message', PINNED)
+def test_a_bad_value_is_refused_with_the_message_of_its_keyword(schema, value, message):
+    from brickwork.core import errors
+    if message is None:
+        assert writes.validate(value, schema) == value
+    else:
+        with pytest.raises(errors.ValidationFailed) as refused:
+            writes.validate(value, schema)
+        assert str(refused.value) == message
+
+
+def test_a_loose_check_ignores_unknown_members_and_a_reference_and_all_of_pass_it_on():
+    from brickwork.core import errors
+    schema = {'properties': {'a': {}}}
+    assert writes.validate({'a': 1, 'z': 1}, schema, loose=True) == {'a': 1, 'z': 1}
+    assert writes.validate({'a': 1, 'z': 1}, {'allOf': [schema]}, loose=True)
+    with pytest.raises(errors.ValidationFailed):
+        writes.validate({'a': 1, 'z': 1}, {'allOf': [schema]})
+    with pytest.raises(errors.ValidationFailed, match='missing b'):
+        writes.validate({'a': 1}, {'properties': {'a': {}}, 'required': ['b']}, loose=True)
+
+
+def test_a_loose_check_passes_through_a_reference_but_not_into_members_or_one_of(monkeypatch):
+    from brickwork.core import errors
+    monkeypatch.setitem(writes.SCHEMAS, 'Pinned', {'properties': {'a': {}}})
+    assert writes.validate({'a': 1, 'z': 1}, {'$ref': '#/components/schemas/Pinned'}, loose=True) == {'a': 1, 'z': 1}
+    with pytest.raises(errors.ValidationFailed) as refused:
+        writes.validate({'a': 1, 'z': 1}, {'$ref': '#/components/schemas/Pinned'})
+    assert str(refused.value) == 'unknown field z'
+    with pytest.raises(errors.ValidationFailed) as refused:
+        writes.validate({'o': {'a': 1, 'z': 1}}, {'properties': {'o': {'properties': {'a': {}}}}}, loose=True)
+    assert str(refused.value) == 'o: unknown field z'
+    either = {'oneOf': [{'properties': {'id': {}}, 'required': ['id']}, {'properties': {'id': {}}, 'required': ['kind']}]}
+    with pytest.raises(errors.ValidationFailed) as refused:
+        writes.validate({'id': 1, 'z': 1}, either, loose=True)
+    assert str(refused.value) == 'name the item by id, or by kind and key (not both)'
+
+
+@pytest.mark.parametrize('endpoint', sorted(e for e, s in writes.SPEC.items() if s['multipart']))
+def test_a_json_request_on_a_multipart_endpoint_is_415_before_any_upload_check(app4, endpoint):
+    from brickwork.core import errors
+    spec = writes.SPEC[endpoint]
+    with app4.test_request_context(spec['path'], method='POST', json={'a': 1}):
+        with pytest.raises(errors.UnsupportedMediaType):
+            writes.read_body(spec)

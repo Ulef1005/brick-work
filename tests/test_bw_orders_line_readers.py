@@ -13,7 +13,6 @@ def test_short_list_and_saved_lines_skip_paired_received_unnamed_and_unsaved_lin
     orders.phase(db, oid, doc1, 'review')
     orders.phase(db, oid, doc1, 'save')
     ids = [r['id'] for r in orders.detail(db, oid)['saved']]
-    print('ids', ids)
     second = orders.import_document(db, 'xml', inventory(line_of('P', '3001', colour=5, qty=5)), choice=oid)['document_id']
     orders.phase(db, oid, second, 'review')
     new = [r['id'] for r in orders.lines(db, oid) if r['document_id'] == second][0]

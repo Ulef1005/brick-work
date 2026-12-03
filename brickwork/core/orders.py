@@ -974,7 +974,7 @@ def short_xml(db, order_id):
 
 def allocation_review(db, order_id):
     get(db, order_id)
-    saved = decorate_lines(db, saved_lines(db, order_id))
+    saved = [r for r in decorate_lines(db, lines(db, order_id)) if _is_saved(r)]    # decorate every line first, as before: the gap table reads them all
     where = destinations(db, saved)
     return [dict(id=r['id'], line=r, available=r['received'] - r['allocated'], destinations=where[r['id']]) for r in saved]
 

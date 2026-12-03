@@ -98,6 +98,60 @@ def _pills(c, state, incomplete, checked, damaged):
     return pills
 
 
+def _damaged_lines(db, copy_id):
+    """The copy's damaged set lines and damaged figures, unnamed (single place, use it rather than writing a copy)."""
+    lines = [dict(r, group='part') for r in db.execute(f'''SELECT item_id, color_id, sum(damaged) damaged FROM copy_part
+            WHERE copy_id=? AND retired_at IS NULL AND {set_line_sql()}
+            GROUP BY item_id, color_id HAVING sum(damaged)>0''', (copy_id,))]
+    lines.extend(dict(r, group='figure') for r in db.execute('''SELECT f.item_id, NULL AS color_id, sum(min(f.quantity-f.missing, (SELECT max(p.damaged) FROM copy_part p
+            WHERE p.copy_figure_id=f.id AND p.retired_at IS NULL AND p.is_spare=0))) damaged
+        FROM copy_figure f
+        WHERE f.copy_id=? AND f.retired_at IS NULL AND f.quantity>f.missing
+        AND EXISTS (SELECT 1 FROM copy_part p WHERE p.copy_figure_id=f.id
+            AND p.retired_at IS NULL AND p.is_spare=0 AND p.damaged>0)
+        GROUP BY f.item_id''', (copy_id,)))
+    return lines
+
+
+def _basis(quote, wanted, display, table):
+    """`(average, state, ask-none words, basis, basis note, age, stale)` of the wanted quote; the average is None without a quote or a rate
+    (single place, use it rather than writing a copy)."""
+    if quote is None:
+        return None, 'no_quote', 'no sales', f"{valuation.SOURCE_WORDS[wanted]} · no sales in 6 months", None, '', False
+    average, reason = valuation._money(quote['amount'], quote['currency'], display, table)
+    sold = quote.get('sold')
+    basis = ' · '.join([valuation.SOURCE_WORDS[wanted], f'{sold} sold' if sold is not None else 'Sold count not recorded']
+                       + (['single price point'] if sold == 1 else ['6 months'] if quote['source'] == 'bricklink' else []))
+    state, none, note = 'filled', 'no sales', None
+    if reason:
+        state, average, none = 'no_rate', None, 'needs a rate'
+        note = f"The price is in {quote['currency']} with no rate for {display} · add one in Settings"
+    elif average['converted']:
+        was = money(average['original']['amount'], average['original']['currency'], fixed=True)
+        note = f"{was} converted at the rate of {short_age(average['rate_as_of'])}"
+    return average, state, none, basis, note, short_age((quote['observed_at'] or '')[:10]), bool(quote['stale'])
+
+
+def _rows(sums, lines, after, asking, floor, note, display):
+    """The arithmetic rows after the average: nothing missing or the deductions, the net when the floor moved the price, then the asking price
+    (single place, use it rather than writing a copy)."""
+    rows = []
+    if not sums['lines']:
+        rows.append(dict(kind='plain', label='Nothing missing', amount=''))
+    for kind, label_text, count, amount, group in (('parts', 'Missing parts', sums['pieces'], sums['parts'], [l for l in lines if l['group'] == 'part']),
+                                             ('figures', 'Missing figures', sums['figure_count'], sums['figures'], [l for l in lines if l['group'] == 'figure'])):
+        if group:
+            rows.append(dict(kind='deduction', label=label_text, count=count, noun=('piece' if count == 1 else 'pieces') if kind == 'parts' else '',
+                             amount=f"less {money(amount, display, fixed=True)}" if any(l['shown'] is not None for l in group) else 'not priced',
+                             lines=[_line_view(l, display) for l in group]))
+    if note:
+        rows.append(dict(kind='plain', label='After deductions', amount=money(after, display, fixed=True)))
+    if asking is not None:
+        rows.append(dict(kind='sum', label=('Asking price · part-out value' if asking == floor else 'Asking price · held at the average') if note else 'Asking price',
+                         amount=money(asking, display, fixed=True)))
+    return rows
+
+
 def card(db, copy_id, stamp=None):
     """The Sell card of one live copy, as a dict for `sell_module.html`:
 
@@ -105,7 +159,7 @@ def card(db, copy_id, stamp=None):
     `none` the words for no price), `basis` and `basis_note`, `note` (why the floor is the price), `rows` (the arithmetic: `kind` plain, deduction or sum,
     `label`, `count`, `noun`, `amount`, and for a deduction its `lines`), `floor` (`label`, `amount`, `known`; None when nothing is missing or the floor
     is the price), `coverage` (`priced`, `total`, `needs`, `names`), `copy_enabled` and `text` (the listing text). Raises ValueError for a copy that
-    does not exist."""
+    does not exist. New branches go into its helpers, not back into the body."""
     stamp = stamp or now()
     c = db.execute('SELECT c.*, i.year FROM copy c JOIN item i ON i.id=c.item_id WHERE c.id=? AND c.archived_at IS NULL', (copy_id,)).fetchone()
     if c is None:
@@ -122,40 +176,13 @@ def card(db, copy_id, stamp=None):
     out = dict(copy_id=copy_id, label=copy_label, state='filled', pills=[], ask=dict(title='Asking price', text=None, age='', stale=False, none='no sales'), basis='', basis_note=None,
                note=None, rows=[], floor=None, coverage=None, copy_enabled=True, text='')
     quote = valuation._quotes(db, [c]).get((c['item_id'], wanted))
-    average = None
-    if quote is None:
-        out['state'] = 'no_quote'
-        out['basis'] = f"{valuation.SOURCE_WORDS[wanted]} · no sales in 6 months"
-    else:
-        average, reason = valuation._money(quote['amount'], quote['currency'], display, table)
-        sold = quote.get('sold')
-        out['basis'] = ' · '.join([valuation.SOURCE_WORDS[wanted], f'{sold} sold' if sold is not None else 'Sold count not recorded']
-                                  + (['single price point'] if sold == 1 else ['6 months'] if quote['source'] == 'bricklink' else []))
-        if reason:
-            out['state'], average = 'no_rate', None
-            out['ask']['none'] = 'needs a rate'
-            out['basis_note'] = f"The price is in {quote['currency']} with no rate for {display} · add one in Settings"
-        elif average['converted']:
-            was = money(average['original']['amount'], average['original']['currency'], fixed=True)
-            out['basis_note'] = f"{was} converted at the rate of {short_age(average['rate_as_of'])}"
-        out['ask'].update(age=short_age((quote['observed_at'] or '')[:10]), stale=bool(quote['stale']))
+    average, out['state'], out['ask']['none'], out['basis'], out['basis_note'], age, stale = _basis(quote, wanted, display, table)
+    out['ask'].update(age=age, stale=stale)
     checked = c['id'] in deductions.checked(db, [c])
     total, short, figures, figures_short = _count(db, copy_id)
     raw = deductions.lines(db, [copy_id], stamp)[copy_id] if checked else dict(parts=[], figures=[])
     lines = _named(db, raw['parts'] + raw['figures'])
-    damaged_lines = []
-    if checked:
-        damaged_lines.extend(dict(r, group='part') for r in db.execute(f'''SELECT item_id, color_id, sum(damaged) damaged FROM copy_part
-            WHERE copy_id=? AND retired_at IS NULL AND {set_line_sql()}
-            GROUP BY item_id, color_id HAVING sum(damaged)>0''', (copy_id,)))
-        damaged_lines.extend(dict(r, group='figure') for r in db.execute('''SELECT f.item_id, NULL AS color_id, sum(min(f.quantity-f.missing, (SELECT max(p.damaged) FROM copy_part p
-                WHERE p.copy_figure_id=f.id AND p.retired_at IS NULL AND p.is_spare=0))) damaged
-            FROM copy_figure f
-            WHERE f.copy_id=? AND f.retired_at IS NULL AND f.quantity>f.missing
-            AND EXISTS (SELECT 1 FROM copy_part p WHERE p.copy_figure_id=f.id
-                AND p.retired_at IS NULL AND p.is_spare=0 AND p.damaged>0)
-            GROUP BY f.item_id''', (copy_id,)))
-    damaged_lines = _named(db, damaged_lines)
+    damaged_lines = _named(db, _damaged_lines(db, copy_id) if checked else [])
     damaged = sum(l['damaged'] for l in damaged_lines)
     sums, asking, after = None, None, None
     if average is not None:
@@ -201,18 +228,7 @@ def card(db, copy_id, stamp=None):
     if average is not None:
         out['rows'].append(dict(kind='plain', label=f'{valuation.SOURCE_WORDS[wanted].split()[0]} average for this condition', amount=money(average, display, fixed=True)))
     if sums is not None:
-        if not sums['lines']:
-            out['rows'].append(dict(kind='plain', label='Nothing missing', amount=''))
-        for kind, label_text, count, amount, group in (('parts', 'Missing parts', sums['pieces'], sums['parts'], [l for l in lines if l['group'] == 'part']),
-                                                 ('figures', 'Missing figures', sums['figure_count'], sums['figures'], [l for l in lines if l['group'] == 'figure'])):
-            if group:
-                out['rows'].append(dict(kind='deduction', label=label_text, count=count, noun=('piece' if count == 1 else 'pieces') if kind == 'parts' else '',
-                                        amount=f"less {money(amount, display, fixed=True)}" if any(l['shown'] is not None for l in group) else 'not priced',
-                                        lines=[_line_view(l, display) for l in group]))
-        if note := out['note']:
-            out['rows'].append(dict(kind='plain', label='After deductions', amount=money(after, display, fixed=True)))
-        if asking is not None:
-            out['rows'].append(dict(kind='sum', label=('Asking price · part-out value' if asking == floor else 'Asking price · held at the average') if note else 'Asking price', amount=out['ask']['text']))
+        out['rows'].extend(_rows(sums, lines, after, asking, floor, out['note'], display))
         out['coverage'] = _coverage(sums, lines)
     out['pills'] = _pills(c, out['state'], bool(checked and (short or figures_short)), checked, damaged)
     out['copy_enabled'] = out['state'] in ('filled', 'unchecked')
@@ -222,40 +238,60 @@ def card(db, copy_id, stamp=None):
     return out
 
 
+def _completeness_row(facts):
+    """The completeness line of a copy that is not sealed (single place, use it rather than writing a copy)."""
+    pieces = facts['total']
+    if not facts['checked']:
+        return 'Completeness: not checked'
+    if not facts['short'] and not facts['figures_short']:
+        return (f'Completeness: complete, {pieces} pieces' if pieces else 'Completeness: complete') + (f", {facts['damaged']} damaged" if facts.get('damaged') else '')
+    if not facts['short']:
+        return f'Parts: complete, {pieces} of {pieces} pieces' if pieces else 'Parts: none recorded'
+    percent = min(99, int((Decimal(pieces - facts['short']) * 100 / Decimal(pieces)).quantize(Decimal(1), ROUND_HALF_UP))) if pieces else None
+    return f"Completeness: {f'{percent}% complete, ' if percent is not None else ''}{pieces - facts['short']} of {pieces} pieces"
+
+
+def _missing_part_rows(parts):
+    """One indented row per category naming its missing parts (single place, use it rather than writing a copy)."""
+    grouped = {}
+    for line in sorted(parts, key=lambda l: (l['category'], l['item_no'], l['color_name'] or '')):
+        entry = (f"{line['missing']} " if line['missing'] > 1 else '') + _name(line) + (f" ({line['item_no']})" if line['item_no'] else '')
+        grouped.setdefault(line['category'], []).append(entry)
+    return [f"  {category}: {', '.join(entries)}" for category, entries in grouped.items()]
+
+
+def _figure_rows(facts):
+    """The figures line and, when some are gone, the missing-figures line (single place, use it rather than writing a copy)."""
+    rows = [f"Figures: {facts['figures'] - facts['figures_short']} of {facts['figures']} present"]
+    gone = [(f"{l['missing']} " if l['missing'] > 1 else '') + l['title'] for l in facts['lines'] if l['group'] == 'figure']
+    if gone:
+        rows.append('  Missing: ' + ', '.join(gone))
+    return rows
+
+
+def _present(flags, name):
+    """`yes` when the copy carries the system flag `name`, else `no` (single place, use it rather than writing a copy)."""
+    return 'yes' if any(collection._same_system_name(name, flag) for flag in flags) else 'no'
+
+
 def listing(facts):
     """The listing text: plain text, one fact a line, the asking price last so the owner can delete it. Words only from the copy's own records;
-    a fact the copy does not record is said as such, never guessed."""
+    a fact the copy does not record is said as such, never guessed. New branches go into its helpers, not back into the body."""
     head = f"{facts['number']} {facts['name']}".strip() + (f" · {facts['year']}" if facts['year'] else '')
     sealed = facts['completeness'] == 'sealed'
     rows = [head, 'Condition: ' + {'new': 'new', 'used': 'used'}.get(facts['condition'], 'not stated') + (', sealed' if sealed else '')]
-    pieces = facts['total']
     if not sealed:
-        if not facts['checked']:
-            rows.append('Completeness: not checked')
-        elif not facts['short'] and not facts['figures_short']:
-            rows.append((f'Completeness: complete, {pieces} pieces' if pieces else 'Completeness: complete') + (f", {facts['damaged']} damaged" if facts.get('damaged') else ''))
-        elif not facts['short']:
-            rows.append(f'Parts: complete, {pieces} of {pieces} pieces' if pieces else 'Parts: none recorded')
-        else:
-            percent = min(99, int((Decimal(pieces - facts['short']) * 100 / Decimal(pieces)).quantize(Decimal(1), ROUND_HALF_UP))) if pieces else None
-            rows.append(f"Completeness: {f'{percent}% complete, ' if percent is not None else ''}{pieces - facts['short']} of {pieces} pieces")
+        rows.append(_completeness_row(facts))
     parts = [l for l in facts['lines'] if l['group'] == 'part']
     if parts:
         rows.append('Missing parts')
-        grouped = {}
-        for line in sorted(parts, key=lambda l: (l['category'], l['item_no'], l['color_name'] or '')):
-            entry = (f"{line['missing']} " if line['missing'] > 1 else '') + _name(line) + (f" ({line['item_no']})" if line['item_no'] else '')
-            grouped.setdefault(line['category'], []).append(entry)
-        rows.extend(f"  {category}: {', '.join(entries)}" for category, entries in grouped.items())
+        rows.extend(_missing_part_rows(parts))
     if facts['figures']:
-        rows.append(f"Figures: {facts['figures'] - facts['figures_short']} of {facts['figures']} present")
-        gone = [(f"{l['missing']} " if l['missing'] > 1 else '') + l['title'] for l in facts['lines'] if l['group'] == 'figure']
-        if gone:
-            rows.append('  Missing: ' + ', '.join(gone))
+        rows.extend(_figure_rows(facts))
     if facts.get('damaged_lines'):
         rows.append('Damaged: ' + ', '.join(f"{l['damaged']} {_name(l)}" for l in facts['damaged_lines']))
-    rows.append('Box: ' + ('yes' if any(collection._same_system_name('Box present', flag) for flag in facts['flags']) else 'no'))
-    rows.append('Instructions: ' + ('yes' if any(collection._same_system_name('Instructions present', flag) for flag in facts['flags']) else 'no'))
+    rows.append('Box: ' + _present(facts['flags'], 'Box present'))
+    rows.append('Instructions: ' + _present(facts['flags'], 'Instructions present'))
     if facts['price']:
         rows.append('Asking price: ' + facts['price'])
     return '\n'.join(plain_line(r) for r in rows)

@@ -728,7 +728,7 @@ def _slot_lot_ids(lots, kind, wid, number):
 def _compare(db, source, link_value, remote, presence=()):
     """Rows per item and kind with remote, here and baseline counts; unmatched remote numbers kept apart. A Brick Owl wishlist pair has a
     wanted row per set and pair (`wanted:<item id>@<wishlist id>`, with its Brick Work list). A kind in `presence` compares presence only,
-    never quantity."""
+    never quantity. New branches go into its helpers, not back into the body."""
     baseline = _setting(db, source, 'baseline', {})
     owned_here = _here_owned(db, _placed_ids(db, source))
     slots = [dict(kind='owned', wid=None, wish_list=None, there=remote['owned'], here=owned_here)]
@@ -738,32 +738,17 @@ def _compare(db, source, link_value, remote, presence=()):
     names = _names(db, [i for i in mapping.values() if i] + [i for s in slots for i in s['here']])
     list_names = _wishlist_names(db) if legacy else {}
     terms = {s['wish_list']: _here_terms(db, s['wish_list']) for s in slots if source == 'brickowl' and s['kind'] == 'wanted'}
+    owl = dict(no_wish=set(), ids={}, lots={}, candidates={})
     if source == 'brickowl':
-        ids = remote.get('ids') or {}
-        remote_lots = remote.get('lots') or {}
         no_wish = {n for n, item_id in mapping.items() if item_id and _item_kind(db, item_id) not in SETLIKE}      # placed on a figure for an owned lot: no wish
-        candidates = _candidates(db, [n for n, item_id in mapping.items() if item_id is None or n in no_wish])
+        owl = dict(no_wish=no_wish, ids=remote.get('ids') or {}, lots=remote.get('lots') or {},
+                   candidates=_candidates(db, [n for n, item_id in mapping.items() if item_id is None or n in no_wish]))
     rows, unmatched = [], []
     for slot in slots:
         kind, wid, here = slot['kind'], slot['wid'], slot['here']
         extra = dict(wish_list=slot['wish_list'], wishlist_id=wid, list_name=list_names.get(slot['wish_list'], slot['wish_list'])) if wid else {}
-        there, numbers_of = {}, {}
-        for number, quantity in slot['there'].items():
-            target = mapping.get(number)
-            if kind == 'wanted' and source == 'brickowl' and number in no_wish:
-                target = None      # a wishlist lot of its own: the owned lot's placement on a figure or gear does not carry to it
-            if target is None:
-                entry = dict(key=row_key(kind, f'?{number}', wid), kind=kind, remote_no=number, remote=quantity,
-                             state='unmatched', reason='No unique set in Brick Work for this number', **extra)
-                if source == 'brickowl':
-                    entry.update(boid=ids.get(number),
-                                 lot_ids=_slot_lot_ids(remote_lots, kind, wid, number),
-                                 candidates=candidates.get(number, []))
-                unmatched.append(entry)
-                continue
-            entry = there.setdefault(target, [0, number])
-            entry[0] += quantity
-            numbers_of.setdefault(target, []).append(number)
+        there, numbers_of, missing = _slot_there(source, slot, extra, mapping, owl)
+        unmatched += missing
         name = bucket(dict(kind=kind, wishlist_id=wid))
         old = 'wanted' if wid and wid == legacy else None
         base_remote = _read(baseline.get('remote'), name, old)
@@ -787,16 +772,52 @@ def _compare(db, source, link_value, remote, presence=()):
                 row.update(here_price=price, here_currency=cur, here_condition=condition)
             rows.append(row)
     if source == 'brickowl':
-        for lot_id in remote.get('unreadable_ids') or []:
-            unmatched.append(dict(key=f'owned:unreadable:{lot_id}', kind='owned', remote_no=None, remote=0,
-                                  state='unmatched', reason='no set number or quantity',
-                                  lot_ids=[] if lot_id.startswith('none:') else [lot_id], boid=None, candidates=[], unreadable=True))
-        wish_lists = {s['wid']: s['wish_list'] for s in slots if s['wid']}
-        for wid, lot_id in remote.get('unreadable_wishes') or []:      # a wishlist lot is a wanted entry of its own list, not an owned one
-            unmatched.append(dict(key=f'wanted:unreadable:{wid}:{lot_id}', kind='wanted', remote_no=None, remote=0,
-                                  state='unmatched', reason='no set number or quantity', wishlist_id=wid, wish_list=wish_lists.get(wid),
-                                  lot_ids=[] if lot_id.startswith('none:') else [lot_id], boid=None, candidates=[], unreadable=True))
-    #690: Quantity unticked on the Brickset page: presence only
+        unmatched += _unreadable_entries(remote, slots)
+    _presence_only(rows, presence)
+    return rows, unmatched
+
+
+def _slot_there(source, slot, extra, mapping, owl):
+    """`(there, numbers_of, unmatched)` of one slot: the remote counts by item (`[count, first number]`), the numbers that name each item, and the
+    entries for the numbers no item matches. `owl` holds the Brick Owl reads (`no_wish`, `ids`, `lots`, `candidates`). Single place, use it rather than writing a copy."""
+    kind, wid = slot['kind'], slot['wid']
+    there, numbers_of, unmatched = {}, {}, []
+    for number, quantity in slot['there'].items():
+        target = mapping.get(number)
+        if kind == 'wanted' and source == 'brickowl' and number in owl['no_wish']:
+            target = None      # a wishlist lot of its own: the owned lot's placement on a figure or gear does not carry to it
+        if target is None:
+            entry = dict(key=row_key(kind, f'?{number}', wid), kind=kind, remote_no=number, remote=quantity,
+                         state='unmatched', reason='No unique set in Brick Work for this number', **extra)
+            if source == 'brickowl':
+                entry.update(boid=owl['ids'].get(number),
+                             lot_ids=_slot_lot_ids(owl['lots'], kind, wid, number),
+                             candidates=owl['candidates'].get(number, []))
+            unmatched.append(entry)
+            continue
+        entry = there.setdefault(target, [0, number])
+        entry[0] += quantity
+        numbers_of.setdefault(target, []).append(number)
+    return there, numbers_of, unmatched
+
+
+def _unreadable_entries(remote, slots):
+    """The unmatched entries of the Brick Owl lots and wishes that carry no set number or quantity: owned lots first, then wishlist lots. Single place, use it rather than writing a copy."""
+    out = []
+    for lot_id in remote.get('unreadable_ids') or []:
+        out.append(dict(key=f'owned:unreadable:{lot_id}', kind='owned', remote_no=None, remote=0,
+                        state='unmatched', reason='no set number or quantity',
+                        lot_ids=[] if lot_id.startswith('none:') else [lot_id], boid=None, candidates=[], unreadable=True))
+    wish_lists = {s['wid']: s['wish_list'] for s in slots if s['wid']}
+    for wid, lot_id in remote.get('unreadable_wishes') or []:      # a wishlist lot is a wanted entry of its own list, not an owned one
+        out.append(dict(key=f'wanted:unreadable:{wid}:{lot_id}', kind='wanted', remote_no=None, remote=0,
+                        state='unmatched', reason='no set number or quantity', wishlist_id=wid, wish_list=wish_lists.get(wid),
+                        lot_ids=[] if lot_id.startswith('none:') else [lot_id], boid=None, candidates=[], unreadable=True))
+    return out
+
+
+def _presence_only(rows, presence):
+    """#690: Quantity unticked on the Brickset page: a row of a kind in `presence` compares presence only. Single place, use it rather than writing a copy."""
     for row in rows:
         if row['kind'] in presence:
             if row['remote'] and row['here']:
@@ -806,7 +827,6 @@ def _compare(db, source, link_value, remote, presence=()):
             elif row['here']:
                 row['here'] = 1
             row['kept'] = False
-    return rows, unmatched, mapping
 
 
 def _changed_both(row):
@@ -847,7 +867,7 @@ def _plan_lists(db, plan, remote, switch):
     """#531: the plan keeps the linked lists (key, name, the set numbers in each) and, per row, the names of the lists its set is in; and one
     preview line per list this collection recorded before: renamed, removed, unlinked or unchanged at Rebrickable, with the number of sets whose
     source detail it carries and the default choice (Rename it, Drop the name, Keep, Skip). A list name follows its list on every set that carries
-    it, picked or not; nothing else on a copy changes."""
+    it, picked or not; nothing else on a copy changes. New branches go into its helpers, not back into the body."""
     if switch is not None and switch != keep_list_names_on(db, 'rebrickable'):
         link(db, 'rebrickable', {'keep_list_names': bool(switch)})
     keep = keep_list_names_on(db, 'rebrickable')
@@ -861,9 +881,19 @@ def _plan_lists(db, plan, remote, switch):
     plan['lists'] = dict(keep=True, names=names, members=members, preview=[])
     wish = str(plan['link'].get('wishlist') or '')
     for row in plan['rows']:
-        want = row['kind'] == 'wanted'
-        row['lists'] = [names[k] for k in sorted(members) if (k == wish) == want and row.get('remote_no') in members[k]]
-    all_ids = {str(i) for i in remote.get('all_list_ids', names)}
+        row['lists'] = _row_lists(row, names, members, wish)
+    plan['lists']['preview'] = _list_preview(db, names, {str(i) for i in remote.get('all_list_ids', names)})
+
+
+def _row_lists(row, names, members, wish):
+    """The names of the linked lists a plan row's set is in (the wish list for a wanted row, the others for an owned one). Single place, use it rather than writing a copy."""
+    want = row['kind'] == 'wanted'
+    return [names[k] for k in sorted(members) if (k == wish) == want and row.get('remote_no') in members[k]]
+
+
+def _list_preview(db, names, all_ids):
+    """One preview line per list this collection recorded before (renamed, removed, unlinked or unchanged). Single place, use it rather than writing a copy."""
+    preview = []
     mixed = origins.mixed_lists(db, 'rebrickable')
     for key, (old, count) in origins.lists_of(db, 'rebrickable').items():
         if key.startswith('part:'):   # a part list's lines (#471) belong to the part-list pull, not to a set list
@@ -872,8 +902,9 @@ def _plan_lists(db, plan, remote, switch):
             state = 'unchanged' if names[key] == old and key not in mixed else 'renamed'
         else:
             state = 'unlinked' if key in all_ids else 'removed'
-        plan['lists']['preview'].append(dict(key=key, old_name=old, name=names.get(key), state=state, sets=count, action=LIST_ACTIONS[state][0],
-                                             choices=list(LIST_ACTIONS[state])))
+        preview.append(dict(key=key, old_name=old, name=names.get(key), state=state, sets=count, action=LIST_ACTIONS[state][0],
+                            choices=list(LIST_ACTIONS[state])))
+    return preview
 
 
 def _list_choices(plan, chosen):
@@ -892,54 +923,68 @@ def _list_choices(plan, chosen):
     return {key: chosen.get(key, line['action']) for key, line in lines.items()}
 
 
+def _lost_section(db, client, rows, remote):
+    """The Lost Parts section of a Rebrickable pull plan: the read (or the reason it failed), planned against the copies this pull adds. Single place, use it rather than writing a copy."""
+    on, read = lost_parts_on(db, 'rebrickable'), None
+    if on:
+        try:
+            read = client.lost_parts()
+        except SourceError as failure:
+            read = _why(failure)
+    adds = {}                                       # #513: the copies this pull adds by default, so their Lost Parts are marked in the same pull
+    for row in rows:
+        if row['kind'] == 'owned' and row['remote'] > row['here'] and not _changed_both(row):
+            adds[row['item_id']] = adds.get(row['item_id'], 0) + row['remote'] - row['here']
+    section = lost_parts.plan_section(db, read, dict(remote['owned']), translate, how=lost_parts.rule(db), on=on, adds=adds)
+    names = _names(db, [e['item_id'] for e in section['sets']])
+    for entry in section['sets']:
+        entry['number'], entry['name'] = names.get(entry['item_id'], (None, None))
+        entry['number'] = entry['number'] or entry['set_no']
+    return section
+
+
+def _pull_state(row):
+    """`(state, action, count)` of a row whose counts differ. Pure. Single place, use it rather than writing a copy."""
+    r, h = row['remote'], row['here']
+    if _changed_both(row):
+        return 'conflict', None, max(0, r - h)
+    if r > h:
+        return 'add', 'add', r - h
+    if r == 0:
+        return 'only_here', None, 0
+    return 'differs', None, 0
+
+
+def _removal_offer(db, source, row, state):
+    """#798: fewer there than here, so the newest free copy can go if ticked; `{}` when the row offers no removal. Single place, use it rather than writing a copy."""
+    r, h = row['remote'], row['here']
+    if not (row['kind'] == 'owned' and r < h and source == 'rebrickable' and (state == 'conflict' or (state == 'only_here' and ((row['baseline_remote'] or 0) > 0 or row.get('kept_gone'))))
+            and _is_set(db, row['item_id'])):
+        return {}
+    offer = removal.plan_row(db, row['item_id'], h - r)
+    return dict(offer, gone_there=True) if state == 'only_here' else offer      # #798: left unticked, it is remembered when the baseline is rewritten
+
+
 def plan_pull(db, source, *, http=None, lost_parts_switch=None, keep_list_names=None, fetched=None, presence=None):
     """What the site has that Brick Work lacks. Writes nothing to the collection. A Rebrickable plan also holds the Lost Parts section
     (`plan['lost']`, `lost_parts.plan_section`) unless the switch is off: `lost_parts_switch` (true or false) sets and remembers the switch,
     None keeps the remembered one. A Lost Parts list that cannot be read never stops the set comparison. `keep_list_names` sets and
-    remembers the #531 switch the same way. `presence` names the kinds whose quantity is unticked on the Brickset page: those compare presence only (None reads Brickset's saved choices)."""
+    remembers the #531 switch the same way. `presence` names the kinds whose quantity is unticked on the Brickset page: those compare presence only (None reads Brickset's saved choices). New branches go into its helpers, not back into the body."""
     _source(source)
     if presence is None:
         presence = brickset_fields.presence(brickset_fields.choices(db)) if source == 'brickset' else ()
     if lost_parts_switch is not None and source == 'rebrickable' and lost_parts_switch != lost_parts_on(db, source):
         link(db, source, {'lost_parts': bool(lost_parts_switch)})
     client, link_value, remote = _fetch(db, source, http) if fetched is None else fetched
-    rows, unmatched, _ = _compare(db, source, link_value, remote, presence)
-    section = None
-    if source == 'rebrickable':
-        on, read = lost_parts_on(db, source), None
-        if on:
-            try:
-                read = client.lost_parts()
-            except SourceError as failure:
-                read = _why(failure)
-        adds = {}                                       # #513: the copies this pull adds by default, so their Lost Parts are marked in the same pull
-        for row in rows:
-            if row['kind'] == 'owned' and row['remote'] > row['here'] and not _changed_both(row):
-                adds[row['item_id']] = adds.get(row['item_id'], 0) + row['remote'] - row['here']
-        section = lost_parts.plan_section(db, read, dict(remote['owned']), translate, how=lost_parts.rule(db), on=on, adds=adds)
-        names = _names(db, [e['item_id'] for e in section['sets']])
-        for entry in section['sets']:
-            entry['number'], entry['name'] = names.get(entry['item_id'], (None, None))
-            entry['number'] = entry['number'] or entry['set_no']
+    rows, unmatched = _compare(db, source, link_value, remote, presence)
+    section = _lost_section(db, client, rows, remote) if source == 'rebrickable' else None
     out = []
     for row in rows:
-        r, h = row['remote'], row['here']
-        if r == h:
+        if row['remote'] == row['here']:
             continue
-        if _changed_both(row):
-            state, action, count = 'conflict', None, max(0, r - h)
-        elif r > h:
-            state, action, count = 'add', 'add', r - h
-        elif r == 0:
-            state, action, count = 'only_here', None, 0
-        else:
-            state, action, count = 'differs', None, 0
+        state, action, count = _pull_state(row)
         entry = dict(row, state=state, action=action, count=count, tickable=count > 0)
-        if (row['kind'] == 'owned' and r < h and source == 'rebrickable' and (state == 'conflict' or (state == 'only_here' and ((row['baseline_remote'] or 0) > 0 or row.get('kept_gone'))))
-                and _is_set(db, row['item_id'])):
-            entry.update(removal.plan_row(db, row['item_id'], h - r))      # #798: fewer there than here: the newest free copy can go, if ticked
-            if state == 'only_here':
-                entry['gone_there'] = True                                # #798: left unticked, it is remembered when the baseline is rewritten
+        entry.update(_removal_offer(db, source, row, state))
         out.append(entry)
     if source == 'brickowl':
         _block_archived(db, out)
@@ -1100,12 +1145,22 @@ def _lot_label(entry):
     return f'lot {ident}' if ident else 'Brick Owl lot'
 
 
+def _late_problem(db, plan, entry, item_id, problem):
+    """The sentence for a refusal that can arise between queueing and running (with a `late` list it skips this lot only), or None. Single place, use it rather than writing a copy."""
+    offered = {items._merged_target(db, c.get('item_id')) for c in entry.get('candidates') or () if c.get('item_id')}      # a merge since the preview moved both sides
+    if problem:
+        return f'{problem} for {_lot_label(entry)}'
+    if plan.get('source') == 'brickowl' and unmatched_choice(db, 'brickowl') != 'ask':
+        return f'Placements are switched off for {_lot_label(entry)}: unmatched lots are always skipped'
+    if item_id not in offered and any(c.get('kind') in SETLIKE for c in entry.get('candidates') or ()):
+        return f'Place {_lot_label(entry)} on one of the items offered for it'      # the typed box is for a lot with no set to place it on
+    return None
+
+
 def _validate_placements(db, plan, placements, late=None):
     """Validate `{unmatched key: item_id}` placements before any write; return `[(key, entry, item_id)]`. A merged item is replaced by its
-    target. The same Brick Owl item placed twice on the same item (an owned and a wishlist lot) is fine; on two items it is refused."""
-    if not placements:
-        if placements is not None and not isinstance(placements, dict):
-            raise errors.ValidationFailed('Send placements as an object of row key to item id')
+    target. The same Brick Owl item placed twice on the same item (an owned and a wishlist lot) is fine; on two items it is refused. New checks go into its helpers, not back into the body."""
+    if placements is None:
         return []
     if not isinstance(placements, dict):
         raise errors.ValidationFailed('Send placements as an object of row key to item id')
@@ -1122,14 +1177,7 @@ def _validate_placements(db, plan, placements, late=None):
             raise errors.ValidationFailed(f'Invalid item for {key}')
         item_id, problem = placement_target(db, item_id)
         problem = problem or placement_problem(db, entry, item_id, plan.get('link'))
-        offered = {items._merged_target(db, c.get('item_id')) for c in entry.get('candidates') or () if c.get('item_id')}      # a merge since the preview moved both sides
-        late_problem = None      # a refusal that can arise between queueing and running: with a `late` list it skips this lot only
-        if problem:
-            late_problem = f'{problem} for {_lot_label(entry)}'
-        elif plan.get('source') == 'brickowl' and unmatched_choice(db, 'brickowl') != 'ask':
-            late_problem = f'Placements are switched off for {_lot_label(entry)}: unmatched lots are always skipped'
-        elif item_id not in offered and any(c.get('kind') in SETLIKE for c in entry.get('candidates') or ()):
-            late_problem = f'Place {_lot_label(entry)} on one of the items offered for it'      # the typed box is for a lot with no set to place it on
+        late_problem = _late_problem(db, plan, entry, item_id, problem)
         if late_problem:
             if late is None:
                 raise errors.ValidationFailed(late_problem)
@@ -1906,7 +1954,7 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None)
     if presence is None:
         presence = brickset_fields.presence(brickset_fields.choices(db)) if source == 'brickset' else ()
     client, link_value, remote = _fetch(db, source, http) if fetched is None else fetched
-    rows, unmatched, mapping = _compare(db, source, link_value, remote, presence)
+    rows, unmatched = _compare(db, source, link_value, remote, presence)
     if kinds is not None:
         rows = [r for r in rows if r['kind'] in kinds]
     targets = reverse(db, [r['item_id'] for r in rows if r['remote_no'] is None])

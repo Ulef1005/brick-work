@@ -330,7 +330,7 @@ def test_other_sources_keep_their_row_keys_and_have_no_terms(db):
     added = {'here_price', 'here_currency', 'here_condition', 'terms_note'}
     for source in ('rebrickable', 'brickset'):
         fetched = dict(owned={}, wanted={'1000-3': 1}, lists=None, ids={}, names={})
-        rows, unmatched, mapping = sync._compare(db, source, {}, fetched)
+        rows, _ = sync._compare(db, source, {}, fetched)
         assert [r for r in rows if r['kind'] == 'wanted']
         assert all(set(r) == fields and not (set(r) & added) for r in rows)
         baseline = sync._baseline(db, dict(source=source, link={}, remote=fetched, rows=rows), 'default')

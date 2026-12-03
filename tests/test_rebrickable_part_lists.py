@@ -82,6 +82,28 @@ def test_apply_lands_in_one_lot_per_list_tagged_and_undo_takes_it_all_back(store
     assert sync._setting(store, 'rebrickable', 'link')['part_list_lots'] == {}
 
 
+def test_a_part_lists_plan_applied_twice_is_applied_once_even_after_a_lost_file_write_and_a_rollback_leaves_nothing(store):
+    plan = part_lists.plan(store, http=ready(store))
+    with pytest.raises(RuntimeError):
+        with transaction(store):
+            part_lists.apply(store, plan['id'])
+            raise RuntimeError('outer write failed')
+    assert not store.execute('SELECT 1 FROM plan').fetchone()
+    assert not store.execute('SELECT 1 FROM stock WHERE archived_at IS NULL').fetchone()
+    first = part_lists.apply(store, plan['id'])
+    assert not first['already_applied']
+    before = store.execute('SELECT count(*) FROM event').fetchone()[0]
+    again = part_lists.apply(store, plan['id'])
+    assert again == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+    assert store.execute('SELECT count(*) FROM event').fetchone()[0] == before      # the second apply writes no event
+    stale = sync.load_plan(store, plan['id'], 'parts')
+    stale.pop('applied')
+    sync._store_plan(store, stale)
+    events = store.execute('SELECT count(*) FROM event').fetchone()[0]
+    assert part_lists.apply(store, plan['id']) == again
+    assert store.execute('SELECT count(*) FROM event').fetchone()[0] == events
+
+
 def test_a_second_pull_with_nothing_changed_lists_nothing_and_a_change_lists_only_it(store):
     remote = ready(store)
     part_lists.apply(store, part_lists.plan(store, http=remote)['id'])

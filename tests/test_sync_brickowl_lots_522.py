@@ -644,3 +644,27 @@ def test_a_placement_that_wrote_nothing_is_not_counted(db, remote):
     plan = lots_plan(db)[1]['parts']
     second = brickowl_lots.apply(db, plan['id'], [], placements={plan['unmatched'][0]['key']: f'place:{target}'})
     assert second['counts']['placed'] == 0 and second['counts']['pieces'] == 0      # no link for a minibuild, no stock to add
+
+
+def test_a_lots_plan_applied_twice_is_applied_once_even_after_a_lost_file_write_and_a_rollback_leaves_nothing(db, remote):
+    from brickwork.core.transaction import transaction
+    remote.lots += [part_lot('2', '3001-55', 3)]
+    plan = lots_plan(db)[1]['parts']
+    with pytest.raises(RuntimeError):
+        with transaction(db):
+            brickowl_lots.apply(db, plan['id'])
+            raise RuntimeError('outer write failed')
+    assert not db.execute('SELECT 1 FROM plan').fetchone()
+    assert not db.execute('SELECT 1 FROM main.stock WHERE archived_at IS NULL').fetchone()
+    first = brickowl_lots.apply(db, plan['id'])
+    assert not first['already_applied']
+    before = db.execute('SELECT count(*) FROM event').fetchone()[0]
+    again = brickowl_lots.apply(db, plan['id'])
+    assert again == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+    assert db.execute('SELECT count(*) FROM event').fetchone()[0] == before      # the second apply writes no event
+    stale = sync.load_plan(db, plan['id'], 'parts')
+    stale.pop('applied')
+    sync._store_plan(db, stale)
+    events = db.execute('SELECT count(*) FROM event').fetchone()[0]
+    assert brickowl_lots.apply(db, plan['id']) == again
+    assert db.execute('SELECT count(*) FROM event').fetchone()[0] == events

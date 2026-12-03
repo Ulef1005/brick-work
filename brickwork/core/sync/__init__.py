@@ -89,22 +89,46 @@ def _bo_bump(db):
     root = _root(db)
     root.mkdir(parents=True, exist_ok=True)
     token = uuid4().hex
-    fd, name = tempfile.mkstemp(dir=root, prefix=_BO_GENERATION + '.', suffix='.tmp')
+    _write_atomic(root, _BO_GENERATION, token, durable=True)
+    return token
+
+
+def _write_atomic(root, name, text, durable=False, prefix=None):
+    """Write `root/name` whole or not at all (single place, use it rather than writing a copy): a temporary file in the same folder, then `os.replace`.
+    With `durable` the file is synced before the rename and the folder after it."""
+    fd, temp = tempfile.mkstemp(dir=root, prefix=prefix or name + '.', suffix='.tmp')
     try:
         with os.fdopen(fd, 'w') as handle:
-            handle.write(token)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(name, root / _BO_GENERATION)
-        directory = os.open(root, os.O_RDONLY)      # the rename itself survives a power cut only once the folder is synced
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+            handle.write(text)
+            if durable:
+                handle.flush()
+                os.fsync(handle.fileno())
+        os.replace(temp, root / name)
+        if durable:
+            directory = os.open(root, os.O_RDONLY)      # the rename itself survives a power cut only once the folder is synced
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     except BaseException:
-        Path(name).unlink(missing_ok=True)
+        Path(temp).unlink(missing_ok=True)
         raise
-    return token
+
+
+@contextmanager
+def _file_lock(path):
+    """An exclusive flock on `path` across processes (single place, use it rather than writing a copy); the folder and the file are made if missing."""
+    import fcntl      # Unix-only: importing it here keeps the rest of the sync core usable elsewhere
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, 'a')
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    finally:
+        handle.close()
 
 
 # Credentials -------------------------------------------------------------------------------
@@ -554,14 +578,7 @@ def _save_plan(db, plan):
 def _write_plan(root, plan):
     """Write a plan file whole or not at all: a temporary file in the same folder, then `os.replace`, so a reader or a crash never sees half of it."""
     text = json.dumps(plan)
-    fd, name = tempfile.mkstemp(dir=root, prefix=plan['id'] + '.', suffix='.tmp')
-    try:
-        with os.fdopen(fd, 'w') as handle:
-            handle.write(text)
-        os.replace(name, root / (plan['id'] + '.json'))
-    except BaseException:
-        Path(name).unlink(missing_ok=True)
-        raise
+    _write_atomic(root, plan['id'] + '.json', text, prefix=plan['id'] + '.')
 
 
 def load_plan(db, plan_id, direction=None):
@@ -1817,21 +1834,9 @@ def credential_words(source):
     return 'key or user token' if source in USER else 'key'
 
 
-@contextmanager
 def _brickowl_send_lock(db):
     """Serialise Brick Owl sends across plans and processes so no two sends write from the same lot snapshot."""
-    import fcntl      # Unix-only: importing it here keeps the rest of the sync core usable elsewhere
-    root = _root(db)
-    root.mkdir(parents=True, exist_ok=True)
-    handle = open(root / 'brickowl-send.lock', 'a')
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
-    finally:
-        handle.close()
+    return _file_lock(_root(db) / 'brickowl-send.lock')
 
 
 def apply_send(db, plan_id, ticked=None, *, http=None):

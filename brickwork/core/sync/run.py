@@ -13,7 +13,6 @@ which links one of its wishlists too (`wishlist_id`) and gets one send per row, 
 Choices are kept without a schema change: the link (`sync.link`), the setting the Lost Parts pull rule already uses, the two settings of the
 Lost Parts send (`lost_parts_send.KEY`, `RULE_KEY`) and `DIRECTIONS_KEY` here.
 """
-import fcntl
 import json
 import logging
 import re
@@ -792,29 +791,10 @@ def _checked(run_id):
     return run_id
 
 
-class _Claim:
+def _Claim(db, run_id):
     """An exclusive lock on one run, across processes: a file next to its plan file. A second request for the same run waits here, then re-reads
     the run and finds the first one's marker. The lock files go with their plan files (`sync._save_plan`)."""
-
-    def __init__(self, db, run_id):
-        root = sync._root(db)
-        root.mkdir(parents=True, exist_ok=True)
-        self.path = root / (_checked(run_id) + '.lock')
-
-    def __enter__(self):
-        self.file = open(self.path, 'a')
-        try:
-            fcntl.flock(self.file, fcntl.LOCK_EX)
-        except BaseException:
-            self.file.close()
-            raise
-        return self
-
-    def __exit__(self, *exc):
-        try:
-            fcntl.flock(self.file, fcntl.LOCK_UN)
-        finally:
-            self.file.close()
+    return sync._file_lock(sync._root(db) / (_checked(run_id) + '.lock'))
 
 
 def _getlist(form, key):

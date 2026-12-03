@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from brickwork.store4 import copies, jobs, pending
+from brickwork.store4 import copies, identity, jobs, pending
 from brickwork.store4.errors import Store4Error
 from tests.test_store4_bricklink_subsets import entry, reply
-from tests.test_store4_copies import FIG_A, NEWER_SET, SET, add, db, fetch, key, no_key, q   # noqa: F401  (fixtures)
+from tests.test_store4_copies import FIG_A, NEWER_SET, SET, add, db, fetch, key, no_key, q, set_preference   # noqa: F401  (fixtures)
 from tests.test_store4_switch import events, live, live_figures, line_id, rows
 
 BL = {'source': 'bricklink'}
@@ -371,3 +371,35 @@ def test_drain_settles_copies_left_pending_on_a_job_that_finished_before_they_we
     monkeypatch.setattr(jobs, '_settled', settled)                          # not undo(): that would drop the key fixture too
     jobs.drain(db, http=ok())
     assert copy_row(db, cid)[0] == 'bricklink' and copy_row(db, cid)[3] is None
+
+
+# ---------- the pending base and the preference readers (#955) ----------
+
+@pytest.mark.parametrize('pref, base', [
+    (None, {'source': 'rebrickable'}),                                      # no preference: the latest, without a version
+    (('rebrickable', 1), {'source': 'rebrickable', 'version': 1}),          # a pinned version the catalogue has
+    (('rebrickable', 9), {'source': 'rebrickable'}),                        # a pinned version it dropped
+    (('rebrickable', None), {'source': 'rebrickable'}),                     # always the latest
+    (('bricklink', None), {'source': 'rebrickable'}),                       # a BrickLink preference is ignored here
+])
+def test_the_pending_base_by_preference(db, pref, base):
+    if pref:
+        set_preference(db, *pref)
+    assert copies._pending_base(db, SET) == base
+
+
+def test_the_pending_base_without_a_catalogue_or_a_latest_list_is_refused(db, monkeypatch):
+    with pytest.raises(copies.NoPartList, match='no Rebrickable list in the catalogue'):
+        copies._pending_base(db, NEWER_SET)
+    monkeypatch.setattr(copies, 'has_catalogue', lambda db: False)
+    with pytest.raises(copies.NoPartList, match='the catalogue is not attached'):
+        copies._pending_base(db, SET)
+
+
+def test_a_rebrickable_preference_without_a_catalogue_version_falls_through_to_the_fetched_list(db):
+    with db:
+        identity.project(db, NEWER_SET)
+        db.execute("INSERT INTO set_preference VALUES(?, 'rebrickable', NULL, '2026-10-25T00:00:00Z')", (NEWER_SET,))
+    assert copies.part_list_choices(db, NEWER_SET)['preselected'] is None
+    fetch(db, NEWER_SET, 'rebrickable_api', [(11, 3, 0, 2)])
+    assert copies.part_list_choices(db, NEWER_SET)['preselected'] == {'source': 'rebrickable_api'}

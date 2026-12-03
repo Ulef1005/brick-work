@@ -836,3 +836,34 @@ def test_a_preferred_move_that_would_change_a_matched_baseline_answer_is_refused
     assert world.link('3001', item_key='3001')['preferred'] == 1 and world.link('M2', item_key='3001')['preferred'] == 0
     assert [(x['reason'], x['action']) for x in r['not_applied']['links']] == [('would_change_resolution', 'prefer')]
     assert identity.resolve(world.db, item, 4)[1] == '3001'
+
+
+# ---------- link status sets (P009) ----------
+
+def test_the_link_status_sets_and_ranks_are_pinned():
+    from brickwork.store4 import status
+    assert identity.CONFIRMED == ('manual', 'matched', 'inferred')
+    rank = getattr(identity, 'RANK', None) or {**identity._RANK, 'to_check': 3}
+    assert rank == {'manual': 0, 'matched': 1, 'inferred': 2, 'to_check': 3}
+    assert status.UNRESOLVED == identity.CONFIRMED
+
+
+def test_coverage_counts_a_manual_best_link_and_each_status_once(tmp_path):
+    w = World(tmp_path, keys=('3023', '3001', '3626', '5001-1'))
+    w.sql("UPDATE item_link SET status='manual', origin='user' WHERE provider_key='3001'")
+    w.sql("UPDATE item_link SET status='matched' WHERE provider_key='3023'")
+    w.sql("INSERT INTO item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, preferred, evidence_digest, decided_at)"
+          " VALUES(?, NULL, 'bricklink', 'P', 'm3023', 'inferred', 'external_ids', 'user', 0, 'e', ?)", w.id['3023'], STAMP)
+    assert w.reconcile()['coverage']['part'] == dict(manual=1, matched=1, inferred=0, to_check=1, none=0)
+    w.close()
+
+
+def test_the_inverse_answer_reads_only_confirmed_statuses(world):
+    x = world.id['3023']
+    for key, status in (('zm', 'manual'), ('zk', 'matched'), ('zi', 'inferred'), ('zc', 'to_check')):
+        world.sql("INSERT INTO item_link(item_id, color_id, provider, provider_kind, provider_key, status, method, origin, preferred, evidence_digest, decided_at)"
+                  " VALUES(?, NULL, 'bricklink', 'P', ?, ?, 'external_ids', 'user', 0, 'e', ?)", x, key, status, STAMP)
+    from brickwork.store4.reconcile import _inverse_state
+    got = {key: _inverse_state(world.db, 'bricklink', 'P', key) for key in ('zm', 'zk', 'zi', 'zc')}
+    assert got['zc'] == {None: None}
+    assert [got[k][None] for k in ('zm', 'zk', 'zi')] == [(x, 'manual'), (x, 'matched'), (x, 'inferred')]

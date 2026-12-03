@@ -288,3 +288,17 @@ def test_a_failing_link_event_leaves_no_link(db):
         fetched.add_item_link(db, 11, provider='bricklink', provider_kind='P', provider_key='x9', status='to_check',
                               method='candidate', origin='api', events=bad)
     assert db.execute("SELECT count(*) FROM main.item_link WHERE provider_key='x9'").fetchone()[0] == 0
+
+
+def test_add_item_link_replaces_only_by_a_stronger_status(db):
+    base = dict(provider='bricklink', provider_kind='P', provider_key='zz', method='m', origin='api')
+    status = lambda i: db.execute('SELECT status FROM main.item_link WHERE id=?', (i,)).fetchone()[0]
+    low = fetched.add_item_link(db, 11, status='inferred', **base)
+    assert fetched.add_item_link(db, 11, status='matched', **base) == low and status(low) == 'matched'
+    assert fetched.add_item_link(db, 11, status='to_check', **base) == low and status(low) == 'matched'
+    weak = fetched.add_item_link(db, 11, status='to_check', **dict(base, provider_key='zw'))
+    assert fetched.add_item_link(db, 11, status='to_check', **dict(base, provider_key='zw')) == weak and status(weak) == 'to_check'
+    assert fetched.add_item_link(db, 11, status='inferred', **dict(base, provider_key='zw')) == weak and status(weak) == 'inferred'
+    assert fetched.add_item_link(db, 11, status='to_check', **dict(base, provider_key='zw')) == weak and status(weak) == 'inferred'
+    db.execute("UPDATE main.item_link SET status='manual', origin='user' WHERE id=?", (weak,))
+    assert fetched.add_item_link(db, 11, status='matched', **dict(base, provider_key='zw')) == weak and status(weak) == 'manual'

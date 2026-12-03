@@ -410,6 +410,29 @@ def test_a_save_without_a_source_order_leaves_the_stored_one_byte_for_byte(coll)
     assert pipeline.setting(coll.db, 'retail_country') == 'US'
 
 
+def test_the_displayed_priority_can_be_sent_back_on_a_file_without_the_api_source(coll):
+    from brickwork.core import admin, errors
+    coll.setting('source_priority', '{"pictures": {"set": ["bricklink"]}}')
+    coll.sql("DELETE FROM source WHERE id='rebrickable_api'")
+    shown = admin.settings(coll.db)['priority']
+    assert 'rebrickable_api' in shown['pictures']['part']
+    admin.patch_settings(coll.db, {'source_priority': shown})
+    with pytest.raises(errors.ValidationFailed):
+        admin.patch_settings(coll.db, {'source_priority': {'pictures': {'part': ['nonsense_source']}}})
+
+
+def test_an_explicit_null_source_priority_is_refused_not_ignored(coll):
+    from brickwork.core import admin, errors
+    coll.setting('source_priority', '{"pictures": {"set": ["bricklink"]}}')
+    with pytest.raises(errors.ValidationFailed):
+        admin.patch_settings(coll.db, {'source_priority': None})
+    assert pipeline.setting(coll.db, 'source_priority') == '{"pictures": {"set": ["bricklink"]}}'
+
+
+def test_a_picture_row_without_a_source_ranks_last():
+    assert pictures.source_rank(['bricklink', 'rebrickable_dump'], None) == 2 and pictures.source_rank(['bricklink'], '') == 1
+
+
 def test_the_dump_serves_a_set_or_figure_by_its_img_url(coll, world, pair):
     # #122: a set or a figure has no colour; the dump's own `img_url` of the item serves it.
     import sqlite3

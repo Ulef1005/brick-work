@@ -296,8 +296,10 @@ def patch_settings(db, data):
             current = settings(db)
             rules = _freshness_rules(data, current)
             try:
+                if 'source_priority' in data:
+                    validate_priority(data['source_priority'])      # an explicit null is refused, not read as "not sent"
                 save_settings(db, data.get('retail_country', current['retail_country']),
-                              data.get('source_priority'), rules, part_list_grouping=data.get('part_list_grouping'),
+                              data['source_priority'] if 'source_priority' in data else None, rules, part_list_grouping=data.get('part_list_grouping'),
                               part_group_overrides=(data['part_group_overrides'] or {}) if 'part_group_overrides' in data else None,
                               rebrickable_lost_parts_rule=data.get('rebrickable_lost_parts_rule'),
                               rebrickable_lost_parts_send=data.get('rebrickable_lost_parts_send'),
@@ -508,7 +510,9 @@ def _check_settings(db, country, priority, freshness, part_list_grouping, part_g
         raise ValueError('Choose a supported retail country')
     if priority is not None:
         validate_priority(priority)
+        from .pipeline import DEFAULT_PRIORITY
         known = {r[0] for r in db.execute('SELECT id FROM main.source')}
+        known |= {n.split(':')[0] for kinds in DEFAULT_PRIORITY.values() for names in kinds.values() for n in names}     # code-owned: echoing a default never fails
         for sources in (s for kinds in priority.values() for s in kinds.values()):
             for name in sources:
                 if name.split(':')[0] not in known:

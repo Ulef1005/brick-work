@@ -1,18 +1,9 @@
 """The merge-key lookup of loose stock, pinned through its two callers: `stock.add_loose` (merges onto the live line) and
 `collection.stock_key_taken` (the restore guard). A NULL condition, lot or storage compares as 0 / '' (coalesce). Invented data, no network."""
-from contextlib import closing
-
 import pytest
 
 from brickwork.core import collection, stock
-from brickwork.core.connect import connect
 from tests.app4 import app4, client, coll, pair, read, world  # noqa: F401 (fixtures)
-
-
-@pytest.fixture
-def db(pair):
-    with closing(connect(pair)) as db:
-        yield db
 
 
 def add(db, **kw):

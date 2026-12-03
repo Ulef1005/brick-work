@@ -8,7 +8,7 @@ import json
 from ..core import admin, errors, undo
 from . import route
 from .prices import sql_page
-from .read import arguments, flag, integer_id, reading, respond
+from .read import direction_of, arguments, flag, integer_id, reading, respond
 
 HIDDEN_KINDS = ('source_key', 'source_key_previous')
 
@@ -37,9 +37,7 @@ def select():
 @reading
 def get_events(db):
     args = arguments()
-    direction = args.get('direction', 'desc')
-    if direction not in ('asc', 'desc'):
-        raise errors.UnknownFilter('direction is asc or desc')
+    direction = direction_of(args, 'desc')
     where, params = '', []
     if args.get('entity'):
         where, params = where + " AND substr(e.entity_kind || coalesce(':' || e.entity_id, ''), 1, length(?))=?", params + [args['entity'], args['entity']]

@@ -40,6 +40,14 @@ def arguments(*extra):
     return request.args.to_dict()
 
 
+def direction_of(args, default):
+    # The single place for the direction check and its message: use this, do not write another copy.
+    direction = args.get('direction', default)
+    if direction not in ('asc', 'desc'):
+        raise errors.UnknownFilter('direction is asc or desc')
+    return direction
+
+
 def flag(args, name):
     """A `true`/`false` query value as a bool, or None when absent; anything else is `400 unknown_filter` (v1's rule)."""
     value = args.get(name)

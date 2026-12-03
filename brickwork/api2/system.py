@@ -12,7 +12,7 @@ from flask import Response
 from ..core import admin, currency, errors, keys, tokens
 from ..core.known_secrets import known_secrets
 from . import route
-from .read import arguments, page, reading, record, respond
+from .read import direction_of, arguments, page, reading, record, respond
 from .writes import Done, write
 
 
@@ -22,9 +22,7 @@ from .writes import Done, write
 @reading
 def get_tokens(db):
     args = arguments()
-    direction = args.get('direction', 'asc')
-    if direction not in ('asc', 'desc'):
-        raise errors.UnknownFilter('direction is asc or desc')
+    direction = direction_of(args, 'asc')
     records = [record(t['id'], t['name'], name=t['name'], _body=t) for t in tokens.listing(db)]
     return page(records, {k: v for k, v in args.items() if k in ('cursor', 'limit', 'direction')}, default_sort='name')
 

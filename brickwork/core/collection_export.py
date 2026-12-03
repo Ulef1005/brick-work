@@ -79,8 +79,45 @@ def _named(row, name_key, obj_key, id_key, lookup):
     return lookup.get(row.get(id_key), '')
 
 
+def _owner_flags(flags):
+    """The owner flags joined, and the other flags as a list. The single place for the split: use it rather than writing a copy."""
+    owners = _names([f for f in flags if isinstance(f, dict) and f.get('kind') == 'owner'])
+    others = [f for f in flags if not (isinstance(f, dict) and f.get('kind') == 'owner')]
+    return owners, others
+
+
+def _own_cells(kind, r, lbl, names):
+    """The cells and the refused columns of one own-format row; `names` is the (storage, place, colour) name lookups."""
+    storages, places, colours = names
+    color_id = r.get('color_id')
+    owners, others = _owner_flags(r.get('flags') or [])
+    cells = [
+        kind,
+        r.get('item_no') or r.get('number_text') or '',
+        lbl.name if lbl is not None else (r.get('name') or ''),
+        _named(r, 'color_name', 'colour', 'color_id', colours) if color_id is not None else '',
+        '' if color_id is None else color_id,
+        _quantity(r),
+        (r.get('condition') or '').capitalize(),
+        (r.get('completeness') or '').capitalize() if kind == 'set' else '',
+        _named(r, 'storage_name', 'storage', 'storage_id', storages),
+        _named(r, 'place_name', 'place', 'place_id', places),
+        '' if r.get('purchase_price') is None else r['purchase_price'],
+        r.get('purchase_currency') or '',
+        r.get('purchase_date') or '',
+        owners,
+        _names(others),
+        r.get('note') or '',
+        '' if kind != 'set' or r.get('rating') is None else r['rating'],
+    ]
+    refuse = (8, 9, 13, 14)
+    if items.user_named(lbl):                                   # no catalogue number: the item number and name are the user's own
+        refuse += (1, 2)
+    return cells, refuse
+
+
 def to_csv(db, kind, ids=None, limit=MAX_IDS):
-    """Own-format CSV of live rows (unmerged, formula-safe)."""
+    """Own-format CSV of live rows (unmerged, formula-safe). New branches go into the helpers, not back into this body."""
     rows = _rows(db, kind, ids, limit)
     secrets = known_secrets(db)
     lbls = items.labels(db, {(r['item_id'], r.get('color_id')) for r in rows})
@@ -91,37 +128,7 @@ def to_csv(db, kind, ids=None, limit=MAX_IDS):
     out = csv_safe.writer(stream)
     out.writerow(OWN_COLUMNS)
     for r in rows:
-        color_id = r.get('color_id')
-        lbl = lbls.get((r['item_id'], color_id))
-        number = r.get('item_no') or r.get('number_text') or ''
-        name = lbl.name if lbl is not None else (r.get('name') or '')
-        colour = _named(r, 'color_name', 'colour', 'color_id', colours) if color_id is not None else ''
-        price = '' if r.get('purchase_price') is None else r['purchase_price']
-        flags = r.get('flags') or []
-        owners = _names([f for f in flags if isinstance(f, dict) and f.get('kind') == 'owner'])
-        others = [f for f in flags if not (isinstance(f, dict) and f.get('kind') == 'owner')]
-        cells = [
-            kind,
-            number,
-            name,
-            colour,
-            '' if color_id is None else color_id,
-            _quantity(r),
-            (r.get('condition') or '').capitalize(),
-            (r.get('completeness') or '').capitalize() if kind == 'set' else '',
-            _named(r, 'storage_name', 'storage', 'storage_id', storages),
-            _named(r, 'place_name', 'place', 'place_id', places),
-            price,
-            r.get('purchase_currency') or '',
-            r.get('purchase_date') or '',
-            owners,
-            _names(others),
-            r.get('note') or '',
-            '' if kind != 'set' or r.get('rating') is None else r['rating'],
-        ]
-        refuse = (8, 9, 13, 14)
-        if items.user_named(lbl):                                   # no catalogue number: the item number and name are the user's own
-            refuse += (1, 2)
+        cells, refuse = _own_cells(kind, r, lbls.get((r['item_id'], r.get('color_id'))), (storages, places, colours))
         out.writerow(csv_safe.checked(cells, OWN_COLUMNS, secrets, mask=(15,), refuse=refuse))
     return dict(content=stream.getvalue(), rows=len(rows), skipped=[])
 

@@ -66,12 +66,17 @@ def copy_label(copy):
     return ' · '.join(words)
 
 
+def _live_set_lines(db, copy_id):
+    """The copy's live set lines as dicts, by id (a figure's own parts are not Rebrickable's set lines); single place, use it rather than writing a copy."""
+    return [dict(r) for r in db.execute('''SELECT id, item_id, color_id, is_spare, quantity, missing FROM main.copy_part
+                                           WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL ORDER BY id''', (copy_id,))]
+
+
 def _lines(db, copy_id, lines=None):
-    """The copy's live set lines (a figure's own parts are not Rebrickable's set lines) and the Rebrickable numbers of their items and colours.
+    """The copy's live set lines and the Rebrickable numbers of their items and colours.
     `lines` are the lines of a copy not made yet (`preview_new`), in the same shape."""
     if lines is None:
-        lines = [dict(r) for r in db.execute('''SELECT id, item_id, color_id, is_spare, quantity, missing FROM main.copy_part
-                                                WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL ORDER BY id''', (copy_id,))]
+        lines = _live_set_lines(db, copy_id)
     numbers = wishlists._rebrickable_numbers(db, {l['item_id'] for l in lines})
     colours = wishlists._rebrickable_colours(db, {l['color_id'] for l in lines})
     index = {}
@@ -203,7 +208,7 @@ def plan_section(db, read, owned_numbers, translate, *, how, on, adds=None):
     """The `lost` part of a pull plan. `read` is the adapter's answer (`dict(rows, unreadable)`) or the reason it failed (text), None when off;
     `owned_numbers` are the synced owned set numbers (what the everything rule works on); `translate` maps set numbers to item ids. `adds`
     (`{item id: copies}`) are the copies the same pull adds (#513): a set with no copy here that the pull brings in once is matched against
-    the lines that copy will get (state `new`), so one pull marks it."""
+    the lines that copy will get (state `new`), so one pull marks it. New branches go into the `_entry_*` helpers, not back into this body."""
     adds = adds or {}
     section = dict(on=on, rule=how, status='off', owned=[], message=None, unreadable=0, rows=[], sets=[], unmatched_sets=[], clearing=True,
                    summary=dict(sets=0, added=0, replaced=0, cleared=0, cleared_pieces=0, unmatched=0, pick=0, unreadable=0))
@@ -218,7 +223,7 @@ def plan_section(db, read, owned_numbers, translate, *, how, on, adds=None):
         section['clearing'] = False
         section['message'] = '%d %s could not be read, so nothing is cleared this time.' % (
             read['unreadable'], 'Lost Parts row' if read['unreadable'] == 1 else 'Lost Parts rows')
-    effective = how if section['clearing'] else ('per_part' if how in ('per_set', 'everything') else how)
+    effective = _effective(how, section['clearing'])
     grouped = by_set(rows)
     numbers = set(grouped) | (set(owned_numbers) if effective == 'everything' else set())
     mapping = translate(db, numbers)
@@ -238,57 +243,79 @@ def plan_section(db, read, owned_numbers, translate, *, how, on, adds=None):
         if not held:
             if not mine:
                 continue                                    # a copy the pull makes has no marks to clear
-            coming = adds.get(item, 0)
-            result = preview_new(db, item, mine, effective) if coming == 1 else None
-            if result is not None:
-                entry = dict(set_no=number, item_id=item, parts=len(mine), pieces=sum(r['quantity'] for r in mine), copies=[], copy_id=None,
-                             state='new', preview=dict(short(result), unmatched_list=result['unmatched'], not_cleared=None,
-                                                       parts=result['added'], cleared_list=[]))
-                for name in ('added', 'unmatched'):
-                    summary[name] += entry['preview'][name]
-                section['sets'].append(entry)
-                continue
-            reason = ('No copy of this set in the collection yet. Pull its copy first, then sync again' if not coming else
-                      'This pull adds %d copies of this set. Sync again afterwards and choose the copy' % coming if coming > 1 else
-                      'The set has no part list yet. Sync again once its copy has one')
-            section['unmatched_sets'].append(dict(set_no=number, parts=len(mine), pieces=sum(r['quantity'] for r in mine), reason=reason))
-            summary['unmatched'] += len(mine)
-            continue
-        entry = dict(set_no=number, item_id=item, parts=len(mine), pieces=sum(r['quantity'] for r in mine),
-                     copies=[dict(id=c['id'], label=copy_label(c)) for c in held], copy_id=None, state='ready', preview=None)
-        if len(held) > 1:
-            if not mine and not any(c['missing'] for c in held):
-                continue                                    # nothing to choose a copy for
-            entry['state'] = 'pick'
-            entry['lost'] = [dict(part_no=r['part_no'], color_id=r['color_id'], quantity=r['quantity'], is_spare=r['is_spare']) for r in mine]
-            summary['pick'] += 1
-            # What choosing each copy would do, so the chooser says what it clears before the pull and the apply can tell a changed copy.
-            entry['previews'] = {}
-            fits = []                                       # #798: the copies on which every lost part finds its line
-            for c, shown_copy in zip(held, entry['copies']):
-                result = changes(db, c['id'], mine, effective, clear_set=clears(effective, bool(mine)))
-                entry['previews'][c['id']] = dict(short(result), fingerprint=fingerprint(result))
-                words = [w for w in ('adds %d' % len(result['added']) if result['added'] else '',
-                                     'replaces %d' % len(result['replaced']) if result['replaced'] else '',
-                                     'clears %d %s' % (len(result['cleared']), 'mark' if len(result['cleared']) == 1 else 'marks') if result['cleared'] else '',
-                                     '%d not matched' % len(result['unmatched']) if result['unmatched'] else '') if w]
-                shown_copy['effect'] = ', '.join(words) or 'no change'
-                if mine and not result['unmatched']:
-                    fits.append(c['id'])
-            entry['fit'] = fits[0] if len(fits) == 1 else None      # one copy fits: it is preselected; else the chooser says "Choose a copy"
+            entry = _entry_new(db, section, number, item, mine, adds.get(item, 0), effective)
         else:
-            entry['copy_id'] = held[0]['id']
-            result = changes(db, held[0]['id'], mine, effective, clear_set=clears(effective, bool(mine)))
-            nothing = not (result['added'] or result['replaced'] or result['cleared'] or result['unmatched'])
-            if nothing:
-                continue
-            entry['preview'] = dict(short(result), fingerprint=fingerprint(result), unmatched_list=result['unmatched'], not_cleared=result['not_cleared'],
-                                    parts=result['added'] + result['replaced'], cleared_list=result['cleared'])
-            for name in ('added', 'replaced', 'cleared', 'cleared_pieces', 'unmatched'):
-                summary[name] += entry['preview'][name]
-        section['sets'].append(entry)
+            entry = dict(set_no=number, item_id=item, parts=len(mine), pieces=sum(r['quantity'] for r in mine),
+                         copies=[dict(id=c['id'], label=copy_label(c)) for c in held], copy_id=None, state='ready', preview=None)
+            if len(held) > 1:
+                entry = _entry_pick(db, summary, entry, held, mine, effective)
+            else:
+                entry = _entry_ready(db, summary, entry, held[0], mine, effective)
+        if entry is not None:
+            section['sets'].append(entry)
     summary['sets'] = len(section['sets'])
     return section
+
+
+def _effective(rule, clearing):
+    """The rule that applies: the stored one, or `per_part` in place of a clearing rule when clearing is off; single place, use it rather than writing a copy."""
+    return rule if clearing else ('per_part' if rule in ('per_set', 'everything') else rule)
+
+
+def _entry_new(db, section, number, item, mine, coming, effective):
+    """A set with no copy here: the entry that previews the copy the pull makes, else None after listing the set as unmatched with the reason."""
+    summary = section['summary']
+    result = preview_new(db, item, mine, effective) if coming == 1 else None
+    if result is not None:
+        entry = dict(set_no=number, item_id=item, parts=len(mine), pieces=sum(r['quantity'] for r in mine), copies=[], copy_id=None,
+                     state='new', preview=dict(short(result), unmatched_list=result['unmatched'], not_cleared=None,
+                                               parts=result['added'], cleared_list=[]))
+        for name in ('added', 'unmatched'):
+            summary[name] += entry['preview'][name]
+        return entry
+    reason = ('No copy of this set in the collection yet. Pull its copy first, then sync again' if not coming else
+              'This pull adds %d copies of this set. Sync again afterwards and choose the copy' % coming if coming > 1 else
+              'The set has no part list yet. Sync again once its copy has one')
+    section['unmatched_sets'].append(dict(set_no=number, parts=len(mine), pieces=sum(r['quantity'] for r in mine), reason=reason))
+    summary['unmatched'] += len(mine)
+    return None
+
+
+def _entry_pick(db, summary, entry, held, mine, effective):
+    """A set with several copies: the entry with what choosing each copy would do, or None when there is nothing to choose a copy for."""
+    if not mine and not any(c['missing'] for c in held):
+        return None                                         # nothing to choose a copy for
+    entry['state'] = 'pick'
+    entry['lost'] = [dict(part_no=r['part_no'], color_id=r['color_id'], quantity=r['quantity'], is_spare=r['is_spare']) for r in mine]
+    summary['pick'] += 1
+    # What choosing each copy would do, so the chooser says what it clears before the pull and the apply can tell a changed copy.
+    entry['previews'] = {}
+    fits = []                                               # #798: the copies on which every lost part finds its line
+    for c, shown_copy in zip(held, entry['copies']):
+        result = changes(db, c['id'], mine, effective, clear_set=clears(effective, bool(mine)))
+        entry['previews'][c['id']] = dict(short(result), fingerprint=fingerprint(result))
+        words = [w for w in ('adds %d' % len(result['added']) if result['added'] else '',
+                             'replaces %d' % len(result['replaced']) if result['replaced'] else '',
+                             'clears %d %s' % (len(result['cleared']), 'mark' if len(result['cleared']) == 1 else 'marks') if result['cleared'] else '',
+                             '%d not matched' % len(result['unmatched']) if result['unmatched'] else '') if w]
+        shown_copy['effect'] = ', '.join(words) or 'no change'
+        if mine and not result['unmatched']:
+            fits.append(c['id'])
+    entry['fit'] = fits[0] if len(fits) == 1 else None      # one copy fits: it is preselected; else the chooser says "Choose a copy"
+    return entry
+
+
+def _entry_ready(db, summary, entry, copy, mine, effective):
+    """A set with one copy: the entry with its preview, or None when the rule changes nothing on it."""
+    entry['copy_id'] = copy['id']
+    result = changes(db, copy['id'], mine, effective, clear_set=clears(effective, bool(mine)))
+    if not (result['added'] or result['replaced'] or result['cleared'] or result['unmatched']):
+        return None
+    entry['preview'] = dict(short(result), fingerprint=fingerprint(result), unmatched_list=result['unmatched'], not_cleared=result['not_cleared'],
+                            parts=result['added'] + result['replaced'], cleared_list=result['cleared'])
+    for name in ('added', 'replaced', 'cleared', 'cleared_pieces', 'unmatched'):
+        summary[name] += entry['preview'][name]
+    return entry
 
 
 # The apply --------------------------------------------------------------------------------------
@@ -302,51 +329,23 @@ def apply(db, section, ticked, picks, *, new_copies=(), translate=None, flag_nam
 
     #489: a copy that gets marks is labelled `checked_by='rebrickable'` (`checker.mark_pulled`), and so is the pulled copy of an owned set that has no Lost
     Parts at all, but only when the whole list was read and the set has one live copy that carries the pull's tag `flag_name` and that nobody has checked or
-    marked (`labelled`). A set's other copies are never labelled: a Lost Part belongs to the set, and only the copy that received it is the pulled one."""
-    from .. import errors
+    marked (`labelled`). A set's other copies are never labelled: a Lost Part belongs to the set, and only the copy that received it is the pulled one.
+    New branches go into the helpers (`_check_input`, `_copy_for`), not back into this body."""
     report = dict(events=[], sets=[], added=0, replaced=0, cleared=0, unmatched=[], left_out=[], skipped=[], labelled=[])
     whole = section.get('unreadable') == 0
     if section.get('status') != 'read':
         return report
-    how = section['rule'] if section['clearing'] else ('per_part' if section['rule'] in ('per_set', 'everything') else section['rule'])
+    how = _effective(section['rule'], section['clearing'])
     picks = picks or {}
-    if not isinstance(picks, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in picks.items()):
-        raise errors.ValidationFailed('Send the copy picks as {set number: copy id}')
-    wanted = {s['set_no']: s for s in section['sets']}
-    if ticked is not None:
-        if not isinstance(ticked, list) or any(not isinstance(k, str) for k in ticked):
-            raise errors.ValidationFailed('Send the ticked Lost Parts sets as a list of set numbers')
-    unknown = (set(ticked or ()) | set(picks)) - set(wanted)
-    if unknown:
-        raise errors.ValidationFailed('Unknown Lost Parts sets: ' + ', '.join(sorted(unknown)[:5]))
+    wanted = _check_input(section, ticked, picks)
     grouped = by_set(section['rows'])
     for number, entry in wanted.items():
         if ticked is not None and entry['state'] != 'pick' and number not in ticked:
             continue                                        # a set with several copies has no tick: its pick (or none) says
         live = _copies(db, [entry['item_id']]).get(entry['item_id'], [])
-        held = [c for c in live if c['id'] not in new_copies]
-        ids = [c['id'] for c in held]
-        if entry['state'] == 'new':
-            made = [c['id'] for c in live if c['id'] in new_copies]
-            if held or len(made) > 1:
-                report['skipped'].append(dict(set_no=number, reason='The copies of this set changed since the plan was made'))
-                continue
-            if not made:
-                report['skipped'].append(dict(set_no=number, reason='Its copy was not pulled this time, so its Lost Parts wait for the next sync'))
-                continue
-            copy_id = made[0]
-        elif entry['state'] == 'pick':
-            copy_id = picks.get(number)
-            if not copy_id:
-                report['left_out'].append(dict(set_no=number, parts=entry['parts'], reason='Choose a copy'))
-                continue
-            if copy_id not in ids:
-                raise errors.ValidationFailed('That is not a copy of set ' + number)
-        else:
-            if ids != [entry['copy_id']]:
-                report['skipped'].append(dict(set_no=number, reason='The copies of this set changed since the plan was made'))
-                continue
-            copy_id = entry['copy_id']
+        copy_id = _copy_for(entry, number, live, new_copies, picks, report)
+        if copy_id is None:
+            continue
         mine = grouped.get(number, [])
         result = changes(db, copy_id, mine, how, clear_set=entry['state'] != 'new' and clears(how, bool(mine)))   # a new copy has nothing to clear
         previewed = (entry.get('previews') or {}).get(copy_id) if entry['state'] == 'pick' else entry.get('preview')
@@ -363,6 +362,49 @@ def apply(db, section, ticked, picks, *, new_copies=(), translate=None, flag_nam
     if whole and translate is not None and flag_name:
         _label_without_lost_parts(db, section, translate, flag_name, new_copies, grouped, report)
     return report
+
+
+def _check_input(section, ticked, picks):
+    """The plan's sets by number, after the three checks of what the person sent (picks, ticks, unknown sets); single place, use it rather than writing a copy."""
+    from .. import errors
+    if not isinstance(picks, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in picks.items()):
+        raise errors.ValidationFailed('Send the copy picks as {set number: copy id}')
+    wanted = {s['set_no']: s for s in section['sets']}
+    if ticked is not None:
+        if not isinstance(ticked, list) or any(not isinstance(k, str) for k in ticked):
+            raise errors.ValidationFailed('Send the ticked Lost Parts sets as a list of set numbers')
+    unknown = (set(ticked or ()) | set(picks)) - set(wanted)
+    if unknown:
+        raise errors.ValidationFailed('Unknown Lost Parts sets: ' + ', '.join(sorted(unknown)[:5]))
+    return wanted
+
+
+def _copy_for(entry, number, live, new_copies, picks, report):
+    """The copy id a set's marks go to, for the state new, pick or ready; None after noting the set in `report` as skipped or left out."""
+    from .. import errors
+    held = [c for c in live if c['id'] not in new_copies]
+    ids = [c['id'] for c in held]
+    if entry['state'] == 'new':
+        made = [c['id'] for c in live if c['id'] in new_copies]
+        if held or len(made) > 1:
+            report['skipped'].append(dict(set_no=number, reason='The copies of this set changed since the plan was made'))
+            return None
+        if not made:
+            report['skipped'].append(dict(set_no=number, reason='Its copy was not pulled this time, so its Lost Parts wait for the next sync'))
+            return None
+        return made[0]
+    if entry['state'] == 'pick':
+        copy_id = picks.get(number)
+        if not copy_id:
+            report['left_out'].append(dict(set_no=number, parts=entry['parts'], reason='Choose a copy'))
+            return None
+        if copy_id not in ids:
+            raise errors.ValidationFailed('That is not a copy of set ' + number)
+        return copy_id
+    if ids != [entry['copy_id']]:
+        report['skipped'].append(dict(set_no=number, reason='The copies of this set changed since the plan was made'))
+        return None
+    return entry['copy_id']
 
 
 def _label_without_lost_parts(db, section, translate, flag_name, new_copies, grouped, report):

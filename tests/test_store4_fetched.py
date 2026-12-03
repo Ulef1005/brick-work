@@ -199,6 +199,14 @@ def test_a_merged_local_item_is_followed(db):
         fetched.create_local_item(db, kind='part', born_provider='rebrickable', born_namespace='sets', born_key='9000-1', name='A')
 
 
+def test_a_two_step_merged_chain_is_followed(db):
+    a = fetched.create_local_item(db, kind='set', born_provider='rebrickable', born_namespace='sets', born_key='9100-1', name='A')
+    b = fetched.create_local_item(db, kind='set', born_provider='rebrickable', born_namespace='sets', born_key='9101-1', name='B')
+    db.execute('UPDATE main.item SET merged_into=? WHERE id=?', (b, a))
+    db.execute('UPDATE main.item SET merged_into=10 WHERE id=?', (b,))
+    assert fetched.create_local_item(db, kind='set', born_provider='rebrickable', born_namespace='sets', born_key='9100-1', name='A') == 10
+
+
 def test_a_rollback_undoes_the_whole_fetch(db):
     ev = Events(db, 'api', 'test')
     db.commit()

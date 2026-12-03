@@ -20,7 +20,7 @@ The bulk refresh (Settings, Tools & Admin) is `state`, `selection` and `queue`: 
 from collections import defaultdict
 import json
 
-from ..store4 import keys as store_keys
+from ..store4 import keys as store_keys, lookup
 from ..store4.connect import has_catalogue
 from . import errors, items, pipeline
 from .media import media_root
@@ -59,13 +59,10 @@ def order(db, kind):
 # ---------- what an item's pictures are for ----------
 
 def _item(db, item_id):
-    row = db.execute('SELECT id, kind, name, born_provider, born_namespace, born_key FROM main.item WHERE id=?', (item_id,)).fetchone()
-    if row is None:
-        row = db.execute('SELECT id, kind, name, born_provider, born_namespace, born_key FROM catalogue.item WHERE id=?', (item_id,)).fetchone() \
-            if has_catalogue(db) else None
-    if row is None:
+    found = lookup.item_row(db, item_id)
+    if found is None:
         raise errors.NotFound(f'No item {item_id}')
-    return row
+    return found[1]
 
 
 colours_of = items.colours_held

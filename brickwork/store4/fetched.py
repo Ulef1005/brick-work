@@ -7,6 +7,7 @@ Events are written only when the caller passes an `audit.Events`."""
 import hashlib
 import json
 
+from . import lookup
 from .bldigest import inventory_digest
 from .connect import has_catalogue, now
 from .errors import AmbiguousIdentity, Store4Error
@@ -22,18 +23,9 @@ class InventoryError(Store4Error):
     """A fetched list that cannot be stored: empty, a bad quantity, or naming an item or colour the collection lacks."""
 
 
-def _live(db, item_id):
-    """Follow `merged_into` to the live item; None if the id is not in the collection."""
-    seen = set()
-    while item_id not in seen:
-        seen.add(item_id)
-        row = db.execute('SELECT merged_into FROM main.item WHERE id=?', (item_id,)).fetchone()
-        if row is None:
-            return None
-        if row[0] is None:
-            return item_id
-        item_id = row[0]
-    return None
+def _next_local_id(db, table):
+    """The next local id of `table` ('item' or 'color'): the single place for this expression, use it rather than writing a copy."""
+    return max(LOCAL_BASE - 1, db.execute(f'SELECT coalesce(max(id), 0) FROM main.{table} WHERE id>=?', (LOCAL_BASE,)).fetchone()[0]) + 1
 
 
 def create_local_item(db, *, kind, born_provider, born_namespace, born_key, name, kind_source='namespace', year=None, num_parts=None,
@@ -49,16 +41,16 @@ def create_local_item(db, *, kind, born_provider, born_namespace, born_key, name
     if row:
         if row['kind'] != kind:
             raise LocalItemError(f'item {row["id"]} ({born_provider} {born_namespace} {born_key}) is a {row["kind"]}, not a {kind}')
-        live = _live(db, row['id'])
+        live = lookup.live_id(db, row['id'])
         if live is None:
             raise LocalItemError(f'item {row["id"]} has a broken merge chain')
-        return live
+        return live[0]
     if has_catalogue(db) and db.execute('SELECT 1 FROM catalogue.item WHERE born_provider=? AND born_namespace=? AND born_key=?',
                                         (born_provider, born_namespace, born_key)).fetchone():
         raise LocalItemError(f'the catalogue holds {born_provider} {born_namespace} {born_key}; project that item instead of creating a local one')
     stamp = now()
     with savepoint(db, 'create_local_item'):
-        new_id = max(LOCAL_BASE - 1, db.execute('SELECT coalesce(max(id), 0) FROM main.item WHERE id>=?', (LOCAL_BASE,)).fetchone()[0]) + 1
+        new_id = _next_local_id(db, 'item')
         db.execute('''INSERT INTO main.item(id, origin, kind, kind_source, name, year, num_parts, born_provider, born_namespace, born_key,
                       created_at, updated_at) VALUES(?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                    (new_id, kind, kind_source, name, year, num_parts, born_provider, born_namespace, born_key, stamp, stamp))
@@ -83,7 +75,7 @@ def create_local_color(db, *, bricklink_key, name, events=None):
         raise LocalItemError(f'BrickLink colour {key} already belongs to colour {owner}; use that one instead of creating a local colour')
     stamp = now()
     with savepoint(db, 'create_local_color'):
-        new_id = max(LOCAL_BASE - 1, db.execute('SELECT coalesce(max(id), 0) FROM main.color WHERE id>=?', (LOCAL_BASE,)).fetchone()[0]) + 1
+        new_id = _next_local_id(db, 'color')
         db.execute('''INSERT INTO main.color(id, origin, name, rgb, is_trans, born_provider, born_key, created_at, updated_at)
                       VALUES(?, 'local', ?, NULL, 0, 'bricklink', ?, ?, ?)''', (new_id, name, key, stamp, stamp))
         db.execute('''INSERT INTO main.color_link(color_id, provider, provider_key, provider_name, status, method, inverse_preferred, decided_at)

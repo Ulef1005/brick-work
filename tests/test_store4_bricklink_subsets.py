@@ -1,6 +1,7 @@
 """BrickLink subsets as a fetched list: validation, extras as spares, lines resolved with the set as context (design 4.2, 4.5, 8.3).
 All replies are invented."""
 from contextlib import closing, contextmanager
+import json
 import sqlite3
 
 import pytest
@@ -276,6 +277,21 @@ def test_projecting_one_candidate_does_not_make_the_key_unambiguous_for_the_next
     identity.project(env, SHEET_ALT)                                    # an earlier list settled 312.3stk01 elsewhere and projected 003402b
     r = bs.load_subsets(env, SET, '6081-1', reply(entry('312.3stk01', 5, 1)))
     assert (r.ambiguous_made_local, parts(env, r.fetched_id)[0][0] >= LOCAL) == (1, True)       # still both candidates, not the projected one
+
+
+def test_ambiguous_drops_the_keys_own_local_item_and_reads_candidates_from_main_then_catalogue(env):
+    from brickwork.store4 import identity
+    own = fetched.create_local_item(env, kind='part', born_provider='bricklink', born_namespace='P', born_key='312.3stk01', name='Sheet')
+    identity.project(env, SHEET_PART)                                   # 14 is held by main; 18 only by the catalogue
+    loader = bs._Loader(env, SET, '6081-1', None)
+    item = loader.ambiguous('P', '312.3stk01', 'Sheet', [own, SHEET_ALT, SHEET_PART])
+    assert item == own                                                   # the key's own local item is no candidate, and is returned again
+    links = q(env, "SELECT provider, provider_kind, provider_key, status, method FROM main.item_link WHERE item_id=? AND status='to_check' "
+                   "ORDER BY provider_key", own)
+    assert links == [('rebrickable', 'parts', '003402', 'to_check', 'bricklink_api_ambiguous'),
+                     ('rebrickable', 'parts', '003402b', 'to_check', 'bricklink_api_ambiguous')]
+    evidence = env.execute("SELECT evidence_json FROM main.item_link WHERE status='to_check' AND provider_key='003402b'").fetchone()[0]
+    assert json.loads(evidence) == {'set': '6081-1', 'bricklink': 'P 312.3stk01', 'candidates': ['parts 003402b', 'parts 003402']}
 
 
 def test_a_set_without_catalogue_inventories_has_no_context(env):

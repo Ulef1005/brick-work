@@ -8,6 +8,7 @@ import json
 from . import identity
 from .connect import has_catalogue
 from .errors import AmbiguousIdentity
+from .seeds import NO_COLOUR
 
 KINDS = ('set', 'part', 'minifigure', 'instructions', 'box', 'gear', 'book', 'catalog')
 BRICKLINK_TYPE = {'set': 'S', 'part': 'P', 'minifigure': 'M', 'instructions': 'I', 'box': 'O', 'gear': 'G', 'book': 'B', 'catalog': 'C'}
@@ -218,7 +219,7 @@ def find_items(db, provider, kind, key, color_id=None):
                 f'SELECT 1 FROM main.item_link WHERE item_id=? AND provider=? AND color_id=? AND status IN ({_IN})',
                 (i, 'bricklink', color_id, *_CONFIRMED)).fetchone()]
         found.update(born)
-        if not found and provider == 'bricklink' and kind == 'minifigure' and color_id in (None, 1):     # a figure has no colour: "no colour" or none
+        if not found and provider == 'bricklink' and kind == 'minifigure' and color_id in (None, NO_COLOUR):     # a figure has no colour: "no colour" or none
             part = identity.figure_as_part(db, key)        # #150: a figure number that is the catalogue's part of that number
             if part:
                 found.add(part[0])

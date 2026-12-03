@@ -17,7 +17,7 @@ from .connect import has_catalogue
 from .errors import AmbiguousIdentity
 from .fetched import InventoryError
 from .identity import _inverse_color, savepoint
-from .seeds import LOCAL_BASE
+from .seeds import LOCAL_BASE, NO_COLOUR
 
 TYPES = {'PART': 'P', 'MINIFIG': 'M'}
 KINDS = {'P': 'part', 'M': 'minifigure'}
@@ -141,7 +141,7 @@ class _Loader:
                                  f'the list is refused rather than guessing a colour') from exc
         resolve_key = key
         if colour is None and bl == 0:
-            colour, resolve_key = 1, None
+            colour, resolve_key = NO_COLOUR, None
         elif colour is None:
             before = self.db.execute("SELECT 1 FROM main.color WHERE born_provider='bricklink' AND born_key=?", (key,)).fetchone()
             colour = fetched.create_local_color(self.db, bricklink_key=key, name=f'BrickLink colour {key}', events=self.events)
@@ -243,7 +243,7 @@ def load_subsets(db, set_item_id, set_number, reply, *, job_id=None, events=None
         for number, q in parsed.figure_lines:
             item = loader.item('M', number, None, parsed.names.get(('M', number), number))
             if db.execute('SELECT kind FROM main.item WHERE id=?', (item,)).fetchone()[0] == 'part':
-                parts.append((item, 1, 0, q))              # #150: a figure the catalogue knows as a part is a part line, in no colour
+                parts.append((item, NO_COLOUR, 0, q))              # #150: a figure the catalogue knows as a part is a part line, in no colour
                 figures_as_parts.add(number)
             else:
                 figures.append((item, q))

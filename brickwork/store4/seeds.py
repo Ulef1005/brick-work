@@ -8,7 +8,9 @@ from .connect import CATALOGUE_VERSION, SCHEMA_VERSION, UPGRADES, _uri, check_id
 from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch
 
 LOCAL_BASE = 1_000_000_000
-FIXED_COLORS = {'9999': 1, '-1': 2}
+NO_COLOUR = 1                                              # the single place for the fixed colour ids: use these names, never a literal 1 or 2
+UNKNOWN_COLOUR = 2
+FIXED_COLORS = {'9999': NO_COLOUR, '-1': UNKNOWN_COLOUR}
 
 
 def _rows(db, sql, *args):
@@ -128,7 +130,7 @@ class Seeds:
         for ids, attr in ((self.items, 'item_hw'), (self.colors, 'color_hw')):
             seeded = max([i for i in ids.by_id if i < LOCAL_BASE] or [0])
             setattr(self, attr, max(getattr(self, attr), seeded))
-        self.color_hw = max(self.color_hw, 2)
+        self.color_hw = max(self.color_hw, UNKNOWN_COLOUR)
 
     @staticmethod
     def _hw(meta, key):

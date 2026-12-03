@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from .audit import need_catalogue
 from .connect import has_catalogue, now
 from .errors import AmbiguousIdentity, CatalogueError, NotInCatalogue
+from .seeds import NO_COLOUR, UNKNOWN_COLOUR
 
 CONFIRMED = ('manual', 'matched', 'inferred')          # the single place for the confirmed link statuses; use it, never a copy
 RANK = {'manual': 0, 'matched': 1, 'inferred': 2, 'to_check': 3}          # the single link status rank; use it, never a copy
@@ -70,7 +71,7 @@ def project(db, item_id):
     return item_id
 
 
-FIXED_COLORS = (1, 2)                                      # "no colour" and "unknown": rows exist from setup, links come with the catalogue
+FIXED_COLORS = (NO_COLOUR, UNKNOWN_COLOUR)                                      # "no colour" and "unknown": rows exist from setup, links come with the catalogue
 
 
 def held_colour_keys(db):
@@ -161,7 +162,7 @@ def resolve(db, item_id, color_id, provider='bricklink'):
 def _inverse_color(db, provider, key):
     """The Rebrickable colour of a provider colour key: collection rows win, then the catalogue; inverse_preferred first."""
     if key is None:
-        return 1                                           # "no colour"
+        return NO_COLOUR
     found = {}
     stores = ['main'] + (['catalogue'] if has_catalogue(db) else [])
     for rank, store in enumerate(stores):
@@ -231,7 +232,7 @@ def figure_as_part(db, number):
     if db.execute("SELECT 1 FROM main.item WHERE born_provider='bricklink' AND born_namespace='M' AND born_key=?", (number,)).fetchone():
         return None
     parts = candidate_items(db, 'P', number, 1)
-    return (parts[0], 1) if len(parts) == 1 else None
+    return (parts[0], NO_COLOUR) if len(parts) == 1 else None
 
 
 def resolve_inverse(db, provider_kind, provider_key, provider_color_key, provider='bricklink', *, exhaustive=False):

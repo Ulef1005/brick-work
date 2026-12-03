@@ -117,3 +117,13 @@ def test_a_page_of_bodies_costs_the_same_however_many_items(coll):
     queries.clear()
     lookup.color_bodies(coll.db, colours)
     assert len(queries) == one
+
+
+def test_the_fixed_colour_ids_are_defined_once_and_a_figure_has_no_colour_either_way(coll):
+    from brickwork.store4 import identity, seeds
+    assert seeds.FIXED_COLORS == {'9999': 1, '-1': 2}
+    assert identity.FIXED_COLORS == (1, 2) and isinstance(identity.FIXED_COLORS, tuple)
+    assert (seeds.NO_COLOUR, seeds.UNKNOWN_COLOUR) == identity.FIXED_COLORS
+    figure = coll.local('minifigure', 'Syn Wizard', born_key='syn001')
+    assert lookup.find_items(coll.db, 'bricklink', 'minifigure', 'syn001', None) == [figure]
+    assert lookup.find_items(coll.db, 'bricklink', 'minifigure', 'syn001', 1) == [figure]

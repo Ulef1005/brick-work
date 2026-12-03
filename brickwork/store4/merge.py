@@ -439,6 +439,64 @@ def _insert_stock(log, item_id, new_kind, plan):
             log.insert('stock_flag', stock_id=stock_id, flag_id=flag['flag_id'])
 
 
+def _insert_copies(log, item_id, plan):
+    """Direction stock -> copies, step 3: one copy per piece, the twin of `_insert_stock`; single place, use it rather than writing a copy."""
+    for row, photos, flags in plan:
+        synced_rows = log.select('synced_from', 'stock_id=? ORDER BY id', (row['id'],))  # #551: Last synced from follows every copy
+        for number in range(row['quantity']):
+            copy_id = str(uuid.uuid4())
+            log.insert('copy', id=copy_id, item_id=item_id, inventory_source='none', inventory_version=None, fetched_inventory_id=None,
+                       inventory_digest=None, materialised_at=None, inventory_pending=None, pending_job_id=None, condition=row['condition'],
+                       completeness=None, completeness_source=None, storage_id=row['storage_id'], place_id=row['place_id'],
+                       purchase_date=row['purchase_date'], purchase_price=row['purchase_price'], purchase_currency=row['purchase_currency'],
+                       note=row['note'], current_value=None, current_value_currency=None, pinned=0, created_at=row['created_at'],
+                       updated_at=row['updated_at'], archived_at=row['archived_at'], added_via=row['added_via'])
+            for flag in flags:
+                log.insert('copy_flag', copy_id=copy_id, flag_id=flag['flag_id'])
+            if number == 0:
+                for synced in synced_rows:
+                    log.update('synced_from', synced, copy_id=copy_id, stock_id=None)
+                for photo in log.select('photo', 'id IN (%s)' % ','.join('?' * len(photos)) if photos else '0', [p['id'] for p in photos]):
+                    log.update('photo', photo, copy_id=copy_id)
+            else:
+                for synced in synced_rows:
+                    log.insert('synced_from', copy_id=copy_id, stock_id=None, wish_id=None, site=synced['site'],
+                               list_key=synced['list_key'], list_name=synced['list_name'], synced_at=synced['synced_at'])
+
+
+def _reinsert_as(log, table, rows, new_kind, **overrides):
+    """The single place that puts the stock or wish rows back under the new kind (`overrides` set more columns); use it rather than writing a copy."""
+    for row in rows:
+        log.insert(table, **{**{c: row[c] for c in log.cols(table)}, 'kind': new_kind, **overrides})
+
+
+def _kind_source(db, item_id, new_kind):
+    """'bricklink' when the item's `kind_differs` status names `new_kind`, else 'manual' (also for evidence that is not JSON); single place, use it rather than writing a copy."""
+    status = db.execute("SELECT evidence_json FROM main.item_provider_status WHERE item_id=? AND reason='kind_differs'", (item_id,)).fetchone()
+    if status is not None:
+        try:
+            return 'bricklink' if json.loads(status['evidence_json'] or '{}').get('to') == new_kind else 'manual'
+        except ValueError:
+            pass
+    return 'manual'
+
+
+def _refuse_kind_move(db, item, new_kind):
+    """The guards of a kind move up to the set's children, all before the first write; single place, use it rather than writing a copy."""
+    item_id, old = item['id'], item['kind']
+    if item['merged_into'] is not None:
+        raise MergeRefused(f'item {item_id} is merged')
+    if new_kind == old:
+        raise MergeRefused(f'item {item_id} is a {old} already')
+    _refuse_active_jobs(db, item_id)
+    if old not in MOVABLE or new_kind not in MOVABLE:
+        raise MergeRefused(f'only {", ".join(MOVABLE)} change into one another; a {old} cannot become a {new_kind}')
+    if old == 'set':
+        for table in ('fetched_inventory', 'instruction_file', 'instruction_search', 'instruction_candidate', 'set_preference'):
+            if _children(db, table, 'item_id', item_id):
+                raise MergeRefused(f'the set has {table.replace("_", " ")} rows, which only a set can hold')
+
+
 def _kind_move_copies(db, log, item_id):
     """Direction stock -> copies; refuses what a copy cannot hold."""
     plan = []
@@ -473,26 +531,16 @@ def move_kind_in(db, item_id, new_kind, *, via, actor=None, operation_key=None):
     3.1). Refused (`MergeRefused`) for a merged item, for a set with part lines or a fetched list leaving `set`, and for anything a copy
     or a stock row could not carry, with the row named. The kind source becomes `bricklink` when the item's `kind_differs` status names
     that kind, else `manual`; that status is cleared. Returns `{event_id, from, to, counts}`; the receipt is the event's `new_value`."""
+    # one driver of three steps: new branches go into its helpers, not back into this body
     _need_transaction(db, 'move_kind_in')
     item = _item(db, item_id)
     if item is None:
         raise MergeRefused(f'item {item_id} is not in this collection')
     old = item['kind']
-    if item['merged_into'] is not None:
-        raise MergeRefused(f'item {item_id} is merged')
-    if new_kind == old:
-        raise MergeRefused(f'item {item_id} is a {old} already')
-    _refuse_active_jobs(db, item_id)
-    if old not in MOVABLE or new_kind not in MOVABLE:
-        raise MergeRefused(f'only {", ".join(MOVABLE)} change into one another; a {old} cannot become a {new_kind}')
-    if old == 'set':
-        for table in ('fetched_inventory', 'instruction_file', 'instruction_search', 'instruction_candidate', 'set_preference'):
-            if _children(db, table, 'item_id', item_id):
-                raise MergeRefused(f'the set has {table.replace("_", " ")} rows, which only a set can hold')
+    _refuse_kind_move(db, item, new_kind)
     db.execute('PRAGMA defer_foreign_keys=ON')
     log = RowLog(db)
     stock_rows = wish_rows = plan = None
-    stamp = now()
     # 1. the rows of the old kind go (the guards refuse a kind change, and a row of the new kind, while they exist)
     if old == 'set':
         plan = _kind_move_stock(db, log, item_id, new_kind)
@@ -510,47 +558,18 @@ def move_kind_in(db, item_id, new_kind, *, via, actor=None, operation_key=None):
     for row in wish_rows:
         log.delete('wish', row)
     # 2. the kind
-    status = db.execute("SELECT evidence_json FROM main.item_provider_status WHERE item_id=? AND reason='kind_differs'", (item_id,)).fetchone()
-    source = 'manual'
-    if status is not None:
-        try:
-            source = 'bricklink' if json.loads(status['evidence_json'] or '{}').get('to') == new_kind else 'manual'
-        except ValueError:
-            pass
-    log.update('item', log.select('item', 'id=?', (item_id,))[0], kind=new_kind, kind_source=source)
+    log.update('item', log.select('item', 'id=?', (item_id,))[0], kind=new_kind, kind_source=_kind_source(db, item_id, new_kind))
     for row in log.select('item_provider_status', "item_id=? AND reason='kind_differs'", (item_id,)):
         log.delete('item_provider_status', row)
     # 3. the rows of the new kind
     if old == 'set':
         _insert_stock(log, item_id, new_kind, plan)
     elif new_kind == 'set':
-        for row, photos, flags in plan:
-            synced_rows = log.select('synced_from', 'stock_id=? ORDER BY id', (row['id'],))  # #551: Last synced from follows every copy
-            for number in range(row['quantity']):
-                copy_id = str(uuid.uuid4())
-                log.insert('copy', id=copy_id, item_id=item_id, inventory_source='none', inventory_version=None, fetched_inventory_id=None,
-                           inventory_digest=None, materialised_at=None, inventory_pending=None, pending_job_id=None, condition=row['condition'],
-                           completeness=None, completeness_source=None, storage_id=row['storage_id'], place_id=row['place_id'],
-                           purchase_date=row['purchase_date'], purchase_price=row['purchase_price'], purchase_currency=row['purchase_currency'],
-                           note=row['note'], current_value=None, current_value_currency=None, pinned=0, created_at=row['created_at'],
-                           updated_at=row['updated_at'], archived_at=row['archived_at'], added_via=row['added_via'])
-                for flag in flags:
-                    log.insert('copy_flag', copy_id=copy_id, flag_id=flag['flag_id'])
-                if number == 0:
-                    for synced in synced_rows:
-                        log.update('synced_from', synced, copy_id=copy_id, stock_id=None)
-                    for photo in log.select('photo', 'id IN (%s)' % ','.join('?' * len(photos)) if photos else '0', [p['id'] for p in photos]):
-                        log.update('photo', photo, copy_id=copy_id)
-                else:
-                    for synced in synced_rows:
-                        log.insert('synced_from', copy_id=copy_id, stock_id=None, wish_id=None, site=synced['site'],
-                                   list_key=synced['list_key'], list_name=synced['list_name'], synced_at=synced['synced_at'])
+        _insert_copies(log, item_id, plan)
     else:
-        for row in stock_rows:
-            log.insert('stock', **{**{c: row[c] for c in log.cols('stock')}, 'kind': new_kind})
-    for row in wish_rows:
-        boxed = {} if new_kind == 'set' else {'max_price_boxed': None, 'max_price_boxed_currency': None}   # only a set has one (#131)
-        log.insert('wish', **{**{c: row[c] for c in log.cols('wish')}, 'kind': new_kind, **boxed})
+        _reinsert_as(log, 'stock', stock_rows, new_kind)
+    boxed = {} if new_kind == 'set' else {'max_price_boxed': None, 'max_price_boxed_currency': None}   # only a set has one (#131)
+    _reinsert_as(log, 'wish', wish_rows, new_kind, **boxed)
     _foreign_keys(db, log.tables())
     counts = log.counts('changed')
     receipt = dict(item=item_id, **{'from': old, 'to': new_kind}, counts=counts, changes=log.changes)

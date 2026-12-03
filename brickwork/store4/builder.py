@@ -20,6 +20,7 @@ from .errors import DumpError
 from .bldigest import inventory_digest
 from .bricklink_list import _stamp, carry_lists
 from .layers import DEFAULT_LAYERS, FTS_INSERT, _insert, _name_key, shipped_version
+from .lookup import REBRICKABLE_NAMESPACE
 from .mappings import MAPPINGS_DIR, read_mapping
 from .seeds import FIXED_COLORS, LOCAL_BASE, CollectionSeed, OldCatalogue, Seeds
 from .swap import build_lock, check_new, new_path, publish, recheck_merged, remove_new
@@ -29,7 +30,7 @@ ITEM_COLS = ('id', 'kind', 'kind_source', 'name', 'name_key', 'size_key', 'year'
 COLOR_COLS = ('id', 'name', 'rgb', 'is_trans', 'born_provider', 'born_key', 'build_id', 'retired_at')
 BUILD_COLS = ('id', 'kind', 'seeded_from', 'started_at', 'finished_at', 'app_version', 'mapping_version', 'files_json', 'counts_json',
               'job_id', 'note')
-NAMESPACE_KIND = {'sets': 'set', 'parts': 'part', 'minifigs': 'minifigure'}
+NAMESPACE_KIND = {namespace: kind for kind, namespace in REBRICKABLE_NAMESPACE.items()}
 BUILD_KINDS = ('rebrickable_dump', 'mapping', 'bricklink_list', 'bricklink_colors')
 # callables layer(db, ctx), run after the raw tables are loaded. The BrickLink lists of the file being replaced are carried before
 # bl_digest: the list's upgrades and kind corrections decide which links the digests project through.

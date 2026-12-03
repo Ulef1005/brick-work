@@ -17,10 +17,11 @@ from .connect import has_catalogue
 from .errors import AmbiguousIdentity
 from .fetched import InventoryError
 from .identity import _inverse_color, savepoint
+from .lookup import BRICKLINK_TYPE
 from .seeds import LOCAL_BASE, NO_COLOUR
 
 TYPES = {'PART': 'P', 'MINIFIG': 'M'}
-KINDS = {'P': 'part', 'M': 'minifigure'}
+KINDS = {letter: kind for kind, letter in BRICKLINK_TYPE.items() if letter in 'PM'}
 NUMBER = re.compile('[A-Za-z0-9.-]{1,40}')               # 3.3 had no dot; real sticker-sheet numbers (312.3stk01) have one
 
 

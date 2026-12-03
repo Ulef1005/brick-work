@@ -27,8 +27,7 @@ from ..store4.connect import as_current, has_catalogue, now as stamp_now
 
 TYPES = {'S': 'Sets', 'M': 'Minifigures', 'P': 'Parts', 'I': 'Instructions',
          'O': 'Boxes', 'G': 'Gear', 'B': 'Books', 'C': 'Catalogs'}
-TYPE_KIND = {'S': 'set', 'M': 'minifigure', 'P': 'part', 'I': 'instructions', 'O': 'box', 'G': 'gear', 'B': 'book', 'C': 'catalog'}
-KIND_TYPE = {kind: letter for letter, kind in TYPE_KIND.items()}
+TYPE_KIND, KIND_TYPE = items.TYPE_KIND, items.KIND_TYPE
 NO_COLOUR = 1                                                                                 # colour 1 is "no colour" (design 3.7)
 
 

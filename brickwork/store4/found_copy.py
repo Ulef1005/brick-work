@@ -148,12 +148,7 @@ def make_copy_in(db, set_item_id, takes, *, via, actor=None, operation_key=None,
 def undo_make_copy_in(db, event_id, *, via, actor=None, operation_key=None):
     """Put the stock back and archive the copy a `make_copy_in` made, inside the caller's open write transaction."""
     moves._need_transaction(db, 'undo_make_copy_in')
-    event = db.execute('SELECT * FROM main.event WHERE id=?', (event_id,)).fetchone()
-    if event is None or event['entity_kind'] != 'copy' or event['field'] != FIELD:
-        raise MergeRefused(f'event {event_id} is not a copy made from stock')
-    if db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (event_id,)).fetchone():
-        raise MergeRefused(f'event {event_id} was undone already')
-    receipt = json.loads(event['new_value'])
+    _, receipt = moves._load_undoable(db, event_id, 'copy', FIELD, 'a copy made from stock')
     copy_id = receipt['copy']
     copy = db.execute('SELECT archived_at FROM main.copy WHERE id=?', (copy_id,)).fetchone()
     if copy is None or copy['archived_at'] is not None:
@@ -174,6 +169,5 @@ def undo_make_copy_in(db, event_id, *, via, actor=None, operation_key=None):
         raise MergeRefused(f'the stock could not be put back ({error})') from None
     stamp = now()
     db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
-    undo = moves._event(db, via, actor, operation_key or uuid.uuid4().hex, 'copy', copy_id, FIELD + '_undo', None, dict(undoes=event_id, archived=copy_id))
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event_id, undo))
+    undo = moves._finish_undo(db, via, actor, operation_key, event_id, 'copy', copy_id, FIELD + '_undo', None, dict(undoes=event_id, archived=copy_id))
     return {'event_id': undo, 'undoes': event_id}

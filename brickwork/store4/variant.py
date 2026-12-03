@@ -189,12 +189,7 @@ def undo_change_variant_in(db, event_id, *, via, actor=None, operation_key=None)
     """Put a change of variant back from its receipt (the event's `new_value`); refused when any row it changed differs now, or a row added since
     refers to a line it moved."""
     moves._need_transaction(db, 'undo_change_variant_in')
-    event = db.execute('SELECT * FROM main.event WHERE id=?', (event_id,)).fetchone()
-    if event is None or event['entity_kind'] != 'item' or event['field'] != FIELD:
-        raise MergeRefused(f'event {event_id} is not a change of variant')
-    if db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (event_id,)).fetchone():
-        raise MergeRefused(f'event {event_id} was undone already')
-    receipt = json.loads(event['new_value'])
+    _, receipt = moves._load_undoable(db, event_id, 'item', FIELD, 'a change of variant')
     for item_id in (receipt['from'], receipt['to']):
         merged = db.execute('SELECT merged_into FROM main.item WHERE id=?', (item_id,)).fetchone()
         if merged is not None and merged['merged_into'] is not None:
@@ -215,9 +210,8 @@ def undo_change_variant_in(db, event_id, *, via, actor=None, operation_key=None)
         raise MergeRefused(f'a row added since the change of variant holds the place of one to restore ({error}) · '
                            'archive or change that row first, then undo') from None
     moves._foreign_keys(db, log.tables())
-    undo = moves._event(db, via, actor, operation_key or uuid.uuid4().hex, 'item', receipt['to'], FIELD + '_undo', receipt['to'],
-                        dict(undoes=event_id, restored=receipt['from']))
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event_id, undo))
+    undo = moves._finish_undo(db, via, actor, operation_key, event_id, 'item', receipt['to'], FIELD + '_undo', receipt['to'],
+                              dict(undoes=event_id, restored=receipt['from']))
     return {'event_id': undo, 'undoes': event_id}
 
 

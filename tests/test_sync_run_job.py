@@ -587,6 +587,22 @@ def test_claim_takes_the_runnable_jobs_by_state_and_retry_time(pair):
     assert {c for c, ok in got.items() if ok} == RUNNABLE
 
 
+def test_claim_takes_a_waiting_job_whose_retry_time_is_now(pair):
+    from datetime import datetime, timedelta, timezone
+    t = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    with db_of(pair) as db:
+        job_id = db.execute("INSERT INTO job(source, kind, state, retry_at, via, created_at, updated_at) VALUES(?, ?, 'waiting_for_budget', ?, 'app', ?, ?)",
+                            (sync_run.SOURCE, run_job.KIND, jobs._stamp(t), jobs._stamp(t), jobs._stamp(t))).lastrowid
+        db.commit()
+        assert run_job._claim(db, job_id, t - timedelta(seconds=1)) is None
+        assert run_job._claim(db, job_id, t) is not None
+        jobs._CLAIMED.discard((os.getpid(), jobs._path(db), job_id))
+
+
+def test_a_restarted_send_counts_as_done_only_when_no_row_failed_or_is_unknown():
+    assert not {'failed', 'unknown'} & set(sync.WENT)     # the restart check reads "every row went" as "none failed or unknown"
+
+
 def test_a_stage_total_counts_its_own_work_per_stage():
     plans = dict(pull={'source': 'brickowl', 'unmatched': [{'key': 'u1'}]}, parts={'source': 'brickowl'}, fields={'x': 1}, send={'id': 1})
     form_data = dict(
@@ -610,13 +626,17 @@ def test_progress_reports_the_rate_and_the_time_left_from_one_clock_read(three_s
     with db_of(pair) as db:
         job_id = run_job.queue(db, run_id, form_for(db, run_id))
         run = sync_run.load(db, run_id)[0]
-        monkeypatch.setattr(run_job, 'now', lambda: fixed)
+        reads = []
+        monkeypatch.setattr(run_job, 'now', lambda: reads.append(1) or fixed)
 
         def shown(calls, started_at, count):
             run['job_progress'] = dict(calls=calls, started_at=started_at)
             sync._store_plan(db, run)
             db.execute("UPDATE job_step SET count=? WHERE job_id=? AND name='send'", (count, job_id))
-            return run_job.progress(db, run_id)
+            reads.clear()
+            got = run_job.progress(db, run_id)
+            assert len(reads) == 1
+            return got
 
         first = shown([ts - 5, ts - 1], (fixed - timedelta(seconds=10)).isoformat(), 0)
         assert first['requests_per_second'] == 2 / 30.0 and first['seconds_left'] is None

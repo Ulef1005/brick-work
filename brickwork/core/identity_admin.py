@@ -509,6 +509,7 @@ PREVIEW_WAIT_MS = 1500
 NOT_ACTIVATED = "The catalogue isn't activated yet, so this item cannot be brought into your collection. Activate it in Tools & Admin › Catalogues & keys."
 
 
+# The single place for the busy answer of a preview: use it, do not write a copy.
 _BUSY = 'Brick Work is busy with something else, such as a sync or a job. Try again in a moment.'
 
 

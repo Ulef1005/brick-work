@@ -128,6 +128,42 @@ def _gaps(db, copy_ids):
         AND copy_id IN (SELECT value FROM json_each(?))""", (packed, packed))}
 
 
+def _paid(c, display, table):
+    """`(paid, reason, has_paid, paid_amount)` of one copy: the price paid as a money body in the display currency, or None with the reason."""
+    paid_amount = _decimal(c['purchase_price'])
+    has_paid = paid_amount is not None and paid_amount != 0 and bool(c['purchase_currency'])
+    paid, paid_reason = None, 'no_price_paid'
+    if has_paid:
+        paid, paid_reason = _money(paid_amount, c['purchase_currency'], display, table)
+    return paid, paid_reason, has_paid, paid_amount
+
+
+def _worth(c, quote, checked, per_line, gaps, discount, display, table):
+    """The worth values of one copy as a dict: the copy's own value wins, else the quote less deductions or the incomplete-set discount."""
+    w = dict(worth=None, worth_reason='no_quote', worth_source=None, worth_date=None, worth_stale=False, worth_sales=None,
+             worth_price_source=None, worth_discount_pct=None, _deduction=None)
+    override = _decimal(c['current_value'])
+    if override is not None and c['current_value_currency']:
+        w['worth'], w['worth_reason'] = _money(override, c['current_value_currency'], display, table)
+        w['worth_source'] = 'override'
+    elif quote:
+        amount = quote['amount']
+        if c['id'] in checked:
+            if c['id'] in per_line:                            # a part check: the priced missing lines come off, one by one (#53)
+                found = deductions.shown(per_line[c['id']], display, table)
+                w['_deduction'] = None if found is None else deductions.totals(found)
+                if found is None:
+                    amount = None
+        elif c['id'] in gaps and discount:
+            amount, w['worth_discount_pct'] = amount * (100 - discount) / 100, int(discount) if discount == int(discount) else float(discount)
+        w['worth'], w['worth_reason'] = (None, 'no_rate') if amount is None else _money(amount, quote['currency'], display, table)
+        if w['worth'] is not None and w['_deduction'] is not None:
+            w['worth'] = _net(w['worth'], w['_deduction'], quote, table)
+        w.update(worth_source=c['condition_wanted'], worth_date=(quote['observed_at'] or '')[:10] or None, worth_stale=bool(quote['stale']),
+                 worth_sales=quote.get('sold'), worth_price_source=quote['source'])
+    return w
+
+
 def copies(db, copy_ids=None):
     """One row per live copy (only those in `copy_ids` when given: the set detail asks for its own copy), in set-number order (numbers compared as numbers, then the copy's creation), as a list of dicts:
 
@@ -145,6 +181,7 @@ def copies(db, copy_ids=None):
 
     A money body is `{amount: Decimal (2 places), currency: display currency, converted: bool, rate: Decimal or None, rate_as_of: day or
     None, original: {amount, currency} as recorded, or None unless converted}`."""
+    # New branches go into _paid and _worth, not back into this body.
     packed = None if copy_ids is None else json.dumps(list(copy_ids))
     rows = [dict(r) for r in db.execute('''SELECT c.id, c.item_id, c.condition, c.completeness, c.purchase_date, c.purchase_price, c.purchase_currency,
             c.current_value, c.current_value_currency, c.created_at, i.year,
@@ -166,42 +203,19 @@ def copies(db, copy_ids=None):
     for c in rows:
         label = labels.get((c['item_id'], None))
         number = (label.number if label else None) or str(c['item_id'])
-        paid_amount = _decimal(c['purchase_price'])
-        has_paid = paid_amount is not None and paid_amount != 0 and bool(c['purchase_currency'])
-        paid, paid_reason = None, 'no_price_paid'
-        if has_paid:
-            paid, paid_reason = _money(paid_amount, c['purchase_currency'], display, table)
-        worth, worth_reason, source, date, stale, sales, price_source, applied, deduction = None, 'no_quote', None, None, False, None, None, None, None
-        override = _decimal(c['current_value'])
-        if override is not None and c['current_value_currency']:
-            worth, worth_reason = _money(override, c['current_value_currency'], display, table)
-            source = 'override'
-        else:
-            quote = quotes.get((c['item_id'], c['condition_wanted']))
-            if quote:
-                amount = quote['amount']
-                if c['id'] in checked:
-                    if c['id'] in per_line:                            # a part check: the priced missing lines come off, one by one (#53)
-                        found = deductions.shown(per_line[c['id']], display, table)
-                        deduction = None if found is None else deductions.totals(found)
-                        if found is None:
-                            amount = None
-                elif c['id'] in gaps and discount:
-                    amount, applied = amount * (100 - discount) / 100, int(discount) if discount == int(discount) else float(discount)
-                worth, worth_reason = (None, 'no_rate') if amount is None else _money(amount, quote['currency'], display, table)
-                if worth is not None and deduction is not None:
-                    worth = _net(worth, deduction, quote, table)
-                source, date, stale, sales, price_source = c['condition_wanted'], (quote['observed_at'] or '')[:10] or None, bool(quote['stale']), quote.get('sold'), quote['source']
+        paid, paid_reason, has_paid, paid_amount = _paid(c, display, table)
+        w = _worth(c, quotes.get((c['item_id'], c['condition_wanted'])), checked, per_line, gaps, discount, display, table)
         gain = None
-        if paid is not None and worth is not None:
-            difference = worth['amount'] - paid['amount']
+        if paid is not None and w['worth'] is not None:
+            difference = w['worth']['amount'] - paid['amount']
             gain = dict(amount=difference, percent=_percent(difference, paid['amount']), currency=display)
         out.append(dict(
             id=c['id'], item_id=c['item_id'], number=number, name=(label.name if label else None) or '', year=c['year'], theme=c['theme'] or '',
             condition=c['condition'], completeness=c['completeness'], purchase_date=c['purchase_date'], currency=display,
             paid_original=dict(amount=_cents(paid_amount), currency=c['purchase_currency'].upper()) if has_paid else None, paid=paid, paid_reason=paid_reason,
-            worth=worth, worth_reason=worth_reason, worth_source=source, worth_date=date,
-            worth_stale=stale, worth_sales=sales, worth_price_source=price_source, worth_discount_pct=applied, gain=gain, _deduction=deduction,
+            worth=w['worth'], worth_reason=w['worth_reason'], worth_source=w['worth_source'], worth_date=w['worth_date'],
+            worth_stale=w['worth_stale'], worth_sales=w['worth_sales'], worth_price_source=w['worth_price_source'],
+            worth_discount_pct=w['worth_discount_pct'], gain=gain, _deduction=w['_deduction'],
             _order=(_natural(number), c['created_at'] or '', c['id'])))
     out.sort(key=lambda r: r.pop('_order'))
     return out

@@ -19,7 +19,7 @@ from .dump import Dump
 from .errors import DumpError
 from .bldigest import inventory_digest
 from .bricklink_list import carry_lists
-from .layers import DEFAULT_LAYERS, FTS_INSERT, shipped_version
+from .layers import DEFAULT_LAYERS, FTS_INSERT, read_ldraw, shipped_version
 from .mappings import MAPPINGS_DIR, read_mapping
 from .seeds import FIXED_COLORS, LOCAL_BASE, CollectionSeed, OldCatalogue, Seeds
 from .swap import build_lock, check_new, new_path, publish, recheck_merged, remove_new
@@ -49,6 +49,7 @@ class Context:
         self.incomplete_inventories = set(incomplete_inventories)   # new inventory ids that lost a dump line: no bl_digest
         self.mappings_dir, self.local_dir = Path(mappings_dir), Path(local_dir) if local_dir else None
         self.report = {}                                      # what the layers add to counts_json
+        self.ldraw = None                                     # read_ldraw(dump): the optional LDraw rows, set by _load
 
 
 def _digest(fields):
@@ -415,6 +416,7 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
             skipped['part_relationships'] += 1
             continue
         relations.add((r[0], c, p))
+    ldraw = read_ldraw(dump)                                  # optional files (#1098): read here, inserted by the ldraw_mappings layer
 
     # ---- write ----
     counts = dict(
@@ -465,6 +467,7 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
                   # line lost to a missing item, or an unmapped one), and its lines may be truncated, so never risk a false match.
                   incomplete_inventories=incomplete | {row['id'] for row, *_ in carried if row.get('bl_digest') is None},
                   mappings_dir=mappings_dir, local_dir=local_dir, old=old)
+    ctx.ldraw = ldraw
     for layer in LAYERS:
         layer(db, ctx)
     if ctx.report:

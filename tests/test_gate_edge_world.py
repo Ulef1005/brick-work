@@ -83,10 +83,13 @@ def digest(name):
 # one row left out of the `source` table the digests are the ones above, so the row is the only difference.
 # Refreshed for #525 (01.12.): the showcase world saves BrickLink's step 2 with store lots read (`showcase.Layer.bricklink_choices`); with that
 # call switched off the showcase and extras digests are the previous ones, so the one `setting` row is the only difference.
+# Refreshed for #1098 (03.12.): catalogue.db gains the empty tables `ldraw_part` and `ldraw_color` (the worlds' dumps carry no LDraw files), and
+# the build's counts, which the collection's `catalogue_build` copies, gain an `ldraw` entry; compared table by table with main, only those three
+# tables differ in each of the three worlds.
 BEFORE = {
-    'demo': '564493d0482053793c1fcf78047c97fe5d948ce123fa3629be5fed5c30d1916e',
-    'showcase': '0376e4f584f8e923be9d116c4d8c9c95131c0e70e03e71548afc5688d52ad448',
-    'extras': '6eb1b1ed7543e7a786fca863180e5b1ae9b1112163e0fa4f712a8c4e1cfd8105',
+    'demo': 'c71692993b4bc2992674733e5041595d0f0f0c77a9f97ee1b2f26b546b9f0e53',
+    'showcase': '0f4979cd6abf2ceffb8e88ef9841f34005b22ef07b1533424f4730ce508de429',
+    'extras': '07a499bd49988b6e0240d63482ef812b32e5a1f336a58881876ffde394ff37c2',
 }
 
 

@@ -760,6 +760,8 @@ def catalogue_pages(page):
             build.update(built_text=short_stamp(build['built_at'], True), reconciled_text=short_stamp(build['reconciled_at'], True),
                          download_text=short_stamp(build['download_date']) if build['download_date'] else None,
                          megabytes=round(build['bytes'] / 1_000_000, 1))
+            if build.get('ldraw'):
+                build['ldraw']['built_text'] = short_stamp(build['ldraw']['built_at'], True)
         out.update(build=build, can_rebuild=cli.newest_download(paths) is not None)
     elif page == 'catalogue-lists':
         lists = status.bricklink_lists(paths)
@@ -768,6 +770,8 @@ def catalogue_pages(page):
         out['lists'] = lists
     elif page == 'catalogue-mappings':
         out.update(layers=status.mapping_layers(paths), coverage=status.coverage(paths))
+        if out['layers']['ldraw']:
+            out['layers']['ldraw']['built_text'] = short_stamp(out['layers']['ldraw']['built_at'], True)
     elif page == 'migration':
         from contextlib import closing
         from ..core.connect import connect

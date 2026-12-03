@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **LDraw part and colour numbers in the catalogue** (#1098). The catalogue now holds Rebrickable's LDraw numbers for parts and colours, from two optional files of its download, kept apart from the BrickLink and Brickset links. Re-download fetches them with the twelve others; a catalogue built before this has none until the next day's download. **Maintenance → Catalogue** and **Mappings** show where they come from, and `GET /catalogue/ldraw` and the MCP tool `resolve_ldraw` answer which part and colour an LDraw id and colour code stand for, saying whether Rebrickable maps it or a rule infers it. Nothing in your collection changes. ADR 0048.
+
 - **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.
 
 ## Brick Work 1.2.1 (schema 4.9) · 2026-12-02

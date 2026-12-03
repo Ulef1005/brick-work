@@ -6,6 +6,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 
+from . import ldraw
 from .cli import MANIFEST, _ro, newest_download, newest_lists, part_list_summary, summary
 from .mappings import MAPPINGS_DIR, read_mapping
 
@@ -36,7 +37,8 @@ def catalogue_build(paths):
                    mapping_version=dump['mapping_version'] if dump else None,
                    items=counts.get('live_items', counts.get('items', 0)), colours=counts.get('colours', 0),
                    retired_items=counts.get('retired_items', 0), retired_colours=counts.get('retired_colours', 0),
-                   retired_inventories=counts.get('retired_inventories', 0), previous=paths.catalogue.with_name('catalogue.db.prev').exists())
+                   retired_inventories=counts.get('retired_inventories', 0), previous=paths.catalogue.with_name('catalogue.db.prev').exists(),
+                   ldraw=ldraw.summary(db, 'main'))             # None: this catalogue has no LDraw ids (built before them, or from a download without them)
     found = newest_download(paths)
     out['download_date'] = found[1].get('date', found[0].name) if found else None
     out['download_files'] = len(found[1].get('files', [])) if found else 0
@@ -131,7 +133,11 @@ def mapping_layers(paths):
             manifest = p.with_name(p.stem + '.manifest.json')
             row['manifest'] = manifest.is_file()
             local.append(row)
-    return dict(shipped=shipped, local=local, local_dir=f'{paths.data.name}/{paths.mappings.name}/')
+    found = None
+    if paths.catalogue.exists():
+        with closing(_ro(paths.catalogue)) as db:
+            found = ldraw.summary(db, 'main')
+    return dict(shipped=shipped, local=local, local_dir=f'{paths.data.name}/{paths.mappings.name}/', ldraw=found)
 
 
 def coverage(paths):

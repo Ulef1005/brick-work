@@ -113,7 +113,7 @@ def catalogue_status(paths):
     last = build.get('last_reconcile')
     return {'loaded': True, 'items': build['items'], 'builds': builds,
             'coverage': {k: coverage.get(k, 0) for k in ('matched', 'inferred', 'manual', 'to_check')},
-            'last_reconcile': {'at': build['reconciled_at'], 'summary': last} if last else None}
+            'last_reconcile': {'at': build['reconciled_at'], 'summary': last} if last else None, 'ldraw': build.get('ldraw')}
 
 
 @route('/catalogue/import', 'POST')

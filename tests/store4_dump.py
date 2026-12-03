@@ -2,7 +2,7 @@
 import csv
 import gzip
 
-from brickwork.store4.dump import HEADERS
+from brickwork.store4.dump import HEADERS, OPTIONAL_HEADERS
 
 COLORS = [('9999', '[No Color/Any Color]', '05131D', 'False'), ('-1', '[Unknown]', '0033B2', 'False'), ('0', 'Black', '05131D', 'False'),
           ('4', 'Red', 'C91A09', 'False'), ('15', 'White', 'FFFFFF', 'False'), ('43', 'Trans-Light Blue', 'AEE9EF', 'True')]
@@ -41,7 +41,8 @@ def padded(name, row):
 
 
 def write_dump(directory, **tables):
-    """Write the 12 files into `directory` (created). `tables` replace the defaults by name."""
+    """Write the 12 files into `directory` (created). `tables` replace the defaults by name; the two optional LDraw files
+    (`part_mappings`, `color_mappings`) are written only when given."""
     directory.mkdir(parents=True, exist_ok=True)
     data = default()
     data.update(tables)
@@ -50,6 +51,12 @@ def write_dump(directory, **tables):
             writer = csv.writer(f)
             writer.writerow(header.split(','))
             writer.writerows(padded(name, r) for r in data[name])
+    for name, header in OPTIONAL_HEADERS.items():
+        if name in tables:
+            with gzip.open(directory / f'{name}.csv.gz', 'wt', encoding='utf-8', newline='') as f:
+                writer = csv.writer(f)
+                writer.writerow(header.split(','))
+                writer.writerows(tables[name])
     return directory
 
 

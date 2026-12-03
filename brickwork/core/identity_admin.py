@@ -656,12 +656,19 @@ def _both_items_sentence(text, closing):
 
 def _job_wait(text, then):
     """The refusal for a job in flight: names the job (from `store4.merge._refuse_active_jobs`' text) and says to wait. A BrickLink or
-    Rebrickable fetch job has no cancel; a bulk action (Jobs, Cancel) and an instruction download (its own Cancel) do, and say so."""
-    found = re.match(r'job (\d+) \((\w+),', text)
-    which = f' (job {found.group(1)})' if found else ''
-    kind = found.group(2) if found else None
-    hint = {'item': ', or cancel the bulk action in Jobs', 'instruction_download': ', or cancel the download where you started it'}.get(kind, '')
-    return f'A job for one of these items is still running{which}. Wait for it to finish{hint}, then {then}.'
+    Rebrickable fetch job has no cancel. Two cancels exist: Jobs' Cancel for a bulk action not started yet (a batched `item` job, queued or
+    waiting for budget) and an instruction download's own Cancel (not while it runs); every other job just finishes."""
+    found = re.match(r'job (\d+) \((\w+), ([^,)]+)(, batched)?\)', text)
+    if not found:
+        return f'A job for one of these items is still running. Wait for it to finish, then {then}.'
+    number, kind, state, batched = found.group(1), found.group(2), found.group(3), bool(found.group(4))
+    hint = ''
+    if kind == 'item' and batched and state in ('queued', 'waiting_for_budget'):
+        hint = ', or cancel the bulk action in Jobs'
+    elif kind == 'instruction_download' and state != 'running':
+        hint = ', or cancel the download where you started it'
+    what = 'is waiting to retry' if state == 'waiting to retry' else 'is still running'
+    return f'A job for one of these items {what} (job {number}). Wait for it to finish{hint}, then {then}.'
 
 
 def explain_refusal(db, text, loser=None, survivor=None):

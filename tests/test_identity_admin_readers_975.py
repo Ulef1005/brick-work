@@ -39,26 +39,65 @@ def test_the_refusal_explainers_pin_both_full_sentences_and_the_searches_pin_the
     assert identity_admin.variants(db, world.figure, '') == []
 
 
-@pytest.mark.parametrize('kind, hint', [('bricklink_subsets', ''), ('rebrickable_set', ''),
-                                         ('item', ', or cancel the bulk action in Jobs'),
-                                         ('instruction_download', ', or cancel the download where you started it')])
-def test_a_job_in_flight_is_named_and_only_a_cancellable_kind_points_to_its_cancel(coll, world, kind, hint):
+WAIT = 'A job for one of these items is still running (job 7). Wait for it to finish{}, then {}.'
+BULK, DOWNLOAD = ', or cancel the bulk action in Jobs', ', or cancel the download where you started it'
+
+
+@pytest.mark.parametrize('detail, hint', [
+    ('bricklink_subsets, running', ''), ('rebrickable_set, queued', ''),
+    ('item, queued, batched', BULK), ('item, waiting_for_budget, batched', BULK),
+    ('item, queued', ''), ('item, running, batched', ''), ('item, running', ''),
+    ('instruction_download, queued', DOWNLOAD), ('instruction_download, running', '')])
+def test_the_refusal_points_to_a_cancel_only_where_one_works(coll, world, detail, hint):
     db = coll.db
-    text = f'job 7 ({kind}, running) is still in flight for item 5 · wait for it to finish, then try again'
-    sentence = 'A job for one of these items is still running (job 7). Wait for it to finish' + hint + ', then {}.'
-    assert identity_admin.explain_refusal(db, text, world.brick, world.figure) == sentence.format('merge')
-    assert identity_admin.explain_variant_refusal(db, text, world.brick, world.figure) == sentence.format('change the variant')
-    assert identity_admin._job_wait(text, 'unmerge') == sentence.format('unmerge')
+    text = f'job 7 ({detail}) is still in flight for item 5 · wait for it to finish, then try again'
+    assert identity_admin.explain_refusal(db, text, world.brick, world.figure) == WAIT.format(hint, 'merge')
+    assert identity_admin.explain_variant_refusal(db, text, world.brick, world.figure) == WAIT.format(hint, 'change the variant')
+    assert identity_admin._job_wait(text, 'unmerge') == WAIT.format(hint, 'unmerge')
 
 
-@pytest.mark.parametrize('kind, hint', [('bricklink_subsets', ''), ('item', ', or cancel the bulk action in Jobs')])
-def test_unmerge_blocker_names_the_job_in_flight(coll, world, kind, hint):
+def test_a_fetch_job_waiting_to_retry_is_not_called_running(coll, world):
+    text = 'job 7 (bricklink_subsets, waiting to retry) is still in flight for item 5 · wait for it to finish, then try again'
+    assert identity_admin._job_wait(text, 'merge') == 'A job for one of these items is waiting to retry (job 7). Wait for it to finish, then merge.'
+
+
+def _job(coll, kind, state, payload='{}', retry_at=None, item=None):
+    coll.sql("INSERT INTO job(source,kind,item_id,state,payload,retry_at,via,created_at,updated_at) VALUES('bricklink',?,?,?,?,?,'app',"
+             "'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')", (kind, item, state, payload, retry_at))
+    return coll.db.execute('SELECT max(id) FROM main.job').fetchone()[0]
+
+
+@pytest.mark.parametrize('kind, state, payload, retry_at, hint, what', [
+    ('bricklink_subsets', 'queued', '{"number": "1-1"}', None, '', 'is still running'),
+    ('bricklink_subsets', 'failed', '{"number": "1-1"}', '2999-01-01T00:00:00.000Z', '', 'is waiting to retry'),
+    ('item', 'queued', '{"batch": "b1"}', None, BULK, 'is still running'),
+    ('item', 'queued', 'not json', None, '', 'is still running'),
+    ('item', 'queued', '{}', None, '', 'is still running'),
+    ('item', 'running', '{"batch": "b1"}', None, '', 'is still running')])
+def test_unmerge_blocker_reads_the_real_job(coll, world, kind, state, payload, retry_at, hint, what):
     db = coll.db
     loser = coll.local('part', 'Merged Away', born_key='ma1')
     merge = identity_admin.merge_item(db, loser, world.brick)['merge_id']
     assert identity_admin.unmerge_blocker(db, merge) is None
-    coll.sql("INSERT INTO job(source,kind,item_id,state,via,created_at,updated_at) VALUES('bricklink',?,?,'queued','app','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')",
-             (kind, world.brick))
-    job = db.execute('SELECT id FROM main.job').fetchone()[0]
-    assert identity_admin.unmerge_blocker(db, merge) == (f'A job for one of these items is still running (job {job}). '
-                                                         f'Wait for it to finish{hint}, then unmerge.')
+    job = _job(coll, kind, state, payload, retry_at, world.brick)
+    assert identity_admin.unmerge_blocker(db, merge) == f'A job for one of these items {what} (job {job}). Wait for it to finish{hint}, then unmerge.'
+
+
+def test_a_download_job_without_an_item_leaves_the_item_out_of_the_refusal(coll, world):
+    from brickwork.store4.errors import MergeRefused
+    from brickwork.store4 import merge
+    db = coll.db
+    local = coll.local('set', 'Local set', born_key='instructions-1')
+    search = coll.sql("INSERT INTO job(source,kind,item_id,state,via,created_at,updated_at) VALUES('import','instruction_search',?,'done','app','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')",
+                      (local,)).lastrowid
+    coll.sql('INSERT INTO instruction_search(job_id,item_id,updated_at) VALUES(?,?,?)', (search, local, '2026-01-01T00:00:00.000Z'))
+    cid = coll.sql("INSERT INTO instruction_candidate(item_id,search_job,source,title,booklet,booklets,url) VALUES(?,?,'import','Booklet',1,1,'u')",
+                   (local, search)).lastrowid
+    job = _job(coll, 'instruction_download', 'queued')
+    db.execute("INSERT INTO job_step(job_id,name,position,state,sources,updated_at) VALUES(?,?,0,'queued','[]','2026-01-01T00:00:00.000Z')", (job, str(cid)))
+    db.commit()
+    with pytest.raises(MergeRefused) as refused:
+        merge._refuse_active_jobs(db, local)
+    assert str(refused.value) == f'job {job} (instruction_download, queued) is still in flight · wait for it to finish, then try again'
+    assert identity_admin._job_wait(str(refused.value), 'merge') == (
+        f'A job for one of these items is still running (job {job}). Wait for it to finish{DOWNLOAD}, then merge.')

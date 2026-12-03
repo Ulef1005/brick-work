@@ -644,3 +644,48 @@ def test_progress_reports_the_rate_and_the_time_left_from_one_clock_read(three_s
         later = shown([ts - 5], (fixed - timedelta(seconds=10)).isoformat(), 1)
         assert later['requests_per_second'] is None and later['done'] == 1
         assert later['seconds_left'] == pytest.approx(10 * (later['total'] - 1))
+
+
+def _stage_inputs(source):
+    run = dict(source=source, stages={}, directions=dict(owned='into', wishlist='into'), candidates=[], unpicked_lists=[])
+    plans = dict(pull=dict(id='p', lists={'preview': []}), parts=dict(id='q'),
+                 fields=dict(id='f', rows=[dict(key='note:1', state='add', options=())]))
+    form = dict(chosen={'1000-2': 'pull', 'note:1': 'pull'}, lost={}, copies={}, lists={}, part={'a': 1}, lots={})
+    return run, plans, form
+
+
+def _raiser(exc):
+    def raise_it(*args, **kwargs):
+        raise exc
+    return raise_it
+
+
+def test_a_stage_turns_a_budget_wait_or_a_source_error_into_waiting_or_failed_and_stores_the_plan(monkeypatch):
+    stored = []
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run: stored.append(json.loads(json.dumps(run['stages']))))
+    stages = (('pull', sync_run.stage_pull), ('parts', sync_run.stage_parts), ('fields', sync_run.stage_fields))
+    for name, stage in stages:
+        for exc, status in ((WaitingForBudget(retry_at='2026-12-03T10:00:00'), 'waiting'), (sync_run.SourceError('x'), 'failed')):
+            for raise_budget in (False, True):
+                run, plans, form = _stage_inputs('brickset')
+                monkeypatch.setattr(sync, 'apply_pull', _raiser(exc))
+                monkeypatch.setattr(sync_run.part_lists, 'apply', _raiser(exc))
+                monkeypatch.setattr(sync_run.set_fields, 'apply', _raiser(exc))
+                stored.clear()
+                reraised = isinstance(exc, WaitingForBudget) and raise_budget
+                if reraised:
+                    with pytest.raises(WaitingForBudget):
+                        stage(None, run, plans, form, raise_budget=True)
+                else:
+                    assert stage(None, run, plans, form, raise_budget=raise_budget) is run['stages'][name]
+                assert run['stages'][name]['status'] == (status if raise_budget else 'failed')
+                label = 'Brickset' if name == 'pull' else 'Rebrickable'
+                assert run['stages'][name]['message'].startswith(label)
+                assert stored == [{name: run['stages'][name]}]
+    run, plans, form = _stage_inputs('brickset')
+    run['directions'] = dict(owned='off', wishlist='off')
+    form = dict(form, chosen={}, part={})
+    for name, stage in stages:
+        assert stage(None, run, plans, form) == dict(status='none')
+        assert run['stages'][name] == dict(status='none')
+    assert stored[-1] == {name: dict(status='none') for name, _ in stages}

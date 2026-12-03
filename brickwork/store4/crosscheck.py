@@ -12,6 +12,7 @@ import json
 
 from .bldigest import inventory_digest, inventory_lines
 from .connect import FIX, check_compatible, has_catalogue
+from .copies import LIST_DIGEST_DIFFERS, LIVE_REBRICKABLE_COPY, SAME_LIST_VERSION
 from .errors import CatalogueError
 
 SHOWN = 5                                                       # ids named in a failure message
@@ -90,8 +91,8 @@ def digests(db):
         row = db.execute('SELECT id, digest FROM catalogue.inventory WHERE item_id=? AND version=?', (item, version)).fetchone()
         if row is not None and inventory_digest(*_lines(db, row['id'])) != row['digest']:
             broken.append(f'{item} v{version}')
-    changed = db.execute('''SELECT count(*) FROM main.copy c JOIN catalogue.inventory i ON i.item_id=c.item_id AND i.version=c.inventory_version
-        WHERE c.archived_at IS NULL AND c.inventory_source='rebrickable' AND i.digest IS NOT c.inventory_digest''').fetchone()[0]
+    changed = db.execute(f'''SELECT count(*) FROM main.copy c JOIN catalogue.inventory i ON {SAME_LIST_VERSION}
+        WHERE {LIVE_REBRICKABLE_COPY} AND {LIST_DIGEST_DIFFERS}''').fetchone()[0]
     bad = stale + broken
     note = f' {changed} copies carry a part list that changed in the catalogue; Tools & Admin lists them.' if changed else ''
     if newest is None or newest[0] is None:

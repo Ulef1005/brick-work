@@ -591,6 +591,7 @@ def _merge_report(run, report):
 # ---------- report only: part lists whose digest changed (rule 7) ----------
 
 def _inventory_report(run, report):
+    # Per row over copy, copy_figure and stock, with a reason each; the copy-level SQL of the same test is in copies.py (LIST_DIGEST_DIFFERS).
     db = run.db
     queries = ('''SELECT 'copy' AS tbl, x.id, x.item_id, x.inventory_version, x.inventory_digest FROM main.copy x
                   WHERE x.inventory_source='rebrickable' AND x.archived_at IS NULL''',

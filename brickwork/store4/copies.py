@@ -816,6 +816,13 @@ def _adopted_join(owner, fetched):
             f'(SELECT id FROM catalogue.inventory WHERE item_id={owner}.item_id AND is_latest=1 AND retired_at IS NULL))')
 
 
+# The single place for "a live rebrickable copy whose list differs from the catalogue" (aliases c = main.copy, i = catalogue.inventory;
+# reconcile._inventory_report is the third reader, per row and over three tables): use these rather than writing a copy.
+SAME_LIST_VERSION = 'i.item_id=c.item_id AND i.version=c.inventory_version'
+LIVE_REBRICKABLE_COPY = "c.archived_at IS NULL AND c.inventory_source='rebrickable'"
+LIST_DIGEST_DIFFERS = 'i.digest IS NOT c.inventory_digest'
+
+
 def part_list_changes(db, copy_id=None):
     """Which live copies, and which figure lines of them, carry a part list that no longer matches (read-only; nothing switches,
     design 4.4: "Nothing switches without the user"). One SQL pass per case, joined to the catalogue, so it is cheap after a
@@ -853,9 +860,9 @@ def part_list_changes(db, copy_id=None):
         cols = 'c.id AS copy_id, c.item_id AS set_item, c.inventory_pending AS pending'
         for r in db.execute(f"""SELECT {cols}, c.item_id AS item_id, c.id AS id, c.inventory_version AS version,
                                 c.inventory_digest AS digest, i.digest AS cat, i.id IS NULL OR i.retired_at IS NOT NULL AS gone
-                                FROM main.copy c LEFT JOIN catalogue.inventory i ON i.item_id=c.item_id AND i.version=c.inventory_version
-                                WHERE c.archived_at IS NULL AND c.inventory_source='rebrickable' {where}
-                                AND (i.id IS NULL OR i.retired_at IS NOT NULL OR i.digest IS NOT c.inventory_digest)""", args):
+                                FROM main.copy c LEFT JOIN catalogue.inventory i ON {SAME_LIST_VERSION}
+                                WHERE {LIVE_REBRICKABLE_COPY} {where}
+                                AND (i.id IS NULL OR i.retired_at IS NOT NULL OR {LIST_DIGEST_DIFFERS})""", args):
             if r['gone']:
                 add(r, GONE, 'rebrickable', None, None, version=r['version'])
             else:

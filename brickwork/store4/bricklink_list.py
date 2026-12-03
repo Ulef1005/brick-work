@@ -24,7 +24,7 @@ from xml.etree import ElementTree as ET
 from .sizekey import name_key as size_key_of
 from .connect import _uri, now as clock
 from .errors import BrickLinkListError, CatalogueError
-from .layers import FTS_INSERT, bl_digests
+from .layers import FTS_INSERT, _evidence, _insert, _name_key, bl_digests
 from .swap import build_lock, check_new, new_path, publish, recheck_merged, remove_new
 
 TYPES = frozenset('SPMGBCIO')                                 # the eight BrickLink item types of the 3.3 loader's check
@@ -36,10 +36,6 @@ COLOR_COLS = ('id', 'name', 'rgb', 'type', 'build_id')
 LINK_COLS = ('item_id', 'color_id', 'provider', 'provider_kind', 'provider_key', 'status', 'method', 'origin', 'preferred',
              'evidence_digest', 'build_id')
 SAMPLE = 200                                                  # kind corrections listed in counts_json (the count is complete)
-
-
-def _evidence(*fields):
-    return hashlib.sha256('\x1f'.join(str(f) for f in fields).encode()).hexdigest()
 
 
 def _text(element, tag):
@@ -80,7 +76,7 @@ def _item(name, element):
     year = _text(element, 'YEARRELEASED') or _text(element, 'YEAR')          # an empty element is no year
     if year is not None and (not year.isdigit() or len(year) != 4):
         raise BrickLinkListError(f'{name}: invalid catalogue year {year!r}')
-    return dict(item_type=item_type, item_no=number, name=title, name_key=' '.join(title.casefold().split()), category=_text(element, 'CATEGORY'),
+    return dict(item_type=item_type, item_no=number, name=title, name_key=_name_key(title), category=_text(element, 'CATEGORY'),
                 year=int(year) if year else None, weight=_text(element, 'ITEMWEIGHT'), dim_x=_text(element, 'ITEMDIMX'),
                 dim_y=_text(element, 'ITEMDIMY'), dim_z=_text(element, 'ITEMDIMZ'), alt_item_ids=_text(element, 'ALTITEMIDS'),
                 size_key=size_key_of(title))
@@ -151,6 +147,7 @@ def import_bricklink(target, bricklink_dir, *, collection=None, app_version, now
         return report
 
 
+# The single build-stamp helper of the catalogue builders: builder imports it, do not write a copy.
 def _stamp(now):
     return now() if callable(now) else (now or clock())
 
@@ -205,10 +202,6 @@ def _recompute_digests(db):
                           incomplete_inventories={r[0] for r in db.execute('SELECT id FROM inventory WHERE bl_digest IS NULL')})
     bl_digests(db, ctx)
     return dict(ctx.report['bl_digest'], with_digest_before=before[0], inventories=before[1])
-
-
-def _insert(db, table, cols, rows):
-    db.executemany(f"INSERT INTO {table}({','.join(cols)}) VALUES({','.join(':' + c for c in cols)})", rows)
 
 
 def carry_lists(db, ctx):

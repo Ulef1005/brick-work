@@ -25,7 +25,7 @@ import re
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 
-from ..store4 import fetched, identity
+from ..store4 import fetched, identity, lookup
 from ..store4.connect import as_current, has_catalogue, now as stamp_now
 from ..store4.errors import AmbiguousIdentity, Store4Error
 from . import add, collection, errors, items, pictures, stock as stock_module
@@ -391,11 +391,10 @@ def _listed_local(db, letter, number):
         if found is None:
             return None
         if not isinstance(found, tuple):                               # held by born key: reused only as BrickLink's own booklet, sole owner
-            row = db.execute('SELECT born_provider,born_namespace,born_key FROM main.item WHERE id=?', (found,)).fetchone() or (
-                db.execute('SELECT born_provider,born_namespace,born_key FROM catalogue.item WHERE id=?', (found,)).fetchone() if has_catalogue(db) else None)
-            if not row or (row[0], row[1]) != ('bricklink', 'I') or not row[2]:
+            row = (lookup.item_row(db, found) or (None, None))[1]
+            if not row or (row['born_provider'], row['born_namespace']) != ('bricklink', 'I') or not row['born_key']:
                 return None
-            return found if _holders(db, 'I', row[2]) | {items._merged_target(db, found)} == {items._merged_target(db, found)} else None
+            return found if _holders(db, 'I', row['born_key']) | {items._merged_target(db, found)} == {items._merged_target(db, found)} else None
         _, key, name = found
         holders = _holders(db, 'I', key)
         if holders:                                                    # reused only when one item holds it, by a confirmed link

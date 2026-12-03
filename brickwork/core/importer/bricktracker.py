@@ -26,7 +26,7 @@ import sqlite3
 from types import SimpleNamespace
 from uuid import uuid4
 
-from ...store4 import copies, origins, pending
+from ...store4 import copies, lookup as store_lookup, origins, pending
 from ...store4.connect import as_current, has_catalogue, now as store_now
 from .. import errors, items, stock
 from .. import undo as undoing
@@ -127,11 +127,8 @@ class Lookup:
         return self.colours[key]
 
     def describe(self, item_id):
-        for store in self.stores:
-            row = self.db.execute(f'SELECT kind, name, born_key FROM {store}.item WHERE id=?', (item_id,)).fetchone()
-            if row:
-                return dict(row)
-        return None
+        found = store_lookup.item_row(self.db, item_id)
+        return None if found is None else {k: found[1][k] for k in ('kind', 'name', 'born_key')}
 
 
 def _flags(src):

@@ -458,3 +458,85 @@ def test_the_receipt_counts_keep_their_labels_and_key_order(coll, world):
     coll.add_wish(world.mystery, quantity=1)
     add_status(coll, world.mystery, 'book')
     assert json.dumps(moves.move_kind(coll.db, world.mystery, 'book', via='app')['counts']) == ('{"stock": {"deleted": 1, "inserted": 1}, "wish": {"deleted": 1, "inserted": 1}, "item": {"changed": 1}, "item_provider_status": {"deleted": 1}}')
+
+
+# ---------- the order of a kind move's receipt (P024 #1007) ----------
+
+def kind_move_trace(db, result):
+    """The receipt of a kind move as (table, op, key columns) in order, with the ids a move makes up replaced by s1, s2, ..."""
+    receipt = json.loads(db.execute('SELECT new_value FROM main.event WHERE id=?', (result['event_id'],)).fetchone()[0])
+    names = {}
+    ids = ('id', 'stock_id', 'copy_id', 'wish_id', 'flag_id')
+
+    def name(key, value):
+        return value if key not in ids or value is None or len(str(value)) < 20 else names.setdefault(value, f's{len(names) + 1}')
+    keys = ids + ('kind', 'kind_source', 'quantity', 'condition', 'purchase_price', 'flag_id', 'site', 'list_key')
+    trace = []
+    for change in receipt['changes']:
+        before, after = change['b'], change['a']
+        if before is None or after is None:
+            row = after if before is None else before
+            trace.append((change['t'], 'insert' if before is None else 'delete', {k: name(k, row[k]) for k in keys if k in row}))
+        else:
+            trace.append((change['t'], 'update', {k: (name(k, before[k]), name(k, after[k])) for k in keys if k in before and before[k] != after[k]}))
+    return trace, receipt['counts']
+
+
+def test_a_kind_move_records_its_changes_in_a_fixed_order(coll, world):
+    db = coll.db
+    # gear -> set, a stock row of 2 with a last-synced line (two copies; the line goes to the first, a duplicate to the second)
+    coll.sql("INSERT INTO synced_from(stock_id, site, list_key, synced_at) VALUES(?, 'rebrickable', 'l1', 'x')", (world.stock_mystery,))
+    coll.add_wish(world.mystery, quantity=1)
+    two = kind_move_trace(db, moves.move_kind(db, world.mystery, 'set', via='app'))
+    # gear -> set, a stock row of 1 with a flag, a photo, a price and a last-synced line
+    single = coll.local('gear', 'Single thing')
+    stock = coll.add_stock('gear', single, quantity=1, condition='used')
+    coll.sql("UPDATE stock SET purchase_price='3.00', purchase_currency='EUR' WHERE id=?", (stock,))
+    coll.tag('stock', stock, coll.flag('Shelf piece'))
+    coll.sql("INSERT INTO photo(id,item_id,stock_id,local_path,created_at) VALUES('photo-1',?,?,'data/images/own/p.jpg',?)", (single, stock, STAMP))
+    coll.sql("INSERT INTO synced_from(stock_id, site, list_key, synced_at) VALUES(?, 'rebrickable', 'l2', 'x')", (stock,))
+    one = kind_move_trace(db, moves.move_kind(db, single, 'set', via='app'))
+    # set -> gear, a copy with a flag, a photo and a last-synced line
+    item = coll.local('set', 'A promo item', born_key='promo-1')
+    coll.sql("INSERT INTO copy(id,item_id,inventory_source,condition,storage_id,note,pinned,created_at,updated_at) VALUES('promo-copy',?,'none','used',?,'n',1,?,?)",
+             (item, world.shelf, STAMP, STAMP))
+    coll.tag('copy', 'promo-copy', coll.flag('Shelf piece'))
+    coll.sql("INSERT INTO photo(id,item_id,copy_id,local_path,created_at) VALUES('photo-2',?,'promo-copy','data/images/own/q.jpg',?)", (item, STAMP))
+    coll.sql("INSERT INTO synced_from(copy_id, site, list_key, synced_at) VALUES('promo-copy', 'rebrickable', 'l3', 'x')")
+    back = kind_move_trace(db, moves.move_kind(db, item, 'gear', via='app'))
+    assert two == ([('stock', 'delete', {'id': 's1', 'kind': 'gear', 'quantity': 2, 'condition': 'new', 'purchase_price': None}),
+                    ('wish', 'delete', {'id': 's2', 'kind': 'gear', 'quantity': 1, 'condition': None}),
+                    ('item', 'update', {'kind': ('gear', 'set')}),
+                    ('copy', 'insert', {'id': 's3', 'condition': 'new', 'purchase_price': None}),
+                    ('synced_from', 'update', {'stock_id': ('s1', None), 'copy_id': (None, 's3')}),
+                    ('copy', 'insert', {'id': 's4', 'condition': 'new', 'purchase_price': None}),
+                    ('synced_from', 'insert', {'id': 2, 'stock_id': None, 'copy_id': 's4', 'wish_id': None, 'site': 'rebrickable', 'list_key': 'l1'}),
+                    ('wish', 'insert', {'id': 's2', 'kind': 'set', 'quantity': 1, 'condition': None})],
+                   {'copy': {'inserted': 2}, 'item': {'changed': 1}, 'stock': {'deleted': 1}, 'synced_from': {'changed': 1, 'inserted': 1}, 'wish': {'deleted': 1, 'inserted': 1}})
+    assert one == ([('stock_flag', 'delete', {'stock_id': 's1', 'flag_id': 's2'}),
+                    ('photo', 'update', {'stock_id': ('s1', None)}),
+                    ('stock', 'delete', {'id': 's1', 'kind': 'gear', 'quantity': 1, 'condition': 'used', 'purchase_price': '3.00'}),
+                    ('item', 'update', {'kind': ('gear', 'set')}),
+                    ('copy', 'insert', {'id': 's3', 'condition': 'used', 'purchase_price': '3.00'}),
+                    ('copy_flag', 'insert', {'copy_id': 's3', 'flag_id': 's2'}),
+                    ('synced_from', 'update', {'stock_id': ('s1', None), 'copy_id': (None, 's3')}),
+                    ('photo', 'update', {'copy_id': (None, 's3')})],
+                   {'copy': {'inserted': 1}, 'copy_flag': {'inserted': 1}, 'item': {'changed': 1}, 'photo': {'changed': 2}, 'stock': {'deleted': 1},
+                    'stock_flag': {'deleted': 1}, 'synced_from': {'changed': 1}})
+    assert back == ([('copy_flag', 'delete', {'copy_id': 'promo-copy', 'flag_id': 's1'}),
+                     ('photo', 'update', {'stock_id': (None, 's2'), 'copy_id': ('promo-copy', None)}),
+                     ('synced_from', 'update', {'stock_id': (None, 's2'), 'copy_id': ('promo-copy', None)}),
+                     ('copy', 'delete', {'id': 'promo-copy', 'condition': 'used', 'purchase_price': None}),
+                     ('item', 'update', {'kind': ('set', 'gear'), 'kind_source': ('bricklink', 'manual')}),
+                     ('stock', 'insert', {'id': 's2', 'kind': 'gear', 'quantity': 1, 'condition': 'used', 'purchase_price': None}),
+                     ('stock_flag', 'insert', {'stock_id': 's2', 'flag_id': 's1'})],
+                    {'copy': {'deleted': 1}, 'copy_flag': {'deleted': 1}, 'item': {'changed': 1}, 'photo': {'changed': 1}, 'stock': {'inserted': 1},
+                     'stock_flag': {'inserted': 1}, 'synced_from': {'changed': 1}})
+
+
+@pytest.mark.parametrize('evidence, source', [({'from': 'gear', 'to': 'book'}, 'bricklink'), ({'from': 'gear', 'to': 'box'}, 'manual'), ('{not json', 'manual')])
+def test_the_kind_source_follows_what_the_kind_differs_status_names(coll, world, evidence, source):
+    coll.sql("INSERT INTO item_provider_status(item_id,provider,status,reason,evidence_json,checked_at) VALUES(?,'bricklink','to_check','kind_differs',?,?)",
+             (world.mystery, evidence if isinstance(evidence, str) else json.dumps(evidence), STAMP))
+    moves.move_kind(coll.db, world.mystery, 'book', via='app')
+    assert coll.db.execute('SELECT kind_source FROM main.item WHERE id=?', (world.mystery,)).fetchone()[0] == source

@@ -1291,6 +1291,7 @@ def _send_per_key(db, run, plans, wanted, http, should_stop, on_call):
 
 def stage_lost_out(db, run, form_data, *, http=None, per_key=False, should_stop=None, on_call=None):
     """Run the Lost Parts out stage either as one call (`run.apply`) or one call per wanted key (`run_job`)."""
+    # New branches go into helpers, not back into this body.
     section = lost_out(run)
     if not section:
         return None
@@ -1298,13 +1299,25 @@ def stage_lost_out(db, run, form_data, *, http=None, per_key=False, should_stop=
     wanted = form_data['lostsend']
     if not wanted:
         stages['lost_out'] = dict(status='none')
-        sync._store_plan(db, run)
-        return stages['lost_out']
-    if not per_key:
+    elif not per_key:
         stages['lost_out'] = _apply_lost_out(db, run, wanted, http)
-        sync._store_plan(db, run)
-        return stages['lost_out']
+    else:
+        stages['lost_out'] = _lost_out_per_key(db, run, wanted, http, should_stop, on_call)
+    sync._store_plan(db, run)
+    return stages['lost_out']
 
+
+def _mark_rest(rows, keys, outcome, reason_of=None):
+    """Single place for marking the rows of `keys` that were not sent, use it rather than writing a copy: `reason_of(row)` gives each row's reason."""
+    left = set(keys)
+    for row in rows:
+        if row['key'] in left and row.get('outcome') != 'sent':
+            row['outcome'] = outcome
+            if reason_of:
+                row['reason'] = reason_of(row)
+
+
+def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
     planned = run['lost_out']
     sent_keys = {r['key'] for r in planned['rows'] if r.get('outcome') == 'sent'}
     done_count = sum(1 for k in wanted if k in sent_keys)
@@ -1323,9 +1336,7 @@ def stage_lost_out(db, run, form_data, *, http=None, per_key=False, should_stop=
             if meta['retry_at'] is not None or meta['budget_error']:
                 paused = True
                 paused_retry_at = meta['retry_at']
-                for row in planned['rows']:
-                    if row['key'] in set(wanted[idx:]) and row.get('outcome') != 'sent':
-                        row['outcome'] = 'waiting'
+                _mark_rest(planned['rows'], wanted[idx:], 'waiting')
                 if on_call:
                     on_call('paused', key, done_count, retry_at=paused_retry_at)
             else:
@@ -1333,10 +1344,7 @@ def stage_lost_out(db, run, form_data, *, http=None, per_key=False, should_stop=
             break
         if meta['key_rejected']:
             key_rejected_msg = result['message']
-            for row in planned['rows']:
-                if row['key'] in set(wanted[idx + 1:]) and row.get('outcome') != 'sent':
-                    row['outcome'] = 'failed'
-                    row['reason'] = ' '.join(filter(None, (key_rejected_msg, row.get('gone'))))      # gone from an earlier pass
+            _mark_rest(planned['rows'], wanted[idx + 1:], 'failed', lambda row: ' '.join(filter(None, (key_rejected_msg, row.get('gone')))))      # gone from an earlier pass
             done_count = len(wanted)
             if on_call:
                 on_call('after', key, done_count)
@@ -1344,9 +1352,7 @@ def stage_lost_out(db, run, form_data, *, http=None, per_key=False, should_stop=
         if result['counts']['waiting']:
             paused = True
             paused_retry_at = meta['retry_at']
-            for row in planned['rows']:
-                if row['key'] in set(wanted[idx + 1:]) and row.get('outcome') != 'sent':
-                    row['outcome'] = 'waiting'
+            _mark_rest(planned['rows'], wanted[idx + 1:], 'waiting')
             if on_call:
                 on_call('paused', key, done_count, retry_at=paused_retry_at)
             break
@@ -1355,25 +1361,27 @@ def stage_lost_out(db, run, form_data, *, http=None, per_key=False, should_stop=
             on_call('after', key, done_count)
 
     if failed_msg and not any(r.get('outcome') in ('sent', 'failed', 'waiting') for r in planned['rows'] if r['key'] in set(wanted)):
-        stages['lost_out'] = dict(status='failed', message=failed_msg)
-    else:
-        by_key = {r['key']: r for r in planned['rows'] if r['key'] in set(wanted)}
-        sent_rows = [by_key[k] for k in wanted if by_key.get(k, {}).get('outcome') == 'sent']
-        failed_rows = [by_key[k] for k in wanted if by_key.get(k, {}).get('outcome') == 'failed']
-        waiting_rows = [by_key[k] for k in wanted if by_key.get(k, {}).get('outcome') == 'waiting']
-        counts = dict(sent=len(sent_rows), failed=len(failed_rows), waiting=len(waiting_rows))
-        message = key_rejected_msg
-        if counts['waiting'] and not message:
-            message = _paused_message(counts['waiting'], [*failed_rows, *waiting_rows])
-        if stopped and not message:
-            message = 'Stopped at your request'
-        if called or any(counts.values()):
-            _audit_lost_out(db, run, counts)
-        status = 'waiting' if paused else 'stopped' if stopped else 'done' if not counts['failed'] else 'partial'
-        stages['lost_out'] = dict(status=status, counts=counts, message=message, unsaved=bool(run.get('progress_unsaved')),
-                                      failed=[dict(key=r['key'], set_no=r['set_no'], part_no=r['part_no'], reason=r.get('reason')) for r in failed_rows])
-    sync._store_plan(db, run)
-    return stages['lost_out']
+        return dict(status='failed', message=failed_msg)
+    return _lost_out_outcome(db, run, wanted, dict(stopped=stopped, paused=paused, message=key_rejected_msg, called=called))
+
+
+def _lost_out_outcome(db, run, wanted, ended):
+    """The stage of a per-key Lost Parts send from the rows' outcomes; `ended` says how the loop ended (stopped, paused, a refusal message, any call made)."""
+    by_key = {r['key']: r for r in run['lost_out']['rows'] if r['key'] in set(wanted)}
+    sent_rows = [by_key[k] for k in wanted if by_key.get(k, {}).get('outcome') == 'sent']
+    failed_rows = [by_key[k] for k in wanted if by_key.get(k, {}).get('outcome') == 'failed']
+    waiting_rows = [by_key[k] for k in wanted if by_key.get(k, {}).get('outcome') == 'waiting']
+    counts = dict(sent=len(sent_rows), failed=len(failed_rows), waiting=len(waiting_rows))
+    message = ended['message']
+    if counts['waiting'] and not message:
+        message = _paused_message(counts['waiting'], [*failed_rows, *waiting_rows])
+    if ended['stopped'] and not message:
+        message = 'Stopped at your request'
+    if ended['called'] or any(counts.values()):
+        _audit_lost_out(db, run, counts)
+    status = 'waiting' if ended['paused'] else 'stopped' if ended['stopped'] else 'done' if not counts['failed'] else 'partial'
+    return dict(status=status, counts=counts, message=message, unsaved=bool(run.get('progress_unsaved')),
+                failed=[dict(key=r['key'], set_no=r['set_no'], part_no=r['part_no'], reason=r.get('reason')) for r in failed_rows])
 
 
 def keep_scope(run):

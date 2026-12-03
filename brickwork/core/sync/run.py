@@ -322,33 +322,49 @@ def _unlisted_minifig_wishes(db, figures, wish_list, listed_items=None):
             for item_id, number in numbers.items() if number and number not in listed and item_id not in listed_items}
 
 
+def _fields_wanted(source, ch, d, fetched, minifigs, minifig_error):
+    """Whether a Brickset fields plan is worth building: Brickset only, something fetched or a minifig error, a ticked pull and a direction that comes in."""
+    if source != 'brickset':
+        return False
+    if not minifig_error and ((fetched is None and minifigs is None) or not brickset_fields.any_pull(ch)):
+        return False
+    owned_in, wish_in = d['owned'] in ('into', 'both'), d['wishlist'] in ('into', 'both')
+    return bool((owned_in or wish_in) or minifigs is not None or minifig_error)
+
+
+def _refresh_flag_labels(db, http):
+    """Read the Brickset flag names (the charged call, outside the write lock), store them and return them; None when the read failed. Single place, use it rather than writing a copy."""
+    try:
+        found = adapters.adapter(db, 'brickset', http).flag_labels()
+        with transaction(db):
+            brickset_fields.store_labels(db, found)
+    except FAILURES as exc:
+        LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
+        return None
+    return found
+
+
 def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None, minifig_error=None, listed_items=None, minifig_complete=True):
     """Brickset only: the plan of the fields the person ticked (notes, flags, rating, priority) and minifigures read into Brick Work, from the fetches the run already made.
     None when nothing of them is ticked or nothing comes in. The flag labels cost one call, and only when a ticked flag is set on some set. A
     failed minifig read still makes a plan, so the Choose page can say why no minifig rows came in."""
+    # New branches go into the helpers (_fields_wanted, _refresh_flag_labels), not back into this body.
     ch = brickset_fields.effective(db)
-    if source != 'brickset':
+    if not _fields_wanted(source, ch, d, fetched, minifigs, minifig_error):
         return None
-    if not minifig_error and ((fetched is None and minifigs is None) or not brickset_fields.any_pull(ch)):
-        return None
-    owned_in, wish_in = d['owned'] in ('into', 'both'), d['wishlist'] in ('into', 'both')
-    if not (owned_in or wish_in) and minifigs is None and not minifig_error:
-        return None
+    wish_in = d['wishlist'] in ('into', 'both')
     remote_fields = brickset_fields.filtered(fetched[2].get('fields') or {}, ch, wish_in) if fetched is not None else {}
     labels = brickset_fields.labels(db)
     if any(e.get('flags') for e in remote_fields.values()):
-        try:
-            found = adapters.adapter(db, source, http).flag_labels()      # the charged call, outside the write lock
-            with transaction(db):
-                brickset_fields.store_labels(db, found)
+        found = _refresh_flag_labels(db, http)
+        if found is not None:
             labels = found
-        except FAILURES as exc:
-            LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
     ticked = set(ch['flags'])
-    if minifigs is not None and minifig_complete:
-        minifigs = {**minifigs, **_unlisted_minifig_wishes(db, minifigs, link.get('wish_list') or 'default', listed_items)}
-    if minifigs is not None and not minifig_complete:
-        minifigs = {k: dict(v, partial=True) for k, v in minifigs.items()}
+    if minifigs is not None:
+        if minifig_complete:
+            minifigs = {**minifigs, **_unlisted_minifig_wishes(db, minifigs, link.get('wish_list') or 'default', listed_items)}
+        else:
+            minifigs = {k: dict(v, partial=True) for k, v in minifigs.items()}
     plan = set_fields.plan(db, remote_fields, {n: l for n, l in (labels or {}).items() if n in ticked}, wish_list=link.get('wish_list') or 'default',
                            minifigs=minifigs, minifig_error=minifig_error,
                            minifig_partial=MINIFIG_PARTIAL if minifigs is not None and not minifig_complete else None)
@@ -358,16 +374,30 @@ def _fields_plan(db, source, d, link, fetched, http=None, minifigs=None, minifig
 def read_labels_once(db, http=None):
     """Brickset: read the flag names once when a flag is ticked and none were ever cached (the Choose page's POST, never its GET). Not fatal."""
     if brickset_fields.choices(db)['flags'] and brickset_fields.labels(db) is None:
-        try:
-            found = adapters.adapter(db, 'brickset', http).flag_labels()  # the charged call, outside the write lock
-            with transaction(db):
-                brickset_fields.store_labels(db, found)
-        except FAILURES as exc:
-            LOG.warning('The Brickset flag labels could not be read: %s', type(exc).__name__)
+        _refresh_flag_labels(db, http)
+
+
+def _read_minifigs(db, source, http, ch):
+    """Brickset minifigures when the choices pull them: `(read or None, error text or None, listed item ids)`. Single place, use it rather than writing a copy."""
+    if source != 'brickset' or not brickset_fields.minifigs_pulled(ch):
+        return None, None, set()
+    try:
+        read = adapters.adapter(db, source, http).minifig_fetch()
+    except (WaitingForBudget, KeyRejected) as exc:
+        LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
+        return None, _message(exc, source), set()
+    except SourceError as exc:
+        LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
+        return None, MINIFIG_ERROR, set()
+    listed_items = set()
+    if read is not None and read.get('listed_numbers'):
+        listed_items = {item_id for item_id in sync.translate(db, read['listed_numbers'], kinds=('minifigure',)).values() if item_id}
+    return read, None, listed_items
 
 
 def start(db, *, http=None, source=SOURCE):
-    """Read what the saved choices cover and save the run. Writes nothing to the collection. Raises what a read of the site raises."""
+    """Read what the saved choices cover and save the run. Writes nothing to the collection. Raises what a read of the site raises.
+    New branches go into its helpers (_read_minifigs, _fields_plan), not back into this body."""
     read_from = now().isoformat()   # before the reads; `created_at` is stamped after them and again when the run job starts
     d = directions(db, source)
     link = link_value(db, source)
@@ -376,36 +406,37 @@ def start(db, *, http=None, source=SOURCE):
     lost_in_on = d['lost'] in ('into', 'both')
     want_pull = sets_in or lost_in_on
     want_send = bool(send_kinds)
-    presence = brickset_fields.presence(brickset_fields.choices(db)) if source == 'brickset' else ()
+    ch = brickset_fields.effective(db) if source == 'brickset' else None
+    presence = brickset_fields.presence(ch) if source == 'brickset' else ()
     lots_in = source == 'brickowl' and want_pull and brickowl_lots.wanted(db, d)      # #522 slice 7a: the lots read the collection reply the sets read
-    fetched = sync._fetch(db, source, http) if (want_pull and want_send) or lots_in or (want_pull and source == 'brickset' and brickset_fields.any_pull(brickset_fields.effective(db))) else None
-    minifig_error = None
-    try:
-        minifig_read = adapters.adapter(db, source, http).minifig_fetch() if source == 'brickset' and brickset_fields.minifigs_pulled(brickset_fields.effective(db)) else None
-    except (WaitingForBudget, KeyRejected) as exc:
-        LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
-        minifig_read = None
-        minifig_error = _message(exc, source)
-    except SourceError as exc:
-        LOG.warning('The Brickset minifigures could not be read: %s', type(exc).__name__)
-        minifig_read = None
-        minifig_error = MINIFIG_ERROR
-    listed_items = set()
-    if minifig_read is not None and minifig_read.get('listed_numbers'):
-        listed_items = {item_id for item_id in sync.translate(db, minifig_read['listed_numbers'], kinds=('minifigure',)).values() if item_id}
-    pull = (sync.plan_pull(db, source, http=http, lost_parts_switch=lost_in_on, fetched=fetched) if source == 'rebrickable'
-            else sync.plan_pull(db, source, http=http, fetched=fetched, presence=presence)) if want_pull else None
-    fields = (_fields_plan(db, source, d, link, fetched, http=http, minifigs=minifig_read['figures'] if minifig_read is not None else None,
-                           minifig_error=minifig_error, listed_items=listed_items,
-                           minifig_complete=minifig_read.get('complete', True) if minifig_read is not None else True)
-              if (want_pull or minifig_read is not None or minifig_error) else None)
-    send = sync.plan_send(db, source, http=http, kinds=send_kinds, fetched=fetched, presence=presence) if want_send else None
+    brickset_fields_pulled = want_pull and source == 'brickset' and brickset_fields.any_pull(ch)
+    if (want_pull and want_send) or lots_in or brickset_fields_pulled:
+        fetched = sync._fetch(db, source, http)
+    else:
+        fetched = None
+    minifig_read, minifig_error, listed_items = _read_minifigs(db, source, http, ch)
+    if not want_pull:
+        pull = None
+    elif source == 'rebrickable':
+        pull = sync.plan_pull(db, source, http=http, lost_parts_switch=lost_in_on, fetched=fetched)
+    else:
+        pull = sync.plan_pull(db, source, http=http, fetched=fetched, presence=presence)
+    fields = None
+    if want_pull or minifig_read is not None or minifig_error:
+        minifigs = minifig_read['figures'] if minifig_read is not None else None
+        minifig_complete = minifig_read.get('complete', True) if minifig_read is not None else True
+        fields = _fields_plan(db, source, d, link, fetched, http=http, minifigs=minifigs, minifig_error=minifig_error,
+                              listed_items=listed_items, minifig_complete=minifig_complete)
+    send =sync.plan_send(db, source, http=http, kinds=send_kinds, fetched=fetched, presence=presence) if want_send else None
     lookups = ((send or {}).get('state') or {}).get('lookups')
     if lookups and lookups.get('budget', True):      # only the budget stops a start (a plan saved before the key existed was stopped by it); a
         # number Brick Owl did not answer leaves its row unsendable with the reason, so one number that never gets a 200 cannot hold every run
         raise LookupsPaused(f"Looked up {lookups['done']:,} of {lookups['total']:,} sets; the budget resets tomorrow, then Run continues.")
-    parts = (part_lists.plan(db, http=http) if d['parts'] == 'into' and link.get('part_lists') else
-             brickowl_lots.plan(db, client=fetched[0], wishlist_in=d['wishlist'] in ('into', 'both')) if lots_in else None)
+    parts = None
+    if d['parts'] == 'into' and link.get('part_lists'):
+        parts = part_lists.plan(db, http=http)
+    elif lots_in:
+        parts = brickowl_lots.plan(db, client=fetched[0], wishlist_in=d['wishlist'] in ('into', 'both'))
     lost_send = _lost_send(db, adapters.adapter(db, SOURCE, http)) if d['lost'] in ('to', 'both') else None
     run = dict(id=uuid4().hex, created_at=now().isoformat(), read_from=read_from, direction='run', source=source, directions=d,
                pull=pull and pull['id'], send=send and send['id'], parts=parts and parts['id'], fields=fields and fields['id'], lost_out=lost_send, picked=None, stages={})

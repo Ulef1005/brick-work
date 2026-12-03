@@ -216,7 +216,7 @@ def _rebrickable_born(db, kind, key):
 
 
 def _bricklink_linked(db, letter, key, color_id):
-    """The item ids with a confirmed BrickLink link for this number (single place, use it rather than writing a copy)."""
+    """The item ids with a confirmed BrickLink link for this number."""
     if color_id is not None:
         return set(identity.candidate_items(db, letter, key, color_id, 'bricklink'))
     found = set()
@@ -228,7 +228,7 @@ def _bricklink_linked(db, letter, key, color_id):
 
 
 def _bricklink_born(db, letter, key, color_id):
-    """The item ids born from a BrickLink number, less the ones a colour excludes (single place, use it rather than writing a copy)."""
+    """The item ids born from a BrickLink number, less the ones a colour excludes."""
     born = [r[0] for r in db.execute("SELECT id FROM main.item WHERE born_provider='bricklink' AND born_namespace=? AND born_key=?", (letter, key))]
     if color_id is not None:
         # A born number is an unscoped claim: a manual link for this number decides alone (design 3.2), and an item with a link scoped

@@ -683,22 +683,9 @@ def _finish(row, source):
     return row
 
 
-def rows(db, run, plans):
-    """The preview rows: one per set and kind, with the choices each has. An option is `dict(id, label, note)`: `pull` adds the difference here,
-    `take` takes Rebrickable's count (a pull only raises a count here), `send` sends the count here, `remove` takes the set off the list
-    there (unticked), `keep` leaves both sides (the first of a row with a choice). `default` is the option chosen at first, if any."""
-    d, picked, in_lists = run['directions'], picked_ids(run), picked_lists(run)
-    source = run.get('source', SOURCE)
-    pull_source = (plans['pull'] or {}).get('source') or source
-    site = sync.LABELS[source]
-    merged = {}
-
-    def row_of(r):
-        kept_gone = bool(r.get('kept_gone'))
-        return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
-                                                **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name', 'terms_note') if r.get(k)},
-                                                here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, blocked=None, calls=0, lookup=0, deletes_lot=False,
-                                                kept=not kept_gone and (bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here'])), kept_gone=kept_gone, gone_there=bool(r.get('gone_there'))))
+def _pull_into(plans, d, picked, in_lists, site, row_of):
+    """The pull plan's rows into the merged rows (`row_of` makes or finds the row of a key); runs before the send loop, which reads what this sets;
+    single place, use it rather than writing a copy."""
     for r in (plans['pull'] or {}).get('rows', ()):
         if (picked is not None and r['item_id'] not in picked) or not _listed(r, in_lists):
             continue
@@ -729,6 +716,11 @@ def rows(db, run, plans):
                 row['reason'] = r['remove_reason']
         else:
             row['state'] = r['state']
+
+
+def _send_into(plans, d, picked, in_lists, site, row_of):
+    """The send plan's rows into the merged rows, after the pull loop (it reads the pull option, a blocked row and `gone_there` that loop sets);
+    single place, use it rather than writing a copy."""
     for r in (plans['send'] or {}).get('rows', ()):
         if (picked is not None and r['item_id'] not in picked) or not _listed(r, in_lists):
             continue
@@ -770,6 +762,11 @@ def rows(db, run, plans):
             row['options'].append(dict(id='send', label=f"Quantity {r['remote']} to {r['send']}", note=_lot_note(r)))
         elif r.get('reason'):
             row['reason'] = r['reason']        # why the send side has nothing for this row; the row is not unmatched when it can still be pulled
+
+
+def _fields_into(plans, d, picked, site, merged):
+    """The fields plan's rows into `merged` by key, last: a key a pull or send row already has is replaced in its place; single place, use it
+    rather than writing a copy."""
     field_kind_labels = {'note': 'Note', 'flag': 'Flag', 'rating': 'Rating', 'priority': 'Priority', 'counts': 'New and used counts',
                          'minifig_loose': 'Loose minifigure', 'minifig_wish': 'Wanted minifigure',
                          'minifig_remove': 'Wanted minifigure', 'minifig_fewer': 'Loose minifigure'}
@@ -789,6 +786,28 @@ def rows(db, run, plans):
         else:
             options, row_state, reason = [dict(id='take', label='Take from ' + site, note=take_note)], r['state'], None
         merged[r['key']] = dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], kind_label=field_kind_labels.get(r['kind'], r['kind']), number=r['number'], name=r['name'], remote='' if r['remote'] is None else str(r['remote']), here='' if r['here'] is None else str(r['here']), remote_no=r['number'], options=options, default='pull' if r['state'] == 'add' else None, state=row_state, reason=reason, kept=False)
+
+
+def rows(db, run, plans):
+    """The preview rows: one per set and kind, with the choices each has. An option is `dict(id, label, note)`: `pull` adds the difference here,
+    `take` takes Rebrickable's count (a pull only raises a count here), `send` sends the count here, `remove` takes the set off the list
+    there (unticked), `keep` leaves both sides (the first of a row with a choice). `default` is the option chosen at first, if any."""
+    # new branches go into the helpers, not back into this body
+    d, picked, in_lists = run['directions'], picked_ids(run), picked_lists(run)
+    source = run.get('source', SOURCE)
+    pull_source = (plans['pull'] or {}).get('source') or source
+    site = sync.LABELS[source]
+    merged = {}
+
+    def row_of(r):
+        kept_gone = bool(r.get('kept_gone'))
+        return merged.setdefault(r['key'], dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], number=r['number'], name=r['name'], remote=r['remote'],
+                                                **{k: r[k] for k in ('wish_list', 'wishlist_id', 'list_name', 'terms_note') if r.get(k)},
+                                                here=r['here'], remote_no=r['remote_no'], options=[], default=None, state='info', reason=None, blocked=None, calls=0, lookup=0, deletes_lot=False,
+                                                kept=not kept_gone and (bool(r.get('kept')) or ((r.get('baseline_remote') or 0) == r['remote'] and (r.get('baseline_here') or 0) == r['here'] and r['remote'] != r['here'])), kept_gone=kept_gone, gone_there=bool(r.get('gone_there'))))
+    _pull_into(plans, d, picked, in_lists, site, row_of)
+    _send_into(plans, d, picked, in_lists, site, row_of)
+    _fields_into(plans, d, picked, site, merged)
     out = [_finish(row, source) for row in merged.values()]
     out += _unmatched_rows(db, plans, d, in_lists, pull_source)
     for u in (plans.get('fields') or {}).get('minifig_unmatched', ()):

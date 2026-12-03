@@ -856,8 +856,7 @@ def _settle_placements(db, plans, chosen, refused):
             _refuse(chosen, key, 'The same Brick Owl item is already placed on another item in this pull', refused)
             continue
         chosen[key] = f'place:{target}'
-        suffix = f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else ''
-        send_key = f"{entry['kind']}:{target}{suffix}"
+        send_key = sync.row_key(entry['kind'], target, entry.get('wishlist_id'))
         if chosen.get(send_key) == 'send':
             chosen[send_key] = 'keep'
 

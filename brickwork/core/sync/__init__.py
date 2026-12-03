@@ -646,6 +646,11 @@ def _candidates(db, numbers):
     return out
 
 
+def row_key(kind, item_id, wishlist_id=None):
+    """The key of a plan row: `<kind>:<item id>`, plus `@<wishlist id>` for a Brick Owl pair. Single place, use it rather than writing a copy."""
+    return f'{kind}:{item_id}' + (f'@{wishlist_id}' if wishlist_id else '')
+
+
 def _slot_lot_ids(lots, kind, wid, number):
     """The lot ids (as strings) for `number` in one slot of `remote['lots']`, or `[]` when absent."""
     if not lots:
@@ -681,14 +686,13 @@ def _compare(db, source, link_value, remote, presence=()):
     for slot in slots:
         kind, wid, here = slot['kind'], slot['wid'], slot['here']
         extra = dict(wish_list=slot['wish_list'], wishlist_id=wid, list_name=list_names.get(slot['wish_list'], slot['wish_list'])) if wid else {}
-        suffix = f'@{wid}' if wid else ''
         there, numbers_of = {}, {}
         for number, quantity in slot['there'].items():
             target = mapping.get(number)
             if kind == 'wanted' and source == 'brickowl' and number in no_wish:
                 target = None      # a wishlist lot of its own: the owned lot's placement on a figure or gear does not carry to it
             if target is None:
-                entry = dict(key=f'{kind}:?{number}{suffix}', kind=kind, remote_no=number, remote=quantity,
+                entry = dict(key=row_key(kind, f'?{number}', wid), kind=kind, remote_no=number, remote=quantity,
                              state='unmatched', reason='No unique set in Brick Work for this number', **extra)
                 if source == 'brickowl':
                     entry.update(boid=ids.get(number),
@@ -709,7 +713,7 @@ def _compare(db, source, link_value, remote, presence=()):
             number, label = names.get(item_id, (None, None))
             entry = base_kept.get(str(item_id))
             here_count = here.get(item_id, 0)
-            row = dict(key=f'{kind}:{item_id}{suffix}', kind=kind, item_id=item_id, number=number or label, name=label, remote_no=remote_no,
+            row = dict(key=row_key(kind, item_id, wid), kind=kind, item_id=item_id, number=number or label, name=label, remote_no=remote_no,
                        remote=r, here=here_count,
                        baseline_remote=base_remote.get(str(item_id)), baseline_here=base_here.get(str(item_id)),
                        kept=isinstance(entry, list) and len(entry) == 2 and entry == [r, here_count],      # #686: a Keep counts while both counts are still the ones kept
@@ -1100,9 +1104,7 @@ def _place_link(db, key, entry, item_id, stamp):
 
 def _placed_row(entry, item_id, name, here_count, count, wish_list):
     """Synthetic pull row for a placed Brick Owl lot, matching `_ticked` row shape."""
-    wid = entry.get('wishlist_id')
-    suffix = f'@{wid}' if wid else ''
-    row = dict(key=f"{entry['kind']}:{item_id}{suffix}", kind=entry['kind'], item_id=item_id,
+    row = dict(key=row_key(entry['kind'], item_id, entry.get('wishlist_id')), kind=entry['kind'], item_id=item_id,
                number=entry['remote_no'], name=name, remote_no=entry['remote_no'], remote=entry['remote'],
                here=here_count, baseline_remote=None, baseline_here=None, kept=False, kept_gone=False,
                state='add', action='add', count=count, tickable=True, removable=False)
@@ -1194,12 +1196,11 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
             names = _names(db, [item_id for _, _, item_id in placed])
             per_row = {}
             for _, entry, item_id in placed:
-                row_key = f"{entry['kind']}:{item_id}" + (f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else '')
-                per_row[row_key] = per_row.get(row_key, 0) + 1
+                plan_key = row_key(entry['kind'], item_id, entry.get('wishlist_id'))
+                per_row[plan_key] = per_row.get(plan_key, 0) + 1
             for key, entry, item_id in placed:
                 receipt['placed'].append(_place_link(db, key, entry, item_id, stamp))
-                suffix = f"@{entry['wishlist_id']}" if entry.get('wishlist_id') else ''
-                row_key = f"{entry['kind']}:{item_id}{suffix}"
+                plan_key = row_key(entry['kind'], item_id, entry.get('wishlist_id'))
                 if entry['kind'] == 'owned':
                     here_count = owned_here.get(item_id, 0)
                 else:
@@ -1209,19 +1210,19 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
                     here_count = wanted_here[entry_list].get(item_id, 0)
                 # plan_pull's rule over every lot on the item: the remote counts of all lots against what is here; what the item's own plan row
                 # (a lot Brick Work already matched) adds is not added twice
-                if row_key in by_key:
-                    matched = by_key[row_key]['remote']
+                if plan_key in by_key:
+                    matched = by_key[plan_key]['remote']
                 elif entry['kind'] == 'owned' and item_id not in counted and _item_kind(db, item_id) not in SETLIKE:
                     matched = 0      # loose stock the plan never counted: same count here is a link only, a different one the usual row (#522 slice 6)
                 else:
                     matched = here_count
-                before = total.get(row_key, matched)
-                total[row_key] = before + (entry.get('remote') or 0)
-                count = max(0, total[row_key] - here_count) - max(0, before - here_count)
+                before = total.get(plan_key, matched)
+                total[plan_key] = before + (entry.get('remote') or 0)
+                count = max(0, total[plan_key] - here_count) - max(0, before - here_count)
                 if count > 0:
                     _, label = names.get(item_id, (None, None))
                     rows.append(_placed_row(entry, item_id, label, here_count, count, wish_list))
-                    rows[-1]['several_lots'] = per_row[row_key] > 1 or row_key in by_key      # one row's terms are for one lot only
+                    rows[-1]['several_lots'] = per_row[plan_key] > 1 or plan_key in by_key      # one row's terms are for one lot only
             for link, (key, entry, item_id) in zip(receipt['placed'], placed):
                 candidate = next((c for c in entry.get('candidates') or () if c.get('item_id') == item_id), None)
                 kind = 'set' if ((candidate or {}).get('kind') == 'set' or (candidate is None and _is_set(db, item_id))) else 'loose'

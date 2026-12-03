@@ -62,3 +62,10 @@ def test_a_placement_unticks_the_send_row_under_the_same_key(monkeypatch, kind, 
     chosen = {entry['key']: f'place:{TARGET}', send_key: 'send'}
     run._settle_placements(None, dict(pull=dict(unmatched=[entry], link=None)), chosen, [])
     assert chosen == {entry['key']: f'place:{TARGET}', send_key: 'keep'}
+
+
+def test_row_key_builds_the_same_strings():
+    assert [sync.row_key(kind, ITEM, wid) for kind, wid, _ in CASES] == [f'{kind}:{ITEM}{suffix}' for kind, _, suffix in CASES]
+    assert sync.row_key('wanted', ITEM) == 'wanted:5'
+    assert sync.row_key('wanted', f'?{NUMBER}', 'wl7') == 'wanted:?1234-1@wl7'
+    assert sync.row_key('wanted', ITEM, 0) == 'wanted:5'

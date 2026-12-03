@@ -1270,6 +1270,34 @@ def _place_lots(db, plan, placed, rows, receipt, wish_list, stamp):
     return placed_report
 
 
+def _take_row(db, plan, row, receipt, touched, flag, wish_list, via, actor):
+    """Take in one ticked row (a wish, a removal, copies of a set or loose stock), noting it in `receipt` and `touched`; single place, use it rather than writing a copy."""
+    from .. import add, wishlists
+    item_id = row['item_id']
+    items.ensure(db, item_id)
+    kind = db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()[0]
+    touched.add(item_id)
+    if row['kind'] == 'wanted':
+        row_list = row.get('wish_list') or wish_list
+        wishlists.require(db, row_list)
+        terms = _lot_terms(db, plan, row) if plan['source'] == 'brickowl' else None
+        receipt['wishes'].append(_placed_wish(db, row_list, item_id, kind, row['count'], via, actor, terms))
+    elif kind == 'set' and row.get('removable'):
+        receipt['removed'] += removal.archive(db, row, via, actor)      # #798: Take N from the site, Remove here
+    elif kind == 'set':
+        for _ in range(row['count']):
+            copy_id, waiting = add._add_copy(db, dict(item_id=item_id, condition=None, completeness=None, note=None), via, actor)
+            receipt['copies'].append(copy_id)
+            receipt['guards'][copy_id] = dict(db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone())
+            db.execute('INSERT INTO main.copy_flag(copy_id, flag_id) VALUES(?, ?)', (copy_id, flag))
+            if waiting:
+                receipt['pending'].append(dict(waiting, copy_id=copy_id))
+    else:
+        change = stock.add_loose(db, item_id=item_id, quantity=row['count'], condition=None, via=via, actor=actor)
+        receipt['stock'].append(change)
+        loose_stock._add_tagged(db, receipt, flag, change)
+
+
 def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, lists=None, kept=None, kept_covered=KINDS, kept_skipped=(), incoming=None, mark_only=False, placements=None, via=None, actor=None):
     """Place one copy per missing unit of a set (design 4.3's preselection; flagged, condition and completeness unset), loose stock of the
     other kinds, and the missing wishes, in one transaction with one receipt. A ticked removal row (`removable`, with its `remove_ids`) archives
@@ -1286,7 +1314,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
     `mark_only`: a run with nothing to take in. The pull then writes its receipt and Last synced from and nothing else: no row, no Lost Parts
     step, no list rename or drop. It leaves the baseline as it is, and so does its Undo: a new baseline would make a set gone here read as
     already seen, and no longer offer to remove it at the site."""
-    from .. import add, pictures, plans
+    from .. import pictures, plans
     from ..admin import origin
     from ..pipeline import queue_new_items
     plan = load_plan(db, plan_id, 'pull')
@@ -1324,29 +1352,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
         flag = receipt['flag'] = _flag(db, source, receipt) if adds_owned else None
         touched = set()
         for row in rows:
-            item_id = row['item_id']
-            items.ensure(db, item_id)
-            kind = db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()[0]
-            touched.add(item_id)
-            if row['kind'] == 'wanted':
-                row_list = row.get('wish_list') or wish_list
-                wishlists.require(db, row_list)
-                terms = _lot_terms(db, plan, row) if source == 'brickowl' else None
-                receipt['wishes'].append(_placed_wish(db, row_list, item_id, kind, row['count'], via, actor, terms))
-            elif kind == 'set' and row.get('removable'):
-                receipt['removed'] += removal.archive(db, row, via, actor)      # #798: Take N from the site, Remove here
-            elif kind == 'set':
-                for _ in range(row['count']):
-                    copy_id, waiting = add._add_copy(db, dict(item_id=item_id, condition=None, completeness=None, note=None), via, actor)
-                    receipt['copies'].append(copy_id)
-                    receipt['guards'][copy_id] = dict(db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone())
-                    db.execute('INSERT INTO main.copy_flag(copy_id, flag_id) VALUES(?, ?)', (copy_id, flag))
-                    if waiting:
-                        receipt['pending'].append(dict(waiting, copy_id=copy_id))
-            else:
-                change = stock.add_loose(db, item_id=item_id, quantity=row['count'], condition=None, via=via, actor=actor)
-                receipt['stock'].append(change)
-                loose_stock._add_tagged(db, receipt, flag, change)
+            _take_row(db, plan, row, receipt, touched, flag, wish_list, via, actor)
         if section and section.get('on') and not mark_only:
             receipt['lost'] = _lost_report(section, lost_parts.apply(db, section, lost, picks, new_copies=set(receipt['copies']),
                                                                     translate=translate, flag_name='imported from ' + LABELS[source]))

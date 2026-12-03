@@ -345,6 +345,16 @@ def post(client, token, action, **data):
     return client.post('/collection/save/' + action, json=dict(csrf_token=token, **data))
 
 
+def undo_trail(db, since):
+    """What an import Undo wrote after event `since` (#977): the wish, copy and import events in order, the wish rows and the copy rows
+    (`archived_at, quantity or inventory_pending, updated_at`), the final `undo` event (id, new value) and the event_undo rows."""
+    events = [tuple(r) for r in db.execute("SELECT entity_kind, field FROM event WHERE id>? AND entity_kind IN ('wish', 'copy', 'import') ORDER BY id", (since,))]
+    wishes = [tuple(r) for r in db.execute('SELECT archived_at, quantity, updated_at FROM wish ORDER BY rowid')]
+    copies = [tuple(r) for r in db.execute('SELECT archived_at, inventory_pending, updated_at FROM copy ORDER BY rowid')]
+    final = db.execute("SELECT id, new_value FROM event WHERE entity_kind='import' AND field='undo'").fetchone()
+    return events, wishes, copies, tuple(final), [tuple(r) for r in db.execute('SELECT event_id, undo_event_id FROM event_undo')]
+
+
 def table_digest(db, skip=('event', 'event_undo', 'item_merge')):
     """`{table: 'hash:rows'}` over every stored column of every collection table but `skip`: two digests are equal exactly when the tables hold the
     same rows byte for byte (merge and unmerge, the kind move and every Undo are held to it)."""

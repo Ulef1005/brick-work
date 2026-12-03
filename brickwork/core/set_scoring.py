@@ -62,6 +62,11 @@ def unkey(key):
     return key >> _SHIFT, (key & ((1 << _SHIFT) - 1)) or None
 
 
+def is_whole_figure(key):
+    # single place for the key layout test (a line without a colour is a whole figure): use it rather than writing a copy
+    return not key & ((1 << _SHIFT) - 1)
+
+
 # ---------- layer 1: the loader ----------
 
 class Rows:

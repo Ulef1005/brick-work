@@ -215,6 +215,14 @@ def needs_lookup(lots, target, number, ids):
 LINK_KIND = 'S'      # the `provider_kind` of a set's Brick Owl id in `item_link`
 
 
+def _evidence_number(row):
+    """The set number stored in a link's evidence, or None when it is unreadable; single place, use it rather than writing a copy."""
+    try:
+        return (json.loads(row['evidence_json']) or {}).get('set_number')
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
 def cached_ids(db, items):
     """`{set number: boid}` for the numbers in `items` (`{set number: item id}`) that an earlier id lookup answered (#522). The answer is an
     `item_link` row of the set's item, with the number it was asked for in its evidence, so an item that has since moved to another number asks
@@ -227,10 +235,7 @@ def cached_ids(db, items):
         return found
     for row in db.execute(f"""SELECT item_id, provider_key, evidence_json FROM main.item_link WHERE provider='brickowl' AND provider_kind=?
                               AND status IN ('matched', 'manual') AND item_id IN (SELECT value FROM json_each(?)) ORDER BY id""", (LINK_KIND, json.dumps(sorted(wanted)))):
-        try:
-            number = (json.loads(row['evidence_json']) or {}).get('set_number')
-        except (TypeError, ValueError, AttributeError):
-            continue
+        number = _evidence_number(row)
         if number in wanted[row['item_id']]:
             found[number] = row['provider_key']
     return found
@@ -245,10 +250,7 @@ def placed(db, numbers):
     found = {}
     for row in db.execute("""SELECT item_id, evidence_json FROM main.item_link WHERE provider='brickowl' AND provider_kind=?
                              AND status='manual' ORDER BY id""", (LINK_KIND,)):
-        try:
-            number = (json.loads(row['evidence_json']) or {}).get('set_number')
-        except (TypeError, ValueError, AttributeError):
-            continue
+        number = _evidence_number(row)
         if number in wanted:
             found[number] = row['item_id']
     return found
@@ -263,11 +265,7 @@ def _store_id(db, item_id, number, boid):
                       origin='api', evidence={'set_number': number})
         for row in db.execute("""SELECT id, evidence_json FROM main.item_link WHERE provider='brickowl' AND provider_kind=?
                                  AND provider_key=? AND item_id=? AND color_id IS NULL AND method='id_lookup'""", (LINK_KIND, boid, item_id)):
-            try:
-                existing = (json.loads(row['evidence_json']) or {}).get('set_number')
-            except (TypeError, ValueError, AttributeError):
-                existing = None
-            if existing != number:
+            if _evidence_number(row) != number:
                 db.execute('UPDATE main.item_link SET evidence_json=? WHERE id=?',
                            (json.dumps({'set_number': number}, sort_keys=True), row['id']))
 

@@ -525,78 +525,100 @@ def _collection_omitted(skipped):
             for entry in skipped]
 
 
+COPY_FIELDS = {'condition': 'condition', 'storage': 'storage_id', 'place': 'place_id', 'lot': 'lot_id',
+               'status': 'completeness', 'flag': 'flags', 'flags': 'flags', 'tag': 'flags', 'has': 'flags',
+               'problem': None, 'via': 'added_via', 'list': None}
+
+
+def _probe(row, index, copy_filters, sources):
+    """One instance as the dict the copy filters test; single place, use it rather than writing a copy."""
+    own = dict(id=row['id'], index=index)
+    for key in copy_filters:
+        value = row.get(COPY_FIELDS[key])
+        if key == 'flag':
+            own['flag_ids'] = [f['id'] for f in value]
+        elif key in ('flags', 'tag', 'has'):
+            own['flags'] = [f['name'] or '' for f in value]
+        elif key == 'problem':
+            own.update(missing=row.get('missing'), damaged=row.get('damaged'))
+        elif key == 'list':
+            own['list'] = sources.get(row['id'], [])
+        elif key == 'via':
+            own['via'] = (value or 'before') if row.get('quantity') != 0 else None
+        else:
+            own[key] = value or ('null' if key in ('storage', 'place', 'lot') else '')
+    return own
+
+
+def _list_sources(db, table, candidates, copy_filters):
+    """The list value of each candidate copy's origins (sets with a list filter only); single place, use it rather than writing a copy."""
+    if 'list' in copy_filters and table == 'set':
+        from ..store4 import origins
+        return {ident: [origins.list_value(source) for source in entries]
+                for ident, entries in origins.sources_of(db, 'copy', candidates).items()}
+    return {}
+
+
 def _matching_instance_ids(db, table, shown, filters):
-    """Keep instances that meet the copy filters together (#470); duplicates describe the grouped item."""
-    copy_fields = {'condition': 'condition', 'storage': 'storage_id', 'place': 'place_id', 'lot': 'lot_id',
-                   'status': 'completeness', 'flag': 'flags', 'flags': 'flags', 'tag': 'flags', 'has': 'flags',
-                   'problem': None, 'via': 'added_via', 'list': None}
-    copy_filters = {key: value for key, value in filters.items() if key in copy_fields}
+    """Keep instances that meet the copy filters together (#470); duplicates describe the grouped item. New branches go into its helpers, not back into the body."""
+    copy_filters = {key: value for key, value in filters.items() if key in COPY_FIELDS}
     groups = [row['ids'] for row in shown if row.get('ids')]
     if copy_filters and groups:
         candidates = {ident for group in groups for ident in group}
-        sources = {}
-        if 'list' in copy_filters and table == 'set':
-            from ..store4 import origins
-            sources = {ident: [origins.list_value(source) for source in entries]
-                       for ident, entries in origins.sources_of(db, 'copy', candidates).items()}
+        sources = _list_sources(db, table, candidates, copy_filters)
         probes = []
         for row in collection.instances(db, table):
-            if row['id'] not in candidates:
-                continue
-            own = dict(id=row['id'], index=len(probes))
-            for key in copy_filters:
-                value = row.get(copy_fields[key])
-                if key == 'flag':
-                    own['flag_ids'] = [f['id'] for f in value]
-                elif key in ('flags', 'tag', 'has'):
-                    own['flags'] = [f['name'] or '' for f in value]
-                elif key == 'problem':
-                    own.update(missing=row.get('missing'), damaged=row.get('damaged'))
-                elif key == 'list':
-                    own['list'] = sources.get(row['id'], [])
-                elif key == 'via':
-                    own['via'] = (value or 'before') if row.get('quantity') != 0 else None
-                else:
-                    own[key] = value or ('null' if key in ('storage', 'place', 'lot') else '')
-            probes.append(own)
+            if row['id'] in candidates:
+                probes.append(_probe(row, len(probes), copy_filters, sources))
         kept = {row['id'] for row in listing.filter_rows(probes, filters=copy_filters, sort='index')}
         groups = [[ident for ident in group if ident in kept] for group in groups]
     return [ident for group in groups for ident in group], sum(bool(group) for group in groups)
 
 
+def _filter_label(db, key, value, rows):
+    """The words one filter shows in the scope line; single place, use it rather than writing a copy."""
+    if key in ('storage', 'place', 'lot', 'flag'):
+        if value == 'null' and key != 'flag':
+            return 'No ' + key
+        if key == 'lot' and value == 'any':
+            return 'In a lot'
+        return collection_export._lookup_names(db, key, [value]).get(value) or 'Unknown ' + key
+    if key == 'color_id':
+        return next((r['color_name'] for r in rows if str(r.get('color_id')) == value and r.get('color_name')), 'Unknown colour')
+    if key == 'list':
+        return next((r['list_labels'][value] for r in rows if value in r.get('list_labels', {})), 'Unknown list')
+    if key == 'via':
+        return collection.source_words().get(value, value)
+    if key in ('type', 'item_type'):
+        return collection.TYPES.get(value, value)
+    if key == 'duplicates':
+        return 'Duplicates' if value == 'true' else 'No duplicates'
+    if key in ('condition', 'status', 'inventory', 'problem'):
+        return value.capitalize()
+    return value
+
+
 def _scope_line(db, from_kind, query, filters, rows, count):
-    """The list title, filter labels and number of grouped rows selected for export (#470)."""
+    """The list title, filter labels and number of grouped rows selected for export (#470). New branches go into `_filter_label`, not back into the body."""
     labels = ['“' + query.strip() + '”'] if query.strip() else []
     for key, value in filters.items():
         if key == 'stock':
             continue                                       # stock is implicit in the file, not a filter label
-        if key in ('storage', 'place', 'lot', 'flag'):
-            if value == 'null' and key != 'flag':
-                label = 'No ' + key
-            elif key == 'lot' and value == 'any':
-                label = 'In a lot'
-            else:
-                label = collection_export._lookup_names(db, key, [value]).get(value) or 'Unknown ' + key
-        elif key == 'color_id':
-            label = next((r['color_name'] for r in rows if str(r.get('color_id')) == value and r.get('color_name')), 'Unknown colour')
-        elif key == 'list':
-            label = next((r['list_labels'][value] for r in rows if value in r.get('list_labels', {})), 'Unknown list')
-        elif key == 'via':
-            label = collection.source_words().get(value, value)
-        elif key in ('type', 'item_type'):
-            label = collection.TYPES.get(value, value)
-        elif key == 'duplicates':
-            label = 'Duplicates' if value == 'true' else 'No duplicates'
-        elif key in ('condition', 'status', 'inventory', 'problem'):
-            label = value.capitalize()
-        else:
-            label = value
-        labels.append(label)
+        labels.append(_filter_label(db, key, value, rows))
     return dict(title=collection.TYPES[from_kind], labels=labels, count=count)
 
 
+def _annotate(decoded, rows, filters, stock):
+    """Add the fields the display records lack (flag ids, stock) to the decoded rows; single place, use it rather than writing a copy."""
+    for row, source in zip(decoded, rows):
+        if 'flag' in filters:                              # flag ids are not in the display records
+            row['flag_ids'] = [f['id'] for instance in source['instances'] for f in instance['flags']]
+        if stock:
+            row['stock'] = ['all', 'loose'] if row.get('quantity') else ['all']
+
+
 def collection_scope(db, table, from_kind, query='', filters=None):
-    """Export these (#470): return selected ids and scope data, or neither for a whole table."""
+    """Export these (#470): return selected ids and scope data, or neither for a whole table. New branches go into its helpers, not back into the body."""
     if table not in collection_export.KINDS or collection.TYPE_KIND.get(from_kind) != table:
         return None, None
     filters = {key: value for key, value in (filters or {}).items() if value not in (None, '')}
@@ -607,14 +629,8 @@ def collection_scope(db, table, from_kind, query='', filters=None):
         raise errors.UnknownFilter('Unknown stock filter')
     rows = collection.listing(db, from_kind)
     records = json.loads(list_records.payload(rows))['rows']
-    decoded = [dict(zip(list_records.FIELDS, [record.get(key, list_records.DEFAULTS.get(j))
-                                            for j, key in enumerate(list_records.KEYS)]), id=str(i), index=i)
-               for i, record in enumerate(records)]
-    for row, source in zip(decoded, rows):
-        if 'flag' in filters:                              # flag ids are not in the display records
-            row['flag_ids'] = [f['id'] for instance in source['instances'] for f in instance['flags']]
-        if stock:
-            row['stock'] = ['all', 'loose'] if row.get('quantity') else ['all']
+    decoded = list_records.decode(records)
+    _annotate(decoded, rows, filters, stock)
     # Subtheme is a list facet, but is not in the shared filter registry.
     shown = listing.filter_rows(decoded, query, {key: value for key, value in filters.items() if key != 'subtheme'}, sort='index')
     if 'subtheme' in filters:

@@ -493,3 +493,16 @@ def test_a_figures_only_set_is_ranked_detailed_exported_and_built(tmp_path):
         made = B.build_set(db, pack)
         assert (made['pieces'], made['figures'], made['missing_figures']) == (0, 1, 1)
         assert db.execute('SELECT quantity FROM stock WHERE id=?', (figure,)).fetchone()[0] == 0
+
+
+def test_a_ranked_row_and_the_set_detail_keep_their_key_lists_in_order(world):
+    w = world
+    w.stock('3001', w.red, 2)
+    w.stock('syn-r2', w.red, 1)
+    w.figure(1)
+    row = w.row(w.scout(detail=1), '9103-1')
+    assert list(row) == ['rank', 'set_item_id', 'year', 'theme', 'theme_id', 'parts_available', 'parts_total', 'percent', 'missing_parts', 'missing_lines',
+                         'figures_available', 'figures_required', 'missing_figures', 'nested', 'gaps', 'figure_gaps', 'cost', 'swaps']
+    one = B.set_detail(w.db, w.set('9103-1'))
+    assert list(one) == ['set_item_id', 'year', 'theme', 'parts_available', 'parts_total', 'percent', 'missing_parts', 'missing_lines',
+                         'figures_available', 'figures_required', 'missing_figures', 'nested', 'input', 'gaps', 'figure_gaps', 'cost', 'swaps']

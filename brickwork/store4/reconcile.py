@@ -3,7 +3,6 @@
 Writes only the collection, in one transaction, an event per change under one operation key. What would override a
 user's decision or drop a line is reported and left alone."""
 from collections import defaultdict
-import hashlib
 import json
 import sqlite3
 
@@ -12,6 +11,7 @@ from .connect import check_compatible, now
 from .errors import AmbiguousIdentity, NotActivated
 from . import identity
 from .bricklink_list import TYPE_OF_KIND, same_number_key
+from .layers import _evidence
 from .identity import project_color
 
 PROVIDER = 'bricklink'
@@ -97,10 +97,6 @@ def _same_number_pass(run, report):
     if added:
         run.changes['same_number_added'] = len(added)
     report['same_number'] = dict(list_build=list_build, added=sorted(added))
-
-
-def _evidence(*fields):
-    return hashlib.sha256('\x1f'.join(str(f) for f in fields).encode()).hexdigest()
 
 
 def _bricklink_names(run, report):

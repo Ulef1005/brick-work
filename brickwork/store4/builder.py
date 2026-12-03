@@ -14,12 +14,12 @@ import time
 import uuid
 
 from .sizekey import name_key as size_key_of
-from .connect import _uri, create_catalogue, now as clock
+from .connect import _uri, create_catalogue
 from .dump import Dump
 from .errors import DumpError
 from .bldigest import inventory_digest
-from .bricklink_list import carry_lists
-from .layers import DEFAULT_LAYERS, FTS_INSERT, shipped_version
+from .bricklink_list import _stamp, carry_lists
+from .layers import DEFAULT_LAYERS, FTS_INSERT, _insert, _name_key, shipped_version
 from .mappings import MAPPINGS_DIR, read_mapping
 from .seeds import FIXED_COLORS, LOCAL_BASE, CollectionSeed, OldCatalogue, Seeds
 from .swap import build_lock, check_new, new_path, publish, recheck_merged, remove_new
@@ -55,19 +55,11 @@ def _digest(fields):
     return hashlib.sha256('\x1f'.join(fields).encode()).hexdigest()
 
 
-def _name_key(name):
-    return ' '.join(name.casefold().split())
-
-
 def _sort_color_key(key):
     try:
         return (0, int(key), key)
     except ValueError:
         return (1, 0, key)
-
-
-def _stamp(now):
-    return now() if callable(now) else (now or clock())
 
 
 def theme_kinds(mappings_dir=MAPPINGS_DIR):
@@ -107,10 +99,6 @@ def _collection_item_row(row, build_id, retired_at):
 def _collection_color_row(row, build_id, retired_at):
     return dict(id=row['id'], name=row['name'], rgb=row['rgb'], is_trans=row['is_trans'], born_provider='rebrickable',
                 born_key=row['born_key'], build_id=build_id, retired_at=retired_at)
-
-
-def _insert(db, table, cols, rows):
-    db.executemany(f"INSERT INTO {table}({','.join(cols)}) VALUES({','.join(':' + c for c in cols)})", rows)
 
 
 def build(dump_dir, target, *, collection=None, app_version, now=None, mappings_dir=MAPPINGS_DIR, local_dir=None, locked=False):

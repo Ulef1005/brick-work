@@ -26,8 +26,17 @@ ITEM_LINK_COLS = ('item_id', 'color_id', 'provider', 'provider_kind', 'provider_
 COLOR_LINK_COLS = ('color_id', 'provider', 'provider_key', 'provider_name', 'status', 'method', 'origin', 'inverse_preferred', 'build_id')
 
 
+# The single evidence hash, insert helper and name key of the catalogue builders: import them, do not write a copy.
 def _evidence(*fields):
     return hashlib.sha256('\x1f'.join(str(f) for f in fields).encode()).hexdigest()
+
+
+def _insert(db, table, cols, rows):
+    db.executemany(f"INSERT INTO {table}({','.join(cols)}) VALUES({','.join(':' + c for c in cols)})", rows)
+
+
+def _name_key(name):
+    return ' '.join(name.casefold().split())
 
 
 def _count(report, section, key, n=1):
@@ -64,7 +73,7 @@ def colour_links(db, ctx):
         for row in sorted(group, key=lambda r: r['color_id'])[1:]:        # the unique index allows one per provider key: the lowest id
             row['inverse_preferred'] = 0
             _count(ctx.report, 'mapping_skipped', 'colour_inverse_preferred_dropped')
-    db.executemany(f"INSERT INTO color_link({','.join(COLOR_LINK_COLS)}) VALUES({','.join(':' + c for c in COLOR_LINK_COLS)})", out)
+    _insert(db, 'color_link', COLOR_LINK_COLS, out)
     ctx.report['colour_links'] = len(out)
 
 
@@ -171,7 +180,7 @@ def item_links(db, ctx):
         for r in sorted(group, key=lambda r: (r['provider_kind'], r['provider_key']))[1:]:
             r['preferred'] = 0
             _count(ctx.report, 'mapping_skipped', 'preferred_resolved')
-    db.executemany(f"INSERT INTO item_link({','.join(ITEM_LINK_COLS)}) VALUES({','.join(':' + c for c in ITEM_LINK_COLS)})", links)
+    _insert(db, 'item_link', ITEM_LINK_COLS, links)
     by = {}
     for r in links:
         k = f"{r['origin']}/{r['method']}/{r['status']}"

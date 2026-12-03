@@ -242,7 +242,7 @@ files = [
     "brickwork/web/__init__.py", "brickwork/web/__main__.py", "brickwork/web/admin_ops.py", "brickwork/web/auth.py",
     "brickwork/web/build_scout_page.py", "brickwork/web/catalogue_jobs.py", "brickwork/web/cli.py", "brickwork/web/export_page.py",
     "brickwork/web/figure_views.py", "brickwork/web/formatting.py", "brickwork/web/import_page.py", "brickwork/web/import_views.py",
-    "brickwork/web/list_views.py", "brickwork/web/lot_detect.py", "brickwork/web/onboarding.py", "brickwork/web/part_size.py",
+    "brickwork/web/list_views.py", "brickwork/web/lot_detect.py", "brickwork/web/onboarding.py",
     "brickwork/web/ported.py", "brickwork/web/pull_page.py", "brickwork/web/safe_errors.py", "brickwork/web/setup_state.py",
     "brickwork/web/stats_charts.py", "brickwork/web/ui.py", "brickwork/web/valuation_views.py",
 ]

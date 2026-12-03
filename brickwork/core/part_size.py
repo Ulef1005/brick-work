@@ -8,6 +8,9 @@ back to its family. It is an estimate for ordering, never stored or shown.
 """
 import re
 
+from ..store4.sizekey import _number
+
+# The single place for the size number pattern (web/formatting imports it) and, with store4.sizekey._number, for reading a number: use them, do not write a copy.
 NUMBER = r'(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)'
 SIZE = re.compile(rf'(?<![\w./])({NUMBER})\s*[x×]\s*({NUMBER})(?:\s*[x×]\s*({NUMBER}))?(?![\w/])', re.I)
 THIN = ('plate', 'tile', 'baseplate', 'panel')
@@ -22,15 +25,6 @@ FAMILIES = (
 )
 
 
-def number(value):
-    value = value.strip()
-    if '/' in value:
-        whole, _, fraction = value.rpartition(' ')
-        a, b = fraction.split('/')
-        return (float(whole) if whole else 0.0) + float(a) / float(b)
-    return float(value)
-
-
 def volume(name, category=''):
     name, category = name or '', category or ''
     text = f'{name} {category}'.lower()
@@ -39,12 +33,12 @@ def volume(name, category=''):
         try:
             width, depth, height = match.groups()
             if height:
-                h = number(height)
+                h = _number(height)
             elif any(word in text for word in THIN):
                 h = 1 / 3
             else:
                 h = 1.0
-            return number(width) * number(depth) * h
+            return _number(width) * _number(depth) * h
         except (ValueError, ZeroDivisionError):
             pass
     axle = re.match(r'^technic,?\s+axle\s+(\d+(?:\.\d+)?)\b', name, re.I)

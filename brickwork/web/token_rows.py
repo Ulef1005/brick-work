@@ -4,7 +4,7 @@ import json
 import os
 import re
 
-from .formatting import short_date
+from .formatting import parse_stamp, short_date
 
 UNDO_WINDOW = timedelta(minutes=10)
 
@@ -63,8 +63,10 @@ def _object(text):
 def recent(event, now=None):
     """True while the event is inside the Undo window (the page promises Undo for a short while only)."""
     try:
-        at = datetime.fromisoformat(str(event['at']).replace('Z', '+00:00'))
-    except (KeyError, IndexError, TypeError, ValueError):
+        at = parse_stamp(event['at'])
+    except (KeyError, IndexError, TypeError):
+        return False
+    if at is None:
         return False
     if at.tzinfo is None:
         at = at.replace(tzinfo=timezone.utc)

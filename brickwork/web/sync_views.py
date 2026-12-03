@@ -1,12 +1,13 @@
 """12n Collection sync pages (#10): sources, link, pull preview, send review. Services live in core.sync."""
 from contextlib import closing
 import json
-import re
 import sqlite3
 
 from flask import abort, flash, get_flashed_messages, redirect, render_template, request, url_for
 from flask_login import login_required
 
+from . import token_rows
+from .formatting import parse_stamp
 from .sync_common import _guard
 from .views import web_page, bw_add_token, bw_collection_editable
 
@@ -92,11 +93,11 @@ def _log(db, limit=20, source=None):
             continue
         if r['field'] == 'parts_receipt':
             c = value.get('counts', {})
-            rows.append(dict(id=r['id'], at=r['at'], source='rebrickable', direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
+            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
                              what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('rows', 0)} part list {'row' if c.get('rows') == 1 else 'rows'}"))
         elif r['field'] == 'brickowl_lots_receipt':
             c = value.get('counts', {})
-            rows.append(dict(id=r['id'], at=r['at'], source='brickowl', direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
+            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
                              what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('lots', 0)} Brick Owl {'lot' if c.get('lots') == 1 else 'lots'}"))
         elif r['field'] == 'receipt':
             c = value.get('counts', {})
@@ -130,7 +131,7 @@ def _log(db, limit=20, source=None):
             ) if p]
             read = ' · '.join(read_parts) + ' read from Brickset' if read_parts else ''
             what = ' · '.join(p for p in (read, ' · '.join(other_parts)) if p) or 'Nothing new'
-            rows.append(dict(id=r['id'], at=r['at'], source='brickset', direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
+            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
         elif r['field'] == 'run':
             from .sync_bricklink import _run_changed, _run_events, _run_result, _run_what      # one wording for a run, shared with its own page (#890)
             events = _run_events(value)
@@ -141,7 +142,7 @@ def _log(db, limit=20, source=None):
             result = _run_result(db, events)
             changed = _run_changed(result)
             state = 'Undone' if undone else 'Done' if changed else 'Nothing changed'
-            rows.append(dict(id=r['id'], at=r['at'], source='bricklink', direction='Pulled', what=_run_what(result),
+            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=_run_what(result),
                              state=state, event=r['id']))
         elif r['field'] == 'undo':
             what = 'BrickLink run undone' if site == 'bricklink' else 'Pull ' + str(value['undoes']) + ' undone'
@@ -163,8 +164,11 @@ def _log(db, limit=20, source=None):
 
 def _event_id(value):
     """An event id from a query or form value: ASCII digits that fit SQLite's integer, else None (never a 500 on '²' or a 30-digit id)."""
-    text = str(value or '')
-    return int(text) if re.fullmatch(r'[0-9]{1,18}', text) else None
+    return token_rows.event_id(str(value or ''))
+
+
+# The single place for the site a receipt field belongs to (fixed lookups only): use it rather than writing a copy.
+_FIELD_SITE = {'fields_receipt': 'brickset', 'brickowl_lots_receipt': 'brickowl', 'bricklink_stock_receipt': 'bricklink'}
 
 
 def _receipt_source(db, event_id):
@@ -173,12 +177,8 @@ def _receipt_source(db, event_id):
     if event_id is None:
         return ''
     row = db.execute("SELECT new_value, field FROM event WHERE id=? AND entity_kind='sync' AND field IN ('receipt', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt', 'bricklink_stock_receipt')", (event_id,)).fetchone()
-    if row and row['field'] == 'fields_receipt':
-        return 'brickset'
-    if row and row['field'] == 'brickowl_lots_receipt':
-        return 'brickowl'
-    if row and row['field'] == 'bricklink_stock_receipt':
-        return 'bricklink'
+    if row and row['field'] in _FIELD_SITE:
+        return _FIELD_SITE[row['field']]
     return ((json.loads(row['new_value']) if row and row['new_value'] else {}) or {}).get('source', '') or ('rebrickable' if row else '')
 
 
@@ -188,13 +188,9 @@ def _row_source(db, r, value):
         return (value or {}).get('source', '')
     if r['field'] == 'parts_receipt':
         return 'rebrickable'
-    if r['field'] == 'fields_receipt':
-        return 'brickset'
-    if r['field'] == 'brickowl_lots_receipt':
-        return 'brickowl'
     if r['field'] == 'undo':
         return _receipt_source(db, (value or {}).get('undoes'))
-    return r['entity_id']
+    return _FIELD_SITE.get(r['field'], r['entity_id'])
 
 
 def _lost_words(c):
@@ -217,10 +213,8 @@ def lost_result(db, event_id):
 
 def stamp(value):
     """'2026-10-14T21:10:…' -> '14 Oct · 21:10' (UTC as stored)."""
-    from datetime import datetime
-    try:
-        moment = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
-    except ValueError:
+    moment = parse_stamp(value)
+    if moment is None:
         return 'Not recorded'
     return moment.strftime('%d %b · %H:%M')
 
@@ -244,14 +238,11 @@ _SITE_DESCRIPTIONS = {
 
 def _last_sync(status):
     """Newest pull or send time formatted with stamp, or 'Never'. Compared as instants: a pull is stamped '…Z', a send '…+00:00'."""
-    from datetime import datetime
-
-    from datetime import timezone
+    from datetime import datetime, timezone
 
     def instant(value):   # as a UTC instant (a stamp without an offset counts as UTC, as stored)
-        try:
-            moment = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
-        except ValueError:
+        moment = parse_stamp(value)
+        if moment is None:
             return datetime.min
         return moment.astimezone(timezone.utc).replace(tzinfo=None) if moment.tzinfo else moment
     times = [t for t in ((status.get('last_pull') or {}).get('at'), (status.get('last_send') or {}).get('at')) if t]

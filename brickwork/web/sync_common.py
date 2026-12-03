@@ -24,25 +24,34 @@ def _guard():
         abort(403, 'Changes are switched off on this instance')
 
 
-def _day(value):
-    from datetime import datetime
+def _same_site(db, run_id, source='rebrickable'):
+    """A run id of the other site opens nothing here (404). An id that is not a run, or has expired, is left to the write that follows, which says so."""
+    # The single place for the same-site check of a run id: use it rather than writing a copy.
+    from ..core import errors, sync
     try:
-        return datetime.fromisoformat(str(value).replace('Z', '+00:00')).strftime('%d %b').lstrip('0')
-    except ValueError:
-        return None
+        run = sync.load_plan(db, run_id, 'run')
+    except errors.BrickWorkError:
+        return
+    if run.get('source', 'rebrickable') != source:
+        abort(404)
+
+
+def _day(value):
+    from .formatting import parse_stamp
+    moment = parse_stamp(value)
+    return None if moment is None else moment.strftime('%d %b').lstrip('0')
 
 
 def _key_checked_day(key, last_success):
     """The day the key last worked (#686): the newest successful call of the source, shown only when it is not older than the key's save time,
     so a replaced key does not inherit the old key's day. None when there is no call yet."""
-    from datetime import datetime, timezone
+    from datetime import timezone
+
+    from .formatting import parse_stamp
 
     def moment(value):
-        try:
-            when = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
-        except ValueError:
-            return None
-        return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+        when = parse_stamp(value)
+        return when if when is None or when.tzinfo else when.replace(tzinfo=timezone.utc)
     seen, saved_at = moment(last_success), (key or {}).get('saved_at')
     saved = moment(saved_at) if saved_at else None
     if seen is None or (saved_at and (saved is None or seen < saved)):        # a save time that cannot be read hides the day, never shows an old key's

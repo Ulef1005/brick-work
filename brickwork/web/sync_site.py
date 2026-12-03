@@ -5,14 +5,13 @@ The views only read and write through `core.sync` and `core.sync.run`; the plans
 file (24 hours), so the pick, preview, run and result pages take its id in the path. One view body serves every site: each step is registered
 under `/workbench/sync/<site>/...` and the endpoints `web.bw_sync_<prefix>_<step>` (rb, bs, bo), and the site is the view's `source`."""
 import json
-import re
 import sqlite3
 
 from flask import abort, flash, redirect, request, url_for
 from flask_login import login_required
 
 from .safe_errors import public
-from .sync_common import LOCAL, _day, _guard, _key_checked_day
+from .sync_common import LOCAL, _day, _guard, _key_checked_day, _same_site
 from .views import web_page
 from .sync_views import PREFIX, _by_id_unreached, _connected, _db, _event_id, _log, _message, _page, _receipt_source, _unavailable, _unreached_words, lost_result
 
@@ -229,7 +228,7 @@ def step_choose(source):
 
 def _ids(values):
     """Ids from form values: ASCII digits only, so '²' or a 30-digit number is left out, never a 500."""
-    return [int(v) for v in values if re.fullmatch(r'[0-9]{1,18}', v)]
+    return [i for i in map(_event_id, values) if i is not None]
 
 
 @_route('post', '/choose', False)
@@ -509,17 +508,6 @@ def step_pick_save(source, run_id):
         flash(_message(exc, source), 'warning')
         return redirect(_to(source, 'pick', run_id=run_id))
     return redirect(_to(source, 'preview', run_id=run_id))
-
-
-def _same_site(db, run_id, source):
-    """A run id of the other site opens nothing here (404). An id that is not a run, or has expired, is left to the write that follows, which says so."""
-    from ..core import errors, sync
-    try:
-        run = sync.load_plan(db, run_id, 'run')
-    except errors.BrickWorkError:
-        return
-    if run.get('source', SOURCE) != source:
-        abort(404)
 
 
 def _lots(db):

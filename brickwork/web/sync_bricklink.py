@@ -10,7 +10,7 @@ from flask import abort, current_app, flash, redirect, request, url_for
 from flask_login import login_required
 
 from .safe_errors import public
-from .sync_common import LOCAL, _day, _guard, _key_checked_day
+from .sync_common import LOCAL, _day, _guard, _key_checked_day, _same_site
 
 SOURCE = 'bricklink'
 LABEL = 'BrickLink'
@@ -76,22 +76,11 @@ def _error_text(exc):
     return public(exc, 'BrickLink could not be reached · nothing was changed. Try again.')
 
 
-def _same_site(db, run_id):
-    """A run id of another site opens nothing here (404)."""
-    from ..core import errors, sync
-    try:
-        run = sync.load_plan(db, run_id, 'run')
-    except errors.BrickWorkError:
-        return
-    if run.get('source') != SOURCE:
-        abort(404)
-
-
 def _load(db, run_id):
     """Load one BrickLink run; 404 for another site's run, else flash and None when missing or expired."""
     from ..core import errors
     from ..core.sync import bricklink_run
-    _same_site(db, run_id)
+    _same_site(db, run_id, SOURCE)
     try:
         run = bricklink_run.load(db, run_id)
     except errors.ValidationFailed as exc:

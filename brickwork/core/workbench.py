@@ -500,9 +500,10 @@ def reduce_gap(db, tracker, gap, amount, *, update_completeness=True):
 def _line_id(target_id):
     """Single place, use it rather than writing a copy: the line id as an int, or None when it is not one."""
     try:
-        return int(target_id)
+        number = int(target_id)
     except (TypeError, ValueError):
         return None
+    return number if abs(number) <= 2 ** 63 - 1 else None          # SQLite cannot bind a wider integer
 
 
 def _stock_part_gap(db, skey, copy_id, target_id):

@@ -234,3 +234,9 @@ def test_a_set_of_whole_figures_only_has_a_pull_list_and_can_be_made_a_copy(tmp_
         assert [(ln['kind'], ln['need'], ln['found']) for ln in info['lines']] == [('figure', 1, 1)] and info['refusal'] is None
         made = P.make_copy(db, w.lot, chosen)
         assert (made['figures'], made['pieces'], made['missing_figures']) == (1, 0, 0) and made['completeness'] == 'complete'
+
+
+def test_a_missing_set_id_is_a_validation_answer_not_a_type_error(world):
+    """#1208: `_set(db, None)` raised a bare TypeError."""
+    with pytest.raises(ValueError, match='Choose a set'):
+        P._set(world.db, None)

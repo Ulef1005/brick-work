@@ -665,12 +665,12 @@ def _inspect_brickset(data, name):
     text = _decode(data)
     header = _csv_header(text)
     is_set, is_minifig = add._brickset_header(header)
-    if is_minifig:
-        kind, kind_param, columns = 'minifigures', 'minifigure', _BS_FIG_READ
-        owned_label, wanted_label = 'Minifigures owned, with quantity', 'Minifigures wanted'
-    elif is_set:
+    if is_set:                                   # the same precedence as add.file_rows, so a file with both kinds reads as sets
         kind, kind_param, columns = 'sets', 'set', _BS_SET_READ
         owned_label, wanted_label = 'Sets owned, with quantity', 'Sets wanted'
+    elif is_minifig:
+        kind, kind_param, columns = 'minifigures', 'minifigure', _BS_FIG_READ
+        owned_label, wanted_label = 'Minifigures owned, with quantity', 'Minifigures wanted'
     else:
         raise ValueError('Choose a Brickset My Sets or minifigure CSV')
     owned = _brickset_rows(data, name, kind_param, 'owned')

@@ -702,7 +702,7 @@ def _found(db, copy_id, token, everything, expected=None):
     """Single place for Found 1 and Found all on a missing line (one receipt), use it rather than writing a copy."""
     kind, _, identifier = str(token).partition(':')
     table = {'p': 'copy_part', 'f': 'copy_figure'}.get(kind)
-    if table is None or not identifier.isdigit():
+    if table is None or not (identifier.isascii() and identifier.isdigit()) or int(identifier) > 2 ** 63 - 1:
         raise errors.ValidationFailed('Choose a part from this copy')
     with transaction(db):
         copy(db, copy_id)

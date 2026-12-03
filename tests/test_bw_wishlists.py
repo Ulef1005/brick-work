@@ -346,3 +346,17 @@ def test_the_rebrickable_readers_pin_born_keys_confirmed_links_and_skipped_rows(
         colours = wishlists._rebrickable_colours(db, [red, 1000000011, 1000000012, None])
         assert colours == {red: {'4'}, 1000000011: {'rc-1', 'rc-2'}}
         assert wishlists._rebrickable_colours(db, [None]) == {}
+
+
+def test_wishlist_edges_give_validation_answers_1208(store):
+    """#1208: archive without an id, an explicit None name and a fullwidth BrickLink id were an IndexError, "None" and accepted."""
+    db = store.db
+    with pytest.raises(ValueError, match='unavailable'):
+        wishlists.save(db, None, action='archive')
+    with pytest.raises(ValueError, match='unavailable'):
+        wishlists.save(db, None, action='restore')
+    with pytest.raises(ValueError, match='name'):
+        wishlists.save(db, data={'name': None})
+    with pytest.raises(ValueError, match='numeric'):
+        wishlists.save(db, data={'name': 'Gifts', 'bricklink_id': '１２３'})
+    assert [l['name'] for l in wishlists.listing(db)] == ['Wishlist']

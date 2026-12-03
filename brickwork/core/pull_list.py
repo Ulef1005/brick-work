@@ -38,6 +38,14 @@ def _setting(lot_id, set_item_id):
     return SETTING.format(lot_id, int(set_item_id))
 
 
+def _set_id(set_item_id):
+    """The set id as an int; anything else is a validation answer, not a bare TypeError."""
+    try:
+        return int(set_item_id)
+    except (TypeError, ValueError):
+        raise ValueError('Choose a set') from None
+
+
 def _lot(db, lot_id):
     row = db.execute('SELECT id, name FROM main.lot WHERE id=? AND archived_at IS NULL', (lot_id,)).fetchone()
     if row is None:
@@ -48,7 +56,7 @@ def _lot(db, lot_id):
 def _set(db, set_item_id):
     if not collection.has_catalogue(db):
         raise ValueError('The catalogue is not loaded yet')
-    row = db.execute("SELECT id, name FROM catalogue.item WHERE id=? AND kind='set' AND retired_at IS NULL", (int(set_item_id),)).fetchone()
+    row = db.execute("SELECT id, name FROM catalogue.item WHERE id=? AND kind='set' AND retired_at IS NULL", (_set_id(set_item_id),)).fetchone()
     if row is None:
         raise errors.NotFound('No such set')
     return dict(row)

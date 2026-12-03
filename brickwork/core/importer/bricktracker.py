@@ -307,6 +307,11 @@ def _summary(data, rows, db):
     return out
 
 
+def _source_name(name):
+    """A BrickTracker upload may not be named like our own export: Undo routes a receipt by this source."""
+    return name + ' (BrickTracker)' if name == 'brickwork_export' else name
+
+
 def plan(db, source, *, name=None):
     """Upgrade a copy of `source`, read it and compare it with the collection. Writes nothing to the collection."""
     root = plans_root(db)
@@ -318,7 +323,7 @@ def plan(db, source, *, name=None):
         version_from, version_to = bricktracker_upgrade.upgraded_copy(source, work / 'app.db')
         data = project(db, work / 'app.db')
         rows = _plan_rows(db, data)
-        result = dict(id=plan_id, created_at=now().isoformat(), source=name or Path(source).name,
+        result = dict(id=plan_id, created_at=now().isoformat(), source=_source_name(name or Path(source).name),
                       schema=dict(found=version_from, upgraded_to=version_to),
                       fresh=not db.execute('SELECT 1 FROM main.copy UNION ALL SELECT 1 FROM main.stock UNION ALL SELECT 1 FROM main.wish LIMIT 1').fetchone(),
                       summary=_summary(data, rows, db), unplaced=data['unplaced'], rows=rows)

@@ -16,7 +16,7 @@ from brickwork.core import import_page
 from brickwork.core.connect import connect
 from brickwork.core.importer import bricktracker
 from tests.app4 import Coll, app4, client, pair  # noqa: F401
-from tests.importer.test_bricktracker_import import upstream
+from tests.importer.test_bricktracker_import import db, store, upstream  # noqa: F401 (fixtures)
 
 WANTEDLIST = b'''<WANTEDLIST>
  <ITEM><ITEMTYPE>S</ITEMTYPE><ITEMID>1000-2</ITEMID><MINQTY>1</MINQTY></ITEM>
@@ -1082,3 +1082,21 @@ def test_bricktracker_unverified_note_and_choose_note_name_the_real_chip():
     from tests.web_fixtures import ROOT
     source = (ROOT / 'templates/web/toni/web/bw_sync_import.html').read_text(encoding='utf-8')
     assert f"Rows from BrickTracker read <b>Added via {origins.LABELS['bricktracker']}</b>" in source
+
+
+def test_a_bricktracker_file_named_like_our_export_still_undoes_as_a_bricktracker_import(db, tmp_path, monkeypatch):
+    """#1208: Undo routes a receipt by its source, so a BrickTracker upload named exactly `brickwork_export` must not read as our own file."""
+    source = upstream(tmp_path / 'app.db')
+    from brickwork.core import own_import
+    monkeypatch.setattr(own_import, 'undo_receipt', lambda *a, **k: pytest.fail('a BrickTracker receipt went to the own-file undo'))
+    result = bricktracker.apply(db, bricktracker.plan(db, source, name='brickwork_export')['id'])
+    assert bricktracker.undo(db, result['event_id'])['already_undone'] is False
+    assert db.execute('SELECT COUNT(*) FROM main.copy WHERE archived_at IS NULL').fetchone()[0] == 0
+
+
+def test_a_brickset_csv_with_set_and_minifigure_columns_reads_as_sets_on_the_import_page():
+    """#1208: the Add page reads such a file as sets, so the inspection must say sets too instead of refusing it."""
+    data = ('SetID,Number,Variant,MinifigNumber,Own,QtyOwned,QtyOwnedNew,QtyOwnedUsed,Want,QtyWanted\n'
+            '"1","1000","2","fig-1","X","1","0","1","","0"\n').encode()
+    meta = import_page._inspect_brickset(data, 'Brickset-both.csv')
+    assert meta['kind'] == 'sets' and meta['rows_found'] == 1

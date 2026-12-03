@@ -31,6 +31,8 @@
 
 - **A merge, unmerge or variant change blocked by a running job says to wait** (#1226). The refusal no longer tells you to cancel the job in Jobs, because a BrickLink or Rebrickable fetch job cannot be cancelled; it names the job and says to wait for it to finish, then try again; for a bulk action that has not started it also points to Cancel in Jobs, and for an instruction download that is not running to its own Cancel. A fetch job waiting to retry is called that, not running.
 
+- **Edge inputs get a validation answer** (#1208). A Found token such as `p:²` or a 20-digit line id, archiving or restoring a wishlist without an id, a wishlist saved with no name, a fullwidth BrickLink list id and a missing set id for the pull list are refused with a message instead of an error page. A Brickset CSV with both set and minifigure columns now reads as sets on the Import page, as on Add, and a BrickTracker file named `brickwork_export` is undone as a BrickTracker import.
+
 - **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.
 
 ## Brick Work 1.2.1 (schema 4.9) · 2026-12-02

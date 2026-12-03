@@ -77,7 +77,7 @@ def _write_fields(db, identifier, before, data, stamp):
     """Create or edit one list and return its id; single place, use it rather than writing a copy."""
     if before and before[0]['archived_at']:
         raise ValueError('Restore the wishlist first')
-    name = str(data.get('name', before[0]['name'] if before else '')).strip()
+    name = str(data.get('name', before[0]['name'] if before else '') or '').strip()
     if not name or len(name) > 120:
         raise ValueError('Enter a wishlist name up to 120 characters')
     note = data.get('note', before[0]['note'] if before else None)
@@ -85,7 +85,7 @@ def _write_fields(db, identifier, before, data, stamp):
     if type(sort) is not int:
         raise ValueError('Choose a whole sort number')
     bl_id = data.get('bricklink_id', before[0]['bricklink_id'] if before else None)
-    if bl_id is not None and (not isinstance(bl_id, str) or not bl_id.isdecimal()):
+    if bl_id is not None and (not isinstance(bl_id, str) or not (bl_id.isascii() and bl_id.isdecimal())):
         raise ValueError('Enter a numeric BrickLink wanted list id')
     if bl_id and db.execute('SELECT 1 FROM wishlist WHERE bricklink_id=? AND id!=?', (bl_id, identifier or '')).fetchone():
         raise errors.Conflict('BrickLink wanted list id is already linked')
@@ -103,7 +103,7 @@ def save(db, identifier=None, data=None, *, action='save'):
     data = data or {}
     with transaction(db):
         before = collection.snapshot(db, 'wishlist', [identifier]) if identifier else []
-        if identifier and not before:
+        if (identifier or action in ('archive', 'restore')) and not before:
             raise ValueError('Wishlist is unavailable')
         stamp = stamp_now()
         wishes = []

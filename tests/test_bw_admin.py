@@ -774,7 +774,7 @@ def test_history_reads_every_shape_of_the_candidates_value(coll):
     assert brief('h-number') == [(None, '12', 'set', 'Name not recorded', None, None), (None, 'n-3', 'minifigure', 'Name not recorded', None, None)]
 
 
-def test_value_write_refusals_come_in_their_order_and_write_nothing(coll, world):
+def test_value_write_refusals_come_in_their_order_and_write_nothing(coll):
     db = coll.db
     events = lambda: db.execute('SELECT count(*) FROM event').fetchone()[0]
     storage = ledger.storage_save(db, None, 'Shelf')[0]

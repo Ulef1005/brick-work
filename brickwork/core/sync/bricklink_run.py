@@ -16,6 +16,7 @@ from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..sources.bricklink import BrickLink
 from ..transaction import transaction
 from . import run as sync_run
+from .brickset_fields import _put_setting, _setting_row
 
 SOURCE = 'bricklink'
 CHOICES_KEY = 'bricklink_sync_choices'
@@ -26,18 +27,6 @@ REMOTE_FAILURES = (errors.BrickWorkError, ValueError, SourceError, KeyRejected, 
 FAILURES = REMOTE_FAILURES + (sqlite3.Error, OSError)
 _MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
 _STATUS_SETS = {key: allowed for key, _, allowed in STATUSES}
-
-
-def _setting_row(db, key):
-    row = db.execute('SELECT value FROM main.setting WHERE key=?', (key,)).fetchone()
-    return row[0] if row else None
-
-
-def _put_setting(db, key, value):
-    if value is None:
-        db.execute('DELETE FROM main.setting WHERE key=?', (key,))
-    else:
-        db.execute('INSERT OR REPLACE INTO main.setting(key, value) VALUES(?, ?)', (key, value))
 
 
 def _valid_date(value):

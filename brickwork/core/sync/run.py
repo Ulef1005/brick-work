@@ -26,6 +26,7 @@ from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
 from .. import sync
 from . import adapters, brickowl_lots, brickset_fields, lost_parts, lost_parts_send, part_lists, removal, set_fields
+from .brickset_fields import _put_setting, _setting_row
 
 INTERRUPTED_MESSAGE = 'Interrupted: check what was sent and run again.'     # the message of a stage a restart cut off (`run_job`, `retry_send`)
 SOURCE = 'rebrickable'
@@ -56,18 +57,6 @@ MINIFIG_PARTIAL = 'Minifigures were read only in part: Remove and Fewer are not 
 class LookupsPaused(SourceError):
     """A start that ran out of the day's budget while it looked up Brick Owl ids (#522). Not a failure: what it got is kept, and the next Run
     continues. The page shows `str()` of it as a notice. A number Brick Owl did not answer does not raise it: the run goes on without that row."""
-
-
-def _setting_row(db, key):
-    row = db.execute('SELECT value FROM main.setting WHERE key=?', (key,)).fetchone()
-    return row[0] if row else None
-
-
-def _put_setting(db, key, value):
-    if value is None:
-        db.execute('DELETE FROM main.setting WHERE key=?', (key,))
-    else:
-        db.execute('INSERT OR REPLACE INTO main.setting(key, value) VALUES(?, ?)', (key, value))
 
 
 # Choices of step 2 ----------------------------------------------------------------------------------------------------

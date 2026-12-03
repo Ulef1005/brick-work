@@ -30,7 +30,10 @@ def _setting_row(db, key):
 
 
 def _put_setting(db, key, value):
-    db.execute('INSERT OR REPLACE INTO main.setting(key, value) VALUES(?, ?)', (key, value))
+    if value is None:
+        db.execute('DELETE FROM main.setting WHERE key=?', (key,))
+    else:
+        db.execute('INSERT OR REPLACE INTO main.setting(key, value) VALUES(?, ?)', (key, value))
 
 
 def _defaults():

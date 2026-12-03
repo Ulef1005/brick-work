@@ -316,3 +316,33 @@ def test_the_wishlist_routes_move_copy_save_and_export_with_text_ids(store, clie
     assert client.get('/planning/wishlists/all/export.pdf').status_code == 404
     assert client.get('/planning/wishlists/nope/export.xml').status_code == 400
     assert client.post('/planning/wishlists/save', json={'values': {'name': 'x'}}).status_code in (400, 403)
+
+
+def test_the_rebrickable_readers_pin_born_keys_confirmed_links_and_skipped_rows(store, read):
+    born = store.project(store.item('parts', '3023'))
+    born_with_link = store.project(store.item('parts', '3001'))
+    store.link(born_with_link, 'ignored-1', provider='rebrickable')                       # a born key wins over a link
+    linked = store.local('part', 'Linked', born_key='bl-1')
+    store.link(linked, 'r-1', provider='rebrickable')
+    store.link(linked, 'r-2', provider='rebrickable', status='manual')
+    store.link(linked, 'r-3', provider='rebrickable', status='to_check')                  # not confirmed: left out
+    store.link(linked, 'b-1', provider='bricklink')                                       # another provider: left out
+    unconfirmed = store.local('part', 'Unconfirmed', born_key='bl-2')
+    store.link(unconfirmed, 'r-4', provider='rebrickable', status='to_check')
+    bare = store.local('part', 'Bare', born_key='bl-3')
+    store.project(bare)
+    with read() as db:
+        numbers = wishlists._rebrickable_numbers(db, {born, born_with_link, linked, unconfirmed, bare})
+        assert numbers == {born: {'3023'}, born_with_link: {'3001'}, linked: {'r-1', 'r-2'}}
+        assert wishlists._rebrickable_numbers(db, set()) == {}
+    red = store.colour('4')
+    stamp = '2026-10-26T12:00:00.000Z'
+    for ident, key in ((1000000011, 'bl-red'), (1000000012, 'bl-none')):
+        store.sql("INSERT INTO color(id,origin,name,is_trans,born_provider,born_key,created_at,updated_at) VALUES(?,'local','Odd',0,'bricklink',?,?,?)", (ident, key, stamp, stamp))
+    for colour, key, status in ((red, 'ignored-c', 'matched'), (1000000011, 'rc-1', 'matched'), (1000000011, 'rc-2', 'manual'),
+                                (1000000011, 'rc-3', 'to_check'), (1000000012, 'rc-4', 'to_check')):
+        store.sql("INSERT INTO color_link(color_id,provider,provider_key,status,method,decided_at) VALUES(?,'rebrickable',?,?,'external_ids',?)", (colour, key, status, stamp))
+    with read() as db:
+        colours = wishlists._rebrickable_colours(db, [red, 1000000011, 1000000012, None])
+        assert colours == {red: {'4'}, 1000000011: {'rc-1', 'rc-2'}}
+        assert wishlists._rebrickable_colours(db, [None]) == {}

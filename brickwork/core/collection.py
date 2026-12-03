@@ -536,8 +536,8 @@ def external_links(db, row):
         links.append(('BrickLink', 'https://www.bricklink.com/v2/catalog/catalogitem.page?' + urlencode({kind: number})))
     except errors.Unidentified:
         pass
-    numbers = {r[0] for r in db.execute("""SELECT provider_key FROM main.item_link WHERE provider='brickset' AND item_id=?
-        AND status IN ('matched','inferred','manual')""", (row['item_id'],)) if r[0]}
+    numbers = {r[0] for r in db.execute(f"""SELECT provider_key FROM main.item_link WHERE provider='brickset' AND item_id=?
+        AND status IN ({items.CONFIRMED_SQL})""", (row['item_id'],)) if r[0]}
     ambiguous = db.execute("""SELECT 1 FROM main.item_link WHERE provider='brickset' AND item_id=? AND status='to_check'
         UNION SELECT 1 FROM main.item_provider_status WHERE provider='brickset' AND item_id=? AND status IN ('to_check','unmatched') LIMIT 1""",
         (row['item_id'], row['item_id'])).fetchone()
@@ -1021,7 +1021,7 @@ def figure_detail(db, row):
     row['catalogue_ids'] = {'Rebrickable': row['number'] if row.get('number_source') == 'rebrickable' else None, 'BrickLink': None, 'Brickset': None}
     if row.get('number_source') == 'bricklink':
         row['catalogue_ids']['BrickLink'] = row['number']
-    for r in db.execute("""SELECT provider,provider_key FROM main.item_link WHERE item_id=? AND status IN ('matched','inferred','manual')
+    for r in db.execute(f"""SELECT provider,provider_key FROM main.item_link WHERE item_id=? AND status IN ({items.CONFIRMED_SQL})
                            ORDER BY preferred DESC,provider,provider_key""", (item_id,)):
         label = {'bricklink': 'BrickLink', 'brickset': 'Brickset'}.get(r['provider'])
         if label and (row['catalogue_ids'][label] is None):
@@ -1095,8 +1095,8 @@ def search(db, query, limit=20):
     db.create_function('bw_fold', 1, lambda text: str(text).casefold() if text is not None else None, deterministic=True)   # SQLite's LIKE folds ASCII only
     for word in words:
         pattern = _like(word)
-        matching |= {r[0] for r in db.execute("""SELECT id FROM main.item WHERE bw_fold(name) LIKE ?1 ESCAPE '\\' OR born_key LIKE ?1 ESCAPE '\\' OR cast(id AS TEXT)=?2
-            UNION SELECT item_id FROM main.item_link WHERE provider='bricklink' AND status IN ('matched','inferred','manual') AND provider_key LIKE ?1 ESCAPE '\\'""",
+        matching |= {r[0] for r in db.execute(f"""SELECT id FROM main.item WHERE bw_fold(name) LIKE ?1 ESCAPE '\\' OR born_key LIKE ?1 ESCAPE '\\' OR cast(id AS TEXT)=?2
+            UNION SELECT item_id FROM main.item_link WHERE provider='bricklink' AND status IN ({items.CONFIRMED_SQL}) AND provider_key LIKE ?1 ESCAPE '\\'""",
             (pattern, word))}
     candidates = {}
     # Every live row of an item some matching row belongs to: the ids alone pick those items, then their rows are read whole.

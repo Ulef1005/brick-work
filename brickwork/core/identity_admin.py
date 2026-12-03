@@ -17,7 +17,7 @@ import re
 import sqlite3
 from contextlib import contextmanager
 
-from ..store4 import merge as moves, variant
+from ..store4 import identity, merge as moves, variant
 from ..store4.connect import has_catalogue, now
 from ..store4.errors import CatalogueError, MergeRefused
 from ..store4.rowlog import RowLog
@@ -26,7 +26,7 @@ from . import undo as undoing
 from .admin import OPERATION_KEY, origin
 from .transaction import transaction
 
-CONFIRMED = ('manual', 'matched', 'inferred')
+CONFIRMED = identity.CONFIRMED
 REFERENCED = ' OR '.join(f'EXISTS(SELECT 1 FROM main.{table} WHERE item_id=i.id)'
                          for table in ('copy', 'copy_figure', 'copy_part', 'stock', 'stock_part', 'wish'))
 REASONS = ('merge', 'link', 'status', 'unidentified')
@@ -372,7 +372,7 @@ def add_link(db, item_id, number, color_id=None):
             raise errors.Conflict(f'The item has the BrickLink number {number} already')
         scope = '' if color_id is None else ' AND coalesce(color_id,0)=?'              # an unscoped number is held by any link of it; a scoped one by that scope's
         others = [r['item_id'] for store in items.stores(db) for r in db.execute(
-            f"SELECT item_id FROM {store}.item_link WHERE provider='bricklink' AND provider_kind=? AND provider_key=? AND status IN ('manual','matched','inferred') "
+            f"SELECT item_id FROM {store}.item_link WHERE provider='bricklink' AND provider_kind=? AND provider_key=? AND status IN ({items.CONFIRMED_SQL}) "
             f"AND item_id!=?{scope}", (letter, number, item_id, *([] if color_id is None else [color_id])))]
         if others:
             raise errors.Conflict(f'BrickLink {number} belongs to item {others[0]} already · merge into it instead')
@@ -500,7 +500,7 @@ TABLE_WORDS = {'copy': 'copies', 'copy_figure': 'figure lines', 'copy_part': 'pa
                'instruction_file': 'instruction files', 'order_line': 'order lines', 'allocation': 'allocations', 'job': 'jobs',
                'fetched_inventory_part': 'fetched part list lines', 'fetched_inventory_figure': 'fetched figure lines', 'fetched_inventory': 'fetched part lists',
                'set_preference': 'part list choices', 'identification_action': 'identification notes', 'stock_transfer': 'stock transfers'}
-CONFIRMED_STATUS = ('manual', 'matched', 'inferred')
+CONFIRMED_STATUS = identity.CONFIRMED
 PREVIEW_WAIT_MS = 1500
 NOT_ACTIVATED = "The catalogue isn't activated yet, so this item cannot be brought into your collection. Activate it in Tools & Admin › Catalogues & keys."
 
@@ -599,7 +599,7 @@ def links(db, item_id, colour=None):
 def _identified(db, item_id, store, item):
     if item['born_key'] is not None:
         return True
-    return bool(db.execute(f"SELECT 1 FROM {store}.item_link WHERE item_id=? AND provider='bricklink' AND status IN ('manual','matched','inferred')", (item_id,)).fetchone())
+    return bool(db.execute(f"SELECT 1 FROM {store}.item_link WHERE item_id=? AND provider='bricklink' AND status IN ({items.CONFIRMED_SQL})", (item_id,)).fetchone())
 
 
 def _item_row(db, item_id):

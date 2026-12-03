@@ -70,6 +70,7 @@ class Brickset(Source):
 
     def number_of(self, item_id):
         """Brickset's number for a set item, or None when the item has nothing to ask with."""
+        # Own ORDER BY (manual, matched, then the rest; no provider_kind tie-break), so not store4 identity.item_link_order.
         link = self.db.execute('''SELECT provider_key FROM main.item_link WHERE item_id=? AND provider='brickset' AND status IN ('manual','matched','inferred')
                                   ORDER BY preferred DESC, CASE status WHEN 'manual' THEN 0 WHEN 'matched' THEN 1 ELSE 2 END, provider_key LIMIT 1''',
                                 (item_id,)).fetchone()

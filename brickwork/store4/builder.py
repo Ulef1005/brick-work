@@ -239,7 +239,7 @@ def _colours(dump, old, coll, seeds, build_id, retired_at_default):
 
 def _items(dump, old, coll, seeds, build_id, kinds, parents, known_builds, retired_at_default):
     """The dump's items numbered from the seeds (a returning merged key gets a fresh id, an adoptable one its local id), then the
-    seeded keys the dump lacks carried retired. Mutates `seeds.items` with every id it takes."""
+    seeded keys the dump lacks carried retired. Mutates `seeds.items` with every id it takes, except the fresh id of a returning merged key, which keeps its old seed entry."""
     override = {}
     for key, row in (old.items if old else {}).items():
         if row['kind_source'] == 'bricklink' and key[0] == 'sets':

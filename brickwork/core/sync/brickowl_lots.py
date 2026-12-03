@@ -363,10 +363,29 @@ def plan(db, *, client=None, http=None, wishlist_in=True):
     return sync._save_plan(db, value)
 
 
+def _typed(db, sync, entry, number):
+    """Single place, use it rather than writing a copy: `(item id, problem)` of a typed number: empty, none, several, or one item (a lot that is not a part retries with version 1)."""
+    found = sync._candidates(db, [number]).get(number) or [] if number else []
+    if number and not found and '-' not in number and entry['kind'] != 'part':      # slice 6: a number without its version means version 1
+        found = sync._candidates(db, [number + '-1']).get(number + '-1') or []
+    if not number:
+        return None, 'Type a number'
+    if len(found) != 1:
+        return None, f'Number {number} names no item here' if not found else f'Number {number} names several items here'
+    return found[0]['item_id'], None
+
+
+def _fits(db, entry, item_id):
+    """Single place, use it rather than writing a copy: the sentence when the item does not fit the lot's kind, else None."""
+    kind = _sync()._item_kind(db, item_id)
+    ok = kind == 'part' if entry['kind'] == 'part' else kind == 'minifigure' if entry['kind'] == 'figure' else kind not in ('set', 'part')
+    return 'This item does not fit the lot' if not ok or (entry['kind'] == 'part' and entry.get('color_id') is None) else None
+
+
 def settle(db, value, form, refused=None):
     """`{row key: 'place:<item id>'}` for each unmatched lot the person placed: the chosen item or the typed number (`lotpick:<key>`,
     `lottyped:<key>`). A typed number that names no item, several, or an item that does not fit the lot refuses only that row. A skip, or a
-    key not in the plan, is dropped."""
+    key not in the plan, is dropped. New branches go into its helpers, not back into the body."""
     sync = _sync()
     out, taken = {}, {}
     for entry in value.get('unmatched') or ():
@@ -374,18 +393,8 @@ def settle(db, value, form, refused=None):
         choice = form.get('lotpick:' + key) or 'skip'
         if choice == 'skip' or choice not in {o['id'] for o in entry['options']}:
             continue
-        item_id = None
         if choice == 'typed':
-            number = str(form.get('lottyped:' + key) or '').strip()
-            found = sync._candidates(db, [number]).get(number) or [] if number else []
-            if number and not found and '-' not in number and entry['kind'] != 'part':      # slice 6: a number without its version means version 1
-                found = sync._candidates(db, [number + '-1']).get(number + '-1') or []
-            if not number:
-                problem = 'Type a number'
-            elif len(found) != 1:
-                problem = f'Number {number} names no item here' if not found else f'Number {number} names several items here'
-            else:
-                item_id, problem = found[0]['item_id'], None
+            item_id, problem = _typed(db, sync, entry, str(form.get('lottyped:' + key) or '').strip())
         else:
             item_id, problem = int(choice[6:]), None
         if problem is None:
@@ -395,10 +404,7 @@ def settle(db, value, form, refused=None):
         if problem is None:      # one Brick Owl item (a part by its colour-less boid) has one placement, in the plan and already stored
             problem = _placed_elsewhere(db, entry, item_id) or _same_run(entry, item_id, taken)
         if problem is None:
-            kind = sync._item_kind(db, item_id)
-            ok = kind == 'part' if entry['kind'] == 'part' else kind == 'minifigure' if entry['kind'] == 'figure' else kind not in ('set', 'part')
-            if not ok or (entry['kind'] == 'part' and entry.get('color_id') is None):
-                problem = 'This item does not fit the lot'
+            problem = _fits(db, entry, item_id)
         if problem:
             if refused is None:
                 raise errors.ValidationFailed(problem)
@@ -439,9 +445,52 @@ def _placed_elsewhere(db, entry, item_id, named=False):
     return f'Brick Owl item already placed on {number or "another item"}'
 
 
+def _check_placements(by_key, placements):
+    """Single place, use it rather than writing a copy: refuse unknown lots and two placements of one Brick Owl item on different items, which would silently move the first."""
+    if not isinstance(placements, dict) or set(placements) - set(by_key):
+        raise errors.ValidationFailed('Unknown Brick Owl lots')
+    named = {}
+    for key, choice in placements.items():
+        link, target = _link_key(by_key[key]), str(choice)
+        if link and named.setdefault(link, target) != target:
+            raise errors.ValidationFailed('Brick Owl item already placed on another item')
+
+
+def _place_one(db, sync, entry, key, choice, stamp, shared):
+    """Single place, use it rather than writing a copy: one placement inside the transaction. Its late refusals go to `shared['late']`, its link to the receipt, its item and count to `shared['tried']` and `shared['wanted']`."""
+    item_id, problem = sync.placement_target(db, int(str(choice).removeprefix('place:')))
+    if problem:      # retired or gone since the plan: this lot is skipped, the others go on (slice 6's late refusal)
+        shared['late'].append(dict(key=key, lot=sync._lot_label(entry), reason=f'{problem} for {sync._lot_label(entry)}'))
+        return
+    problem = _placed_elsewhere(db, entry, item_id, named=True)      # another run or person may have placed this Brick Owl item since the queue
+    if problem:
+        shared['late'].append(dict(key=key, lot=sync._lot_label(entry), reason=f"Lot {(entry.get('lot_ids') or [key])[0]} not placed: {problem}"))
+        return
+    items.ensure(db, item_id)
+    if _link_key(entry):      # a minibuild is always "Cannot place": no link is written for it, so it is asked again
+        written = _place_link(db, entry, item_id, split(entry['boid'])[0], stamp)
+        shared['receipt']['links'].append(written)
+        if written['created'] or written['previous']:
+            shared['effective'].add(key)
+    shared['tried'][key] = (item_id, entry['color_id'])
+    piece = shared['wanted'].setdefault((item_id, entry['color_id']), [0, 0])
+    piece[0] += entry['remote']
+    piece[1] += len(entry['lot_ids'])
+
+
+def _collection_lot(db, receipt, stamp, via, actor):
+    """Single place, use it rather than writing a copy: the id of the 'Brick Owl collection' lot, made (and noted in the receipt) when there is none."""
+    existing = db.execute('SELECT id FROM main.lot WHERE name=? AND archived_at IS NULL ORDER BY created_at LIMIT 1', (LOT_NAME,)).fetchone()
+    if existing:
+        return existing[0]
+    lot_id = loose_stock._make_lot(db, LOT_NAME, 'From Brick Owl', stamp, via, actor)
+    receipt['lots_made'].append(lot_id)
+    return lot_id
+
+
 def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
     """Add the ticked rows' difference, and the placed lots' count, to loose stock in one transaction with one receipt (`sync:<plan>` /
-    `brickowl_lots_receipt`). Never lowers or removes stock here."""
+    `brickowl_lots_receipt`). Never lowers or removes stock here. New branches go into its helpers, not back into the body."""
     sync = _sync()
     value = sync.load_plan(db, plan_id, 'parts')
     if value.get('source') != 'brickowl':
@@ -454,13 +503,7 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
     rows = sync._ticked(value, ticked)
     by_key = {e['key']: e for e in value.get('unmatched') or ()}
     placements = placements or {}
-    if not isinstance(placements, dict) or set(placements) - set(by_key):
-        raise errors.ValidationFailed('Unknown Brick Owl lots')
-    named = {}
-    for key, choice in placements.items():      # two placements of one Brick Owl item on different items would silently move the first
-        link, target = _link_key(by_key[key]), str(choice)
-        if link and named.setdefault(link, target) != target:
-            raise errors.ValidationFailed('Brick Owl item already placed on another item')
+    _check_placements(by_key, placements)
     if via is None:
         via, actor = origin()
     stamp = store_now()
@@ -479,25 +522,7 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
             piece[0] += r['remote']
             piece[1] += len(r['lot_ids'])
         for key, choice in placements.items():
-            entry = by_key[key]
-            item_id, problem = sync.placement_target(db, int(str(choice).removeprefix('place:')))
-            if problem:      # retired or gone since the plan: this lot is skipped, the others go on (slice 6's late refusal)
-                late.append(dict(key=key, lot=sync._lot_label(entry), reason=f'{problem} for {sync._lot_label(entry)}'))
-                continue
-            problem = _placed_elsewhere(db, entry, item_id, named=True)      # another run or person may have placed this Brick Owl item since the queue
-            if problem:
-                late.append(dict(key=key, lot=sync._lot_label(entry), reason=f"Lot {(entry.get('lot_ids') or [key])[0]} not placed: {problem}"))
-                continue
-            items.ensure(db, item_id)
-            if _link_key(entry):      # a minibuild is always "Cannot place": no link is written for it, so it is asked again
-                written = _place_link(db, entry, item_id, split(entry['boid'])[0], stamp)
-                receipt['links'].append(written)
-                if written['created'] or written['previous']:
-                    effective.add(key)
-            tried[key] = (item_id, entry['color_id'])
-            piece = wanted.setdefault((item_id, entry['color_id']), [0, 0])
-            piece[0] += entry['remote']
-            piece[1] += len(entry['lot_ids'])
+            _place_one(db, sync, by_key[key], key, choice, stamp, dict(late=late, effective=effective, tried=tried, wanted=wanted, receipt=receipt))
         work = []
         for (item_id, colour_id), (remote, lot_count) in wanted.items():
             count = remote - here(db, item_id, colour_id)
@@ -506,12 +531,7 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
         lot_id = None
         flag = receipt['flag'] = sync._flag(db, 'brickowl', receipt) if work else None
         if work:
-            existing = db.execute('SELECT id FROM main.lot WHERE name=? AND archived_at IS NULL ORDER BY created_at LIMIT 1', (LOT_NAME,)).fetchone()
-            if existing:
-                lot_id = existing[0]
-            else:
-                lot_id = loose_stock._make_lot(db, LOT_NAME, 'From Brick Owl', stamp, via, actor)
-                receipt['lots_made'].append(lot_id)
+            lot_id = _collection_lot(db, receipt, stamp, via, actor)
         lots = 0
         for item_id, colour_id, count, lot_count in work:
             change = stock.add_loose(db, item_id=item_id, color_id=colour_id, quantity=count, condition=None, lot_id=lot_id, via=via, actor=actor)

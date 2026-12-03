@@ -17,6 +17,14 @@ def test_volume_reads_the_size_grammar(name, category, expected):
     assert volume(name, category) == pytest.approx(expected)
 
 
+@pytest.mark.parametrize('name,category,expected', [
+    ('Wheel 24 x 43 mm', 'Wheel', 1.5),          # a size followed by mm is no stud size: the family rule answers
+    ('Plate 2 X 4', 'Plate', 8 / 3),             # an upper-case X separates like x and ×
+])
+def test_volume_skips_mm_sizes_and_reads_an_upper_case_x(name, category, expected):
+    assert volume(name, category) == pytest.approx(expected)
+
+
 @pytest.mark.parametrize('name,expected', [
     ('Plate 1 1/2 x 2', f'Plate 1{NB}1/2{NB}×{NB}2'),
     ('Brick 2.5 x 4', f'Brick 2.5{NB}×{NB}4'),

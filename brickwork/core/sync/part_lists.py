@@ -125,14 +125,13 @@ def plan(db, *, http=None):
 def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
     """Add the ticked rows' difference to loose stock in one transaction with one receipt (`sync:<plan>` / `parts_receipt`). `lots`
     ({row key: lot id}) puts a row into another live lot than its list's own. Never lowers or removes stock here."""
-    from .. import plans
     sync = _sync()
     value = sync.load_plan(db, plan_id, 'parts')
     if value.get('source') == 'brickowl':
         raise errors.ValidationFailed('This is a Brick Owl lots plan: it runs with a sync run')      # #522 slice 7a
-    done = plans.applied(db, 'sync', plan_id)
+    done = loose_stock._already(db, plan_id)
     if done:
-        return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+        return done
     rows = sync._ticked(value, ticked)
     lots = {} if lots is None else lots
     if not isinstance(lots, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in lots.items()):
@@ -144,9 +143,9 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
     stamp = store_now()
     receipt = dict(plan=plan_id, stock=[], stock_flags=[], lots_made={}, link_before=None, flag=None, flag_created=None, synced=[])
     with transaction(db), origins.adding('rebrickable'):
-        done = plans.applied(db, 'sync', plan_id)
+        done = loose_stock._already(db, plan_id)
         if done:
-            return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+            return done
         for lot in set(lots.values()):
             if not loose_stock._live_lot(db, lot):
                 raise errors.ValidationFailed('Choose a lot that exists')
@@ -173,9 +172,7 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
             sync._put(db, 'rebrickable', 'link', dict(link_value, part_list_lots=own))
         counts = dict(rows=len(rows), pieces=sum(r['count'] for r in rows), lots_made=len(receipt['lots_made']))
         receipt['counts'] = counts
-        audit(db, 'sync:' + plan_id, FIELD, None, receipt, via=via, actor=actor)
-        event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
-        plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=counts, at=stamp), source='rebrickable', created_at=value['created_at'])
+        event = loose_stock._record_applied(db, plan_id, FIELD, receipt, counts, stamp, 'rebrickable', value['created_at'], via, actor)
     value['applied'] = dict(event_id=event, counts=counts, at=stamp)
     sync._store_plan(db, value)
     return dict(event_id=event, already_applied=False, counts=counts)

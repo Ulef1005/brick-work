@@ -300,12 +300,12 @@ def _select_rows(value, ticked, choices):
 
 def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
     """Apply ticked rows and chosen conflict takes in one transaction with one receipt (`sync:<plan>` / `fields_receipt`)."""
-    from .. import plans, wishlists
+    from .. import wishlists
     sync = _sync()
     value = sync.load_plan(db, plan_id, 'fields')
-    done = plans.applied(db, 'sync', plan_id)
+    done = loose_stock._already(db, plan_id)
     if done:
-        return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+        return done
     rows = _select_rows(value, ticked, choices)
     if via is None:
         via, actor = origin()
@@ -313,9 +313,9 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
     wish_list = value.get('wish_list', 'default')
     receipt = dict(plan=plan_id, notes=[], ratings=[], priorities=[], conditions=[], links=[], tags_created=[], renamed=[], skipped=[], stock_added=[], stock_merged=[], stock_restored=[], wishes_added=[], wishes_archived=[], map_before=None)
     with transaction(db):
-        done = plans.applied(db, 'sync', plan_id)
+        done = loose_stock._already(db, plan_id)
         if done:
-            return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+            return done
         map_before = _get_map(db)
         receipt['map_before'] = map_before
         flag_map = dict(map_before)
@@ -452,9 +452,7 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
         if receipt['skipped']:
             counts['skipped'] = len(receipt['skipped'])      # rows whose note changed, or whose copy or wish was archived, after the plan: left as they are
         receipt['counts'] = counts
-        audit(db, 'sync:' + plan_id, FIELD, None, receipt, via=via, actor=actor)
-        event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
-        plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=counts, at=stamp), source='brickset', created_at=value['created_at'])
+        event = loose_stock._record_applied(db, plan_id, FIELD, receipt, counts, stamp, 'brickset', value['created_at'], via, actor)
     value['applied'] = dict(event_id=event, counts=counts, at=stamp)
     sync._store_plan(db, value)
     return dict(event_id=event, already_applied=False, counts=counts)

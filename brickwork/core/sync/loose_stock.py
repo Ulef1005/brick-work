@@ -22,6 +22,24 @@ def _make_lot(db, name, note, stamp, via, actor):
     return lot_id
 
 
+def _already(db, plan_id):
+    # single place for the answer of a plan that was applied before, use it rather than writing a copy
+    from .. import plans
+    done = plans.applied(db, 'sync', plan_id)
+    if done:
+        return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+    return None
+
+
+def _record_applied(db, plan_id, field, receipt, counts, stamp, source, created_at, via, actor):
+    # single place for a plan's receipt and applied marker inside its transaction (the plan file is written after it), use it rather than writing a copy
+    from .. import plans
+    audit(db, 'sync:' + plan_id, field, None, receipt, via=via, actor=actor)
+    event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=counts, at=stamp), source=source, created_at=created_at)
+    return event
+
+
 def _add_tagged(db, receipt, flag, change):
     # single place to tag a stock row the pull added, use it rather than writing a copy
     if not db.execute('SELECT 1 FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (change['id'], flag)).fetchone():

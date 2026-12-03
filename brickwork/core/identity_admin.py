@@ -172,6 +172,27 @@ def colours_by_item(db, item_ids):
     return found
 
 
+def _candidate_cards(db, entry, decorated):
+    # The single place that builds the candidate cards of one Unresolved row: use it, do not write a copy.
+    cards = []
+    for c in entry['candidates']:
+        other = decorated.get(c['item_id'], {})
+        cards.append(dict(c, name=other.get('name'), number_text=other.get('number_text'), item_no=other.get('number_text') or '', image=other.get('image'),
+                          lines=db.execute('SELECT count(*) FROM main.copy_part WHERE item_id=? AND retired_at IS NULL', (c['item_id'],)).fetchone()[0],
+                          uses=uses(db, c['item_id'])))
+    return cards
+
+
+def _reference_counts(db, ids):
+    # The single place that counts the collection rows naming items (one query per table): use it, do not write a copy.
+    references = {}
+    for table in ('copy', 'copy_figure', 'copy_part', 'stock', 'stock_part', 'wish'):
+        for r in db.execute(f'SELECT item_id, count(*) AS n FROM main.{table} WHERE item_id IN (SELECT value FROM json_each(?)) GROUP BY item_id',
+                            (json.dumps(sorted(ids)),)):
+            references[r['item_id']] = references.get(r['item_id'], 0) + r['n']
+    return references
+
+
 def unresolved(db, root=None):
     """The list the Unresolved screen shows: one dict per item, ordered by kind and name.
 
@@ -180,6 +201,7 @@ def unresolved(db, root=None):
     hold of that candidate), `links` (the `to_check` links to confirm or reject), `statuses`, `references` (collection rows that name the item)
     and `uses`. With a media `root`, a BrickLink guess in `links` says whether its picture is cached (`picture.state`: ready, none or missing; nothing is
     fetched here). A part carries `colours`: the colours the collection holds it in."""
+    # New branches go into the helpers, not back into this body.
     scan = _scan(db)
     if not scan:
         return []
@@ -187,20 +209,11 @@ def unresolved(db, root=None):
     link_colours = _colours(db, {l['color_id'] for e in scan.values() for l in e['links']})
     wanted = list(scan) + [c['item_id'] for e in scan.values() for c in e['candidates']]
     decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=i) for i in dict.fromkeys(wanted)])}
-    references = {}
-    for table in ('copy', 'copy_figure', 'copy_part', 'stock', 'stock_part', 'wish'):
-        for r in db.execute(f'SELECT item_id, count(*) AS n FROM main.{table} WHERE item_id IN (SELECT value FROM json_each(?)) GROUP BY item_id',
-                            (json.dumps(sorted(scan)),)):
-            references[r['item_id']] = references.get(r['item_id'], 0) + r['n']
+    references = _reference_counts(db, scan)
     result = []
     for item_id, e in scan.items():
         row = decorated[item_id]
-        candidates = []
-        for c in e['candidates']:
-            other = decorated.get(c['item_id'], {})
-            candidates.append(dict(c, name=other.get('name'), number_text=other.get('number_text'), item_no=other.get('number_text') or '', image=other.get('image'),
-                                   lines=db.execute('SELECT count(*) FROM main.copy_part WHERE item_id=? AND retired_at IS NULL', (c['item_id'],)).fetchone()[0],
-                                   uses=uses(db, c['item_id'])))
+        candidates = _candidate_cards(db, e, decorated)
         statuses = [dict(s, to=_evidence(s).get('to')) for s in e['statuses']]
         result.append(dict(item_id=item_id, kind=e['item']['kind'], name=row.get('name'), number_text=row.get('number_text'), item_no=row.get('number_text') or '',
                            image=row.get('image'), local=e['item']['origin'] == 'local', reasons=e['reasons'], candidates=candidates, links=[_guess(db, l, link_colours, root) for l in e['links']], statuses=statuses, colours=chips.get(item_id, []),
@@ -384,44 +397,56 @@ def add_link(db, item_id, number, color_id=None):
     return _in(db, action)
 
 
+def _preferred_scope(db, link, link_id, color_id, item_id):
+    # The single place that refuses a choice of the preferred link and returns its colour scope: use it, do not write a copy.
+    if item_id is not None and link['item_id'] != item_id:
+        raise errors.NotFound(f'Link {link_id} does not belong to item {item_id}')
+    if link['status'] == 'to_check':
+        raise errors.Conflict('Confirm this link before choosing it')
+    scope = color_id if color_id is not None else link['color_id']
+    if color_id is None and link['color_id'] is not None:
+        raise errors.ValidationFailed('This link holds for one colour only · choose it for that colour')
+    item = db.execute('SELECT id FROM main.item WHERE id=? AND merged_into IS NULL', (link['item_id'],)).fetchone()
+    if item is None:
+        raise errors.NotFound(f'No item {link["item_id"]}')
+    if scope is not None and not db.execute('SELECT 1 FROM main.color WHERE id=?', (scope,)).fetchone():
+        raise errors.ValidationFailed('Unknown colour')
+    return scope
+
+
+def _apply_preferred(log, link, scope):
+    # The single place that writes the preferred link of a scope: use it, do not write a copy.
+    same = [r for r in log.select('item_link', 'item_id=? AND provider=? AND coalesce(color_id,0)=?', (link['item_id'], link['provider'], scope or 0))]
+    target = next((r for r in same if r['provider_kind'] == link['provider_kind'] and r['provider_key'] == link['provider_key']), None)
+    for other in same:
+        if other['preferred'] and (target is None or other['id'] != target['id']):
+            log.update('item_link', other, preferred=0)
+    if target is not None:
+        sets = {} if target['preferred'] else dict(preferred=1, decided_at=now(), decided_by='user')
+        if scope is not None and (target['status'] != 'manual' or target['origin'] != 'user'):
+            sets.update(status='manual', method='user', origin='user', decided_at=now(), decided_by='user')       # the choice is the user's, as an insert's is
+        if sets:
+            log.update('item_link', target, **sets)
+    else:
+        log.insert('item_link', item_id=link['item_id'], color_id=scope, provider=link['provider'], provider_kind=link['provider_kind'],
+                   provider_key=link['provider_key'], status='manual', method='user', origin='user', preferred=1, evidence_digest=None,
+                   evidence_json=None, catalogue_build_id=None, decided_at=now(), decided_by='user')
+
+
 def set_preferred(db, link_id, color_id=None, item_id=None):
     """Make a link the preferred one of its item and provider: for every colour (`color_id` None; the link must hold for every colour), or for
     one colour (design 3.2: a new colour-scoped `manual` row, or the item's scoped row of that key made preferred). The previous preferred link
     of that scope loses the mark. `item_id`, when given, must be the link's item (the item page names its own). One logged change, Undo puts
     every row back."""
     def action(db, *, via, actor, operation_key):
+        # New branches go into the helpers, not back into this body.
         log = RowLog(db)
         rows = log.select('item_link', 'id=?', (link_id,))
         if not rows:
             raise errors.NotFound(f'No link {link_id}')
         link = rows[0]
-        if item_id is not None and link['item_id'] != item_id:
-            raise errors.NotFound(f'Link {link_id} does not belong to item {item_id}')
-        if link['status'] == 'to_check':
-            raise errors.Conflict('Confirm this link before choosing it')
-        scope = color_id if color_id is not None else link['color_id']
-        if color_id is None and link['color_id'] is not None:
-            raise errors.ValidationFailed('This link holds for one colour only · choose it for that colour')
-        item = db.execute('SELECT id FROM main.item WHERE id=? AND merged_into IS NULL', (link['item_id'],)).fetchone()
-        if item is None:
-            raise errors.NotFound(f'No item {link["item_id"]}')
-        if scope is not None and not db.execute('SELECT 1 FROM main.color WHERE id=?', (scope,)).fetchone():
-            raise errors.ValidationFailed('Unknown colour')
-        same = [r for r in log.select('item_link', 'item_id=? AND provider=? AND coalesce(color_id,0)=?', (link['item_id'], link['provider'], scope or 0))]
-        target = next((r for r in same if r['provider_kind'] == link['provider_kind'] and r['provider_key'] == link['provider_key']), None)
-        for other in same:
-            if other['preferred'] and (target is None or other['id'] != target['id']):
-                log.update('item_link', other, preferred=0)
-        if target is not None:
-            sets = {} if target['preferred'] else dict(preferred=1, decided_at=now(), decided_by='user')
-            if scope is not None and (target['status'] != 'manual' or target['origin'] != 'user'):
-                sets.update(status='manual', method='user', origin='user', decided_at=now(), decided_by='user')       # the choice is the user's, as an insert's is
-            if sets:
-                log.update('item_link', target, **sets)
-        else:
-            log.insert('item_link', item_id=link['item_id'], color_id=scope, provider=link['provider'], provider_kind=link['provider_kind'],
-                       provider_key=link['provider_key'], status='manual', method='user', origin='user', preferred=1, evidence_digest=None,
-                       evidence_json=None, catalogue_build_id=None, decided_at=now(), decided_by='user')
+        scope = _preferred_scope(db, link, link_id, color_id, item_id)
+        _apply_preferred(log, link, scope)
         return dict(event_id=_logged(db, 'item_link', link['item_id'], 'prefer', None, dict(item=link['item_id'], key=link['provider_key'], colour=scope),
                                      log, via=via, actor=actor, operation_key=operation_key), item_id=link['item_id'])
     return _in(db, action)
@@ -557,10 +582,33 @@ def merge_blocker(db, item_id):
     return None
 
 
+def _provider_card(item, origin_of, provider, label, rows, statuses, colours, colour):
+    # The single place that builds the Links card entries of one provider: use it, do not write a copy.
+    from ..store4 import identity as ident
+    mine = [r for r in rows if r['provider'] == provider]
+    confirmed = [r for r in mine if r['status'] in CONFIRMED_STATUS]
+    used = ident.best_item_link(confirmed, colour) if confirmed else None
+    entries = []
+    if item['born_provider'] == provider and item['born_key'] is not None and not any(r['provider_key'] == item['born_key'] for r in mine):
+        entries.append(dict(id=None, key=item['born_key'], kind=item['born_namespace'], status='born' if origin_of == 'catalogue' else 'own', preferred=False,
+                            color_id=None, scope=None, in_use=used is None))
+    for r in mine:
+        scope = dict(id=r['color_id'], **colours[r['color_id']]) if r['color_id'] is not None and r['color_id'] in colours else None
+        entries.append(dict(id=r['id'], key=r['provider_key'], kind=r['provider_kind'], status=r['status'], method=r['method'], origin=r['origin'],
+                            preferred=bool(r['preferred']), color_id=r['color_id'], scope=scope, in_use=used is not None and used['provider_key'] == r['provider_key']
+                            and used['color_id'] == r['color_id'] and used['provider_kind'] == r['provider_kind']))
+    for entry in entries:
+        entry['status_word'] = STATUS_WORDS[entry['status']]
+    unscoped = [e for e in entries if e['color_id'] is None and e['status'] in CONFIRMED_STATUS]
+    return dict(provider=provider, label=label, links=entries, choose=len(unscoped) > 1,
+                statuses=[dict(s, word=REASON_WORDS[s['reason']], note=REASON_NOTES[s['reason']], to=_evidence(s).get('to'))
+                          for s in statuses if s['provider'] == provider])
+
+
 def links(db, item_id, colour=None):
     """The Links card of an item page: per provider the keys with status, colour scope, preferred and which one answers for `colour`, plus the
     provider status rows that have no key. `editable` is False for an item that is only in the catalogue (nothing to write to yet)."""
-    from ..store4 import identity as ident
+    # New branches go into the helpers, not back into this body.
     store = _store_of(db, item_id)
     item = db.execute(f'SELECT * FROM {store}.item WHERE id=?', (item_id,)).fetchone()
     if item is None:
@@ -571,27 +619,9 @@ def links(db, item_id, colour=None):
     colours = _colours(db, {r['color_id'] for r in rows} | {colour})
     result = []
     for provider, label in PROVIDERS:
-        mine = [r for r in rows if r['provider'] == provider]
-        confirmed = [r for r in mine if r['status'] in CONFIRMED_STATUS]
-        used = ident.best_item_link(confirmed, colour) if confirmed else None
-        entries = []
-        if item['born_provider'] == provider and item['born_key'] is not None and not any(r['provider_key'] == item['born_key'] for r in mine):
-            entries.append(dict(id=None, key=item['born_key'], kind=item['born_namespace'], status='born' if origin_of == 'catalogue' else 'own', preferred=False,
-                                color_id=None, scope=None, in_use=used is None))
-        for r in mine:
-            scope = dict(id=r['color_id'], **colours[r['color_id']]) if r['color_id'] is not None and r['color_id'] in colours else None
-            entries.append(dict(id=r['id'], key=r['provider_key'], kind=r['provider_kind'], status=r['status'], method=r['method'], origin=r['origin'],
-                                preferred=bool(r['preferred']), color_id=r['color_id'], scope=scope, in_use=used is not None and used['provider_key'] == r['provider_key']
-                                and used['color_id'] == r['color_id'] and used['provider_kind'] == r['provider_kind']))
-        for entry in entries:
-            entry['status_word'] = STATUS_WORDS[entry['status']]
-        unscoped = [e for e in entries if e['color_id'] is None and e['status'] in CONFIRMED_STATUS]
-        result.append(dict(provider=provider, label=label, links=entries, choose=len(unscoped) > 1,
-                           statuses=[dict(s, word=REASON_WORDS[s['reason']], note=REASON_NOTES[s['reason']], to=_evidence(s).get('to'))
-                                     for s in statuses if s['provider'] == provider]))
-    shown = result
+        result.append(_provider_card(item, origin_of, provider, label, rows, statuses, colours, colour))
     return dict(item_id=item_id, kind=item['kind'], editable=store == 'main', colour=colour, colour_name=(colours.get(colour) or {}).get('name'),
-                providers=shown, to_check=sum(1 for r in rows if r['status'] == 'to_check') + sum(1 for s in statuses if s['status'] == 'to_check'),
+                providers=result, to_check=sum(1 for r in rows if r['status'] == 'to_check') + sum(1 for s in statuses if s['status'] == 'to_check'),
                 local=origin_of == 'local', unidentified=not _identified(db, item_id, store, item), merge_blocker=merge_blocker(db, item_id),
                 variant_blocker=variant_blocker(db, item_id))
 
@@ -861,29 +891,35 @@ def merged_into(db, item_id):
     return result
 
 
+def _typed_survivors(db, row, loser, text, limit):
+    # The single place that finds the merge targets a typed text names: use it, do not write a copy.
+    found = [dict(item_id=f['item_id'], how=f['matched_by']) for f in items.find(db, row['kind'], text, limit=limit + 1)]      # exact numbers first
+    try:                                                        # then the Add search: names and sizes (without an active catalogue it cannot run)
+        found += [dict(item_id=h['item_id'], how='search') for h in add.search(db, row['kind'], text)['items'] if h['item_id'] is not None]   # a box pick not made yet is no merge target
+    except errors.CatalogueNotLoaded:
+        pass
+    tokens = re.findall(r'[^\W_]+', text.lower())              # local items by name or number, which the size search leaves out
+    if tokens:
+        clause, args = add._name_clause(tokens)
+        found += [dict(item_id=r[0], how='search') for r in db.execute(
+            f"SELECT id FROM main.item WHERE origin='local' AND kind=? AND merged_into IS NULL AND {clause} ORDER BY name, id LIMIT 20", (row['kind'], *args))]
+    if not db.execute('SELECT 1 FROM main.catalogue_build LIMIT 1').fetchone():          # nothing can be projected: offer only what is in the collection
+        kept = {r[0] for r in db.execute('SELECT id FROM main.item WHERE id IN (SELECT value FROM json_each(?))', (json.dumps([f['item_id'] for f in found]),))}
+        found = [f for f in found if f['item_id'] in kept]
+    seen = {loser}
+    return [f for f in found if not (f['item_id'] in seen or seen.add(f['item_id']))][:limit]
+
+
 def survivors(db, loser, text, limit=12):
     """Items the user may merge `loser` into: those a typed number finds, or (with no text) the candidates the Unresolved list names.
     `[dict(item_id, name, number_text, image, kind, how)]`, same kind as the loser, never the loser."""
+    # New branches go into the helpers, not back into this body.
     row = db.execute('SELECT * FROM main.item WHERE id=?', (loser,)).fetchone()
     if row is None:
         raise errors.NotFound(f'No item {loser}')
     text = (text or '').strip()
     if text:
-        found = [dict(item_id=f['item_id'], how=f['matched_by']) for f in items.find(db, row['kind'], text, limit=limit + 1)]      # exact numbers first
-        try:                                                        # then the Add search: names and sizes (without an active catalogue it cannot run)
-            found += [dict(item_id=h['item_id'], how='search') for h in add.search(db, row['kind'], text)['items'] if h['item_id'] is not None]   # a box pick not made yet is no merge target
-        except errors.CatalogueNotLoaded:
-            pass
-        tokens = re.findall(r'[^\W_]+', text.lower())              # local items by name or number, which the size search leaves out
-        if tokens:
-            clause, args = add._name_clause(tokens)
-            found += [dict(item_id=r[0], how='search') for r in db.execute(
-                f"SELECT id FROM main.item WHERE origin='local' AND kind=? AND merged_into IS NULL AND {clause} ORDER BY name, id LIMIT 20", (row['kind'], *args))]
-        if not db.execute('SELECT 1 FROM main.catalogue_build LIMIT 1').fetchone():          # nothing can be projected: offer only what is in the collection
-            kept = {r[0] for r in db.execute('SELECT id FROM main.item WHERE id IN (SELECT value FROM json_each(?))', (json.dumps([f['item_id'] for f in found]),))}
-            found = [f for f in found if f['item_id'] in kept]
-        seen = {loser}
-        found = [f for f in found if not (f['item_id'] in seen or seen.add(f['item_id']))][:limit]
+        found = _typed_survivors(db, row, loser, text, limit)
     else:
         found = [dict(item_id=c['item_id'], how=c['how']) for c in _candidates(db, row)]
     return _shown(db, found)

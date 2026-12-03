@@ -32,7 +32,7 @@ The change is one event. **Undo** ([Undo a change](undo-a-change.md)) puts every
 The page shows the reason in its red message before you confirm, and nothing is changed, when:
 
 - the items are of different kinds, the same item, or either is merged (a set cannot change variant here: a copy's part list belongs to its set);
-- a job (a price or part list fetch) for either item is still running: wait for it to finish, then try again (a BrickLink or Rebrickable fetch job cannot be cancelled; a bulk action can, in Jobs, and an instruction download from its own Cancel);
+- a job (a price or part list fetch) for either item is still running: wait for it to finish, then try again. A fetch job cannot be cancelled. A bulk action can, in Jobs, and an instruction download can, from its own Cancel;
 - a copy, a loose figure or a part list holds a line for **both** items: correct that line by hand first;
 - a stock row or a wish of the old variant would meet a live one of the new variant (same colour, condition, lot and storage; same wish list and colour). The rows are not added up: change or archive one of them first;
 - a row holds a part list fetched for the old variant: switch its part list first.

@@ -477,3 +477,18 @@ def test_the_part_list_read_marks_a_ready_offer_switchable_while_the_key_is_set(
     mark(db, cid, 11, 3, 0, missing=1)
     run(db, job_of(db, cid), ok())
     assert part_list_read.copy_part_list(db, cid)['pending']['switchable'] is True
+
+
+def test_a_release_decided_on_a_failed_job_is_dropped_when_the_job_was_requeued_since(db, key, monkeypatch):
+    cid = add_pending(db)['copy']['id']
+    job = job_of(db, cid)
+    _set_job(db, cid, 'failed', None, 'not_found', 'gone')
+    read = pending._state
+
+    def stale(db_, copy, job_):
+        state = read(db_, copy, job_)
+        jobs.requeue(db_, job_['id'])                                                 # Retry pressed between the read and the release
+        return state
+    monkeypatch.setattr(pending, '_state', stale)
+    assert pending.settle_pending(db, via='cli') == []
+    assert copy_row(db, cid)[3] == 'bricklink' and copy_row(db, cid)[4] == job and events(db, cid) == [('add',)]

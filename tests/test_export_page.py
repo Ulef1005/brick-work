@@ -1241,3 +1241,30 @@ def test_audit_write_failure_still_returns_the_file(client, coll, made, monkeypa
     assert page.status_code == 200
     assert page.mimetype == 'text/csv'
     assert 'Failed to record export receipt' in caplog.text
+
+
+def _choose_marks(page):
+    """What the choose screen shows of the format and the name: the checked format, the Name and the auto name."""
+    text = page.get_data(as_text=True)
+    return tuple(getattr(re.search(pattern, text), 'group', lambda _n: None)(1) for pattern in (
+        r'<input type="radio" name="format" value="([^"]*)" checked',
+        r'name="name" value="([^"]*)"',
+        r'name="auto_name" value="([^"]*)"'))
+
+
+@pytest.mark.parametrize('kind', ['wishlist', 'database', 'insurance', 'missing', 'orders', 'own_csv', 'formats', 'complete'])
+@pytest.mark.parametrize('typed', [{}, {'name': 'mine.txt', 'auto_name': 'other.txt'}])
+def test_a_bad_link_and_the_choose_state_agree_on_format_and_name(client, coll, made, kind, typed):
+    extra = {'list': made} if kind == 'wishlist' else {}
+    path = '/workbench/sync/export/' + kind
+    chosen = client.get(path, query_string={**extra, **typed})
+    assert chosen.status_code == 200
+    for fmt in export_page.KINDS[kind]['formats']:
+        explicit = client.get(path, query_string={**extra, **typed, 'format': fmt})
+        assert explicit.status_code == 200
+        assert kind == 'orders' or _choose_marks(explicit)[0] == fmt    # the runner offers only CSV
+    bad = client.get(path, query_string={**extra, **typed, 'format': 'no-such-format'})
+    assert bad.status_code == 400
+    assert _choose_marks(bad) == _choose_marks(chosen)       # a bad format falls back to the first one, name and all
+    if typed and _choose_marks(chosen)[0] not in export_page.KINDS[kind]['link_formats']:
+        assert _choose_marks(bad)[1] == 'mine.txt'          # a hand-typed name survives on both screens

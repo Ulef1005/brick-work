@@ -101,8 +101,38 @@ def _complete_sections():
     return [ident for ident in valid if ident in wanted]
 
 
+def _orders_pick(choices):
+    """The orders pick ('order' or 'runner', unchecked) and the `order` asked for; the single place, use it rather than writing a copy."""
+    given_pick = request.args.get('pick')
+    given_order = request.args.get('order')
+    pick = 'runner' if 'runner' in (given_pick, given_order) else given_pick or 'order'
+    if not choices and given_pick is None and given_order is None:
+        pick = 'runner'                                     # with nothing saved there is no order to pick
+    return pick, given_order
+
+
+def _export_name(kind, fmt, named):
+    """The (name, auto_name) of the Name field, both empty for a link format; the single place, use it rather than writing a copy."""
+    if fmt in service.KINDS[kind]['link_formats']:
+        return '', ''
+    auto_name = service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
+    posted_name = request.args.get('name') or ''
+    posted_auto = request.args.get('auto_name') or ''
+    return (posted_name if (posted_name and posted_name != posted_auto) else auto_name), auto_name
+
+
+def _shown_sections():
+    """The sections a bad link still shows ticked: all four when `sections` is absent, else the valid ones asked for."""
+    valid = [ident for ident, _label in service.COMPLETE_SECTIONS]
+    if 'sections' not in request.args:
+        return valid
+    wanted = {value.strip() for value in request.args.getlist('sections') if value.strip() in valid}
+    return [ident for ident in valid if ident in wanted]
+
+
 def _bad(exc, fallback, kind):
     """A bad choice comes back as the kind's choose screen, with the warning in its banner and status 400."""
+    # New branches go into its helpers, not back into the body.
     info = service.KINDS.get(kind)
     if info is None:                                       # an unknown kind: back to the picker, never a silent swap
         return _no_store(_render('pick', 1, kinds=service.KINDS, error=public(exc, fallback))), 400
@@ -127,31 +157,14 @@ def _bad(exc, fallback, kind):
     scope = request.args.get('scope') if request.args.get('scope') in ('all', 'one') else 'all'
     fmt = request.args.get('format') if request.args.get('format') in formats else next(iter(formats))
     pick, copies = None, []
-    sections = []
-    if kind == 'complete':
-        valid = [ident for ident, _label in service.COMPLETE_SECTIONS]
-        if 'sections' not in request.args:
-            sections = valid
-        else:
-            wanted = {value.strip() for value in request.args.getlist('sections') if value.strip() in valid}
-            sections = [ident for ident in valid if ident in wanted]
+    sections = _shown_sections() if kind == 'complete' else []
     if kind == 'orders':
-        given_pick = request.args.get('pick')
-        given_order = request.args.get('order')
-        pick = 'runner' if 'runner' in (given_pick, given_order) else given_pick or 'order'
-        if not choices and given_pick is None and given_order is None:
-            pick = 'runner'                                 # with nothing saved there is no order to pick
+        pick = _orders_pick(choices)[0]
         copies = _orders_copies(runner_choices, request.args.getlist('copy'))
         named = 'runner' if pick == 'runner' else next((entry['label'] for entry in choices if entry['id'] == matched), '')
     else:
         named = matched
-    if fmt in info['link_formats']:
-        name, auto_name = '', ''
-    else:
-        auto_name = service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
-        posted_name = request.args.get('name') or ''
-        posted_auto = request.args.get('auto_name') or ''
-        name = posted_name if (posted_name and posted_name != posted_auto) else auto_name
+    name, auto_name = _export_name(kind, fmt, named)
     return _render('choose', 1, kind=kind, kinds=service.KINDS, choices=choices,
                    choice=matched if matched is not None else ('' if kind != 'orders' else 'runner' if pick == 'runner' else ''),
                    scope=scope, every_set=_missing_counts(choices) if kind == 'missing' else None, loose_stock=loose_stock,
@@ -162,97 +175,101 @@ def _bad(exc, fallback, kind):
                    error=public(exc, fallback)), 400
 
 
+def _choice_orders(db, info, choices, screen):
+    """(choice, build_choice, extras) for the orders kind: one saved order, or the Part Runner's copies."""
+    pick, given_order = _orders_pick(choices)
+    if pick not in ('order', 'runner'):
+        raise ValueError('Choose an order')
+    runner_choices = service.choices(db, 'missing')  # the copies with gaps the Part Runner lists
+    if pick == 'runner':
+        copies = _orders_copies(runner_choices, request.args.getlist('copy'))
+        if copies:
+            build_choice = copies
+        elif screen == 'choose':
+            build_choice = None                          # an empty build, with no refusal on this screen
+        else:
+            raise ValueError('Choose at least one set')
+        return 'runner', build_choice, dict(pick=pick, copies=copies, runner_choices=runner_choices)
+    if given_order in (None, '', 'runner'):
+        choice = choices[0]['id'] if choices else None
+    else:
+        choice = next((entry['id'] for entry in choices if str(entry['id']) == str(given_order)), None)
+        if choice is None:
+            raise ValueError('Choose an order')
+    return choice, choice, dict(pick=pick, runner_choices=runner_choices)
+
+
+def _choice_missing(db, info, choices, screen):
+    """(choice, build_choice, extras) for the missing-parts kind: every set, or the one copy asked for."""
+    scope = request.args.get('scope') or 'all'
+    if scope not in ('all', 'one'):
+        raise ValueError('Choose a set with missing parts')
+    asked = request.args.get(info['choice_param'])
+    matched = next((entry['id'] for entry in choices if asked is not None and str(entry['id']) == str(asked)), None)
+    if scope == 'one':
+        if not choices or (asked is not None and asked != '' and matched is None):
+            raise ValueError('Choose a set with missing parts')
+        choice = matched if matched is not None else choices[0]['id']
+        return choice, choice, dict(scope=scope)
+    return matched if matched is not None else (choices[0]['id'] if choices else None), 'all', dict(scope=scope)
+
+
+def _choice_table(db, info, choices, screen):
+    """(choice, build_choice, extras) for the whole-collection table kinds (own_csv, formats)."""
+    valid = {entry['id'] for entry in choices}
+    asked = request.args.get(info['choice_param'])
+    if asked is None:
+        choice = info['default_table']                  # no table asked for: the frame's default
+    elif asked not in valid:
+        raise ValueError('Choose what to export')       # a bad table is never silently swapped
+    else:
+        choice = asked
+    return choice, choice, {}
+
+
+def _choice_sections(db, info, choices, screen):
+    """(choice, build_choice, extras) for the complete export: the sections ticked."""
+    sections = _complete_sections()
+    return None, sections, dict(sections=sections)
+
+
+def _choice_list(db, info, choices, screen):
+    """(choice, build_choice, extras) for the kinds with one list to pick from (wishlist) or none (database, insurance)."""
+    param = info['choice_param']
+    if param is None:
+        return None, None, {}                         # a whole-database backup has no list to choose from
+    if not choices:
+        raise ValueError('Add a wishlist before exporting')
+    choice = request.args.get(param) or choices[0]['id']
+    return choice, choice, {}
+
+
+_CHOICES = {'orders': _choice_orders, 'missing': _choice_missing, 'own_csv': _choice_table,
+            'formats': _choice_table, 'complete': _choice_sections}
+
+
 def _state(db, kind, make=None, screen=None):
     """Read the query string, fill in the defaults and prepare the payload once for this request.
 
     `screen` is the page being rendered: on `choose` an unticked runner is a valid empty selection (its build is
     empty); the later steps still refuse to build it, as the file route has always done.
     """
+    # New branches go into its helpers, not back into the body.
     info = service.KINDS.get(kind)
     if info is None:
         raise ValueError('Choose what to export')
     choices = service.choices(db, kind)
     wish_count = len(service.choices(db, 'wishlist')) if kind == 'own_csv' else 0
-    param = info['choice_param']
-    scope = None
-    pick, copies, runner_choices = None, [], []
-    sections = []
-    if kind == 'orders':
-        given_pick = request.args.get('pick')
-        given_order = request.args.get('order')
-        pick = 'runner' if 'runner' in (given_pick, given_order) else given_pick or 'order'
-        if not choices and given_pick is None and given_order is None:
-            pick = 'runner'                                  # no saved orders: the runner is the file left to make
-        if pick not in ('order', 'runner'):
-            raise ValueError('Choose an order')
-        runner_choices = service.choices(db, 'missing')  # the copies with gaps the Part Runner lists
-        if pick == 'runner':
-            copies = _orders_copies(runner_choices, request.args.getlist('copy'))
-            choice = 'runner'
-            if copies:
-                build_choice = copies
-            elif screen == 'choose':
-                build_choice = None                          # an empty build, with no refusal on this screen
-            else:
-                raise ValueError('Choose at least one set')
-        else:
-            asked = given_order
-            if asked in (None, '', 'runner'):
-                choice = choices[0]['id'] if choices else None
-            else:
-                matched = next((entry['id'] for entry in choices if str(entry['id']) == str(asked)), None)
-                if matched is None:
-                    raise ValueError('Choose an order')
-                choice = matched
-            build_choice = choice
-    elif kind == 'missing':
-        scope = request.args.get('scope') or 'all'
-        if scope not in ('all', 'one'):
-            raise ValueError('Choose a set with missing parts')
-        asked = request.args.get(param)
-        matched = next((entry['id'] for entry in choices if asked is not None and str(entry['id']) == str(asked)), None)
-        if scope == 'one':
-            if not choices or (asked is not None and asked != '' and matched is None):
-                raise ValueError('Choose a set with missing parts')
-            choice = matched if matched is not None else choices[0]['id']
-            build_choice = choice
-        else:
-            choice = matched if matched is not None else (choices[0]['id'] if choices else None)
-            build_choice = 'all'
-    elif kind in ('own_csv', 'formats'):
-        valid = {entry['id'] for entry in choices}
-        asked = request.args.get(param)
-        if asked is None:
-            choice = info['default_table']                  # no table asked for: the frame's default
-        elif asked not in valid:
-            raise ValueError('Choose what to export')       # a bad table is never silently swapped
-        else:
-            choice = asked
-        build_choice = choice
-    elif kind == 'complete':
-        sections = _complete_sections()
-        choice = None
-        build_choice = sections
-    elif param is None:
-        choice = None                                 # a whole-database backup has no list to choose from
-        build_choice = None
-    else:
-        if not choices:
-            raise ValueError('Add a wishlist before exporting')
-        choice = request.args.get(param) or choices[0]['id']
-        build_choice = choice
+    extras = dict(scope=None, pick=None, copies=[], runner_choices=[], sections=[])
+    choice, build_choice, more = _CHOICES.get(kind, _choice_list)(db, info, choices, screen)
+    extras.update(more)
+    scope, pick, sections = extras['scope'], extras['pick'], extras['sections']
     current = None if (kind == 'missing' and scope == 'all') else next((entry for entry in choices if entry['id'] == choice), None)
     fmt = request.args.get('format') or next(iter(info['formats']))
     price = _price()
-    if fmt in info['link_formats']:
-        name, auto_name, safe = '', '', ''            # a link format has no file, no extension and no Name field
-    else:
-        named = 'runner' if (kind == 'orders' and pick == 'runner') else current['label'] if (kind == 'orders' and current) else choice
-        auto_name = service.default_name(kind, fmt, named, datetime.now(timezone.utc).date())
-        posted_name = request.args.get('name') or ''
-        posted_auto = request.args.get('auto_name') or ''
-        name = posted_name if (posted_name and posted_name != posted_auto) else auto_name
-        safe = service.safe_name(name, fmt, kind)
+    named = 'runner' if (kind == 'orders' and pick == 'runner') else current['label'] if (kind == 'orders' and current) else choice
+    name, auto_name = _export_name(kind, fmt, named)
+    safe = '' if fmt in info['link_formats'] else service.safe_name(name, fmt, kind)   # a link format has no file
     scope_params = _scope_params() if kind == 'formats' else {}
     scope_line, options = None, {}
     if scope_params:
@@ -268,7 +285,7 @@ def _state(db, kind, make=None, screen=None):
                 scope_line=scope_line, scope_params=scope_params,
                 every_set=_missing_counts(choices) if kind == 'missing' else None,
                 loose_stock=_loose_stock(db) if kind == 'missing' else False,
-                wish_count=wish_count, pick=pick, copies=copies, runner_choices=runner_choices,
+                wish_count=wish_count, pick=pick, copies=extras['copies'], runner_choices=extras['runner_choices'],
                 sections=sections, chosen_labels=chosen_labels,
                 locked=service.COMPLETE_LOCKED if kind == 'complete' else (),
                 fmt=fmt, name=name, auto_name=auto_name, price=price, safe=safe, built=built, current=current)

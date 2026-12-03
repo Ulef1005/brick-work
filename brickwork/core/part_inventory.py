@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import add, collection, identify, pictures, stickers, stock
 from . import undo as undoing
-from .admin import audit
+from .admin import audit, audit_returning_id
 from .media import media_root
 from .transaction import on_rollback, transaction
 from ..store4.connect import now as stamp_now
@@ -129,8 +129,7 @@ def save(db, pieces, *, batch, condition='used', lot_id=None, new_lot=None, keep
             if keep_photos and piece.get('photo'):
                 photos.append(keep_photo(db, root, identity['item_id'], colour, base64.b64decode(piece['photo']), stock_id=change['id']))
         receipt = dict(batch=batch, stock=stock_changes, lot=created_lot, identifications=records, photos=photos, stock_flags=stock_flags, flag_created=flag_created)
-        audit(db, 'part_inventory:' + batch, 'receipt', None, receipt)
-        event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+        event = audit_returning_id(db, 'part_inventory:' + batch, 'receipt', None, receipt)
     pictures.queue_missing(db, [identity['item_id'] for _, identity, _, _, _ in validated])      # #183: after the receipt commits; an Undo leaves a harmless job
     return event
 
@@ -151,8 +150,7 @@ def _undo_batch(db, event, via, actor):
         db.execute('UPDATE main.photo SET archived_at=? WHERE id=? AND archived_at IS NULL', (stamp, photo_id))
     for identifier in receipt['identifications']:
         db.execute('UPDATE main.identification SET archived_at=? WHERE id=? AND archived_at IS NULL', (stamp, identifier))
-    audit(db, 'part_inventory:' + receipt['batch'], 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = audit_returning_id(db, 'part_inventory:' + receipt['batch'], 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

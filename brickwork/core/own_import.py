@@ -459,8 +459,56 @@ def _live_wish(db, list_id, item_id, color_id):
         (list_id, item_id, color_id)).fetchone()
 
 
+def _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color):
+    """Why a row not yet here cannot be added, as (reason, item_id, color_id); reason is None when it can."""
+    reason = None
+    for col, parent_table, required in PARENTS.get(table, ()):
+        pid = row.get(col)
+        if pid is None:
+            if required:
+                reason = f'Missing {parent_table}'
+                break
+        elif pid not in live_ids[parent_table] and pid not in planned_new[parent_table]:
+            reason = f'Parent {parent_table} not found'
+            break
+    if reason is None:
+        reason = _value_problem(table, row)
+    item_id = color_id = None
+    if reason is None and table in ('copy', 'stock', 'wish'):
+        item_ref = row.get('item')
+        if not isinstance(item_ref, dict) or item_ref.get('key') is None or item_ref.get('key') == '' or item_ref.get('local'):
+            reason = 'No number to find it by'
+        else:
+            item_id = find_item(item_ref)
+            if item_id is None:
+                reason = f"Item {item_ref.get('key')} not found in this catalogue"
+            elif table == 'copy' and item_ref.get('kind') != 'set':
+                reason = 'Copy item must be a set'
+            elif table in ('stock', 'wish') and row.get('kind') and item_ref.get('kind') != row.get('kind'):
+                reason = f"Item kind {item_ref.get('kind')} does not match {row.get('kind')}"
+    if reason is None and table in ('stock', 'wish'):
+        color_ref = row.get('color')
+        if color_ref is not None:
+            color_id = find_color(color_ref)
+            if color_id is None:
+                reason = 'Colour not found in this catalogue'
+        elif row.get('kind') == 'part':
+            reason = 'Part requires a colour'
+    return reason, item_id, color_id
+
+
+def _already_here(db, table, row, item_id, color_id):
+    # The single place for "the store already holds this row": one live pile per item, colour, condition, lot and storage, one live wish per list, item and colour; use it rather than writing a copy.
+    if table == 'stock':
+        return row.get('kind') != 'minifigure' and bool(_live_pile(db, row, item_id, color_id))
+    if table == 'wish':
+        return bool(_live_wish(db, row.get('wishlist_id'), item_id, color_id))
+    return False
+
+
 def _classify(db, parsed_tables, chosen, in_file=None):
     """Classify rows against the live store and return counts, rows, new entries and resolvers."""
+    # The loop keeps the id checks, record and the planned-new bookkeeping: a new reason goes into _new_row_reason, not back into this body.
     selected_tables = [t for t in WRITE_ORDER if TABLE_SECTION[t] in chosen]
     live_ids = {
         t: {r[0] for r in db.execute(f'SELECT id FROM main.{t} WHERE archived_at IS NULL')}
@@ -529,47 +577,12 @@ def _classify(db, parsed_tables, chosen, in_file=None):
                 else:
                     record(row, 'here')
                 continue
-            reason = None
-            for col, parent_table, required in PARENTS.get(table, ()):
-                pid = row.get(col)
-                if pid is None:
-                    if required:
-                        reason = f'Missing {parent_table}'
-                        break
-                elif pid not in live_ids[parent_table] and pid not in planned_new[parent_table]:
-                    reason = f'Parent {parent_table} not found'
-                    break
-            if reason is None:
-                reason = _value_problem(table, row)
-            item_id = color_id = None
-            if reason is None and table in ('copy', 'stock', 'wish'):
-                item_ref = row.get('item')
-                if not isinstance(item_ref, dict) or item_ref.get('key') is None or item_ref.get('key') == '' or item_ref.get('local'):
-                    reason = 'No number to find it by'
-                else:
-                    item_id = find_item(item_ref)
-                    if item_id is None:
-                        reason = f"Item {item_ref.get('key')} not found in this catalogue"
-                    elif table == 'copy' and item_ref.get('kind') != 'set':
-                        reason = 'Copy item must be a set'
-                    elif table in ('stock', 'wish') and row.get('kind') and item_ref.get('kind') != row.get('kind'):
-                        reason = f"Item kind {item_ref.get('kind')} does not match {row.get('kind')}"
-            if reason is None and table in ('stock', 'wish'):
-                color_ref = row.get('color')
-                if color_ref is not None:
-                    color_id = find_color(color_ref)
-                    if color_id is None:
-                        reason = 'Colour not found in this catalogue'
-                elif row.get('kind') == 'part':
-                    reason = 'Part requires a colour'
+            reason, item_id, color_id = _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color)
             if reason is not None:
                 record(row, 'unresolved', reason=reason)
                 continue
-            if table == 'stock' and row.get('kind') != 'minifigure' and _live_pile(db, row, item_id, color_id):
-                record(row, 'here')                                # the store keeps one live pile per item, colour, condition, lot and storage
-                continue
-            if table == 'wish' and _live_wish(db, row.get('wishlist_id'), item_id, color_id):
-                record(row, 'here')                                # the store keeps one live wish per list, item and colour
+            if _already_here(db, table, row, item_id, color_id):
+                record(row, 'here')
                 continue
             record(row, 'new')
             planned_new[table].add(row_id)

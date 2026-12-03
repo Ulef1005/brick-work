@@ -553,6 +553,7 @@ def save_pick(db, run_id, ids, keep_names=None, *, http=None, lists=None):
     """Save the sets picked, under the run's lock and on the run as it is then: a run that is applying or applied is not changed. `keep_names`
     (True or False), when it differs from the plan's, reads the pull again with the other list-name switch (#531), because the plan decides
     which list names the preview offers. Returns the run."""
+    # new branches go into the helpers, not back into this body
     with _Claim(db, run_id):
         run = sync.load_plan(db, run_id, 'run')
         if run.get('applied') or run.get('applying') or run.get('job'):
@@ -560,24 +561,43 @@ def save_pick(db, run_id, ids, keep_names=None, *, http=None, lists=None):
         ids = set(ids)
         if ids - {c['item_id'] for c in run['candidates']}:
             raise errors.ValidationFailed('Pick sets from the list')
-        if lists is not None:      # Brick Owl: a wishlist left out stays out of the run, as an unpicked set does
-            plan_id = run.get('pull') or run.get('send')
-            linked = {p['wishlist_id'] for p in sync.pairs((sync.load_plan(db, plan_id).get('link') if plan_id else None) or {})}
-            if set(lists) - linked:
-                raise errors.ValidationFailed('Pick wishlists from the list')
-            run['picked_lists'] = sorted(set(lists))
-            run['unpicked_lists'] = sorted(linked - set(lists))
-            covered = {c['item_id'] for c in candidates(db, run['directions'], sync.load_plan(db, run['pull']) if run.get('pull') else None,
-                                                        sync.load_plan(db, run['send']) if run.get('send') else None, run.get('lost_out'), run.get('source', SOURCE), set(lists))}
-            ids &= covered      # a set only in a wishlist left out is not picked: the footer says what the run does
-        pull = sync.load_plan(db, run['pull']) if run.get('pull') else None
+        plans = _plan_memo(db)
+        if lists is not None:
+            ids = _pick_lists(db, run, plans, lists, ids)
+        pull = plans(run.get('pull'))
         if keep_names is not None and pull and run.get('source', SOURCE) == SOURCE and bool((pull.get('lists') or {}).get('keep')) != bool(keep_names):
             pull = sync.plan_pull(db, SOURCE, http=http, lost_parts_switch=run['directions']['lost'] in ('into', 'both'), keep_list_names=bool(keep_names))
             run['pull'] = pull['id']
-            run['candidates'] = candidates(db, run['directions'], pull, sync.load_plan(db, run['send']) if run.get('send') else None, run.get('lost_out'), SOURCE, fields=sync.load_plan(db, run['fields']) if run.get('fields') else None)
+            run['candidates'] = candidates(db, run['directions'], pull, plans(run.get('send')), run.get('lost_out'), SOURCE, fields=plans(run.get('fields')))
         run['picked'] = sorted(ids & {c['item_id'] for c in run['candidates']})
         sync._store_plan(db, run)
         return run
+
+
+def _plan_memo(db):
+    """A loader of plans by id that reads each on first use and keeps it, so a plan that is never asked for is never read (None for no id);
+    single place, use it rather than writing a copy."""
+    loaded = {}
+
+    def plan(plan_id):
+        if not plan_id:
+            return None
+        if plan_id not in loaded:
+            loaded[plan_id] = sync.load_plan(db, plan_id)
+        return loaded[plan_id]
+    return plan
+
+
+def _pick_lists(db, run, plans, lists, ids):
+    """Brick Owl: a wishlist left out stays out of the run, as an unpicked set does. Writes `picked_lists` and `unpicked_lists` on the run and
+    returns `ids` narrowed to the sets those wishlists cover; single place, use it rather than writing a copy."""
+    linked = {p['wishlist_id'] for p in sync.pairs((plans(run.get('pull') or run.get('send')) or {}).get('link') or {})}
+    if set(lists) - linked:
+        raise errors.ValidationFailed('Pick wishlists from the list')
+    run['picked_lists'] = sorted(set(lists))
+    run['unpicked_lists'] = sorted(linked - set(lists))
+    covered = {c['item_id'] for c in candidates(db, run['directions'], plans(run.get('pull')), plans(run.get('send')), run.get('lost_out'), run.get('source', SOURCE), set(lists))}
+    return ids & covered      # a set only in a wishlist left out is not picked: the footer says what the run does
 
 
 _TAGS = {'add': ('New there', 'info'), 'send_add': ('Only here', 'dash'), 'change': ('Quantity differs', 'warning'), 'remove': ('Removes there', 'danger'),
@@ -944,24 +964,30 @@ def _extract_form(run, plans, form, chosen, db=None):
     if db is not None and any(value == 'typed' for value in chosen.values()):
         typed_keys = {r['key'] for r in rows(db, run, plans) if any(o['id'] == 'typed' for o in r['options'])}
         _resolve_typed(db, form, chosen, [k for k, v in chosen.items() if v == 'typed' and k in typed_keys])
+    # new branches go into the helpers, not back into this body
     listed = lost_in(run, plans)
-    lost = [s for s in _getlist(form, 'lost') if s in {e['set_no'] for e in listed['sets']}] if listed else None
-    picks = {k.removeprefix('copy:'): v for k, v in form.items() if k.startswith('copy:') and v}
+    set_nos = {e['set_no'] for e in listed['sets']} if listed else set()
+    lost = [s for s in _getlist(form, 'lost') if s in set_nos] if listed else None
+    picks = {k: v for k, v in _prefixed(form, 'copy:') if v and k in set_nos}
     if listed:
-        picks = {k: v for k, v in picks.items() if k in {e['set_no'] for e in listed['sets']}}
         lost = sorted(set(lost or ()) | set(picks))        # choosing a copy for a set is ticking it
-    else:
-        picks = {}
     lines = {line['key']: line for line in ((plans['pull'] or {}).get('lists') or {}).get('preview', ())}
-    lists = {k.removeprefix('list:'): v for k, v in form.items() if k.startswith('list:') and k.removeprefix('list:') in lines}
+    lists = {k: v for k, v in _prefixed(form, 'list:') if k in lines}
     for key, line in lines.items():                                 # #798: a list row is one tick box; ticked is the row's action, unticked is Skip
         if f'listseen:{key}' in form and key not in lists:
             lists[key] = 'keep' if 'keep' in line['choices'] else 'skip'
-    part = [k for k in _getlist(form, 'part') if k in {r['key'] for r in part_rows(plans)}]
-    lots = {k.removeprefix('lot:'): v for k, v in form.items() if k.startswith('lot:') and v and k.removeprefix('lot:') in part}
+    part_keys = {r['key'] for r in part_rows(plans)}
+    part = [k for k in _getlist(form, 'part') if k in part_keys]
+    lots = {k: v for k, v in _prefixed(form, 'lot:') if v and k in part}
     section = lost_out(run)
-    lostsend = [k for k in _getlist(form, 'lostsend') if k in {r['key'] for r in section['rows'] if r.get('tickable')}] if section else []
+    tickable = {r['key'] for r in section['rows'] if r.get('tickable')} if section else set()
+    lostsend = [k for k in _getlist(form, 'lostsend') if k in tickable]
     return dict(chosen=chosen, lost=lost, copies=picks, lists=lists, part=part, lots=lots, lostsend=lostsend)
+
+
+def _prefixed(form, prefix):
+    """`(key without the prefix, value)` of each form field whose key starts with `prefix`; single place, use it rather than writing a copy."""
+    return [(k.removeprefix(prefix), v) for k, v in form.items() if k.startswith(prefix)]
 
 
 def apply(db, run_id, form, *, http=None, via=None, actor=None):
@@ -1522,25 +1548,38 @@ def figures_check(db, run):
         return []
     picked = picked_ids(run)
     ids = sorted(picked if picked is not None else {c['item_id'] for c in run['candidates'] if c.get('differs', True)})
+    # new branches go into the helpers, not back into this body
     names = sync._names(db, ids)
+    catalogue = sync.has_catalogue(db)
     out = []
     for item_id in ids:
-        listed = {}
-        inventory = db.execute('SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL', (item_id,)).fetchone() if sync.has_catalogue(db) else None
-        if inventory:
-            listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=?', (inventory[0],))}
-        else:
-            fetched = db.execute("SELECT id, source FROM main.fetched_inventory WHERE item_id=? AND is_latest=1 AND source='rebrickable_api' ORDER BY fetched_at DESC, id DESC", (item_id,)).fetchone()
-            if fetched:
-                listed = {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM main.fetched_inventory_figure WHERE fetched_inventory_id=?', (fetched[0],))}
+        listed = _listed_figures(db, item_id, catalogue)
         if not listed:
             continue
-        lacks = []
-        for copy in db.execute('SELECT id FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY id', (item_id,)).fetchall():
-            have = {r[0]: r[1] for r in db.execute(
-                'SELECT item_id, sum(quantity - missing) FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL GROUP BY item_id', (copy['id'],))}
-            lacks.append(sum(max(0, quantity - have.get(figure, 0)) for figure, quantity in listed.items()))
+        lacks = _copy_lacks(db, item_id, listed)
         if any(lacks):
             number, name = names.get(item_id, (None, None))
             out.append(dict(item_id=item_id, number=number, name=name, missing=max(lacks), copies=sum(1 for n in lacks if n), held=len(lacks)))
     return out
+
+
+def _listed_figures(db, item_id, catalogue):
+    """`{figure id: quantity}` of a set's latest catalogue part list, else of the newest Rebrickable fetch (empty when neither is held);
+    single place, use it rather than writing a copy."""
+    inventory = db.execute('SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL', (item_id,)).fetchone() if catalogue else None
+    if inventory:
+        return {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=?', (inventory[0],))}
+    fetched = db.execute("SELECT id, source FROM main.fetched_inventory WHERE item_id=? AND is_latest=1 AND source='rebrickable_api' ORDER BY fetched_at DESC, id DESC", (item_id,)).fetchone()
+    if fetched:
+        return {r[0]: r[1] for r in db.execute('SELECT item_id, quantity FROM main.fetched_inventory_figure WHERE fetched_inventory_id=?', (fetched[0],))}
+    return {}
+
+
+def _copy_lacks(db, item_id, listed):
+    """How many of the `listed` figures each live copy of the set lacks, one number per copy in id order; single place, use it rather than writing a copy."""
+    lacks = []
+    for copy in db.execute('SELECT id FROM main.copy WHERE item_id=? AND archived_at IS NULL ORDER BY id', (item_id,)).fetchall():
+        have = {r[0]: r[1] for r in db.execute(
+            'SELECT item_id, sum(quantity - missing) FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL GROUP BY item_id', (copy['id'],))}
+        lacks.append(sum(max(0, quantity - have.get(figure, 0)) for figure, quantity in listed.items()))
+    return lacks

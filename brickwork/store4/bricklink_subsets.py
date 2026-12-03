@@ -234,54 +234,70 @@ class _Loader:
         return item
 
 
+def _require_set(db, set_item_id):
+    """The set is in the collection, or is projected from the catalogue, and is a set; the single place, use it rather than writing a copy."""
+    row = db.execute('SELECT kind FROM main.item WHERE id=?', (set_item_id,)).fetchone()
+    if row is None:
+        if not has_catalogue(db) or not db.execute('SELECT 1 FROM catalogue.item WHERE id=?', (set_item_id,)).fetchone():
+            raise InventoryError(f'item {set_item_id} is in neither the collection nor the catalogue')
+        identity.project(db, set_item_id)
+        row = db.execute('SELECT kind FROM main.item WHERE id=?', (set_item_id,)).fetchone()
+    if row['kind'] != 'set':
+        raise InventoryError(f'item {set_item_id} is a {row["kind"]}, not a set')
+
+
+def _resolve_lines(db, loader, parsed):
+    """The parsed lines -> (part rows, figure rows, figure numbers that became part lines); the single place, use it rather than writing a copy."""
+    parts, figures, figures_as_parts = [], [], set()
+    for number, colour, spare, q in parsed.part_lines:
+        rb, key = loader.colour(colour)
+        parts.append((loader.item('P', number, key, parsed.names.get(('P', number), number)), rb, spare, q))
+    for number, q in parsed.figure_lines:
+        item = loader.item('M', number, None, parsed.names.get(('M', number), number))
+        if db.execute('SELECT kind FROM main.item WHERE id=?', (item,)).fetchone()[0] == 'part':
+            parts.append((item, NO_COLOUR, 0, q))              # #150: a figure the catalogue knows as a part is a part line, in no colour
+            figures_as_parts.add(number)
+        else:
+            figures.append((item, q))
+    return parts, figures, figures_as_parts
+
+
+def _load_result(db, loader, parsed, fid, set_item_id, figures_as_parts):
+    """The `LoadResult` of a written list: line sums, digest comparison and created / reused counts; the single place, use it rather than writing a copy."""
+    seq, digest = db.execute('SELECT seq, digest FROM main.fetched_inventory WHERE id=?', (fid,)).fetchone()
+    # The catalogue projects such a figure as a P line in no colour, so the digest hashes that line, not the M line (#239).
+    digest_bl = bl_digest([('P', l[1], None, l[3], l[4]) if l[0] == 'M' and l[1] in figures_as_parts else l for l in parsed.bl_lines])
+    version = None
+    if has_catalogue(db):
+        hit = db.execute('SELECT version FROM catalogue.inventory WHERE item_id=? AND bl_digest=? ORDER BY is_latest DESC, version DESC',
+                         (set_item_id, digest_bl)).fetchone()
+        version = hit[0] if hit else None
+    kinds = {i: db.execute('SELECT kind FROM main.item WHERE id=?', (i,)).fetchone()[0] for i in loader.used if i >= LOCAL_BASE}
+    count = lambda ids: {k: sum(1 for i in ids if kinds[i] == k) for k in ('part', 'minifigure')}
+    return LoadResult(
+        fetched_id=fid, seq=seq, digest=digest,
+        required_lines=sum(1 for p in parsed.part_lines if not p[2]), spare_lines=sum(1 for p in parsed.part_lines if p[2]),
+        figure_lines=len(parsed.figure_lines),
+        required_total=sum(p[3] for p in parsed.part_lines if not p[2]), spare_total=sum(p[3] for p in parsed.part_lines if p[2]),
+        figure_total=sum(f[1] for f in parsed.figure_lines),
+        local_items_created=count(loader.created & kinds.keys()), local_items_reused=count(set(kinds) - loader.created),
+        local_colours_created=loader.local_colours, ambiguous_by_context=loader.by_context, ambiguous_made_local=loader.made_local,
+        skipped=parsed.skipped, figure_extras_dropped=parsed.figure_extras_dropped,
+        bl_digest=digest_bl, bl_digest_matches=version is not None, matches_version=version)
+
+
 def load_subsets(db, set_item_id, set_number, reply, *, job_id=None, events=None):
     """Store a BrickLink `subsets` reply for a set as the next `fetched_inventory(source='bricklink')`; returns a LoadResult.
 
-    `reply` is the whole API reply (kept as the source record); the set must be in the collection or the catalogue."""
+    `reply` is the whole API reply (kept as the source record); the set must be in the collection or the catalogue.
+    New branches go into _require_set, _resolve_lines and _load_result, not back into this body."""
     if not isinstance(reply, dict):
         raise InventoryError('the BrickLink subsets reply is not an object')
     parsed = parse_subsets(reply.get('data'))
     with savepoint(db, 'load_subsets'):
-        row = db.execute('SELECT kind FROM main.item WHERE id=?', (set_item_id,)).fetchone()
-        if row is None:
-            if not has_catalogue(db) or not db.execute('SELECT 1 FROM catalogue.item WHERE id=?', (set_item_id,)).fetchone():
-                raise InventoryError(f'item {set_item_id} is in neither the collection nor the catalogue')
-            identity.project(db, set_item_id)
-            row = db.execute('SELECT kind FROM main.item WHERE id=?', (set_item_id,)).fetchone()
-        if row['kind'] != 'set':
-            raise InventoryError(f'item {set_item_id} is a {row["kind"]}, not a set')
+        _require_set(db, set_item_id)
         record = fetched.store_source_record(db, source='bricklink', kind='subsets', key=set_number, payload=reply, job_id=job_id)
         loader = _Loader(db, set_item_id, set_number, events)
-        parts, figures, figures_as_parts = [], [], set()
-        for number, colour, spare, q in parsed.part_lines:
-            rb, key = loader.colour(colour)
-            parts.append((loader.item('P', number, key, parsed.names.get(('P', number), number)), rb, spare, q))
-        for number, q in parsed.figure_lines:
-            item = loader.item('M', number, None, parsed.names.get(('M', number), number))
-            if db.execute('SELECT kind FROM main.item WHERE id=?', (item,)).fetchone()[0] == 'part':
-                parts.append((item, NO_COLOUR, 0, q))              # #150: a figure the catalogue knows as a part is a part line, in no colour
-                figures_as_parts.add(number)
-            else:
-                figures.append((item, q))
+        parts, figures, figures_as_parts = _resolve_lines(db, loader, parsed)
         fid = fetched.write_fetched(db, set_item_id, 'bricklink', parts, figures, job_id=job_id, source_record_id=record, events=events)
-        seq, digest = db.execute('SELECT seq, digest FROM main.fetched_inventory WHERE id=?', (fid,)).fetchone()
-        # The catalogue projects such a figure as a P line in no colour, so the digest hashes that line, not the M line (#239).
-        digest_bl = bl_digest([('P', l[1], None, l[3], l[4]) if l[0] == 'M' and l[1] in figures_as_parts else l for l in parsed.bl_lines])
-        version = None
-        if has_catalogue(db):
-            hit = db.execute('SELECT version FROM catalogue.inventory WHERE item_id=? AND bl_digest=? ORDER BY is_latest DESC, version DESC',
-                             (set_item_id, digest_bl)).fetchone()
-            version = hit[0] if hit else None
-        kinds = {i: db.execute('SELECT kind FROM main.item WHERE id=?', (i,)).fetchone()[0] for i in loader.used if i >= LOCAL_BASE}
-        count = lambda ids: {k: sum(1 for i in ids if kinds[i] == k) for k in ('part', 'minifigure')}
-        result = LoadResult(
-            fetched_id=fid, seq=seq, digest=digest,
-            required_lines=sum(1 for p in parsed.part_lines if not p[2]), spare_lines=sum(1 for p in parsed.part_lines if p[2]),
-            figure_lines=len(parsed.figure_lines),
-            required_total=sum(p[3] for p in parsed.part_lines if not p[2]), spare_total=sum(p[3] for p in parsed.part_lines if p[2]),
-            figure_total=sum(f[1] for f in parsed.figure_lines),
-            local_items_created=count(loader.created & kinds.keys()), local_items_reused=count(set(kinds) - loader.created),
-            local_colours_created=loader.local_colours, ambiguous_by_context=loader.by_context, ambiguous_made_local=loader.made_local,
-            skipped=parsed.skipped, figure_extras_dropped=parsed.figure_extras_dropped,
-            bl_digest=digest_bl, bl_digest_matches=version is not None, matches_version=version)
-    return result
+        return _load_result(db, loader, parsed, fid, set_item_id, figures_as_parts)

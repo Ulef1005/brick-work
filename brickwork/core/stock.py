@@ -42,6 +42,13 @@ def dependents(db, stock_id):
                           UNION ALL SELECT 1 FROM main.allocation WHERE stock_id=:s LIMIT 1''', {'s': stock_id}).fetchone() is not None
 
 
+def live_row_with_key(db, row, exclude_id=None):
+    # The single place for the loose-stock merge-key lookup: use it instead of writing a copy.
+    return db.execute('''SELECT * FROM main.stock WHERE archived_at IS NULL AND kind!='minifigure' AND id IS NOT ? AND item_id=? AND color_key=coalesce(?, 0)
+                         AND condition_key=coalesce(?, '') AND lot_key=coalesce(?, '') AND storage_key=coalesce(?, '')''',
+                      (exclude_id, row['item_id'], row['color_id'], row['condition'], row['lot_id'], row['storage_id'])).fetchone()
+
+
 def add_loose(db, *, item_id, color_id=None, quantity, condition, lot_id=None, storage_id=None, note=None, via=None, actor=None, record=True):
     """Add `quantity` of an item to loose stock: onto the live row with the same merge key, else a new row. A part needs a colour
     and any other kind has none. Returns the change `{id, created, quantity, before, after}` (rows as dicts), which is what
@@ -64,9 +71,7 @@ def add_loose(db, *, item_id, color_id=None, quantity, condition, lot_id=None, s
         color_id = None
     before = None
     if kind != 'minifigure':
-        row = db.execute('''SELECT * FROM main.stock WHERE archived_at IS NULL AND kind!='minifigure' AND item_id=? AND color_key=coalesce(?, 0)
-                            AND condition_key=coalesce(?, '') AND lot_key=coalesce(?, '') AND storage_key=coalesce(?, '')''',
-                         (item_id, color_id, condition, lot_id, storage_id)).fetchone()
+        row = live_row_with_key(db, dict(item_id=item_id, color_id=color_id, condition=condition, lot_id=lot_id, storage_id=storage_id))
         before = dict(row) if row else None
     stamp = now()
     stock_id = before['id'] if before else uuid.uuid4().hex

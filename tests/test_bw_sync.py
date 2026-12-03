@@ -300,6 +300,33 @@ def test_an_applied_pull_plan_answers_already_applied_once_its_file_is_gone(stor
         sync.apply_pull(store, 'f' * 32)      # a plan that was never applied still says expired
 
 
+def test_an_applied_pull_plan_past_the_ttl_still_answers_already_applied(store):      # #1205: the marker is not filtered or pruned by age
+    from datetime import timedelta
+    remote = rebrickable_ready(store)
+    plan = sync.plan_pull(store, 'rebrickable', http=remote)
+    first = sync.apply_pull(store, plan['id'])
+    old = (sync.now() - sync.PLAN_TTL - timedelta(days=2)).isoformat()
+    stale = sync.load_plan(store, plan['id'])
+    stale['created_at'] = old
+    sync._store_plan(store, stale)
+    store.execute('UPDATE main.plan SET created_at=? WHERE id=?', (old, plan['id']))
+    store.commit()
+    with pytest.raises(sync.PlanExpired):
+        sync.load_plan(store, plan['id'])
+    assert sync.apply_pull(store, plan['id'])['event_id'] == first['event_id']
+
+
+def test_a_plan_of_the_wrong_kind_is_still_refused_before_the_applied_marker_is_read(store):      # #1205
+    remote = rebrickable_ready(store)
+    pull = sync.plan_pull(store, 'rebrickable', http=remote)
+    sync.apply_pull(store, pull['id'])
+    send = sync.plan_send(store, 'rebrickable', http=remote)
+    with pytest.raises(errors.ValidationFailed, match='This is a send plan'):
+        sync.apply_pull(store, send['id'])
+    with pytest.raises(errors.ValidationFailed, match='This is a pull plan'):
+        sync.apply_send(store, pull['id'])
+
+
 def test_apply_pull_one_event_flag_and_exact_undo(store):
     remote = rebrickable_ready(store)
     plan = sync.plan_pull(store, 'rebrickable', http=remote)

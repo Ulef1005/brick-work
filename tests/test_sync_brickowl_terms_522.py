@@ -800,3 +800,17 @@ def test_a_create_reply_without_a_status_keeps_the_mark(db, remote, reply):
     remote.fail['wishlist/create_lot'] = [reply]
     sync.apply_send(db, send['id'])
     assert sync.load_plan(db, send['id'], 'send')['state']['terms_created'].get(row['key']) is True
+
+
+def test_a_price_note_for_a_tiny_stored_price_stays_short(db, remote):      # #1232
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='usedc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    db.execute("UPDATE main.wish SET max_price=? WHERE item_id=? AND archived_at IS NULL",
+               ('0.' + '0' * 100000 + '1', Coll(db).item('sets', '1000-3')))
+    db.commit()
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    row = next(r for r in sync.plan_send(db, 'brickowl')['rows'] if r['kind'] == 'wanted')
+    assert row['terms_note'] == 'Price below 0.000000000001 is not sent'

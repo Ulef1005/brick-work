@@ -650,15 +650,19 @@ def _write_plan(root, plan):
     _write_atomic(root, plan['id'] + '.json', text, prefix=plan['id'] + '.')
 
 
+class PlanExpired(errors.ValidationFailed):
+    """The plan file is missing or older than PLAN_TTL: a plan applied before may still be answered from the database (#1205)."""
+
+
 def load_plan(db, plan_id, direction=None):
     if not isinstance(plan_id, str) or len(plan_id) != 32 or not plan_id.isalnum():
         raise errors.ValidationFailed('Unknown sync plan')
     try:
         plan = json.loads((_root(db) / (plan_id + '.json')).read_text())
     except (OSError, ValueError):
-        raise errors.ValidationFailed('This sync plan has expired · make a new one') from None
+        raise PlanExpired('This sync plan has expired · make a new one') from None
     if datetime.fromisoformat(plan['created_at']) < now() - PLAN_TTL:
-        raise errors.ValidationFailed('This sync plan has expired · make a new one')
+        raise PlanExpired('This sync plan has expired · make a new one')
     if direction and plan['direction'] != direction:
         raise errors.ValidationFailed('This is a ' + plan['direction'] + ' plan')
     return plan
@@ -1380,10 +1384,16 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
     from .. import pictures, plans
     from ..admin import origin
     from ..pipeline import queue_new_items
-    done = plans.applied(db, 'sync', plan_id)           # the database decides, and before the plan file: an applied plan whose file is gone still answers already applied (#1205)
+    try:
+        plan = load_plan(db, plan_id, 'pull')
+    except PlanExpired:      # the file is gone or too old: a plan applied before still answers from the database (#1205)
+        done = plans.applied(db, 'sync', plan_id)
+        if done:
+            return _already(db, done)
+        raise
+    done = plans.applied(db, 'sync', plan_id)           # the database decides; the plan file can say applied for a write that rolled back
     if done:
         return _already(db, done)
-    plan = load_plan(db, plan_id, 'pull')
     rows = _ticked(plan, ticked)
     placed = _validate_placements(db, plan, placements, late)
     placed_report = []
@@ -1857,6 +1867,12 @@ def _one_item_per_number(db, source, rows):
         row.update(state='not_sent', action=None, tickable=False, reason=reason)      # refused here, not a lot there that Brick Work cannot place (#522 slice 6)
 
 
+def _price_words(raw):
+    """A positive price that rounds to nothing, as the note names it: at most 12 places, so a stored value of a million zeros stays a short note."""
+    floor = Decimal('1e-12')
+    return format(raw.quantize(floor), 'f').rstrip('0') if raw >= floor else 'below ' + format(floor, 'f')
+
+
 def _send_terms(db, link_value, row):
     """Single place, use it rather than writing a copy: the price, condition and their notes a send that creates a wish lot writes."""
     # #522 slice 5: only a send that creates a lot writes the here wish's price and condition; what it cannot write is said on the row
@@ -1883,7 +1899,7 @@ def _send_terms(db, link_value, row):
                 if unreadable:
                     notes.append('Price not readable: not sent')
                 else:      # a positive price below 0.0005 rounds to nothing: say its own value, not 0 (#1232)
-                    notes.append(f'Price {format(raw.normalize(), "f")} is not sent' if raw > 0 else 'Price 0 is not sent')
+                    notes.append(f'Price {_price_words(raw)} is not sent' if raw > 0 else 'Price 0 is not sent')
     if condition == 'new':
         row['send_condition'] = 'newi'      # the lowest new code Brick Owl accepts
     elif condition == 'used':

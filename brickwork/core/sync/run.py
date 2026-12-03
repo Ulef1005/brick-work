@@ -198,7 +198,7 @@ def _save_sets_choices(db, form, source):
     keeps `unmatched` ('ask' or 'skip'), and Brickset which fields go each way. One transaction."""
     # new branches go into the helpers, not back into this body
     parsed = brickset_fields.parse(form) if source == 'brickset' and 'fields' in form else None
-    with transaction(db):      # the stored directions are read here, under the write lock: an overlapping save cannot write back their old value (#1233)
+    with transaction(db):      # the stored directions are read here, in the save's own transaction (BEGIN IMMEDIATE): a stale write-back waits and reads the newer value (#1233)
         dirs = _sets_dirs(db, form, source, parsed)
         before = dict(directions=_setting_row(db, DIRECTIONS_KEYS[source]))
         sync.link(db, source, _link_options(source, form))

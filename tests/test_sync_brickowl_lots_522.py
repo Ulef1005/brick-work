@@ -664,6 +664,8 @@ def test_an_applied_lots_plan_answers_already_applied_once_its_file_is_gone(db, 
     first = brickowl_lots.apply(db, plan['id'])
     (sync._root(db) / (plan['id'] + '.json')).unlink()
     assert brickowl_lots.apply(db, plan['id']) == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+    with pytest.raises(sync.PlanExpired):
+        brickowl_lots.apply(db, 'e' * 32)
 
 
 def test_a_lots_plan_applied_twice_is_applied_once_even_after_a_lost_file_write_and_a_rollback_leaves_nothing(db, remote):

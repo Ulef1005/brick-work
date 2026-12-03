@@ -496,12 +496,14 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
     """Add the ticked rows' difference, and the placed lots' count, to loose stock in one transaction with one receipt (`sync:<plan>` /
     `brickowl_lots_receipt`). Never lowers or removes stock here. New branches go into its helpers, not back into the body."""
     sync = _sync()
-    done = loose_stock._already(db, plan_id)      # before the plan file, which may be gone by now (#1205)
+    value, done = loose_stock.load_or_done(db, plan_id, 'parts')      # a plan applied before answers even when its file is gone (#1205)
     if done:
         return done
-    value = sync.load_plan(db, plan_id, 'parts')
     if value.get('source') != 'brickowl':
         raise errors.ValidationFailed('This is not a Brick Owl lots plan')
+    done = loose_stock._already(db, plan_id)
+    if done:
+        return done
     if ticked is None:      # these rows carry no `action`: by default every row that has something to add
         ticked = [r['key'] for r in value.get('rows') or () if r.get('tickable')]
     rows = sync._ticked(value, ticked)

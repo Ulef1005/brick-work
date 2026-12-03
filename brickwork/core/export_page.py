@@ -525,40 +525,51 @@ def _collection_omitted(skipped):
             for entry in skipped]
 
 
+COPY_FIELDS = {'condition': 'condition', 'storage': 'storage_id', 'place': 'place_id', 'lot': 'lot_id',
+               'status': 'completeness', 'flag': 'flags', 'flags': 'flags', 'tag': 'flags', 'has': 'flags',
+               'problem': None, 'via': 'added_via', 'list': None}
+
+
+def _probe(row, index, copy_filters, sources):
+    """One instance as the dict the copy filters test; single place, use it rather than writing a copy."""
+    own = dict(id=row['id'], index=index)
+    for key in copy_filters:
+        value = row.get(COPY_FIELDS[key])
+        if key == 'flag':
+            own['flag_ids'] = [f['id'] for f in value]
+        elif key in ('flags', 'tag', 'has'):
+            own['flags'] = [f['name'] or '' for f in value]
+        elif key == 'problem':
+            own.update(missing=row.get('missing'), damaged=row.get('damaged'))
+        elif key == 'list':
+            own['list'] = sources.get(row['id'], [])
+        elif key == 'via':
+            own['via'] = (value or 'before') if row.get('quantity') != 0 else None
+        else:
+            own[key] = value or ('null' if key in ('storage', 'place', 'lot') else '')
+    return own
+
+
+def _list_sources(db, table, candidates, copy_filters):
+    """The list value of each candidate copy's origins (sets with a list filter only); single place, use it rather than writing a copy."""
+    if 'list' in copy_filters and table == 'set':
+        from ..store4 import origins
+        return {ident: [origins.list_value(source) for source in entries]
+                for ident, entries in origins.sources_of(db, 'copy', candidates).items()}
+    return {}
+
+
 def _matching_instance_ids(db, table, shown, filters):
-    """Keep instances that meet the copy filters together (#470); duplicates describe the grouped item."""
-    copy_fields = {'condition': 'condition', 'storage': 'storage_id', 'place': 'place_id', 'lot': 'lot_id',
-                   'status': 'completeness', 'flag': 'flags', 'flags': 'flags', 'tag': 'flags', 'has': 'flags',
-                   'problem': None, 'via': 'added_via', 'list': None}
-    copy_filters = {key: value for key, value in filters.items() if key in copy_fields}
+    """Keep instances that meet the copy filters together (#470); duplicates describe the grouped item. New branches go into its helpers, not back into the body."""
+    copy_filters = {key: value for key, value in filters.items() if key in COPY_FIELDS}
     groups = [row['ids'] for row in shown if row.get('ids')]
     if copy_filters and groups:
         candidates = {ident for group in groups for ident in group}
-        sources = {}
-        if 'list' in copy_filters and table == 'set':
-            from ..store4 import origins
-            sources = {ident: [origins.list_value(source) for source in entries]
-                       for ident, entries in origins.sources_of(db, 'copy', candidates).items()}
+        sources = _list_sources(db, table, candidates, copy_filters)
         probes = []
         for row in collection.instances(db, table):
-            if row['id'] not in candidates:
-                continue
-            own = dict(id=row['id'], index=len(probes))
-            for key in copy_filters:
-                value = row.get(copy_fields[key])
-                if key == 'flag':
-                    own['flag_ids'] = [f['id'] for f in value]
-                elif key in ('flags', 'tag', 'has'):
-                    own['flags'] = [f['name'] or '' for f in value]
-                elif key == 'problem':
-                    own.update(missing=row.get('missing'), damaged=row.get('damaged'))
-                elif key == 'list':
-                    own['list'] = sources.get(row['id'], [])
-                elif key == 'via':
-                    own['via'] = (value or 'before') if row.get('quantity') != 0 else None
-                else:
-                    own[key] = value or ('null' if key in ('storage', 'place', 'lot') else '')
-            probes.append(own)
+            if row['id'] in candidates:
+                probes.append(_probe(row, len(probes), copy_filters, sources))
         kept = {row['id'] for row in listing.filter_rows(probes, filters=copy_filters, sort='index')}
         groups = [[ident for ident in group if ident in kept] for group in groups]
     return [ident for group in groups for ident in group], sum(bool(group) for group in groups)

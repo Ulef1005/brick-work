@@ -180,9 +180,7 @@ def _collect_set_lines(db, set_no, held):
         label = lost_parts.copy_label(copy)
         inv_row = db.execute('SELECT inventory_source FROM main.copy WHERE id=?', (copy['id'],)).fetchone()
         inv_source = inv_row[0] if inv_row else None
-        lines = [dict(r) for r in db.execute(
-            '''SELECT id, item_id, color_id, is_spare, quantity, missing FROM main.copy_part
-               WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL ORDER BY id''', (copy['id'],))]
+        lines = lost_parts._live_set_lines(db, copy['id'])
         if inv_source == 'none' or not lines:
             missing_part_list = True
             continue

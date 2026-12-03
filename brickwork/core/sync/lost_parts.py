@@ -66,12 +66,17 @@ def copy_label(copy):
     return ' · '.join(words)
 
 
+def _live_set_lines(db, copy_id):
+    """The copy's live set lines as dicts, by id (a figure's own parts are not Rebrickable's set lines); single place, use it rather than writing a copy."""
+    return [dict(r) for r in db.execute('''SELECT id, item_id, color_id, is_spare, quantity, missing FROM main.copy_part
+                                           WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL ORDER BY id''', (copy_id,))]
+
+
 def _lines(db, copy_id, lines=None):
-    """The copy's live set lines (a figure's own parts are not Rebrickable's set lines) and the Rebrickable numbers of their items and colours.
+    """The copy's live set lines and the Rebrickable numbers of their items and colours.
     `lines` are the lines of a copy not made yet (`preview_new`), in the same shape."""
     if lines is None:
-        lines = [dict(r) for r in db.execute('''SELECT id, item_id, color_id, is_spare, quantity, missing FROM main.copy_part
-                                                WHERE copy_id=? AND copy_figure_id IS NULL AND retired_at IS NULL ORDER BY id''', (copy_id,))]
+        lines = _live_set_lines(db, copy_id)
     numbers = wishlists._rebrickable_numbers(db, {l['item_id'] for l in lines})
     colours = wishlists._rebrickable_colours(db, {l['color_id'] for l in lines})
     index = {}

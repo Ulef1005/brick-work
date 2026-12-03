@@ -670,3 +670,11 @@ def test_the_live_set_lines_of_a_copy_are_its_live_non_figure_parts_by_id(store)
     assert lost_parts._lines(store, copy_id)[0] == []
     held = [dict(id=copy_id, condition=None, completeness=None, missing=0, created_at='2026-01-01')]
     assert lost_parts_send._collect_set_lines(store, '1000-1', held)[4] is True
+
+
+def test_the_shared_reader_gives_the_lines_that_the_pull_side_indexes(store):
+    copy_id = copy_of(store, '1000-1')
+    assert lost_parts._live_set_lines(store, copy_id) == lost_parts._lines(store, copy_id)[0] != []
+    store.execute("UPDATE copy_part SET retired_at='2026-01-01' WHERE copy_id=?", (copy_id,))
+    store.commit()
+    assert lost_parts._live_set_lines(store, copy_id) == []

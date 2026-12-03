@@ -85,18 +85,15 @@ def spent_vs_retail(db):
             coalesce((SELECT value FROM item_property p WHERE p.item_id=c.item_id AND p.key='theme' AND p.source='brickset'
                       ORDER BY p.fetched_at DESC LIMIT 1), i.theme_name) AS theme
             FROM copy c JOIN item i ON i.id=c.item_id WHERE c.archived_at IS NULL AND c.purchase_price IS NOT NULL''')]
-    from . import collection, currency as fx
+    # Price paid against retail: new branches go into the helpers (`_comparable`, `_rows`, `_overall`), not back into this body.
+    from . import collection
     info = lookup(db, [c['item_id'] for c in copies])
     table = collection.exchange_rates(db)
     totals, years, themes, not_comparable, converted = {}, defaultdict(dict), defaultdict(dict), 0, 0
     for c in copies:
         retail = info.get(c['item_id']) or {}
-        price, paid = _amount(retail.get('price')), _amount(c['purchase_price'])
-        if price is not None and paid is not None and (c['purchase_currency'] or '') != retail.get('currency'):
-            # #39: a price paid in another currency counts when both rates exist, converted and counted as such.
-            change = fx.convert(paid, c['purchase_currency'], retail.get('currency'), table) if c['purchase_currency'] else None
-            paid = change['amount'] if change else None
-            converted += bool(change)
+        price, paid, was_converted = _comparable(c, retail, table)
+        converted += was_converted
         if price is None or paid is None:
             not_comparable += 1
             continue
@@ -106,20 +103,42 @@ def spent_vs_retail(db):
             entry['paid'] += paid
             entry['retail'] += price
             entry['copies'] += 1
-    def rows(groups):
-        out = []
-        for label, by_currency in groups.items():
-            for currency, e in by_currency.items():
-                out.append(dict(label=label, currency=currency, paid=str(e['paid']), retail=str(e['retail']), copies=e['copies'],
-                                pct=int(round((e['retail'] - e['paid']) / e['retail'] * 100)) if e['retail'] else None))
-        return sorted(out, key=lambda r: (r['label'], r['currency']))
-    display, overall = display_currency(db), None
-    if totals:
-        parts = [(fx.convert(e['paid'], cur, display, table), fx.convert(e['retail'], cur, display, table)) for cur, e in totals.items()]
-        if all(a and b for a, b in parts):
-            paid_sum, retail_sum = sum(a['amount'] for a, _ in parts), sum(b['amount'] for _, b in parts)
-            overall = dict(currency=display, paid=str(paid_sum), retail=str(retail_sum),
-                           converted=any(a['converted'] for a, _ in parts),
-                           pct=int(round((retail_sum - paid_sum) / retail_sum * 100)) if retail_sum else None)
-    return dict(totals=rows({'All': totals}) if totals else [], years=rows(years), themes=rows(themes),
+    overall = _overall(totals, display_currency(db), table)
+    return dict(totals=_rows({'All': totals}) if totals else [], years=_rows(years), themes=_rows(themes),
                 not_comparable=not_comparable, converted=converted, overall=overall, country=country(db))
+
+
+def _rows(groups):
+    # Single place, use it rather than writing a copy: the sorted rows of `{label: {currency: bucket}}`.
+    out = []
+    for label, by_currency in groups.items():
+        for currency, e in by_currency.items():
+            out.append(dict(label=label, currency=currency, paid=str(e['paid']), retail=str(e['retail']), copies=e['copies'],
+                            pct=int(round((e['retail'] - e['paid']) / e['retail'] * 100)) if e['retail'] else None))
+    return sorted(out, key=lambda r: (r['label'], r['currency']))
+
+
+def _comparable(c, retail, table):
+    # Single place, use it rather than writing a copy: `(price, paid, converted)` of a copy against its retail info; paid is in the retail currency or None.
+    from . import currency as fx
+    price, paid = _amount(retail.get('price')), _amount(c['purchase_price'])
+    converted = False
+    if price is not None and paid is not None and (c['purchase_currency'] or '') != retail.get('currency'):
+        # #39: a price paid in another currency counts when both rates exist, converted and counted as such.
+        change = fx.convert(paid, c['purchase_currency'], retail.get('currency'), table) if c['purchase_currency'] else None
+        paid = change['amount'] if change else None
+        converted = bool(change)
+    return price, paid, converted
+
+
+def _overall(totals, display, table):
+    # Single place, use it rather than writing a copy: the totals in the display currency, or None when a rate is missing.
+    from . import currency as fx
+    if not totals:
+        return None
+    parts = [(fx.convert(e['paid'], cur, display, table), fx.convert(e['retail'], cur, display, table)) for cur, e in totals.items()]
+    if not all(a and b for a, b in parts):
+        return None
+    paid_sum, retail_sum = sum(a['amount'] for a, _ in parts), sum(b['amount'] for _, b in parts)
+    return dict(currency=display, paid=str(paid_sum), retail=str(retail_sum), converted=any(a['converted'] for a, _ in parts),
+                pct=int(round((retail_sum - paid_sum) / retail_sum * 100)) if retail_sum else None)

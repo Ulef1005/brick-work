@@ -363,12 +363,8 @@ class _Loader:
                 for (num, colour, spare), q in lines.items()]
 
 
-def load_rebrickable_set(db, set_num, replies, *, job_id=None, events=None):
-    """Store fetched `Replies` for a set as the next `fetched_inventory(source='rebrickable_api')`; returns a `LoadResult`.
-
-    All or nothing in one savepoint. The set must not be in the catalogue or the collection as a catalogue item; a figure the
-    catalogue lacks needs its parts reply, else the load is refused."""
-    _number(set_num, 'set')
+def _set_info(replies, set_num):
+    """The needed pages are there and the set reply describes the set -> (reply, year, num_parts); the single place, use it rather than writing a copy."""
     path = f'/sets/{set_num}/'
     for needed in (path, path + 'parts/', path + 'minifigs/'):
         if not replies.pages.get(needed):
@@ -377,22 +373,68 @@ def load_rebrickable_set(db, set_num, replies, *, job_id=None, events=None):
     if info.get('set_num') != set_num or not isinstance(info.get('name'), str) or not info['name']:
         raise InventoryError(f'the reply for {path} does not describe set {set_num}')
     year, num_parts = info.get('year'), info.get('num_parts')
-    year = year if type(year) is int else None
-    num_parts = num_parts if type(num_parts) is int else None
+    return info, year if type(year) is int else None, num_parts if type(num_parts) is int else None
+
+
+def _local_figure_parts(db, replies, figure_lines):
+    """The parsed parts reply of each figure the catalogue lacks; refuses a missing one before anything is written; the single place, use it rather than writing a copy."""
+    figure_parts = {}
+    for fig in [f for f in figure_lines if _catalogue_item(db, 'minifigs', f) is None]:
+        fig_path = f'/minifigs/{fig}/parts/'
+        if not replies.pages.get(fig_path):
+            raise InventoryError(f'figure {fig} is not in the catalogue and the replies lack {fig_path}')
+        figure_parts[fig] = parse_part_lines(replies.pages[fig_path], fig_path)
+    return figure_parts
+
+
+def _store_figure_lists(db, loader, replies, figure_parts, job_id, events):
+    """One source record and one fetched list per local figure -> the `FigureList` rows; the single place, use it rather than writing a copy."""
+    lists = []
+    for fig, (lines, fnames, fcolours, _) in figure_parts.items():
+        fig_path = f'/minifigs/{fig}/parts/'
+        fig_item = loader.items[('minifigs', fig)]
+        record = fetched.store_source_record(db, source='rebrickable', kind='minifig_parts', key=fig,
+                                             payload=_joined(replies.pages[fig_path]), job_id=job_id)
+        rows = loader.part_rows(lines, fnames, fcolours)
+        ffid = fetched.write_fetched(db, fig_item, SOURCE, rows, job_id=job_id, source_record_id=record, events=events)
+        fseq, fdigest = db.execute('SELECT seq, digest FROM main.fetched_inventory WHERE id=?', (ffid,)).fetchone()
+        lists.append(FigureList(fig, fig_item, ffid, fseq, fdigest, len(lines), _catalogue_version(db, fig_item, fdigest)))
+    return lists
+
+
+def _load_result(db, loader, replies, set_item, set_existing, fid, sums, lists):
+    """The `LoadResult` of a written set: line sums (`sums` is part_lines, figure_lines, duplicates) and created / reused counts; the single place, use it rather than writing a copy."""
+    part_lines, figure_lines, duplicates = sums
+    seq, digest = db.execute('SELECT seq, digest FROM main.fetched_inventory WHERE id=?', (fid,)).fetchone()
+    kinds = {i: db.execute('SELECT kind FROM main.item WHERE id=?', (i,)).fetchone()[0] for i in loader.used | {set_item}}
+    used = loader.used | {set_item}
+    created = loader.created | (set() if set_existing else {set_item})
+    count = lambda ids: {k: sum(1 for i in ids if kinds[i] == k) for k in ('set', 'part', 'minifigure')}
+    return LoadResult(
+        set_item_id=set_item, fetched_id=fid, seq=seq, digest=digest, provider_version=None,
+        part_lines=sum(1 for k in part_lines if not k[2]), spare_lines=sum(1 for k in part_lines if k[2]),
+        part_total=sum(q for k, q in part_lines.items() if not k[2]), spare_total=sum(q for k, q in part_lines.items() if k[2]),
+        figure_lines=len(figure_lines), figure_total=sum(figure_lines.values()), duplicates_summed=duplicates, figure_lists=lists,
+        local_items_created=count(created), local_items_reused=count(used - created),
+        items_projected=loader.projected, colours_projected=loader.projected_colours, calls=replies.calls,
+        matches_version=_catalogue_version(db, set_item, digest))
+
+
+def load_rebrickable_set(db, set_num, replies, *, job_id=None, events=None):
+    """Store fetched `Replies` for a set as the next `fetched_inventory(source='rebrickable_api')`; returns a `LoadResult`.
+
+    All or nothing in one savepoint. The set must not be in the catalogue or the collection as a catalogue item; a figure the
+    catalogue lacks needs its parts reply, else the load is refused. New branches go into the helpers, not back into this body."""
+    _number(set_num, 'set')
+    path = f'/sets/{set_num}/'
+    info, year, num_parts = _set_info(replies, set_num)
     part_lines, names, colour_names, duplicates = parse_part_lines(replies.pages[path + 'parts/'], path + 'parts/')
     figure_lines, figure_names = parse_figure_lines(replies.pages[path + 'minifigs/'], path + 'minifigs/')
-    figure_parts = {}
     with savepoint(db, 'load_rebrickable_set'):
         if catalogue_has_set(db, set_num):
             raise SetInCatalogue(f'the catalogue already has set {set_num}; use the catalogue\'s part list instead of fetching one')
         loader = _Loader(db, events)
-        # Figure lists first: a figure the catalogue lacks must have its parts reply before anything is written.
-        local_figures = [f for f in figure_lines if _catalogue_item(db, 'minifigs', f) is None]
-        for fig in local_figures:
-            fig_path = f'/minifigs/{fig}/parts/'
-            if not replies.pages.get(fig_path):
-                raise InventoryError(f'figure {fig} is not in the catalogue and the replies lack {fig_path}')
-            figure_parts[fig] = parse_part_lines(replies.pages[fig_path], fig_path)
+        figure_parts = _local_figure_parts(db, replies, figure_lines)
         set_existing = db.execute("SELECT 1 FROM main.item WHERE born_provider='rebrickable' AND born_namespace='sets' AND born_key=?",
                                   (set_num,)).fetchone() is not None
         set_item = fetched.create_local_item(db, kind='set', born_provider='rebrickable', born_namespace='sets', born_key=set_num,
@@ -404,27 +446,5 @@ def load_rebrickable_set(db, set_num, replies, *, job_id=None, events=None):
             records[pages_path] = fetched.store_source_record(db, source='rebrickable', kind=kind, key=set_num,
                                                               payload=_joined(replies.pages[pages_path]), job_id=job_id)
         fid = fetched.write_fetched(db, set_item, SOURCE, parts, figures, job_id=job_id, source_record_id=records[path + 'parts/'], events=events)
-        seq, digest = db.execute('SELECT seq, digest FROM main.fetched_inventory WHERE id=?', (fid,)).fetchone()
-        lists = []
-        for fig, (lines, fnames, fcolours, _) in figure_parts.items():
-            fig_path = f'/minifigs/{fig}/parts/'
-            fig_item = loader.items[('minifigs', fig)]
-            record = fetched.store_source_record(db, source='rebrickable', kind='minifig_parts', key=fig,
-                                                 payload=_joined(replies.pages[fig_path]), job_id=job_id)
-            rows = loader.part_rows(lines, fnames, fcolours)
-            ffid = fetched.write_fetched(db, fig_item, SOURCE, rows, job_id=job_id, source_record_id=record, events=events)
-            fseq, fdigest = db.execute('SELECT seq, digest FROM main.fetched_inventory WHERE id=?', (ffid,)).fetchone()
-            lists.append(FigureList(fig, fig_item, ffid, fseq, fdigest, len(lines), _catalogue_version(db, fig_item, fdigest)))
-        kinds = {i: db.execute('SELECT kind FROM main.item WHERE id=?', (i,)).fetchone()[0] for i in loader.used | {set_item}}
-        used = loader.used | {set_item}
-        created = loader.created | (set() if set_existing else {set_item})
-        count = lambda ids: {k: sum(1 for i in ids if kinds[i] == k) for k in ('set', 'part', 'minifigure')}
-        result = LoadResult(
-            set_item_id=set_item, fetched_id=fid, seq=seq, digest=digest, provider_version=None,
-            part_lines=sum(1 for k in part_lines if not k[2]), spare_lines=sum(1 for k in part_lines if k[2]),
-            part_total=sum(q for k, q in part_lines.items() if not k[2]), spare_total=sum(q for k, q in part_lines.items() if k[2]),
-            figure_lines=len(figure_lines), figure_total=sum(figure_lines.values()), duplicates_summed=duplicates, figure_lists=lists,
-            local_items_created=count(created), local_items_reused=count(used - created),
-            items_projected=loader.projected, colours_projected=loader.projected_colours, calls=replies.calls,
-            matches_version=_catalogue_version(db, set_item, digest))
-    return result
+        lists = _store_figure_lists(db, loader, replies, figure_parts, job_id, events)
+        return _load_result(db, loader, replies, set_item, set_existing, fid, (part_lines, figure_lines, duplicates), lists)

@@ -106,7 +106,7 @@ def parse_subsets(data):
             key = (kind, number, colour if kind == 'P' else None)
             old = summed.get(key, (0, 0))
             summed[key] = (old[0] + quantity, old[1] + extra)
-            if name:
+            if name is not None:
                 names.setdefault((kind, number), name)
     return _parsed(summed, names, skipped)
 

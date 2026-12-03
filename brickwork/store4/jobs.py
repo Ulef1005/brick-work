@@ -281,10 +281,9 @@ def _owned_elsewhere(db, job_id):
 
 
 def _take_owner(db, job_id, stamp):
-    """Single place to record this process as the job's owner: use it rather than writing a copy. The caller discards `_CLAIMED` in its `finally`."""
+    """Single place to record this process as the job's owner row: use it rather than writing a copy. The caller adds to `_CLAIMED` after its job writes."""
     db.execute('INSERT OR REPLACE INTO job_owner(job_id, pid, claimed_at, boot_id, start_ticks) VALUES(?, ?, ?, ?, ?)',
                (job_id, os.getpid(), stamp, *owner_identity()))
-    _CLAIMED.add((os.getpid(), _path(db), job_id))
 
 
 def _drop_owner(db, job_id):
@@ -346,6 +345,7 @@ def _claim(db, job_id, now):
                       error_code=NULL, updated_at=? WHERE id=?''', (_day(t), stamp, job_id))
         db.execute('''UPDATE job_step SET state='running', count=0, error=NULL, error_code=NULL, retry_at=NULL, updated_at=?
                       WHERE job_id=? AND name=?''', (stamp, job_id, STEP))
+        _CLAIMED.add((os.getpid(), _path(db), job_id))
         return _row(db, job_id)
 
 

@@ -63,6 +63,7 @@ def _claim(db, job_id, stamp):
             return False
         _take_owner(db, job_id, stamp)
         db.execute("UPDATE main.job SET state='running', attempts=attempts+1, error=NULL, updated_at=? WHERE id=?", (stamp, job_id))
+        _CLAIMED.add((os.getpid(), _path(db), job_id))
         return True
 
 

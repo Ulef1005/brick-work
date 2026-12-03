@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from . import instruction_sources as sources
 from .official_instructions import LOCALES
-from .pipeline import Pipeline, setting
+from .pipeline import LIVE_STATES, Pipeline, setting
 from .retail import country as retail_country
 from .transaction import transaction
 from ..store4.connect import now
@@ -197,8 +197,8 @@ def queue_download(db, candidate_ids, *, via='app', actor=None):
         row = db.execute('SELECT * FROM main.instruction_candidate WHERE id=?', (identifier,)).fetchone()
         if not row or row['file_id'] or row['size'] is not None and row['size'] > download_limit(db, row['source']):
             raise ValueError('Choose files within their source download limit')
-        busy = db.execute("""SELECT 1 FROM main.job_step s JOIN main.job j ON j.id=s.job_id
-            WHERE j.kind=? AND s.name=? AND s.state IN ('queued','running','waiting_for_budget') AND j.state NOT IN ('done','failed')""",
+        busy = db.execute(f"""SELECT 1 FROM main.job_step s JOIN main.job j ON j.id=s.job_id
+            WHERE j.kind=? AND s.name=? AND s.state IN {LIVE_STATES} AND j.state NOT IN ('done','failed')""",
             (DOWNLOAD_KIND, str(row['id']))).fetchone()
         if busy:
             raise ValueError('A download of this file is already queued')

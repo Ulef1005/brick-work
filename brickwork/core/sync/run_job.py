@@ -31,23 +31,36 @@ def _via(via):
     return via if via in VALID_VIA else 'app'
 
 
+def _total_pull(run, plans, form_data):
+    if not plans['pull']:
+        return 0
+    lists = sum(1 for v in form_data['lists'].values() if v not in ('keep', 'skip'))
+    return (len(sync_run.pull_wanted(form_data)) + len(form_data['lost'] or []) + lists
+            + len(sync_run.pull_placements(plans, form_data) or {}))      # a placement is work too (#522 slice 6)
+
+
+def _total_parts(run, plans, form_data):
+    return len(form_data['part']) + len(sync_run.placed_pieces(plans, form_data)) if plans['parts'] else 0
+
+
+def _total_fields(run, plans, form_data):
+    return sum(1 for k, v in form_data['chosen'].items() if v in ('pull', 'take') and sync_run.is_field_key(k)) if plans.get('fields') else 0
+
+
+def _total_send(run, plans, form_data):
+    return sum(1 for v in form_data['chosen'].values() if v in ('send', 'remove')) if plans['send'] else 0
+
+
+def _total_lost_out(run, plans, form_data):
+    return len(form_data['lostsend']) if sync_run.lost_out(run) else 0
+
+
+_STAGE_TOTALS = dict(pull=_total_pull, parts=_total_parts, fields=_total_fields, send=_total_send, lost_out=_total_lost_out)
+
+
 def _stage_total(run, plans, form_data, name):
-    if name == 'pull':
-        if not plans['pull']:
-            return 0
-        wanted = [k for k, v in form_data['chosen'].items() if v in ('pull', 'take', 'removehere') and not sync_run.is_field_key(k)]
-        lost = form_data['lost'] or []
-        lists = sum(1 for v in form_data['lists'].values() if v not in ('keep', 'skip'))
-        return len(wanted) + len(lost) + lists + len(sync_run.pull_placements(plans, form_data) or {})      # a placement is work too (#522 slice 6)
-    if name == 'parts':
-        return len(form_data['part']) + len(sync_run.placed_pieces(plans, form_data)) if plans['parts'] else 0
-    if name == 'fields':
-        return sum(1 for k, v in form_data['chosen'].items() if v in ('pull', 'take') and sync_run.is_field_key(k)) if plans.get('fields') else 0
-    if name == 'send':
-        return sum(1 for v in form_data['chosen'].values() if v in ('send', 'remove')) if plans['send'] else 0
-    if name == 'lost_out':
-        return len(form_data['lostsend']) if sync_run.lost_out(run) else 0
-    return 0
+    # one counter per stage in _STAGE_TOTALS: a new stage or branch goes into its own counter, not back into this body
+    return _STAGE_TOTALS[name](run, plans, form_data) if name in _STAGE_TOTALS else 0
 
 
 def _has_work(form_data, name, total):
@@ -60,29 +73,40 @@ def _interrupted(db, run, plans, form_data, name):
     flight is the one the worker recorded before its call (`job_progress.in_flight`, cleared after the call; Brickset: one call per set number, so
     that set's rows together): its result is `unknown`, because Brick Work cannot tell whether the call arrived. Rows with no kept result are
     `failed`, they did not go. `run.retry_send` sends again the `failed` ones, and an `unknown` one only when the person asks for that row."""
+    # one branch per stage in its own helper (_interrupted_lost_out, _interrupted_send): new cases go into the helpers, not back into this body
     stage = {'status': 'failed', 'message': INTERRUPTED_MESSAGE}
     if name == 'lost_out':
-        wanted = set(form_data.get('lostsend') or ())
-        saved = [r for r in (run.get('lost_out') or {}).get('rows', ()) if r.get('key') in wanted and r.get('outcome') == 'sent']
-        if wanted and len(saved) == len(wanted):      # the restart came after the last Lost Part was saved: nothing is left to check
-            return dict(status='done', counts=dict(sent=len(saved), failed=0, waiting=0))
+        return _interrupted_lost_out(run, form_data) or stage
     if name == 'send' and plans.get('send'):
-        plan = sync.load_plan(db, plans['send']['id'], 'send')
-        kept = plan.get('results') or {}
-        wanted = [k for k, v in form_data['chosen'].items() if v in ('send', 'remove')]
-        flight = (run.get('job_progress') or {}).get('in_flight')
-        in_flight = {flight} if flight in wanted else set()
-        if in_flight:
-            by_key = {r['key']: r for r in plan['rows']}
-            units = [{r['key'] for r in unit} for unit in sync.send_units(plan.get('source'), [by_key.get(k, dict(key=k)) for k in wanted])]
-            in_flight = next(unit for unit in units if flight in unit)
-        in_flight = {k for k in in_flight if kept.get(k, {}).get('result') not in sync.WENT}     # the call was made and its result saved before the restart: that is known
-        rows = [dict(key=k, **(dict(result='unknown', detail=INTERRUPTED_MESSAGE) if k in in_flight else kept[k] if k in kept else dict(result='failed', detail=INTERRUPTED_MESSAGE))) for k in wanted]
-        counts = sync._result_counts(rows)
-        stage.update(counts=counts, rows=len(rows), results=rows)
-        if not counts.get('unknown') and not counts.get('failed') and all(r['result'] in sync.WENT for r in rows):
-            stage = dict(stage, status='done')           # the restart came after the last result was saved: nothing is left to check
-            stage.pop('message')
+        return _interrupted_send(db, run, plans, form_data)
+    return stage
+
+
+def _interrupted_lost_out(run, form_data):
+    """The `done` stage when the restart came after the last Lost Part was saved (nothing is left to check), else None."""
+    wanted = set(form_data.get('lostsend') or ())
+    saved = [r for r in (run.get('lost_out') or {}).get('rows', ()) if r.get('key') in wanted and r.get('outcome') == 'sent']
+    if wanted and len(saved) == len(wanted):
+        return dict(status='done', counts=dict(sent=len(saved), failed=0, waiting=0))
+    return None
+
+
+def _interrupted_send(db, run, plans, form_data):
+    plan = sync.load_plan(db, plans['send']['id'], 'send')
+    kept = plan.get('results') or {}
+    wanted = [k for k, v in form_data['chosen'].items() if v in ('send', 'remove')]
+    flight = (run.get('job_progress') or {}).get('in_flight')
+    in_flight = {flight} if flight in wanted else set()
+    if in_flight:
+        by_key = {r['key']: r for r in plan['rows']}
+        units = [{r['key'] for r in unit} for unit in sync.send_units(plan.get('source'), [by_key.get(k, dict(key=k)) for k in wanted])]
+        in_flight = next(unit for unit in units if flight in unit)
+    in_flight = {k for k in in_flight if kept.get(k, {}).get('result') not in sync.WENT}     # the call was made and its result saved before the restart: that is known
+    rows = [dict(key=k, **(dict(result='unknown', detail=INTERRUPTED_MESSAGE) if k in in_flight else kept[k] if k in kept else dict(result='failed', detail=INTERRUPTED_MESSAGE))) for k in wanted]
+    stage = {'status': 'failed', 'message': INTERRUPTED_MESSAGE, 'counts': sync._result_counts(rows), 'rows': len(rows), 'results': rows}
+    if all(r['result'] in sync.WENT for r in rows):      # the restart came after the last result was saved: nothing is left to check
+        stage = dict(stage, status='done')
+        stage.pop('message')
     return stage
 
 
@@ -213,14 +237,19 @@ def _call_label(name, run, plans, key):
     return _STAGE_NOW.get(name)
 
 
+# single place for "a job a worker may take" (parameter: the stamp now), used by `drain` and `_claim`: use it rather than writing a copy
+_RUNNABLE = "(state IN ('queued', 'running') OR (state='waiting_for_budget' AND retry_at IS NOT NULL AND retry_at<=?))"
+
+
+def _release(db, job_id):
+    """Single place for dropping the owner of a job (inside the caller's transaction): use it rather than writing a copy."""
+    db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+
+
 def _claim(db, job_id, t):
     stamp = jobs._stamp(t)
     with transaction(db):
-        job = db.execute('SELECT * FROM job WHERE id=?', (job_id,)).fetchone()
-        if job is None or job['kind'] != KIND:
-            return None
-        due = job['retry_at'] is not None and job['retry_at'] <= stamp
-        if not (job['state'] in ('queued', 'running') or (job['state'] == 'waiting_for_budget' and due)):
+        if db.execute('SELECT 1 FROM job WHERE id=? AND kind=? AND ' + _RUNNABLE, (job_id, KIND, stamp)).fetchone() is None:
             return None
         owner = db.execute('SELECT pid, boot_id, start_ticks FROM job_owner WHERE job_id=?', (job_id,)).fetchone()
         if owner and jobs._alive(db, owner[0], job_id, owner[1], owner[2]):
@@ -291,7 +320,7 @@ def _settle_done(db, job, run, *, error=None):
         sync_run.audit_run(db, run, events, job['via'], job['actor'])
         db.execute("UPDATE job SET state='done', error=?, error_code=NULL, retry_at=NULL, updated_at=? WHERE id=?",
                    (error, stamp, job['id']))
-        db.execute('DELETE FROM job_owner WHERE job_id=?', (job['id'],))
+        _release(db, job['id'])
 
 
 def _settle_budget(db, job, run, stage_name, stage_msg, retry_at):
@@ -305,7 +334,7 @@ def _settle_budget(db, job, run, stage_name, stage_msg, retry_at):
         _set_step(db, job['id'], stage_name, 'waiting_for_budget', error=stage_msg, error_code='budget', retry_at=retry_stamp)
         db.execute("UPDATE job SET state='waiting_for_budget', error_code='budget', error=?, retry_at=?, updated_at=? WHERE id=?",
                    (stage_msg, retry_stamp, stamp, job['id']))
-        db.execute('DELETE FROM job_owner WHERE job_id=?', (job['id'],))
+        _release(db, job['id'])
 
 
 def _run_one(db, job, http):
@@ -319,7 +348,7 @@ def _run_one(db, job, http):
     if run.get('applied'):                   # settled in the run, the process stopped before the job: close the job only
         with transaction(db):
             db.execute("UPDATE job SET state='done', updated_at=? WHERE id=?", (jobs._stamp(now()), job_id))
-            db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+            _release(db, job_id)
         return
     run['applying'] = now().isoformat()
     prog = run.setdefault('job_progress', {})
@@ -455,7 +484,7 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
                        (stamp, job_id, name))
         db.execute("UPDATE job_step SET state='failed', error_code='source_error', error=?, updated_at=? WHERE job_id=? AND state IN ('running', 'queued')",
                    (msg, stamp, job_id))
-        db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+        _release(db, job_id)
     if run is None:
         return
     try:
@@ -492,11 +521,7 @@ def drain(db, http=None):
     """Run every runnable `sync_run` job (queued, dead-owner running, or due waiting_for_budget)."""
     stamp = jobs._stamp(now())
     ids = [r[0] for r in db.execute(
-        '''SELECT id FROM job
-           WHERE kind=?
-             AND (state IN ('queued', 'running')
-                  OR (state='waiting_for_budget' AND retry_at IS NOT NULL AND retry_at<=?))
-           ORDER BY id''',
+        'SELECT id FROM job WHERE kind=? AND ' + _RUNNABLE + ' ORDER BY id',
         (KIND, stamp),
     ).fetchall()]
     ran = []
@@ -519,45 +544,51 @@ def drain(db, http=None):
             if db.in_transaction:
                 db.rollback()
             with transaction(db):
-                db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+                _release(db, job_id)
             raise
         finally:
             jobs._CLAIMED.discard((os.getpid(), path, job_id))
     return ran
 
 
+def _rate(calls, now_ts):
+    """Requests per second over the last 30 s, None under two calls."""
+    recent = [ts for ts in calls if ts >= now_ts - 30.0]
+    return len(recent) / 30.0 if len(recent) >= 2 else None
+
+
+def _seconds_left(started_at, done, total, now_ts):
+    """Seconds to go at the pace so far, None before the first step is done."""
+    if not (started_at and done > 0):
+        return None
+    elapsed = now_ts - datetime.fromisoformat(started_at).timestamp()
+    return max(0, total - done) / (done / elapsed) if elapsed > 0 else None
+
+
+def _stage_rows(steps, run_stages, current_now):
+    """One progress row per job step; the stage shows what is happening now while it is `started`."""
+    rows = []
+    for step in steps:
+        st = (run_stages.get(step['name']) or {}).get('status') or step['state']
+        rows.append(dict(name=step['name'], status=st, done=step['count'], total=step['total'], now=current_now if st == 'started' else None))
+    return rows
+
+
 def progress(db, run_id):
     """Read-only progress snapshot of a `sync_run` job for the page and API."""
+    # the reads and the returned dict only: the calculations go into _rate, _seconds_left and _stage_rows, new ones too
     run = sync.load_plan(db, run_id, 'run')
     job_id = run.get('job')
     job_row = db.execute('SELECT * FROM job WHERE id=?', (job_id,)).fetchone() if job_id is not None else None
     steps = db.execute('SELECT * FROM job_step WHERE job_id=? ORDER BY position', (job_id,)).fetchall() if job_id is not None else []
     payload = json.loads(job_row['payload'] or '{}') if job_row and job_row['payload'] else {}
     prog = run.get('job_progress') or {}
-    run_stages = run.get('stages') or {}
     current_now = prog.get('now')
-    stage_list = []
-    for step in steps:
-        name = step['name']
-        st = (run_stages.get(name) or {}).get('status') or step['state']
-        stage_list.append(dict(
-            name=name,
-            status=st,
-            done=step['count'],
-            total=step['total'],
-            now=current_now if st == 'started' else None,
-        ))
+    stage_list = _stage_rows(steps, run.get('stages') or {}, current_now)
     done = sum(s['done'] for s in stage_list)
     total = sum(s['total'] for s in stage_list)
     current_ts = now().timestamp()
-    recent_calls = [ts for ts in (prog.get('calls') or []) if ts >= current_ts - 30.0]
-    rps = len(recent_calls) / 30.0 if len(recent_calls) >= 2 else None
     started_at = prog.get('started_at')
-    seconds_left = None
-    if started_at and done > 0:
-        elapsed = current_ts - datetime.fromisoformat(started_at).timestamp()
-        if elapsed > 0:
-            seconds_left = max(0, total - done) / (done / elapsed)
     source = run.get('source', sync_run.SOURCE)
     state = job_row['state'] if job_row else ('done' if run.get('applied') else None)
     return {
@@ -568,8 +599,8 @@ def progress(db, run_id):
         'stages': stage_list,
         'now': current_now,
         'started_at': started_at,
-        'requests_per_second': rps,
-        'seconds_left': seconds_left,
+        'requests_per_second': _rate(prog.get('calls') or [], current_ts),
+        'seconds_left': _seconds_left(started_at, done, total, current_ts),
         'budget': sync_run.budget(db, source),
         'stop_requested': bool(payload.get('stop')),
         'retry_at': job_row['retry_at'] if job_row else None,

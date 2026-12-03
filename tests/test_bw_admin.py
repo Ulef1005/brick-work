@@ -754,3 +754,44 @@ def test_settings_save_leaves_the_lost_parts_rule_to_the_rebrickable_page(client
     response = client.post('/manage/settings', data={**data, 'csrf_token': token(client)}, follow_redirects=False)
     assert response.status_code in (302, 303) and '#sync' not in response.headers['Location']
     assert admin.settings(coll.db)['rebrickable_lost_parts_rule'] == 'per_part'
+
+
+def test_history_reads_every_shape_of_the_candidates_value(coll):
+    shapes = {'a-items': json.dumps({'items': [{'number': '3001', 'name': 'From items'}, 'junk']}),
+              'b-candidates': json.dumps({'candidates': [{'id': 'x-1', 'name': 'From candidates'}]}),
+              'c-list': json.dumps([{'part_num': 'p-2', 'name': 'From list', 'confidence': 0.7}, 4, {'name': 'no number'}]),
+              'd-broken': '{not json', 'e-scalar': json.dumps(7), 'f-empty': '', 'g-dict-scalar': json.dumps({'items': 'text'}),
+              'h-number': json.dumps([{'number': 12, 'type': 'set'}, {'number': ['x']}, {'item_no': 'n-3', 'type': 'minifig'}])}
+    for identifier, value in shapes.items():
+        coll.db.execute("INSERT INTO identification(id,created_at,has_thumb,candidates,missing_count) VALUES(?,'2026-10-12T00:00:00.000Z',0,?,0)", (identifier, value))
+    coll.db.commit()
+    found = {row['id']: row['candidates'] for row in admin.history(coll.db)}
+    brief = lambda key: [(c['item_id'], c['item_no'], c['item_type'], c['name'], c['score'], c['image']) for c in found[key]]
+    assert brief('a-items') == [(None, '3001', 'part', 'From items', None, None)]
+    assert brief('b-candidates') == [(None, 'x-1', 'part', 'From candidates', None, None)]
+    assert brief('c-list') == [(None, 'p-2', 'part', 'From list', 0.7, None)]
+    assert found['d-broken'] == found['e-scalar'] == found['f-empty'] == found['g-dict-scalar'] == []
+    assert brief('h-number') == [(None, '12', 'set', 'Name not recorded', None, None), (None, 'n-3', 'minifigure', 'Name not recorded', None, None)]
+
+
+def test_value_write_refusals_come_in_their_order_and_write_nothing(coll):
+    db = coll.db
+    events = lambda: db.execute('SELECT count(*) FROM event').fetchone()[0]
+    storage = ledger.storage_save(db, None, 'Shelf')[0]
+    before = (events(), db.execute('SELECT name FROM storage WHERE id=?', (storage,)).fetchone()[0])
+    for group, identifier in (('owners', None), ('purchase-places', None), ('storages', None), ('storages', storage)):
+        for name in (None, '', '   ', 'x' * 121, ' ' + 'x' * 121 + ' '):
+            with pytest.raises(ValueError, match='Enter a name of up to 120 characters'):
+                admin.value_write(db, group, 'rename' if identifier else 'add', identifier=identifier, name=name)
+    assert admin.value_write(db, 'owners', 'add', name='  ' + 'y' * 120 + '  ')
+    assert admin.value_rows(db, 'owners')[0]['name'] == 'y' * 120
+    with pytest.raises(ValueError, match='Confirm deletion'):
+        admin.value_write(db, 'storages', 'delete', identifier=storage)
+    with pytest.raises(ValueError, match='Unknown value action'):
+        admin.value_write(db, 'nope', 'add', name='x')
+    with pytest.raises(ValueError, match='Unknown value action'):
+        admin.value_write(db, 'storages', 'merge', name='x')
+    assert db.execute('SELECT name FROM storage WHERE id=?', (storage,)).fetchone()[0] == before[1]
+    assert events() == before[0] + 1                                                        # only the owner was written
+    assert admin.value_write(db, 'storages', 'rename', identifier=storage, name='  Rack  ')
+    assert db.execute('SELECT name FROM storage WHERE id=?', (storage,)).fetchone()[0] == 'Rack'

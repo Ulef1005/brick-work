@@ -65,6 +65,7 @@ PARENTS = {
 
 def read_zip(content: bytes):
     """Read and validate a Brick Work export zip without writing anything."""
+    # A sequence of named steps: a new check goes into its helper, not back into this body.
     if not isinstance(content, (bytes, bytearray, memoryview)):
         raise errors.ValidationFailed('This is not a Brick Work export file')
     if len(content) > MAX_ZIP_BYTES:
@@ -75,38 +76,58 @@ def read_zip(content: bytes):
         raise errors.ValidationFailed('This is not a Brick Work export file') from None
     with archive as zf:
         infos = zf.infolist()
-        if len(infos) > MAX_MEMBERS:
-            raise errors.ValidationFailed('Export file has too many members')
-        seen, total_uncompressed = set(), 0
-        for info in infos:
-            name = info.filename
-            if name in seen or name.startswith('/') or '\\' in name or '..' in name.split('/') or name not in ALLOWED_MEMBERS:
-                raise errors.ValidationFailed('Unexpected file in export archive: ' + name)
-            seen.add(name)
-            if info.file_size < 0:
-                raise errors.ValidationFailed('This is not a Brick Work export file')
-            total_uncompressed += info.file_size
-            if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
-                raise errors.ValidationFailed('Export file is larger than 250 MB uncompressed')
-            if info.file_size > 0 and (info.compress_size <= 0 or info.file_size > info.compress_size * MAX_RATIO):
-                raise errors.ValidationFailed('Export file compression ratio is too high')
-        if 'manifest.json' not in seen:
+        _check_members(infos)
+        raw_members = _read_members(zf, infos)
+    manifest = _manifest_of(raw_members['manifest.json'])
+    tables = {
+        filename.removeprefix('data/').removesuffix('.jsonl'): _jsonl_rows(filename, raw)
+        for filename, raw in raw_members.items() if filename != 'manifest.json'
+    }
+    return {'manifest': manifest, 'tables': tables}
+
+
+def _check_members(infos):
+    """Refuse a member count, name, size or compression ratio the export never has, in that order per member."""
+    if len(infos) > MAX_MEMBERS:
+        raise errors.ValidationFailed('Export file has too many members')
+    seen, total_uncompressed = set(), 0
+    for info in infos:
+        name = info.filename
+        if name in seen or name.startswith('/') or '\\' in name or '..' in name.split('/') or name not in ALLOWED_MEMBERS:
+            raise errors.ValidationFailed('Unexpected file in export archive: ' + name)
+        seen.add(name)
+        if info.file_size < 0:
             raise errors.ValidationFailed('This is not a Brick Work export file')
-        raw_members, remaining = {}, MAX_UNCOMPRESSED_BYTES
-        for info in infos:
-            # Cap each read to defeat forged zip size headers.
-            cap = min(info.file_size, remaining)
-            try:
-                with zf.open(info) as fh:
-                    data = fh.read(cap + 1)
-            except (zipfile.BadZipFile, OSError, EOFError, RuntimeError, zlib.error):
-                raise errors.ValidationFailed('This is not a Brick Work export file') from None
-            if len(data) > cap:
-                raise errors.ValidationFailed('Export file exceeds uncompressed size limit')
-            remaining -= len(data)
-            raw_members[info.filename] = data
+        total_uncompressed += info.file_size
+        if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
+            raise errors.ValidationFailed('Export file is larger than 250 MB uncompressed')
+        if info.file_size > 0 and (info.compress_size <= 0 or info.file_size > info.compress_size * MAX_RATIO):
+            raise errors.ValidationFailed('Export file compression ratio is too high')
+    if 'manifest.json' not in seen:
+        raise errors.ValidationFailed('This is not a Brick Work export file')
+
+
+def _read_members(zf, infos):
+    """The bytes of every member, each read capped to defeat forged zip size headers."""
+    raw_members, remaining = {}, MAX_UNCOMPRESSED_BYTES
+    for info in infos:
+        cap = min(info.file_size, remaining)
+        try:
+            with zf.open(info) as fh:
+                data = fh.read(cap + 1)
+        except (zipfile.BadZipFile, OSError, EOFError, RuntimeError, zlib.error):
+            raise errors.ValidationFailed('This is not a Brick Work export file') from None
+        if len(data) > cap:
+            raise errors.ValidationFailed('Export file exceeds uncompressed size limit')
+        remaining -= len(data)
+        raw_members[info.filename] = data
+    return raw_members
+
+
+def _manifest_of(raw):
+    """The manifest of an export file: its format, version and sections checked."""
     try:
-        manifest = json.loads(raw_members['manifest.json'].decode('utf-8'))
+        manifest = json.loads(raw.decode('utf-8'))
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise errors.ValidationFailed('This is not a Brick Work export file') from None
     if not isinstance(manifest, dict) or manifest.get('format') != own_export.FORMAT:
@@ -119,28 +140,27 @@ def read_zip(content: bytes):
     sections = manifest.get('sections')
     if not isinstance(sections, list) or not sections or any(not isinstance(s, str) or s not in own_export.SECTIONS for s in sections):
         raise errors.ValidationFailed('Export manifest has unknown sections')
-    tables = {}
-    for filename, raw in raw_members.items():
-        if filename == 'manifest.json':
+    return manifest
+
+
+def _jsonl_rows(filename, raw):
+    """The rows of one data member: UTF-8 text, one JSON object a line, blank lines skipped."""
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise errors.ValidationFailed(f'{filename}: not valid UTF-8') from None
+    rows = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
             continue
-        table = filename.removeprefix('data/').removesuffix('.jsonl')
         try:
-            text = raw.decode('utf-8')
-        except UnicodeDecodeError:
-            raise errors.ValidationFailed(f'{filename}: not valid UTF-8') from None
-        rows = []
-        for lineno, line in enumerate(text.splitlines(), 1):
-            if not line.strip():
-                continue
-            try:
-                obj = json.loads(line)
-            except json.JSONDecodeError:
-                raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object') from None
-            if not isinstance(obj, dict):
-                raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object')
-            rows.append(obj)
-        tables[table] = rows
-    return {'manifest': manifest, 'tables': tables}
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object') from None
+        if not isinstance(obj, dict):
+            raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object')
+        rows.append(obj)
+    return rows
 
 
 def resolve_item(db, ref):

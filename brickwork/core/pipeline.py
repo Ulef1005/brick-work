@@ -535,7 +535,7 @@ def database_path(path=None):
     return Path('data/brickwork.db')
 
 
-BATCH_SQL = "json_extract(payload, '$.batch')"
+BATCH_SQL = "(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.batch') END)"       # a malformed payload is no batch, not an error
 
 
 def fetch_waiting(db):

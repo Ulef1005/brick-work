@@ -804,3 +804,12 @@ def test_the_jobs_listing_shows_a_non_text_payload_number_as_text(coll, world):
                  "'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')", (number if number == 'not json' else '{"number": %s}' % number,))
     headings = {j['heading'] for j in admin.jobs(db)}
     assert {'BrickLink part list 5', "BrickLink part list ['a']", 'BrickLink part list 1234-1'} <= {h for h in headings if h}
+
+
+def test_a_malformed_payload_does_not_break_the_unbatched_listing_or_its_count(coll, world):
+    db = coll.db
+    for payload in ('not json', '{"batch": "b1"}', '{}'):
+        coll.sql("INSERT INTO job(source,kind,state,payload,via,created_at,updated_at) VALUES('bricklink','bricklink_subsets','failed',?,'cli',"
+                 "'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')", (payload,))
+    shown = admin.jobs(db, batches=False)
+    assert len(shown) == admin.count_jobs(db, batches=False) == 2 and admin.count_jobs(db) == 3

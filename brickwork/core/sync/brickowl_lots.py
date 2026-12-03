@@ -234,9 +234,61 @@ def _options(db, group, found, colour_ok):
     return out
 
 
+def _read_colours(client, state):
+    """Single place, use it rather than writing a copy: the lazy `color_list` read, its dict or None; a read that returned counts, a budget stop or a refused key sets `colours_stop`."""
+    try:
+        colours = client.color_list()
+        state['reads'] += 1
+    except (WaitingForBudget, KeyRejected) as exc:      # optional: the sets are read already; the preview names the cause
+        colours = None
+        state['colours_stop'] = dict(kind='budget' if isinstance(exc, WaitingForBudget) else 'key', retry_at=getattr(exc, 'retry_at', None))
+    except SourceError:
+        colours = None      # said as the row's reason, never as an unknown colour
+    return colours if isinstance(colours, dict) else None
+
+
+def _merge(groups):
+    """Single place, use it rather than writing a copy: one row per item and colour, two Brick Owl boids of one part add up, as the stock here is counted by item and colour."""
+    merged = {}
+    for group in groups:
+        if group['item_id'] is not None and group['kind'] != 'build' and not (group['kind'] == 'part' and group['color_id'] is None):
+            into = merged.setdefault((group['item_id'], group['color_id']), dict(group, lot_ids=[], remote=0))
+            into['remote'] += group['remote']
+            into['lot_ids'] += group['lot_ids']
+            into['key'] = min(into['key'], group['key'])
+            into['boid'] = group['boid'] if into['key'] == group['key'] else into['boid']
+    for into in merged.values():
+        into['lot_ids'].sort(key=_lot_order)
+    return merged
+
+
+def _unreadable_rows(unreadable):
+    """Single place, use it rather than writing a copy: the Skip-only rows of the lots that could not be read (slice 6)."""
+    return [dict(key=f'lot:unreadable:{lot_id}', kind='lot', boid=None, lot_ids=[] if lot_id.startswith('none:') else [lot_id], item_id=None,
+                 color_id=None, number=None, name=None, remote=0, here=0, reason=NOTE_UNREADABLE, state='unmatched', unreadable=True,
+                 options=[dict(id='skip', label='Skip', note='')], default='skip') for lot_id in unreadable]
+
+
+def _identify_part(db, sync, group, base):
+    """Single place, use it rather than writing a copy: `(item id, colour id, reason, found)` of a part lot by its stored link, its element id and its design number."""
+    item_id, colour_id, reason, found = _linked(db, PART, base), None, None, []
+    element = _element(db, group['ids']['item_no']) if group['ids'].get('item_no') else None
+    if item_id is None and element:
+        item_id, colour_id = element
+    if item_id is None and group['ids'].get('design_id'):
+        number = group['ids']['design_id']
+        item_id = sync.translate(db, [number], kinds=('part',)).get(number)
+        if item_id is None:
+            found = [c for c in sync._candidates(db, [number]).get(number, []) if c['kind'] == 'part']
+            reason = 'the number names several parts' if len(found) > 1 else 'no matching part here'
+    elif item_id is None:
+        reason = 'no part number'
+    return item_id, colour_id, reason, found
+
+
 def plan(db, *, client=None, http=None, wishlist_in=True):
     """The preview of a lots pull, or None when the collection has nothing to bring in. Writes nothing to the collection. `client` is the Brick Owl client of the run's own read: its collection
-    reply is reused, so the lots cost no further read."""
+    reply is reused, so the lots cost no further read. New branches go into its helpers, not back into the body."""
     sync = _sync()
     if client is None:
         client = sync.adapters.adapter(db, 'brickowl', http)
@@ -255,31 +307,11 @@ def plan(db, *, client=None, http=None, wishlist_in=True):
         base, bo_colour = split(group['boid'])
         item_id, colour_id, reason, found = None, None, None, []
         if group['kind'] == 'part':
-            item_id = _linked(db, PART, base)
-            element = _element(db, group['ids']['item_no']) if group['ids'].get('item_no') else None
-            if item_id is None and element:
-                item_id, colour_id = element
-            if item_id is None and group['ids'].get('design_id'):
-                number = group['ids']['design_id']
-                item_id = sync.translate(db, [number], kinds=('part',)).get(number)
-                if item_id is None:
-                    found = [c for c in sync._candidates(db, [number]).get(number, []) if c['kind'] == 'part']
-                    reason = 'the number names several parts' if len(found) > 1 else 'no matching part here'
-            elif item_id is None:
-                reason = 'no part number'
+            item_id, colour_id, reason, found = _identify_part(db, sync, group, base)
             if colour_id is None and bo_colour is not None:
                 if not colours_read:
                     colours_read = True
-                    try:
-                        colours = client.color_list()
-                        state['reads'] += 1
-                    except (WaitingForBudget, KeyRejected) as exc:      # optional: the sets are read already; the preview names the cause
-                        colours = None
-                        state['colours_stop'] = dict(kind='budget' if isinstance(exc, WaitingForBudget) else 'key', retry_at=getattr(exc, 'retry_at', None))
-                    except SourceError:
-                        colours = None      # said as the row's reason, never as an unknown colour
-                    if not isinstance(colours, dict):
-                        colours = None
+                    colours = _read_colours(client, state)
                 colour_id = _colour_for(db, colours, bo_colour)
                 group['colours_unread'] = colours is None
         elif group['kind'] == 'figure':
@@ -293,16 +325,7 @@ def plan(db, *, client=None, http=None, wishlist_in=True):
         group.update(item_id=item_id, color_id=colour_id, reason=reason, found=found)
         group['bo_colour'] = bo_colour
     names = sync._names(db, list(names_for)) if names_for else {}
-    merged = {}      # one row per item and colour: two Brick Owl boids of one part add up, as the stock here is counted by item and colour
-    for group in groups:
-        if group['item_id'] is not None and group['kind'] != 'build' and not (group['kind'] == 'part' and group['color_id'] is None):
-            into = merged.setdefault((group['item_id'], group['color_id']), dict(group, lot_ids=[], remote=0))
-            into['remote'] += group['remote']
-            into['lot_ids'] += group['lot_ids']
-            into['key'] = min(into['key'], group['key'])
-            into['boid'] = group['boid'] if into['key'] == group['key'] else into['boid']
-    for into in merged.values():
-        into['lot_ids'].sort(key=_lot_order)
+    merged = _merge(groups)
     for group in groups:
         item_id, colour_id = group['item_id'], group['color_id']
         part_unknown = group['kind'] == 'part' and colour_id is None
@@ -328,10 +351,7 @@ def plan(db, *, client=None, http=None, wishlist_in=True):
         unmatched.append(dict(key=group['key'], kind=group['kind'], boid=group['boid'], lot_ids=group['lot_ids'], item_id=item_id, color_id=colour_id,
                               number=number, name=name, remote=group['remote'], here=0, reason=reason, state='unmatched',
                               options=_options(db, group, found if item_id is None else [], colour_id is not None), default='skip'))
-    for lot_id in unreadable:      # a lot that could not be read is shown, with Skip only (slice 6)
-        unmatched.append(dict(key=f'lot:unreadable:{lot_id}', kind='lot', boid=None, lot_ids=[] if lot_id.startswith('none:') else [lot_id], item_id=None,
-                              color_id=None, number=None, name=None, remote=0, here=0, reason=NOTE_UNREADABLE, state='unmatched', unreadable=True,
-                              options=[dict(id='skip', label='Skip', note='')], default='skip'))
+    unmatched += _unreadable_rows(unreadable)
     unmatched = [] if sync.unmatched_choice(db, 'brickowl') == 'skip' else unmatched
     wishlist = int(getattr(client, 'wishlist_loose', 0) or 0) if wishlist_in else 0      # read, never pulled: one info line, nothing written; only when the wishlist direction pulls
     if not rows and not unmatched and not wishlist:      # an unreadable lot is an unmatched row

@@ -8,7 +8,9 @@ from .connect import CATALOGUE_VERSION, SCHEMA_VERSION, UPGRADES, _uri, check_id
 from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch
 
 LOCAL_BASE = 1_000_000_000
-FIXED_COLORS = {'9999': 1, '-1': 2}
+NO_COLOUR = 1                                              # the single place for the fixed colour ids: use these names, never a literal 1 or 2
+UNKNOWN_COLOUR = 2
+FIXED_COLORS = {'9999': NO_COLOUR, '-1': UNKNOWN_COLOUR}
 
 
 def _rows(db, sql, *args):

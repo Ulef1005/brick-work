@@ -13,6 +13,7 @@ from . import identity
 from .bricklink_list import TYPE_OF_KIND, same_number_key
 from .layers import _evidence
 from .identity import project_color
+from .seeds import NO_COLOUR, UNKNOWN_COLOUR
 
 PROVIDER = 'bricklink'
 CATALOGUE_ORIGINS = ('shipped', 'local', 'rule', 'bricklink_list')       # link origins that come from a catalogue build
@@ -299,7 +300,7 @@ def _inverse_state(db, provider, kind, key):
     for colour in sorted(scopes) + ([None] if generic else []):
         if colour is None:
             ckey = generic[1]
-        elif colour == 1:
+        elif colour == NO_COLOUR:
             ckey = None
         else:
             best = identity.best_color_link(identity.confirmed_color_links(db, colour, provider))

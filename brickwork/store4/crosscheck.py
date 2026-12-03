@@ -10,7 +10,7 @@ the catalogue attached beside it? Read-only. Each check is one named result `{na
                  nothing in the collection stores one, so there is nothing to compare it with."""
 import json
 
-from .bldigest import inventory_digest
+from .bldigest import inventory_digest, inventory_lines
 from .connect import FIX, check_compatible, has_catalogue
 from .errors import CatalogueError
 
@@ -75,9 +75,7 @@ def inventory_keys(db):
 
 
 def _lines(db, inventory):
-    return ([tuple(r) for r in db.execute('SELECT item_id, color_id, is_spare, quantity FROM catalogue.inventory_part WHERE inventory_id=?', (inventory,))],
-            [tuple(r) for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_figure WHERE inventory_id=?', (inventory,))],
-            [tuple(r) for r in db.execute('SELECT item_id, quantity FROM catalogue.inventory_set WHERE inventory_id=?', (inventory,))])
+    return inventory_lines(db, inventory, 'catalogue.')
 
 
 def digests(db):

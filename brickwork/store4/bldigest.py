@@ -35,3 +35,12 @@ def inventory_digest(part_lines, figure_lines=(), set_lines=()):
     lines = sorted([('p', *l) for l in part_lines] + [('f', i, 0, 0, q) for i, q in figure_lines]
                    + [('s', i, 0, 0, q) for i, q in set_lines])
     return hashlib.sha256(repr(lines).encode()).hexdigest()
+
+
+def inventory_lines(db, inventory_id, schema=''):
+    """(part lines, figure lines, set lines) of one catalogue inventory as lists of tuples, in the shape `inventory_digest` takes;
+    `schema` is '' or 'catalogue.'. The single reader of these three tables in digest shape: use it rather than writing a copy."""
+    return tuple([tuple(r) for r in db.execute(sql, (inventory_id,))] for sql in (
+        f'SELECT item_id, color_id, is_spare, quantity FROM {schema}inventory_part WHERE inventory_id=?',
+        f'SELECT item_id, quantity FROM {schema}inventory_figure WHERE inventory_id=?',
+        f'SELECT item_id, quantity FROM {schema}inventory_set WHERE inventory_id=?'))

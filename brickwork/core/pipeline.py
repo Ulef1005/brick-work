@@ -181,17 +181,15 @@ def order_for(db, kind):
 
 
 def sources_for(db, step, kind):
-    """The source ids a step tries, in order: the local steps use the catalogue; the others the kind's list of `source_priority`
+    """The source ids a step tries, in order: the local steps use the catalogue; pictures take `pictures.order_from` (the kind's list, else
+    `*`, else the default, legacy names translated, unknown sources kept); the others the kind's list of `source_priority`
     (the setting when it names the step, else `DEFAULT_PRIORITY`)."""
     if step in LOCAL:
         return ['catalogue']
     if step == 'pictures':
         from . import pictures
         stored = setting(db, 'source_priority')
-        try:
-            table = (json.loads(stored) if stored else {}).get('pictures')
-        except (TypeError, ValueError, AttributeError):
-            table = None
+        table = json.loads(stored).get('pictures') if stored else None
         return pictures.order_from(table, kind, known_only=False)
     stored = setting(db, 'source_priority')
     table = json.loads(stored).get(step) if stored else None

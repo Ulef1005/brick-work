@@ -45,12 +45,12 @@ class NoPicture(Exception):
 
 def order(db, kind):
     """The picture sources to try for an item of `kind`, in order: the stored setting (`kind`, else `*`), else design 6.8's default.
-    A source this module does not know is ignored, so an old value never breaks a job.
-    Single place for the picture order: `pipeline.sources_for` and the grid's picture choice read it, use it rather than writing a copy."""
+    A source this module does not know is ignored, so an old value never breaks a job. The stored setting is read here and the rule is
+    `order_from`, the single place for the picture order, which the job step, the grid and the settings screen also use; use it rather than a copy."""
     raw = pipeline.setting(db, 'source_priority')
     try:
         stored = (json.loads(raw) if raw else {}).get('pictures') or {}
-    except (TypeError, ValueError, AttributeError):
+    except (TypeError, ValueError):
         stored = {}
     return order_from(stored, kind)
 

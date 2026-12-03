@@ -237,17 +237,20 @@ def ensure_collection(path):
 
 
 def effective_priority(raw):
-    """The source order per step as the pipeline uses it: the stored `source_priority` where it names the step, else design 6.8's default."""
-    from .pipeline import DEFAULT_PRIORITY, translate_picture_sources
+    """The source order per step as the pipeline uses it: the stored `source_priority` where it names the step, else design 6.8's default.
+    Each picture kind (the stored ones and the default's) shows the order `pictures.order_from` gives the jobs, so a kind with no stored list
+    shows the fallback it gets (`*`, else the default); an unknown source is kept."""
+    from .pipeline import DEFAULT_PRIORITY
+    from .pictures import order_from
     try:
         stored = json.loads(raw) if raw else {}
     except ValueError:
         stored = {}
     stored = stored if isinstance(stored, dict) else {}
     result = {step: stored.get(step) or DEFAULT_PRIORITY[step] for step in SOURCE_STEPS}
-    # 3.3 knew one `rebrickable` picture source; 4.0 has the catalogue's picture and the API. A value the migration did not translate is
-    # shown (and saved) as the order the jobs use (`pictures.order` reads it the same way).
-    result['pictures'] = {kind: translate_picture_sources(sources) for kind, sources in result['pictures'].items()}
+    table = stored.get('pictures')
+    kinds = list(dict.fromkeys([*(table if isinstance(table, dict) else {}), *DEFAULT_PRIORITY['pictures']]))
+    result['pictures'] = {kind: order_from(table, kind, known_only=False) for kind in kinds}
     return result
 
 

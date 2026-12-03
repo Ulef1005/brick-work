@@ -27,6 +27,8 @@
 
 - **A merge, unmerge or variant change blocked by a running job says to wait** (#1226). The refusal no longer tells you to cancel the job in Jobs, because a BrickLink or Rebrickable fetch job cannot be cancelled; it names the job and says to wait for it to finish, then try again.
 
+- **A merge, unmerge or variant change blocked by a running job says to wait** (#1226). The refusal no longer tells you to cancel the job in Jobs, because a BrickLink or Rebrickable fetch job cannot be cancelled; it names the job and says to wait for it to finish, then try again; for a bulk action it also points to Cancel in Jobs, and for an instruction download to its own Cancel.
+
 - **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.
 
 ## Brick Work 1.2.1 (schema 4.9) · 2026-12-02

@@ -655,11 +655,13 @@ def _both_items_sentence(text, closing):
 
 
 def _job_wait(text, then):
-    """The refusal for a job in flight: names the job (from `store4.merge._refuse_active_jobs`' text) and says to wait, because a fetch job
-    has no cancel (only a pipeline batch and an instruction download do)."""
-    found = re.match(r'job (\d+) \(', text)
+    """The refusal for a job in flight: names the job (from `store4.merge._refuse_active_jobs`' text) and says to wait. A BrickLink or
+    Rebrickable fetch job has no cancel; a bulk action (Jobs, Cancel) and an instruction download (its own Cancel) do, and say so."""
+    found = re.match(r'job (\d+) \((\w+),', text)
     which = f' (job {found.group(1)})' if found else ''
-    return f'A job for one of these items is still running{which}. Wait for it to finish, then {then}.'
+    kind = found.group(2) if found else None
+    hint = {'item': ', or cancel the bulk action in Jobs', 'instruction_download': ', or cancel the download where you started it'}.get(kind, '')
+    return f'A job for one of these items is still running{which}. Wait for it to finish{hint}, then {then}.'
 
 
 def explain_refusal(db, text, loser=None, survivor=None):

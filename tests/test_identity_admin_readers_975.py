@@ -39,10 +39,26 @@ def test_the_refusal_explainers_pin_both_full_sentences_and_the_searches_pin_the
     assert identity_admin.variants(db, world.figure, '') == []
 
 
-def test_a_job_in_flight_is_named_and_the_user_is_told_to_wait_because_a_fetch_job_has_no_cancel(coll, world):
+@pytest.mark.parametrize('kind, hint', [('bricklink_subsets', ''), ('rebrickable_set', ''),
+                                         ('item', ', or cancel the bulk action in Jobs'),
+                                         ('instruction_download', ', or cancel the download where you started it')])
+def test_a_job_in_flight_is_named_and_only_a_cancellable_kind_points_to_its_cancel(coll, world, kind, hint):
     db = coll.db
-    text = 'job 7 (bricklink_subsets, running) is still in flight for item 5 · wait for it to finish, then try again'
-    sentence = 'A job for one of these items is still running (job 7). Wait for it to finish, then {}.'
+    text = f'job 7 ({kind}, running) is still in flight for item 5 · wait for it to finish, then try again'
+    sentence = 'A job for one of these items is still running (job 7). Wait for it to finish' + hint + ', then {}.'
     assert identity_admin.explain_refusal(db, text, world.brick, world.figure) == sentence.format('merge')
     assert identity_admin.explain_variant_refusal(db, text, world.brick, world.figure) == sentence.format('change the variant')
-    assert 'cancel' not in identity_admin._job_wait(text, 'unmerge') and identity_admin._job_wait(text, 'unmerge') == sentence.format('unmerge')
+    assert identity_admin._job_wait(text, 'unmerge') == sentence.format('unmerge')
+
+
+@pytest.mark.parametrize('kind, hint', [('bricklink_subsets', ''), ('item', ', or cancel the bulk action in Jobs')])
+def test_unmerge_blocker_names_the_job_in_flight(coll, world, kind, hint):
+    db = coll.db
+    loser = coll.local('part', 'Merged Away', born_key='ma1')
+    merge = identity_admin.merge_item(db, loser, world.brick)['merge_id']
+    assert identity_admin.unmerge_blocker(db, merge) is None
+    coll.sql("INSERT INTO job(source,kind,item_id,state,via,created_at,updated_at) VALUES('bricklink',?,?,'queued','app','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')",
+             (kind, world.brick))
+    job = db.execute('SELECT id FROM main.job').fetchone()[0]
+    assert identity_admin.unmerge_blocker(db, merge) == (f'A job for one of these items is still running (job {job}). '
+                                                         f'Wait for it to finish{hint}, then unmerge.')

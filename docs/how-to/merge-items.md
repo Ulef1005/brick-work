@@ -36,7 +36,7 @@ If the merge is not allowed the page says why in plain words and offers no butto
 - the other item was merged already
 - the kinds differ
 - a copy holds a line for both items
-- a job for one of them is still running: wait for it to finish, then try again (a fetch job cannot be cancelled)
+- a job for one of them is still running: wait for it to finish, then try again (a BrickLink or Rebrickable fetch job cannot be cancelled; a bulk action can, in Jobs, and an instruction download from its own Cancel)
 
 If Brick Work is busy (a sync or a job holds the database) the page says **Busy, try again**; nothing was changed. On a read-only instance the page is closed.
 

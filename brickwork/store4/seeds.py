@@ -3,6 +3,7 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 
+from .bldigest import inventory_lines
 from .connect import CATALOGUE_VERSION, SCHEMA_VERSION, UPGRADES, _uri, check_ids_never_reused
 from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch
 
@@ -41,10 +42,7 @@ class OldCatalogue:
 
     def lines(self, inventory_id):
         """(part lines, figure lines, set lines) of one old inventory as lists of tuples."""
-        return tuple([tuple(r) for r in self.db.execute(sql, (inventory_id,))] for sql in (
-            'SELECT item_id, color_id, is_spare, quantity FROM inventory_part WHERE inventory_id=?',
-            'SELECT item_id, quantity FROM inventory_figure WHERE inventory_id=?',
-            'SELECT item_id, quantity FROM inventory_set WHERE inventory_id=?'))
+        return inventory_lines(self.db, inventory_id)
 
     def close(self):
         self.db.close()

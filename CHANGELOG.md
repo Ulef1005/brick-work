@@ -12,6 +12,8 @@
 - **A retried Found 1 no longer lowers the count twice** (#1209). A retried Found 1 from the copy page no longer lowers the count twice: the page sends the missing count it saw, and a call that no longer matches is refused with a reload note. A call without that count behaves as before.
 - **The copy page's part list reads without a BrickLink key** (#1206). A copy waiting on a fetched BrickLink list no longer makes the page's part-list read fail after the key is removed; the switch offer is left out.
 
+- **Brick Owl sync: three small fixes** (#1232). A set number looked up at Brick Owl is now linked to the item that is sent, not to a twin that was refused for sharing the number. A placed lot is checked again against its item's kind when the placement is applied, so an item whose kind changed in between is skipped with "does not fit the lot". A positive price that rounds to nothing now reads "Price 0.0001 is not sent" with its own value instead of "Price 0".
+
 - **An applied sync plan says so after its file is gone** (#1205). Applying a sync plan again after its file has expired or been removed now answers "already applied" instead of "expired", for pulls, part lists, Brick Owl lots and set fields.
 
 - **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.

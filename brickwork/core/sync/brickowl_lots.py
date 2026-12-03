@@ -466,6 +466,10 @@ def _place_one(db, sync, entry, key, choice, stamp, shared):
     if problem:
         shared['late'].append(dict(key=key, lot=sync._lot_label(entry), reason=f"Lot {(entry.get('lot_ids') or [key])[0]} not placed: {problem}"))
         return
+    problem = _fits(db, entry, item_id)      # the item's kind may have changed since settle checked it (#1232)
+    if problem:
+        shared['late'].append(dict(key=key, lot=sync._lot_label(entry), reason=f'{problem} for {sync._lot_label(entry)}'))
+        return
     items.ensure(db, item_id)
     if _link_key(entry):      # a minibuild is always "Cannot place": no link is written for it, so it is asked again
         written = _place_link(db, entry, item_id, split(entry['boid'])[0], stamp)

@@ -297,6 +297,18 @@ def test_slice_6_rules_a_manual_link_wins_a_typed_number_without_version_and_a_s
     assert version
 
 
+def test_an_item_whose_kind_changed_after_the_plan_is_refused_at_apply(db, remote):      # #1232
+    fig = Coll(db).local('minifigure', 'Syn kind figure', born_key='syn892')
+    remote.lots += [figure_lot('5', '773', 2)]
+    plan = lots_plan(db)[1]['parts']
+    key = plan['unmatched'][0]['key']
+    db.execute("UPDATE main.item SET kind='part' WHERE id=?", (fig,))      # the kind changed between the plan and the queued apply
+    result = brickowl_lots.apply(db, plan['id'], [], placements={key: f'place:{fig}'})
+    assert result['counts']['placed'] == 0 and result['counts']['pieces'] == 0
+    assert len(result['counts']['late']) == 1 and 'does not fit' in result['counts']['late'][0]['reason']
+    assert not db.execute("SELECT 1 FROM main.item_link WHERE provider='brickowl' AND item_id=?", (fig,)).fetchone()
+
+
 def test_a_target_retired_after_the_plan_skips_only_that_lot(db, remote):
     fig = Coll(db).local('minifigure', 'Syn late figure', born_key='syn890')
     remote.lots += [figure_lot('5', '771', 2), figure_lot('6', '772', 1)]

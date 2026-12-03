@@ -1873,13 +1873,17 @@ def _send_terms(db, link_value, row):
             except ValueError:
                 unreadable = True
             if send_price is None:
+                raw = None
                 if not unreadable:
                     try:
                         raw = Decimal(str(price))
                         unreadable = not (raw.is_finite() and raw >= 0)
                     except (InvalidOperation, TypeError, ValueError):
                         unreadable = True
-                notes.append('Price not readable: not sent' if unreadable else 'Price 0 is not sent')
+                if unreadable:
+                    notes.append('Price not readable: not sent')
+                else:      # a positive price below 0.0005 rounds to nothing: say its own value, not 0 (#1232)
+                    notes.append(f'Price {format(raw.normalize(), "f")} is not sent' if raw > 0 else 'Price 0 is not sent')
     if condition == 'new':
         row['send_condition'] = 'newi'      # the lowest new code Brick Owl accepts
     elif condition == 'used':
@@ -1896,7 +1900,7 @@ def _lookup_ids(db, source, client, out, remote):
     waiting, unanswered, throttled, lookups = set(), set(), set(), None
     if missing and source == 'brickowl':
         # #522: an id asked once is kept on the set's item; only a set with no known id is asked, and an answer is stored as it arrives
-        wanted = {r['remote_no']: r['item_id'] for r in out if r['remote_no'] in missing}
+        wanted = {r['remote_no']: r['item_id'] for r in out if r['remote_no'] in missing and r['tickable']}      # not a twin refused above: the link goes on the item sent (#1232)
         known.update(brickowl_run.cached_ids(db, wanted))
         todo = {n: i for n, i in wanted.items() if n not in known}
         if todo:

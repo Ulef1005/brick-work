@@ -12,6 +12,7 @@ from brickwork.core.connect import connect
 from brickwork.core.sources import base
 from brickwork.store4 import fetched
 from tests.api2 import app4, call, coll, v2, validate, wire, world, write  # noqa: F401
+from tests.app4 import Coll
 from tests.test_sync_brickowl_run import LINK, count, db, have, pair, remote, rows_by  # noqa: F401
 
 SETS = ('1000-2', '1000-4', '2070-1')
@@ -67,6 +68,19 @@ def limit_to_one_lookup(db, monkeypatch):
     db.execute('DELETE FROM main.source_budget')
     db.commit()
     monkeypatch.setenv('BW_BRICKOWL_DAILY_BUDGET', str(used - 2))
+
+
+def test_a_looked_up_id_is_linked_to_the_item_sent_not_to_a_refused_twin(db, remote):      # #1232
+    remote.lots = {'owned': [], 'wanted': []}
+    coll = Coll(db)
+    twin = coll.local('gear', 'Syn local twin', born_key='1000-1')      # the number is the catalogue set's: its row is refused
+    coll.add_stock('gear', twin)
+    have(db, '1000-1', 3)
+    plan = sync.plan_send(db, 'brickowl')
+    sent = next(r for r in plan['rows'] if r['tickable'] and r['remote_no'] == '1000-1')
+    assert sent['item_id'] != twin
+    owners = {r[0] for r in db.execute("SELECT item_id FROM main.item_link WHERE provider='brickowl'")}
+    assert owners == {sent['item_id']}
 
 
 def test_a_second_start_asks_for_no_id_it_already_has(db, remote):

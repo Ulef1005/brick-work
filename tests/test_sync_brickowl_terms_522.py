@@ -680,7 +680,7 @@ def test_preview_shows_three_decimal_send_price(client, remote, pair, db):
 
 @pytest.mark.parametrize(('stored_price', 'expected_note'), [
     ('0', 'Price 0 is not sent'),
-    ('0.0001', 'Price 0 is not sent'),
+    ('0.0001', 'Price 0.0001 is not sent'),      # #1232: a positive price names its own value, not 0
     ('-1', 'Price not readable: not sent'),
     ('NaN', 'Price not readable: not sent'),
     ('Infinity', 'Price not readable: not sent'),

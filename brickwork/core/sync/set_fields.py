@@ -12,6 +12,7 @@ from .. import errors, items, stock
 from .. import undo as undoing
 from ..admin import audit, origin
 from ..transaction import transaction
+from . import loose_stock, minifig_fields
 
 FIELD = 'fields_receipt'
 FALLBACK = 'Brickset flag {n}'
@@ -235,7 +236,6 @@ def plan(db, remote_fields, labels, *, wish_list='default', minifigs=None, minif
                                 ))
     minifig_unmatched = []
     if minifigs is not None:
-        from . import minifig_fields
         mrows, munmatched = minifig_fields.rows(db, minifigs, wish_list)
         rows.extend(mrows)
         minifig_unmatched = [
@@ -357,11 +357,7 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
                     db.execute('UPDATE main.copy SET condition=?, updated_at=? WHERE id=?', (ch['after'], stamp, ch['id']))
                     receipt['conditions'].append(dict(table='copy', id=ch['id'], before=ch['before'], after=ch['after']))
             elif r['kind'] == 'minifig_loose':
-                cur = db.execute(
-                    "SELECT COALESCE(sum(quantity), 0) FROM main.stock WHERE kind='minifigure' AND item_id=? AND archived_at IS NULL",
-                    (r['item_id'],),
-                ).fetchone()
-                if (cur[0] if cur else 0) != r['here']:
+                if minifig_fields._loose_count(db, r['item_id']) != r['here']:
                     receipt['skipped'].append(dict(table='stock', id=r['item_id']))
                     continue
                 existing = db.execute(
@@ -383,12 +379,9 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
                         change = stock.add_loose(db, item_id=r['item_id'], quantity=r['quantity'], condition=None, via=via, actor=actor)
                         receipt['stock_added'].append(change)
             elif r['kind'] == 'minifig_wish':
-                existing = db.execute(
-                    "SELECT id FROM main.wish WHERE kind='minifigure' AND item_id=? AND wishlist_id=? AND archived_at IS NULL",
-                    (r['item_id'], wish_list),
-                ).fetchone()
-                if existing is not None:
-                    receipt['skipped'].append(dict(table='wish', id=existing[0]))
+                existing = minifig_fields._live_wishes(db, r['item_id'], wish_list)
+                if existing:
+                    receipt['skipped'].append(dict(table='wish', id=existing[0][0]))
                     continue
                 with origins.adding('brickset'):
                     wishlists.require(db, wish_list)
@@ -532,9 +525,7 @@ def _undo(db, event, via, actor):
         db.execute('UPDATE main.flag SET name=? WHERE id=?', (entry['before'], entry['flag_id']))
     deleted_tags = set()
     for fid in r['tags_created']:
-        if not any(db.execute(f'SELECT 1 FROM main.{t} WHERE flag_id=? LIMIT 1', (fid,)).fetchone()
-                   for t in ('copy_flag', 'stock_flag', 'wish_flag')):
-            db.execute('DELETE FROM main.flag WHERE id=?', (fid,))
+        if loose_stock._drop_unused_flag(db, fid):
             deleted_tags.add(fid)
     for entry in reversed(to_undo_stock):
         stock.undo_added(db, entry, via=via, actor=actor)
@@ -550,10 +541,7 @@ def _undo(db, event, via, actor):
         if row is None or row[0] is None:
             left += 1
             continue
-        if db.execute(
-            "SELECT 1 FROM main.wish WHERE kind='minifigure' AND item_id=? AND wishlist_id=? AND archived_at IS NULL",
-            (row[1], row[2]),
-        ).fetchone() is not None:
+        if minifig_fields._live_wishes(db, row[1], row[2]):
             left += 1
             continue
         db.execute('UPDATE main.wish SET archived_at=NULL, updated_at=? WHERE id=?', (stamp, entry['id']))

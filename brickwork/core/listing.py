@@ -95,7 +95,7 @@ def _inventory(r, key, value, filters):
 
 def _problem(r, key, value, filters):
     held = 'in_sets_' + value if str(filters.get('stock')) == 'sets' and 'in_sets_' + value in r else value     # #463: the pieces inside sets under In sets
-    return float(r.get(held) or 0) > 0
+    return not float(r.get(held) or 0) <= 0                     # as the old arm: a NaN count keeps the row
 
 
 def _is_flag(r, key, value, filters):

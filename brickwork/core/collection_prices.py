@@ -57,18 +57,25 @@ def with_box(rows, kind, priorities):
     return choose([r for r in rows if r.get('slot') == 'boxed'], kind, priorities)
 
 
+def market(rows):
+    """The market quotes among `rows` (sold or listed, not with box); the single place for this rule, use it rather than writing a copy."""
+    return [r for r in rows if r['guide'] in ('sold', 'stock') and r.get('slot') != 'boxed']
+
+
 def condition_rows(rows, kind, priorities):
-    market = [r for r in rows if r['guide'] in ('sold', 'stock') and r.get('slot') != 'boxed']
-    return [p for condition in ('used', 'new') if (p := choose(market, kind, priorities, condition, prefer_sold=True))]
+    quotes = market(rows)
+    return [p for condition in ('used', 'new') if (p := choose(quotes, kind, priorities, condition, prefer_sold=True))]
 
 
-def history(rows, selected):
-    if not selected or selected['condition'] != 'used' or selected['guide'] != 'sold':
-        return None
-    end = now()
+def _window(end):
+    """The start of the history window: six months before `end`, the day clamped to the shorter month."""
     month = (end.year * 12 + end.month - 1) - 6
     year, month = divmod(month, 12)
-    start = end.replace(year=year, month=month+1, day=min(end.day, calendar.monthrange(year, month+1)[1]))
+    return end.replace(year=year, month=month+1, day=min(end.day, calendar.monthrange(year, month+1)[1]))
+
+
+def _points(rows, selected, start, end):
+    """The selected series' observations inside the window, oldest first, each with a parsed date and a Decimal value."""
     points = []
     # Compare only one source/currency/region/slot. Never join unlike series.
     for row in rows:
@@ -82,6 +89,16 @@ def history(rows, selected):
         if date and start <= date <= end and value.is_finite() and value >= 0:
             points.append(dict(date=date, value=value, id=row.get('id', 0)))
     points.sort(key=lambda p: (p['date'], p['id']))
+    return points
+
+
+def history(rows, selected):
+    # Simplified (P075 #980): the window and the points are `_window` and `_points`; this keeps the single-point answer and the axis scaling.
+    if not selected or selected['condition'] != 'used' or selected['guide'] != 'sold':
+        return None
+    end = now()
+    start = _window(end)
+    points = _points(rows, selected, start, end)
     if not points:
         return None
     if len({p['date'] for p in points}) < 2:

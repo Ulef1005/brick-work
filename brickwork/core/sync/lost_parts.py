@@ -329,51 +329,23 @@ def apply(db, section, ticked, picks, *, new_copies=(), translate=None, flag_nam
 
     #489: a copy that gets marks is labelled `checked_by='rebrickable'` (`checker.mark_pulled`), and so is the pulled copy of an owned set that has no Lost
     Parts at all, but only when the whole list was read and the set has one live copy that carries the pull's tag `flag_name` and that nobody has checked or
-    marked (`labelled`). A set's other copies are never labelled: a Lost Part belongs to the set, and only the copy that received it is the pulled one."""
-    from .. import errors
+    marked (`labelled`). A set's other copies are never labelled: a Lost Part belongs to the set, and only the copy that received it is the pulled one.
+    New branches go into the helpers (`_check_input`, `_copy_for`), not back into this body."""
     report = dict(events=[], sets=[], added=0, replaced=0, cleared=0, unmatched=[], left_out=[], skipped=[], labelled=[])
     whole = section.get('unreadable') == 0
     if section.get('status') != 'read':
         return report
-    how = section['rule'] if section['clearing'] else ('per_part' if section['rule'] in ('per_set', 'everything') else section['rule'])
+    how = _effective(section['rule'], section['clearing'])
     picks = picks or {}
-    if not isinstance(picks, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in picks.items()):
-        raise errors.ValidationFailed('Send the copy picks as {set number: copy id}')
-    wanted = {s['set_no']: s for s in section['sets']}
-    if ticked is not None:
-        if not isinstance(ticked, list) or any(not isinstance(k, str) for k in ticked):
-            raise errors.ValidationFailed('Send the ticked Lost Parts sets as a list of set numbers')
-    unknown = (set(ticked or ()) | set(picks)) - set(wanted)
-    if unknown:
-        raise errors.ValidationFailed('Unknown Lost Parts sets: ' + ', '.join(sorted(unknown)[:5]))
+    wanted = _check_input(section, ticked, picks)
     grouped = by_set(section['rows'])
     for number, entry in wanted.items():
         if ticked is not None and entry['state'] != 'pick' and number not in ticked:
             continue                                        # a set with several copies has no tick: its pick (or none) says
         live = _copies(db, [entry['item_id']]).get(entry['item_id'], [])
-        held = [c for c in live if c['id'] not in new_copies]
-        ids = [c['id'] for c in held]
-        if entry['state'] == 'new':
-            made = [c['id'] for c in live if c['id'] in new_copies]
-            if held or len(made) > 1:
-                report['skipped'].append(dict(set_no=number, reason='The copies of this set changed since the plan was made'))
-                continue
-            if not made:
-                report['skipped'].append(dict(set_no=number, reason='Its copy was not pulled this time, so its Lost Parts wait for the next sync'))
-                continue
-            copy_id = made[0]
-        elif entry['state'] == 'pick':
-            copy_id = picks.get(number)
-            if not copy_id:
-                report['left_out'].append(dict(set_no=number, parts=entry['parts'], reason='Choose a copy'))
-                continue
-            if copy_id not in ids:
-                raise errors.ValidationFailed('That is not a copy of set ' + number)
-        else:
-            if ids != [entry['copy_id']]:
-                report['skipped'].append(dict(set_no=number, reason='The copies of this set changed since the plan was made'))
-                continue
-            copy_id = entry['copy_id']
+        copy_id = _copy_for(entry, number, live, new_copies, picks, report)
+        if copy_id is None:
+            continue
         mine = grouped.get(number, [])
         result = changes(db, copy_id, mine, how, clear_set=entry['state'] != 'new' and clears(how, bool(mine)))   # a new copy has nothing to clear
         previewed = (entry.get('previews') or {}).get(copy_id) if entry['state'] == 'pick' else entry.get('preview')
@@ -390,6 +362,49 @@ def apply(db, section, ticked, picks, *, new_copies=(), translate=None, flag_nam
     if whole and translate is not None and flag_name:
         _label_without_lost_parts(db, section, translate, flag_name, new_copies, grouped, report)
     return report
+
+
+def _check_input(section, ticked, picks):
+    """The plan's sets by number, after the three checks of what the person sent (picks, ticks, unknown sets); single place, use it rather than writing a copy."""
+    from .. import errors
+    if not isinstance(picks, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in picks.items()):
+        raise errors.ValidationFailed('Send the copy picks as {set number: copy id}')
+    wanted = {s['set_no']: s for s in section['sets']}
+    if ticked is not None:
+        if not isinstance(ticked, list) or any(not isinstance(k, str) for k in ticked):
+            raise errors.ValidationFailed('Send the ticked Lost Parts sets as a list of set numbers')
+    unknown = (set(ticked or ()) | set(picks)) - set(wanted)
+    if unknown:
+        raise errors.ValidationFailed('Unknown Lost Parts sets: ' + ', '.join(sorted(unknown)[:5]))
+    return wanted
+
+
+def _copy_for(entry, number, live, new_copies, picks, report):
+    """The copy id a set's marks go to, for the state new, pick or ready; None after noting the set in `report` as skipped or left out."""
+    from .. import errors
+    held = [c for c in live if c['id'] not in new_copies]
+    ids = [c['id'] for c in held]
+    if entry['state'] == 'new':
+        made = [c['id'] for c in live if c['id'] in new_copies]
+        if held or len(made) > 1:
+            report['skipped'].append(dict(set_no=number, reason='The copies of this set changed since the plan was made'))
+            return None
+        if not made:
+            report['skipped'].append(dict(set_no=number, reason='Its copy was not pulled this time, so its Lost Parts wait for the next sync'))
+            return None
+        return made[0]
+    if entry['state'] == 'pick':
+        copy_id = picks.get(number)
+        if not copy_id:
+            report['left_out'].append(dict(set_no=number, parts=entry['parts'], reason='Choose a copy'))
+            return None
+        if copy_id not in ids:
+            raise errors.ValidationFailed('That is not a copy of set ' + number)
+        return copy_id
+    if ids != [entry['copy_id']]:
+        report['skipped'].append(dict(set_no=number, reason='The copies of this set changed since the plan was made'))
+        return None
+    return entry['copy_id']
 
 
 def _label_without_lost_parts(db, section, translate, flag_name, new_copies, grouped, report):

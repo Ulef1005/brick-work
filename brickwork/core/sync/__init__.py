@@ -239,42 +239,58 @@ def _list_is_live(db, wish_list):
     return True
 
 
+def _pairs_given(given):
+    """The pairs of a `wishlists` option, checked. Single place, use it rather than writing a copy."""
+    if not isinstance(given, list) or any(not isinstance(p, dict) or set(p) - {'wish_list', 'wishlist_id'} for p in given):
+        raise errors.ValidationFailed('Send wishlists as a list of {wish_list, wishlist_id}')
+    new = []
+    for p in given:
+        wid, wish_list = p.get('wishlist_id'), p.get('wish_list') or 'default'
+        if not isinstance(wid, str) or not WISHLIST_ID.fullmatch(wid) or not isinstance(wish_list, str):
+            raise errors.ValidationFailed('Choose a Brick Owl wishlist by id')
+        new.append(dict(wish_list=wish_list, wishlist_id=wid))
+    return new
+
+
+def _pairs_upsert(current, stored, options):
+    """The pairs after a `wishlist_id` option: the pair of that Brick Work list set, or only it dropped for null. Single place, use it rather than writing a copy."""
+    wid = options['wishlist_id']
+    if wid is not None and (not isinstance(wid, str) or not WISHLIST_ID.fullmatch(wid)):
+        raise errors.ValidationFailed('Choose a Brick Owl wishlist by id')
+    wish_list = options.get('wish_list') or stored.get('wish_list') or 'default'
+    if wid is None:
+        return [p for p in current if p['wish_list'] != wish_list]
+    new = [dict(p) for p in current]
+    at = next((i for i, p in enumerate(current) if p['wish_list'] == wish_list), None)
+    if at is None:
+        new.append(dict(wish_list=wish_list, wishlist_id=wid))
+    else:
+        new[at]['wishlist_id'] = wid
+    return new
+
+
+def _pairs_rename(current, options):
+    """The pairs after a lone `wish_list` option: the one pair moved to that Brick Work list. Single place, use it rather than writing a copy."""
+    if len(current) > 1:
+        raise errors.ValidationFailed('Send wishlists to change the Brick Work list of one of several linked wishlists')
+    return [dict(wish_list=options['wish_list'] or 'default', wishlist_id=p['wishlist_id']) for p in current]
+
+
 def _merge_brickowl(stored, options):
     """The link of Brick Owl after `options`: `wishlists` replaces the pairs; the old keys (`wish_list`, `wishlist_id`) upsert the pair of that
     Brick Work list, and `wishlist_id: null` unlinks only that pair. Both forms in one call are refused. The top-level `wish_list` and
     `wishlist_id` mirror the first pair, for readers that know nothing of several. `currency` is kept beside them; without one in `options`
-    the stored currency stays. So is the `unmatched` choice of a Brick Owl link."""
+    the stored currency stays. So is the `unmatched` choice of a Brick Owl link. New branches go into its helpers, not back into the body."""
     old_keys = {'wish_list', 'wishlist_id'} & set(options)
     if 'wishlists' in options and old_keys:
         raise errors.ValidationFailed('Send wishlists, or wish_list and wishlist_id, not both')
     current = pairs(stored)
     if 'wishlists' in options:
-        given = options['wishlists']
-        if not isinstance(given, list) or any(not isinstance(p, dict) or set(p) - {'wish_list', 'wishlist_id'} for p in given):
-            raise errors.ValidationFailed('Send wishlists as a list of {wish_list, wishlist_id}')
-        new = []
-        for p in given:
-            wid, wish_list = p.get('wishlist_id'), p.get('wish_list') or 'default'
-            if not isinstance(wid, str) or not WISHLIST_ID.fullmatch(wid) or not isinstance(wish_list, str):
-                raise errors.ValidationFailed('Choose a Brick Owl wishlist by id')
-            new.append(dict(wish_list=wish_list, wishlist_id=wid))
+        new = _pairs_given(options['wishlists'])
     elif 'wishlist_id' in options:
-        wid = options['wishlist_id']
-        if wid is not None and (not isinstance(wid, str) or not WISHLIST_ID.fullmatch(wid)):
-            raise errors.ValidationFailed('Choose a Brick Owl wishlist by id')
-        wish_list = options.get('wish_list') or stored.get('wish_list') or 'default'
-        new = [p for p in current if p['wish_list'] != wish_list]
-        if wid is not None:
-            at = next((i for i, p in enumerate(current) if p['wish_list'] == wish_list), None)
-            new = [dict(p) for p in current]
-            if at is None:
-                new.append(dict(wish_list=wish_list, wishlist_id=wid))
-            else:
-                new[at]['wishlist_id'] = wid
+        new = _pairs_upsert(current, stored, options)
     elif 'wish_list' in options:
-        if len(current) > 1:
-            raise errors.ValidationFailed('Send wishlists to change the Brick Work list of one of several linked wishlists')
-        new = [dict(wish_list=options['wish_list'] or 'default', wishlist_id=p['wishlist_id']) for p in current]
+        new = _pairs_rename(current, options)
     else:
         new = current
     for key in ('wish_list', 'wishlist_id'):

@@ -74,7 +74,8 @@ def _plans():
         dict(key='minifig:fig-2', item_id=None, kind='minifig_remove', table='minifig', number='fig-2', name='Fig 2', remote=None, here=1, state='remove_here'),
         dict(key='minifig:fig-3', item_id=None, kind='minifig_wish', table='minifig', number='fig-3', name='Fig 3', remote=1, here=None, state='add'),
         dict(key='rating:owned:34', item_id=34, kind='rating', table='copy', number='1000-34', name='Set 1000-34', remote=4, here=0, state='add'),
-        dict(key='owned:3', item_id=3, kind='flag', table='copy', number='1000-3', name='Set 1000-3', remote='a', here='b', state='differs'),
+        dict(key='flag1:owned:3', item_id=3, kind='flag', table='copy', number='1000-3', name='Set 1000-3', remote='a', here='b', state='differs'),
+        dict(key='flag1:owned:1', item_id=1, kind='flag', table='copy', number='1000-1', name='Set 1000-1', remote='a', here='b', state='differs'),
         dict(key='note:wanted:35', item_id=35, kind='note', table='wish', number='1000-35', name='Set 1000-35', remote='x', here='', state='add'),
     ]
     unmatched = [

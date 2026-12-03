@@ -680,7 +680,9 @@ def test_a_stage_turns_a_budget_wait_or_a_source_error_into_waiting_or_failed_an
                     assert stage(None, run, plans, form, raise_budget=raise_budget) is run['stages'][name]
                 assert run['stages'][name]['status'] == (status if raise_budget else 'failed')
                 label = 'Brickset' if name == 'pull' else 'Rebrickable'
-                assert run['stages'][name]['message'].startswith(label)
+                expected = (label + ' is paused: the daily budget is used up. Try again after 2026-12-03 10:00.' if isinstance(exc, WaitingForBudget)
+                            else label + ' could not be reached. Nothing more was changed there.')
+                assert run['stages'][name]['message'] == expected
                 assert stored == [{name: run['stages'][name]}]
     run, plans, form = _stage_inputs('brickset')
     run['directions'] = dict(owned='off', wishlist='off')

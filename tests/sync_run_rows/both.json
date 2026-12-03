@@ -66,6 +66,47 @@
   "group": "both"
  },
  {
+  "key": "owned:3",
+  "item_id": 3,
+  "kind": "owned",
+  "number": "1000-3",
+  "name": "Set 1000-3",
+  "remote": 3,
+  "here": 1,
+  "remote_no": "1000-3",
+  "options": [
+   {
+    "id": "keep",
+    "label": "Keep 1 here",
+    "note": "Nothing sent"
+   },
+   {
+    "id": "take",
+    "label": "Take 3 from Rebrickable",
+    "note": "Brick Work becomes 3"
+   },
+   {
+    "id": "send",
+    "label": "Send 1 to Rebrickable",
+    "note": "Rebrickable becomes 1 \u00b7 deletes a lot there"
+   }
+  ],
+  "default": null,
+  "state": "conflict",
+  "reason": null,
+  "blocked": null,
+  "calls": 2,
+  "lookup": 1,
+  "deletes_lot": true,
+  "kept": false,
+  "kept_gone": false,
+  "gone_there": false,
+  "send_no": "1000-3",
+  "tag": "Changed in both places",
+  "tone": "warning",
+  "group": "both"
+ },
+ {
   "key": "owned:4",
   "item_id": 4,
   "kind": "owned",
@@ -237,6 +278,31 @@
   "gone_there": false,
   "tag": "New there",
   "tone": "info",
+  "group": "into"
+ },
+ {
+  "key": "flag1:owned:1",
+  "item_id": 1,
+  "kind": "flag",
+  "kind_label": "Flag",
+  "number": "1000-1",
+  "name": "Set 1000-1",
+  "remote": "a",
+  "here": "b",
+  "remote_no": "1000-1",
+  "options": [
+   {
+    "id": "take",
+    "label": "Take from Rebrickable",
+    "note": null
+   }
+  ],
+  "default": null,
+  "state": "differs",
+  "reason": null,
+  "kept": false,
+  "tag": "Different",
+  "tone": "warning",
   "group": "into"
  },
  {
@@ -718,7 +784,7 @@
   "group": "to"
  },
  {
-  "key": "owned:3",
+  "key": "flag1:owned:3",
   "item_id": 3,
   "kind": "flag",
   "kind_label": "Flag",

@@ -37,13 +37,20 @@ def test_save_choices_keeps_the_stored_set_and_part_links_and_their_names(db, ke
     assert (form['owned'], form['wishlist'], form['send_to'], form['part_lists']) == (link['owned'], link['wishlist'], link['send_to'], link['part_lists'])
 
 
-def test_save_choices_refuses_in_order_and_saves_nothing(db):
+def test_save_choices_refuses_in_order_and_saves_nothing(db, monkeypatch):
     from brickwork.core import errors
     form = _rebrickable_form(db)
     with pytest.raises(errors.ValidationFailed, match='Choose a direction for owned'):
         sync_run.save_choices(db, dict(form, owned_dir='x'))
     with pytest.raises(errors.ValidationFailed):
         sync_run.save_choices(db, dict(form, lost_rule='nonsense'))
+    with pytest.raises(errors.ValidationFailed, match='Choose a direction for owned'):
+        sync_run.save_choices(db, dict(form, owned_dir='x', lost_rule='nonsense'))
+    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', True)
+    with pytest.raises(errors.ValidationFailed) as locked:
+        sync_run.save_choices(db, dict(form, lost_dir='to', owned_dir='x'))
+    assert str(locked.value) == lost_parts_send.LOCKED_MESSAGE
+    monkeypatch.undo()
     with pytest.raises(KeyError):
         sync_run.save_choices(db, {k: v for k, v in form.items() if k != 'lost_rule'})
     with pytest.raises(KeyError):
@@ -62,7 +69,7 @@ def _stored(db, owned, wishlist):
 @pytest.mark.parametrize('owned_on', [True, False])
 @pytest.mark.parametrize('wanted_on', [True, False])
 @pytest.mark.parametrize('posted, was', [(None, ''), ('both', 'both'), ('into', 'both'), ('to', ''), ('into', ''), (None, 'to'), ('off', 'to'), ('off', 'off')])
-@pytest.mark.parametrize('stored', [('both', 'both'), ('to', 'off'), ('off', 'into'), ('off', 'off')])
+@pytest.mark.parametrize('stored', [('both', 'both'), ('to', 'off'), ('off', 'into'), ('off', 'off'), ('to', 'both'), ('both', 'into')])
 def test_brickset_directions_follow_the_ticked_fields_and_the_posted_direction(db, owned_on, wanted_on, posted, was, stored):
     _stored(db, *stored)
     form = dict(fields=_brickset_fields(owned_on, wanted_on), sets_dir_was=was)

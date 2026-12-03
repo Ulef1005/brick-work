@@ -98,9 +98,33 @@ def test_save_pick_reads_the_pull_again_when_keep_names_differs(store):
     planned = bool((sync.load_plan(store, old_pull).get('lists') or {}).get('keep'))
     ids = [c['item_id'] for c in run['candidates'] if c['differs']]
     same = sync_run.save_pick(store, run['id'], ids, keep_names=planned, http=remote)
-    assert same['pull'] == old_pull and same['picked'] == sorted(ids)
+    assert same['pull'] == old_pull and same['picked'] == sorted(ids) and same['candidates'] == run['candidates']
     saved = sync_run.save_pick(store, run['id'], ids, keep_names=not planned, http=remote)
     assert saved['pull'] != old_pull and bool(sync.load_plan(store, saved['pull'])['lists']['keep']) is (not planned)
     assert saved['picked'] == sorted(ids)
+    fresh = sync.load_plan(store, saved['pull'])
+    send = sync.load_plan(store, run['send']) if run.get('send') else None
+    fields = sync.load_plan(store, run['fields']) if run.get('fields') else None
+    assert saved['candidates'] == sync_run.candidates(store, run['directions'], fresh, send, run.get('lost_out'), sync_run.SOURCE, fields=fields)
     again = sync_run.save_pick(store, run['id'], ids, keep_names=not planned, http=remote)
     assert again['pull'] == saved['pull']
+
+
+def test_save_pick_with_lists_and_a_different_keep_names_reads_the_pull_again_and_narrows_the_pick(store, monkeypatch):
+    run, (a, b, c, d) = _write_run(store, source='rebrickable')
+    old = sync.load_plan(store, run['pull'])
+    assert not (old.get('lists') or {}).get('keep')
+    fresh = dict(old, id='e' * 32, lists=dict(keep=True))
+    asked = []
+
+    def plan_pull(db, source, **kwargs):
+        asked.append((source, kwargs['keep_list_names']))
+        sync._store_plan(db, fresh)
+        return fresh
+    monkeypatch.setattr(sync, 'plan_pull', plan_pull)
+    saved = sync_run.save_pick(store, run['id'], {a, b, c, d}, keep_names=True, lists=['W1'])
+    assert asked == [(sync_run.SOURCE, True)]
+    assert saved['pull'] == 'e' * 32 and saved['picked_lists'] == ['W1'] and saved['unpicked_lists'] == ['W2']
+    assert saved['candidates'] == sync_run.candidates(store, saved['directions'], fresh, sync.load_plan(store, run['send']), None, sync_run.SOURCE, fields=None)
+    assert saved['picked'] == sorted({a, c} & {c_['item_id'] for c_ in saved['candidates']})
+    assert sync_run.load(store, run['id'])[0]['pull'] == 'e' * 32

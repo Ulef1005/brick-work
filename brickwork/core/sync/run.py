@@ -356,7 +356,7 @@ def _fields_wanted(source, ch, d, fetched, minifigs, minifig_error):
 
 
 def _refresh_flag_labels(db, http):
-    """Read the Brickset flag names (the charged call, outside the write lock), store them and return them; None when the read failed. Single place, use it rather than writing a copy."""
+    """Read the Brickset flag names (the charged call, outside the write lock), store them and return them; None when the read or the storing of the labels failed. Single place, use it rather than writing a copy."""
     try:
         found = adapters.adapter(db, 'brickset', http).flag_labels()
         with transaction(db):
@@ -1089,7 +1089,7 @@ def marked_rows(db, run, plans):
 
 
 def _guarded(db, run, name, work, raise_budget, label_source=SOURCE):
-    # The single place a stage turns its apply into a stored outcome; use it rather than writing a copy. `work` returns the done record (None: nothing to do).
+    # The one place stage_pull, stage_parts and stage_fields turn their apply into a stored outcome (stage_send's non-per-key path keeps its own copy); use it for a new stage like these rather than writing another. `work` returns the done record (None: nothing to do).
     stages = run['stages']
     if work:
         try:

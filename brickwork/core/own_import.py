@@ -336,21 +336,32 @@ _MONEY_PAIRS = {
 }
 
 
+def _whole(row, name, low=0):
+    value = row.get(name)
+    return value is None or (type(value) is int and value >= low)
+
+
 def _value_problem(table, row):
     """Kinds, conditions and completeness come from add.py's constants ('' stays refused). Name a value the store would refuse, so a row is never promised as new when it cannot be written."""
-    def whole(name, low=0):
-        value = row.get(name)
-        return value is None or (type(value) is int and value >= low)
+    # Four checks in this order, the first reason wins: a new check goes into its helper, not back into this body.
+    for check in (_shape_problem, _money_problem, _date_problem, _copy_state_problem):
+        problem = check(table, row)
+        if problem:
+            return problem
+    return None
+
+
+def _shape_problem(table, row):
     if table in ('stock', 'wish'):
         kinds = add.KINDS if table == 'wish' else tuple(k for k in add.KINDS if k != 'set')
         if row.get('kind') not in kinds:
             return 'This kind of row cannot be imported here'
-        if row.get('quantity') is None or not whole('quantity', 1):
+        if row.get('quantity') is None or not _whole(row, 'quantity', 1):
             return 'Quantity must be a whole number'
         if (row.get('kind') == 'part') != (row.get('color') is not None):
             return 'Only a part has a colour'
     if table == 'stock':
-        if not whole('missing') or not whole('damaged'):
+        if not _whole(row, 'missing') or not _whole(row, 'damaged'):
             return 'Missing and damaged must be whole numbers'
         if type(row.get('quantity')) is int and type(row.get('missing')) is int and row['missing'] > row['quantity']:
             return 'Missing is more than the quantity'
@@ -363,6 +374,10 @@ def _value_problem(table, row):
         return 'Rating must be 1 to 5'
     if table == 'wish' and row.get('priority') is not None and not (type(row['priority']) is int and 1 <= row['priority'] <= 999):
         return 'Priority must be 1 to 999'
+    return None
+
+
+def _money_problem(table, row):
     if table in ('copy', 'stock') and row.get('purchase_price') is not None and not row.get('purchase_currency'):
         return 'A price needs its currency'
     for price_col, currency_col, label in _MONEY_PAIRS.get(table, ()):
@@ -383,6 +398,10 @@ def _value_problem(table, row):
                 valid_currency = False
             if not valid_currency:
                 return 'Currency must be 3 to 8 capital letters'
+    return None
+
+
+def _date_problem(table, row):
     if table in ('copy', 'stock', 'lot'):
         date = row.get('purchase_date')
         if date is not None:
@@ -392,6 +411,10 @@ def _value_problem(table, row):
                 datetime.fromisoformat(date.replace('Z', '+00:00'))
             except ValueError:
                 return 'Purchase date is not a valid date'
+    return None
+
+
+def _copy_state_problem(table, row):
     if table == 'copy':
         if row.get('completeness') not in (None, *(c for c in add.COMPLETENESS if c)):
             return 'Completeness must be sealed, complete or incomplete'

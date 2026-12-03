@@ -65,6 +65,7 @@ PARENTS = {
 
 def read_zip(content: bytes):
     """Read and validate a Brick Work export zip without writing anything."""
+    # A sequence of named steps: a new check goes into its helper, not back into this body.
     if not isinstance(content, (bytes, bytearray, memoryview)):
         raise errors.ValidationFailed('This is not a Brick Work export file')
     if len(content) > MAX_ZIP_BYTES:
@@ -75,38 +76,58 @@ def read_zip(content: bytes):
         raise errors.ValidationFailed('This is not a Brick Work export file') from None
     with archive as zf:
         infos = zf.infolist()
-        if len(infos) > MAX_MEMBERS:
-            raise errors.ValidationFailed('Export file has too many members')
-        seen, total_uncompressed = set(), 0
-        for info in infos:
-            name = info.filename
-            if name in seen or name.startswith('/') or '\\' in name or '..' in name.split('/') or name not in ALLOWED_MEMBERS:
-                raise errors.ValidationFailed('Unexpected file in export archive: ' + name)
-            seen.add(name)
-            if info.file_size < 0:
-                raise errors.ValidationFailed('This is not a Brick Work export file')
-            total_uncompressed += info.file_size
-            if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
-                raise errors.ValidationFailed('Export file is larger than 250 MB uncompressed')
-            if info.file_size > 0 and (info.compress_size <= 0 or info.file_size > info.compress_size * MAX_RATIO):
-                raise errors.ValidationFailed('Export file compression ratio is too high')
-        if 'manifest.json' not in seen:
+        _check_members(infos)
+        raw_members = _read_members(zf, infos)
+    manifest = _manifest_of(raw_members['manifest.json'])
+    tables = {
+        filename.removeprefix('data/').removesuffix('.jsonl'): _jsonl_rows(filename, raw)
+        for filename, raw in raw_members.items() if filename != 'manifest.json'
+    }
+    return {'manifest': manifest, 'tables': tables}
+
+
+def _check_members(infos):
+    """Refuse a member count, name, size or compression ratio the export never has, in that order per member."""
+    if len(infos) > MAX_MEMBERS:
+        raise errors.ValidationFailed('Export file has too many members')
+    seen, total_uncompressed = set(), 0
+    for info in infos:
+        name = info.filename
+        if name in seen or name.startswith('/') or '\\' in name or '..' in name.split('/') or name not in ALLOWED_MEMBERS:
+            raise errors.ValidationFailed('Unexpected file in export archive: ' + name)
+        seen.add(name)
+        if info.file_size < 0:
             raise errors.ValidationFailed('This is not a Brick Work export file')
-        raw_members, remaining = {}, MAX_UNCOMPRESSED_BYTES
-        for info in infos:
-            # Cap each read to defeat forged zip size headers.
-            cap = min(info.file_size, remaining)
-            try:
-                with zf.open(info) as fh:
-                    data = fh.read(cap + 1)
-            except (zipfile.BadZipFile, OSError, EOFError, RuntimeError, zlib.error):
-                raise errors.ValidationFailed('This is not a Brick Work export file') from None
-            if len(data) > cap:
-                raise errors.ValidationFailed('Export file exceeds uncompressed size limit')
-            remaining -= len(data)
-            raw_members[info.filename] = data
+        total_uncompressed += info.file_size
+        if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
+            raise errors.ValidationFailed('Export file is larger than 250 MB uncompressed')
+        if info.file_size > 0 and (info.compress_size <= 0 or info.file_size > info.compress_size * MAX_RATIO):
+            raise errors.ValidationFailed('Export file compression ratio is too high')
+    if 'manifest.json' not in seen:
+        raise errors.ValidationFailed('This is not a Brick Work export file')
+
+
+def _read_members(zf, infos):
+    """The bytes of every member, each read capped to defeat forged zip size headers."""
+    raw_members, remaining = {}, MAX_UNCOMPRESSED_BYTES
+    for info in infos:
+        cap = min(info.file_size, remaining)
+        try:
+            with zf.open(info) as fh:
+                data = fh.read(cap + 1)
+        except (zipfile.BadZipFile, OSError, EOFError, RuntimeError, zlib.error):
+            raise errors.ValidationFailed('This is not a Brick Work export file') from None
+        if len(data) > cap:
+            raise errors.ValidationFailed('Export file exceeds uncompressed size limit')
+        remaining -= len(data)
+        raw_members[info.filename] = data
+    return raw_members
+
+
+def _manifest_of(raw):
+    """The manifest of an export file: its format, version and sections checked."""
     try:
-        manifest = json.loads(raw_members['manifest.json'].decode('utf-8'))
+        manifest = json.loads(raw.decode('utf-8'))
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise errors.ValidationFailed('This is not a Brick Work export file') from None
     if not isinstance(manifest, dict) or manifest.get('format') != own_export.FORMAT:
@@ -119,28 +140,27 @@ def read_zip(content: bytes):
     sections = manifest.get('sections')
     if not isinstance(sections, list) or not sections or any(not isinstance(s, str) or s not in own_export.SECTIONS for s in sections):
         raise errors.ValidationFailed('Export manifest has unknown sections')
-    tables = {}
-    for filename, raw in raw_members.items():
-        if filename == 'manifest.json':
+    return manifest
+
+
+def _jsonl_rows(filename, raw):
+    """The rows of one data member: UTF-8 text, one JSON object a line, blank lines skipped."""
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise errors.ValidationFailed(f'{filename}: not valid UTF-8') from None
+    rows = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
             continue
-        table = filename.removeprefix('data/').removesuffix('.jsonl')
         try:
-            text = raw.decode('utf-8')
-        except UnicodeDecodeError:
-            raise errors.ValidationFailed(f'{filename}: not valid UTF-8') from None
-        rows = []
-        for lineno, line in enumerate(text.splitlines(), 1):
-            if not line.strip():
-                continue
-            try:
-                obj = json.loads(line)
-            except json.JSONDecodeError:
-                raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object') from None
-            if not isinstance(obj, dict):
-                raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object')
-            rows.append(obj)
-        tables[table] = rows
-    return {'manifest': manifest, 'tables': tables}
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object') from None
+        if not isinstance(obj, dict):
+            raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object')
+        rows.append(obj)
+    return rows
 
 
 def resolve_item(db, ref):
@@ -316,21 +336,32 @@ _MONEY_PAIRS = {
 }
 
 
+def _whole(row, name, low=0):
+    value = row.get(name)
+    return value is None or (type(value) is int and value >= low)
+
+
 def _value_problem(table, row):
     """Kinds, conditions and completeness come from add.py's constants ('' stays refused). Name a value the store would refuse, so a row is never promised as new when it cannot be written."""
-    def whole(name, low=0):
-        value = row.get(name)
-        return value is None or (type(value) is int and value >= low)
+    # Four checks in this order, the first reason wins: a new check goes into its helper, not back into this body.
+    for check in (_shape_problem, _money_problem, _date_problem, _copy_state_problem):
+        problem = check(table, row)
+        if problem:
+            return problem
+    return None
+
+
+def _shape_problem(table, row):
     if table in ('stock', 'wish'):
         kinds = add.KINDS if table == 'wish' else tuple(k for k in add.KINDS if k != 'set')
         if row.get('kind') not in kinds:
             return 'This kind of row cannot be imported here'
-        if row.get('quantity') is None or not whole('quantity', 1):
+        if row.get('quantity') is None or not _whole(row, 'quantity', 1):
             return 'Quantity must be a whole number'
         if (row.get('kind') == 'part') != (row.get('color') is not None):
             return 'Only a part has a colour'
     if table == 'stock':
-        if not whole('missing') or not whole('damaged'):
+        if not _whole(row, 'missing') or not _whole(row, 'damaged'):
             return 'Missing and damaged must be whole numbers'
         if type(row.get('quantity')) is int and type(row.get('missing')) is int and row['missing'] > row['quantity']:
             return 'Missing is more than the quantity'
@@ -343,6 +374,10 @@ def _value_problem(table, row):
         return 'Rating must be 1 to 5'
     if table == 'wish' and row.get('priority') is not None and not (type(row['priority']) is int and 1 <= row['priority'] <= 999):
         return 'Priority must be 1 to 999'
+    return None
+
+
+def _money_problem(table, row):
     if table in ('copy', 'stock') and row.get('purchase_price') is not None and not row.get('purchase_currency'):
         return 'A price needs its currency'
     for price_col, currency_col, label in _MONEY_PAIRS.get(table, ()):
@@ -363,6 +398,10 @@ def _value_problem(table, row):
                 valid_currency = False
             if not valid_currency:
                 return 'Currency must be 3 to 8 capital letters'
+    return None
+
+
+def _date_problem(table, row):
     if table in ('copy', 'stock', 'lot'):
         date = row.get('purchase_date')
         if date is not None:
@@ -372,6 +411,10 @@ def _value_problem(table, row):
                 datetime.fromisoformat(date.replace('Z', '+00:00'))
             except ValueError:
                 return 'Purchase date is not a valid date'
+    return None
+
+
+def _copy_state_problem(table, row):
     if table == 'copy':
         if row.get('completeness') not in (None, *(c for c in add.COMPLETENESS if c)):
             return 'Completeness must be sealed, complete or incomplete'
@@ -416,8 +459,56 @@ def _live_wish(db, list_id, item_id, color_id):
         (list_id, item_id, color_id)).fetchone()
 
 
+def _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color):
+    """Why a row not yet here cannot be added, as (reason, item_id, color_id); reason is None when it can."""
+    reason = None
+    for col, parent_table, required in PARENTS.get(table, ()):
+        pid = row.get(col)
+        if pid is None:
+            if required:
+                reason = f'Missing {parent_table}'
+                break
+        elif pid not in live_ids[parent_table] and pid not in planned_new[parent_table]:
+            reason = f'Parent {parent_table} not found'
+            break
+    if reason is None:
+        reason = _value_problem(table, row)
+    item_id = color_id = None
+    if reason is None and table in ('copy', 'stock', 'wish'):
+        item_ref = row.get('item')
+        if not isinstance(item_ref, dict) or item_ref.get('key') is None or item_ref.get('key') == '' or item_ref.get('local'):
+            reason = 'No number to find it by'
+        else:
+            item_id = find_item(item_ref)
+            if item_id is None:
+                reason = f"Item {item_ref.get('key')} not found in this catalogue"
+            elif table == 'copy' and item_ref.get('kind') != 'set':
+                reason = 'Copy item must be a set'
+            elif table in ('stock', 'wish') and row.get('kind') and item_ref.get('kind') != row.get('kind'):
+                reason = f"Item kind {item_ref.get('kind')} does not match {row.get('kind')}"
+    if reason is None and table in ('stock', 'wish'):
+        color_ref = row.get('color')
+        if color_ref is not None:
+            color_id = find_color(color_ref)
+            if color_id is None:
+                reason = 'Colour not found in this catalogue'
+        elif row.get('kind') == 'part':
+            reason = 'Part requires a colour'
+    return reason, item_id, color_id
+
+
+def _already_here(db, table, row, item_id, color_id):
+    # The single place for "the store already holds this row": one live pile per item, colour, condition, lot and storage, one live wish per list, item and colour; use it rather than writing a copy.
+    if table == 'stock':
+        return row.get('kind') != 'minifigure' and bool(_live_pile(db, row, item_id, color_id))
+    if table == 'wish':
+        return bool(_live_wish(db, row.get('wishlist_id'), item_id, color_id))
+    return False
+
+
 def _classify(db, parsed_tables, chosen, in_file=None):
     """Classify rows against the live store and return counts, rows, new entries and resolvers."""
+    # The loop keeps the id checks, record and the planned-new bookkeeping: a new reason goes into _new_row_reason, not back into this body.
     selected_tables = [t for t in WRITE_ORDER if TABLE_SECTION[t] in chosen]
     live_ids = {
         t: {r[0] for r in db.execute(f'SELECT id FROM main.{t} WHERE archived_at IS NULL')}
@@ -486,47 +577,12 @@ def _classify(db, parsed_tables, chosen, in_file=None):
                 else:
                     record(row, 'here')
                 continue
-            reason = None
-            for col, parent_table, required in PARENTS.get(table, ()):
-                pid = row.get(col)
-                if pid is None:
-                    if required:
-                        reason = f'Missing {parent_table}'
-                        break
-                elif pid not in live_ids[parent_table] and pid not in planned_new[parent_table]:
-                    reason = f'Parent {parent_table} not found'
-                    break
-            if reason is None:
-                reason = _value_problem(table, row)
-            item_id = color_id = None
-            if reason is None and table in ('copy', 'stock', 'wish'):
-                item_ref = row.get('item')
-                if not isinstance(item_ref, dict) or item_ref.get('key') is None or item_ref.get('key') == '' or item_ref.get('local'):
-                    reason = 'No number to find it by'
-                else:
-                    item_id = find_item(item_ref)
-                    if item_id is None:
-                        reason = f"Item {item_ref.get('key')} not found in this catalogue"
-                    elif table == 'copy' and item_ref.get('kind') != 'set':
-                        reason = 'Copy item must be a set'
-                    elif table in ('stock', 'wish') and row.get('kind') and item_ref.get('kind') != row.get('kind'):
-                        reason = f"Item kind {item_ref.get('kind')} does not match {row.get('kind')}"
-            if reason is None and table in ('stock', 'wish'):
-                color_ref = row.get('color')
-                if color_ref is not None:
-                    color_id = find_color(color_ref)
-                    if color_id is None:
-                        reason = 'Colour not found in this catalogue'
-                elif row.get('kind') == 'part':
-                    reason = 'Part requires a colour'
+            reason, item_id, color_id = _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color)
             if reason is not None:
                 record(row, 'unresolved', reason=reason)
                 continue
-            if table == 'stock' and row.get('kind') != 'minifigure' and _live_pile(db, row, item_id, color_id):
-                record(row, 'here')                                # the store keeps one live pile per item, colour, condition, lot and storage
-                continue
-            if table == 'wish' and _live_wish(db, row.get('wishlist_id'), item_id, color_id):
-                record(row, 'here')                                # the store keeps one live wish per list, item and colour
+            if _already_here(db, table, row, item_id, color_id):
+                record(row, 'here')
                 continue
             record(row, 'new')
             planned_new[table].add(row_id)
@@ -817,8 +873,68 @@ def _finish_wish(db, wish_entry, row):
     wish_entry['after'] = dict(db.execute('SELECT * FROM main.wish WHERE id=?', (wish_entry['id'],)).fetchone())
 
 
+def _write_stock(db, entry, receipt, flag_rows, find_item, find_color, via, actor):
+    """Add one new stock row and record it; returns (lines unmatched, skipped) for the loop to add up."""
+    row, item_id, color_id = entry['row'], entry['item_id'], entry['color_id']
+    if _already_here(db, 'stock', row, item_id, color_id):
+        return 0, 1                                                # the store would merge it into that pile and change it
+    items.ensure(db, item_id)
+    change = stock.add_loose(
+        db, item_id=item_id, color_id=color_id, quantity=row['quantity'], condition=row.get('condition'),
+        lot_id=row.get('lot_id'), storage_id=row.get('storage_id'), note=row.get('note'), via=via, actor=actor,
+    )
+    unmatched = _finish_stock(db, change, row, find_item, find_color)
+    flag_rows('stock_flag', 'stock_id', change['id'], row.get('flags'))
+    receipt['stock'].append(change)
+    receipt['origin'][row['id']] = change['id']
+    return unmatched, 0
+
+
+def _write_wish(db, entry, receipt, flag_rows, wishlist_map, via, actor):
+    """Add one new wish and record it; returns 1 when it was skipped, else 0."""
+    row, item_id, color_id = entry['row'], entry['item_id'], entry['color_id']
+    raw_wl = row.get('wishlist_id')
+    list_id = 'default' if raw_wl == 'default' else wishlist_map.get(raw_wl, raw_wl)
+    if _live_wish(db, list_id, item_id, color_id):
+        return 1                                                   # the store would merge it into that wish and change it
+    items.ensure(db, item_id)
+    kind = row.get('kind') or db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()['kind']
+    scratch = {}
+    add._add_wish(
+        db,
+        dict(list_id=list_id, item_id=item_id, kind=kind, color_id=color_id,
+             quantity=row['quantity'], condition=row.get('condition') or 'any', decision='another'),
+        scratch, via, actor,
+    )
+    wish_entry = scratch['wish']
+    _finish_wish(db, wish_entry, row)
+    receipt['wishes'].append(wish_entry)
+    receipt['origin'][row['id']] = wish_entry['id']
+    flag_rows('wish_flag', 'wish_id', wish_entry['id'], row.get('flags'))
+    return 0
+
+
+def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched):
+    return dict(
+        storages=len(receipt['storages']),
+        places=len(receipt['places']),
+        flags=len(receipt['flags']),
+        lots=len(receipt['lots']),
+        wishlists=len(receipt['wishlists']),
+        copies=len(receipt['copies']),
+        stock_lines=len(receipt['stock']),
+        stock=sum(c['quantity'] for c in receipt['stock']),
+        wishes=len(receipt['wishes']),
+        skipped=sum(c['here'] for c in live_counts.values()) + extra_skipped,
+        differences=sum(c['difference'] for c in live_counts.values()),
+        unresolved=sum(c['unresolved'] for c in live_counts.values()),
+        lines_unmatched=lines_unmatched,
+    )
+
+
 def apply(db, plan_id, *, via=None, actor=None, queue=True):
     """Apply a stored own-file import plan in one transaction and record an undoable receipt."""
+    # Copies, stock and wishes go through _write_copy, _write_stock and _write_wish: a new write goes into its helper, not back into this body.
     from . import pictures, plans, wishlists
     from .pipeline import queue_new_items
     saved = sync.load_plan(db, plan_id, DIRECTION)
@@ -863,60 +979,20 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
             touched.add(entry['item_id'])
             lines_unmatched += _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor)
         for entry in new_rows.get('stock', ()):
-            row, item_id, color_id = entry['row'], entry['item_id'], entry['color_id']
-            if row.get('kind') != 'minifigure' and _live_pile(db, row, item_id, color_id):
-                extra_skipped += 1                                 # the store would merge it into that pile and change it
-                continue
-            items.ensure(db, item_id)
-            touched.add(item_id)
-            change = stock.add_loose(
-                db, item_id=item_id, color_id=color_id, quantity=row['quantity'], condition=row.get('condition'),
-                lot_id=row.get('lot_id'), storage_id=row.get('storage_id'), note=row.get('note'), via=via, actor=actor,
-            )
-            lines_unmatched += _finish_stock(db, change, row, find_item, find_color)
-            flag_rows('stock_flag', 'stock_id', change['id'], row.get('flags'))
-            receipt['stock'].append(change)
-            receipt['origin'][row['id']] = change['id']
+            unmatched, skipped = _write_stock(db, entry, receipt, flag_rows, find_item, find_color, via, actor)
+            lines_unmatched += unmatched
+            extra_skipped += skipped
+            if not skipped:
+                touched.add(entry['item_id'])
         if any(e['row'].get('wishlist_id') == 'default' for e in new_rows.get('wish', ())):
             wishlists.require(db, 'default')
         for entry in new_rows.get('wish', ()):
-            row, item_id, color_id = entry['row'], entry['item_id'], entry['color_id']
-            raw_wl = row.get('wishlist_id')
-            list_id = 'default' if raw_wl == 'default' else wishlist_map.get(raw_wl, raw_wl)
-            if _live_wish(db, list_id, item_id, color_id):
-                extra_skipped += 1                                 # the store would merge it into that wish and change it
-                continue
-            items.ensure(db, item_id)
-            touched.add(item_id)
-            kind = row.get('kind') or db.execute('SELECT kind FROM main.item WHERE id=?', (item_id,)).fetchone()['kind']
-            scratch = {}
-            add._add_wish(
-                db,
-                dict(list_id=list_id, item_id=item_id, kind=kind, color_id=color_id,
-                     quantity=row['quantity'], condition=row.get('condition') or 'any', decision='another'),
-                scratch, via, actor,
-            )
-            wish_entry = scratch['wish']
-            _finish_wish(db, wish_entry, row)
-            receipt['wishes'].append(wish_entry)
-            receipt['origin'][row['id']] = wish_entry['id']
-            flag_rows('wish_flag', 'wish_id', wish_entry['id'], row.get('flags'))
+            skipped = _write_wish(db, entry, receipt, flag_rows, wishlist_map, via, actor)
+            extra_skipped += skipped
+            if not skipped:
+                touched.add(entry['item_id'])
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
-        counts = dict(
-            storages=len(receipt['storages']),
-            places=len(receipt['places']),
-            flags=len(receipt['flags']),
-            lots=len(receipt['lots']),
-            wishlists=len(receipt['wishlists']),
-            copies=len(receipt['copies']),
-            stock_lines=len(receipt['stock']),
-            stock=sum(c['quantity'] for c in receipt['stock']),
-            wishes=len(receipt['wishes']),
-            skipped=sum(c['here'] for c in live_counts.values()) + extra_skipped,
-            differences=sum(c['difference'] for c in live_counts.values()),
-            unresolved=sum(c['unresolved'] for c in live_counts.values()),
-            lines_unmatched=lines_unmatched,
-        )
+        counts = _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched)
         receipt['counts'] = counts
         audit(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
         event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
@@ -929,16 +1005,30 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
 
 def _check_undo_guards(db, r):
     """Refuse Undo when any copy, stock row or wish from this import changed since."""
+    # One guard per kind of row, in this order: a new check goes into its guard, not back into this body.
+    _guard_wishes(db, r)
+    _guard_stock(db, r)
+    _guard_copies(db, r)
+    _guard_plain_rows(db, r)
+
+
+def _guard_wishes(db, r):
     for entry in {e['id']: e for e in r['wishes']}.values():
         row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
         if row is None or dict(row) != as_current('wish', entry['after']):
             raise ValueError(CHANGED_ERROR)
+
+
+def _guard_stock(db, r):
     for change in {c['id']: c for c in r['stock']}.values():
         row = db.execute('SELECT * FROM main.stock WHERE id=?', (change['id'],)).fetchone()
         if row is None or dict(row) != as_current('stock', change['after']):
             raise ValueError(CHANGED_ERROR)
         if change['created'] and (stock.dependents(db, change['id']) or (change.get('parts') is not None and stock.part_digest(db, change['id']) != change['parts'])):
             raise ValueError(CHANGED_ERROR)
+
+
+def _guard_copies(db, r):
     for copy_id in r['copies']:
         guard = r['guards'][copy_id]
         row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
@@ -951,6 +1041,9 @@ def _check_undo_guards(db, r):
             or any(db.execute(sql, (copy_id,)).fetchone() for sql in add.copy_work_record_sqls())
         ):
             raise ValueError(CHANGED_ERROR)
+
+
+def _guard_plain_rows(db, r):
     for table, rows in r.get('rows', {}).items():
         if table not in ('storage', 'place', 'flag', 'lot', 'wishlist'):
             continue

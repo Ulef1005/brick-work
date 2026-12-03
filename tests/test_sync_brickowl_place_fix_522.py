@@ -1,5 +1,7 @@
 """#522 slice 6: failing regression tests for typed placement and _resolve_typed bugs."""
+from contextlib import closing
 import json
+import sqlite3
 
 import pytest
 from werkzeug.datastructures import MultiDict
@@ -460,6 +462,48 @@ def test_one_brick_owl_item_has_one_placement(db, remote):
     with pytest.raises(errors.ValidationFailed):
         sync.apply_pull(db, again['id'], placements={wish: other})
     assert sync._translate(db, 'brickowl', ['7777-7'])['7777-7'] == fig
+
+
+def test_the_item_readers_take_the_collections_row_first_and_the_catalogues_else(db, remote, pair):
+    """P091: _names, _item_kind, the kind of _candidates, run._facts and placement_target agree on which store's row wins and on the problem texts."""
+    coll = Coll(db)
+    only_main = coll.local('set', 'Syn main only', born_key='8801-1', year=2001)
+    only_cat = coll.item('sets', '1000-2')
+    both = coll.project(coll.item('sets', '1000-1'))
+    db.execute("UPDATE main.item SET name='Syn main twin', kind='box', theme_name='Syn main theme', year=2000, born_key='1000-1' WHERE id=?", (both,))
+    main_retired = coll.local('set', 'Syn main retired', born_key='8802-1', year=2002)
+    db.execute("UPDATE main.item SET catalogue_retired_at='2026-01-01T00:00:00Z' WHERE id=?", (main_retired,))
+    cat_retired = coll.item('sets', '1000-4')
+    db.commit()
+    with closing(sqlite3.connect(pair.parent / 'catalogue.db')) as cat:      # the attached catalogue is read-only here
+        cat.execute("UPDATE item SET retired_at='2026-01-01T00:00:00Z' WHERE id=?", (cat_retired,))
+        cat.commit()
+    merged = coll.local('set', 'Syn merged', born_key='8803-1')
+    db.execute('UPDATE main.item SET merged_into=? WHERE id=?', (only_main, merged))
+    db.commit()
+    absent = 999999999
+    ids = dict(only_main=only_main, only_cat=only_cat, both=both, absent=absent, main_retired=main_retired, cat_retired=cat_retired, merged=merged)
+    label = {v: k for k, v in ids.items()}
+    numbers = ['8801-1', '1000-2', '1000-1', '8802-1', '1000-4', '8803-1']
+    candidates = {label[c['item_id']]: (c['kind'], c['number'], c['name']) for entries in sync._candidates(db, numbers).values() for c in entries}
+    got = dict(
+        names={label[i]: v for i, v in sync._names(db, list(ids.values())).items()},
+        kinds={k: sync._item_kind(db, i) for k, i in ids.items()},
+        candidates=candidates,
+        facts={label[i]: v for i, v in sync_run._facts(db, list(ids.values())).items()},
+        targets={k: (label.get(t, t), problem) for k, i in ids.items() for t, problem in [sync.placement_target(db, i)]},
+    )
+    assert got == dict(
+        names={'both': ('1000-1', 'Syn main twin'), 'only_main': ('8801-1', 'Syn main only'), 'main_retired': ('8802-1', 'Syn main retired'),
+               'merged': ('8803-1', 'Syn merged'), 'only_cat': ('1000-2', 'Syn Castle Gate'), 'cat_retired': ('1000-4', 'Syn Castle Wall')},
+        kinds={'only_main': 'set', 'only_cat': 'set', 'both': 'box', 'absent': None, 'main_retired': 'set', 'cat_retired': 'set', 'merged': 'set'},
+        candidates={'both': ('box', '1000-1', 'Syn main twin'), 'only_cat': ('set', '1000-2', 'Syn Castle Gate'), 'only_main': ('set', '8801-1', 'Syn main only')},
+        facts={'both': ('Syn main theme', 2000), 'only_main': (None, 2001), 'main_retired': (None, 2002), 'merged': (None, None),
+               'only_cat': ('Castle', 1991), 'cat_retired': ('Castle', 1993)},
+        targets={'only_main': ('only_main', None), 'only_cat': ('only_cat', None), 'both': ('both', None), 'absent': ('absent', f'Unknown item {absent}'),
+                 'main_retired': ('main_retired', f'Item {main_retired} is retired'), 'cat_retired': ('cat_retired', f'Item {cat_retired} is retired'),
+                 'merged': ('only_main', None)},
+    )
 
 
 def test_a_typed_number_without_its_version_means_version_one(db, remote):

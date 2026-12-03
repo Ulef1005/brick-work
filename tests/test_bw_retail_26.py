@@ -89,3 +89,9 @@ def test_a_rate_makes_another_currency_comparable_and_says_so(coll):
     table = {k: dict(v, per_eur=Decimal(str(v['per_eur']))) for k, v in rates.items()}
     saving = retail.saving('110', 'USD', retail.lookup(coll.db, [keep])[keep], table)
     assert saving['converted'] is True and saving['under'] is False and saving['as_of'] == '2026-10-16' and saving['amount'] == '88.00' and saving['pct'] == 10
+
+
+def test_a_purchase_currency_differing_only_in_case_is_not_marked_converted():
+    # #1204: 'eur' against a retail price in 'EUR' is the same currency, so no conversion note.
+    price, paid, converted = retail._comparable(dict(purchase_price='59.99', purchase_currency='eur'), dict(price='79.99', currency='EUR'), {})
+    assert (str(price), str(paid), converted) == ('79.99', '59.99', False)

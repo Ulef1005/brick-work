@@ -123,7 +123,7 @@ def _comparable(c, retail, table):
     from . import currency as fx
     price, paid = _amount(retail.get('price')), _amount(c['purchase_price'])
     converted = False
-    if price is not None and paid is not None and (c['purchase_currency'] or '') != retail.get('currency'):
+    if price is not None and paid is not None and (c['purchase_currency'] or '').upper() != (retail.get('currency') or '').upper():
         # #39: a price paid in another currency counts when both rates exist, converted and counted as such.
         change = fx.convert(paid, c['purchase_currency'], retail.get('currency'), table) if c['purchase_currency'] else None
         paid = change['amount'] if change else None

@@ -657,6 +657,7 @@ def test_the_live_set_lines_of_a_copy_are_its_live_non_figure_parts_by_id(store)
     copy_id = copy_of(store, '1000-1')
     ids = [r[0] for r in store.execute('SELECT id FROM copy_part WHERE copy_id=? AND copy_figure_id IS NULL ORDER BY id', (copy_id,))]
     assert len(ids) >= 3
+    assert [l['id'] for l in lost_parts._lines(store, copy_id)[0]] == ids     # every live line, by id
     retired, figure_own, live = ids[0], ids[1], ids[2:]
     figure = store.execute('SELECT id FROM copy_figure WHERE copy_id=?', (copy_id,)).fetchone()[0]
     store.execute('UPDATE copy_part SET copy_figure_id=? WHERE id=?', (figure, figure_own))

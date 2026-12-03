@@ -12,6 +12,7 @@ from xml.etree import ElementTree as ET
 from . import errors, items
 
 CONDITION = {'new': 'N', 'used': 'U'}                              # a copy with no recorded condition is exported as used, as before
+CONDITION_WORD = {letter: word for word, letter in CONDITION.items()}   # single place, use it rather than writing a copy: BrickLink letter to condition word (`.get(letter, 'used')`)
 
 
 def live_set_line(alias=''):

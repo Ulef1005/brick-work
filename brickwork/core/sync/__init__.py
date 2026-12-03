@@ -315,13 +315,9 @@ def _drop_buckets(db, source, old, new):
     rekey = old[0] in new and old[:1] != new[:1]
     if old[0] in gone:
         names.add('wanted')
-    changed = False
+    changed = rekey and _rekey_legacy(baseline, old[0]['wishlist_id'])
     for section in ('remote', 'here', 'kept'):
         data = baseline.get(section) or {}
-        if rekey and 'wanted' in data:
-            moved = data.pop('wanted')
-            data.setdefault(f"wanted@{old[0]['wishlist_id']}", {}).update(moved)
-            changed = True
         for name in names:
             if name in data:
                 del data[name]
@@ -522,10 +518,24 @@ def _wanted_slots(source, link_value, remote):
                  there=(lists or {}).get(p['wishlist_id'], {}) if lists is not None else remote['wanted'] if n == 0 else {}) for n, p in enumerate(linked)]
 
 
-def _read(section, name, legacy_name=None):
-    """A bucket of a baseline section; the first pair also reads a bare `wanted` bucket made before several wishlists."""
+def _read(section, name, legacy_name=None, missing=False):
+    """A bucket of a baseline section; the first pair also reads a bare `wanted` bucket made before several wishlists. Single place, use it rather than writing a copy: `{}` when neither exists, None with `missing`."""
     section = section or {}
-    return section[name] if name in section else section.get(legacy_name, {}) if legacy_name else {}
+    if name in section:
+        return section[name]
+    if legacy_name and legacy_name in section:
+        return section[legacy_name]
+    return None if missing else {}
+
+
+def _rekey_legacy(baseline, legacy):
+    """Move the bare `wanted` bucket of each baseline section to `wanted@<legacy>`; True when one moved. Single place, use it rather than writing a copy."""
+    moved = False
+    for section in ('remote', 'here', 'kept'):
+        if 'wanted' in (baseline.get(section) or {}):
+            baseline[section].setdefault(f'wanted@{legacy}', {}).update(baseline[section].pop('wanted'))
+            moved = True
+    return moved
 
 
 def _gone_entry(entry):
@@ -1453,10 +1463,16 @@ def remember_kept(db, source, rows, keys, covered=KINDS, skipped=()):
             _put(db, source, 'baseline', dict(baseline, kept=kept) if kept else {k: v for k, v in baseline.items() if k != 'kept'})
 
 
+def _old_bucket(old, section, name, wid, legacy):
+    """The earlier baseline's counts for a bucket, or the bare `wanted` bucket of a Brick Owl link saved before several wishlists; None if neither. Single place, use it rather than writing a copy."""
+    return _read(old.get(section), name, 'wanted' if wid and wid == legacy else None, missing=True)
+
+
 def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covered=KINDS, skipped=(), before=None):
     """Remote counts as last seen and here counts now, per item id (as text: JSON keys), and the Keep choices still standing (#686), including
     the marked `[0, here, 'gone']` entries of rows left as 'Gone there' (#798). A Brick Owl wishlist pair has its own bucket,
     `wanted@<wishlist id>`, in each of the three; every other site keeps `owned` and `wanted`."""
+    # new branches go into helpers like _old_bucket, not back into this body
     mapping = _translate(db, plan['source'], _numbers(plan['remote']))
     remote, here = {}, {}
     slots = [dict(kind='owned', wid=None, there=plan['remote']['owned'], here=_here_owned(db, _placed_ids(db, plan['source'])))]
@@ -1465,25 +1481,12 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
     old = (before or {})
     for slot in slots:
         name = bucket(dict(kind=slot['kind'], wishlist_id=slot['wid']))
-
-        def old_bucket(section, name=name, wid=slot['wid']):
-            """The earlier baseline's counts for this bucket, or the bare `wanted` bucket of a Brick Owl link saved before several wishlists; None if neither."""
-            counts = old.get(section) or {}
-            if name in counts:
-                return counts[name]
-            return counts['wanted'] if wid is not None and legacy == wid and 'wanted' in counts else None
-
-        if slot['wid'] and slot['wid'] in left_out:      # a wishlist the run left out keeps the counts it had: nothing of this read is written for it
-            for section, target in (('remote', remote), ('here', here)):
-                kept_counts = (old.get(section) or {})
-                if name in kept_counts or (legacy == slot['wid'] and 'wanted' in kept_counts):
-                    target[name] = kept_counts[name] if name in kept_counts else kept_counts['wanted']
-            continue
-        if slot['kind'] not in covered and any(old_bucket(section) is not None for section in ('remote', 'here')):
-            # a kind the run did not cover keeps the counts it had (owned off while another kind is applied); with none yet, this read is written
-            for section, target in (('remote', remote), ('here', here)):
-                if old_bucket(section) is not None:
-                    target[name] = old_bucket(section)
+        sides = (('remote', remote), ('here', here))
+        # a wishlist the run left out, or a kind it did not cover (with some counts already), keeps the counts it had and nothing of this read is written
+        if slot['wid'] in left_out or (slot['kind'] not in covered and any(_old_bucket(old, section, name, slot['wid'], legacy) is not None for section, _ in sides)):
+            for section, target in sides:
+                if _old_bucket(old, section, name, slot['wid'], legacy) is not None:
+                    target[name] = _old_bucket(old, section, name, slot['wid'], legacy)
             continue
         remote[name] = {}
         for number, quantity in slot['there'].items():
@@ -1491,7 +1494,7 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
                 key = str(mapping[number])
                 remote[name][key] = remote[name].get(key, 0) + quantity
         here[name] = {str(i): n for i, n in slot['here'].items()}
-        old_pair = (old_bucket('remote') or {}, old_bucket('here') or {})
+        old_pair = tuple(_old_bucket(old, section, name, slot['wid'], legacy) or {} for section, _ in sides)
         for item_id in skipped:
             if isinstance(item_id, str) and item_id.startswith('@'):
                 continue                                  # a wishlist left out, not a set
@@ -1505,7 +1508,7 @@ def _baseline(db, plan, wish_list, kept=None, resolved=(), existing=None, covere
                     else:
                         target.pop(key, None)
     out = dict(at=now().isoformat(), remote=remote, here=here)
-    held = kept_rows(plan['rows'], kept, resolved, existing, covered, skipped, _legacy(plan['source'], plan['link']))
+    held = kept_rows(plan['rows'], kept, resolved, existing, covered, skipped, legacy)
     if held:
         out['kept'] = held
     return out
@@ -1999,10 +2002,7 @@ def _record_send(db, source, plan, sent, report):
         baseline = _setting(db, source, 'baseline', {'remote': {'owned': {}, 'wanted': {}}, 'here': {'owned': {}, 'wanted': {}}})
         legacy = _legacy(source, plan['link'])
         if legacy:      # a bucket made before several wishlists is the first pair's: it moves to its own name
-            for section in ('remote', 'here', 'kept'):
-                if 'wanted' in (baseline.get(section) or {}):
-                    moved = baseline[section].pop('wanted')
-                    baseline[section].setdefault(f'wanted@{legacy}', {}).update(moved)
+            _rekey_legacy(baseline, legacy)
         for row in sent:
             name = bucket(row, legacy)
             baseline.setdefault('remote', {}).setdefault(name, {})[str(row['item_id'])] = row['send']

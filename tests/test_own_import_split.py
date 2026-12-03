@@ -209,3 +209,32 @@ def test_undo_guard_for_a_plain_row_compares_an_archived_one_without_its_stamps(
         _guard_refuses(db, receipt)
         receipt['rows']['place'][0]['id'] = 'no-such-place'
         _guard_refuses(db, receipt)
+
+
+def test_a_member_name_is_checked_before_its_own_size():
+    _refused(_zip({'extra.txt': b'0' * 100_000, 'manifest.json': _manifest()}), 'Unexpected file in export archive: extra.txt')
+
+
+class _Forged:
+    """A zip whose members hand back other bytes than their headers declare, or fail to read."""
+    def __init__(self, data):
+        self.data = data
+
+    def open(self, info):
+        if isinstance(self.data, BaseException):
+            raise self.data
+        return io.BytesIO(self.data[info.filename])
+
+
+def test_reading_a_member_is_capped_at_its_declared_size():
+    small, empty = zipfile.ZipInfo('data/place.jsonl'), zipfile.ZipInfo('data/flag.jsonl')
+    small.file_size, empty.file_size = 3, 0
+    assert own_import._read_members(_Forged({'data/place.jsonl': b'abc'}), [small]) == {'data/place.jsonl': b'abc'}
+    for info, data in ((small, b'abcd'), (empty, b'x')):
+        with pytest.raises(errors.ValidationFailed) as caught:
+            own_import._read_members(_Forged({info.filename: data}), [info])
+        assert str(caught.value) == 'Export file exceeds uncompressed size limit'
+    for failure in (zipfile.BadZipFile('bad'), OSError('io'), EOFError(), RuntimeError('encrypted')):
+        with pytest.raises(errors.ValidationFailed) as caught:
+            own_import._read_members(_Forged(failure), [small])
+        assert str(caught.value) == NOT_EXPORT

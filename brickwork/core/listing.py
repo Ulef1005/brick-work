@@ -1,7 +1,6 @@
 """Shared collection filtering and stable keyset pagination, without database reads. Conditions and statuses are words (design 5.1);
 a search takes the Rebrickable number and the BrickLink number (`also`)."""
 import base64
-from functools import cmp_to_key
 from decimal import Decimal
 import hashlib
 import json
@@ -73,6 +72,76 @@ def comparator(sort, direction, group=''):
     return order
 
 
+def _haystack(r):
+    # single place, use it rather than writing a copy: the text a search reads
+    return ' '.join(str(r.get(k) or '') for k in ('name', 'number', 'also', 'colour', 'category', 'theme', 'year')).casefold()
+
+
+def _text_matches(r, query, full, partial, rest):
+    # single place, use it rather than writing a copy: #41, a size in the query matches by size key; the remaining words match the text as before
+    if full or partial:
+        from .size_search import matches as size_matches
+        if not size_matches(r.get('name') or '', full, partial):
+            return False
+        text = _haystack(r)
+        return not any(word.casefold() not in text for word in rest.split())
+    return query.strip().casefold() in _haystack(r)
+
+
+def _inventory(r, key, value, filters):
+    types = ('M', '?') if value == 'figures' else ('M', '?', 'I', 'O') if value == 'parts' else ('I', 'O')
+    return (r.get('type') in types) == (value != 'parts')
+
+
+def _problem(r, key, value, filters):
+    held = 'in_sets_' + value if str(filters.get('stock')) == 'sets' and 'in_sets_' + value in r else value     # #463: the pieces inside sets under In sets
+    return float(r.get(held) or 0) > 0
+
+
+def _is_flag(r, key, value, filters):
+    return str(bool(r.get(key))).lower() == value
+
+
+def _archived(r, key, value, filters):
+    return value != 'only' or bool(r.get('archived_at'))
+
+
+def _since(r, key, value, filters):
+    return str(r.get('updated_at') or r.get('created_at') or r.get('at') or r.get('added_at') or '') >= value
+
+
+def _under_max(r, key, value, filters):
+    if 'max_state' in r:
+        return r['max_state'] == ('under' if value == 'true' else 'over')
+    if not r.get('price') or r.get('max_price') is None:
+        return False
+    return (float(r['price'][1]) <= float(r['max_price'])) == (value == 'true')
+
+
+def _entity(r, key, value, filters):
+    return str(r.get('entity') or '').startswith(value)
+
+
+_PREDICATES = {'inventory': _inventory, 'problem': _problem, 'duplicates': _is_flag, 'archived': _archived, 'since': _since,
+               'under_max': _under_max, 'entity': _entity, **{k: _is_flag for k in ('completes', 'has_file', 'owned', 'spare', 'undoable', 'failed')}}
+
+
+def _filter_passes(r, key, value, filters):
+    # single place, use it rather than writing a copy: one filter against one row; the guarded arms fall through to the membership test
+    if key in _PREDICATES:
+        return _PREDICATES[key](r, key, value, filters)
+    if key == 'lot' and value == 'any':
+        lots = r.get('lot', [])
+        return any(str(x) != 'null' for x in (lots if isinstance(lots, list) else [lots]))
+    if key == 'colour' and '_api_colour_id' in r:
+        return r['_api_colour_id'] == value
+    target = 'flags' if key in ('tag', 'has') else 'flag_ids' if key == 'flag' else 'number' if key == 'item_no' else 'type' if key == 'item_type' else key
+    actual = r.get(target, '')
+    actual = actual if isinstance(actual, list) else [actual]
+    value = '' if key == 'status' and value == 'unknown' else value               # words are stored and served (design 5.1)
+    return value in [str(x) for x in actual]
+
+
 def filter_rows(rows, query='', filters=None, sort='number', direction='asc', group=''):
     filters = filters or {}
     if set(filters) - FILTERS or sort not in SORTS or direction not in ('asc', 'desc') or group and group not in SORTS:
@@ -83,58 +152,12 @@ def filter_rows(rows, query='', filters=None, sort='number', direction='asc', gr
                **{k: {'true', 'false'} for k in ('completes', 'has_file', 'owned', 'spare', 'undoable', 'failed')}}
     if any(filters.get(key) not in (None, '') and str(filters[key]) not in values for key, values in choices.items()):
         raise UnknownFilter('Unknown filter value')
-    from .size_search import parse, matches as size_matches
+    from .size_search import parse
     full, partial, rest = parse(query)
-    def matches(r):
-        # #41: a size in the query matches by size key; the remaining words match the text as before.
-        if full or partial:
-            if not size_matches(r.get('name') or '', full, partial):
-                return False
-            text = ' '.join(str(r.get(k) or '') for k in ('name', 'number', 'also', 'colour', 'category', 'theme', 'year')).casefold()
-            if any(word.casefold() not in text for word in rest.split()):
-                return False
-        elif query.strip().casefold() not in ' '.join(str(r.get(k) or '') for k in ('name', 'number', 'also', 'colour', 'category', 'theme', 'year')).casefold():
-            return False
-        for key, v in filters.items():
-            if v is None or v == '':
-                continue
-            value = str(v)
-            if key == 'inventory':
-                types = ('M', '?') if value == 'figures' else ('M', '?', 'I', 'O') if value == 'parts' else ('I', 'O')
-                if (r.get('type') in types) != (value != 'parts'): return False
-            elif key == 'problem':
-                held = 'in_sets_' + value if str(filters.get('stock')) == 'sets' and 'in_sets_' + value in r else value     # #463: the pieces inside sets under In sets
-                if float(r.get(held) or 0) <= 0: return False
-            elif key == 'duplicates':
-                if str(bool(r.get(key))).lower() != value: return False
-            elif key == 'archived':
-                if value == 'only' and not r.get('archived_at'): return False
-                if value not in ('only', 'include'): raise UnknownFilter('Unknown archive filter')
-            elif key == 'since':
-                if str(r.get('updated_at') or r.get('created_at') or r.get('at') or r.get('added_at') or '') < value: return False
-            elif key == 'under_max':
-                if 'max_state' in r:
-                    if r['max_state'] != ('under' if value == 'true' else 'over'): return False
-                    continue
-                if not r.get('price') or r.get('max_price') is None: return False
-                if (float(r['price'][1]) <= float(r['max_price'])) != (value == 'true'): return False
-            elif key in ('completes', 'has_file', 'owned', 'spare', 'undoable', 'failed'):
-                if str(bool(r.get(key))).lower() != value: return False
-            elif key == 'lot' and value == 'any':
-                lots = r.get('lot', [])
-                if not any(str(x) != 'null' for x in (lots if isinstance(lots, list) else [lots])): return False
-            elif key == 'colour' and '_api_colour_id' in r:
-                if r['_api_colour_id'] != value: return False
-            elif key == 'entity':
-                if not str(r.get('entity') or '').startswith(value): return False
-            else:
-                target = 'flags' if key in ('tag', 'has') else 'flag_ids' if key == 'flag' else 'number' if key == 'item_no' else 'type' if key == 'item_type' else key
-                actual = r.get(target, '')
-                actual = actual if isinstance(actual, list) else [actual]
-                value = '' if key == 'status' and value == 'unknown' else value               # words are stored and served (design 5.1)
-                if value not in [str(x) for x in actual]: return False
-        return filters.get('archived') in ('include', 'only') or not r.get('archived_at')
-    return ordered(filter(matches, rows), sort, direction, group)
+    # New branches go into the helpers above, not back into this body.
+    return ordered((r for r in rows if _text_matches(r, query, full, partial, rest) and all(
+        _filter_passes(r, key, str(v), filters) for key, v in filters.items() if v is not None and v != '')
+        and (filters.get('archived') in ('include', 'only') or not r.get('archived_at'))), sort, direction, group)
 
 
 def paginate(rows, *, cursor=None, limit=50, sort='number', direction='asc', signature=''):

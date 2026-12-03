@@ -158,7 +158,7 @@ def order_list(db, rows, chosen):
 # ---------- the source of each line (#54): BrickLink or Pick a Brick ----------
 
 BL, PAB = 'bl', 'pab'
-PAB_FILE_LIMIT = 400                                                       # part types one Pick a Brick upload takes, as reported; the file is not split
+# A Pick a Brick upload takes 400 part types; the file is not split.
 SOURCE_WORDS = {BL: 'BrickLink', PAB: 'Pick a Brick'}
 
 

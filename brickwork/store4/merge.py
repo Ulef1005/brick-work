@@ -25,7 +25,7 @@ under one receipt, and `move_kind_in` refuses whatever it would lose."""
 import json
 import uuid
 
-from .audit import value_text
+from .audit import transaction, value_text
 from .connect import now
 from .errors import MergeRefused, NotInCatalogue, Store4Error
 from .rowlog import RowLog
@@ -351,27 +351,16 @@ def unmerge_in(db, merge_id, *, via, actor=None, operation_key=None):
     return dict(event_id=event, merge_id=merge_id)
 
 
-def _own_transaction(db, what, function, *args, **kwargs):
-    if db.in_transaction:
-        raise Store4Error(f'{what} runs in its own transaction; commit or roll back the open one first')
-    db.execute('BEGIN IMMEDIATE')
-    try:
-        result = function(db, *args, **kwargs)
-        db.commit()
-        return result
-    except BaseException:
-        db.rollback()
-        raise
-
-
 def merge(db, loser, survivor, *, via='cli', actor=None):
     """`merge_in` in its own transaction."""
-    return _own_transaction(db, 'merge', merge_in, loser, survivor, via=via, actor=actor)
+    with transaction(db, 'merge'):
+        return merge_in(db, loser, survivor, via=via, actor=actor)
 
 
 def unmerge(db, merge_id, *, via='cli', actor=None):
     """`unmerge_in` in its own transaction."""
-    return _own_transaction(db, 'unmerge', unmerge_in, merge_id, via=via, actor=actor)
+    with transaction(db, 'unmerge'):
+        return unmerge_in(db, merge_id, via=via, actor=actor)
 
 
 # ---------- kind move (design 3.5) ----------
@@ -595,4 +584,5 @@ def undo_kind_move_in(db, event_id, *, via, actor=None, operation_key=None):
 
 
 def move_kind(db, item_id, new_kind, *, via='cli', actor=None):
-    return _own_transaction(db, 'move_kind', move_kind_in, item_id, new_kind, via=via, actor=actor)
+    with transaction(db, 'move_kind'):
+        return move_kind_in(db, item_id, new_kind, via=via, actor=actor)

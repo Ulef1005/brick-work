@@ -1117,8 +1117,7 @@ def _create_fetched(db, event, receipt, item_id, via, actor):
     made = dict(batch=receipt['batch'], index=receipt['index'], receipt=event['id'], fetch_job=receipt['fetch_job'], item_id=item_id,
                 kind='set', where=ask.get('where'), quantity=row['quantity'], copies=[], guards={}, stock=None, wish=None, created_wishlist=None,
                 pending=[], job_id=None, name=receipt.get('name'), label=receipt.get('label'))
-    db.execute('SAVEPOINT fetched')
-    try:
+    with identity.savepoint(db, 'fetched'):
         items.ensure(db, item_id)
         live = decorate(db, row)
         made.update(name=live['name'], label=live['label'])
@@ -1138,11 +1137,6 @@ def _create_fetched(db, event, receipt, item_id, via, actor):
             from .instructions import queue_find
             made['instruction_jobs'] = queue_find(db, [item_id], via=via, actor=actor)
         _event(db, 'add:' + receipt['batch'], 'fetched', None, made, via, actor)
-    except BaseException:
-        db.execute('ROLLBACK TO fetched')
-        raise
-    finally:
-        db.execute('RELEASE fetched')
     return made['copies']
 
 

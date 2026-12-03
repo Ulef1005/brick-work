@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A kind change no longer drops a set copy's star rating** (#1231). Changing a set to gear or another loose-stock kind moved each copy to a stock row, which has no rating, and the stars were lost without a word. The change now refuses and asks to clear the rating first.
+
 - **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.
 
 ## Brick Work 1.2.1 (schema 4.9) · 2026-12-02

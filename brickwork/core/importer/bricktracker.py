@@ -26,7 +26,7 @@ import sqlite3
 from types import SimpleNamespace
 from uuid import uuid4
 
-from ...store4 import copies, lookup as store_lookup, origins, pending
+from ...store4 import copies, lookup as store_lookup, origins
 from ...store4.connect import as_current, has_catalogue, now as store_now
 from .. import errors, items, stock
 from .. import undo as undoing
@@ -35,7 +35,7 @@ from ..currency import configured_currency
 from ..sources.base import now
 from ..transaction import transaction
 from . import bricktracker_upgrade
-from .shared import flag_ids, line_digest, mark_lines, norm, used  # noqa: F401 — shared with the own-file import
+from .shared import archive_copies, flag_ids, line_digest, mark_lines, norm, record_undo, reverse_wishes, used  # noqa: F401 — shared with the own-file import
 
 PLAN_TTL = timedelta(hours=24)
 KINDS = ('copy', 'stock', 'lot', 'wish')
@@ -604,31 +604,14 @@ def _undo_import(db, event, via, actor):
         return own_import.undo_receipt(db, event, via, actor)
     stamp = store_now()
     _refuse_changed(db, r)
-    for entry in reversed(r['wishes']):
-        row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
-        if entry['created']:
-            db.execute('UPDATE main.wish SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, entry['id']))
-        else:
-            b = entry['before']
-            db.execute('UPDATE main.wish SET quantity=?, updated_at=? WHERE id=?', (b['quantity'], b['updated_at'], entry['id']))
-        audit(db, 'wish:' + entry['id'], 'undo_import', dict(row), dict(db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()), via=via, actor=actor)
+    reverse_wishes(db, r, stamp, via, actor)
     for change in reversed(r['stock']):
         stock.undo_added(db, change, via=via, actor=actor)
     for stock_id, flag_id in r['stock_flags']:                   # only the links this import made: a pile that had the tag keeps it
         db.execute('DELETE FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (stock_id, flag_id))
-    for copy_id in reversed(r['copies']):
-        row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
-        if row['archived_at'] is not None:
-            continue                                             # archived since: nothing to undo
-        if row['inventory_pending']:
-            pending.cancel_pending_in(db, copy_id, via=via, actor=actor)
-        db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
-        audit(db, 'copy:' + copy_id, 'archived_at', None, stamp, via=via, actor=actor)
+    archive_copies(db, r, stamp, via, actor)
     _archive_unused(db, r, stamp)
-    audit(db, 'import:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return record_undo(db, r, event, via, actor)
 
 
 undoing.register('import', 'receipt', _undo_import, admin=True)

@@ -7,7 +7,7 @@ from uuid import uuid4
 import zipfile
 import zlib
 
-from ..store4 import origins, pending
+from ..store4 import origins
 from ..store4.connect import as_current, has_catalogue, now as store_now
 from . import errors, items, own_export, stock, sync
 from . import undo as undoing
@@ -989,15 +989,7 @@ def undo_receipt(db, event, via, actor):
     r = json.loads(event['new_value'])
     stamp = store_now()
     _check_undo_guards(db, r)
-    for entry in reversed(r['wishes']):
-        row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
-        if entry['created']:
-            db.execute('UPDATE main.wish SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, entry['id']))
-        else:
-            b = entry['before']
-            db.execute('UPDATE main.wish SET quantity=?, updated_at=? WHERE id=?', (b['quantity'], b['updated_at'], entry['id']))
-        audit(db, 'wish:' + entry['id'], 'undo_import', dict(row),
-              dict(db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()), via=via, actor=actor)
+    shared.reverse_wishes(db, r, stamp, via, actor)
     for change in reversed(r['stock']):
         stock.undo_added(db, change, via=via, actor=actor)
     for table, col, key in (('copy_flag', 'copy_id', 'copy_flags'),
@@ -1005,14 +997,7 @@ def undo_receipt(db, event, via, actor):
                             ('wish_flag', 'wish_id', 'wish_flags')):
         for owner_id, flag_id in r.get(key, ()):
             db.execute(f'DELETE FROM main.{table} WHERE {col}=? AND flag_id=?', (owner_id, flag_id))
-    for copy_id in reversed(r['copies']):
-        row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
-        if row['archived_at'] is not None:
-            continue
-        if row['inventory_pending']:
-            pending.cancel_pending_in(db, copy_id, via=via, actor=actor)
-        db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
-        audit(db, 'copy:' + copy_id, 'archived_at', None, stamp, via=via, actor=actor)
+    shared.archive_copies(db, r, stamp, via, actor)
     for lot in r['lots']:
         if not shared.used(db, 'SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL LIMIT 1', lot):
             db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL', (stamp, stamp, lot))
@@ -1038,10 +1023,7 @@ def undo_receipt(db, event, via, actor):
             'SELECT 1 FROM main.wish_flag f JOIN main.wish c ON c.id=f.wish_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
         )):
             db.execute('UPDATE main.flag SET archived_at=? WHERE id=? AND system=0 AND archived_at IS NULL', (stamp, ident))
-    audit(db, 'import:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return shared.record_undo(db, r, event, via, actor)
 
 
 def undo(db, event_id):

@@ -1,6 +1,9 @@
 """Helpers the import of another app's database and the import of Brick Work's own file share."""
 import json
 
+from ...store4 import pending
+from ..admin import audit
+
 
 def norm(text):
     return ' '.join(str(text or '').casefold().split())
@@ -37,3 +40,35 @@ def flag_ids(db, copy_id):
 
 def used(db, sql, ident):
     return db.execute(sql, (ident,)).fetchone() is not None
+
+
+def reverse_wishes(db, r, stamp, via, actor):
+    # single place for the wish reversal of an import undo, use it rather than writing a copy
+    for entry in reversed(r['wishes']):
+        row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
+        if entry['created']:
+            db.execute('UPDATE main.wish SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, entry['id']))
+        else:
+            b = entry['before']
+            db.execute('UPDATE main.wish SET quantity=?, updated_at=? WHERE id=?', (b['quantity'], b['updated_at'], entry['id']))
+        audit(db, 'wish:' + entry['id'], 'undo_import', dict(row), dict(db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()), via=via, actor=actor)
+
+
+def archive_copies(db, r, stamp, via, actor):
+    # single place for the copy archive loop of an import undo, use it rather than writing a copy
+    for copy_id in reversed(r['copies']):
+        row = db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()
+        if row['archived_at'] is not None:
+            continue                                             # archived since: nothing to undo
+        if row['inventory_pending']:
+            pending.cancel_pending_in(db, copy_id, via=via, actor=actor)
+        db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
+        audit(db, 'copy:' + copy_id, 'archived_at', None, stamp, via=via, actor=actor)
+
+
+def record_undo(db, r, event, via, actor):
+    # single place for the closing record of an import undo, use it rather than writing a copy
+    audit(db, 'import:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
+    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
+    return {'event_id': undo_id}

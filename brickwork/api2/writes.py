@@ -294,11 +294,17 @@ def match(db, entity, identifier):
         raise errors.PreconditionFailed()
 
 
-def live_row(db, table, identifier, what, *, archived=False):
-    """The row of `table` (a uuid text id), `404` if there is none and `409 archived` if it is archived (unless `archived` allows it)."""
+def stored_row(db, table, identifier, what):
+    """The row of `table` by its uuid text id, or `404`. The single place for this fetch-or-404: use it rather than writing a copy."""
     row = db.execute(f'SELECT * FROM main.{table} WHERE id=?', (str(identifier),)).fetchone() if len(str(identifier)) <= 64 else None
     if row is None:
         raise errors.NotFound(f'No such {what}')
+    return row
+
+
+def live_row(db, table, identifier, what, *, archived=False):
+    """The row of `table` (a uuid text id), `404` if there is none and `409 archived` if it is archived (unless `archived` allows it)."""
+    row = stored_row(db, table, identifier, what)
     if row['archived_at'] and not archived:
         raise errors.Archived(f'This {what} is archived')
     return row

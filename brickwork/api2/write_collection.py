@@ -14,16 +14,14 @@ from .copies import FIGURES, LINES, check_state, completeness_body, copy_row, fi
 from .items import for_write
 from .read import bodies, integer_id
 from .shapes import copy_bodies, stock_bodies, wish_bodies, wish_rows
-from .writes import Done, identified, item_of, live_row, match, one_of, write
+from .writes import Done, identified, item_of, live_row, match, one_of, stored_row, write
 
 
 # ---------- guards and bodies ----------
 
 def guard(db, table, entity, identifier, what):
     """The row a PATCH, DELETE or similar names: `404`, then the request's If-Match (`412`), then `409 archived`."""
-    row = db.execute(f'SELECT * FROM main.{table} WHERE id=?', (str(identifier),)).fetchone() if len(str(identifier)) <= 64 else None
-    if row is None:
-        raise errors.NotFound(f'No such {what}')
+    row = stored_row(db, table, identifier, what)
     match(db, entity, str(identifier))
     if row['archived_at']:
         raise errors.Archived(f'This {what} is archived')
@@ -32,9 +30,7 @@ def guard(db, table, entity, identifier, what):
 
 def archived_row(db, table, identifier, what):
     """The archived row a restore names: `404` if there is none, `409` if it is not archived."""
-    row = db.execute(f'SELECT * FROM main.{table} WHERE id=?', (str(identifier),)).fetchone() if len(str(identifier)) <= 64 else None
-    if row is None:
-        raise errors.NotFound(f'No such {what}')
+    row = stored_row(db, table, identifier, what)
     if not row['archived_at']:
         raise errors.Conflict(f'This {what} is not archived')
     return row

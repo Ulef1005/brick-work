@@ -439,7 +439,7 @@ def test_a_bad_value_is_refused_with_the_message_of_its_keyword(schema, value, m
     else:
         with pytest.raises(errors.ValidationFailed) as refused:
             writes.validate(value, schema)
-        assert str(refused.value).endswith(message)
+        assert str(refused.value) == message
 
 
 def test_a_loose_check_ignores_unknown_members_and_a_reference_and_all_of_pass_it_on():
@@ -453,7 +453,23 @@ def test_a_loose_check_ignores_unknown_members_and_a_reference_and_all_of_pass_i
         writes.validate({'a': 1}, {'properties': {'a': {}}, 'required': ['b']}, loose=True)
 
 
-@pytest.mark.parametrize('endpoint', sorted(e for e, s in writes.SPEC.items() if s['multipart'] and e.startswith('post_imports_')) + ['post_instruction_files'])
+def test_a_loose_check_passes_through_a_reference_but_not_into_members_or_one_of(monkeypatch):
+    from brickwork.core import errors
+    monkeypatch.setitem(writes.SCHEMAS, 'Pinned', {'properties': {'a': {}}})
+    assert writes.validate({'a': 1, 'z': 1}, {'$ref': '#/components/schemas/Pinned'}, loose=True) == {'a': 1, 'z': 1}
+    with pytest.raises(errors.ValidationFailed) as refused:
+        writes.validate({'a': 1, 'z': 1}, {'$ref': '#/components/schemas/Pinned'})
+    assert str(refused.value) == 'unknown field z'
+    with pytest.raises(errors.ValidationFailed) as refused:
+        writes.validate({'o': {'a': 1, 'z': 1}}, {'properties': {'o': {'properties': {'a': {}}}}}, loose=True)
+    assert str(refused.value) == 'o: unknown field z'
+    either = {'oneOf': [{'properties': {'id': {}}, 'required': ['id']}, {'properties': {'id': {}}, 'required': ['kind']}]}
+    with pytest.raises(errors.ValidationFailed) as refused:
+        writes.validate({'id': 1, 'z': 1}, either, loose=True)
+    assert str(refused.value) == 'name the item by id, or by kind and key (not both)'
+
+
+@pytest.mark.parametrize('endpoint', sorted(e for e, s in writes.SPEC.items() if s['multipart']))
 def test_a_json_request_on_a_multipart_endpoint_is_415_before_any_upload_check(app4, endpoint):
     from brickwork.core import errors
     spec = writes.SPEC[endpoint]

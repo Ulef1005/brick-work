@@ -128,7 +128,7 @@ def validate(value, schema, path='', loose=False):
         invalid(path, 'expected one of ' + ', '.join(str(e) for e in schema['enum']))
     if 'const' in schema and value != schema['const']:
         invalid(path, f"expected {schema['const']}")
-    if 'if' in schema:
+    if 'if' in schema:                                              # a condition on the value: what `then` asks holds only where `if` does
         _conditional(value, schema, path)
     if kind in ('integer', 'number') and value < schema.get('minimum', value):
         invalid(path, f"must be at least {schema['minimum']}")

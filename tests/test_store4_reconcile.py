@@ -442,6 +442,18 @@ def test_colour_links_follow_the_same_rules(world):
     assert r['changes']['colour_links_inserted'] == 1
 
 
+def test_a_vanished_colour_link_and_a_flipped_inverse_preference_are_reported_and_nothing_is_written(world):
+    world.edit_cat(("DELETE FROM color_link WHERE provider_key='11'",),                              # the collection's link of colour 3 vanishes
+                   ("UPDATE color_link SET inverse_preferred=1 WHERE provider_key='5'",))            # a matched link whose flag differs
+    before = world.sql('SELECT * FROM color_link ORDER BY id')
+    r = world.reconcile()
+    ids_ = {x['provider_key']: x['id'] for x in before}
+    assert r['not_applied']['colour_links'] == [
+        dict(reason='vanished', color_id=3, link_id=ids_['11'], provider='bricklink', provider_key='11', collection_status='matched'),
+        dict(reason='inverse_preferred_differs', color_id=4, link_id=ids_['5'], provider='bricklink', provider_key='5', collection=0, catalogue=1)]
+    assert world.sql('SELECT * FROM color_link ORDER BY id') == before
+
+
 def test_several_matched_candidates_the_catalogue_adds_together_are_all_inserted(tmp_path):
     w = World(tmp_path, keys=('6081-1', '3626'))                       # 3626 holds only a to_check candidate: no rival
     item = w.id['3626']

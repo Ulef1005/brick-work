@@ -77,7 +77,7 @@ def _item_rows(db, ids):
     """`{id: {item_id, kind, name, number}}` for live items of either file: the collection's row wins; a catalogue-retired item is
     left out unless the collection holds it."""
     packed, rows = json.dumps(sorted(ids)), {}
-    for store in ('main', 'catalogue') if has_catalogue(db) else ('main',):
+    for store in items.stores(db):
         columns, live = ('merged_into', '') if store == 'main' else ('NULL AS merged_into', ' AND retired_at IS NULL')
         for r in db.execute(f'SELECT id, kind, name, born_key, {columns} FROM {store}.item WHERE id IN (SELECT value FROM json_each(?)){live}', (packed,)):
             if r['id'] not in rows and not (store == 'main' and r['merged_into'] is not None):
@@ -211,7 +211,7 @@ def colors(db):
 
 
 def _born_key(db, item_id):
-    for store in ('main', 'catalogue') if has_catalogue(db) else ('main',):
+    for store in items.stores(db):
         row = db.execute(f'SELECT born_key FROM {store}.item WHERE id=?', (item_id,)).fetchone()
         if row:
             return row[0]
@@ -565,7 +565,7 @@ def _bricklink_colour(db, key):
 
 
 def _rebrickable_colour(db, key):
-    for store in ('main', 'catalogue') if has_catalogue(db) else ('main',):
+    for store in items.stores(db):
         row = db.execute(f"SELECT id FROM {store}.color WHERE born_provider='rebrickable' AND born_key=?", (str(key),)).fetchone()
         if row:
             return row[0]

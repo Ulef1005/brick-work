@@ -48,13 +48,14 @@ def type_of_kind(kind):
         raise errors.ValidationFailed(f'{kind!r} is not a kind (one of {", ".join(KINDS)})') from None
 
 
-def _stores(db):
+def stores(db):
+    # The single place for the stores a reader looks in, collection first: use it, do not write a copy.
     return ('main', 'catalogue') if has_catalogue(db) else ('main',)
 
 
 def _row(db, item_id):
     """The item as the collection holds it, else as the catalogue does; None if neither knows it."""
-    for store in _stores(db):
+    for store in stores(db):
         row = db.execute(f'SELECT id, kind, name, born_provider, born_namespace, born_key FROM {store}.item WHERE id=?', (item_id,)).fetchone()
         if row is not None:
             return row, store
@@ -63,17 +64,7 @@ def _row(db, item_id):
 
 def _colour_key(db, color_id):
     """The BrickLink colour number of a colour (best confirmed link; the collection's links win over the catalogue's), or None."""
-    if color_id is None:
-        return None
-    for store in _stores(db):
-        if store == 'catalogue' and db.execute('SELECT 1 FROM main.color WHERE id=?', (color_id,)).fetchone():
-            return None                                     # a projected colour is the collection's: no links there means none
-        rows = [dict(r) for r in db.execute(f'''SELECT provider_key, status FROM {store}.color_link
-                                              WHERE color_id=? AND provider='bricklink' AND status IN ({_IN})''', (color_id, *CONFIRMED))]
-        best = identity.best_color_link(rows)
-        if best:
-            return best['provider_key']
-    return None
+    return _colour_keys(db, [color_id]).get(color_id)
 
 
 def _resolve(db, row, store, color_id):
@@ -138,20 +129,20 @@ def label(db, item_id, color_id=None):
 
 
 def _colour_keys(db, color_ids):
-    """`{colour id: BrickLink colour number or None}` for many colours: the same answers as `_colour_key`, in two queries."""
+    """`{colour id: BrickLink colour number or None}` for many colours, in two queries. The single place for the BrickLink colour number rule: use it, do not write a copy."""
     wanted = sorted({c for c in color_ids if c is not None})
     keys = dict.fromkeys(wanted)
     if not wanted:
         return keys
     packed = json.dumps(wanted)
     projected = {r[0] for r in db.execute('SELECT id FROM main.color WHERE id IN (SELECT value FROM json_each(?))', (packed,))}
-    found, stores = {}, _stores(db)
-    for store in stores:
+    found, found_stores = {}, stores(db)
+    for store in found_stores:
         for r in db.execute(f"""SELECT color_id, provider_key, status FROM {store}.color_link WHERE provider='bricklink' AND status IN ({_IN})
                                 AND color_id IN (SELECT value FROM json_each(?))""", (*CONFIRMED, packed)):
             found.setdefault((store, r['color_id']), []).append(dict(r))
     for colour in wanted:
-        for store in stores:
+        for store in found_stores:
             if store == 'catalogue' and colour in projected:
                 break                                           # a projected colour is the collection's: no links there means none
             best = identity.best_color_link(found.get((store, colour), []))
@@ -167,17 +158,16 @@ def labels(db, pairs):
     pairs = {(item_id, color_id) for item_id, color_id in pairs}
     if not pairs:
         return {}
-    stores = _stores(db)
     wanted = {item_id for item_id, _ in pairs}
     rows = {}
-    for store in stores:                                          # the collection's row wins over the catalogue's
+    for store in stores(db):                                      # the collection's row wins over the catalogue's
         missing = sorted(wanted - rows.keys())
         if not missing:
             break
         for r in db.execute(f'SELECT id, kind, name, born_provider, born_namespace, born_key FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(missing),)):
             rows[r['id']] = (r, store)
     links = {}
-    for store in stores:
+    for store in stores(db):
         ids = sorted(i for i, (_, s) in rows.items() if s == store)
         if not ids:
             continue
@@ -261,7 +251,7 @@ def find(db, kind, number, *, limit=20):
             found.setdefault(item_id, how)
 
     kind_sql, kind_args = (' AND kind=?', (kind,)) if kind else ('', ())
-    for store in _stores(db):
+    for store in stores(db):
         live = '' if store == 'main' else ' AND retired_at IS NULL AND id NOT IN (SELECT id FROM main.item)'
         add([r[0] for r in db.execute(f'SELECT id FROM {store}.item WHERE born_key=? COLLATE NOCASE{kind_sql}{live} ORDER BY id', (number, *kind_args))], 'born')
     if has_catalogue(db):
@@ -271,7 +261,7 @@ def find(db, kind, number, *, limit=20):
                                           (phrase, *kind_args))], 'search')
         except sqlite3.OperationalError:
             pass                                                # a number with no word in it (punctuation only) is not an FTS query
-    for store in _stores(db):
+    for store in stores(db):
         letter = (' AND provider_kind=?', (type_of_kind(kind),)) if kind else ('', ())
         live = '' if store == 'main' else ' AND item_id NOT IN (SELECT id FROM main.item)'
         add([r[0] for r in db.execute(f'''SELECT DISTINCT item_id FROM {store}.item_link

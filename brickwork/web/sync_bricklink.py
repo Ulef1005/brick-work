@@ -166,7 +166,7 @@ def _run_events(value):
 
 
 def _run_rows(db, skip_bad=True, limit=None):
-    """Yield `(row, data, events)` for each BrickLink run audit row, newest first. The single reader of these rows: use it rather than writing a copy. A bad-JSON row is skipped, or yielded with empty data when `skip_bad` is False."""
+    """Yield `(row, data, events)` for each BrickLink run audit row, newest first. The single reader of these rows: use it rather than writing a copy. A bad-JSON row is skipped, or yielded with empty data when `skip_bad` is False; `limit` counts rows before that skip."""
     for row in db.execute(
         "SELECT id, at, new_value FROM main.event WHERE entity_kind='sync' AND entity_id=? AND field='run' ORDER BY id DESC LIMIT ?",
         (SOURCE, -1 if limit is None else limit),

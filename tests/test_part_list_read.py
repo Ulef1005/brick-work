@@ -2,9 +2,11 @@
 from brickwork.store4 import part_list_read
 from tests.test_store4_changes import FIG_A_NEW, V2, world   # noqa: F401  (fixture)
 from tests.test_store4_copies import add
+from tests.sources4 import unkeyed
 
 
-def test_copy_part_list_says_everything_for_a_copy_with_a_changed_set_list_and_a_changed_figure_list(world):
+def test_copy_part_list_says_everything_for_a_copy_with_a_changed_set_list_and_a_changed_figure_list(world, monkeypatch):
+    unkeyed(monkeypatch)                                              # 'bricklink': None below needs no BrickLink key in the environment
     cid = add(world.db)['copy']['id']
     world.redownload(2, V2, [])
     world.redownload(3, FIG_A_NEW)
@@ -41,3 +43,9 @@ def test_a_copy_with_spare_lines_but_no_required_lines_counts_lines_as_0(world):
     world.redownload(2, [(11, 3, 1, 5), (12, 4, 1, 2)], [])
     plist = part_list_read.copy_part_list(world.db, add(world.db)['copy']['id'])
     assert (plist['lines'], plist['spare']) == (0, 2)
+
+
+def test_a_copy_whose_set_list_has_no_lines_counts_both_sides_as_0(world):
+    world.redownload(2, [], [])
+    plist = part_list_read.copy_part_list(world.db, add(world.db)['copy']['id'])
+    assert (plist['lines'], plist['spare']) == (0, 0)

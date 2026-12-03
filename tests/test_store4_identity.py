@@ -330,3 +330,13 @@ def test_candidate_items_pools_the_catalogue_where_the_first_store_inverse_raise
         with pytest.raises(AmbiguousIdentity) as err:
             identity.resolve_inverse(db, 'P', '3023', '1')
         assert err.value.items == (11, 16)
+
+
+def test_candidate_items_pools_a_projected_item_with_a_catalogue_only_one_without_a_manual_link(tmp_path):
+    # the pool is across stores: item 11 from the collection and item 16 from the catalogue, with no manual link to decide
+    with closing(second_catalogue_holder(tmp_path)) as db:
+        projected(db, 11)
+        assert identity.candidate_items(db, 'P', '3023', 5) == [11, 16]
+        with pytest.raises(AmbiguousIdentity) as err:
+            identity.resolve_inverse(db, 'P', '3023', '1', exhaustive=True)
+        assert err.value.items == (11, 16)

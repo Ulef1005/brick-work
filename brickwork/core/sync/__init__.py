@@ -540,13 +540,21 @@ def _gone_row(row):
             and (row.get('here') or 0) > 0)
 
 
+def _item_rows(db, item_ids, selects):
+    """`{item id: row}` from the collection's row, else the catalogue's. `selects` is a column list read from `item` in each store, or a
+    `{store: SELECT text}` whose one `?` takes the ids and whose columns include `id`. Single place for this walk, use it rather than writing a copy."""
+    packed = json.dumps(sorted(set(item_ids)))
+    out = {}
+    for store in _stores(db):
+        sql = f'SELECT {selects} FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))' if isinstance(selects, str) else selects[store]
+        for r in db.execute(sql, (packed,)):
+            out.setdefault(r['id'], r)
+    return out
+
+
 def _names(db, item_ids):
     """`{item id: (born number or None, name)}` from the collection's row, else the catalogue's."""
-    out, packed = {}, json.dumps(sorted(set(item_ids)))
-    for store in _stores(db):
-        for r in db.execute(f'SELECT id, born_key, name FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))', (packed,)):
-            out.setdefault(r['id'], (r['born_key'], r['name']))
-    return out
+    return {i: (r['born_key'], r['name']) for i, r in _item_rows(db, item_ids, 'id, born_key, name').items()}
 
 
 # Plans -------------------------------------------------------------------------------------
@@ -627,10 +635,7 @@ def _candidates(db, numbers):
     if not all_ids:
         return {n: [] for n in wanted}
     names = _names(db, all_ids)
-    kinds, packed_ids = {}, json.dumps(all_ids)
-    for store in _stores(db):
-        for row in db.execute(f'SELECT id, kind FROM {store}.item WHERE id IN (SELECT value FROM json_each(?))', (packed_ids,)):
-            kinds.setdefault(row['id'], row['kind'])
+    kinds = {i: r['kind'] for i, r in _item_rows(db, all_ids, 'id, kind').items()}
     out = {}
     for number in wanted:
         entries = []
@@ -979,15 +984,14 @@ def placement_target(db, item_id):
     """#522 slice 6: `(item id, problem)` for a placement onto `item_id`: a merged item is replaced by the item it was merged into, as
     `translate` does; an unknown or retired target has a problem (a sentence) and no placement."""
     target = items._merged_target(db, item_id)
-    live = False
+    live = found = False
     for store in _stores(db):
         column = 'catalogue_retired_at' if store == 'main' else 'retired_at'
         row = db.execute(f'SELECT {column} FROM {store}.item WHERE id=?', (target,)).fetchone()
         if row is not None:
-            if row[0] is None:
-                live = True
+            found, live = True, row[0] is None
             break
-    if not live and not any(db.execute(f'SELECT 1 FROM {store}.item WHERE id=?', (target,)).fetchone() for store in _stores(db)):
+    if not found:
         return target, f'Unknown item {item_id}'
     if not live:
         return target, f'Item {item_id} is retired'
@@ -995,11 +999,8 @@ def placement_target(db, item_id):
 
 
 def _item_kind(db, item_id):
-    for store in _stores(db):
-        row = db.execute(f'SELECT kind FROM {store}.item WHERE id=?', (item_id,)).fetchone()
-        if row is not None:
-            return row[0]
-    return None
+    rows = _item_rows(db, [item_id], 'id, kind')
+    return next(iter(rows.values()))['kind'] if rows else None
 
 
 def placement_problem(db, entry, target, link=None):

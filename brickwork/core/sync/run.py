@@ -267,15 +267,10 @@ def what_syncs(db, source=SOURCE):
 
 def _facts(db, item_ids):
     """`{item id: (theme, year)}` from the collection's row, else the catalogue's."""
-    out = {}
-    packed = json.dumps(sorted(set(item_ids)))
-    for r in db.execute('SELECT id, theme_name, year FROM main.item WHERE id IN (SELECT value FROM json_each(?))', (packed,)):
-        out[r['id']] = (r['theme_name'], r['year'])
-    if sync.has_catalogue(db):
-        for r in db.execute('SELECT i.id, t.name AS theme, i.year FROM catalogue.item i LEFT JOIN catalogue.theme t ON t.id=i.theme_id '
-                            'WHERE i.id IN (SELECT value FROM json_each(?))', (packed,)):
-            out.setdefault(r['id'], (r['theme'], r['year']))
-    return out
+    selects = dict(main='SELECT id, theme_name AS theme, year FROM main.item WHERE id IN (SELECT value FROM json_each(?))',
+                   catalogue='SELECT i.id, t.name AS theme, i.year FROM catalogue.item i LEFT JOIN catalogue.theme t ON t.id=i.theme_id '
+                             'WHERE i.id IN (SELECT value FROM json_each(?))')
+    return {i: (r['theme'], r['year']) for i, r in sync._item_rows(db, item_ids, selects).items()}
 
 
 def _over_one_copy(db, rows):

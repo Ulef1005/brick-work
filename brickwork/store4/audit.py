@@ -8,9 +8,14 @@ from .connect import has_catalogue, now
 from .errors import CatalogueError, Store4Error
 
 
-def need_catalogue(db, what):
+def need_catalogue(db, what):  # the single place for the catalogue guard: use it, do not write a copy
     if not has_catalogue(db):
         raise CatalogueError(f'{what} needs the catalogue, which is not attached')
+
+
+def need_transaction(db, what, use=None):  # the single place for the open-transaction guard of the `_in` variants: use it, do not write a copy
+    if not db.in_transaction:
+        raise Store4Error(f'{what} needs the caller\'s open write transaction' + (f'; use {use}' if use else ''))
 
 
 # The single place for an operation's own write transaction: use it rather than writing BEGIN, commit and rollback again.

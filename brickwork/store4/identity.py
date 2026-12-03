@@ -1,17 +1,13 @@
 """Identity: projecting catalogue rows into the collection, and the one provider-link resolution function."""
 from contextlib import contextmanager
 
+from .audit import need_catalogue
 from .connect import has_catalogue, now
 from .errors import AmbiguousIdentity, CatalogueError, NotInCatalogue
 
 CONFIRMED = ('manual', 'matched', 'inferred')
 _RANK = {'manual': 0, 'matched': 1, 'inferred': 2}
 _IN = ','.join('?' * len(CONFIRMED))
-
-
-def _need_catalogue(db, what):
-    if not has_catalogue(db):
-        raise CatalogueError(f'{what} needs the catalogue, which is not attached')
 
 
 def _activated(db, builds, what):
@@ -49,7 +45,7 @@ def project(db, item_id):
     decides (a savepoint inside it, so a refusal leaves nothing half-copied)."""
     if db.execute('SELECT 1 FROM main.item WHERE id=?', (item_id,)).fetchone():
         return item_id
-    _need_catalogue(db, f'projecting item {item_id}')
+    need_catalogue(db, f'projecting item {item_id}')
     row = db.execute('''SELECT i.*, t.name AS theme_name, c.name AS category_name FROM catalogue.item i
                         LEFT JOIN catalogue.theme t ON t.id=i.theme_id
                         LEFT JOIN catalogue.part_category c ON c.id=i.category_id WHERE i.id=?''', (item_id,)).fetchone()
@@ -92,7 +88,7 @@ def project_color(db, color_id, held=None):
     if exists and (color_id not in FIXED_COLORS or not has_catalogue(db) or
                    db.execute('SELECT 1 FROM main.color_link WHERE color_id=?', (color_id,)).fetchone()):
         return color_id
-    _need_catalogue(db, f'projecting colour {color_id}')
+    need_catalogue(db, f'projecting colour {color_id}')
     row = db.execute('SELECT * FROM catalogue.color WHERE id=?', (color_id,)).fetchone()
     if row is None:
         if exists:

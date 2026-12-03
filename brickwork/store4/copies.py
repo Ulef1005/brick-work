@@ -16,7 +16,7 @@ import uuid
 
 from . import identity, jobs, merge, origins
 from .connect import check_compatible
-from .audit import Events, need_catalogue, transaction
+from .audit import Events, need_catalogue, need_transaction, transaction
 from .connect import has_catalogue, now
 from .errors import Store4Error
 
@@ -263,8 +263,7 @@ def create_copy_in(db, set_item_id, choice, *, via, actor=None, condition=None, 
     'job_id', 'job_reused'}`. `pending.settle_pending` takes it from there.
 
     `create_copy` inside the caller's open write transaction (it opens none and commits nothing)."""
-    if not db.in_transaction:
-        raise Store4Error('create_copy_in needs the caller\'s open write transaction; use create_copy()')
+    need_transaction(db, 'create_copy_in', 'create_copy()')
     if has_catalogue(db):
         check_compatible(db)                            # a connection opened before a rebuild keeps the old file
     pending = None
@@ -512,8 +511,7 @@ def switch_part_list_in(db, copy_id, choice, *, via, actor=None, trigger=None, u
     switch of a pending request that remembered BrickLink) puts that already written `{'old', 'new'}` in the receipt without writing again.
 
     `switch_part_list` inside the caller's open write transaction (it opens none and commits nothing)."""
-    if not db.in_transaction:
-        raise Store4Error('switch_part_list_in needs the caller\'s open write transaction; use switch_part_list()')
+    need_transaction(db, 'switch_part_list_in', 'switch_part_list()')
     if has_catalogue(db):
         check_compatible(db)
     copy = _copy_row(db, copy_id)
@@ -613,8 +611,7 @@ def undo_switch_in(db, event_id, *, via, actor=None):
     receipt's after-state (any other change since: a Take, a check mark, a later switch not yet undone).
 
     `undo_switch` inside the caller's open write transaction (it opens none and commits nothing)."""
-    if not db.in_transaction:
-        raise Store4Error('undo_switch_in needs the caller\'s open write transaction; use undo_switch()')
+    need_transaction(db, 'undo_switch_in', 'undo_switch()')
     event, receipt = merge._load_undoable(db, event_id, 'copy', FIELD, 'a part list switch', SwitchUndoRefused)
     copy_id, stamp = event['entity_id'], now()
     copy = _copy_row(db, copy_id)
@@ -707,8 +704,7 @@ def preference_still_ours(db, set_item_id, record):
 def restore_part_list_preference_in(db, set_item_id, stored, *, via, actor=None):
     """Put a stored preference (`{'source', 'version'}` or None) back as it was, for Undo and Cancel: it is not checked against today's
     catalogue (a version may have left it since), one `set_preference` event. Writes nothing when it already is that."""
-    if not db.in_transaction:
-        raise Store4Error('restore_part_list_preference_in needs the caller\'s open write transaction')
+    need_transaction(db, 'restore_part_list_preference_in')
     current = part_list_preference(db, set_item_id)
     if current == stored:
         return
@@ -747,8 +743,7 @@ def set_part_list_preference_in(db, set_item_id, choice, *, via, actor=None, exp
     can tell it was decided again.
 
     `set_part_list_preference` inside the caller's open write transaction (it opens none and commits nothing)."""
-    if not db.in_transaction:
-        raise Store4Error('set_part_list_preference_in needs the caller\'s open write transaction; use set_part_list_preference()')
+    need_transaction(db, 'set_part_list_preference_in', 'set_part_list_preference()')
     if choice is not None:
         source, version = choice.get('source'), choice.get('version')
         if source not in ('rebrickable', 'bricklink') or (source == 'bricklink' and version is not None):
@@ -788,8 +783,7 @@ def set_prefer_bricklink_in(db, enabled, *, via, actor=None):
     the key, field `value`). It only takes effect with a BrickLink key, as the picker applies it. Returns whether it is on.
 
     `set_prefer_bricklink` inside the caller's open write transaction (it opens none and commits nothing)."""
-    if not db.in_transaction:
-        raise Store4Error('set_prefer_bricklink_in needs the caller\'s open write transaction; use set_prefer_bricklink()')
+    need_transaction(db, 'set_prefer_bricklink_in', 'set_prefer_bricklink()')
     key, new = 'prefer_bricklink_inventory', 'true' if enabled else None
 
     row = db.execute('SELECT value FROM main.setting WHERE key=?', (key,)).fetchone()

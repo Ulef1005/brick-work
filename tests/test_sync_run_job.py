@@ -699,14 +699,17 @@ def _lost_out_run(gone=None):
 
 
 def _fake_lost_calls(monkeypatch, replies):
-    """`replies[key]` is the (result, meta) the call for that key returns; a call that did not fail also settles its row."""
+    """`replies[key]` is the (result, meta) the call for that key returns; a call that did not fail also settles its row,
+    unless its meta says `settle=False`."""
     calls = []
 
     def calls_for(db, run, wanted, http):
         key = wanted[0]
         calls.append(key)
         result, meta = replies[key]
-        if result['status'] != 'failed':
+        meta = dict(meta)
+        settle = meta.pop('settle', True)
+        if result['status'] != 'failed' and settle:
             for row in run['lost_out']['rows']:
                 if row['key'] == key:
                     row['outcome'] = 'failed' if meta['key_rejected'] else 'sent'
@@ -749,15 +752,15 @@ def test_a_per_key_lost_out_send_paused_at_the_second_key_marks_that_key_and_the
 
 def test_a_per_key_lost_out_send_that_pauses_after_a_call_that_went_through_leaves_the_current_key_as_it_was(monkeypatch):
     run = _lost_out_run()
-    waiting = (dict(status='partial', counts=dict(sent=0, failed=0, waiting=1), message=None, failed=[]), dict(retry_at='2026-12-04T00:00:00', key_rejected=False, budget_error=False))
+    waiting = (dict(status='partial', counts=dict(sent=0, failed=0, waiting=1), message=None, failed=[]), dict(retry_at='2026-12-04T00:00:00', key_rejected=False, budget_error=False, settle=False))
     _fake_lost_calls(monkeypatch, dict(k1=waiting))
     stage = sync_run.stage_lost_out(None, run, dict(lostsend=['k1', 'k2', 'k3']), per_key=True)
-    assert [r.get('outcome') for r in run['lost_out']['rows']] == ['sent', 'waiting', 'waiting']
-    assert stage['status'] == 'waiting' and stage['counts'] == dict(sent=1, failed=0, waiting=2)
+    assert [r.get('outcome') for r in run['lost_out']['rows']] == [None, 'waiting', 'waiting']   # only the keys after the current one
+    assert stage['status'] == 'waiting' and stage['counts'] == dict(sent=0, failed=0, waiting=2)
 
 
 def test_a_per_key_brickset_send_that_pauses_in_the_second_unit_pauses_its_keys_and_the_later_ones(monkeypatch):
-    rows = [dict(key=k, remote_no=n) for k, n in (('k1', 'A'), ('k2', 'A'), ('k3', 'B'), ('k4', 'C'))]
+    rows = [dict(key=k, remote_no=n) for k, n in (('k1', 'A'), ('k2', 'A'), ('k3', 'B'), ('k5', 'B'), ('k4', 'C'))]
     plan = dict(id='s', rows=rows, results={})
     asked = []
 
@@ -773,12 +776,13 @@ def test_a_per_key_brickset_send_that_pauses_in_the_second_unit_pauses_its_keys_
     monkeypatch.setattr(sync, '_store_plan', lambda db, run: None)
     run = dict(source='brickset', stages={})
     seen = []
-    stage = sync_run.stage_send(None, run, dict(send=dict(id='s')), dict(chosen=dict(k1='send', k2='send', k3='remove', k4='send')), per_key=True,
+    stage = sync_run.stage_send(None, run, dict(send=dict(id='s')), dict(chosen=dict(k1='send', k2='send', k3='remove', k5='remove', k4='send')), per_key=True,
                                 on_call=lambda *a, **kw: seen.append((a, kw)))
-    assert asked == [['k1', 'k2'], ['k3']]
+    assert asked == [['k1', 'k2'], ['k3', 'k5']]
     assert seen == [(('before', 'k1', 0), {}), (('after', 'k1', 2), {}), (('before', 'k3', 2), {}), (('paused', 'k3', 2), dict(retry_at='2026-12-03T10:00:00'))]
     message = 'Brickset is paused: the daily budget is used up. Try again after 2026-12-03 10:00.'
-    assert stage is run['stages']['send'] and stage['status'] == 'waiting' and stage['message'] == message and stage['rows'] == 4
-    assert stage['counts'] == dict(sent=2, paused=2)
+    assert stage is run['stages']['send'] and stage['status'] == 'waiting' and stage['message'] == message and stage['rows'] == 5
+    assert stage['counts'] == dict(sent=2, paused=3)
     assert stage['results'] == [dict(key='k1', result='sent', detail=None), dict(key='k2', result='sent', detail=None),
-                                dict(key='k3', result='paused', detail=message, retry_at='2026-12-03T10:00:00'), dict(key='k4', result='paused', detail=None)]
+                                dict(key='k3', result='paused', detail=message, retry_at='2026-12-03T10:00:00'),
+                                dict(key='k5', result='paused', detail=message, retry_at='2026-12-03T10:00:00'), dict(key='k4', result='paused', detail=None)]

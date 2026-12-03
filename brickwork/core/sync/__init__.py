@@ -1191,6 +1191,21 @@ def _already(db, done):
     return out
 
 
+def _lost_removal_clash(section, rows, lost, picks):
+    """Refuse a pull whose ticked removal and Lost Parts step name the same copy; single place, use it rather than writing a copy."""
+    chosen = picks if isinstance(picks, dict) else {}
+    targets = {}     # item id -> the copies Lost Parts writes; several site numbers can name one item
+    for e in section.get('sets') or ():
+        if not (lost is None or e.get('state') == 'pick' or e['set_no'] in lost):
+            continue
+        copy_id = chosen.get(e['set_no']) if e.get('state') == 'pick' else e.get('copy_id')
+        if isinstance(copy_id, (int, str)):      # anything else is refused by lost_parts.apply's own check, later
+            targets.setdefault(e['item_id'], set()).add(copy_id)
+    for row in rows:      # the copy Lost Parts writes: the pick, or the one copy the plan names
+        if row.get('removable') and (set(row.get('remove_ids') or ()) & targets.get(row['item_id'], set())):
+            raise errors.ValidationFailed(f"Set {row['number']}: the same copy can't be removed and get Lost Parts; untick one")
+
+
 def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, lists=None, kept=None, kept_covered=KINDS, kept_skipped=(), incoming=None, mark_only=False, placements=None, via=None, actor=None):
     """Place one copy per missing unit of a set (design 4.3's preselection; flagged, condition and completeness unset), loose stock of the
     other kinds, and the missing wishes, in one transaction with one receipt. A ticked removal row (`removable`, with its `remove_ids`) archives
@@ -1219,17 +1234,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
     placed_report = []
     section = plan.get('lost')
     if section and section.get('on') and not mark_only:
-        chosen = picks if isinstance(picks, dict) else {}
-        targets = {}     # item id -> the copies Lost Parts writes; several site numbers can name one item
-        for e in section.get('sets') or ():
-            if not (lost is None or e.get('state') == 'pick' or e['set_no'] in lost):
-                continue
-            copy_id = chosen.get(e['set_no']) if e.get('state') == 'pick' else e.get('copy_id')
-            if isinstance(copy_id, (int, str)):      # anything else is refused by lost_parts.apply's own check, later
-                targets.setdefault(e['item_id'], set()).add(copy_id)
-        for row in rows:      # the copy Lost Parts writes: the pick, or the one copy the plan names
-            if row.get('removable') and (set(row.get('remove_ids') or ()) & targets.get(row['item_id'], set())):
-                raise errors.ValidationFailed(f"Set {row['number']}: the same copy can't be removed and get Lost Parts; untick one")
+        _lost_removal_clash(section, rows, lost, picks)
     list_choices = _list_choices(plan, lists)
     if mark_only:
         rows, list_choices = [], {key: 'keep' for key in list_choices}      # a name recorded here stays, also where the preview's default is Rename
@@ -1331,7 +1336,6 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
                 change = stock.add_loose(db, item_id=item_id, quantity=row['count'], condition=None, via=via, actor=actor)
                 receipt['stock'].append(change)
                 loose_stock._add_tagged(db, receipt, flag, change)
-        section = plan.get('lost')
         if section and section.get('on') and not mark_only:
             receipt['lost'] = _lost_report(section, lost_parts.apply(db, section, lost, picks, new_copies=set(receipt['copies']),
                                                                     translate=translate, flag_name='imported from ' + LABELS[source]))

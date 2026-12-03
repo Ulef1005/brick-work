@@ -59,7 +59,9 @@ def _part_check(db, copy_id, receipt, event_id):
 
 def _transfer(db, copy_id, receipt, event_id):
     line = db.execute('SELECT id, item_id, color_id FROM main.copy_part WHERE copy_id=? AND copy_figure_id IS NULL LIMIT 1', (copy_id,)).fetchone()
-    stock_id = receipt['stock'][0]['id']
+    stock_id = 'st-outside'                              # a stock row the import did not create, so only the copy guard can refuse
+    db.execute("INSERT INTO main.stock(id,kind,item_id,color_id,quantity,created_at,updated_at) VALUES(?,'part',?,?,1,?,?)",
+               (stock_id, line['item_id'], line['color_id'], STAMP, STAMP))
     db.execute("INSERT INTO main.stock_transfer(at,kind,stock_id,copy_id,copy_part_id,item_id,color_id,quantity,source_snapshot,event_id) "
                "VALUES(?,'part',?,?,?,?,?,1,'{}',?)", (STAMP, stock_id, copy_id, line['id'], line['item_id'], line['color_id'], event_id))
 
@@ -75,7 +77,7 @@ def _allocation(db, copy_id, receipt, event_id):
     db.execute("INSERT INTO main.order_document(id,order_id,source,digest,phase,created_at,updated_at) VALUES(1,1,'xml','x','saved',?,?)", (STAMP, STAMP))
     db.execute("INSERT INTO main.order_line(id,order_id,document_id,line_no,state,qty,updated_at) VALUES(1,1,1,1,'matched',1,?)", (STAMP,))
     db.execute("INSERT INTO main.allocation(confirm_id,order_id,line_id,qty,state,target_kind,kind,copy_id,copy_part_id,item_id,color_id,created_at) "
-               "VALUES('a',1,1,1,'applied','copy','missing_part',?,?,?,?,?)", (copy_id, line['id'], line['item_id'], line['color_id'], STAMP))
+               "VALUES('a',1,1,1,'undone','copy','missing_part',?,?,?,?,?)", (copy_id, line['id'], line['item_id'], line['color_id'], STAMP))
 
 
 @pytest.mark.parametrize('add_record', [_part_check, _transfer, _photo, _allocation])

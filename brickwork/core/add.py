@@ -622,14 +622,14 @@ def _bricklink_colour(db, key):
 def colour_by_key(db, provider, key):
     # The single place for a colour read by its provider key, collection first, None when absent: use it, do not write a copy.
     for store in items.stores(db):
-        row = db.execute(f'SELECT id FROM {store}.color WHERE born_provider=? AND born_key=?', (provider, str(key))).fetchone()
+        row = db.execute(f'SELECT id FROM {store}.color WHERE born_provider=? AND born_key=?', (provider, key)).fetchone()
         if row:
             return row[0]
     return None
 
 
 def _rebrickable_colour(db, key):
-    colour = colour_by_key(db, 'rebrickable', key)
+    colour = colour_by_key(db, 'rebrickable', str(key))
     if colour is None:
         raise ValueError('Colour needs manual matching')
     return colour

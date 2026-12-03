@@ -486,3 +486,24 @@ def test_no_price_state_notes_the_conversion_of_its_worth(coll, client):
         coll.add_copy('1000-1', condition='used', completeness='complete')
     node, text = section(client)
     assert node['data-state'] == 'no_price' and 'Converted to USD at the rates of 9 Oct' in text
+
+
+def _header_data(without_price_paid, unworthy, without_rate):
+    rows = [dict(paid=dict(amount='5.00'), worth=None, worth_reason='no_quote') for _ in range(unworthy)]
+    header = dict(copies=9, comparable_copies=3, without_price_paid=without_price_paid, without_rate=without_rate,
+                  generated='2026-10-09', paid='10.00', worth='12.00', currency='EUR')
+    return dict(header=header, rows=rows)
+
+
+def test_the_report_footnote_joins_its_clauses_with_the_verb_of_each_count():
+    def foot(*counts, **kw):
+        return valuation_views._header(_header_data(*counts), [], **kw)['foot']
+    assert foot(0, 0, 0) == 'Totals count the 3 copies with a price paid'
+    assert foot(1, 1, 1) == ('Totals count the 3 copies with a price paid and a worth · 1 copy has no price paid and is listed without one'
+                             ' · 1 copy has no worth and is listed without one · 1 copy needs a rate and is listed without a total')
+    assert foot(2, 2, 2) == ('Totals count the 3 copies with a price paid and a worth · 2 copies have no price paid and are listed without one'
+                             ' · 2 copies have no worth and are listed without one · 2 copies need a rate and are listed without a total')
+    assert foot(0, 2, 0) == 'Totals count the 3 copies with a price paid and a worth · 2 copies have no worth and are listed without one'
+    assert foot(1, 0, 0, paid=False) == '1 copy has no price paid and is listed without one'
+    assert foot(0, 0, 2, paid=False) == '2 copies need a rate and are listed without a total'
+    assert foot(0, 0, 0, paid=False) == ''

@@ -41,23 +41,28 @@ def gain_line(amount_value, percent, currency):
 
 # ---- A. the Value module on a set's detail --------------------------------------------------------------------------------------------------------------
 
-def module(r, label):
-    """The Value module's view of one `valuation.copies` row: `paid` and `worth` (each `state` value / none / no_rate / no_quote, its `text` and its `mark`),
-    `gain` (`word`, `figure`) or None, `source` (the line under the rows, `stale` when the quote is old) and `notes` (a converted figure's rate)."""
-    out = dict(label=label)
+def _empty_state(r, key, otherwise):
+    """The state of a paid or worth figure that is missing: `no_rate` when a missing rate is the reason, else `otherwise`."""
+    # single place, use it rather than writing a copy
+    return 'no_rate' if r[f'{key}_reason'] == 'no_rate' else otherwise
+
+
+def _paid_cell(r):
+    """The module's paid row."""
     if r['paid']:
-        out['paid'] = dict(state='value', text=amount(r['paid']), mark=short_date(r['purchase_date']) if r['purchase_date'] else '')
-    else:
-        out['paid'] = dict(state='no_rate' if r['paid_reason'] == 'no_rate' else 'none', text='', mark='')
-    wanted = 'New' if r['condition'] == 'new' or r['completeness'] == 'sealed' else 'Used'
+        return dict(state='value', text=amount(r['paid']), mark=short_date(r['purchase_date']) if r['purchase_date'] else '')
+    return dict(state=_empty_state(r, 'paid', 'none'), text='', mark='')
+
+
+def _worth_cell(r):
+    """The module's worth row."""
     if r['worth']:
-        out['worth'] = dict(state='value', text=amount(r['worth']), mark='your value' if r['worth_source'] == 'override' else short_age(r['worth_date']))
-    else:
-        out['worth'] = dict(state='no_rate' if r['worth_reason'] == 'no_rate' else 'no_quote', text='', mark='')
-    out['gain'] = None
-    if r['gain']:
-        word, figure = gain_line(r['gain']['amount'], r['gain']['percent'], r['gain']['currency'])
-        out['gain'] = dict(word=word, figure=figure)
+        return dict(state='value', text=amount(r['worth']), mark='your value' if r['worth_source'] == 'override' else short_age(r['worth_date']))
+    return dict(state=_empty_state(r, 'worth', 'no_quote'), text='', mark='')
+
+
+def _source_line(r):
+    """The line under the module's rows: its text and whether the quote is stale."""
     parts, stale = [], False
     if r['worth_source'] == 'override':
         parts = ['Your value']
@@ -74,8 +79,12 @@ def module(r, label):
             parts.append(f"missing parts and figures less {money(deduction['parts'] + deduction['figures'], r['currency'], fixed=True)}")
         stale = bool(r['worth_stale'])
     elif r['worth_reason'] == 'no_quote':
-        parts = [wanted, 'no sales']
-    out['source'] = dict(text=' · '.join(parts), stale=stale)
+        parts = ['New' if r['condition'] == 'new' or r['completeness'] == 'sealed' else 'Used', 'no sales']
+    return dict(text=' · '.join(parts), stale=stale)
+
+
+def _notes(r):
+    """The module's notes: a converted figure's rate, a figure with no rate, the lines without a price."""
     notes = []
     for word, key in (('Paid', 'paid'), ('Worth', 'worth')):
         m = r[key]
@@ -89,8 +98,18 @@ def module(r, label):
     deduction = r.get('_deduction')
     if r['worth'] is not None and deduction and deduction['unpriced'] and r['worth_source'] != 'override':
         notes.append(f"{plural(len(deduction['unpriced']), 'missing line')} without a price, not taken off")
-    out['notes'] = notes
-    return out
+    return notes
+
+
+def module(r, label):
+    """The Value module's view of one `valuation.copies` row: `paid` and `worth` (each `state` value / none / no_rate / no_quote, its `text` and its `mark`),
+    `gain` (`word`, `figure`) or None, `source` (the line under the rows, `stale` when the quote is old) and `notes` (a converted figure's rate)."""
+    # new branches go into the helpers above, not back into this body
+    gain = None
+    if r['gain']:
+        word, figure = gain_line(r['gain']['amount'], r['gain']['percent'], r['gain']['currency'])
+        gain = dict(word=word, figure=figure)
+    return dict(label=label, paid=_paid_cell(r), worth=_worth_cell(r), gain=gain, source=_source_line(r), notes=_notes(r))
 
 
 def detail_module(db, selected):
@@ -138,10 +157,60 @@ def _conversion_note(rows, cur):
     return note
 
 
+def _no_quotes(out, rows, cur, n):
+    """The state with no quote on any copy: the paid total only."""
+    out['state'] = 'no_quotes'
+    out['title'] = f'No worth yet for {n} {"copy" if n == 1 else "copies"}'
+    out['sub'] = 'No sold prices are stored, so gain is hidden'
+    paid_all = sum((r['paid']['amount'] for r in rows if r['paid']), Decimal(0))
+    out['paid'] = text(paid_all, cur) if any(r['paid'] for r in rows) else None
+    if note := _conversion_note([r for r in rows if r['paid']], cur):
+        out['notes'].insert(0, note)
+    out['update_url'] = url_for('web.bw_admin', page='refresh')
+
+
+def _worth_only(out, worth_only, cur, n):
+    """The state with no price paid on any copy: the worth total and its themes."""
+    out['state'] = 'no_price'
+    total = sum((r['worth']['amount'] for r in worth_only), Decimal(0))
+    out['worth'] = text(total, cur)
+    if note := _conversion_note(worth_only, cur):
+        out['notes'].insert(0, note)
+    out['title'] = f'Worth {out["worth"]} across {n} {"copy" if n == 1 else "copies"}'
+    out['sub'] = 'No copy has a price paid, so there is no gain · used and new sold averages'
+    by_theme = {}
+    for r in worth_only:
+        by_theme[r['theme'] or valuation.NOT_RECORDED] = by_theme.get(r['theme'] or valuation.NOT_RECORDED, Decimal(0)) + r['worth']['amount']
+    groups = [dict(label=k, worth=format(v, 'f')) for k, v in sorted(by_theme.items(), key=lambda kv: (-kv[1], kv[0]))]
+    out['themes'] = _bars(groups, cur)
+    out['foot'] = "Add a price paid in a copy's Edit sheet to compare."
+
+
+def _filled(out, stats, rows, cur, n):
+    """The state with comparable copies: `few` under the minimum, else paid, worth, gain and the bar lists."""
+    if note := _conversion_note(valuation._comparable(rows), cur):         # the same copies as the totals
+        out['notes'].insert(0, note)
+    if not stats['enough']:
+        out['state'] = 'few'
+        out['few'] = f"Paid against value needs {valuation.MIN_COMPARABLE} copies with a price paid and a quote. You have {stats['comparable_copies']}."
+        return
+    out['paid'], out['worth'] = text(stats['paid'], cur), text(stats['worth'], cur)
+    word, figure = gain_line(stats['gain'], stats['percent'], cur)
+    out['gain'], out['gain_word'], out['gain_figure'] = f'{word} {figure}', word, figure
+    out['title'] = f'Worth {out["worth"]} against {out["paid"]} paid'
+    out['sub'] = f'{out["gain"]} · used and new sold averages'
+    out['themes'] = _bars(stats['by_theme'], cur)
+    out['years'] = _bars(stats['by_year'], cur)
+    if 0 < stats['without_quote'] < n:
+        out['notes'].append(f"{plural(stats['without_quote'], 'copy', 'copies')} {'has' if stats['without_quote'] == 1 else 'have'} no sales · left out of the totals")
+    out['foot'] = f"Gain compares the {stats['comparable_copies']} copies with a price paid · amounts in {cur}"
+
+
 def paid_vs_value(db):
     """The Statistics section as a dict for `_bw_paid_vs_value.html`, or None when there is nothing to show (no copy) or the read failed (`error`).
 
     `state`: `filled`, `few` (under three comparable copies), `no_price` (no copy has a price paid, worth only) or `no_quotes` (no copy has a quote)."""
+    # new branches go into the state builders above, not back into this body
     try:
         rows = valuation.copies(db)
         stats = valuation.paid_vs_value(db, rows)
@@ -154,48 +223,13 @@ def paid_vs_value(db):
                rates=url_for('web.bw_admin', page='settings'), notes=[], paid=None, worth=None, gain=None, title='', sub='', themes=[], years=[], foot='', state='filled')
     if stats['without_rate']:
         out['notes'].append(f"{plural(stats['without_rate'], 'copy', 'copies')} {'needs' if stats['without_rate'] == 1 else 'need'} a rate · left out of the totals")
-    if stats['without_quote'] == n:
-        out['state'] = 'no_quotes'
-        out['title'] = f'No worth yet for {n} {"copy" if n == 1 else "copies"}'
-        out['sub'] = 'No sold prices are stored, so gain is hidden'
-        paid_all = sum((r['paid']['amount'] for r in rows if r['paid']), Decimal(0))
-        out['paid'] = text(paid_all, cur) if any(r['paid'] for r in rows) else None
-        if note := _conversion_note([r for r in rows if r['paid']], cur):
-            out['notes'].insert(0, note)
-        out['update_url'] = url_for('web.bw_admin', page='refresh')
-        return out
     worth_only = [r for r in rows if r['worth'] is not None and r['paid_reason'] == 'no_price_paid']
-    if stats['without_price_paid'] == n and worth_only:
-        out['state'] = 'no_price'
-        total = sum((r['worth']['amount'] for r in worth_only), Decimal(0))
-        out['worth'] = text(total, cur)
-        if note := _conversion_note(worth_only, cur):
-            out['notes'].insert(0, note)
-        out['title'] = f'Worth {out["worth"]} across {n} {"copy" if n == 1 else "copies"}'
-        out['sub'] = 'No copy has a price paid, so there is no gain · used and new sold averages'
-        by_theme = {}
-        for r in worth_only:
-            by_theme[r['theme'] or valuation.NOT_RECORDED] = by_theme.get(r['theme'] or valuation.NOT_RECORDED, Decimal(0)) + r['worth']['amount']
-        groups = [dict(label=k, worth=format(v, 'f')) for k, v in sorted(by_theme.items(), key=lambda kv: (-kv[1], kv[0]))]
-        out['themes'] = _bars(groups, cur)
-        out['foot'] = "Add a price paid in a copy's Edit sheet to compare."
-        return out
-    if note := _conversion_note(valuation._comparable(rows), cur):         # the same copies as the totals
-        out['notes'].insert(0, note)
-    if not stats['enough']:
-        out['state'] = 'few'
-        out['few'] = f"Paid against value needs {valuation.MIN_COMPARABLE} copies with a price paid and a quote. You have {stats['comparable_copies']}."
-        return out
-    out['paid'], out['worth'] = text(stats['paid'], cur), text(stats['worth'], cur)
-    word, figure = gain_line(stats['gain'], stats['percent'], cur)
-    out['gain'], out['gain_word'], out['gain_figure'] = f'{word} {figure}', word, figure
-    out['title'] = f'Worth {out["worth"]} against {out["paid"]} paid'
-    out['sub'] = f'{out["gain"]} · used and new sold averages'
-    out['themes'] = _bars(stats['by_theme'], cur)
-    out['years'] = _bars(stats['by_year'], cur)
-    if 0 < stats['without_quote'] < n:
-        out['notes'].append(f"{plural(stats['without_quote'], 'copy', 'copies')} {'has' if stats['without_quote'] == 1 else 'have'} no sales · left out of the totals")
-    out['foot'] = f"Gain compares the {stats['comparable_copies']} copies with a price paid · amounts in {cur}"
+    if stats['without_quote'] == n:
+        _no_quotes(out, rows, cur, n)
+    elif stats['without_price_paid'] == n and worth_only:
+        _worth_only(out, worth_only, cur, n)
+    else:
+        _filled(out, stats, rows, cur, n)
     return out
 
 
@@ -208,36 +242,42 @@ def _row(r):
         paid_cell = dict(state='value', text=text(paid['amount'], paid['currency']),
                          small=f"paid {money(paid['original']['amount'], paid['original']['currency'], fixed=True)}" if paid['converted'] else '')
     else:
-        paid_cell = dict(state='no_rate' if r['paid_reason'] == 'no_rate' else 'none', text='', small='')
+        paid_cell = dict(state=_empty_state(r, 'paid', 'none'), text='', small='')
     if worth:
         source = 'Your value' if r['worth_source'] == 'override' else valuation.SOURCE_WORDS.get(r['worth_source'], '')
         worth_cell = dict(state='value', text=text(worth['amount'], worth['currency']), mark='' if r['worth_source'] == 'override' else short_age(r['worth_date']),
                           source=source, stale=bool(r['worth_stale']),
                           small=f"{money(worth['original']['amount'], worth['original']['currency'], fixed=True)} converted" if worth['converted'] else '')
     else:
-        worth_cell = dict(state='no_rate' if r['worth_reason'] == 'no_rate' else 'no_quote', text='', mark='', source='', stale=False, small='')
+        worth_cell = dict(state=_empty_state(r, 'worth', 'no_quote'), text='', mark='', source='', stale=False, small='')
     urls = [url_for('web.bw_image', image_id=p) for p in r['photo_ids']]
     return dict(number=r['number'], name=r['name'] or '—', year=r['year'] if r['year'] is not None else '—', condition=(r['condition'] or '').capitalize() or '—',
                 completeness=(r['completeness'] or '').capitalize() or '—', purchased=short_date(r['purchase_date']) if r['purchase_date'] else '—',
                 paid=paid_cell, worth=worth_cell, photos=urls[:SHOWN_PHOTOS], more=max(0, len(urls) - SHOWN_PHOTOS))
 
 
+def _verb(count, one, many):
+    """The verb that agrees with a count: `one` for 1, else `many`."""
+    # single place, use it rather than writing a copy
+    return one if count == 1 else many
+
+
 def _header(data, rows, paid=True):
+    # new clauses go into the list below, not into string pieces
     h = data['header']
     n, c, wp = h['copies'], h['comparable_copies'], h['without_price_paid']
     rate = h['without_rate']                                           # a figure that needs a missing rate: in no total, whichever side it is on
     unworthy = sum(1 for r in data['rows'] if r['paid'] and not r['worth'] and r['worth_reason'] != 'no_rate')
-    foot = ''                                                           # with `price` off there is no paid total to explain
+    clauses = []                                                        # with `price` off there is no paid total to explain
     if paid:
-        foot = f'Totals count the {plural(c, "copy", "copies")} with a price paid'
-        if unworthy or rate:
-            foot += ' and a worth'
+        clauses.append(f'Totals count the {plural(c, "copy", "copies")} with a price paid' + (' and a worth' if unworthy or rate else ''))
     if wp:
-        foot += (' · ' if foot else '') + f'{plural(wp, "copy", "copies")} {"has" if wp == 1 else "have"} no price paid and {"is" if wp == 1 else "are"} listed without one'
+        clauses.append(f'{plural(wp, "copy", "copies")} {_verb(wp, "has", "have")} no price paid and {_verb(wp, "is", "are")} listed without one')
     if unworthy:
-        foot += (' · ' if foot else '') + f'{plural(unworthy, "copy", "copies")} {"has" if unworthy == 1 else "have"} no worth and {"is" if unworthy == 1 else "are"} listed without one'
+        clauses.append(f'{plural(unworthy, "copy", "copies")} {_verb(unworthy, "has", "have")} no worth and {_verb(unworthy, "is", "are")} listed without one')
     if rate:
-        foot += (' · ' if foot else '') + f'{plural(rate, "copy", "copies")} {"needs" if rate == 1 else "need"} a rate and {"is" if rate == 1 else "are"} listed without a total'
+        clauses.append(f'{plural(rate, "copy", "copies")} {_verb(rate, "needs", "need")} a rate and {_verb(rate, "is", "are")} listed without a total')
+    foot = ' · '.join(clauses)
     return dict(generated=short_date(h['generated']), copies=n, copies_word=plural(n, 'copy', 'copies'),
                 paid=text(h['paid'], h['currency']) if h['paid'] is not None else '—', worth=text(h['worth'], h['currency']) if h['worth'] is not None else '—',
                 foot=foot, comparable=c)

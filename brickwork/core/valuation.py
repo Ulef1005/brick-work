@@ -93,10 +93,7 @@ def _quotes(db, copies):
     if not ids:
         return {}
     current = {r[0] for r in db.execute('SELECT observation_id FROM price_current WHERE color_id IS NULL AND item_id IN (SELECT value FROM json_each(?))', (json.dumps(ids),))}
-    records = collection.decorate_prices(db.execute("""SELECT o.*, i.kind, f.max_age_days FROM price_observation o JOIN item i ON i.id=o.item_id
-        LEFT JOIN source_freshness f ON f.source=o.source AND f.kind='prices'
-        WHERE o.color_id IS NULL AND o.voided_at IS NULL AND o.item_id IN (SELECT value FROM json_each(?))
-        ORDER BY o.observed_at DESC, o.id DESC""", (json.dumps(ids),)))
+    records = planning.observations(db, 'o.color_id IS NULL AND o.voided_at IS NULL AND o.item_id IN (SELECT value FROM json_each(?))', (json.dumps(ids),))
     by_item = defaultdict(list)
     for q in records:
         price = _decimal(q['price'])

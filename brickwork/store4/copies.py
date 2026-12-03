@@ -455,6 +455,13 @@ def derived_completeness(db, copy_id):
     return 'complete' if checked and not defects else 'incomplete'
 
 
+def store_derived_completeness(db, copy_id):
+    """The single place that recomputes and stores a copy's derived completeness (no-op unless derived); use it rather than writing a copy."""
+    completeness = derived_completeness(db, copy_id)
+    if completeness is not None:
+        db.execute('UPDATE main.copy SET completeness=? WHERE id=?', (completeness, copy_id))
+
+
 def has_marks(db, copy_id):
     """Anything on the copy checked or marked: a live line with `checked`, `missing` or `damaged` above 0, a live figure line
     with `missing` above 0, or a pull's label on the copy (`checked_by`, #489: it counts the whole list as checked). Decision F as
@@ -554,9 +561,7 @@ def switch_part_list_in(db, copy_id, choice, *, via, actor=None, trigger=None, u
     db.execute('''UPDATE main.copy SET inventory_source=?, inventory_version=?, fetched_inventory_id=?, inventory_digest=?,
                   materialised_at=?, inventory_pending=NULL, pending_job_id=NULL, checked_by=NULL, updated_at=? WHERE id=?''',
                (target.source, target.version, target.fetched_inventory_id, target.digest, stamp, stamp, copy_id))
-    completeness = derived_completeness(db, copy_id)
-    if completeness is not None:
-        db.execute('UPDATE main.copy SET completeness=? WHERE id=?', (completeness, copy_id))
+    store_derived_completeness(db, copy_id)
     receipt = {'choice': choice, 'counts': _counts(plan),
                'copy': {'columns': COPY_COLUMNS, 'before': _row(copy, COPY_COLUMNS),
                         'after': _row(_copy_row(db, copy_id), COPY_COLUMNS)},
@@ -649,9 +654,7 @@ def undo_switch_in(db, event_id, *, via, actor=None):
                 old['materialised_at'], old['inventory_pending'], old['pending_job_id'], old['completeness'], stamp, copy_id))
     if 'checked_by' in old:                             # a receipt from before the switch cleared the label has none
         db.execute('UPDATE main.copy SET checked_by=? WHERE id=?', (old['checked_by'], copy_id))
-    completeness = derived_completeness(db, copy_id)    # lines the switch did not touch may have changed since: recompute
-    if completeness is not None:
-        db.execute('UPDATE main.copy SET completeness=? WHERE id=?', (completeness, copy_id))
+    store_derived_completeness(db, copy_id)             # lines the switch did not touch may have changed since: recompute
     remembered = receipt.get('preference')
     if remembered and remembered['old'] != remembered['new'] and preference_still_ours(db, copy['item_id'], remembered):
         restore_part_list_preference_in(db, copy['item_id'], remembered['old'], via=via, actor=actor)             # the switch's preference goes with it

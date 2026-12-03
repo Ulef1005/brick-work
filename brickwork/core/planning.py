@@ -146,6 +146,14 @@ def configuration(db):
     return config
 
 
+def observations(db, where, params):
+    """The decorated observations matching `where` (SQL over o, i, f; the caller names the voided filter), newest first, with the item kind
+    and max_age_days. The single place for this read, use it rather than writing a copy."""
+    return collection.decorate_prices(db.execute("""SELECT o.*, i.kind, f.max_age_days FROM price_observation o JOIN item i ON i.id=o.item_id
+        LEFT JOIN source_freshness f ON f.source=o.source AND f.kind='prices'
+        WHERE """ + where + ' ORDER BY o.observed_at DESC, o.id DESC', params))
+
+
 def priced_items(db, kind=None):
     """Lean Prices projection (M.8f): one row per priced (item, colour), no observation lists.
 
@@ -209,16 +217,10 @@ def priced_items(db, kind=None):
         rows.append(dict(item_id=key[0], color_id=key[1], stale=bool(r['stale']), owned=key[0] in owned, wanted=key[0] in wanted,
                          display_price=pick[2] if pick else None))
     # Winners only become full observation rows, in one read.
-    full = {r['id']: dict(r) for r in db.execute("""SELECT o.*, i.kind, f.max_age_days FROM price_observation o JOIN item i ON i.id=o.item_id
-        LEFT JOIN source_freshness f ON f.source=o.source AND f.kind='prices'
-        WHERE o.id IN (SELECT value FROM json_each(?))""", (json.dumps([r['display_price'] for r in rows if r['display_price']]),))}
+    full = {r['id']: r for r in observations(db, 'o.id IN (SELECT value FROM json_each(?))', (json.dumps([r['display_price'] for r in rows if r['display_price']]),))}
     for row in rows:
         row['display_price'] = full[row['display_price']] if row['display_price'] else None
-    rows = collection.decorate(db, rows)
-    for row in rows:
-        if row['display_price']:
-            row['display_price'] = collection.decorate_prices([row['display_price']])[0]
-    return rows
+    return collection.decorate(db, rows)
 
 
 PRICE_FIELDS = 'type number name colour color_id rgb ink image unresolved owned wanted stale price listings age observed price_stale item_id'.split()
@@ -241,43 +243,58 @@ def price_records(rows):
 
 def price_details(db, item_id, colour=None):
     """One identity's observation list for the Prices Details disclosure, display text only."""
-    from ..web.formatting import money, short_age
     item = db.execute('SELECT id, kind, category_name, year FROM item WHERE id=?', (item_id,)).fetchone()
     if item is None:
         return None
     kind = item['kind']
-    records = collection.decorate_prices(db.execute("""SELECT o.*, i.kind, f.max_age_days FROM price_observation o JOIN item i ON i.id=o.item_id
-        LEFT JOIN source_freshness f ON f.source=o.source AND f.kind='prices'
-        WHERE o.item_id=? AND o.color_id IS ? AND o.voided_at IS NULL ORDER BY o.observed_at DESC, o.id DESC""", (item_id, colour)))
+    records = observations(db, 'o.item_id=? AND o.color_id IS ? AND o.voided_at IS NULL', (item_id, colour))
     priorities = collection_prices.priority(db)
     by_condition = collection_prices.condition_rows(records, kind, priorities)
     current = {r[0] for r in db.execute('SELECT observation_id FROM price_current WHERE item_id=? AND color_id IS ?', (item_id, colour))}
     chosen = collection_prices.choose(by_condition, kind, priorities) or collection_prices.choose(
-        [p for p in records if p['id'] in current and p['guide'] in ('sold', 'stock') and p.get('slot') != 'boxed'], kind, priorities)
-    amount = lambda value, currency: money(value, currency or '', fixed=True)
-    def age(p):
-        return short_age(p['age']) + (' · stale' if p['stale'] else '')
-    def quote(p):
-        guide = 'avg' if p['guide'] == 'sold' else 'listings' if p['guide'] == 'stock' else collection_prices.LEGACY_LABEL if p.get('legacy') else p['guide']
-        meta = [age(p), p['source']]
-        if p['region']: meta.append(p['region'])
-        if p['guide'] == 'sold': meta += [f"{p['sold'] if p['sold'] is not None else 'Count not recorded'} sold", 'Window not recorded']
-        if p['error']: meta.append(p['error'])
-        out = dict(label=p['label'], head=amount(p['price'], p['currency']) + ' · ' + guide + ('' if p['currency'] else ' · Currency not recorded'),
-                   meta=' · '.join(meta))
-        if p['range'] is not None:
-            out.update(range=p['range'], min=amount(p['min'], p['currency']), max=amount(p['max'], p['currency']),
-                       aria=f"Minimum {amount(p['min'], p['currency'])}, average {amount(p['price'], p['currency'])}, maximum {amount(p['max'], p['currency'])}")
-        return out
-    market = lambda p: p['source'] in ('bricklink', 'bricklink_stock') and p['guide'] in ('sold', 'stock')
-    retail = lambda p: p['source'] == 'brickset' and p['guide'] == 'retail'
-    groups = [dict(label=label, quotes=[quote(p) for p in records if test(p)]) for label, test in (
-        ('Market · BrickLink', market), ('Retail · Brickset', retail),
-        ('Other valuations', lambda p: not market(p) and not retail(p)))]
+        collection_prices.market([p for p in records if p['id'] in current]), kind, priorities)
+    # Simplified (P075 #980): the quote text is `_quote_body`, the age text `_age_text`, the groups `_GROUPS`.
+    groups = [dict(label=label, quotes=[_quote_body(p) for p in records if test(p)]) for label, test in _GROUPS]
     return dict(context=' · '.join(str(x) for x in (item['category_name'], item['year']) if x),
-                selected=(f"{chosen['label']}{' · avg' if chosen['guide'] == 'sold' else ''} · {amount(chosen['price'], chosen['currency'])}" if chosen else None),
-                conditions=[f"{p['label']} · {amount(p['price'], p['currency'])} · {age(p)}" for p in by_condition],
+                selected=(f"{chosen['label']}{' · avg' if chosen['guide'] == 'sold' else ''} · {_amount(chosen['price'], chosen['currency'])}" if chosen else None),
+                conditions=[f"{p['label']} · {_amount(p['price'], p['currency'])} · {_age_text(p)}" for p in by_condition],
                 groups=[g for g in groups if g['quotes']], empty=not records)
+
+
+def _amount(value, currency):
+    from ..web.formatting import money
+    return money(value, currency or '', fixed=True)
+
+
+def _age_text(p):
+    from ..web.formatting import short_age
+    return short_age(p['age']) + (' · stale' if p['stale'] else '')
+
+
+def _quote_body(p):
+    guide = 'avg' if p['guide'] == 'sold' else 'listings' if p['guide'] == 'stock' else collection_prices.LEGACY_LABEL if p.get('legacy') else p['guide']
+    meta = [_age_text(p), p['source']]
+    if p['region']: meta.append(p['region'])
+    if p['guide'] == 'sold': meta += [f"{p['sold'] if p['sold'] is not None else 'Count not recorded'} sold", 'Window not recorded']
+    if p['error']: meta.append(p['error'])
+    out = dict(label=p['label'], head=_amount(p['price'], p['currency']) + ' · ' + guide + ('' if p['currency'] else ' · Currency not recorded'),
+               meta=' · '.join(meta))
+    if p['range'] is not None:
+        out.update(range=p['range'], min=_amount(p['min'], p['currency']), max=_amount(p['max'], p['currency']),
+                   aria=f"Minimum {_amount(p['min'], p['currency'])}, average {_amount(p['price'], p['currency'])}, maximum {_amount(p['max'], p['currency'])}")
+    return out
+
+
+def _bricklink(p):
+    return p['source'] in ('bricklink', 'bricklink_stock') and p['guide'] in ('sold', 'stock')
+
+
+def _retail(p):
+    return p['source'] == 'brickset' and p['guide'] == 'retail'
+
+
+_GROUPS = (('Market · BrickLink', _bricklink), ('Retail · Brickset', _retail),
+           ('Other valuations', lambda p: not _bricklink(p) and not _retail(p)))
 
 
 def display_prices(db, rows):
@@ -290,11 +307,8 @@ def display_prices(db, rows):
     priorities = collection_prices.priority(db)
     grouped = defaultdict(list)
     pairs = json.dumps(sorted({(r['item_id'], r.get('color_id') or 0) for r in rows}))
-    observations = db.execute("""SELECT o.*,i.kind,f.max_age_days FROM price_observation o JOIN item i ON i.id=o.item_id
-        LEFT JOIN source_freshness f ON f.source=o.source AND f.kind='prices'
-        WHERE o.voided_at IS NULL AND (o.item_id, coalesce(o.color_id,0)) IN (SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]') FROM json_each(?))
-        ORDER BY o.observed_at DESC,o.id DESC""", (pairs,))
-    for p in collection.decorate_prices(observations):
+    for p in observations(db, """o.voided_at IS NULL AND (o.item_id, coalesce(o.color_id,0)) IN (SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]')
+        FROM json_each(?))""", (pairs,)):
         grouped[p['item_id'], p['color_id']].append(p)
     for row in rows:
         records = grouped[row['item_id'], row.get('color_id')]
@@ -304,8 +318,7 @@ def display_prices(db, rows):
         row['display_price'] = collection_prices.choose(row['condition_prices'], row['kind'], priorities, condition)
         if not row['display_price']:
             row['display_price'] = collection_prices.choose(
-                [p for p in row['prices'] if p['guide'] in ('sold', 'stock') and p.get('slot') != 'boxed'],
-                row['kind'], priorities, condition)
+                collection_prices.market(row['prices']), row['kind'], priorities, condition)
         # A set's quote with box, chosen as its price card chooses it (#131): compared with the max with box, never shown as its price.
         row['boxed_price'] = collection_prices.with_box(records, row['kind'], priorities) if row['kind'] == 'set' else None
     return rows

@@ -331,6 +331,43 @@ def test_a_set_that_joined_the_catalogue_while_queued_is_not_fetched(db, world):
     assert net.urls == []
 
 
+def test_a_claim_refuses_a_set_the_catalogue_has_now(db, world):
+    job = rebrickable_job(db)
+    with closing(sqlite3.connect(world[1])) as c:
+        c.execute("INSERT INTO item(id, kind, kind_source, name, name_key, size_key, year, num_parts, build_id, born_provider, born_namespace,"
+                  " born_key, digest) VALUES(30, 'set', 'namespace', 'Now here', 'now here', '', 2026, 4, 1, 'rebrickable', 'sets', ?, 'd')", (SET,))
+        c.commit()
+    assert jobs._claim(db, job, T0) is None
+    r = jobs.status(db, job)
+    assert (r['state'], r['error_code'], r['error']) == ('failed', 'invalid_reply', 'the catalogue has this set now; use its own part list')
+
+
+def test_the_catalogue_reader_over_four_databases(world):
+    with closing(connect(*world)) as db:
+        assert jobs.in_catalogue(db, '6081-1') is True and jobs.in_catalogue(db, 'NOPE-1') is False
+        db.execute("INSERT INTO main.item(origin, kind, kind_source, name, born_provider, born_namespace, born_key, catalogue_build_id, created_at, updated_at)"
+                   " VALUES('catalogue', 'set', 'namespace', 'x', 'rebrickable', 'sets', 'ONLY-MAIN', 1, 't', 't')")
+        db.execute("INSERT INTO main.item(id, origin, kind, kind_source, name, born_provider, born_namespace, born_key, created_at, updated_at)"
+                   " VALUES(1000000000, 'local', 'set', 'namespace', 'x', 'rebrickable', 'sets', 'LOCAL-ONE', 't', 't')")
+        assert jobs.in_catalogue(db, 'ONLY-MAIN') is True and jobs.in_catalogue(db, 'LOCAL-ONE') is False
+        db.commit()
+        db.execute('DETACH DATABASE catalogue')
+        assert jobs.in_catalogue(db, '6081-1') is False and jobs.in_catalogue(db, 'ONLY-MAIN') is True and jobs.in_catalogue(db, 'LOCAL-ONE') is False
+
+
+def test_the_figure_check_sees_a_held_figure_and_no_catalogue_is_false(world):
+    with closing(sqlite3.connect(world[1])) as c:
+        c.execute("INSERT INTO item(id, kind, kind_source, name, name_key, size_key, year, num_parts, build_id, born_provider, born_namespace,"
+                  " born_key, digest) VALUES(20, 'minifigure', 'namespace', 'King Leo', 'king leo', '', 1993, 4, 1, 'rebrickable', 'minifigs', 'fig-000001', 'd')")
+        c.commit()
+    with closing(connect(*world)) as db:
+        has = ra.catalogue_figure_check(db)
+        assert (has('fig-000001'), has('fig-missing')) == (True, False)
+        db.commit()
+        db.execute('DETACH DATABASE catalogue')
+        assert has('fig-000001') is False
+
+
 def test_a_set_without_a_bricklink_key_is_unidentified_and_costs_no_call(db):
     net = Net()
     job = jobs.queue(db, 'bricklink_subsets', item_id=NO_LINK_SET, payload='7777-1', via='cli', now=T0)

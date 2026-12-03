@@ -21,7 +21,12 @@ KEYS = [str(i) for i in range(len(FIELDS))]
 EMPTY = (None, '', False, 0, [])
 
 
-def payload(rows, query="", filters=None, sort="index", direction="asc"):
+def decode(records):
+    """Packed records back to field-named rows with `id` and `index`; single place, use it rather than writing a copy."""
+    return [dict(zip(FIELDS, [record.get(KEYS[i], DEFAULTS.get(i)) for i in range(len(FIELDS))]), id=str(i), index=i) for i, record in enumerate(records)]
+
+
+def payload(rows,query="", filters=None, sort="index", direction="asc"):
     from .listing import filter_rows
     records = []
     for r in rows:
@@ -58,8 +63,7 @@ def payload(rows, query="", filters=None, sort="index", direction="asc"):
         records.append(packed)
     if query or filters or sort != 'index' or direction != 'asc':
         # No query, filter or sort keeps every row in its order (`filter_rows` by index ascending): only another view decodes and orders.
-        decoded = [dict(zip(FIELDS, [record.get(KEYS[i], DEFAULTS.get(i)) for i in range(len(FIELDS))]), id=str(i), index=i) for i, record in enumerate(records)]
-        ordered = filter_rows(decoded, query, filters, sort, direction)
+        ordered = filter_rows(decode(records), query, filters, sort, direction)
         records = [records[int(row['id'])] for row in ordered]
     # Same script-safe escaping as Jinja tojson, with compact separators.
     encoded = json.dumps({'fields':FIELDS, 'rows':records}, separators=(',', ':'), ensure_ascii=False)

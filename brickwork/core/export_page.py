@@ -607,9 +607,7 @@ def collection_scope(db, table, from_kind, query='', filters=None):
         raise errors.UnknownFilter('Unknown stock filter')
     rows = collection.listing(db, from_kind)
     records = json.loads(list_records.payload(rows))['rows']
-    decoded = [dict(zip(list_records.FIELDS, [record.get(key, list_records.DEFAULTS.get(j))
-                                            for j, key in enumerate(list_records.KEYS)]), id=str(i), index=i)
-               for i, record in enumerate(records)]
+    decoded = list_records.decode(records)
     for row, source in zip(decoded, rows):
         if 'flag' in filters:                              # flag ids are not in the display records
             row['flag_ids'] = [f['id'] for instance in source['instances'] for f in instance['flags']]

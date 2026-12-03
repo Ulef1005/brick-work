@@ -122,16 +122,12 @@ def _account(source):
 
 def account_name(db, source):
     _source(source)
-    row = db.execute('SELECT value FROM main.setting WHERE key=?', (_account_key(source),)).fetchone()
-    return row[0] if row and row[0] else None
+    return brickset_fields._setting_row(db, _account_key(source)) or None
 
 
 def _set_account_name(db, source, name):
     with transaction(db):
-        if name is None:
-            db.execute('DELETE FROM main.setting WHERE key=?', (_account_key(source),))
-        else:
-            db.execute('INSERT OR REPLACE INTO main.setting(key, value) VALUES(?, ?)', (_account_key(source), name))
+        brickset_fields._put_setting(db, _account_key(source), name)
 
 
 def connect(db, source, username, password, *, http=None):

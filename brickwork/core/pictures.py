@@ -46,9 +46,9 @@ class NoPicture(Exception):
 def order(db, kind):
     """The picture sources to try for an item of `kind`, in order: the stored setting (`kind`, else `*`), else design 6.8's default.
     A source this module does not know is ignored, so an old value never breaks a job."""
-    row = db.execute("SELECT value FROM main.setting WHERE key='source_priority'").fetchone()
+    raw = pipeline.setting(db, 'source_priority')
     try:
-        stored = (json.loads(row[0]) if row else {}).get('pictures') or {}
+        stored = (json.loads(raw) if raw else {}).get('pictures') or {}
     except (TypeError, ValueError):
         stored = {}
     wanted = stored.get(kind) or stored.get('*') or DEFAULT_ORDER.get(kind, DEFAULT_ORDER['*'])

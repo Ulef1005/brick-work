@@ -46,7 +46,7 @@ def item_id(text):
 def moved(old, live, segments=('items', 'minifigures')):
     """The `307` of a merged id: where the survivor is, with the rest of the path and the query kept."""
     # The single place that builds the 307 of a merged id (`segments` name the path segments that carry it): use it, do not write another copy.
-    location = re.sub(rf'(/(?:{"|".join(segments)})/){old}(?=[/?]|$)', rf'\g<1>{live}', request.full_path.rstrip('?'), count=1)
+    location = re.sub(rf'(/(?:{"|".join(map(re.escape, segments))})/){old}(?=[/?]|$)', rf'\g<1>{live}', request.full_path.rstrip('?'), count=1)
     return errors.Moved(f'Item {old} was merged into item {live}', location=location, survivor=live)
 
 

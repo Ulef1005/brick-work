@@ -19,7 +19,7 @@ Milestone X shows sets in 3D for every user of the open-source app (#1101 to #11
 
 ## Alternatives
 
-- **Conversion in Node (three.js LDrawLoader and gltf-transform):** works, but adds about 160 to 180 MB to the image and a second runtime. In the POC it was 4 to 6 times slower and used twice the memory of the Python converter, and it dropped the transforms of nested part groups.
+- **Conversion in Node (three.js LDrawLoader and gltf-transform):** works, but adds about 160 to 180 MB to the image and a second runtime. In the POC it was 4 to 6 times slower and used twice the memory of the Python converter, and the spike's transform step dropped the transforms of nested part groups.
 - **The OMR's own viewer (ldbi):** fast, but it merges by colour: no pick, tint or steps.
 - **The raw or packed `.mpd` in the browser:** about 5 s to parse and about 420 MB heap per model; too heavy for a phone.
 - **Conversion in the browser:** phones run out of memory on large models.

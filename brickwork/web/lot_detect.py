@@ -10,8 +10,6 @@ from ..core import candidate_sets, collection, set_scoring, stickers
 DEFAULT_MIN_SCORE = 30          # the page hides the faintest candidates; the API's default is 0
 SHOW = 10
 SHOW_MAX = 100
-NO_THEME = 'No such theme'
-FILTER_KEYS = ('min_score', 'theme', 'year_from', 'year_to', 'parts_min', 'parts_max')
 
 
 def _whole(args, name, notes, high=10 ** 9):

@@ -30,17 +30,14 @@ def _row(kind, key, item_id, number, name, remote, here, state, default, tickabl
     )
 
 
-def rows(db, figures, wish_list='default', *, complete=True):
-    """Build minifigure loose-stock and wish rows and unmatched numbers from Brickset's figures map."""
-    sync = _sync()
-    if not figures:
-        return [], []
-    listed_numbers = sorted(k for k, fig in figures.items() if not ((fig or {}).get('unlisted') and 'number' in (fig or {})))
-    translated = sync.translate(db, listed_numbers, kinds=('minifigure',)) if listed_numbers else {}
-    unlisted_items = [(k, fig) for k, fig in figures.items() if (fig or {}).get('unlisted') and 'number' in (fig or {})]
-    item_ids = sorted({iid for iid in translated.values() if iid is not None} | {k for k, _ in unlisted_items}, key=str)
-    names = sync._names(db, item_ids) if item_ids else {}
-    out, unmatched = [], []
+def _unlisted(fig):
+    """Single place, use it rather than writing a copy: a figure keyed by item id that Brickset never listed."""
+    return bool((fig or {}).get('unlisted') and 'number' in (fig or {}))
+
+
+def _fold(figures, listed_numbers, translated, unlisted_items):
+    """Single place, use it rather than writing a copy: the figures by item (listed numbers first, then unlisted ones) and the unmatched numbers."""
+    unmatched = []
     by_item = {}
     for number in listed_numbers:
         item_id = translated.get(number)
@@ -75,35 +72,56 @@ def rows(db, figures, wish_list='default', *, complete=True):
             wanted=bool(fig.get('wanted')), unlisted=True,
             partial=bool(fig.get('partial')),
         )
-    for item_id, fig in by_item.items():
-        number = fig['number']
-        _, item_name = names.get(item_id, (number, ''))
-        name = fig['name'] or item_name
-        remote = fig['loose']
-        here = _loose_count(db, item_id)
-        partial = (not complete) or bool(fig.get('partial'))
-        if not fig.get('unlisted'):      # a figure Brickset never returned has no loose comparison at all: no false Fewer row
-            if remote > here:
-                out.append(_row(
-                    'minifig_loose', f'minifig:loose:{item_id}', item_id, number, name,
-                    remote, here, 'add', True, True, quantity=remote - here,
-                ))
-            elif remote < here and not partial:
-                out.append(_row(
-                    'minifig_fewer', f'minifig:fewer:{item_id}', item_id, number, name,
-                    remote, here, 'info', None, False,
-                ))
-        wanted = bool(fig.get('wanted'))
-        wishes = _live_wishes(db, item_id, wish_list)
-        if wanted and not wishes:
+    return by_item, unmatched
+
+
+def _figure_rows(db, item_id, fig, name, wish_list, complete):
+    """Single place, use it rather than writing a copy: the loose, fewer, wish and remove rows of one figure, in that order."""
+    out = []
+    number = fig['number']
+    remote = fig['loose']
+    here = _loose_count(db, item_id)
+    partial = (not complete) or bool(fig.get('partial'))
+    if not fig.get('unlisted'):      # a figure Brickset never returned has no loose comparison at all: no false Fewer row
+        if remote > here:
             out.append(_row(
-                'minifig_wish', f'minifig:wish:{item_id}', item_id, number, name,
-                1, None, 'add', True, True,
+                'minifig_loose', f'minifig:loose:{item_id}', item_id, number, name,
+                remote, here, 'add', True, True, quantity=remote - here,
             ))
-        elif not wanted and wishes and not partial:
-            for wish_id, wish_qty in wishes:
-                out.append(_row(
-                    'minifig_remove', f'minifig:remove:{wish_id}', item_id, number, name,
-                    None, wish_qty, 'remove', False, True, table='wish', target_id=wish_id,
-                ))
+        elif remote < here and not partial:
+            out.append(_row(
+                'minifig_fewer', f'minifig:fewer:{item_id}', item_id, number, name,
+                remote, here, 'info', None, False,
+            ))
+    wanted = bool(fig.get('wanted'))
+    wishes = _live_wishes(db, item_id, wish_list)
+    if wanted and not wishes:
+        out.append(_row(
+            'minifig_wish', f'minifig:wish:{item_id}', item_id, number, name,
+            1, None, 'add', True, True,
+        ))
+    elif not wanted and wishes and not partial:
+        for wish_id, wish_qty in wishes:
+            out.append(_row(
+                'minifig_remove', f'minifig:remove:{wish_id}', item_id, number, name,
+                None, wish_qty, 'remove', False, True, table='wish', target_id=wish_id,
+            ))
+    return out
+
+
+def rows(db, figures, wish_list='default', *, complete=True):
+    """Build minifigure loose-stock and wish rows and unmatched numbers from Brickset's figures map. New branches go into the helpers above, not back into this body."""
+    sync = _sync()
+    if not figures:
+        return [], []
+    listed_numbers = sorted(k for k, fig in figures.items() if not _unlisted(fig))
+    translated = sync.translate(db, listed_numbers, kinds=('minifigure',)) if listed_numbers else {}
+    unlisted_items = [(k, fig) for k, fig in figures.items() if _unlisted(fig)]
+    item_ids = sorted({iid for iid in translated.values() if iid is not None} | {k for k, _ in unlisted_items}, key=str)
+    names = sync._names(db, item_ids) if item_ids else {}
+    by_item, unmatched = _fold(figures, listed_numbers, translated, unlisted_items)
+    out = []
+    for item_id, fig in by_item.items():
+        _, item_name = names.get(item_id, (fig['number'], ''))
+        out.extend(_figure_rows(db, item_id, fig, fig['name'] or item_name, wish_list, complete))
     return out, unmatched

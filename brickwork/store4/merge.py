@@ -50,6 +50,25 @@ def _event(db, via, actor, operation_key, kind, ident, field, old=None, new=None
                       (now(), via, actor, kind, None if ident is None else str(ident), field, text(old), text(new), operation_key)).lastrowid
 
 
+def _load_undoable(db, event_id, entity_kind, field, not_it, refuse=MergeRefused):
+    """The single head of every undo (kind move, change of variant, make from stock, part list switch): the event and its parsed receipt, after the three
+    refusals (missing or of another kind or field, undone already); use it rather than writing a copy. `not_it` finishes 'event N is not ...'."""
+    event = db.execute('SELECT * FROM main.event WHERE id=?', (event_id,)).fetchone()
+    if event is None or event['entity_kind'] != entity_kind or event['field'] != field:
+        raise refuse(f'event {event_id} is not {not_it}')
+    if db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (event_id,)).fetchone():
+        raise refuse(f'event {event_id} was undone already')
+    return event, json.loads(event['new_value'])
+
+
+def _finish_undo(db, via, actor, operation_key, event_id, kind, ident, field, old, new):
+    """The single tail of the undos that write through `_event`: the undo event and its `event_undo` row; returns the undo event id. New branches go in
+    the callers' heads, not here."""
+    undo = _event(db, via, actor, operation_key or uuid.uuid4().hex, kind, ident, field, old, new)
+    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event_id, undo))
+    return undo
+
+
 def _item(db, item_id):
     return db.execute('SELECT * FROM main.item WHERE id=?', (item_id,)).fetchone()
 
@@ -573,12 +592,7 @@ def _refuse_later_sync(db, changes):
 def undo_kind_move_in(db, event_id, *, via, actor=None, operation_key=None):
     """Put a kind move back from its receipt (the event's `new_value`); refused when any row it changed differs now."""
     _need_transaction(db, 'undo_kind_move_in')
-    event = db.execute('SELECT * FROM main.event WHERE id=?', (event_id,)).fetchone()
-    if event is None or event['entity_kind'] != 'item' or event['field'] != KIND_FIELD:
-        raise MergeRefused(f'event {event_id} is not a kind move')
-    if db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (event_id,)).fetchone():
-        raise MergeRefused(f'event {event_id} was undone already')
-    receipt = json.loads(event['new_value'])
+    _, receipt = _load_undoable(db, event_id, 'item', KIND_FIELD, 'a kind move')
     _refuse_active_jobs(db, receipt['item'])
     log = RowLog(db, receipt['changes'])
     changed = log.verify()
@@ -588,9 +602,8 @@ def undo_kind_move_in(db, event_id, *, via, actor=None, operation_key=None):
     db.execute('PRAGMA defer_foreign_keys=ON')
     log.restore()
     _foreign_keys(db, log.tables())
-    undo = _event(db, via, actor, operation_key or uuid.uuid4().hex, 'item', receipt['item'], KIND_FIELD + '_undo', receipt['to'],
-                  dict(undoes=event_id, restored=receipt['from']))
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event_id, undo))
+    undo = _finish_undo(db, via, actor, operation_key, event_id, 'item', receipt['item'], KIND_FIELD + '_undo', receipt['to'],
+                        dict(undoes=event_id, restored=receipt['from']))
     return {'event_id': undo, 'undoes': event_id}
 
 

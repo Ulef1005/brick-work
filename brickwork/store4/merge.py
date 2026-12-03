@@ -300,11 +300,7 @@ def merge_in(db, loser, survivor, *, via, actor=None, operation_key=None):
             log.update(table, row, **{column: survivor})
     _foreign_keys(db, log.tables())
     operation_key = operation_key or uuid.uuid4().hex
-    counts = {}
-    for change in log.changes:
-        op = 'inserted' if change['b'] is None else 'deleted' if change['a'] is None else 'moved'
-        counts.setdefault(change['t'], {}).setdefault(op, 0)
-        counts[change['t']][op] += 1
+    counts = log.counts('moved')
     event = _event(db, via, actor, operation_key, 'item', survivor, 'merge', loser, dict(merged=loser, counts=counts))
     db.execute('UPDATE main.item SET merged_into=? WHERE id=?', (survivor, loser))          # item_merge_guard: after every reference moved
     db.execute('INSERT INTO main.item_redirect(old_id, new_id) VALUES(?, ?)', (loser, survivor))
@@ -538,11 +534,7 @@ def move_kind_in(db, item_id, new_kind, *, via, actor=None, operation_key=None):
         boxed = {} if new_kind == 'set' else {'max_price_boxed': None, 'max_price_boxed_currency': None}   # only a set has one (#131)
         log.insert('wish', **{**{c: row[c] for c in log.cols('wish')}, 'kind': new_kind, **boxed})
     _foreign_keys(db, log.tables())
-    counts = {}
-    for change in log.changes:
-        op = 'inserted' if change['b'] is None else 'deleted' if change['a'] is None else 'changed'
-        counts.setdefault(change['t'], {}).setdefault(op, 0)
-        counts[change['t']][op] += 1
+    counts = log.counts('changed')
     receipt = dict(item=item_id, **{'from': old, 'to': new_kind}, counts=counts, changes=log.changes)
     event = _event(db, via, actor, operation_key or uuid.uuid4().hex, 'item', item_id, KIND_FIELD, old, receipt)
     return {'event_id': event, 'from': old, 'to': new_kind, 'counts': counts}

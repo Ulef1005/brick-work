@@ -23,6 +23,7 @@ import json
 from pathlib import Path
 import shutil
 import sqlite3
+from types import SimpleNamespace
 from uuid import uuid4
 
 from ...store4 import copies, origins, pending
@@ -148,10 +149,44 @@ def _flags(src):
     return assigned, defs
 
 
+def _common(storages, places, r):
+    """The columns every owned row shares (note, storage, place, date, price): the one place for them; use it rather than a copy."""
+    return dict(note=r.get('description') or None, storage=storages.get(r.get('storage')), place=places.get(r.get('purchase_location')),
+                date=_day(r.get('purchase_date')), price=_price(r.get('purchase_price')))
+
+
+def _marks(lookup, unplaced, rows, who):
+    """The missing / damaged / checked marks of one set or figure resolved to catalogue ids; the unknown ones go to `unplaced`."""
+    placed = []
+    for p in rows:
+        part, colour = lookup.item('parts', p['part']), lookup.colour(p['color'])
+        figure = lookup.item('minifigs', p['figure']) if p.get('figure') else None
+        if part is None or colour is None or (p.get('figure') and figure is None):
+            unplaced.append(dict(kind='mark', number=f"{p['part']}/{p['color']}", of=who, reason='The catalogue does not know this part or colour'))
+            continue
+        placed.append(dict(part=part, colour=colour, spare=int(bool(p['spare'])), figure=figure, missing=p['missing'] or 0,
+                           damaged=p['damaged'] or 0, checked=int(bool(p['checked']))))
+    return placed
+
+
+def _wish_target(lookup, number):
+    """What a wish row names: `(item, colour_id, label, reason)`, a set or the fork's '[part, colour]' part wish; `reason` is None when it is placed."""
+    if isinstance(number, str) and number.startswith('['):                  # a part wish: '[part, colour]' (the fork's encoding)
+        try:
+            part, colour = json.loads(number)
+        except ValueError:
+            part = colour = None
+        item, colour_id, label = lookup.item('parts', part), lookup.colour(colour), f'{part}/{colour}'
+        return item, colour_id, label, ('The catalogue does not know this part or colour' if item is None or colour_id is None else None)
+    item = lookup.item('sets', number)
+    return item, None, number, (None if item is not None else 'This set is not in the catalogue')
+
+
 def project(db, path):
     """The upstream file as the collection would take it: `dict(copies, stock, lots, wishes, places, storages, flags, unplaced, kinds)`.
 
-    Pure reading: nothing is written. Each entry carries the resolved item id, or goes to `unplaced` with its reason."""
+    Pure reading: nothing is written. Each entry carries the resolved item id, or goes to `unplaced` with its reason.
+    A driver over `_common`, `_marks` and `_wish_target`: new branches go into those helpers, not back into this body."""
     lookup = Lookup(db)
     unplaced = []
     with closing(sqlite3.connect(f'file:{path}?mode=ro', uri=True)) as src:
@@ -168,30 +203,14 @@ def project(db, path):
         out = dict(copies=[], stock=[], lots=[], wishes=[], unplaced=unplaced, storages=sorted(set(storages.values())),
                    places=sorted(set(places.values())), flags=flag_defs)
 
-        def common(r):
-            return dict(note=r.get('description') or None, storage=storages.get(r.get('storage')), place=places.get(r.get('purchase_location')),
-                        date=_day(r.get('purchase_date')), price=_price(r.get('purchase_price')))
-
-        def marks(rows, who):
-            placed = []
-            for p in rows:
-                part, colour = lookup.item('parts', p['part']), lookup.colour(p['color'])
-                figure = lookup.item('minifigs', p['figure']) if p.get('figure') else None
-                if part is None or colour is None or (p.get('figure') and figure is None):
-                    unplaced.append(dict(kind='mark', number=f"{p['part']}/{p['color']}", of=who, reason='The catalogue does not know this part or colour'))
-                    continue
-                placed.append(dict(part=part, colour=colour, spare=int(bool(p['spare'])), figure=figure, missing=p['missing'] or 0,
-                                   damaged=p['damaged'] or 0, checked=int(bool(p['checked']))))
-            return placed
-
         for r in _rows(src, 'bricktracker_individual_part_lots'):
-            out['lots'].append(dict(id=r['id'], name=r['name'], created=_day(r['created_date']), **common(r)))
+            out['lots'].append(dict(id=r['id'], name=r['name'], created=_day(r['created_date']), **_common(storages, places, r)))
         for r in _rows(src, 'bricktracker_sets'):
             item = lookup.item('sets', r['set'])
             if item is None:
                 unplaced.append(dict(kind='copy', number=r['set'], of=r['id'], reason='This set is not in the catalogue (add it by hand to fetch it from Rebrickable)'))
                 continue
-            entry = dict(id=r['id'], item=item, **common(r), flags=assigned.get(('copy', r['id']), []), marks=marks(parts.get(r['id'], ()), r['id']))
+            entry = dict(id=r['id'], item=item, **_common(storages, places, r), flags=assigned.get(('copy', r['id']), []), marks=_marks(lookup, unplaced, parts.get(r['id'], ()), r['id']))
             if notes.get(r['id']):
                 entry['note'] = '\n'.join(filter(None, (entry['note'], notes[r['id']])))
             out['copies'].append(entry)
@@ -201,30 +220,20 @@ def project(db, path):
                 unplaced.append(dict(kind='stock', number=f"{r['part']}/{r['color']}", of=r['id'], reason='The catalogue does not know this part or colour'))
                 continue
             out['stock'].append(dict(id=r['id'], item=item, colour=colour, quantity=r['quantity'], lot=r.get('lot_id'),
-                                     state=dict(missing=r.get('missing'), damaged=r.get('damaged'), checked=r.get('checked')), flags=assigned.get(('copy', r['id']), []), **common(r)))
+                                     state=dict(missing=r.get('missing'), damaged=r.get('damaged'), checked=r.get('checked')), flags=assigned.get(('copy', r['id']), []), **_common(storages, places, r)))
         for r in _rows(src, 'bricktracker_individual_minifigures'):
             item = lookup.item('minifigs', r['figure'])
             if item is None:
                 unplaced.append(dict(kind='stock', number=r['figure'], of=r['id'], reason='The catalogue does not know this figure'))
                 continue
-            out['stock'].append(dict(id=r['id'], item=item, colour=None, quantity=r['quantity'], lot=None, state=None, flags=assigned.get(('copy', r['id']), []), **common(r),
-                                     marks=marks(figure_parts.get(r['id'], ()), r['id'])))
+            out['stock'].append(dict(id=r['id'], item=item, colour=None, quantity=r['quantity'], lot=None, state=None, flags=assigned.get(('copy', r['id']), []), **_common(storages, places, r),
+                                     marks=_marks(lookup, unplaced, figure_parts.get(r['id'], ()), r['id'])))
         for index, r in enumerate(_rows(src, 'bricktracker_wishes')):
             number = r['set']
-            if isinstance(number, str) and number.startswith('['):                  # a part wish: '[part, colour]' (the fork's encoding)
-                try:
-                    part, colour = json.loads(number)
-                except ValueError:
-                    part = colour = None
-                item, colour_id, label = lookup.item('parts', part), lookup.colour(colour), f'{part}/{colour}'
-                if item is None or colour_id is None:
-                    unplaced.append(dict(kind='wish', number=label, of=number, reason='The catalogue does not know this part or colour'))
-                    continue
-            else:
-                item, colour_id, label = lookup.item('sets', number), None, number
-                if item is None:
-                    unplaced.append(dict(kind='wish', number=label, of=number, reason='This set is not in the catalogue'))
-                    continue
+            item, colour_id, label, reason = _wish_target(lookup, number)
+            if reason:
+                unplaced.append(dict(kind='wish', number=label, of=number, reason=reason))
+                continue
             out['wishes'].append(dict(id=f'{index}:{number}', item=item, colour=colour_id, flags=assigned.get(('wish', number), [])))
     out['kinds'] = {entry['item']: lookup.describe(entry['item']) for kind in ('copies', 'stock', 'wishes') for entry in out[kind]}
     return out
@@ -390,9 +399,119 @@ def _finish_stock(db, change, entry, places, currency):
     change['after'] = dict(db.execute('SELECT * FROM main.stock WHERE id=?', (change['id'],)).fetchone())
 
 
+def _flag_rows(db, flags, receipt, table, column, row_id, names):
+    """Link a row to the flags its upstream row carried, once each: the one place for flag links; use it rather than a copy."""
+    for kind, name in names:
+        target = flags.get((kind, name))
+        if target and not db.execute(f'SELECT 1 FROM main.{table} WHERE {column}=? AND flag_id=?', (row_id, target)).fetchone():
+            db.execute(f'INSERT INTO main.{table}({column}, flag_id) VALUES(?, ?)', (row_id, target))
+            receipt[table + 's'].append([row_id, target])
+
+
+def _apply_lots(ctx):
+    """Write the chosen lots; returns the upstream lot id -> lot id map (a lot of the same name already here is reused)."""
+    db, receipt = ctx.db, ctx.receipt
+    lot_map = {}
+    live_lots = {norm(r['name']): r['id'] for r in db.execute('SELECT id, name FROM main.lot WHERE archived_at IS NULL')}
+    for lot in ctx.data['lots']:
+        if ctx.actions.get('lot:' + lot['id']) == 'add':
+            identifier = uuid4().hex
+            db.execute('INSERT INTO main.lot(id, name, note, storage_id, place_id, purchase_date, purchase_price, purchase_currency, created_at, updated_at) '
+                       'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                       (identifier, lot['name'], lot['note'], ctx.storages.get(lot['storage']), ctx.places.get(lot['place']), lot['date'], lot['price'],
+                        ctx.currency if lot['price'] is not None else None, f"{lot['created']}T00:00:00.000Z" if lot['created'] else ctx.stamp, ctx.stamp))
+            audit(db, 'lot:' + identifier, 'created', None, dict(db.execute('SELECT * FROM main.lot WHERE id=?', (identifier,)).fetchone()))
+            receipt['lots'].append(identifier)
+            receipt['origin'][lot['id']] = identifier
+            lot_map[lot['id']] = identifier
+        elif norm(lot['name']) in live_lots:
+            lot_map[lot['id']] = live_lots[norm(lot['name'])]
+    return lot_map
+
+
+def _apply_copies(ctx):
+    """Write the chosen owned sets: a set becomes a copy with its marks on the lines, any other kind becomes loose stock (design 3.5)."""
+    from .. import add
+    db, data, receipt = ctx.db, ctx.data, ctx.receipt
+    for entry in data['copies']:
+        if ctx.actions.get('copy:' + entry['id']) != 'add':
+            continue
+        items.ensure(db, entry['item'])
+        ctx.touched.add(entry['item'])
+        if data['kinds'][entry['item']]['kind'] != 'set':        # placed by its current kind (design 3.5)
+            change = stock.add_loose(db, item_id=entry['item'], quantity=1, condition=None, storage_id=ctx.storages.get(entry['storage']),
+                                     note=entry['note'], via=ctx.via, actor=ctx.actor)
+            _finish_stock(db, change, entry, ctx.places, ctx.currency)
+            receipt['stock'].append(change)
+            receipt['origin'][entry['id']] = change['id']
+            _flag_rows(db, ctx.flags, receipt, 'stock_flag', 'stock_id', change['id'], entry['flags'])
+            continue
+        copy_id, waiting = add._add_copy(db, dict(item_id=entry['item'], condition=None, completeness=None, note=entry['note']), ctx.via, ctx.actor)
+        db.execute('UPDATE main.copy SET storage_id=?, place_id=?, purchase_date=?, purchase_price=?, purchase_currency=? WHERE id=?',
+                   (ctx.storages.get(entry['storage']), ctx.places.get(entry['place']), entry['date'], entry['price'],
+                    ctx.currency if entry['price'] is not None else None, copy_id))
+        _flag_rows(db, ctx.flags, receipt, 'copy_flag', 'copy_id', copy_id, entry['flags'])
+        for m in mark_lines(db, 'copy_part', copy_id, entry['marks']):
+            receipt['unplaced_marks'].append(dict(of=entry['id'], part=m['part'], colour=m['colour'], reason="The copy's part list has no such line"))
+        if any(name == CHECKED for _, name in entry['flags']) or any(m['missing'] or m['damaged'] for m in entry['marks']):
+            db.execute("UPDATE main.copy SET completeness_source='derived' WHERE id=? AND completeness_source IS NULL", (copy_id,))
+            derived = copies.derived_completeness(db, copy_id)
+            if derived:
+                db.execute('UPDATE main.copy SET completeness=? WHERE id=?', (derived, copy_id))
+        receipt['copies'].append(copy_id)
+        receipt['origin'][entry['id']] = copy_id
+        receipt['guards'][copy_id] = dict(row=dict(db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()),
+                                          lines=line_digest(db, copy_id), flags=flag_ids(db, copy_id))
+        if waiting:
+            receipt['pending'].append(dict(waiting, copy_id=copy_id))
+
+
+def _apply_stock(ctx, lot_map):
+    """Write the chosen loose parts and figures, a figure's marks on its own part list."""
+    db, receipt = ctx.db, ctx.receipt
+    for entry in ctx.data['stock']:
+        if ctx.actions.get('stock:' + entry['id']) != 'add':
+            continue
+        items.ensure(db, entry['item'])
+        ctx.touched.add(entry['item'])
+        change = stock.add_loose(db, item_id=entry['item'], color_id=entry['colour'], quantity=entry['quantity'], condition=None,
+                                 lot_id=lot_map.get(entry['lot']), storage_id=ctx.storages.get(entry['storage']), note=entry['note'], via=ctx.via, actor=ctx.actor)
+        _finish_stock(db, change, entry, ctx.places, ctx.currency)
+        _flag_rows(db, ctx.flags, receipt, 'stock_flag', 'stock_id', change['id'], entry['flags'])
+        if change['created'] and entry.get('marks'):
+            for m in mark_lines(db, 'stock_part', change['id'], entry['marks']):
+                receipt['unplaced_marks'].append(dict(of=entry['id'], part=m['part'], colour=m['colour'], reason="The figure's part list has no such line"))
+            summary = db.execute('SELECT sum(missing), sum(damaged), min(checked) FROM main.stock_part WHERE stock_id=? AND retired_at IS NULL', (change['id'],)).fetchone()
+            db.execute('UPDATE main.stock SET missing=?, damaged=?, checked=? WHERE id=?', (*summary, change['id']))
+            change['after'] = dict(db.execute('SELECT * FROM main.stock WHERE id=?', (change['id'],)).fetchone())
+            change['parts'] = stock.part_digest(db, change['id'])                   # the lines as the import left them: Undo compares
+        receipt['stock'].append(change)
+        receipt['origin'][entry['id']] = change['id']
+
+
+def _apply_wishes(ctx):
+    """Write the chosen wishes into the default wish list."""
+    from .. import add, wishlists
+    db, data, receipt = ctx.db, ctx.data, ctx.receipt
+    wishlists.require(db, 'default')
+    for entry in data['wishes']:
+        if ctx.actions.get('wish:' + entry['id']) != 'add':
+            continue
+        items.ensure(db, entry['item'])
+        ctx.touched.add(entry['item'])
+        scratch = {}
+        add._add_wish(db, dict(list_id='default', item_id=entry['item'], kind=data['kinds'][entry['item']]['kind'], color_id=entry['colour'],
+                               quantity=1, condition='any', decision='another'), scratch, ctx.via, ctx.actor)
+        receipt['wishes'].append(scratch['wish'])
+        receipt['origin'][entry['id']] = scratch['wish']['id']
+        _flag_rows(db, ctx.flags, receipt, 'wish_flag', 'wish_id', scratch['wish']['id'], entry['flags'])
+
+
 def apply(db, plan_id, decisions=None, *, queue=True):
-    """Write the chosen rows in one transaction; returns the receipt event id and counts."""
-    from .. import add, pictures, plans, wishlists
+    """Write the chosen rows in one transaction; returns the receipt event id and counts.
+
+    A driver over the `_apply_*` helpers: new branches go into those, not back into this body."""
+    from .. import pictures, plans
     from ..pipeline import queue_new_items
     work, meta = load_plan(db, plan_id)
     done = plans.applied(db, 'import', plan_id)                  # the database decides; the plan file can say applied for a write that rolled back
@@ -416,91 +535,13 @@ def apply(db, plan_id, decisions=None, *, queue=True):
         flags = {}
         for kind, name, shown in data['flags']:
             flags[kind, name] = _named(db, 'flag', [name], kind, receipt, 'flags', stamp, shown_on_grid=int(bool(shown)))[name]
-        lot_map = {}
-        live_lots = {norm(r['name']): r['id'] for r in db.execute('SELECT id, name FROM main.lot WHERE archived_at IS NULL')}
-        for lot in data['lots']:
-            if actions.get('lot:' + lot['id']) == 'add':
-                identifier = uuid4().hex
-                db.execute('INSERT INTO main.lot(id, name, note, storage_id, place_id, purchase_date, purchase_price, purchase_currency, created_at, updated_at) '
-                           'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                           (identifier, lot['name'], lot['note'], storages.get(lot['storage']), places.get(lot['place']), lot['date'], lot['price'],
-                            currency if lot['price'] is not None else None, f"{lot['created']}T00:00:00.000Z" if lot['created'] else stamp, stamp))
-                audit(db, 'lot:' + identifier, 'created', None, dict(db.execute('SELECT * FROM main.lot WHERE id=?', (identifier,)).fetchone()))
-                receipt['lots'].append(identifier)
-                receipt['origin'][lot['id']] = identifier
-                lot_map[lot['id']] = identifier
-            elif norm(lot['name']) in live_lots:
-                lot_map[lot['id']] = live_lots[norm(lot['name'])]
         touched = set()
-
-        def flag_rows(table, column, row_id, names):
-            for kind, name in names:
-                target = flags.get((kind, name))
-                if target and not db.execute(f'SELECT 1 FROM main.{table} WHERE {column}=? AND flag_id=?', (row_id, target)).fetchone():
-                    db.execute(f'INSERT INTO main.{table}({column}, flag_id) VALUES(?, ?)', (row_id, target))
-                    receipt[table + 's'].append([row_id, target])
-
-        for entry in data['copies']:
-            if actions.get('copy:' + entry['id']) != 'add':
-                continue
-            items.ensure(db, entry['item'])
-            touched.add(entry['item'])
-            if data['kinds'][entry['item']]['kind'] != 'set':        # placed by its current kind (design 3.5)
-                change = stock.add_loose(db, item_id=entry['item'], quantity=1, condition=None, storage_id=storages.get(entry['storage']),
-                                         note=entry['note'], via=via, actor=actor)
-                _finish_stock(db, change, entry, places, currency)
-                receipt['stock'].append(change)
-                receipt['origin'][entry['id']] = change['id']
-                flag_rows('stock_flag', 'stock_id', change['id'], entry['flags'])
-                continue
-            copy_id, waiting = add._add_copy(db, dict(item_id=entry['item'], condition=None, completeness=None, note=entry['note']), via, actor)
-            db.execute('UPDATE main.copy SET storage_id=?, place_id=?, purchase_date=?, purchase_price=?, purchase_currency=? WHERE id=?',
-                       (storages.get(entry['storage']), places.get(entry['place']), entry['date'], entry['price'],
-                        currency if entry['price'] is not None else None, copy_id))
-            flag_rows('copy_flag', 'copy_id', copy_id, entry['flags'])
-            for m in mark_lines(db, 'copy_part', copy_id, entry['marks']):
-                receipt['unplaced_marks'].append(dict(of=entry['id'], part=m['part'], colour=m['colour'], reason="The copy's part list has no such line"))
-            if any(name == CHECKED for _, name in entry['flags']) or any(m['missing'] or m['damaged'] for m in entry['marks']):
-                db.execute("UPDATE main.copy SET completeness_source='derived' WHERE id=? AND completeness_source IS NULL", (copy_id,))
-                derived = copies.derived_completeness(db, copy_id)
-                if derived:
-                    db.execute('UPDATE main.copy SET completeness=? WHERE id=?', (derived, copy_id))
-            receipt['copies'].append(copy_id)
-            receipt['origin'][entry['id']] = copy_id
-            receipt['guards'][copy_id] = dict(row=dict(db.execute('SELECT * FROM main.copy WHERE id=?', (copy_id,)).fetchone()),
-                                              lines=line_digest(db, copy_id), flags=flag_ids(db, copy_id))
-            if waiting:
-                receipt['pending'].append(dict(waiting, copy_id=copy_id))
-        for entry in data['stock']:
-            if actions.get('stock:' + entry['id']) != 'add':
-                continue
-            items.ensure(db, entry['item'])
-            touched.add(entry['item'])
-            change = stock.add_loose(db, item_id=entry['item'], color_id=entry['colour'], quantity=entry['quantity'], condition=None,
-                                     lot_id=lot_map.get(entry['lot']), storage_id=storages.get(entry['storage']), note=entry['note'], via=via, actor=actor)
-            _finish_stock(db, change, entry, places, currency)
-            flag_rows('stock_flag', 'stock_id', change['id'], entry['flags'])
-            if change['created'] and entry.get('marks'):
-                for m in mark_lines(db, 'stock_part', change['id'], entry['marks']):
-                    receipt['unplaced_marks'].append(dict(of=entry['id'], part=m['part'], colour=m['colour'], reason="The figure's part list has no such line"))
-                summary = db.execute('SELECT sum(missing), sum(damaged), min(checked) FROM main.stock_part WHERE stock_id=? AND retired_at IS NULL', (change['id'],)).fetchone()
-                db.execute('UPDATE main.stock SET missing=?, damaged=?, checked=? WHERE id=?', (*summary, change['id']))
-                change['after'] = dict(db.execute('SELECT * FROM main.stock WHERE id=?', (change['id'],)).fetchone())
-                change['parts'] = stock.part_digest(db, change['id'])                   # the lines as the import left them: Undo compares
-            receipt['stock'].append(change)
-            receipt['origin'][entry['id']] = change['id']
-        wishlists.require(db, 'default')
-        for entry in data['wishes']:
-            if actions.get('wish:' + entry['id']) != 'add':
-                continue
-            items.ensure(db, entry['item'])
-            touched.add(entry['item'])
-            scratch = {}
-            add._add_wish(db, dict(list_id='default', item_id=entry['item'], kind=data['kinds'][entry['item']]['kind'], color_id=entry['colour'],
-                                   quantity=1, condition='any', decision='another'), scratch, via, actor)
-            receipt['wishes'].append(scratch['wish'])
-            receipt['origin'][entry['id']] = scratch['wish']['id']
-            flag_rows('wish_flag', 'wish_id', scratch['wish']['id'], entry['flags'])
+        ctx = SimpleNamespace(db=db, data=data, actions=actions, receipt=receipt, storages=storages, places=places, flags=flags, currency=currency,
+                              via=via, actor=actor, stamp=stamp, touched=touched)
+        lot_map = _apply_lots(ctx)
+        _apply_copies(ctx)
+        _apply_stock(ctx, lot_map)
+        _apply_wishes(ctx)
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
         counts = dict(copies=len(receipt['copies']), stock=sum(c['quantity'] for c in receipt['stock']), stock_lines=len(receipt['stock']), lots=len(receipt['lots']),
                       wishes=len(receipt['wishes']), storages=len(receipt['storages']), purchase_locations=len(receipt['places']),
@@ -519,14 +560,8 @@ def apply(db, plan_id, decisions=None, *, queue=True):
 
 # ---------- undo ----------
 
-def _undo_import(db, event, via, actor):
-    """Reverse one import exactly: archive the copies, stock, wishes, lots, places and flags it made (taking quantities back off merged
-    stock). Refused whole when anything it made changed since (undo the later change first)."""
-    r = json.loads(event['new_value'])
-    if r.get('source') == 'brickwork_export':
-        from .. import own_import
-        return own_import.undo_receipt(db, event, via, actor)
-    stamp = store_now()
+def _refuse_changed(db, r):
+    """Refuse the whole undo when a wish or copy this import made was edited since (the guards in the receipt)."""
     changed = 'Something from this import has changed since · undo the later change first'
     for entry in r['wishes']:
         row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
@@ -542,6 +577,36 @@ def _undo_import(db, event, via, actor):
                                                'SELECT 1 FROM main.part_check WHERE copy_id=? LIMIT 1', 'SELECT 1 FROM main.stock_transfer WHERE copy_id=? LIMIT 1',
                                                'SELECT 1 FROM main.photo WHERE copy_id=? AND archived_at IS NULL LIMIT 1', 'SELECT 1 FROM main.allocation WHERE copy_id=? LIMIT 1'))):
             raise ValueError(changed)
+
+
+def _archive_unused(db, r, stamp):
+    """Archive the lots, storages, places and flags this import made that nothing live uses any more."""
+    for lot in r['lots']:
+        if not used(db, 'SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL LIMIT 1', lot):
+            db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, lot))
+    for table, ids in (('storage', r['storages']), ('place', r['places'])):
+        for ident in ids:
+            if not any(used(db, f'SELECT 1 FROM main.{t} WHERE {table}_id=? AND archived_at IS NULL LIMIT 1', ident) for t in ('copy', 'stock', 'lot')):
+                db.execute(f'UPDATE main.{table} SET archived_at=? WHERE id=?', (stamp, ident))
+    for ident in r['flags']:
+        if not any(used(db, sql, ident) for sql in (
+                'SELECT 1 FROM main.copy_flag f JOIN main.copy c ON c.id=f.copy_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
+                'SELECT 1 FROM main.stock_flag f JOIN main.stock c ON c.id=f.stock_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
+                'SELECT 1 FROM main.wish_flag f JOIN main.wish c ON c.id=f.wish_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1')):
+            db.execute('UPDATE main.flag SET archived_at=? WHERE id=?', (stamp, ident))
+
+
+def _undo_import(db, event, via, actor):
+    """Reverse one import exactly: archive the copies, stock, wishes, lots, places and flags it made (taking quantities back off merged
+    stock). Refused whole when anything it made changed since (undo the later change first).
+
+    A driver over `_refuse_changed` and `_archive_unused`: new branches go into those helpers, not back into this body."""
+    r = json.loads(event['new_value'])
+    if r.get('source') == 'brickwork_export':
+        from .. import own_import
+        return own_import.undo_receipt(db, event, via, actor)
+    stamp = store_now()
+    _refuse_changed(db, r)
     for entry in reversed(r['wishes']):
         row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
         if entry['created']:
@@ -562,19 +627,7 @@ def _undo_import(db, event, via, actor):
             pending.cancel_pending_in(db, copy_id, via=via, actor=actor)
         db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
         audit(db, 'copy:' + copy_id, 'archived_at', None, stamp, via=via, actor=actor)
-    for lot in r['lots']:
-        if not used(db, 'SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL LIMIT 1', lot):
-            db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, lot))
-    for table, ids in (('storage', r['storages']), ('place', r['places'])):
-        for ident in ids:
-            if not any(used(db, f'SELECT 1 FROM main.{t} WHERE {table}_id=? AND archived_at IS NULL LIMIT 1', ident) for t in ('copy', 'stock', 'lot')):
-                db.execute(f'UPDATE main.{table} SET archived_at=? WHERE id=?', (stamp, ident))
-    for ident in r['flags']:
-        if not any(used(db, sql, ident) for sql in (
-                'SELECT 1 FROM main.copy_flag f JOIN main.copy c ON c.id=f.copy_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
-                'SELECT 1 FROM main.stock_flag f JOIN main.stock c ON c.id=f.stock_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
-                'SELECT 1 FROM main.wish_flag f JOIN main.wish c ON c.id=f.wish_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1')):
-            db.execute('UPDATE main.flag SET archived_at=? WHERE id=?', (stamp, ident))
+    _archive_unused(db, r, stamp)
     audit(db, 'import:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))

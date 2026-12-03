@@ -290,3 +290,8 @@ def test_an_undo_is_refused_when_an_item_of_the_receipt_was_merged_since(coll, w
     with pytest.raises(MergeRefused, match='undo the merge first'):
         variant.undo_change_variant_in(db, result['event_id'], via='cli')
     db.rollback()
+
+
+def test_the_receipt_counts_keep_their_labels_and_key_order(coll, world):
+    a, b, _ = figures(coll, world)
+    assert json.dumps(variant.change_variant(coll.db, a, b, via='cli')['counts']) == ('{"stock": {"changed": 1}, "wish": {"changed": 1}, "copy_figure": {"changed": 2}, "item_link": {"changed": 2}}')

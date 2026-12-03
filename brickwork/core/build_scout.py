@@ -38,6 +38,7 @@ MAX_LIMIT = 100
 MAX_LINES = 500                 # missing lines a set's detail lists
 WISH_NOTE = 'Buildable from stock'
 MISSING_LINES_SHOWN = 12
+NO_PART_LIST_TO_COMPARE = 'This set has no part list to compare'
 
 
 # ---------- the stock ----------
@@ -183,7 +184,8 @@ def _whole(value, name, low=0):
 def ranked(scout, pile, *, min_percent=DEFAULT_MIN_PERCENT, max_missing=None, theme=None, year_from=None, year_to=None, size_from=None, size_to=None):
     """Every set that shares a part line (or, for a set of whole figures only, a figure line) with the pile and passes the filters, best first:
     `[(set item id, position, covered, complete lines)]` and the count of sets that share a line. Sorted by percent available, then fewest missing pieces, then set id.
-    A figures-only set has `position` None (no parts index entry), no parts (covered 0, size 0) and its percent is its figures' (`percent_of`)."""
+    A figures-only set has `position` None (no parts index entry), no parts (covered 0, size 0) and its percent is its figures' (`percent_of`).
+    New filters go into `passes` or `_ranked_figure_only`, not back into the body."""
     index = scout.parts
     min_percent = 0 if min_percent is None else min_percent
     if not 0 <= min_percent <= 100:
@@ -191,6 +193,13 @@ def ranked(scout, pile, *, min_percent=DEFAULT_MIN_PERCENT, max_missing=None, th
     themes = scout.theme_ids(theme) if theme not in (None, '') else None
     covered, complete = covered_by(index, pile)
     total, item, found = index.set_quantity, index.set_item, []
+
+    def passes(item_id):
+        year, theme_id = scout.meta.get(item_id, (None, None))
+        if (year_from is not None or year_to is not None) and (year is None or (year_from is not None and year < year_from) or (year_to is not None and year > year_to)):
+            return False
+        return themes is None or theme_id in themes
+
     for position, pieces in covered.items():
         size = total[position]
         if pieces * 100 < min_percent * size:
@@ -199,30 +208,33 @@ def ranked(scout, pile, *, min_percent=DEFAULT_MIN_PERCENT, max_missing=None, th
             continue
         if size_from is not None and size < size_from or size_to is not None and size > size_to:
             continue
-        year, theme_id = scout.meta.get(item[position], (None, None))
-        if (year_from is not None or year_to is not None) and (year is None or (year_from is not None and year < year_from) or (year_to is not None and year > year_to)):
-            continue
-        if themes is not None and theme_id not in themes:
+        if not passes(item[position]):
             continue
         found.append((-pieces / size, size - pieces, item[position], item[position], position, pieces, complete[position]))
     sharing = len(covered)
     if scout.figure_only:
-        figures, _ = figures_of(scout, pile)
-        for item_id in scout.figure_only:
-            have_f, need_f = figures[item_id]
-            if not have_f:
-                continue
-            sharing += 1
-            year, theme_id = scout.meta.get(item_id, (None, None))
-            if have_f * 100 < min_percent * need_f or size_from is not None and size_from > 0:
-                continue
-            if (year_from is not None or year_to is not None) and (year is None or (year_from is not None and year < year_from) or (year_to is not None and year > year_to)):
-                continue
-            if themes is not None and theme_id not in themes:
-                continue
-            found.append((-have_f / need_f, 0, item_id, item_id, None, 0, 0))
+        rows, shared = _ranked_figure_only(scout, pile, min_percent, size_from, passes)
+        found += rows
+        sharing += shared
     found.sort(key=lambda r: r[:3])
     return [r[3:] for r in found], sharing
+
+
+def _ranked_figure_only(scout, pile, min_percent, size_from, passes):
+    """The figures-only sets that share a figure line with the pile and pass the filters, as `ranked`'s sort rows, and how many share one."""
+    figures, _ = figures_of(scout, pile)
+    rows, sharing = [], 0
+    for item_id in scout.figure_only:
+        have_f, need_f = figures[item_id]
+        if not have_f:
+            continue
+        sharing += 1
+        if have_f * 100 < min_percent * need_f or size_from is not None and size_from > 0:
+            continue
+        if not passes(item_id):
+            continue
+        rows.append((-have_f / need_f, 0, item_id, item_id, None, 0, 0))
+    return rows, sharing
 
 
 def percent_of(pieces, size, have_f, need_f):
@@ -233,7 +245,7 @@ def percent_of(pieces, size, have_f, need_f):
 def figures_of(scout, pile):
     """`{set item id: (figures covered, figures needed)}` for the sets that have figures."""
     index = scout.figures
-    covered, _ = covered_by(index, {k: v for k, v in pile.items() if k & ((1 << 32) - 1) == 0})
+    covered, _ = covered_by(index, {k: v for k, v in pile.items() if set_scoring.is_whole_figure(k)})
     return {index.set_item[p]: (covered.get(p, 0), index.set_quantity[p]) for p in range(index.total)}, covered
 
 
@@ -262,22 +274,37 @@ def scout(db, *, lots=(), storages=(), loose=False, damaged=False, limit=20, off
     shown = _present(db, chosen, pile, page, offset, figures, detail, cost)
     return dict(catalogue=dict(chosen.parts.describe(), nested=len(chosen.nested)),
                 source=dict(lots=list(lots), storages=list(storages), loose=bool(loose), damaged=bool(damaged), text=sources_text(db, lots, storages, loose)),
-                input=dict(lines=len(pile), pieces=sum(v for k, v in pile.items() if k & ((1 << 32) - 1)), figures=sum(v for k, v in pile.items() if not k & ((1 << 32) - 1))),
+                input=dict(lines=len(pile), pieces=sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k)),figures=sum(v for k, v in pile.items() if set_scoring.is_whole_figure(k))),
                 filters=options, sharing=sharing, total=len(ordered), limit=limit, offset=offset, results=shown)
 
 
-def _present(db, chosen, pile, page, offset, figures, detail, cost=False):
+def _position(chosen, item, message):
+    # single place, use it rather than writing a copy: a set's position in the parts index (None for a figures-only set), or `ValueError(message)`
+    position = chosen.parts.position.get(item)
+    if position is None and item not in chosen.figure_only:
+        raise ValueError(message)
+    return position
+
+
+def _numbers(chosen, item, position, pieces, complete, figures):
+    # single place, use it rather than writing a copy: a set's Build Scout numbers (`complete` the lines covered in full); the caller adds its own keys
     index = chosen.parts
+    size = 0 if position is None else index.set_quantity[position]
+    have_f, need_f = figures.get(item, (0, 0))
+    year, theme_id = chosen.meta.get(item, (None, None))
+    return dict(set_item_id=item, year=year, theme=chosen.theme_name(theme_id), parts_available=pieces, parts_total=size,
+                percent=percent_of(pieces, size, have_f, need_f), missing_parts=size - pieces,
+                missing_lines=0 if position is None else index.set_lines[position] - complete,
+                figures_available=have_f, figures_required=need_f, missing_figures=need_f - have_f, nested=item in chosen.nested)
+
+
+def _present(db, chosen, pile, page, offset, figures, detail, cost=False):
     prices = _prices(db, chosen, [(item, position) for item, position, _, _ in page], pile) if detail or cost else None
     out = []
     for n, (item, position, pieces, complete) in enumerate(page):
-        size = 0 if position is None else index.set_quantity[position]
-        have_f, need_f = figures.get(item, (0, 0))
-        year, theme_id = chosen.meta.get(item, (None, None))
-        row = dict(rank=offset + n + 1, set_item_id=item, year=year, theme=chosen.theme_name(theme_id), theme_id=theme_id,
-                   parts_available=pieces, parts_total=size, percent=percent_of(pieces, size, have_f, need_f), missing_parts=size - pieces,
-                   missing_lines=0 if position is None else index.set_lines[position] - complete, figures_available=have_f, figures_required=need_f, missing_figures=need_f - have_f,
-                   nested=item in chosen.nested)
+        numbers = _numbers(chosen, item, position, pieces, complete, figures)
+        row = dict(rank=offset + n + 1, set_item_id=numbers.pop('set_item_id'), year=numbers.pop('year'), theme=numbers.pop('theme'),
+                   theme_id=chosen.meta.get(item, (None, None))[1], **numbers)
         if detail:
             row.update(set_detail_in(db, chosen, item, position, pile, lines_shown=detail, prices=prices))
         elif cost:
@@ -386,21 +413,11 @@ def set_detail(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=Fa
     rows = stock_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged)
     pile = pile_of(rows)
     item = int(set_item_id)
-    position = chosen.parts.position.get(item)
-    if position is None and item not in chosen.figure_only:
-        raise ValueError('This set has no part list to compare')
-    index = chosen.parts
-    covered, complete = covered_by(index, pile)
-    pieces = covered.get(position, 0)
-    size = 0 if position is None else index.set_quantity[position]
+    position = _position(chosen, item, NO_PART_LIST_TO_COMPARE)
+    covered, complete = covered_by(chosen.parts, pile)
     figures, _ = figures_of(chosen, pile)
-    have_f, need_f = figures.get(int(set_item_id), (0, 0))
-    year, theme_id = chosen.meta.get(int(set_item_id), (None, None))
-    return dict(set_item_id=int(set_item_id), year=year, theme=chosen.theme_name(theme_id), parts_available=pieces, parts_total=size,
-                percent=percent_of(pieces, size, have_f, need_f), missing_parts=size - pieces,
-                missing_lines=0 if position is None else index.set_lines[position] - complete.get(position, 0),
-                figures_available=have_f, figures_required=need_f, missing_figures=need_f - have_f, nested=int(set_item_id) in chosen.nested,
-                input=dict(pieces=sum(v for k, v in pile.items() if k & ((1 << 32) - 1))),
+    return dict(**_numbers(chosen, item, position, covered.get(position, 0), complete.get(position, 0), figures),
+                input=dict(pieces=sum(v for k, v in pile.items() if not set_scoring.is_whole_figure(k))),
                 **set_detail_in(db, chosen, item, position, pile))
 
 
@@ -409,9 +426,7 @@ def missing_export(db, set_item_id, **sources):
     `dict(xml, lines, skipped)`."""
     chosen = scout_for(db)
     pile = pile_of(stock_rows(db, **sources))
-    position = chosen.parts.position.get(int(set_item_id))
-    if position is None and int(set_item_id) not in chosen.figure_only:
-        raise ValueError('This set has no part list to compare')
+    position = _position(chosen, int(set_item_id), NO_PART_LIST_TO_COMPARE)
     total = defaultdict(int)
     for key, _, _, gap in missing_lines(chosen, position, pile) + figure_lines_missing(chosen, int(set_item_id), pile):
         item, colour = set_scoring.unkey(key)
@@ -451,9 +466,7 @@ def plan_takes(db, set_item_id, rows):
     """How a Build it takes from `rows` (`stock_rows`): `[(stock id, amount)]` so that every part line gets min(have, need) and every figure line
     min(have, need), good rows before damaged ones, then the largest usable row first and then the lowest id (the Matchmaker's order), and the totals taken."""
     chosen = scout_for(db)
-    position = chosen.parts.position.get(int(set_item_id))
-    if position is None and int(set_item_id) not in chosen.figure_only:
-        raise ValueError('This set has no part list to build from')
+    position = _position(chosen, int(set_item_id), 'This set has no part list to build from')
     if int(set_item_id) in chosen.nested:
         raise ValueError('This set is made of other sets · Build it does not handle those yet')
     by_key = defaultdict(list)
@@ -474,10 +487,10 @@ def plan_takes(db, set_item_id, rows):
                 left -= step
             if not left:
                 break
-        if key & ((1 << 32) - 1):
-            pieces += need - left
-        else:
+        if set_scoring.is_whole_figure(key):
             figures += need - left
+        else:
+            pieces += need - left
     return takes, dict(pieces=pieces, figures=figures)
 
 

@@ -691,3 +691,98 @@ def test_a_stage_turns_a_budget_wait_or_a_source_error_into_waiting_or_failed_an
         assert stage(None, run, plans, form) == dict(status='none')
         assert run['stages'][name] == dict(status='none')
     assert stored[-1] == {name: dict(status='none') for name, _ in stages}
+
+
+def _lost_out_run(gone=None):
+    rows = [dict(key=k, set_no='1000-1', part_no=p, item_id=1, **({'gone': gone} if k == 'k2' and gone else {})) for k, p in (('k1', 'a'), ('k2', 'b'), ('k3', 'c'))]
+    return dict(source='rebrickable', stages={}, lost_out=dict(rows=rows))
+
+
+def _fake_lost_calls(monkeypatch, replies):
+    """`replies[key]` is the (result, meta) the call for that key returns; a call that did not fail also settles its row,
+    unless its meta says `settle=False`."""
+    calls = []
+
+    def calls_for(db, run, wanted, http):
+        key = wanted[0]
+        calls.append(key)
+        result, meta = replies[key]
+        meta = dict(meta)
+        settle = meta.pop('settle', True)
+        if result['status'] != 'failed' and settle:
+            for row in run['lost_out']['rows']:
+                if row['key'] == key:
+                    row['outcome'] = 'failed' if meta['key_rejected'] else 'sent'
+        return result, meta
+    monkeypatch.setattr(sync_run, '_lost_out_calls', calls_for)
+    monkeypatch.setattr(sync_run, '_audit_lost_out', lambda db, run, counts: None)
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run: None)
+    return calls
+
+
+def test_a_per_key_lost_out_send_refused_at_the_first_key_fails_the_later_rows_with_the_refusal_and_their_gone_text(monkeypatch):
+    run = _lost_out_run(gone='it had 1')
+    done = dict(status='done', counts=dict(sent=0, failed=1, waiting=0), message='Rebrickable rejected the key.', failed=[])
+    calls = _fake_lost_calls(monkeypatch, dict(k1=(done, dict(retry_at=None, key_rejected=True, budget_error=False))))
+    seen = []
+    stage = sync_run.stage_lost_out(None, run, dict(lostsend=['k1', 'k2', 'k3']), per_key=True, on_call=lambda *a, **kw: seen.append(a))
+    by_key = {r['key']: r for r in run['lost_out']['rows']}
+    assert calls == ['k1'] and seen == [('before', 'k1', 0), ('after', 'k1', 3)]
+    assert [by_key[k].get('outcome') for k in ('k1', 'k2', 'k3')] == ['failed', 'failed', 'failed']
+    assert by_key['k2']['reason'] == 'Rebrickable rejected the key. it had 1' and by_key['k3']['reason'] == 'Rebrickable rejected the key.'
+    assert 'reason' not in by_key['k1']
+    assert stage is run['stages']['lost_out'] and stage['status'] == 'partial' and stage['counts'] == dict(sent=0, failed=3, waiting=0)
+    assert stage['message'] == 'Rebrickable rejected the key.'
+    assert [f['reason'] for f in stage['failed']] == [None, 'Rebrickable rejected the key. it had 1', 'Rebrickable rejected the key.']
+
+
+def test_a_per_key_lost_out_send_paused_at_the_second_key_marks_that_key_and_the_later_ones_waiting(monkeypatch):
+    run = _lost_out_run()
+    sent = (dict(status='done', counts=dict(sent=1, failed=0, waiting=0), message=None, failed=[]), dict(retry_at=None, key_rejected=False, budget_error=False))
+    paused = (dict(status='failed', message='Rebrickable is paused.'), dict(retry_at='2026-12-04T00:00:00', key_rejected=False, budget_error=True))
+    calls = _fake_lost_calls(monkeypatch, dict(k1=sent, k2=paused))
+    seen = []
+    stage = sync_run.stage_lost_out(None, run, dict(lostsend=['k1', 'k2', 'k3']), per_key=True, on_call=lambda *a, **kw: seen.append((a, kw)))
+    assert calls == ['k1', 'k2']
+    assert seen == [(('before', 'k1', 0), {}), (('after', 'k1', 1), {}), (('before', 'k2', 1), {}), (('paused', 'k2', 1), dict(retry_at='2026-12-04T00:00:00'))]
+    assert [r.get('outcome') for r in run['lost_out']['rows']] == ['sent', 'waiting', 'waiting']
+    assert stage['status'] == 'waiting' and stage['counts'] == dict(sent=1, failed=0, waiting=2) and stage['failed'] == []
+    assert stage['message'].startswith('Rebrickable is paused: the daily budget is used up. 2 Lost Parts wait.')
+
+
+def test_a_per_key_lost_out_send_that_pauses_after_a_call_that_went_through_leaves_the_current_key_as_it_was(monkeypatch):
+    run = _lost_out_run()
+    waiting = (dict(status='partial', counts=dict(sent=0, failed=0, waiting=1), message=None, failed=[]), dict(retry_at='2026-12-04T00:00:00', key_rejected=False, budget_error=False, settle=False))
+    _fake_lost_calls(monkeypatch, dict(k1=waiting))
+    stage = sync_run.stage_lost_out(None, run, dict(lostsend=['k1', 'k2', 'k3']), per_key=True)
+    assert [r.get('outcome') for r in run['lost_out']['rows']] == [None, 'waiting', 'waiting']   # only the keys after the current one
+    assert stage['status'] == 'waiting' and stage['counts'] == dict(sent=0, failed=0, waiting=2)
+
+
+def test_a_per_key_brickset_send_that_pauses_in_the_second_unit_pauses_its_keys_and_the_later_ones(monkeypatch):
+    rows = [dict(key=k, remote_no=n) for k, n in (('k1', 'A'), ('k2', 'A'), ('k3', 'B'), ('k5', 'B'), ('k4', 'C'))]
+    plan = dict(id='s', rows=rows, results={})
+    asked = []
+
+    def apply_send(db, plan_id, unit, http=None):
+        asked.append(list(unit))
+        if unit[0] == 'k3':
+            raise WaitingForBudget(None, '2026-12-03T10:00:00')
+        for k in unit:
+            plan['results'][k] = dict(result='sent', detail=None)
+        return dict(rows=[dict(key=k, result='sent') for k in unit])
+    monkeypatch.setattr(sync, 'apply_send', apply_send)
+    monkeypatch.setattr(sync, 'load_plan', lambda db, plan_id, kind: plan)
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run: None)
+    run = dict(source='brickset', stages={})
+    seen = []
+    stage = sync_run.stage_send(None, run, dict(send=dict(id='s')), dict(chosen=dict(k1='send', k2='send', k3='remove', k5='remove', k4='send')), per_key=True,
+                                on_call=lambda *a, **kw: seen.append((a, kw)))
+    assert asked == [['k1', 'k2'], ['k3', 'k5']]
+    assert seen == [(('before', 'k1', 0), {}), (('after', 'k1', 2), {}), (('before', 'k3', 2), {}), (('paused', 'k3', 2), dict(retry_at='2026-12-03T10:00:00'))]
+    message = 'Brickset is paused: the daily budget is used up. Try again after 2026-12-03 10:00.'
+    assert stage is run['stages']['send'] and stage['status'] == 'waiting' and stage['message'] == message and stage['rows'] == 5
+    assert stage['counts'] == dict(sent=2, paused=3)
+    assert stage['results'] == [dict(key='k1', result='sent', detail=None), dict(key='k2', result='sent', detail=None),
+                                dict(key='k3', result='paused', detail=message, retry_at='2026-12-03T10:00:00'),
+                                dict(key='k5', result='paused', detail=message, retry_at='2026-12-03T10:00:00'), dict(key='k4', result='paused', detail=None)]

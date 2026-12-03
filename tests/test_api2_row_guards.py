@@ -9,7 +9,7 @@ LONG = 'x' * 65
 
 READS = [('/copies/{}', 'No such copy'), ('/copies/{}/parts', 'No such copy'), ('/stock/{}', 'No such stock line'), ('/stock/{}/parts', 'No such stock line'),
          ('/storages/{}', 'No such storage'), ('/lots/{}', 'No such lot'), ('/wishes/{}', 'No such wish'), ('/identifications/{}', 'No such identification'),
-         ('/lots/{}/pull-list/1', 'No such lot'), ('/lots/{}/stock/s/stickers', 'No such part in this lot'),
+         ('/lots/{}/candidate-sets', 'No such lot'), ('/identifications/{}/thumb', 'No such identification'), ('/lots/{}/pull-list/1', 'No such lot'), ('/lots/{}/stock/s/stickers', 'No such part in this lot'),
          ('/lots/l/stock/{}/stickers', 'No such part in this lot')]
 
 WRITES = [('patch', '/copies/{}', {'note': 'x'}, 'No such copy'), ('delete', '/copies/{}', None, 'No such copy'),

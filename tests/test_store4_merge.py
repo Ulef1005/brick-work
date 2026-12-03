@@ -552,3 +552,17 @@ def test_the_kind_source_follows_what_the_kind_differs_status_names(coll, world,
              (world.mystery, evidence if isinstance(evidence, str) else json.dumps(evidence), STAMP))
     moves.move_kind(coll.db, world.mystery, 'book', via='app')
     assert coll.db.execute('SELECT kind_source FROM main.item WHERE id=?', (world.mystery,)).fetchone()[0] == source
+
+
+def test_a_rated_copy_is_refused_a_kind_move_to_stock_and_an_unrated_one_still_moves(coll, world):
+    db = coll.db
+    item = coll.local('set', 'A rated promo', born_key='promo-rated')
+    coll.sql("INSERT INTO copy(id,item_id,inventory_source,condition,storage_id,rating,pinned,created_at,updated_at) VALUES('rated-copy',?,'none','used',?,4,0,?,?)",
+             (item, world.shelf, STAMP, STAMP))
+    before = table_digest(db)
+    with pytest.raises(MergeRefused, match=r'copy rated-copy has a rating of 4 stars.*clear the rating first'):
+        moves.move_kind(db, item, 'gear', via='app')
+    assert table_digest(db) == before and not db.in_transaction
+    coll.sql("UPDATE copy SET rating=NULL WHERE id='rated-copy'")
+    moves.move_kind(db, item, 'gear', via='app')
+    assert count(db, 'stock', item_id=item) == 1 and count(db, 'copy', item_id=item) == 0

@@ -6,7 +6,6 @@ linked row whose lot BrickLink no longer lists is `gone`. One apply writes the c
 Undo takes them all back. Nothing is ever sent to BrickLink (no store lot is created, changed or removed)."""
 import json
 import sqlite3
-from uuid import uuid4
 
 from ...store4 import origins
 from ...store4.connect import now as store_now
@@ -14,6 +13,7 @@ from .. import errors, items, stock
 from .. import undo as undoing
 from ..admin import audit, origin
 from ..transaction import transaction
+from . import loose_stock
 
 FIELD = 'bricklink_stock_receipt'
 LIST_PREFIX = 'lot:'
@@ -246,10 +246,7 @@ def _add(db, lot, receipt, stamp, via, actor):
     else:
         item_id, color_id = lot['item_id'], lot['color_id']
     name = _lot_name(lot['id'])
-    lot_id = uuid4().hex
-    db.execute('INSERT INTO main.lot(id, name, note, created_at, updated_at) VALUES(?, ?, ?, ?, ?)',
-               (lot_id, name, 'From BrickLink', stamp, stamp))
-    audit(db, 'lot:' + lot_id, 'created', None, dict(db.execute('SELECT * FROM main.lot WHERE id=?', (lot_id,)).fetchone()), via=via, actor=actor)
+    lot_id = loose_stock._make_lot(db, name, 'From BrickLink', stamp, via, actor)
     receipt['lots_made'].append(lot_id)
     change = stock.add_loose(db, item_id=item_id, color_id=color_id, quantity=lot['remote'],
                              condition=lot['condition'], lot_id=lot_id, via=via, actor=actor)
@@ -339,10 +336,6 @@ def apply(db, run, form, *, via=None, actor=None):
     return dict(event=event, stages=stages)
 
 
-def _live_lot(db, lot_id):
-    return db.execute('SELECT 1 FROM main.lot WHERE id=? AND archived_at IS NULL', (lot_id,)).fetchone() is not None
-
-
 def _undo(db, event, via, actor):
     """Reverse one loose-stock pull exactly, refusing when anything it wrote was changed since."""
     r = json.loads(event['new_value'])
@@ -371,9 +364,7 @@ def _undo(db, event, via, actor):
     for entry in reversed(r.get('synced') or []):
         origins.untouch(db, entry)
     for lot_id in reversed(r.get('lots_made') or []):
-        if _live_lot(db, lot_id) and not db.execute('SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL', (lot_id,)).fetchone():
-            db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL', (stamp, stamp, lot_id))
-            audit(db, 'lot:' + lot_id, 'archived_at', None, stamp, via=via, actor=actor)
+        loose_stock._archive_if_empty(db, lot_id, stamp, via, actor)
     audit(db, 'sync:' + SITE, 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))

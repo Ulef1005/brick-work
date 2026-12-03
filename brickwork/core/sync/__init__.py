@@ -30,7 +30,7 @@ from .. import undo as undoing
 from ..admin import audit
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
-from . import adapters, bricklink_stock, brickowl_run, brickset_fields, lost_parts, removal
+from . import adapters, bricklink_stock, brickowl_run, brickset_fields, loose_stock, lost_parts, removal
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
@@ -1251,9 +1251,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
             else:
                 change = stock.add_loose(db, item_id=item_id, quantity=row['count'], condition=None, via=via, actor=actor)
                 receipt['stock'].append(change)
-                if not db.execute('SELECT 1 FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (change['id'], flag)).fetchone():
-                    db.execute('INSERT INTO main.stock_flag(stock_id, flag_id) VALUES(?, ?)', (change['id'], flag))
-                    receipt['stock_flags'].append([change['id'], flag])
+                loose_stock._add_tagged(db, receipt, flag, change)
         section = plan.get('lost')
         if section and section.get('on') and not mark_only:
             receipt['lost'] = _lost_report(section, lost_parts.apply(db, section, lost, picks, new_copies=set(receipt['copies']),
@@ -1612,8 +1610,8 @@ def _undo_pull(db, event, via, actor):
             pending.cancel_pending_in(db, copy_id, via=via, actor=actor)
         db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
         audit(db, 'copy:' + copy_id, 'archived_at', None, stamp, via=via, actor=actor)
-    if r.get('flag_created') and not any(db.execute(f'SELECT 1 FROM main.{t} WHERE flag_id=? LIMIT 1', (flag,)).fetchone() for t in ('copy_flag', 'stock_flag', 'wish_flag')):
-        db.execute('DELETE FROM main.flag WHERE id=?', (r['flag_created'],))
+    if r.get('flag_created'):
+        loose_stock._drop_unused_flag(db, r['flag_created'])
     for entries in (r.get('synced') or {}).values():   # a pull saved before 4.8 has none
         for entry in reversed(entries):
             origins.untouch(db, entry)

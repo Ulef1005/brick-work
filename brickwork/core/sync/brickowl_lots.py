@@ -27,7 +27,7 @@ from .. import undo as undoing
 from ..admin import audit, origin
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget
 from ..transaction import transaction
-from . import brickowl_run
+from . import brickowl_run, loose_stock
 
 FIELD = 'brickowl_lots_receipt'
 LOT_NAME = 'Brick Owl collection'
@@ -133,15 +133,6 @@ def _colour_for(db, colours, colour_id):
             return add._bricklink_colour(db, key)
         except (ValueError, TypeError, errors.BrickWorkError, Store4Error):      # an unknown colour never stops the plan: the lot waits
             continue
-    return None
-
-
-def _item_kind(db, item_id):
-    sync = _sync()
-    for store in sync._stores(db):
-        row = db.execute(f'SELECT kind FROM {store}.item WHERE id=?', (item_id,)).fetchone()
-        if row:
-            return row[0]
     return None
 
 
@@ -384,7 +375,7 @@ def settle(db, value, form, refused=None):
         if problem is None:      # one Brick Owl item (a part by its colour-less boid) has one placement, in the plan and already stored
             problem = _placed_elsewhere(db, entry, item_id) or _same_run(entry, item_id, taken)
         if problem is None:
-            kind = _item_kind(db, item_id)
+            kind = sync._item_kind(db, item_id)
             ok = kind == 'part' if entry['kind'] == 'part' else kind == 'minifigure' if entry['kind'] == 'figure' else kind not in ('set', 'part')
             if not ok or (entry['kind'] == 'part' and entry.get('color_id') is None):
                 problem = 'This item does not fit the lot'
@@ -500,18 +491,14 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
             if existing:
                 lot_id = existing[0]
             else:
-                lot_id = uuid4().hex
-                db.execute('INSERT INTO main.lot(id, name, note, created_at, updated_at) VALUES(?, ?, ?, ?, ?)', (lot_id, LOT_NAME, 'From Brick Owl', stamp, stamp))
-                audit(db, 'lot:' + lot_id, 'created', None, dict(db.execute('SELECT * FROM main.lot WHERE id=?', (lot_id,)).fetchone()), via=via, actor=actor)
+                lot_id = loose_stock._make_lot(db, LOT_NAME, 'From Brick Owl', stamp, via, actor)
                 receipt['lots_made'].append(lot_id)
         lots = 0
         for item_id, colour_id, count, lot_count in work:
             change = stock.add_loose(db, item_id=item_id, color_id=colour_id, quantity=count, condition=None, lot_id=lot_id, via=via, actor=actor)
             receipt['stock'].append(change)
             lots += lot_count
-            if not db.execute('SELECT 1 FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (change['id'], flag)).fetchone():
-                db.execute('INSERT INTO main.stock_flag(stock_id, flag_id) VALUES(?, ?)', (change['id'], flag))
-                receipt['stock_flags'].append([change['id'], flag])
+            loose_stock._add_tagged(db, receipt, flag, change)
             receipt['synced'].append(origins.touch(db, 'stock', change['id'], 'brickowl', at=stamp))
         stocked = {(w[0], w[1]) for w in work}
         effective |= {k for k, target in tried.items() if target in stocked}
@@ -546,15 +533,7 @@ def _place_link(db, entry, item_id, base, stamp):
 def _undo(db, event, via, actor):
     """Reverse one lots pull exactly: the stock it added, its tag links, the links it wrote, the lot it made (when empty) and Last synced from."""
     r = json.loads(event['new_value'])
-    for entry in reversed(r['synced']):
-        origins.untouch(db, entry)
-    for change in reversed(r['stock']):
-        try:
-            stock.undo_added(db, change, via=via, actor=actor)
-        except ValueError:
-            raise ValueError('Something from this sync has changed since · undo the later change first') from None
-        if [change['id'], r['flag']] in r['stock_flags']:
-            db.execute('DELETE FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (change['id'], r['flag']))
+    loose_stock._undo_stock(db, r, via, actor)
     for link in reversed(r.get('links') or ()):
         if link['created']:
             db.execute('DELETE FROM main.item_link WHERE id=?', (link['link_id'],))
@@ -564,13 +543,9 @@ def _undo(db, event, via, actor):
                        (p['status'], p['method'], p['origin'], p['evidence_json'], link['link_id']))
     stamp = store_now()
     for lot_id in r['lots_made']:
-        if db.execute('SELECT 1 FROM main.lot WHERE id=? AND archived_at IS NULL', (lot_id,)).fetchone() and \
-                not db.execute('SELECT 1 FROM main.stock WHERE lot_id=? AND archived_at IS NULL', (lot_id,)).fetchone():
-            db.execute('UPDATE main.lot SET archived_at=?, updated_at=? WHERE id=? AND archived_at IS NULL', (stamp, stamp, lot_id))
-            audit(db, 'lot:' + lot_id, 'archived_at', None, stamp, via=via, actor=actor)
-    if r.get('flag_created') and not any(db.execute(f'SELECT 1 FROM main.{t} WHERE flag_id=? LIMIT 1', (r['flag'],)).fetchone()
-                                         for t in ('copy_flag', 'stock_flag', 'wish_flag')):
-        db.execute('DELETE FROM main.flag WHERE id=?', (r['flag_created'],))
+        loose_stock._archive_if_empty(db, lot_id, stamp, via, actor)
+    if r.get('flag_created'):
+        loose_stock._drop_unused_flag(db, r['flag_created'])
     audit(db, 'sync:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))

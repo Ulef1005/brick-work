@@ -54,7 +54,7 @@ failed=()
 # BW_SKIP_RENDERED=1 is set, and then every skipped test is named in the summary below. The test suite records its skips in $BW_RENDERED_SKIPS.
 skips=$(mktemp) && : > "$skips" || exit 1
 gate_summary=$(mktemp) && : > "$gate_summary" || exit 1
-work=$(mktemp -d) || exit 1  # plaintext dumps and the staged tree go here, so a killed run leaves none behind
+work=$(mktemp -d) || exit 1  # plaintext dumps and the staged tree go here, so an interrupted run (INT, TERM) or a failing step leaves none behind
 trap 'rm -rf "$work"; rm -f "$skips" "$gate_summary"' EXIT
 export BW_RENDERED_SKIPS=$skips BW_GATE_SUMMARY=$gate_summary
 # BW_CHECK_MODE=docs (CI sets it for a pull request that changes only documentation, scripts/check_scope.py; locally you may too) runs the name
@@ -176,7 +176,7 @@ db_secrets() {
   fi
   dumps=$(mktemp -d "$work/dumps.XXXXXX") || return 1
   "$python" scripts/db_text.py dump "$dumps" || rc=1
-  (cd "$dumps" && gitleaks dir --no-banner --gitleaks-ignore-path "$repo/.gitleaksignore" .) || rc=1
+  (cd "$dumps" && gitleaks dir --no-banner --redact --gitleaks-ignore-path "$repo/.gitleaksignore" .) || rc=1
   rm -rf "$dumps"
   return $rc
 }

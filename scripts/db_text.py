@@ -45,10 +45,23 @@ def value_lines(connection):
                 if isinstance(value, str) and '\x00' in value:  # NULs as spaces, then removed (UTF-16 reads h o s t otherwise)
                     lines.append(f'-- NUL-text in {quoted}: ' + CONTROL.sub(' ', value))
                     lines.append(f'-- NUL-text in {quoted}: ' + CONTROL.sub(' ', value.replace('\x00', '')))
-                elif isinstance(value, bytes) and value:  # NULs removed, control characters as spaces
-                    text = value.replace(b'\x00', b'').decode('utf-8', 'replace')
-                    lines.append(f'-- BLOB-text in {quoted}: ' + CONTROL.sub(' ', text))
+                elif isinstance(value, bytes) and value:
+                    lines.extend(f'-- BLOB-text in {quoted}: ' + CONTROL.sub(' ', text) for text in blob_texts(value))
     return lines
+
+
+def blob_texts(value):
+    """A BLOB with NULs reads twice (NULs as spaces, NULs removed), as TEXT does; a variant that is not UTF-8 also reads as latin-1."""
+    variants = [value]
+    if b'\x00' in value:
+        variants = [value.replace(b'\x00', b' '), value.replace(b'\x00', b'')]
+    texts = []
+    for variant in variants:
+        text = variant.decode('utf-8', 'replace')
+        texts.append(text)
+        if '\ufffd' in text:
+            texts.append(variant.decode('latin-1'))
+    return texts
 
 
 def dump_lines(path, label=None):

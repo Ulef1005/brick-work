@@ -155,3 +155,13 @@ def test_a_blob_value_reaches_the_scan_as_text(tmp_path):
 def test_a_utf16_text_value_reaches_the_scan_as_text(tmp_path):
     path = make_table_db(tmp_path / 'a.db', 'note', 'text', ('host ' + LAN).encode('utf-16le').decode('latin-1'))
     assert any(LAN in line for line in dump_lines(path))
+
+
+def test_a_blob_with_a_nul_also_reads_with_the_nul_as_a_space(tmp_path):
+    path = make_table_db(tmp_path / 'a.db', 'note', 'blob', b'name\x00' + LAN.encode())
+    assert any('name ' + LAN in line for line in dump_lines(path))
+
+
+def test_a_latin1_blob_reads_with_its_umlaut(tmp_path):
+    path = make_table_db(tmp_path / 'a.db', 'note', 'blob', 'Müller'.encode('latin-1'))
+    assert any('Müller' in line for line in dump_lines(path))

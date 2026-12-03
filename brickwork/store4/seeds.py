@@ -130,7 +130,7 @@ class Seeds:
         for ids, attr in ((self.items, 'item_hw'), (self.colors, 'color_hw')):
             seeded = max([i for i in ids.by_id if i < LOCAL_BASE] or [0])
             setattr(self, attr, max(getattr(self, attr), seeded))
-        self.color_hw = max(self.color_hw, 2)
+        self.color_hw = max(self.color_hw, UNKNOWN_COLOUR)
 
     @staticmethod
     def _hw(meta, key):

@@ -269,7 +269,7 @@ def _item_forward(db, base_rows, c):
 def _generic_colour(db, provider, scopes):
     """(colour id, provider colour key) of a projected colour that is none of `scopes`, not colour 1, and that its own key
     resolves back to; None if there is none."""
-    for (colour,) in db.execute('SELECT id FROM main.color WHERE id>2 ORDER BY id'):
+    for (colour,) in db.execute('SELECT id FROM main.color WHERE id>? ORDER BY id', (UNKNOWN_COLOUR,)):
         if colour in scopes:
             continue
         best = identity.best_color_link(identity.confirmed_color_links(db, colour, provider))

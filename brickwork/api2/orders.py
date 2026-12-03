@@ -14,7 +14,7 @@ from flask import Response
 from ..core import errors, items, order_exports, orders, undo
 from ..core.known_secrets import known_secrets
 from . import route
-from .read import arguments, bodies, integer_id, page, reading, record, respond
+from .read import direction_of, arguments, bodies, integer_id, page, reading, record, respond
 from .write_collection import receipt
 from .writes import Done, color_of, figure_colour, item_of, write
 
@@ -98,9 +98,7 @@ def history_bodies(db, order_id):
 @reading
 def get_orders(db):
     args = arguments()
-    direction = args.get('direction', 'asc')
-    if direction not in ('asc', 'desc'):
-        raise errors.UnknownFilter('direction is asc or desc')
+    direction = direction_of(args, 'asc')
     records = [record(r['id'], r['bricklink_order_id'] or '', bricklink_order_id=r['bricklink_order_id'] or '', status=r['status'] or '', _body=order_body(r))
                for r in orders.listing(db)]
     return page(records, {k: v for k, v in args.items() if k in ('cursor', 'limit', 'direction', 'bricklink_order_id', 'status')}, default_sort='number')

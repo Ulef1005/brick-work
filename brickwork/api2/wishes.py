@@ -6,10 +6,19 @@ cannot be named left out and listed."""
 from flask import Response
 
 from ..core import errors, wishlists
-from ..store4 import lookup
 from . import route
+from .items import known_kind
 from .read import arguments, etag as etag_of, flag, identity_filter, narrow, page, reading, record, respond
 from .shapes import wish_bodies, wish_rows
+
+
+def wish_record(r):
+    shown = r.get('display_price')
+    return record(r['id'], r['number'] or '', also=r['also'] or '', name=r['name'] or '', colour=r['color_name'] or '', kind=r['kind'],
+           condition=r['condition'] or '', flags=[f['name'] for f in r['flags']], flag_ids=[f['id'] for f in r['flags']],
+           theme=r['theme'] or '', category=r['category'] or '', year=r['year'], quantity=r['quantity'], missing=0, damaged=0,
+           max_state=r['max_state'], price=[shown.get('currency') or 'Currency not recorded', shown['price']] if shown and shown.get('price') else None,
+           archived_at=r['archived_at'], item_id=r['item_id'], color_id=r['color_id'], _row=r)
 
 
 @route('/wishes')
@@ -18,21 +27,13 @@ def get_wishes(db):
     args = arguments()
     flag(args, 'under_max')
     kind = args.get('kind') or None
-    if kind is not None and kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     items, color = identity_filter(db, args)
     archived = args.get('archived', '') in ('true', 'include', 'only')
     rows = wish_rows(db, '' if archived else 'WHERE w.archived_at IS NULL')
     if args.get('list'):
         rows = [r for r in rows if r['list_id'] == args['list']]
-    records = []
-    for r in rows:
-        shown = r.get('display_price')
-        records.append(record(r['id'], r['number'] or '', also=r['also'] or '', name=r['name'] or '', colour=r['color_name'] or '', kind=r['kind'],
-                              condition=r['condition'] or '', flags=[f['name'] for f in r['flags']], flag_ids=[f['id'] for f in r['flags']],
-                              theme=r['theme'] or '', category=r['category'] or '', year=r['year'], quantity=r['quantity'], missing=0, damaged=0,
-                              max_state=r['max_state'], price=[shown.get('currency') or 'Currency not recorded', shown['price']] if shown and shown.get('price') else None,
-                              archived_at=r['archived_at'], item_id=r['item_id'], color_id=r['color_id'], _row=r))
+    records = [wish_record(r) for r in rows]
     records = narrow(records, items, color)
     return page(records, args, applied=('list',), build=lambda chosen: wish_bodies(db, [r['_row'] for r in chosen]))
 

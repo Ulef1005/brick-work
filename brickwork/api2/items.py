@@ -29,6 +29,12 @@ def snapshot(db):
 DEFAULT_PROVIDER = 'bricklink'                            # decision 3: what every current client, order e-mail and the House API speak
 
 
+def known_kind(kind):
+    # The single place for the kind check and its message: use this, do not write another copy.
+    if kind is not None and kind not in lookup.KINDS:
+        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+
+
 def item_id(text):
     """The integer of a path segment; an id that is not one names no item."""
     # Canonical only (no sign, no leading zero): a Location built from the id must differ from the URL it answers.
@@ -37,20 +43,21 @@ def item_id(text):
     return int(text)
 
 
-def moved(old, live):
+def moved(old, live, segments=('items', 'minifigures')):
     """The `307` of a merged id: where the survivor is, with the rest of the path and the query kept."""
-    location = re.sub(rf'(/(?:items|minifigures)/){old}(?=[/?]|$)', rf'\g<1>{live}', request.full_path.rstrip('?'), count=1)
+    # The single place that builds the 307 of a merged id (`segments` name the path segments that carry it): use it, do not write another copy.
+    location = re.sub(rf'(/(?:{"|".join(map(re.escape, segments))})/){old}(?=[/?]|$)', rf'\g<1>{live}', request.full_path.rstrip('?'), count=1)
     return errors.Moved(f'Item {old} was merged into item {live}', location=location, survivor=live)
 
 
-def live(db, text):
+def live(db, text, segments=('items', 'minifigures')):
     """The id of the live item a path names, or `Moved` / `NotFound`. For reads."""
     old = item_id(text)
     found = lookup.live_id(db, old)
     if found is None:
         raise errors.NotFound('No such item')
     if found[1]:
-        raise moved(old, found[0])
+        raise moved(old, found[0], segments)
     return old
 
 
@@ -72,24 +79,33 @@ def _arguments(allowed):
     return request.args
 
 
+def colour_id(db, provider, color):
+    # The single place that turns the store's colour ValueError into a 422: use this, do not write another copy.
+    try:
+        return lookup.brickwork_color(db, provider, color)
+    except ValueError as error:
+        raise errors.ValidationFailed(str(error)) from None
+
+
+def found_items(db, provider, kind, key, colour):
+    # The single place that turns the store's find_items ValueError into a 422: use this, do not write another copy.
+    try:
+        return lookup.find_items(db, provider, kind, key, colour)
+    except ValueError as error:
+        raise errors.ValidationFailed(str(error)) from None
+
+
 def resolve(db, provider, kind, key, color):
     """The item body for a provider number (and colour, in the provider's space), or 404, 409 ambiguous, 422."""
     if provider not in lookup.PROVIDERS:
         raise errors.ValidationFailed('provider is bricklink or rebrickable for an item number (a Brick Work colour id goes on /items/{id} paths)')
-    if kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     if not key or len(key) > 64:
         raise errors.ValidationFailed('Enter an item number of 1 to 64 characters')
     color_id = None
     if color not in (None, ''):
-        try:
-            color_id = lookup.brickwork_color(db, provider, color)
-        except ValueError as error:
-            raise errors.ValidationFailed(str(error)) from None
-    try:
-        ids = lookup.find_items(db, provider, kind, key, color_id)
-    except ValueError as error:
-        raise errors.ValidationFailed(str(error)) from None
+        color_id = colour_id(db, provider, color)
+    ids = found_items(db, provider, kind, key, color_id)
     if not ids:
         raise errors.NotFound(f'No {kind} {key} at {provider}')
     if len(ids) > 1:

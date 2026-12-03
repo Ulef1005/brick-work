@@ -15,10 +15,10 @@ from flask import g, jsonify, request
 from ..core import errors
 from ..core.listing import FILTERS, filter_rows, paginate
 from ..core.secrets import secret_values
-from ..core.sources.base import redact
 from ..store4 import lookup
 from . import database, serializers
-from .items import DEFAULT_PROVIDER, snapshot
+from .serializers import clean
+from .items import DEFAULT_PROVIDER, colour_id, known_kind, snapshot
 
 BOOLEAN = {'true', 'false'}
 ARCHIVED = {'true': 'include', 'include': 'include', 'only': 'only'}
@@ -38,6 +38,14 @@ def arguments(*extra):
         if not declared.get(name) and len(request.args.getlist(name)) != 1:
             raise errors.BadRequest('Repeat a query parameter only where documented')
     return request.args.to_dict()
+
+
+def direction_of(args, default):
+    # The single place for the direction check and its message: use this, do not write another copy.
+    direction = args.get('direction', default)
+    if direction not in ('asc', 'desc'):
+        raise errors.UnknownFilter('direction is asc or desc')
+    return direction
 
 
 def flag(args, name):
@@ -106,16 +114,6 @@ def bodies(db, items=(), colors=()):
     return cache.load(items, colors)
 
 
-def clean(value, secrets):
-    if isinstance(value, str):
-        return redact(value, secrets)
-    if isinstance(value, dict):
-        return {k: clean(v, secrets) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [clean(v, secrets) for v in value]
-    return value
-
-
 def respond(data=None, status=200, etag=None, **members):
     """`{"data": ...}` (and `page` and the like in `members`), every string redacted once, with the ETag when given."""
     cache = g.get('api_bodies')
@@ -132,8 +130,7 @@ def item_ids_for(db, provider, number, kind=None, color_id=None):
     """The live item ids a provider number stands for (any kind unless `kind` says), for the `number` filter of a list."""
     if provider not in lookup.PROVIDERS:
         raise errors.ValidationFailed('number is given with provider bricklink or rebrickable (a Brick Work id is not a number)')
-    if kind is not None and kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     kinds = [kind] if kind else [k for k in lookup.KINDS if provider == 'bricklink' or k in lookup.REBRICKABLE_NAMESPACE]
     if kind in ('instructions', 'box') and 'set' not in kinds:
         kinds = kinds + ['set']                      # a booklet's or box's number is its set's, and the Workbench's gaps name the set
@@ -151,10 +148,7 @@ def color_id_for(db, provider, color):
     """The Brick Work colour id of a `color` filter given in the provider's space (decision 4), or `422`."""
     if provider not in lookup.COLOR_PROVIDERS:
         raise errors.ValidationFailed('provider is bricklink, rebrickable or brickwork')
-    try:
-        return lookup.brickwork_color(db, provider, color)
-    except ValueError as error:
-        raise errors.ValidationFailed(str(error)) from None
+    return colour_id(db, provider, color)
 
 
 def identity_filter(db, args):

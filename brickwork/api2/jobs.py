@@ -11,7 +11,7 @@ from ..store4 import jobs as fetch_jobs
 from . import route
 from .items import for_write
 from .prices import sql_page
-from .read import arguments, bodies, flag, integer_id, reading, respond
+from .read import direction_of, arguments, bodies, flag, integer_id, reading, respond
 from .writes import Done, write
 
 
@@ -66,9 +66,7 @@ def queued(db, identifier, status=202):
 @reading
 def get_jobs(db):
     args = arguments()
-    direction = args.get('direction', 'desc')
-    if direction not in ('asc', 'desc'):
-        raise errors.UnknownFilter('direction is asc or desc')
+    direction = direction_of(args, 'desc')
     where, params = ' WHERE 1=1', []
     if args.get('state'):
         if args['state'] not in ('queued', 'running', 'waiting_for_budget', 'failed', 'done'):

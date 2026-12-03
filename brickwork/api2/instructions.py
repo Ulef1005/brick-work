@@ -6,9 +6,8 @@ from flask import send_file
 
 from ..core import admin, errors
 from ..core.media import media_root
-from ..store4 import lookup
 from . import route
-from .items import live
+from .items import known_kind, live
 from .read import (also, arguments, bodies, flag, identity_filter, integer_id, narrow, page, reading, record, respond)
 
 SELECT = '''SELECT f.*, i.name, i.kind FROM main.instruction_file f JOIN main.item i ON i.id=f.item_id'''
@@ -31,8 +30,7 @@ def get_instruction_files(db):
     args = arguments()
     wanted = flag(args, 'has_file')
     kind = args.get('kind') or None
-    if kind is not None and kind not in lookup.KINDS:
-        raise errors.ValidationFailed('kind is one of ' + ', '.join(lookup.KINDS))
+    known_kind(kind)
     items, color = identity_filter(db, args)
     root = media_root(db)
     files = db.execute(SELECT + ' ORDER BY f.id').fetchall()

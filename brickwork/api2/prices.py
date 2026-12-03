@@ -11,7 +11,7 @@ from ..core.collection_prices import dated
 from ..core.sources.base import now
 from . import route
 from .items import DEFAULT_PROVIDER, live
-from .read import arguments, bodies, color_id_for, identity_filter, key_text, narrow, page, reading, record, respond
+from .read import direction_of, arguments, bodies, color_id_for, identity_filter, key_text, narrow, page, reading, record, respond
 
 CURRENT = '''SELECT p.item_id, p.color_id, p.condition, p.guide, p.slot, p.region, p.currency, p.observation_id, i.kind, i.name, i.born_key,
     o.source, o.price, o.min, o.max, o.qty, o.sold, o.observed_at, o.error, o.provider_key, f.max_age_days
@@ -114,9 +114,7 @@ def get_items_by_id_prices_history(db, id):
     args = arguments()
     item_id = live(db, id)
     color = colour_argument(db, args)
-    direction = args.get('direction', 'desc')
-    if direction not in ('asc', 'desc'):
-        raise errors.UnknownFilter('direction is asc or desc')
+    direction = direction_of(args, 'desc')
     where, params = 'o.item_id=? AND o.voided_at IS NULL', [item_id]
     if color is not None:
         where, params = where + ' AND o.color_id=?', params + [color]

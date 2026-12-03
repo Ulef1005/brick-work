@@ -12,7 +12,7 @@ from ..core import errors, identify, ownership
 from ..core.media import media_root
 from ..core.sources.brickognize import Brickognize, photo_bytes
 from . import route
-from .read import arguments, bodies, flag, page, reading, record, respond
+from .read import direction_of, arguments, bodies, flag, page, reading, record, respond
 from .writes import Done, write
 
 
@@ -44,9 +44,7 @@ def identification(db, identifier):
 @reading
 def get_identifications(db):
     args = arguments()
-    direction = args.get('direction', 'asc')
-    if direction not in ('asc', 'desc'):
-        raise errors.UnknownFilter('direction is asc or desc')
+    direction = direction_of(args, 'asc')
     records = [record(r['id'], r['created_at'] + r['id'], created_at=r['created_at'], _row=r)
                for r in db.execute('SELECT * FROM main.identification WHERE archived_at IS NULL')]
     return page(records, {k: v for k, v in args.items() if k in ('cursor', 'limit', 'direction')}, default_sort='number', default_direction='asc',

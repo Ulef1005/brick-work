@@ -10,7 +10,7 @@ from contextlib import closing
 from ..core import admin, errors, keys, source_ops, sync
 from ..core.sources.base import now
 from . import route
-from .read import arguments, page, reading, record, respond
+from .read import direction_of, arguments, page, reading, record, respond
 from .writes import Done, write
 
 
@@ -28,9 +28,7 @@ def source_body(db, source):
 @reading
 def get_sources(db):
     args = arguments()
-    direction = args.get('direction', 'asc')
-    if direction not in ('asc', 'desc'):
-        raise errors.UnknownFilter('direction is asc or desc')
+    direction = direction_of(args, 'asc')
     records = [record(name, name, name=name, _body=source_body(db, name)) for name in sorted(source_ops.clients())]
     return page(records, {k: v for k, v in args.items() if k in ('cursor', 'limit', 'direction')}, default_sort='number')
 

@@ -74,7 +74,7 @@ def test_catalogues_view_rejected_key_and_replacement_keep_the_saved_key():
     assert view['banners'][0] == ('danger', 'Rebrickable key rejected.')
     assert view['sources'][0]['pill'] == ('danger', 'Rejected')
     assert (view['key_cards'][0]['mode'], view['key_cards'][0]['pill'], view['key_cards'][0]['message']) == ('stored', ('danger', 'Rejected'), '401')
-    replaced = admin_ops.catalogues_view(data(rows()), KEYS, True, dict(result, replacement=True, restore_failed=True))
+    replaced = admin_ops.catalogues_view(data(rows()), KEYS, True, dict(result, replacement=True))   # views.py sets replacement only when the earlier key was put back
     assert not any(b[0] == 'danger' for b in replaced['banners'])
     assert replaced['sources'][0]['pill'] == ('success', 'Configured')
     assert replaced['key_cards'][0]['pill'] == ('success', 'Configured')

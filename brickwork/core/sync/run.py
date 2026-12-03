@@ -664,6 +664,25 @@ def _unmatched_rows(db, plans, d, in_lists, pull_source):
     return out
 
 
+def _finish(row, source):
+    """The state, kept, gone relabel, Keep option, tag and group of one merged row, once its plans are read; single place, use it rather than
+    writing a copy."""
+    if row['reason'] and not row['options'] and row['state'] == 'info':
+        # #522 slice 6, Brick Owl only: a send that was refused is not a lot skipped there. A lot with no item at all stays 'unmatched' (and is still counted as skipped).
+        row['state'] = 'not_sent' if source == 'brickowl' and row['item_id'] is not None else 'unmatched'
+    if row['kept']:
+        row['default'] = None
+    if row['state'] == 'gone':     # gone here: nothing is sent or added unless chosen
+        row['options'] = [dict(o, label=('Add back here' if o['id'] == 'pull' else o['label'])) for o in row['options']]
+        row['default'] = None
+    if row['state'] == 'conflict' or len(row['options']) > 1 or row['state'] == 'gone':
+        row['options'].insert(0, dict(id='keep', label=f"Keep {row['here']} here", note='Nothing sent'))
+    row['tag'], row['tone'] = _TAGS[row['state']]
+    row['group'] = ('both' if row['state'] == 'conflict' else 'into' if any(o['id'] in ('pull', 'take', 'removehere') for o in row['options'])
+                    else 'to' if row['options'] else 'info')
+    return row
+
+
 def rows(db, run, plans):
     """The preview rows: one per set and kind, with the choices each has. An option is `dict(id, label, note)`: `pull` adds the difference here,
     `take` takes Rebrickable's count (a pull only raises a count here), `send` sends the count here, `remove` takes the set off the list
@@ -770,22 +789,7 @@ def rows(db, run, plans):
         else:
             options, row_state, reason = [dict(id='take', label='Take from ' + site, note=take_note)], r['state'], None
         merged[r['key']] = dict(key=r['key'], item_id=r['item_id'], kind=r['kind'], kind_label=field_kind_labels.get(r['kind'], r['kind']), number=r['number'], name=r['name'], remote='' if r['remote'] is None else str(r['remote']), here='' if r['here'] is None else str(r['here']), remote_no=r['number'], options=options, default='pull' if r['state'] == 'add' else None, state=row_state, reason=reason, kept=False)
-    out = []
-    for row in merged.values():
-        if row['reason'] and not row['options'] and row['state'] == 'info':
-            # #522 slice 6, Brick Owl only: a send that was refused is not a lot skipped there. A lot with no item at all stays 'unmatched' (and is still counted as skipped).
-            row['state'] = 'not_sent' if source == 'brickowl' and row['item_id'] is not None else 'unmatched'
-        if row['kept']:
-            row['default'] = None
-        if row['state'] == 'gone':     # gone here: nothing is sent or added unless chosen
-            row['options'] = [dict(o, label=('Add back here' if o['id'] == 'pull' else o['label'])) for o in row['options']]
-            row['default'] = None
-        if row['state'] == 'conflict' or len(row['options']) > 1 or row['state'] == 'gone':
-            row['options'].insert(0, dict(id='keep', label=f"Keep {row['here']} here", note='Nothing sent'))
-        row['tag'], row['tone'] = _TAGS[row['state']]
-        row['group'] = ('both' if row['state'] == 'conflict' else 'into' if any(o['id'] in ('pull', 'take', 'removehere') for o in row['options'])
-                        else 'to' if row['options'] else 'info')
-        out.append(row)
+    out = [_finish(row, source) for row in merged.values()]
     out += _unmatched_rows(db, plans, d, in_lists, pull_source)
     for u in (plans.get('fields') or {}).get('minifig_unmatched', ()):
         out.append(dict(u, item_id=u.get('item_id'), kind_label='Loose minifigure', default=None, options=[], group='info', tag='Not matched', tone='unknown', calls=0, lookup=0, deletes_lot=False, blocked=None))

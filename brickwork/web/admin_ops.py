@@ -272,10 +272,74 @@ def _field_label(name):
     return KEY_LABELS.get(name) or name.replace('_', ' ').capitalize()
 
 
+def _source_row(row, key_fields, rejected):
+    """The row, pill and banners of one source. Single place, use it rather than writing a copy."""
+    from .formatting import short_stamp
+    banners = []
+    source = row['source']
+    name = row['name'] if row.get('name') and row['name'] != source else source.replace('_', ' ').capitalize()
+    keyed = source in key_fields
+    configured = bool((row.get('key_state') or {}).get('configured'))
+    if source == rejected:
+        pill = ('danger', 'Rejected')
+        banners.append(('danger', name + ' key rejected.' + (' Prices are not updating.' if source == 'bricklink' else '')))
+    elif not keyed:
+        pill = ('neutral', 'No key needed')
+    else:
+        pill = ('success', 'Configured') if configured else ('neutral', 'Not set')
+    used, budget = row.get('used_today') or 0, row.get('budget')
+    exhausted = budget is not None and budget > 0 and used >= budget
+    if exhausted and row.get('enabled'):
+        banners.append(('warning', name + ' budget used up for today. ' + ('Price updates' if source == 'bricklink' else 'Updates') + ' wait until 00:00 UTC.'))
+    error = row.get('last_error')
+    return dict(source=source, name=name, pill=pill, enabled=bool(row.get('enabled')), exhausted=exhausted,
+        budget=f"{used} / {budget if budget is not None else 'No cap'}", used=used,
+        success=short_stamp(row.get('last_success'), True) if row.get('last_success') else None,
+        error=(str(error['error']) + ' · ' + short_stamp(error['updated_at'])) if error else None), banners
+
+
+def _key_card(source, state, card, result, rejected, refused, key_entry, replace, restore_note):
+    """The mode, pill and message of one key card (removed, env, stored, disabled or entry). Single place, use it rather than writing a copy."""
+    if result.get('source') == source and result.get('state') == 'removed':
+        card.update(mode='removed', pill=('neutral', 'Removed'), event=result.get('event'))
+    elif state.get('configured') and state.get('origin') == 'env':
+        card.update(mode='env', pill=('danger', 'Rejected') if source == rejected else ('success', 'Configured'),
+                    message=result.get('message') if source == refused else None)
+    elif state.get('configured') and not (replace == source and key_entry):
+        card.update(mode='stored', pill=('danger', 'Rejected') if source == rejected else ('success', 'Configured'),
+                    can_replace=bool(key_entry),
+                    message=(('New key rejected: ' + result.get('message') + ' · the saved key is unchanged')
+                             if result.get('replacement') else result.get('message') + restore_note) if source == refused else None)
+    elif not key_entry:
+        card.update(mode='disabled', pill=('neutral', 'Not set'))
+    elif source == refused:
+        card.update(mode='entry', pill=('danger', 'Rejected'), message=result.get('message'))
+    else:
+        card.update(mode='entry', pill=('success', 'Configured') if state.get('configured') else ('neutral', 'Not set'),
+                    replacing=bool(state.get('configured')))
+    return card
+
+
+def _catalogue_block(catalogue):
+    """The catalogue dict the page shows. Single place, use it rather than writing a copy."""
+    from .formatting import short_stamp
+    counts = catalogue.get('counts') or {}
+    loaded = bool(catalogue.get('available'))
+    return dict(loaded=loaded, activated=catalogue['activated'], reconciled=catalogue['reconciled'],
+                stamp=short_stamp(catalogue.get('last_built'), True) if catalogue.get('last_built') else None,
+                reconciled_stamp=short_stamp(catalogue['last_reconciled'], True) if catalogue.get('last_reconciled') else None,
+                types=sum(1 for v in counts.values() if v), names=f"{sum(counts.values()):,}" if loaded else '0',
+                colours=catalogue['colours']['total'], gap=catalogue['colours']['total'] - catalogue['colours']['with_rgb'],
+                with_rgb=catalogue['colours']['with_rgb'], bricklink_items=f"{catalogue['bricklink_items']:,}",
+                bricklink_loaded=bool(catalogue['bricklink_items']), commands=catalogue['commands'], path=catalogue['path'],
+                rows=[(label, f"{counts.get(kind, 0):,}" if loaded else '0') for kind, label in CATALOGUE_KINDS])
+
+
 def catalogues_view(data, key_fields, key_entry, result=None, replace=None):
     """Everything the Catalogues & keys page shows, prepared once; no key value is ever read.
 
     `result` is the one-shot outcome of the last key action ({source, state, message|event}).
+    New branches go into its helpers, not back into this body.
     """
     from ..core.pipeline import NAMES
     from .formatting import short_stamp
@@ -286,26 +350,9 @@ def catalogues_view(data, key_fields, key_entry, result=None, replace=None):
     restore_note = ' · The earlier key could not be restored; use Test key to check the stored key.' if result.get('restore_failed') else ''
     sources, banners = [], []
     for row in data['sources']:
-        source = row['source']
-        name = row['name'] if row.get('name') and row['name'] != source else source.replace('_', ' ').capitalize()
-        keyed = source in key_fields
-        configured = bool((row.get('key_state') or {}).get('configured'))
-        if source == rejected:
-            pill = ('danger', 'Rejected')
-            banners.append(('danger', name + ' key rejected.' + (' Prices are not updating.' if source == 'bricklink' else '')))
-        elif not keyed:
-            pill = ('neutral', 'No key needed')
-        else:
-            pill = ('success', 'Configured') if configured else ('neutral', 'Not set')
-        used, budget = row.get('used_today') or 0, row.get('budget')
-        exhausted = budget is not None and budget > 0 and used >= budget
-        if exhausted and row.get('enabled'):
-            banners.append(('warning', name + ' budget used up for today. ' + ('Price updates' if source == 'bricklink' else 'Updates') + ' wait until 00:00 UTC.'))
-        error = row.get('last_error')
-        sources.append(dict(source=source, name=name, pill=pill, enabled=bool(row.get('enabled')), exhausted=exhausted,
-            budget=f"{used} / {budget if budget is not None else 'No cap'}", used=used,
-            success=short_stamp(row.get('last_success'), True) if row.get('last_success') else None,
-            error=(str(error['error']) + ' · ' + short_stamp(error['updated_at'])) if error else None))
+        entry, found = _source_row(row, key_fields, rejected)
+        sources.append(entry)
+        banners.extend(found)
     keys = []
     for source, fields in key_fields.items():
         row = next((r for r in data['sources'] if r['source'] == source), {})
@@ -313,28 +360,10 @@ def catalogues_view(data, key_fields, key_entry, result=None, replace=None):
         name = next((s['name'] for s in sources if s['source'] == source), source.capitalize())
         card = dict(source=source, name=name, fields=[(f, _field_label(f)) for f in fields], message=None,
                     saved=short_stamp(state.get('saved_at')) if state.get('saved_at') else None)
-        if result.get('source') == source and result.get('state') == 'removed':
-            card.update(mode='removed', pill=('neutral', 'Removed'), event=result.get('event'))
-        elif state.get('configured') and state.get('origin') == 'env':
-            card.update(mode='env', pill=('danger', 'Rejected') if source == rejected else ('success', 'Configured'),
-                        message=result.get('message') if source == refused else None)
-        elif state.get('configured') and not (replace == source and key_entry):
-            card.update(mode='stored', pill=('danger', 'Rejected') if source == rejected else ('success', 'Configured'),
-                        can_replace=bool(key_entry),
-                        message=(('New key rejected: ' + result.get('message') + ' · the saved key is unchanged')
-                                 if result.get('replacement') else result.get('message') + restore_note) if source == refused else None)
-        elif not key_entry:
-            card.update(mode='disabled', pill=('neutral', 'Not set'))
-        elif source == refused:
-            card.update(mode='entry', pill=('danger', 'Rejected'), message=result.get('message'))
-        else:
-            card.update(mode='entry', pill=('success', 'Configured') if state.get('configured') else ('neutral', 'Not set'),
-                        replacing=bool(state.get('configured')))
-        keys.append(card)
+        keys.append(_key_card(source, state, card, result, rejected, refused, key_entry, replace, restore_note))
     if not any(c['mode'] in ('env', 'stored') for c in keys):
         banners.append(('warning', 'No keys yet. Names, prices and pictures need at least a Rebrickable key.'))
     catalogue = data['catalogue']
-    counts = catalogue.get('counts') or {}
     loaded = bool(catalogue.get('available'))
     freshness = []
     for rule in data['freshness']:
@@ -346,14 +375,7 @@ def catalogues_view(data, key_fields, key_entry, result=None, replace=None):
     if loaded and not catalogue['activated']:
         banners.append(('warning', 'The catalogue is not activated yet. Run the command below once; nothing can be added until then.'))
     return dict(sources=sources, key_cards=keys, banners=banners, pictures=pictures, freshness=freshness,
-                catalogue=dict(loaded=loaded, activated=catalogue['activated'], reconciled=catalogue['reconciled'],
-                               stamp=short_stamp(catalogue.get('last_built'), True) if catalogue.get('last_built') else None,
-                               reconciled_stamp=short_stamp(catalogue['last_reconciled'], True) if catalogue.get('last_reconciled') else None,
-                               types=sum(1 for v in counts.values() if v), names=f"{sum(counts.values()):,}" if loaded else '0',
-                               colours=catalogue['colours']['total'], gap=catalogue['colours']['total'] - catalogue['colours']['with_rgb'],
-                               with_rgb=catalogue['colours']['with_rgb'], bricklink_items=f"{catalogue['bricklink_items']:,}",
-                               bricklink_loaded=bool(catalogue['bricklink_items']), commands=catalogue['commands'], path=catalogue['path'],
-                               rows=[(label, f"{counts.get(kind, 0):,}" if loaded else '0') for kind, label in CATALOGUE_KINDS]))
+                catalogue=_catalogue_block(catalogue))
 
 
 def tools_read(page, group=None):
@@ -664,16 +686,11 @@ def bricklink_list_switch(db):
     return dict(on=bool(row and row[0] == 'true'), key=bool(jobs._configured('bricklink')))
 
 
-PICTURE_SOURCE_NAMES = {'bricklink': 'BrickLink', 'rebrickable_dump': 'Rebrickable catalogue', 'rebrickable_api': 'Rebrickable API'}
 GROUPING_WORDS = {'grouped': 'Grouped categories', 'bricklink': 'BrickLink categories', 'none': 'No grouping'}
 
 
-def settings_summaries(data):
-    """The one muted line each Settings row shows while it is closed (#460), worked out from the settings view data: `currency`,
-    `labels_address`, `pictures`, `bricklink_list`, `part_list_grouping`, `part_group_overrides`, `priority`, `freshness`, `retail_country` and
-    `official_download_limit_mb`. Keys are the row ids."""
-    from ..core.pipeline import DEFAULT_PRIORITY
-    cur = data.get('currency') or {}
+def _currency_summary(cur):
+    """The currencies line. Single place, use it rather than writing a copy."""
     rates = cur.get('rates') or []
     line = f"{cur.get('display', 'EUR')} · "
     if rates:
@@ -688,7 +705,41 @@ def settings_summaries(data):
         line += f"{len(rates)} {'rate' if len(rates) == 1 else 'rates'}, {'ECB' if newest.get('source') == 'ecb' else 'by hand'}{when}"
     else:
         line += 'no rates yet'
-    summary = {'currencies': line, 'retail-country': data.get('retail_country') or 'DE'}
+    return line
+
+
+def _priority_summary(priority):
+    """The picture-priority and source-priority lines. Single place, use it rather than writing a copy."""
+    from ..core.pipeline import DEFAULT_PRIORITY
+    order = (priority.get('pictures') or {}).get('part') or []
+    changed = set()
+    for step, table in priority.items():
+        if step == 'pictures':
+            continue
+        default = DEFAULT_PRIORITY.get(step, {})
+        changed |= {kind for kind in {*table, *default} if (table.get(kind) or []) != default.get(kind, [])}
+    return (', '.join(PICTURE_NAMES.get(k, k) for k in order) or 'No picture source in use',
+            'Default order' if not changed else f"Changed for {len(changed)} {'kind' if len(changed) == 1 else 'kinds'}")
+
+
+def _freshness_summary(rules):
+    """The freshness line. Single place, use it rather than writing a copy."""
+    spans = {}
+    for rule in rules:
+        if rule.get('max_age_days') is not None:
+            spans.setdefault(rule['kind'], []).append(int(rule['max_age_days']))
+    words = {'metadata': 'set details'}
+    parts = [f"{words.get(kind, kind).replace('_', ' ').capitalize() if i == 0 else words.get(kind, kind).replace('_', ' ')} "
+             + (f'{min(days)} to {max(days)} days' if min(days) != max(days) else f"{days[0]} day{'' if days[0] == 1 else 's'}")
+             for i, (kind, days) in enumerate(sorted(spans.items(), key=lambda kv: (('prices', 'metadata', 'pictures').index(kv[0]) if kv[0] in ('prices', 'metadata', 'pictures') else 9, kv[0])))]
+    return ' · '.join(parts) or 'No expiry set'
+
+
+def settings_summaries(data):
+    """The one muted line each Settings row shows while it is closed (#460), worked out from the settings view data: `currency`,
+    `labels_address`, `pictures`, `bricklink_list`, `part_list_grouping`, `part_group_overrides`, `priority`, `freshness`, `retail_country` and
+    `official_download_limit_mb`. Keys are the row ids. New branches go into its helpers, not back into this body."""
+    summary = {'currencies': _currency_summary(data.get('currency') or {}), 'retail-country': data.get('retail_country') or 'DE'}
     lists = data.get('bricklink_list') or {}
     summary['part-lists'] = "BrickLink's list preferred" if lists.get('on') and lists.get('key') else "Rebrickable's list first"
     summary['part-list-grouping'] = GROUPING_WORDS.get(data.get('part_list_grouping'), GROUPING_WORDS['grouped'])
@@ -698,25 +749,8 @@ def settings_summaries(data):
     summary['labels-address'] = data.get('labels_address') or 'Uses the request address'
     rows = (data.get('pictures') or {}).get('summary') or []
     summary['pictures'] = f"{sum(r['with_picture'] for r in rows):,} with a picture · {sum(r['missing'] for r in rows):,} without"
-    priority = data.get('priority') or {}
-    order = (priority.get('pictures') or {}).get('part') or []
-    summary['picture-priority'] = ', '.join(PICTURE_SOURCE_NAMES.get(k, k) for k in order) or 'No picture source in use'
-    changed = set()
-    for step, table in priority.items():
-        if step == 'pictures':
-            continue
-        default = DEFAULT_PRIORITY.get(step, {})
-        changed |= {kind for kind in {*table, *default} if (table.get(kind) or []) != default.get(kind, [])}
-    summary['source-priority'] = 'Default order' if not changed else f"Changed for {len(changed)} {'kind' if len(changed) == 1 else 'kinds'}"
-    spans = {}
-    for rule in data.get('freshness') or []:
-        if rule.get('max_age_days') is not None:
-            spans.setdefault(rule['kind'], []).append(int(rule['max_age_days']))
-    words = {'metadata': 'set details'}
-    parts = [f"{words.get(kind, kind).replace('_', ' ').capitalize() if i == 0 else words.get(kind, kind).replace('_', ' ')} "
-             + (f'{min(days)} to {max(days)} days' if min(days) != max(days) else f"{days[0]} day{'' if days[0] == 1 else 's'}")
-             for i, (kind, days) in enumerate(sorted(spans.items(), key=lambda kv: (('prices', 'metadata', 'pictures').index(kv[0]) if kv[0] in ('prices', 'metadata', 'pictures') else 9, kv[0])))]
-    summary['freshness'] = ' · '.join(parts) or 'No expiry set'
+    summary['picture-priority'], summary['source-priority'] = _priority_summary(data.get('priority') or {})
+    summary['freshness'] = _freshness_summary(data.get('freshness') or [])
     return summary
 
 

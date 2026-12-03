@@ -8,7 +8,7 @@ from ..core import admin, collection, errors, ledger
 from ..core.media import media_root
 from . import route
 from .instructions import file_body, one as instruction_row
-from .places import LOTS, lot_body, storage_response, total_text
+from .places import LOTS, flag_body, lot_body, place_body, storage_response
 from .read import bodies, integer_id
 from .write_collection import archived_row, column_edits, receipt
 from .writes import Done, flag_argument, item_of, live_row, write
@@ -120,8 +120,7 @@ def place_response(db, identifier):
     found = next((r for r in collection.purchase_places(db) if r['id'] == identifier), None)
     if found is None:                                                        # an archived place is in no list: it has no uses to count
         found = dict(db.execute('SELECT * FROM main.place WHERE id=?', (identifier,)).fetchone(), count=0, totals={}, orders=0, last_used=None)
-    return {'archived_at': found['archived_at'], 'id': found['id'], 'name': found['name'], 'kind': found['kind'], 'count': found['count'],
-            'totals': total_text(found['totals']), 'orders': found['orders'], 'last_used': found['last_used']}
+    return place_body(found)
 
 
 @route('/places', 'POST')
@@ -160,7 +159,7 @@ def post_places_by_id_restore(db, body, id):
 def flag_response(db, identifier):
     row = db.execute('SELECT * FROM main.flag WHERE id=?', (identifier,)).fetchone()
     used = sum(db.execute(f'SELECT count(*) FROM main.{table} WHERE flag_id=?', (identifier,)).fetchone()[0] for table in ('copy_flag', 'stock_flag', 'wish_flag'))
-    return {'archived_at': row['archived_at'], 'id': row['id'], 'name': row['name'], 'kind': row['kind'], 'shown_on_grid': bool(row['shown_on_grid']), 'count': used}
+    return flag_body(row, used)
 
 
 def own_flag(db, identifier):

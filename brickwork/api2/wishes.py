@@ -50,6 +50,12 @@ def get_wishes_by_id(db, id):
 
 # ---------- wishlists ----------
 
+def wishlist_body(r):
+    # The single place for the Wishlist body: use it rather than writing a copy.
+    return {'id': r['id'], 'name': r['name'], 'note': r['note'], 'sort': r['sort'], 'archived_at': r['archived_at'],
+            'created_at': r['created_at'], 'bricklink_id': r['bricklink_id'], 'count': r['count']}
+
+
 @route('/wishlists')
 @reading
 def get_wishlists(db):
@@ -57,8 +63,7 @@ def get_wishlists(db):
     archived = flag(args, 'archived')
     rows = wishlists.listing(db, archived=bool(archived))
     records = [record(r['id'], r['name'], name=r['name'], archived_at=r['archived_at'], index=r['sort'],
-                      _body={'id': r['id'], 'name': r['name'], 'note': r['note'], 'sort': r['sort'], 'archived_at': r['archived_at'],
-                             'created_at': r['created_at'], 'bricklink_id': r['bricklink_id'], 'count': r['count']}) for r in rows]
+                      _body=wishlist_body(r)) for r in rows]
     # `archived=true` includes the archived lists (a boolean here, unlike the `archived` of the other lists), `false` is the default.
     return page(records, {k: v for k, v in args.items() if k != 'archived' or archived}, default_sort='index')
 

@@ -45,19 +45,29 @@ def get_stock_by_id(db, id):
     return respond(stock_bodies(db, [row])[0], etag=etag_of(db, 'stock', id))
 
 
+def stock_part_lines(db, stock_id):
+    # The single place for the live parts of a stock line and the body book they need: use it rather than writing a copy.
+    lines = db.execute('SELECT * FROM main.stock_part WHERE stock_id=? AND retired_at IS NULL ORDER BY id', (stock_id,)).fetchall()
+    return lines, bodies(db, items=[r['item_id'] for r in lines], colors=[r['color_id'] for r in lines])
+
+
+def stock_part_body(book, r, stock_id):
+    # The single place for the StockPart body: use it rather than writing a copy.
+    return {'stock_id': stock_id, 'item': book.item(r['item_id']), 'color': book.color(r['color_id']), 'spare': r['is_spare'], 'quantity': r['quantity'],
+            'missing': r['missing'], 'damaged': r['damaged'], 'checked': bool(r['checked'])}
+
+
 @route('/stock/<id>/parts')
 @reading
 def get_stock_by_id_parts(db, id):
     args = arguments()
     stock_row(db, id)
-    lines = db.execute('SELECT * FROM main.stock_part WHERE stock_id=? AND retired_at IS NULL ORDER BY id', (id,)).fetchall()
-    book = bodies(db, items=[r['item_id'] for r in lines], colors=[r['color_id'] for r in lines])
+    lines, book = stock_part_lines(db, id)
     records = []
     for r in lines:
         body = book.item(r['item_id'])
         records.append(record(r['id'], (body['rebrickable'] or {}).get('key') or '', also=also(body), name=body['name'], index=r['id'],
-                              _body={'stock_id': id, 'item': body, 'color': book.color(r['color_id']), 'spare': r['is_spare'], 'quantity': r['quantity'],
-                                     'missing': r['missing'], 'damaged': r['damaged'], 'checked': bool(r['checked'])}))
+                              _body=stock_part_body(book, r, id)))
     return page(records, args, default_sort='index')
 
 

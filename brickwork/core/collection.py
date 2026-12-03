@@ -1165,6 +1165,14 @@ def snapshot(db, table, ids):
     return [dict(r) for r in db.execute(f'SELECT {names} FROM main.{table} WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id', (json.dumps(ids),))]
 
 
+def _edit_stock(db, old, ids, edits, stamp):
+    # The single place for a stock edit's plan, snapshot and apply: save and new_lot call it, use it instead of writing a copy.
+    plan = stock.plan_edit(db, old, edits)
+    everything = old + snapshot(db, 'stock', [t for _, t in plan if t is not None and t not in ids])
+    stock.apply_edit(db, old, edits, plan, stamp=stamp)
+    return everything
+
+
 def links(db, table, owner):
     owner_column = LINK_TABLES[table]
     return [dict(r) for r in db.execute(f'SELECT * FROM main.{table} WHERE {owner_column}=? ORDER BY flag_id', (owner,))]
@@ -1295,9 +1303,7 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
             written['checked_by'] = None
         everything = old
         if table == 'stock' and edits and not archive:
-            plan = stock.plan_edit(db, old, edits)
-            everything = old + snapshot(db, 'stock', [t for _, t in plan if t is not None and t not in ids])
-            stock.apply_edit(db, old, edits, plan, stamp=stamp)
+            everything = _edit_stock(db, old, ids, edits, stamp)
         elif written:
             if table == 'copy' and edits.get('completeness') is not None and len(ids) == 1 and 'completeness_source' not in edits:
                 row = old[0]
@@ -1640,9 +1646,7 @@ def new_lot(db, ids, data):
         stamp = stamp_now()
         db.execute('INSERT INTO main.lot(id,name,note,storage_id,created_at,updated_at) VALUES(?,?,?,?,?,?)', (identifier, name, data.get('note') or None, storage, stamp, stamp))
         edits = {'lot_id': identifier}
-        plan = stock.plan_edit(db, old, edits)
-        everything = old + snapshot(db, 'stock', [t for _, t in plan if t is not None and t not in ids])
-        stock.apply_edit(db, old, edits, plan, stamp=stamp)
+        everything = _edit_stock(db, old, ids, edits, stamp)
         return receipt(db, [('lot', [], snapshot(db, 'lot', [identifier])), ('stock', everything, snapshot(db, 'stock', [r['id'] for r in everything]))], 'save')
 
 
@@ -1669,9 +1673,7 @@ def restore(db, table, identifier):
 
 
 def stock_key_taken(db, row):
-    return db.execute('''SELECT 1 FROM main.stock WHERE archived_at IS NULL AND kind!='minifigure' AND id!=? AND item_id=? AND color_key=coalesce(?, 0)
-                         AND condition_key=coalesce(?, '') AND lot_key=coalesce(?, '') AND storage_key=coalesce(?, '')''',
-                      (row['id'], row['item_id'], row['color_id'], row['condition'], row['lot_id'], row['storage_id'])).fetchone() is not None
+    return stock.live_row_with_key(db, row, exclude_id=row['id']) is not None
 
 
 def want(db, item_id, colour=None):

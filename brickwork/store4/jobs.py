@@ -44,7 +44,7 @@ MAX_ATTEMPTS = 5
 RETRY_MINUTES = (1, 5, 15, 60)                                          # after attempt 1, 2, 3, 4
 NUMBER = re.compile('[A-Za-z0-9-]{1,64}')
 OWN_KINDS = '(' + ', '.join(f"'{k}'" for k in KINDS) + ')'              # SQL list of the kinds this module runs; any other job is not its own
-ACTIVE = "(state IN ('queued','running','waiting_for_budget') OR (state='failed' AND retry_at IS NOT NULL))"
+ACTIVE = "(state IN ('queued','running','waiting_for_budget') OR (state='failed' AND retry_at IS NOT NULL))"   # single place for "a job in flight", use it rather than writing a copy
 
 _CLAIMED = set()                                                        # (pid, collection path, job) this process is working on
 _DEFAULT_HTTP = {}                                                      # one transport per source: its spacing lasts across jobs

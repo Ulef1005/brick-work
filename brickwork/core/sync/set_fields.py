@@ -4,6 +4,7 @@ Notes land on live copies of the set (or on its live wish in the linked wishlist
 Each Brickset flag maps to one Brick Work tag (via setting `brickset_flag_tags`); fallback names
 `Brickset flag N` rename once when a label appears later."""
 import json
+from collections import Counter
 from uuid import uuid4
 
 from ...store4 import origins
@@ -142,9 +143,97 @@ def _ensure_tag(db, flag_map, n, tag_name):
     return fid, True, None
 
 
+def _note_rows(rows, not_kept, targets, item_id, number, name, remote_note):
+    """Single place, use it rather than writing a copy: the note rows of one set, or one 'not kept' when it has no target."""
+    if not remote_note:
+        return
+    if not targets:
+        not_kept['notes'] += 1
+        return
+    for table, target_id, local_note in targets:
+        if local_note == remote_note:
+            continue
+        rows.append(_field_row('note', table, target_id, item_id, number, name, remote_note, local_note or None))
+
+
+def _flag_rows(db, rows, not_kept, new_names, flag_map, labels, targets, item_id, number, name, remote_flags):
+    """Single place, use it rather than writing a copy: the flag rows of one set; `new_names` takes the names apply will create."""
+    for n in remote_flags:
+        if not targets:
+            not_kept['flags'] += 1
+            continue
+        tag_name = _tag_name(n, labels)
+        existing_fid = _find_tag(db, flag_map, n, tag_name)
+        if existing_fid is None:
+            new_names.add(tag_name.lower())                   # apply creates this tag, so no rename may take its name
+        shown = tag_name
+        if existing_fid is not None:                    # apply links this tag, so the preview names it, whatever the label is now
+            got = db.execute('SELECT name FROM main.flag WHERE id=?', (existing_fid,)).fetchone()
+            shown = got[0] if got else tag_name
+        for table, target_id, _ in targets:
+            if existing_fid is not None and _has_flag(db, table, target_id, existing_fid):
+                continue
+            rows.append(dict(
+                key=f'flag{n}:{table}:{target_id}', kind='flag', table=table, target_id=target_id,
+                item_id=item_id, number=number, name=name, flag=n, remote=shown,
+                here=None, state='add', options=[], default=None, tickable=True,
+            ))
+
+
+_NOT_KEPT = 'not kept'
+
+
+def _counts_row(copies, remote_counts, item_id, number, name):
+    """Single place, use it rather than writing a copy: the counts conflict row of one set, `_NOT_KEPT`, or None when there is nothing to plan."""
+    if not (isinstance(remote_counts, dict) and copies):
+        return None
+    rn, ru = remote_counts.get('new'), remote_counts.get('used')
+    if not (type(rn) is int and type(ru) is int and rn >= 0 and ru >= 0):
+        return None
+    ordered = sorted(copies, key=lambda r: (r[5] or '', r[0]))
+    if any(r[3] is None for r in ordered):
+        return _NOT_KEPT
+    local_new = sum(1 for r in ordered if r[3] == 'new')
+    local_used = sum(1 for r in ordered if r[3] == 'used')
+    if (local_new, local_used) == (rn, ru):
+        return None
+    if rn + ru != len(ordered):
+        return _NOT_KEPT
+    if rn > local_new:
+        picked = [r for r in ordered if r[3] == 'used'][:rn - local_new]
+        after = 'new'
+    else:
+        candidates = [r for r in ordered if r[3] == 'new' and r[4] != 'sealed']
+        need = ru - local_used
+        picked = candidates[:need] if len(candidates) >= need else None
+        after = 'used'
+    if picked is None:
+        return _NOT_KEPT
+    changes = [dict(id=r[0], before=r[3], after=after) for r in picked]
+    copy_names = [_copy_label(r[0], r[5], r[3], after) for r in picked]
+    return dict(
+        key=f'counts:{item_id}', kind='counts', table='copy', target_id=item_id,
+        item_id=item_id, number=number, name=name, flag=None,
+        remote=f'New {rn}, used {ru}', here=f'New {local_new}, used {local_used}',
+        changes=changes, names=copy_names,
+        state='conflict', options=['keep', 'take'], default='keep', tickable=False,
+    )
+
+
+def _renames(db, flag_map, plan_labels, new_names):
+    """Single place, use it rather than writing a copy: a tag still named `Brickset flag N` whose flag has a label now; apply renames it, whatever is ticked."""
+    renames = []
+    for str_n, label in sorted(plan_labels.items()):
+        fid = flag_map.get(str_n)
+        row = db.execute("SELECT name FROM main.flag WHERE id=? AND kind='tag' AND archived_at IS NULL", (fid,)).fetchone() if fid else None
+        if row and row[0] == FALLBACK.format(n=int(str_n)) and label != row[0] and label.lower() not in new_names and not db.execute("SELECT 1 FROM main.flag WHERE kind='tag' AND archived_at IS NULL AND lower(name)=lower(?) AND id<>?", (label, fid)).fetchone():
+            renames.append(dict(flag=int(str_n), flag_id=fid, before=row[0], after=label))
+    return renames
+
+
 def plan(db, remote_fields, labels, *, wish_list='default', minifigs=None, minifig_error=None, minifig_partial=None):
     """Preview a pull of Brickset set notes and flags. Writes nothing to the collection. A minifig read that failed is kept on the plan
-    so the Choose page can say why no figures came in, even when there are no field rows."""
+    so the Choose page can say why no figures came in, even when there are no field rows. New branches go into the helpers above, not back into this body."""
     sync = _sync()
     numbers = sorted(remote_fields or {})
     translated = sync.translate(db, numbers) if numbers else {}
@@ -160,80 +249,23 @@ def plan(db, remote_fields, labels, *, wish_list='default', minifigs=None, minif
             unmatched.append(number)
             continue
         entry = remote_fields[number] or {}
-        remote_note = entry.get('notes') or ''
-        remote_flags = sorted(set(entry.get('flags') or ()))
         copies = _live_copies(db, item_id)
         wishes = _live_wishes(db, item_id, wish_list)
         targets = [('copy', r[0], r[1]) for r in copies] if copies else [('wish', r[0], r[1]) for r in wishes]
         _, name = names.get(item_id, (number, ''))
-        if remote_note:
-            if not targets:
-                not_kept['notes'] += 1
-            else:
-                for table, target_id, local_note in targets:
-                    if local_note == remote_note:
-                        continue
-                    rows.append(_field_row('note', table, target_id, item_id, number, name, remote_note, local_note or None))
-        for n in remote_flags:
-            if not targets:
-                not_kept['flags'] += 1
-                continue
-            tag_name = _tag_name(n, labels)
-            existing_fid = _find_tag(db, flag_map, n, tag_name)
-            if existing_fid is None:
-                new_names.add(tag_name.lower())                   # apply creates this tag, so no rename may take its name
-            shown = tag_name
-            if existing_fid is not None:                    # apply links this tag, so the preview names it, whatever the label is now
-                got = db.execute('SELECT name FROM main.flag WHERE id=?', (existing_fid,)).fetchone()
-                shown = got[0] if got else tag_name
-            for table, target_id, _ in targets:
-                if existing_fid is not None and _has_flag(db, table, target_id, existing_fid):
-                    continue
-                rows.append(dict(
-                    key=f'flag{n}:{table}:{target_id}', kind='flag', table=table, target_id=target_id,
-                    item_id=item_id, number=number, name=name, flag=n, remote=shown,
-                    here=None, state='add', options=[], default=None, tickable=True,
-                ))
+        _note_rows(rows, not_kept, targets, item_id, number, name, entry.get('notes') or '')
+        _flag_rows(db, rows, not_kept, new_names, flag_map, labels, targets, item_id, number, name, sorted(set(entry.get('flags') or ())))
         remote_rating = entry.get('rating')
         if type(remote_rating) is int and 1 <= remote_rating <= 5:        # the store's own range: anything else is not a rating
             _plan_scalar(rows, not_kept, 'ratings', 'rating', 'copy', copies, item_id, number, name, remote_rating)
         remote_priority = entry.get('priority')
         if type(remote_priority) is int and 1 < remote_priority <= 999:  # 1 is Brickset's default; the store's range is 1 to 999
             _plan_scalar(rows, not_kept, 'priorities', 'priority', 'wish', wishes, item_id, number, name, remote_priority)
-        remote_counts = entry.get('counts')
-        if isinstance(remote_counts, dict) and copies:
-            rn, ru = remote_counts.get('new'), remote_counts.get('used')
-            if type(rn) is int and type(ru) is int and rn >= 0 and ru >= 0:
-                ordered = sorted(copies, key=lambda r: (r[5] or '', r[0]))
-                if any(r[3] is None for r in ordered):
-                    not_kept['counts'] += 1
-                else:
-                    local_new = sum(1 for r in ordered if r[3] == 'new')
-                    local_used = sum(1 for r in ordered if r[3] == 'used')
-                    if (local_new, local_used) != (rn, ru):
-                        if rn + ru != len(ordered):
-                            not_kept['counts'] += 1
-                        else:
-                            if rn > local_new:
-                                picked = [r for r in ordered if r[3] == 'used'][:rn - local_new]
-                                after = 'new'
-                            else:
-                                candidates = [r for r in ordered if r[3] == 'new' and r[4] != 'sealed']
-                                need = ru - local_used
-                                picked = candidates[:need] if len(candidates) >= need else None
-                                after = 'used'
-                            if picked is None:
-                                not_kept['counts'] += 1
-                            else:
-                                changes = [dict(id=r[0], before=r[3], after=after) for r in picked]
-                                copy_names = [_copy_label(r[0], r[5], r[3], after) for r in picked]
-                                rows.append(dict(
-                                    key=f'counts:{item_id}', kind='counts', table='copy', target_id=item_id,
-                                    item_id=item_id, number=number, name=name, flag=None,
-                                    remote=f'New {rn}, used {ru}', here=f'New {local_new}, used {local_used}',
-                                    changes=changes, names=copy_names,
-                                    state='conflict', options=['keep', 'take'], default='keep', tickable=False,
-                                ))
+        counts = _counts_row(copies, entry.get('counts'), item_id, number, name)
+        if counts == _NOT_KEPT:
+            not_kept['counts'] += 1
+        elif counts is not None:
+            rows.append(counts)
     minifig_unmatched = []
     if minifigs is not None:
         mrows, munmatched = minifig_fields.rows(db, minifigs, wish_list)
@@ -244,23 +276,16 @@ def plan(db, remote_fields, labels, *, wish_list='default', minifigs=None, minif
             for number in munmatched
         ]
     plan_labels = {str(n): lbl for n, lbl in (labels or {}).items() if lbl}
-    renames = []                                            # a tag still named `Brickset flag N` whose flag has a label now: apply renames it, whatever is ticked
-    for str_n, label in sorted(plan_labels.items()):
-        fid = flag_map.get(str_n)
-        row = db.execute("SELECT name FROM main.flag WHERE id=? AND kind='tag' AND archived_at IS NULL", (fid,)).fetchone() if fid else None
-        if row and row[0] == FALLBACK.format(n=int(str_n)) and label != row[0] and label.lower() not in new_names and not db.execute("SELECT 1 FROM main.flag WHERE kind='tag' AND archived_at IS NULL AND lower(name)=lower(?) AND id<>?", (label, fid)).fetchone():
-            renames.append(dict(flag=int(str_n), flag_id=fid, before=row[0], after=label))
+    renames = _renames(db, flag_map, plan_labels, new_names)
+    by_kind = Counter(r['kind'] for r in rows)
+    by_state = Counter(r['state'] for r in rows)
     value = dict(
         id=uuid4().hex, created_at=sync.now().isoformat(), direction='fields', source='brickset',
         rows=rows, unmatched=unmatched, minifig_unmatched=minifig_unmatched, not_kept=not_kept, labels=plan_labels, renames=renames,
         summary=dict(
-            add=sum(1 for r in rows if r['state'] == 'add'),
-            conflict=sum(1 for r in rows if r['state'] == 'conflict'),
-            notes=sum(1 for r in rows if r['kind'] == 'note'),
-            flags=sum(1 for r in rows if r['kind'] == 'flag'),
-            ratings=sum(1 for r in rows if r['kind'] == 'rating'),
-            priorities=sum(1 for r in rows if r['kind'] == 'priority'),
-            counts=sum(1 for r in rows if r['kind'] == 'counts'),
+            add=by_state['add'], conflict=by_state['conflict'],
+            notes=by_kind['note'], flags=by_kind['flag'], ratings=by_kind['rating'],
+            priorities=by_kind['priority'], counts=by_kind['counts'],
             unmatched=len(unmatched), renames=len(renames),
         ),
     )
@@ -273,18 +298,22 @@ def plan(db, remote_fields, labels, *, wish_list='default', minifigs=None, minif
     return sync._save_plan(db, value)
 
 
-def _select_rows(value, ticked, choices):
+def _ticked_keys(value, ticked):
+    """Single place, use it rather than writing a copy: the keys of the default ticks, or of the validated ticked list."""
     tickable_rows = [r for r in value['rows'] if r.get('tickable')]
-    conflict_rows = [r for r in value['rows'] if r['state'] == 'conflict']
     if ticked is None:
-        chosen_keys = {r['key'] for r in tickable_rows if r.get('default') is not False}
-    else:
-        if isinstance(ticked, (str, bytes)) or not isinstance(ticked, (list, tuple, set)):
-            raise errors.ValidationFailed('Send the ticked rows as a list of row keys')
-        tickable_keys = {r['key'] for r in tickable_rows}
-        if any(not isinstance(k, str) for k in ticked) or any(k not in tickable_keys for k in ticked):
-            raise errors.ValidationFailed('Unknown set-field rows')
-        chosen_keys = set(ticked)
+        return {r['key'] for r in tickable_rows if r.get('default') is not False}
+    if isinstance(ticked, (str, bytes)) or not isinstance(ticked, (list, tuple, set)):
+        raise errors.ValidationFailed('Send the ticked rows as a list of row keys')
+    tickable_keys = {r['key'] for r in tickable_rows}
+    if any(not isinstance(k, str) for k in ticked) or any(k not in tickable_keys for k in ticked):
+        raise errors.ValidationFailed('Unknown set-field rows')
+    return set(ticked)
+
+
+def _taken_keys(value, choices):
+    """Single place, use it rather than writing a copy: the keys of the conflict rows whose validated choice (or default) says take."""
+    conflict_rows = [r for r in value['rows'] if r['state'] == 'conflict']
     choices = {} if choices is None else choices
     if not isinstance(choices, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in choices.items()):
         raise errors.ValidationFailed('Send choices as an object of row key to option')
@@ -292,9 +321,12 @@ def _select_rows(value, ticked, choices):
     for k, v in choices.items():
         if k not in conflict_by_key or v not in conflict_by_key[k]['options']:
             raise errors.ValidationFailed('Unknown or invalid conflict choice')
-    for r in conflict_rows:
-        if choices.get(r['key'], r['default']) == 'take':
-            chosen_keys.add(r['key'])
+    return {r['key'] for r in conflict_rows if choices.get(r['key'], r['default']) == 'take'}
+
+
+def _select_rows(value, ticked, choices):
+    """New branches go into the helpers above, not back into this body."""
+    chosen_keys = _ticked_keys(value, ticked) | _taken_keys(value, choices)
     return [r for r in value['rows'] if r['key'] in chosen_keys]
 
 

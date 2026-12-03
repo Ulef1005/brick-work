@@ -31,6 +31,7 @@ COVERAGE = 0.9  # share of lines that need a price before a part-out total is sh
 
 def values(db, copy_ids):
     """`{copy id: dict(value, currency, lines, priced, enough, oldest_observed, stale, unpriced, unpriced_count, unpriced_items)}` for live copies.
+    New branches go into its helpers, not back into the body.
 
     Lines are the copy's live set lines (a retired line is no line, spares and a figure's own parts excluded) and its live figure lines,
     each as (item id, colour id): the quantity present is the quantity less the missing. `unpriced` names up to 50 lines
@@ -38,24 +39,9 @@ def values(db, copy_ids):
     copy_ids = sorted(set(copy_ids))
     if not copy_ids:
         return {}
-    packed = json.dumps(copy_ids)
-    lines = defaultdict(list)
-    for r in db.execute(f'''SELECT copy_id,item_id,color_id,sum(quantity-missing) present FROM copy_part
-            WHERE copy_id IN (SELECT value FROM json_each(?)) AND retired_at IS NULL AND {set_line_sql()}
-            GROUP BY 1,2,3''', (packed,)):
-        if r['present'] > 0:
-            lines[r['copy_id']].append((r['item_id'], r['color_id'], r['present']))
-    for r in db.execute('''SELECT copy_id,item_id,sum(quantity-missing) present FROM copy_figure
-            WHERE copy_id IN (SELECT value FROM json_each(?)) AND retired_at IS NULL GROUP BY 1,2''', (packed,)):
-        if r['present'] > 0:
-            lines[r['copy_id']].append((r['item_id'], None, r['present']))
+    lines = _present_lines(db, copy_ids)
     scope = {(i, c) for rows in lines.values() for i, c, _ in rows}
-    market = collection.prices(db, pairs=scope) if scope else {}
-    config, stamp = planning.configuration(db), now()
-    currencies = [config['bricklink_currency']] + sorted({q['currency'] for rows in market.values() for q in rows
-                                                        if q.get('currency') and q['currency'] != config['bricklink_currency']})
-    quotes = {currency: {key: planning.quote(market.get(key, []), 'used', dict(config, bricklink_currency=currency), stamp,
-                                             allow_old=True) for key in scope} for currency in currencies}
+    currencies, quotes = _currency_quotes(db, scope)
     result, unpriced = {}, {}
     for copy_id in copy_ids:
         rows = lines.get(copy_id, [])
@@ -71,6 +57,33 @@ def values(db, copy_ids):
         result[copy_id]['unpriced_items_count'] = len(wanted)
         result[copy_id]['unpriced_items'] = [i for i in wanted if i in refreshable][:200]
     return result
+
+
+def _present_lines(db, copy_ids):
+    """`{copy id: [(item id, colour id or None, present)]}` of the live set and figure lines with something present (single place, use it rather than writing a copy)."""
+    packed = json.dumps(copy_ids)
+    lines = defaultdict(list)
+    for r in db.execute(f'''SELECT copy_id,item_id,color_id,sum(quantity-missing) present FROM copy_part
+            WHERE copy_id IN (SELECT value FROM json_each(?)) AND retired_at IS NULL AND {set_line_sql()}
+            GROUP BY 1,2,3''', (packed,)):
+        if r['present'] > 0:
+            lines[r['copy_id']].append((r['item_id'], r['color_id'], r['present']))
+    for r in db.execute('''SELECT copy_id,item_id,sum(quantity-missing) present FROM copy_figure
+            WHERE copy_id IN (SELECT value FROM json_each(?)) AND retired_at IS NULL GROUP BY 1,2''', (packed,)):
+        if r['present'] > 0:
+            lines[r['copy_id']].append((r['item_id'], None, r['present']))
+    return lines
+
+
+def _currency_quotes(db, scope):
+    """`(currencies, {currency: {(item id, colour id): quote}})`, the configured currency first (single place, use it rather than writing a copy)."""
+    market = collection.prices(db, pairs=scope) if scope else {}
+    config, stamp = planning.configuration(db), now()
+    currencies = [config['bricklink_currency']] + sorted({q['currency'] for rows in market.values() for q in rows
+                                                        if q.get('currency') and q['currency'] != config['bricklink_currency']})
+    quotes = {currency: {key: planning.quote(market.get(key, []), 'used', dict(config, bricklink_currency=currency), stamp,
+                                             allow_old=True) for key in scope} for currency in currencies}
+    return currencies, quotes
 
 
 def _summarize(rows, quotes, currency):

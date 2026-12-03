@@ -456,3 +456,23 @@ def test_lower_case_system_flags_are_present(coll):
         coll.tag('copy', copy, coll.flag(name, 'status'))
     text = card(coll, copy)['text']
     assert 'Box: yes' in text and 'Instructions: yes' in text
+
+
+def test_listing_of_literal_facts_for_sealed_unchecked_complete_and_short_copies():
+    facts = dict(number='10255', name='Assembly Square', year=2019, condition='new', completeness='complete', checked=True, total=100, short=0,
+                 figures=0, figures_short=0, lines=[], damaged_lines=[], damaged=0, flags=set(), price=None)
+    sealed = selling.listing(dict(facts, completeness='sealed', checked=False, flags={'Box present'}, price='EUR 10.00'))
+    assert sealed == '10255 Assembly Square · 2019\nCondition: new, sealed\nBox: yes\nInstructions: no\nAsking price: EUR 10.00'
+    unchecked = selling.listing(dict(facts, condition='used', checked=False, year=None))
+    assert unchecked == '10255 Assembly Square\nCondition: used\nCompleteness: not checked\nBox: no\nInstructions: no'
+    complete = selling.listing(dict(facts, condition=None, damaged=2, flags={'box present', 'Instructions present'}))
+    assert complete == ('10255 Assembly Square · 2019\nCondition: not stated\nCompleteness: complete, 100 pieces, 2 damaged\nBox: yes\nInstructions: yes')
+    brick = dict(group='part', category='Bricks', item_no='3001', color_name='Black', title='Brick 2 × 4', missing=3)
+    plate = dict(group='part', category='Plates', item_no='3020', color_name=None, title='Plate 2 × 4', missing=1)
+    other = dict(group='part', category='Bricks', item_no='3002', color_name='Red', title='Brick 2 × 3', missing=1)
+    figure = dict(group='figure', category='Minifigures', item_no='', color_name=None, title='Pirate', missing=2)
+    short = selling.listing(dict(facts, short=7, figures=4, figures_short=2, lines=[plate, brick, figure, other], damaged_lines=[dict(brick, damaged=1), dict(figure, damaged=2)],
+                                 price='EUR 5.00'))
+    assert short == ('10255 Assembly Square · 2019\nCondition: new\nCompleteness: 93% complete, 93 of 100 pieces\nMissing parts\n'
+                     '  Bricks: 3 Black Brick 2 × 4 (3001), Red Brick 2 × 3 (3002)\n  Plates: Plate 2 × 4 (3020)\nFigures: 2 of 4 present\n'
+                     '  Missing: 2 Pirate\nDamaged: 1 Black Brick 2 × 4, 2 Pirate\nBox: no\nInstructions: no\nAsking price: EUR 5.00')

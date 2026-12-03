@@ -6,6 +6,7 @@ from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 
 import pytest
@@ -443,3 +444,75 @@ def test_import_page_skips_a_set_already_here_887(tmp_path):
         assert result['counts'] == preview['counts']
         assert result['counts']['new'] == 0
         assert db.execute('SELECT count(*) FROM main.copy WHERE archived_at IS NULL').fetchone()[0] == before
+
+
+# ---------- characterisation (#1024): list order in project(), the receipt's lists and counts, what Undo archives ----------
+
+def _numbered(value, seen):
+    """A receipt with the generated ids (hex or uuid4) numbered by first appearance and timestamps blanked, so two runs compare equal."""
+    if isinstance(value, dict):
+        return {_numbered(k, seen): _numbered(v, seen) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_numbered(v, seen) for v in value]
+    if isinstance(value, str):
+        if re.fullmatch(r'[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', value):
+            return seen.setdefault(value, f'#{len(seen)}')
+        if re.fullmatch(r'\d{4}-\d\d-\d\dT[\d:.]+Z', value):
+            return 'TS'
+    return value
+
+
+def test_project_apply_and_undo_keep_their_order_and_receipt(tmp_path, db):
+    source = upstream(tmp_path / 'app.db')
+    projected = bricktracker.project(db, source)
+    assert list(projected) == ['copies', 'stock', 'lots', 'wishes', 'unplaced', 'storages', 'places', 'flags', 'kinds']
+    assert [e['id'] for e in projected['copies']] == ['copy-1', 'copy-2']
+    assert [e['id'] for e in projected['stock']] == ['loose-1', 'loose-2', 'fig-1']
+    assert [e['id'] for e in projected['lots']] == ['lot-1']
+    assert [e['id'] for e in projected['wishes']] == ['0:1000-2', '1:["3023", 15]']
+    assert projected['unplaced'] == [
+        dict(kind='mark', number='nothing/4', of='copy-1', reason='The catalogue does not know this part or colour'),
+        dict(kind='copy', number='999999-1', of='copy-3', reason='This set is not in the catalogue (add it by hand to fetch it from Rebrickable)'),
+        dict(kind='wish', number='888888-1', of='888888-1', reason='This set is not in the catalogue')]
+    assert projected['storages'] == ['Shelf A'] and projected['places'] == ['Shop']
+    assert [list(f) for f in projected['flags']] == [['owner', 'Invented owner', 1], ['status', 'Minifigures are collected', 1], ['status', 'Set is checked', 1],
+                                                     ['status', 'Set is collected and boxed', 1], ['tag', 'for sale', 1]]
+    first, second = projected['copies']
+    assert (first['note'], first['storage'], first['place'], first['date'], first['price']) == ('Invented note', 'Shelf A', 'Shop', '2024-06-01', '12.50')
+    assert [list(f) for f in first['flags']] == [['owner', 'Invented owner'], ['status', 'Set is checked'], ['tag', 'for sale']]
+    assert [(m['missing'], m['damaged'], m['checked'], m['spare']) for m in first['marks']] == [(1, 1, 1, 0), (1, 0, 0, 1), (1, 0, 0, 0)]
+    assert (second['note'], second['flags'], second['marks']) == (None, [], [])
+    assert [(e['quantity'], e['lot'], e['state'], e['note'], e['price']) for e in projected['stock']] == [
+        (3, 'lot-1', dict(missing=0, damaged=1, checked=1), 'Loose bricks', '1.50'),
+        (2, None, dict(missing=0, damaged=0, checked=0), None, None),
+        (2, None, None, 'Two knights', None)]
+    assert len(projected['stock'][2]['marks']) == 1 and 'marks' not in projected['stock'][0]
+    assert [[list(f) for f in e['flags']] for e in projected['wishes']] == [[['owner', 'Invented owner']], []]
+    assert list(projected['kinds']) == list(dict.fromkeys(e['item'] for kind in ('copies', 'stock', 'wishes') for e in projected[kind]))
+
+    result = bricktracker.apply(db, bricktracker.plan(db, source)['id'])
+    stored = bricktracker.receipt_of(db, result['event_id'])
+    event = db.execute('SELECT entity_kind, entity_id, field, old_value FROM event WHERE id=?', (result['event_id'],)).fetchone()
+    assert tuple(event) == ('import', stored['plan'], 'receipt', None)
+    receipt = _numbered(stored, {})
+    assert receipt['counts'] == dict(copies=2, stock=7, stock_lines=3, lots=1, wishes=2, storages=1, purchase_locations=1, flags=5) == result['counts']
+    assert receipt['origin'] == {'lot-1': receipt['lots'][0], 'copy-1': receipt['copies'][0], 'copy-2': receipt['copies'][1],
+                                 'loose-1': receipt['stock'][0]['id'], 'loose-2': receipt['stock'][1]['id'], 'fig-1': receipt['stock'][2]['id'],
+                                 '0:1000-2': receipt['wishes'][0]['id'], '1:["3023", 15]': receipt['wishes'][1]['id']}
+    assert [c['quantity'] for c in receipt['stock']] == [3, 2, 2] and [c['created'] for c in receipt['stock']] == [True] * 3
+    assert [c['parts'] is None for c in receipt['stock']] == [True, True, False]
+    assert [w['created'] for w in receipt['wishes']] == [True, True]
+    first_copy = receipt['copies'][0]
+    assert [c[0] for c in receipt['copy_flags']] == [first_copy] * 3 and len(receipt['flags']) == 5 and receipt['stock_flags'] == []
+    assert receipt['wish_flags'] == [[receipt['wishes'][0]['id'], receipt['copy_flags'][0][1]]]     # the owner flag, linked to the wish too
+    assert set(receipt['guards']) == set(receipt['copies'])
+    assert receipt['unplaced_marks'] == [dict(of='copy-1', part=7, colour=7, reason="The copy's part list has no such line")]
+    assert receipt['pending'] == [] and receipt['jobs'] == [1, 2, 3, 4, 5, 6]
+    assert receipt['guards'][receipt['copies'][0]]['lines'].startswith('[[1, 1, 1, 1, null], [2, 1, 0, 0, null]')
+    assert receipt['guards'][receipt['copies'][1]]['flags'] == []
+
+    ids = {t: [r[0] for r in db.execute(f'SELECT id FROM {t} ORDER BY rowid')] for t in ('copy', 'stock', 'wish', 'lot', 'storage', 'place', 'flag')}
+    assert not bricktracker.undo(db, result['event_id'])['already_undone']
+    archived = {t: [r[0] for r in db.execute(f'SELECT id FROM {t} WHERE archived_at IS NOT NULL ORDER BY rowid')] for t in ids}
+    assert {t: len(v) for t, v in archived.items()} == dict(copy=2, stock=3, wish=2, lot=1, storage=1, place=1, flag=5)
+    assert archived == {t: [i for i in v if i in archived[t]] for t, v in ids.items()}

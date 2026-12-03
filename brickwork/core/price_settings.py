@@ -13,6 +13,14 @@ REGIONS = ('asia', 'africa', 'north_america', 'south_america', 'middle_east',
            'europe', 'eu', 'oceania', 'all')
 
 
+MAX_ADJUSTED, MIN_EXPONENT = 15, -12  # a price below 10**16 with at most 12 decimals; keeps format(amount, 'f') short (#1224)
+
+
+def _in_bounds(amount):
+    """Whether a finite amount is small enough to write out in full (a huge exponent would build a gigabyte string)."""
+    return amount.adjusted() <= MAX_ADJUSTED and amount.as_tuple().exponent >= MIN_EXPONENT
+
+
 def _stored_value(key, value):
     if value is None:
         if key == 'changed_at':
@@ -24,7 +32,7 @@ def _stored_value(key, value):
         raise ValueError('Invalid currency')
     if key in ('incomplete_discount_pct', 'repair_shipping', 'repair_fees', 'repair_min_order'):
         amount = Decimal(str(value))
-        if not amount.is_finite() or amount < 0:
+        if not amount.is_finite() or amount < 0 or not _in_bounds(amount):
             raise ValueError('Invalid amount')
         if key == 'incomplete_discount_pct':
             if amount > 95:
@@ -68,7 +76,7 @@ def _amount(value):
         if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
             raise InvalidOperation
         amount = Decimal(str(value))
-        if not amount.is_finite() or amount < 0:
+        if not amount.is_finite() or amount < 0 or not _in_bounds(amount):
             raise InvalidOperation
         return format(amount, 'f')
     except (InvalidOperation, ValueError):

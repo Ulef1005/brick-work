@@ -37,6 +37,11 @@ REFUSALS = [
     ({'repair': {'shipping': '-1'}}, VALIDATION, SHIPPING),
     ({'repair': {'fees': 'abc'}}, VALIDATION, SHIPPING),
     ({'repair': {'min_order': True}}, VALIDATION, SHIPPING),
+    ({'repair': {'shipping': '1e1000000000'}}, VALIDATION, SHIPPING),      # #1224: no gigabyte string
+    ({'repair': {'fees': '1e16'}}, VALIDATION, SHIPPING),
+    ({'repair': {'min_order': '1e-1000000000'}}, VALIDATION, SHIPPING),
+    ({'repair': {'shipping': '0E+1000000000'}}, VALIDATION, SHIPPING),
+    ({'repair': {'shipping': '0.0000000000001'}}, VALIDATION, SHIPPING),
     ({'repair': {'use_loose_stock': 'yes'}}, VALIDATION, 'repair_use_loose_stock must be true or false'),
     ({'incomplete_discount_pct': 120}, VALIDATION, DISCOUNT),
     ({'incomplete_discount_pct': 'ten'}, VALIDATION, DISCOUNT),
@@ -146,3 +151,21 @@ def test_save_settings_refuses_with_the_first_fault_and_writes_nothing(seeded, k
         save(seeded, **kwargs)
     assert message is None or str(caught.value) == message
     assert stored(seeded) == before
+
+
+def test_a_price_right_at_the_bound_is_accepted(seeded):
+    """#1224: 16 integer digits and 12 decimals still save, in full."""
+    admin.patch_settings(seeded, {'repair': {'shipping': '9999999999999999', 'fees': '0.000000000001', 'min_order': '1E+15'}})
+    from brickwork.core import price_settings
+    saved = price_settings.read(seeded)
+    assert (saved['repair_shipping'], saved['repair_fees'], saved['repair_min_order']) == ('9999999999999999', '0.000000000001', '1000000000000000')
+
+
+@pytest.mark.parametrize('huge', ['1e1000000000', '1e-1000000000', '0E+1000000000', '1e16'])
+def test_a_stored_absurd_price_reads_as_unset_and_a_save_replaces_it(coll, huge):
+    """#1224: a value stored before the bound is read as the default (as any other invalid stored value is), never built out."""
+    from brickwork.core import price_settings
+    coll.setting('repair_shipping', huge)
+    assert price_settings.read(coll.db)['repair_shipping'] == price_settings.DEFAULTS['repair_shipping']
+    price_settings.save(coll.db, {'repair_fees': '1'})
+    assert coll.db.execute("SELECT value FROM setting WHERE key='repair_shipping'").fetchone()[0] == '3.00'

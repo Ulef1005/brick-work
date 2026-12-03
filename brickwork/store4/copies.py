@@ -12,7 +12,6 @@ A choice is a dict: `{'source': 'rebrickable', 'version': n}` (`version` None = 
 (the latest fetched BrickLink list) or `{'source': 'rebrickable_api'}` (the latest fetched Rebrickable list, for a set newer than
 the catalogue). Nothing here touches the network."""
 from dataclasses import dataclass, field
-import json
 import uuid
 
 from . import identity, jobs, merge, origins

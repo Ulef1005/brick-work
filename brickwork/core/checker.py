@@ -711,7 +711,7 @@ def _found(db, copy_id, token, everything, expected=None):
             raise errors.NotFound('No such line in this copy')
         if not (row['missing'] or 0) > 0:
             raise errors.ValidationFailed('This part is not missing')
-        if expected is not None and row['missing'] != expected:          # a retried Found 1: the first call already lowered it
+        if expected is not None and (type(expected) is not int or expected < 0 or row['missing'] != expected):          # a retried Found 1: the first call already lowered it
             raise errors.ValidationFailed('This part changed since you opened the page; reload to see its missing count')
         return mark(db, copy_id, [(token, dict(missing=0 if everything else row['missing'] - 1))])
 

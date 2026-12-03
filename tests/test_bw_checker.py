@@ -626,7 +626,13 @@ def test_a_retried_found_one_does_not_lower_the_count_twice(coll, copy, client):
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 2
     with pytest.raises(errors.ValidationFailed):
         checker.found_one(db, copy, part['token'], 3)
+    for bad in (True, '2', 2.0, -1):                                           # #1209: the count must be a real non-negative int
+        with pytest.raises(errors.ValidationFailed, match='reload'):
+            checker.found_one(db, copy, part['token'], bad)
     checker.found_one(db, copy, part['token'], 2)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+    mark_missing(db, copy, part['token'], 2)
+    checker.found_one(db, copy, part['token'])                                  # no count: as before
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
 
 

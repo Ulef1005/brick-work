@@ -25,10 +25,11 @@ from .sizekey import name_key as size_key_of
 from .connect import _uri, now as clock
 from .errors import BrickLinkListError, CatalogueError
 from .layers import FTS_INSERT, _evidence, _insert, _name_key, bl_digests
+from .lookup import BRICKLINK_TYPE
 from .swap import build_lock, check_new, new_path, publish, recheck_merged, remove_new
 
 TYPES = frozenset('SPMGBCIO')                                 # the eight BrickLink item types of the 3.3 loader's check
-TYPE_OF_KIND = {'set': 'S', 'gear': 'G', 'book': 'B', 'catalog': 'C', 'instructions': 'I', 'box': 'O', 'part': 'P', 'minifigure': 'M'}
+TYPE_OF_KIND = BRICKLINK_TYPE
 KIND_OF_TYPE = {t: k for k, t in TYPE_OF_KIND.items() if t in 'SGBCIO'}
 ITEM_COLS = ('item_type', 'item_no', 'name', 'name_key', 'category', 'year', 'weight', 'dim_x', 'dim_y', 'dim_z', 'alt_item_ids',
              'size_key', 'build_id')

@@ -11,6 +11,7 @@ from .errors import AmbiguousIdentity
 from .seeds import NO_COLOUR
 
 KINDS = ('set', 'part', 'minifigure', 'instructions', 'box', 'gear', 'book', 'catalog')
+# The single kind -> BrickLink type and kind -> Rebrickable namespace maps; derive from them rather than writing a copy.
 BRICKLINK_TYPE = {'set': 'S', 'part': 'P', 'minifigure': 'M', 'instructions': 'I', 'box': 'O', 'gear': 'G', 'book': 'B', 'catalog': 'C'}
 REBRICKABLE_NAMESPACE = {'set': 'sets', 'part': 'parts', 'minifigure': 'minifigs'}
 PROVIDERS = ('bricklink', 'rebrickable')                   # the providers an item number is given in

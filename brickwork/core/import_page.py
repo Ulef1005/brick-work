@@ -46,8 +46,8 @@ FORMATS = OrderedDict([
 ])
 
 _RB_READ = {'part_num', 'part', 'set_num', 'set_number', 'minifig_num', 'quantity', 'color_id', 'color'}
-_BS_SET_READ = {c.strip().lower().replace(' ', '_') for c in add.BRICKSET_COLUMNS} | {'usernotes'}
-_BS_FIG_READ = {c.strip().lower().replace(' ', '_') for c in add.BRICKSET_MINIFIG_COLUMNS} | {'usernotes'}
+_BS_SET_READ = {add.column_key(c) for c in add.BRICKSET_COLUMNS} | {'usernotes'}
+_BS_FIG_READ = {add.column_key(c) for c in add.BRICKSET_MINIFIG_COLUMNS} | {'usernotes'}
 _NOUNS = {'rating': 'ratings', 'spares': 'spare parts', 'fees': 'shipping or fees', 'notes': 'notes',
           'max_price': 'maximum prices', 'remarks': 'remarks', 'currency': 'currency'}
 _NOT_READ = {'fees': 'Shipping and fees are not read by this import.',

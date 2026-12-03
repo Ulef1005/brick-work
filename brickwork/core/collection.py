@@ -17,7 +17,8 @@ from urllib.parse import quote, urlencode
 
 from . import add, figure_parts, stock, collection_prices, errors, items, pictures
 from . import undo as undoing
-from .currency import configured_currency, display_currency
+from .currency import configured_currency, display_currency, rates as currency_rates
+from .retail import country as retail_country, lookup as retail_lookup
 from .admin import SYSTEM_FLAGS, audit, origin
 from .completeness import derived_state
 from .sources.base import now
@@ -41,8 +42,7 @@ def _in(values):
 
 
 def _retail_country(db):
-    row = db.execute("SELECT value FROM setting WHERE key='retail_country'").fetchone()
-    return row[0] if row and row[0] else 'DE'
+    return retail_country(db)
 
 
 def colours(db):
@@ -1032,37 +1032,12 @@ def figure_detail(db, row):
 
 def retail(db, item_id):
     """Retail price and availability (Brickset, #26) for the retail country, or None when the set has none of it."""
-    where = _retail_country(db)
-    found = {}
-    r = db.execute('''SELECT o.price,o.currency FROM price_current c JOIN price_observation o ON o.id=c.observation_id
-        WHERE c.item_id=? AND c.guide='retail' AND c.slot='retail' AND c.region=? AND o.voided_at IS NULL''', (item_id, where)).fetchone()
-    if r:
-        found.update(price=r['price'], currency=r['currency'])
-    for r in db.execute('''SELECT key,value FROM item_property WHERE item_id=? AND source='brickset'
-            AND key IN ('dateFirstAvailable','dateLastAvailable')''', (item_id,)):
-        found['first' if r['key'] == 'dateFirstAvailable' else 'last'] = (r['value'] or '')[:10] or None
-    if not found:
-        return None
-    from datetime import timedelta
-    today = now().date()
-    try:
-        last = datetime.fromisoformat(str(found.get('last'))[:10]).date() if found.get('last') else None
-    except ValueError:
-        last = None
-    found['country'] = where
-    found['status'] = (None if last is None else 'Retired' if last < today else 'Retiring' if last <= today + timedelta(days=183) else 'Available')
-    return found
+    return retail_lookup(db, [item_id]).get(item_id)
 
 
 def exchange_rates(db):
     """`{currency: dict(per_eur, as_of, source)}` including EUR = 1 (the 4.0 `exchange_rate` table)."""
-    out = {'EUR': dict(per_eur=Decimal(1), as_of=None, source='fixed')}
-    for r in db.execute('SELECT currency,per_eur,as_of,source FROM exchange_rate'):
-        try:
-            out[r[0]] = dict(per_eur=Decimal(r[1]), as_of=r[2], source=r[3])
-        except InvalidOperation:
-            continue
-    return out
+    return currency_rates(db)
 
 
 # ---------- lots, places, jump ----------

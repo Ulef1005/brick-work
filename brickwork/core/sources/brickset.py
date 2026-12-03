@@ -6,18 +6,16 @@ A set Brickset does not know gets `item_provider_status(brickset, unmatched, no_
 The Brickset number of an item is, in order: a confirmed `brickset` link (`item_link`), the Rebrickable number of a Rebrickable-born set
 (`6081-1` is Brickset's form too), else the BrickLink number of a BrickLink-born set (`6081` is read as `6081-1`)."""
 import json
-import os
 import re
 from decimal import Decimal
 from urllib.parse import urlencode
 from urllib.request import Request
 
-from ...store4.connect import now as store_now
 from .. import items
 from .. import pipeline
-from ..pipeline import StepDone, StepFailed, StepNeedsKey, StepWait
+from ..pipeline import StepDone
 from . import base
-from .base import Source, SourceError, KeyRejected, InvalidReply, NotFoundAtSource, WaitingForBudget, observation, property_value
+from .base import Source, SourceError, KeyRejected, observation, property_value, provider_no_match, clear_provider_no_match, step_error
 
 BASE = 'https://brickset.com/api/v3.asmx'
 CURRENCIES = {'DE': 'EUR', 'US': 'USD', 'UK': 'GBP', 'CA': 'CAD'}
@@ -35,10 +33,7 @@ class Brickset(Source):
 
     def __init__(self, db, **kwargs):
         super().__init__(db, **kwargs)
-        budget = os.environ.get('BW_BRICKSET_DAILY_BUDGET', '100')
-        if not re.fullmatch('[0-9]+', budget) or int(budget) <= 0:
-            raise SourceError('BW_BRICKSET_DAILY_BUDGET must be a positive integer')
-        self.daily_budget = int(budget)
+        self.daily_budget = self.budget_setting('BW_BRICKSET_DAILY_BUDGET', '100')
 
     def call(self, method, params=None, *, normalize=None, job_id=None):
         if method not in ('getSets', 'checkKey', 'getKeyUsageStats'):
@@ -122,15 +117,12 @@ class Brickset(Source):
                             raise ValueError('invalid retail price')
                         observation(self.db, self.source, item_id, guide='retail', price=format(price, 'f'), currency=CURRENCIES[country],
                                     region=country, slot='retail', job_id=job_id)
-                    self.db.execute('DELETE FROM main.item_provider_status WHERE item_id=? AND provider=? AND reason=?', (item_id, self.source, 'no_match'))
+                    clear_provider_no_match(self.db, item_id, self.source)
                     seen.add(item_id)
                 for number, item_id in batch.items():
                     if item_id not in seen:
                         items.ensure(self.db, item_id)
-                        self.db.execute('''INSERT INTO main.item_provider_status(item_id, provider, status, reason, evidence_json, checked_at)
-                                           VALUES(?, ?, 'unmatched', 'no_match', ?, ?) ON CONFLICT(item_id, provider, reason)
-                                           DO UPDATE SET evidence_json=excluded.evidence_json, checked_at=excluded.checked_at''',
-                                        (item_id, self.source, json.dumps({'brickset': number}, sort_keys=True), store_now()))
+                        provider_no_match(self.db, item_id, self.source, {'brickset': number})
                 return sorted(seen)
             known += self.call('getSets', {'setNumber': ','.join(batch), 'pageSize': BATCH}, normalize=consume, job_id=job_id)
         return known
@@ -162,7 +154,7 @@ def metadata(db, job, step, *, http=None):
         try:
             known = client.refresh(list(dict.fromkeys([item_id] + [m['item_id'] for m in mates])), job_id=job['id'])
         except BaseException as error:
-            raise _step_error(error) from None
+            raise step_error(error) from None
         for mate in mates:
             if mate['item_id'] in known:
                 pipeline.finish_batchmate(db, mate, 'metadata', 'brickset')
@@ -174,23 +166,6 @@ def metadata(db, job, step, *, http=None):
         raise
     if item_id not in known:
         raise StepDone('not_found', 'Brickset does not know this set')
-
-
-def _step_error(error):
-    """The step exception for a failed call (anything unexpected stays itself)."""
-    if isinstance(error, WaitingForBudget):
-        return StepWait(error.retry_at, 'waiting for budget')
-    if isinstance(error, base.SourceNotConfigured):
-        return StepNeedsKey(str(error))                                 # #139: no key yet is not a failure
-    if isinstance(error, (base.SourceDisabled, KeyRejected)):
-        return StepFailed('source_not_configured', str(error))
-    if isinstance(error, NotFoundAtSource):
-        return StepFailed('not_found', str(error))
-    if isinstance(error, InvalidReply):
-        return StepFailed('invalid_reply', str(error))
-    if isinstance(error, SourceError):
-        return StepFailed('source_error', str(error))
-    return error
 
 
 def handlers(*, http=None):

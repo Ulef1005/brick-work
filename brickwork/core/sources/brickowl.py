@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import json
 import math
-import os
 import re
 from urllib.parse import urlencode
 from urllib.request import Request
@@ -146,10 +145,7 @@ class BrickOwl(Source):
 
     def __init__(self, db, **kwargs):
         super().__init__(db, **kwargs)
-        value = os.environ.get('BW_BRICKOWL_DAILY_BUDGET', str(self.daily_budget))
-        if not _INT_PATTERN.fullmatch(value) or int(value) <= 0:
-            raise SourceError('BW_BRICKOWL_DAILY_BUDGET must be a positive integer')
-        self.daily_budget = min(self.daily_budget, int(value))
+        self.daily_budget = min(self.daily_budget, self.budget_setting('BW_BRICKOWL_DAILY_BUDGET', str(self.daily_budget)))
 
     def key_refused(self, reply):
         """True only when an error reply reports access denied or invalid key."""

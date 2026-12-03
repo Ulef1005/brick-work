@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
 import json
+import os
 import re
 import threading
 import time
@@ -196,6 +197,20 @@ def property_value(db, source, item_id, key, value, unit=None):
                (item_id, key, source, str(value), unit, store_now()))
 
 
+def provider_no_match(db, item_id, provider, evidence):
+    """Note that `provider` was looked at for the item and had nothing (`item_provider_status` unmatched/no_match): one row, newest evidence.
+    Plain `db.execute`, not `write`: this status is not an audited change. The single writer of this row: use it rather than a copy."""
+    db.execute('''INSERT INTO main.item_provider_status(item_id, provider, status, reason, evidence_json, checked_at)
+                  VALUES(?, ?, 'unmatched', 'no_match', ?, ?) ON CONFLICT(item_id, provider, reason)
+                  DO UPDATE SET evidence_json=excluded.evidence_json, checked_at=excluded.checked_at''',
+               (item_id, provider, json.dumps(evidence, sort_keys=True), store_now()))
+
+
+def clear_provider_no_match(db, item_id, provider):
+    """The single place that clears the no_match status of a provider: use it rather than a copy."""
+    db.execute("DELETE FROM main.item_provider_status WHERE item_id=? AND provider=? AND reason='no_match'", (item_id, provider))
+
+
 def observation(db, source, item_id, *, guide, price, currency, color_id=None, condition=None, slot=None, region=None, qty=None,
                 sold=None, minimum=None, maximum=None, provider_key=None, observed_at=None, job_id=None, error=None):
     """Record one price observation and make it the current one of its key (item, colour, condition, guide, slot, region, currency).
@@ -236,6 +251,26 @@ def next_midnight(moment=None):
     return moment.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
 
 
+def step_error(error):
+    """The pipeline step exception for a failed source call (anything unexpected stays itself).
+
+    The single place for this mapping: use it rather than a copy."""
+    from ..pipeline import StepFailed, StepNeedsKey, StepWait
+    if isinstance(error, WaitingForBudget):
+        return StepWait(error.retry_at, 'waiting for budget')
+    if isinstance(error, SourceNotConfigured):
+        return StepNeedsKey(str(error))                                 # #139: no key yet is not a failure
+    if isinstance(error, (SourceDisabled, KeyRejected)):
+        return StepFailed('source_not_configured', str(error))
+    if isinstance(error, NotFoundAtSource):
+        return StepFailed('not_found', str(error))
+    if isinstance(error, InvalidReply):
+        return StepFailed('invalid_reply', str(error))
+    if isinstance(error, SourceError):
+        return StepFailed('source_error', str(error))
+    return error
+
+
 class Source:
     source = ''
     daily_budget = 0
@@ -249,6 +284,16 @@ class Source:
         self.clock = clock or (lambda: now())
 
     label = property(lambda self: self.source.capitalize())
+
+    @staticmethod
+    def budget_setting(name, default):
+        """The daily call limit in the environment variable `name` (`default` when unset): a positive integer, else `SourceError`.
+
+        The single place that reads a source budget: use it rather than a copy."""
+        value = os.environ.get(name, default)
+        if not re.fullmatch('[0-9]+', value) or int(value) <= 0:
+            raise SourceError(f'{name} must be a positive integer')
+        return int(value)
 
     def configured(self):
         """True when the environment or an encrypted stored key can serve this source."""

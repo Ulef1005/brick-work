@@ -258,6 +258,19 @@ def _page_items(page, pages):
     return items
 
 
+def pager(total, page, size, link):
+    """The shared pager's dict for a list of `total` rows: `page` as asked (clamped, 1 when not a number), `link(n)` is the caller's URL for page n."""
+    # single place, use it rather than writing a copy
+    pages = max(1, -(-total // size))
+    try:
+        page = min(max(1, int(page)), pages)
+    except ValueError:
+        page = 1
+    return dict(page=page, pages=pages, total=total, first=(page - 1) * size + 1 if total else 0, last=min(total, page * size),
+                prev=link(page - 1) if page > 1 else None, next=link(page + 1) if page < pages else None,
+                items=[dict(n=n, url=link(n) if n else None) for n in _page_items(page, pages)])
+
+
 def _report():
     from ..core.admin import database
     from .admin_ops import brickwork_path
@@ -271,29 +284,20 @@ def bw_insurance_report():
     """The insurance report: the screen (15 rows a page, the shared pager) or, with `?print=1`, the print view with every copy."""
     printing = request.args.get('print') == '1'
     paid = request.args.get('price') != '0'           # the Export page's unticked 'Purchase price where known' (#523)
-    error, data, header, rows, pager = None, None, None, [], None
+    error, data, header, rows = None, None, None, []
     try:
         data = _report()
         header, rows = _header(data, data['rows'], paid), [_row(r) for r in data['rows']]
     except (sqlite3.Error, OSError, ValueError) as exc:
         error = public(exc, 'Brick Work database is not available · try again')
-    page = 1
+    shown = rows
     if not printing and rows:
-        pages = max(1, -(-len(rows) // PAGE_SIZE))
-        try:
-            page = min(max(1, int(request.args.get('page', 1))), pages)
-        except ValueError:
-            page = 1
-        first = (page - 1) * PAGE_SIZE
-        pager = dict(page=page, pages=pages, first=first + 1, last=min(len(rows), first + PAGE_SIZE), total=len(rows),
-                     items=[dict(n=n, url=url_for('web.bw_insurance_report', **({'page': n} if n > 1 else {})) if n else None) for n in _page_items(page, pages)],
-                     prev=url_for('web.bw_insurance_report', **({'page': page - 1} if page > 2 else {})) if page > 1 else None,
-                     next=url_for('web.bw_insurance_report', page=page + 1) if page < pages else None)
-        shown = rows[first:first + PAGE_SIZE]
+        paging = pager(len(rows), request.args.get('page', 1), PAGE_SIZE, lambda n: url_for('web.bw_insurance_report', **({'page': n} if n > 1 else {})))
+        shown = rows[(paging['page'] - 1) * PAGE_SIZE:paging['page'] * PAGE_SIZE]
     else:
-        shown = rows
+        paging = None
     template = 'web/toni/web/bw_insurance_print.html' if printing else 'web/toni/web/bw_insurance_report.html'
-    response = current_app.make_response(render_template(template, title='Insurance report', error=error, header=header, rows=shown, pager=pager, paid=paid,
+    response = current_app.make_response(render_template(template, title='Insurance report', error=error, header=header, rows=shown, pager=paging, paid=paid,
         total=len(rows), print_url=url_for('web.bw_insurance_report', print=1),
         csv_url=url_for('web.bw_insurance_csv', **({} if paid else {'price': '0'})),
         back_url=url_for('web.bw_admin', page='statistics'), add_url=url_for('web.bw_add')))

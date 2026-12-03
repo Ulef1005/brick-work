@@ -484,6 +484,82 @@ def test_a_match_undo_is_refused_for_a_saved_line_even_without_counts(world, col
         orders.undo(db, event)
 
 
+def test_allocation_rows_name_the_target_and_the_event_that_undoes_it(world, coll):
+    """P062 #1027: identity, target_label and undo_event of a copy allocation and two loose-stock ones, applied and then undone."""
+    db = coll.db
+    coll.mark(world.copy_a, '3001', '4', missing=3)
+    oid, did, lid = saved(db, XML.replace('<QTY>3', '<QTY>6'))
+    orders.received(db, oid, {lid: 6})
+    gap = gap_of(db, oid, lid, world.copy_a)
+    event = orders.allocate(db, oid, [dict(line_id=lid, target_type='copy', copy_id=gap['copy_id'], target=gap['target'], target_id=gap['target_id'], quantity=2),
+                                      dict(line_id=lid, target_type='stock', quantity=1, storage_id=world.shelf, lot_id=world.bag),
+                                      dict(line_id=lid, target_type='stock', quantity=1)])
+    rows = orders.allocation_history(db, oid)
+    assert [r['target_kind'] for r in rows] == ['stock', 'stock', 'copy']                       # newest first
+    assert all(r['identity']['id'] == lid for r in rows)
+    lot, storage = (db.execute(f'SELECT name FROM {t} WHERE id=?', (i,)).fetchone()[0] for t, i in (('lot', world.bag), ('storage', world.shelf)))
+    assert rows[0]['target_label'] == 'Loose stock'
+    assert rows[1]['target_label'] == f'Lot {lot} · {storage}'
+    assert rows[2]['target_label'].startswith('Copy ') and ' · ' in rows[2]['target_label'] and rows[2]['target_label'] != 'Copy'
+    assert [r['undo_event'] for r in rows] == [event] * 3
+    orders.undo(db, event)
+    rows = orders.allocation_history(db, oid)
+    assert [r['target_label'] for r in rows][:2] == ['Loose stock', f'Lot {lot} · {storage}']
+    assert [r['undo_event'] for r in rows] == [None] * 3 and {r['state'] for r in rows} == {'undone'}
+
+
+def test_undo_refusals_name_the_paired_document_the_counts_and_the_guard_that_wins(world, coll):
+    """P062 #1027: the paired-document refusal, the match refusal with counts, and which message wins when two guards fire at once."""
+    db = coll.db
+    result = orders.import_document(db, 'xml', XML)
+    oid, did = result['order_id'], result['document_id']
+    orders.phase(db, oid, did, 'review')
+    first = orders.phase(db, oid, did, 'save')
+    lid = orders.detail(db, oid)['saved'][0]['id']
+    other = orders.import_document(db, 'xml', XML.replace('3001', 'nowhere'), choice=oid)['document_id']
+    row = next(r for r in orders.lines(db, oid) if r['document_id'] == other)
+    orders.match(db, oid, row['id'], item_id=world.brick, color_id=world.red)
+    orders.phase(db, oid, other, 'review')
+    orders.phase(db, oid, other, 'save', {str(row['id']): lid})
+    with pytest.raises(errors.UndoBlocked, match='Undo the paired document first'):
+        orders.undo(db, first)
+    orders.received(db, oid, {lid: 3})
+    with pytest.raises(errors.UndoBlocked, match='Undo received counts before undoing the document'):          # the received count wins over the pairing
+        orders.undo(db, first)
+    orders.allocate(db, oid, [dict(line_id=lid, target_type='stock', quantity=1)])
+    with pytest.raises(errors.UndoBlocked, match='Undo allocations before undoing the document'):              # the allocation wins over both
+        orders.undo(db, first)
+
+
+def test_a_match_undo_with_counts_is_refused(world, coll):
+    db = coll.db
+    result = orders.import_document(db, 'xml', inventory(line_of('P', 'nowhere', colour=5)))
+    oid, did = result['order_id'], result['document_id']
+    line = orders.lines(db, oid)[0]['id']
+    match = orders.match(db, oid, line, item_id=world.brick, color_id=world.red)
+    orders.phase(db, oid, did, 'review')
+    orders.phase(db, oid, did, 'save')
+    orders.received(db, oid, {line: 3})
+    coll.sql("UPDATE order_document SET phase='draft' WHERE id=?", (did,))
+    with pytest.raises(errors.UndoBlocked, match='Undo the counts and allocations before undoing a match'):
+        orders.undo(db, match)
+
+
+def test_a_changed_order_row_wins_over_a_changed_copy_status(world, coll):
+    db = coll.db
+    coll.mark(world.copy_a, '3001', '4', missing=1)
+    oid, did, lid = saved(db, XML.replace('<QTY>3', '<QTY>1'))
+    orders.received(db, oid, {lid: 1})
+    gap = gap_of(db, oid, lid, world.copy_a)
+    event = orders.allocate(db, oid, [dict(line_id=lid, target_type='copy', copy_id=gap['copy_id'], target='part', target_id=gap['target_id'], quantity=1)])
+    coll.sql('DELETE FROM copy_flag WHERE copy_id=? AND flag_id=?', (world.copy_a, world.checked))
+    with pytest.raises(errors.UndoBlocked, match='copy status'):
+        orders.undo(db, event)
+    coll.sql('UPDATE allocation SET qty=qty+1 WHERE order_id=?', (oid,))
+    with pytest.raises(errors.UndoBlocked, match='changed after saving'):                              # both fire: the changed order row is named first
+        orders.undo(db, event)
+
+
 def test_workbench_can_be_imported_first_in_a_fresh_interpreter():
     import subprocess
     import sys

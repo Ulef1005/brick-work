@@ -5,7 +5,6 @@ A line (a blueprint) passes in what differs: its health endpoint, the endpoints 
 endpoint. Nothing here knows a path."""
 from contextlib import ExitStack
 import os
-from pathlib import Path
 import sqlite3
 
 from flask import current_app, g, jsonify, request
@@ -13,6 +12,7 @@ from werkzeug.exceptions import HTTPException
 
 from ..core import errors, tokens
 from ..core.connect import connect
+from ..core.pipeline import database_path
 from ..core.sources.base import WaitingForBudget, audit_origin, redact
 from ..store4 import origins
 
@@ -22,7 +22,9 @@ def read_only():
 
 
 def db_path():
-    return Path(os.environ.get('BW_DB_PATH') or current_app.config.get('BRICKWORK_DB_PATH') or 'data/brickwork.db')
+    if not os.environ.get('BW_DB_PATH'):
+        current_app.config  # keeps the RuntimeError outside an app context
+    return database_path()
 
 
 def database(health):

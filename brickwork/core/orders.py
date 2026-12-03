@@ -198,23 +198,24 @@ def history(db, order_id, *, limit=200):
                  undo_available=bool(r['undoable']) and not r['undone']) for r in rows]
 
 
-def allocation_rows(db, order_id, line_rows):
-    """The allocations of an order, newest first, each with its line, a target label and the event that undoes it (None when it is not the
-    allocation's own save any more)."""
-    rows = [dict(r) for r in db.execute('SELECT * FROM main.allocation WHERE order_id=? ORDER BY id DESC', (order_id,))]
-    if not rows:
-        return rows
-    by_line = {r['id']: r for r in line_rows}
-    copies = sorted({r['copy_id'] for r in rows if r['copy_id']})
-    labels = collection.copy_labels(db, copies) if copies else {}
-    numbers = {}
-    if copies:
-        sets = {r['id']: r['item_id'] for r in db.execute('SELECT id,item_id FROM main.copy WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(copies),))}
-        numbers = {k[0]: label.text for k, label in items.labels(db, [(i, None) for i in set(sets.values())]).items()}
-        numbers = {c: numbers.get(i, '') for c, i in sets.items()}
-    stocks = {r['id']: dict(r) for r in db.execute('''SELECT s.id,t.name AS storage,l.name AS lot FROM main.stock s LEFT JOIN main.storage t ON t.id=s.storage_id
+def _copy_set_numbers(db, copies):
+    """The set number text of each copy id. The single place for it: use it rather than writing a copy."""
+    if not copies:
+        return {}
+    sets = {r['id']: r['item_id'] for r in db.execute('SELECT id,item_id FROM main.copy WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(copies),))}
+    numbers = {k[0]: label.text for k, label in items.labels(db, [(i, None) for i in set(sets.values())]).items()}
+    return {c: numbers.get(i, '') for c, i in sets.items()}
+
+
+def _stock_places(db, stock_ids):
+    """The storage and lot name of each stock id. The single place for it: use it rather than writing a copy."""
+    return {r['id']: dict(r) for r in db.execute('''SELECT s.id,t.name AS storage,l.name AS lot FROM main.stock s LEFT JOIN main.storage t ON t.id=s.storage_id
                                                     LEFT JOIN main.lot l ON l.id=s.lot_id WHERE s.id IN (SELECT value FROM json_each(?))''',
-                                                 (json.dumps(sorted({r['stock_id'] for r in rows if r['stock_id']})),))}
+                                                 (json.dumps(stock_ids),))}
+
+
+def _undo_events(db, order_id):
+    """The allocation row id → the live `allocate` event that saved it. The single place for it: use it rather than writing a copy."""
     undo = {}
     for event in db.execute(f"""SELECT e.id,e.new_value FROM main.event e WHERE e.entity_kind=? AND e.entity_id=? AND e.field='allocate'
                                AND NOT {undoing.undone_sql()} ORDER BY e.id""", (ENTITY, str(order_id))):
@@ -222,13 +223,33 @@ def allocation_rows(db, order_id, line_rows):
             if table['table'] == 'allocation':
                 for row in table['rows']:
                     undo[row['id']] = event['id']
+    return undo
+
+
+def _target_label(row, numbers, labels, stocks):
+    """The label of an allocation's target. The single place for it: use it rather than writing a copy."""
+    if row['target_kind'] == 'copy':
+        return ' · '.join(['Copy ' + numbers.get(row['copy_id'], ''), labels.get(row['copy_id'], '')]).strip(' ·')
+    stock = stocks.get(row['stock_id']) or {}
+    return ('Lot ' + stock['lot'] if stock.get('lot') else 'Loose stock') + (' · ' + stock['storage'] if stock.get('storage') else '')
+
+
+def allocation_rows(db, order_id, line_rows):
+    """The allocations of an order, newest first, each with its line, a target label and the event that undoes it (None when it is not the
+    allocation's own save any more)."""
+    # New branches go into the helpers (`_copy_set_numbers`, `_stock_places`, `_undo_events`, `_target_label`), not back into this body.
+    rows = [dict(r) for r in db.execute('SELECT * FROM main.allocation WHERE order_id=? ORDER BY id DESC', (order_id,))]
+    if not rows:
+        return rows
+    by_line = {r['id']: r for r in line_rows}
+    copies = sorted({r['copy_id'] for r in rows if r['copy_id']})
+    labels = collection.copy_labels(db, copies) if copies else {}
+    numbers = _copy_set_numbers(db, copies)
+    stocks = _stock_places(db, sorted({r['stock_id'] for r in rows if r['stock_id']}))
+    undo = _undo_events(db, order_id)
     for row in rows:
         row['identity'] = by_line.get(row['line_id'])
-        if row['target_kind'] == 'copy':
-            row['target_label'] = ' · '.join(['Copy ' + numbers.get(row['copy_id'], ''), labels.get(row['copy_id'], '')]).strip(' ·')
-        else:
-            stock = stocks.get(row['stock_id']) or {}
-            row['target_label'] = ('Lot ' + stock['lot'] if stock.get('lot') else 'Loose stock') + (' · ' + stock['storage'] if stock.get('storage') else '')
+        row['target_label'] = _target_label(row, numbers, labels, stocks)
         row['undo_event'] = undo.get(row['id']) if row['state'] == 'applied' else None
     return rows
 
@@ -886,7 +907,34 @@ def destinations(db, saved):
     return result
 
 
+def _to_copy(db, journal, line, choice, amount):
+    """Fill a copy gap with `amount` of a line: `(allocation values, copy id)`. The single place for it: use it rather than writing a copy."""
+    gap = w.requested_gap(db, dict(kind=line['kind'], item_id=line['item_id'], color_id=line['color_id']), choice['copy_id'], choice['target'], choice['target_id'])
+    if not gap or amount > gap['need']:
+        raise ValueError('The copy gap changed · review the allocation')
+    w.reduce_gap(db, journal, gap, amount, update_completeness=False)
+    return (dict(kind=GAP_KINDS[gap['target']], copy_id=gap['copy_id'], intent_before=gap['need'], intent_after=gap['need'] - amount,
+                 copy_part_id=gap['target_id'] if gap['target'] == 'part' else None,
+                 copy_figure_id=gap['target_id'] if gap['target'] == 'figure' else None), gap['copy_id'])
+
+
+def _to_stock(db, journal, line, choice, amount):
+    """Place `amount` of a line into loose stock: the allocation values. The single place for it: use it rather than writing a copy."""
+    storage = choice.get('storage_id') or None
+    lot = choice.get('lot_id') or None
+    if storage:
+        from .ledger import require_storage
+        require_storage(db, storage)
+    if lot and not db.execute('SELECT 1 FROM main.lot WHERE id=? AND archived_at IS NULL', (lot,)).fetchone():
+        raise ValueError('Lot is unavailable')
+    change = stock_module.add_loose(db, item_id=line['item_id'], color_id=line['color_id'], quantity=amount, condition=line['condition'],
+                                    storage_id=storage, lot_id=lot)
+    w._note_added(journal, change)
+    return dict(stock_id=change['id'], kind={'minifigure': 'loose_figure', 'part': 'loose_part'}.get(line['kind'], 'loose_other'))
+
+
 def allocate(db, order_id, chosen):
+    # New branches go into the helpers (`_to_copy`, `_to_stock`), not back into this body.
     if not chosen or len(chosen) > 1000:
         raise ValueError('Choose up to 1000 allocations')
     with transaction(db):
@@ -905,27 +953,12 @@ def allocate(db, order_id, chosen):
             values = dict(confirm_id=confirm, order_id=order_id, line_id=line['id'], qty=amount, state='applied', created_at=stamp_now(), applied_at=stamp_now(),
                           target_kind=target, item_id=line['item_id'], color_id=line['color_id'])
             if target == 'copy':
-                gap = w.requested_gap(db, dict(kind=line['kind'], item_id=line['item_id'], color_id=line['color_id']), choice['copy_id'], choice['target'], choice['target_id'])
-                if not gap or amount > gap['need']:
-                    raise ValueError('The copy gap changed · review the allocation')
-                w.reduce_gap(db, journal, gap, amount, update_completeness=False)
-                affected.add(gap['copy_id'])
-                values.update(kind=GAP_KINDS[gap['target']], copy_id=gap['copy_id'], intent_before=gap['need'], intent_after=gap['need'] - amount,
-                              copy_part_id=gap['target_id'] if gap['target'] == 'part' else None,
-                              copy_figure_id=gap['target_id'] if gap['target'] == 'figure' else None)
+                extra, copy_id = _to_copy(db, journal, line, choice, amount)
+                affected.add(copy_id)
+                values.update(extra)
             elif target == 'stock':
-                storage = choice.get('storage_id') or None
-                lot = choice.get('lot_id') or None
-                if storage:
-                    from .ledger import require_storage
-                    require_storage(db, storage)
-                if lot and not db.execute('SELECT 1 FROM main.lot WHERE id=? AND archived_at IS NULL', (lot,)).fetchone():
-                    raise ValueError('Lot is unavailable')
-                change = stock_module.add_loose(db, item_id=line['item_id'], color_id=line['color_id'], quantity=amount, condition=line['condition'],
-                                                storage_id=storage, lot_id=lot)
-                w._note_added(journal, change)
+                values.update(_to_stock(db, journal, line, choice, amount))
                 placed.add(line['item_id'])
-                values.update(stock_id=change['id'], kind={'minifigure': 'loose_figure', 'part': 'loose_part'}.get(line['kind'], 'loose_other'))
             else:
                 raise ValueError('Choose a copy gap or loose stock')
             journal.created('allocation', db.execute(f'INSERT INTO main.allocation({",".join(values)}) VALUES({",".join("?" * len(values))})', tuple(values.values())).lastrowid)
@@ -1030,26 +1063,29 @@ def _current(db, table, rows):
                                        (json.dumps([r[key] for r in rows]),))]
 
 
-def _undo(db, event, via, actor):
-    """Put an order save back. Refused whole when an order row, a copy's status or any row the save changed differs from what it left."""
-    before, after = (json.loads(event[name]) for name in ('old_value', 'new_value'))
-    before, after = ([dict(entry, rows=[as_current(entry['table'], r) for r in entry['rows']]) for entry in entries] for entries in (before, after))   # a 4.1 receipt lacks the added columns
-    pairs = list(zip(before, after))
-    mine = [(o, n) for o, n in pairs if n['table'] in ORDER_TABLES]
+def _refuse_changed(db, pairs, mine):
+    """Refuse when an order row or a copy's status differs from what the save left. The single place for it: use it rather than writing a copy."""
     for old, new in mine:
         if _current(db, new['table'], new['rows']) != new['rows']:
             raise ValueError(CHANGED)
     for old, new in pairs:
         if new['table'] == 'guard' and copy_guard(db, [g['id'] for g in new['rows']]) != [dict(g, copy=as_current('copy', g['copy'])) for g in new['rows']]:   # a pre-4.7 receipt lacks checked_by
             raise ValueError('The copy status changed after saving · review it before undoing')
-    tables = {n['table']: (o, n) for o, n in mine}
-    if 'line_receipt' in tables:                                     # a count cannot be taken back below what is allocated
+
+
+def _refuse_receipts(db, tables):
+    """Refuse a received count taken back below what is allocated. The single place for it: use it rather than writing a copy."""
+    if 'line_receipt' in tables:
         old, new = tables['line_receipt']
         was = {r['line_id']: r['received'] for r in old['rows']}
         for row in new['rows']:
             live = db.execute(f'SELECT coalesce(sum(qty),0) FROM main.allocation WHERE line_id=? AND state IN {LIVE}', (row['line_id'],)).fetchone()[0]
             if live > was.get(row['line_id'], 0):
                 raise ValueError('Undo the allocations before the received count')
+
+
+def _refuse_documents(db, tables):
+    """Refuse a document undo while allocations, counts or a paired document depend on it. The single place for it: use it rather than writing a copy."""
     if 'order_document' in tables:
         old, new = tables['order_document']
         was = {r['id']: r['phase'] for r in old['rows']}
@@ -1066,7 +1102,11 @@ def _undo(db, event, via, actor):
                              WHERE l.document_id IN (SELECT value FROM json_each(?)) AND d.phase='saved' AND p.document_id NOT IN (SELECT value FROM json_each(?))''',
                           (marks, marks)).fetchone():
                 raise ValueError('Undo the paired document first')
-    if event['field'] == 'match' and 'order_line' in tables:                 # a match only comes back while the line is still in a draft
+
+
+def _refuse_match(db, event, tables):
+    """Refuse a match undo once its line left the draft or has counts or allocations. The single place for it: use it rather than writing a copy."""
+    if event['field'] == 'match' and 'order_line' in tables:
         marks = json.dumps([r['id'] for r in tables['order_line'][1]['rows']])
         if db.execute("""SELECT 1 FROM main.order_line l JOIN main.order_document d ON d.id=l.document_id WHERE l.id IN (SELECT value FROM json_each(?))
                          AND d.phase!='draft'""", (marks,)).fetchone():
@@ -1074,8 +1114,10 @@ def _undo(db, event, via, actor):
         if db.execute(f"""SELECT 1 FROM main.allocation WHERE line_id IN (SELECT value FROM json_each(?)) AND state IN {LIVE}
                           UNION ALL SELECT 1 FROM main.line_receipt WHERE line_id IN (SELECT value FROM json_each(?)) AND received>0""", (marks, marks)).fetchone():
             raise ValueError('Undo the counts and allocations before undoing a match')
-    rest = [(o, n) for o, n in pairs if n['table'] not in ORDER_TABLES and n['table'] != 'guard']
-    stamp = stamp_now()
+
+
+def _put_back(db, mine, stamp):
+    """Write the order rows of a save back. The single place for it: use it rather than writing a copy."""
     for old, new in reversed(mine):
         table, key = new['table'], KEYS.get(new['table'], 'id')
         was = {r[key]: r for r in old['rows']}
@@ -1091,6 +1133,22 @@ def _undo(db, event, via, actor):
             elif table == 'line_receipt':
                 db.execute('UPDATE main.line_receipt SET received=0,updated_at=? WHERE line_id=?', (stamp, row['line_id']))
             # An imported order, its lines, the raw record and the receipt log stay: undo deactivates the document, never erases it.
+
+
+def _undo(db, event, via, actor):
+    """Put an order save back. Refused whole when an order row, a copy's status or any row the save changed differs from what it left."""
+    # New branches go into the helpers (`_refuse_*`, `_put_back`), not back into this body.
+    before, after = (json.loads(event[name]) for name in ('old_value', 'new_value'))
+    before, after = ([dict(entry, rows=[as_current(entry['table'], r) for r in entry['rows']]) for entry in entries] for entries in (before, after))   # a 4.1 receipt lacks the added columns
+    pairs = list(zip(before, after))
+    mine = [(o, n) for o, n in pairs if n['table'] in ORDER_TABLES]
+    _refuse_changed(db, pairs, mine)
+    tables = {n['table']: (o, n) for o, n in mine}
+    _refuse_receipts(db, tables)
+    _refuse_documents(db, tables)
+    _refuse_match(db, event, tables)
+    rest = [(o, n) for o, n in pairs if n['table'] not in ORDER_TABLES and n['table'] != 'guard']
+    _put_back(db, mine, stamp_now())
     return collection._undo_collection(db, dict(event, old_value=json.dumps([o for o, _ in rest]), new_value=json.dumps([n for _, n in rest])), via, actor)
 
 

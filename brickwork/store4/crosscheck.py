@@ -92,7 +92,7 @@ def digests(db):
         if row is not None and inventory_digest(*_lines(db, row['id'])) != row['digest']:
             broken.append(f'{item} v{version}')
     changed = db.execute(f'''SELECT count(*) FROM main.copy c JOIN catalogue.inventory i ON {SAME_LIST_VERSION}
-        WHERE {LIVE_REBRICKABLE_COPY} AND {LIST_DIGEST_DIFFERS}''').fetchone()[0]
+        WHERE {LIVE_REBRICKABLE_COPY} AND i.retired_at IS NULL AND {LIST_DIGEST_DIFFERS}''').fetchone()[0]   # a retired version is gone, as in part_list_changes
     bad = stale + broken
     note = f' {changed} copies carry a part list that changed in the catalogue; Tools & Admin lists them.' if changed else ''
     if newest is None or newest[0] is None:

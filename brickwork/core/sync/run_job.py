@@ -213,14 +213,19 @@ def _call_label(name, run, plans, key):
     return _STAGE_NOW.get(name)
 
 
+# single place for "a job a worker may take" (parameter: the stamp now), used by `drain` and `_claim`: use it rather than writing a copy
+_RUNNABLE = "(state IN ('queued', 'running') OR (state='waiting_for_budget' AND retry_at IS NOT NULL AND retry_at<=?))"
+
+
+def _release(db, job_id):
+    """Single place for dropping the owner of a job (inside the caller's transaction): use it rather than writing a copy."""
+    db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+
+
 def _claim(db, job_id, t):
     stamp = jobs._stamp(t)
     with transaction(db):
-        job = db.execute('SELECT * FROM job WHERE id=?', (job_id,)).fetchone()
-        if job is None or job['kind'] != KIND:
-            return None
-        due = job['retry_at'] is not None and job['retry_at'] <= stamp
-        if not (job['state'] in ('queued', 'running') or (job['state'] == 'waiting_for_budget' and due)):
+        if db.execute('SELECT 1 FROM job WHERE id=? AND kind=? AND ' + _RUNNABLE, (job_id, KIND, stamp)).fetchone() is None:
             return None
         owner = db.execute('SELECT pid, boot_id, start_ticks FROM job_owner WHERE job_id=?', (job_id,)).fetchone()
         if owner and jobs._alive(db, owner[0], job_id, owner[1], owner[2]):
@@ -291,7 +296,7 @@ def _settle_done(db, job, run, *, error=None):
         sync_run.audit_run(db, run, events, job['via'], job['actor'])
         db.execute("UPDATE job SET state='done', error=?, error_code=NULL, retry_at=NULL, updated_at=? WHERE id=?",
                    (error, stamp, job['id']))
-        db.execute('DELETE FROM job_owner WHERE job_id=?', (job['id'],))
+        _release(db, job['id'])
 
 
 def _settle_budget(db, job, run, stage_name, stage_msg, retry_at):
@@ -305,7 +310,7 @@ def _settle_budget(db, job, run, stage_name, stage_msg, retry_at):
         _set_step(db, job['id'], stage_name, 'waiting_for_budget', error=stage_msg, error_code='budget', retry_at=retry_stamp)
         db.execute("UPDATE job SET state='waiting_for_budget', error_code='budget', error=?, retry_at=?, updated_at=? WHERE id=?",
                    (stage_msg, retry_stamp, stamp, job['id']))
-        db.execute('DELETE FROM job_owner WHERE job_id=?', (job['id'],))
+        _release(db, job['id'])
 
 
 def _run_one(db, job, http):
@@ -319,7 +324,7 @@ def _run_one(db, job, http):
     if run.get('applied'):                   # settled in the run, the process stopped before the job: close the job only
         with transaction(db):
             db.execute("UPDATE job SET state='done', updated_at=? WHERE id=?", (jobs._stamp(now()), job_id))
-            db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+            _release(db, job_id)
         return
     run['applying'] = now().isoformat()
     prog = run.setdefault('job_progress', {})
@@ -455,7 +460,7 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
                        (stamp, job_id, name))
         db.execute("UPDATE job_step SET state='failed', error_code='source_error', error=?, updated_at=? WHERE job_id=? AND state IN ('running', 'queued')",
                    (msg, stamp, job_id))
-        db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+        _release(db, job_id)
     if run is None:
         return
     try:
@@ -492,11 +497,7 @@ def drain(db, http=None):
     """Run every runnable `sync_run` job (queued, dead-owner running, or due waiting_for_budget)."""
     stamp = jobs._stamp(now())
     ids = [r[0] for r in db.execute(
-        '''SELECT id FROM job
-           WHERE kind=?
-             AND (state IN ('queued', 'running')
-                  OR (state='waiting_for_budget' AND retry_at IS NOT NULL AND retry_at<=?))
-           ORDER BY id''',
+        'SELECT id FROM job WHERE kind=? AND ' + _RUNNABLE + ' ORDER BY id',
         (KIND, stamp),
     ).fetchall()]
     ran = []
@@ -519,7 +520,7 @@ def drain(db, http=None):
             if db.in_transaction:
                 db.rollback()
             with transaction(db):
-                db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+                _release(db, job_id)
             raise
         finally:
             jobs._CLAIMED.discard((os.getpid(), path, job_id))

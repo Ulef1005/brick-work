@@ -190,37 +190,61 @@ def find_items(db, provider, kind, key, color_id=None):
     if provider == 'rebrickable' and kind not in REBRICKABLE_NAMESPACE:
         raise ValueError(f'Rebrickable has no numbers for kind {kind}')
     providers = PROVIDERS if kind == 'set' else (provider,)
+    # New branches go into the helpers, not back into this body.
     found = set()
     for source in providers:
         if source == 'rebrickable':
-            for store in _stores(db):
-                found.update(r[0] for r in db.execute(f"SELECT id FROM {store}.item WHERE born_provider='rebrickable' AND born_namespace=? AND born_key=?",
-                                                      (REBRICKABLE_NAMESPACE[kind], key)))
+            found.update(_rebrickable_born(db, kind, key))
             continue
         letter = BRICKLINK_TYPE[kind]
-        if color_id is not None:
-            found.update(identity.candidate_items(db, letter, key, color_id, 'bricklink'))
-        else:
-            for store in _stores(db):
-                owned = '' if store == 'main' else 'AND item_id NOT IN (SELECT id FROM main.item)'
-                found.update(r[0] for r in db.execute(f'''SELECT item_id FROM {store}.item_link WHERE provider='bricklink' AND provider_kind=?
-                                                          AND provider_key=? AND status IN ({_IN}) {owned}''', (letter, key, *_CONFIRMED)))
-        born = [r[0] for r in db.execute("SELECT id FROM main.item WHERE born_provider='bricklink' AND born_namespace=? AND born_key=?", (letter, key))]
-        if color_id is not None:
-            # A born number is an unscoped claim: a manual link for this number decides alone (design 3.2), and an item with a link scoped
-            # to the colour does not answer for it by its unscoped born number (the leg rule).
-            manual = db.execute(f"SELECT 1 FROM main.item_link WHERE provider='bricklink' AND provider_kind=? AND provider_key=? AND status='manual' "
-                                f"AND (color_id=? OR color_id IS NULL)", (letter, key, color_id)).fetchone()
-            born = [] if manual else [i for i in born if not db.execute(
-                f'SELECT 1 FROM main.item_link WHERE item_id=? AND provider=? AND color_id=? AND status IN ({_IN})',
-                (i, 'bricklink', color_id, *_CONFIRMED)).fetchone()]
-        found.update(born)
+        found.update(_bricklink_linked(db, letter, key, color_id))
+        found.update(_bricklink_born(db, letter, key, color_id))
         if not found and provider == 'bricklink' and kind == 'minifigure' and color_id in (None, NO_COLOUR):     # a figure has no colour: "no colour" or none
             part = identity.figure_as_part(db, key)        # #150: a figure number that is the catalogue's part of that number
             if part:
                 found.add(part[0])
+    return _live_ids(db, found)
+
+
+def _rebrickable_born(db, kind, key):
+    """The item ids born from a Rebrickable number of this kind (single place, use it rather than writing a copy)."""
+    found = set()
+    for store in _stores(db):
+        found.update(r[0] for r in db.execute(f"SELECT id FROM {store}.item WHERE born_provider='rebrickable' AND born_namespace=? AND born_key=?",
+                                              (REBRICKABLE_NAMESPACE[kind], key)))
+    return found
+
+
+def _bricklink_linked(db, letter, key, color_id):
+    """The item ids with a confirmed BrickLink link for this number (single place, use it rather than writing a copy)."""
+    if color_id is not None:
+        return set(identity.candidate_items(db, letter, key, color_id, 'bricklink'))
+    found = set()
+    for store in _stores(db):
+        owned = '' if store == 'main' else 'AND item_id NOT IN (SELECT id FROM main.item)'
+        found.update(r[0] for r in db.execute(f'''SELECT item_id FROM {store}.item_link WHERE provider='bricklink' AND provider_kind=?
+                                                  AND provider_key=? AND status IN ({_IN}) {owned}''', (letter, key, *_CONFIRMED)))
+    return found
+
+
+def _bricklink_born(db, letter, key, color_id):
+    """The item ids born from a BrickLink number, less the ones a colour excludes (single place, use it rather than writing a copy)."""
+    born = [r[0] for r in db.execute("SELECT id FROM main.item WHERE born_provider='bricklink' AND born_namespace=? AND born_key=?", (letter, key))]
+    if color_id is not None:
+        # A born number is an unscoped claim: a manual link for this number decides alone (design 3.2), and an item with a link scoped
+        # to the colour does not answer for it by its unscoped born number (the leg rule).
+        manual = db.execute(f"SELECT 1 FROM main.item_link WHERE provider='bricklink' AND provider_kind=? AND provider_key=? AND status='manual' "
+                            f"AND (color_id=? OR color_id IS NULL)", (letter, key, color_id)).fetchone()
+        born = [] if manual else [i for i in born if not db.execute(
+            f'SELECT 1 FROM main.item_link WHERE item_id=? AND provider=? AND color_id=? AND status IN ({_IN})',
+            (i, 'bricklink', color_id, *_CONFIRMED)).fetchone()]
+    return set(born)
+
+
+def _live_ids(db, ids):
+    """The sorted live ids the given ids stand for (single place, use it rather than writing a copy)."""
     live = set()
-    for item_id in found:
+    for item_id in ids:
         target = live_id(db, item_id)
         if target:
             live.add(target[0])

@@ -430,14 +430,10 @@ def _csv_header(text):
     return next(csv.reader(io.StringIO(text)), [])
 
 
-def _key(column):
-    return (column or '').strip().lower().replace(' ', '_')
-
-
 def _columns_read(header, columns):
     if not header:
         return None
-    used = sum(1 for column in header if _key(column) in columns)
+    used = sum(1 for column in header if add.column_key(column) in columns)
     return f'{used} of {len(header)}'
 
 
@@ -457,10 +453,8 @@ def _origin_guard(fmt, data, name):
 
 
 def _xml_root(text):
-    if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper():
-        raise ValueError('Choose XML without document declarations')
     try:
-        return ET.fromstring(text)
+        return add.xml_root(text)
     except ET.ParseError:
         raise ValueError('The XML could not be read') from None
 
@@ -636,7 +630,7 @@ def _rebrickable_kind(header, rows):
         return 'sets'
     if kinds and kinds <= {'part', 'minifigure'}:
         return 'minifigures' if kinds == {'minifigure'} else 'parts'
-    keys = {_key(column) for column in header}
+    keys = {add.column_key(column) for column in header}
     if 'set_num' in keys or 'set_number' in keys:
         return 'sets'
     if 'minifig_num' in keys:
@@ -647,7 +641,7 @@ def _rebrickable_kind(header, rows):
 def _spares(text):
     count = 0
     for entry in csv.DictReader(io.StringIO(text)):
-        entry = {_key(key): value for key, value in entry.items() if key}
+        entry = {add.column_key(key): value for key, value in entry.items() if key}
         if str(entry.get('is_spare') or '').strip().lower() in ('1', 'true', 'yes', 'y', 'x'):
             count += 1
     return count
@@ -670,10 +664,11 @@ def _inspect_rebrickable(data, name):
 def _inspect_brickset(data, name):
     text = _decode(data)
     header = _csv_header(text)
-    if 'MinifigNumber' in header:
+    is_set, is_minifig = add._brickset_header(header)
+    if is_minifig:
         kind, kind_param, columns = 'minifigures', 'minifigure', _BS_FIG_READ
         owned_label, wanted_label = 'Minifigures owned, with quantity', 'Minifigures wanted'
-    elif 'SetID' in header and 'Number' in header:
+    elif is_set:
         kind, kind_param, columns = 'sets', 'set', _BS_SET_READ
         owned_label, wanted_label = 'Sets owned, with quantity', 'Sets wanted'
     else:

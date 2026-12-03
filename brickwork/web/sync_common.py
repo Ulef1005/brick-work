@@ -8,12 +8,17 @@ from flask import abort, request
 LOCAL = (sqlite3.Error, OSError)
 
 
-def _guard():
-    """The checks every write of the sync pages makes: same origin, the form's token, and a collection that can change."""
-    from .views import bw_add_csrf, bw_collection_editable
+def _same_origin():
+    # The single place for the browser same-origin check of a write: use it rather than writing a copy.
     origin = request.headers.get('Origin')
     if origin and origin.rstrip('/') != request.host_url.rstrip('/') or request.headers.get('Sec-Fetch-Site') == 'cross-site':
         abort(403)
+
+
+def _guard():
+    # The single place for the browser write guard (same origin, the form's token, an editable collection): use it rather than writing a copy.
+    from .views import bw_add_csrf, bw_collection_editable
+    _same_origin()
     bw_add_csrf(request.form)
     if not bw_collection_editable():
         abort(403, 'Changes are switched off on this instance')

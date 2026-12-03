@@ -281,17 +281,24 @@ def _logged(db, entity, ident, field, old, new, log, *, via, actor, operation_ke
     return moves._event(db, via, actor, operation_key, entity, ident, field, old, dict(new, changes=log.changes))
 
 
+def _to_check_link(db, log, link_id, refuse_candidate):
+    # The single place for the opening of a link decision: use it, do not write a copy.
+    rows = log.select('item_link', 'id=?', (link_id,))
+    if not rows or rows[0]['status'] != 'to_check':
+        raise errors.Conflict('This link is no longer to check')
+    link = rows[0]
+    if refuse_candidate:
+        item = db.execute('SELECT origin FROM main.item WHERE id=?', (link['item_id'],)).fetchone()
+        if link['provider'] == 'rebrickable' and item['origin'] == 'local':
+            raise errors.ValidationFailed('This says the local item is a catalogue item · merge it into that item instead')
+    return link
+
+
 def confirm_link(db, link_id):
     """A `to_check` link becomes the user's (`manual`). A Rebrickable candidate of a local item is not confirmed: that is a merge."""
     def action(db, *, via, actor, operation_key):
         log = RowLog(db)
-        rows = log.select('item_link', 'id=?', (link_id,))
-        if not rows or rows[0]['status'] != 'to_check':
-            raise errors.Conflict('This link is no longer to check')
-        link = rows[0]
-        item = db.execute('SELECT origin FROM main.item WHERE id=?', (link['item_id'],)).fetchone()
-        if link['provider'] == 'rebrickable' and item['origin'] == 'local':
-            raise errors.ValidationFailed('This says the local item is a catalogue item · merge it into that item instead')
+        link = _to_check_link(db, log, link_id, True)
         log.update('item_link', link, status='manual', method='user', origin='user', decided_at=now(), decided_by='user')
         return dict(event_id=_logged(db, 'item_link', link_id, 'confirm', 'to_check', dict(item=link['item_id']), log, via=via, actor=actor,
                                      operation_key=operation_key), item_id=link['item_id'])
@@ -302,12 +309,10 @@ def reject_link(db, link_id):
     """Remove a `to_check` link (Undo puts it back)."""
     def action(db, *, via, actor, operation_key):
         log = RowLog(db)
-        rows = log.select('item_link', 'id=?', (link_id,))
-        if not rows or rows[0]['status'] != 'to_check':
-            raise errors.Conflict('This link is no longer to check')
-        log.delete('item_link', rows[0])
-        return dict(event_id=_logged(db, 'item_link', link_id, 'reject', 'to_check', dict(item=rows[0]['item_id']), log, via=via, actor=actor,
-                                     operation_key=operation_key), item_id=rows[0]['item_id'])
+        link = _to_check_link(db, log, link_id, False)
+        log.delete('item_link', link)
+        return dict(event_id=_logged(db, 'item_link', link_id, 'reject', 'to_check', dict(item=link['item_id']), log, via=via, actor=actor,
+                                     operation_key=operation_key), item_id=link['item_id'])
     return _in(db, action)
 
 
@@ -326,13 +331,7 @@ def choose_link(db, link_id):
     transaction and one event, so one Undo puts all of it back. Returns `{event_id, item_id, rejected}`."""
     def action(db, *, via, actor, operation_key):
         log = RowLog(db)
-        rows = log.select('item_link', 'id=?', (link_id,))
-        if not rows or rows[0]['status'] != 'to_check':
-            raise errors.Conflict('This link is no longer to check')
-        link = rows[0]
-        item = db.execute('SELECT origin FROM main.item WHERE id=?', (link['item_id'],)).fetchone()
-        if link['provider'] == 'rebrickable' and item['origin'] == 'local':
-            raise errors.ValidationFailed('This says the local item is a catalogue item · merge it into that item instead')
+        link = _to_check_link(db, log, link_id, True)
         others = [r for r in _listed_links(db, link['item_id']) if r['id'] != link_id and r['color_id'] == link['color_id']]
         log.update('item_link', link, status='manual', method='user', origin='user', decided_at=now(), decided_by='user')
         for other in others:

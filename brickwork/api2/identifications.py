@@ -12,7 +12,7 @@ from ..core import errors, identify, ownership
 from ..core.media import media_root
 from ..core.sources.brickognize import Brickognize, photo_bytes
 from . import route
-from .read import direction_of, arguments, bodies, flag, page, reading, record, respond
+from .read import direction_of, arguments, bodies, flag, page, reading, record, respond, text_id
 from .writes import Done, write
 
 
@@ -34,7 +34,7 @@ def identification_body(db, r, owned=None, unresolved=None):
 
 
 def identification(db, identifier):
-    row = db.execute('SELECT * FROM main.identification WHERE id=?', (identifier,)).fetchone() if len(identifier) <= 64 else None
+    row = db.execute('SELECT * FROM main.identification WHERE id=?', (text_id(identifier, 'identification'),)).fetchone()
     if row is None:
         raise errors.NotFound('No such identification')
     return row

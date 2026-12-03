@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from ..core import collection, errors, ledger
 from . import route
-from .read import arguments, bodies, page, reading, record, respond
+from .read import arguments, bodies, page, reading, record, respond, text_id
 from .shapes import stock_bodies
 
 UNSTORED = 'unstored'                                   # the id of the virtual location "Not stored" (v1's); `null` is only the filter spelling
@@ -45,8 +45,8 @@ def get_storages(db):
 def get_storages_by_id(db, id):
     arguments()
     key = None if id == UNSTORED else id
-    if key is not None and len(key) > 64:
-        raise errors.NotFound('No such storage')
+    if key is not None:
+        text_id(key, 'storage')
     live = next((r for r in ledger.storages(db) if r['id'] == key), None)
     if live is not None:
         found = ledger.storage_detail(db, key, [live])
@@ -86,7 +86,7 @@ def get_lots(db):
 @reading
 def get_lots_by_id(db, id):
     arguments()
-    row = db.execute(LOTS + ' WHERE l.id=?', (id,)).fetchone() if len(id) <= 64 else None
+    row = db.execute(LOTS + ' WHERE l.id=?', (text_id(id, 'lot'),)).fetchone()
     if row is None:
         raise errors.NotFound('No such lot')
     rows = [collection.instance(db, 'stock', r[0]) for r in db.execute(

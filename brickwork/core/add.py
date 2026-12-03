@@ -327,31 +327,48 @@ def _count(text):
     return int(text) if text.isdigit() else 0
 
 
+def _cell(entry, name):
+    """A trimmed CSV cell, single place, use it rather than writing a copy."""
+    return (entry.get(name) or '').strip()
+
+
+def _brickset_reader(text, columns, again):
+    """A DictReader of a Brickset CSV that has every column, single place, use it rather than writing a copy; `again` ends the message."""
+    reader = csv.DictReader(io.StringIO(text))
+    missing = [c for c in columns if c not in (reader.fieldnames or [])]
+    if missing:
+        raise ValueError('This Brickset file has no ' + ', '.join(missing) + ' column · ' + again)
+    return reader
+
+
+def _owned_counts(entry):
+    """The new / used / any split of a Brickset owned count, as (condition, count) pairs."""
+    owned = _count(entry.get('QtyOwned')) or (1 if _cell(entry, 'Own') else 0)
+    new, used = min(_count(entry.get('QtyOwnedNew')), owned), _count(entry.get('QtyOwnedUsed'))
+    used = min(used, owned - new)
+    return (('new', new), ('used', used), ('any', owned - new - used))
+
+
 def brickset_rows(text, kind, where):
     """Rows of a Brickset My Sets CSV: the sets marked owned (Add to Owned or Loose) or wanted (Add to a wishlist), as `Number-Variant`.
-    An owned count split into new and used becomes a row per condition; the rest has no condition, as in any file. UserNotes is the note."""
+    An owned count split into new and used becomes a row per condition; the rest has no condition, as in any file. UserNotes is the note.
+    New branches go into its helpers, not back into this body."""
     if kind != 'set':
         raise ValueError('A Brickset file lists sets · choose Set')
-    reader = csv.DictReader(io.StringIO(text))
-    missing = [c for c in BRICKSET_COLUMNS if c not in (reader.fieldnames or [])]
-    if missing:
-        raise ValueError('This Brickset file has no ' + ', '.join(missing) + ' column · export My Sets from Brickset again')
+    reader = _brickset_reader(text, BRICKSET_COLUMNS, 'export My Sets from Brickset again')
     result = []
     for entry in reader:
-        base = (entry.get('Number') or '').strip()
+        base = _cell(entry, 'Number')
         if not base:
             continue
-        number = base + '-' + ((entry.get('Variant') or '').strip() or '1')
-        note = (entry.get('UserNotes') or '').strip() or None
+        number = base + '-' + (_cell(entry, 'Variant') or '1')
+        note = _cell(entry, 'UserNotes') or None
         if where == 'wishlist':
-            wanted = _count(entry.get('QtyWanted')) or (1 if (entry.get('Want') or '').strip() else 0)
+            wanted = _count(entry.get('QtyWanted')) or (1 if _cell(entry, 'Want') else 0)
             if wanted:
                 result.append(dict(kind='set', number=number, quantity=wanted, condition='any', note=note))
             continue
-        owned = _count(entry.get('QtyOwned')) or (1 if (entry.get('Own') or '').strip() else 0)
-        new, used = min(_count(entry.get('QtyOwnedNew')), owned), _count(entry.get('QtyOwnedUsed'))
-        used = min(used, owned - new)
-        for condition, count in (('new', new), ('used', used), ('any', owned - new - used)):
+        for condition, count in _owned_counts(entry):
             if count:
                 result.append(dict(kind='set', number=number, quantity=count, condition=condition, note=note))
     if not result:
@@ -369,18 +386,15 @@ def brickset_minifig_rows(text, kind, where):
     wishlist), by Brickset's minifigure number, which is BrickLink's. UserNotes is the note."""
     if kind != 'minifigure':
         raise ValueError('A Brickset minifigure file lists minifigures · choose Minifigure')
-    reader = csv.DictReader(io.StringIO(text))
-    missing = [c for c in BRICKSET_MINIFIG_COLUMNS if c not in (reader.fieldnames or [])]
-    if missing:
-        raise ValueError('This Brickset file has no ' + ', '.join(missing) + ' column · export your minifigures from Brickset again')
+    reader = _brickset_reader(text, BRICKSET_MINIFIG_COLUMNS, 'export your minifigures from Brickset again')
     result = []
     for entry in reader:
-        number = (entry.get('MinifigNumber') or '').strip()
+        number = _cell(entry, 'MinifigNumber')
         if not number:
             continue
-        note = (entry.get('UserNotes') or '').strip() or None
+        note = _cell(entry, 'UserNotes') or None
         if where == 'wishlist':
-            if (entry.get('Want') or '').strip():
+            if _cell(entry, 'Want'):
                 result.append(dict(kind='minifigure', number=number, quantity=1, condition='any', note=note))
             continue
         loose = _count(entry.get('QtyOwnedLoose'))
@@ -475,42 +489,43 @@ def _bricklink_quantity(entry):
     return quantity(min_qty)
 
 
-def file_rows(data, filename, kind, where='owned'):
-    """Rows of a BrickLink XML, Brick Owl XML inventory, Rebrickable CSV or Brickset CSV. Nothing is looked up here."""
-    text = data.decode('utf-8-sig')
-    if filename.lower().endswith('.xml'):
-        if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper():
-            raise ValueError('Choose XML without document declarations')
-        root = ET.fromstring(text)
-        if root.tag == 'inventory':
-            if kind != 'set':
-                raise ValueError('A Brick Owl file lists sets · choose Set')
-            return _brickowl_rows(root)
-        if root.tag not in ('INVENTORY', 'WANTEDLIST'):
-            raise ValueError('Choose a BrickLink wanted list or inventory, or a Brick Owl inventory')
-        result = []
-        for entry in root.findall('ITEM'):
-            letter = entry.findtext('ITEMTYPE') or ''
-            try:
-                row_kind = items.kind_of_type(letter)
-            except errors.ValidationFailed:
-                result.append(dict(unresolved=entry.findtext('ITEMID') or letter, reason='Not a BrickLink item type'))
-                continue
-            result.append(dict(kind=row_kind, number=entry.findtext('ITEMID') or '', quantity=_bricklink_quantity(entry),
-                bl_color=entry.findtext('COLOR') or None, condition=BL_CONDITION.get(entry.findtext('CONDITION') or 'X', 'any'),
-                note=entry.findtext('REMARKS'), max_price=entry.findtext('MAXPRICE'), bricklink_list_id=entry.findtext('WANTEDLISTID'),
-                qtyfilled=entry.findtext('QTYFILLED')))
-        return result
-    if not filename.lower().endswith('.csv'):
-        raise ValueError('Choose BrickLink XML, Brick Owl XML, Rebrickable CSV or Brickset CSV')
-    header = next(csv.reader(io.StringIO(text)), [])
-    if 'SetID' in header and 'Number' in header:
-        return brickset_rows(text, kind, where)
-    if 'MinifigNumber' in header:
-        return brickset_minifig_rows(text, kind, where)
+def xml_root(text):
+    """The one XML declaration guard, single place, use it rather than writing a copy. ParseError is the caller's to handle."""
+    if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper():
+        raise ValueError('Choose XML without document declarations')
+    return ET.fromstring(text)
+
+
+def column_key(column):
+    """The one column key (None-safe), single place, use it rather than writing a copy."""
+    return (column or '').strip().lower().replace(' ', '_')
+
+
+def _brickset_header(header):
+    """(is_set, is_minifig) of a CSV header, single place, use it rather than writing a copy; each caller keeps its own precedence."""
+    return 'SetID' in header and 'Number' in header, 'MinifigNumber' in header
+
+
+def _bricklink_xml_rows(root):
+    result = []
+    for entry in root.findall('ITEM'):
+        letter = entry.findtext('ITEMTYPE') or ''
+        try:
+            row_kind = items.kind_of_type(letter)
+        except errors.ValidationFailed:
+            result.append(dict(unresolved=entry.findtext('ITEMID') or letter, reason='Not a BrickLink item type'))
+            continue
+        result.append(dict(kind=row_kind, number=entry.findtext('ITEMID') or '', quantity=_bricklink_quantity(entry),
+            bl_color=entry.findtext('COLOR') or None, condition=BL_CONDITION.get(entry.findtext('CONDITION') or 'X', 'any'),
+            note=entry.findtext('REMARKS'), max_price=entry.findtext('MAXPRICE'), bricklink_list_id=entry.findtext('WANTEDLISTID'),
+            qtyfilled=entry.findtext('QTYFILLED')))
+    return result
+
+
+def _rebrickable_csv_rows(text):
     result = []
     for entry in csv.DictReader(io.StringIO(text)):
-        entry = {k.strip().lower().replace(' ', '_'): v for k, v in entry.items() if k}
+        entry = {column_key(k): v for k, v in entry.items() if k}
         number = entry.get('part_num') or entry.get('part') or entry.get('set_num') or entry.get('set_number') or entry.get('minifig_num')
         if not number:
             raise ValueError('CSV needs part_num, set_num or minifig_num')
@@ -518,6 +533,29 @@ def file_rows(data, filename, kind, where='owned'):
         result.append(dict(kind=rb_kind, number=number, quantity=quantity(entry.get('quantity') or '1'),
                            rb_color=entry.get('color_id') or entry.get('color') or None))
     return result
+
+
+def file_rows(data, filename, kind, where='owned'):
+    """Rows of a BrickLink XML, Brick Owl XML inventory, Rebrickable CSV or Brickset CSV. Nothing is looked up here.
+    Only the dispatch lives here; new branches go into the per-format helpers, not back into this body."""
+    text = data.decode('utf-8-sig')
+    if filename.lower().endswith('.xml'):
+        root = xml_root(text)
+        if root.tag == 'inventory':
+            if kind != 'set':
+                raise ValueError('A Brick Owl file lists sets · choose Set')
+            return _brickowl_rows(root)
+        if root.tag not in ('INVENTORY', 'WANTEDLIST'):
+            raise ValueError('Choose a BrickLink wanted list or inventory, or a Brick Owl inventory')
+        return _bricklink_xml_rows(root)
+    if not filename.lower().endswith('.csv'):
+        raise ValueError('Choose BrickLink XML, Brick Owl XML, Rebrickable CSV or Brickset CSV')
+    is_set, is_minifig = _brickset_header(next(csv.reader(io.StringIO(text)), []))
+    if is_set:
+        return brickset_rows(text, kind, where)
+    if is_minifig:
+        return brickset_minifig_rows(text, kind, where)
+    return _rebrickable_csv_rows(text)
 
 
 def file_origin(data, filename):
@@ -530,11 +568,9 @@ def file_origin(data, filename):
     except UnicodeError:
         return None
     if name.endswith('.xml'):
-        if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper():
-            return None
         try:
-            root = ET.fromstring(text)
-        except ET.ParseError:
+            root = xml_root(text)
+        except (ValueError, ET.ParseError):
             return None
         if root.tag in ('INVENTORY', 'WANTEDLIST'):
             return 'bricklink_xml'
@@ -544,9 +580,9 @@ def file_origin(data, filename):
     if not name.endswith('.csv'):
         return None
     header = next(csv.reader(io.StringIO(text)), [])
-    if ('SetID' in header and 'Number' in header) or 'MinifigNumber' in header:
+    if any(_brickset_header(header)):
         return 'brickset_csv'
-    columns = {c.strip().lower().replace(' ', '_') for c in header if c}
+    columns = {column_key(c) for c in header if c}
     if columns & {'part_num', 'part', 'set_num', 'set_number', 'minifig_num'}:
         return 'rebrickable_csv'
     return None

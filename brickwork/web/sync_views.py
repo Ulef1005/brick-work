@@ -72,6 +72,12 @@ def _list_changes(lists):
     return len(renamed) + len(dropped)
 
 
+def _counts(value):
+    """The `counts` of a decoded receipt, `{}` when it is missing or not a dict. The single place: use it rather than writing a copy."""
+    counts = value.get('counts') if isinstance(value, dict) else None
+    return counts if isinstance(counts, dict) else {}
+
+
 def _log(db, limit=20, source=None):
     """Sync log rows from the receipts, their undos and the send records, newest first.
     With a source, only that site's rows (an undo counts for the site of the pull it undid), read until `limit` of them are found."""
@@ -85,22 +91,24 @@ def _log(db, limit=20, source=None):
         try:
             value = json.loads(r['new_value']) if r['new_value'] else None
         except ValueError:
-            if r['field'] != 'run':
-                raise
             value = None
+        if not isinstance(value, dict):
+            value = None                    # a corrupt or empty row never fails the hub: a receipt without a readable body is skipped below
+        if value is None and r['field'] in ('receipt', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt'):
+            continue
         site = _row_source(db, r, value)
         if source is not None and site != source:
             continue
         if r['field'] == 'parts_receipt':
-            c = value.get('counts', {})
+            c = _counts(value)
             rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
                              what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('rows', 0)} part list {'row' if c.get('rows') == 1 else 'rows'}"))
         elif r['field'] == 'brickowl_lots_receipt':
-            c = value.get('counts', {})
+            c = _counts(value)
             rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
                              what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('lots', 0)} Brick Owl {'lot' if c.get('lots') == 1 else 'lots'}"))
         elif r['field'] == 'receipt':
-            c = value.get('counts', {})
+            c = _counts(value)
             names = _list_changes(value.get('lists'))
             removed = c.get('removed')
             what = ' · '.join(p for p in (
@@ -110,10 +118,10 @@ def _log(db, limit=20, source=None):
                 f"{c.get('wishes_added', 0)} {'wish' if c.get('wishes_added') == 1 else 'wishes'} added" if c.get('wishes_added') else '',
                 f"{c.get('wishes_changed', 0)} wish quantities raised" if c.get('wishes_changed') else '',
                 _lost_words(c),
-                f"{names} list {'name' if names == 1 else 'names'} changed" if names else '') if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if value.get('marked') else 'Nothing new')
-            rows.append(dict(id=r['id'], at=r['at'], source=value['source'], direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
+                f"{names} list {'name' if names == 1 else 'names'} changed" if names else '') if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if isinstance(value.get('marked'), int) and value['marked'] else 'Nothing new')
+            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
         elif r['field'] == 'fields_receipt':
-            c = value.get('counts', {})
+            c = _counts(value)
             read_parts = [p for p in (
                 f"{c['notes']} {'note' if c['notes'] == 1 else 'notes'}" if c.get('notes') else '',
                 f"{c['ratings']} {'rating' if c['ratings'] == 1 else 'ratings'}" if c.get('ratings') else '',
@@ -145,7 +153,7 @@ def _log(db, limit=20, source=None):
             rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=_run_what(result),
                              state=state, event=r['id']))
         elif r['field'] == 'undo':
-            what = 'BrickLink run undone' if site == 'bricklink' else 'Pull ' + str(value['undoes']) + ' undone'
+            what = 'BrickLink run undone' if site == 'bricklink' else 'Pull ' + str((value or {}).get('undoes')) + ' undone'
             rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Undone', what=what, state='Done', event=None))
         else:
             if (value or {}).get('plan') is not None and (value or {}).get('plan') in seen_sends:      # a long run sends one call at a time and records each: the newest record of a send plan stands for it

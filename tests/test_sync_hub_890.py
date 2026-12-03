@@ -776,3 +776,18 @@ def test_bricklink_run_result_counts_orders_and_stock_in_every_mix(pair, world):
         for name, (_, what, state) in cases.items():
             assert (runs[ids[name]]['what'], runs[ids[name]]['state']) == (what, state), name
         assert _run_counts(db, [order_a, stock_on, stock_off, missing]) == (1, 2)
+
+
+def test_a_malformed_event_row_does_not_fail_the_sync_log_1210(pair, world):
+    """#1210: one event with bad or empty JSON in `new_value` re-raised the ValueError and turned the sync hub into a 500."""
+    from brickwork.core import admin
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        good = admin.audit_returning_id(db, 'sync:rebrickable', 'receipt', None, dict(source='rebrickable', counts=dict(copies=2)))
+        for field, text in (('receipt', '{not json'), ('receipt', ''), ('receipt', '[1]'), ('parts_receipt', 'oops'), ('undo', 'oops'),
+                            ('fields_receipt', '{"counts": 5}'), ('send', 'oops'), ('run', 'oops')):
+            db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via) VALUES('sync', 'rebrickable', ?, ?, '2026-12-03T00:00:00Z', 'app')", (field, text))
+        db.commit()
+        rows = _log(db, limit=50)
+        assert next(r for r in rows if r['id'] == good)['what'] == '2 copies added'

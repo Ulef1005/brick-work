@@ -735,4 +735,11 @@ def summary(db, kind, choice, fmt, price=True, *, ids=None):
     if kind == 'database':
         _format(kind, fmt)
         return dict(_database_facts(db), note=DATABASE_NOTE, count=None, rows=[], omitted=[])
-    return build(db, kind, choice, fmt, price=price, ids=ids)
+    began = not db.in_transaction                       # one read snapshot for the lines and the totals, as `_complete` has
+    if began:
+        db.execute('BEGIN')
+    try:
+        return build(db, kind, choice, fmt, price=price, ids=ids)
+    finally:
+        if began:
+            db.rollback()

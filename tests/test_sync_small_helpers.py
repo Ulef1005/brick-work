@@ -108,7 +108,7 @@ def test_the_site_of_a_log_row_follows_its_field_with_the_entity_id_as_fallback(
     assert site('run') == 'x'
 
 
-def test_the_log_names_the_site_of_each_row_and_a_receipt_without_one_fails_unfiltered(db):
+def test_the_log_names_the_site_of_each_row_and_a_receipt_without_one_is_listed_with_no_site(db):
     receipt = put(db, 'receipt', dict(source='rebrickable', counts={}))
     put(db, 'parts_receipt', dict(counts={}))
     put(db, 'fields_receipt', dict(counts={}))
@@ -119,6 +119,5 @@ def test_the_log_names_the_site_of_each_row_and_a_receipt_without_one_fails_unfi
         ('Sent', 'brickset'), ('Undone', 'rebrickable'), ('Pulled', 'brickowl'), ('Pulled', 'brickset'), ('Pulled', 'rebrickable'), ('Pulled', 'rebrickable')]
     assert [r['direction'] for r in sync_views._log(db, source='rebrickable')] == ['Undone', 'Pulled', 'Pulled']
     put(db, 'receipt', dict(counts={}))
-    with pytest.raises(KeyError):
-        sync_views._log(db)
+    assert sync_views._log(db)[0]['source'] == ''                     # #1210: no KeyError, the row is listed with no site
     assert len(sync_views._log(db, source='brickowl')) == 1

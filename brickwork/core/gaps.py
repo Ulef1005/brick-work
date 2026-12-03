@@ -15,25 +15,26 @@ CONDITION = {'new': 'N', 'used': 'U'}                              # a copy with
 CONDITION_WORD = {letter: word for word, letter in CONDITION.items()}   # single place, use it rather than writing a copy: BrickLink letter to condition word (`.get(letter, 'used')`)
 
 
-def live_set_line(alias=''):
-    """Single place, use it rather than writing a copy: the SQL that keeps a `copy_part` row a copy's own live set line (no spare, no figure's part, not retired)."""
-    return f'{alias}is_spare=0 AND {alias}copy_figure_id IS NULL AND {alias}retired_at IS NULL'
+def set_line_sql(alias=''):
+    """Single place, use it rather than writing a copy: the SQL that keeps a `copy_part` row a copy's own set line (no spare, no figure's part).
+    It leaves out `retired_at IS NULL`, which every query on lines writes itself (tests/test_retired_lines.py)."""
+    return f'{alias}is_spare=0 AND {alias}copy_figure_id IS NULL'
 
 
-def part_gap_line(alias=''):
-    """Single place, use it rather than writing a copy: the SQL for a live set line with a gap (missing or damaged pieces)."""
-    return f'{live_set_line(alias)} AND ({alias}missing>0 OR {alias}damaged>0)'
+def part_gap_sql(alias=''):
+    """Single place, use it rather than writing a copy: the SQL for a set line with a gap (missing or damaged pieces); the query adds `retired_at IS NULL`."""
+    return f'{set_line_sql(alias)} AND ({alias}missing>0 OR {alias}damaged>0)'
 
 
-def figure_gap_line(alias=''):
-    """Single place, use it rather than writing a copy: the SQL for a live `copy_figure` row with a gap (a missing figure)."""
-    return f'{alias}retired_at IS NULL AND {alias}missing>0'
+def figure_gap_sql(alias=''):
+    """Single place, use it rather than writing a copy: the SQL for a `copy_figure` row with a gap (a missing figure); the query adds `retired_at IS NULL`."""
+    return f'{alias}missing>0'
 
 
 def piece_counts(db, copy_ids):
     """Single place, use it rather than writing a copy: `{copy id: (pieces, missing pieces)}` of each copy's live set lines, `(0, 0)` for a copy with none."""
     counts = {copy_id: (0, 0) for copy_id in copy_ids}
-    for r in db.execute(f'''SELECT copy_id,sum(quantity),sum(missing) FROM copy_part WHERE {live_set_line()}
+    for r in db.execute(f'''SELECT copy_id,sum(quantity),sum(missing) FROM copy_part WHERE retired_at IS NULL AND {set_line_sql()}
                             AND copy_id IN (SELECT value FROM json_each(?)) GROUP BY copy_id''', (json.dumps(list(copy_ids)),)):
         counts[r[0]] = (r[1], r[2])
     return counts
@@ -49,10 +50,10 @@ def copy_gaps(db, copy_ids):
         raise ValueError('Copy is unavailable')
     found = []
     for r in db.execute(f'''SELECT copy_id,item_id,color_id,missing+damaged AS need FROM main.copy_part
-                           WHERE {part_gap_line()}
+                           WHERE retired_at IS NULL AND {part_gap_sql()}
                            AND copy_id IN (SELECT value FROM json_each(?)) ORDER BY copy_id,id''', (wanted,)):
         found.append(dict(copy_id=r['copy_id'], item_id=r['item_id'], color_id=r['color_id'], quantity=r['need'], condition=conditions[r['copy_id']]))
-    for r in db.execute(f'''SELECT copy_id,item_id,missing FROM main.copy_figure WHERE {figure_gap_line()}
+    for r in db.execute(f'''SELECT copy_id,item_id,missing FROM main.copy_figure WHERE retired_at IS NULL AND {figure_gap_sql()}
                            AND copy_id IN (SELECT value FROM json_each(?)) ORDER BY copy_id,id''', (wanted,)):
         found.append(dict(copy_id=r['copy_id'], item_id=r['item_id'], color_id=None, quantity=r['missing'], condition=conditions[r['copy_id']]))
     return found

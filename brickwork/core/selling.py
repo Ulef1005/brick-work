@@ -17,7 +17,7 @@ import sqlite3
 
 from . import collection, deductions, items, partout, valuation
 from . import currency as fx
-from .gaps import live_set_line, piece_counts
+from .gaps import piece_counts, set_line_sql
 from .retail import display_currency
 from .sources.base import now
 from ..web.formatting import money, part_name, short_age
@@ -146,7 +146,7 @@ def card(db, copy_id, stamp=None):
     damaged_lines = []
     if checked:
         damaged_lines.extend(dict(r, group='part') for r in db.execute(f'''SELECT item_id, color_id, sum(damaged) damaged FROM copy_part
-            WHERE copy_id=? AND {live_set_line()}
+            WHERE copy_id=? AND retired_at IS NULL AND {set_line_sql()}
             GROUP BY item_id, color_id HAVING sum(damaged)>0''', (copy_id,)))
         damaged_lines.extend(dict(r, group='figure') for r in db.execute('''SELECT f.item_id, NULL AS color_id, sum(min(f.quantity-f.missing, (SELECT max(p.damaged) FROM copy_part p
                 WHERE p.copy_figure_id=f.id AND p.retired_at IS NULL AND p.is_spare=0))) damaged

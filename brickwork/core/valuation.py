@@ -23,7 +23,7 @@ import re
 
 from . import collection, collection_prices, csv_safe, deductions, items, planning
 from . import currency as fx
-from .gaps import figure_gap_line, part_gap_line
+from .gaps import figure_gap_sql, part_gap_sql
 from .known_secrets import known_secrets
 from .retail import display_currency
 from .sources.base import now
@@ -124,8 +124,8 @@ def _gaps(db, copy_ids):
     """The ids of the copies with a gap, by the rule of the set detail (#123): a part line (spares and a figure's own parts are none) that is
     missing or damaged, or a figure line that is missing, not retired. One query for all."""
     packed = json.dumps(list(copy_ids))
-    return {r[0] for r in db.execute(f"""SELECT copy_id FROM copy_part WHERE {part_gap_line()}
-        AND copy_id IN (SELECT value FROM json_each(?)) UNION SELECT copy_id FROM copy_figure WHERE {figure_gap_line()}
+    return {r[0] for r in db.execute(f"""SELECT copy_id FROM copy_part WHERE retired_at IS NULL AND {part_gap_sql()}
+        AND copy_id IN (SELECT value FROM json_each(?)) UNION SELECT copy_id FROM copy_figure WHERE retired_at IS NULL AND {figure_gap_sql()}
         AND copy_id IN (SELECT value FROM json_each(?))""", (packed, packed))}
 
 

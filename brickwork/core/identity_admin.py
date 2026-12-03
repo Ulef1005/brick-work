@@ -15,6 +15,7 @@ Add's leftover). Every decision is one transaction and one event with a receipt,
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
 
 from ..store4 import merge as moves, variant
 from ..store4.connect import has_catalogue, now
@@ -251,7 +252,7 @@ def _run(db, function, *args, **kwargs):
     except CatalogueError:
         raise errors.Conflict(NOT_ACTIVATED) from None
     except sqlite3.OperationalError as exc:
-        if 'no such table' in str(exc) or 'unable to open' in str(exc):           # the catalogue file is not attached: the same answer as the preview's
+        if _not_attached(exc):                                    # the catalogue file is not attached: the same answer as the preview's
             raise errors.Conflict(NOT_ACTIVATED) from None
         raise
 
@@ -281,17 +282,24 @@ def _logged(db, entity, ident, field, old, new, log, *, via, actor, operation_ke
     return moves._event(db, via, actor, operation_key, entity, ident, field, old, dict(new, changes=log.changes))
 
 
+def _to_check_link(db, log, link_id, refuse_candidate):
+    # The single place for the opening of a link decision: use it, do not write a copy.
+    rows = log.select('item_link', 'id=?', (link_id,))
+    if not rows or rows[0]['status'] != 'to_check':
+        raise errors.Conflict('This link is no longer to check')
+    link = rows[0]
+    if refuse_candidate:
+        item = db.execute('SELECT origin FROM main.item WHERE id=?', (link['item_id'],)).fetchone()
+        if link['provider'] == 'rebrickable' and item['origin'] == 'local':
+            raise errors.ValidationFailed('This says the local item is a catalogue item · merge it into that item instead')
+    return link
+
+
 def confirm_link(db, link_id):
     """A `to_check` link becomes the user's (`manual`). A Rebrickable candidate of a local item is not confirmed: that is a merge."""
     def action(db, *, via, actor, operation_key):
         log = RowLog(db)
-        rows = log.select('item_link', 'id=?', (link_id,))
-        if not rows or rows[0]['status'] != 'to_check':
-            raise errors.Conflict('This link is no longer to check')
-        link = rows[0]
-        item = db.execute('SELECT origin FROM main.item WHERE id=?', (link['item_id'],)).fetchone()
-        if link['provider'] == 'rebrickable' and item['origin'] == 'local':
-            raise errors.ValidationFailed('This says the local item is a catalogue item · merge it into that item instead')
+        link = _to_check_link(db, log, link_id, True)
         log.update('item_link', link, status='manual', method='user', origin='user', decided_at=now(), decided_by='user')
         return dict(event_id=_logged(db, 'item_link', link_id, 'confirm', 'to_check', dict(item=link['item_id']), log, via=via, actor=actor,
                                      operation_key=operation_key), item_id=link['item_id'])
@@ -302,12 +310,10 @@ def reject_link(db, link_id):
     """Remove a `to_check` link (Undo puts it back)."""
     def action(db, *, via, actor, operation_key):
         log = RowLog(db)
-        rows = log.select('item_link', 'id=?', (link_id,))
-        if not rows or rows[0]['status'] != 'to_check':
-            raise errors.Conflict('This link is no longer to check')
-        log.delete('item_link', rows[0])
-        return dict(event_id=_logged(db, 'item_link', link_id, 'reject', 'to_check', dict(item=rows[0]['item_id']), log, via=via, actor=actor,
-                                     operation_key=operation_key), item_id=rows[0]['item_id'])
+        link = _to_check_link(db, log, link_id, False)
+        log.delete('item_link', link)
+        return dict(event_id=_logged(db, 'item_link', link_id, 'reject', 'to_check', dict(item=link['item_id']), log, via=via, actor=actor,
+                                     operation_key=operation_key), item_id=link['item_id'])
     return _in(db, action)
 
 
@@ -326,13 +332,7 @@ def choose_link(db, link_id):
     transaction and one event, so one Undo puts all of it back. Returns `{event_id, item_id, rejected}`."""
     def action(db, *, via, actor, operation_key):
         log = RowLog(db)
-        rows = log.select('item_link', 'id=?', (link_id,))
-        if not rows or rows[0]['status'] != 'to_check':
-            raise errors.Conflict('This link is no longer to check')
-        link = rows[0]
-        item = db.execute('SELECT origin FROM main.item WHERE id=?', (link['item_id'],)).fetchone()
-        if link['provider'] == 'rebrickable' and item['origin'] == 'local':
-            raise errors.ValidationFailed('This says the local item is a catalogue item · merge it into that item instead')
+        link = _to_check_link(db, log, link_id, True)
         others = [r for r in _listed_links(db, link['item_id']) if r['id'] != link_id and r['color_id'] == link['color_id']]
         log.update('item_link', link, status='manual', method='user', origin='user', decided_at=now(), decided_by='user')
         for other in others:
@@ -509,6 +509,31 @@ PREVIEW_WAIT_MS = 1500
 NOT_ACTIVATED = "The catalogue isn't activated yet, so this item cannot be brought into your collection. Activate it in Tools & Admin › Catalogues & keys."
 
 
+# The single place for the busy answer of a preview: use it, do not write a copy.
+_BUSY = 'Brick Work is busy with something else, such as a sync or a job. Try again in a moment.'
+
+
+def _is_busy(exc):
+    # The single place that tells a locked or busy database: use it, do not write a copy.
+    return 'locked' in str(exc) or 'busy' in str(exc)
+
+
+def _not_attached(exc):
+    # The single place that tells a catalogue file that is not attached: use it, do not write a copy.
+    return 'no such table' in str(exc) or 'unable to open' in str(exc)
+
+
+@contextmanager
+def _short_wait(db):
+    # The single place for the short busy timeout of a preview: use it, do not write a copy.
+    wait = db.execute('PRAGMA busy_timeout').fetchone()[0]
+    db.execute(f'PRAGMA busy_timeout={PREVIEW_WAIT_MS}')            # a screen must not hang behind a sync or a job that holds the write lock
+    try:
+        yield
+    finally:
+        db.execute(f'PRAGMA busy_timeout={wait}')
+
+
 def _store_of(db, item_id):
     return 'main' if db.execute('SELECT 1 FROM main.item WHERE id=?', (item_id,)).fetchone() else 'catalogue'
 
@@ -581,18 +606,31 @@ def _identified(db, item_id, store, item):
     return bool(db.execute(f"SELECT 1 FROM {store}.item_link WHERE item_id=? AND provider='bricklink' AND status IN ('manual','matched','inferred')", (item_id,)).fetchone())
 
 
+def _item_row(db, item_id):
+    for store in _stores(db):
+        row = db.execute(f'SELECT name, born_key, kind FROM {store}.item WHERE id=?', (item_id,)).fetchone()
+        if row:
+            return row
+    return None
+
+
+def _item_name(db, item_id):
+    # The single place for an item's name in a refusal sentence: use it, do not write a copy.
+    row = _item_row(db, item_id)
+    return (row['name'] or row['born_key'] or f'item {item_id}') if row else f'item {item_id}'
+
+
+def _both_items_sentence(text, closing):
+    # The single place that turns the 'holds ... for both items' refusal into words: use it, do not write a copy.
+    sentence = re.sub(r'^copy \S+ holds', 'One of your copies holds', text.split(' · ')[0])
+    sentence = re.sub(r'^loose figure \S+ holds', 'One of your loose figures holds', sentence)
+    sentence = re.sub(r'^fetched (part|figure) list \S+ holds', r'A fetched \1 list holds', sentence)
+    return sentence + closing
+
+
 def explain_refusal(db, text, loser=None, survivor=None):
     """A `MergeRefused` message in plain words for the merge screen (the refusals of design 3.6)."""
-    def row_of(item_id):
-        for store in _stores(db):
-            row = db.execute(f'SELECT name, born_key, kind FROM {store}.item WHERE id=?', (item_id,)).fetchone()
-            if row:
-                return row
-        return None
-
-    def name(item_id):
-        row = row_of(item_id)
-        return (row['name'] or row['born_key'] or f'item {item_id}') if row else f'item {item_id}'
+    name = lambda item_id: _item_name(db, item_id)
     if 'live catalogue item' in text:
         return f'{name(loser)} is part of the catalogue, so it cannot be merged into another item. Only items you added yourself, or ones the catalogue has retired, can be.'
     if 'merged itself' in text:
@@ -602,15 +640,12 @@ def explain_refusal(db, text, loser=None, survivor=None):
     if 'into itself' in text:
         return 'An item cannot be merged into itself. Pick another item.'
     if ' is a ' in text and 'merges only into one of its own kind' in text:
-        a, b = row_of(loser), row_of(survivor)
+        a, b = _item_row(db, loser), _item_row(db, survivor)
         return f'{name(loser)} is a {a["kind"]} and {name(survivor)} is a {b["kind"]}. An item merges only into one of its own kind; change the kind first.'
     if 'still in flight' in text or 'in flight' in text:
         return 'A job for one of these items is still running. Let it finish, or cancel it in Jobs, then merge.'
     if ' holds ' in text and 'for both items' in text:
-        sentence = re.sub(r'^copy \S+ holds', 'One of your copies holds', text.split(' · ')[0])
-        sentence = re.sub(r'^loose figure \S+ holds', 'One of your loose figures holds', sentence)
-        sentence = re.sub(r'^fetched (part|figure) list \S+ holds', r'A fetched \1 list holds', sentence)
-        return sentence + '. Correct that line by hand first, then merge again.'
+        return _both_items_sentence(text, '. Correct that line by hand first, then merge again.')
     if 'dangling' in text:
         return 'The merge would leave a row pointing at nothing, so nothing was changed.'
     return text[0].upper() + text[1:]
@@ -623,18 +658,15 @@ def merge_preview(db, loser, survivor):
     has (kept as they are, the loser's go); `refusal` = plain-words reason, or None."""
     via, actor = origin()
     out = dict(ok=False, refusal=None, busy=False, rows=[], dropped=0, counts={})
-    wait = db.execute('PRAGMA busy_timeout').fetchone()[0]
-    db.execute(f'PRAGMA busy_timeout={PREVIEW_WAIT_MS}')            # a screen must not hang behind a sync or a job that holds the write lock
-    try:
-        db.execute('BEGIN IMMEDIATE')
-    except sqlite3.OperationalError as exc:
-        if 'locked' not in str(exc) and 'busy' not in str(exc):
-            raise
-        out['busy'] = True
-        out['refusal'] = 'Brick Work is busy with something else, such as a sync or a job. Try again in a moment.'
-        return out
-    finally:
-        db.execute(f'PRAGMA busy_timeout={wait}')
+    with _short_wait(db):
+        try:
+            db.execute('BEGIN IMMEDIATE')
+        except sqlite3.OperationalError as exc:
+            if not _is_busy(exc):
+                raise
+            out['busy'] = True
+            out['refusal'] = _BUSY
+            return out
     try:
         try:
             counts = moves.merge_in(db, int(loser), int(survivor), via=via, actor=actor, operation_key=None)['counts']
@@ -682,6 +714,13 @@ def _live_variant(db, item_id, kind):
     return False
 
 
+def _shown(db, found):
+    # The single place that decorates found items for the merge and variant screens: use it, do not write a copy.
+    decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=f['item_id']) for f in found])}
+    return [dict(f, name=decorated[f['item_id']].get('name'), number_text=decorated[f['item_id']].get('number_text'), image=decorated[f['item_id']].get('image'),
+                 kind=decorated[f['item_id']].get('kind'), year=decorated[f['item_id']].get('year')) for f in found]
+
+
 def variants(db, item_id, text, limit=12):
     """The items this one may change to, `[dict(item_id, name, number_text, image, kind, year, how)]`: live catalogue items of the same kind, never itself.
 
@@ -711,19 +750,12 @@ def variants(db, item_id, text, limit=12):
                     break
         found = [dict(item_id=i, how=how) for i, how in sorted(found.items(), key=lambda kv: (kv[1] != 'same_number', kv[0]))]
     found = [f for f in found if f['item_id'] != item_id and _live_variant(db, f['item_id'], row['kind'])][:limit]
-    decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=f['item_id']) for f in found])}
-    return [dict(f, name=decorated[f['item_id']].get('name'), number_text=decorated[f['item_id']].get('number_text'), image=decorated[f['item_id']].get('image'),
-                 kind=decorated[f['item_id']].get('kind'), year=decorated[f['item_id']].get('year')) for f in found]
+    return _shown(db, found)
 
 
 def explain_variant_refusal(db, text, from_id, to_id):
     """A `MergeRefused` message of the change of a variant in plain words for its screen (the refusals of issue #151)."""
-    def name(item_id):
-        for store in _stores(db):
-            row = db.execute(f'SELECT name, born_key FROM {store}.item WHERE id=?', (item_id,)).fetchone()
-            if row:
-                return row['name'] or row['born_key'] or f'item {item_id}'
-        return f'item {item_id}'
+    name = lambda item_id: _item_name(db, item_id)
     live = re.match(r'item (\d+) is not a live catalogue item', text)
     if live:
         return (f'{name(int(live.group(1)))} is not a live catalogue item: you added it yourself, or the catalogue has retired it. '
@@ -744,10 +776,7 @@ def explain_variant_refusal(db, text, from_id, to_id):
     if 'in flight' in text:
         return 'A job for one of these items is still running. Let it finish, or cancel it in Jobs, then change the variant.'
     if ' holds ' in text and 'for both items' in text:
-        sentence = re.sub(r'^copy \S+ holds', 'One of your copies holds', text.split(' · ')[0])
-        sentence = re.sub(r'^loose figure \S+ holds', 'One of your loose figures holds', sentence)
-        sentence = re.sub(r'^fetched (part|figure) list \S+ holds', r'A fetched \1 list holds', sentence)
-        return sentence + '. Correct that line by hand first, then change the variant.'
+        return _both_items_sentence(text, '. Correct that line by hand first, then change the variant.')
     if ' would meet ' in text:
         what = 'loose stock row' if text.startswith('stock') else 'wish'
         return (f'One of your {what}s would meet a {what} you already have of {name(to_id)} (the same colour, condition, lot and storage, or the same wish list and colour). '
@@ -767,29 +796,26 @@ def variant_preview(db, from_id, to_id):
     `dict(ok, refusal, busy, rows, photos, number, counts)`: `rows` = `[(label, n)]` for the rows that move, zeros included (loose stock, the lines of
     figures or parts in copies, wishes); `photos` = the photos that go with the stock; `number` = BrickLink's number that follows, or None."""
     out = dict(ok=False, refusal=None, busy=False, rows=[], photos=0, number=None, counts={})
-    wait = db.execute('PRAGMA busy_timeout').fetchone()[0]
-    db.execute(f'PRAGMA busy_timeout={PREVIEW_WAIT_MS}')            # a screen must not hang behind a sync or a job that holds the write lock
-    try:
-        counts = variant.preview_change_variant(db, int(from_id), int(to_id))
-    except sqlite3.OperationalError as exc:
-        if 'no such table' in str(exc) or 'unable to open' in str(exc):
-            out['refusal'] = NOT_ACTIVATED                       # the catalogue file is gone or unreadable
-        elif 'locked' not in str(exc) and 'busy' not in str(exc):
-            raise
+    with _short_wait(db):
+        try:
+            counts = variant.preview_change_variant(db, int(from_id), int(to_id))
+        except sqlite3.OperationalError as exc:
+            if _not_attached(exc):
+                out['refusal'] = NOT_ACTIVATED                       # the catalogue file is gone or unreadable
+            elif not _is_busy(exc):
+                raise
+            else:
+                out.update(busy=True, refusal=_BUSY)
+        except MergeRefused as exc:
+            out['refusal'] = explain_variant_refusal(db, str(exc), int(from_id), int(to_id))
+        except CatalogueError:
+            out['refusal'] = NOT_ACTIVATED
         else:
-            out.update(busy=True, refusal='Brick Work is busy with something else, such as a sync or a job. Try again in a moment.')
-    except MergeRefused as exc:
-        out['refusal'] = explain_variant_refusal(db, str(exc), int(from_id), int(to_id))
-    except CatalogueError:
-        out['refusal'] = NOT_ACTIVATED
-    else:
-        moved = lambda table: sum(counts['counts'].get(table, {}).get(op, 0) for op in ('changed', 'inserted'))
-        kind = (db.execute('SELECT kind FROM main.item WHERE id=?', (int(from_id),)).fetchone() or ['part'])[0]
-        rows = [('Loose figures' if kind == 'minifigure' else 'Loose parts', moved('stock'))]
-        rows += [('Figure lines in copies', moved('copy_figure'))] if kind == 'minifigure' else [('Part lines in copies', moved('copy_part')), ('Part lines in figures', moved('stock_part'))]
-        out.update(ok=True, rows=rows + [('Wishes', moved('wish'))], photos=moved('photo'), number=counts['number'], counts=counts['counts'])
-    finally:
-        db.execute(f'PRAGMA busy_timeout={wait}')
+            moved = lambda table: sum(counts['counts'].get(table, {}).get(op, 0) for op in ('changed', 'inserted'))
+            kind = (db.execute('SELECT kind FROM main.item WHERE id=?', (int(from_id),)).fetchone() or ['part'])[0]
+            rows = [('Loose figures' if kind == 'minifigure' else 'Loose parts', moved('stock'))]
+            rows += [('Figure lines in copies', moved('copy_figure'))] if kind == 'minifigure' else [('Part lines in copies', moved('copy_part')), ('Part lines in figures', moved('stock_part'))]
+            out.update(ok=True, rows=rows + [('Wishes', moved('wish'))], photos=moved('photo'), number=counts['number'], counts=counts['counts'])
     return out
 
 
@@ -854,8 +880,7 @@ def survivors(db, loser, text, limit=12):
             pass
         tokens = re.findall(r'[^\W_]+', text.lower())              # local items by name or number, which the size search leaves out
         if tokens:
-            clause = ' AND '.join("(lower(name) LIKE ? ESCAPE '\\' OR lower(coalesce(born_key, '')) LIKE ? ESCAPE '\\')" for _ in tokens)
-            args = [x for t in tokens for x in ('%' + add._escape(t) + '%',) * 2]
+            clause, args = add._name_clause(tokens)
             found += [dict(item_id=r[0], how='search') for r in db.execute(
                 f"SELECT id FROM main.item WHERE origin='local' AND kind=? AND merged_into IS NULL AND {clause} ORDER BY name, id LIMIT 20", (row['kind'], *args))]
         if not db.execute('SELECT 1 FROM main.catalogue_build LIMIT 1').fetchone():          # nothing can be projected: offer only what is in the collection
@@ -865,6 +890,4 @@ def survivors(db, loser, text, limit=12):
         found = [f for f in found if not (f['item_id'] in seen or seen.add(f['item_id']))][:limit]
     else:
         found = [dict(item_id=c['item_id'], how=c['how']) for c in _candidates(db, row)]
-    decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=f['item_id']) for f in found])}
-    return [dict(f, name=decorated[f['item_id']].get('name'), number_text=decorated[f['item_id']].get('number_text'), image=decorated[f['item_id']].get('image'),
-                 kind=decorated[f['item_id']].get('kind'), year=decorated[f['item_id']].get('year')) for f in found]
+    return _shown(db, found)

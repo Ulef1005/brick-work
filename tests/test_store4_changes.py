@@ -226,7 +226,7 @@ def test_a_fetched_figure_is_compared_with_its_latest_catalogue_list_not_the_ver
     assert copies.part_list_changes(world.db) == []
 
 
-def test_the_three_readers_of_a_changed_part_list_agree_on_the_retired_and_missing_edges(world):
+def test_the_three_readers_of_a_changed_part_list_differ_on_the_retired_and_missing_edges(world):
     def inventory(c, inv, version, latest, parts):
         c.execute('INSERT INTO inventory VALUES(?, ?, ?, ?, ?, NULL, 1, ?, NULL, ?, 0, 0, NULL)',
                   (inv, NEWER_SET, version, version, latest, inventory_digest(parts, []), len(parts)))
@@ -249,7 +249,8 @@ def test_the_three_readers_of_a_changed_part_list_agree_on_the_retired_and_missi
         c.commit()
     assert sorted((e['copy_id'], e['kind']) for e in copies.part_list_changes(world.db) if e['figure_id'] is None) == \
         sorted([(changed, 'changed'), (retired_other, 'gone'), (retired_same, 'gone'), (missing, 'gone')])
-    assert '2 copies carry a part list that changed' in crosscheck.digests(world.db)['message']
+    check = crosscheck.digests(world.db)
+    assert (check['ok'], check['count']) == (False, 1) and '2 copies carry a part list that changed' in check['message']
     report = {}
     reconcile._inventory_report(SimpleNamespace(db=world.db), report)
     reasons = {x['id']: x['reasons'] for x in report['inventory_changes'] if x['table'] == 'copy'}

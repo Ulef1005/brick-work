@@ -374,6 +374,7 @@ def catalogues_view(data, key_fields, key_entry, result=None, replace=None):
 
 
 def tools_read(page, group=None):
+    # New branches go into the page helpers, not back into this body.
     from ..core import admin
     with admin.database(brickwork_path(), read_only=True, require_catalogue=False) as db:
         if page == 'values':
@@ -394,25 +395,7 @@ def tools_read(page, group=None):
         if page == 'refresh':
             return admin.stale_prices(db)
         if page == 'jobs':
-            from ..core.pipeline import owner_pid_alive
-            owners = db.execute('SELECT job_id, pid, boot_id, start_ticks FROM job_owner').fetchall()
-            live = {job: owner_pid_alive(pid, boot, ticks, path=brickwork_path(), job=job) for job, pid, boot, ticks in owners}
-            from ..core import items
-            from ..core.pipeline import batches as bulk
-            from .formatting import short_stamp
-            jobs = admin.jobs(db, batches=False)
-            found = bulk(db)
-            labels = items.labels(db, {(f['item_id'], None) for b in found for f in b['failures'] if f['item_id'] is not None})
-            for b in found:
-                b['label'] = BATCH_LABELS.get(b['batch'].rsplit('-', 1)[0], 'Bulk refresh')
-                b['started'] = short_stamp(b['created_at'], True)
-                b['retry_text'] = short_stamp(b['retry_at'], True) if b['retry_at'] else None
-                for f in b['failures']:
-                    label = labels.get((f['item_id'], None))
-                    f['item_label'] = label.text if label else f"item {f['item_id']}"
-            return dict(total=admin.count_jobs(db, batches=False), batches=found, jobs=[
-                {**job, 'interrupted': (job['state'] == 'running' or job['state'] == 'waiting_for_budget' and job['id'] in owners)
-                 and not live.get(job['id'], False)} for job in jobs])
+            return _jobs_page(db)
         if page == 'unresolved':
             return dict(items=admin.unresolved(db, _media_root()))
         if page == 'history':
@@ -420,20 +403,52 @@ def tools_read(page, group=None):
         if page == 'instructions':
             return admin.instruction_overview(db)
         if page == 'catalogues':
-            from ..core import source_ops
-            sources = []
-            for source in source_ops.clients():
-                last = db.execute("SELECT error,updated_at FROM job WHERE source=? AND error IS NOT NULL ORDER BY updated_at DESC LIMIT 1", (source,)).fetchone()
-                sources.append({**source_ops.view(db, source), 'last_error': dict(last) if last else None})
-            settings = admin.settings(db)
-            return dict(sources=sources, catalogue=catalogue_card(db), freshness=settings['freshness'], priority=settings['priority'])
-        # #460: the hub leads with the two refreshes, so it also reads what the picture dialog adds up and whether prices have a key.
-        from ..core import pictures
-        state = pictures.state(db)
-        return dict(stale=len({r['item_id'] for r in admin.stale_prices(db)}), jobs=admin.count_jobs(db), unresolved=admin.count_unresolved(db),
-                    instructions=db.execute('SELECT count(*) FROM instruction_file WHERE archived_at IS NULL').fetchone()[0],
-                    missing=sum(row['missing'] for row in state['summary']), pictures={**state, 'matrix': pictures.matrix(db)},
-                    price_key=bricklink_list_switch(db)['key'])
+            return _catalogues_page(db)
+        return _hub_page(db)
+
+
+def _job_interrupted(job, live):
+    """Single place for the 'job is interrupted' rule, use it rather than writing a copy: running and its owner is not alive (no owner row counts as not alive)."""
+    return job['state'] == 'running' and not live.get(job['id'], False)
+
+
+def _jobs_page(db):
+    from ..core import admin, items
+    from ..core.pipeline import batches as bulk, owner_pid_alive
+    from .formatting import short_stamp
+    owners = db.execute('SELECT job_id, pid, boot_id, start_ticks FROM job_owner').fetchall()
+    live = {job: owner_pid_alive(pid, boot, ticks, path=brickwork_path(), job=job) for job, pid, boot, ticks in owners}
+    jobs = admin.jobs(db, batches=False)
+    found = bulk(db)
+    labels = items.labels(db, {(f['item_id'], None) for b in found for f in b['failures'] if f['item_id'] is not None})
+    for b in found:
+        b['label'] = BATCH_LABELS.get(b['batch'].rsplit('-', 1)[0], 'Bulk refresh')
+        b['started'] = short_stamp(b['created_at'], True)
+        b['retry_text'] = short_stamp(b['retry_at'], True) if b['retry_at'] else None
+        for f in b['failures']:
+            label = labels.get((f['item_id'], None))
+            f['item_label'] = label.text if label else f"item {f['item_id']}"
+    return dict(total=admin.count_jobs(db, batches=False), batches=found, jobs=[{**job, 'interrupted': _job_interrupted(job, live)} for job in jobs])
+
+
+def _catalogues_page(db):
+    from ..core import admin, source_ops
+    sources = []
+    for source in source_ops.clients():
+        last = db.execute("SELECT error,updated_at FROM job WHERE source=? AND error IS NOT NULL ORDER BY updated_at DESC LIMIT 1", (source,)).fetchone()
+        sources.append({**source_ops.view(db, source), 'last_error': dict(last) if last else None})
+    settings = admin.settings(db)
+    return dict(sources=sources, catalogue=catalogue_card(db), freshness=settings['freshness'], priority=settings['priority'])
+
+
+def _hub_page(db):
+    from ..core import admin, pictures
+    # #460: the hub leads with the two refreshes, so it also reads what the picture dialog adds up and whether prices have a key.
+    state = pictures.state(db)
+    return dict(stale=len({r['item_id'] for r in admin.stale_prices(db)}), jobs=admin.count_jobs(db), unresolved=admin.count_unresolved(db),
+                instructions=db.execute('SELECT count(*) FROM instruction_file WHERE archived_at IS NULL').fetchone()[0],
+                missing=sum(row['missing'] for row in state['summary']), pictures={**state, 'matrix': pictures.matrix(db)},
+                price_key=bricklink_list_switch(db)['key'])
 
 
 def catalogue_card(db):
@@ -506,6 +521,7 @@ def tools_write(operation, **args):
 
 
 def _tools_write(operation, **args):
+    # New branches go into the operation helpers, not back into this body.
     from ..core import admin
     with admin.database(brickwork_path(), require_catalogue=False) as db:
         if operation == 'instruction_rename':
@@ -534,36 +550,43 @@ def _tools_write(operation, **args):
             from ..core import source_ops
             return source_ops.toggle(db, args['source'], args['enabled'])
         if operation == 'retry_queue':
-            from ..core.pipeline import Pipeline
-            from ..store4 import jobs as fetch_jobs
-            row = db.execute('SELECT kind FROM main.job WHERE id=?', (args['job'],)).fetchone()
-            if row is not None and row['kind'] in fetch_jobs.KINDS:          # a fetch job runs on store4's runner, as Retry on Add does
-                return fetch_jobs.requeue(db, args['job'])
-            from ..core.instruction_thumbnails import runner_for
-            runner = runner_for(db, row['kind'] if row else None)
-            return runner.queue_retry(args['job'], args.get('step'))
+            return _retry_queue(db, args)
         if operation in ('key_save', 'key_remove', 'key_test', 'key_undo', 'key_test_save'):
-            from ..core import errors, keys, source_ops
-            if operation != 'key_undo':
-                keys.known(args['source'])
-            if operation in ('key_save', 'key_test_save') and keys.state(db, args['source'])['origin'] == 'env':
-                # The environment key wins, so a stored one would never be used or tested.
-                raise errors.ValidationFailed('This key comes from the environment. Change it there; a stored key would be ignored')
-            if operation == 'key_save':
-                return keys.save(db, args['source'], args['values'])
-            if operation == 'key_remove':
-                receipt = []
-                state = keys.archive(db, args['source'], receipt)
-                return dict(state, event=receipt[0] if receipt else None)
-            if operation == 'key_undo':
-                row = db.execute('SELECT id,entity_kind,entity_id,field FROM event WHERE id=?', (args['event'],)).fetchone()
-                if row is None or (row['entity_kind'], row['entity_id'], row['field']) != ('source_key', args['source'], 'archive'):
-                    raise ValueError('Unknown key change')
-                return keys.undo(db, row['id'])
-            if operation == 'key_test_save':
-                return key_test_save(db, args['source'], args['values'])
-            return keys.check(db, args['source'])
+            return _key_write(db, operation, args)
         raise ValueError('Unknown admin action')
+
+
+def _retry_queue(db, args):
+    from ..store4 import jobs as fetch_jobs
+    row = db.execute('SELECT kind FROM main.job WHERE id=?', (args['job'],)).fetchone()
+    if row is not None and row['kind'] in fetch_jobs.KINDS:          # a fetch job runs on store4's runner, as Retry on Add does
+        return fetch_jobs.requeue(db, args['job'])
+    from ..core.instruction_thumbnails import runner_for
+    runner = runner_for(db, row['kind'] if row else None)
+    return runner.queue_retry(args['job'], args.get('step'))
+
+
+def _key_write(db, operation, args):
+    from ..core import errors, keys
+    if operation != 'key_undo':
+        keys.known(args['source'])
+    if operation in ('key_save', 'key_test_save') and keys.state(db, args['source'])['origin'] == 'env':
+        # The environment key wins, so a stored one would never be used or tested.
+        raise errors.ValidationFailed('This key comes from the environment. Change it there; a stored key would be ignored')
+    if operation == 'key_save':
+        return keys.save(db, args['source'], args['values'])
+    if operation == 'key_remove':
+        receipt = []
+        state = keys.archive(db, args['source'], receipt)
+        return dict(state, event=receipt[0] if receipt else None)
+    if operation == 'key_undo':
+        row = db.execute('SELECT id,entity_kind,entity_id,field FROM event WHERE id=?', (args['event'],)).fetchone()
+        if row is None or (row['entity_kind'], row['entity_id'], row['field']) != ('source_key', args['source'], 'archive'):
+            raise ValueError('Unknown key change')
+        return keys.undo(db, row['id'])
+    if operation == 'key_test_save':
+        return key_test_save(db, args['source'], args['values'])
+    return keys.check(db, args['source'])
 
 
 def key_test_save(db, source, values):

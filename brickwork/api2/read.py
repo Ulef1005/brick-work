@@ -15,9 +15,9 @@ from flask import g, jsonify, request
 from ..core import errors
 from ..core.listing import FILTERS, filter_rows, paginate
 from ..core.secrets import secret_values
-from ..core.sources.base import redact
 from ..store4 import lookup
 from . import database, serializers
+from .serializers import clean
 from .items import DEFAULT_PROVIDER, snapshot
 
 BOOLEAN = {'true', 'false'}
@@ -104,16 +104,6 @@ def bodies(db, items=(), colors=()):
     if cache is None or cache.db is not db:
         cache = g.api_bodies = Bodies(db)
     return cache.load(items, colors)
-
-
-def clean(value, secrets):
-    if isinstance(value, str):
-        return redact(value, secrets)
-    if isinstance(value, dict):
-        return {k: clean(v, secrets) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [clean(v, secrets) for v in value]
-    return value
 
 
 def respond(data=None, status=200, etag=None, **members):

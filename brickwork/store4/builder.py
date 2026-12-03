@@ -53,6 +53,8 @@ class Context:
 
 
 Colours = namedtuple('Colours', 'colors color_ids live_color_ids new_colors retired_colors next_color')   # what _colours hands _load
+Items = namedtuple('Items', 'items dump_keys zero_part adopted new_items live_items retired_items next_item item_ids live_ids')   # _items
+Inventories = namedtuple('Inventories', 'inv_rows carried lines fig_lines set_lines pictures skipped incomplete retired_inventories')
 
 
 def _digest(fields):
@@ -235,18 +237,9 @@ def _colours(dump, old, coll, seeds, build_id, retired_at_default):
     return Colours(colors, color_ids, live_color_ids, new_colors, retired_colors, next_color)
 
 
-def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir):
-    # The driver: new branches go into the section helpers, not back into this body.
-    build_rows, build_id, seeded_from, known_builds = _build_history(old, coll)
-    retired_at_default = started_at
-    kinds = theme_kinds(mappings_dir)
-    themes, categories, carried_themes, carried_categories = _themes_and_categories(dump, old, kinds, build_id, retired_at_default)
-    parents = {i: t['parent_id'] for i, t in themes.items()}
-    colours = _colours(dump, old, coll, seeds, build_id, retired_at_default)
-    colors, color_ids, live_color_ids = colours.colors, colours.color_ids, colours.live_color_ids
-    new_colors, retired_colors, next_color = colours.new_colors, colours.retired_colors, colours.next_color
-
-    # ---- items ----
+def _items(dump, old, coll, seeds, build_id, kinds, parents, known_builds, retired_at_default):
+    """The dump's items numbered from the seeds (a returning merged key gets a fresh id, an adoptable one its local id), then the
+    seeded keys the dump lacks carried retired. Mutates `seeds.items` with every id it takes."""
     override = {}
     for key, row in (old.items if old else {}).items():
         if row['kind_source'] == 'bricklink' and key[0] == 'sets':
@@ -282,17 +275,13 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
     for key, fields in pending:
         dump_keys.add(key)
         id_ = seeds.items.id_of(key)
-        returning = key in seeds.merged_catalogue and key not in seeds.replacement
-        if returning:
-            id_ = None                                # no catalogue row names a merged id (design 3.6, invariant 4): a fresh id
-            next_item += 1
-            fresh = next_item
+        if key in seeds.merged_catalogue and key not in seeds.replacement:
+            next_item += 1                            # no catalogue row names a merged id (design 3.6, invariant 4): a fresh id
+            id_ = next_item
             new_items += 1
         elif id_ is None and key in seeds.adoptable:
             id_ = seeds.adoptable[key]
             seeds.items.add(key, id_, 'collection (adopted)')
-        if returning:
-            id_ = fresh
         elif id_ is None:
             next_item += 1
             id_ = next_item
@@ -328,8 +317,14 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
             retired_items += 1
     item_ids = {k: i['id'] for k, i in items.items()}
     live_ids = {k: item_ids[k] for k in dump_keys}
+    return Items(items, dump_keys, zero_part, adopted, new_items, live_items, retired_items, next_item, item_ids, live_ids)
 
-    # ---- inventories ----
+
+def _inventories(dump, old, seeds, build_id, retired_at_default, items, live_color_ids):
+    """The dump's inventories and their lines in Brick Work ids, then the old file's vanished versions carried retired, ordinals
+    renumbered over both. `skipped` is the one counter _elements_and_relationships goes on filling."""
+    dump_keys, item_ids, live_ids = items.dump_keys, items.item_ids, items.live_ids
+    old_items = old.items if old else {}
     parent_of = {k[1]: i for k, i in live_ids.items() if k[0] in ('sets', 'minifigs')}
     by_parent = defaultdict(list)
     for r in dump.rows('inventories'):
@@ -407,17 +402,33 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
     for versions in per_item.values():
         for ordinal, row in enumerate(sorted(versions, key=lambda r: r['version']), 1):
             row['ordinal'] = ordinal
+    return Inventories(inv_rows, carried, lines, fig_lines, set_lines, pictures, skipped, incomplete, retired_inventories)
 
-    elements, relations = _elements_and_relationships(dump, live_ids, live_color_ids, skipped)
+
+def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir):
+    # The driver: new branches go into the section helpers, not back into this body.
+    build_rows, build_id, seeded_from, known_builds = _build_history(old, coll)
+    retired_at_default = started_at
+    kinds = theme_kinds(mappings_dir)
+    themes, categories, carried_themes, carried_categories = _themes_and_categories(dump, old, kinds, build_id, retired_at_default)
+    parents = {i: t['parent_id'] for i, t in themes.items()}
+    colours = _colours(dump, old, coll, seeds, build_id, retired_at_default)
+    colors, color_ids, live_color_ids = colours.colors, colours.color_ids, colours.live_color_ids
+    new_colors, retired_colors, next_color = colours.new_colors, colours.retired_colors, colours.next_color
+    its = _items(dump, old, coll, seeds, build_id, kinds, parents, known_builds, retired_at_default)
+    items, dump_keys, item_ids, next_item = its.items, its.dump_keys, its.item_ids, its.next_item
+    invs = _inventories(dump, old, seeds, build_id, retired_at_default, its, live_color_ids)
+    inv_rows, carried, lines, fig_lines, set_lines, pictures = invs.inv_rows, invs.carried, invs.lines, invs.fig_lines, invs.set_lines, invs.pictures
+    elements, relations = _elements_and_relationships(dump, its.live_ids, live_color_ids, invs.skipped)
     counts = dict(
-        items=len(items), live_items=live_items, sets=sum(1 for k in dump_keys if k[0] == 'sets'),
+        items=len(items), live_items=its.live_items, sets=sum(1 for k in dump_keys if k[0] == 'sets'),
         parts=sum(1 for k in dump_keys if k[0] == 'parts'), minifigs=sum(1 for k in dump_keys if k[0] == 'minifigs'),
-        zero_part_sets=zero_part, colours=len(colors), inventories=len(inv_rows) + len(carried), lines=len(lines) + len(fig_lines) + len(set_lines),
+        zero_part_sets=its.zero_part, colours=len(colors), inventories=len(inv_rows) + len(carried), lines=len(lines) + len(fig_lines) + len(set_lines),
         part_lines=len(lines), figure_lines=len(fig_lines), set_lines=len(set_lines), elements=len(elements),
         relationships=len(relations), pictures=len(pictures), themes=len(themes), part_categories=len(categories),
-        retired=retired_items, retired_items=retired_items, retired_colours=retired_colors, retired_inventories=retired_inventories,
-        retired_themes=carried_themes, retired_part_categories=carried_categories, adopted=adopted, new=new_items,
-        new_items=new_items, new_colours=new_colors, skipped=dict(skipped),
+        retired=its.retired_items, retired_items=its.retired_items, retired_colours=retired_colors,
+        retired_inventories=invs.retired_inventories, retired_themes=carried_themes, retired_part_categories=carried_categories,
+        adopted=its.adopted, new=its.new_items, new_items=its.new_items, new_colours=new_colors, skipped=dict(invs.skipped),
         merged_local=[dict(namespace=k[0], born_key=k[1], local_id=v, catalogue_id=item_ids[k])
                       for k, v in sorted(seeds.merged_local.items()) if k in dump_keys],
         merged_returning=[dict(namespace=k[0], born_key=k[1], merged_id=v[0], merged_into=v[1], new_id=item_ids[k])
@@ -439,7 +450,7 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
                            and not (items[k]['kind_source'] == 'bricklink' and items[k]['num_parts'] == 0)],   # a list-corrected zero-part set has no rule link, only its same_number candidate
                   # A carried version the old file gave no bl_digest stays without one: the file keeps no record of why (a
                   # line lost to a missing item, or an unmapped one), and its lines may be truncated, so never risk a false match.
-                  incomplete_inventories=incomplete | {row['id'] for row, *_ in carried if row.get('bl_digest') is None},
+                  incomplete_inventories=invs.incomplete | {row['id'] for row, *_ in carried if row.get('bl_digest') is None},
                   mappings_dir=mappings_dir, local_dir=local_dir, old=old)
     for layer in LAYERS:
         layer(db, ctx)

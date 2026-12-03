@@ -843,8 +843,7 @@ def test_a_preferred_move_that_would_change_a_matched_baseline_answer_is_refused
 def test_the_link_status_sets_and_ranks_are_pinned():
     from brickwork.store4 import status
     assert identity.CONFIRMED == ('manual', 'matched', 'inferred')
-    rank = getattr(identity, 'RANK', None) or {**identity._RANK, 'to_check': 3}
-    assert rank == {'manual': 0, 'matched': 1, 'inferred': 2, 'to_check': 3}
+    assert identity.RANK == {'manual': 0, 'matched': 1, 'inferred': 2, 'to_check': 3}
     assert status.UNRESOLVED == identity.CONFIRMED
 
 

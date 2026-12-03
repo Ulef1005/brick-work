@@ -15,11 +15,11 @@ import json
 from pathlib import Path
 
 from .bldigest import bl_digest
+from . import identity
 from .identity import color_link_order, item_link_order
 from .mappings import COLUMNS, MAPPINGS_DIR, leg_rule, read_mapping
 
-RANK = {'matched': 0, 'inferred': 1}
-CONFIRMED = tuple(RANK)
+CONFIRMED = identity.CONFIRMED          # the catalogue never holds manual, so the extra status matches no row
 LOCAL_FILES = {'parts.csv': 'parts', 'minifigs.csv': 'minifigs'}
 ITEM_LINK_COLS = ('item_id', 'color_id', 'provider', 'provider_kind', 'provider_key', 'status', 'method', 'origin', 'preferred',
                   'evidence_digest', 'build_id')

@@ -6,10 +6,11 @@ from contextlib import closing
 import json
 from pathlib import Path
 
+from . import identity
 from .cli import MANIFEST, _ro, newest_download, newest_lists, part_list_summary, summary
 from .mappings import MAPPINGS_DIR, read_mapping
 
-UNRESOLVED = ('manual', 'matched', 'inferred')          # the link statuses that give a BrickLink key (to_check is a guess)
+UNRESOLVED = identity.CONFIRMED          # the link statuses that give a BrickLink key (to_check is a guess)
 
 
 def _counts(row):

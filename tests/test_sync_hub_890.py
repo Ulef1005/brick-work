@@ -693,3 +693,86 @@ def test_last_import_gives_never_when_the_work_folder_cannot_be_listed(tmp_path,
             raise OSError('permission denied')
 
         monkeypatch.setattr(Path, 'iterdir', raise_oserror)
+
+
+def _bl_event(db, field, value, at='2026-11-29T10:00:00+00:00', entity_id='bricklink'):
+    return db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via, actor) "
+                      "VALUES('sync', ?, ?, ?, ?, 'app', 'tester')", (entity_id, field, value, at)).lastrowid
+
+
+def test_bricklink_run_readers_agree_on_bad_json_non_list_and_missing_events(pair, world):
+    """Pin the four BrickLink run readers and the Sync log on odd run rows (P130)."""
+    from brickwork.web.sync_bricklink import _is_bricklink_event, _run_audit, _runs
+    from brickwork.web.sync_views import _last_bricklink_sync, _log
+
+    with closing(connect(pair)) as db:
+        order = _bl_event(db, 'order', json.dumps(dict(number='1')))
+        good = _bl_event(db, 'run', json.dumps(dict(run='g' * 32, events=[order])), '2026-11-01T10:00:00+00:00')
+        no_events = _bl_event(db, 'run', json.dumps(dict(run='n' * 32)), '2026-11-02T10:00:00+00:00')
+        null_events = _bl_event(db, 'run', json.dumps(dict(run='z' * 32, events=None)), '2026-11-03T10:00:00+00:00')
+        str_events = _bl_event(db, 'run', json.dumps(dict(run='s' * 32, events={'7': 1})), '2026-11-04T10:00:00+00:00')
+        list_value = _bl_event(db, 'run', json.dumps([1, 2]), '2026-11-05T10:00:00+00:00')
+        empty = _bl_event(db, 'run', '', '2026-11-06T10:00:00+00:00')
+        bad = _bl_event(db, 'run', '{not json', '2026-11-07T10:00:00+00:00')
+        other = _bl_event(db, 'run', json.dumps(dict(run='o' * 32, events=[order])), '2026-11-08T10:00:00+00:00', entity_id='brickowl')
+        db.commit()
+
+        runs = {r['id']: r for r in _runs(db, limit=50)}
+        assert set(runs) == {good, no_events, null_events, str_events, list_value, empty, bad}
+        assert (runs[good]['what'], runs[good]['state'], runs[good]['event'], runs[good]['undoable']) == ('1 order pulled', 'Done', order, True)
+        for rid in (no_events, null_events, str_events, list_value, empty, bad):
+            assert (runs[rid]['what'], runs[rid]['state'], runs[rid]['event'], runs[rid]['undoable']) == ('Nothing changed', 'Nothing changed', None, False)
+        assert [r['id'] for r in _runs(db, limit=3)] == [bad, empty, list_value]
+
+        assert _run_audit(db, 'g' * 32) == (good, [order], '2026-11-01T10:00:00+00:00')
+        assert _run_audit(db, 'n' * 32) == (no_events, [], '2026-11-02T10:00:00+00:00')
+        assert _run_audit(db, 'z' * 32) == (null_events, [], '2026-11-03T10:00:00+00:00')
+        assert _run_audit(db, 's' * 32) == (str_events, [], '2026-11-04T10:00:00+00:00')
+        assert _run_audit(db, 'o' * 32) == (None, [], None)
+        assert _run_audit(db, 'missing') == (None, [], None)
+
+        assert _is_bricklink_event(db, order) is True
+        assert _is_bricklink_event(db, order + 999) is False
+
+        assert _last_bricklink_sync(db) == '01 Nov · 10:00'
+
+        log = {r['id']: r for r in _log(db, limit=50)}
+        assert (log[good]['what'], log[good]['state']) == ('1 order pulled', 'Done')
+        for rid in (no_events, null_events, str_events, list_value, empty, bad):
+            assert (log[rid]['what'], log[rid]['state']) == ('Nothing changed', 'Nothing changed')
+        assert other not in log or log[other]['source'] != 'bricklink'
+
+
+def test_bricklink_run_result_counts_orders_and_stock_in_every_mix(pair, world):
+    """Orders only, stock only, both, a zero-count receipt, a bad receipt and a missing event all word the same (P130)."""
+    from brickwork.web.sync_bricklink import _run_counts, _runs
+
+    def receipt(counts):
+        return json.dumps(dict(counts=counts))
+
+    with closing(connect(pair)) as db:
+        order_a = _bl_event(db, 'order', json.dumps(dict(number='1')))
+        order_b = _bl_event(db, 'order', json.dumps(dict(number='2')))
+        stock_on = _bl_event(db, 'bricklink_stock_receipt', receipt(dict(lots_made=2)))
+        stock_off = _bl_event(db, 'bricklink_stock_receipt', receipt(dict(lots_made=0, stock=0)))
+        stock_bad = _bl_event(db, 'bricklink_stock_receipt', '{nope')
+        stock_odd = _bl_event(db, 'bricklink_stock_receipt', receipt(dict(lots_made='x', edits=1)))
+        missing = stock_odd + 1000
+        cases = {
+            'orders': ([order_a, order_b], '2 orders pulled', 'Done'),
+            'one order': ([order_a, missing], '1 order pulled', 'Done'),
+            'stock': ([stock_on], 'Stock updated', 'Done'),
+            'both': ([order_a, stock_on], '1 order pulled · stock updated', 'Done'),
+            'zero stock': ([stock_off], 'Nothing changed', 'Nothing changed'),
+            'bad stock': ([stock_bad], 'Nothing changed', 'Nothing changed'),
+            'odd stock': ([stock_odd], 'Stock updated', 'Done'),
+            'missing': ([missing], 'Nothing changed', 'Nothing changed'),
+            'none': ([], 'Nothing changed', 'Nothing changed'),
+        }
+        ids = {name: _bl_event(db, 'run', json.dumps(dict(run=name, events=events)), '2026-11-10T10:00:00+00:00')
+               for name, (events, _, _) in cases.items()}
+        db.commit()
+        runs = {r['id']: r for r in _runs(db, limit=50)}
+        for name, (_, what, state) in cases.items():
+            assert (runs[ids[name]]['what'], runs[ids[name]]['state']) == (what, state), name
+        assert _run_counts(db, [order_a, stock_on, stock_off, missing]) == (1, 2)

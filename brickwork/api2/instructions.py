@@ -6,7 +6,6 @@ from flask import send_file
 
 from ..core import admin, errors
 from ..core.media import media_root
-from ..store4 import lookup
 from . import route
 from .items import known_kind, live
 from .read import (also, arguments, bodies, flag, identity_filter, integer_id, narrow, page, reading, record, respond)

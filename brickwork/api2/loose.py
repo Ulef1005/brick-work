@@ -4,7 +4,6 @@ Loose stock is the `stock` table (design 5): parts in a colour, whole minifigure
 and catalogues. A figure row of `/minifigures` is an identity: what is owned loose, what is in sets, and what is missing of it.
 Gaps and matches are `core/workbench.py`'s, over every copy and loose figure."""
 from ..core import collection, errors, workbench
-from ..store4 import lookup
 from . import route
 from .items import known_kind
 from .copies import gap_bodies, gap_records, match_bodies, match_records

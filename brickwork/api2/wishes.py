@@ -6,7 +6,6 @@ cannot be named left out and listed."""
 from flask import Response
 
 from ..core import errors, wishlists
-from ..store4 import lookup
 from . import route
 from .items import known_kind
 from .read import arguments, etag as etag_of, flag, identity_filter, narrow, page, reading, record, respond

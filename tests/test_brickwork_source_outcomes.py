@@ -6,7 +6,7 @@ import json
 import pytest
 
 from brickwork.core.pipeline import StepFailed, StepNeedsKey, StepWait
-from brickwork.core.sources import base, bricklink, brickset
+from brickwork.core.sources import base, bricklink
 from brickwork.core.sources.brickset import Brickset
 from brickwork.core.sources.rebrickable import Rebrickable
 from tests.app4 import coll, pair, world  # noqa: F401 (fixtures)
@@ -49,7 +49,7 @@ def test_every_source_failure_gives_the_same_step_outcome_in_bricklink_and_brick
     with pytest.raises(Exception) as caught:
         bricklink.market_price(coll.db, {'id': job, 'item_id': world.keep}, {'name': 'market_price'})
     from_bricklink = shape(caught.value)
-    from_brickset = shape(brickset._step_error(make()))
+    from_brickset = shape(base.step_error(make()))
     assert from_bricklink == from_brickset
     assert from_bricklink[0] == kind.__name__
     if kind is StepFailed:
@@ -62,7 +62,7 @@ def test_every_source_failure_gives_the_same_step_outcome_in_bricklink_and_brick
 
 def test_an_unexpected_error_passes_through_unchanged(coll, world, monkeypatch):
     error = ValueError('odd')
-    assert brickset._step_error(error) is error
+    assert base.step_error(error) is error
 
     def fail(self, *args, **kwargs):
         raise error

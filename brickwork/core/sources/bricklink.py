@@ -10,7 +10,6 @@ keeps the price guide, the key check and the order endpoints (`list_orders`, `or
 import html
 import hashlib
 import json
-import os
 import re
 from decimal import Decimal
 
@@ -18,9 +17,9 @@ from ...store4.audit import Events
 from ...store4.bricklink_sign import BASE, q, signed_request  # noqa: F401 (re-exported: signing lives in store4 since M.8a)
 from ...store4.fetched import add_item_link
 from .. import items
-from ..pipeline import StepDone, StepFailed, StepNeedsKey, StepWait
+from ..pipeline import StepDone
 from ..transaction import transaction
-from .base import Source, SourceError, KeyRejected, NotFoundAtSource, InvalidReply, WaitingForBudget, observation, stamp, now
+from .base import Source, SourceError, KeyRejected, NotFoundAtSource, InvalidReply, observation, stamp, now, step_error
 from . import base
 
 TYPE_NAMES = dict(S='SET', P='PART', M='MINIFIG', G='GEAR', B='BOOK', C='CATALOG', I='INSTRUCTION', O='ORIGINAL_BOX')
@@ -157,6 +156,20 @@ def validate_inventory_query(item_type, status, color_id, category_id):
     return params
 
 
+def _unmapped_colour(letter, color_id, colour_key):
+    """True for a part colour without a BrickLink colour number: it is never asked, an unfiltered guide is not this colour's price.
+
+    The single place for this rule: use it rather than a copy."""
+    return letter == 'P' and color_id not in (None, NO_COLOUR) and colour_key is None
+
+
+def _price_key(color_id, key, condition, guide=None):
+    """The operation key of one price call (with the guide) or of one finished condition (without).
+
+    The single place that builds it: use it rather than a copy."""
+    return f'price:{color_id or 0}:{key}:{condition}' + (f':{guide}' if guide else '')
+
+
 def provider_key(letter, number, colour_key=None):
     """The BrickLink key an observation priced, in the form the migration wrote: `P:3023/1`, `S:6081-1`, `M:air003`."""
     return f'{letter}:{number}' + (f'/{colour_key}' if letter == 'P' and colour_key is not None else '')
@@ -171,10 +184,7 @@ class BrickLink(Source):
 
     def __init__(self, db, **kwargs):
         super().__init__(db, **kwargs)
-        value = os.environ.get('BW_BRICKLINK_DAILY_BUDGET', '4400')
-        if not re.fullmatch(r'[0-9]+', value) or int(value) <= 0:
-            raise SourceError('BW_BRICKLINK_DAILY_BUDGET must be a positive integer')
-        self.daily_budget = int(value)
+        self.daily_budget = self.budget_setting('BW_BRICKLINK_DAILY_BUDGET', '4400')
 
     def key_refused(self, reply):
         """A credential error: not an IP, signature-request, clock or nonce problem."""
@@ -252,7 +262,7 @@ class BrickLink(Source):
         letter, number, colour_key = items.bricklink_key(self.db, item_id, color_id)
         if letter not in TYPE_NAMES or not NUMBER.fullmatch(str(number)):
             raise ValueError('invalid price key')
-        if letter == 'P' and color_id not in (None, NO_COLOUR) and colour_key is None:
+        if _unmapped_colour(letter, color_id, colour_key):
             # without BrickLink's colour the guide is unfiltered: it would be booked as this colour's price
             raise items.Unidentified(f'Colour {color_id} of item {item_id} has no BrickLink colour number')
         region, currency = self.settings()
@@ -279,16 +289,16 @@ class BrickLink(Source):
                         slot=SLOTS[condition], region=region, qty=quantity, sold=quantity if guide_type == 'sold' else None,
                         minimum=minimum, maximum=maximum, provider_key=key, job_id=job_id)
             self.confirm_link(item_id, letter, number)
-            self.checkpoint(job_id, f'price:{color_id or 0}:{key}:{condition}:{guide_type}', {'qty': quantity})        # in the call's own savepoint: landed means recorded
+            self.checkpoint(job_id, _price_key(color_id, key, condition, guide_type), {'qty': quantity})        # in the call's own savepoint: landed means recorded
             return dict(price=price, qty=quantity, guide=guide_type, currency=currency, sold=quantity if guide_type == 'sold' else None,
                         min=minimum, max=maximum, region=region, provider_key=key, observed_at=stamp())
 
         path = f'/items/{TYPE_NAMES[letter]}/{number}/price'
-        sold = self.checkpointed(job_id, f'price:{color_id or 0}:{key}:{condition}:sold')
+        sold = self.checkpointed(job_id, _price_key(color_id, key, condition, 'sold'))
         result = dict(qty=sold['qty'], guide='sold', provider_key=key, resumed=True) if sold else self.call(path, params, normalize=consume, job_id=job_id)
         if result['qty'] == 0:                                      # each guide call is its own checkpoint: a wait between them resumes at the stock guide
             params['guide_type'] = 'stock'
-            stock = self.checkpointed(job_id, f'price:{color_id or 0}:{key}:{condition}:stock')
+            stock = self.checkpointed(job_id, _price_key(color_id, key, condition, 'stock'))
             result = dict(qty=stock['qty'], guide='stock', provider_key=key, resumed=True) if stock else self.call(path, params, normalize=consume, job_id=job_id)
         return result
 
@@ -377,28 +387,16 @@ def market_price(db, job, step, *, http=None):
                 letter, number, colour_key = items.bricklink_key(db, item_id, color_id)
             except items.Unidentified:
                 raise StepDone('unidentified', 'The item has no BrickLink number, so no price can be asked for') from None
-            if letter == 'P' and color_id not in (None, NO_COLOUR) and colour_key is None:
+            if _unmapped_colour(letter, color_id, colour_key):
                 unmapped.add(color_id)                              # never asked: an unfiltered guide is not this colour's price
                 continue
-            operation = f'price:{color_id or 0}:{provider_key(letter, number, colour_key)}:{condition}'     # the internal colour too: two colours can share a BrickLink one
+            operation = _price_key(color_id, provider_key(letter, number, colour_key), condition)     # the internal colour too: two colours can share a BrickLink one
             if operation in done:
                 continue
             try:
                 client.price(item_id, color_id, condition, job_id=job['id'])
-            except WaitingForBudget as wait:
-                raise StepWait(wait.retry_at, 'waiting for budget') from None
-            except base.SourceNotConfigured as error:
-                raise StepNeedsKey(str(error)) from None                # #139: no key yet is not a failure
-            except base.SourceDisabled as error:
-                raise StepFailed('source_not_configured', str(error)) from None
-            except KeyRejected as error:
-                raise StepFailed('source_not_configured', str(error)) from None
-            except NotFoundAtSource as error:
-                raise StepFailed('not_found', str(error)) from None
-            except InvalidReply as error:
-                raise StepFailed('invalid_reply', str(error)) from None
             except SourceError as error:
-                raise StepFailed('source_error', str(error)) from None
+                raise step_error(error) from None
             with transaction(db):
                 db.execute('INSERT OR REPLACE INTO main.job_call(job_id, step, operation, result) VALUES(?, ?, ?, ?)',
                            (job['id'], step['name'], operation, json.dumps({'at': stamp()})))

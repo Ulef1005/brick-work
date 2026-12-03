@@ -15,13 +15,14 @@ from starlette.middleware.wsgi import WSGIMiddleware
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
+from ...version import __version__
 from . import Adapter, contract
 from .client import HTTPClient, InProcessClient
 
 
 def protocol(adapter):
     """The adapter supplier is request-local for HTTP and fixed for stdio."""
-    server = Server('brickwork', version='1.0.0')
+    server = Server('brickwork', version=__version__)
 
     @server.list_tools()
     async def list_tools():

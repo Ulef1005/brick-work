@@ -396,6 +396,48 @@ def test_a_failure_in_the_second_chunk_stays_undoable(client, pair, monkeypatch)
     assert load_meta(pair, ident)['undone'] is True
 
 
+def test_a_worker_start_failure_after_a_run_is_only_logged(client, pair, monkeypatch, caplog):
+    def broken():
+        raise RuntimeError('no worker')
+
+    monkeypatch.setattr('brickwork.web.views.bw_start_worker', broken)
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    step(client, ident, 'preview')
+    with caplog.at_level('WARNING'):
+        response = start_run(client, csrf, ident)
+    assert response.status_code == 302 and response.location.endswith(f'/workbench/sync/import/{ident}/result')
+    assert 'import: worker start failed' in caplog.text
+    assert load_meta(pair, ident)['stage'] == 'done'
+    assert not any('worker' in message for message in flashes(client))
+
+
+def test_a_worker_start_failure_after_a_partial_run_is_only_logged(client, pair, monkeypatch, caplog):
+    def broken():
+        raise RuntimeError('no worker')
+
+    monkeypatch.setattr('brickwork.web.views.bw_start_worker', broken)
+    csrf = token(client)
+    ident = ident_of(upload(client, csrf, 'rebrickable_csv', 'sets.csv', REBRICKABLE))
+    step(client, ident, 'preview')
+    monkeypatch.setattr(import_page, 'MAX_REVIEW', 1)
+    real_confirm = import_page.add.confirm
+    calls = []
+
+    def fail_second(db, rows, **kwargs):
+        calls.append(list(rows))
+        if len(calls) == 2:
+            raise RuntimeError('the second chunk failed')
+        return real_confirm(db, rows, **kwargs)
+
+    monkeypatch.setattr(import_page.add, 'confirm', fail_second)
+    with caplog.at_level('WARNING'):
+        response = start_run(client, csrf, ident)
+    assert response.status_code == 302 and response.location.endswith(f'/workbench/sync/import/{ident}/result')
+    assert 'import: worker start failed' in caplog.text
+    assert 'Something went wrong · try again' in flashes(client)
+
+
 def test_unticking_every_box_imports_none_of_those_carries(client, pair):
     csrf = token(client)
     ident = ident_of(upload(client, csrf, 'brickset_csv', 'Brickset-list.csv', BRICKSET))

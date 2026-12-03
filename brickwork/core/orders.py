@@ -576,10 +576,8 @@ def _project(db, item_id, colour):
 
 # ---------- importing ----------
 
-def import_document(db, source, text='', *, choice='new', number=None, label=None, prepared=None):
-    """Import one document as a draft. Returns `dict(order_id, document_id, duplicate, event_id, placed, unplaced)`: how many lines were
-    placed on an item and how many wait for hand matching. The same document again answers `duplicate` and writes nothing, unless it was
-    undone: an undone document is not a duplicate, importing the same text again brings it back as a draft with its lines placed anew (#155)."""
+def _read_document(db, source, text, number, prepared):
+    """Everything before the transaction: the checked source, the parsed lines and header, the order number and the digest."""
     if source not in ('email', 'xml', 'api'):
         raise ValueError('Choose email, XML or BrickLink')
     if source == 'api':
@@ -598,7 +596,102 @@ def import_document(db, source, text='', *, choice='new', number=None, label=Non
     if number and header.get('bricklink_order_id') and str(header['bricklink_order_id']) != number:
         raise ValueError('The document belongs to another BrickLink order')
     body = json.dumps(raw, sort_keys=True) if source == 'api' else '\n'.join(l.strip() for l in text.splitlines() if l.strip())
-    digest = hashlib.sha256(body.encode()).hexdigest()
+    return raw, header, number, hashlib.sha256(body.encode()).hexdigest()
+
+
+def _order_for(db, journal, choice, number, header, cost, stamp):
+    """The order the document goes into: a new one, or the chosen one with its empty header fields filled."""
+    if choice == 'new':
+        if number and db.execute('SELECT 1 FROM main.purchase_order WHERE bricklink_order_id=?', (number,)).fetchone():
+            raise ValueError('This BrickLink order exists · choose it in Link to order')
+        order_id = db.execute('''INSERT INTO main.purchase_order(bricklink_order_id,store,seller,date_ordered,status,cost,currency,created_at,updated_at)
+                                 VALUES(?,?,?,?,?,?,?,?,?)''',
+                              (number, header.get('store'), header.get('seller'), header.get('date_ordered'), header.get('status'), cost,
+                               header.get('currency'), stamp, stamp)).lastrowid
+        journal.created('purchase_order', order_id)
+        return order_id
+    order_id = int(choice)
+    order = get(db, order_id)
+    if number and order['bricklink_order_id'] not in (None, number):
+        raise ValueError('The chosen order has another BrickLink number')
+    if header.get('currency') and order['currency'] not in (None, header['currency']):
+        raise ValueError('The currencies differ · choose another order')
+    supplied = dict(header, bricklink_order_id=number, cost=cost)
+    updates = {key: value for key, value in supplied.items() if key in ('bricklink_order_id', 'store', 'seller', 'date_ordered', 'status') and value is not None and order[key] is None}
+    if header.get('currency') and order['currency'] is None:
+        updates['currency'] = header['currency']
+    if order['cost'] is None and cost is not None:                                      # a cost comes with a currency (same as the order's, or set just above)
+        updates['cost'] = cost
+    if updates:
+        journal.touch('purchase_order', order_id)
+        db.execute('UPDATE main.purchase_order SET ' + ','.join(key + '=?' for key in updates) + ',updated_at=? WHERE id=?', (*updates.values(), stamp, order_id))
+    return order_id
+
+
+def _document_for(db, journal, source, text, digest, label, order_id, header, raw, revived, stamp):
+    """The source record, then the document: a new draft or the revived one. Returns `(document_id, old_lines)`."""
+    payload = json.dumps(dict(header=header, lines=raw) if source == 'api' else dict(text=text), sort_keys=True)
+    db.execute("INSERT OR IGNORE INTO main.source_record(source,kind,key,payload,digest,bytes,job_id,fetched_at,status) VALUES('bricklink',?,?,?,?,?,NULL,?,'imported')",
+               ('order_document:' + source, digest, payload, hashlib.sha256(payload.encode()).hexdigest(), len(payload.encode()), stamp))
+    record = db.execute("SELECT id FROM main.source_record WHERE source='bricklink' AND kind=? AND key=? ORDER BY id LIMIT 1", ('order_document:' + source, digest)).fetchone()[0]
+    if not revived:
+        document_id = db.execute('''INSERT INTO main.order_document(order_id,source,digest,label,phase,raw_record_id,created_at,updated_at) VALUES(?,?,?,?,'draft',?,?,?)''',
+                                 (order_id, source, digest, label or source, record, stamp, stamp)).lastrowid
+        journal.created('order_document', document_id)
+        return document_id, {}
+    document_id = revived['id']
+    journal.touch('order_document', document_id)
+    db.execute("UPDATE main.order_document SET phase='draft',updated_at=? WHERE id=?", (stamp, document_id))
+    # The same text (blank lines aside: the digest ignores them, the line numbers count them) parses to the same lines in the same
+    # order, so the old lines are paired with the new ones by position and updated in place, each keeping its line number: nothing
+    # is deleted or renumbered, and Undo of the revival puts every row back. Lines that no longer pair (a parser change) refuse it.
+    kept = db.execute('SELECT id,line_no FROM main.order_line WHERE document_id=? ORDER BY line_no', (document_id,)).fetchall()
+    if len(kept) != len(raw):
+        raise ValueError('This document cannot be imported again · its lines no longer match the undone import')
+    journal.touch('order_line', *[r['id'] for r in kept])
+    return document_id, {row['line_no']: (r['id'], r['line_no']) for row, r in zip(raw, kept)}
+
+
+_LINE_COLUMNS = ('order_id,document_id,line_no,raw_item_type,raw_item_no,raw_color_id,raw_color_name,raw_name,raw_text,remark,item_id,color_id,sticker_set_item_id,'
+                 'condition,state,qty,unit_price,line_total,batch,submitted,suggestions_json,unplaced_reason,updated_at')
+
+
+def _line_values(db, row, named, order_id, document_id, stamp):
+    """One parsed line placed on its item: returns the 23 values of `_LINE_COLUMNS` and the item id (None while it waits for hand matching)."""
+    qty = add.quantity(row['qty'])
+    condition = CONDITIONS.get(row.get('condition'))
+    if condition is None:
+        raise ValueError(f"Line {row['line_no']} · choose New or Used")
+    unit = price(row.get('unit_price'))
+    total = price(row.get('line_total')) if row.get('line_total') is not None else (format(Decimal(unit) * qty, 'f') if unit is not None else None)
+    letter, number_ = row.get('item_type'), row.get('item_no')
+    try:
+        colour_key = int(row['color_id']) if row.get('color_id') not in (None, '') else None
+    except (TypeError, ValueError):
+        raise ValueError(f"Line {row['line_no']} · the colour must be a BrickLink colour number") from None
+    if letter and number_:
+        item_id, colour, suggestions, why = _place(db, letter, number_, colour_key)
+    elif row.get('name_query'):
+        item_id, colour, suggestions, why = _by_name(db, row, named.get(row['name_query'], ()))
+    else:
+        item_id, colour, suggestions, why = None, None, [], 'The line names no item'
+    sticker = _sticker_set(db, row['sticker_set_no']) if row.get('sticker_set_no') else None
+    if item_id is not None:
+        _project(db, item_id, colour)
+    if sticker is not None:
+        items.ensure(db, sticker)
+    values = (order_id, document_id, row['line_no'], letter, number_, colour_key, row.get('colour_name'), row.get('name'), row.get('raw_text'),
+              row.get('remark') or '', item_id, colour, sticker, condition, 'matched' if item_id is not None else 'by_hand', qty, unit, total,
+              row.get('batch'), row.get('submitted'), json.dumps(suggestions) if suggestions else None, None if item_id is not None else why, stamp)
+    return values, item_id
+
+
+def import_document(db, source, text='', *, choice='new', number=None, label=None, prepared=None):
+    """Import one document as a draft. Returns `dict(order_id, document_id, duplicate, event_id, placed, unplaced)`: how many lines were
+    placed on an item and how many wait for hand matching. The same document again answers `duplicate` and writes nothing, unless it was
+    undone: an undone document is not a duplicate, importing the same text again brings it back as a draft with its lines placed anew (#155).
+    New branches go into the helpers (`_read_document`, `_order_for`, `_document_for`, `_line_values`), not back into this body."""
+    raw, header, number, digest = _read_document(db, source, text, number, prepared)
     with transaction(db):
         found = db.execute('SELECT order_id,id,phase FROM main.order_document WHERE source=? AND digest=? ORDER BY phase=\'undone\', id', (source, digest)).fetchall()
         existing = next((r for r in found if r['phase'] != 'undone'), None)
@@ -614,91 +707,22 @@ def import_document(db, source, text='', *, choice='new', number=None, label=Non
             cost = None                                                       # a cost needs its currency; a currency may stand without a cost
         if revived:                                                           # back into its order, through the same checks and header fill as a chosen order
             choice = revived['order_id']
-        if choice == 'new':
-            if number and db.execute('SELECT 1 FROM main.purchase_order WHERE bricklink_order_id=?', (number,)).fetchone():
-                raise ValueError('This BrickLink order exists · choose it in Link to order')
-            order_id = db.execute('''INSERT INTO main.purchase_order(bricklink_order_id,store,seller,date_ordered,status,cost,currency,created_at,updated_at)
-                                     VALUES(?,?,?,?,?,?,?,?,?)''',
-                                  (number, header.get('store'), header.get('seller'), header.get('date_ordered'), header.get('status'), cost,
-                                   header.get('currency'), stamp, stamp)).lastrowid
-            journal.created('purchase_order', order_id)
-        else:
-            order_id = int(choice)
-            order = get(db, order_id)
-            if number and order['bricklink_order_id'] not in (None, number):
-                raise ValueError('The chosen order has another BrickLink number')
-            if header.get('currency') and order['currency'] not in (None, header['currency']):
-                raise ValueError('The currencies differ · choose another order')
-            supplied = dict(header, bricklink_order_id=number, cost=cost)
-            updates = {key: value for key, value in supplied.items() if key in ('bricklink_order_id', 'store', 'seller', 'date_ordered', 'status') and value is not None and order[key] is None}
-            if header.get('currency') and order['currency'] is None:
-                updates['currency'] = header['currency']
-            if order['cost'] is None and cost is not None:                                      # a cost comes with a currency (same as the order's, or set just above)
-                updates['cost'] = cost
-            if updates:
-                journal.touch('purchase_order', order_id)
-                db.execute('UPDATE main.purchase_order SET ' + ','.join(key + '=?' for key in updates) + ',updated_at=? WHERE id=?', (*updates.values(), stamp, order_id))
-        payload = json.dumps(dict(header=header, lines=raw) if source == 'api' else dict(text=text), sort_keys=True)
-        db.execute("INSERT OR IGNORE INTO main.source_record(source,kind,key,payload,digest,bytes,job_id,fetched_at,status) VALUES('bricklink',?,?,?,?,?,NULL,?,'imported')",
-                   ('order_document:' + source, digest, payload, hashlib.sha256(payload.encode()).hexdigest(), len(payload.encode()), stamp))
-        record = db.execute("SELECT id FROM main.source_record WHERE source='bricklink' AND kind=? AND key=? ORDER BY id LIMIT 1", ('order_document:' + source, digest)).fetchone()[0]
-        old_lines = {}
-        if revived:
-            document_id = revived['id']
-            journal.touch('order_document', document_id)
-            db.execute("UPDATE main.order_document SET phase='draft',updated_at=? WHERE id=?", (stamp, document_id))
-            # The same text (blank lines aside: the digest ignores them, the line numbers count them) parses to the same lines in the same
-            # order, so the old lines are paired with the new ones by position and updated in place, each keeping its line number: nothing
-            # is deleted or renumbered, and Undo of the revival puts every row back. Lines that no longer pair (a parser change) refuse it.
-            kept = db.execute('SELECT id,line_no FROM main.order_line WHERE document_id=? ORDER BY line_no', (document_id,)).fetchall()
-            if len(kept) != len(raw):
-                raise ValueError('This document cannot be imported again · its lines no longer match the undone import')
-            journal.touch('order_line', *[r['id'] for r in kept])
-            old_lines = {row['line_no']: (r['id'], r['line_no']) for row, r in zip(raw, kept)}
-        else:
-            document_id = db.execute('''INSERT INTO main.order_document(order_id,source,digest,label,phase,raw_record_id,created_at,updated_at) VALUES(?,?,?,?,'draft',?,?,?)''',
-                                     (order_id, source, digest, label or source, record, stamp, stamp)).lastrowid
-            journal.created('order_document', document_id)
+        order_id = _order_for(db, journal, choice, number, header, cost, stamp)
+        document_id, old_lines = _document_for(db, journal, source, text, digest, label, order_id, header, raw, revived, stamp)
         queries = {r['name_query'] for r in raw if r.get('name_query')}
         named = _names(db, queries) if queries else {}
         placed = unplaced = 0
         for raw_row in raw:
             row = dict(raw_row)
-            qty = add.quantity(row['qty'])
-            condition = CONDITIONS.get(row.get('condition'))
-            if condition is None:
-                raise ValueError(f"Line {row['line_no']} · choose New or Used")
-            unit = price(row.get('unit_price'))
-            total = price(row.get('line_total')) if row.get('line_total') is not None else (format(Decimal(unit) * qty, 'f') if unit is not None else None)
-            letter, number_ = row.get('item_type'), row.get('item_no')
-            try:
-                colour_key = int(row['color_id']) if row.get('color_id') not in (None, '') else None
-            except (TypeError, ValueError):
-                raise ValueError(f"Line {row['line_no']} · the colour must be a BrickLink colour number") from None
-            if letter and number_:
-                item_id, colour, suggestions, why = _place(db, letter, number_, colour_key)
-            elif row.get('name_query'):
-                item_id, colour, suggestions, why = _by_name(db, row, named.get(row['name_query'], ()))
-            else:
-                item_id, colour, suggestions, why = None, None, [], 'The line names no item'
-            sticker = _sticker_set(db, row['sticker_set_no']) if row.get('sticker_set_no') else None
-            if item_id is not None:
-                _project(db, item_id, colour)
-            if sticker is not None:
-                items.ensure(db, sticker)
+            values, item_id = _line_values(db, row, named, order_id, document_id, stamp)
             placed += item_id is not None
             unplaced += item_id is None
-            values = (order_id, document_id, row['line_no'], letter, number_, colour_key, row.get('colour_name'), row.get('name'), row.get('raw_text'),
-                      row.get('remark') or '', item_id, colour, sticker, condition, 'matched' if item_id is not None else 'by_hand', qty, unit, total,
-                      row.get('batch'), row.get('submitted'), json.dumps(suggestions) if suggestions else None, None if item_id is not None else why, stamp)
-            columns = ('order_id,document_id,line_no,raw_item_type,raw_item_no,raw_color_id,raw_color_name,raw_name,raw_text,remark,item_id,color_id,sticker_set_item_id,'
-                       'condition,state,qty,unit_price,line_total,batch,submitted,suggestions_json,unplaced_reason,updated_at')
             if row['line_no'] in old_lines:                                   # a revived document: the same line, placed anew
                 line_id, kept_no = old_lines[row['line_no']]
                 values = values[:2] + (kept_no,) + values[3:]                 # the line keeps its number: Undo never renumbers
-                db.execute('UPDATE main.order_line SET ' + ','.join(c + '=?' for c in columns.split(',')) + ',confirmed_via=NULL,paired_line_id=NULL WHERE id=?', (*values, line_id))
+                db.execute('UPDATE main.order_line SET ' + ','.join(c + '=?' for c in _LINE_COLUMNS.split(',')) + ',confirmed_via=NULL,paired_line_id=NULL WHERE id=?', (*values, line_id))
             else:
-                line_id = db.execute(f'INSERT INTO main.order_line({columns}) VALUES({",".join("?" * 23)})', values).lastrowid
+                line_id = db.execute(f'INSERT INTO main.order_line({_LINE_COLUMNS}) VALUES({",".join("?" * 23)})', values).lastrowid
                 journal.created('order_line', line_id)
         journal.context(order_id=order_id, document_id=document_id, lines=len(raw), placed=placed, unplaced=unplaced)
         event = journal.write('import', order_id)
@@ -781,7 +805,25 @@ def line_key(row):
     return row['item_id'], row['color_id'], row['condition']
 
 
+def _ready_for_review(rows):
+    """True when every line is matched or confirmed, has an item, and a part has its colour."""
+    return not any(r['state'] not in ('matched', 'confirmed') or r['item_id'] is None or (r['kind'] == 'part' and r['color_id'] is None) for r in rows)
+
+
+def _pair(db, journal, current, existing, pairs):
+    """Pair each new line of the document with a saved line of the same item, colour and condition, each saved line once."""
+    pairs = {int(k): int(v) for k, v in (pairs or {}).items() if v not in ('', None)}
+    if len(set(pairs.values())) != len(pairs):
+        raise ValueError('Pair an existing line only once')
+    for new, old in pairs.items():
+        if new not in current or old not in existing or line_key(current[new]) != line_key(existing[old]):
+            raise ValueError('Pairs must share item, colour and condition')
+        journal.touch('order_line', new)
+        db.execute('UPDATE main.order_line SET paired_line_id=?,updated_at=? WHERE id=?', (old, stamp_now(), new))
+
+
 def phase(db, order_id, document_id, action, pairs=None):
+    # New branches go into the helpers (`_ready_for_review`, `_pair`), not back into this body.
     transitions = {'review': ('draft', 'reviewed'), 'reopen': ('reviewed', 'draft'), 'save': ('reviewed', 'saved')}
     if action not in transitions:
         raise ValueError('Choose a document action')
@@ -793,19 +835,10 @@ def phase(db, order_id, document_id, action, pairs=None):
         journal = Journal(db)
         rows = lines(db, order_id)
         current = {r['id']: r for r in rows if r['document_id'] == document_id}
-        if action == 'review' and any(r['state'] not in ('matched', 'confirmed') or r['item_id'] is None or (r['kind'] == 'part' and r['color_id'] is None)
-                                      for r in current.values()):
+        if action == 'review' and not _ready_for_review(current.values()):
             raise ValueError('Match each unresolved line before finishing the review')
         if action == 'save':
-            existing = {r['id']: r for r in rows if _is_saved(r)}
-            pairs = {int(k): int(v) for k, v in (pairs or {}).items() if v not in ('', None)}
-            if len(set(pairs.values())) != len(pairs):
-                raise ValueError('Pair an existing line only once')
-            for new, old in pairs.items():
-                if new not in current or old not in existing or line_key(current[new]) != line_key(existing[old]):
-                    raise ValueError('Pairs must share item, colour and condition')
-                journal.touch('order_line', new)
-                db.execute('UPDATE main.order_line SET paired_line_id=?,updated_at=? WHERE id=?', (old, stamp_now(), new))
+            _pair(db, journal, current, {r['id']: r for r in rows if _is_saved(r)}, pairs)
         journal.touch('order_document', document_id)
         db.execute('UPDATE main.order_document SET phase=?,updated_at=? WHERE id=?', (after, stamp_now(), document_id))
         journal.context(order_id=order_id, document_id=document_id)

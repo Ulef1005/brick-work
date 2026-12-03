@@ -95,52 +95,71 @@ def _scope(only):
     return (None, None) if only is None else (json.dumps(sorted(only[0])), json.dumps(sorted(only[1])))
 
 
-def gaps(db, only=None):
-    """Every gap, decorated for a screen; `only=(copy_ids, stock_ids)` keeps just those copies' and loose figures' gaps.
+def _in_scope(column, ids):
+    """The ` AND <column> IN (...)` clause and its arguments for a JSON id list, or nothing when `ids` is None (the whole store)."""
+    return (f' AND {column} IN (SELECT value FROM json_each(?))', (ids,)) if ids is not None else ('', ())
 
-    A gap is `dict(target, target_id, copy_id, need, item_id, color_id, key, copy, ...)` plus the decoration of `collection.decorate`
-    (`name`, `item_type`, `item_no`, `number_text`, `color_name`, `rgb`, `ink`, `image`, `unresolved`, ...). `target` is `part`
-    (`target_id` = the copy_part id), `figure` (the copy_figure id), `instructions` / `box` (the copy id) or `stock-part` (the stock_part
-    id of a loose figure, whose id is `copy_id`). Parts first, then figures, booklets and boxes, then loose figures' parts."""
-    copy_scope, stock_scope = _scope(only)
+
+def _copy_headers(db, scope):
+    """`{copy id: header}` of the live copies in scope: the copy row with its label and its set's name, number and picture."""
+    clause, args = _in_scope('c.id', scope[0])
     live_copy = 'SELECT c.id,c.item_id,c.completeness,c.completeness_source,c.condition,c.created_at FROM main.copy c WHERE c.archived_at IS NULL'
-    copies = {r['id']: dict(r) for r in db.execute(live_copy + (' AND c.id IN (SELECT value FROM json_each(?))' if only is not None else '') + ' ORDER BY c.item_id,c.created_at,c.id', (copy_scope,) if only is not None else ())}
+    copies = {r['id']: dict(r) for r in db.execute(live_copy + clause + ' ORDER BY c.item_id,c.created_at,c.id', args)}
     for copy_id, label in collection.copy_labels(db, list(copies)).items():
         copies[copy_id]['label'] = label
     decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=i) for i in sorted({c['item_id'] for c in copies.values()})])}
     for c in copies.values():
         d = decorated[c['item_id']]
         c.update(set_no=d['item_no'], set_name=d['name'], name=d['name'], item_no=d['item_no'], item_type='S', number_text=d['number_text'], image=d['image'], unresolved=d['unresolved'])
-    scope = ' AND p.copy_id IN (SELECT value FROM json_each(?))' if only is not None else ''
-    args = (copy_scope,) if only is not None else ()
+    return copies
+
+
+def _part_gaps(db, copies, scope):
+    clause, args = _in_scope('p.copy_id', scope[0])
     result = []
     for r in db.execute('''SELECT p.* FROM main.copy_part p JOIN main.copy c ON c.id=p.copy_id AND c.archived_at IS NULL
-                           WHERE p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL AND (p.missing>0 OR p.damaged>0)''' + scope + ' ORDER BY p.id', args):
+                           WHERE p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL AND (p.missing>0 OR p.damaged>0)''' + clause + ' ORDER BY p.id', args):
         need = part_gap(r)
         if need and r['copy_id'] in copies:
             result.append(dict(target='part', target_id=r['id'], copy_id=r['copy_id'], need=need, item_id=r['item_id'], color_id=r['color_id'],
                                quantity=r['quantity'], missing=r['missing'], damaged=r['damaged'], key=(r['item_id'], r['color_id']), copy=copies[r['copy_id']]))
+    return result
+
+
+def _figure_gaps(db, copies, scope):
+    clause, args = _in_scope('f.copy_id', scope[0])
+    result = []
     for r in db.execute('''SELECT f.* FROM main.copy_figure f JOIN main.copy c ON c.id=f.copy_id AND c.archived_at IS NULL
-                           WHERE f.retired_at IS NULL AND f.missing>0''' + scope.replace('p.copy_id', 'f.copy_id') + ' ORDER BY f.id', args):
+                           WHERE f.retired_at IS NULL AND f.missing>0''' + clause + ' ORDER BY f.id', args):
         if r['copy_id'] in copies:
             result.append(dict(target='figure', target_id=r['id'], copy_id=r['copy_id'], need=r['missing'], item_id=r['item_id'], color_id=None,
                                quantity=r['quantity'], missing=r['missing'], damaged=0, key=(r['item_id'], None), copy=copies[r['copy_id']]))
+    return result
+
+
+def _status_gaps(db, copies):
     asserted_flags = {(r[0], r[1]) for r in db.execute('SELECT copy_id,flag_id FROM main.copy_flag')}
     set_numbers = _booklet_numbers(db, [dict(item_id=c['item_id']) for c in copies.values()])
     status_ids = {target: flag(db, name) for target, name in STATUS_FLAG.items()}
+    result = []
     for c in copies.values():
         for target, name in STATUS_FLAG.items():
             found = status_ids[target]
             if found and (c['id'], found) not in asserted_flags:
                 result.append(dict(target=target, target_id=c['id'], copy_id=c['id'], need=1, item_id=c['item_id'], color_id=None, quantity=1, missing=1, damaged=0,
                                    key=(target, set_numbers.get(c['item_id'])), copy=c, name=name.replace(' present', ' missing')))
+    return result
+
+
+def _loose_figure_gaps(db, scope):
+    clause, args = _in_scope('s.id', scope[1])
+    result = []
     for r in db.execute('''SELECT p.*,s.item_id AS figure_item FROM main.stock_part p JOIN main.stock s ON s.id=p.stock_id
                            WHERE s.archived_at IS NULL AND s.quantity>0 AND s.kind='minifigure' AND p.retired_at IS NULL AND p.is_spare=0 AND p.missing>0'''
-                          + (' AND s.id IN (SELECT value FROM json_each(?))' if only is not None else '') + ' ORDER BY s.created_at,s.id,p.id',
-                          (stock_scope,) if only is not None else ()):
+                          + clause + ' ORDER BY s.created_at,s.id,p.id', args):
         result.append(dict(target='stock-part', target_id=r['id'], copy_id=r['stock_id'], need=r['missing'], item_id=r['item_id'], color_id=r['color_id'],
                            quantity=r['quantity'], missing=r['missing'], damaged=r['damaged'], key=(r['item_id'], r['color_id']), figure_item=r['figure_item']))
-    figure_stock = {g['copy_id'] for g in result if g['target'] == 'stock-part'}
+    figure_stock = {g['copy_id'] for g in result}
     loose = {}
     if figure_stock:
         figures = {r['id']: dict(r) for r in db.execute('SELECT id,item_id FROM main.stock WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(sorted(figure_stock)),))}
@@ -150,8 +169,11 @@ def gaps(db, only=None):
             loose[stock_id] = dict(id=stock_id, item_id=f['item_id'], set_no=d['item_no'], set_name=d['name'], name=d['name'], item_no=d['item_no'], label='Loose minifigure', item_type='M',
                                    number_text=d['number_text'], image=d['image'], unresolved=d['unresolved'], completeness=None, completeness_source=None)
     for g in result:
-        if g['target'] == 'stock-part':
-            g['copy'] = loose[g['copy_id']]
+        g['copy'] = loose[g['copy_id']]
+    return result
+
+
+def _decorate_gaps(db, result):
     custom = [g.pop('name', None) for g in result]
     decorated = collection.decorate(db, [dict(item_id=g['item_id'], color_id=g['color_id']) for g in result])
     for g, d, name in zip(result, decorated, custom):
@@ -160,6 +182,19 @@ def gaps(db, only=None):
             g.update(name=name, item_type=GAP_KINDS[g['target']], kind=g['target'], color_name=None, rgb=None, ink=None)
         g['unresolved'] = bool(g['unresolved'] or g['copy'].get('unresolved'))
     return result
+
+
+def gaps(db, only=None):
+    """Every gap, decorated for a screen; `only=(copy_ids, stock_ids)` keeps just those copies' and loose figures' gaps.
+
+    A gap is `dict(target, target_id, copy_id, need, item_id, color_id, key, copy, ...)` plus the decoration of `collection.decorate`
+    (`name`, `item_type`, `item_no`, `number_text`, `color_name`, `rgb`, `ink`, `image`, `unresolved`, ...). `target` is `part`
+    (`target_id` = the copy_part id), `figure` (the copy_figure id), `instructions` / `box` (the copy id) or `stock-part` (the stock_part
+    id of a loose figure, whose id is `copy_id`). Parts first, then figures, booklets and boxes, then loose figures' parts.
+    A new gap source goes into its own `_..._gaps` helper, not back into this body."""
+    scope = _scope(only)
+    copies = _copy_headers(db, scope)
+    return _decorate_gaps(db, _part_gaps(db, copies, scope) + _figure_gaps(db, copies, scope) + _status_gaps(db, copies) + _loose_figure_gaps(db, scope))
 
 
 def relevant(db, item_id, colour, kind, *, copy_ids=(), stock_ids=()):
@@ -269,6 +304,16 @@ PICKER_KEYS = ('category', 'group', 'colour', 'size', 'set', 'storage')
 PICKER_DEFAULT = ('category', 'colour', 'size', 'set', 'storage')
 
 
+def _stored_parts(db):
+    """Single place, use it rather than writing a copy: the usable loose part rows (dicts with `storage_name`) that sit in a named live storage."""
+    defective = defective_figures(db)
+    for raw in db.execute('''SELECT s.*,t.name AS storage_name FROM main.stock s JOIN main.storage t ON t.id=s.storage_id
+                             WHERE s.kind='part' AND s.archived_at IS NULL AND t.archived_at IS NULL AND t.name IS NOT NULL'''):
+        source = dict(raw)
+        if available(db, source, defective=defective):
+            yield source
+
+
 def picker(db, selected, ranking=None, *, all_gaps=None):
     """The missing parts of the chosen copies, one row per part and colour, in the picking order."""
     all_gaps = gaps(db) if all_gaps is None else all_gaps
@@ -288,12 +333,8 @@ def picker(db, selected, ranking=None, *, all_gaps=None):
     for g in grouped.values():
         g['category'] = (names.get(g['item_id'], {}).get('category_name') or '').strip() or None
     storage_names = defaultdict(set)
-    defective = defective_figures(db)
-    for raw in db.execute('''SELECT s.*,t.name AS storage_name FROM main.stock s JOIN main.storage t ON t.id=s.storage_id
-                             WHERE s.kind='part' AND s.archived_at IS NULL AND t.archived_at IS NULL AND t.name IS NOT NULL'''):
-        source = dict(raw)
-        if available(db, source, defective=defective):
-            storage_names[(source['item_id'], source['color_id'])].add(source['storage_name'])
+    for source in _stored_parts(db):
+        storage_names[(source['item_id'], source['color_id'])].add(source['storage_name'])
     for g in grouped.values():
         g['rank_set'] = min(r['copy']['set_no'] for r in g['needs'])
         g['rank_storage'] = ' · '.join(sorted(storage_names[identity(g)]))
@@ -305,13 +346,10 @@ def picker_places(db, rows):
     (by name). `leaf` is the storage the lot is in (a drawer), `root` the top storage that holds it (a shelf) and `code` its label code."""
     storages = {r['id']: dict(r) for r in db.execute('SELECT id,name,short_id,parent_id FROM main.storage WHERE archived_at IS NULL')}
     wanted = {(r['item_id'], r['color_id']) for r in rows}
-    defective = defective_figures(db)
     found = defaultdict(dict)
-    for raw in db.execute('''SELECT s.*,t.name AS storage_name FROM main.stock s JOIN main.storage t ON t.id=s.storage_id
-                             WHERE s.kind='part' AND s.archived_at IS NULL AND t.archived_at IS NULL AND t.name IS NOT NULL'''):
-        source = dict(raw)
+    for source in _stored_parts(db):
         key = (source['item_id'], source['color_id'])
-        if key in wanted and available(db, source, defective=defective):
+        if key in wanted:
             leaf = storages.get(source['storage_id'])
             if leaf is None:      # a lot whose storage is gone from the list: no location rather than an error
                 continue
@@ -459,49 +497,70 @@ def reduce_gap(db, tracker, gap, amount, *, update_completeness=True):
         _recompute(db, tracker, gap['copy_id'])
 
 
+def _line_id(target_id):
+    """Single place, use it rather than writing a copy: the line id as an int, or None when it is not one."""
+    try:
+        return int(target_id)
+    except (TypeError, ValueError):
+        return None
+
+
+def _stock_part_gap(db, skey, copy_id, target_id):
+    figure = db.execute("SELECT * FROM main.stock WHERE id=? AND archived_at IS NULL AND quantity>0 AND kind='minifigure'", (copy_id,)).fetchone()
+    part_id = _line_id(target_id)
+    if part_id is None:
+        return None
+    row = db.execute('SELECT * FROM main.stock_part WHERE id=? AND stock_id=? AND retired_at IS NULL AND is_spare=0 AND missing>0', (part_id, copy_id)).fetchone() if figure else None
+    if not row or (row['item_id'], row['color_id']) != skey:
+        return None
+    return dict(row, copy_id=copy_id, target='stock-part', target_id=row['id'], need=row['missing'], key=skey)
+
+
+def _copy_part_gap(db, skey, copy_id, target_id):
+    part_id = _line_id(target_id)
+    if part_id is None:
+        return None
+    row = db.execute('''SELECT * FROM main.copy_part WHERE copy_id=? AND id=? AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL
+                        AND (missing>0 OR damaged>0)''', (copy_id, part_id)).fetchone()
+    if not row or (row['item_id'], row['color_id']) != skey:
+        return None
+    return dict(row, copy_id=copy_id, target='part', target_id=row['id'], need=part_gap(row), key=skey)
+
+
+def _figure_gap(db, skey, copy_id, target_id):
+    figure_id = _line_id(target_id)
+    if figure_id is None:
+        return None
+    row = db.execute('SELECT * FROM main.copy_figure WHERE id=? AND copy_id=? AND retired_at IS NULL AND missing>0', (figure_id, copy_id)).fetchone()
+    if not row or (row['item_id'], None) != skey:
+        return None
+    return dict(row, color_id=None, copy_id=copy_id, target='figure', target_id=row['id'], need=row['missing'], key=skey)
+
+
+def _status_gap(db, skey, copy_id, copy, target, target_id):
+    name = STATUS_FLAG[target]
+    if str(target_id) != str(copy_id) or not flag(db, name) or asserted(db, copy_id, name):
+        return None
+    number = _booklet_numbers(db, [copy])[copy['item_id']]
+    if number is None or skey != (target, number):
+        return None
+    return dict(item_id=copy['item_id'], color_id=None, copy_id=copy_id, target=target, target_id=copy_id, need=1, key=skey)
+
+
 def requested_gap(db, source, copy_id, target, target_id):
-    """Read only the requested copy (or loose figure) and line under the write lock; None when it is not a gap `source` can fill."""
+    """Read only the requested copy (or loose figure) and line under the write lock; None when it is not a gap `source` can fill. New targets go into their own helper, not back into this body."""
     skey = stock_key(source, _booklet_numbers(db, [source]) if source['kind'] in BOOKLET_KIND.values() else {})
     if target == 'stock-part':
-        figure = db.execute("SELECT * FROM main.stock WHERE id=? AND archived_at IS NULL AND quantity>0 AND kind='minifigure'", (copy_id,)).fetchone()
-        try:
-            part_id = int(target_id)
-        except (TypeError, ValueError):
-            return None
-        row = db.execute('SELECT * FROM main.stock_part WHERE id=? AND stock_id=? AND retired_at IS NULL AND is_spare=0 AND missing>0', (part_id, copy_id)).fetchone() if figure else None
-        if not row or (row['item_id'], row['color_id']) != skey:
-            return None
-        return dict(row, copy_id=copy_id, target=target, target_id=row['id'], need=row['missing'], key=skey)
+        return _stock_part_gap(db, skey, copy_id, target_id)
     copy = db.execute('SELECT * FROM main.copy WHERE id=? AND archived_at IS NULL', (copy_id,)).fetchone()
     if not copy:
         return None
     if target == 'part':
-        try:
-            part_id = int(target_id)
-        except (TypeError, ValueError):
-            return None
-        row = db.execute('''SELECT * FROM main.copy_part WHERE copy_id=? AND id=? AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL
-                            AND (missing>0 OR damaged>0)''', (copy_id, part_id)).fetchone()
-        if not row or (row['item_id'], row['color_id']) != skey:
-            return None
-        return dict(row, copy_id=copy_id, target=target, target_id=row['id'], need=part_gap(row), key=skey)
+        return _copy_part_gap(db, skey, copy_id, target_id)
     if target == 'figure':
-        try:
-            figure_id = int(target_id)
-        except (TypeError, ValueError):
-            return None
-        row = db.execute('SELECT * FROM main.copy_figure WHERE id=? AND copy_id=? AND retired_at IS NULL AND missing>0', (figure_id, copy_id)).fetchone()
-        if not row or (row['item_id'], None) != skey:
-            return None
-        return dict(row, color_id=None, copy_id=copy_id, target=target, target_id=row['id'], need=row['missing'], key=skey)
+        return _figure_gap(db, skey, copy_id, target_id)
     if target in STATUS_FLAG:
-        name = STATUS_FLAG[target]
-        if str(target_id) != str(copy_id) or not flag(db, name) or asserted(db, copy_id, name):
-            return None
-        number = _booklet_numbers(db, [copy])[copy['item_id']]
-        if number is None or skey != (target, number):
-            return None
-        return dict(item_id=copy['item_id'], color_id=None, copy_id=copy_id, target=target, target_id=copy_id, need=1, key=skey)
+        return _status_gap(db, skey, copy_id, copy, target, target_id)
     return None
 
 

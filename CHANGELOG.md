@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.
+
 ## Brick Work 1.2.1 (schema 4.9) · 2026-12-02
 
 - **API v2: what a send does when no rows are ticked** (#891). `POST /sync/{source}/send/apply` without `ticked` sends every add and every change, also a change that lowers a count; removals, conflicts and rows that would delete a Brick Owl lot are sent only when ticked. The behaviour is unchanged; the contract and the sync docs now say so.

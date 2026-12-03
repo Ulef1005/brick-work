@@ -538,3 +538,14 @@ def test_protocol_read_without_arguments(adapter):
             assert not result.isError
             assert payload(result)['data']
     anyio.run(run)
+
+
+def test_the_initialize_answer_names_the_app_version(app4, v2):
+    """#1151: serverInfo.version is the release, not a fixed '1.0.0'."""
+    from brickwork.version import __version__
+    with TestClient(http_app(app4)) as client:
+        init = client.post('/mcp', headers={'Authorization': 'Bearer ' + BOOTSTRAP, 'Accept': 'application/json, text/event-stream'},
+                           json={'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                                 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'synthetic', 'version': '1'}}})
+        assert init.status_code == 200, init.text
+        assert init.json()['result']['serverInfo'] == {'name': 'brickwork', 'version': __version__}

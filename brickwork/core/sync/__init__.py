@@ -344,6 +344,50 @@ def _drop_buckets(db, source, old, new):
         _put(db, source, 'baseline', baseline)
 
 
+def _check_brickowl_options(options):
+    """The `unmatched` and `loose` options of a Brick Owl link, checked. Single place, use it rather than writing a copy."""
+    if 'unmatched' in options and options['unmatched'] not in UNMATCHED_CHOICES:
+        raise errors.ValidationFailed('Unknown unmatched choice: ' + str(options['unmatched']))
+    if 'loose' in options and type(options['loose']) is not bool:
+        raise errors.ValidationFailed('loose is true or false')
+
+
+def _check_currency(db, stored, options):
+    """The `currency` option of a Brick Owl link: one the app knows, or the one already stored. Single place, use it rather than writing a copy."""
+    if 'currency' not in options:
+        return
+    from .. import currency
+    given = options['currency']
+    stored_currency = str(stored.get('currency') or '').upper()
+    if not isinstance(given, str) or not re.fullmatch(currency.CODE, given) or (given not in {currency.configured_currency(db), *currency.rates(db)} and given.upper() != stored_currency):
+        raise errors.ValidationFailed('Choose a currency the app knows')
+
+
+def _check_rebrickable_lists(value):
+    """The owned, wishlist and send_to lists of a Rebrickable link, checked. Single place, use it rather than writing a copy."""
+    owned = value.get('owned') or []
+    if not isinstance(owned, list) or any(type(i) is not int or i <= 0 for i in owned):
+        raise errors.ValidationFailed('Choose owned set lists by id')
+    for key in ('wishlist', 'send_to'):
+        if value.get(key) is not None and (type(value[key]) is not int or value[key] <= 0):
+            raise errors.ValidationFailed('Choose a set list by id')
+    if value.get('wishlist') and value['wishlist'] in owned:
+        raise errors.ValidationFailed('The wishlist list cannot also be an owned list')
+    if value.get('send_to') and owned and value['send_to'] not in owned:
+        raise errors.ValidationFailed('Send to one of the owned lists')
+
+
+def _check_switches(value, options):
+    """The lost_parts, keep_list_names and part_lists settings of a link, checked. Single place, use it rather than writing a copy."""
+    if 'lost_parts' in value and type(value['lost_parts']) is not bool:
+        raise errors.ValidationFailed('lost_parts is true or false')
+    if 'keep_list_names' in value and type(value['keep_list_names']) is not bool:
+        raise errors.ValidationFailed('keep_list_names is true or false')
+    parts = value.get('part_lists')
+    if 'part_lists' in options and parts is not None and (not isinstance(parts, list) or any(type(i) is not int or i <= 0 for i in parts) or len(set(parts)) != len(parts)):
+        raise errors.ValidationFailed('Choose part lists by id, once each')
+
+
 def link(db, source, options):
     """Which remote lists are used. Rebrickable: owned (list ids, empty = all but the wishlist list),
     wishlist (one list id or null), send_to (the owned list that receives sends). Both sources:
@@ -352,45 +396,24 @@ def link(db, source, options):
     Rebrickable list names as its source detail" (#531), on when never set; and part_lists (part list ids): the part lists a part-list pull
     brings into loose stock (#471), none when never set. Brick Owl takes wishlist_id (the id, as text, of the one Brick Owl wishlist that
     pulls and takes wishes, or null), currency (a known 3-letter code, chosen once and kept on the link) and unmatched ('ask' to offer the
-    lots Brick Work cannot place in a run's preview, 'skip' to leave them out; 'ask' when never set)."""
+    lots Brick Work cannot place in a run's preview, 'skip' to leave them out; 'ask' when never set). New checks go into its helpers, not back into the body."""
     _source(source)
     if not isinstance(options, dict):
         raise errors.ValidationFailed('Send the link options as an object')
     allowed = LINK_OPTIONS[source]
     if set(options) - allowed:
         raise errors.ValidationFailed('Unknown link option: ' + ', '.join(sorted(set(options) - allowed)))
-    if source == 'brickowl' and 'unmatched' in options and options['unmatched'] not in UNMATCHED_CHOICES:
-        raise errors.ValidationFailed('Unknown unmatched choice: ' + str(options['unmatched']))
-    if source == 'brickowl' and 'loose' in options and type(options['loose']) is not bool:
-        raise errors.ValidationFailed('loose is true or false')
+    if source == 'brickowl':
+        _check_brickowl_options(options)
     with transaction(db):      # read, merge and write under one lock: two saves cannot overwrite each other or the buckets one of them dropped
         stored = _setting(db, source, 'link', {})
-        if source == 'brickowl' and 'currency' in options:
-            from .. import currency
-            given = options['currency']
-            stored_currency = str(stored.get('currency') or '').upper()
-            if not isinstance(given, str) or not re.fullmatch(currency.CODE, given) or (given not in {currency.configured_currency(db), *currency.rates(db)} and given.upper() != stored_currency):
-                raise errors.ValidationFailed('Choose a currency the app knows')
+        if source == 'brickowl':
+            _check_currency(db, stored, options)
         value = _merge_brickowl(stored, options) if source == 'brickowl' else dict(stored, **options)
         if source == 'rebrickable':
-            owned = value.get('owned') or []
-            if not isinstance(owned, list) or any(type(i) is not int or i <= 0 for i in owned):
-                raise errors.ValidationFailed('Choose owned set lists by id')
-            for key in ('wishlist', 'send_to'):
-                if value.get(key) is not None and (type(value[key]) is not int or value[key] <= 0):
-                    raise errors.ValidationFailed('Choose a set list by id')
-            if value.get('wishlist') and value['wishlist'] in owned:
-                raise errors.ValidationFailed('The wishlist list cannot also be an owned list')
-            if value.get('send_to') and owned and value['send_to'] not in owned:
-                raise errors.ValidationFailed('Send to one of the owned lists')
+            _check_rebrickable_lists(value)
         from .. import wishlists
-        if 'lost_parts' in value and type(value['lost_parts']) is not bool:
-            raise errors.ValidationFailed('lost_parts is true or false')
-        if 'keep_list_names' in value and type(value['keep_list_names']) is not bool:
-            raise errors.ValidationFailed('keep_list_names is true or false')
-        parts = value.get('part_lists')
-        if 'part_lists' in options and parts is not None and (not isinstance(parts, list) or any(type(i) is not int or i <= 0 for i in parts) or len(set(parts)) != len(parts)):
-            raise errors.ValidationFailed('Choose part lists by id, once each')
+        _check_switches(value, options)
         if source == 'brickowl':      # a pair kept as it was may point at a list archived since: only a new or changed pair needs a live list
             needed = [p['wish_list'] for p in pairs(value) if p not in pairs(stored)]
         else:

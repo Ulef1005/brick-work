@@ -12,8 +12,10 @@ from ..core.media import media_root
 from . import route
 from .copies import FIGURES, LINES, check_state, completeness_body, copy_row, figure_body, part_body
 from .items import for_write
+from .loose import stock_part_body, stock_part_lines
 from .read import bodies, integer_id
 from .shapes import copy_bodies, stock_bodies, wish_bodies, wish_rows
+from .wishes import wishlist_body
 from .writes import Done, identified, item_of, live_row, match, one_of, stored_row, write
 
 
@@ -367,10 +369,8 @@ def patch_stock_by_id_parts(db, body, id):
             raise errors.ValidationFailed(f'parts[{n}]: choose a count to change')
         edits.append((item_id, color_id, entry['spare'] or 0, fields))
     event = checker.mark_stock_parts(db, id, edits)
-    rows = db.execute('SELECT * FROM main.stock_part WHERE stock_id=? AND retired_at IS NULL ORDER BY id', (id,)).fetchall()
-    book = bodies(db, items=[r['item_id'] for r in rows], colors=[r['color_id'] for r in rows])
-    return Done({'parts': [{'stock_id': id, 'item': book.item(r['item_id']), 'color': book.color(r['color_id']), 'spare': r['is_spare'], 'quantity': r['quantity'],
-                            'missing': r['missing'], 'damaged': r['damaged'], 'checked': bool(r['checked'])} for r in rows]}, event)
+    rows, book = stock_part_lines(db, id)
+    return Done({'parts': [stock_part_body(book, r, id) for r in rows]}, event)
 
 
 @route('/stock/<id>/give', 'POST')
@@ -452,18 +452,17 @@ def post_wishes_by_id_to_owned(db, body, id):
 
 # ---------- wishlists ----------
 
-def wishlist_body(db, identifier):
+def wishlist_response(db, identifier):
     r = db.execute('''SELECT l.*, count(w.id) AS count FROM main.wishlist l LEFT JOIN main.wish w ON w.wishlist_id=l.id AND w.archived_at IS NULL
                       WHERE l.id=? GROUP BY l.id''', (identifier,)).fetchone()
-    return {'id': r['id'], 'name': r['name'], 'note': r['note'], 'sort': r['sort'], 'archived_at': r['archived_at'], 'created_at': r['created_at'],
-            'bricklink_id': r['bricklink_id'], 'count': r['count']}
+    return wishlist_body(r)
 
 
 @route('/wishlists', 'POST')
 @write
 def post_wishlists(db, body):
     identifier, event = wishlists.save(db, None, body)
-    return Done(wishlist_body(db, identifier), event, status=201)
+    return Done(wishlist_response(db, identifier), event, status=201)
 
 
 @route('/wishlists/<id>', 'PATCH')
@@ -471,7 +470,7 @@ def post_wishlists(db, body):
 def patch_wishlists_by_id(db, body, id):
     live_row(db, 'wishlist', id, 'wishlist')
     _, event = wishlists.save(db, id, body)
-    return Done(wishlist_body(db, id), event)
+    return Done(wishlist_response(db, id), event)
 
 
 @route('/wishlists/<id>', 'DELETE')
@@ -479,7 +478,7 @@ def patch_wishlists_by_id(db, body, id):
 def delete_wishlists_by_id(db, body, id):
     live_row(db, 'wishlist', id, 'wishlist')
     _, event = wishlists.save(db, id, {}, action='archive')
-    return Done(wishlist_body(db, id), event)
+    return Done(wishlist_response(db, id), event)
 
 
 @route('/wishlists/<id>/restore', 'POST')
@@ -487,7 +486,7 @@ def delete_wishlists_by_id(db, body, id):
 def post_wishlists_by_id_restore(db, body, id):
     archived_row(db, 'wishlist', id, 'wishlist')
     _, event = wishlists.save(db, id, {}, action='restore')
-    return Done(wishlist_body(db, id), event)
+    return Done(wishlist_response(db, id), event)
 
 
 @route('/wishlists/<id>/transfer', 'POST')

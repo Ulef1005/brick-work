@@ -100,13 +100,22 @@ def total_text(totals):
     return {currency: format(amount, 'f') if isinstance(amount, Decimal) else str(amount) for currency, amount in totals.items()}
 
 
+def place_body(r):
+    # The single place for the PurchasePlace body: use it rather than writing a copy.
+    return {'archived_at': r['archived_at'], 'id': r['id'], 'name': r['name'], 'kind': r['kind'], 'count': r['count'], 'totals': total_text(r['totals']),
+            'orders': r['orders'], 'last_used': r['last_used']}
+
+
+def flag_body(r, count):
+    # The single place for the Flag body: use it rather than writing a copy.
+    return {'archived_at': r['archived_at'], 'id': r['id'], 'name': r['name'], 'kind': r['kind'], 'shown_on_grid': bool(r['shown_on_grid']), 'count': count}
+
+
 @route('/places')
 @reading
 def get_places(db):
     args = arguments()
-    records = [record(r['id'], r['name'], name=r['name'], _body={'archived_at': r['archived_at'], 'id': r['id'], 'name': r['name'], 'kind': r['kind'],
-                                                                  'count': r['count'], 'totals': total_text(r['totals']), 'orders': r['orders'],
-                                                                  'last_used': r['last_used']}) for r in collection.purchase_places(db)]
+    records = [record(r['id'], r['name'], name=r['name'], _body=place_body(r)) for r in collection.purchase_places(db)]
     return page(records, args)
 
 
@@ -119,8 +128,7 @@ def get_flags(db):
         for flag_id, n in db.execute(f'SELECT {column}, count(*) FROM main.{table} GROUP BY {column}'):
             counts[flag_id] = counts.get(flag_id, 0) + n
     records = [record(r['id'], r['name'], name=r['name'], kind=r['kind'],
-                      _body={'archived_at': r['archived_at'], 'id': r['id'], 'name': r['name'], 'kind': r['kind'], 'shown_on_grid': bool(r['shown_on_grid']),
-                             'count': counts.get(r['id'], 0)})
+                      _body=flag_body(r, counts.get(r['id'], 0)))
                for r in db.execute('SELECT * FROM main.flag WHERE archived_at IS NULL ORDER BY kind, name COLLATE NOCASE, id')]
     return page(records, args)
 

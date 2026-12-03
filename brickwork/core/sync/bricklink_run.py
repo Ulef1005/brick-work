@@ -75,11 +75,7 @@ def save_choices(db, form):
     if raw_since is not None and not isinstance(raw_since, str):
         raise errors.ValidationFailed('Choose a valid start date')
     raw_since = (raw_since or '').strip()
-    if since_on:
-        since = _valid_date(raw_since)
-        if since is None:
-            raise errors.ValidationFailed('Choose a valid start date')
-    elif raw_since:
+    if since_on or raw_since:
         since = _valid_date(raw_since)
         if since is None:
             raise errors.ValidationFailed('Choose a valid start date')
@@ -136,36 +132,47 @@ def _imported_ids(db):
     }
 
 
+def _kept_headers(client, saved):
+    """The order headers a run keeps, newest first: an order id, the chosen status set, the since cut-off; single place, use it rather than writing a copy."""
+    allowed = _STATUS_SETS[saved['status']]
+    kept = []
+    for header in client.list_orders() or ():
+        order_id = header.get('order_id')
+        if order_id is None or str(order_id) == '':
+            continue
+        status = str(header.get('status') or '')
+        if allowed is not None and status.upper() not in allowed:
+            continue
+        day = str(header.get('date_ordered') or '')[:10]
+        if saved['since_on'] and saved['since'] and day < saved['since']:
+            continue
+        kept.append(header)
+    kept.sort(key=lambda h: (str(h.get('date_ordered') or ''), str(h['order_id'])), reverse=True)
+    return kept
+
+
+def _candidate(header, imported):
+    """The candidate row of one kept order header; single place, use it rather than writing a copy."""
+    oid = str(header['order_id'])
+    cost = header.get('cost') if isinstance(header.get('cost'), dict) else {}
+    return dict(id=oid, label='Order ' + oid, date=str(header.get('date_ordered') or '')[:10],
+                status=header.get('status') or '', lots=header.get('unique_count') or 0,
+                total=cost.get('grand_total'), currency=cost.get('currency_code') or None,
+                imported=oid in imported)
+
+
 def start(db, *, client=None):
-    """Fetch matching BrickLink order headers and stock lots and store the run. Writes nothing to BrickLink."""
+    """Fetch matching BrickLink order headers and stock lots and store the run. Writes nothing to BrickLink. New branches go into its helpers, not back into this body."""
     saved = choices(db)
     if saved['orders'] == 'off' and saved['stock'] == 'off':
         raise errors.ValidationFailed('Orders are switched off')
-    if client is None and (saved['orders'] != 'off' or saved['stock'] == 'into'):
+    if client is None:
         client = BrickLink(db)
     kept, candidates = [], []
     if saved['orders'] != 'off':
-        allowed = _STATUS_SETS[saved['status']]
-        for header in client.list_orders() or ():
-            order_id = header.get('order_id')
-            if order_id is None or str(order_id) == '':
-                continue
-            status = str(header.get('status') or '')
-            if allowed is not None and status.upper() not in allowed:
-                continue
-            day = str(header.get('date_ordered') or '')[:10]
-            if saved['since_on'] and saved['since'] and day < saved['since']:
-                continue
-            kept.append(header)
-        kept.sort(key=lambda h: (str(h.get('date_ordered') or ''), str(h['order_id'])), reverse=True)
+        kept = _kept_headers(client, saved)
         imported = _imported_ids(db)
-        for header in kept:
-            oid = str(header['order_id'])
-            cost = header.get('cost') if isinstance(header.get('cost'), dict) else {}
-            candidates.append(dict(id=oid, label='Order ' + oid, date=str(header.get('date_ordered') or '')[:10],
-                                   status=header.get('status') or '', lots=header.get('unique_count') or 0,
-                                   total=cost.get('grand_total'), currency=cost.get('currency_code') or None,
-                                   imported=oid in imported))
+        candidates = [_candidate(header, imported) for header in kept]
     lots, lots_same = [], 0
     if saved['stock'] == 'into':
         from . import bricklink_stock

@@ -7,8 +7,8 @@ from brickwork.core.pipeline import Pipeline, fetch_waiting
 from brickwork.store4 import jobs
 from tests.app4 import coll, pair  # noqa: F401 (fixtures)
 
-PAST = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-FUTURE = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+PAST = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()   # far enough that no test run crosses it
+FUTURE = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()   # far enough that no test run crosses it
 CASES = [('queued', None), ('running', None), ('waiting_for_budget', PAST), ('waiting_for_budget', FUTURE),
          ('failed', PAST), ('failed', None), ('done', None)]
 RUNNABLE = {('queued', None), ('running', None), ('waiting_for_budget', PAST), ('failed', PAST)}

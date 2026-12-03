@@ -201,8 +201,8 @@ def card(db, copy_id, stamp=None):
                 lines = _named(db, found['parts'] + found['figures'])
                 after = deductions.net(average, sums)
                 asking = after
+    floor = None                                                    # read by _rows below, also when no asking price came out
     if asking is not None:
-        floor = None
         if sums and sums['lines']:
             made = partout.values(db, [copy_id]).get(copy_id)
             if made and made['value'] is not None:                  # a value only with enough priced lines

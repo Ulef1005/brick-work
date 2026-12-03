@@ -82,7 +82,7 @@ def sync_pair(baseline=None, here=None, removal=None):
 
 
 def _compare_to(rows):
-    return lambda db, source, link, remote, presence=(): (list(rows), [], {ITEM: NUMBER})
+    return lambda db, source, link, remote, presence=(): (list(rows), [])
 
 
 LINK = {'send_to': 7}       # an owned list to send to, so a send row stays tickable
@@ -126,7 +126,7 @@ def test_gone_there_survives_another_change():
 
         # the next comparison reads the marked entry: a gone memory, not a conflict Keep
         state['baseline'] = rewritten       # remote 0 now: only the marked entry keeps the row gone_there
-        rows, _, _ = sync._compare(None, 'rebrickable', {}, _remote({NUMBER: 0}))
+        rows, _ =sync._compare(None, 'rebrickable', {}, _remote({NUMBER: 0}))
         assert rows[0]['kept_gone'] is True and rows[0]['kept'] is False
         assert sync._changed_both(rows[0]) is False
 
@@ -149,7 +149,7 @@ def test_gone_there_row_has_no_keep_label_after_an_applied_pull():
         assert rewritten['remote']['owned'][str(ITEM)] == 0
         assert rewritten['kept']['owned'][str(ITEM)] == [0, 1, 'gone']
         state['baseline'] = rewritten
-        rows, _, _ = sync._compare(None, 'rebrickable', {}, _remote({NUMBER: 0}))
+        rows, _ =sync._compare(None, 'rebrickable', {}, _remote({NUMBER: 0}))
         assert rows[0]['baseline_remote'] == 0 and rows[0]['baseline_here'] == 1
         assert rows[0]['kept_gone'] is True and rows[0]['kept'] is False
         with patch.object(sync, '_compare', _compare_to(rows)):
@@ -242,7 +242,7 @@ def test_two_element_entry_still_reads_as_a_conflict_keep():
     baseline = dict(remote={'owned': {str(ITEM): 1}}, here={'owned': {str(ITEM): 2}},
                     kept={'owned': {str(ITEM): [1, 2]}})
     with sync_pair(baseline=baseline, here={ITEM: 2}):
-        rows, _, _ = sync._compare(None, 'rebrickable', {}, _remote({NUMBER: 1}))
+        rows, _ = sync._compare(None, 'rebrickable', {}, _remote({NUMBER: 1}))
         assert rows[0]['kept'] is True and rows[0]['kept_gone'] is False
         assert sync._changed_both(rows[0]) is True
         assert sync.kept_rows([_row(1, 2, state='conflict', kept=True)], []) == {

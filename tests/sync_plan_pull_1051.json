@@ -1,0 +1,2000 @@
+{
+ "brickowl": {
+  "direction": "pull",
+  "link": {
+   "wishlists": [
+    {
+     "wish_list": "default",
+     "wishlist_id": "8101"
+    },
+    {
+     "wish_list": "xmas",
+     "wishlist_id": "8102"
+    }
+   ]
+  },
+  "lists": null,
+  "lost": null,
+  "remote": {
+   "ids": {
+    "fig-1": "B-F",
+    "zz-1": "B-Z1",
+    "zz-2": "B-Z2"
+   },
+   "lists": {
+    "8101": {
+     "1000-3": 2,
+     "fig-1": 1,
+     "zz-2": 1
+    },
+    "8102": {
+     "1000-2": 1,
+     "1000-4": 1
+    }
+   },
+   "lot_counts": {
+    "8101": 3,
+    "8102": 3
+   },
+   "lots": {
+    "lists": {
+     "8101": {
+      "1000-3": [
+       {
+        "lot_id": "4",
+        "quantity": 1
+       }
+      ],
+      "fig-1": [
+       {
+        "lot_id": "5",
+        "quantity": 1
+       }
+      ],
+      "zz-2": [
+       {
+        "lot_id": "6",
+        "quantity": 1
+       }
+      ]
+     },
+     "8102": {
+      "1000-2": [
+       {
+        "lot_id": "9",
+        "quantity": 1
+       }
+      ],
+      "1000-4": [
+       {
+        "lot_id": "7",
+        "quantity": 1
+       },
+       {
+        "lot_id": "8",
+        "quantity": 1
+       }
+      ]
+     }
+    },
+    "owned": {
+     "1000-1": [
+      {
+       "lot_id": "1",
+       "quantity": 1
+      }
+     ],
+     "fig-1": [
+      {
+       "lot_id": "3",
+       "quantity": 1
+      }
+     ],
+     "zz-1": [
+      {
+       "lot_id": "2",
+       "quantity": 1
+      }
+     ]
+    },
+    "wanted": {}
+   },
+   "owned": {
+    "1000-1": 2,
+    "2070-1": 1,
+    "9999-1": 1,
+    "fig-1": 1,
+    "zz-1": 1
+   },
+   "unreadable_ids": [
+    "10",
+    "none:3"
+   ],
+   "unreadable_wishes": [
+    [
+     "8101",
+     "11"
+    ],
+    [
+     "8102",
+     "none:4"
+    ]
+   ],
+   "wanted": {
+    "1000-3": 2,
+    "fig-1": 1
+   }
+  },
+  "rows": [
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 1,
+    "item_id": 1,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:1",
+    "kind": "owned",
+    "name": "Syn Castle Keep",
+    "number": "1000-1",
+    "remote": 2,
+    "remote_no": "1000-1",
+    "state": "add",
+    "tickable": true
+   },
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 2,
+    "here": 0,
+    "item_id": 6,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:6",
+    "kind": "owned",
+    "name": "Ring Me Rabbit",
+    "number": "2070-1",
+    "remote": 2,
+    "remote_no": "2070-1",
+    "remote_numbers": [
+     "2070-1",
+     "9999-1"
+    ],
+    "state": "add",
+    "tickable": true
+   },
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 0,
+    "item_id": 1000000000,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:1000000000",
+    "kind": "owned",
+    "name": "Syn fig",
+    "number": "syn-f1",
+    "remote": 1,
+    "remote_no": "fig-1",
+    "state": "add",
+    "tickable": true
+   },
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 1,
+    "here_condition": null,
+    "here_currency": null,
+    "here_price": null,
+    "item_id": 3,
+    "kept": false,
+    "kept_gone": false,
+    "key": "wanted:3@8101",
+    "kind": "wanted",
+    "list_name": "Wishlist",
+    "name": "Syn Castle Tower",
+    "number": "1000-3",
+    "remote": 2,
+    "remote_no": "1000-3",
+    "state": "add",
+    "tickable": true,
+    "wish_list": "default",
+    "wishlist_id": "8101"
+   },
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 0,
+    "here_condition": null,
+    "here_currency": null,
+    "here_price": null,
+    "item_id": 2,
+    "kept": false,
+    "kept_gone": false,
+    "key": "wanted:2@8102",
+    "kind": "wanted",
+    "list_name": "Christmas",
+    "name": "Syn Castle Gate",
+    "number": "1000-2",
+    "remote": 1,
+    "remote_no": "1000-2",
+    "state": "add",
+    "tickable": true,
+    "wish_list": "xmas",
+    "wishlist_id": "8102"
+   },
+   {
+    "action": null,
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 0,
+    "here": 2,
+    "here_condition": null,
+    "here_currency": null,
+    "here_price": null,
+    "item_id": 4,
+    "kept": false,
+    "kept_gone": false,
+    "key": "wanted:4@8102",
+    "kind": "wanted",
+    "list_name": "Christmas",
+    "name": "Syn Castle Wall",
+    "number": "1000-4",
+    "remote": 1,
+    "remote_no": "1000-4",
+    "state": "differs",
+    "terms_note": "Several lots of this set in this wishlist: price and condition are not compared",
+    "tickable": false,
+    "wish_list": "xmas",
+    "wishlist_id": "8102"
+   }
+  ],
+  "source": "brickowl",
+  "summary": {
+   "owned": {
+    "add": 3,
+    "same": 0,
+    "unmatched": 3
+   },
+   "wanted": {
+    "add": 2,
+    "differs": 1,
+    "same": 0,
+    "unmatched": 4
+   }
+  },
+  "unmatched": [
+   {
+    "boid": "B-Z1",
+    "candidates": [],
+    "key": "owned:?zz-1",
+    "kind": "owned",
+    "lot_ids": [
+     "2"
+    ],
+    "reason": "No unique set in Brick Work for this number",
+    "remote": 1,
+    "remote_no": "zz-1",
+    "state": "unmatched"
+   },
+   {
+    "boid": "B-F",
+    "candidates": [],
+    "key": "wanted:?fig-1@8101",
+    "kind": "wanted",
+    "list_name": "Wishlist",
+    "lot_ids": [
+     "5"
+    ],
+    "reason": "No unique set in Brick Work for this number",
+    "remote": 1,
+    "remote_no": "fig-1",
+    "state": "unmatched",
+    "wish_list": "default",
+    "wishlist_id": "8101"
+   },
+   {
+    "boid": "B-Z2",
+    "candidates": [],
+    "key": "wanted:?zz-2@8101",
+    "kind": "wanted",
+    "list_name": "Wishlist",
+    "lot_ids": [
+     "6"
+    ],
+    "reason": "No unique set in Brick Work for this number",
+    "remote": 1,
+    "remote_no": "zz-2",
+    "state": "unmatched",
+    "wish_list": "default",
+    "wishlist_id": "8101"
+   },
+   {
+    "boid": null,
+    "candidates": [],
+    "key": "owned:unreadable:10",
+    "kind": "owned",
+    "lot_ids": [
+     "10"
+    ],
+    "reason": "no set number or quantity",
+    "remote": 0,
+    "remote_no": null,
+    "state": "unmatched",
+    "unreadable": true
+   },
+   {
+    "boid": null,
+    "candidates": [],
+    "key": "owned:unreadable:none:3",
+    "kind": "owned",
+    "lot_ids": [],
+    "reason": "no set number or quantity",
+    "remote": 0,
+    "remote_no": null,
+    "state": "unmatched",
+    "unreadable": true
+   },
+   {
+    "boid": null,
+    "candidates": [],
+    "key": "wanted:unreadable:8101:11",
+    "kind": "wanted",
+    "lot_ids": [
+     "11"
+    ],
+    "reason": "no set number or quantity",
+    "remote": 0,
+    "remote_no": null,
+    "state": "unmatched",
+    "unreadable": true,
+    "wish_list": "default",
+    "wishlist_id": "8101"
+   },
+   {
+    "boid": null,
+    "candidates": [],
+    "key": "wanted:unreadable:8102:none:4",
+    "kind": "wanted",
+    "lot_ids": [],
+    "reason": "no set number or quantity",
+    "remote": 0,
+    "remote_no": null,
+    "state": "unmatched",
+    "unreadable": true,
+    "wish_list": "xmas",
+    "wishlist_id": "8102"
+   }
+  ]
+ },
+ "brickowl_presence": {
+  "direction": "pull",
+  "link": {
+   "wishlists": [
+    {
+     "wish_list": "default",
+     "wishlist_id": "8101"
+    },
+    {
+     "wish_list": "xmas",
+     "wishlist_id": "8102"
+    }
+   ]
+  },
+  "lists": null,
+  "lost": null,
+  "remote": {
+   "ids": {
+    "fig-1": "B-F",
+    "zz-1": "B-Z1",
+    "zz-2": "B-Z2"
+   },
+   "lists": {
+    "8101": {
+     "1000-3": 2,
+     "fig-1": 1,
+     "zz-2": 1
+    },
+    "8102": {
+     "1000-2": 1,
+     "1000-4": 1
+    }
+   },
+   "lot_counts": {
+    "8101": 3,
+    "8102": 3
+   },
+   "lots": {
+    "lists": {
+     "8101": {
+      "1000-3": [
+       {
+        "lot_id": "4",
+        "quantity": 1
+       }
+      ],
+      "fig-1": [
+       {
+        "lot_id": "5",
+        "quantity": 1
+       }
+      ],
+      "zz-2": [
+       {
+        "lot_id": "6",
+        "quantity": 1
+       }
+      ]
+     },
+     "8102": {
+      "1000-2": [
+       {
+        "lot_id": "9",
+        "quantity": 1
+       }
+      ],
+      "1000-4": [
+       {
+        "lot_id": "7",
+        "quantity": 1
+       },
+       {
+        "lot_id": "8",
+        "quantity": 1
+       }
+      ]
+     }
+    },
+    "owned": {
+     "1000-1": [
+      {
+       "lot_id": "1",
+       "quantity": 1
+      }
+     ],
+     "fig-1": [
+      {
+       "lot_id": "3",
+       "quantity": 1
+      }
+     ],
+     "zz-1": [
+      {
+       "lot_id": "2",
+       "quantity": 1
+      }
+     ]
+    },
+    "wanted": {}
+   },
+   "owned": {
+    "1000-1": 2,
+    "2070-1": 1,
+    "9999-1": 1,
+    "fig-1": 1,
+    "zz-1": 1
+   },
+   "unreadable_ids": [
+    "10",
+    "none:3"
+   ],
+   "unreadable_wishes": [
+    [
+     "8101",
+     "11"
+    ],
+    [
+     "8102",
+     "none:4"
+    ]
+   ],
+   "wanted": {
+    "1000-3": 2,
+    "fig-1": 1
+   }
+  },
+  "rows": [
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 1,
+    "item_id": 1,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:1",
+    "kind": "owned",
+    "name": "Syn Castle Keep",
+    "number": "1000-1",
+    "remote": 2,
+    "remote_no": "1000-1",
+    "state": "add",
+    "tickable": true
+   },
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 2,
+    "here": 0,
+    "item_id": 6,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:6",
+    "kind": "owned",
+    "name": "Ring Me Rabbit",
+    "number": "2070-1",
+    "remote": 2,
+    "remote_no": "2070-1",
+    "remote_numbers": [
+     "2070-1",
+     "9999-1"
+    ],
+    "state": "add",
+    "tickable": true
+   },
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 0,
+    "item_id": 1000000000,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:1000000000",
+    "kind": "owned",
+    "name": "Syn fig",
+    "number": "syn-f1",
+    "remote": 1,
+    "remote_no": "fig-1",
+    "state": "add",
+    "tickable": true
+   },
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 0,
+    "here_condition": null,
+    "here_currency": null,
+    "here_price": null,
+    "item_id": 2,
+    "kept": false,
+    "kept_gone": false,
+    "key": "wanted:2@8102",
+    "kind": "wanted",
+    "list_name": "Christmas",
+    "name": "Syn Castle Gate",
+    "number": "1000-2",
+    "remote": 1,
+    "remote_no": "1000-2",
+    "state": "add",
+    "tickable": true,
+    "wish_list": "xmas",
+    "wishlist_id": "8102"
+   }
+  ],
+  "source": "brickowl",
+  "summary": {
+   "owned": {
+    "add": 3,
+    "same": 0,
+    "unmatched": 3
+   },
+   "wanted": {
+    "add": 1,
+    "same": 2,
+    "unmatched": 4
+   }
+  },
+  "unmatched": [
+   {
+    "boid": "B-Z1",
+    "candidates": [],
+    "key": "owned:?zz-1",
+    "kind": "owned",
+    "lot_ids": [
+     "2"
+    ],
+    "reason": "No unique set in Brick Work for this number",
+    "remote": 1,
+    "remote_no": "zz-1",
+    "state": "unmatched"
+   },
+   {
+    "boid": "B-F",
+    "candidates": [],
+    "key": "wanted:?fig-1@8101",
+    "kind": "wanted",
+    "list_name": "Wishlist",
+    "lot_ids": [
+     "5"
+    ],
+    "reason": "No unique set in Brick Work for this number",
+    "remote": 1,
+    "remote_no": "fig-1",
+    "state": "unmatched",
+    "wish_list": "default",
+    "wishlist_id": "8101"
+   },
+   {
+    "boid": "B-Z2",
+    "candidates": [],
+    "key": "wanted:?zz-2@8101",
+    "kind": "wanted",
+    "list_name": "Wishlist",
+    "lot_ids": [
+     "6"
+    ],
+    "reason": "No unique set in Brick Work for this number",
+    "remote": 1,
+    "remote_no": "zz-2",
+    "state": "unmatched",
+    "wish_list": "default",
+    "wishlist_id": "8101"
+   },
+   {
+    "boid": null,
+    "candidates": [],
+    "key": "owned:unreadable:10",
+    "kind": "owned",
+    "lot_ids": [
+     "10"
+    ],
+    "reason": "no set number or quantity",
+    "remote": 0,
+    "remote_no": null,
+    "state": "unmatched",
+    "unreadable": true
+   },
+   {
+    "boid": null,
+    "candidates": [],
+    "key": "owned:unreadable:none:3",
+    "kind": "owned",
+    "lot_ids": [],
+    "reason": "no set number or quantity",
+    "remote": 0,
+    "remote_no": null,
+    "state": "unmatched",
+    "unreadable": true
+   },
+   {
+    "boid": null,
+    "candidates": [],
+    "key": "wanted:unreadable:8101:11",
+    "kind": "wanted",
+    "lot_ids": [
+     "11"
+    ],
+    "reason": "no set number or quantity",
+    "remote": 0,
+    "remote_no": null,
+    "state": "unmatched",
+    "unreadable": true,
+    "wish_list": "default",
+    "wishlist_id": "8101"
+   },
+   {
+    "boid": null,
+    "candidates": [],
+    "key": "wanted:unreadable:8102:none:4",
+    "kind": "wanted",
+    "lot_ids": [],
+    "reason": "no set number or quantity",
+    "remote": 0,
+    "remote_no": null,
+    "state": "unmatched",
+    "unreadable": true,
+    "wish_list": "xmas",
+    "wishlist_id": "8102"
+   }
+  ]
+ },
+ "placements late ask": {
+  "bad key": {
+   "late": [],
+   "raised": "Unknown unmatched row: nope"
+  },
+  "bool item": {
+   "late": [],
+   "raised": "Invalid item for owned:?zz-1"
+  },
+  "empty": {
+   "late": [],
+   "out": []
+  },
+  "false": {
+   "late": [],
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "filled list": {
+   "late": [],
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "late then ok": {
+   "late": [
+    {
+     "key": "owned:?zz-9",
+     "lot": "lot 2",
+     "reason": "Place lot 2 on one of the items offered for it"
+    }
+   ],
+   "out": [
+    [
+     "owned:?zz-1",
+     "owned:?zz-1",
+     2
+    ]
+   ]
+  },
+  "list": {
+   "late": [],
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "no boid": {
+   "late": [],
+   "raised": "Unmatched row owned:?noboid cannot be placed"
+  },
+  "none": {
+   "late": [],
+   "out": []
+  },
+  "not offered": {
+   "late": [
+    {
+     "key": "owned:?zz-9",
+     "lot": "lot 2",
+     "reason": "Place lot 2 on one of the items offered for it"
+    }
+   ],
+   "out": []
+  },
+  "number key": {
+   "late": [],
+   "raised": "Unknown unmatched row: 1"
+  },
+  "ok offered": {
+   "late": [],
+   "out": [
+    [
+     "owned:?zz-9",
+     "owned:?zz-9",
+     2
+    ]
+   ]
+  },
+  "ok plain": {
+   "late": [],
+   "out": [
+    [
+     "owned:?zz-1",
+     "owned:?zz-1",
+     2
+    ]
+   ]
+  },
+  "same item twice": {
+   "late": [],
+   "out": [
+    [
+     "owned:?zz-1",
+     "owned:?zz-1",
+     2
+    ],
+    [
+     "wanted:?zz-w",
+     "wanted:?zz-w",
+     2
+    ]
+   ]
+  },
+  "string item": {
+   "late": [],
+   "raised": "Invalid item for owned:?zz-1"
+  },
+  "text": {
+   "late": [],
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "two items": {
+   "late": [],
+   "raised": "Two placements cannot name the same Brick Owl item (B-Z1) on different items"
+  },
+  "unknown item": {
+   "late": [
+    {
+     "key": "owned:?zz-1",
+     "lot": "lot 2",
+     "reason": "Unknown item 987654321 for lot 2"
+    }
+   ],
+   "out": []
+  },
+  "unreadable": {
+   "late": [],
+   "raised": "Unmatched row owned:unreadable:1 cannot be placed"
+  },
+  "wanted on figure": {
+   "late": [
+    {
+     "key": "wanted:?zz-w",
+     "lot": "lot zz-w",
+     "reason": "A wishlist lot can only be placed on a set for lot zz-w"
+    }
+   ],
+   "out": []
+  },
+  "zero": {
+   "late": [],
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "zero item": {
+   "late": [],
+   "raised": "Invalid item for owned:?zz-1"
+  }
+ },
+ "placements late skip": {
+  "bad key": {
+   "late": [],
+   "raised": "Unknown unmatched row: nope"
+  },
+  "bool item": {
+   "late": [],
+   "raised": "Invalid item for owned:?zz-1"
+  },
+  "empty": {
+   "late": [],
+   "out": []
+  },
+  "false": {
+   "late": [],
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "filled list": {
+   "late": [],
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "late then ok": {
+   "late": [
+    {
+     "key": "owned:?zz-9",
+     "lot": "lot 2",
+     "reason": "Placements are switched off for lot 2: unmatched lots are always skipped"
+    },
+    {
+     "key": "owned:?zz-1",
+     "lot": "lot 2",
+     "reason": "Placements are switched off for lot 2: unmatched lots are always skipped"
+    }
+   ],
+   "out": []
+  },
+  "list": {
+   "late": [],
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "no boid": {
+   "late": [],
+   "raised": "Unmatched row owned:?noboid cannot be placed"
+  },
+  "none": {
+   "late": [],
+   "out": []
+  },
+  "not offered": {
+   "late": [
+    {
+     "key": "owned:?zz-9",
+     "lot": "lot 2",
+     "reason": "Placements are switched off for lot 2: unmatched lots are always skipped"
+    }
+   ],
+   "out": []
+  },
+  "number key": {
+   "late": [],
+   "raised": "Unknown unmatched row: 1"
+  },
+  "ok offered": {
+   "late": [
+    {
+     "key": "owned:?zz-9",
+     "lot": "lot 2",
+     "reason": "Placements are switched off for lot 2: unmatched lots are always skipped"
+    }
+   ],
+   "out": []
+  },
+  "ok plain": {
+   "late": [
+    {
+     "key": "owned:?zz-1",
+     "lot": "lot 2",
+     "reason": "Placements are switched off for lot 2: unmatched lots are always skipped"
+    }
+   ],
+   "out": []
+  },
+  "same item twice": {
+   "late": [
+    {
+     "key": "owned:?zz-1",
+     "lot": "lot 2",
+     "reason": "Placements are switched off for lot 2: unmatched lots are always skipped"
+    },
+    {
+     "key": "wanted:?zz-w",
+     "lot": "lot zz-w",
+     "reason": "Placements are switched off for lot zz-w: unmatched lots are always skipped"
+    }
+   ],
+   "out": []
+  },
+  "string item": {
+   "late": [],
+   "raised": "Invalid item for owned:?zz-1"
+  },
+  "text": {
+   "late": [],
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "two items": {
+   "late": [
+    {
+     "key": "owned:?zz-1",
+     "lot": "lot 2",
+     "reason": "Placements are switched off for lot 2: unmatched lots are always skipped"
+    },
+    {
+     "key": "wanted:?zz-w",
+     "lot": "lot zz-w",
+     "reason": "Placements are switched off for lot zz-w: unmatched lots are always skipped"
+    }
+   ],
+   "out": []
+  },
+  "unknown item": {
+   "late": [
+    {
+     "key": "owned:?zz-1",
+     "lot": "lot 2",
+     "reason": "Unknown item 987654321 for lot 2"
+    }
+   ],
+   "out": []
+  },
+  "unreadable": {
+   "late": [],
+   "raised": "Unmatched row owned:unreadable:1 cannot be placed"
+  },
+  "wanted on figure": {
+   "late": [
+    {
+     "key": "wanted:?zz-w",
+     "lot": "lot zz-w",
+     "reason": "A wishlist lot can only be placed on a set for lot zz-w"
+    }
+   ],
+   "out": []
+  },
+  "zero": {
+   "late": [],
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "zero item": {
+   "late": [],
+   "raised": "Invalid item for owned:?zz-1"
+  }
+ },
+ "placements raise ask": {
+  "bad key": {
+   "late": null,
+   "raised": "Unknown unmatched row: nope"
+  },
+  "bool item": {
+   "late": null,
+   "raised": "Invalid item for owned:?zz-1"
+  },
+  "empty": {
+   "late": null,
+   "out": []
+  },
+  "false": {
+   "late": null,
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "filled list": {
+   "late": null,
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "late then ok": {
+   "late": null,
+   "raised": "Place lot 2 on one of the items offered for it"
+  },
+  "list": {
+   "late": null,
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "no boid": {
+   "late": null,
+   "raised": "Unmatched row owned:?noboid cannot be placed"
+  },
+  "none": {
+   "late": null,
+   "out": []
+  },
+  "not offered": {
+   "late": null,
+   "raised": "Place lot 2 on one of the items offered for it"
+  },
+  "number key": {
+   "late": null,
+   "raised": "Unknown unmatched row: 1"
+  },
+  "ok offered": {
+   "late": null,
+   "out": [
+    [
+     "owned:?zz-9",
+     "owned:?zz-9",
+     2
+    ]
+   ]
+  },
+  "ok plain": {
+   "late": null,
+   "out": [
+    [
+     "owned:?zz-1",
+     "owned:?zz-1",
+     2
+    ]
+   ]
+  },
+  "same item twice": {
+   "late": null,
+   "out": [
+    [
+     "owned:?zz-1",
+     "owned:?zz-1",
+     2
+    ],
+    [
+     "wanted:?zz-w",
+     "wanted:?zz-w",
+     2
+    ]
+   ]
+  },
+  "string item": {
+   "late": null,
+   "raised": "Invalid item for owned:?zz-1"
+  },
+  "text": {
+   "late": null,
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "two items": {
+   "late": null,
+   "raised": "Two placements cannot name the same Brick Owl item (B-Z1) on different items"
+  },
+  "unknown item": {
+   "late": null,
+   "raised": "Unknown item 987654321 for lot 2"
+  },
+  "unreadable": {
+   "late": null,
+   "raised": "Unmatched row owned:unreadable:1 cannot be placed"
+  },
+  "wanted on figure": {
+   "late": null,
+   "raised": "A wishlist lot can only be placed on a set for lot zz-w"
+  },
+  "zero": {
+   "late": null,
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "zero item": {
+   "late": null,
+   "raised": "Invalid item for owned:?zz-1"
+  }
+ },
+ "placements raise skip": {
+  "bad key": {
+   "late": null,
+   "raised": "Unknown unmatched row: nope"
+  },
+  "bool item": {
+   "late": null,
+   "raised": "Invalid item for owned:?zz-1"
+  },
+  "empty": {
+   "late": null,
+   "out": []
+  },
+  "false": {
+   "late": null,
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "filled list": {
+   "late": null,
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "late then ok": {
+   "late": null,
+   "raised": "Placements are switched off for lot 2: unmatched lots are always skipped"
+  },
+  "list": {
+   "late": null,
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "no boid": {
+   "late": null,
+   "raised": "Unmatched row owned:?noboid cannot be placed"
+  },
+  "none": {
+   "late": null,
+   "out": []
+  },
+  "not offered": {
+   "late": null,
+   "raised": "Placements are switched off for lot 2: unmatched lots are always skipped"
+  },
+  "number key": {
+   "late": null,
+   "raised": "Unknown unmatched row: 1"
+  },
+  "ok offered": {
+   "late": null,
+   "raised": "Placements are switched off for lot 2: unmatched lots are always skipped"
+  },
+  "ok plain": {
+   "late": null,
+   "raised": "Placements are switched off for lot 2: unmatched lots are always skipped"
+  },
+  "same item twice": {
+   "late": null,
+   "raised": "Placements are switched off for lot 2: unmatched lots are always skipped"
+  },
+  "string item": {
+   "late": null,
+   "raised": "Invalid item for owned:?zz-1"
+  },
+  "text": {
+   "late": null,
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "two items": {
+   "late": null,
+   "raised": "Placements are switched off for lot 2: unmatched lots are always skipped"
+  },
+  "unknown item": {
+   "late": null,
+   "raised": "Unknown item 987654321 for lot 2"
+  },
+  "unreadable": {
+   "late": null,
+   "raised": "Unmatched row owned:unreadable:1 cannot be placed"
+  },
+  "wanted on figure": {
+   "late": null,
+   "raised": "A wishlist lot can only be placed on a set for lot zz-w"
+  },
+  "zero": {
+   "late": null,
+   "raised": "Send placements as an object of row key to item id"
+  },
+  "zero item": {
+   "late": null,
+   "raised": "Invalid item for owned:?zz-1"
+  }
+ },
+ "rebrickable": {
+  "direction": "pull",
+  "link": {
+   "keep_list_names": true,
+   "owned": [
+    1,
+    2,
+    3
+   ],
+   "wishlist": 9
+  },
+  "lists": {
+   "keep": true,
+   "members": {
+    "1": [
+     "1000-1",
+     "1000-4",
+     "rb-only-9"
+    ],
+    "9": [
+     "1000-3"
+    ]
+   },
+   "names": {
+    "1": "New one",
+    "9": "Wish"
+   },
+   "preview": [
+    {
+     "action": "rename",
+     "choices": [
+      "rename",
+      "keep"
+     ],
+     "key": "1",
+     "name": "New one",
+     "old_name": "Old one",
+     "sets": 1,
+     "state": "renamed"
+    },
+    {
+     "action": "drop",
+     "choices": [
+      "drop",
+      "keep"
+     ],
+     "key": "2",
+     "name": null,
+     "old_name": "Gone list",
+     "sets": 1,
+     "state": "removed"
+    },
+    {
+     "action": "keep",
+     "choices": [
+      "keep",
+      "drop"
+     ],
+     "key": "3",
+     "name": null,
+     "old_name": "Third",
+     "sets": 1,
+     "state": "unlinked"
+    }
+   ]
+  },
+  "lost": {
+   "clearing": true,
+   "message": null,
+   "on": true,
+   "owned": [
+    "1000-1",
+    "1000-2",
+    "1000-4",
+    "rb-only-9"
+   ],
+   "rows": [
+    {
+     "color_id": 4,
+     "inv_part_id": 7,
+     "is_spare": false,
+     "lost_part_id": 5,
+     "part_no": "3001",
+     "quantity": 1,
+     "set_no": "1000-1"
+    },
+    {
+     "color_id": 15,
+     "inv_part_id": 8,
+     "is_spare": false,
+     "lost_part_id": 6,
+     "part_no": "3023",
+     "quantity": 2,
+     "set_no": "1000-4"
+    },
+    {
+     "color_id": 15,
+     "inv_part_id": 9,
+     "is_spare": false,
+     "lost_part_id": 9,
+     "part_no": "3023",
+     "quantity": 1,
+     "set_no": "no-such-set"
+    }
+   ],
+   "rule": "per_part",
+   "sets": [
+    {
+     "copies": [
+      {
+       "id": "<masked>",
+       "label": "Condition not set \u00b7 completeness not set \u00b7 0 missing \u00b7 added <date>"
+      }
+     ],
+     "copy_id": "<masked>",
+     "item_id": 1,
+     "name": "Syn Castle Keep",
+     "number": "1000-1",
+     "parts": 1,
+     "pieces": 1,
+     "preview": {
+      "added": 1,
+      "cleared": 0,
+      "cleared_list": [],
+      "cleared_pieces": 0,
+      "fingerprint": [
+       [
+        "p:1",
+        0,
+        1
+       ]
+      ],
+      "not_cleared": null,
+      "parts": [
+       {
+        "after": 1,
+        "before": 0,
+        "color_id": 4,
+        "is_spare": false,
+        "part_no": "3001"
+       }
+      ],
+      "replaced": 0,
+      "same": 0,
+      "unmatched": 0,
+      "unmatched_list": []
+     },
+     "set_no": "1000-1",
+     "state": "ready"
+    },
+    {
+     "copies": [
+      {
+       "effect": "adds 1",
+       "id": "<masked>",
+       "label": "Condition not set \u00b7 completeness not set \u00b7 0 missing \u00b7 added <date>"
+      },
+      {
+       "effect": "adds 1",
+       "id": "<masked>",
+       "label": "Condition not set \u00b7 completeness not set \u00b7 0 missing \u00b7 added <date>"
+      }
+     ],
+     "copy_id": "<masked>",
+     "fit": null,
+     "item_id": 4,
+     "lost": [
+      {
+       "color_id": 15,
+       "is_spare": false,
+       "part_no": "3023",
+       "quantity": 2
+      }
+     ],
+     "name": "Syn Castle Wall",
+     "number": "1000-4",
+     "parts": 1,
+     "pieces": 2,
+     "preview": null,
+     "previews": {
+      "<uuid 0>": {
+       "added": 1,
+       "cleared": 0,
+       "cleared_pieces": 0,
+       "fingerprint": [
+        [
+         "p:14",
+         0,
+         2
+        ]
+       ],
+       "replaced": 0,
+       "same": 0,
+       "unmatched": 0
+      },
+      "<uuid 1>": {
+       "added": 1,
+       "cleared": 0,
+       "cleared_pieces": 0,
+       "fingerprint": [
+        [
+         "p:15",
+         0,
+         2
+        ]
+       ],
+       "replaced": 0,
+       "same": 0,
+       "unmatched": 0
+      }
+     },
+     "set_no": "1000-4",
+     "state": "pick"
+    }
+   ],
+   "status": "read",
+   "summary": {
+    "added": 1,
+    "cleared": 0,
+    "cleared_pieces": 0,
+    "pick": 1,
+    "replaced": 0,
+    "sets": 2,
+    "unmatched": 1,
+    "unreadable": 0
+   },
+   "unmatched_sets": [
+    {
+     "parts": 1,
+     "pieces": 1,
+     "reason": "No unique set in Brick Work for this number",
+     "set_no": "no-such-set"
+    }
+   ],
+   "unreadable": 0
+  },
+  "remote": {
+   "owned": {
+    "1000-1": 2,
+    "1000-2": 0,
+    "1000-4": 3,
+    "rb-only-9": 1
+   },
+   "wanted": {
+    "1000-3": 1
+   }
+  },
+  "rows": [
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 1,
+    "item_id": 1,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:1",
+    "kind": "owned",
+    "lists": [
+     "New one"
+    ],
+    "name": "Syn Castle Keep",
+    "number": "1000-1",
+    "remote": 2,
+    "remote_no": "1000-1",
+    "state": "add",
+    "tickable": true
+   },
+   {
+    "action": null,
+    "baseline_here": 1,
+    "baseline_remote": 1,
+    "count": 0,
+    "gone_there": true,
+    "here": 1,
+    "item_id": 2,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:2",
+    "kind": "owned",
+    "lists": [],
+    "name": "Syn Castle Gate",
+    "number": "1000-2",
+    "remote": 0,
+    "remote_no": "1000-2",
+    "removable": true,
+    "remove": 1,
+    "remove_dates": "<masked>",
+    "remove_ids": "<masked>",
+    "remove_reason": null,
+    "state": "only_here",
+    "tickable": false
+   },
+   {
+    "action": null,
+    "baseline_here": 1,
+    "baseline_remote": 5,
+    "count": 1,
+    "here": 2,
+    "item_id": 4,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:4",
+    "kind": "owned",
+    "lists": [
+     "New one"
+    ],
+    "name": "Syn Castle Wall",
+    "number": "1000-4",
+    "remote": 3,
+    "remote_no": "1000-4",
+    "state": "conflict",
+    "tickable": true
+   },
+   {
+    "action": null,
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 0,
+    "here": 1,
+    "item_id": 6,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:6",
+    "kind": "owned",
+    "lists": [],
+    "name": "Ring Me Rabbit",
+    "number": "2070-1",
+    "remote": 0,
+    "remote_no": null,
+    "state": "only_here",
+    "tickable": false
+   },
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 0,
+    "item_id": 3,
+    "kept": false,
+    "kept_gone": false,
+    "key": "wanted:3",
+    "kind": "wanted",
+    "lists": [
+     "Wish"
+    ],
+    "name": "Syn Castle Tower",
+    "number": "1000-3",
+    "remote": 1,
+    "remote_no": "1000-3",
+    "state": "add",
+    "tickable": true
+   }
+  ],
+  "source": "rebrickable",
+  "summary": {
+   "owned": {
+    "add": 1,
+    "conflict": 1,
+    "only_here": 2,
+    "same": 0,
+    "unmatched": 1
+   },
+   "wanted": {
+    "add": 1,
+    "same": 0,
+    "unmatched": 0
+   }
+  },
+  "unmatched": [
+   {
+    "key": "owned:?rb-only-9",
+    "kind": "owned",
+    "reason": "No unique set in Brick Work for this number",
+    "remote": 1,
+    "remote_no": "rb-only-9",
+    "state": "unmatched"
+   }
+  ]
+ },
+ "rebrickable_lost_failed": {
+  "direction": "pull",
+  "link": {
+   "keep_list_names": true,
+   "owned": [
+    1,
+    2,
+    3
+   ],
+   "wishlist": 9
+  },
+  "lists": {
+   "keep": true,
+   "members": {
+    "1": [
+     "1000-1",
+     "1000-4",
+     "rb-only-9"
+    ],
+    "9": [
+     "1000-3"
+    ]
+   },
+   "names": {
+    "1": "New one",
+    "9": "Wish"
+   },
+   "preview": [
+    {
+     "action": "rename",
+     "choices": [
+      "rename",
+      "keep"
+     ],
+     "key": "1",
+     "name": "New one",
+     "old_name": "Old one",
+     "sets": 1,
+     "state": "renamed"
+    },
+    {
+     "action": "drop",
+     "choices": [
+      "drop",
+      "keep"
+     ],
+     "key": "2",
+     "name": null,
+     "old_name": "Gone list",
+     "sets": 1,
+     "state": "removed"
+    },
+    {
+     "action": "keep",
+     "choices": [
+      "keep",
+      "drop"
+     ],
+     "key": "3",
+     "name": null,
+     "old_name": "Third",
+     "sets": 1,
+     "state": "unlinked"
+    }
+   ]
+  },
+  "lost": {
+   "clearing": false,
+   "message": "Lost Parts were not read: Rebrickable is paused (the daily budget is used up or it asked to wait). Nothing was changed for them.",
+   "on": true,
+   "owned": [],
+   "rows": [],
+   "rule": "per_part",
+   "sets": [],
+   "status": "failed",
+   "summary": {
+    "added": 0,
+    "cleared": 0,
+    "cleared_pieces": 0,
+    "pick": 0,
+    "replaced": 0,
+    "sets": 0,
+    "unmatched": 0,
+    "unreadable": 0
+   },
+   "unmatched_sets": [],
+   "unreadable": 0
+  },
+  "remote": {
+   "owned": {
+    "1000-1": 2,
+    "1000-2": 0,
+    "1000-4": 3,
+    "rb-only-9": 1
+   },
+   "wanted": {
+    "1000-3": 1
+   }
+  },
+  "rows": [
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 1,
+    "item_id": 1,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:1",
+    "kind": "owned",
+    "lists": [
+     "New one"
+    ],
+    "name": "Syn Castle Keep",
+    "number": "1000-1",
+    "remote": 2,
+    "remote_no": "1000-1",
+    "state": "add",
+    "tickable": true
+   },
+   {
+    "action": null,
+    "baseline_here": 1,
+    "baseline_remote": 1,
+    "count": 0,
+    "gone_there": true,
+    "here": 1,
+    "item_id": 2,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:2",
+    "kind": "owned",
+    "lists": [],
+    "name": "Syn Castle Gate",
+    "number": "1000-2",
+    "remote": 0,
+    "remote_no": "1000-2",
+    "removable": true,
+    "remove": 1,
+    "remove_dates": "<masked>",
+    "remove_ids": "<masked>",
+    "remove_reason": null,
+    "state": "only_here",
+    "tickable": false
+   },
+   {
+    "action": null,
+    "baseline_here": 1,
+    "baseline_remote": 5,
+    "count": 1,
+    "here": 2,
+    "item_id": 4,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:4",
+    "kind": "owned",
+    "lists": [
+     "New one"
+    ],
+    "name": "Syn Castle Wall",
+    "number": "1000-4",
+    "remote": 3,
+    "remote_no": "1000-4",
+    "state": "conflict",
+    "tickable": true
+   },
+   {
+    "action": null,
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 0,
+    "here": 1,
+    "item_id": 6,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:6",
+    "kind": "owned",
+    "lists": [],
+    "name": "Ring Me Rabbit",
+    "number": "2070-1",
+    "remote": 0,
+    "remote_no": null,
+    "state": "only_here",
+    "tickable": false
+   },
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 0,
+    "item_id": 3,
+    "kept": false,
+    "kept_gone": false,
+    "key": "wanted:3",
+    "kind": "wanted",
+    "lists": [
+     "Wish"
+    ],
+    "name": "Syn Castle Tower",
+    "number": "1000-3",
+    "remote": 1,
+    "remote_no": "1000-3",
+    "state": "add",
+    "tickable": true
+   }
+  ],
+  "source": "rebrickable",
+  "summary": {
+   "owned": {
+    "add": 1,
+    "conflict": 1,
+    "only_here": 2,
+    "same": 0,
+    "unmatched": 1
+   },
+   "wanted": {
+    "add": 1,
+    "same": 0,
+    "unmatched": 0
+   }
+  },
+  "unmatched": [
+   {
+    "key": "owned:?rb-only-9",
+    "kind": "owned",
+    "reason": "No unique set in Brick Work for this number",
+    "remote": 1,
+    "remote_no": "rb-only-9",
+    "state": "unmatched"
+   }
+  ]
+ },
+ "rebrickable_no_lists_no_lost": {
+  "direction": "pull",
+  "link": {
+   "keep_list_names": false,
+   "owned": [
+    1,
+    2,
+    3
+   ],
+   "wishlist": 9
+  },
+  "lists": {
+   "keep": false,
+   "members": {},
+   "names": {},
+   "preview": []
+  },
+  "lost": {
+   "clearing": true,
+   "message": null,
+   "on": false,
+   "owned": [],
+   "rows": [],
+   "rule": "per_part",
+   "sets": [],
+   "status": "off",
+   "summary": {
+    "added": 0,
+    "cleared": 0,
+    "cleared_pieces": 0,
+    "pick": 0,
+    "replaced": 0,
+    "sets": 0,
+    "unmatched": 0,
+    "unreadable": 0
+   },
+   "unmatched_sets": [],
+   "unreadable": 0
+  },
+  "remote": {
+   "owned": {
+    "1000-1": 2,
+    "1000-2": 0,
+    "1000-4": 3,
+    "rb-only-9": 1
+   },
+   "wanted": {
+    "1000-3": 1
+   }
+  },
+  "rows": [
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 1,
+    "item_id": 1,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:1",
+    "kind": "owned",
+    "lists": [],
+    "name": "Syn Castle Keep",
+    "number": "1000-1",
+    "remote": 2,
+    "remote_no": "1000-1",
+    "state": "add",
+    "tickable": true
+   },
+   {
+    "action": null,
+    "baseline_here": 1,
+    "baseline_remote": 1,
+    "count": 0,
+    "gone_there": true,
+    "here": 1,
+    "item_id": 2,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:2",
+    "kind": "owned",
+    "lists": [],
+    "name": "Syn Castle Gate",
+    "number": "1000-2",
+    "remote": 0,
+    "remote_no": "1000-2",
+    "removable": true,
+    "remove": 1,
+    "remove_dates": "<masked>",
+    "remove_ids": "<masked>",
+    "remove_reason": null,
+    "state": "only_here",
+    "tickable": false
+   },
+   {
+    "action": null,
+    "baseline_here": 1,
+    "baseline_remote": 5,
+    "count": 1,
+    "here": 2,
+    "item_id": 4,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:4",
+    "kind": "owned",
+    "lists": [],
+    "name": "Syn Castle Wall",
+    "number": "1000-4",
+    "remote": 3,
+    "remote_no": "1000-4",
+    "state": "conflict",
+    "tickable": true
+   },
+   {
+    "action": null,
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 0,
+    "here": 1,
+    "item_id": 6,
+    "kept": false,
+    "kept_gone": false,
+    "key": "owned:6",
+    "kind": "owned",
+    "lists": [],
+    "name": "Ring Me Rabbit",
+    "number": "2070-1",
+    "remote": 0,
+    "remote_no": null,
+    "state": "only_here",
+    "tickable": false
+   },
+   {
+    "action": "add",
+    "baseline_here": null,
+    "baseline_remote": null,
+    "count": 1,
+    "here": 0,
+    "item_id": 3,
+    "kept": false,
+    "kept_gone": false,
+    "key": "wanted:3",
+    "kind": "wanted",
+    "lists": [],
+    "name": "Syn Castle Tower",
+    "number": "1000-3",
+    "remote": 1,
+    "remote_no": "1000-3",
+    "state": "add",
+    "tickable": true
+   }
+  ],
+  "source": "rebrickable",
+  "summary": {
+   "owned": {
+    "add": 1,
+    "conflict": 1,
+    "only_here": 2,
+    "same": 0,
+    "unmatched": 1
+   },
+   "wanted": {
+    "add": 1,
+    "same": 0,
+    "unmatched": 0
+   }
+  },
+  "unmatched": [
+   {
+    "key": "owned:?rb-only-9",
+    "kind": "owned",
+    "reason": "No unique set in Brick Work for this number",
+    "remote": 1,
+    "remote_no": "rb-only-9",
+    "state": "unmatched"
+   }
+  ]
+ }
+}

@@ -28,7 +28,7 @@ def _compare_keys(monkeypatch, kind, wid, matched):
     monkeypatch.setattr(sync, '_legacy', lambda source, link: None)
     there = {NUMBER: 1}
     remote = dict(owned=there if kind == 'owned' else {}, wanted=there if kind == 'wanted' else {})
-    rows, unmatched, _ = sync._compare(None, 'rebrickable', {}, remote)
+    rows, unmatched = sync._compare(None, 'rebrickable', {}, remote)
     return [r['key'] for r in rows if r['kind'] == kind], [u['key'] for u in unmatched if u['kind'] == kind]
 
 

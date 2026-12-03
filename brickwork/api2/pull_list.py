@@ -3,13 +3,12 @@ from ..core import errors, pull_list
 from . import route
 from .items import for_write, live
 from .ranking import pictures_of, whole
-from .read import arguments, bodies, reading, respond
+from .read import arguments, bodies, reading, respond, text_id
 from .writes import Done, identified, write
 
 
 def guarded(lot):
-    if len(lot) > 64:
-        raise errors.NotFound('No such lot')
+    text_id(lot, 'lot')
 
 
 def refused(error):

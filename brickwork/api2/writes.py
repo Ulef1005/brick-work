@@ -30,7 +30,7 @@ from ..core.transaction import transaction
 from ..store4 import copies as copies_store, errors as store_errors, lookup, pending as pending_store
 from . import database
 from .items import colour_id, for_write, found_items
-from .read import clean, etag as etag_of
+from .read import clean, etag as etag_of, text_id
 from ..core.secrets import fingerprint, secret_values
 
 CONTRACT = json.loads(Path(__file__).with_name('write_contract.json').read_text())
@@ -296,7 +296,7 @@ def match(db, entity, identifier):
 
 def stored_row(db, table, identifier, what):
     """The row of `table` by its uuid text id, or `404`. The single place for this fetch-or-404: use it rather than writing a copy."""
-    row = db.execute(f'SELECT * FROM main.{table} WHERE id=?', (str(identifier),)).fetchone() if len(str(identifier)) <= 64 else None
+    row = db.execute(f'SELECT * FROM main.{table} WHERE id=?', (text_id(str(identifier), what),)).fetchone()
     if row is None:
         raise errors.NotFound(f'No such {what}')
     return row

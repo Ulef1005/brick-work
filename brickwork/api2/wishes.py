@@ -8,7 +8,7 @@ from flask import Response
 from ..core import errors, wishlists
 from . import route
 from .items import known_kind
-from .read import arguments, etag as etag_of, flag, identity_filter, narrow, page, reading, record, respond
+from .read import arguments, etag as etag_of, flag, identity_filter, narrow, page, reading, record, respond, text_id
 from .shapes import wish_bodies, wish_rows
 
 
@@ -42,7 +42,7 @@ def get_wishes(db):
 @reading
 def get_wishes_by_id(db, id):
     arguments()
-    rows = wish_rows(db, 'WHERE w.id=?', (id,)) if len(id) <= 64 else []
+    rows = wish_rows(db, 'WHERE w.id=?', (text_id(id, 'wish'),))
     if not rows:
         raise errors.NotFound('No such wish')
     return respond(wish_bodies(db, rows)[0], etag=etag_of(db, 'wish', id))

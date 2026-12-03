@@ -7,13 +7,13 @@ from collections import defaultdict
 from ..core import checker, collection, completeness, errors, workbench
 from ..store4 import origins
 from . import route
-from .read import (also, arguments, bodies, etag as etag_of, identity_filter, key_text, narrow, page, reading, record, respond, used_prices)
+from .read import (also, arguments, bodies, etag as etag_of, identity_filter, key_text, narrow, page, reading, record, respond, text_id, used_prices)
 from .shapes import copy_bodies
 
 
 def copy_row(db, copy_id):
     """The copy row (archived included), or 404."""
-    row = collection.instance(db, 'copy', copy_id) if isinstance(copy_id, str) and len(copy_id) <= 64 else None
+    row = collection.instance(db, 'copy', text_id(copy_id, 'copy')) if isinstance(copy_id, str) else None
     if row is None:
         raise errors.NotFound('No such copy')
     return row

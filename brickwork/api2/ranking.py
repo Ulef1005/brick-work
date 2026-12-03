@@ -10,7 +10,7 @@ from flask import Response, request
 from ..core import build_scout, candidate_sets, collection, collection_export, errors, list_exports, planning, set_scoring
 from ..core.known_secrets import known_secrets
 from . import route
-from .read import (arguments, bodies, flag, page, reading, record, respond)
+from .read import (arguments, bodies, flag, page, reading, record, respond, text_id)
 
 
 def plain(value):
@@ -277,8 +277,7 @@ def get_lots_by_id_candidate_sets(db, id):
     for low, high, names in ((year_from, year_to, 'year_from and year_to'), (parts_min, parts_max, 'parts_min and parts_max')):
         if low is not None and high is not None and low > high:
             raise errors.ValidationFailed(f'{names} are a range: the first is above the second')
-    if len(id) > 64:
-        raise errors.NotFound('No such lot')
+    text_id(id, 'lot')
     try:
         result = candidate_sets.candidates(db, id, min_score=min_score, theme=args.get('theme'), year_from=year_from, year_to=year_to,
                                            parts_min=parts_min, parts_max=parts_max, ignore_common=ignore_common, limit=limit, offset=offset)

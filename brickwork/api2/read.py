@@ -261,6 +261,13 @@ def etag(db, entity, identifier):
 NUMBER = re.compile(r'[0-9]+')
 
 
+def text_id(text, what):
+    """A text path segment, or 404 when it is over 64 characters. The single place for this length rule: use it rather than writing a copy."""
+    if len(text) > 64:
+        raise errors.NotFound(f'No such {what}')
+    return text
+
+
 def integer_id(text, what='record'):
     """An integer path segment, or 404: an id that is not one names nothing."""
     if not NUMBER.fullmatch(str(text)) or len(str(text)) > 18:

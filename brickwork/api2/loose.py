@@ -7,12 +7,12 @@ from ..core import collection, errors, workbench
 from . import route
 from .items import known_kind
 from .copies import gap_bodies, gap_records, match_bodies, match_records
-from .read import (also, arguments, bodies, etag as etag_of, identity_filter, narrow, page, reading, record, respond, used_prices)
+from .read import (also, arguments, bodies, etag as etag_of, identity_filter, narrow, page, reading, record, respond, text_id, used_prices)
 from .shapes import stock_bodies
 
 
 def stock_row(db, stock_id):
-    row = collection.instance(db, 'stock', stock_id) if len(stock_id) <= 64 else None
+    row = collection.instance(db, 'stock', text_id(stock_id, 'stock line'))
     if row is None:
         raise errors.NotFound('No such stock line')
     return row

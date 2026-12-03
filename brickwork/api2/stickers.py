@@ -1,8 +1,8 @@
 """Stickers on the parts of a lot (#201): the sets a sticker may belong to, "This one" and "Not a sticker" (`core/stickers.py`, ADR 0028)."""
-from ..core import errors, stickers
+from ..core import stickers
 from . import route
 from .ranking import pictures_of, whole
-from .read import arguments, bodies, reading, respond
+from .read import arguments, bodies, reading, respond, text_id
 from .writes import Done, write
 
 
@@ -14,8 +14,8 @@ def choice_body(state):
 
 
 def guarded(lot, stock):
-    if len(lot) > 64 or len(stock) > 64:
-        raise errors.NotFound('No such part in this lot')
+    text_id(lot, 'part in this lot')
+    text_id(stock, 'part in this lot')
 
 
 @route('/lots/<id>/stock/<stock_id>/stickers')

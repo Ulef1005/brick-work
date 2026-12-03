@@ -1702,8 +1702,99 @@ def _one_item_per_number(db, source, rows):
         row.update(state='not_sent', action=None, tickable=False, reason=reason)      # refused here, not a lot there that Brick Work cannot place (#522 slice 6)
 
 
+def _send_terms(db, link_value, row):
+    """Single place, use it rather than writing a copy: the price, condition and their notes a send that creates a wish lot writes."""
+    # #522 slice 5: only a send that creates a lot writes the here wish's price and condition; what it cannot write is said on the row
+    price, cur, condition = row.get('here_price'), row.get('here_currency'), row.get('here_condition')
+    link_cur = link_currency(db, link_value)
+    send_price, notes = None, []
+    if price is not None:            # a stored zero is a price that is not sent, not no price at all
+        if cur != link_cur:
+            notes.append(f'Price in {cur}, the link uses {link_cur}: not sent')
+        else:
+            unreadable = False
+            try:
+                send_price = brickowl_run.send_price_text(price)
+            except ValueError:
+                unreadable = True
+            if send_price is None:
+                if not unreadable:
+                    try:
+                        raw = Decimal(str(price))
+                        unreadable = not (raw.is_finite() and raw >= 0)
+                    except (InvalidOperation, TypeError, ValueError):
+                        unreadable = True
+                notes.append('Price not readable: not sent' if unreadable else 'Price 0 is not sent')
+    if condition == 'new':
+        row['send_condition'] = 'newi'      # the lowest new code Brick Owl accepts
+    elif condition == 'used':
+        notes.append('Brick Owl has no used-only minimum: condition not sent')
+    row['send_price'] = send_price
+    if notes:
+        row['terms_note'] = ' · '.join(notes)
+
+
+def _lookup_ids(db, source, client, out, remote):
+    """Single place, use it rather than writing a copy: the set ids a send needs, as (known, waiting, unanswered, throttled, lookups)."""
+    known = dict(remote.get('ids', {}))
+    missing = [r['remote_no'] for r in out if r['remote_no'] and r['remote_no'] not in known and (source == 'brickset' or r['tickable'])]
+    waiting, unanswered, throttled, lookups = set(), set(), set(), None
+    if missing and source == 'brickowl':
+        # #522: an id asked once is kept on the set's item; only a set with no known id is asked, and an answer is stored as it arrives
+        wanted = {r['remote_no']: r['item_id'] for r in out if r['remote_no'] in missing}
+        known.update(brickowl_run.cached_ids(db, wanted))
+        todo = {n: i for n, i in wanted.items() if n not in known}
+        if todo:
+            found, rest, resets_at, failed, slow = client.lookup_ids(todo)
+            known.update(found)
+            waiting, unanswered, throttled = set(rest), set(failed), set(slow)
+        if waiting or unanswered or throttled:      # `budget`: the day's budget stopped the lookups, not a 429 or unanswered number
+            lookups = dict(total=len(wanted), done=len(wanted) - len(waiting | unanswered | throttled), resets_at=resets_at, budget=bool(waiting))
+    elif missing:
+        known.update(client.set_ids(missing))
+    return known, waiting, unanswered, throttled, lookups
+
+
+def _hold_unknown(source, out, known, waiting, unanswered, throttled):
+    """Single place, use it rather than writing a copy: a row whose set number has no id is held back (slowed, not asked, unanswered) or unmatched."""
+    for row in out:
+        if row['remote_no'] and row['remote_no'] not in known and row['state'] != 'unmatched' and (source == 'brickset' or row['tickable']):
+            if row['remote_no'] in throttled:      # Brick Owl asked to slow down: the next run asks again
+                row.update(action=None, tickable=False, reason=SLOWED)
+                continue
+            if row['remote_no'] in waiting:        # not asked yet, which is not "does not know": the next run asks
+                row.update(action=None, tickable=False, reason=NOT_ASKED)
+                continue
+            if row['remote_no'] in unanswered:     # asked, but no 200 for this number: the next run asks again
+                row.update(action=None, tickable=False, reason=UNANSWERED)
+                continue
+            row.update(state='unmatched', action=None, tickable=False, reason=LABELS[source] + ' does not know this set number')
+
+
+def _lot_costs(row, lots, changes, ids):
+    """Single place, use it rather than writing a copy: what a send of this row costs at Brick Owl, and a delete that unticks it."""
+    # #522: write calls, and one id lookup read for a new lot whose id the plan lacks
+    row['calls'] = brickowl_run.row_calls(lots, row['send'], priced=bool(row.get('send_price') or row.get('send_condition'))) if row['tickable'] else 0
+    row['lookup'] = brickowl_run.needs_lookup(lots, row['send'], row['remote_no'], ids) if row['tickable'] else 0
+    if any(step[0] == 'delete' for step in changes):
+        row.update(action=None, deletes_lot=True)
+
+
+def _rebrickable_target(source, link_value, remote, out, extra):
+    """Single place, use it rather than writing a copy: the lists a Rebrickable send reads and writes, and the rows with nowhere to go."""
+    extra['per_list'] = {k: dict(v) for k, v in remote['per_list'].items()}
+    owned_lists = remote.get('owned_lists') or []
+    extra['send_to'] = link_value.get('send_to') or (owned_lists[0] if len(owned_lists) == 1 else None)
+    if extra['send_to'] is None:
+        for row in out:
+            if row['kind'] == 'owned' and row['tickable']:         # a removal or a conflict too: none of them has a list to go to
+                row.update(action=None, tickable=False, reason='Link one owned Rebrickable list to send to')
+    if not link_value.get('wishlist'):                # #514: with no wishlist linked a wish has nowhere to go, so it is not offered
+        _no_wishlist(out, source)
+
+
 def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None):
-    """The remote calls a send would make: one row per set whose count differs. Removals unticked. A kind in `presence` compares presence only (None reads Brickset's saved choices)."""
+    """The remote calls a send would make: one row per set whose count differs. Removals unticked. A kind in `presence` compares presence only (None reads Brickset's saved choices). New branches go into its helpers, not back into the body."""
     _source(source)
     if presence is None:
         presence = brickset_fields.presence(brickset_fields.choices(db)) if source == 'brickset' else ()
@@ -1733,34 +1824,10 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None)
         else:
             _block_archived(db, out)                                   # a wish list archived here takes nothing: its rows are not offered
     if source in ('brickset', 'brickowl'):
-        known = dict(remote.get('ids', {}))
-        missing = [r['remote_no'] for r in out if r['remote_no'] and r['remote_no'] not in known and (source == 'brickset' or r['tickable'])]
-        waiting, unanswered, throttled = set(), set(), set()
-        if missing and source == 'brickowl':
-            # #522: an id asked once is kept on the set's item; only a set with no known id is asked, and an answer is stored as it arrives
-            wanted = {r['remote_no']: r['item_id'] for r in out if r['remote_no'] in missing}
-            known.update(brickowl_run.cached_ids(db, wanted))
-            todo = {n: i for n, i in wanted.items() if n not in known}
-            if todo:
-                found, rest, resets_at, failed, slow = client.lookup_ids(todo)
-                known.update(found)
-                waiting, unanswered, throttled = set(rest), set(failed), set(slow)
-            if waiting or unanswered or throttled:      # `budget`: the day's budget stopped the lookups, not a 429 or unanswered number
-                extra['lookups'] = dict(total=len(wanted), done=len(wanted) - len(waiting | unanswered | throttled), resets_at=resets_at, budget=bool(waiting))
-        elif missing:
-            known.update(client.set_ids(missing))
-        for row in out:
-            if row['remote_no'] and row['remote_no'] not in known and row['state'] != 'unmatched' and (source == 'brickset' or row['tickable']):
-                if row['remote_no'] in throttled:      # Brick Owl asked to slow down: the next run asks again
-                    row.update(action=None, tickable=False, reason=SLOWED)
-                    continue
-                if row['remote_no'] in waiting:        # not asked yet, which is not "does not know": the next run asks
-                    row.update(action=None, tickable=False, reason=NOT_ASKED)
-                    continue
-                if row['remote_no'] in unanswered:     # asked, but no 200 for this number: the next run asks again
-                    row.update(action=None, tickable=False, reason=UNANSWERED)
-                    continue
-                row.update(state='unmatched', action=None, tickable=False, reason=LABELS[source] + ' does not know this set number')
+        known, waiting, unanswered, throttled, lookups = _lookup_ids(db, source, client, out, remote)
+        if lookups:
+            extra['lookups'] = lookups
+        _hold_unknown(source, out, known, waiting, unanswered, throttled)
         extra['ids'] = {k: v for k, v in known.items()}
         if source == 'brickowl':
             extra['lots'] = remote['lots']
@@ -1769,54 +1836,15 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None)
                 lots = brickowl_run.row_lots(remote['lots'], row)
                 changes = brickowl_run.lot_changes(lots, row['send']) if row['tickable'] else []
                 if row['kind'] == 'wanted' and any(step[0] == 'create' for step in changes):
-                    # #522 slice 5: only a send that creates a lot writes the here wish's price and condition; what it cannot write is said on the row
-                    price, cur, condition = row.get('here_price'), row.get('here_currency'), row.get('here_condition')
-                    link_cur = link_currency(db, link_value)
-                    send_price, notes = None, []
-                    if price is not None:            # a stored zero is a price that is not sent, not no price at all
-                        if cur != link_cur:
-                            notes.append(f'Price in {cur}, the link uses {link_cur}: not sent')
-                        else:
-                            unreadable = False
-                            try:
-                                send_price = brickowl_run.send_price_text(price)
-                            except ValueError:
-                                unreadable = True
-                            if send_price is None:
-                                if not unreadable:
-                                    try:
-                                        raw = Decimal(str(price))
-                                        unreadable = not (raw.is_finite() and raw >= 0)
-                                    except (InvalidOperation, TypeError, ValueError):
-                                        unreadable = True
-                                notes.append('Price not readable: not sent' if unreadable else 'Price 0 is not sent')
-                    if condition == 'new':
-                        row['send_condition'] = 'newi'      # the lowest new code Brick Owl accepts
-                    elif condition == 'used':
-                        notes.append('Brick Owl has no used-only minimum: condition not sent')
-                    row['send_price'] = send_price
-                    if notes:
-                        row['terms_note'] = ' · '.join(notes)
+                    _send_terms(db, link_value, row)
                 # #522 slice 5: several lots of one set in one wishlist carry no price or condition; the row says so, and neither is sent
                 if row['kind'] == 'wanted' and len(lots) > 1:
                     row['terms_note'] = (row['terms_note'] + ' · ' + SEVERAL_LOTS_NOTE) if row.get('terms_note') else SEVERAL_LOTS_NOTE
                     row.pop('send_price', None)      # a several-lot row never sends a price (or a condition), not even on a create step
                     row.pop('send_condition', None)
-                # #522: what a send of this row costs at Brick Owl: write calls, and one id lookup read for a new lot whose id the plan lacks
-                row['calls'] = brickowl_run.row_calls(lots, row['send'], priced=bool(row.get('send_price') or row.get('send_condition'))) if row['tickable'] else 0
-                row['lookup'] = brickowl_run.needs_lookup(lots, row['send'], row['remote_no'], extra['ids']) if row['tickable'] else 0
-                if any(step[0] == 'delete' for step in changes):
-                    row.update(action=None, deletes_lot=True)
+                _lot_costs(row, lots, changes, extra['ids'])
     else:
-        extra['per_list'] = {k: dict(v) for k, v in remote['per_list'].items()}
-        owned_lists = remote.get('owned_lists') or []
-        extra['send_to'] = link_value.get('send_to') or (owned_lists[0] if len(owned_lists) == 1 else None)
-        if extra['send_to'] is None:
-            for row in out:
-                if row['kind'] == 'owned' and row['tickable']:         # a removal or a conflict too: none of them has a list to go to
-                    row.update(action=None, tickable=False, reason='Link one owned Rebrickable list to send to')
-        if not link_value.get('wishlist'):                # #514: with no wishlist linked a wish has nowhere to go, so it is not offered
-            _no_wishlist(out, source)
+        _rebrickable_target(source, link_value, remote, out, extra)
     plan = dict(id=uuid4().hex, created_at=now().isoformat(), direction='send', source=source, link=link_value,
                 remote=_remote_of(remote), state=extra, rows=out, unmatched=unmatched,
                 summary=_summary(out, unmatched, rows),

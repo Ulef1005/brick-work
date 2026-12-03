@@ -103,16 +103,52 @@ def themes(db):
     return [r[0] for r in db.execute('SELECT DISTINCT name FROM catalogue.theme WHERE retired_at IS NULL ORDER BY name')]
 
 
-def _swap_text(swap, label):
+def label(book, body):
+    """The display words of a decorated item or colour line (name, number, colour, swatch); the single place, use it rather than writing a copy."""
+    row = book.get((body['item_id'], body.get('color_id')), {})
+    return dict(name=row.get('name') or row.get('item_no') or '', number=row.get('number_text') or row.get('item_no') or '',
+                colour=row.get('color_name') or '', rgb=row.get('rgb'), ink=row.get('ink'))
+
+
+def set_facts(db, ids):
+    """`{set id: dict(theme, year, size)}` for every id asked (a missing set or a NULL value reads as `''` or `None`); the single place, use it rather than writing a copy."""
+    facts = {i: dict(theme='', year=None, size=None) for i in ids}
+    for item_id, year, size, theme in db.execute(
+            'SELECT i.id,i.year,i.num_parts,t.name FROM catalogue.item i LEFT JOIN catalogue.theme t ON t.id=i.theme_id WHERE i.id IN (SELECT value FROM json_each(?))',
+            (json.dumps(sorted(ids)),)):
+        facts[item_id] = dict(theme=theme or '', year=year, size=size)
+    return facts
+
+
+def _part(book, shots, body):
+    shot = shots.get((body['item_id'], body['color_id'])) or {}
+    return dict(label(book, body), quantity=body['quantity'], need=body['need'], image=shot.get('id'), printed=body['printed'], only=body['only_in_set'])
+
+
+def _candidate(r, book, shots, facts):
+    identity = book.get((r['set_item_id'], None), {})
+    fact = facts[r['set_item_id']]
+    return dict(
+        id=r['set_item_id'], rank=r['rank'], score=r['score'], number=identity.get('number_text') or identity.get('item_no') or '',
+        name=identity.get('name') or '', theme=fact['theme'], year=fact['year'], size=fact['size'],
+        image=(shots.get((r['set_item_id'], None)) or {}).get('id'), reasons=r['reasons'], reasons_line=' · '.join(r['reasons']),
+        found=[_part(book, shots, p) for p in r['distinctive_found_parts']], missing=[_part(book, shots, p) for p in r['distinctive_missing_parts']],
+        found_count=r['distinctive_found'], missing_count=r['distinctive_total'] - r['distinctive_found'],
+        swaps=[_swap_text(s, book) for s in r['swaps']['items']], swap_count=r['swaps']['lines'])
+
+
+def _swap_text(swap, book):
     have, wanted = swap['have'], swap['wanted']
-    held, needed = label(have), label(wanted)
+    held, needed = label(book, have), label(book, wanted)
     if swap['kind'] == 'colour':
         return f"Lot has {held['colour']} where the set has {needed['colour']} ({needed['name']} · {needed['number']})"
     return f"Lot has {held['number']} where the set has {needed['number']} ({needed['name']}, {needed['colour']})"
 
 
 def section(db, lot_id, args):
-    """The Set detection section of a lot as a dict for the template: `state` is `ok`, `no_parts`, `no_catalogue`, `no_candidates` or `error`."""
+    """The Set detection section of a lot as a dict for the template: `state` is `ok`, `no_parts`, `no_catalogue`, `no_candidates` or `error`.
+
+    New branches go into its helpers, not back into the body."""
     filters, notes = read_filters(args)
     found = dict(filters=filters, notes=notes, active=active_count(filters), themes=[], rows=[], counts='', state='ok', clear=query_of(
         dict(filters, min_score=DEFAULT_MIN_SCORE, theme='', year_from=None, year_to=None, parts_min=None, parts_max=None)))
@@ -142,30 +178,8 @@ def section(db, lot_id, args):
     rows = collection.decorate(db, [dict(item_id=i, color_id=c) for i, c in {*[(s, None) for s in sets], *lines, *swaps}])
     book = {(r['item_id'], r.get('color_id')): r for r in rows}
     shots = pictures_of(db, {(i, c) for i, c in lines} | {(s, None) for s in sets})
-    facts = {r[0]: r for r in db.execute(
-        'SELECT i.id,i.year,i.num_parts,t.name FROM catalogue.item i LEFT JOIN catalogue.theme t ON t.id=i.theme_id WHERE i.id IN (SELECT value FROM json_each(?))',
-        (json.dumps(sorted(sets)),))}
-
-    def label(body):
-        row = book.get((body['item_id'], body.get('color_id')), {})
-        return dict(name=row.get('name') or row.get('item_no') or '', number=row.get('number_text') or row.get('item_no') or '',
-                    colour=row.get('color_name') or '', rgb=row.get('rgb'), ink=row.get('ink'))
-
-    def part(body):
-        shot = shots.get((body['item_id'], body['color_id'])) or {}
-        return dict(label(body), quantity=body['quantity'], need=body['need'], image=shot.get('id'), printed=body['printed'], only=body['only_in_set'])
-
-    shown = []
-    for r in result['results']:
-        fact = facts.get(r['set_item_id'])
-        identity = book.get((r['set_item_id'], None), {})
-        shown.append(dict(
-            id=r['set_item_id'], rank=r['rank'], score=r['score'], number=identity.get('number_text') or identity.get('item_no') or '',
-            name=identity.get('name') or '', theme=(fact[3] if fact else '') or '', year=fact[1] if fact else None, size=fact[2] if fact else None,
-            image=(shots.get((r['set_item_id'], None)) or {}).get('id'), reasons=r['reasons'], reasons_line=' · '.join(r['reasons']),
-            found=[part(p) for p in r['distinctive_found_parts']], missing=[part(p) for p in r['distinctive_missing_parts']],
-            found_count=r['distinctive_found'], missing_count=r['distinctive_total'] - r['distinctive_found'],
-            swaps=[_swap_text(s, label) for s in r['swaps']['items']], swap_count=r['swaps']['lines']))
+    facts = set_facts(db, sets)
+    shown = [_candidate(r, book, shots, facts) for r in result['results']]
     found.update(rows=shown, more=filters['offset'] + len(shown) < result['total'], next_offset=filters['offset'] + len(shown), first=filters['offset'] + 1,
                  last=filters['offset'] + len(shown), previous=max(0, filters['offset'] - filters['show']) if filters['offset'] else None)
     return found

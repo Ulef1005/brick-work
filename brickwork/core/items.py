@@ -25,6 +25,7 @@ KINDS = ('set', 'part', 'minifigure', 'instructions', 'box', 'gear', 'book', 'ca
 KIND_TYPE = {kind: letter for letter, kind in TYPE_KIND.items()}                 # BrickLink type letter <-> kind, borders only
 CONFIRMED = identity.CONFIRMED
 _IN = ','.join('?' * len(CONFIRMED))
+CONFIRMED_SQL = ','.join(repr(s) for s in CONFIRMED)          # the confirmed statuses as an SQL literal list; use it, never retype the statuses
 BRICKLINK, REBRICKABLE = 'bricklink', 'rebrickable'
 
 
@@ -217,7 +218,7 @@ def identified_sql(alias='i'):
     (design 3.8: resolving an unidentified item is adding a link; born keys never change). What the Unresolved list, picture fetch and bulk
     refresh call "not unidentified"."""
     return (f"({alias}.born_key IS NOT NULL OR EXISTS(SELECT 1 FROM main.item_link k WHERE k.item_id={alias}.id AND k.provider='bricklink' "
-            f"AND k.status IN ({','.join(repr(s) for s in CONFIRMED)})))")
+            f"AND k.status IN ({CONFIRMED_SQL})))")
 
 
 def identified(db, item_id):

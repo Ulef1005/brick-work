@@ -11,7 +11,7 @@ from . import lookup
 from .bldigest import inventory_digest
 from .connect import has_catalogue, now
 from .errors import AmbiguousIdentity, Store4Error
-from .identity import _RANK, _inverse_color, savepoint
+from .identity import RANK, _inverse_color, savepoint
 from .seeds import LOCAL_BASE
 
 
@@ -92,7 +92,7 @@ def add_item_link(db, item_id, *, provider, provider_kind, provider_key, status,
                         AND color_key=coalesce(?, 0)''', (provider, provider_kind, provider_key, item_id, color_id)).fetchone()
     stamp = now()
     evidence_json = None if evidence is None else json.dumps(evidence, sort_keys=True)
-    if row and (row['status'] in ('manual', 'matched') or _RANK.get(status, 3) >= _RANK.get(row['status'], 3)):
+    if row and (row['status'] in ('manual', 'matched') or RANK.get(status, 3) >= RANK.get(row['status'], 3)):
         return row['id']
     with savepoint(db, 'add_item_link'):
         if row:

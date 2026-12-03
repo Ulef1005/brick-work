@@ -5,8 +5,8 @@ from .audit import need_catalogue
 from .connect import has_catalogue, now
 from .errors import AmbiguousIdentity, CatalogueError, NotInCatalogue
 
-CONFIRMED = ('manual', 'matched', 'inferred')
-_RANK = {'manual': 0, 'matched': 1, 'inferred': 2}
+CONFIRMED = ('manual', 'matched', 'inferred')          # the single place for the confirmed link statuses; use it, never a copy
+RANK = {'manual': 0, 'matched': 1, 'inferred': 2, 'to_check': 3}          # the single link status rank; use it, never a copy
 _IN = ','.join('?' * len(CONFIRMED))
 
 
@@ -118,11 +118,11 @@ def project_color(db, color_id, held=None):
 
 def item_link_order(preferred, status, provider_kind, provider_key):
     """The sort key of an item link among its rivals: preferred, status, key, and the kind only as the last tie-breaker."""
-    return -preferred, _RANK[status], provider_key, provider_kind
+    return -preferred, RANK[status], provider_key, provider_kind
 
 
 def color_link_order(status, provider_key):
-    return _RANK[status], provider_key
+    return RANK[status], provider_key
 
 
 def best_item_link(rows, color_id):

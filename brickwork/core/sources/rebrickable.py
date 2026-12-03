@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 from urllib.request import Request
 
 from ...store4.audit import Events
+from ...store4 import identity
 from ...store4.fetched import add_item_link
 from .. import items
 from . import base
@@ -18,7 +19,7 @@ from .base import Source, SourceError, KeyRejected, NotFoundAtSource, RemoteBudg
 
 BASE = 'https://rebrickable.com/api/v3/lego'
 PATH = re.compile(r'/(?:parts|colors|minifigs|sets)/(?:[A-Za-z0-9._-]+/(?:colors/[0-9]+/)?)?')
-CONFIRMED = ('manual', 'matched', 'inferred')
+CONFIRMED = identity.CONFIRMED
 
 
 class Rebrickable(Source):

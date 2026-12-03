@@ -15,7 +15,6 @@ from .layers import _evidence
 from .identity import project_color
 
 PROVIDER = 'bricklink'
-RANK = {'manual': 0, 'matched': 1, 'inferred': 2, 'to_check': 3}
 CATALOGUE_ORIGINS = ('shipped', 'local', 'rule', 'bricklink_list')       # link origins that come from a catalogue build
 ITEM_FIELDS = (('name', 'name'), ('year', 'year'), ('num_parts', 'num_parts'), ('theme_name', 'theme'), ('category_name', 'category'),
                ('size_key', 'size_key'))
@@ -286,9 +285,9 @@ def _generic_colour(db, provider, scopes):
 def _inverse_state(db, provider, kind, key):
     """{colour or None: (item_id | 'ambiguous', status) | None}: what the identity resolves to, over the colours that can
     matter for it (colours its rows or its items' rows are scoped to, plus any other colour as None)."""
-    rows = [dict(r) for r in db.execute('''SELECT item_id, color_id, preferred, status FROM main.item_link
-                                          WHERE provider=? AND provider_kind=? AND provider_key=? AND status IN ('manual', 'matched', 'inferred')''',
-                                       (provider, kind, key))]
+    rows = [dict(r) for r in db.execute(f'''SELECT item_id, color_id, preferred, status FROM main.item_link
+                                          WHERE provider=? AND provider_kind=? AND provider_key=? AND status IN ({','.join('?' * len(identity.CONFIRMED))})''',
+                                       (provider, kind, key, *identity.CONFIRMED))]
     items = {r['item_id'] for r in rows}
     scopes = {r['color_id'] for r in rows if r['color_id'] is not None}
     for item in items:
@@ -316,7 +315,7 @@ def _inverse_state(db, provider, kind, key):
             out[colour] = None
             continue
         applying = [r for r in rows if r['item_id'] == found[0] and r['color_id'] in (found[1], None)]
-        out[colour] = (found[0], min(applying, key=lambda r: identity._RANK[r['status']])['status'] if applying else 'catalogue')
+        out[colour] = (found[0], min(applying, key=lambda r: identity.RANK[r['status']])['status'] if applying else 'catalogue')
     return out
 
 
@@ -402,7 +401,7 @@ def _item_links(run, report):
                     run.event('item_link', m['id'], 'status', m['status'], 'matched')
                     changes['links_upgraded' if m['status'] == 'inferred' else 'links_replaced'] += 1
                     _clear_provider_status(run, item_id, c['provider'])
-                elif RANK[c['status']] > RANK[m['status']]:            # a downgrade is never applied
+                elif identity.RANK[c['status']] > identity.RANK[m['status']]:            # a downgrade is never applied
                     out.append(dict(reason='downgrade', item_id=item_id, link_id=m['id'], provider=c['provider'],
                                     provider_kind=c['provider_kind'], provider_key=c['provider_key'], color_id=c['color_id'],
                                     collection_status=m['status'], catalogue_status=c['status']))
@@ -558,7 +557,7 @@ def _colour_links(run, report):
                     else:
                         run.event('color_link', m['id'], 'status', m['status'], 'matched')
                         run.changes['colour_links_upgraded'] += 1
-                elif RANK[c['status']] > RANK[m['status']]:
+                elif identity.RANK[c['status']] > identity.RANK[m['status']]:
                     out.append(dict(reason='downgrade', color_id=color_id, link_id=m['id'], provider=c['provider'], provider_key=c['provider_key'],
                                     collection_status=m['status'], catalogue_status=c['status']))
             if m['inverse_preferred'] != c['inverse_preferred'] and m['status'] in ('manual', 'matched'):
@@ -615,9 +614,10 @@ def _inventory_report(run, report):
 
 def _coverage(db):
     """Per kind, the projected items by the best BrickLink link they hold."""
-    names = {0: 'manual', 1: 'matched', 2: 'inferred', 3: 'to_check'}
+    names = {rank: status for status, rank in identity.RANK.items()}
+    case = ' '.join(f"WHEN '{status}' THEN {rank}" for status, rank in identity.RANK.items() if rank < max(identity.RANK.values()))
     out = {}
-    for r in db.execute('''SELECT m.kind, (SELECT min(CASE l.status WHEN 'manual' THEN 0 WHEN 'matched' THEN 1 WHEN 'inferred' THEN 2 ELSE 3 END)
+    for r in db.execute(f'''SELECT m.kind, (SELECT min(CASE l.status {case} ELSE {max(identity.RANK.values())} END)
                                            FROM main.item_link l WHERE l.item_id=m.id AND l.provider=?) AS best
                            FROM main.item m WHERE m.origin='catalogue' AND m.merged_into IS NULL''', (PROVIDER,)):
         kind = out.setdefault(r['kind'], dict(manual=0, matched=0, inferred=0, to_check=0, none=0))

@@ -64,6 +64,14 @@ def order_from(stored, kind, *, known_only=True):
     return [s for s in names if s in SOURCES] if known_only else names
 
 
+def source_rank(sources, source):
+    """Where a picture row of `source` ranks in the order `sources`: a bare 3.3 `rebrickable` row at the better of the places the legacy
+    translation maps it to (the dump and the API), any other source at its own place; one not in the order ranks last. Single place for the
+    picture rank: the grid, the Add list and review and `picture_known` use it, use it rather than writing a copy."""
+    places = [sources.index(s) for s in pipeline.translate_picture_sources([source]) if s in sources]
+    return min(places) if places else len(sources)
+
+
 # ---------- what an item's pictures are for ----------
 
 def _item(db, item_id):
@@ -257,7 +265,7 @@ def preview(db, item_id, *, http=None, image_http=None, root=None):
     found = db.execute('SELECT id, source FROM main.picture WHERE item_id=? AND color_id IS NULL ORDER BY fetched_at DESC, id DESC',   # as the review's list
                        (item_id,)).fetchall()
     ranks = order(db, row['kind'])
-    found = sorted(found, key=lambda p: ranks.index(p['source']) if p['source'] in ranks else len(ranks))
+    found = sorted(found, key=lambda p: source_rank(ranks, p['source']))
     return found[0]['id'] if found else None
 
 

@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 from urllib.parse import quote, urlencode
 
-from . import add, figure_parts, stock, collection_prices, errors, items, pictures, pipeline
+from . import add, figure_parts, stock, collection_prices, errors, items, pictures
 from . import undo as undoing
 from .currency import configured_currency, display_currency, rates as currency_rates
 from .retail import country as retail_country, lookup as retail_lookup
@@ -96,12 +96,7 @@ def _priority(db, group, loaded=None):
 
 def _picture_rank(order, kind):
     sources = pictures.order_from(order, kind)
-
-    def rank(source):
-        # a bare 3.3 `rebrickable` row ranks where the legacy translation puts its first source (the dump)
-        places = [sources.index(s) for s in pipeline.translate_picture_sources([source]) if s in sources]
-        return min(places) if places else len(sources)
-    return rank
+    return lambda source: pictures.source_rank(sources, source)
 
 
 def decorate(db, rows, loaded=None):

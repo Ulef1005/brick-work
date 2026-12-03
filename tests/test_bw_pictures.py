@@ -387,6 +387,29 @@ def test_a_bare_legacy_rebrickable_picture_row_ranks_where_the_dump_does():
     assert [rank(s) for s in ('bricklink', 'rebrickable', 'rebrickable_dump', 'rebrickable_api', 'other')] == [0, 1, 1, 2, 3]
 
 
+def test_a_bare_legacy_row_ranks_first_when_the_api_does_and_the_add_review_and_list_agree_with_the_grid(coll, world):
+    from brickwork.core import add, collection
+    assert collection._picture_rank({'part': ['rebrickable_api', 'bricklink', 'rebrickable_dump']}, 'part')('rebrickable') == 0      # the minimum of the dump's and the API's places
+    coll.setting('source_priority', json.dumps({'pictures': {'set': ['rebrickable_dump', 'bricklink']}}))
+    add_row = lambda source, fetched: coll.sql("INSERT INTO picture(item_id,color_id,source,kind,local_path,fetched_at) VALUES(?,NULL,?,'photo','data/images/x.png',?)",
+                                                (world.keep, source, fetched)).lastrowid
+    legacy, link = add_row('rebrickable', '2026-01-01'), add_row('bricklink', '2026-02-01')
+    assert pictures.preview(coll.db, world.keep) == legacy                                                       # the review
+    assert add.decorate_rows(coll.db, [dict(item_id=world.keep, color_id=None)])[0]['image'] == legacy          # the list
+    assert collection.decorate(coll.db, [dict(item_id=world.keep, color_id=None)])[0]['image'] == legacy        # the grid
+    assert link != legacy
+
+
+def test_a_save_without_a_source_order_leaves_the_stored_one_byte_for_byte(coll):
+    from brickwork.core import admin
+    raw = '{"pictures": {"set": ["bricklink"]}}'
+    coll.setting('source_priority', raw)
+    coll.sql("DELETE FROM source WHERE id='rebrickable_api'")                          # a file made before the seed had it
+    admin.patch_settings(coll.db, {'retail_country': 'US'})
+    assert pipeline.setting(coll.db, 'source_priority') == raw
+    assert pipeline.setting(coll.db, 'retail_country') == 'US'
+
+
 def test_the_dump_serves_a_set_or_figure_by_its_img_url(coll, world, pair):
     # #122: a set or a figure has no colour; the dump's own `img_url` of the item serves it.
     import sqlite3

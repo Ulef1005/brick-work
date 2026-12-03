@@ -11,7 +11,8 @@ from flask import abort, current_app, flash, get_flashed_messages, redirect, ren
 from .safe_errors import public
 from flask_login import login_required
 
-from .views import web_page, bw_add_csrf, bw_add_token, bw_collection_editable
+from .sync_common import _guard
+from .views import web_page, bw_add_token, bw_collection_editable
 
 LIMIT_MB = 200
 
@@ -27,15 +28,6 @@ def _render(**context):
         can_edit=bw_collection_editable(), messages=get_flashed_messages(with_categories=True), **context))
     response.headers['Cache-Control'] = 'no-store'
     return response
-
-
-def _guard():
-    origin = request.headers.get('Origin')
-    if origin and origin.rstrip('/') != request.host_url.rstrip('/') or request.headers.get('Sec-Fetch-Site') == 'cross-site':
-        abort(403)
-    bw_add_csrf(request.form)
-    if not bw_collection_editable():
-        abort(403, 'Changes are switched off on this instance')
 
 
 @web_page.get('/manage/import-legacy')

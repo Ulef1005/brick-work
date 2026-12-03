@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
 from werkzeug.exceptions import HTTPException
 
 from .safe_errors import public
+from .sync_common import _guard, _same_origin
 from ..store4.errors import Store4Error
 from flask import Blueprint, abort, current_app, g, flash, jsonify, redirect, render_template, request, session, url_for
 from flask_login import login_required
@@ -209,11 +210,7 @@ def bw_admin_write(page):
         'values': 'Value ' + {'add': 'add', 'rename': 'rename', 'delete': 'delete'}.get(action, 'save'),
         'instructions': 'Instruction rename' if action == 'rename' else 'Instruction fetch' if action == 'fetch_missing' else 'Instruction upload',
     }.get(page, 'Admin action')
-    origin = request.headers.get('Origin')
-    if origin and origin.rstrip('/') != request.host_url.rstrip('/'):
-        abort(403)
-    if request.headers.get('Sec-Fetch-Site') == 'cross-site':
-        abort(403)
+    _same_origin()
     bw_add_csrf(request.form)
     saved = None
     if page in admin_ops.CATALOGUE_PAGES:
@@ -618,14 +615,7 @@ def bw_tokens_write():
     from ..core.admin import database, operation
     from ..core.sources.base import audit_origin
     from flask import flash
-    origin = request.headers.get('Origin')
-    if origin and origin.rstrip('/') != request.host_url.rstrip('/'):
-        abort(403)
-    if request.headers.get('Sec-Fetch-Site') == 'cross-site':
-        abort(403)
-    bw_add_csrf(request.form)
-    if not bw_collection_editable():
-        abort(403, 'Changes are switched off on this instance')
+    _guard()
     action = request.form.get('action', '')
     if action not in ('create', 'revoke', 'undo'):
         abort(400)
@@ -1363,9 +1353,7 @@ def bw_check_save(copy_id, figure=None):
     from .admin_ops import brickwork_path
     from ..core import checker
     from ..core.admin import database
-    origin = request.headers.get('Origin')
-    if (origin and origin.rstrip('/') != request.host_url.rstrip('/')) or request.headers.get('Sec-Fetch-Site') == 'cross-site':
-        abort(403)
+    _same_origin()
     payload = request.get_json(silent=True) if request.is_json else dict(request.form)
     if not isinstance(payload, dict):
         return jsonify(error='Choose a checker action'), 400
@@ -1440,9 +1428,7 @@ def bw_inventory():
 
 
 def bw_ledger_payload():
-    origin=request.headers.get('Origin')
-    if (origin and origin.rstrip('/') != request.host_url.rstrip('/')) or request.headers.get('Sec-Fetch-Site')=='cross-site':
-        abort(403)
+    _same_origin()
     data=request.get_json(silent=True) if request.is_json else request.form.to_dict()
     if not isinstance(data,dict):
         abort(400,'Choose valid form values')
@@ -1973,12 +1959,7 @@ def bw_item_identity(item_id):
     from flask import flash
     from ..core import errors
     from . import admin_ops
-    origin = request.headers.get('Origin')
-    if (origin and origin.rstrip('/') != request.host_url.rstrip('/')) or request.headers.get('Sec-Fetch-Site') == 'cross-site':
-        abort(403)
-    bw_add_csrf(request.form)
-    if not bw_collection_editable():
-        abort(403, 'Changes are switched off on this instance')
+    _guard()
     action = request.form.get('action', '')
     args = {k: request.form[k] for k in ('colour',) if request.form.get(k)}
     fields = ('target', 'number', 'link', 'colour', 'merge', 'event')

@@ -7,7 +7,8 @@ import sqlite3
 from flask import abort, flash, get_flashed_messages, redirect, render_template, request, url_for
 from flask_login import login_required
 
-from .views import web_page, bw_add_csrf, bw_add_token, bw_collection_editable
+from .sync_common import _guard
+from .views import web_page, bw_add_token, bw_collection_editable
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 # The short name of each site in its step endpoints (`web.bw_sync_<prefix>_<step>`, web/sync_site.py).
@@ -491,12 +492,7 @@ def bw_sync_write(source, action):
     _source(source)
     if action in ('connect', 'paste', 'remove', 'test') and source not in sync.USER:
         abort(404)   # a site that signs in with its API key alone has no user credential, as in the API (#522)
-    origin = request.headers.get('Origin')
-    if origin and origin.rstrip('/') != request.host_url.rstrip('/') or request.headers.get('Sec-Fetch-Site') == 'cross-site':
-        abort(403)
-    bw_add_csrf(request.form)
-    if not bw_collection_editable():
-        abort(403, 'Changes are switched off on this instance')
+    _guard()
     form = request.form
     back = url_for('web.bw_sync_link', source=source)
     if form.get('next') in ('site', 'connect'):   # a site's page and its connect step keep their own account buttons (#519, #520)

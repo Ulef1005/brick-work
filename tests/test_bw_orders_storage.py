@@ -500,7 +500,7 @@ def test_allocation_rows_name_the_target_and_the_event_that_undoes_it(world, col
     lot, storage = (db.execute(f'SELECT name FROM {t} WHERE id=?', (i,)).fetchone()[0] for t, i in (('lot', world.bag), ('storage', world.shelf)))
     assert rows[0]['target_label'] == 'Loose stock'
     assert rows[1]['target_label'] == f'Lot {lot} · {storage}'
-    assert rows[2]['target_label'].startswith('Copy ') and ' · ' in rows[2]['target_label'] and rows[2]['target_label'] != 'Copy'
+    assert rows[2]['target_label'].startswith('Copy 1000-1 · Set ')                                # copy A's set number, then its copy number
     assert [r['undo_event'] for r in rows] == [event] * 3
     orders.undo(db, event)
     rows = orders.allocation_history(db, oid)
@@ -556,7 +556,7 @@ def test_a_changed_order_row_wins_over_a_changed_copy_status(world, coll):
     with pytest.raises(errors.UndoBlocked, match='copy status'):
         orders.undo(db, event)
     coll.sql('UPDATE allocation SET qty=qty+1 WHERE order_id=?', (oid,))
-    with pytest.raises(errors.UndoBlocked, match='changed after saving'):                              # both fire: the changed order row is named first
+    with pytest.raises(errors.UndoBlocked, match='This item changed'):                                 # both fire: the changed order row is named first
         orders.undo(db, event)
 
 

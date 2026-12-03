@@ -63,6 +63,25 @@ def test_a_succeeding_body_keeps_its_row_and_a_call_without_a_transaction_opens_
     assert rows(scratch) == []
 
 
+def test_the_savepoint_is_released_after_success_and_failure_and_the_same_exception_is_re_raised(scratch):
+    scratch.execute('BEGIN')
+    guarded(scratch, 'sp', lambda: scratch.execute('INSERT INTO t VALUES(1)'))
+    with pytest.raises(sqlite3.OperationalError, match='no such savepoint'):
+        scratch.execute('ROLLBACK TO sp')
+    boom = KeyError('boom')
+
+    def body():
+        raise boom
+
+    with pytest.raises(KeyError) as raised:
+        guarded(scratch, 'sp', body)
+    assert raised.value is boom
+    with pytest.raises(sqlite3.OperationalError, match='no such savepoint'):
+        scratch.execute('ROLLBACK TO sp')
+    assert scratch.in_transaction and rows(scratch) == [1]
+    scratch.rollback()
+
+
 def events(db):
     return db.execute('SELECT count(*) FROM main.event').fetchone()[0]
 

@@ -551,38 +551,44 @@ def drain(db, http=None):
     return ran
 
 
+def _rate(calls, now_ts):
+    """Requests per second over the last 30 s, None under two calls."""
+    recent = [ts for ts in calls if ts >= now_ts - 30.0]
+    return len(recent) / 30.0 if len(recent) >= 2 else None
+
+
+def _seconds_left(started_at, done, total, now_ts):
+    """Seconds to go at the pace so far, None before the first step is done."""
+    if not (started_at and done > 0):
+        return None
+    elapsed = now_ts - datetime.fromisoformat(started_at).timestamp()
+    return max(0, total - done) / (done / elapsed) if elapsed > 0 else None
+
+
+def _stage_rows(steps, run_stages, current_now):
+    """One progress row per job step; the stage shows what is happening now while it is `started`."""
+    rows = []
+    for step in steps:
+        st = (run_stages.get(step['name']) or {}).get('status') or step['state']
+        rows.append(dict(name=step['name'], status=st, done=step['count'], total=step['total'], now=current_now if st == 'started' else None))
+    return rows
+
+
 def progress(db, run_id):
     """Read-only progress snapshot of a `sync_run` job for the page and API."""
+    # the reads and the returned dict only: the calculations go into _rate, _seconds_left and _stage_rows, new ones too
     run = sync.load_plan(db, run_id, 'run')
     job_id = run.get('job')
     job_row = db.execute('SELECT * FROM job WHERE id=?', (job_id,)).fetchone() if job_id is not None else None
     steps = db.execute('SELECT * FROM job_step WHERE job_id=? ORDER BY position', (job_id,)).fetchall() if job_id is not None else []
     payload = json.loads(job_row['payload'] or '{}') if job_row and job_row['payload'] else {}
     prog = run.get('job_progress') or {}
-    run_stages = run.get('stages') or {}
     current_now = prog.get('now')
-    stage_list = []
-    for step in steps:
-        name = step['name']
-        st = (run_stages.get(name) or {}).get('status') or step['state']
-        stage_list.append(dict(
-            name=name,
-            status=st,
-            done=step['count'],
-            total=step['total'],
-            now=current_now if st == 'started' else None,
-        ))
+    stage_list = _stage_rows(steps, run.get('stages') or {}, current_now)
     done = sum(s['done'] for s in stage_list)
     total = sum(s['total'] for s in stage_list)
     current_ts = now().timestamp()
-    recent_calls = [ts for ts in (prog.get('calls') or []) if ts >= current_ts - 30.0]
-    rps = len(recent_calls) / 30.0 if len(recent_calls) >= 2 else None
     started_at = prog.get('started_at')
-    seconds_left = None
-    if started_at and done > 0:
-        elapsed = current_ts - datetime.fromisoformat(started_at).timestamp()
-        if elapsed > 0:
-            seconds_left = max(0, total - done) / (done / elapsed)
     source = run.get('source', sync_run.SOURCE)
     state = job_row['state'] if job_row else ('done' if run.get('applied') else None)
     return {
@@ -593,8 +599,8 @@ def progress(db, run_id):
         'stages': stage_list,
         'now': current_now,
         'started_at': started_at,
-        'requests_per_second': rps,
-        'seconds_left': seconds_left,
+        'requests_per_second': _rate(prog.get('calls') or [], current_ts),
+        'seconds_left': _seconds_left(started_at, done, total, current_ts),
         'budget': sync_run.budget(db, source),
         'stop_requested': bool(payload.get('stop')),
         'retry_at': job_row['retry_at'] if job_row else None,

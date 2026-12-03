@@ -192,7 +192,7 @@ _SYNC_ENDPOINTS = ('web.bw_sync_hub', 'web.bw_sync', 'web.bw_sync_site', 'web.bw
                    'web.bw_export_result', 'web.bw_export_file')
 _NAV_EXACT = {
     **{endpoint: 'Order missing parts' for endpoint in ('web.bw_planning_order', 'web.bw_planning_order_file')},
-    'web.bw_sets': 'Sets',
+    **{endpoint: 'Sets' for endpoint in ('web.bw_sets', 'index.index')},
     'web.bw_lot_sorter': 'Lot Sorter',
     **{endpoint: 'Lot Sorter' for endpoint in ('web.bw_collection_lot', 'web.bw_lot_sticker', 'web.bw_pull_list', 'web.bw_pull_confirm')},
     'web.bw_collection_places': 'Storage',

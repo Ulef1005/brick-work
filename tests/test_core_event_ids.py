@@ -113,3 +113,11 @@ def test_an_event_written_under_an_operation_key_carries_it_and_is_the_last_row_
         admin.audit(db, 'settings', 'save', None, {'a': 1})
     row = db.execute('SELECT id, operation_key FROM event ORDER BY id DESC LIMIT 1').fetchone()
     assert row['operation_key'] == 'op-key-1' and row['id'] == db.execute('SELECT last_insert_rowid()').fetchone()[0]
+
+
+def test_the_helper_returns_the_id_of_an_event_written_under_an_operation_key(coll):
+    db = coll.db
+    with admin.operation('op-key-2'):
+        event = admin.audit_returning_id(db, 'settings', 'save', None, {'a': 1})
+    assert db.execute('SELECT operation_key, field FROM event WHERE id=?', (event,)).fetchone()[:] == ('op-key-2', 'save')
+    assert admin.audit(db, 'settings', 'save', None, {'a': 2}) is None                      # audit itself still returns nothing

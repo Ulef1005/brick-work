@@ -201,14 +201,14 @@ def test_the_token_commands_of_the_cli_create_list_and_revoke(v2, pair, capsys):
 
 
 def test_a_token_write_that_fails_in_its_audit_leaves_no_token(v2, monkeypatch):
-    from brickwork.core import tokens
+    from brickwork.core import admin
 
     def fail(*args, **kwargs):
         raise RuntimeError('Synthetic audit failure')
-    real = tokens.audit
-    monkeypatch.setattr(tokens, 'audit', fail)
+    real = admin.audit
+    monkeypatch.setattr(admin, 'audit', fail)
     assert created(v2).status_code == 500
-    monkeypatch.setattr(tokens, 'audit', real)
+    monkeypatch.setattr(admin, 'audit', real)
     assert call(v2, '/tokens').json['data'] == []
 
 

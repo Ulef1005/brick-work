@@ -10,7 +10,7 @@ import uuid
 
 from . import errors
 from . import undo as undoing
-from .admin import audit
+from .admin import audit_returning_id
 from .sources.base import now
 
 SCOPES = ('read', 'write', 'admin')
@@ -47,8 +47,7 @@ def create(db, name, scopes, expires_at=None):
                 identifier, name.strip(), hashlib.sha256(secret.encode()).hexdigest(),
                 json.dumps(sorted(set(scopes), key=SCOPES.index)), now().isoformat(), expires_at))
             token = public(db.execute('SELECT * FROM main.api_token WHERE id=?', (identifier,)).fetchone())
-            audit(db, 'bw_token', 'create', new=token)
-            event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+            event = audit_returning_id(db, 'bw_token', 'create', new=token)
     except sqlite3.IntegrityError:
         raise errors.Conflict('Token name already exists') from None
     return {'token': token, 'secret': secret}, event
@@ -63,8 +62,7 @@ def revoke(db, identifier):
             raise errors.Conflict('Token is already revoked')
         db.execute('UPDATE main.api_token SET revoked_at=? WHERE id=?', (now().isoformat(), identifier))
         token = public(db.execute('SELECT * FROM main.api_token WHERE id=?', (identifier,)).fetchone())
-        audit(db, 'bw_token', 'revoke', old=public(row), new=token)
-        event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+        event = audit_returning_id(db, 'bw_token', 'revoke', old=public(row), new=token)
     return token, event
 
 
@@ -103,8 +101,7 @@ def _undo_token(db, event, via, actor):
         raise ValueError('Token changed since this event')
     revoked = now().isoformat() if event['field'] == 'create' else json.loads(event['old_value'])['revoked_at']
     db.execute('UPDATE main.api_token SET revoked_at=? WHERE id=?', (revoked, new['id']))
-    audit(db, 'bw_token', 'undo', None, dict(undoes=event['id'], id=new['id']), via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = audit_returning_id(db, 'bw_token', 'undo', None, dict(undoes=event['id'], id=new['id']), via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

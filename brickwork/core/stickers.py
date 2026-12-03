@@ -13,7 +13,7 @@ import json
 import uuid
 
 from . import errors, set_scoring as engine, undo as undoing
-from .admin import audit
+from .admin import audit_returning_id
 from ..store4 import identity
 from ..store4.connect import now as stamp_now
 
@@ -136,9 +136,9 @@ def confirm(db, lot_id, stock_id, set_item_id, sheet_item_id):
         now = decision(db, stock_id)
         if now and (now['set_item_id'], now['sheet_item_id']) == (set_item_id, sheet_item_id):
             return dict(event_id=now['event_id'], changed=False)
-        audit(db, f'{KIND}:{stock_id}', CONFIRM, now and dict(set_item_id=now['set_item_id'], sheet_item_id=now['sheet_item_id']),
-              dict(set_item_id=set_item_id, sheet_item_id=sheet_item_id, stock_id=stock_id, lot_id=lot_id))
-        return dict(event_id=db.execute('SELECT last_insert_rowid()').fetchone()[0], changed=True)
+        event = audit_returning_id(db, f'{KIND}:{stock_id}', CONFIRM, now and dict(set_item_id=now['set_item_id'], sheet_item_id=now['sheet_item_id']),
+                                   dict(set_item_id=set_item_id, sheet_item_id=sheet_item_id, stock_id=stock_id, lot_id=lot_id))
+        return dict(event_id=event, changed=True)
 
 
 def clear(db, lot_id, stock_id):
@@ -152,9 +152,9 @@ def clear(db, lot_id, stock_id):
             return dict(event_id=None, changed=False)
         now = decision(db, stock_id)
         db.execute('DELETE FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (stock_id, flag))
-        audit(db, f'{KIND}:{stock_id}', CLEAR, dict(flag_id=flag, **({'set_item_id': now['set_item_id'], 'sheet_item_id': now['sheet_item_id']} if now else {})),
-              dict(stock_id=stock_id, lot_id=lot_id, flag_id=flag))
-        return dict(event_id=db.execute('SELECT last_insert_rowid()').fetchone()[0], changed=True)
+        event = audit_returning_id(db, f'{KIND}:{stock_id}', CLEAR, dict(flag_id=flag, **({'set_item_id': now['set_item_id'], 'sheet_item_id': now['sheet_item_id']} if now else {})),
+                                   dict(stock_id=stock_id, lot_id=lot_id, flag_id=flag))
+        return dict(event_id=event, changed=True)
 
 
 def _undo_confirm(db, event, via, actor):
@@ -179,8 +179,7 @@ def _undo_clear(db, event, via, actor):
 
 
 def _undone(db, event, via, actor):
-    audit(db, f"{KIND}:{event['entity_id']}", 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = audit_returning_id(db, f"{KIND}:{event['entity_id']}", 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

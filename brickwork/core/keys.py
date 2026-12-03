@@ -213,9 +213,8 @@ def _undo_key(db, event, via, actor):
             db.execute('DELETE FROM source_key_previous WHERE source=?', (source,))
     else:
         raise errors.NotUndoable()
-    from .admin import audit
-    audit(db, 'source_key:' + source, 'undo', new=event['id'], via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    from .admin import audit_returning_id
+    undo_id = audit_returning_id(db, 'source_key:' + source, 'undo', new=event['id'], via=via, actor=actor)
     db.execute('INSERT INTO event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 
@@ -293,9 +292,8 @@ def _now():
 
 
 def _audit(db, source, field, receipt):
-    from .admin import audit
-    audit(db, 'source_key:' + source, field, new=receipt)
-    return db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    from .admin import audit_returning_id
+    return audit_returning_id(db, 'source_key:' + source, field, new=receipt)
 
 
 def strip(snapshot):

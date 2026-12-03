@@ -88,6 +88,12 @@ def audit(db, entity, field, old=None, new=None, *, via=None, actor=None):
                 OPERATION_KEY.get()))
 
 
+def audit_returning_id(db, entity, field, old=None, new=None, *, via=None, actor=None):
+    """`audit`, returning the new event's id: the single place for "write an event and name it", use it rather than reading `last_insert_rowid()`."""
+    audit(db, entity, field, old, new, via=via, actor=actor)
+    return db.execute('SELECT last_insert_rowid()').fetchone()[0]
+
+
 # ---------- identity admin (M.8i part 2): the list and the decisions are in `core/identity_admin.py` ----------
 
 def unresolved(db, root=None):
@@ -452,8 +458,7 @@ def save_settings(db, country, priority, freshness, part_list_grouping=None, par
         for key, days in moved.items():
             source, kind = key.split('/')
             db.execute('UPDATE main.source_freshness SET max_age_days=? WHERE source=? AND kind=?', (days, source, kind))
-        audit(db, 'settings', 'save', old, new)
-        return db.execute('SELECT last_insert_rowid()').fetchone()[0]
+        return audit_returning_id(db, 'settings', 'save', old, new)
 
 
 def _undo_settings(db, event, via, actor):
@@ -468,8 +473,7 @@ def _undo_settings(db, event, via, actor):
     for key, days in old['freshness'].items():
         source, kind = key.split('/')
         db.execute('UPDATE main.source_freshness SET max_age_days=? WHERE source=? AND kind=?', (days, source, kind))
-    audit(db, 'settings', 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = audit_returning_id(db, 'settings', 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

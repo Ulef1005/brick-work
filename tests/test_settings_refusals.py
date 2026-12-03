@@ -41,6 +41,7 @@ REFUSALS = [
     ({'repair': {'shipping': '1e1000000000'}}, VALIDATION, TOO_LARGE),
     ({'repair': {'fees': '1e16'}}, VALIDATION, TOO_LARGE),
     ({'repair': {'min_order': '10000000000000000'}}, VALIDATION, TOO_LARGE),
+    ({'repair': {'fees': '9999999999999999.9999999999999'}}, VALIDATION, TOO_LARGE),     # rounds up to 10^16
     ({'repair': {'use_loose_stock': 'yes'}}, VALIDATION, 'repair_use_loose_stock must be true or false'),
     ({'incomplete_discount_pct': 120}, VALIDATION, DISCOUNT),
     ({'incomplete_discount_pct': 'ten'}, VALIDATION, DISCOUNT),

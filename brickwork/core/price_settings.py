@@ -16,6 +16,7 @@ REGIONS = ('asia', 'africa', 'north_america', 'south_america', 'middle_east',
 MAX_ADJUSTED, MAX_STORED = 15, 64  # a price is below 10**16; stored text of a price setting is at most 64 characters (#1224)
 PRICE_KEYS = ('repair_shipping', 'repair_fees', 'repair_min_order')
 _TWELVE = Decimal('1e-12')
+TOO_LARGE = 'Price is too large (below 10^16)'
 
 
 def price_amount(value):
@@ -32,9 +33,13 @@ def price_amount(value):
     if amount.is_zero():
         return Decimal(0)
     if amount.adjusted() > MAX_ADJUSTED:
-        raise ValidationFailed('Price is too large (below 10^16)')
+        raise ValidationFailed(TOO_LARGE)
     if amount.as_tuple().exponent < -12:
-        amount = amount.quantize(_TWELVE, context=Context(prec=40))
+        amount = amount.quantize(_TWELVE, context=Context(prec=40))   # round first: 9999999999999999.9999999999999 becomes 10^16
+        if amount.is_zero():
+            return Decimal(0)
+        if amount.adjusted() > MAX_ADJUSTED:
+            raise ValidationFailed(TOO_LARGE)
     return amount
 
 

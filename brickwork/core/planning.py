@@ -144,25 +144,13 @@ def compute(copies, config, now):
     return dict(groups, settings=config, ratio_scale=scale)
 
 
-def _switch(value):
-    """A stored on/off setting as 0 or 1: '1', '0', 'true', 'false' (price_settings stores a number, an old save may say a word)."""
-    if isinstance(value, bool):
-        return int(value)
-    text = str(value).strip().lower()
-    return int(text == 'true') if text in ('true', 'false') else int(Decimal(text))
-
-
 def configuration(db):
-    """The repair and price settings from `setting`, with the documented defaults for what is not stored."""
-    from .price_settings import DEFAULTS, MAX_STORED, PRICE_KEYS, price_amount
-    config = {**DEFAULTS, **{k: v for k, v in db.execute('SELECT key,value FROM setting WHERE length(value)<=?', (MAX_STORED,)) if k in DEFAULTS}}
-    for key in PRICE_KEYS:                                       # a stored value outside the bound reads as unset (#1224)
-        try:
-            price_amount(config[key])
-        except ValueError:
-            config[key] = DEFAULTS[key]
+    """The repair and price settings from `setting`, with the documented defaults for what is not stored, is oversized or is invalid
+    (the rule of `price_settings.read`, as the settings page shows it); prices are the normalised text."""
+    from .price_settings import read
+    config = read(db)
     config['incomplete_discount_pct'] = Decimal(str(config['incomplete_discount_pct']))
-    config['repair_use_loose_stock'] = _switch(config['repair_use_loose_stock'])
+    config['repair_use_loose_stock'] = int(config['repair_use_loose_stock'])
     return config
 
 
@@ -510,8 +498,10 @@ def _written(db):
 
 
 def _stored(db, keys):
+    from .price_settings import MAX_STORED
     """`{key: stored text or None}` for setting keys, in one read."""
-    found = dict(db.execute('SELECT key,value FROM setting WHERE key IN (SELECT value FROM json_each(?))', (json.dumps(sorted(keys)),)))
+    found = dict(db.execute('SELECT key,value FROM setting WHERE key IN (SELECT value FROM json_each(?)) AND length(value)<=?',
+                            (json.dumps(sorted(keys)), MAX_STORED)))                       # an oversized row counts as unset
     return {k: found.get(k) for k in keys}
 
 

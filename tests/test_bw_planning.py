@@ -273,10 +273,24 @@ def test_an_invalid_stored_switch_or_percentage_reads_as_the_default_after_an_un
     coll.setting('repair_use_loose_stock', 'invalid')
     coll.setting('incomplete_discount_pct', 'ten')
     admin.patch_settings(coll.db, {'repair': {'fees': '1'}})
+    assert [coll.db.execute('SELECT value FROM setting WHERE key=?', (k,)).fetchone()[0] for k in ('repair_use_loose_stock', 'incomplete_discount_pct')] == ['invalid', 'ten']
     with read() as db:
         config = planning.configuration(db)
         assert (config['repair_use_loose_stock'], config['incomplete_discount_pct']) == (0, Decimal(30))
         planning.ranking(db)
+
+
+def test_the_planning_form_refuses_what_the_reader_would_discard(coll, client):
+    """#1224: 96 to 100 percent, and text over 64 characters, read back as the default, so the form refuses them; a normal save still undoes."""
+    token = csrf(client)
+    values = dict(repair_shipping='4.5', repair_fees='0', repair_min_order='12', repair_use_loose_stock='1', incomplete_discount_pct='30')
+    for key, bad in (('incomplete_discount_pct', '96'), ('incomplete_discount_pct', '1' * 72), ('repair_use_loose_stock', '0' * 72), ('repair_fees', '0' * 72)):
+        refused = submit(client, token, 'settings', values=dict(values, **{key: bad}))
+        assert refused.status_code == 400, (key, bad)
+    assert coll.db.execute("SELECT count(*) FROM setting WHERE key LIKE 'repair_%'").fetchone()[0] == 0
+    saved = submit(client, token, 'settings', values=dict(values, incomplete_discount_pct='95'))
+    assert saved.status_code == 200 and submit(client, token, 'undo', event_id=saved.json['event_id']).status_code == 200
+    assert coll.db.execute("SELECT count(*) FROM setting WHERE key LIKE 'repair_%'").fetchone()[0] == 0
 
 
 def test_an_oversized_stored_setting_is_unset_for_the_settings_page_and_planning_undo(coll, client):

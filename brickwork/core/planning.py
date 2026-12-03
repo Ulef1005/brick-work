@@ -498,8 +498,8 @@ def _written(db):
 
 
 def _stored(db, keys):
-    from .price_settings import MAX_STORED
     """`{key: stored text or None}` for setting keys, in one read."""
+    from .price_settings import MAX_STORED
     found = dict(db.execute('SELECT key,value FROM setting WHERE key IN (SELECT value FROM json_each(?)) AND length(value)<=?',
                             (json.dumps(sorted(keys)), MAX_STORED)))                       # an oversized row counts as unset
     return {k: found.get(k) for k in keys}
@@ -521,7 +521,8 @@ def save(db, action, data):
             values = data.get('values')
             if not isinstance(values, dict) or set(values) != set(REPAIR_KEYS):
                 raise ValueError('Choose all repair settings')
-            from .price_settings import PRICE_KEYS, price_amount
+            from .price_settings import MAX_STORED, _stored_value
+            after = {}
             for k, v in values.items():
                 try:
                     n = Decimal(str(v))
@@ -529,13 +530,16 @@ def save(db, action, data):
                     raise ValueError('Use a non-negative number') from exc
                 if not n.is_finite() or n < 0 or (k == 'incomplete_discount_pct' and n > 100) or (k == 'repair_use_loose_stock' and n not in (0, 1)):
                     raise ValueError('Repair setting is out of range')
-                if k in PRICE_KEYS:
-                    try:
-                        price_amount(v)
-                    except errors.ValidationFailed as exc:
-                        raise ValueError(str(exc)) from None
+                if len(str(v)) > MAX_STORED:
+                    raise ValueError('Repair setting is out of range')
+                try:                                             # the rule the reader applies, so what is saved reads back as saved
+                    kept = _stored_value(k, str(v))
+                except errors.ValidationFailed as exc:
+                    raise ValueError(str(exc)) from None
+                except (InvalidOperation, ValueError):
+                    raise ValueError('Repair setting is out of range') from None
+                after[k] = str(int(kept)) if isinstance(kept, bool) else str(kept)
             before = _stored(db, REPAIR_KEYS)
-            after = {k: format(price_amount(v), 'f') if k in PRICE_KEYS else str(v) for k, v in values.items()}
             db.executemany('INSERT OR REPLACE INTO setting(key,value) VALUES(?,?)', sorted(after.items()))
             audit(db, ENTITY, 'settings', before, after)
         else:

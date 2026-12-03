@@ -59,6 +59,13 @@ def lookup(db, item_ids):
     return dict(found)
 
 
+def _same_currency(paid, retail):
+    # Single place, use it rather than writing a copy: two currency codes are one currency ignoring case; a blank or missing one only equals itself as before.
+    if isinstance(paid, str) and isinstance(retail, str) and paid and retail:
+        return paid.upper() == retail.upper()
+    return (paid or '') == retail
+
+
 def saving(paid, paid_currency, info, rates=None):
     """'20 % under retail' style comparison, or None when it cannot be compared honestly.
     #39: another currency is compared when both rates exist; the result then says converted."""
@@ -66,7 +73,7 @@ def saving(paid, paid_currency, info, rates=None):
     if price is None or amount is None or price <= 0:
         return None
     converted = None
-    if (paid_currency or '') != (info or {}).get('currency'):
+    if not _same_currency(paid_currency, (info or {}).get('currency')):
         from .currency import convert
         converted = convert(amount, paid_currency, (info or {}).get('currency'), rates) if rates and paid_currency else None
         if converted is None:
@@ -123,7 +130,7 @@ def _comparable(c, retail, table):
     from . import currency as fx
     price, paid = _amount(retail.get('price')), _amount(c['purchase_price'])
     converted = False
-    if price is not None and paid is not None and (c['purchase_currency'] or '') != retail.get('currency'):
+    if price is not None and paid is not None and not _same_currency(c['purchase_currency'], retail.get('currency')):
         # #39: a price paid in another currency counts when both rates exist, converted and counted as such.
         change = fx.convert(paid, c['purchase_currency'], retail.get('currency'), table) if c['purchase_currency'] else None
         paid = change['amount'] if change else None

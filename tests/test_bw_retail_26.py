@@ -89,3 +89,23 @@ def test_a_rate_makes_another_currency_comparable_and_says_so(coll):
     table = {k: dict(v, per_eur=Decimal(str(v['per_eur']))) for k, v in rates.items()}
     saving = retail.saving('110', 'USD', retail.lookup(coll.db, [keep])[keep], table)
     assert saving['converted'] is True and saving['under'] is False and saving['as_of'] == '2026-10-16' and saving['amount'] == '88.00' and saving['pct'] == 10
+
+
+def test_a_purchase_currency_differing_only_in_case_is_not_marked_converted():
+    # #1204: 'eur' against a retail price in 'EUR' is the same currency, so no conversion note.
+    price, paid, converted = retail._comparable(dict(purchase_price='59.99', purchase_currency='eur'), dict(price='79.99', currency='EUR'), {})
+    assert (str(price), str(paid), converted) == ('79.99', '59.99', False)
+
+
+def test_saving_treats_a_case_only_currency_difference_as_the_same_currency():
+    # #1204: 'eur' against 'EUR' is not converted at rate 1.
+    result = retail.saving('59.99', 'eur', dict(price='79.99', currency='EUR'), rates={'EUR': dict(per_eur='1', as_of=None, source='x')})
+    assert result is not None and 'converted' not in result and result['pct'] == 25 and result['under'] is True
+
+
+def test_a_blank_currency_copy_stays_not_comparable():
+    # A migrated price row without a currency was never comparable; the case-insensitive match must not change that.
+    for blank in ('', None):
+        assert retail._comparable(dict(purchase_price='59.99', purchase_currency=blank), dict(price='79.99', currency=None), {}) == (retail._amount('79.99'), None, False)
+        assert retail._comparable(dict(purchase_price='59.99', purchase_currency=blank), dict(price='79.99', currency='EUR'), {}) == (retail._amount('79.99'), None, False)
+        assert retail.saving('59.99', blank, dict(price='79.99', currency='EUR'), rates={}) is None

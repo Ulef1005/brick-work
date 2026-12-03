@@ -4,6 +4,10 @@
 
 - **A kind change no longer drops a set copy's star rating** (#1231). Changing a set to gear or another loose-stock kind moved each copy to a stock row, which has no rating, and the stars were lost without a word. The change now refuses and asks to clear the rating first.
 
+- **The worth-only title counts the copies in its total** (#1203). When no copy has a price paid, the Statistics title "Worth … across N copies" now counts only the copies with a worth, not those with no quote or no rate.
+
+- **Spent against retail ignores the case of a currency code** (#1204). A purchase in `eur` against a retail price in `EUR` is no longer shown as converted.
+
 - **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.
 
 ## Brick Work 1.2.1 (schema 4.9) · 2026-12-02

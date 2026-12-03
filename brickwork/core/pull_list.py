@@ -89,18 +89,35 @@ def state(db, lot_id, set_item_id):
     caller orders them, the names live in the item tables). `totals` count pieces: `need`, `held`, `found`, `to_find`,
     `lines`, `lines_to_find`, `figures_need`, `figures_found`. `refusal` is the sentence Make it a copy would be refused with, or None.
     Raises `errors.NotFound` (no such lot or set) and `ValueError` (no catalogue, or a set with no part list)."""
+    # An entries, lines, totals, refusal pipeline: new branches go into its helpers, not back into this body.
     lot = _lot(db, lot_id)
     chosen = _set(db, set_item_id)
     scout = build_scout.scout_for(db)
-    position = scout.parts.position.get(chosen['id'])
-    fig = scout.figures.position.get(chosen['id'])
-    if position is None and fig is None:                  # the parts index omits a set with no standalone parts: a set of whole figures is in the figures one
-        raise ValueError('This set has no part list to pull from')
+    entries = _entries(scout, chosen['id'])
     pile = build_scout.pile_of(build_scout.stock_rows(db, lots=[lot_id]))
     ticks = stored(db, lot_id, chosen['id'])
+    lines = _lines(db, entries, pile, ticks)
+    totals = _totals(lines)
+    refusal = _refusal(chosen['id'], scout, totals)
+    ticked_total = sum(line['ticked'] for line in lines)
+    return dict(lot=lot, set=chosen, lines=lines, totals=totals, nested=chosen['id'] in scout.nested, refusal=refusal,
+                lot_pieces=lot_pieces(db, lot_id), ticked_total=ticked_total)
+
+
+def _entries(scout, set_id):
+    # Single place, use it rather than writing a copy: `(key, need, whole)` of the set's parts, then its whole figures.
+    position = scout.parts.position.get(set_id)
+    fig = scout.figures.position.get(set_id)
+    if position is None and fig is None:                  # the parts index omits a set with no standalone parts: a set of whole figures is in the figures one
+        raise ValueError('This set has no part list to pull from')
     entries = [] if position is None else [(key, need, False) for key, need in zip(scout.parts.set_keys[position], scout.parts.set_needs[position])]
     if fig is not None:
         entries += [(key, need, True) for key, need in zip(scout.figures.set_keys[fig], scout.figures.set_needs[fig])]
+    return entries
+
+
+def _lines(db, entries, pile, ticks):
+    # Single place, use it rather than writing a copy: the line dicts of `state` for the entries, against the lot's pile and the ticks.
     categories = _categories(db, [set_scoring.unkey(k)[0] for k, _, _ in entries])
     lines = []
     for key, need, whole in entries:
@@ -110,19 +127,26 @@ def state(db, lot_id, set_item_id):
         category = (None, FIGURES) if whole else categories.get(item_id) or (None, 'Other')
         lines.append(dict(key=key_text(item_id, color_id), item_id=item_id, color_id=color_id, kind='figure' if whole else 'part', need=need,
                           held=held, ticked=ticked, found=held + ticked, category_id=category[0], category=category[1]))
+    return lines
+
+
+def _totals(lines):
+    # Single place, use it rather than writing a copy: the piece counts of `state` over its lines.
     figures = [line for line in lines if line['kind'] == 'figure']
     totals = dict(need=sum(line['need'] for line in lines), held=sum(line['held'] for line in lines), found=sum(line['found'] for line in lines),
                   lines=len(lines), lines_to_find=sum(1 for line in lines if line['found'] < line['need']),
                   figures_need=sum(line['need'] for line in figures), figures_found=sum(line['found'] for line in figures))
     totals['to_find'] = totals['need'] - totals['found']
-    refusal = None
-    if chosen['id'] in scout.nested:
-        refusal = 'This set is made of other sets · Make it a copy does not handle those yet'
-    elif not totals['found']:
-        refusal = 'Nothing found yet · tick the parts you find first'
-    ticked_total = sum(line['ticked'] for line in lines)
-    return dict(lot=lot, set=chosen, lines=lines, totals=totals, nested=chosen['id'] in scout.nested, refusal=refusal,
-                lot_pieces=lot_pieces(db, lot_id), ticked_total=ticked_total)
+    return totals
+
+
+def _refusal(set_id, scout, totals):
+    # Single place, use it rather than writing a copy: the sentence Make it a copy is refused with, or None.
+    if set_id in scout.nested:
+        return 'This set is made of other sets · Make it a copy does not handle those yet'
+    if not totals['found']:
+        return 'Nothing found yet · tick the parts you find first'
+    return None
 
 
 def moves(info):

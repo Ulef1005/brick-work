@@ -692,6 +692,13 @@ def _live_variant(db, item_id, kind):
     return False
 
 
+def _shown(db, found):
+    # The single place that decorates found items for the merge and variant screens: use it, do not write a copy.
+    decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=f['item_id']) for f in found])}
+    return [dict(f, name=decorated[f['item_id']].get('name'), number_text=decorated[f['item_id']].get('number_text'), image=decorated[f['item_id']].get('image'),
+                 kind=decorated[f['item_id']].get('kind'), year=decorated[f['item_id']].get('year')) for f in found]
+
+
 def variants(db, item_id, text, limit=12):
     """The items this one may change to, `[dict(item_id, name, number_text, image, kind, year, how)]`: live catalogue items of the same kind, never itself.
 
@@ -721,9 +728,7 @@ def variants(db, item_id, text, limit=12):
                     break
         found = [dict(item_id=i, how=how) for i, how in sorted(found.items(), key=lambda kv: (kv[1] != 'same_number', kv[0]))]
     found = [f for f in found if f['item_id'] != item_id and _live_variant(db, f['item_id'], row['kind'])][:limit]
-    decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=f['item_id']) for f in found])}
-    return [dict(f, name=decorated[f['item_id']].get('name'), number_text=decorated[f['item_id']].get('number_text'), image=decorated[f['item_id']].get('image'),
-                 kind=decorated[f['item_id']].get('kind'), year=decorated[f['item_id']].get('year')) for f in found]
+    return _shown(db, found)
 
 
 def explain_variant_refusal(db, text, from_id, to_id):
@@ -856,8 +861,7 @@ def survivors(db, loser, text, limit=12):
             pass
         tokens = re.findall(r'[^\W_]+', text.lower())              # local items by name or number, which the size search leaves out
         if tokens:
-            clause = ' AND '.join("(lower(name) LIKE ? ESCAPE '\\' OR lower(coalesce(born_key, '')) LIKE ? ESCAPE '\\')" for _ in tokens)
-            args = [x for t in tokens for x in ('%' + add._escape(t) + '%',) * 2]
+            clause, args = add._name_clause(tokens)
             found += [dict(item_id=r[0], how='search') for r in db.execute(
                 f"SELECT id FROM main.item WHERE origin='local' AND kind=? AND merged_into IS NULL AND {clause} ORDER BY name, id LIMIT 20", (row['kind'], *args))]
         if not db.execute('SELECT 1 FROM main.catalogue_build LIMIT 1').fetchone():          # nothing can be projected: offer only what is in the collection
@@ -867,6 +871,4 @@ def survivors(db, loser, text, limit=12):
         found = [f for f in found if not (f['item_id'] in seen or seen.add(f['item_id']))][:limit]
     else:
         found = [dict(item_id=c['item_id'], how=c['how']) for c in _candidates(db, row)]
-    decorated = {r['item_id']: r for r in collection.decorate(db, [dict(item_id=f['item_id']) for f in found])}
-    return [dict(f, name=decorated[f['item_id']].get('name'), number_text=decorated[f['item_id']].get('number_text'), image=decorated[f['item_id']].get('image'),
-                 kind=decorated[f['item_id']].get('kind'), year=decorated[f['item_id']].get('year')) for f in found]
+    return _shown(db, found)

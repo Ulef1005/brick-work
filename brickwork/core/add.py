@@ -67,6 +67,12 @@ def _escape(text):
     return text.strip().lower().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
 
 
+def _name_clause(tokens):
+    # The single place for the local-item name search clause: use it, do not write a copy.
+    clause = ' AND '.join("(lower(name) LIKE ? ESCAPE '\\' OR lower(coalesce(born_key, '')) LIKE ? ESCAPE '\\')" for _ in tokens)
+    return clause, [x for t in tokens for x in ('%' + _escape(t) + '%',) * 2]
+
+
 def _item_rows(db, ids):
     """`{id: {item_id, kind, name, number}}` for live items of either file: the collection's row wins; a catalogue-retired item is
     left out unless the collection holds it."""
@@ -123,8 +129,7 @@ def _search_items(db, kind, query, sort):
                                               (match, kind, CAP))]
             if len(found) == CAP:                                              # more hits than are ordered: the count is still exact
                 total = db.execute('SELECT count(*) FROM catalogue.item_fts WHERE item_fts MATCH ? AND kind=?', (match, kind)).fetchone()[0]
-            clause = ' AND '.join("(lower(name) LIKE ? ESCAPE '\\' OR lower(coalesce(born_key, '')) LIKE ? ESCAPE '\\')" for _ in tokens)
-            args = [x for t in tokens for x in ('%' + _escape(t) + '%',) * 2]
+            clause, args = _name_clause(tokens)
             found += [r[0] for r in db.execute(f"SELECT id FROM main.item WHERE origin='local' AND kind=? AND merged_into IS NULL AND {clause} LIMIT ?",
                                                (kind, *args, CAP))]
     else:

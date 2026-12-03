@@ -10,7 +10,7 @@ import uuid
 from bs4 import BeautifulSoup
 import pytest
 
-from brickwork.core import checker, undo
+from brickwork.core import checker, errors, undo
 from brickwork.store4 import copies
 from tests.app4 import app4, client, coll, csrf, pair, read  # noqa: F401 (fixtures)
 
@@ -809,3 +809,34 @@ def test_saved_spare_subset_omits_full_inventory_ranks(coll, copy):
         merged[r['token']].update(r)
     for r in spares:
         assert (merged[r['token']]['group_order'], merged[r['token']]['largest_order']) == (r['group_order'], r['largest_order'])
+
+
+def test_found_one_and_found_all_refuse_the_same_tokens_and_lower_the_missing_counts(coll, copy):
+    db = coll.db
+    rows = start(db, copy)['rows']
+    part = next(r for r in rows if r['kind'] == 'part' and r['quantity'] == 4)
+    other = next(r for r in rows if r['kind'] == 'part' and r is not part)
+    figure = next(r for r in rows if r['kind'] == 'figure')
+    mark_missing(db, copy, part['token'], 3)
+    mark_missing(db, copy, figure['token'], 1)
+    for found in (checker.found_one, checker.found_all):
+        for token, error, text in (('x:1', 'ValidationFailed', 'Choose a part from this copy'), ('p:abc', 'ValidationFailed', 'Choose a part from this copy'),
+                                   ('p:9999', 'NotFound', 'No such line in this copy'), (other['token'], 'ValidationFailed', 'This part is not missing')):
+            with pytest.raises(getattr(errors, error)) as raised:
+                found(db, copy, token)
+            assert str(raised.value) == text
+    count = lambda table, row: db.execute(f'SELECT missing FROM {table} WHERE id=?', (row['id'],)).fetchone()[0]
+    assert (count('copy_part', part), count('copy_figure', figure)) == (3, 1)
+    checker.found_one(db, copy, part['token'])
+    assert count('copy_part', part) == 2
+    checker.found_all(db, copy, part['token'])
+    assert count('copy_part', part) == 0
+    checker.found_one(db, copy, figure['token'])
+    assert count('copy_figure', figure) == 0
+    mark_missing(db, copy, figure['token'], 1)
+    checker.found_all(db, copy, figure['token'])
+    assert count('copy_figure', figure) == 0
+    events = db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check' AND entity_id=? AND field='save'", (copy,)).fetchone()[0]
+    assert events == 1 + 3 + 4                                              # the start, three marks, four found calls; the refusals wrote nothing
+    with pytest.raises(errors.ValidationFailed, match='not missing'):
+        checker.found_all(db, copy, part['token'])

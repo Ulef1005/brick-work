@@ -281,7 +281,6 @@ def _settle_done(db, job, run, *, error=None):
     events = sync_run.pull_events(run)
     t = now()
     stamp = jobs._stamp(t)
-    source = run.get('source', sync_run.SOURCE)
     if error is None and any(st.get('status') in ('failed', 'partial') or (st.get('counts') or {}).get('key_rejected') for st in run['stages'].values()):
         error = 'Some changes were not made; see the result'
     run['applied'] = dict(at=t.isoformat(), events=events)       # the run first: a crash between the two leaves a done run, which a takeover settles
@@ -290,7 +289,7 @@ def _settle_done(db, job, run, *, error=None):
         run['job_progress']['now'] = None
     _refresh_plans(db, run, t)
     with transaction(db):
-        audit(db, 'sync:' + source, 'run', None, dict(run=run['id'], events=events), via=job['via'], actor=job['actor'])
+        sync_run.audit_run(db, run, events, job['via'], job['actor'])
         db.execute("UPDATE job SET state='done', error=?, error_code=NULL, retry_at=NULL, updated_at=? WHERE id=?",
                    (error, stamp, job['id']))
         db.execute('DELETE FROM job_owner WHERE job_id=?', (job['id'],))
@@ -476,8 +475,7 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
                 if stage.get('status') == 'started':
                     run['stages'][name] = dict(_interrupted(db, run, plans, run['job_form'], name), cause='error')      # no restart: the run page says so
                     cut_off.append(name)
-            events = [st['event'] for st in run['stages'].values() if st.get('event') is not None]
-            run['applied'] = dict(at=now().isoformat(), events=events)
+            run['applied'] = dict(at=now().isoformat(), events=sync_run.pull_events(run))
         sync._store_plan(db, run)             # the run first: a failing audit below must not leave it stuck as running
         for name in cut_off:
             _record_cut_off(db, job, run, plans, name)
@@ -486,7 +484,7 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
                     db.execute("UPDATE job_step SET state='done', count=total, error=NULL, error_code=NULL WHERE job_id=? AND name=?", (job_id, name))
         if began and not settled:
             with transaction(db):
-                audit(db, 'sync:' + run.get('source', sync_run.SOURCE), 'run', None, dict(run=run['id'], events=run['applied']['events']), via=job['via'], actor=job['actor'])
+                sync_run.audit_run(db, run, run['applied']['events'], job['via'], job['actor'])
     except Exception as exc:
         LOG.warning('sync_run job %s: the failed run could not be stored: %s', job_id, type(exc).__name__)
 

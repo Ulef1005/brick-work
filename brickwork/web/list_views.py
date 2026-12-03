@@ -117,7 +117,6 @@ def bw_orders_export():
 def bw_what_is_this():
     """#45: identify a part or minifigure by photo and see what you already have of it."""
     from .views import bw_add_token, bw_collection_editable
-    from .setup_state import key_missing
     response = current_app.make_response(render_template('web/toni/web/bw_what_is_this.html', csrf_token=bw_add_token(),
         can_edit=bw_collection_editable(), detect_url=url_for('web.bw_inventory_detect')))
     response.headers['Cache-Control'] = 'no-store'

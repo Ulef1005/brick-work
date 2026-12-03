@@ -106,7 +106,7 @@ def install(app):
     def shell_context():
         groups = navigation()
         active = next((name for name, links in groups if any(link['active'] for link in links)), 'Manage')
-        return dict(toni_navigation=groups, toni_active_group=active, tools_navigation=tools_navigation())
+        return dict(toni_navigation=groups, toni_active_group=active)
 
     app.context_processor(shell_context)
 
@@ -144,10 +144,6 @@ def _links(definitions):
         links.append(dict(title=title, endpoint=endpoint, url=url_for(endpoint, **args), icon=icon,
                           active=request.endpoint == endpoint))
     return links
-
-
-def tools_navigation():
-    return []
 
 
 def passthrough_args(*route_params):
@@ -196,34 +192,25 @@ _SYNC_ENDPOINTS = ('web.bw_sync_hub', 'web.bw_sync', 'web.bw_sync_site', 'web.bw
                    'web.bw_export_result', 'web.bw_export_file')
 _NAV_EXACT = {
     **{endpoint: 'Order missing parts' for endpoint in ('web.bw_planning_order', 'web.bw_planning_order_file')},
-    **{endpoint: 'Sets' for endpoint in ('web.bw_sets', 'index.index', 'web.collection_legacy_home')},
+    'web.bw_sets': 'Sets',
     'web.bw_lot_sorter': 'Lot Sorter',
     **{endpoint: 'Lot Sorter' for endpoint in ('web.bw_collection_lot', 'web.bw_lot_sticker', 'web.bw_pull_list', 'web.bw_pull_confirm')},
     'web.bw_collection_places': 'Storage',
     # What is this? identifies by photo too (#142)
-    **{endpoint: 'Part Spotter' for endpoint in ('web.parts_scanner_page', 'web.bw_inventory', 'web.bw_what_is_this')},
-    **{endpoint: 'Set Inspector' for endpoint in ('set.check', 'web.bw_check_parts', 'web.bw_check_copy', 'web.bw_check_write')},
+    **{endpoint: 'Part Spotter' for endpoint in ('web.bw_inventory', 'web.bw_what_is_this')},
+    **{endpoint: 'Set Inspector' for endpoint in ('web.bw_check_parts', 'web.bw_check_copy', 'web.bw_check_write')},
     'web.bw_picker': 'Part Runner',
-    **{endpoint: 'Matchmaker' for endpoint in ('web.matcher_page', 'web.bw_matcher')},
+    'web.bw_matcher': 'Matchmaker',
     **{endpoint: 'Build Scout' for endpoint in ('web.bw_build_scout', 'web.bw_build_scout_set')},
-    **{endpoint: 'Boxes' for endpoint in ('web.save_loose_boxes', 'web.assign_loose_boxes')},
-    **{endpoint: 'Complete sets' for endpoint in ('part.problem', 'web.complete_sets')},
-    'web.bricklink_page': 'Orders',
     **{endpoint: 'Sync' for endpoint in _SYNC_ENDPOINTS},
-    **{endpoint: 'Prices' for endpoint in ('web.index', 'web.prices')},
-    **{endpoint: 'Instructions' for endpoint in ('web.instructions_collection', 'web.save_loose_instructions',
-                                                  'web.instructions_detail', 'web.assign_loose_instructions')},
 }
 _NAV_PREFIXES = (
     ('web.bw_collection_wish', 'Wishlist'),
     ('web.bw_add', 'Add'),
-    ('web.boxes', 'Boxes'),
-    (('web.order', 'web.bw_order'), 'Orders'),
+    ('web.bw_order', 'Orders'),
     ('web.bw_storage', 'Storage'),
     (('web.bw_sync_rb_', 'web.bw_sync_bs_', 'web.bw_sync_bo_', 'web.bw_sync_bl_'), 'Sync'),
 )
-_NAV_AREAS = {'set': 'Sets', 'minifigure': 'Minifigures', 'individual_minifigure': 'Minifigures', 'part': 'Parts',
-              'individual_part': 'Parts', 'storage': 'Storage', 'wish': 'Wishlist', 'add': 'Add'}
 _NAV_PLANNING = {'wishlist': 'Wishlist', 'prices': 'Prices', 'complete-sets': 'Complete sets'}
 _NAV_KINDS = {'S': 'Sets', 'M': 'Minifigures', 'P': 'Parts', 'I': 'Instructions', 'O': 'Boxes', 'G': 'Gear', 'B': 'Books', 'C': 'Catalogs'}
 
@@ -257,7 +244,7 @@ def _current(endpoint, view_args):
     for prefix, title in _NAV_PREFIXES:
         if endpoint.startswith(prefix):
             return title
-    return _NAV_AREAS.get(endpoint.split('.')[0], 'Tools & Admin')
+    return 'Tools & Admin'
 
 
 def navigation():

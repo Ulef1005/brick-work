@@ -1,7 +1,6 @@
 """Shared presentation text for Toni pages; stored values stay unchanged."""
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-import math
 import re
 
 from ..core.part_size import NUMBER
@@ -88,15 +87,6 @@ def source_line(quote, slot=''):
 def missing_counts(parts, figures):
     return ' / '.join(f"{count} {noun if count == 1 else noun + 's'} missing"
                       for count, noun in ((parts, 'part'), (figures, 'figure')) if count)
-
-
-def watch_scale(observed, maximum):
-    """Zero-based ceiling, with ~25% headroom rounded up to a readable tick."""
-    target = max(observed, maximum) * 1.25
-    if target <= 0:
-        return 1
-    step = 10 ** math.floor(math.log10(target))
-    return math.ceil(target / step) * step
 
 
 def plural(count, noun, plural_noun=None):

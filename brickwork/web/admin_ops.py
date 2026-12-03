@@ -2,17 +2,12 @@
 import os
 import logging
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime
 import json
 from pathlib import Path
 import sqlite3
 
-from flask import current_app
-
 from ..core.known_secrets import known_secrets
-
-
-SETUP_REQUIRED = "Database not set up. Run 'brickwork setup'."
 
 
 def _media_root():
@@ -674,9 +669,6 @@ BATCH_LABELS = {'pictures': 'Refresh pictures', 'prices': 'Bulk refresh prices',
 
 CATALOGUE_PAGES = {'catalogue': 'Catalogue', 'catalogue-lists': 'BrickLink item lists', 'catalogue-mappings': 'Mappings and coverage',
                    'migration': 'Migration report'}
-PICTURE_SOURCES = (('rebrickable_dump', 'Rebrickable catalogue', 'A picture address stored in your catalogue. Costs nothing and works offline once the catalogue is built.'),
-                   ('bricklink', 'BrickLink', "BrickLink's public picture for the part number and colour. No key needed."),
-                   ('rebrickable_api', 'Rebrickable API', 'Asks Rebrickable for the picture. Needs a Rebrickable key and uses its daily budget.'))
 
 
 def bricklink_list_switch(db):

@@ -9,7 +9,7 @@ import pytest
 from tests import rendered
 
 from brickwork.web.formatting import (
-    money, short_date, source_label, source_line, missing_counts, watch_scale,
+    money, short_date, source_label, source_line, missing_counts,
     nowrap_tail, ratio,
 )
 
@@ -54,16 +54,6 @@ def test_source_line(source, label, qualifier):
 ])
 def test_missing_counts(parts, figures, expected):
     assert missing_counts(parts, figures) == expected
-
-
-@pytest.mark.parametrize('observed,maximum,expected', [
-    (53.9, 48, 70), (48, 53.9, 70), (0, 0, 1), (0, 48, 60),
-    (5, 0, 7), (0.5, 0.4, 0.7), (469.1, 48, 600),
-])
-def test_watch_scale(observed, maximum, expected):
-    scale = watch_scale(observed, maximum)
-    assert scale == pytest.approx(expected)
-    assert scale >= 1.25 * max(observed, maximum)
 
 
 @pytest.mark.parametrize('value,expected', [

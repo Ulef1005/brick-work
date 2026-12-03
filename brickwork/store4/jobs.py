@@ -274,6 +274,24 @@ def _alive(db, pid, job_id, owner_boot_id=None, owner_start_ticks=None):
     return pid_alive(pid, owner_boot_id, owner_start_ticks)
 
 
+def _owned_elsewhere(db, job_id):
+    """Single place for 'does a live owner hold this job': use it rather than writing a copy."""
+    owner = db.execute('SELECT pid, boot_id, start_ticks FROM job_owner WHERE job_id=?', (job_id,)).fetchone()
+    return bool(owner and _alive(db, owner[0], job_id, owner[1], owner[2]))
+
+
+def _take_owner(db, job_id, stamp):
+    """Single place to record this process as the job's owner: use it rather than writing a copy. The caller discards `_CLAIMED` in its `finally`."""
+    db.execute('INSERT OR REPLACE INTO job_owner(job_id, pid, claimed_at, boot_id, start_ticks) VALUES(?, ?, ?, ?, ?)',
+               (job_id, os.getpid(), stamp, *owner_identity()))
+    _CLAIMED.add((os.getpid(), _path(db), job_id))
+
+
+def _drop_owner(db, job_id):
+    """Single place to delete a job's owner row, inside the caller's transaction: use it rather than writing a copy."""
+    db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+
+
 def _safe(text):
     """An error text with every configured key value masked; messages are static, this is the belt for the braces."""
     text = str(text)
@@ -291,7 +309,7 @@ def _put(db, job_id, state, t, *, code=None, error=None, retry_at=None, attempts
                (state, code, error, retry_at, attempts, stamp, job_id))
     db.execute('UPDATE job_step SET state=?, error_code=?, error=?, retry_at=?, updated_at=? WHERE job_id=? AND name=?',
                (state, code, error, retry_at, stamp, job_id, STEP))
-    db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+    _drop_owner(db, job_id)
 
 
 def _claim(db, job_id, now):
@@ -305,8 +323,7 @@ def _claim(db, job_id, now):
         due = job['retry_at'] is not None and job['retry_at'] <= stamp
         if not (job['state'] in ('queued', 'running') or job['state'] in ('waiting_for_budget', 'failed') and due):
             return None
-        owner = db.execute('SELECT pid, boot_id, start_ticks FROM job_owner WHERE job_id=?', (job_id,)).fetchone()
-        if owner and _alive(db, owner[0], job_id, owner[1], owner[2]):
+        if _owned_elsewhere(db, job_id):
             return None
         source, kind = job['source'], job['kind']
         if not _configured(source):
@@ -324,13 +341,11 @@ def _claim(db, job_id, now):
         if wait:
             _put(db, job_id, 'waiting_for_budget', t, code='budget', error=wait[1], retry_at=wait[0])
             return None
-        db.execute('INSERT OR REPLACE INTO job_owner(job_id, pid, claimed_at, boot_id, start_ticks) VALUES(?, ?, ?, ?, ?)',
-                   (job_id, os.getpid(), stamp, *owner_identity()))
+        _take_owner(db, job_id, stamp)
         db.execute('''UPDATE job SET state='running', attempts=attempts+1, budget_day=?, budget_used=0, retry_at=NULL, error=NULL,
                       error_code=NULL, updated_at=? WHERE id=?''', (_day(t), stamp, job_id))
         db.execute('''UPDATE job_step SET state='running', count=0, error=NULL, error_code=NULL, retry_at=NULL, updated_at=?
                       WHERE job_id=? AND name=?''', (stamp, job_id, STEP))
-        _CLAIMED.add((os.getpid(), _path(db), job_id))
         return _row(db, job_id)
 
 
@@ -411,7 +426,7 @@ def run(db, job_id, *, http=None, now=None):
             _settle(db, job_id, now, 'failed', 'source_error', _safe(f'internal error: {exc.__class__.__name__}'))
         else:                                                           # an interrupt: the job stays `running`, a later run takes it over
             with transaction(db, 'releasing a claim'):
-                db.execute('DELETE FROM job_owner WHERE job_id=?', (job_id,))
+                _drop_owner(db, job_id)
         raise
     finally:
         _CLAIMED.discard((os.getpid(), _path(db), job_id))

@@ -18,7 +18,7 @@ from ..core.secrets import secret_values
 from ..store4 import lookup
 from . import database, serializers
 from .serializers import clean
-from .items import DEFAULT_PROVIDER, known_kind, snapshot
+from .items import DEFAULT_PROVIDER, colour_id, known_kind, snapshot
 
 BOOLEAN = {'true', 'false'}
 ARCHIVED = {'true': 'include', 'include': 'include', 'only': 'only'}
@@ -148,10 +148,7 @@ def color_id_for(db, provider, color):
     """The Brick Work colour id of a `color` filter given in the provider's space (decision 4), or `422`."""
     if provider not in lookup.COLOR_PROVIDERS:
         raise errors.ValidationFailed('provider is bricklink, rebrickable or brickwork')
-    try:
-        return lookup.brickwork_color(db, provider, color)
-    except ValueError as error:
-        raise errors.ValidationFailed(str(error)) from None
+    return colour_id(db, provider, color)
 
 
 def identity_filter(db, args):

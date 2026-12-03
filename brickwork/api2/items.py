@@ -78,6 +78,22 @@ def _arguments(allowed):
     return request.args
 
 
+def colour_id(db, provider, color):
+    # The single place that turns the store's colour ValueError into a 422: use this, do not write another copy.
+    try:
+        return lookup.brickwork_color(db, provider, color)
+    except ValueError as error:
+        raise errors.ValidationFailed(str(error)) from None
+
+
+def found_items(db, provider, kind, key, colour):
+    # The single place that turns the store's find_items ValueError into a 422: use this, do not write another copy.
+    try:
+        return lookup.find_items(db, provider, kind, key, colour)
+    except ValueError as error:
+        raise errors.ValidationFailed(str(error)) from None
+
+
 def resolve(db, provider, kind, key, color):
     """The item body for a provider number (and colour, in the provider's space), or 404, 409 ambiguous, 422."""
     if provider not in lookup.PROVIDERS:
@@ -87,14 +103,8 @@ def resolve(db, provider, kind, key, color):
         raise errors.ValidationFailed('Enter an item number of 1 to 64 characters')
     color_id = None
     if color not in (None, ''):
-        try:
-            color_id = lookup.brickwork_color(db, provider, color)
-        except ValueError as error:
-            raise errors.ValidationFailed(str(error)) from None
-    try:
-        ids = lookup.find_items(db, provider, kind, key, color_id)
-    except ValueError as error:
-        raise errors.ValidationFailed(str(error)) from None
+        color_id = colour_id(db, provider, color)
+    ids = found_items(db, provider, kind, key, color_id)
     if not ids:
         raise errors.NotFound(f'No {kind} {key} at {provider}')
     if len(ids) > 1:

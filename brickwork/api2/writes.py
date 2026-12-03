@@ -29,7 +29,7 @@ from ..core import admin, errors, undo as undoing
 from ..core.transaction import transaction
 from ..store4 import copies as copies_store, errors as store_errors, lookup, pending as pending_store
 from . import database
-from .items import for_write
+from .items import colour_id, for_write, found_items
 from .read import clean, etag as etag_of
 from ..core.secrets import fingerprint, secret_values
 
@@ -241,10 +241,7 @@ def item_of(db, key, *, what='item'):
         except errors.NotFound:
             raise errors.Unidentified(f'No {what} with id {key["id"]}') from None
     provider = key.get('provider', 'bricklink')
-    try:
-        found = lookup.find_items(db, provider, key['kind'], key['key'], None)
-    except ValueError as error:
-        raise errors.ValidationFailed(str(error)) from None
+    found = found_items(db, provider, key['kind'], key['key'], None)
     return one_of(db, found, f'{provider} {key["kind"]} {key["key"]}')
 
 
@@ -262,10 +259,7 @@ def color_of(db, key, color):
     if color is None:
         return None
     provider = 'brickwork' if 'id' in key else key.get('provider', 'bricklink')
-    try:
-        return lookup.brickwork_color(db, provider, color)
-    except ValueError as error:
-        raise errors.ValidationFailed(str(error)) from None
+    return colour_id(db, provider, color)
 
 
 def identified(db, key, color):
@@ -275,10 +269,7 @@ def identified(db, key, color):
         return item_of(db, key), color_of(db, key, color)
     colour = color_of(db, key, color)
     provider = key.get('provider', 'bricklink')
-    try:
-        found = lookup.find_items(db, provider, key['kind'], key['key'], colour)
-    except ValueError as error:
-        raise errors.ValidationFailed(str(error)) from None
+    found = found_items(db, provider, key['kind'], key['key'], colour)
     item = one_of(db, found, f'{provider} {key["kind"]} {key["key"]}')
     return item, figure_colour(db, key, item, colour)
 

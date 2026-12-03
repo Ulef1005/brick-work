@@ -12,7 +12,7 @@ counts and empty tables). `test_a_released_database_reaches_the_current_schema` 
 `test_a_released_050_database_migrates_to_the_current_schema` migrates the 3.3 file of 0.5.0. What is left: the tables the generator could not fill
 through a release's own code (`left_empty` in the manifest: job claims, provider sync links, tables no step touches) are empty in every file, and the
 0.5.0 file holds the rows of today's `build_33`, because 0.5.0 ships no fixture builder (its own `core.connect` made the empty 3.3 file, whose schema
-and seed rows are checked identical to `tests/legacy33`)."""
+and seed rows are checked identical to `tests/legacy33`). 1.2.1's file is current today: no step runs for it until the next schema bump."""
 from contextlib import closing
 import json
 from pathlib import Path
@@ -165,8 +165,9 @@ def released_copy(entry, tmp_path, catalogue=None):
     path = Path(shutil.copy(RELEASED / entry['file'], tmp_path / 'data' / 'brickwork.db'))
     if catalogue is not None:
         with closing(sqlite3.connect(catalogue)) as cat, closing(sqlite3.connect(path)) as db:
-            db.execute("UPDATE meta SET value=? WHERE key='catalogue_id'",
-                       (cat.execute("SELECT value FROM meta WHERE key='catalogue_id'").fetchone()[0],))
+            bound = db.execute("UPDATE meta SET value=? WHERE key='catalogue_id'",
+                               (cat.execute("SELECT value FROM meta WHERE key='catalogue_id'").fetchone()[0],))
+            assert bound.rowcount == 1
             db.commit()
     return path
 

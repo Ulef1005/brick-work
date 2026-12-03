@@ -150,7 +150,7 @@ def run_child(mode, tag, tree, catalogue, mappings, outdir):
 def parent(args):
     sys.path.insert(0, str(ROOT))
     from tests.store4_mint_fixtures import FIXTURES, build_catalogue
-    work = Path(args.work or tempfile.mkdtemp(prefix='released-dbs-'))
+    work = Path(args.work).resolve() if args.work else Path(tempfile.mkdtemp(prefix='released-dbs-'))
     out = ROOT / args.out
     out.mkdir(parents=True, exist_ok=True)
     (work / 'cat').mkdir(parents=True, exist_ok=True)
@@ -159,6 +159,16 @@ def parent(args):
     shutil.copytree(FIXTURES / 'mappings', mappings, dirs_exist_ok=True)
     manifest = out / 'manifest.json'
     entries = {e['tag']: e for e in json.loads(manifest.read_text())['releases']} if manifest.exists() else {}
+    try:
+        build_all(args, work, out, catalogue, mappings, entries)
+    finally:
+        if not args.work:
+            shutil.rmtree(work, ignore_errors=True)
+    releases = [entries[t] for t in TAGS if t in entries]
+    manifest.write_text(json.dumps({'generated_by': 'scripts/build_released_dbs.py', 'note': NOTE, 'releases': releases}, indent=1, sort_keys=True) + '\n')
+
+
+def build_all(args, work, out, catalogue, mappings, entries):
     for tag in args.tags:
         commit = subprocess.run(['git', 'rev-parse', f'{tag}^{{commit}}'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
         tree = work / 'src' / tag
@@ -179,17 +189,15 @@ def parent(args):
             answer = run_child('store4', tag, tree, catalogue, mappings, outdir)
             path, built = Path(answer['database']), answer['built_with']
         target = out / f'{tag}.db'
+        for suffix in ('-wal', '-shm'):                                   # checked before the copy: a stale sidecar must never meet a new file
+            for side in (Path(f'{path}{suffix}'), Path(f'{target}{suffix}')):
+                if side.exists():
+                    raise SystemExit(f'{tag}: {side} exists; checkpoint or remove it, then build again')
         shutil.copyfile(path, target)
-        for suffix in ('-wal', '-shm'):
-            assert not Path(f'{target}{suffix}').exists(), suffix
         version, counts, empty = describe(target)
         entries[tag] = dict(tag=tag, commit=commit, file=target.name, schema_version=version, built_with=built, size=target.stat().st_size,
                             counts=counts, left_empty=empty)
         print(f'{tag}: schema {version}, {target.stat().st_size} bytes, {len(empty)} tables empty')
-    releases = [entries[t] for t in TAGS if t in entries]
-    manifest.write_text(json.dumps({'generated_by': 'scripts/build_released_dbs.py', 'note': NOTE, 'releases': releases}, indent=1, sort_keys=True) + '\n')
-    if not args.work:
-        shutil.rmtree(work, ignore_errors=True)
 
 
 def main():

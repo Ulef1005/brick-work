@@ -73,29 +73,40 @@ def _interrupted(db, run, plans, form_data, name):
     flight is the one the worker recorded before its call (`job_progress.in_flight`, cleared after the call; Brickset: one call per set number, so
     that set's rows together): its result is `unknown`, because Brick Work cannot tell whether the call arrived. Rows with no kept result are
     `failed`, they did not go. `run.retry_send` sends again the `failed` ones, and an `unknown` one only when the person asks for that row."""
+    # one branch per stage in its own helper (_interrupted_lost_out, _interrupted_send): new cases go into the helpers, not back into this body
     stage = {'status': 'failed', 'message': INTERRUPTED_MESSAGE}
     if name == 'lost_out':
-        wanted = set(form_data.get('lostsend') or ())
-        saved = [r for r in (run.get('lost_out') or {}).get('rows', ()) if r.get('key') in wanted and r.get('outcome') == 'sent']
-        if wanted and len(saved) == len(wanted):      # the restart came after the last Lost Part was saved: nothing is left to check
-            return dict(status='done', counts=dict(sent=len(saved), failed=0, waiting=0))
+        return _interrupted_lost_out(run, form_data) or stage
     if name == 'send' and plans.get('send'):
-        plan = sync.load_plan(db, plans['send']['id'], 'send')
-        kept = plan.get('results') or {}
-        wanted = [k for k, v in form_data['chosen'].items() if v in ('send', 'remove')]
-        flight = (run.get('job_progress') or {}).get('in_flight')
-        in_flight = {flight} if flight in wanted else set()
-        if in_flight:
-            by_key = {r['key']: r for r in plan['rows']}
-            units = [{r['key'] for r in unit} for unit in sync.send_units(plan.get('source'), [by_key.get(k, dict(key=k)) for k in wanted])]
-            in_flight = next(unit for unit in units if flight in unit)
-        in_flight = {k for k in in_flight if kept.get(k, {}).get('result') not in sync.WENT}     # the call was made and its result saved before the restart: that is known
-        rows = [dict(key=k, **(dict(result='unknown', detail=INTERRUPTED_MESSAGE) if k in in_flight else kept[k] if k in kept else dict(result='failed', detail=INTERRUPTED_MESSAGE))) for k in wanted]
-        counts = sync._result_counts(rows)
-        stage.update(counts=counts, rows=len(rows), results=rows)
-        if not counts.get('unknown') and not counts.get('failed') and all(r['result'] in sync.WENT for r in rows):
-            stage = dict(stage, status='done')           # the restart came after the last result was saved: nothing is left to check
-            stage.pop('message')
+        return _interrupted_send(db, run, plans, form_data)
+    return stage
+
+
+def _interrupted_lost_out(run, form_data):
+    """The `done` stage when the restart came after the last Lost Part was saved (nothing is left to check), else None."""
+    wanted = set(form_data.get('lostsend') or ())
+    saved = [r for r in (run.get('lost_out') or {}).get('rows', ()) if r.get('key') in wanted and r.get('outcome') == 'sent']
+    if wanted and len(saved) == len(wanted):
+        return dict(status='done', counts=dict(sent=len(saved), failed=0, waiting=0))
+    return None
+
+
+def _interrupted_send(db, run, plans, form_data):
+    plan = sync.load_plan(db, plans['send']['id'], 'send')
+    kept = plan.get('results') or {}
+    wanted = [k for k, v in form_data['chosen'].items() if v in ('send', 'remove')]
+    flight = (run.get('job_progress') or {}).get('in_flight')
+    in_flight = {flight} if flight in wanted else set()
+    if in_flight:
+        by_key = {r['key']: r for r in plan['rows']}
+        units = [{r['key'] for r in unit} for unit in sync.send_units(plan.get('source'), [by_key.get(k, dict(key=k)) for k in wanted])]
+        in_flight = next(unit for unit in units if flight in unit)
+    in_flight = {k for k in in_flight if kept.get(k, {}).get('result') not in sync.WENT}     # the call was made and its result saved before the restart: that is known
+    rows = [dict(key=k, **(dict(result='unknown', detail=INTERRUPTED_MESSAGE) if k in in_flight else kept[k] if k in kept else dict(result='failed', detail=INTERRUPTED_MESSAGE))) for k in wanted]
+    stage = {'status': 'failed', 'message': INTERRUPTED_MESSAGE, 'counts': sync._result_counts(rows), 'rows': len(rows), 'results': rows}
+    if all(r['result'] in sync.WENT for r in rows):      # the restart came after the last result was saved: nothing is left to check
+        stage = dict(stage, status='done')
+        stage.pop('message')
     return stage
 
 

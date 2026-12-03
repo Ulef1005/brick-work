@@ -13,7 +13,7 @@ NAME = 'invented-private-host'
 @pytest.fixture
 def repo(tmp_path):
     work = tmp_path / 'repo'
-    for relative in ('.githooks/pre-commit', 'scripts/check_private_names.py', 'scripts/public_snapshot.py',
+    for relative in ('.githooks/pre-commit', 'scripts/check_private_names.py', 'scripts/public_snapshot.py', 'scripts/db_text.py',
                      'brickwork/__init__.py', 'brickwork/demo/__init__.py', 'brickwork/demo/privacy.py'):
         (work / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / relative, work / relative)

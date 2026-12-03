@@ -1,6 +1,7 @@
 """The public snapshot rules: what is left out, what is kept, and what the private scan catches."""
 import pytest
 
+from scripts.db_text import dump_lines, is_db, private_hits
 from scripts.public_snapshot import PRIVATE, included, rules, tree_modes
 
 RULES = rules("""
@@ -64,6 +65,9 @@ def test_tracked_tree_holds_no_private_material():
     hits = []
     for name in listed:
         if not name or name in skip:
+            continue
+        if is_db(name) and (root / name).is_file():  # a database is scanned as its text dump (scripts/db_text.py); an unreadable one fails here
+            hits += private_hits(dump_lines(root / name, name), name, PRIVATE)
             continue
         try:
             text = (root / name).read_text(encoding='utf-8')

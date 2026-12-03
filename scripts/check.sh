@@ -13,6 +13,18 @@
 # names, secrets     land, ci   docs and full mode                            names; secrets in history and working copy
 #                                                                             (on GitHub: the gitleaks action, by its marker;
 #                                                                             elsewhere it fails without gitleaks)
+# db-dumps           commit,    every staged or tracked *.db, *.sqlite,        a private name or a secret inside a SQLite
+#                    land, ci   *.sqlite3 file (private names: the hook and    file, which a text scan and gitleaks read as
+#                               the test_public_snapshot test; secrets: inside  nothing. Each file is dumped as text
+#                               the secrets step, here and in CI)               (scripts/db_text.py, read-only, immutable);
+#                                                                             the dump goes through the private-names
+#                                                                             patterns and `gitleaks dir`. A file that
+#                                                                             cannot be dumped fails the gate. In CI shard 1
+#                                                                             installs a pinned gitleaks (version and SHA-256
+#                                                                             in check.yml) for the dump scan, since the
+#                                                                             action scans git history only; the marker
+#                                                                             still means the action passed, and the secrets
+#                                                                             step fails without gitleaks or on any dump hit
 # docs               land, ci   docs and full mode                            the docs checks
 # docs-tests         land, ci   docs mode, where tests run                    the docs and site tests
 # tokens, docs-theme, brand, b-prime, legacy-guard, design-gate-count, screens, suite-size, api-contract,
@@ -152,12 +164,28 @@ runtimes() {
   return $rc
 }
 
+# Secret scan of the tracked SQLite files: gitleaks reads a binary .db as nothing (a planted key went unseen), so each one is dumped as
+# text (scripts/db_text.py) and the dumps are scanned from inside their own folder. A database that cannot be dumped, or no gitleaks, fails.
+db_secrets() {
+  local dumps repo=$PWD rc=0
+  if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "FAILED: gitleaks is not installed, so the SQLite dumps cannot be scanned for secrets."
+    return 1
+  fi
+  dumps=$(mktemp -d) || return 1
+  "$python" scripts/db_text.py dump "$dumps" || rc=1
+  (cd "$dumps" && gitleaks dir --no-banner --gitleaks-ignore-path "$repo/.gitleaksignore" .) || rc=1
+  rm -rf "$dumps"
+  return $rc
+}
+
 secrets() {
   if [[ -n ${GITHUB_ACTIONS:-} ]]; then
     # the step after the gitleaks action (shard 1, where this step runs) sets the marker only when the scan succeeded
     if [[ ${GATE_SECRET_SCAN:-} == "done" ]]; then
-      echo "Secret scan: the workflow's gitleaks action (shard 1) is this run's one scan (Repo Gates)."
-      return 0
+      echo "Secret scan: the workflow's gitleaks action (shard 1) scans the history; the SQLite dumps are scanned next."
+      db_secrets
+      return
     fi
     echo "ERROR: on GitHub the secret scan is the workflow's gitleaks step, and it did not run or did not pass (no GATE_SECRET_SCAN marker)"
     return 1
@@ -204,6 +232,7 @@ PY
     rc=1
   fi
   rm -rf "$base"
+  db_secrets || rc=1
   return $rc
 }
 

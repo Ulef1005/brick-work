@@ -13,12 +13,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / 'scripts' / 'public-snapshot.txt'
 sys.path.insert(0, str(ROOT))
 from brickwork.demo.privacy import pattern  # noqa: E402
+from scripts.db_text import DbTextError, dump_lines, is_db, private_hits  # noqa: E402
 
 # Private material that must never reach the public tree (generic patterns plus the maintainer's own,
 # from BW_PRIVATE_PATTERNS_FILE). The scan skips this file and its rules.
@@ -48,10 +50,16 @@ def scan(root, paths):
     for relative in paths:
         if relative in SKIP_SCAN:
             continue
+        if is_db(relative):  # a database is scanned as its text dump; one that cannot be read is a hit
+            try:
+                hits += [f'{hit}: private name in the database dump' for hit in private_hits(dump_lines(root / relative, relative), relative, PRIVATE)]
+            except DbTextError as error:
+                hits.append(f'{error}')
+            continue
         try:
             text = (root / relative).read_text(encoding='utf-8')
         except (UnicodeDecodeError, OSError):
-            continue  # binary files: gitleaks covers them
+            continue  # other binary files (images, fonts): there is no text to scan
         for number, line in enumerate(text.splitlines(), 1):
             if PRIVATE.search(line):
                 hits.append(f'{relative}:{number}: {line.strip()[:160]}')
@@ -113,6 +121,22 @@ def main(argv=None):
         leaks = result.returncode
         if leaks:
             print(result.stdout + result.stderr)
+        # gitleaks reads a database as nothing: scan the text dumps of the exported databases too (scripts/db_text.py).
+        with tempfile.TemporaryDirectory() as dumps:
+            for relative in kept:
+                if is_db(relative):
+                    try:
+                        text = '\n'.join(dump_lines(out / relative, relative)) + '\n'
+                    except DbTextError:
+                        continue  # already reported as a hit by scan()
+                    target = Path(dumps) / (relative + '.sql')
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(text, encoding='utf-8')
+            dump_result = subprocess.run(['gitleaks', 'dir', '--no-banner', '--redact', '--gitleaks-ignore-path', str(ignore), '.'],
+                                         cwd=dumps, capture_output=True, text=True)
+        if dump_result.returncode:
+            leaks = leaks or dump_result.returncode
+            print(dump_result.stdout + dump_result.stderr)
     else:
         print('NOTE: gitleaks is not installed; secrets were not scanned.')
     if hits or leaks:

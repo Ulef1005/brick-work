@@ -5,6 +5,7 @@
 
 Reads every added or changed file from the index (git's own index file during a path-limited commit) and matches
 it against the patterns of brickwork/demo/privacy.py, including the maintainer's own from BW_PRIVATE_PATTERNS_FILE.
+Staged SQLite files (*.db, *.sqlite, *.sqlite3) are dumped as text first (scripts/db_text.py); one it cannot read blocks the commit.
 Standard library only, so it works before a .venv exists. Exit 0: clean. Exit 1: a private name, listed.
 Exit 2: the check itself could not run. The land tier still scans the whole tracked tree
 (tests/test_public_snapshot.py).
@@ -31,14 +32,18 @@ def staged():
 
 def scan():
     from scripts.public_snapshot import PRIVATE, SKIP_SCAN  # compiles the patterns, so a bad file fails here
+    from scripts.db_text import dump_bytes, is_db, private_hits
     hits = []
     for path, blob in staged():
         if path in SKIP_SCAN:
             continue
+        if is_db(path):  # a database is dumped as text; one that cannot be read raises, and the check exits 2
+            hits += private_hits(dump_bytes(git('cat-file', 'blob', blob), path), path, PRIVATE)
+            continue
         try:
             text = git('cat-file', 'blob', blob).decode('utf-8')
         except UnicodeDecodeError:
-            continue  # binary files: gitleaks covers them
+            continue  # other binary files (images, fonts): there is no text to scan
         hits += [f'{path}:{number}' for number, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)]
     return hits
 

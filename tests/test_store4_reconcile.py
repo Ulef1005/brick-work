@@ -678,6 +678,23 @@ def test_a_colour_link_upgrade_that_changes_the_exported_colour_is_refused(tmp_p
     db.close()
 
 
+def test_a_colour_link_the_catalogue_matches_replaces_the_collections_inferred_one(tmp_path):
+    _, cat = make(tmp_path, colours=[('4', 'Red', 'bricklink', '5', 'Red', 0, 9)])
+    db = connect(tmp_path / 'brickwork.db', cat)
+    activate(db)
+    red = ids(cat, 'color')['4']
+    db.execute("UPDATE color_link SET status='inferred', method='guess' WHERE color_id=? AND provider_key='5'", (red,))
+    db.commit()
+    events = db.execute('SELECT count(*) FROM event').fetchone()[0]
+    r = reconcile(db)
+    row = db.execute("SELECT status, method, catalogue_build_id FROM color_link WHERE color_id=? AND provider_key='5'", (red,)).fetchone()
+    assert row['status'] == 'matched' and row['method'] != 'guess' and row['catalogue_build_id'] is not None
+    assert r['changes']['colour_links_upgraded'] == 1 and 'colour_links' not in r['not_applied']
+    assert db.execute('SELECT count(*) FROM event').fetchone()[0] == events + 1
+    assert identity.best_color_link(identity.confirmed_color_links(db, red, 'bricklink'))['provider_key'] == '5'
+    db.close()
+
+
 def test_protection_comes_only_from_the_state_before_the_run(tmp_path):
     w = World(tmp_path, keys=('6081-1', '3626'))                       # 3626 holds only a to_check candidate
     item = w.id['3626']

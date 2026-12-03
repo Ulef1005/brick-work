@@ -224,6 +224,65 @@ def test_an_inventory_without_lines_keeps_the_empty_digest_but_a_partial_one_doe
     assert report['counts']['bl_digest_incomplete'] == 1
 
 
+def _every_skip_path_snapshot(tmp_path):
+    shipped = [part('970c03', '970c11'), part('970c03', '970c05'), part('970c03', '970c11', color='4'),     # replaced by the leg rule
+               part('3022', 'd'), part('3022', 'd'), part('3022', 'e', preferred=1), part('3022', 'f', preferred=1),   # duplicate, two preferred
+               part('3023', '3023'), part('3023', '3023-red', color='4'), part('3001', 'a', preferred=1), part('3001', 'b', preferred=1),
+               part('nope', 'zzz'), part('3001', 'q', color='777')]
+    local = {'parts.csv': ([part('3023', '3023-local', method='composition'), part('3001', 'cand', status='to_check', method='composition'),
+                            part('nope', 'zz')], {'note': 'm'}),
+             'minifigs.csv': ([('fig-000001', '', 'bricklink', 'M', 'twn1', 'matched', 'composition', 1)], None)}
+    t = dict(inventories=INV + [(9, 1, 'fig-000002')],
+             inventory_parts=[(1, '3023', 4, 1, 'False', ''), (1, '3001', 0, 2, 'False', ''), (2, '970c03', 4, 1, 'False', ''),
+                              (3, '3023', 43, 1, 'False', ''), (4, 'xx', 4, 1, 'False', '')],
+             inventory_minifigs=[(1, 'fig-000001', 2), (3, 'fig-000002', 1)], inventory_sets=[(2, '6081-1', 1)])
+    dump_parts = default()['parts'] + [('3022', 'Plate 2 x 2', '14', 'Plastic'), ('970c77', 'Hips and Not In The Dump Legs', '5', 'Plastic')]
+    report, cat = make(tmp_path, parts=shipped, exceptions=[('6081-1', 'S', '6081-1b', 'note'), ('nope-1', 'S', 'zz', 'x')], local=local,
+                       dump_parts=dump_parts, **t)
+    counts = json.loads(q(cat, 'SELECT counts_json FROM build')[0]['counts_json'])
+    links = q(cat, 'SELECT * FROM item_link ORDER BY rowid')
+    for r in links:
+        del r['build_id']
+    return dict(links=[tuple(r.values()) for r in links], skipped=list(counts['mapping_skipped'].items()), item_links=counts['item_links'],
+                digests=q(cat, 'SELECT id, bl_digest FROM inventory ORDER BY id'))
+
+
+def test_every_skip_path_keeps_its_rows_counts_key_order_and_digests(tmp_path):
+    got = _every_skip_path_snapshot(tmp_path)
+    assert got['skipped'] == [('colour_links_colour_not_in_file', 1), ('parts_csv_item_not_in_file', 1), ('parts_csv_colour_not_in_file', 1),
+                              ('leg_rule_colour_not_in_file', 1), ('parts_csv_replaced_by_leg_rule', 3), ('set_exceptions_item_not_in_file', 1),
+                              ('local_parts_item_not_in_file', 1), ('replaced_by_local', 3), ('item_links_duplicate', 1), ('preferred_resolved', 1)]
+    assert got['item_links'] == {'total': 13, 'by_origin_method_status': {
+        'local/composition/matched': 2, 'local/composition/to_check': 1, 'rule/leg_rule/inferred': 2, 'rule/leg_rule/matched': 1,
+        'rule/set_number/inferred': 2, 'shipped/external_ids/matched': 4, 'shipped/set_exception/matched': 1}}
+    assert got['digests'] == [{'id': 1, 'bl_digest': '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'},
+                              {'id': 2, 'bl_digest': None}, {'id': 3, 'bl_digest': None}, {'id': 4, 'bl_digest': None},
+                              {'id': 5, 'bl_digest': 'fcea9004f74b4dc18f9603cd1e33e138e9c0123b2a113fe191c18626c3008373'},
+                              {'id': 6, 'bl_digest': '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'}]
+    assert [r[:11] for r in got['links']] == [
+        (1, 9, None, 0, 'bricklink', 'P', '3023-local', 'matched', 'composition', 'local', 0),
+        (2, 7, None, 0, 'bricklink', 'P', 'cand', 'to_check', 'composition', 'local', 0),
+        (3, 12, None, 0, 'bricklink', 'M', 'twn1', 'matched', 'composition', 'local', 1),
+        (4, 8, None, 0, 'bricklink', 'P', 'd', 'matched', 'external_ids', 'shipped', 0),
+        (5, 8, None, 0, 'bricklink', 'P', 'e', 'matched', 'external_ids', 'shipped', 1),
+        (6, 8, None, 0, 'bricklink', 'P', 'f', 'matched', 'external_ids', 'shipped', 0),
+        (7, 9, 4, 4, 'bricklink', 'P', '3023-red', 'matched', 'external_ids', 'shipped', 0),
+        (8, 10, 3, 3, 'bricklink', 'P', '970c00', 'inferred', 'leg_rule', 'rule', 1),
+        (9, 10, None, 0, 'bricklink', 'P', '970c11', 'matched', 'leg_rule', 'rule', 1),
+        (10, 11, None, 0, 'bricklink', 'P', '970c999', 'inferred', 'leg_rule', 'rule', 1),
+        (11, 3, None, 0, 'bricklink', 'S', '5003-1', 'inferred', 'set_number', 'rule', 1),
+        (12, 5, None, 0, 'bricklink', 'S', '6081-1b', 'matched', 'set_exception', 'shipped', 1),
+        (13, 6, None, 0, 'bricklink', 'S', '9999-1', 'inferred', 'set_number', 'rule', 1)]
+    assert [r[11] for r in got['links']] == [
+        '84db71342ab92252909b805ea65a2b47b450f8377db01a8cf37b068ad762d6b7', '76f92e2d18087cda4a88c2bae9c2fa621352eac5ca98cc1d016ae236f1d42ae8',
+        'ba6d6d6b599cfefdbd5de4a0b0d3e9a7ac0a6771b859003a8ccd0e499e701864', '8b0bcb367df6862b7edb51095c9ae3ba1c9b2ad82a2f58d18f32856d2c8db6b8',
+        'a6f466737cf0cbda95e5c47d6462c9efaedc29de89a5d3962a7262aa30252a49', '6db7ae199c524bc66862364836c635524e37482413d2126de2e6e0f5168001a4',
+        '85bd5e1a00f47cf1227967f08c5ee4363658cf202c4fa2d0ee5da24f8f40c84c', '5f2e958249c6ef8b5df6e5e75cc14a2a3acab43b447e6b1ae9d5e43230dcb3d3',
+        'bd261d549e9ac28f8804dfb09a5cba8d0c780164fff739b71fcc7c2dbd8263d3', '05c69e5f29ce39f6447675ecabd9b1ff0862168373950685139e4b363d149632',
+        'cb23b2771a6be647409181bc544500e2b4411fe7dc544373007ffba7cccbf707', 'e625a2cd6987e6f5fd4903b70e060b1a309ad897ce5b9b1ccd0b1a8c0452df0f',
+        '50e2cfbd6545cac2486268b0ea04e8d98d6b232fd31ea178fd63ca478a529c4b']
+
+
 def test_a_partial_inventory_stays_without_a_digest_once_carried(tmp_path):
     t = dict(inventories=INV[:2], inventory_minifigs=[], inventory_sets=[], inventory_parts=[(2, 'xx', 4, 1, 'False', '')])
     _, cat = make(tmp_path, parts=[part('3023', '3023')], name='p', **t)

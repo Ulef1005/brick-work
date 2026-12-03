@@ -47,7 +47,7 @@ def _fetched(db, item_id):
 
 
 def _state(db, copy, job):
-    """'ready' (job done, list fetched), 'failed' (failed for good) or 'waiting'. The single place for this; use it rather than writing a copy."""
+    """'ready' (job done, list fetched), 'failed' (failed for good) or 'waiting'. The single Python place for this; jobs.LEFTOVERS repeats the done-or-final rule in SQL, so change both together."""
     if job['state'] == 'done' and _fetched(db, copy['item_id']) is not None:
         return 'ready'
     return 'failed' if _final_failure(job) else 'waiting'

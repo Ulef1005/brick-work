@@ -9,7 +9,7 @@ import zlib
 
 from ..store4 import origins
 from ..store4.connect import as_current, has_catalogue, now as store_now
-from . import errors, items, own_export, stock, sync
+from . import add, errors, items, own_export, stock, sync
 from . import undo as undoing
 from .admin import audit, origin
 from . import collection
@@ -174,20 +174,7 @@ def resolve_color(db, ref):
     provider, key = ref.get('provider'), ref.get('key')
     if not provider or key is None or key == '':
         return None
-    row = db.execute(
-        'SELECT id FROM main.color WHERE born_provider=? AND born_key=?',
-        (provider, key),
-    ).fetchone()
-    if row is not None:
-        return row[0]
-    if has_catalogue(db):
-        row = db.execute(
-            'SELECT id FROM catalogue.color WHERE born_provider=? AND born_key=?',
-            (provider, key),
-        ).fetchone()
-        if row is not None:
-            return row[0]
-    return None
+    return add.colour_by_key(db, provider, key)
 
 
 def _norm(value, is_bool=False):
@@ -330,13 +317,12 @@ _MONEY_PAIRS = {
 
 
 def _value_problem(table, row):
-    """Name a value the store would refuse, so a row is never promised as new when it cannot be written."""
+    """Kinds, conditions and completeness come from add.py's constants ('' stays refused). Name a value the store would refuse, so a row is never promised as new when it cannot be written."""
     def whole(name, low=0):
         value = row.get(name)
         return value is None or (type(value) is int and value >= low)
     if table in ('stock', 'wish'):
-        kinds = ('set', 'part', 'minifigure', 'instructions', 'box', 'gear', 'book', 'catalog') if table == 'wish' else \
-            ('part', 'minifigure', 'instructions', 'box', 'gear', 'book', 'catalog')
+        kinds = add.KINDS if table == 'wish' else tuple(k for k in add.KINDS if k != 'set')
         if row.get('kind') not in kinds:
             return 'This kind of row cannot be imported here'
         if row.get('quantity') is None or not whole('quantity', 1):
@@ -350,7 +336,7 @@ def _value_problem(table, row):
             return 'Missing is more than the quantity'
     if table in ('storage', 'place', 'flag', 'lot', 'wishlist') and not (isinstance(row.get('name'), str) and row['name'].strip()):
         return 'It has no name'
-    conditions = {'copy': ('new', 'used'), 'stock': ('new', 'used', 'damaged'), 'wish': ('new', 'used', 'any')}
+    conditions = {'copy': add.CONDITIONS['owned'], 'stock': add.CONDITIONS['loose'], 'wish': add.CONDITIONS['wishlist']}
     if table in conditions and row.get('condition') not in (None, *conditions[table]):
         return 'This condition is not one this install knows'
     if table == 'copy' and row.get('rating') is not None and not (type(row['rating']) is int and 1 <= row['rating'] <= 5):
@@ -387,7 +373,7 @@ def _value_problem(table, row):
             except ValueError:
                 return 'Purchase date is not a valid date'
     if table == 'copy':
-        if row.get('completeness') not in (None, 'sealed', 'complete', 'incomplete'):
+        if row.get('completeness') not in (None, *(c for c in add.COMPLETENESS if c)):
             return 'Completeness must be sealed, complete or incomplete'
         if row.get('completeness_source') not in (None, 'manual', 'derived'):
             return 'Completeness source must be manual or derived'
@@ -413,6 +399,21 @@ def _tables_in(manifest):
     if not isinstance(sections, list):
         return None
     return {t for t in WRITE_ORDER if TABLE_SECTION[t] in sections}
+
+
+def _live_pile(db, row, item_id, color_id):
+    # The single place for the live stock pile a row would merge into: use it, do not write a copy.
+    return db.execute(
+        'SELECT 1 FROM main.stock WHERE item_id=? AND color_id IS ? AND condition IS ? AND lot_id IS ? AND storage_id IS ? '
+        'AND kind!=? AND archived_at IS NULL',
+        (item_id, color_id, row.get('condition'), row.get('lot_id'), row.get('storage_id'), 'minifigure')).fetchone()
+
+
+def _live_wish(db, list_id, item_id, color_id):
+    # The single place for the live wish a row would merge into: use it, do not write a copy.
+    return db.execute(
+        'SELECT 1 FROM main.wish WHERE wishlist_id=? AND item_id=? AND color_id IS ? AND archived_at IS NULL',
+        (list_id, item_id, color_id)).fetchone()
 
 
 def _classify(db, parsed_tables, chosen, in_file=None):
@@ -521,15 +522,10 @@ def _classify(db, parsed_tables, chosen, in_file=None):
             if reason is not None:
                 record(row, 'unresolved', reason=reason)
                 continue
-            if table == 'stock' and row.get('kind') != 'minifigure' and db.execute(
-                    'SELECT 1 FROM main.stock WHERE item_id=? AND color_id IS ? AND condition IS ? AND lot_id IS ? AND storage_id IS ? '
-                    'AND kind!=? AND archived_at IS NULL',
-                    (item_id, color_id, row.get('condition'), row.get('lot_id'), row.get('storage_id'), 'minifigure')).fetchone():
+            if table == 'stock' and row.get('kind') != 'minifigure' and _live_pile(db, row, item_id, color_id):
                 record(row, 'here')                                # the store keeps one live pile per item, colour, condition, lot and storage
                 continue
-            if table == 'wish' and db.execute(
-                    'SELECT 1 FROM main.wish WHERE wishlist_id=? AND item_id=? AND color_id IS ? AND archived_at IS NULL',
-                    (row.get('wishlist_id'), item_id, color_id)).fetchone():
+            if table == 'wish' and _live_wish(db, row.get('wishlist_id'), item_id, color_id):
                 record(row, 'here')                                # the store keeps one live wish per list, item and colour
                 continue
             record(row, 'new')
@@ -719,7 +715,6 @@ def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
 
 def _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor):
     """Create one copy via the store writer, set its fields and marks, and record its guard."""
-    from . import add
     row, item_id = entry['row'], entry['item_id']
     items.ensure(db, item_id)
     pass_comp = row.get('completeness') if row.get('completeness_source') is None else None
@@ -824,7 +819,7 @@ def _finish_wish(db, wish_entry, row):
 
 def apply(db, plan_id, *, via=None, actor=None, queue=True):
     """Apply a stored own-file import plan in one transaction and record an undoable receipt."""
-    from . import add, pictures, plans, wishlists
+    from . import pictures, plans, wishlists
     from .pipeline import queue_new_items
     saved = sync.load_plan(db, plan_id, DIRECTION)
     done = plans.applied(db, 'import', plan_id)
@@ -869,10 +864,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
             lines_unmatched += _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor)
         for entry in new_rows.get('stock', ()):
             row, item_id, color_id = entry['row'], entry['item_id'], entry['color_id']
-            if row.get('kind') != 'minifigure' and db.execute(
-                    'SELECT 1 FROM main.stock WHERE item_id=? AND color_id IS ? AND condition IS ? AND lot_id IS ? AND storage_id IS ? '
-                    'AND kind!=? AND archived_at IS NULL',
-                    (item_id, color_id, row.get('condition'), row.get('lot_id'), row.get('storage_id'), 'minifigure')).fetchone():
+            if row.get('kind') != 'minifigure' and _live_pile(db, row, item_id, color_id):
                 extra_skipped += 1                                 # the store would merge it into that pile and change it
                 continue
             items.ensure(db, item_id)
@@ -891,8 +883,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
             row, item_id, color_id = entry['row'], entry['item_id'], entry['color_id']
             raw_wl = row.get('wishlist_id')
             list_id = 'default' if raw_wl == 'default' else wishlist_map.get(raw_wl, raw_wl)
-            if db.execute('SELECT 1 FROM main.wish WHERE wishlist_id=? AND item_id=? AND color_id IS ? AND archived_at IS NULL',
-                          (list_id, item_id, color_id)).fetchone():
+            if _live_wish(db, list_id, item_id, color_id):
                 extra_skipped += 1                                 # the store would merge it into that wish and change it
                 continue
             items.ensure(db, item_id)
@@ -957,12 +948,7 @@ def _check_undo_guards(db, r):
             dict(row) != as_current('copy', guard['row'])
             or shared.line_digest(db, copy_id) != guard['lines']
             or shared.flag_ids(db, copy_id) != guard['flags']
-            or any(db.execute(sql, (copy_id,)).fetchone() for sql in (
-                'SELECT 1 FROM main.part_check WHERE copy_id=? LIMIT 1',
-                'SELECT 1 FROM main.stock_transfer WHERE copy_id=? LIMIT 1',
-                'SELECT 1 FROM main.photo WHERE copy_id=? AND archived_at IS NULL LIMIT 1',
-                'SELECT 1 FROM main.allocation WHERE copy_id=? LIMIT 1',
-            ))
+            or any(db.execute(sql, (copy_id,)).fetchone() for sql in add.copy_work_record_sqls())
         ):
             raise ValueError(CHANGED_ERROR)
     for table, rows in r.get('rows', {}).items():

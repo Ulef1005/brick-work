@@ -619,12 +619,20 @@ def _bricklink_colour(db, key):
     return colour
 
 
-def _rebrickable_colour(db, key):
+def colour_by_key(db, provider, key):
+    # The single place for a colour read by its provider key, collection first, None when absent: use it, do not write a copy.
     for store in items.stores(db):
-        row = db.execute(f"SELECT id FROM {store}.color WHERE born_provider='rebrickable' AND born_key=?", (str(key),)).fetchone()
+        row = db.execute(f'SELECT id FROM {store}.color WHERE born_provider=? AND born_key=?', (provider, str(key))).fetchone()
         if row:
             return row[0]
-    raise ValueError('Colour needs manual matching')
+    return None
+
+
+def _rebrickable_colour(db, key):
+    colour = colour_by_key(db, 'rebrickable', key)
+    if colour is None:
+        raise ValueError('Colour needs manual matching')
+    return colour
 
 
 def _pick(db, kind, number):
@@ -1230,6 +1238,17 @@ COPY_TEXT_COLUMNS = frozenset(('condition', 'purchase_date', 'purchase_price', '
                                'current_value_currency'))
 
 
+def copy_work_record_sqls(live_only=False):
+    # The single place for the work-record checks (part check, transfer, allocation, photo): use it, do not write a copy.
+    allocation = ("SELECT 1 FROM main.allocation WHERE copy_id=? AND state IN ('applied','pending','conflict','undoing') LIMIT 1"
+                  if live_only else 'SELECT 1 FROM main.allocation WHERE copy_id=? LIMIT 1')
+    return (
+        'SELECT 1 FROM main.part_check WHERE copy_id=? LIMIT 1',          # finished or not
+        'SELECT 1 FROM main.stock_transfer WHERE copy_id=? LIMIT 1',
+        allocation,
+        'SELECT 1 FROM main.photo WHERE copy_id=? AND archived_at IS NULL LIMIT 1')
+
+
 def _copy_record_sqls(live_only=False, tags_count=False):
     """The record checks shared with removal. `live_only` ignores retired lines, undone allocations and archived flags (removal's
     rule); `tags_count` counts any flag, as Add's undo must - a later tag changes the copy too."""
@@ -1238,16 +1257,11 @@ def _copy_record_sqls(live_only=False, tags_count=False):
     flag = ('SELECT 1 FROM main.copy_flag WHERE copy_id=? LIMIT 1' if tags_count else
             "SELECT 1 FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id WHERE cf.copy_id=? AND f.kind<>'tag'"
             + flag_live + ' LIMIT 1')
-    allocation = ("SELECT 1 FROM main.allocation WHERE copy_id=? AND state IN ('applied','pending','conflict','undoing') LIMIT 1"
-                  if live_only else 'SELECT 1 FROM main.allocation WHERE copy_id=? LIMIT 1')
     return (
         'SELECT 1 FROM main.copy_part WHERE copy_id=? AND (missing>0 OR damaged>0 OR checked=1)' + retired + ' LIMIT 1',
         'SELECT 1 FROM main.copy_figure WHERE copy_id=? AND missing>0' + retired + ' LIMIT 1',
         flag,
-        'SELECT 1 FROM main.part_check WHERE copy_id=? LIMIT 1',          # finished or not
-        'SELECT 1 FROM main.stock_transfer WHERE copy_id=? LIMIT 1',
-        allocation,
-        'SELECT 1 FROM main.photo WHERE copy_id=? AND archived_at IS NULL LIMIT 1')
+        *copy_work_record_sqls(live_only))
 
 
 def _copy_has_records(db, copy_id, live_only=False, tags_count=False):

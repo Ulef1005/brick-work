@@ -5,7 +5,8 @@
 
 A database is a binary file: the private-names scans skip non-UTF-8 files, and gitleaks scans a .db as if it
 held nothing (a planted key went unseen). The gate therefore dumps each one as text (what `sqlite3 .dump`
-prints, through `iterdump()`) and scans the dump. The file is opened read-only and immutable, so nothing is
+prints, through `iterdump()`, plus comment lines with the readable text of BLOB values and of TEXT values holding
+a NUL) and scans the dump. The file is opened read-only and immutable, so nothing is
 written beside it (no -wal, no -shm). A file that cannot be read, is not SQLite or is encrypted is an error
 that names it: a database the gate cannot read must fail the gate, never pass it.
 Standard library only. Exit 0: all dumped. Exit 1: a file could not be dumped (named). Exit 2: the run itself failed.
@@ -30,17 +31,23 @@ def is_db(path):
     return bool(DB_NAME.search(str(path)))
 
 
-def nul_lines(connection):
-    """iterdump() writes values through SQL quote(), which stops at an embedded NUL: a comment line per such TEXT value, NULs as spaces."""
-    names = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]')   # C0, DEL and C1: one comment line stays one line
+
+
+def value_lines(connection):
+    """iterdump() writes values through SQL quote(): a NUL cuts a TEXT value and a BLOB is only hex. Comment lines add the readable text of both."""
+    names = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'")]
     lines = []
     for name in names:
         quoted = '"' + name.replace('"', '""') + '"'
         for row in connection.execute(f'SELECT * FROM {quoted}'):
             for value in row:
-                if isinstance(value, str) and '\x00' in value:
-                    text = value.replace('\x00', ' ').replace('\n', ' ').replace('\r', ' ')
-                    lines.append(f'-- NUL-text in {quoted}: {text}')
+                if isinstance(value, str) and '\x00' in value:  # NULs as spaces, then removed (UTF-16 reads h o s t otherwise)
+                    lines.append(f'-- NUL-text in {quoted}: ' + CONTROL.sub(' ', value))
+                    lines.append(f'-- NUL-text in {quoted}: ' + CONTROL.sub(' ', value.replace('\x00', '')))
+                elif isinstance(value, bytes) and value:  # NULs removed, control characters as spaces
+                    text = value.replace(b'\x00', b'').decode('utf-8', 'replace')
+                    lines.append(f'-- BLOB-text in {quoted}: ' + CONTROL.sub(' ', text))
     return lines
 
 
@@ -61,7 +68,7 @@ def dump_lines(path, label=None):
         try:
             connection.text_factory = lambda raw: raw.decode('utf-8', 'replace')
             lines = list(connection.iterdump())
-            lines.extend(nul_lines(connection))
+            lines.extend(value_lines(connection))
             return lines
         finally:
             connection.close()

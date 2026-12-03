@@ -131,3 +131,27 @@ def test_planted_secret_is_found_in_the_dump_and_missed_in_the_binary(repo, tmp_
     assert written == ['keys.db'] and not errors
     text = subprocess.run(['gitleaks', 'dir', '--no-banner', '.'], cwd=dumps, capture_output=True, text=True)
     assert text.returncode == 1 and 'leaks found: 1' in text.stderr
+
+
+def make_table_db(path, table, column_type, value):
+    connection = sqlite3.connect(path)
+    connection.execute(f'create table {table} (id integer primary key, body {column_type})')
+    connection.execute(f'insert into {table} (body) values (?)', (value,))
+    connection.commit()
+    connection.close()
+    return path
+
+
+def test_a_table_named_like_the_sqlite_prefix_is_still_scanned(tmp_path):
+    path = make_table_db(tmp_path / 'a.db', 'sqlite3_cache', 'text', 'ok\x00host ' + LAN)
+    assert any(LAN in line for line in dump_lines(path))
+
+
+def test_a_blob_value_reaches_the_scan_as_text(tmp_path):
+    path = make_table_db(tmp_path / 'a.db', 'note', 'blob', ('host ' + LAN).encode())
+    assert any(LAN in line for line in dump_lines(path))
+
+
+def test_a_utf16_text_value_reaches_the_scan_as_text(tmp_path):
+    path = make_table_db(tmp_path / 'a.db', 'note', 'text', ('host ' + LAN).encode('utf-16le').decode('latin-1'))
+    assert any(LAN in line for line in dump_lines(path))

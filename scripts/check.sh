@@ -21,8 +21,9 @@
 #                                                                             patterns and `gitleaks dir`. A file that
 #                                                                             cannot be dumped fails the gate. In CI every
 #                                                                             shard installs a pinned gitleaks (version and SHA-256
-#                                                                             in check.yml) for the dump scan, since the
-#                                                                             action scans git history only; the marker
+#                                                                             in check.yml): the dump scan runs on shard 1,
+#                                                                             and every shard's planted-secret test needs it
+#                                                                             (rendered.unavailable); the action scans git history only; the marker
 #                                                                             still means the action passed, and the secrets
 #                                                                             step fails without gitleaks or on any dump hit
 # docs               land, ci   docs and full mode                            the docs checks
@@ -53,7 +54,8 @@ failed=()
 # BW_SKIP_RENDERED=1 is set, and then every skipped test is named in the summary below. The test suite records its skips in $BW_RENDERED_SKIPS.
 skips=$(mktemp) && : > "$skips" || exit 1
 gate_summary=$(mktemp) && : > "$gate_summary" || exit 1
-trap 'rm -f "$skips" "$gate_summary"' EXIT
+work=$(mktemp -d) || exit 1  # plaintext dumps and the staged tree go here, so a killed run leaves none behind
+trap 'rm -rf "$work"; rm -f "$skips" "$gate_summary"' EXIT
 export BW_RENDERED_SKIPS=$skips BW_GATE_SUMMARY=$gate_summary
 # BW_CHECK_MODE=docs (CI sets it for a pull request that changes only documentation, scripts/check_scope.py; locally you may too) runs the name
 # check, the docs checks, the site and docs tests (they build the site) and the secret scan, and not the app. Anything else is the full gate.
@@ -172,7 +174,7 @@ db_secrets() {
     echo "FAILED: gitleaks is not installed, so the SQLite dumps cannot be scanned for secrets."
     return 1
   fi
-  dumps=$(mktemp -d) || return 1
+  dumps=$(mktemp -d "$work/dumps.XXXXXX") || return 1
   "$python" scripts/db_text.py dump "$dumps" || rc=1
   (cd "$dumps" && gitleaks dir --no-banner --gitleaks-ignore-path "$repo/.gitleaksignore" .) || rc=1
   rm -rf "$dumps"
@@ -198,7 +200,7 @@ secrets() {
   gitleaks detect --no-banner || rc=1
   # History alone misses what is not committed yet: scan the working copy of every tracked and untracked,
   # not ignored file too. Both scans always run; a copy that fails fails the step, so a partial tree never passes.
-  base=$(mktemp -d) || return 1
+  base=$(mktemp -d "$work/base.XXXXXX") || return 1
   tree=$base/tree
   mkdir "$tree" || { rm -rf "$base"; return 1; }
   if git ls-files -z --cached --others --exclude-standard > "$base/list"; then

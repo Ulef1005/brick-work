@@ -29,7 +29,7 @@ from .sources import base, images
 from .transaction import transaction
 
 SOURCES = images.SOURCES
-DEFAULT_ORDER = {'part': ['rebrickable_dump', 'bricklink', 'rebrickable_api'], '*': ['bricklink', 'rebrickable_dump']}
+DEFAULT_ORDER = pipeline.DEFAULT_PRIORITY['pictures']
 BRICKLINK_IMAGE = 'https://img.bricklink.com/ItemImage/{type}N/{colour}/{number}.png'
 API_PATH = {'parts': 'part', 'sets': 'set', 'minifigs': 'minifigure'}
 KIND_LABELS = {'set': 'Sets', 'minifigure': 'Minifigures', 'part': 'Parts', 'instructions': 'Instructions', 'box': 'Boxes',
@@ -52,8 +52,7 @@ def order(db, kind):
     except (TypeError, ValueError):
         stored = {}
     wanted = stored.get(kind) or stored.get('*') or DEFAULT_ORDER.get(kind, DEFAULT_ORDER['*'])
-    names = (n for s in wanted for n in (pipeline.LEGACY_PICTURE_SOURCES.get(str(s).split(':')[0]) or (str(s).split(':')[0],)))
-    return [s for s in dict.fromkeys(names) if s in SOURCES]
+    return [s for s in pipeline.translate_picture_sources(str(s) for s in wanted) if s in SOURCES]
 
 
 # ---------- what an item's pictures are for ----------
@@ -128,13 +127,14 @@ def colour_row(db, color_id):
     return None
 
 
+FREE_URL = {'rebrickable_dump': dump_url, 'bricklink': bricklink_url}   # the two sources that name a URL without a call; single place, use it rather than writing a copy
+
+
 def can_serve(db, item_id, color_id, source):
     """Could `source` serve this item and colour right now? (a URL it can name; for the API also a key, since it is a budgeted call)"""
     try:
-        if source == 'rebrickable_dump':
-            dump_url(db, item_id, color_id)
-        elif source == 'bricklink':
-            bricklink_url(db, item_id, color_id)
+        if source in FREE_URL:
+            FREE_URL[source](db, item_id, color_id)
         elif source == 'rebrickable_api':
             api_target(db, item_id, color_id)
             return bool(store_keys.get('BW_REBRICKABLE_API_KEY'))
@@ -168,10 +168,28 @@ def _failure(error):
     return 'source_error', str(error)
 
 
+def _picture_url(db, source, item_id, color_id, *, job_id, http):
+    """The URL `source` names for (item, colour): the table's two free sources, else the Rebrickable API. Single place, use it rather than writing a copy."""
+    if source in FREE_URL:
+        return FREE_URL[source](db, item_id, color_id)
+    if source != 'rebrickable_api':
+        raise NoPicture(f'{source} is not a picture source')
+    from .sources.rebrickable import Rebrickable
+    path, key = api_target(db, item_id, color_id)
+    return Rebrickable(db, http=http).picture_url(path, key, item_id=item_id, job_id=job_id)
+
+
+def _todo(db, job, item_id, payload, tracked):
+    """The colours `fetch` still serves: a refresh fetches each colour once per job (after a budget wait it resumes with the colours not
+    yet refreshed), else those with no picture. Single place, use it rather than writing a copy."""
+    refreshed = {r[0] for r in db.execute("SELECT operation FROM main.job_call WHERE job_id=? AND step='pictures'", (job['id'],))} if tracked else set()
+    return [c for c in colours_of(db, item_id)
+            if (f'picture:{c or 0}' not in refreshed if payload.get('refresh') else not served(db, item_id, c))]
+
+
 def fetch(db, job, source, *, http=None, image_http=None, root=None):
     """Serve the item's colours that have no picture from `source`. Returns the number of pictures stored; raises `StepDone`
     (`unidentified`: nothing can picture an item that has no number), `StepWait` (budget) or `StepFailed` (some colours remain)."""
-    from .sources.rebrickable import Rebrickable
     item_id = job['item_id']
     row = _item(db, item_id)
     if not items.identified(db, item_id):
@@ -179,22 +197,11 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
     payload = json.loads(job['payload'] or '{}')
     root = root or media_root(db)
     tracked = job['id'] is not None and db.execute("SELECT 1 FROM main.job_step WHERE job_id=? AND name='pictures'", (job['id'],)).fetchone() is not None
-    refreshed = {r[0] for r in db.execute("SELECT operation FROM main.job_call WHERE job_id=? AND step='pictures'", (job['id'],))} if tracked else set()
-    # a refresh fetches each colour once per job: after a budget wait it resumes with the colours not yet refreshed
-    todo = [c for c in colours_of(db, item_id)
-            if (f'picture:{c or 0}' not in refreshed if payload.get('refresh') else not served(db, item_id, c))]
+    todo = _todo(db, job, item_id, payload, tracked)
     stored, failed = 0, []
     for color_id in todo:
         try:
-            if source == 'rebrickable_dump':
-                url = dump_url(db, item_id, color_id)
-            elif source == 'bricklink':
-                url = bricklink_url(db, item_id, color_id)
-            elif source == 'rebrickable_api':
-                path, key = api_target(db, item_id, color_id)
-                url = Rebrickable(db, http=http).picture_url(path, key, item_id=item_id, job_id=job['id'])
-            else:
-                raise NoPicture(f'{source} is not a picture source')
+            url = _picture_url(db, source, item_id, color_id, job_id=job['id'], http=http)
             images.download(db, root, source, item_id, row['kind'], url, color_id=color_id, http=image_http)
             stored += 1
             if tracked:

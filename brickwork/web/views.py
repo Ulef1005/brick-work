@@ -1776,9 +1776,35 @@ def bw_collection_editable():
     return not read_only() and LoginManager.is_authenticated()
 
 
+def _colour_arg(text):
+    """`?colour=` of an item page: None when absent, colour 1 for `none` (3.3's "no colour"), else the number; anything else is a 404."""
+    from ..core import collection
+    try:
+        return (collection.NO_COLOUR if text == 'none' else int(text)) if text else None
+    except ValueError:
+        abort(404, 'Colour is unavailable')
+
+
+def _figure_pick(comparisons, args):
+    """The comparison the figure page opens on: by place (by copy when no place is asked), else by stock, else the first."""
+    asked = args.get('place') or ('figure:' + args['figure'] if args.get('figure') else None)
+    by_place = next((r for r in comparisons if r['place'] == asked or (not asked and r['copy_id'] == args.get('copy') and r['copy_id'])), None)
+    by_stock = next((r for r in comparisons if args.get('stock') and r['stock_id'] == args['stock']), None)
+    return by_place or by_stock or next(iter(comparisons), None)
+
+
+def _figure_module(db, item_id, args):
+    """The three detail keys of a figure's page: its comparisons, their refresh state and the one picked."""
+    from ..core import figures
+    from .figure_views import refresh_state
+    comparisons = figures.compare(db, item_id)
+    return dict(figure_comparisons=comparisons, figure_refresh=refresh_state(db, comparisons), figure_comparison=_figure_pick(comparisons, args))
+
+
 @web_page.get('/collection/item/<int:item_id>')
 @login_required
 def bw_collection_item(item_id):
+    # new branches go into the helpers above, not back into this body
     from .admin_ops import brickwork_path
     from ..core.admin import database
     from ..core import collection
@@ -1791,10 +1817,7 @@ def bw_collection_item(item_id):
                 from .ui import passthrough_args
                 session['bw_merged_from'] = item_id                        # the survivor's page says where the visitor came from, with Unmerge (M.10 B)
                 return redirect(url_for('web.bw_collection_item', item_id=moved[0], **passthrough_args('item_id')), 301)
-            try:
-                colour = (collection.NO_COLOUR if colour_arg == 'none' else int(colour_arg)) if colour_arg else None   # 3.3's "no colour" is colour 1
-            except ValueError:
-                abort(404, 'Colour is unavailable')
+            colour = _colour_arg(colour_arg)
             row = db.execute('SELECT kind FROM item WHERE id=?', (item_id,)).fetchone() or (
                 db.execute('SELECT kind FROM catalogue.item WHERE id=?', (item_id,)).fetchone() if has_catalogue(db) else None)
             if row is None:
@@ -1809,15 +1832,7 @@ def bw_collection_item(item_id):
                 return redirect(url_for('web.bw_collection_item', item_id=item_id, **args))
             detail = collection.detail(db, item_id, colour=colour, copy_id=request.args.get('copy') if letter!='M' else None, stock_id=request.args.get('stock'))
             if letter == 'M':
-                from ..core import figures
-                detail['figure_comparisons'] = figures.compare(db, item_id)
-                from .figure_views import refresh_state
-                detail['figure_refresh'] = refresh_state(db, detail['figure_comparisons'])
-                asked = request.args.get('place') or ('figure:' + request.args['figure'] if request.args.get('figure') else None)
-                detail['figure_comparison'] = next((r for r in detail['figure_comparisons'] if r['place'] == asked or
-                    (not asked and r['copy_id'] == request.args.get('copy') and r['copy_id'])),
-                    next((r for r in detail['figure_comparisons'] if request.args.get('stock') and r['stock_id'] == request.args['stock']), None) or
-                    next(iter(detail['figure_comparisons']), None))
+                detail.update(_figure_module(db, item_id, request.args))
             detail['colour_choices'] = colour_choices if len(colour_choices) > 1 else []
             choices = collection.options(db)
             from ..core import identity_admin
@@ -1827,9 +1842,10 @@ def bw_collection_item(item_id):
             detail['merged_from'] = session.pop('bw_merged_from', None)
             detail['identity_notice'] = identity_notice(db, request.args.get('done', ''))
             from . import valuation_views
-            detail['value'] = valuation_views.detail_module(db, detail.get('selected')) if letter == 'S' and not detail['colour_choices'] else None
+            sold_here = letter == 'S' and not detail['colour_choices']
+            detail['value'] = valuation_views.detail_module(db, detail.get('selected')) if sold_here else None
             from ..core import selling
-            detail['sell'] = selling.module(db, detail.get('selected')) if letter == 'S' and not detail['colour_choices'] else None
+            detail['sell'] = selling.module(db, detail.get('selected')) if sold_here else None
     except ValueError as exc:
         abort(404, str(exc))
     return bw_collection_detail_response(detail, choices, collection.TYPES.get(letter, 'Collection'))
@@ -1872,13 +1888,11 @@ def identity_notice(db, text):
     return dict(id=identifier, text=words, undo=bool(can))
 
 
-@web_page.get('/collection/item/<int:item_id>/merge')
-@login_required
-def bw_item_merge(item_id):
-    """Merge a local (or catalogue-retired) item into another: search for the survivor, see what moves and what refuses, then confirm."""
+def _identity_choice_page(item_id, blocker, search, preview, template, title, name):
+    # the single place for the merge and change-variant pages: use it rather than writing a copy
     from .admin_ops import brickwork_path
     from ..core.admin import database
-    from ..core import collection, identity_admin
+    from ..core import collection
     if not bw_collection_editable():
         abort(403, 'Changes are switched off on this instance')
     query, target = request.args.get('q', '').strip()[:60], request.args.get('target')
@@ -1889,19 +1903,28 @@ def bw_item_merge(item_id):
                 abort(404, 'Item is unavailable')
             if base['merged_into'] is not None:
                 return redirect(url_for('web.bw_collection_item', item_id=base['merged_into']))
-            loser = collection.decorate(db, [dict(item_id=item_id, name=base['name'], year=base['year'])])[0]
-            blocker = identity_admin.merge_blocker(db, item_id)
-            results = [] if blocker else identity_admin.survivors(db, item_id, query)
-            chosen = preview = None
-            if target and not blocker and target.isdigit():
+            this = collection.decorate(db, [dict(item_id=item_id, name=base['name'], year=base['year'])])[0]
+            refusal = blocker(db, item_id)
+            results = [] if refusal else search(db, item_id, query)
+            chosen = shown = None
+            if target and not refusal and target.isdigit():
                 chosen = collection.decorate(db, [dict(item_id=int(target))])[0]
-                preview = identity_admin.merge_preview(db, item_id, int(target))
+                shown = preview(db, item_id, int(target))
     except ValueError as exc:
         abort(404, str(exc))
-    response = current_app.make_response(render_template('web/toni/web/bw_item_merge.html', title='Merge item', loser=loser, blocker=blocker, query=query,
-        results=results, chosen=chosen, preview=preview, csrf_token=bw_add_token(), can_edit=True))
+    response = current_app.make_response(render_template(template, title=title, **{name: this}, blocker=refusal, query=query,
+        results=results, chosen=chosen, preview=shown, csrf_token=bw_add_token(), can_edit=True))
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+@web_page.get('/collection/item/<int:item_id>/merge')
+@login_required
+def bw_item_merge(item_id):
+    """Merge a local (or catalogue-retired) item into another: search for the survivor, see what moves and what refuses, then confirm."""
+    from ..core import identity_admin
+    return _identity_choice_page(item_id, identity_admin.merge_blocker, identity_admin.survivors, identity_admin.merge_preview,
+                                 'web/toni/web/bw_item_merge.html', 'Merge item', 'loser')
 
 
 @web_page.get('/collection/item/<int:item_id>/change-variant')
@@ -1909,32 +1932,9 @@ def bw_item_merge(item_id):
 def bw_item_change_variant(item_id):
     """Change variant (issue #151): everything owned of a live catalogue figure or part moves to its other variant. Search for the variant, see what
     moves and what refuses, then confirm. The page of the merge, for two items that both stay in the catalogue."""
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
-    from ..core import collection, identity_admin
-    if not bw_collection_editable():
-        abort(403, 'Changes are switched off on this instance')
-    query, target = request.args.get('q', '').strip()[:60], request.args.get('target')
-    try:
-        with database(brickwork_path(), require_catalogue=False) as db:
-            base = db.execute('SELECT * FROM main.item WHERE id=?', (item_id,)).fetchone()
-            if base is None:
-                abort(404, 'Item is unavailable')
-            if base['merged_into'] is not None:
-                return redirect(url_for('web.bw_collection_item', item_id=base['merged_into']))
-            old = collection.decorate(db, [dict(item_id=item_id, name=base['name'], year=base['year'])])[0]
-            blocker = identity_admin.variant_blocker(db, item_id)
-            results = [] if blocker else identity_admin.variants(db, item_id, query)
-            chosen = preview = None
-            if target and not blocker and target.isdigit():
-                chosen = collection.decorate(db, [dict(item_id=int(target))])[0]
-                preview = identity_admin.variant_preview(db, item_id, int(target))
-    except ValueError as exc:
-        abort(404, str(exc))
-    response = current_app.make_response(render_template('web/toni/web/bw_item_change_variant.html', title='Change variant', old=old, blocker=blocker, query=query,
-        results=results, chosen=chosen, preview=preview, csrf_token=bw_add_token(), can_edit=True))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    from ..core import identity_admin
+    return _identity_choice_page(item_id, identity_admin.variant_blocker, identity_admin.variants, identity_admin.variant_preview,
+                                 'web/toni/web/bw_item_change_variant.html', 'Change variant', 'old')
 
 
 def _identity_refusal(exc, action, item_id, target):

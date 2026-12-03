@@ -190,7 +190,78 @@ def workflow_matches(query):
     return rows
 
 
+_SYNC_ENDPOINTS = ('web.bw_sync_hub', 'web.bw_sync', 'web.bw_sync_site', 'web.bw_sync_link', 'web.bw_sync_plan', 'web.bw_sync_write',
+                   'web.bw_import_page', 'web.bw_import_file', 'web.bw_import_choose', 'web.bw_import_preview', 'web.bw_import_run',
+                   'web.bw_import_result', 'web.bw_import_undo_run', 'web.bw_export_page', 'web.bw_export_choose', 'web.bw_export_preview',
+                   'web.bw_export_result', 'web.bw_export_file')
+_NAV_EXACT = {
+    **{endpoint: 'Order missing parts' for endpoint in ('web.bw_planning_order', 'web.bw_planning_order_file')},
+    **{endpoint: 'Sets' for endpoint in ('web.bw_sets', 'index.index', 'web.collection_legacy_home')},
+    'web.bw_lot_sorter': 'Lot Sorter',
+    **{endpoint: 'Lot Sorter' for endpoint in ('web.bw_collection_lot', 'web.bw_lot_sticker', 'web.bw_pull_list', 'web.bw_pull_confirm')},
+    'web.bw_collection_places': 'Storage',
+    # What is this? identifies by photo too (#142)
+    **{endpoint: 'Part Spotter' for endpoint in ('web.parts_scanner_page', 'web.bw_inventory', 'web.bw_what_is_this')},
+    **{endpoint: 'Set Inspector' for endpoint in ('set.check', 'web.bw_check_parts', 'web.bw_check_copy', 'web.bw_check_write')},
+    'web.bw_picker': 'Part Runner',
+    **{endpoint: 'Matchmaker' for endpoint in ('web.matcher_page', 'web.bw_matcher')},
+    **{endpoint: 'Build Scout' for endpoint in ('web.bw_build_scout', 'web.bw_build_scout_set')},
+    **{endpoint: 'Boxes' for endpoint in ('web.save_loose_boxes', 'web.assign_loose_boxes')},
+    **{endpoint: 'Complete sets' for endpoint in ('part.problem', 'web.complete_sets')},
+    'web.bricklink_page': 'Orders',
+    **{endpoint: 'Sync' for endpoint in _SYNC_ENDPOINTS},
+    **{endpoint: 'Prices' for endpoint in ('web.index', 'web.prices')},
+    **{endpoint: 'Instructions' for endpoint in ('web.instructions_collection', 'web.save_loose_instructions',
+                                                  'web.instructions_detail', 'web.assign_loose_instructions')},
+}
+_NAV_PREFIXES = (
+    ('web.bw_collection_wish', 'Wishlist'),
+    ('web.bw_add', 'Add'),
+    ('web.boxes', 'Boxes'),
+    (('web.order', 'web.bw_order'), 'Orders'),
+    ('web.bw_storage', 'Storage'),
+    (('web.bw_sync_rb_', 'web.bw_sync_bs_', 'web.bw_sync_bo_', 'web.bw_sync_bl_'), 'Sync'),
+)
+_NAV_AREAS = {'set': 'Sets', 'minifigure': 'Minifigures', 'individual_minifigure': 'Minifigures', 'part': 'Parts',
+              'individual_part': 'Parts', 'storage': 'Storage', 'wish': 'Wishlist', 'add': 'Add'}
+_NAV_PLANNING = {'wishlist': 'Wishlist', 'prices': 'Prices', 'complete-sets': 'Complete sets'}
+_NAV_KINDS = {'S': 'Sets', 'M': 'Minifigures', 'P': 'Parts', 'I': 'Instructions', 'O': 'Boxes', 'G': 'Gear', 'B': 'Books', 'C': 'Catalogs'}
+
+
+def _admin_current(view_args):
+    return 'Appearance' if view_args.get('page') == 'appearance' else None
+
+
+def _planning_current(view_args):
+    return _NAV_PLANNING.get(view_args.get('screen'), 'Wishlist')
+
+
+def _collection_current(view_args):
+    from flask import g
+    letter = view_args.get('kind') or g.get('bw_nav_type') or 'S'
+    return _NAV_KINDS.get(letter.upper(), 'Sets')
+
+
+_NAV_DYNAMIC = {'web.bw_admin': _admin_current, 'web.bw_planning': _planning_current,
+                'web.bw_collection': _collection_current, 'web.bw_collection_item': _collection_current}
+
+
+def _current(endpoint, view_args):
+    """The rail title of the page: a handler for the dynamic endpoints, the exact table, the prefix rules, then the blueprint."""
+    handler = _NAV_DYNAMIC.get(endpoint)
+    title = handler(view_args) if handler else None
+    if title:
+        return title
+    if endpoint in _NAV_EXACT:
+        return _NAV_EXACT[endpoint]
+    for prefix, title in _NAV_PREFIXES:
+        if endpoint.startswith(prefix):
+            return title
+    return _NAV_AREAS.get(endpoint.split('.')[0], 'Tools & Admin')
+
+
 def navigation():
+    # new branches go into the _current helpers above, not back into this body
     groups = [
         ('Collection', [
             ('Sets', 'web.bw_sets', 'sets', ('HIDE_ALL_SETS',), {}),
@@ -216,59 +287,7 @@ def navigation():
             ('Add', 'web.bw_add', 'add', ('HIDE_ADD_SET',), {}),
             ('Tools & Admin', 'web.bw_tools', 'tools', (), {}),
             ('Appearance', 'web.bw_admin', 'sun', (), {'page': 'appearance'})])]   # the theme switch is a page of Manage (#492; it was a button in the rail)
-    endpoint = request.endpoint or ''
-    area = endpoint.split('.')[0]
-    if endpoint == 'web.bw_admin' and (request.view_args or {}).get('page') == 'appearance':
-        current = 'Appearance'
-    elif endpoint in ('web.bw_planning_order','web.bw_planning_order_file'):
-        current='Order missing parts'
-    elif endpoint=='web.bw_planning':
-        current={'wishlist':'Wishlist','prices':'Prices','complete-sets':'Complete sets'}.get((request.view_args or {}).get('screen'),'Wishlist')
-    elif endpoint.startswith('web.bw_collection_wish'):
-        current = 'Wishlist'
-    elif endpoint in ('web.bw_collection','web.bw_collection_item'):
-        from flask import g
-        letter = (request.view_args or {}).get('kind') or g.get('bw_nav_type') or 'S'
-        current = {'S':'Sets','M':'Minifigures','P':'Parts','I':'Instructions','O':'Boxes','G':'Gear','B':'Books','C':'Catalogs'}.get(letter.upper(),'Sets')
-    elif endpoint in ('web.bw_sets','index.index','web.collection_legacy_home'):
-        current = 'Sets'
-    elif endpoint == 'web.bw_lot_sorter':
-        current = 'Lot Sorter'
-    elif endpoint in ('web.bw_collection_lot','web.bw_collection_places','web.bw_lot_sticker','web.bw_pull_list','web.bw_pull_confirm'):
-        current = 'Lot Sorter' if endpoint.endswith(('lot','sticker','list','confirm')) else 'Storage'
-    elif endpoint.startswith('web.bw_add'):
-        current = 'Add'
-    elif endpoint in ('web.parts_scanner_page', 'web.bw_inventory', 'web.bw_what_is_this'):   # What is this? identifies by photo too (#142)
-        current = 'Part Spotter'
-    elif endpoint in ('set.check', 'web.bw_check_parts', 'web.bw_check_copy', 'web.bw_check_write'):
-        current = 'Set Inspector'
-    elif endpoint == 'web.bw_picker':
-        current = 'Part Runner'
-    elif endpoint in ('web.matcher_page', 'web.bw_matcher'):
-        current = 'Matchmaker'
-    elif endpoint in ('web.bw_build_scout', 'web.bw_build_scout_set'):
-        current = 'Build Scout'
-    elif endpoint.startswith('web.boxes') or endpoint in ('web.save_loose_boxes','web.assign_loose_boxes'):
-        current = 'Boxes'
-    elif endpoint == 'index.index':
-        current = 'Sets'
-    elif endpoint in ('part.problem', 'web.complete_sets'):
-        current = 'Complete sets'
-    elif endpoint == 'web.bricklink_page' or endpoint.startswith(('web.order', 'web.bw_order')):
-        current = 'Orders'
-    elif endpoint.startswith('web.bw_storage'):
-        current = 'Storage'
-    elif endpoint in ('web.bw_sync_hub', 'web.bw_sync', 'web.bw_sync_site', 'web.bw_sync_link', 'web.bw_sync_plan', 'web.bw_sync_write', 'web.bw_import_page', 'web.bw_import_file', 'web.bw_import_choose', 'web.bw_import_preview', 'web.bw_import_run', 'web.bw_import_result', 'web.bw_import_undo_run', 'web.bw_export_page', 'web.bw_export_choose', 'web.bw_export_preview', 'web.bw_export_result', 'web.bw_export_file') or endpoint.startswith(('web.bw_sync_rb_', 'web.bw_sync_bs_', 'web.bw_sync_bo_', 'web.bw_sync_bl_')):
-        current = 'Sync'
-    elif endpoint in ('web.index', 'web.prices'):
-        current = 'Prices'
-    elif endpoint in ('web.instructions_collection', 'web.save_loose_instructions',
-                      'web.instructions_detail', 'web.assign_loose_instructions'):
-        current = 'Instructions'
-    else:
-        current = {'set': 'Sets', 'minifigure': 'Minifigures', 'individual_minifigure': 'Minifigures',
-                   'part': 'Parts', 'individual_part': 'Parts', 'storage': 'Storage',
-                   'wish': 'Wishlist', 'add': 'Add'}.get(area, 'Tools & Admin')
+    current = _current(request.endpoint or '', request.view_args or {})
     from .auth import LoginManager
     # Nothing about the collection shows before login (#66).
     counts = navigation_counts() if LoginManager.is_authenticated() else {}

@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 import math
 import re
 
-from .part_size import NUMBER
+from ..core.part_size import NUMBER
 
 
 def money(value, currency='EUR', signed=False, precision=2, fixed=False):

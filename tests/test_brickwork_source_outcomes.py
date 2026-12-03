@@ -6,7 +6,7 @@ import json
 import pytest
 
 from brickwork.core.pipeline import StepFailed, StepNeedsKey, StepWait
-from brickwork.core.sources import base, bricklink
+from brickwork.core.sources import base, bricklink, brickset
 from brickwork.core.sources.brickset import Brickset
 from brickwork.core.sources.rebrickable import Rebrickable
 from tests.app4 import coll, pair, world  # noqa: F401 (fixtures)
@@ -49,7 +49,11 @@ def test_every_source_failure_gives_the_same_step_outcome_in_bricklink_and_brick
     with pytest.raises(Exception) as caught:
         bricklink.market_price(coll.db, {'id': job, 'item_id': world.keep}, {'name': 'market_price'})
     from_bricklink = shape(caught.value)
-    from_brickset = shape(base.step_error(make()))
+    monkeypatch.setattr(Brickset, 'refresh', fail)                                   # Brickset's own step, not the shared helper alone
+    job = queue(coll, world.keep, ['metadata'])
+    with pytest.raises(Exception) as caught_brickset:
+        brickset.metadata(coll.db, {'id': job, 'item_id': world.keep}, {'name': 'metadata'})
+    from_brickset = shape(caught_brickset.value)
     assert from_bricklink == from_brickset
     assert from_bricklink[0] == kind.__name__
     if kind is StepFailed:
@@ -95,7 +99,7 @@ def test_the_brickset_no_match_row_is_upserted_and_cleared_without_an_event(coll
     assert events(coll.db) == before
     Brickset(coll.db, http=Net(mine)).refresh([world.gate])
     assert rows(coll.db, world.gate, 'brickset') == []
-    assert coll.db.execute("SELECT count(*) FROM main.event WHERE entity_kind='item_provider_status'").fetchone()[0] == 0
+    assert coll.db.execute("SELECT count(*) FROM main.event WHERE field LIKE '%provider_status%' OR entity_kind LIKE '%provider_status%' OR entity_id LIKE '%provider_status%'").fetchone()[0] == 0
 
 
 def test_the_rebrickable_no_match_row_is_upserted_and_cleared_without_an_event(coll, monkeypatch):
@@ -111,4 +115,4 @@ def test_the_rebrickable_no_match_row_is_upserted_and_cleared_without_an_event(c
     assert events(coll.db) == before
     Rebrickable(coll.db, http=Net(record(ids=('3001',)))).part(brick)
     assert rows(coll.db, brick, 'bricklink') == []
-    assert coll.db.execute("SELECT count(*) FROM main.event WHERE entity_kind='item_provider_status'").fetchone()[0] == 0
+    assert coll.db.execute("SELECT count(*) FROM main.event WHERE field LIKE '%provider_status%' OR entity_kind LIKE '%provider_status%' OR entity_id LIKE '%provider_status%'").fetchone()[0] == 0

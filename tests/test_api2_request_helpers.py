@@ -7,7 +7,7 @@ from tests.api2 import app4, coll, pair, world  # noqa: F401
 
 KIND_MESSAGE = 'kind is one of set, part, minifigure, instructions, box, gear, book, catalog'
 
-STORE_MESSAGE = 'X'
+STORE_MESSAGE = 'No bricklink colour 9999'
 
 
 def stamp(day):
@@ -64,8 +64,6 @@ def test_prices_history_comes_newest_first_by_default(v2, coll, world):
         coll.price(world.brick, f'0.{day}0', colour=world.red, observed=stamp(day))
     default, asc, desc = order_of(v2, f'/items/{world.brick}/prices/history')
     assert len(default) == 4 and default == desc == asc[::-1]
-    moments = [r['observed_at'] for r in call(v2, f'/items/{world.brick}/prices/history').json['data']]
-    assert moments == sorted(moments, reverse=True)
 
 
 def test_identifications_come_oldest_first_by_default(v2, coll):

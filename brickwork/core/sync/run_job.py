@@ -31,23 +31,36 @@ def _via(via):
     return via if via in VALID_VIA else 'app'
 
 
+def _total_pull(run, plans, form_data):
+    if not plans['pull']:
+        return 0
+    lists = sum(1 for v in form_data['lists'].values() if v not in ('keep', 'skip'))
+    return (len(sync_run.pull_wanted(form_data)) + len(form_data['lost'] or []) + lists
+            + len(sync_run.pull_placements(plans, form_data) or {}))      # a placement is work too (#522 slice 6)
+
+
+def _total_parts(run, plans, form_data):
+    return len(form_data['part']) + len(sync_run.placed_pieces(plans, form_data)) if plans['parts'] else 0
+
+
+def _total_fields(run, plans, form_data):
+    return sum(1 for k, v in form_data['chosen'].items() if v in ('pull', 'take') and sync_run.is_field_key(k)) if plans.get('fields') else 0
+
+
+def _total_send(run, plans, form_data):
+    return sum(1 for v in form_data['chosen'].values() if v in ('send', 'remove')) if plans['send'] else 0
+
+
+def _total_lost_out(run, plans, form_data):
+    return len(form_data['lostsend']) if sync_run.lost_out(run) else 0
+
+
+_STAGE_TOTALS = dict(pull=_total_pull, parts=_total_parts, fields=_total_fields, send=_total_send, lost_out=_total_lost_out)
+
+
 def _stage_total(run, plans, form_data, name):
-    if name == 'pull':
-        if not plans['pull']:
-            return 0
-        wanted = [k for k, v in form_data['chosen'].items() if v in ('pull', 'take', 'removehere') and not sync_run.is_field_key(k)]
-        lost = form_data['lost'] or []
-        lists = sum(1 for v in form_data['lists'].values() if v not in ('keep', 'skip'))
-        return len(wanted) + len(lost) + lists + len(sync_run.pull_placements(plans, form_data) or {})      # a placement is work too (#522 slice 6)
-    if name == 'parts':
-        return len(form_data['part']) + len(sync_run.placed_pieces(plans, form_data)) if plans['parts'] else 0
-    if name == 'fields':
-        return sum(1 for k, v in form_data['chosen'].items() if v in ('pull', 'take') and sync_run.is_field_key(k)) if plans.get('fields') else 0
-    if name == 'send':
-        return sum(1 for v in form_data['chosen'].values() if v in ('send', 'remove')) if plans['send'] else 0
-    if name == 'lost_out':
-        return len(form_data['lostsend']) if sync_run.lost_out(run) else 0
-    return 0
+    # one counter per stage in _STAGE_TOTALS: a new stage or branch goes into its own counter, not back into this body
+    return _STAGE_TOTALS[name](run, plans, form_data) if name in _STAGE_TOTALS else 0
 
 
 def _has_work(form_data, name, total):

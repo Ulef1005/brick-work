@@ -572,8 +572,7 @@ def switch_part_list_in(db, copy_id, choice, *, via, actor=None, trigger=None, u
         receipt['preference'] = carry_preference
     if trigger:
         receipt['trigger'] = trigger
-    Events(db, via, actor).write('copy', copy_id, FIELD, new=receipt)
-    receipt['event_id'] = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    receipt['event_id'] = Events(db, via, actor).write('copy', copy_id, FIELD, new=receipt)
     return receipt
 
 
@@ -655,8 +654,7 @@ def undo_switch_in(db, event_id, *, via, actor=None):
     remembered = receipt.get('preference')
     if remembered and remembered['old'] != remembered['new'] and preference_still_ours(db, copy['item_id'], remembered):
         restore_part_list_preference_in(db, copy['item_id'], remembered['old'], via=via, actor=actor)             # the switch's preference goes with it
-    Events(db, via, actor).write('copy', copy_id, UNDO_FIELD, new={'undoes': event_id, 'counts': receipt['counts']})
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = Events(db, via, actor).write('copy', copy_id, UNDO_FIELD, new={'undoes': event_id, 'counts': receipt['counts']})
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event_id, undo_id))
     return {'event_id': undo_id, 'undoes': event_id, 'counts': receipt['counts']}
 

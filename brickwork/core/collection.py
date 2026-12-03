@@ -19,7 +19,7 @@ from . import add, figure_parts, stock, collection_prices, errors, items, pictur
 from . import undo as undoing
 from .currency import configured_currency, display_currency, rates as currency_rates
 from .retail import country as retail_country, lookup as retail_lookup
-from .admin import SYSTEM_FLAGS, audit, origin
+from .admin import SYSTEM_FLAGS, audit, audit_returning_id, origin
 from .completeness import derived_state
 from .sources.base import now
 from ..store4 import copies as store_copies, identity, origins, part_list_read
@@ -1181,8 +1181,7 @@ def links(db, table, owner):
 def receipt(db, changes, field, entity='collection'):
     """Write the one event of a request: `changes` is `[(table, rows before, rows after)]`. Returns the event id. `entity` is the event's
     kind: the workbench and the ledger write theirs under their own names and register the same undoer for them."""
-    audit(db, entity, field, [dict(table=t, rows=old) for t, old, new in changes], [dict(table=t, rows=new) for t, old, new in changes])
-    return db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    return audit_returning_id(db, entity, field, [dict(table=t, rows=old) for t, old, new in changes], [dict(table=t, rows=new) for t, old, new in changes])
 
 
 def _need_live(db, table, value, what):
@@ -1467,8 +1466,7 @@ def _undo_collection(db, event, via, actor):
         _put_back(db, pairs, stamp)
     except sqlite3.IntegrityError:                                      # a row that would now duplicate a live one (stock key, wish key)
         raise ValueError(changed) from None
-    audit(db, 'collection', 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = audit_returning_id(db, 'collection', 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

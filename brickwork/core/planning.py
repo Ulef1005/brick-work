@@ -67,11 +67,43 @@ def ranking_cursor_key(copy):
             int(key[0]), str(key[1]), str(key[2]), key[3], key[4], key[5]]
 
 
+def _repair_items(lines, config, now):
+    """The repair cost of the missing lines as (total, listing, reasons): a line with no usable quote adds a reason, not to the total.
+    Single place, use it rather than writing a copy."""
+    total, listing, reasons = Decimal(0), False, []
+    for r in lines:
+        if not r['missing']:
+            continue
+        error = ('unmapped figure' if r['type'] == 'M' and not r.get('mapped') else
+                 usable(r.get('quote'), config, now))
+        if error:
+            reasons.append(error + ' · ' + r['number'])
+        else:
+            total += D(r['quote']['price']) * r['missing']
+            listing |= r['quote']['source'] == 'bricklink_stock'
+    return total, listing, reasons
+
+
+def _valued(c, value, override, total, config):
+    """Set the value, breakdown, cost, gain and ratio fields of a copy with full evidence. Single place, use it rather than writing a copy."""
+    c['listing'] |= value['source'] == 'bricklink_stock'
+    c['value_when_complete'] = D(value['price'])
+    c['current_value'] = D(override) if override is not None else D(value['price']) * (100 - config['incomplete_discount_pct']) / 100
+    c['valuation_basis'] = 'copy override' if override is not None else 'default discount estimate'
+    c['breakdown'] = dict(items=total, shipping=D(config['repair_shipping']), fees=D(config['repair_fees']),
+                          minimum_order_extra=max(Decimal(0), D(config['repair_min_order']) - total))
+    c['repair_cost'] = sum(c['breakdown'].values())
+    c['gross_gain'] = c['value_when_complete'] - c['current_value']
+    c['net_gain'] = c['gross_gain'] - c['repair_cost']
+    c['ratio'] = c['gross_gain'] / c['repair_cost'] if c['repair_cost'] else None
+
+
 def compute(copies, config, now):
     """Pure projection. Inputs are copy records, complete quote and missing lines.
 
     Lines already carry the shared Workbench gap and stock projection.
     Decimal values retain precision; no currency conversion.
+    New branches go into its helpers, not back into the body.
     """
     groups = dict(ranked=[], needs_evidence=[], outside=[], free_repairs=[])
     for original in copies:
@@ -90,31 +122,14 @@ def compute(copies, config, now):
         if override is not None and c.get('current_value_currency') != config['bricklink_currency']:
             c['reasons'].append('Currency mismatch · current-value override')
             c['current_value'] = None  # Never relabel a foreign override as the part-out currency.
-        total = Decimal(0)
-        for r in lines:
-            if not r['missing']:
-                continue
-            error = ('unmapped figure' if r['type'] == 'M' and not r.get('mapped') else
-                     usable(r.get('quote'), config, now))
-            if error:
-                c['reasons'].append(error + ' · ' + r['number'])
-            else:
-                total += D(r['quote']['price']) * r['missing']
-                c['listing'] |= r['quote']['source'] == 'bricklink_stock'
+        total, listing, reasons = _repair_items(lines, config, now)
+        c['reasons'].extend(reasons)
+        c['listing'] |= listing
         c['unresolved_items'] = len(c['reasons'])
         if c['reasons']:
             groups['needs_evidence'].append(c)
             continue
-        c['listing'] |= value['source'] == 'bricklink_stock'
-        c['value_when_complete'] = D(value['price'])
-        c['current_value'] = D(override) if override is not None else D(value['price']) * (100 - config['incomplete_discount_pct']) / 100
-        c['valuation_basis'] = 'copy override' if override is not None else 'default discount estimate'
-        c['breakdown'] = dict(items=total, shipping=D(config['repair_shipping']), fees=D(config['repair_fees']),
-                              minimum_order_extra=max(Decimal(0), D(config['repair_min_order']) - total))
-        c['repair_cost'] = sum(c['breakdown'].values())
-        c['gross_gain'] = c['value_when_complete'] - c['current_value']
-        c['net_gain'] = c['gross_gain'] - c['repair_cost']
-        c['ratio'] = c['gross_gain'] / c['repair_cost'] if c['repair_cost'] else None
+        _valued(c, value, override, total, config)
         groups['outside' if c['net_gain'] <= 0 else 'free_repairs' if not c['repair_cost'] else 'ranked'].append(c)
     groups['ranked'].sort(key=lambda c: ranking_sort_key(c, include_pins=False))
     for rank, c in enumerate(groups['ranked'], 1):
@@ -410,9 +425,37 @@ def quote(quotes, condition, config, stamp, *, allow_old=False):
     return max(candidates, key=lambda q:(q['guide']=='sold',q['observed_at']), default=None)
 
 
+def _loose_pool(db, config):
+    """The usable loose parts by (item, colour), less the pending `missing_part` allocations; empty when repairs may not use loose stock.
+    Single place, use it rather than writing a copy."""
+    pool = defaultdict(int)
+    if config['repair_use_loose_stock']:
+        defective = workbench.defective_figures(db)
+        for r in db.execute("SELECT * FROM stock WHERE archived_at IS NULL AND kind='part'"):
+            pool[r["item_id"], r["color_id"]] += workbench.available(db, r, defective=defective)
+        for r in db.execute("SELECT item_id,color_id,sum(qty) FROM allocation WHERE state='pending' AND kind='missing_part' GROUP BY item_id,color_id"):
+            pool[r[0], r[1]] = max(0, pool[r[0], r[1]] - (r[2] or 0))
+    return pool
+
+
+def _repair_lines(copies, gap_lines, pool, named, market, config, stamp):
+    """Fill each copy's `items` from the gap lines in order, taking loose parts from `pool`. Single place, use it rather than writing a copy."""
+    for gap in sorted(gap_lines, key=lambda g: (g['copy']['set_no'], g['copy_id'], g['item_no'], g['color_id'] or 0)):
+        c = copies[gap['copy_id']]
+        need, key = gap['need'], gap['key']
+        take = min(need, pool[key]) if gap['item_type'] == 'P' else 0
+        pool[key] -= take
+        label = named.get(key)
+        # Keep zero-buy lines: free repairs still have evidence and an original gap.
+        c['items'].append(dict(gap, type=gap['item_type'], number=gap['number_text'] or gap['name'], missing=need - take, original_gap=need,
+                               stock_used=take, figure=None, mapped=bool(label and label.bricklink),
+                               quote=quote(market[key], c['condition'] or 'used', config, stamp)))
+
+
 def ranking(db):
     """Complete sets: every live copy with a gap, grouped and ranked (`compute`), decorated for the screen: `rows` is the whole list in
-    screen order (ranked, free repairs, outside break-even, needs evidence) and `settings` the configuration used."""
+    screen order (ranked, free repairs, outside break-even, needs evidence) and `settings` the configuration used.
+    New branches go into its helpers, not back into the body."""
     config = configuration(db)
     stamp = now()
     rows = [dict(r) for r in db.execute('''SELECT c.*,i.year,i.theme_name AS theme,i.category_name AS category FROM copy c
@@ -430,23 +473,7 @@ def ranking(db):
     named = items.labels(db, {g['key'] for g in gap_lines})
     for c in rows:
         c['complete_quote'] = quote(market[c['item_id'], None], c['condition'] or 'used', config, stamp)
-    pool = defaultdict(int)
-    if config['repair_use_loose_stock']:
-        defective = workbench.defective_figures(db)
-        for r in db.execute("SELECT * FROM stock WHERE archived_at IS NULL AND kind='part'"):
-            pool[r["item_id"], r["color_id"]] += workbench.available(db, r, defective=defective)
-        for r in db.execute("SELECT item_id,color_id,sum(qty) FROM allocation WHERE state='pending' AND kind='missing_part' GROUP BY item_id,color_id"):
-            pool[r[0], r[1]] = max(0, pool[r[0], r[1]] - (r[2] or 0))
-    for gap in sorted(gap_lines, key=lambda g: (g['copy']['set_no'], g['copy_id'], g['item_no'], g['color_id'] or 0)):
-        c = copies[gap['copy_id']]
-        need, key = gap['need'], gap['key']
-        take = min(need, pool[key]) if gap['item_type'] == 'P' else 0
-        pool[key] -= take
-        label = named.get(key)
-        # Keep zero-buy lines: free repairs still have evidence and an original gap.
-        c['items'].append(dict(gap, type=gap['item_type'], number=gap['number_text'] or gap['name'], missing=need - take, original_gap=need,
-                               stock_used=take, figure=None, mapped=bool(label and label.bricklink),
-                               quote=quote(market[key], c['condition'] or 'used', config, stamp)))
+    _repair_lines(copies, gap_lines, _loose_pool(db, config), named, market, config, stamp)
     data = compute(rows, config, stamp)
     for group in ('ranked', 'needs_evidence', 'outside', 'free_repairs'):
         for c in data[group]:

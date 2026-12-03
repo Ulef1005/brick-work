@@ -55,9 +55,11 @@ class Events:
         self.count = 0
 
     def write(self, entity_kind, entity_id, field, old=None, new=None):
+        """The one writer of an `event` row in store4 (merge, kind move, variant, found copy and the switch use it): use it rather than writing another INSERT; returns the new row's id."""
         text = value_text
-        self.db.execute('''INSERT INTO event(at, via, actor, entity_kind, entity_id, field, old_value, new_value, operation_key)
-                           VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                        (now(), self.via, self.actor, entity_kind, None if entity_id is None else str(entity_id), field,
-                         text(old), text(new), self.operation_key))
+        cursor = self.db.execute('''INSERT INTO event(at, via, actor, entity_kind, entity_id, field, old_value, new_value, operation_key)
+                                  VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                               (now(), self.via, self.actor, entity_kind, None if entity_id is None else str(entity_id), field,
+                                text(old), text(new), self.operation_key))
         self.count += 1
+        return cursor.lastrowid

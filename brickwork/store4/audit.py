@@ -13,6 +13,7 @@ def need_catalogue(db, what):
         raise CatalogueError(f'{what} needs the catalogue, which is not attached')
 
 
+# The single place for an operation's own write transaction: use it rather than writing BEGIN, commit and rollback again.
 @contextmanager
 def transaction(db, what):
     """One write transaction, taken up front; commit on success, roll back on any failure. Not nestable: the operation

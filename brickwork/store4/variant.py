@@ -32,6 +32,7 @@ import sqlite3
 import uuid
 
 from . import merge as moves
+from .audit import transaction
 from .connect import now
 from .errors import MergeRefused, NotInCatalogue, Store4Error
 from .rowlog import RowLog
@@ -226,7 +227,8 @@ def undo_change_variant_in(db, event_id, *, via, actor=None, operation_key=None)
 
 def change_variant(db, from_id, to_id, *, via='cli', actor=None):
     """`change_variant_in` in its own transaction."""
-    return moves._own_transaction(db, 'change_variant', change_variant_in, from_id, to_id, via=via, actor=actor)
+    with transaction(db, 'change_variant'):
+        return change_variant_in(db, from_id, to_id, via=via, actor=actor)
 
 
 def preview_change_variant(db, from_id, to_id):

@@ -413,22 +413,42 @@ def refuse_claimed(db, actor, key):
         raise errors.IdempotencyConflict('This Idempotency-Key is still being processed')
 
 
-def execute(db, spec, function, values, body, content):
-    """Run one write: replay, or the function and its answer, in one transaction."""
+def idempotency_key(spec):
+    """The request's Idempotency-Key (None when absent); `428` where the operation requires one, `400` for a malformed one. The single place for this check: use it rather than writing a copy."""
     key = request.headers.get('Idempotency-Key')
     if not key and spec['required']:
         raise errors.IdempotencyKeyRequired()
     if key is not None and not KEY.fullmatch(key):
         raise errors.BadRequest('Invalid Idempotency-Key')
+    return key
+
+
+def replayed(db, key, body, content, actor):
+    """The replay answer `(response, status, headers, True)` when this key has a stored one, else None after `refuse_claimed`. The single place for this step: use it rather than writing a copy."""
+    saved = replay_of(db, key, body, content, actor)
+    if saved:
+        return dict(saved['response'], idempotent_replay=True), saved['status'], saved.get('headers', {}), True
+    refuse_claimed(db, actor, key)
+    return None
+
+
+def store_receipt(db, key, spec, result, status, done, digest):
+    """Store the answer as the replay record of `key`. The single place for this write: use it rather than writing a copy."""
+    admin.audit(db, 'bw_api:' + key, 'op:' + key, new=dict(v=FINGERPRINT, digest=digest, status=status, response=receipt_of(spec, result), headers=done.headers,
+                                                           method=request.method, path=request.path))
+
+
+def execute(db, spec, function, values, body, content):
+    """Run one write: replay, or the function and its answer, in one transaction."""
+    key = idempotency_key(spec)
     actor = g.api_identity['name']
     digest = digest_of(body, content)
     preview = body.get('dry_run') is True
     with transaction(db):
         if key:
-            saved = replay_of(db, key, body, content, actor)
-            if saved:
-                return dict(saved['response'], idempotent_replay=True), saved['status'], saved.get('headers', {}), True
-            refuse_claimed(db, actor, key)
+            replay = replayed(db, key, body, content, actor)
+            if replay:
+                return replay
         before = db.execute('SELECT coalesce(max(id), 0) FROM main.event').fetchone()[0]
         if preview:
             db.execute('SAVEPOINT api_preview')
@@ -444,8 +464,7 @@ def execute(db, spec, function, values, body, content):
                 db.execute('RELEASE api_preview')
                 return result, status, done.headers, False
             if key:
-                admin.audit(db, 'bw_api:' + key, 'op:' + key, new=dict(v=FINGERPRINT, digest=digest, status=status, response=receipt_of(spec, result), headers=done.headers,
-                                                                       method=request.method, path=request.path))
+                store_receipt(db, key, spec, result, status, done, digest)
     return result, status, done.headers, False
 
 
@@ -453,19 +472,14 @@ def execute_detached(db, spec, function, values, body, content):
     """Run a write whose work reaches the network (or is long) outside any transaction: the function opens its own short transactions
     through the core writers, then the answer is stored in one more. A claim row keeps a concurrent duplicate of the same key from
     running the call twice; a failed call releases it, so the key can be sent again and no receipt is stored."""
-    key = request.headers.get('Idempotency-Key')
-    if not key and spec['required']:
-        raise errors.IdempotencyKeyRequired()
-    if key is not None and not KEY.fullmatch(key):
-        raise errors.BadRequest('Invalid Idempotency-Key')
+    key = idempotency_key(spec)
     actor = g.api_identity['name']
     claim = None
     with transaction(db):
         if key:
-            saved = replay_of(db, key, body, content, actor)
-            if saved:
-                return dict(saved['response'], idempotent_replay=True), saved['status'], saved.get('headers', {}), True
-            refuse_claimed(db, actor, key)
+            replay = replayed(db, key, body, content, actor)
+            if replay:
+                return replay
             claim = claim_name(actor, key)
             db.execute('INSERT OR REPLACE INTO main.setting(key,value) VALUES(?,?)', (claim, now_text()))
     try:
@@ -482,8 +496,7 @@ def execute_detached(db, spec, function, values, body, content):
                     done = Done(done)
                 result, status = envelope(db, spec, done, before, operation)
                 if key:
-                    admin.audit(db, 'bw_api:' + key, 'op:' + key, new=dict(v=FINGERPRINT, digest=digest_of(body, content), status=status, response=receipt_of(spec, result),
-                                                                           headers=done.headers, method=request.method, path=request.path))
+                    store_receipt(db, key, spec, result, status, done, digest_of(body, content))
                 if claim:
                     db.execute('DELETE FROM main.setting WHERE key=?', (claim,))
     except BaseException:

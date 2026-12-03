@@ -2,7 +2,7 @@
 
 M.2a loads the raw tables, ids, retired rows, kinds, build history and FTS. M.2b adds the mapping layers through LAYERS
 (item_link / color_link rows, `bl_digest`, link keys in the FTS); nothing here writes the collection file."""
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 from contextlib import closing
 import fcntl
 import hashlib
@@ -50,6 +50,9 @@ class Context:
         self.incomplete_inventories = set(incomplete_inventories)   # new inventory ids that lost a dump line: no bl_digest
         self.mappings_dir, self.local_dir = Path(mappings_dir), Path(local_dir) if local_dir else None
         self.report = {}                                      # what the layers add to counts_json
+
+
+Colours = namedtuple('Colours', 'colors color_ids live_color_ids new_colors retired_colors next_color')   # what _colours hands _load
 
 
 def _digest(fields):
@@ -160,8 +163,8 @@ def _build_new(dump, new, old, coll, seeds, app_version, started_at, now, mappin
         db.close()
 
 
-def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir):
-    # ---- build history ----
+def _build_history(old, coll):
+    """The old file's builds plus a placeholder per collection build it lacks; the new build's id and where its seeds came from."""
     build_rows = [dict(r) for r in old.builds] if old else []
     if coll:
         have = {b['id'] for b in build_rows}
@@ -175,10 +178,11 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
     build_id = max([b['id'] for b in build_rows] or [0]) + 1
     seeded_from = 'catalogue' if old else ('collection' if coll else 'none')
     known_builds = {b['id'] for b in build_rows}
-    retired_at_default = started_at
+    return build_rows, build_id, seeded_from, known_builds
 
-    # ---- themes and part categories ----
-    kinds = theme_kinds(mappings_dir)
+
+def _themes_and_categories(dump, old, kinds, build_id, retired_at_default):
+    """The dump's themes and part categories, then the old file's vanished ones carried retired; and how many were carried."""
     themes = {}
     for r in dump.rows('themes'):
         themes[int(r[0])] = dict(id=int(r[0]), name=r[1], parent_id=int(r[2]) if r[2] else None, item_kind=kinds.get(int(r[0])),
@@ -193,9 +197,11 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
                     carried_themes += 1
                 else:
                     carried_categories += 1
-    parents = {i: t['parent_id'] for i, t in themes.items()}
+    return themes, categories, carried_themes, carried_categories
 
-    # ---- colours ----
+
+def _colours(dump, old, coll, seeds, build_id, retired_at_default):
+    """The dump's colours (new ones numbered from the seeds), then the seeded ones the dump lacks carried retired."""
     colors = {}
     dump_colors = sorted(dump.rows('colors'), key=lambda r: _sort_color_key(r[0]))
     dump_color_keys = {r[0] for r in dump_colors}
@@ -226,6 +232,19 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
         retired_colors += 1
     color_ids = {k: c['id'] for k, c in colors.items()}
     live_color_ids = {k: color_ids[k] for k in dump_color_keys}
+    return Colours(colors, color_ids, live_color_ids, new_colors, retired_colors, next_color)
+
+
+def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir, local_dir):
+    # The driver: new branches go into the section helpers, not back into this body.
+    build_rows, build_id, seeded_from, known_builds = _build_history(old, coll)
+    retired_at_default = started_at
+    kinds = theme_kinds(mappings_dir)
+    themes, categories, carried_themes, carried_categories = _themes_and_categories(dump, old, kinds, build_id, retired_at_default)
+    parents = {i: t['parent_id'] for i, t in themes.items()}
+    colours = _colours(dump, old, coll, seeds, build_id, retired_at_default)
+    colors, color_ids, live_color_ids = colours.colors, colours.color_ids, colours.live_color_ids
+    new_colors, retired_colors, next_color = colours.new_colors, colours.retired_colors, colours.next_color
 
     # ---- items ----
     override = {}
@@ -389,23 +408,7 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
         for ordinal, row in enumerate(sorted(versions, key=lambda r: r['version']), 1):
             row['ordinal'] = ordinal
 
-    # ---- elements and relationships ----
-    elements = []
-    for r in dump.rows('elements'):
-        p, c = live_ids.get(('parts', r[1])), live_color_ids.get(r[2])
-        if p is None or c is None:
-            skipped['elements'] += 1
-            continue
-        elements.append((r[0], p, c, r[3] or None))
-    relations = set()
-    for r in dump.rows('part_relationships'):
-        c, p = live_ids.get(('parts', r[1])), live_ids.get(('parts', r[2]))
-        if c is None or p is None:
-            skipped['part_relationships'] += 1
-            continue
-        relations.add((r[0], c, p))
-
-    # ---- write ----
+    elements, relations = _elements_and_relationships(dump, live_ids, live_color_ids, skipped)
     counts = dict(
         items=len(items), live_items=live_items, sets=sum(1 for k in dump_keys if k[0] == 'sets'),
         parts=sum(1 for k in dump_keys if k[0] == 'parts'), minifigs=sum(1 for k in dump_keys if k[0] == 'minifigs'),
@@ -425,28 +428,12 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
     item_hw = max(seeds.item_hw, next_item)
     color_hw = max(seeds.color_hw, next_color)
     finished_at = _stamp(now)
-    # The build row goes in last in the dump's terms (its files are all read), but before everything that references it.
-    _insert(db, 'build', BUILD_COLS, build_rows + [dict(
+    build_row = dict(
         id=build_id, kind='rebrickable_dump', seeded_from=seeded_from, started_at=started_at, finished_at=finished_at,
         app_version=app_version, mapping_version=None, files_json=json.dumps(dump.files()), counts_json=json.dumps(counts),
-        job_id=None, note=None)])
-    _insert(db, 'theme', ('id', 'name', 'parent_id', 'item_kind', 'build_id', 'retired_at'), themes.values())
-    _insert(db, 'part_category', ('id', 'name', 'build_id', 'retired_at'), categories.values())
-    _insert(db, 'color', COLOR_COLS, colors.values())
-    _insert(db, 'item', ITEM_COLS, items.values())
-    inv_cols = ('id', 'item_id', 'version', 'ordinal', 'is_latest', 'rb_inventory_id', 'build_id', 'digest', 'bl_digest', 'part_lines',
-                'figure_lines', 'set_lines', 'retired_at')
-    _insert(db, 'inventory', inv_cols, inv_rows + [c[0] for c in carried])
-    db.executemany('INSERT INTO inventory_part VALUES(?,?,?,?,?)', sorted((i, p, c, s, q) for (i, p, c, s), q in lines.items()))
-    db.executemany('INSERT INTO inventory_figure VALUES(?,?,?)', sorted((i, f, q) for (i, f), q in fig_lines.items()))
-    db.executemany('INSERT INTO inventory_set VALUES(?,?,?)', sorted((i, s, q) for (i, s), q in set_lines.items()))
-    for row, pl, fl, sl in carried:
-        db.executemany('INSERT INTO inventory_part VALUES(?,?,?,?,?)', [(row['id'], p, c, s, q) for p, c, s, q in pl])
-        db.executemany('INSERT INTO inventory_figure VALUES(?,?,?)', [(row['id'], f, q) for f, q in fl])
-        db.executemany('INSERT INTO inventory_set VALUES(?,?,?)', [(row['id'], s, q) for s, q in sl])
-    db.executemany('INSERT INTO element VALUES(?,?,?,?)', sorted(elements))
-    db.executemany('INSERT INTO part_relationship VALUES(?,?,?)', sorted(relations))
-    db.executemany('INSERT INTO picture_url VALUES(?,?,?)', sorted((p, c, u) for (p, c), u in pictures.items()))
+        job_id=None, note=None)
+    _write(db, build_rows + [build_row], themes, categories, colors, items, inv_rows, carried, lines, fig_lines, set_lines, elements,
+           relations, pictures)
     ctx = Context(build_id, item_ids, color_ids, {k for k, i in items.items() if i['retired_at']}, parts=[(k[1], items[k]['name']) for k in item_ids if k[0] == 'parts'],
                   set_ids=[(k[1], i) for k, i in item_ids.items() if k[0] == 'sets' and items[k]['kind'] == 'set'
                            and not (items[k]['kind_source'] == 'bricklink' and items[k]['num_parts'] == 0)],   # a list-corrected zero-part set has no rule link, only its same_number candidate
@@ -465,4 +452,45 @@ def _load(db, dump, old, coll, seeds, app_version, started_at, now, mappings_dir
         ('catalogue_id', catalogue_id), ('item_high_water', str(item_hw)), ('color_high_water', str(color_hw)), ('created_at', finished_at)])
     return dict(build_id=build_id, catalogue_id=catalogue_id, seeded_from=seeded_from, item_high_water=item_hw, color_high_water=color_hw,
                 counts=counts, files=dump.files())
+
+
+def _elements_and_relationships(dump, live_ids, live_color_ids, skipped):
+    """The dump's elements and part relationships between live parts (and colours); a line naming anything else counts in `skipped`."""
+    elements = []
+    for r in dump.rows('elements'):
+        p, c = live_ids.get(('parts', r[1])), live_color_ids.get(r[2])
+        if p is None or c is None:
+            skipped['elements'] += 1
+            continue
+        elements.append((r[0], p, c, r[3] or None))
+    relations = set()
+    for r in dump.rows('part_relationships'):
+        c, p = live_ids.get(('parts', r[1])), live_ids.get(('parts', r[2]))
+        if c is None or p is None:
+            skipped['part_relationships'] += 1
+            continue
+        relations.add((r[0], c, p))
+    return elements, relations
+
+
+def _write(db, build_rows, themes, categories, colors, items, inv_rows, carried, lines, fig_lines, set_lines, elements, relations, pictures):
+    """Insert every table in foreign-key order; the new build row goes in last in the dump's terms (its files are all read), but before everything that references it."""
+    _insert(db, 'build', BUILD_COLS, build_rows)
+    _insert(db, 'theme', ('id', 'name', 'parent_id', 'item_kind', 'build_id', 'retired_at'), themes.values())
+    _insert(db, 'part_category', ('id', 'name', 'build_id', 'retired_at'), categories.values())
+    _insert(db, 'color', COLOR_COLS, colors.values())
+    _insert(db, 'item', ITEM_COLS, items.values())
+    inv_cols = ('id', 'item_id', 'version', 'ordinal', 'is_latest', 'rb_inventory_id', 'build_id', 'digest', 'bl_digest', 'part_lines',
+                'figure_lines', 'set_lines', 'retired_at')
+    _insert(db, 'inventory', inv_cols, inv_rows + [c[0] for c in carried])
+    db.executemany('INSERT INTO inventory_part VALUES(?,?,?,?,?)', sorted((i, p, c, s, q) for (i, p, c, s), q in lines.items()))
+    db.executemany('INSERT INTO inventory_figure VALUES(?,?,?)', sorted((i, f, q) for (i, f), q in fig_lines.items()))
+    db.executemany('INSERT INTO inventory_set VALUES(?,?,?)', sorted((i, s, q) for (i, s), q in set_lines.items()))
+    for row, pl, fl, sl in carried:
+        db.executemany('INSERT INTO inventory_part VALUES(?,?,?,?,?)', [(row['id'], p, c, s, q) for p, c, s, q in pl])
+        db.executemany('INSERT INTO inventory_figure VALUES(?,?,?)', [(row['id'], f, q) for f, q in fl])
+        db.executemany('INSERT INTO inventory_set VALUES(?,?,?)', [(row['id'], s, q) for s, q in sl])
+    db.executemany('INSERT INTO element VALUES(?,?,?,?)', sorted(elements))
+    db.executemany('INSERT INTO part_relationship VALUES(?,?,?)', sorted(relations))
+    db.executemany('INSERT INTO picture_url VALUES(?,?,?)', sorted((p, c, u) for (p, c), u in pictures.items()))
 

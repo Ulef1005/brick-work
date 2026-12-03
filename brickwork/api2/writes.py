@@ -56,24 +56,69 @@ def invalid(path, message):
     raise errors.ValidationFailed((path + ': ' if path else '') + message)
 
 
+def _one_of(value, schema, path):
+    passed = 0
+    for part in schema['oneOf']:
+        try:
+            validate(value, part, path)
+            passed += 1
+        except errors.ValidationFailed:
+            pass
+    if passed != 1:
+        invalid(path, 'name the item by id, or by kind and key (not both)')
+
+
+def _conditional(value, schema, path):
+    try:
+        validate(value, schema['if'], path, loose=True)             # a condition looks at the members it names and leaves the others alone
+        holds = True
+    except errors.ValidationFailed:
+        holds = False
+    if holds and 'then' in schema:
+        validate(value, schema['then'], path)
+
+
+def _array(value, schema, path):
+    if len(value) < schema.get('minItems', 0):
+        invalid(path, f"needs at least {schema['minItems']} items")
+    if len(value) > schema.get('maxItems', len(value)):
+        invalid(path, f"takes at most {schema['maxItems']} items")
+    for n, item in enumerate(value):
+        validate(item, schema.get('items', {}), f'{path}[{n}]')
+
+
+def _object(value, schema, path, loose):
+    if len(value) < schema.get('minProperties', 0):
+        invalid(path, 'supply at least one field')
+    pattern = schema.get('propertyNames', {}).get('pattern')
+    if pattern is not None and any(not re.search(pattern, name) for name in value):
+        invalid(path, 'has a member with an invalid name')
+    fields = schema.get('properties')
+    if fields is not None:
+        unknown = sorted(set(value) - set(fields))
+        if unknown and not loose:
+            invalid(path, 'unknown field ' + ', '.join(unknown))
+        for name, member in value.items():
+            if name in fields:
+                validate(member, fields[name], f'{path}.{name}' if path else name)
+    missing = [r for r in schema.get('required', ()) if r not in value]
+    if missing:
+        invalid(path, 'missing ' + ', '.join(missing))
+    if fields is None and isinstance(schema.get('additionalProperties'), dict):
+        for name, member in value.items():
+            validate(member, schema['additionalProperties'], f'{path}.{name}' if path else name)
+
+
 def validate(value, schema, path='', loose=False):
     """Fail with `422` unless `value` is what the schema says. Understands what the write contract uses: `$ref`, `allOf`, `oneOf`, `if`/`then`, `const`, `propertyNames`,
     `type` (a list too), `enum`, `pattern`, `minimum`, `minItems`/`maxItems`/`minProperties`, `items`, `properties` with `required` (an object that
-    lists properties is closed: an unknown member is refused), and `additionalProperties` as a schema."""
+    lists properties is closed: an unknown member is refused), and `additionalProperties` as a schema. A new keyword goes into its helper, not back into this body."""
     if '$ref' in schema:
         return validate(value, SCHEMAS[schema['$ref'].rsplit('/', 1)[-1]], path, loose)
     for part in schema.get('allOf', ()):
         validate(value, part, path, loose)
     if 'oneOf' in schema:
-        passed = 0
-        for part in schema['oneOf']:
-            try:
-                validate(value, part, path)
-                passed += 1
-            except errors.ValidationFailed:
-                pass
-        if passed != 1:
-            invalid(path, 'name the item by id, or by kind and key (not both)')
+        _one_of(value, schema, path)
     types = schema.get('type', [])
     types = [types] if isinstance(types, str) else types
     kind = kind_of(value)
@@ -83,45 +128,16 @@ def validate(value, schema, path='', loose=False):
         invalid(path, 'expected one of ' + ', '.join(str(e) for e in schema['enum']))
     if 'const' in schema and value != schema['const']:
         invalid(path, f"expected {schema['const']}")
-    if 'if' in schema:                                              # a condition on the value: what `then` asks holds only where `if` does
-        try:
-            validate(value, schema['if'], path, loose=True)         # a condition looks at the members it names and leaves the others alone
-            holds = True
-        except errors.ValidationFailed:
-            holds = False
-        if holds and 'then' in schema:
-            validate(value, schema['then'], path)
+    if 'if' in schema:
+        _conditional(value, schema, path)
     if kind in ('integer', 'number') and value < schema.get('minimum', value):
         invalid(path, f"must be at least {schema['minimum']}")
     if kind == 'string' and 'pattern' in schema and not re.search(schema['pattern'], value):
         invalid(path, 'has an invalid format')
     if kind == 'array':
-        if len(value) < schema.get('minItems', 0):
-            invalid(path, f"needs at least {schema['minItems']} items")
-        if len(value) > schema.get('maxItems', len(value)):
-            invalid(path, f"takes at most {schema['maxItems']} items")
-        for n, item in enumerate(value):
-            validate(item, schema.get('items', {}), f'{path}[{n}]')
+        _array(value, schema, path)
     if kind == 'object':
-        if len(value) < schema.get('minProperties', 0):
-            invalid(path, 'supply at least one field')
-        pattern = schema.get('propertyNames', {}).get('pattern')
-        if pattern is not None and any(not re.search(pattern, name) for name in value):
-            invalid(path, 'has a member with an invalid name')
-        fields = schema.get('properties')
-        if fields is not None:
-            unknown = sorted(set(value) - set(fields))
-            if unknown and not loose:
-                invalid(path, 'unknown field ' + ', '.join(unknown))
-            for name, member in value.items():
-                if name in fields:
-                    validate(member, fields[name], f'{path}.{name}' if path else name)
-        missing = [r for r in schema.get('required', ()) if r not in value]
-        if missing:
-            invalid(path, 'missing ' + ', '.join(missing))
-        if fields is None and isinstance(schema.get('additionalProperties'), dict):
-            for name, member in value.items():
-                validate(member, schema['additionalProperties'], f'{path}.{name}' if path else name)
+        _object(value, schema, path, loose)
     return value
 
 

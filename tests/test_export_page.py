@@ -1259,6 +1259,9 @@ def test_a_bad_link_and_the_choose_state_agree_on_format_and_name(client, coll, 
     path = '/workbench/sync/export/' + kind
     chosen = client.get(path, query_string={**extra, **typed})
     assert chosen.status_code == 200
+    marks = _choose_marks(chosen)                            # every mark is found, so the comparison below compares something
+    assert marks[0] is not None
+    assert marks[0] in export_page.KINDS[kind]['link_formats'] or None not in marks
     for fmt in export_page.KINDS[kind]['formats']:
         explicit = client.get(path, query_string={**extra, **typed, 'format': fmt})
         assert explicit.status_code == 200

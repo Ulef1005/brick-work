@@ -24,7 +24,7 @@ def _guard():
         abort(403, 'Changes are switched off on this instance')
 
 
-def _same_site(db, run_id, source='rebrickable'):
+def _same_site(db, run_id, source):
     """A run id of the other site opens nothing here (404). An id that is not a run, or has expired, is left to the write that follows, which says so."""
     # The single place for the same-site check of a run id: use it rather than writing a copy.
     from ..core import errors, sync

@@ -49,6 +49,7 @@ def rows(listing, now):
 
 def event_id(text):
     """A bounded decimal event id from request input, or None."""
+    # single place for reading an event id from request input, use it rather than writing a copy
     return int(text) if isinstance(text, str) and re.fullmatch(r'[0-9]{1,18}', text) else None
 
 

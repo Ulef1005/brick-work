@@ -95,7 +95,7 @@ def _refuse_active_jobs(db, *item_ids):
                          WHERE s.job_id=job.id AND c.item_id IN ({marks})))) AND {ACTIVE} ORDER BY id LIMIT 1""", (*item_ids, *item_ids)).fetchone()
     if job is not None:
         raise MergeRefused(f'job {job["id"]} ({job["kind"]}, {job["state"]}) is still in flight for item {job["item_id"]} · '
-                           'let it finish, or cancel it, then try again')
+                           'wait for it to finish, then try again')
 
 
 def _dependents(db, log):

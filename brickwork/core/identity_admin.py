@@ -654,6 +654,14 @@ def _both_items_sentence(text, closing):
     return sentence + closing
 
 
+def _job_wait(text, then):
+    """The refusal for a job in flight: names the job (from `store4.merge._refuse_active_jobs`' text) and says to wait, because a fetch job
+    has no cancel (only a pipeline batch and an instruction download do)."""
+    found = re.match(r'job (\d+) \(', text)
+    which = f' (job {found.group(1)})' if found else ''
+    return f'A job for one of these items is still running{which}. Wait for it to finish, then {then}.'
+
+
 def explain_refusal(db, text, loser=None, survivor=None):
     """A `MergeRefused` message in plain words for the merge screen (the refusals of design 3.6)."""
     name = lambda item_id: _item_name(db, item_id)
@@ -669,7 +677,7 @@ def explain_refusal(db, text, loser=None, survivor=None):
         a, b = _item_row(db, loser), _item_row(db, survivor)
         return f'{name(loser)} is a {a["kind"]} and {name(survivor)} is a {b["kind"]}. An item merges only into one of its own kind; change the kind first.'
     if 'still in flight' in text or 'in flight' in text:
-        return 'A job for one of these items is still running. Let it finish, or cancel it in Jobs, then merge.'
+        return _job_wait(text, 'merge')
     if ' holds ' in text and 'for both items' in text:
         return _both_items_sentence(text, '. Correct that line by hand first, then merge again.')
     if 'dangling' in text:
@@ -800,7 +808,7 @@ def explain_variant_refusal(db, text, from_id, to_id):
     if 'set cannot change variant' in text:
         return 'A set cannot change variant: the part list of a copy belongs to its set.'
     if 'in flight' in text:
-        return 'A job for one of these items is still running. Let it finish, or cancel it in Jobs, then change the variant.'
+        return _job_wait(text, 'change the variant')
     if ' holds ' in text and 'for both items' in text:
         return _both_items_sentence(text, '. Correct that line by hand first, then change the variant.')
     if ' would meet ' in text:
@@ -857,8 +865,8 @@ def unmerge_blocker(db, merge_id):
         return 'The item is not merged into this one any more.'
     try:
         moves._refuse_active_jobs(db, loser, survivor)
-    except MergeRefused:
-        return 'A job for one of these items is still running. Let it finish, or cancel it in Jobs, then unmerge.'
+    except MergeRefused as exc:
+        return _job_wait(str(exc), 'unmerge')
     receipt = json.loads(merge['receipt_json'])
     log = RowLog(db, receipt['changes'] if isinstance(receipt, dict) else receipt)
     changed = log.verify()

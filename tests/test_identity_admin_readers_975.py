@@ -37,3 +37,12 @@ def test_the_refusal_explainers_pin_both_full_sentences_and_the_searches_pin_the
     assert identity_admin.variants(db, world.figure, 'syn') == [
         dict(item_id=reissue, how='search', name='Syn Reissue Figure', number_text='fig-000005', image=None, kind='minifigure', year=None)]
     assert identity_admin.variants(db, world.figure, '') == []
+
+
+def test_a_job_in_flight_is_named_and_the_user_is_told_to_wait_because_a_fetch_job_has_no_cancel(coll, world):
+    db = coll.db
+    text = 'job 7 (bricklink_subsets, running) is still in flight for item 5 · wait for it to finish, then try again'
+    sentence = 'A job for one of these items is still running (job 7). Wait for it to finish, then {}.'
+    assert identity_admin.explain_refusal(db, text, world.brick, world.figure) == sentence.format('merge')
+    assert identity_admin.explain_variant_refusal(db, text, world.brick, world.figure) == sentence.format('change the variant')
+    assert 'cancel' not in identity_admin._job_wait(text, 'unmerge') and identity_admin._job_wait(text, 'unmerge') == sentence.format('unmerge')

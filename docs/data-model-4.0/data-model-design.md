@@ -604,7 +604,7 @@ The input is a 3.3 store: `connect()` upgrades 3.2 to 3.3 on open (`connect.py:5
 - orders, documents, lines, receipts, allocations, identifications and Take/Give history (B);
 - check sessions, which restart;
 - budget counters, so BrickLink starts the cutover day at 0;
-- sync baselines and last pull/send: the first sync after cutover shows a full comparison without a baseline, and `_changed_both` (`sync/__init__.py:286-290`) has nothing to compare against;
+- sync baselines and last pull/send: the first sync after cutover shows a full comparison without a baseline, and `_changed_both` (`brickwork/core/sync/__init__.py`) has nothing to compare against;
 - cached pictures and `item_properties`: re-fetched by jobs. Pictures are plain downloads. Brickset retail is limited to 100 a day, so about four days for 183 sets and 182 wishes (an estimate);
 - exchange rates: ECB rates are re-fetched, and manual rates are listed so they can be re-entered.
 

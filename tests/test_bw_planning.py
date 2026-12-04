@@ -302,7 +302,7 @@ def test_an_oversized_stored_setting_is_unset_for_the_settings_page_and_planning
     saved = submit(client, token, 'settings', values=values)
     assert saved.status_code == 200
     assert submit(client, token, 'undo', event_id=saved.json['event_id']).status_code == 200
-    assert coll.db.execute("SELECT count(*) FROM setting WHERE key='repair_shipping'").fetchone()[0] == 0     # deleted, not restored
+    assert coll.db.execute("SELECT value FROM setting WHERE key='repair_shipping'").fetchone()[0] == '9' * 5000    # restored as stored (#1309)
 
 
 def test_a_save_made_before_the_bound_with_a_long_value_still_undoes(coll, client):

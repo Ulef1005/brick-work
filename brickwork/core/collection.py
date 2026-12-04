@@ -1345,6 +1345,58 @@ def _pairs(db, edits, old):
             edits[currency] = named
 
 
+def _validate_edits(db, table, ids, old, edits):
+    """The refusals of an edit's values, in the order a save names them (the first one wins). Normalises `edits` in place: a filled count is an
+    int, a price has its currency, a wish has its quantity and colour as numbers."""
+    if 'condition' in edits and edits['condition'] not in CONDITIONS[table]:
+        raise ValueError('Choose a condition')
+    if edits.get('completeness') not in (None, 'sealed', 'complete', 'incomplete') or edits.get('completeness_source') not in (None, 'manual', 'derived'):
+        raise ValueError('Choose completeness and its source')
+    for key, ref, what in (('storage_id', 'storage', 'storage'), ('place_id', 'place', 'place'), ('lot_id', 'lot', 'lot')):
+        _need_live(db, ref, edits.get(key), what)
+    if edits.get('qty_filled_manual') is not None:
+        try:
+            filled = int(str(edits['qty_filled_manual']))
+        except ValueError:
+            raise ValueError('Enter how many you have as a whole number') from None
+        if not 0 <= filled <= 99999:
+            raise ValueError('Enter how many you have as a whole number')
+        edits['qty_filled_manual'] = filled
+    if edits.get('rating') is not None and (type(edits['rating']) is not int or not 1 <= edits['rating'] <= 5):
+        raise ValueError('Choose a rating from 1 to 5')
+    if edits.get('priority') is not None and (type(edits['priority']) is not int or not 1 <= edits['priority'] <= 999):
+        raise ValueError('Choose a priority from 1 to 999')
+    if 'purchase_date' in edits and edits['purchase_date'] and any(r['purchase_date'] != edits['purchase_date'] for r in old):
+        try:
+            datetime.fromisoformat(edits['purchase_date'].replace('Z', '+00:00'))
+        except ValueError:
+            raise ValueError('Enter a valid purchase date') from None
+    _pairs(db, edits, old)
+    if table == 'wish':
+        _check_wish_edits(db, ids, old, edits)
+    if table == 'lot' and 'name' in edits and (edits['name'] is None or len(str(edits['name']).strip()) > 200):
+        raise ValueError('Name the lot')
+
+
+def _apply_flags(db, table, ids, old, data, edits, create_system_flags):
+    """Set the flags a save names (one row only) and say whether the save is the person's own check of a copy. Returns
+    `(flag_change, hand_check)`: the receipt change of the link table or None, and whether "Checked on Rebrickable" comes off (#489: the
+    person's own word on completeness or "Set is checked" takes it off a copy)."""
+    flag_change = None
+    hand_check = False
+    if table == 'copy' and len(ids) == 1 and old[0]['checked_by']:
+        hand_check = ('completeness' in edits and edits['completeness'] != old[0]['completeness']) or edits.get('completeness_source') == 'manual'
+    if 'flags' in data:
+        if table not in ENTITY_FLAGS or len(ids) != 1 or not isinstance(data['flags'], list):
+            raise ValueError('Edit flags on one instance')
+        wanted = _system_flags_made(db, data['flags']) if create_system_flags else data['flags']
+        before_checked = table == 'copy' and _has_checked_flag(db, str(ids[0]))
+        flag_change = _set_flags(db, table, str(ids[0]), set(wanted))
+        if table == 'copy' and old[0]['checked_by'] and _has_checked_flag(db, str(ids[0])) != before_checked:
+            hand_check = True
+    return flag_change, hand_check
+
+
 def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
     """Edit or archive collection rows (copies, loose stock, wishes, lots), with their flags, under one receipt. Returns the event id.
 
@@ -1352,6 +1404,7 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
     have among the live flags; links to archived flags are left alone). Stock that ends up with another live row's merge key merges into
     it (`stock.plan_edit`), and the receipt keeps both rows. With `create_system_flags` (the web sheet) a flag entry `system:<name>` stands for
     the system status flag of that name, made in the same transaction when the collection has none yet (a system flag cannot be archived, so Undo drops the link and leaves the flag)."""
+    # Kept simple on purpose: a new check of an edit's value goes into _validate_edits, a new flag rule into _apply_flags, not back into this body.
     table = entity if entity in FIELDS else None
     if not table or not isinstance(ids, list) or not ids or len(ids) > 2000 or len(set(ids)) != len(ids):
         raise ValueError('Choose collection instances')
@@ -1366,47 +1419,9 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
         old = snapshot(db, table, ids)
         if len(old) != len(ids) or any(r['archived_at'] for r in old):
             raise ValueError('Instance is unavailable')
-        if 'condition' in edits and edits['condition'] not in CONDITIONS[table]:
-            raise ValueError('Choose a condition')
-        if edits.get('completeness') not in (None, 'sealed', 'complete', 'incomplete') or edits.get('completeness_source') not in (None, 'manual', 'derived'):
-            raise ValueError('Choose completeness and its source')
-        for key, ref, what in (('storage_id', 'storage', 'storage'), ('place_id', 'place', 'place'), ('lot_id', 'lot', 'lot')):
-            _need_live(db, ref, edits.get(key), what)
-        if edits.get('qty_filled_manual') is not None:
-            try:
-                filled = int(str(edits['qty_filled_manual']))
-            except ValueError:
-                raise ValueError('Enter how many you have as a whole number') from None
-            if not 0 <= filled <= 99999:
-                raise ValueError('Enter how many you have as a whole number')
-            edits['qty_filled_manual'] = filled
-        if edits.get('rating') is not None and (type(edits['rating']) is not int or not 1 <= edits['rating'] <= 5):
-            raise ValueError('Choose a rating from 1 to 5')
-        if edits.get('priority') is not None and (type(edits['priority']) is not int or not 1 <= edits['priority'] <= 999):
-            raise ValueError('Choose a priority from 1 to 999')
-        if 'purchase_date' in edits and edits['purchase_date'] and any(r['purchase_date'] != edits['purchase_date'] for r in old):
-            try:
-                datetime.fromisoformat(edits['purchase_date'].replace('Z', '+00:00'))
-            except ValueError:
-                raise ValueError('Enter a valid purchase date') from None
-        _pairs(db, edits, old)
-        if table == 'wish':
-            _check_wish_edits(db, ids, old, edits)
-        if table == 'lot' and 'name' in edits and (edits['name'] is None or len(str(edits['name']).strip()) > 200):
-            raise ValueError('Name the lot')
+        _validate_edits(db, table, ids, old, edits)
         changes = []
-        flag_change = None
-        hand_check = False                                   # #489: the person's own word on completeness or "Set is checked" takes "Checked on Rebrickable" off a copy
-        if table == 'copy' and len(ids) == 1 and old[0]['checked_by']:
-            hand_check = ('completeness' in edits and edits['completeness'] != old[0]['completeness']) or edits.get('completeness_source') == 'manual'
-        if 'flags' in data:
-            if table not in ENTITY_FLAGS or len(ids) != 1 or not isinstance(data['flags'], list):
-                raise ValueError('Edit flags on one instance')
-            wanted = _system_flags_made(db, data['flags']) if create_system_flags else data['flags']
-            before_checked = table == 'copy' and _has_checked_flag(db, str(ids[0]))
-            flag_change = _set_flags(db, table, str(ids[0]), set(wanted))
-            if table == 'copy' and old[0]['checked_by'] and _has_checked_flag(db, str(ids[0])) != before_checked:
-                hand_check = True
+        flag_change, hand_check = _apply_flags(db, table, ids, old, data, edits, create_system_flags)
         stamp = stamp_now()
         written = dict(edits)
         if archive:
@@ -1549,25 +1564,34 @@ def merge_result(db, event_id=None, *, receipt=None):
 
 # ---------- undo ----------
 
-def _undo_collection(db, event, via, actor):
-    """Put every row of a receipt back as it was. Refused whole when any row differs from what the request left (undo the later save
-    first); a row the request created is archived, a flag link set is replaced."""
-    before, after = json.loads(event['old_value']), json.loads(event['new_value'])
-    changed = 'Item changed · undo the later save first'
-    pairs = [(old, new) for old, new in zip(before, after) if new['table'] != 'context']          # `context` says what a history row shows; it is no table
+UNDO_CHANGED = 'Item changed · undo the later save first'
+
+
+def _link_owner(table, old, new):
+    """The owner id (copy, stock or wish) of a flag-link change of a receipt, None when it holds no row on either side."""
+    rows = new['rows'] or old['rows']
+    return rows[0][LINK_TABLES[table]] if rows else None
+
+
+def _refuse_if_changed(db, pairs):
+    """Refuse an Undo when a row of the receipt is no longer what the request left, or a wishlist it created holds wishes."""
     for old, new in pairs:
         table = new['table']
         if table not in RECEIPT_TABLES:
             raise ValueError('Unsupported receipt')
         if table in LINK_TABLES:
-            sample = (new['rows'] or old['rows'])[0] if new['rows'] or old['rows'] else None
-            current = links(db, table, sample[LINK_TABLES[table]]) if sample else []
+            owner = _link_owner(table, old, new)
+            current = links(db, table, owner) if owner is not None else []
         else:
             current = snapshot(db, table, [r['id'] for r in new['rows']])
         if current != [as_current(table, r, db) for r in new['rows']]:          # a receipt from before an upgrade lacks its columns
-            raise ValueError(changed)
+            raise ValueError(UNDO_CHANGED)
         if table == 'wishlist' and not old['rows'] and db.execute('SELECT 1 FROM main.wish WHERE wishlist_id=? AND archived_at IS NULL', (new['rows'][0]['id'],)).fetchone():
             raise ValueError('Wishlist changed · undo its wishes first')
+
+
+def _refuse_missing_wishlists(db, pairs):
+    """Refuse an Undo that would put a live wish back on a wishlist that is archived and not restored by the same receipt."""
     restored_lists = {r['id'] for old, new in pairs if old['table'] == 'wishlist' for r in old['rows'] if r['archived_at'] is None}
     for old, new in pairs:
         if old['table'] == 'wish':
@@ -1575,11 +1599,21 @@ def _undo_collection(db, event, via, actor):
                 if r['archived_at'] is None and r['wishlist_id'] not in restored_lists and not db.execute(
                         'SELECT 1 FROM main.wishlist WHERE id=? AND archived_at IS NULL', (r['wishlist_id'],)).fetchone():
                     raise ValueError('Restore the destination wishlist before Undo')
+
+
+def _undo_collection(db, event, via, actor):
+    """Put every row of a receipt back as it was. Refused whole when any row differs from what the request left (undo the later save
+    first); a row the request created is archived, a flag link set is replaced."""
+    # Kept simple on purpose: a new refusal goes into _refuse_if_changed or _refuse_missing_wishlists, not back into this body.
+    before, after = json.loads(event['old_value']), json.loads(event['new_value'])
+    pairs = [(old, new) for old, new in zip(before, after) if new['table'] != 'context']          # `context` says what a history row shows; it is no table
+    _refuse_if_changed(db, pairs)
+    _refuse_missing_wishlists(db, pairs)
     stamp = stamp_now()
     try:
         _put_back(db, pairs, stamp)
     except sqlite3.IntegrityError:                                      # a row that would now duplicate a live one (stock key, wish key)
-        raise ValueError(changed) from None
+        raise ValueError(UNDO_CHANGED) from None
     return undoing.mark_undone(db, event, 'collection', via=via, actor=actor)
 
 
@@ -1587,10 +1621,10 @@ def _put_back(db, pairs, stamp):
     for old, new in reversed(pairs):
         table = old['table']
         if table in LINK_TABLES:
-            sample = (new['rows'] or old['rows'])[0] if new['rows'] or old['rows'] else None
-            if sample:
+            owner = _link_owner(table, old, new)
+            if owner is not None:
                 column = LINK_TABLES[table]
-                db.execute(f'DELETE FROM main.{table} WHERE {column}=?', (sample[column],))
+                db.execute(f'DELETE FROM main.{table} WHERE {column}=?', (owner,))
                 db.executemany(f'INSERT INTO main.{table}({column}, flag_id) VALUES(?, ?)', [(r[column], r['flag_id']) for r in old['rows']])
         elif not old['rows']:                                           # created by the request: archived, never deleted
             names = columns(db, table)

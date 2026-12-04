@@ -14,6 +14,7 @@
   <a href="https://github.com/Ulef1005/brick-work/pkgs/container/brick-work"><img src="https://img.shields.io/badge/image-ghcr.io-blue" alt="Container image on GHCR"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Ulef1005/brick-work" alt="MIT licence"></a>
   <a href="https://github.com/Ulef1005/brick-work/actions/workflows/check.yml"><img src="https://github.com/Ulef1005/brick-work/actions/workflows/check.yml/badge.svg" alt="Checks"></a>
+  <a href="https://glama.ai/mcp/servers/Ulef1005/brick-work"><img src="https://glama.ai/mcp/servers/Ulef1005/brick-work/badges/score.svg" alt="Ulef1005/brick-work MCP server"></a>
 </p>
 
 <p align="center">

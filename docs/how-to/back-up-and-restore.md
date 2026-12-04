@@ -25,11 +25,11 @@ The export leaves out:
 - **Media.** Pictures, thumbnails, your own photos, instruction PDFs and identification thumbnails are files, not database rows. See below.
 - **The catalogue.** Rebrickable's catalogue is the separate file `catalogue.db` beside the database. It can be built again from Rebrickable's download, so it is not part of the export. Keep `data/catalogue-src/` (the downloaded files, so a rebuild works offline) and `data/mappings/` (your own mapping files, if you have any) with the media.
 
-Each export is recorded in the event log. On a read-only instance (`BW_READ_ONLY`) the export still works and records nothing.
+An export from the Tools page is recorded in the event log. On a read-only instance (`BW_READ_ONLY`) the export still works and records nothing.
 
 ### Through the API
 
-`GET /api/v2/database/export` returns the same snapshot. It needs a token with the `admin` scope:
+`GET /api/v2/database/export` returns the same snapshot. It is not recorded in the event log; only the export from the Tools page is. It needs a token with the `admin` scope:
 
 ```sh
 curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" -o brickwork.db \

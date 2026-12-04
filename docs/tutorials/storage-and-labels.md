@@ -70,6 +70,8 @@ Each label shows a short id and a QR code. A short id belongs to its storage for
 2. Brick Work asks you to sign in if you are not signed in yet. After you sign in it takes you straight to that storage.
 3. Read the contents, grouped as **Sets**, **Minifigures**, **Part lots** and **Other**.
 
+The QR code is a plain link to that storage's page: the label address followed by `/workbench/storage/` and the storage id. So the label shows what you filed into the bin in Brick Work, not what is physically inside, and it keeps working as you move things in and out. It works wherever your phone can reach the label address: at home on your network, or through a VPN or a public address when you are away. If you change that address, print the labels again; the storage ids stay the same. [Print storage labels](../how-to/storage-labels.md#what-the-qr-code-is) has the details.
+
 If you printed a label for a storage you later archived, the page says the storage on the label was archived and shows **Back to Storage**. Undo the archive in History, or print a new label.
 
 ## 5. Find a part by where it is stored

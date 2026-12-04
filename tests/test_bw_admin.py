@@ -207,7 +207,9 @@ def test_write_routes_and_export(client, coll, world):
     assert response.status_code == 200 and response.data.startswith(b'SQLite format 3')
     with closing(sqlite3.connect(':memory:')) as snapshot:
         snapshot.deserialize(response.data)
-        assert snapshot.execute("SELECT count(*) FROM event WHERE entity_kind='database' AND field='export' AND via='app'").fetchone()[0] == 1
+        # #1296: the export is recorded once the snapshot passes its credential check, so the file does not hold its own record
+        assert snapshot.execute("SELECT count(*) FROM event WHERE entity_kind='database' AND field='export' AND via='app'").fetchone()[0] == 0
+        assert coll.db.execute("SELECT count(*) FROM event WHERE entity_kind='database' AND field='export' AND via='app'").fetchone()[0] == 1
         assert snapshot.execute('SELECT count(*) FROM copy').fetchone()[0] == 3
         assert snapshot.execute("SELECT count(*) FROM sqlite_master WHERE name IN ('inventory','bricklink_item','item_fts')").fetchone()[0] == 0     # the catalogue is its own file
 

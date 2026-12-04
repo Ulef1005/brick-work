@@ -522,8 +522,26 @@ def _message(exc, source):
 
 def _pulled_words(c):
     """The note after a pull: what came in, and the Lost Parts it marked."""
-    return (f"Pulled · {plural(c['copies'], 'copy', 'copies')}"
-            + (f", {c['stock']} loose" if c.get('stock') else '') + f" and {plural(c['wishes_added'] + c['wishes_changed'], 'wish', 'wishes')} added here." + (' ' + _lost_words(c) + '.' if c.get('lost_sets') else ''))
+    # A count the result lacks reads as 0: the pull is committed by now, and its note never fails it (#1286).
+    return (f"Pulled · {plural(c.get('copies', 0), 'copy', 'copies')}"
+            + (f", {c['stock']} loose" if c.get('stock') else '') + f" and {plural(c.get('wishes_added', 0) + c.get('wishes_changed', 0), 'wish', 'wishes')} added here." + (' ' + _lost_words(c) + '.' if c.get('lost_sets') else ''))
+
+
+def _own_plan(db, source, plan_id):
+    """A plan id from the form, refused (404) when the plan is another site's, as its page refuses it (#1286). A plan past its time or
+    without its file is judged by the receipt it was applied with, so a second submit of an applied pull still answers 'already pulled'
+    (#1205); one never applied stays expired."""
+    from ..core import plans, sync
+    try:
+        site = sync.load_plan(db, plan_id)['source']
+    except sync.PlanExpired:
+        done = plans.applied(db, 'sync', plan_id)
+        site = _receipt_source(db, done['event_id']) if done else ''
+        if not site:                        # never applied, or applied with no pull receipt to name its site (a send): expired as before
+            raise
+    if site != source:
+        abort(404)
+    return plan_id
 
 
 def _account_write(db, source, action, form):
@@ -563,18 +581,18 @@ def _plan_write(db, source, action, form):
         plan = sync.plan_send(db, source)
         return redirect(url_for('web.bw_sync_plan', source=source, plan_id=plan['id']))
     elif action == 'apply':
-        plan_id = form.get('plan_id', '')
+        plan_id = _own_plan(db, source, form.get('plan_id', ''))
         picks = {k.removeprefix('copy:'): v for k, v in form.items() if k.startswith('copy:') and v}
         result = sync.apply_pull(db, plan_id, form.getlist('tick'), lost=form.getlist('lost') if form.get('lost_listed') else None,
                                  picks=picks or None)
-        c = result['counts']
+        c = result.get('counts') if isinstance(result.get('counts'), dict) else {}
         if result.get('already_applied'):
             flash('This plan was already pulled; nothing was added again.', 'info')
-            return redirect(url_for('web.bw_sync_site', source=source, pulled=result['event_id']))
+            return redirect(url_for('web.bw_sync_site', source=source, pulled=result.get('event_id')))
         flash(_pulled_words(c), 'success')
-        return redirect(url_for('web.bw_sync_site', source=source, pulled=result['event_id']))
+        return redirect(url_for('web.bw_sync_site', source=source, pulled=result.get('event_id')))
     elif action == 'send_apply':
-        plan_id = form.get('plan_id', '')
+        plan_id = _own_plan(db, source, form.get('plan_id', ''))
         sync.apply_send(db, plan_id, form.getlist('tick'))
         return redirect(url_for('web.bw_sync_plan', source=source, plan_id=plan_id))
     elif action == 'undo':

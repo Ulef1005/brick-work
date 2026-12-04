@@ -949,6 +949,25 @@ def instruction_archive(db, identifier):
         return receipt(db, [('instruction_file', old, snapshot(db, 'instruction_file', [identifier]))], 'archive')
 
 
+def database_snapshot(db):
+    """The collection as one consistent SQLite file, its stored source keys stripped: the single place both database exports build it
+    (the Tools page download and `GET /api/v2/database/export`), reuse it. Refuses (Conflict) when credential material is still in it."""
+    import sqlite3
+    from contextlib import closing
+    from . import errors, keys
+    from .known_secrets import known_secrets
+    with closing(sqlite3.connect(':memory:')) as snapshot:
+        db.backup(snapshot)
+        known = known_secrets(snapshot)
+        keys.strip(snapshot)                                  # stored source keys never leave the app, not even encrypted
+        snapshot.execute('PRAGMA journal_mode=DELETE')
+        content = bytearray(snapshot.serialize())
+    content[18:20] = bytes((1, 1))                            # a serialised WAL header cannot be opened without its sidecar
+    if any(value.encode() in content for value in known):
+        raise errors.Conflict('Export contains credential material')
+    return bytes(content)
+
+
 from . import undo as undoing  # noqa: E402  (the module imports admin through the pieces it registers; admin is complete by here)
 
 undoing.register('settings', 'save', _undo_settings, admin=True)

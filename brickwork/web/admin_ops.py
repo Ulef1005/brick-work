@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 import sqlite3
 
-from ..core.known_secrets import known_secrets
 
 
 def _media_root():
@@ -417,12 +416,18 @@ def _job_interrupted(job, live):
 
 
 def _jobs_page(db):
+    from ..api2.items import snapshot
     from ..core import admin, items
     from ..core.pipeline import batches as bulk, owner_pid_alive
     from .formatting import short_stamp
-    owners = db.execute('SELECT job_id, pid, boot_id, start_ticks FROM job_owner').fetchall()
+    with snapshot(db):                                          # #1250: owners and jobs from one state, so a claim between them is not 'interrupted'
+        owners = db.execute('SELECT job_id, pid, boot_id, start_ticks FROM job_owner').fetchall()
+        jobs = admin.jobs(db, batches=False)
     live = {job: owner_pid_alive(pid, boot, ticks, path=brickwork_path(), job=job) for job, pid, boot, ticks in owners}
-    jobs = admin.jobs(db, batches=False)
+    # #1250 review: an owner found gone after the snapshot may have finished its job meanwhile; only a job still running now is interrupted
+    gone = [job['id'] for job in jobs if _job_interrupted(job, live)]
+    running = {r[0] for r in db.execute("SELECT id FROM job WHERE state='running' AND id IN (SELECT value FROM json_each(?))", (json.dumps(gone),))} if gone else set()
+    live.update({job_id: True for job_id in gone if job_id not in running})
     found = bulk(db)
     labels = items.labels(db, {(f['item_id'], None) for b in found for f in b['failures'] if f['item_id'] is not None})
     for b in found:
@@ -642,21 +647,17 @@ def tools_export():
     # A read-only instance writes nothing, not even this event (#68); the CLI has no app context.
     locked = read_only() if has_app_context() else os.environ.get('BW_READ_ONLY', '').lower() in ('1', 'true', 'yes', 'on')
     with open_collection(read_only=locked, require_catalogue=False) as db:
+        # First the snapshot: an export refused for credential material records nothing (#1296). The file then does not hold its own
+        # record, and a process that dies between the two leaves a download unrecorded; both are accepted.
+        content = admin.database_snapshot(db)
         if not locked:
-            with db:
-                admin.audit(db, 'database', 'export')
-        with closing(sqlite3.connect(':memory:')) as snapshot:
-            db.backup(snapshot)
-            known = known_secrets(snapshot)
-            from ..core import keys
-            keys.strip(snapshot)  # stored source keys never leave the app, not even encrypted
-            snapshot.execute('PRAGMA journal_mode=DELETE')
-            result = bytearray(snapshot.serialize())
-            # A serialized WAL header cannot be opened without its sidecar.
-            result[18:20] = bytes((1, 1))
-            if any(value.encode() in result for value in known):
-                raise ValueError('Export contains credential material')
-            return bytes(result)
+            try:
+                with db:
+                    admin.audit(db, 'database', 'export')
+            except sqlite3.Error:
+                # The record of the download never stops the download: a long sync can hold the write lock past the busy timeout (#1256).
+                logging.getLogger(__name__).exception('Failed to record the database export')
+        return content
 
 
 def brickwork_check():

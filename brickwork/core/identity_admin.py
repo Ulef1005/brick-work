@@ -658,15 +658,18 @@ def _job_wait(text, then):
     """The refusal for a job in flight: names the job (from `store4.merge._refuse_active_jobs`' text) and says to wait. A BrickLink or
     Rebrickable fetch job has no cancel. Two cancels exist: Jobs' Cancel for a bulk action not started yet (a batched `item` job, queued or
     waiting for budget) and an instruction download's own Cancel (not while it runs); every other job just finishes."""
-    found = re.match(r'job (\d+) \((\w+), ([^,)]+)(, batched)?\)', text)
+    found = re.match(r'job (\d+) \((\w+), ([^,)]+)(, batched)?\)(?: and (\d+) more)?', text)
     if not found:
         return f'A job for one of these items is still running. Wait for it to finish, then {then}.'
-    number, kind, state, batched = found.group(1), found.group(2), found.group(3), bool(found.group(4))
+    number, kind, state, batched, more = found.group(1), found.group(2), found.group(3), bool(found.group(4)), found.group(5)
     hint = ''
     if kind == 'item' and batched and state in ('queued', 'waiting_for_budget'):
         hint = ', or cancel the bulk action in Jobs'
-    elif kind == 'instruction_download' and state != 'running':
+    elif kind == 'instruction_download' and state != 'running' and not more:
         hint = ', or cancel the download where you started it'
+    if more:                                                   # #1250: every job in flight is counted, not only the first
+        jobs = f'job {number} and {more} more'
+        return f'Jobs for these items are still in flight ({jobs}). Wait for them to finish{hint}, then {then}.'
     what = {'waiting to retry': 'is waiting to retry', 'queued': 'is queued', 'waiting_for_budget': "is waiting for the day's budget"}.get(state, 'is still running')
     return f'A job for one of these items {what} (job {number}). Wait for it to finish{hint}, then {then}.'
 

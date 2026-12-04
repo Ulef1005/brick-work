@@ -383,7 +383,6 @@ def compare_maxima(row, rates=None):
 # The Wishlist's one question, "can I buy this set now at a price I accept" (#654): a wish is in exactly one state, shown as a tag. The keys are
 # `max_state` values ('nomax' is a wish with no max); the order is the default sort, buy now first.
 WISH_STATES = ('under', 'over', 'nomax', 'differs', 'noprice')
-WISH_STATE_LABELS = {'under': 'Buy now', 'over': 'Wait', 'nomax': 'No max', 'differs': 'Not comparable', 'noprice': 'No price'}
 
 
 def wish_state(row):

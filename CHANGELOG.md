@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Smaller fixes to import and Jobs** (#1250).
+  - An own-file import names a row whose id or reference is a list or object as unresolved, instead of stopping with an error, and refuses a file nested too deep for the reader as a bad file.
+  - Running an applied import again queues the pictures its first run did not reach.
+  - The Jobs page no longer flags a job as interrupted when a worker claims it while the page loads.
+  - A merge or kind change waiting for jobs counts all of them, and offers the bulk Cancel only when it would stop every one.
+
 - **A sync run applied before says so when its file is gone** (#1251). Running a finished Rebrickable, Brick Owl or BrickLink run again after its run file expired said "This sync plan has expired"; it now says on which day the run already ran and asks for a new one. A run that never settled still says expired.
 
 - **A kind change no longer drops a set copy's star rating** (#1231). Changing a set to gear or another loose-stock kind moved each copy to a stock row, which has no rating, and the stars were lost without a word. The change now refuses and asks to clear the rating first.

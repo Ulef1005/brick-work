@@ -125,8 +125,8 @@ def _read_members(zf, infos):
 
 
 def _scalar(value):
-    """A value an imported id or reference part may be: text, a whole number or none (not a list, object or float)."""
-    return value is None or isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
+    """A value an imported id or reference part may be: text, a whole number SQLite can hold, or none (not a list, object or float)."""
+    return value is None or isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool) and -2**63 <= value < 2**63)
 
 
 def _manifest_of(raw):
@@ -744,6 +744,8 @@ def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
     """Apply figure and part marks from the file to a newly created copy."""
     if not isinstance(lines, dict):
         return 0
+    if not isinstance(lines.get('figures') or (), (list, tuple)) or not isinstance(lines.get('parts') or (), (list, tuple)):
+        return 1                                                   # #1250: as `_count_unmatched_lines` counts it, the copy comes without marks
     unmatched = 0
     for fig in lines.get('figures') or ():
         fig_item = find_item(fig.get('item')) if isinstance(fig, dict) else None
@@ -947,15 +949,16 @@ def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched):
 def _applied_again(db, done, queue, via, actor):
     """The answer of a rerun of an applied import. The pictures are queued for the receipt's items that have had no pictures job since
     the import (#1250): a stop after the commit and before `pictures.queue_missing` would otherwise leave them unqueued. An item that
-    had one, whatever came of it, is left alone, so a rerun never queues the same fetch twice."""
-    if queue:
+    had one, whatever came of it, is left alone, so reruns one after another do not queue the same fetch again. An undone import
+    queues nothing."""
+    if queue and not undoing.is_undone(db, done['event_id']):
         from . import pictures
         row = db.execute("SELECT new_value FROM main.event WHERE id=? AND entity_kind='import' AND field='receipt'", (done['event_id'],)).fetchone()
         items = [i for i in (json.loads(row[0]) if row and row[0] else {}).get('items') or [] if not db.execute(
             "SELECT 1 FROM main.job j JOIN main.job_step s ON s.job_id=j.id WHERE j.item_id=? AND s.name='pictures' AND j.created_at>=?",
             (i, done['at'])).fetchone()]
         if items:
-            pictures.queue_missing(db, items)
+            pictures.queue_missing(db, items, via=via, actor=actor)
     return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
 
 

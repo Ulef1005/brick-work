@@ -52,7 +52,7 @@ def test_json_nested_too_deep_is_refused_as_a_bad_file(coll, world, tmp_path, me
     deep = (''.join(f'["{secrets.token_hex(4)}",' for _ in range(depth)) + '0' + ']' * depth).encode()
     patched = _repack(content, mutate=lambda name, data: deep if name == member else data, keep_counts=True)
     with closing(connect(_fresh_db(tmp_path))) as db:
-        with pytest.raises(errors.ValidationFailed):
+        with pytest.raises(errors.ValidationFailed, match='This is not a Brick Work export file' if member == 'manifest.json' else 'line 1: not a JSON object'):
             own_import.plan(db, patched, store=False)
 
 
@@ -101,3 +101,42 @@ def test_a_rerun_leaves_an_item_alone_that_had_a_pictures_job_since_the_import(c
         monkeypatch.setattr(pictures, 'queue_missing', lambda db, item_ids, **kw: asked.append(sorted(item_ids)) or [])
         own_import.apply(db, saved['id'])
         assert asked == ([sorted(set(items) - fetched)] if set(items) - fetched else [])
+
+
+def test_copy_lines_that_are_a_number_apply_without_their_marks(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            return _edit_jsonl(data, lambda rows: next(r for r in rows if r['id'] == world.copy_a)['lines'].update(figures=5))
+        return data
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        saved = own_import.plan(db, _repack(content, mutate=mutate))
+        applied = own_import.apply(db, saved['id'], queue=False)         # never a TypeError inside the apply
+        assert applied['counts']['copies'] >= 1
+
+
+def test_an_item_key_too_big_for_sqlite_finds_nothing(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            return _edit_jsonl(data, lambda rows: next(r for r in rows if r['id'] == world.copy_a)['item'].update(key=10**20))
+        return data
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, _repack(content, mutate=mutate), store=False)      # never an OverflowError
+        assert [r['status'] for r in planned['rows']['copy']] == ['unresolved']
+
+
+def test_a_rerun_of_an_undone_import_queues_no_pictures(coll, world, tmp_path, monkeypatch):
+    from brickwork.core import undo as undoing
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        saved = own_import.plan(db, content)
+        first = own_import.apply(db, saved['id'], queue=False)
+        undoing.undo_event(db, first['event_id'])
+        asked = []
+        monkeypatch.setattr(pictures, 'queue_missing', lambda db, item_ids, **kw: asked.append(sorted(item_ids)) or [])
+        assert own_import.apply(db, saved['id'])['already_applied'] is True and asked == []

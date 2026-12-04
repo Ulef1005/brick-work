@@ -7,7 +7,7 @@ is one undoable write; a send apply makes the ticked remote calls (admin; remote
 applying it writes the ticked rows in one transaction that Undo reverses (admin)."""
 import sqlite3
 
-from flask import current_app, jsonify
+from flask import current_app
 
 from ..core import errors, sync
 from ..core.sync import part_lists

@@ -16,7 +16,7 @@ from .loose import stock_part_body, stock_part_lines
 from .read import bodies, integer_id
 from .shapes import copy_bodies, stock_bodies, wish_bodies, wish_rows
 from .wishes import wishlist_body
-from .writes import Done, identified, item_of, live_row, match, one_of, stored_row, write
+from .writes import Done, identified, item_of, live_row, match, stored_row, write
 
 
 # ---------- guards and bodies ----------

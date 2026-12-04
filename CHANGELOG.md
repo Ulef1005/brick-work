@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Undo of a Planning save and an API retry of an applied sync plan** (#1309). Undoing a Planning settings save puts back a repair setting longer than 64 characters as it was stored, instead of removing it (for saves made from this version on). `POST /sync/{source}/pull/apply` and `POST /sync/rebrickable/parts/apply` answer "already applied" for a plan applied before whose file has expired or been removed, as the web pages do (#1205).
+
+- **A Tools export no longer holds its own export event** (#1296). The export records its audit event after the snapshot is taken, so the downloaded file ends before that event.
+
 - **A pin can be taken off in Edit set, and a kind change says when it drops the Rebrickable check** (#1293). Edit set shows **Unpin** for a pinned set copy, so a copy without part lines, which the Planning screen does not list, can be unpinned before a kind change. Changing a set to a loose-stock kind now warns that the "Checked on Rebrickable" label is not kept on loose stock; Undo restores it.
 
 - **An export with an unusual line break in a note imports again** (#1306). A note holding a Unicode line or paragraph separator made its own export file fail to import ("not a JSON object"); the import now splits data files on newlines only. A manifest whose row counts are not a table-by-table object is refused as a bad file instead of stopping with an error.
@@ -10,6 +14,7 @@
 
 - **Smaller fixes to import and Jobs** (#1250).
   - An own-file import names a row whose id or reference is a list or object as unresolved, instead of stopping with an error, and refuses a file nested too deep for the reader as a bad file.
+  - An id or reference written as a number with a decimal point, such as `3.0`, is named as unresolved too. Brick Work's export never writes one; a hand-made file that does now needs plain whole numbers or text.
   - Running an applied import again queues the pictures its first run did not reach.
   - The Jobs page no longer flags a job as interrupted when a worker claims it while the page loads.
   - A merge or kind change waiting for jobs counts all of them, and offers the bulk Cancel only when it would stop every one.
@@ -33,16 +38,10 @@
 
 - **An applied sync plan says so after its file is gone** (#1205). Applying a sync plan again after its file has expired or been removed now answers "already applied" instead of "expired", for pulls, part lists, Brick Owl lots and set fields.
 
-- **A huge repair amount is refused** (#1224). `PATCH /settings` and the Planning settings form now refuse a repair shipping, fees or minimum order of 10^16 or more (`1e1000000000` used to build a gigabyte string and overflow the Planning views); the API answers 422 "Price is too large (below 10^16)". More than 12 decimals are rounded off. A stored value that is out of range, or longer than 64 characters, is read as the default, and saving another setting leaves it as it is.
-
 - **A huge repair amount is refused** (#1224). `PATCH /settings` and the Planning settings form now refuse a repair shipping, fees or minimum order of 10^16 or more (`1e1000000000` used to build a gigabyte string and overflow the Planning views); the API answers 422 "Price is too large (below 10^16)". More than 12 decimals are rounded off. A stored value that is out of range, or longer than 64 characters, is read as the default, and saving another setting leaves it as it is. Planning now reads the repair settings the way the Settings page does: an incomplete-set discount above 95 %, which the Planning form used to accept, now counts as the 30 % default there too, so Planning figures for such a file change; the form refuses it.
 
 - **API v2: the stock-parts answer and list shapes are documented** (#1212). `PATCH /stock/{id}/parts` answers with every live part; `GET /stock/{id}/parts` pages. The API guide now says so.
 - **One picture order for the jobs and the grid** (#1227). A picture order with no `*` entry, or an empty list for a kind, now falls back to the kind's `*` entry, then the default, in the picture job as well; the grid picks its picture by the same order, so `rebrickable_dump` and `rebrickable_api` no longer rank equally. Settings and the API show the order each kind gets in a job.
-
-- **A merge, unmerge or variant change blocked by a running job says to wait** (#1226). The refusal no longer tells you to cancel the job in Jobs, because a BrickLink or Rebrickable fetch job cannot be cancelled; it names the job and says to wait for it to finish, then try again.
-
-- **A merge, unmerge or variant change blocked by a running job says to wait** (#1226). The refusal no longer tells you to cancel the job in Jobs, because a BrickLink or Rebrickable fetch job cannot be cancelled; it names the job and says to wait for it to finish, then try again; for a bulk action it also points to Cancel in Jobs, and for an instruction download to its own Cancel.
 
 - **A merge, unmerge or variant change blocked by a running job says to wait** (#1226). The refusal no longer tells you to cancel the job in Jobs, because a BrickLink or Rebrickable fetch job cannot be cancelled; it names the job and says to wait for it to finish, then try again; for a bulk action that has not started it also points to Cancel in Jobs, and for an instruction download that is not running to its own Cancel. A fetch job waiting to retry is called that, not running.
 

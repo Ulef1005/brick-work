@@ -812,7 +812,7 @@ def test_a_corrupt_receipt_names_no_site_for_pulled_and_the_undo_log_1210(pair, 
         for text in ('{not json', '[1]', ''):
             db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via) VALUES('sync', 'rebrickable', 'receipt', ?, '2026-12-03T00:00:00Z', 'app')", (text,))
             event = db.execute('SELECT max(id) FROM main.event').fetchone()[0]
-            assert _receipt_source(db, event) in ('', 'rebrickable')
+            assert _receipt_source(db, event) == ''
         bad = db.execute("SELECT id FROM main.event WHERE new_value='{not json'").fetchone()[0]
         assert _receipt_source(db, bad) == ''
         db.commit()

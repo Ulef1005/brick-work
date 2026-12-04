@@ -58,7 +58,20 @@ def post_sync_by_source_send_plan(db, body, source):
 
 
 def plan_of(db, body, source, direction):
-    plan = sync.load_plan(db, body['plan_id'], direction)
+    """The plan of the body, refused when it is another site's. A pull past its time or without its file that was applied before is judged
+    by its receipt, as the web route judges it, so `apply_pull` answers 'already applied' (#1205, #1309); one never applied stays expired."""
+    try:
+        plan = sync.load_plan(db, body['plan_id'], direction)
+    except sync.PlanExpired:
+        if direction != 'pull':
+            raise
+        from ..core import plans
+        from ..web.sync_views import _receipt_source
+        done = plans.applied(db, 'sync', body['plan_id'])          # every sync apply marks `sync_pull`: only a pull receipt makes it a pull
+        pulled = done and db.execute("SELECT 1 FROM main.event WHERE id=? AND entity_kind='sync' AND field='receipt'", (done['event_id'],)).fetchone()
+        plan = {'source': _receipt_source(db, done['event_id']) if pulled else ''}
+        if not plan['source']:
+            raise
     if plan['source'] != source:
         raise errors.ValidationFailed('This plan belongs to another source')
     return plan
@@ -92,7 +105,6 @@ def post_sync_rebrickable_parts_plan(db, body):
 @write
 def post_sync_rebrickable_parts_apply(db, body):
     """Add the ticked rows' difference to loose stock in one transaction; `lots` puts a row into another live lot. Undo with POST /events/{id}/undo."""
-    sync.load_plan(db, body['plan_id'], 'parts')
     return Done(part_lists.apply(db, body['plan_id'], body.get('ticked'), lots=body.get('lots')))
 
 

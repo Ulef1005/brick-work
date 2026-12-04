@@ -493,10 +493,9 @@ LATER = 'Item changed · undo the later save first'
 
 
 def _stored(db, keys):
-    """`{key: stored text or None}` for setting keys, in one read."""
-    from .price_settings import MAX_STORED
-    found = dict(db.execute('SELECT key,value FROM setting WHERE key IN (SELECT value FROM json_each(?)) AND length(value)<=?',
-                            (json.dumps(sorted(keys)), MAX_STORED)))                       # an oversized row counts as unset
+    """`{key: stored text or None}` for setting keys, in one read, whatever its length: this is the audit's "before", which Undo
+    puts back (#1309). Only the reader treats an oversized row as unset."""
+    found = dict(db.execute('SELECT key,value FROM setting WHERE key IN (SELECT value FROM json_each(?))', (json.dumps(sorted(keys)),)))
     return {k: found.get(k) for k in keys}
 
 

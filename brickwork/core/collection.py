@@ -750,8 +750,160 @@ def part_list_sheet(db, copy_id, *, choose=None):
     return dict(info=info, options=options, chosen=chosen, set_item_id=copy['item_id'], label=copy_labels(db, [copy_id]).get(copy_id, 'This set'))
 
 
+def _shown_source(db, selected):
+    """#551: where the shown copy, stock row or wish came from, or None for a row of no origin table."""
+    if not (selected and selected.get('entity') in origins.TABLES):
+        return None
+    from ..web.formatting import short_date
+    source = origins.body(selected.get('added_via'), origins.sources_of(db, selected['entity'], [selected['id']])[selected['id']])
+    source['chip'] = origins.chip(selected.get('added_via'))
+    source['lines'] = ['Last synced from ' + origins.SITE_NAMES.get(l['site'], l['site']) + (': ' + l['list_name'] if l['list_name'] else '')
+                       + ' · ' + short_date(l['synced_at'], True) for l in source['last_synced_from']]
+    return source
+
+
+def _price_sections(db, item_id, colour, kind, letter, price_priority):
+    """The price cards of the item page: every live observation decorated, the per-condition rows, the history and the valuations."""
+    observations = [dict(r, item_type=letter) for r in db.execute('''SELECT o.*,f.max_age_days FROM price_observation o
+        LEFT JOIN source_freshness f ON f.source=o.source AND f.kind='prices'
+        WHERE o.item_id=? AND o.color_id IS ? AND o.voided_at IS NULL ORDER BY o.observed_at DESC,o.id DESC''', (item_id, colour))]
+    records = decorate_prices(observations)
+    condition_prices = collection_prices.condition_rows(records, kind, price_priority)
+    history = collection_prices.history(observations, collection_prices.choose([p for p in records if p['guide'] == 'sold' and p.get('slot') != 'boxed'], kind, price_priority, 'used'))
+    estimate = collection_prices.choose([p for p in records if p['guide'] in ('valuation', 'manual') and p.get('slot') != 'boxed'],
+                                        kind, price_priority)
+    valuation = [p for p in (collection_prices.with_box(records, kind, price_priority), estimate) if p]
+    return dict(price_records=records, condition_prices=condition_prices, price_history=history, valuation_prices=valuation)
+
+
+def _wish_verdict(db, row, wish, kind, price_priority):
+    """#655: the answer the wish page opens with, the price shown against the max exactly as the Wishlist tile does it (planning.wishes).
+    Adds the fill state and the list name to `wish`."""
+    from . import currency, planning, wish_progress
+    condition = wish.get('condition') if wish.get('condition') in ('new', 'used') else None
+    shown = collection_prices.choose(row['condition_prices'], kind, price_priority, condition) or collection_prices.choose(
+        [p for p in row['prices'] if p['guide'] in ('sold', 'stock') and p.get('slot') != 'boxed'], kind, price_priority, condition)
+    probe = dict(wish, display_price=shown)
+    probe['max_state'], probe['max_margin'] = planning.max_comparison(probe, currency.rates(db))
+    wish_progress.annotate(db, [probe])
+    wish.update({k: probe[k] for k in ('qty_filled', 'qty_filled_source', 'filled')})
+    verdict = dict(state=planning.wish_state(probe), margin=probe['max_margin'], price=shown, conversion=probe.get('max_conversion'))
+    found = db.execute('SELECT name FROM wishlist WHERE id=?', (wish['list_id'],)).fetchone()
+    wish['list_name'] = found[0] if found else None
+    return verdict
+
+
+def _copy_partout(db, row, selected):
+    """#38: complete, as is and parted out for the shown copy."""
+    from . import partout, planning
+    config, stamp = planning.configuration(db), now()
+    complete = planning.quote(row['prices'], selected.get('condition') or 'used', config, stamp)
+    override = selected.get('current_value')
+    # #123: the incomplete-set discount only for a copy with a gap, by the completeness rule (spares and a figure's own parts are none):
+    # the copy's own defect counts (_copy_defects) are exactly those lines.
+    gap = bool(selected['missing'] or selected['damaged'])
+    discount = config['incomplete_discount_pct'] if gap else 0
+    as_is = (Decimal(str(override)) if override is not None and selected.get('current_value_currency') == config['bricklink_currency']
+             else Decimal(str(complete['price'])) * (100 - discount) / 100 if complete else None)
+    return partout.compare(dict(complete_quote=complete, current_value=as_is,
+                                comparison_currency=config['bricklink_currency']), partout.values(db, [selected['id']]).get(selected['id']))
+
+
+def _consists_entries(db, lines, loaded):
+    """The "consists of" lines of the item page, named, decorated and with their gap (`deficit`); `can_take` is filled in by `_matching`."""
+    names = _names(db, [l['item_id'] for l in lines] + [pid for l in lines for pid in l.get('missing_part_ids', [])])
+    consists = []
+    for line in lines:
+        entry = dict(line, name=(names.get(line['item_id']) or {}).get('name'),
+                     category=(names.get(line['item_id']) or {}).get('category_name'))
+        if line.get('minifig'):
+            entry['missing_part_names'] = list(dict.fromkeys((names.get(i) or {}).get('name') or str(i) for i in line['missing_part_ids']))
+            # #34: the line shows short body-part names, from the categories already fetched for the whole page.
+            entry['missing_part_short'] = figure_parts.short_names(
+                [((names.get(i) or {}).get('category_name'), (names.get(i) or {}).get('name') or str(i)) for i in dict.fromkeys(line['missing_part_ids'])])
+        consists.append(entry)
+    consists = decorate(db, consists, loaded)
+    for entry in consists:
+        if entry.pop('minifig', None):
+            entry['minifig_no'] = entry['item_no'] or str(entry['item_id'])
+            entry['comparison_figure_id'] = entry.get('id')
+        entry['contexts'] = [dict(entry, contexts=None)]
+        entry['missing_recorded'] = entry['missing'] is not None
+        entry['deficit'] = 0 if entry['spare'] else part_gap(entry)
+        entry['can_take'] = 0
+    return consists
+
+
+def _show_pull_checked(consists, selected):
+    """#489: a copy a pull labelled (copy.checked_by) counts every line as checked, as its bars and the sets list do (_copy_bars): the label
+    covers the whole list, the pull marks only the lines with lost parts. Display only; the stored lines are untouched (Argon review, 23.11.)."""
+    if selected and selected.get('entity') == 'copy' and selected.get('checked_by'):
+        for entry in consists:
+            if entry.get('missing') is not None and not entry.get('checked'):
+                entry['checked'] = 1
+
+
+def _part_groups(db, consists, kind):
+    """`(grouping, groups)`: the part list's grouping mode and its groups with their counts; sets each entry's `group`."""
+    from . import part_groups
+    grouping = part_groups.mode(db) if kind == 'set' else 'none'
+    grouped, moved = defaultdict(list), part_groups.overrides(db)
+    for entry in consists:
+        entry['group'] = (None if entry['item_type'] == 'M' or entry.get('minifig_no')
+                          else part_groups.group_of(entry.get('category'), grouping, moved))
+        if entry['group']:
+            grouped[entry['group']].append(entry)
+    groups = []
+    for name in part_groups.order(grouped, grouping):
+        parts = grouped[name]
+        missing = sum(p['deficit'] for p in parts)
+        checked = sum(bool(p.get('checked')) for p in parts)
+        todo = len(parts) - checked
+        groups.append(dict(name=name, rows=parts, pieces=sum(p['quantity'] or 0 for p in parts),
+                           missing=missing, checked=checked, todo=todo, open=bool(missing or todo)))
+    return grouping, groups
+
+
+def _progress(consists, selected, spare_lines):
+    """`(progress, figure_progress)`: the check's counts over the required lines (no figures, no spares) and the figures present."""
+    required = [p for p in consists if p['item_type'] != 'M' and not p.get('minifig_no') and not p['spare']]
+    flag_names = [f['name'] for f in (selected or {}).get('flags', []) if f['kind'] == 'status']
+    set_is_checked = store_copies.CHECKED_FLAG in flag_names or bool((selected or {}).get('checked_by'))
+    own_copy = bool(selected and selected['entity'] == 'copy')
+    check_recorded = own_copy and bool(
+        any(r['checked'] or r['missing'] or r['damaged'] for r in consists if r['missing'] is not None) or set_is_checked)
+    missing = sum(p['deficit'] for p in required)
+    checked = sum(p['quantity'] or 0 for p in required if p.get('checked'))
+    progress = dict(
+        total=sum(p['quantity'] or 0 for p in required), missing=missing,
+        checked=checked, can_take=sum(p['can_take'] for p in required),
+        different=len({(p['item_id'], p.get('color_id')) for p in required}),
+        lines=len(required), checked_lines=sum(bool(p.get('checked')) for p in required),
+        check_recorded=check_recorded, spare_lines=spare_lines,
+        missing_lines=sum(1 for p in consists if not p['spare'] and (p['missing'] or 0) > 0))     # #215: lines a missing-only check would walk
+    figures = [p for p in consists if p.get('minifig_no')]
+    figure_progress = dict(total=sum(p['quantity'] or 0 for p in figures),
+                           present=sum(max((p['quantity'] or 0)-(p['missing'] or 0), 0) for p in figures))
+    progress['known'] = bool(required) and own_copy and (missing > 0 or checked > 0 or set_is_checked)
+    return progress, figure_progress
+
+
+def _consolidated(all_instances):
+    """The loose stock rows grouped by storage, condition and lot, with their summed quantity and their lines."""
+    consolidated = {}
+    for instance in all_instances:
+        if instance['entity'] != 'stock':
+            continue
+        key = instance['storage_id'], instance['condition'], instance['lot_id']
+        group = consolidated.setdefault(key, dict(instance, quantity=0, lines=[]))
+        group['quantity'] += instance['quantity'] or 0
+        group['lines'].append(instance)
+    return list(consolidated.values())
+
+
 def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=None):
     """Everything the item page shows. `colour` is a colour id for a part (a part is always held in a colour)."""
+    # Kept simple on purpose: a new section goes into a helper of its own (as _price_sections, _part_groups, _progress), not back into this body.
     base = db.execute('SELECT * FROM main.item WHERE id=?', (item_id,)).fetchone()
     if base is None and has_catalogue(db):
         base = db.execute('SELECT id,kind,name,year FROM catalogue.item WHERE id=?', (item_id,)).fetchone()
@@ -775,132 +927,40 @@ def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=Non
             raise ValueError('Wish is unavailable')
         wish = dict(r, entity='wish', list_id=r['wishlist_id'], flags=_flags(db, {'wish': [wish_id]})['wish', wish_id])
         selected = wish
+    loaded = priorities(db)
+    price_priority = loaded.get('market_price', {})
     row = decorate(db, [dict(item_id=item_id, color_id=colour, name=base['name'], year=base['year'],
                              theme=base['theme_name'] if 'theme_name' in base.keys() else None,
-                             category=base['category_name'] if 'category_name' in base.keys() else None)])[0]
-    props = properties(db, [item_id]).get(item_id, {})
+                             category=base['category_name'] if 'category_name' in base.keys() else None)], loaded)[0]
+    props = properties(db, [item_id], loaded=loaded).get(item_id, {})
     row.update(instances=all_instances, selected=selected, wish=wish, properties=props, prices=prices(db, item_id, colour))
     row['theme'] = row.get('theme') or props.get('theme', {}).get('value', '')
     row['external_links'] = external_links(db, row)
-    row['source'] = None                                                  # #551: where the shown copy, stock row or wish came from
-    if selected and selected.get('entity') in origins.TABLES:
-        from ..web.formatting import short_date
-        row['source'] = origins.body(selected.get('added_via'), origins.sources_of(db, selected['entity'], [selected['id']])[selected['id']])
-        row['source']['chip'] = origins.chip(selected.get('added_via'))
-        row['source']['lines'] = ['Last synced from ' + origins.SITE_NAMES.get(l['site'], l['site']) + (': ' + l['list_name'] if l['list_name'] else '')
-                                  + ' · ' + short_date(l['synced_at'], True) for l in row['source']['last_synced_from']]
-    price_priority = collection_prices.priority(db)
-    observations = [dict(r, item_type=letter) for r in db.execute('''SELECT o.*,f.max_age_days FROM price_observation o
-        LEFT JOIN source_freshness f ON f.source=o.source AND f.kind='prices'
-        WHERE o.item_id=? AND o.color_id IS ? AND o.voided_at IS NULL ORDER BY o.observed_at DESC,o.id DESC''', (item_id, colour))]
-    row['price_records'] = decorate_prices(observations)
-    row['condition_prices'] = collection_prices.condition_rows(row['price_records'], kind, price_priority)
-    row['price_history'] = collection_prices.history(observations, collection_prices.choose([p for p in row['price_records'] if p['guide'] == 'sold' and p.get('slot') != 'boxed'], kind, price_priority, 'used'))
-    estimate = collection_prices.choose([p for p in row['price_records'] if p['guide'] in ('valuation', 'manual') and p.get('slot') != 'boxed'],
-                                        kind, price_priority)
-    row['valuation_prices'] = [p for p in (collection_prices.with_box(row['price_records'], kind, price_priority), estimate) if p]
+    row['source'] = _shown_source(db, selected)
+    row.update(_price_sections(db, item_id, colour, kind, letter, price_priority))
     if wish:
-        # #655: the answer the wish page opens with, the price shown against the max exactly as the Wishlist tile does it (planning.wishes).
-        from . import currency, planning, wish_progress
-        condition = wish.get('condition') if wish.get('condition') in ('new', 'used') else None
-        shown = collection_prices.choose(row['condition_prices'], kind, price_priority, condition) or collection_prices.choose(
-            [p for p in row['prices'] if p['guide'] in ('sold', 'stock') and p.get('slot') != 'boxed'], kind, price_priority, condition)
-        probe = dict(wish, display_price=shown)
-        probe['max_state'], probe['max_margin'] = planning.max_comparison(probe, currency.rates(db))
-        wish_progress.annotate(db, [probe])
-        wish.update({k: probe[k] for k in ('qty_filled', 'qty_filled_source', 'filled')})
-        row['wish_verdict'] = dict(state=planning.wish_state(probe), margin=probe['max_margin'], price=shown, conversion=probe.get('max_conversion'))
-        found = db.execute('SELECT name FROM wishlist WHERE id=?', (wish['list_id'],)).fetchone()
-        wish['list_name'] = found[0] if found else None
+        row['wish_verdict'] = _wish_verdict(db, row, wish, kind, price_priority)
+    own_copy = bool(selected and selected['entity'] == 'copy')
     row['retail'] = retail(db, item_id) if kind == 'set' else None
     row['retail_saving'] = None
-    if row['retail'] and selected and selected['entity'] == 'copy':
+    if row['retail'] and own_copy:
         from . import retail as retail_module
         row['retail_saving'] = retail_module.saving(selected.get('purchase_price'), selected.get('purchase_currency'), row['retail'], exchange_rates(db))
-    row['partout'] = None
-    if kind == 'set' and selected and selected['entity'] == 'copy':
-        # #38: complete, as is and parted out for the shown copy.
-        from . import partout, planning
-        config, stamp = planning.configuration(db), now()
-        complete = planning.quote(row['prices'], selected.get('condition') or 'used', config, stamp)
-        override = selected.get('current_value')
-        # #123: the incomplete-set discount only for a copy with a gap, by the completeness rule (spares and a figure's own parts are none).
-        gap = db.execute('''SELECT EXISTS(SELECT 1 FROM copy_part WHERE copy_id=? AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL AND (missing>0 OR damaged>0))
-            OR EXISTS(SELECT 1 FROM copy_figure WHERE copy_id=? AND retired_at IS NULL AND missing>0)''', (selected['id'], selected['id'])).fetchone()[0]
-        discount = config['incomplete_discount_pct'] if gap else 0
-        as_is = (Decimal(str(override)) if override is not None and selected.get('current_value_currency') == config['bricklink_currency']
-                 else Decimal(str(complete['price'])) * (100 - discount) / 100 if complete else None)
-        row['partout'] = partout.compare(dict(complete_quote=complete, current_value=as_is,
-                                            comparison_currency=config['bricklink_currency']), partout.values(db, [selected['id']]).get(selected['id']))
+    row['partout'] = _copy_partout(db, row, selected) if kind == 'set' and own_copy else None
     lines, spare_lines = _consists(db, item_id, kind, selected)
-    names = _names(db, [l['item_id'] for l in lines] + [pid for l in lines for pid in l.get('missing_part_ids', [])])
-    consists = []
-    for line in lines:
-        entry = dict(line, name=(names.get(line['item_id']) or {}).get('name'),
-                     category=(names.get(line['item_id']) or {}).get('category_name'))
-        if line.get('minifig'):
-            entry['missing_part_names'] = list(dict.fromkeys((names.get(i) or {}).get('name') or str(i) for i in line['missing_part_ids']))
-            # #34: the line shows short body-part names, from the categories already fetched for the whole page.
-            entry['missing_part_short'] = figure_parts.short_names(
-                [((names.get(i) or {}).get('category_name'), (names.get(i) or {}).get('name') or str(i)) for i in dict.fromkeys(line['missing_part_ids'])])
-        consists.append(entry)
-    consists = decorate(db, consists)
-    for entry in consists:
-        if entry.pop('minifig', None):
-            entry['minifig_no'] = entry['item_no'] or str(entry['item_id'])
-            entry['comparison_figure_id'] = entry.get('id')
-        entry['contexts'] = [dict(entry, contexts=None)]
-        entry['missing_recorded'] = entry['missing'] is not None
-        entry['deficit'] = 0 if entry['spare'] else part_gap(entry)
-        entry['can_take'] = 0
+    consists = _consists_entries(db, lines, loaded)
     row.update(_matching(db, item_id, kind, colour, selected, all_instances, consists))
-    from . import part_groups
-    row['part_list_grouping'] = part_groups.mode(db) if kind == 'set' else 'none'
-    grouped, moved = defaultdict(list), part_groups.overrides(db)
-    for entry in consists:
-        entry['group'] = (None if entry['item_type'] == 'M' or entry.get('minifig_no')
-                          else part_groups.group_of(entry.get('category'), row['part_list_grouping'], moved))
-        if entry['group']:
-            grouped[entry['group']].append(entry)
-    # #489: a copy a pull labelled (copy.checked_by) counts every line as checked, as its bars and the sets list do (_copy_bars): the label covers the
-    # whole list, the pull marks only the lines with lost parts. Display only; the stored lines are untouched (Argon review, 23.11.).
-    if selected and selected.get('entity') == 'copy' and selected.get('checked_by'):
-        for entry in consists:
-            if entry.get('missing') is not None and not entry.get('checked'):
-                entry['checked'] = 1
-    row['part_groups'] = []
-    for name in part_groups.order(grouped, row['part_list_grouping']):
-        parts = grouped[name]
-        missing = sum(p['deficit'] for p in parts)
-        checked = sum(bool(p.get('checked')) for p in parts)
-        todo = len(parts) - checked
-        row['part_groups'].append(dict(name=name, rows=parts, pieces=sum(p['quantity'] or 0 for p in parts),
-                                       missing=missing, checked=checked, todo=todo, open=bool(missing or todo)))
+    _show_pull_checked(consists, selected)
+    row['part_list_grouping'], row['part_groups'] = _part_groups(db, consists, kind)
     row['consists'] = consists
     row['part_list'] = row['retired_lines'] = None
-    if kind == 'set' and selected and selected['entity'] == 'copy':
+    if kind == 'set' and own_copy:
         row['part_list'] = part_list_read.copy_part_list(db, selected['id'])
         for entry in consists:
             if entry.get('minifig_no'):
                 entry['part_list_change'] = row['part_list']['figure_changes'].get(entry['id'])
         row['retired_lines'] = retired_lines(db, selected['id'])
-    required = [p for p in consists if p['item_type'] != 'M' and not p.get('minifig_no') and not p['spare']]
-    flag_names = [f['name'] for f in (selected or {}).get('flags', []) if f['kind'] == 'status']
-    set_is_checked = store_copies.CHECKED_FLAG in flag_names or bool((selected or {}).get('checked_by'))
-    check_recorded = bool(selected and selected['entity'] == 'copy' and (
-        any(r['checked'] or r['missing'] or r['damaged'] for r in consists if r['missing'] is not None) or set_is_checked))
-    row['progress'] = dict(
-        total=sum(p['quantity'] or 0 for p in required), missing=sum(p['deficit'] for p in required),
-        checked=sum(p['quantity'] or 0 for p in required if p.get('checked')), can_take=sum(p['can_take'] for p in required),
-        different=len({(p['item_id'], p.get('color_id')) for p in required}),
-        lines=len(required), checked_lines=sum(bool(p.get('checked')) for p in required),
-        check_recorded=check_recorded, spare_lines=spare_lines,
-        missing_lines=sum(1 for p in consists if not p['spare'] and (p['missing'] or 0) > 0))     # #215: lines a missing-only check would walk
-    figures = [p for p in consists if p.get('minifig_no')]
-    row['figure_progress'] = dict(total=sum(p['quantity'] or 0 for p in figures),
-                                  present=sum(max((p['quantity'] or 0)-(p['missing'] or 0), 0) for p in figures))
-    row['progress']['known'] = bool(required) and bool(selected and selected['entity'] == 'copy') and (
-        row['progress']['missing'] > 0 or row['progress']['checked'] > 0 or set_is_checked)
+    row['progress'], row['figure_progress'] = _progress(consists, selected, spare_lines)
     owner = selected if selected and selected['entity'] in ('copy', 'stock') else None
     row['photos'] = [dict(r, url=None) for r in db.execute(                   # the file route for an own photo comes with M.8d
         'SELECT * FROM photo WHERE item_id=? AND copy_id IS ? AND stock_id IS ? AND archived_at IS NULL ORDER BY created_at,id',
@@ -914,15 +974,7 @@ def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=Non
             pass
     row['instructions'] = instruction_files(db, [item_id]).get(item_id, [])
     row['archived_instructions'] = instruction_files(db, [item_id], archived=True).get(item_id, [])
-    consolidated = {}
-    for instance in all_instances:
-        if instance['entity'] != 'stock':
-            continue
-        key = instance['storage_id'], instance['condition'], instance['lot_id']
-        group = consolidated.setdefault(key, dict(instance, quantity=0, lines=[]))
-        group['quantity'] += instance['quantity'] or 0
-        group['lines'].append(instance)
-    row['consolidated'] = list(consolidated.values())
+    row['consolidated'] = _consolidated(all_instances)
     row['used_in'] = _used_in(db, item_id, colour, kind)
     if kind == 'minifigure':
         figure_detail(db, row)

@@ -391,6 +391,21 @@ def _children(db, table, column, value):
     return db.execute(f'SELECT 1 FROM main."{table}" WHERE "{column}"=? LIMIT 1', (value,)).fetchone() is not None
 
 
+def _held_by_copy_only(copy):
+    """`(what the copy holds, the field to clear)` for the first value a copy keeps that a stock row has no column for, else None.
+    A derived completeness is left out: it is worked out from the copy's part list, which a stock row never has. Single place, use it
+    rather than writing a copy (#1231 rating, #1248 the rest)."""
+    if copy['rating'] is not None:
+        return (('a rating of 1 star' if copy['rating'] == 1 else f"a rating of {copy['rating']} stars"), 'the rating')
+    if copy['completeness'] is not None and copy['completeness_source'] == 'manual':
+        return f"a completeness of {copy['completeness']}", 'the completeness'
+    if copy['current_value'] is not None:
+        return f"a current value of {copy['current_value']} {copy['current_value_currency']}", 'the current value'
+    if copy['pinned']:
+        return 'a pin', 'the pin'
+    return None
+
+
 def _plan_copies_to_stock(db, log, item_id, new_kind):
     """Rows that replace the item's copies by loose stock; refuses whatever a copy holds that a stock row cannot."""
     copies = log.select('copy', 'item_id=? ORDER BY created_at, id', (item_id,))
@@ -403,9 +418,12 @@ def _plan_copies_to_stock(db, log, item_id, new_kind):
                 raise MergeRefused(f'copy {cid} has {table.replace("_", " ")} rows · a copy with lines cannot become loose stock')
         if copy['pending_job_id'] is not None or copy['inventory_pending'] is not None:
             raise MergeRefused(f'copy {cid} waits for a part list · cancel that first')
-        if copy['rating'] is not None:
-            stars = '1 star' if copy['rating'] == 1 else f"{copy['rating']} stars"
-            raise MergeRefused(f'copy {cid} has a rating of {stars}, which a stock row cannot hold · clear the rating first')
+        held = _held_by_copy_only(copy)
+        if held:
+            what, field = held
+            way_out = (f'restore the copy, clear {field}, then archive it again' if copy['archived_at'] is not None
+                       else f'clear {field} first')
+            raise MergeRefused(f'copy {cid} has {what}, which a stock row cannot hold · {way_out}')
         if copy['archived_at'] is None:
             key = (copy['condition'], copy['storage_id'])
             if key in seen:

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A kind change no longer drops a set copy's star rating** (#1231). Changing a set to gear or another loose-stock kind moved each copy to a stock row, which has no rating, and the stars were lost without a word. The change now refuses and asks to clear the rating first.
+- **A kind change also keeps completeness, current value and pin** (#1248). The same move dropped a copy's completeness set by hand, its current value and its pin. It now refuses for each of these, like the rating, and names what to clear. A completeness worked out from a part list still goes, since loose stock has no part list. For an archived copy, which cannot be edited, the refusal says to restore the copy, clear the value, then archive it again.
 
 - **The worth-only title counts the copies in its total** (#1203). When no copy has a price paid, the Statistics title "Worth … across N copies" now counts only the copies with a worth, not those with no quote or no rate.
 

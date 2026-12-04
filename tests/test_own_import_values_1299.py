@@ -17,7 +17,9 @@ CASES = [
     ('flag', {'kind': {'k': 'tag'}}, 'Flag kind must be status, tag or owner'),
     ('storage', {'note': ['a']}, NOTE),
     ('lot', {'note': {'a': 1}}, NOTE),
-    ('copy', {'note': 5}, NOTE),
+    ('copy', {'note': {'text': 'x'}}, NOTE),
+    ('storage', {'name': '\ud800'}, 'Name must be text'),
+    ('wish', {'quantity': 2**63}, 'Quantity must be a whole number'),
     ('wish', {'note': ['a']}, NOTE),
     ('wishlist', {'note': '\ud800'}, NOTE),
     ('place', {'kind': ['Shop']}, 'This kind of place is not one this install knows'),
@@ -41,13 +43,11 @@ def _bad_file(content, table, change):
             if table in APPENDED:
                 rows.append({**rows[0], 'id': 'bad-1299', 'name': 'Invented 1299', **change})
                 return
-            row = rows[0]
+            row = next(r for r in rows if not any(k.startswith('part_') for k in change) or (r.get('lines') or {}).get('parts'))
             row['id'] = 'bad-1299'
             for key, value in change.items():
                 if key.startswith('part_'):
-                    parts = row['lines']['parts']
-                    assert parts, 'the sample copy has part lines'
-                    parts[0][key[len('part_'):]] = value
+                    row['lines']['parts'][0][key[len('part_'):]] = value
                 else:
                     row[key] = value
         return _edit_jsonl(data, edit)
@@ -61,11 +61,13 @@ def test_a_value_apply_cannot_write_is_a_plan_problem_and_the_rest_applies(coll,
         planned = own_import.plan(db, _bad_file(content, table, change))
         row = next(r for r in planned['rows'][table] if r.get('id') == 'bad-1299')
         assert (row['status'], row['reason']) == ('unresolved', reason)
-        done = own_import.apply(db, planned['id'], queue=False)     # before #1299: TypeError, binding error or OverflowError
-        assert done['event_id']
+        own_import.apply(db, planned['id'], queue=False)            # before #1299: TypeError, binding error or OverflowError
+        written = {r[0] for r in db.execute(f'SELECT id FROM main.{table}')}
+        assert 'bad-1299' not in written
+        assert written, 'the rest of the file applied'
 
 
-@pytest.mark.parametrize('line', [{'missing': 'x'}, {'damaged': [2]}, {'missing': 2**70}])
+@pytest.mark.parametrize('line', [{'missing': 'x'}, {'damaged': [2]}, {'missing': float('inf')}])
 def test_a_stock_part_line_count_apply_cannot_read_is_a_plan_problem(line):
     row = {'kind': 'minifigure', 'quantity': 1, 'lines': [{'item': {'key': 'x'}, 'color': {'key': 1}, **line}]}
     assert own_import._value_problem('stock', row) == 'Missing and damaged on a line must be whole numbers'
@@ -78,4 +80,13 @@ def test_good_values_stay_accepted():
     assert own_import._field_problem('wishlist', {'sort': -3}) is None
     assert own_import._field_problem('wish', {'qty_filled_manual': 0}) is None
     assert own_import._field_problem('copy', {'lines': {'figures': [{'missing': 1}], 'parts': [{'missing': None, 'damaged': 0}, 'odd']}}) is None
+    assert own_import._field_problem('stock', {'note': 5, 'lines': [{'missing': '2', 'damaged': 2.0}, {'missing': True, 'damaged': ''}, {'missing': 2**70}]}) is None
+    assert own_import._field_problem('wish', {'note': True, 'qty_filled_manual': True}) is None   # values Apply wrote before #1299 stay accepted
     assert own_import._field_problem('flag', {'kind': True}) == 'Flag kind must be status, tag or owner'
+    assert own_import._field_problem('stock', {'note': ['x']}) == 'Note must be text'
+
+
+def test_a_stock_quantity_or_count_past_64_bits_is_a_plan_problem():
+    row = {'kind': 'minifigure', 'quantity': 2**63, 'missing': 0}
+    assert own_import._value_problem('stock', row) == 'Quantity must be a whole number'
+    assert own_import._value_problem('stock', dict(row, quantity=1, damaged=2**64)) == 'Missing and damaged must be whole numbers'

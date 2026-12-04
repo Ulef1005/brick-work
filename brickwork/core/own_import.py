@@ -361,7 +361,7 @@ _MONEY_PAIRS = {
 
 def _whole(row, name, low=0):
     value = row.get(name)
-    return value is None or (type(value) is int and value >= low)
+    return value is None or (type(value) is int and low <= value < 2**63)      # #1299: the store binds 64 bits
 
 
 def _value_problem(table, row):
@@ -388,8 +388,11 @@ def _shape_problem(table, row):
             return 'Missing and damaged must be whole numbers'
         if type(row.get('quantity')) is int and type(row.get('missing')) is int and row['missing'] > row['quantity']:
             return 'Missing is more than the quantity'
-    if table in ('storage', 'place', 'flag', 'lot', 'wishlist') and not (isinstance(row.get('name'), str) and row['name'].strip()):
-        return 'It has no name'
+    if table in ('storage', 'place', 'flag', 'lot', 'wishlist'):
+        if not (isinstance(row.get('name'), str) and row['name'].strip()):
+            return 'It has no name'
+        if not _scalar(row['name']):                               # #1299: a lone surrogate cannot be bound
+            return 'Name must be text'
     conditions = {'copy': add.CONDITIONS['owned'], 'stock': add.CONDITIONS['loose'], 'wish': add.CONDITIONS['wishlist']}
     if table in conditions and row.get('condition') not in (None, *conditions[table]):
         return 'This condition is not one this install knows'
@@ -404,14 +407,23 @@ _FLAG_KINDS = ('status', 'tag', 'owner')                         # store4 flag.k
 _NOTE_TABLES = ('storage', 'lot', 'wishlist', 'copy', 'stock', 'wish')
 
 
-def _text(value):
-    """None or a string SQLite can bind (a lone surrogate from JSON cannot be)."""
-    return value is None or (isinstance(value, str) and _scalar(value))
+def _bindable(value):
+    """A value SQLite stores in a TEXT column: None, a number that fits, or a string without a lone surrogate. Lists and objects are not."""
+    return _scalar(value) or isinstance(value, (bool, float))
 
 
 def _integer(value, low=None):
-    """None or a plain int that fits SQLite's 64 bits (not a bool), at least `low` when given."""
-    return value is None or (_scalar(value) and type(value) is int and (low is None or value >= low))
+    """None or an int (a bool binds as 0 or 1) that fits SQLite's 64 bits, at least `low` when given."""
+    return value is None or (isinstance(value, int) and -2**63 <= value < 2**63 and (low is None or value >= low))
+
+
+def _count(value):
+    """Apply reads a line's missing and damaged with `int(value or 0)` and caps them at the line's quantity, so anything `int()` takes is fine."""
+    try:
+        int(value or 0)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return True
 
 
 def _line_counts_problem(table, row):
@@ -425,7 +437,7 @@ def _line_counts_problem(table, row):
     else:
         return None
     for entry, names in entries:
-        if isinstance(entry, dict) and not all(_integer(entry.get(name)) for name in names):
+        if isinstance(entry, dict) and not all(_count(entry.get(name)) for name in names):
             return 'Missing and damaged on a line must be whole numbers'
     return None
 
@@ -434,7 +446,7 @@ def _field_problem(table, row):
     """#1299: values Apply writes as given, which the store would refuse or Python could not convert."""
     if table == 'flag' and row.get('kind') not in _FLAG_KINDS:
         return 'Flag kind must be status, tag or owner'
-    if table in _NOTE_TABLES and not _text(row.get('note')):
+    if table in _NOTE_TABLES and not _bindable(row.get('note')):
         return 'Note must be text'
     if table == 'place' and row.get('kind') not in (None, *ledger.PLACE_KINDS):
         return 'This kind of place is not one this install knows'

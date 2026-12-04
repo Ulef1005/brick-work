@@ -140,6 +140,23 @@ def test_plan_unmatched_and_odd_entries(pair, world):
         assert all(row['options'] == [] and row['default'] is None for row in preview)
 
 
+def test_linked_lot_that_is_no_part_or_has_no_quantity_is_unmatched_and_not_also_gone(pair, world):
+    fake = FakeBrickLink(lots=[_lot(3001, quantity=5), _lot(3002, quantity=6)])
+    with db_of(pair) as db:
+        first = bricklink_stock.plan(db, fake)
+        bricklink_stock.apply(db, dict(id='h' * 32, lots=first['lots'], picked_lots=None), {})
+        linked = bricklink_stock._linked(db, '3001'), bricklink_stock._linked(db, '3002')
+        assert all(linked) and linked[0]['id'] != linked[1]['id']           # both lots are linked rows, so the linked branch is the one tested
+        db.execute("INSERT INTO main.synced_from(stock_id, site, list_key, synced_at) VALUES(?, 'bricklink', ?, '2026-12-04T00:00:00Z')",
+                   (linked[0]['id'], bricklink_stock.LIST_PREFIX + '3009'))      # a second link of the refused row, to a lot BrickLink no longer lists
+        fake.lots = [_lot(3001, type_='SET'), _lot(3002, quantity='many')]
+        plan = bricklink_stock.plan(db, fake)
+        assert plan['same'] == 0
+        assert [(lot['id'], lot['state']) for lot in plan['lots']] == [('3001', 'unmatched'), ('3002', 'unmatched')]    # the 3009 link is not 'gone'
+        assert plan['lots'][0]['reason'] == 'Only parts are pulled into loose stock'
+        assert plan['lots'][1]['reason'] == 'No quantity at BrickLink'
+
+
 def test_rows_options_and_defaults():
     lots = [
         dict(id='1', state='new', label='Plate 2 x 2 · Black', detail='3022 · new · 340 pieces', item_id=1, color_id=5,

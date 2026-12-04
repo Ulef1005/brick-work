@@ -486,6 +486,82 @@ def _money(amount, currency, *, exact=False):
     return ('€' if code == 'EUR' else (code + ' ' if code else '')) + number
 
 
+def _with_send_price(row, sent, fallback_currency, went_out=True):
+    """A copy of a run row with the price its send-plan row `sent` sends, and that price's currency; only when `went_out`, else no price (single place, use it rather than writing a copy)."""
+    price = sent.get('send_price') if went_out else None
+    row = dict(row, send_price=_ExactAmount(price) if price is not None else None)
+    if price is not None:
+        row['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or fallback_currency
+    return row
+
+
+def _send_lots(send_plan):
+    """The Brick Owl lots a send plan read, by kind (single place, use it rather than writing a copy)."""
+    return (send_plan.get('state') or {}).get('lots') or {}
+
+
+def _preview_counts(rows, conflicts, parts, lost_in, lost_send_rows):
+    """The numbers on the preview's tabs: all, into here, to there, both, Lost Parts and loose rows (single place, use it rather than writing a copy)."""
+    lost_rows = (len((lost_in or {}).get('sets', ())) + len((lost_in or {}).get('unmatched_sets', ()))) if lost_in and lost_in.get('status') == 'read' else 0
+    return dict(all=len(rows) + lost_rows + len(lost_send_rows) + len(parts), into=sum(1 for r in rows if r['group'] == 'into') + lost_rows + len(parts),
+                to=sum(1 for r in rows if r['group'] == 'to') + len(lost_send_rows), both=len(conflicts), lost=lost_rows + len(lost_send_rows), parts=len(parts))
+
+
+def _choosable(source, rows, lost_in, lost_send_rows, parts, lines):
+    """How many things the preview lets the person tick (single place, use it rather than writing a copy)."""
+    return sum(1 for r in rows if r['options']) + sum(1 for e in (lost_in or {}).get('sets', ()) if e['state'] == 'pick' or e['preview']['added'] or e['preview']['replaced'] or e['preview']['cleared']) \
+        + sum(1 for r in lost_send_rows if r.get('tickable')) + sum(1 for p in parts if p.get('tickable', True) or source != 'brickowl') + sum(1 for line in lines if set(line['choices']) - {'keep', 'skip'})
+
+
+def _send_requests(source, rows, lost_send_rows):
+    """The calls the preview says the run sends as `(requests, reads, sends)`; reads and sends only for Brick Owl (single place, use it rather than writing a copy)."""
+    if source == 'brickowl':      # a row whose default is ticked costs its sends (`calls`) and the lookups it needs first (`lookup`)
+        ticked = [r for r in rows if r.get('default')]
+        reads, sends = sum(r.get('lookup') or 0 for r in ticked), sum(r.get('calls') or 0 for r in ticked)      # the run sends from the plan's saved lots: only the id lookups of ticked rows are still to be read
+        return -(-reads // 50) + sends, reads, sends      # up to 50 lookups per call, but one budget charge per lookup
+    sending = [r for r in rows for o in r['options'] if o['id'] in ('send', 'remove') and o['id'] == r['default']]
+    sets_sent = len({r.get('send_no') or r['item_id'] for r in sending}) if source == 'brickset' else len(sending)      # Brickset gets one call per set, whatever changes in it
+    return sets_sent + sum(1 for r in lost_send_rows if r.get('ticked')), None, None
+
+
+def _placed_lots(pull, unmatched):
+    """The lots the pull placed, each named by its lot id (not the row key) wherever the plan's unmatched entry has one (single place, use it rather than writing a copy)."""
+    placed = []
+    for p in (pull.get('placed') or []):
+        entry = unmatched.get(p.get('key'), {})
+        ids = entry.get('lot_ids') or ([entry['boid']] if entry.get('boid') else [])
+        placed.append(dict(p, lot_id=str(ids[0]) if ids else p['key']))
+    return placed
+
+
+def _send_outcome(rows, results):
+    """The run rows by what the send did with them, as `(failed, sent, unchanged)`, each a copy carrying its `result` (single place, use it rather than writing a copy)."""
+    failed = [dict(rows.get(key, {}), result=r) for key, r in results.items() if r['result'] not in ('sent', 'unchanged')]
+    sent = [dict(r, result=results[r['key']]) for r in rows.values() if results.get(r['key'], {}).get('result') == 'sent']
+    unchanged = [dict(r, result=results[r['key']]) for r in rows.values() if results.get(r['key'], {}).get('result') == 'unchanged']
+    return failed, sent, unchanged
+
+
+def _totals(counts, lost_counts):
+    """The sent, waiting and failed totals of the result head from the send's and the Lost Parts send's counts (single place, use it rather than writing a copy)."""
+    sent = counts.get('sent', 0) + counts.get('unchanged', 0) + lost_counts.get('sent', 0)
+    waiting = counts.get('paused', 0) + lost_counts.get('waiting', 0)      # a budget pause: the rest waits, it did not fail
+    failed = sum(v for k, v in counts.items() if k not in ('sent', 'unchanged', 'paused')) + lost_counts.get('failed', 0)
+    return sent, waiting, failed
+
+
+def _changed_here(source, changed, parts_counts, field_counts, list_changes):
+    """What the result counts as changed here in Brick Work: the Rebrickable sum (frame 24, #798) or the generic one (single place, use it rather than writing a copy)."""
+    minifig_changes = sum(field_counts.get(k, 0) for k in ('minifig_loose', 'minifig_wishes_added', 'minifig_wishes_removed'))      # #690: a minifig-only run still changed things here
+    if source == SOURCE:      # the run counts a change as the run's own total does, Lost Parts per set
+        return (changed.get('copies', 0) + changed.get('removed', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0)
+                + (changed['lost_sets'] if 'lost_sets' in changed else changed.get('lost_added', 0) + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0))
+                + parts_counts.get('rows', 0) + parts_counts.get('placed', 0) + list_changes + minifig_changes)
+    return (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_added', 0)
+            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + parts_counts.get('rows', 0) + parts_counts.get('placed', 0) + list_changes
+            + sum(field_counts.get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities', 'conditions')) + minifig_changes)
+
+
 def _loose_names(run, plans):
     return [entry['name'] for entry in (plans['parts'] or {}).get('lists', ())]
 
@@ -515,6 +591,7 @@ def _lots(db):
 
 @_route('get', '/run/<run_id>/preview', True)
 def step_preview(source, run_id):
+    # new branches go into the helpers above, not back into this body
     from ..core import sync
     from ..core.sync import lost_parts, lost_parts_send
     from ..core.sync import run as sync_run
@@ -530,53 +607,36 @@ def step_preview(source, run_id):
         if run.get('applying'):
             flash('This run is already running, or was interrupted. Check the sync log, then start a new one.', 'warning')
             return redirect(url_for('web.bw_sync_site', source=source))
-        rows = sync_run.rows(db, run, plans)
-        send_rows = {r['key']: r for r in ((plans['send'] or {}).get('rows') or ())}
-        bo_currency = sync.link_currency(db, (plans['send'] or {}).get('link') or {})
-        for r in rows:      # #522 slice 5: what a Brick Owl create could not write, and the price it could write, travel with the row
+        pull_plan, send_plan, parts_plan = plans['pull'] or {}, plans['send'] or {}, plans['parts'] or {}
+        send_rows = {r['key']: r for r in (send_plan.get('rows') or ())}
+        bo_currency = sync.link_currency(db, send_plan.get('link') or {})
+        rows = []
+        for r in sync_run.rows(db, run, plans):      # #522 slice 5: what a Brick Owl create could not write, and the price it could write, travel with the row
             sent = send_rows.get(r['key'], {})
-            note = sent.get('terms_note')
-            if note:
-                r['terms_note'] = note
-            send_price = sent.get('send_price')      # None on a row that sends no price, so the preview keeps its usual meta line
-            r['send_price'] = _ExactAmount(send_price) if send_price is not None else None
-            if r['send_price'] is not None:
-                r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
+            rows.append(_with_send_price(r, sent, bo_currency))
+            if sent.get('terms_note'):
+                rows[-1]['terms_note'] = sent['terms_note']
         budget = sync_run.budget(db, source)
         lots = _lots(db)
         status = sync.status(db, source)
         always_skip = source == 'brickowl' and sync.unmatched_choice(db, source) != 'ask'
         parts = decorate(db, sync_run.part_rows(plans))      # #471, frame 22: a loose row names its part and colour
         matching = sync_run.marked_rows(db, run, plans)      # #531: Run has something to record even with nothing ticked
-        send_state = ((plans['send'] or {}).get('state') or {})
-        bo_lots = send_state.get('lots') or {}
+        bo_lots = _send_lots(send_plan)
         lots_of = _lots_of(bo_lots)
     lost_in = sync_run.lost_in(run, plans)
     lost_out = sync_run.lost_out(run)
-    lines = ((plans['pull'] or {}).get('lists') or {}).get('preview', ())
-    changed_lines = [line for line in lines]
+    changed_lines = list((pull_plan.get('lists') or {}).get('preview', ()))
     conflicts = [r for r in rows if r['state'] == 'conflict']
     main = sorted((r for r in rows if r['state'] != 'conflict'), key=lambda r: r['state'] == 'unmatched')
-    lost_rows = (len((lost_in or {}).get('sets', ())) + len((lost_in or {}).get('unmatched_sets', ()))) if lost_in and lost_in.get('status') == 'read' else 0
-    lost_send_rows = [r for r in (lost_out or {}).get('rows', ())]
-    counts = dict(all=len(rows) + lost_rows + len(lost_send_rows) + len(parts), into=sum(1 for r in rows if r['group'] == 'into') + lost_rows + len(parts), to=sum(1 for r in rows if r['group'] == 'to') + len(lost_send_rows),
-                  both=len(conflicts), lost=lost_rows + len(lost_send_rows), parts=len(parts))
-    choosable = sum(1 for r in rows if r['options']) + sum(1 for e in (lost_in or {}).get('sets', ()) if e['state'] == 'pick' or e['preview']['added'] or e['preview']['replaced'] or e['preview']['cleared']) \
-        + sum(1 for r in lost_send_rows if r.get('tickable')) + sum(1 for p in parts if p.get('tickable', True) or source != 'brickowl') + sum(1 for line in changed_lines if set(line['choices']) - {'keep', 'skip'})
-    sending = [r for r in rows for o in r['options'] if o['id'] in ('send', 'remove') and o['id'] == r['default']]
-    sets_sent = len({r.get('send_no') or r['item_id'] for r in sending}) if source == 'brickset' else len(sending)      # Brickset gets one call per set, whatever changes in it
-    send_requests = sets_sent + sum(1 for r in lost_send_rows if r.get('ticked'))
-    reads = sends = None
-    if source == 'brickowl':      # a row whose default is ticked costs its sends (`calls`) and the lookups it needs first (`lookup`)
-        ticked = [r for r in rows if r.get('default')]
-        reads, sends = sum(r.get('lookup') or 0 for r in ticked), sum(r.get('calls') or 0 for r in ticked)      # the run sends from the plan's saved lots: only the id lookups of ticked rows are still to be read
-        send_requests = -(-reads // 50) + sends      # up to 50 lookups per call, but one budget charge per lookup
+    lost_send_rows = list((lost_out or {}).get('rows', ()))
+    send_requests, reads, sends = _send_requests(source, rows, lost_send_rows)
     last = ((status.get('last_pull') or {}).get('at') or (status.get('last_send') or {}).get('at'))
-    return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=counts,
-                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=(plans['parts'] or {}).get('unmatched', ()), wishlist_lots=(plans['parts'] or {}).get('wishlist_lots', 0), lots_stopped=bool((plans['parts'] or {}).get('stopped')), colours_note=_colours_note((plans['parts'] or {}).get('colours_stop'), source), parts_lists=(plans['parts'] or {}).get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
-                 list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=choosable, requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
+    return _render(source, screen='preview', title=LABEL[source], run=run, rows=main, conflicts=conflicts, counts=_preview_counts(rows, conflicts, parts, lost_in, lost_send_rows),
+                 lost_in=lost_in, lost_out=lost_out, parts=parts, parts_unmatched=parts_plan.get('unmatched', ()), wishlist_lots=parts_plan.get('wishlist_lots', 0), lots_stopped=bool(parts_plan.get('stopped')), colours_note=_colours_note(parts_plan.get('colours_stop'), source), parts_lists=parts_plan.get('lists', ()), lots=lots, bo_lots=bo_lots, lots_of=lots_of, lines=changed_lines,
+                 list_words=sync_run.LIST_WORDS, budget=budget, reads=reads, sends=sends, choosable=_choosable(source, rows, lost_in, lost_send_rows, parts, changed_lines), requests=send_requests, matching=matching, rule_labels=lost_parts.RULE_LABELS,
                  send_rule_labels={v: l for v, l, _ in lost_parts_send.RULES}, last_run=last, compared=sum(1 for c in run['candidates'] if c.get('differs', True)),
-                 checked=(plans['pull'] or plans['send'] or plans['parts'] or {}).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else [c for c in run['candidates'] if c.get('differs', True)]),
+                 checked=(pull_plan or send_plan or parts_plan).get('created_at'), picked_count=len(run['picked'] if run['picked'] is not None else [c for c in run['candidates'] if c.get('differs', True)]),
                  money=_money, always_skip=always_skip, **_steps(4))
 
 
@@ -729,6 +789,7 @@ def step_stop(source, run_id):
 
 @_route('get', '/run/<run_id>/result', True)
 def step_result(source, run_id):
+    # new branches go into the helpers above, not back into this body
     from ..core import sync
     from ..core.sync import HELD_BACK, lost_parts
     from ..core.sync import run as sync_run
@@ -749,62 +810,36 @@ def step_result(source, run_id):
         calls_made, sends_made = db.execute("SELECT COUNT(*), COALESCE(SUM(kind IN ('collection/create_lot','collection/update','collection/delete_lot','wishlist/create_lot','wishlist/update','wishlist/delete_lot') AND status='success'), 0) FROM source_record WHERE source=? AND fetched_at>=?", (source, run.get('read_from') or run['created_at'])).fetchone()      # a send counts only when Brick Owl took it; a refused write is still a call made
         skipped = [r for r in rows.values() if r['state'] == 'unmatched' and not r.get('blocked')]
         archived = [r for r in rows.values() if r.get('blocked')]
-        send_state = (plans['send'] or {}).get('state') or {}
-        bo_lots = send_state.get('lots') or {}
+        send_plan = plans['send'] or {}
+        send_state = send_plan.get('state') or {}
+        bo_lots = _send_lots(send_plan)
         lots_of = _lots_of(bo_lots)
-        bo_currency = sync.link_currency(db, (plans['send'] or {}).get('link') or {})
+        bo_currency = sync.link_currency(db, send_plan.get('link') or {})
         undone = all_undone(db, run['applied']['events'])      # a run has up to two pulls; with one still there it is not undone (Undo skips the one that is)
         pull = (run['stages'].get('pull') or {})
         figures = sync_run.figures_check(db, run)
-        send_to = ((plans['send'] or {}).get('state') or {}).get('send_to')
+        send_to = send_state.get('send_to')
         send_to_name = (sync_run._saved_names(db).get('set:' + str(send_to)) or f'List {send_to}') if send_to and source == SOURCE else None
         lost_in = lost_result(db, pull['event']) if pull.get('event') else None
         list_changes = pull.get('lists_changed', 0)                   # distinct lists renamed or dropped, as the preview names them
     unmatched = {u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())}
-    placed = []
-    for p in (pull.get('placed') or []):       # the lots the pull placed: name the lot id, not the row key, wherever the plan has one
-        entry = unmatched.get(p.get('key'), {})
-        ids = entry.get('lot_ids') or ([entry['boid']] if entry.get('boid') else [])
-        placed.append(dict(p, lot_id=str(ids[0]) if ids else p['key']))
+    placed = _placed_lots(pull, unmatched)
     skipped = [r for r in skipped if r['key'] not in {p['key'] for p in placed}]      # a placed lot is not also a skipped one
     stages = run['stages']
     send = stages.get('send') or {}
     results = {r['key']: r for r in send.get('results', ())}
-    failed_rows = [dict(rows.get(key, {}), result=r) for key, r in results.items() if r['result'] not in ('sent', 'unchanged')]
-    sent_keys = {key for key, r in results.items() if r['result'] == 'sent'}
-    unchanged_keys = {key for key, r in results.items() if r['result'] == 'unchanged'}
-    sent_rows = [dict(r, result=results[r['key']]) for r in rows.values() if r['key'] in sent_keys]      # #883 item 2: copy, so the sent price below never changes the shared plan row
-    unchanged_rows = [dict(r, result=results[r['key']]) for r in rows.values() if r['key'] in unchanged_keys]
+    failed_rows, sent_rows, unchanged_rows = _send_outcome(rows, results)
     chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
     pull_stage = stages.get('pull') or {}
     pulled_keys = {key for key, how in chosen.items() if how in ('pull', 'take', 'removehere')} if pull_stage.get('status') == 'done' else set()
     # #883 items 4 and 7: a set the id lookup held back goes under Not changed with its reason, unless the run pulled it into Brick Work
     unanswered = [dict(r) for r in rows.values() if r.get('reason') in HELD_BACK and r['key'] not in results and r['key'] not in pulled_keys]
-    send_rows = {r['key']: r for r in ((plans['send'] or {}).get('rows') or ())}
+    send_rows = {r['key']: r for r in (send_plan.get('rows') or ())}
     terms_sent = send_state.get('terms_sent') or {}      # only a price that really went out is claimed on the result card
-    for r in sent_rows:      # #522 slice 5: the price sent with a wish travels with the row to the result card's lede
-        sent = send_rows.get(r['key'], {})
-        send_price = sent.get('send_price') if r['key'] in terms_sent else None
-        r['send_price'] = _ExactAmount(send_price) if send_price is not None else None
-        if r['send_price'] is not None:
-            r['send_price_currency'] = sent.get('send_price_currency') or sent.get('currency') or bo_currency
+    sent_rows = [_with_send_price(r, send_rows.get(r['key'], {}), bo_currency, r['key'] in terms_sent) for r in sent_rows]      # #522 slice 5: the price sent with a wish travels with the row to the result card's lede
     pulled_rows = [r for r in rows.values() if r['key'] in pulled_keys]
-    counts = send.get('counts') or {}
-    lost = stages.get('lost_out') or {}
-    lost_counts = lost.get('counts') or {}
-    sent_total = counts.get('sent', 0) + counts.get('unchanged', 0) + lost_counts.get('sent', 0)
-    waiting_total = counts.get('paused', 0) + lost_counts.get('waiting', 0)               # a budget pause: the rest waits, it did not fail
-    failed_total = sum(v for k, v in counts.items() if k not in ('sent', 'unchanged', 'paused')) + lost_counts.get('failed', 0)
-    parts = stages.get('parts') or {}
-    changed = pull.get('counts') or {}
-    field_counts = (stages.get('fields') or {}).get('counts') or {}      # #690: a minifig-only run still changed things here
-    minifig_changes = sum(field_counts.get(k, 0) for k in ('minifig_loose', 'minifig_wishes_added', 'minifig_wishes_removed'))
-    here = (changed.get('copies', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0) + changed.get('lost_added', 0)
-            + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0) + (parts.get('counts') or {}).get('rows', 0) + (parts.get('counts') or {}).get('placed', 0) + list_changes + sum(field_counts.get(k, 0) for k in ('notes', 'flags', 'ratings', 'priorities', 'conditions')) + minifig_changes)
-    if source == SOURCE:      # frame 24 (#798): the run counts a change as the run's own total does, Lost Parts per set
-        here = (changed.get('copies', 0) + changed.get('removed', 0) + changed.get('stock', 0) + changed.get('wishes_added', 0) + changed.get('wishes_changed', 0)
-                + (changed['lost_sets'] if 'lost_sets' in changed else changed.get('lost_added', 0) + changed.get('lost_replaced', 0) + changed.get('lost_cleared', 0))
-                + (parts.get('counts') or {}).get('rows', 0) + (parts.get('counts') or {}).get('placed', 0) + list_changes + minifig_changes)
+    sent_total, waiting_total, failed_total = _totals(send.get('counts') or {}, (stages.get('lost_out') or {}).get('counts') or {})
+    here = _changed_here(source, pull.get('counts') or {}, (stages.get('parts') or {}).get('counts') or {}, (stages.get('fields') or {}).get('counts') or {}, list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
                  calls_made=calls_made, skipped=skipped, placed=placed, late_refused=pull.get('late_refused') or [], archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, unchanged_rows=unchanged_rows, unanswered=unanswered, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,

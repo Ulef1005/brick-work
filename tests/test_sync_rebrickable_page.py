@@ -1862,3 +1862,32 @@ def test_the_result_counts_a_removal_only_receipt(client, remote, pair):      # 
         sync._store_plan(db, run)
     page = soup(client.get(f'/workbench/sync/rebrickable/run/{run_id}/result'))
     assert 'Here in Brick Work 1 changed' in [h.get_text(' ', strip=True) for h in page.select('.sr-card h2')]
+
+
+def _rendered(monkeypatch):
+    """The context of every page `sync_site._render` builds, in order (P138 #1077: the preview and result views are pinned by what they hand to it)."""
+    from brickwork.web import sync_site
+    seen = []
+    real = sync_site._render
+
+    def record(source, **context):
+        seen.append(context)
+        return real(source, **context)
+    monkeypatch.setattr(sync_site, '_render', record)
+    return seen
+
+
+def test_p138_preview_and_result_of_a_run_with_a_conflict_lost_parts_and_loose_rows(client, remote, pair, monkeypatch):
+    csrf = make_a_conflict(client, remote, pair)
+    remote.lost = [raw('1000-2', '3001', 4, 1, number=1)]
+    run_id = start(client, csrf, lost_dir='into', owned_dir='into', wishlist_dir='off', parts_dir='into', part_list=['31'])
+    seen = _rendered(monkeypatch)
+    page = preview_of(client, run_id)
+    context = seen[-1]
+    assert [r['state'] for r in context['conflicts']] == ['conflict'] and context['lost_in']['status'] == 'read' and len(context['parts']) == 2
+    assert context['counts'] == dict(all=6, into=4, to=0, both=1, lost=1, parts=2)
+    assert (context['choosable'], context['requests'], context['reads'], context['sends']) == (5, 0, None, None)
+    apply_run(client, csrf, run_id, page)
+    soup(client.get(f'/workbench/sync/rebrickable/run/{run_id}/result'))
+    context = seen[-1]
+    assert (context['here'], context['sent_total'], context['failed_total'], context['waiting_total'], context['list_changes']) == (4, 0, 0, 0, 0)

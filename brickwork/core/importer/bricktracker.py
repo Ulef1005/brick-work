@@ -40,7 +40,7 @@ from .shared import archive_copies, flag_ids, line_digest, mark_lines, norm, rev
 PLAN_TTL = timedelta(hours=24)
 KINDS = ('copy', 'stock', 'lot', 'wish')
 FLAG_KINDS = (('owners', 'owner'), ('statuses', 'status'), ('tags', 'tag'))
-CHECKED = 'Set is checked'
+CHECKED = copies.CHECKED_FLAG
 
 
 def _store_path(db):

@@ -11,6 +11,7 @@ any row that could not be read turns clearing off for that run, so a changed rep
 takes every one of them back."""
 import json
 
+from ...store4 import copies as store_copies
 from ...store4.errors import Store4Error
 from .. import checker, wishlists
 
@@ -90,7 +91,6 @@ def preview_new(db, item_id, rows, how):
     """What `changes` would do on the copy a pull is about to make of the set (the Add preselection `add._add_copy` uses): the copy's lines
     are built and their items and colours projected as `create_copy_in` does, inside a savepoint that is rolled back, so it writes nothing.
     None when the set has no part list yet (its copy is made without lines)."""
-    from ...store4 import copies as store_copies
     try:
         choice = store_copies.part_list_choices(db, item_id)['preselected']
         if choice is None:
@@ -419,11 +419,10 @@ def _label_without_lost_parts(db, section, translate, flag_name, new_copies, gro
         if len(live) != 1:
             continue
         copy_id = live[0]['id']
-        row = db.execute("""SELECT c.completeness,c.completeness_source,c.checked_by,c.inventory_source,
+        row = db.execute(f"""SELECT c.completeness,c.completeness_source,c.checked_by,c.inventory_source,
                 (SELECT 1 FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
                   WHERE cf.copy_id=c.id AND f.kind='tag' AND lower(f.name)=lower(?)) AS pulled,
-                (SELECT 1 FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
-                  WHERE cf.copy_id=c.id AND f.kind='status' AND f.name='Set is checked') AS flagged,
+                {store_copies.checked_flag_on('c.id')} AS flagged,
                 (SELECT 1 FROM main.copy_part WHERE copy_id=c.id AND retired_at IS NULL AND (checked>0 OR missing>0 OR damaged>0)
                  UNION ALL SELECT 1 FROM main.copy_figure WHERE copy_id=c.id AND retired_at IS NULL AND missing>0 LIMIT 1) AS marked
                 FROM main.copy c WHERE c.id=?""", (flag_name, copy_id)).fetchone()

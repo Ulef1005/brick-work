@@ -44,6 +44,7 @@ def test_the_unpin_is_a_receipt_that_undo_takes_back(client, coll, world):
     bare_copy(coll, world, 'pin-undo', 'promo-pin-undo', pinned=1)
     token = csrf(client)
     answer = post(client, token, 'save', entity='copy', ids=['pin-undo'], values=dict(pinned='0'))
+    assert answer.status_code == 200, answer.get_data(as_text=True)
     assert coll.db.execute("SELECT pinned FROM copy WHERE id='pin-undo'").fetchone()[0] == 0
     assert post(client, token, 'undo', event_id=answer.json['event_id']).status_code == 200
     assert coll.db.execute("SELECT pinned FROM copy WHERE id='pin-undo'").fetchone()[0] == 1
@@ -53,10 +54,25 @@ def test_edit_set_keeps_a_pin_it_was_not_asked_to_take_off_and_never_sets_one(co
     bare_copy(coll, world, 'kept-pin', 'promo-kept', pinned=1)
     collection.save(coll.db, 'copy', ['kept-pin'], dict(pinned='1', note='kept'))
     assert tuple(coll.db.execute("SELECT pinned,note FROM copy WHERE id='kept-pin'").fetchone()) == (1, 'kept')
-    with pytest.raises(ValueError, match='^Pin a set on the Planning screen$'):
-        collection.save(coll.db, 'copy', [world.copy_b], dict(pinned='1'))
-    with pytest.raises(ValueError, match='^Pin a set on the Planning screen$'):
+    collection.save(coll.db, 'copy', [world.copy_b], dict(pinned='1', note='never pinned here'))         # a pin is set on Planning only
+    assert coll.db.execute('SELECT pinned FROM copy WHERE id=?', (world.copy_b,)).fetchone()[0] == 0
+    with pytest.raises(ValueError, match='^Choose pinned or unpinned$'):
         collection.save(coll.db, 'copy', [world.copy_b], dict(pinned='yes'))
+    with pytest.raises(ValueError, match='^Choose a change to save$'):                              # the pin left as it is is no change
+        collection.save(coll.db, 'copy', ['kept-pin'], dict(pinned='1'))
+    collection.save(coll.db, 'copy', ['kept-pin'], dict(pinned='', note='blank pin'))                # an empty answer never clears it
+    assert coll.db.execute("SELECT pinned FROM copy WHERE id='kept-pin'").fetchone()[0] == 1
+
+
+def test_a_sheet_opened_before_the_pin_went_elsewhere_still_saves_its_note(client, coll, world):
+    bare_copy(coll, world, 'stale-pin', 'promo-stale', pinned=1)
+    coll.sql("UPDATE copy SET pinned=0 WHERE id='stale-pin'")                                       # unpinned on Planning meanwhile
+    token = csrf(client)
+    # what bw-collection.js sends for the sheet: Object.fromEntries(new FormData(form)) keeps the last `pinned`, the hidden '1' when the
+    # Unpin switch is off, the switch's '0' when it is on
+    answer = post(client, token, 'save', entity='copy', ids=['stale-pin'], values=dict(pinned='1', note='saved anyway'))
+    assert answer.status_code == 200, answer.get_data(as_text=True)
+    assert tuple(coll.db.execute("SELECT pinned,note FROM copy WHERE id='stale-pin'").fetchone()) == (0, 'saved anyway')
 
 
 def test_an_unpinned_copy_shows_no_unpin(client, coll, world):

@@ -536,9 +536,9 @@ def _own_plan(db, source, plan_id):
         site = sync.load_plan(db, plan_id)['source']
     except sync.PlanExpired:
         done = plans.applied(db, 'sync', plan_id)
-        if not done:
+        site = _receipt_source(db, done['event_id']) if done else ''
+        if not site:                        # never applied, or applied with no pull receipt to name its site (a send): expired as before
             raise
-        site = _receipt_source(db, done['event_id'])
     if site != source:
         abort(404)
     return plan_id

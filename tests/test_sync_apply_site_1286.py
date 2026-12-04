@@ -51,8 +51,14 @@ def test_an_applied_pull_past_its_time_still_answers_already_pulled_and_only_on_
         stale = sync.load_plan(db, plan_id)
         stale['created_at'] = old
         sync._store_plan(db, stale)
+        try:
+            sync.load_plan(db, plan_id)
+            raise AssertionError('the plan should read as expired')
+        except sync.PlanExpired:
+            pass
     again = client.post('/manage/sync/rebrickable/apply', data={'csrf_token': csrf, 'plan_id': plan_id, 'tick': []})
     assert again.status_code == 302 and again.location.endswith('pulled=' + event)
     with client.session_transaction() as session:
         assert ('info', 'This plan was already pulled; nothing was added again.') in session.get('_flashes', [])
-    assert client.post('/manage/sync/brickset/apply', data={'csrf_token': csrf, 'plan_id': plan_id}).status_code == 404
+    for action in ('apply', 'send_apply'):
+        assert client.post(f'/manage/sync/brickset/{action}', data={'csrf_token': csrf, 'plan_id': plan_id}).status_code == 404, action

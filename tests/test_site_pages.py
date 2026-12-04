@@ -788,7 +788,7 @@ def test_every_site_page_has_its_own_description_canonical_and_social_tags_and_n
     from scripts.build_site import origin, site_base
     seen = set()
     for path in ('', 'install/', 'workflows/', 'changelog/', 'about/', 'use-cases/', 'impressum/', 'privacy/', 'coming-from/rebrickable/',
-                 'coming-from/bricklink/', 'coming-from/bricktracker/', 'coming-from/other/', 'coming-from/', 'coming-from/brickie/'):
+                 'coming-from/bricklink/', 'coming-from/bricktracker/', 'coming-from/other/', 'coming-from/', 'coming-from/brickie/', 'roadmap/'):
         text = (site / path / 'index.html').read_text()
         description = re.search(r'<meta name="description" content="([^"]+)"', text)[1]
         assert description not in seen, path

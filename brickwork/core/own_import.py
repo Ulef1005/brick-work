@@ -139,7 +139,7 @@ def _manifest_of(raw):
     """The manifest of an export file: its format, version and sections checked."""
     try:
         manifest = json.loads(raw.decode('utf-8'))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):      # #1250: nesting too deep for the parser
+    except (ValueError, RecursionError):      # bad UTF-8 or JSON, a number too long to read (#1299), nesting too deep (#1250)
         raise errors.ValidationFailed('This is not a Brick Work export file') from None
     if not isinstance(manifest, dict) or manifest.get('format') != own_export.FORMAT:
         raise errors.ValidationFailed('This is not a Brick Work export file')
@@ -166,7 +166,7 @@ def _jsonl_rows(filename, raw):
             continue
         try:
             obj = json.loads(line)
-        except (json.JSONDecodeError, RecursionError):                     # #1250: nesting too deep for the parser
+        except (ValueError, RecursionError):                    # bad JSON, a number too long to read (#1299), nesting too deep (#1250)
             raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object') from None
         if not isinstance(obj, dict):
             raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object')
@@ -441,8 +441,8 @@ def _line_counts_problem(table, row, find_item, find_color):
     for part in parts:
         if not isinstance(part, dict) or find_item(part.get('item')) is None or find_color(part.get('color')) is None:
             continue
-        if part.get('figure') is not None and find_item(part.get('figure')) is None:
-            continue
+        if table == 'copy' and part.get('figure') is not None and find_item(part.get('figure')) is None:
+            continue                                               # a copy matches on the figure too; a stock line never reads it
         entries.append((part, ('missing', 'damaged')))
     for entry, names in entries:
         if not all(_count(entry.get(name)) for name in names):

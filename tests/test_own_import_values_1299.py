@@ -4,7 +4,7 @@ from contextlib import closing
 
 import pytest
 
-from brickwork.core import own_export, own_import
+from brickwork.core import errors, own_export, own_import
 from brickwork.core.connect import connect
 from tests.app4 import app4, coll, make_pair, pair, read, world  # noqa: F401
 from tests.test_own_import import _edit_jsonl, _fresh_db, _repack
@@ -87,6 +87,23 @@ def test_a_line_apply_does_not_match_keeps_its_counts_unread():
     copy = {'lines': {'figures': [{'item': {'key': 'f'}, 'missing': 'x'}], 'parts': [{'item': {'key': 'p'}, 'color': {'key': 1}, 'figure': {'key': 'f'}, 'damaged': 'x'}]}}
     assert own_import._line_counts_problem('stock', stock, FOUND, NOT_FOUND) is None
     assert own_import._line_counts_problem('copy', copy, lambda ref: None if ref.get('key') == 'f' else 1, FOUND) is None
+
+
+def test_a_stock_line_with_an_unknown_figure_is_still_matched_and_checked():
+    # round 3: Apply matches stock part lines on item and colour only, so the figure reference does not exempt them
+    stock = {'lines': [{'item': {'key': 'x'}, 'color': {'key': 1}, 'figure': {'key': 'nope'}, 'missing': 'x'}]}
+    finder = lambda ref: None if ref.get('key') == 'nope' else 1      # noqa: E731
+    assert own_import._line_counts_problem('stock', stock, finder, FOUND) == 'Missing and damaged on a line must be whole numbers'
+
+
+@pytest.mark.parametrize('member', ['manifest.json', 'data/copy.jsonl'])
+def test_a_number_too_long_to_read_is_a_bad_file(coll, world, tmp_path, member):
+    content = own_export.build(coll.db)['content']
+    long_number = ('{"id": ' + '1' * 5000 + '}').encode()
+    patched = _repack(content, mutate=lambda name, data: long_number if name == member else data, keep_counts=True)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        with pytest.raises(errors.ValidationFailed, match='This is not a Brick Work export file' if member == 'manifest.json' else 'line 1: not a JSON object'):
+            own_import.plan(db, patched, store=False)
 
 
 def test_a_minifigure_quantity_its_part_list_would_overflow_is_a_plan_problem():

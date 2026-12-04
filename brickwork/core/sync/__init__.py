@@ -654,15 +654,30 @@ class PlanExpired(errors.ValidationFailed):
     """The plan file is missing or older than PLAN_TTL: a plan applied before may still be answered from the database (#1205)."""
 
 
+class RunApplied(PlanExpired):
+    """A run whose file is gone or too old, but which was applied (#1251): its finished-run audit event says so, and when."""
+
+
+def _expired(db, plan_id, direction):
+    """The refusal for a plan file that is gone or too old. A run that finished answers that it was applied (#1251): the audit event a run
+    writes when it finishes (`entity sync:<source>`, field `run`) is its marker, so an interrupted run, which has none, still answers expired."""
+    if direction == 'run':
+        row = db.execute("SELECT at FROM main.event WHERE entity_kind='sync' AND field='run' AND json_valid(new_value) "
+                         "AND json_extract(new_value, '$.run')=? ORDER BY id LIMIT 1", (plan_id,)).fetchone()
+        if row is not None:
+            return RunApplied(f'This run was applied on {row["at"][:10]} · see the sync log')
+    return PlanExpired('This sync plan has expired · make a new one')
+
+
 def load_plan(db, plan_id, direction=None):
     if not isinstance(plan_id, str) or len(plan_id) != 32 or not plan_id.isalnum():
         raise errors.ValidationFailed('Unknown sync plan')
     try:
         plan = json.loads((_root(db) / (plan_id + '.json')).read_text())
     except (OSError, ValueError):
-        raise PlanExpired('This sync plan has expired · make a new one') from None
+        raise _expired(db, plan_id, direction) from None
     if datetime.fromisoformat(plan['created_at']) < now() - PLAN_TTL:
-        raise PlanExpired('This sync plan has expired · make a new one')
+        raise _expired(db, plan_id, direction)
     if direction and plan['direction'] != direction:
         raise errors.ValidationFailed('This is a ' + plan['direction'] + ' plan')
     return plan

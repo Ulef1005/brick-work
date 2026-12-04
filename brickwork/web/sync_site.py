@@ -646,6 +646,7 @@ def step_apply(source, run_id):
     from ..core import errors
     from ..core.sources.base import audit_origin
     from ..core.sync import run as sync_run
+    from ..core import sync
     from ..core.sync import run_job
     _guard()
     form = MultiDict(request.form)
@@ -664,6 +665,8 @@ def step_apply(source, run_id):
         return redirect(url_for('web.bw_sync_site', source=source))
     except (errors.BrickWorkError, *sync_run.FAILURES) as exc:
         flash(_message(exc, source), 'warning')
+        if isinstance(exc, sync.RunApplied):      # #1251: the run's file is gone; its preview would only say so again
+            return _gone(source)
         return redirect(_to(source, 'preview', run_id=run_id))
     unmatched = {u['key']: u for u in ((plans['parts'] or {}).get('unmatched') or ()) if 'key' in u}      # a Brick Owl lot (#522 slice 7a)
     unmatched.update({u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())})

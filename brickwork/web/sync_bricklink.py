@@ -150,7 +150,9 @@ def _run_what(result):
 def _run_events(value):
     """The event ids of a decoded run audit value: its list, else none. The single place: use it rather than writing a copy."""
     events = value.get('events') if isinstance(value, dict) else None
-    return events if isinstance(events, list) else []
+    if not isinstance(events, list):
+        return []
+    return [e for e in events if type(e) is int and 0 <= e <= 2 ** 63 - 1]        # only ids SQLite can bind
 
 
 def _run_rows(db, skip_bad=True, limit=None):

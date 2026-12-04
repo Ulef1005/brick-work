@@ -816,3 +816,42 @@ def test_a_corrupt_receipt_names_no_site_for_pulled_and_the_undo_log_1210(pair, 
         assert _receipt_source(db, bad) == ''
         db.commit()
     assert client.get('/workbench/sync/rebrickable', query_string={'pulled': str(bad)}).status_code == 200
+
+
+def _insert_event(db, entity, field, text):
+    db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via) VALUES('sync', ?, ?, ?, '2026-12-03T00:00:00Z', 'app')", (entity, field, text))
+    return db.execute('SELECT max(id) FROM main.event').fetchone()[0]
+
+
+def test_run_events_keep_only_bindable_integer_ids_and_the_hub_opens_1210(pair, world, client, remote):
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        for text in ('{"events": [[1]]}', '{"events": [%d]}' % 2 ** 63, '{"events": [true, -1, "3"]}'):
+            _insert_event(db, 'bricklink', 'run', text)
+        db.commit()
+        assert len(_log(db, limit=50)) >= 3
+    assert client.get('/workbench/sync').status_code == 200
+
+
+def test_a_corrupt_receipt_is_missing_for_pulled_and_the_lost_result_1210(pair, world, client, remote):
+    from brickwork.web.sync_views import lost_result
+
+    with closing(connect(pair)) as db:
+        ids = [_insert_event(db, 'rebrickable', 'receipt', text) for text in ('[1]', '{not json')]
+        db.commit()
+        assert [lost_result(db, i) for i in ids] == [None, None]
+    for i in ids:
+        assert client.get('/manage/sync', query_string={'pulled': str(i)}).status_code == 302
+        assert client.get('/workbench/sync/rebrickable', query_string={'pulled': str(i)}).status_code == 200
+
+
+def test_a_malformed_newest_send_leaves_the_older_record_of_its_plan_showing_1210(pair, world):
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        _insert_event(db, 'brickset', 'send', '{"plan": "p1", "counts": {"sent": 2}}')
+        _insert_event(db, 'brickset', 'send', '{"plan": "p1", "counts": {"sent": "3"}}')
+        db.commit()
+        sends = [r for r in _log(db, limit=50) if r['direction'] == 'Sent']
+        assert [r['what'] for r in sends] == ['2 changes sent']

@@ -163,7 +163,6 @@ def _log(db, limit=20, source=None):
                     continue
                 if (value or {}).get('plan') is not None and (value or {}).get('plan') in seen_sends:      # a long run sends one call at a time and records each: the newest record of a send plan stands for it
                     continue
-                seen_sends.add((value or {}).get('plan'))
                 counts = (value or {}).get('counts', {})
                 sent = counts.get('sent', 0) + counts.get('unchanged', 0)
                 problems = {k: v for k, v in counts.items() if k not in ('sent', 'unchanged')}
@@ -172,6 +171,7 @@ def _log(db, limit=20, source=None):
                 state = 'Interrupted' if interrupted else 'Done' if not problems else 'Waiting for you'
                 rows.append(dict(id=r['id'], at=r['at'], source=r['entity_id'], direction='Sent', what=what, state=state, event=None, lost=(value or {}).get('kind') == 'lost_parts',
                                  run=(value or {}).get('run'), pulls=(value or {}).get('pulls') or []))
+                seen_sends.add((value or {}).get('plan'))          # only once the row is built: a malformed newest record leaves an older valid one showing
         except (TypeError, ValueError, KeyError, AttributeError):
             continue                        # a row with a wrongly typed value is skipped, never a failed hub
     return rows[:limit]
@@ -223,13 +223,23 @@ def _lost_words(c):
     return words + (f", {c['lost_cleared']} cleared" if c.get('lost_cleared') else '')
 
 
+def _decoded(text):
+    """A stored event value as a dict, None when it is empty, bad JSON or not an object. The single place: use it rather than writing a copy."""
+    try:
+        value = json.loads(text) if text else None
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 def lost_result(db, event_id):
     """The Lost Parts step of one pull as its receipt kept it (None: that pull had none), for the result card."""
     event_id = _event_id(event_id)
     if event_id is None:
         return None
     row = db.execute("SELECT new_value FROM event WHERE id=? AND entity_kind='sync' AND field='receipt'", (event_id,)).fetchone()
-    return (json.loads(row['new_value']) if row and row['new_value'] else {}).get('lost')
+    value = _decoded(row['new_value']) if row else None
+    return value.get('lost') if value else None
 
 
 def stamp(value):
@@ -426,8 +436,9 @@ def bw_sync():
         source = 'rebrickable'
         with _db() as db:
             row = db.execute("SELECT new_value FROM event WHERE id=? AND entity_kind='sync' AND field='receipt'", (_event_id(pulled) or 0,)).fetchone()
-        if row and row['new_value']:
-            found = json.loads(row['new_value']).get('source')
+        value = _decoded(row['new_value']) if row else None
+        if value:
+            found = value.get('source')
             source = found if found in SOURCES else source
         return redirect(url_for('web.bw_sync_site', source=source, pulled=pulled))
     return redirect(url_for('web.bw_sync_hub'))

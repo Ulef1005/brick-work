@@ -57,41 +57,62 @@ def test_part_spotter_still_keeps_a_valid_photo(world, coll):
     assert coll.db.execute('SELECT count(*) FROM photo WHERE archived_at IS NULL').fetchone()[0] == 1
 
 
-@pytest.mark.parametrize('content,message', REFUSALS, ids=['oversized', 'truncated', 'not-an-image', 'too-many-pixels'])
-def test_add_photo_mode_keeps_its_photo_through_the_same_guards(world, coll, tmp_path, content, message):
-    # Add's confirm keeps the reviewed photo with part_inventory.keep_photo (core/add.py), the call Part Spotter makes too.
-    with pytest.raises(ValueError, match=f'^{message}$'):
-        part_inventory.keep_photo(coll.db, tmp_path, world.brick, world.white, huge() if content == 'huge' else content, stock_id=world.stock_brick)
-    assert not (tmp_path / 'data/images/own').exists() or not any((tmp_path / 'data/images/own').iterdir())
-
-
-def test_add_photo_mode_refuses_a_truncated_photo_at_its_review_already(world, client, brickognize):
+def test_add_photo_mode_refuses_a_bad_photo_at_confirm_and_adds_nothing(world, client, read, brickognize, monkeypatch):
+    # The review re-encodes a photo (brickognize.photo_bytes), so a bad one cannot reach confirm today; with that step bypassed, confirm
+    # still refuses it through keep_photo's guard and rolls the row back.
+    from brickwork.core.sources import brickognize as source
+    monkeypatch.setattr(source, 'photo_bytes', lambda raw: raw)
     token = csrf(client)
     brickognize['items'] = [guess('part', '3001', .9)]
-    answer = review(client, token, type='part', file=(io.BytesIO(TRUNCATED), 'photo.png'))
-    assert 400 <= answer.status_code < 500 and not brickognize['requests']
+    with read() as db:
+        before = db.execute('SELECT count(*) FROM stock').fetchone()[0]
+    proposal = review(client, token, type='part', file=(io.BytesIO(TRUNCATED), 'photo.png')).json
+    result = client.post('/manage/add/confirm', json=dict(csrf_token=token, token=proposal['token'], candidate=0, keep_photo=True,
+                                                          items=[dict(proposal['items'][0], color_id=world.white, decision='another',
+                                                                      where='loose', condition='used')]))
+    assert result.status_code != 200 and 'Choose a readable photo' in result.get_data(as_text=True)
+    with read() as db:
+        assert db.execute('SELECT count(*) FROM stock').fetchone()[0] == before
+        assert db.execute('SELECT count(*) FROM photo').fetchone()[0] == 0
 
 
 # ---------- #1281 ----------
 
 CORE = [('copy', 'copy_a', dict(purchase_date=20240501), 'Enter a valid purchase date'),
         ('copy', 'copy_a', dict(purchase_date=['2024-05-01']), 'Enter a valid purchase date'),
+        ('copy', 'copy_a', dict(purchase_date=[]), 'Enter a valid purchase date'),
+        ('copy', 'copy_a', dict(purchase_date=0), 'Enter a valid purchase date'),
+        ('copy', 'copy_a', dict(purchase_date=False), 'Enter a valid purchase date'),
+        ('wish', 'wish_part', dict(color_id=float('inf')), 'Choose a colour'),
+        ('wish', 'wish_part', dict(color_id=True), 'Choose a colour'),
+        ('wish', 'wish_part', dict(color_id=4.7), 'Choose a colour'),
         ('wish', 'wish_part', dict(color_id='abc'), 'Choose a colour'),
         ('wish', 'wish_part', dict(color_id=[4]), 'Choose a colour'),
         ('copy', 'copy_a', dict(flags=[['x']]), 'Unknown flag'),
         ('copy', 'copy_a', dict(flags=[{'id': 'x'}]), 'Unknown flag')]
 
 
-@pytest.mark.parametrize('entity,name,data,message', CORE, ids=['date-number', 'date-list', 'colour-text', 'colour-list', 'flags-list', 'flags-dict'])
+@pytest.mark.parametrize('entity,name,data,message', CORE, ids=['date-number', 'date-list', 'date-empty-list', 'date-zero', 'date-false', 'colour-inf',
+                                                               'colour-true', 'colour-fraction', 'colour-text', 'colour-list', 'flags-list', 'flags-dict'])
 def test_a_malformed_value_is_refused_in_the_fields_own_words(world, coll, entity, name, data, message):
     with pytest.raises(ValueError) as refused:
         collection.save(coll.db, entity, [getattr(world, name)], data)
     assert str(refused.value) == message and type(refused.value) is ValueError
 
 
-def test_the_api_answers_a_malformed_value_with_a_refusal_never_a_server_error(v2, world):
-    for path, method, body in ((f'/copies/{world.copy_a}', 'patch', {'purchase_date': 20240501}),
-                               (f'/wishes/{world.wish_part}', 'patch', {'color_id': 'abc'}),
-                               (f'/copies/{world.copy_a}/flags', 'put', {'flags': [['x']]})):
+def test_the_api_refuses_a_malformed_value_by_its_schema_before_the_core(v2, world):
+    for path, method, body, detail in ((f'/copies/{world.copy_a}', 'patch', {'purchase_date': 20240501}, 'purchase_date: expected string or null'),
+                                       (f'/copies/{world.copy_a}/flags', 'put', {'flags': [['x']]}, 'flags[0]: expected string'),
+                                       (f'/wishes/{world.wish_part}', 'patch', {'color_id': 'abc'}, 'unknown field color_id')):
         answer = call(v2, path, method=method, json=body)
-        assert 400 <= answer.status_code < 500, (path, answer.status_code, answer.get_data(as_text=True)[:200])
+        assert (answer.status_code, answer.json['code'], answer.json['detail']) == (422, 'validation_failed', detail)
+
+
+def test_the_web_save_answers_a_malformed_value_with_its_refusal(world, client):
+    from tests.app4 import post
+    token = csrf(client)
+    for entity, name, values, message in (('copy', 'copy_a', dict(purchase_date=20240501), 'Enter a valid purchase date'),
+                                          ('wish', 'wish_part', dict(color_id='abc'), 'Choose a colour'),
+                                          ('copy', 'copy_a', dict(flags=[['x']]), 'Unknown flag')):
+        answer = post(client, token, 'save', entity=entity, ids=[getattr(world, name)], values=values)
+        assert answer.status_code == 400 and message in answer.get_data(as_text=True), (entity, values, answer.status_code)

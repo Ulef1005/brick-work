@@ -1419,10 +1419,10 @@ def _validate_edits(db, table, ids, old, edits):
         raise ValueError('Choose a rating from 1 to 5')
     if edits.get('priority') is not None and (type(edits['priority']) is not int or not 1 <= edits['priority'] <= 999):
         raise ValueError('Choose a priority from 1 to 999')
+    if edits.get('purchase_date') is not None and not isinstance(edits['purchase_date'], str):
+        raise ValueError('Enter a valid purchase date')                    # #1281: a number, a list or false is no date either
     if 'purchase_date' in edits and edits['purchase_date'] and any(r['purchase_date'] != edits['purchase_date'] for r in old):
         try:
-            if not isinstance(edits['purchase_date'], str):                 # #1281: a number or a list is no date either
-                raise ValueError
             datetime.fromisoformat(edits['purchase_date'].replace('Z', '+00:00'))
         except ValueError:
             raise ValueError('Enter a valid purchase date') from None
@@ -1517,9 +1517,12 @@ def _check_wish_edits(db, ids, old, edits):
     if 'quantity' in edits:
         edits['quantity'] = add.quantity(edits['quantity'])
     if 'color_id' in edits:
+        value = edits['color_id']
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+            raise ValueError('Choose a colour')                              # #1281: true or 4.7 names no colour
         try:
-            colour = int(edits['color_id']) if edits['color_id'] is not None else None
-        except (TypeError, ValueError):                                     # #1281: 'abc' is no colour, never Python's own message
+            colour = int(value) if value is not None else None
+        except (TypeError, ValueError, OverflowError):                      # #1281: 'abc' or infinity is no colour, never Python's own message
             raise ValueError('Choose a colour') from None
         edits['color_id'] = colour
         for row in old:

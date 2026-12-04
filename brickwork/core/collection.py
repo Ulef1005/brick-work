@@ -271,9 +271,9 @@ def decorate_prices(rows):
     for raw in rows:
         r = dict(raw)
         r['item_type'] = type_of(r.get('kind')) if r.get('kind') else r.get('item_type')
+        r['label'] = _price_label(r)
         # #173: Brickset's new/used values came from its website in 3.3; its API has none, so they are history, never refreshed.
         r['legacy'] = r.get('source') == 'brickset' and r.get('guide') == 'valuation'
-        r['label'] = _price_label(r)
         r['age'] = r['observed_at'][:10] if isinstance(r['observed_at'], str) and r['observed_at'] else 'Age not recorded'
         r['stale'] = _stale(r, clock)
         r['range'] = _sold_range(r)

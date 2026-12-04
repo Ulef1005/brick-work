@@ -1,6 +1,7 @@
 """Two-file connection: the collection (WAL) with the catalogue attached read-only as `catalogue`."""
 from contextlib import closing
 from datetime import datetime, timezone
+import logging
 import os
 import re
 from pathlib import Path
@@ -9,6 +10,7 @@ import uuid
 
 from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch, StaleSchema, Unsupported, UpgradeFailed
 
+_log = logging.getLogger(__name__)
 MIN_SQLITE = (3, 37, 0)
 SCHEMA_VERSION = '4.9'
 # In-place upgrades of an older collection, one step per version, each in its own write transaction: {from: (to, statements)}.
@@ -183,13 +185,27 @@ def connect(path='brickwork.db', catalogue='catalogue.db', *, read_only=False):
         if read_only:
             db.execute('PRAGMA query_only=ON')
         else:
-            db.execute('PRAGMA journal_mode=WAL')
+            _journal_wal(db, path)
         if catalogue.exists():
             _attach(db, catalogue)
         return db
     except BaseException:
         db.close()
         raise
+
+
+_NOT_WAL = set()                    # the files already named in a warning, so a file is named once per process, not on every open
+
+
+def _journal_wal(db, path):
+    """Switch the collection to WAL. SQLite answers the mode it ended in; where it cannot switch (for example on a network share without
+    shared memory, #1255) the file stays in a rollback journal, readers then block writers, and the log says so once, naming the file."""
+    mode = db.execute('PRAGMA journal_mode=WAL').fetchone()[0]
+    if str(mode).lower() != 'wal' and str(path) not in _NOT_WAL:
+        _NOT_WAL.add(str(path))
+        _log.warning('%s stays in journal mode %s: SQLite could not switch it to WAL, so readers will block writers '
+                     '(a network share without shared memory can cause this)', path, mode)
+    return mode
 
 
 def _open(path, read_only):

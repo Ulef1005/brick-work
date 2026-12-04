@@ -4,13 +4,10 @@ Tokens are `core/tokens.py`'s (a secret is shown once, in the answer of its crea
 `core/currency.py`'s: a hand-entered rate is one audited write, the ECB feed is one keyless request made outside any transaction. The database
 check is `admin.check`; the export is a snapshot of the collection without the stored source keys (not even encrypted) and refuses to leave
 if a known secret would remain in it."""
-from contextlib import closing
-import sqlite3
 
 from flask import Response
 
-from ..core import admin, currency, errors, keys, tokens
-from ..core.known_secrets import known_secrets
+from ..core import admin, currency, tokens
 from . import route
 from .read import direction_of, arguments, page, reading, record, respond
 from .writes import Done, write
@@ -75,15 +72,7 @@ def get_database_check(db):
 @route('/database/export')
 @reading
 def get_database_export(db):
-    """A consistent snapshot of the collection, stripped of the stored keys; never a write."""
+    """A consistent snapshot of the collection, stripped of the stored keys; not recorded in the event log (only the Tools page download is, #1257)."""
     arguments()
-    with closing(sqlite3.connect(':memory:')) as snapshot:
-        db.backup(snapshot)
-        known = known_secrets(snapshot)
-        keys.strip(snapshot)
-        snapshot.execute('PRAGMA journal_mode=DELETE')
-        content = bytearray(snapshot.serialize())
-    content[18:20] = bytes((1, 1))                          # a serialised WAL header cannot be opened without its sidecar
-    if any(value.encode() in content for value in known):
-        raise errors.Conflict('Export contains credential material')
-    return Response(bytes(content), mimetype='application/vnd.sqlite3', headers={'Content-Disposition': 'attachment; filename=brickwork.db'})
+    content = admin.database_snapshot(db)
+    return Response(content, mimetype='application/vnd.sqlite3', headers={'Content-Disposition': 'attachment; filename=brickwork.db'})

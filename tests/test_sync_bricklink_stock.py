@@ -140,6 +140,19 @@ def test_plan_unmatched_and_odd_entries(pair, world):
         assert all(row['options'] == [] and row['default'] is None for row in preview)
 
 
+def test_linked_lot_that_is_no_part_or_has_no_quantity_is_unmatched_and_not_also_gone(pair, world):
+    fake = FakeBrickLink(lots=[_lot(3001, quantity=5), _lot(3002, quantity=6)])
+    with db_of(pair) as db:
+        first = bricklink_stock.plan(db, fake)
+        bricklink_stock.apply(db, dict(id='h' * 32, lots=first['lots'], picked_lots=None), {})
+        fake.lots = [_lot(3001, type_='SET'), _lot(3002, quantity='many')]
+        plan = bricklink_stock.plan(db, fake)
+        assert plan['same'] == 0
+        assert [(lot['id'], lot['state']) for lot in plan['lots']] == [('3001', 'unmatched'), ('3002', 'unmatched')]
+        assert plan['lots'][0]['reason'] == 'Only parts are pulled into loose stock'
+        assert plan['lots'][1]['reason'] == 'No quantity at BrickLink'
+
+
 def test_rows_options_and_defaults():
     lots = [
         dict(id='1', state='new', label='Plate 2 x 2 · Black', detail='3022 · new · 340 pieces', item_id=1, color_id=5,

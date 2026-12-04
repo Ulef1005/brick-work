@@ -15,7 +15,7 @@ import json
 
 from . import collection, errors, gaps, items, workbench, collection_prices
 from . import undo as undoing
-from .admin import audit, origin
+from .admin import audit_returning_id, origin
 from .sources.base import now
 
 REPAIR_KEYS = ('repair_shipping', 'repair_fees', 'repair_min_order',
@@ -493,10 +493,6 @@ ENTITY = 'planning'
 LATER = 'Item changed · undo the later save first'
 
 
-def _written(db):
-    return db.execute('SELECT last_insert_rowid()').fetchone()[0]
-
-
 def _stored(db, keys):
     """`{key: stored text or None}` for setting keys, in one read."""
     from .price_settings import MAX_STORED
@@ -516,7 +512,7 @@ def save(db, action, data):
             if copy is None or copy['archived_at']:
                 raise ValueError('Copy is unavailable')
             db.execute('UPDATE copy SET pinned=? WHERE id=?', (int(data['pinned']), copy['id']))
-            audit(db, f"{ENTITY}:{copy['id']}", 'pin', [dict(id=copy['id'], pinned=copy['pinned'])], [dict(id=copy['id'], pinned=int(data['pinned']))])
+            return audit_returning_id(db, f"{ENTITY}:{copy['id']}", 'pin', [dict(id=copy['id'], pinned=copy['pinned'])], [dict(id=copy['id'], pinned=int(data['pinned']))])
         elif action == 'settings':
             values = data.get('values')
             if not isinstance(values, dict) or set(values) != set(REPAIR_KEYS):
@@ -541,10 +537,8 @@ def save(db, action, data):
                 after[k] = str(int(kept)) if isinstance(kept, bool) else str(kept)
             before = _stored(db, REPAIR_KEYS)
             db.executemany('INSERT OR REPLACE INTO setting(key,value) VALUES(?,?)', sorted(after.items()))
-            audit(db, ENTITY, 'settings', before, after)
-        else:
-            raise ValueError('Unknown planning action')
-        return _written(db)
+            return audit_returning_id(db, ENTITY, 'settings', before, after)
+        raise ValueError('Unknown planning action')
 
 
 def _undo_save(db, event, via, actor):
@@ -565,8 +559,7 @@ def _undo_save(db, event, via, actor):
                 db.execute('DELETE FROM setting WHERE key=?', (key,))
             else:
                 db.execute('INSERT OR REPLACE INTO setting(key,value) VALUES(?,?)', (key, value))
-    audit(db, ENTITY, 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    undo_id = _written(db)
+    undo_id = audit_returning_id(db, ENTITY, 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
     db.execute('INSERT INTO event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

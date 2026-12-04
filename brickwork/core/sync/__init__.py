@@ -27,7 +27,7 @@ from ...store4 import origins, pending
 from ...store4.connect import as_current, has_catalogue, now as store_now
 from .. import errors, items, keys, stock
 from .. import undo as undoing
-from ..admin import audit
+from ..admin import audit, audit_returning_id
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
 from . import adapters, bricklink_stock, brickowl_run, brickset_fields, loose_stock, lost_parts, removal
@@ -1445,8 +1445,7 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
         if placed_report:
             receipt['placed_report'] = placed_report      # what the result page names; a retried job reads it back
         _put(db, source, 'last_pull', dict(at=stamp, plan=plan_id, counts=counts))
-        audit(db, 'sync:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
-        event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+        event = audit_returning_id(db, 'sync:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
         plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=counts, at=stamp), source=source, created_at=plan['created_at'])
     pictures.queue_missing(db, touched, via=via, actor=actor)     # #183: items that had a job but still lack a picture (new ones are queued above)
     plan['applied'] = dict(event_id=event, counts=counts, at=stamp)
@@ -1753,7 +1752,13 @@ def _undo_pull(db, event, via, actor):
     """Reverse one pull exactly: the wishes, the stock, the copies it made (each still untouched), its flag and the baseline. Refused whole when
     anything it wrote was changed since."""
     from .. import add
-    r = json.loads(event['new_value'])
+    try:
+        r = json.loads(event['new_value'])
+    except (TypeError, ValueError):
+        r = None
+    if (not isinstance(r, dict) or not r.get('source') or not r.get('plan') or not isinstance(r.get('guards'), dict)
+            or not all(isinstance(r.get(key), list) for key in ('stock', 'wishes', 'copies'))):      # every key the undo reads
+        raise ValueError('This sync record is incomplete and cannot be undone')
     stamp = store_now()
     changed = 'Something from this sync has changed since · undo the later change first'
     for event_id in reversed((r.get('lost') or {}).get('events', [])):        # #457: the missing marks first; refused whole when a mark changed since
@@ -1820,7 +1825,7 @@ def _undo_pull(db, event, via, actor):
         for earlier in db.execute("""SELECT e.at, e.new_value FROM main.event e
                                      WHERE NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
                                        AND e.field='receipt' AND e.entity_kind='sync'
-                                       AND json_extract(e.new_value, '$.source')=? AND e.id < ?
+                                       AND json_valid(e.new_value) AND json_extract(e.new_value, '$.source')=? AND e.id < ?
                                      ORDER BY e.id DESC""", (r['source'], event['id'])):
             value = json.loads(earlier['new_value'])
             if not isinstance(value, dict):
@@ -1828,8 +1833,7 @@ def _undo_pull(db, event, via, actor):
             previous = dict(at=earlier['at'], plan=value.get('plan'), counts=value.get('counts'))
             break
         _put(db, r['source'], 'last_pull', previous)
-    audit(db, 'sync:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
-    undo_id = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+    undo_id = audit_returning_id(db, 'sync:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
     db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
     return {'event_id': undo_id}
 

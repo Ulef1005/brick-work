@@ -72,6 +72,12 @@ def _list_changes(lists):
     return len(renamed) + len(dropped)
 
 
+def _counts(value):
+    """The `counts` of a decoded receipt, `{}` when it is missing or not a dict. The single place: use it rather than writing a copy."""
+    counts = value.get('counts') if isinstance(value, dict) else None
+    return counts if isinstance(counts, dict) else {}
+
+
 def _log(db, limit=20, source=None):
     """Sync log rows from the receipts, their undos and the send records, newest first.
     With a source, only that site's rows (an undo counts for the site of the pull it undid), read until `limit` of them are found."""
@@ -85,80 +91,90 @@ def _log(db, limit=20, source=None):
         try:
             value = json.loads(r['new_value']) if r['new_value'] else None
         except ValueError:
-            if r['field'] != 'run':
-                raise
             value = None
-        site = _row_source(db, r, value)
-        if source is not None and site != source:
+        if not isinstance(value, dict):
+            value = None                    # a corrupt or empty row never fails the hub: a receipt without a readable body is skipped below
+        if value is None and r['field'] != 'run':      # a run row with bad JSON stays: it reads as 'Nothing changed' (#890)
             continue
-        if r['field'] == 'parts_receipt':
-            c = value.get('counts', {})
-            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
-                             what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('rows', 0)} part list {'row' if c.get('rows') == 1 else 'rows'}"))
-        elif r['field'] == 'brickowl_lots_receipt':
-            c = value.get('counts', {})
-            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
-                             what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('lots', 0)} Brick Owl {'lot' if c.get('lots') == 1 else 'lots'}"))
-        elif r['field'] == 'receipt':
-            c = value.get('counts', {})
-            names = _list_changes(value.get('lists'))
-            removed = c.get('removed')
-            what = ' · '.join(p for p in (
-                f"{c.get('copies', 0)} {'copy' if c.get('copies') == 1 else 'copies'} added" if c.get('copies') else '',
-                f"{removed} {'copy' if removed == 1 else 'copies'} removed" if removed else '',
-                f"{c.get('stock', 0)} loose added" if c.get('stock') else '',
-                f"{c.get('wishes_added', 0)} {'wish' if c.get('wishes_added') == 1 else 'wishes'} added" if c.get('wishes_added') else '',
-                f"{c.get('wishes_changed', 0)} wish quantities raised" if c.get('wishes_changed') else '',
-                _lost_words(c),
-                f"{names} list {'name' if names == 1 else 'names'} changed" if names else '') if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if value.get('marked') else 'Nothing new')
-            rows.append(dict(id=r['id'], at=r['at'], source=value['source'], direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
-        elif r['field'] == 'fields_receipt':
-            c = value.get('counts', {})
-            read_parts = [p for p in (
-                f"{c['notes']} {'note' if c['notes'] == 1 else 'notes'}" if c.get('notes') else '',
-                f"{c['ratings']} {'rating' if c['ratings'] == 1 else 'ratings'}" if c.get('ratings') else '',
-                f"{c['priorities']} {'priority' if c['priorities'] == 1 else 'priorities'}" if c.get('priorities') else '',
-                f"{c['flags']} {'flag tag' if c['flags'] == 1 else 'flag tags'}" if c.get('flags') else '',
-            ) if p]
-            minifig_loose = sum(c.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))
-            minifig_added = c.get('wishes_added', 0)
-            minifig_removed = c.get('wishes_archived', 0)
-            other_parts = [p for p in (
-                f"{c['conditions']} {'condition' if c['conditions'] == 1 else 'conditions'} changed" if c.get('conditions') else '',
-                f"{minifig_loose} {'loose minifigure' if minifig_loose == 1 else 'loose minifigures'} added" if minifig_loose else '',
-                f"{minifig_added} {'minifigure wish' if minifig_added == 1 else 'minifigure wishes'} added" if minifig_added else '',
-                f"{minifig_removed} {'minifigure wish' if minifig_removed == 1 else 'minifigure wishes'} removed" if minifig_removed else '',
-            ) if p]
-            read = ' · '.join(read_parts) + ' read from Brickset' if read_parts else ''
-            what = ' · '.join(p for p in (read, ' · '.join(other_parts)) if p) or 'Nothing new'
-            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
-        elif r['field'] == 'run':
-            from .sync_bricklink import _run_changed, _run_events, _run_result, _run_what      # one wording for a run, shared with its own page (#890)
-            events = _run_events(value)
-            undone = bool(events) and all(
-                db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
-                for e in events
-            )
-            result = _run_result(db, events)
-            changed = _run_changed(result)
-            state = 'Undone' if undone else 'Done' if changed else 'Nothing changed'
-            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=_run_what(result),
-                             state=state, event=r['id']))
-        elif r['field'] == 'undo':
-            what = 'BrickLink run undone' if site == 'bricklink' else 'Pull ' + str(value['undoes']) + ' undone'
-            rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Undone', what=what, state='Done', event=None))
-        else:
-            if (value or {}).get('plan') is not None and (value or {}).get('plan') in seen_sends:      # a long run sends one call at a time and records each: the newest record of a send plan stands for it
+        try:
+            site = _row_source(db, r, value)
+            if source is not None and site != source:
                 continue
-            seen_sends.add((value or {}).get('plan'))
-            counts = (value or {}).get('counts', {})
-            sent = counts.get('sent', 0) + counts.get('unchanged', 0)
-            problems = {k: v for k, v in counts.items() if k not in ('sent', 'unchanged')}
-            what = ('Lost Parts: ' if (value or {}).get('kind') == 'lost_parts' else '') + f"{sent} {'change' if sent == 1 else 'changes'} sent" + ''.join(f" · {v} {k.replace('_', ' ')}" for k, v in problems.items())
-            interrupted = bool((value or {}).get('interrupted'))
-            state = 'Interrupted' if interrupted else 'Done' if not problems else 'Waiting for you'
-            rows.append(dict(id=r['id'], at=r['at'], source=r['entity_id'], direction='Sent', what=what, state=state, event=None, lost=(value or {}).get('kind') == 'lost_parts',
-                             run=(value or {}).get('run'), pulls=(value or {}).get('pulls') or []))
+            if r['field'] == 'parts_receipt':
+                c = _counts(value)
+                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
+                                 what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('rows', 0)} part list {'row' if c.get('rows') == 1 else 'rows'}"))
+            elif r['field'] == 'brickowl_lots_receipt':
+                c = _counts(value)
+                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
+                                 what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('lots', 0)} Brick Owl {'lot' if c.get('lots') == 1 else 'lots'}"))
+            elif r['field'] == 'receipt':
+                c = _counts(value)
+                names = _list_changes(value.get('lists'))
+                removed = c.get('removed')
+                what = ' · '.join(p for p in (
+                    f"{c.get('copies', 0)} {'copy' if c.get('copies') == 1 else 'copies'} added" if c.get('copies') else '',
+                    f"{removed} {'copy' if removed == 1 else 'copies'} removed" if removed else '',
+                    f"{c.get('stock', 0)} loose added" if c.get('stock') else '',
+                    f"{c.get('wishes_added', 0)} {'wish' if c.get('wishes_added') == 1 else 'wishes'} added" if c.get('wishes_added') else '',
+                    f"{c.get('wishes_changed', 0)} wish quantities raised" if c.get('wishes_changed') else '',
+                    _lost_words(c),
+                    f"{names} list {'name' if names == 1 else 'names'} changed" if names else '') if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if isinstance(value.get('marked'), int) and value['marked'] else 'Nothing new')
+                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
+            elif r['field'] == 'fields_receipt':
+                c = _counts(value)
+                read_parts = [p for p in (
+                    f"{c['notes']} {'note' if c['notes'] == 1 else 'notes'}" if c.get('notes') else '',
+                    f"{c['ratings']} {'rating' if c['ratings'] == 1 else 'ratings'}" if c.get('ratings') else '',
+                    f"{c['priorities']} {'priority' if c['priorities'] == 1 else 'priorities'}" if c.get('priorities') else '',
+                    f"{c['flags']} {'flag tag' if c['flags'] == 1 else 'flag tags'}" if c.get('flags') else '',
+                ) if p]
+                minifig_loose = sum(c.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))
+                minifig_added = c.get('wishes_added', 0)
+                minifig_removed = c.get('wishes_archived', 0)
+                other_parts = [p for p in (
+                    f"{c['conditions']} {'condition' if c['conditions'] == 1 else 'conditions'} changed" if c.get('conditions') else '',
+                    f"{minifig_loose} {'loose minifigure' if minifig_loose == 1 else 'loose minifigures'} added" if minifig_loose else '',
+                    f"{minifig_added} {'minifigure wish' if minifig_added == 1 else 'minifigure wishes'} added" if minifig_added else '',
+                    f"{minifig_removed} {'minifigure wish' if minifig_removed == 1 else 'minifigure wishes'} removed" if minifig_removed else '',
+                ) if p]
+                read = ' · '.join(read_parts) + ' read from Brickset' if read_parts else ''
+                what = ' · '.join(p for p in (read, ' · '.join(other_parts)) if p) or 'Nothing new'
+                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
+            elif r['field'] == 'run':
+                from .sync_bricklink import _run_changed, _run_events, _run_result, _run_what      # one wording for a run, shared with its own page (#890)
+                events = _run_events(value)
+                undone = bool(events) and all(
+                    db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
+                    for e in events
+                )
+                result = _run_result(db, events)
+                changed = _run_changed(result)
+                state = 'Undone' if undone else 'Done' if changed else 'Nothing changed'
+                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=_run_what(result),
+                                 state=state, event=r['id']))
+            elif r['field'] == 'undo':
+                if _event_id(value.get('undoes')) is None:
+                    continue
+                what = 'BrickLink run undone' if site == 'bricklink' else 'Pull ' + str((value or {}).get('undoes')) + ' undone'
+                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Undone', what=what, state='Done', event=None))
+            else:
+                from .sync_bricklink import _run_events          # the one rule for a list of event ids
+                if not isinstance(value.get('counts'), dict):
+                    continue
+                if (value or {}).get('plan') is not None and (value or {}).get('plan') in seen_sends:      # a long run sends one call at a time and records each: the newest record of a send plan stands for it
+                    continue
+                counts = (value or {}).get('counts', {})
+                sent = counts.get('sent', 0) + counts.get('unchanged', 0)
+                problems = {k: v for k, v in counts.items() if k not in ('sent', 'unchanged')}
+                what = ('Lost Parts: ' if (value or {}).get('kind') == 'lost_parts' else '') + f"{sent} {'change' if sent == 1 else 'changes'} sent" + ''.join(f" · {v} {k.replace('_', ' ')}" for k, v in problems.items())
+                interrupted = bool((value or {}).get('interrupted'))
+                state = 'Interrupted' if interrupted else 'Done' if not problems else 'Waiting for you'
+                rows.append(dict(id=r['id'], at=r['at'], source=r['entity_id'], direction='Sent', what=what, state=state, event=None, lost=(value or {}).get('kind') == 'lost_parts',
+                                 run=(value or {}).get('run'), pulls=_run_events({'events': (value or {}).get('pulls')})))
+                seen_sends.add((value or {}).get('plan'))          # only once the row is built: a malformed newest record leaves an older valid one showing
+        except (TypeError, ValueError, KeyError, AttributeError):
+            continue                        # a row with a wrongly typed value is skipped, never a failed hub
     return rows[:limit]
 
 
@@ -168,7 +184,7 @@ def _event_id(value):
 
 
 # The single place for the site a receipt field belongs to (fixed lookups only): use it rather than writing a copy.
-_FIELD_SITE = {'fields_receipt': 'brickset', 'brickowl_lots_receipt': 'brickowl', 'bricklink_stock_receipt': 'bricklink'}
+_FIELD_SITE = {'parts_receipt': 'rebrickable', 'fields_receipt': 'brickset', 'brickowl_lots_receipt': 'brickowl', 'bricklink_stock_receipt': 'bricklink'}
 
 
 def _receipt_source(db, event_id):
@@ -179,13 +195,19 @@ def _receipt_source(db, event_id):
     row = db.execute("SELECT new_value, field FROM event WHERE id=? AND entity_kind='sync' AND field IN ('receipt', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt', 'bricklink_stock_receipt')", (event_id,)).fetchone()
     if row and row['field'] in _FIELD_SITE:
         return _FIELD_SITE[row['field']]
-    return ((json.loads(row['new_value']) if row and row['new_value'] else {}) or {}).get('source', '') or ('rebrickable' if row else '')
+    if not row:
+        return ''
+    try:
+        value = json.loads(row['new_value']) if row['new_value'] else {}
+    except ValueError:
+        return ''                           # a corrupt receipt names no site
+    return (value.get('source') if isinstance(value, dict) else None) or ''
 
 
 def _row_source(db, r, value):
     """The site a log event belongs to: a receipt names it, a send keeps it as its entity id, an undo takes it from the pull it undid."""
     if r['field'] == 'receipt':
-        return (value or {}).get('source', '')
+        return (value or {}).get('source') or ''        # a receipt with no site names none, as `_receipt_source` reads it
     if r['field'] == 'parts_receipt':
         return 'rebrickable'
     if r['field'] == 'undo':
@@ -202,13 +224,23 @@ def _lost_words(c):
     return words + (f", {c['lost_cleared']} cleared" if c.get('lost_cleared') else '')
 
 
+def _decoded(text):
+    """A stored event value as a dict, None when it is empty, bad JSON or not an object. The single place: use it rather than writing a copy."""
+    try:
+        value = json.loads(text) if text else None
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 def lost_result(db, event_id):
     """The Lost Parts step of one pull as its receipt kept it (None: that pull had none), for the result card."""
     event_id = _event_id(event_id)
     if event_id is None:
         return None
     row = db.execute("SELECT new_value FROM event WHERE id=? AND entity_kind='sync' AND field='receipt'", (event_id,)).fetchone()
-    return (json.loads(row['new_value']) if row and row['new_value'] else {}).get('lost')
+    value = _decoded(row['new_value']) if row else None
+    return value.get('lost') if value else None
 
 
 def stamp(value):
@@ -405,8 +437,9 @@ def bw_sync():
         source = 'rebrickable'
         with _db() as db:
             row = db.execute("SELECT new_value FROM event WHERE id=? AND entity_kind='sync' AND field='receipt'", (_event_id(pulled) or 0,)).fetchone()
-        if row and row['new_value']:
-            found = json.loads(row['new_value']).get('source')
+        value = _decoded(row['new_value']) if row else None
+        if value:
+            found = value.get('source')
             source = found if found in SOURCES else source
         return redirect(url_for('web.bw_sync_site', source=source, pulled=pulled))
     return redirect(url_for('web.bw_sync_hub'))

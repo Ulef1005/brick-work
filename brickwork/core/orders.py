@@ -268,10 +268,9 @@ def detail(db, order_id):
 
 def parse_xml(text):
     """BrickLink order or inventory XML → `(rows, header)`: the provider's words only, nothing looked up."""
-    if '<!DOCTYPE' in text.upper() or '<!ENTITY' in text.upper():
-        raise ValueError('Choose XML without document declarations')
+    from .add import xml_root          # the one declaration guard (here, not at the top: add imports much of core)
     try:
-        root = ET.fromstring(text)
+        root = xml_root(text)
     except ET.ParseError:
         raise ValueError('The XML could not be read') from None
     if root.tag not in ('ORDER', 'ORDERS', 'INVENTORY'):

@@ -382,7 +382,14 @@ def bw_export_file(kind):
             return _no_store(redirect(url_for('web.bw_insurance_report', print=1, **({} if _price() else {'price': '0'}))))
     try:
         with _db(kind) as db:
-            state = _state(db, kind, make=service.build, screen='file')
+            began = not db.in_transaction                  # one read snapshot, as `summary()` has: the lines and the totals come from one state
+            if began:
+                db.execute('BEGIN')
+            try:
+                state = _state(db, kind, make=service.build, screen='file')
+            finally:
+                if began:
+                    db.rollback()
     except UnknownFilter as exc:
         response, status = _bad(exc, 'This export is not available', kind)
         return _no_store(response), status

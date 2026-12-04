@@ -1,6 +1,7 @@
 """#890: a BrickLink run and its undo appear in the Workbench Sync hub log. Invented data, no network."""
 from contextlib import closing
 import json
+import pytest
 
 from brickwork.core.connect import connect
 from brickwork.core.sync import bricklink_run, bricklink_stock
@@ -776,3 +777,138 @@ def test_bricklink_run_result_counts_orders_and_stock_in_every_mix(pair, world):
         for name, (_, what, state) in cases.items():
             assert (runs[ids[name]]['what'], runs[ids[name]]['state']) == (what, state), name
         assert _run_counts(db, [order_a, stock_on, stock_off, missing]) == (1, 2)
+
+
+def test_a_malformed_event_row_does_not_fail_the_sync_log_1210(pair, world):
+    """#1210: one event with bad or empty JSON, or with wrong types, turned the sync hub into a 500; such a row is skipped."""
+    from brickwork.core import admin
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        good = admin.audit_returning_id(db, 'sync:rebrickable', 'receipt', None, dict(source='rebrickable', counts=dict(copies=2)))
+        bad = [('receipt', 'rebrickable', '{not json'), ('receipt', 'rebrickable', ''), ('receipt', 'rebrickable', '[1]'),
+               ('parts_receipt', 'rebrickable', 'oops'), ('undo', 'rebrickable', 'oops'), ('undo', 'rebrickable', '{}'),
+               ('undo', 'rebrickable', '{"undoes": "x"}'), ('fields_receipt', 'brickset', '{"counts": 5}'), ('send', 'brickset', 'oops'),
+               ('send', 'brickset', '{}'), ('run', 'bricklink', 'oops'),
+               ('receipt', 'rebrickable', '{"source": "rebrickable", "counts": {"lost_added": null, "lost_sets": 1}}'),
+               ('receipt', 'rebrickable', '{"source": "rebrickable", "counts": {}, "lists": {"renamed": [{"a": 5}]}}')]
+        for field, entity, text in bad:
+            db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via) VALUES('sync', ?, ?, ?, '2026-12-03T00:00:00Z', 'app')", (entity, field, text))
+        # an undo that points at a corrupt receipt, and one at no receipt at all
+        broken = db.execute("SELECT id FROM main.event WHERE field='receipt' AND new_value='{not json'").fetchone()[0]
+        admin.audit_returning_id(db, 'sync:rebrickable', 'undo', None, dict(undoes=broken))
+        admin.audit_returning_id(db, 'sync:rebrickable', 'undo', None, dict(undoes=999999))
+        db.commit()
+        rows = _log(db, limit=50)
+        assert next(r for r in rows if r['id'] == good)['what'] == '2 copies added'
+        assert all(r['what'] != 'Pull None undone' and r['what'] != '0 changes sent' for r in rows)
+        assert [r['direction'] for r in _log(db, limit=50, source='brickowl')] == []
+
+
+def test_a_corrupt_receipt_names_no_site_for_pulled_and_the_undo_log_1210(pair, world, client, remote):
+    from brickwork.web.sync_views import _receipt_source
+
+    with closing(connect(pair)) as db:
+        for text in ('{not json', '[1]', ''):
+            db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via) VALUES('sync', 'rebrickable', 'receipt', ?, '2026-12-03T00:00:00Z', 'app')", (text,))
+            event = db.execute('SELECT max(id) FROM main.event').fetchone()[0]
+            assert _receipt_source(db, event) in ('', 'rebrickable')
+        bad = db.execute("SELECT id FROM main.event WHERE new_value='{not json'").fetchone()[0]
+        assert _receipt_source(db, bad) == ''
+        db.commit()
+    assert client.get('/workbench/sync/rebrickable', query_string={'pulled': str(bad)}).status_code == 200
+
+
+def _insert_event(db, entity, field, text):
+    db.execute("INSERT INTO main.event(entity_kind, entity_id, field, new_value, at, via) VALUES('sync', ?, ?, ?, '2026-12-03T00:00:00Z', 'app')", (entity, field, text))
+    return db.execute('SELECT max(id) FROM main.event').fetchone()[0]
+
+
+def test_run_events_keep_only_bindable_integer_ids_and_the_hub_opens_1210(pair, world, client, remote):
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        for text in ('{"events": [[1]]}', '{"events": [%d]}' % 2 ** 63, '{"events": [true, -1, "3"]}'):
+            _insert_event(db, 'bricklink', 'run', text)
+        db.commit()
+        assert len(_log(db, limit=50)) >= 3
+    assert client.get('/workbench/sync').status_code == 200
+
+
+def test_a_corrupt_receipt_is_missing_for_pulled_and_the_lost_result_1210(pair, world, client, remote):
+    from brickwork.web.sync_views import lost_result
+
+    with closing(connect(pair)) as db:
+        ids = [_insert_event(db, 'rebrickable', 'receipt', text) for text in ('[1]', '{not json')]
+        db.commit()
+        assert [lost_result(db, i) for i in ids] == [None, None]
+    for i in ids:
+        assert client.get('/manage/sync', query_string={'pulled': str(i)}).status_code == 302
+        assert client.get('/workbench/sync/rebrickable', query_string={'pulled': str(i)}).status_code == 200
+
+
+def test_a_malformed_newest_send_leaves_the_older_record_of_its_plan_showing_1210(pair, world):
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        _insert_event(db, 'brickset', 'send', '{"plan": "p1", "counts": {"sent": 2}}')
+        _insert_event(db, 'brickset', 'send', '{"plan": "p1", "counts": {"sent": "3"}}')
+        db.commit()
+        sends = [r for r in _log(db, limit=50) if r['direction'] == 'Sent']
+        assert [r['what'] for r in sends] == ['2 changes sent']
+
+
+def test_a_send_row_with_odd_pulls_does_not_break_the_site_page_1210(pair, world, client, remote):
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        for pulls in ('5', '[{}]', '[true, "x", 99999999999999999999]'):
+            _insert_event(db, 'rebrickable', 'send', '{"plan": "p%d", "counts": {"sent": 1}, "interrupted": true, "pulls": %s}' % (len(pulls), pulls))
+        db.commit()
+        assert all(r['pulls'] == [] for r in _log(db, limit=50) if r['direction'] == 'Sent')
+    assert client.get('/workbench/sync/rebrickable').status_code == 200
+
+
+def test_a_receipt_with_no_site_is_listed_but_never_the_undo_target_1210(pair, world):
+    from brickwork.core import sync
+    from brickwork.web.sync_site import _shown_runs
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        _insert_event(db, 'rebrickable', 'receipt', '{"counts": {}}')
+        db.commit()
+        found = _log(db, limit=50)
+        assert any(r['direction'] == 'Pulled' and r['source'] == '' for r in found)
+        assert [r for r in _shown_runs(found) if r['undoable']] == []
+        for text in ('{"counts": {}, "wishes": [], "stock": []}', '{"source": "rebrickable", "wishes": []}', 'oops',
+                     '{"source": "rebrickable", "wishes": [], "stock": [], "copies": [], "guards": {}}'):         # the last lacks `plan`
+            with pytest.raises(ValueError, match='incomplete'):
+                sync._undo_pull(db, dict(id=1, new_value=text), 'app', None)
+
+
+def test_one_bad_run_row_does_not_break_the_undo_of_a_good_run_1210(pair, world, monkeypatch):
+    from brickwork.core import undo as undoing
+    from brickwork.core.sync import run as sync_run
+
+    undone = []
+    monkeypatch.setattr(undoing, 'undo_event', lambda db, event_id, **k: undone.append(event_id))
+    with closing(connect(pair)) as db:
+        _insert_event(db, 'rebrickable', 'run', '{"events": [11, 12]}')
+        for text in ('oops', '[1]', '{"events": 5}'):
+            _insert_event(db, 'rebrickable', 'run', text)
+        db.commit()
+        assert sync_run.undo_run(db, 12) == [11, 12] and undone == [12, 11]
+
+
+def test_undoing_the_latest_pull_ignores_a_malformed_receipt_row_1210(pair, world):
+    from brickwork.core import sync
+
+    with closing(connect(pair)) as db:
+        good = _insert_event(db, 'rebrickable', 'receipt', json.dumps(dict(source='rebrickable', plan='old', counts={})))
+        _insert_event(db, 'rebrickable', 'receipt', '{not json')
+        latest = dict(source='rebrickable', plan='new', stock=[], wishes=[], copies=[], guards={}, marks_only=True, counts={})
+        newest = _insert_event(db, 'rebrickable', 'receipt', json.dumps(latest))
+        sync._put(db, 'rebrickable', 'last_pull', dict(at='2026-12-03T00:00:00Z', plan='new'))
+        sync._undo_pull(db, dict(id=newest, new_value=json.dumps(latest)), 'app', None)
+        assert sync._setting(db, 'rebrickable', 'last_pull')['plan'] == 'old'
+        assert good < newest

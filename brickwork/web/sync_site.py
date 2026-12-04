@@ -11,7 +11,7 @@ from flask import abort, flash, redirect, request, url_for
 from flask_login import login_required
 
 from .safe_errors import public
-from .sync_common import LOCAL, _day, _guard, _key_checked_day, _same_site
+from .sync_common import LOCAL, _day, _guard, _key_checked_day, _run_site, _same_site
 from .views import web_page
 from .sync_views import PREFIX, _by_id_unreached, _connected, _db, _event_id, _log, _message, _page, _receipt_source, _unavailable, _unreached_words, lost_result
 
@@ -80,7 +80,7 @@ def _shown_runs(found):
     live = {r['event'] for r in found if _live_pull(r)}
     kept = {e for r in found if r['state'] == 'Interrupted' for e in r.get('pulls', ()) if e in live}
     rows = [r for i, r in enumerate(found) if i < 5 or r.get('event') in kept or (r['state'] == 'Interrupted' and kept.intersection(r.get('pulls', ())))]
-    undo = next((r['id'] for r in found if _live_pull(r) and r.get('event')), None)
+    undo = next((r['id'] for r in found if _live_pull(r) and r.get('event') and r.get('source')), None)      # a receipt with no site is listed but never the Undo target
     return [_run_row(r, undo) for r in rows]
 
 
@@ -343,8 +343,7 @@ def _load(db, run_id, source):
     except errors.BrickWorkError as exc:
         flash(str(exc), 'warning')
         return None, None
-    if run.get('source', SOURCE) != source:
-        abort(404)
+    _run_site(run, source)
     return run, plans
 
 

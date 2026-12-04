@@ -86,7 +86,7 @@ def test_the_site_of_a_receipt_follows_its_field_then_its_payload(db):
     stock = put(db, 'bricklink_stock_receipt', dict(counts={}))
     other = put(db, 'send', dict(counts={}))
     assert [sync_views._receipt_source(db, i) for i in (plain, bare, empty, parts, fields, lots, stock)] == \
-        ['brickset', 'rebrickable', 'rebrickable', 'rebrickable', 'brickset', 'brickowl', 'bricklink']
+        ['brickset', '', '', 'rebrickable', 'brickset', 'brickowl', 'bricklink']
     assert sync_views._receipt_source(db, other) == ''
     assert [sync_views._receipt_source(db, i) for i in (9999, None, '²', '7' * 19)] == ['', '', '', '']
 
@@ -96,7 +96,7 @@ def test_the_site_of_a_log_row_follows_its_field_with_the_entity_id_as_fallback(
     rows = {field: dict(field=field, entity_id='x') for field in ('receipt', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt', 'undo', 'send', 'run')}
     site = lambda field, value=None: sync_views._row_source(db, rows[field], value)   # noqa: E731
     assert site('receipt', dict(source='brickowl')) == 'brickowl'
-    assert site('receipt', {}) == ''
+    assert site('receipt', {}) == ''                # #1210: a receipt with no site names none here and in `_receipt_source`
     assert site('receipt') == ''
     assert site('parts_receipt') == 'rebrickable'
     assert site('fields_receipt') == 'brickset'
@@ -108,7 +108,7 @@ def test_the_site_of_a_log_row_follows_its_field_with_the_entity_id_as_fallback(
     assert site('run') == 'x'
 
 
-def test_the_log_names_the_site_of_each_row_and_a_receipt_without_one_fails_unfiltered(db):
+def test_the_log_names_the_site_of_each_row_and_a_receipt_without_one_is_listed_with_no_site(db):
     receipt = put(db, 'receipt', dict(source='rebrickable', counts={}))
     put(db, 'parts_receipt', dict(counts={}))
     put(db, 'fields_receipt', dict(counts={}))
@@ -119,6 +119,5 @@ def test_the_log_names_the_site_of_each_row_and_a_receipt_without_one_fails_unfi
         ('Sent', 'brickset'), ('Undone', 'rebrickable'), ('Pulled', 'brickowl'), ('Pulled', 'brickset'), ('Pulled', 'rebrickable'), ('Pulled', 'rebrickable')]
     assert [r['direction'] for r in sync_views._log(db, source='rebrickable')] == ['Undone', 'Pulled', 'Pulled']
     put(db, 'receipt', dict(counts={}))
-    with pytest.raises(KeyError):
-        sync_views._log(db)
+    assert sync_views._log(db)[0]['source'] == ''          # #1210: no KeyError; the row is listed with no site
     assert len(sync_views._log(db, source='brickowl')) == 1

@@ -865,3 +865,15 @@ def test_found_one_and_found_all_refuse_the_same_tokens_and_lower_the_missing_co
     assert events == 1 + 3 + 4                                              # the start, three marks, four found calls; the refusals wrote nothing
     with pytest.raises(errors.ValidationFailed, match='not missing'):
         checker.found_all(db, copy, part['token'])
+
+
+def test_a_found_token_that_is_not_plain_digits_is_refused_as_a_validation_error(coll, copy):
+    """#1208: `p:²` passed isdigit() and then raised a bare ValueError from int(); a 20-digit id overflowed SQLite."""
+    for token in ('p:²', 'p:٣', 'p:' + '9' * 20):
+        with pytest.raises(errors.ValidationFailed):
+            checker.found_one(coll.db, copy, token)
+
+
+def test_a_found_token_of_five_thousand_digits_is_a_validation_error_1208(coll, copy):
+    with pytest.raises(errors.ValidationFailed):
+        checker.found_one(coll.db, copy, 'p:' + '9' * 5000)

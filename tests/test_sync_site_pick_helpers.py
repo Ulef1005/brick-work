@@ -6,7 +6,7 @@ from brickwork.web.sync_site import (_CHIP_KEYS, _brickowl_values, _brickset_val
 
 
 def _log_row(id, direction, state, **more):
-    return dict(id=id, direction=direction, state=state, **more)
+    return dict(dict(id=id, direction=direction, state=state, source='rebrickable'), **more)
 
 
 def test_shown_runs_keeps_the_newest_five_and_an_interrupted_run_with_its_live_pull():

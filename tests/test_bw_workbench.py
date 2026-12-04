@@ -526,3 +526,18 @@ def test_checker_and_picker_share_batched_catalogue_category_fallback(world, col
     coll.sql("UPDATE item SET category_name='Plates' WHERE id=?", (world.brick,))
     assert next(r for r in checker.rows(db, world.copy_a, decorate=False) if r['item_id'] == world.brick)['category'] == 'Plates'
     assert next(r for r in w.picker(db, [world.copy_a]) if r['item_id'] == world.brick)['category'] == 'Plates'
+
+
+def test_a_line_id_wider_than_sqlite_reads_as_no_line(world, coll):
+    """#1208: a 20-digit target id raised OverflowError when SQLite bound it."""
+    from brickwork.core import workbench
+    assert workbench._line_id('9' * 20) is None and workbench._line_id('7') == 7
+    assert workbench._copy_part_gap(coll.db, (1, 1), 1, '9' * 20) is None
+    assert workbench._figure_gap(coll.db, (1, None), 1, '9' * 20) is None
+
+
+def test_a_line_id_with_underscores_or_foreign_digits_reads_as_no_line_1208():
+    from brickwork.core import workbench
+    for bad in ('1_0', '١٢', '9' * 5000, '', None, True, 2 ** 70):
+        assert workbench._line_id(bad) is None, bad
+    assert workbench._line_id('12') == 12 and workbench._line_id(12) == 12

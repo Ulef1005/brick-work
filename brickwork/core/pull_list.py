@@ -38,6 +38,14 @@ def _setting(lot_id, set_item_id):
     return SETTING.format(lot_id, int(set_item_id))
 
 
+def _set_id(set_item_id):
+    """The set id as an int; anything else is a validation answer, not a bare TypeError."""
+    text = str(set_item_id).strip() if isinstance(set_item_id, (int, str)) and not isinstance(set_item_id, bool) else ''
+    if not (text.isascii() and text.isdigit()) or len(text) > 19 or int(text) > 2 ** 63 - 1:      # ASCII digits that SQLite can bind
+        raise ValueError('Choose a set')
+    return int(text)
+
+
 def _lot(db, lot_id):
     row = db.execute('SELECT id, name FROM main.lot WHERE id=? AND archived_at IS NULL', (lot_id,)).fetchone()
     if row is None:
@@ -48,7 +56,7 @@ def _lot(db, lot_id):
 def _set(db, set_item_id):
     if not collection.has_catalogue(db):
         raise ValueError('The catalogue is not loaded yet')
-    row = db.execute("SELECT id, name FROM catalogue.item WHERE id=? AND kind='set' AND retired_at IS NULL", (int(set_item_id),)).fetchone()
+    row = db.execute("SELECT id, name FROM catalogue.item WHERE id=? AND kind='set' AND retired_at IS NULL", (_set_id(set_item_id),)).fetchone()
     if row is None:
         raise errors.NotFound('No such set')
     return dict(row)

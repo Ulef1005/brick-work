@@ -30,7 +30,7 @@ from ...store4 import copies, lookup as store_lookup, origins
 from ...store4.connect import as_current, has_catalogue, now as store_now
 from .. import errors, items, stock
 from .. import undo as undoing
-from ..admin import audit, origin
+from ..admin import audit, audit_returning_id, origin
 from ..currency import configured_currency
 from ..sources.base import now
 from ..transaction import transaction
@@ -307,6 +307,11 @@ def _summary(data, rows, db):
     return out
 
 
+def _source_name(name):
+    """A BrickTracker upload may not be named like our own export: Undo routes a receipt by this source."""
+    return name + ' (BrickTracker)' if name == 'brickwork_export' else name
+
+
 def plan(db, source, *, name=None):
     """Upgrade a copy of `source`, read it and compare it with the collection. Writes nothing to the collection."""
     root = plans_root(db)
@@ -318,7 +323,7 @@ def plan(db, source, *, name=None):
         version_from, version_to = bricktracker_upgrade.upgraded_copy(source, work / 'app.db')
         data = project(db, work / 'app.db')
         rows = _plan_rows(db, data)
-        result = dict(id=plan_id, created_at=now().isoformat(), source=name or Path(source).name,
+        result = dict(id=plan_id, created_at=now().isoformat(), source=_source_name(name or Path(source).name),
                       schema=dict(found=version_from, upgraded_to=version_to),
                       fresh=not db.execute('SELECT 1 FROM main.copy UNION ALL SELECT 1 FROM main.stock UNION ALL SELECT 1 FROM main.wish LIMIT 1').fetchone(),
                       summary=_summary(data, rows, db), unplaced=data['unplaced'], rows=rows)
@@ -544,8 +549,7 @@ def apply(db, plan_id, decisions=None, *, queue=True):
                       wishes=len(receipt['wishes']), storages=len(receipt['storages']), purchase_locations=len(receipt['places']),
                       flags=len(receipt['flags']))
         receipt['counts'] = counts
-        audit(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
-        event = db.execute('SELECT last_insert_rowid()').fetchone()[0]
+        event = audit_returning_id(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)
         plans.mark(db, 'import', plan_id, dict(event_id=event, counts=counts, at=stamp), source=meta['source'], created_at=meta['created_at'])
     if queue:
         pictures.queue_missing(db, touched, via=via, actor=actor)     # #183: items that had a job but still lack a picture (new ones are queued above)

@@ -57,7 +57,8 @@ def undo_event(db, event_id, *, via='app', actor=None, identity=None):
 
     Returns `dict(undone_event_id, already_undone, undo_event_id)`. Unknown event -> NotFound; no undoer -> NotUndoable; an undoer
     that refuses (the rows changed since) -> UndoBlocked with its message. `identity` (an API token's) is checked for the admin
-    scope only when the undoer needs it; the web passes none."""
+    scope only when the undoer needs it; the web and the CLI pass none, and an API request that passes none cannot undo an admin-only
+    change (#1265)."""
     with transaction(db):
         event = db.execute('SELECT * FROM event WHERE id=?', (event_id,)).fetchone()
         if event is None:
@@ -67,10 +68,17 @@ def undo_event(db, event_id, *, via='app', actor=None, identity=None):
             return dict(undone_event_id=event_id, already_undone=True, undo_event_id=None)
         if undoer is None:
             raise errors.NotUndoable()
-        if undoer.admin and identity is not None:
-            from . import tokens
-            if not tokens.permits(identity, 'admin'):
-                raise errors.Forbidden()
+        if undoer.admin:
+            if identity is not None:
+                from . import tokens
+                if not tokens.permits(identity, 'admin'):
+                    raise errors.Forbidden()
+            else:
+                # #1265: an API request names its token (undo_operation passes it). An entry that does not pass it on (collection.undo,
+                # planning.undo, ...) cannot undo an admin-only change from an API request, whatever route reaches it.
+                from .admin import origin
+                if origin()[0] == 'api':
+                    raise errors.Forbidden()
         try:
             result = undoer.handler(db, event, via, actor)
         except errors.BrickWorkError:

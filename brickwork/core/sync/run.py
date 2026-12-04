@@ -1332,7 +1332,6 @@ def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
     sent_keys = {r['key'] for r in planned['rows'] if r.get('outcome') == 'sent'}
     done_count = sum(1 for k in wanted if k in sent_keys)
     stopped, paused, paused_retry_at, key_rejected_msg, failed_msg, called = False, False, None, None, None, False
-    errored = set()
     for idx, key in enumerate(wanted):
         if key in sent_keys:
             continue
@@ -1350,14 +1349,9 @@ def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
                 _mark_rest(planned['rows'], wanted[idx:], 'waiting')
                 if on_call:
                     on_call('paused', key, done_count, retry_at=paused_retry_at)
-                break
-            # #1249: a failing key is marked and named, and the keys after it are still tried
-            failed_msg = failed_msg or result['message']
-            errored.add(key)
-            _mark_rest(planned['rows'], [key], 'failed', lambda row, why=result['message']: ' '.join(filter(None, (why, row.get('gone')))))
-            if on_call:
-                on_call('after', key, done_count)
-            continue
+            else:
+                failed_msg = result['message']
+            break
         if meta['key_rejected']:
             key_rejected_msg = result['message']
             _mark_rest(planned['rows'], wanted[idx + 1:], 'failed', lambda row: ' '.join(filter(None, (key_rejected_msg, row.get('gone')))))      # gone from an earlier pass
@@ -1376,9 +1370,9 @@ def _lost_out_per_key(db, run, wanted, http, should_stop, on_call):
         if on_call:
             on_call('after', key, done_count)
 
-    if failed_msg and not any(r.get('outcome') in ('sent', 'failed', 'waiting') for r in planned['rows'] if r['key'] in set(wanted) - errored):
-        return dict(status='failed', message=failed_msg)      # every key tried failed the same way and nothing else had an outcome
-    return _lost_out_outcome(db, run, wanted, dict(stopped=stopped, paused=paused, message=key_rejected_msg or failed_msg, called=called))
+    if failed_msg and not any(r.get('outcome') in ('sent', 'failed', 'waiting') for r in planned['rows'] if r['key'] in set(wanted)):
+        return dict(status='failed', message=failed_msg)
+    return _lost_out_outcome(db, run, wanted, dict(stopped=stopped, paused=paused, message=key_rejected_msg, called=called))
 
 
 def _lost_out_outcome(db, run, wanted, ended):

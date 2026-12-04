@@ -101,3 +101,37 @@ def test_a_download_job_without_an_item_leaves_the_item_out_of_the_refusal(coll,
     assert str(refused.value) == f'job {job} (instruction_download, queued) is still in flight · wait for it to finish, then try again'
     assert identity_admin._job_wait(str(refused.value), 'merge') == (
         f'A job for one of these items is queued (job {job}). Wait for it to finish{DOWNLOAD}, then merge.')
+
+
+def test_jobs_cancel_is_offered_only_when_it_would_stop_every_job_in_flight(coll, world):
+    # #1250 (item 21): Jobs' Cancel skips a queued job with an owner row, and the refusal counts every job in flight, not only the first.
+    from brickwork.store4.errors import MergeRefused
+    from brickwork.store4 import merge
+    db = coll.db
+    first = _job(coll, 'item', 'queued', '{"batch": "b1"}', item=world.brick)
+    with pytest.raises(MergeRefused) as refused:
+        merge._refuse_active_jobs(db, world.brick)
+    assert identity_admin._job_wait(str(refused.value), 'merge') == WAIT.replace('7', str(first)).format('is queued', BULK, 'merge')
+    second = _job(coll, 'item', 'waiting_for_budget', '{"batch": "b1"}', item=world.brick)
+    with pytest.raises(MergeRefused) as refused:
+        merge._refuse_active_jobs(db, world.brick)
+    assert identity_admin._job_wait(str(refused.value), 'merge') == (
+        f'Jobs for these items are still in flight (job {first} and 1 more). Wait for them to finish{BULK}, then merge.')
+    coll.sql("INSERT INTO job_owner(job_id,pid,claimed_at) VALUES(?,1,'2026-01-01T00:00:00.000Z')", (first,))
+    with pytest.raises(MergeRefused) as refused:
+        merge._refuse_active_jobs(db, world.brick)
+    assert identity_admin._job_wait(str(refused.value), 'merge') == (
+        f'Jobs for these items are still in flight (job {first} and 1 more). Wait for them to finish, then merge.')
+    assert second
+
+
+def test_jobs_in_two_batches_get_no_bulk_cancel_hint(coll, world):
+    # #1250 review: Cancel in Jobs stops one batch, so jobs of two batches are not all stopped by it.
+    from brickwork.store4.errors import MergeRefused
+    from brickwork.store4 import merge
+    first = _job(coll, 'item', 'queued', '{"batch": "b1"}', item=world.brick)
+    _job(coll, 'item', 'queued', '{"batch": "b2"}', item=world.brick)
+    with pytest.raises(MergeRefused) as refused:
+        merge._refuse_active_jobs(coll.db, world.brick)
+    assert identity_admin._job_wait(str(refused.value), 'merge') == (
+        f'Jobs for these items are still in flight (job {first} and 1 more). Wait for them to finish, then merge.')

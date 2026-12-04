@@ -416,12 +416,18 @@ def _job_interrupted(job, live):
 
 
 def _jobs_page(db):
+    from ..api2.items import snapshot
     from ..core import admin, items
     from ..core.pipeline import batches as bulk, owner_pid_alive
     from .formatting import short_stamp
-    owners = db.execute('SELECT job_id, pid, boot_id, start_ticks FROM job_owner').fetchall()
+    with snapshot(db):                                          # #1250: owners and jobs from one state, so a claim between them is not 'interrupted'
+        owners = db.execute('SELECT job_id, pid, boot_id, start_ticks FROM job_owner').fetchall()
+        jobs = admin.jobs(db, batches=False)
     live = {job: owner_pid_alive(pid, boot, ticks, path=brickwork_path(), job=job) for job, pid, boot, ticks in owners}
-    jobs = admin.jobs(db, batches=False)
+    # #1250 review: an owner found gone after the snapshot may have finished its job meanwhile; only a job still running now is interrupted
+    gone = [job['id'] for job in jobs if _job_interrupted(job, live)]
+    running = {r[0] for r in db.execute("SELECT id FROM job WHERE state='running' AND id IN (SELECT value FROM json_each(?))", (json.dumps(gone),))} if gone else set()
+    live.update({job_id: True for job_id in gone if job_id not in running})
     found = bulk(db)
     labels = items.labels(db, {(f['item_id'], None) for b in found for f in b['failures'] if f['item_id'] is not None})
     for b in found:

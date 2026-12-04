@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Smaller fixes to import and Jobs** (#1250).
+  - An own-file import names a row whose id or reference is a list or object as unresolved, instead of stopping with an error, and refuses a file nested too deep for the reader as a bad file.
+  - Running an applied import again queues the pictures its first run did not reach.
+  - The Jobs page no longer flags a job as interrupted when a worker claims it while the page loads.
+  - A merge or kind change waiting for jobs counts all of them, and offers the bulk Cancel only when it would stop every one.
+
 - **A kind change no longer drops a set copy's star rating** (#1231). Changing a set to gear or another loose-stock kind moved each copy to a stock row, which has no rating, and the stars were lost without a word. The change now refuses and asks to clear the rating first.
 - **A kind change no longer drops a copy's current value or pin without a word** (#1248). Changing a set to gear or another loose-stock kind now refuses for a current value or a pin, as it does for a rating, and names every value to clear in one message. For an archived copy, which cannot be edited, it says to restore the copy, clear the value, then archive it again. Completeness, which cannot be cleared, still goes with the move: when it was set by hand, the page now says "Completeness is not kept on loose stock; Undo restores it."
 

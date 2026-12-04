@@ -514,3 +514,15 @@ def test_result_card_heading_is_the_file_name(client, pair, coll, zip_data):
     assert 'Catalogue data' in text                             # the added copy is in the result
     keys, catalogue = text.index('Keys are not included'), text.index('Catalogue data')
     assert '</p>' not in text[keys:catalogue]                    # both lines are one paragraph
+
+
+def test_a_repeated_page_run_asks_for_the_pictures_the_first_run_did_not_reach(zip_data, tmp_path, monkeypatch):
+    # #1250 (item 11): the page answers an applied plan itself, so it asks for the pictures there too
+    from brickwork.core import own_import
+    with _target_db(tmp_path, zip_data, dropped=('Shelf D',)) as db:
+        ident = _create(db, zip_data['content'])['id']
+        first = import_page.run(db, ident, ticks=['places'])
+        asked = []
+        monkeypatch.setattr(own_import, 'applied_again', lambda db, done, **kw: asked.append(done['event_id']))
+        again = import_page._run_brickwork_zip(db, import_page.load(db, ident), ['places'])
+        assert again['duplicate'] is True and asked == [first['event_id']]

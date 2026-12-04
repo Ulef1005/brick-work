@@ -124,11 +124,22 @@ def _read_members(zf, infos):
     return raw_members
 
 
+def _scalar(value):
+    """A value an imported id or reference part may be: text, a whole number SQLite can hold, or none (not a list, object or float)."""
+    if isinstance(value, str):
+        try:
+            value.encode('utf-8')                                  # a lone surrogate from JSON cannot be bound to SQLite
+        except UnicodeEncodeError:
+            return False
+        return True
+    return value is None or (isinstance(value, int) and not isinstance(value, bool) and -2**63 <= value < 2**63)
+
+
 def _manifest_of(raw):
     """The manifest of an export file: its format, version and sections checked."""
     try:
         manifest = json.loads(raw.decode('utf-8'))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):      # #1250: nesting too deep for the parser
         raise errors.ValidationFailed('This is not a Brick Work export file') from None
     if not isinstance(manifest, dict) or manifest.get('format') != own_export.FORMAT:
         raise errors.ValidationFailed('This is not a Brick Work export file')
@@ -155,7 +166,7 @@ def _jsonl_rows(filename, raw):
             continue
         try:
             obj = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):                     # #1250: nesting too deep for the parser
             raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object') from None
         if not isinstance(obj, dict):
             raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object')
@@ -243,7 +254,7 @@ def _order_storage(rows):
     by_id = {r['id']: r for r in rows if isinstance(r.get('id'), str)}
     ordered, done, remaining = [], set(), list(rows)
     while remaining:
-        ready = [r for r in remaining if r.get('parent_id') not in by_id or r.get('parent_id') in done]
+        ready = [r for r in remaining if not _scalar(r.get('parent_id')) or r.get('parent_id') not in by_id or r.get('parent_id') in done]
         if not ready:
             ready = [remaining[0]]
         ready_objs = {id(r) for r in ready}
@@ -289,16 +300,28 @@ def _differs(table, row, existing, main_items, main_colors, skip=()):
     return diffs
 
 
+def _line_lists(lines):
+    """`(figures, parts, unmatched)` of a copy's `lines`: each list as given, or empty and counted as one unmatched line when it is not a list.
+    Single place for the shape check, used by the plan's count and by the apply, so both agree."""
+    figures, parts, unmatched = lines.get('figures') or [], lines.get('parts') or [], 0
+    if not isinstance(figures, (list, tuple)):
+        figures, unmatched = [], unmatched + 1
+    if not isinstance(parts, (list, tuple)):
+        parts, unmatched = [], unmatched + 1
+    return figures, parts, unmatched
+
+
 def _count_unmatched_lines(table, row, find_item, find_color):
     unmatched = 0
     if table == 'copy':
         lines = row.get('lines')
         if not isinstance(lines, dict):
             return 0
-        for fig in lines.get('figures') or ():
+        figures, parts, unmatched = _line_lists(lines)          # #1250: a number or object where a list goes counts as one unmatched line
+        for fig in figures:
             if not isinstance(fig, dict) or find_item(fig.get('item')) is None:
                 unmatched += 1
-        for part in lines.get('parts') or ():
+        for part in parts:
             if not isinstance(part, dict):
                 unmatched += 1
                 continue
@@ -468,7 +491,7 @@ def _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color
             if required:
                 reason = f'Missing {parent_table}'
                 break
-        elif pid not in live_ids[parent_table] and pid not in planned_new[parent_table]:
+        elif not _scalar(pid) or (pid not in live_ids[parent_table] and pid not in planned_new[parent_table]):     # #1250: a list or object id
             reason = f'Parent {parent_table} not found'
             break
     if reason is None:
@@ -523,6 +546,8 @@ def _classify(db, parsed_tables, chosen, in_file=None):
         if not isinstance(ref, dict):
             return None
         key = (ref.get('provider'), ref.get('namespace'), ref.get('key'), ref.get('kind'), bool(ref.get('local')))
+        if not all(map(_scalar, key[:4])):                          # #1250: a list or object in a reference finds nothing
+            return None
         if key not in item_cache:
             item_cache[key] = resolve_item(db, ref)
         return item_cache[key]
@@ -531,6 +556,8 @@ def _classify(db, parsed_tables, chosen, in_file=None):
         if not isinstance(ref, dict):
             return None
         key = (ref.get('provider'), ref.get('key'), bool(ref.get('local')))
+        if not all(map(_scalar, key[:2])):                          # #1250: a list or object in a reference finds nothing
+            return None
         if key not in color_cache:
             color_cache[key] = resolve_color(db, ref)
         return color_cache[key]
@@ -732,8 +759,8 @@ def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
     """Apply figure and part marks from the file to a newly created copy."""
     if not isinstance(lines, dict):
         return 0
-    unmatched = 0
-    for fig in lines.get('figures') or ():
+    figures, parts, unmatched = _line_lists(lines)              # #1250: a malformed list counts once and the other list still applies
+    for fig in figures:
         fig_item = find_item(fig.get('item')) if isinstance(fig, dict) else None
         if fig_item is None:
             unmatched += 1
@@ -748,7 +775,7 @@ def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
         missing = min(max(int(fig.get('missing') or 0), 0), row['quantity'])
         db.execute('UPDATE main.copy_figure SET missing=? WHERE id=?', (missing, row['id']))
     marks = []
-    for part in lines.get('parts') or ():
+    for part in parts:
         if not isinstance(part, dict):
             unmatched += 1
             continue
@@ -932,15 +959,31 @@ def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched):
     )
 
 
+def applied_again(db, done, queue=True, via=None, actor=None):
+    """The answer of a rerun of an applied import. The pictures are queued for the receipt's items that have had no pictures job since
+    the import (#1250): a stop after the commit and before `pictures.queue_missing` would otherwise leave them unqueued. An item that
+    had one, whatever came of it, is left alone, so reruns one after another do not queue the same fetch again. An undone import
+    queues nothing."""
+    if queue and not undoing.is_undone(db, done['event_id']):
+        from . import pictures
+        row = db.execute("SELECT new_value FROM main.event WHERE id=? AND entity_kind='import' AND field='receipt'", (done['event_id'],)).fetchone()
+        items = [i for i in (json.loads(row[0]) if row and row[0] else {}).get('items') or [] if not db.execute(
+            "SELECT 1 FROM main.job j JOIN main.job_step s ON s.job_id=j.id WHERE j.item_id=? AND s.name='pictures' AND j.created_at>=?",
+            (i, done['at'])).fetchone()]
+        if items:
+            pictures.queue_missing(db, items, via=via, actor=actor)
+    return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+
+
 def apply(db, plan_id, *, via=None, actor=None, queue=True):
     """Apply a stored own-file import plan in one transaction and record an undoable receipt."""
     # Copies, stock and wishes go through _write_copy, _write_stock and _write_wish: a new write goes into its helper, not back into this body.
     from . import pictures, plans, wishlists
     from .pipeline import queue_new_items
-    saved = sync.load_plan(db, plan_id, DIRECTION)
-    done = plans.applied(db, 'import', plan_id)
+    done = plans.applied(db, 'import', plan_id)              # before the plan file: an applied plan answers after its file expired too
     if done:
-        return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+        return applied_again(db, done, queue, via, actor)
+    saved = sync.load_plan(db, plan_id, DIRECTION)
     if via is None:
         via, actor = origin()
     stamp = store_now()
@@ -992,6 +1035,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
             if not skipped:
                 touched.add(entry['item_id'])
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
+        receipt['items'] = sorted(touched)                         # #1250: a rerun after a stop before the picture queue fills it then
         counts = _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched)
         receipt['counts'] = counts
         event = audit_returning_id(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)

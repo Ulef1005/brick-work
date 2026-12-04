@@ -1752,7 +1752,12 @@ def _undo_pull(db, event, via, actor):
     """Reverse one pull exactly: the wishes, the stock, the copies it made (each still untouched), its flag and the baseline. Refused whole when
     anything it wrote was changed since."""
     from .. import add
-    r = json.loads(event['new_value'])
+    try:
+        r = json.loads(event['new_value'])
+    except (TypeError, ValueError):
+        r = None
+    if not isinstance(r, dict) or not r.get('source') or not isinstance(r.get('stock'), list) or not isinstance(r.get('wishes'), list):
+        raise ValueError('This sync record is incomplete and cannot be undone')
     stamp = store_now()
     changed = 'Something from this sync has changed since · undo the later change first'
     for event_id in reversed((r.get('lost') or {}).get('events', [])):        # #457: the missing marks first; refused whole when a mark changed since

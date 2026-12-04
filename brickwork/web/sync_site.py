@@ -80,7 +80,7 @@ def _shown_runs(found):
     live = {r['event'] for r in found if _live_pull(r)}
     kept = {e for r in found if r['state'] == 'Interrupted' for e in r.get('pulls', ()) if e in live}
     rows = [r for i, r in enumerate(found) if i < 5 or r.get('event') in kept or (r['state'] == 'Interrupted' and kept.intersection(r.get('pulls', ())))]
-    undo = next((r['id'] for r in found if _live_pull(r) and r.get('event')), None)
+    undo = next((r['id'] for r in found if _live_pull(r) and r.get('event') and r.get('source')), None)      # a receipt with no site is listed but never the Undo target
     return [_run_row(r, undo) for r in rows]
 
 

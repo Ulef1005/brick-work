@@ -1540,8 +1540,12 @@ def undo_run(db, event_id):
     from .. import undo as undoing
     ids = [event_id]
     for row in db.execute("SELECT new_value FROM event WHERE entity_kind='sync' AND field='run' ORDER BY id DESC"):      # no limit: an older run must not be undone by half
-        events = (json.loads(row['new_value']) or {}).get('events', []) if row['new_value'] else []
-        if event_id in events:
+        try:
+            value = json.loads(row['new_value']) if row['new_value'] else {}
+        except ValueError:
+            continue
+        events = value.get('events', []) if isinstance(value, dict) else []
+        if isinstance(events, list) and event_id in events:
             ids = list(events)
             break
     with transaction(db):

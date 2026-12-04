@@ -1,6 +1,7 @@
 """#890: a BrickLink run and its undo appear in the Workbench Sync hub log. Invented data, no network."""
 from contextlib import closing
 import json
+import pytest
 
 from brickwork.core.connect import connect
 from brickwork.core.sync import bricklink_run, bricklink_stock
@@ -855,3 +856,44 @@ def test_a_malformed_newest_send_leaves_the_older_record_of_its_plan_showing_121
         db.commit()
         sends = [r for r in _log(db, limit=50) if r['direction'] == 'Sent']
         assert [r['what'] for r in sends] == ['2 changes sent']
+
+
+def test_a_send_row_with_odd_pulls_does_not_break_the_site_page_1210(pair, world, client, remote):
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        for pulls in ('5', '[{}]', '[true, "x", 99999999999999999999]'):
+            _insert_event(db, 'rebrickable', 'send', '{"plan": "p%d", "counts": {"sent": 1}, "interrupted": true, "pulls": %s}' % (len(pulls), pulls))
+        db.commit()
+        assert all(r['pulls'] == [] for r in _log(db, limit=50) if r['direction'] == 'Sent')
+    assert client.get('/workbench/sync/rebrickable').status_code == 200
+
+
+def test_a_receipt_with_no_site_is_listed_but_never_the_undo_target_1210(pair, world):
+    from brickwork.core import sync
+    from brickwork.web.sync_site import _shown_runs
+    from brickwork.web.sync_views import _log
+
+    with closing(connect(pair)) as db:
+        _insert_event(db, 'rebrickable', 'receipt', '{"counts": {}}')
+        db.commit()
+        found = _log(db, limit=50)
+        assert any(r['direction'] == 'Pulled' and r['source'] == 'rebrickable' for r in found)
+        assert [r for r in _shown_runs([dict(r, source='') for r in found]) if r['undoable']] == []
+        for text in ('{"counts": {}, "wishes": [], "stock": []}', '{"source": "rebrickable", "wishes": []}', 'oops'):
+            with pytest.raises(ValueError, match='incomplete'):
+                sync._undo_pull(db, dict(id=1, new_value=text), 'app', None)
+
+
+def test_one_bad_run_row_does_not_break_the_undo_of_a_good_run_1210(pair, world, monkeypatch):
+    from brickwork.core import undo as undoing
+    from brickwork.core.sync import run as sync_run
+
+    undone = []
+    monkeypatch.setattr(undoing, 'undo_event', lambda db, event_id, **k: undone.append(event_id))
+    with closing(connect(pair)) as db:
+        _insert_event(db, 'rebrickable', 'run', '{"events": [11, 12]}')
+        for text in ('oops', '[1]', '{"events": 5}'):
+            _insert_event(db, 'rebrickable', 'run', text)
+        db.commit()
+        assert sync_run.undo_run(db, 12) == [11, 12] and undone == [12, 11]

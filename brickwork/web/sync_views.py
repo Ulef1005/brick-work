@@ -159,6 +159,7 @@ def _log(db, limit=20, source=None):
                 what = 'BrickLink run undone' if site == 'bricklink' else 'Pull ' + str((value or {}).get('undoes')) + ' undone'
                 rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Undone', what=what, state='Done', event=None))
             else:
+                from .sync_bricklink import _run_events          # the one rule for a list of event ids
                 if not isinstance(value.get('counts'), dict):
                     continue
                 if (value or {}).get('plan') is not None and (value or {}).get('plan') in seen_sends:      # a long run sends one call at a time and records each: the newest record of a send plan stands for it
@@ -170,7 +171,7 @@ def _log(db, limit=20, source=None):
                 interrupted = bool((value or {}).get('interrupted'))
                 state = 'Interrupted' if interrupted else 'Done' if not problems else 'Waiting for you'
                 rows.append(dict(id=r['id'], at=r['at'], source=r['entity_id'], direction='Sent', what=what, state=state, event=None, lost=(value or {}).get('kind') == 'lost_parts',
-                                 run=(value or {}).get('run'), pulls=(value or {}).get('pulls') or []))
+                                 run=(value or {}).get('run'), pulls=_run_events({'events': (value or {}).get('pulls')})))
                 seen_sends.add((value or {}).get('plan'))          # only once the row is built: a malformed newest record leaves an older valid one showing
         except (TypeError, ValueError, KeyError, AttributeError):
             continue                        # a row with a wrongly typed value is skipped, never a failed hub

@@ -528,9 +528,18 @@ def _pulled_words(c):
 
 
 def _own_plan(db, source, plan_id):
-    """A plan id from the form, refused (404) when the plan is another site's, as its page refuses it (#1286)."""
-    from ..core import sync
-    if sync.load_plan(db, plan_id)['source'] != source:
+    """A plan id from the form, refused (404) when the plan is another site's, as its page refuses it (#1286). A plan past its time or
+    without its file is judged by the receipt it was applied with, so a second submit of an applied pull still answers 'already pulled'
+    (#1205); one never applied stays expired."""
+    from ..core import plans, sync
+    try:
+        site = sync.load_plan(db, plan_id)['source']
+    except sync.PlanExpired:
+        done = plans.applied(db, 'sync', plan_id)
+        if not done:
+            raise
+        site = _receipt_source(db, done['event_id'])
+    if site != source:
         abort(404)
     return plan_id
 

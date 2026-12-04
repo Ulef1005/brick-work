@@ -35,3 +35,24 @@ def test_a_pull_result_without_counts_answers_with_a_note_not_a_server_error(cli
     monkeypatch.setattr(sync, 'apply_pull', lambda db, plan, ticks, **kwargs: {})
     answer = client.post('/manage/sync/rebrickable/apply', data={'csrf_token': csrf, 'plan_id': plan_id})
     assert answer.status_code == 302 and 'pulled' not in answer.location
+
+
+def test_an_applied_pull_past_its_time_still_answers_already_pulled_and_only_on_its_own_site(client, remote, pair):
+    from contextlib import closing
+    from datetime import timedelta
+    from brickwork.core.connect import connect
+    csrf = token(client)
+    plan_id = rebrickable_plan(client, csrf)
+    first = client.post('/manage/sync/rebrickable/apply', data={'csrf_token': csrf, 'plan_id': plan_id, 'tick': []})
+    assert first.status_code == 302 and 'pulled=' in first.location
+    event = first.location.rsplit('pulled=', 1)[1]
+    with closing(connect(pair)) as db:                                    # the plan passes its time, as in test_bw_sync's #1205 tests
+        old = (sync.now() - sync.PLAN_TTL - timedelta(days=2)).isoformat()
+        stale = sync.load_plan(db, plan_id)
+        stale['created_at'] = old
+        sync._store_plan(db, stale)
+    again = client.post('/manage/sync/rebrickable/apply', data={'csrf_token': csrf, 'plan_id': plan_id, 'tick': []})
+    assert again.status_code == 302 and again.location.endswith('pulled=' + event)
+    with client.session_transaction() as session:
+        assert ('info', 'This plan was already pulled; nothing was added again.') in session.get('_flashes', [])
+    assert client.post('/manage/sync/brickset/apply', data={'csrf_token': csrf, 'plan_id': plan_id}).status_code == 404

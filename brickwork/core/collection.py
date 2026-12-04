@@ -99,6 +99,42 @@ def _picture_rank(order, kind):
     return lambda source: pictures.source_rank(sources, source)
 
 
+def _colours_by_id(db, wanted):
+    """The colour rows of `wanted` ids: the collection's own first, the catalogue's for what is left."""
+    colour_rows = {}
+    for store in ('main', 'catalogue'):
+        left = wanted - colour_rows.keys()
+        if not left or (store == 'catalogue' and not has_catalogue(db)):
+            break
+        for r in db.execute(f'SELECT id,name,rgb FROM {store}.color WHERE id IN (SELECT value FROM json_each(?))', (_in(left),)):
+            colour_rows.setdefault(r['id'], r)
+    return colour_rows
+
+
+def _best_pictures(db, ids, kind_of, order):
+    """`{(item, colour): (rank, position, picture id)}`: per pair the picture the order prefers, then the newest."""
+    ranks = {}
+    best = {}
+    for position, r in enumerate(db.execute('SELECT id,item_id,color_id,source FROM picture WHERE item_id IN (SELECT value FROM json_each(?)) ORDER BY fetched_at DESC,id DESC', (ids,))):
+        kind = kind_of.get(r['item_id'], '*')
+        rank = ranks.setdefault(kind, _picture_rank(order, kind))
+        candidate = (rank(r['source']), position, r['id'])
+        key = r['item_id'], r['color_id']
+        if key not in best or candidate < best[key]:
+            best[key] = candidate
+    return best
+
+
+def _shown_colour(colour_rows, shown, colour_id):
+    """(name, rgb, ink) of one colour id, worked out once per id in `shown`."""
+    if colour_id not in shown:
+        colour = colour_rows.get(colour_id)
+        rgb = (colour['rgb'] if colour else None) or ''
+        rgb = rgb if re.fullmatch('[a-fA-F0-9]{6}', rgb) else None
+        shown[colour_id] = (colour['name'] if colour else None, rgb, add.colour_ink(rgb))
+    return shown[colour_id]
+
+
 def decorate(db, rows, loaded=None):
     """Identity (`core.items`), colour, picture and the unresolved mark for rows that carry `item_id` (and `color_id`).
 
@@ -107,6 +143,7 @@ def decorate(db, rows, loaded=None):
     writes), `item_no` (= `number`, '' for an unidentified item), `unidentified`, `unresolved`, `image`, `color_name`, `rgb`, `ink`.
     Name and year stay what the row has; a row without a name takes the item's. Loaded in a fixed number of queries (`loaded` is
     `priorities(db)` when the caller has it)."""
+    # Kept simple on purpose: a new branch goes into _colours_by_id, _best_pictures or _shown_colour, not back into this body.
     if not rows:
         return []
     pairs = {(r['item_id'], r.get('color_id')) for r in rows}
@@ -114,34 +151,10 @@ def decorate(db, rows, loaded=None):
     ids = _in(i for i, _ in pairs)
     unresolved = {r[0] for r in db.execute("""SELECT item_id FROM main.item_link WHERE status='to_check' AND item_id IN (SELECT value FROM json_each(?))
                                               UNION SELECT item_id FROM main.item_provider_status WHERE status='to_check' AND item_id IN (SELECT value FROM json_each(?))""", (ids, ids))}
-    colour_rows = {}
-    wanted = {c for _, c in pairs if c is not None}
-    for store in ('main', 'catalogue'):
-        left = wanted - colour_rows.keys()
-        if not left or (store == 'catalogue' and not has_catalogue(db)):
-            break
-        for r in db.execute(f'SELECT id,name,rgb FROM {store}.color WHERE id IN (SELECT value FROM json_each(?))', (_in(left),)):
-            colour_rows.setdefault(r['id'], r)
+    colour_rows = _colours_by_id(db, {c for _, c in pairs if c is not None})
     order = _priority(db, 'pictures', loaded)
-    kind_of = {label.item_id: label.kind for label in labels.values()}
-    ranks = {}
-    pictures = {}
-    for position, r in enumerate(db.execute('SELECT id,item_id,color_id,source FROM picture WHERE item_id IN (SELECT value FROM json_each(?)) ORDER BY fetched_at DESC,id DESC', (ids,))):
-        kind = kind_of.get(r['item_id'], '*')
-        rank = ranks.setdefault(kind, _picture_rank(order, kind))
-        candidate = (rank(r['source']), position, r['id'])
-        key = r['item_id'], r['color_id']
-        if key not in pictures or candidate < pictures[key]:
-            pictures[key] = candidate
-    shown = {}                                                          # per colour id: (name, rgb, ink), worked out once
-
-    def colour_of(colour_id):
-        if colour_id not in shown:
-            colour = colour_rows.get(colour_id)
-            rgb = (colour['rgb'] if colour else None) or ''
-            rgb = rgb if re.fullmatch('[a-fA-F0-9]{6}', rgb) else None
-            shown[colour_id] = (colour['name'] if colour else None, rgb, add.colour_ink(rgb))
-        return shown[colour_id]
+    best = _best_pictures(db, ids, {label.item_id: label.kind for label in labels.values()}, order)
+    shown = {}
     result = []
     for source in rows:
         row = dict(source)
@@ -154,10 +167,10 @@ def decorate(db, rows, loaded=None):
                 row['name'] = label.name
         else:
             row.update(item_type='?', number=None, number_source=None, also=None, number_text='', item_no='', unidentified=True)
-        found = [pictures[key] for key in {(row['item_id'], None), (row['item_id'], row.get('color_id'))} if key in pictures]
+        found = [best[key] for key in {(row['item_id'], None), (row['item_id'], row.get('color_id'))} if key in best]
         row['image'] = min(found)[2] if found else None
         row['unresolved'] = bool(row['unidentified'] or row['item_id'] in unresolved)
-        row['color_name'], row['rgb'], row['ink'] = colour_of(row.get('color_id'))
+        row['color_name'], row['rgb'], row['ink'] = _shown_colour(colour_rows, shown, row.get('color_id'))
         result.append(row)
     return result
 
@@ -215,37 +228,55 @@ def prices(db, item_id=None, colour=None, *, pairs=None, used_sold=False):
     return result if pairs is not None else result.get((item_id, colour), [])
 
 
+def _price_label(r):
+    """What a quote is called: its condition, ' listings' for a stock guide, then its slot ('With box' for a boxed set)."""
+    label = {'new': 'New', 'used': 'Used'}.get(r['condition'], 'Price')
+    if r['guide'] == 'stock':
+        label += ' listings'
+    if r['slot']:
+        label = 'With box' if r['item_type'] == 'S' and r['slot'] == 'boxed' else label + ' · ' + r['slot'].replace('_', ' ')
+    return label
+
+
+def _stale(r, clock):
+    """Whether a quote is older than its source allows. `clock` is a one-value memo: `now()` is read at most once per
+    `decorate_prices` call, and only when a row needs it."""
+    try:
+        if r['observed_at'] and r['max_age_days'] is not None:
+            date = collection_prices.dated(r['observed_at'])
+            if date is not None:
+                clock[0] = clock[0] or now()
+                return (clock[0] - date).days > r['max_age_days']
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return False
+
+
+def _sold_range(r):
+    """Where the average sits between the lowest and the highest sold price, in percent; None when that says nothing."""
+    try:
+        if r['guide'] == 'sold' and r['price'] is not None and r['min'] is not None and r['max'] is not None and (r['sold'] or 0) > 1:
+            low, avg, high = map(Decimal, (r['min'], r['price'], r['max']))
+            if low < high and low <= avg <= high:
+                return float((avg-low)/(high-low)*100)
+    except (InvalidOperation, ValueError, TypeError, AttributeError):
+        pass
+    return None
+
+
 def decorate_prices(rows):
+    # Kept simple on purpose: a new branch goes into _price_label, _stale or _sold_range, not back into this loop.
     result = []
-    current = None
+    clock = [None]
     for raw in rows:
         r = dict(raw)
         r['item_type'] = type_of(r.get('kind')) if r.get('kind') else r.get('item_type')
-        r['label'] = {'new': 'New', 'used': 'Used'}.get(r['condition'], 'Price')
+        r['label'] = _price_label(r)
         # #173: Brickset's new/used values came from its website in 3.3; its API has none, so they are history, never refreshed.
         r['legacy'] = r.get('source') == 'brickset' and r.get('guide') == 'valuation'
-        if r['guide'] == 'stock':
-            r['label'] += ' listings'
-        if r['slot']:
-            r['label'] = 'With box' if r['item_type'] == 'S' and r['slot'] == 'boxed' else r['label'] + ' · ' + r['slot'].replace('_', ' ')
         r['age'] = r['observed_at'][:10] if isinstance(r['observed_at'], str) and r['observed_at'] else 'Age not recorded'
-        r['stale'] = False
-        r['range'] = None
-        try:
-            if r['observed_at'] and r['max_age_days'] is not None:
-                date = collection_prices.dated(r['observed_at'])
-                if date is not None:
-                    current = current or now()
-                    r['stale'] = (current - date).days > r['max_age_days']
-        except (ValueError, TypeError, AttributeError):
-            r['stale'] = False
-        try:
-            if r['guide'] == 'sold' and r['price'] is not None and r['min'] is not None and r['max'] is not None and (r['sold'] or 0) > 1:
-                low, avg, high = map(Decimal, (r['min'], r['price'], r['max']))
-                if low < high and low <= avg <= high:
-                    r['range'] = float((avg-low)/(high-low)*100)
-        except (InvalidOperation, ValueError, TypeError, AttributeError):
-            r['range'] = None
+        r['stale'] = _stale(r, clock)
+        r['range'] = _sold_range(r)
         result.append(r)
     return result
 
@@ -856,32 +887,21 @@ def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=Non
     return row
 
 
-def _matching(db, item_id, kind, colour, selected, all_instances, consists):
-    """The Matching module of the item page (M.8e): the loose stock that could fill the gaps this page is about, and how many each
-    "consists of" line could take. Only the gaps that can reach this item's matches are read (`workbench.relevant`). Sets the `can_take`
-    of the lines in `consists` and returns `matches`, `matching_headline` (and, for a figure, its headline and groups)."""
-    from . import workbench
-    stock_ids = {r['id'] for r in all_instances if r['entity'] == 'stock'} if kind == 'minifigure' else set()
-    copy_ids = {selected['id']} if selected and selected['entity'] == 'copy' else set()
-    all_gaps = workbench.gaps(db, only=workbench.relevant(db, item_id, colour, kind, copy_ids=copy_ids, stock_ids=stock_ids))
-    found = workbench.matches(db, all_gaps=all_gaps)
-    loose_figure = bool(selected and selected['entity'] == 'stock' and kind == 'minifigure')
+def _own_matches(db, found, item_id, kind, colour, selected, loose_figure):
+    """The matches of `found` this page is about: a loose figure's own, a set copy's, a booklet's by its number, else the item's."""
     if loose_figure:
-        mine = [r for r in found if (r['target'] == 'stock-part' and r['copy_id'] == selected['id']) or r['key'] == (item_id, colour)]
-    elif kind == 'set' and selected and selected['entity'] == 'copy':
-        mine = [r for r in found if r['copy_id'] == selected['id']]
-    elif kind in ('instructions', 'box'):
+        return [r for r in found if (r['target'] == 'stock-part' and r['copy_id'] == selected['id']) or r['key'] == (item_id, colour)]
+    if kind == 'set' and selected and selected['entity'] == 'copy':
+        return [r for r in found if r['copy_id'] == selected['id']]
+    if kind in ('instructions', 'box'):
+        from . import workbench
         number = workbench._booklet_numbers(db, [dict(item_id=item_id)]).get(item_id)
-        mine = [r for r in found if number is not None and r['key'] == (kind, number)]
-    else:
-        mine = [r for r in found if r['key'] == (item_id, colour)]
-    out = dict(matching_headline=matching_headline(mine))
-    if kind in ('part', 'minifigure'):
-        # The page says "Sorted by fewest parts left": completing matches first, then the destination copy with the fewest distinct
-        # required gaps left (stable otherwise).
-        left, _ = workbench.completion_context(db, all_gaps)
-        mine = sorted(mine, key=lambda r: (not r['completes'], sum(left[r['copy_id']].values()) if r['copy_id'] in left else 0))
-    mine = [dict(r, display_note=matching_note(r['source_note'])) for r in mine]
+        return [r for r in found if number is not None and r['key'] == (kind, number)]
+    return [r for r in found if r['key'] == (item_id, colour)]
+
+
+def _set_can_take(consists, mine, loose_figure):
+    """Sets `can_take` on every line of `consists`: what its matches could fill, each source's stock spent only once."""
     budget, by_gap = {}, defaultdict(list)
     for match in mine:
         by_gap[match['target'], str(match['target_id'])].append(match)
@@ -895,38 +915,66 @@ def _matching(db, item_id, kind, colour, selected, all_instances, consists):
             need -= amount
             budget[match['source_id']] -= amount
         entry['can_take'] = take
+
+
+def _figure_matching(found, mine, all_gaps, all_instances):
+    """A figure page's own Matching facts: its two groups and the 'Fits N, completes M' headline (sets `display_item` in `mine`)."""
+    for match in mine:
+        match['display_item'] = match['copy']
+    groups = [('Copies that need this figure', [r for r in mine if r['target'] != 'stock-part']),
+              ('Loose copies that could fill them', [r for r in mine if r['target'] == 'stock-part'])]
+    # Each loose copy is an independent candidate, with stock capped within that copy. Every gap counts, so partial coverage cannot
+    # count as complete.
+    loose_ids = {r['id'] for r in all_instances if r['entity'] == 'stock'}
+    candidates = defaultdict(list)
+    for match in found:
+        if match['target'] == 'stock-part' and match['copy_id'] in loose_ids:
+            candidates[match['copy_id']].append(match)
+    completed = 0
+    for identifier, rows in candidates.items():
+        remaining = {r['source_id']: r['have'] for r in rows}
+        by_target = defaultdict(list)
+        for match in rows:
+            by_target[str(match['target_id'])].append(match)
+        missing = 0
+        for gap in all_gaps:
+            if gap['target'] != 'stock-part' or gap['copy_id'] != identifier:
+                continue
+            need = gap['need']
+            for match in by_target[str(gap['target_id'])]:
+                take = min(need, remaining[match['source_id']])
+                need -= take
+                remaining[match['source_id']] -= take
+            missing += need
+        completed += missing == 0
+    fits = len({r['copy_id'] for r in mine if r['target'] != 'stock-part'})
+    return dict(matching_groups=groups,
+                figure_matching_headline=f"Fits {fits} {'set' if fits == 1 else 'sets'}, completes {completed} {'figure' if completed == 1 else 'figures'}")
+
+
+def _matching(db, item_id, kind, colour, selected, all_instances, consists):
+    """The Matching module of the item page (M.8e): the loose stock that could fill the gaps this page is about, and how many each
+    "consists of" line could take. Only the gaps that can reach this item's matches are read (`workbench.relevant`). Sets the `can_take`
+    of the lines in `consists` and returns `matches`, `matching_headline` (and, for a figure, its headline and groups)."""
+    # Kept simple on purpose: a new branch goes into _own_matches, _set_can_take or _figure_matching, not back into this body.
+    from . import workbench
+    stock_ids = {r['id'] for r in all_instances if r['entity'] == 'stock'} if kind == 'minifigure' else set()
+    copy_ids = {selected['id']} if selected and selected['entity'] == 'copy' else set()
+    all_gaps = workbench.gaps(db, only=workbench.relevant(db, item_id, colour, kind, copy_ids=copy_ids, stock_ids=stock_ids))
+    found = workbench.matches(db, all_gaps=all_gaps)
+    loose_figure = bool(selected and selected['entity'] == 'stock' and kind == 'minifigure')
+    mine = _own_matches(db, found, item_id, kind, colour, selected, loose_figure)
+    out = dict(matching_headline=matching_headline(mine))
+    if kind in ('part', 'minifigure'):
+        # The page says "Sorted by fewest parts left": completing matches first, then the destination copy with the fewest distinct
+        # required gaps left (stable otherwise).
+        left, _ = workbench.completion_context(db, all_gaps)
+        mine = sorted(mine, key=lambda r: (not r['completes'], sum(left[r['copy_id']].values()) if r['copy_id'] in left else 0))
+    mine = [dict(r, display_note=matching_note(r['source_note'])) for r in mine]
+    _set_can_take(consists, mine, loose_figure)
     out['matches'] = mine
     if kind == 'minifigure':
-        for match in mine:
-            match['display_item'] = match['copy']
-        out['matching_groups'] = [('Copies that need this figure', [r for r in mine if r['target'] != 'stock-part']),
-                                  ('Loose copies that could fill them', [r for r in mine if r['target'] == 'stock-part'])]
-        # Each loose copy is an independent candidate, with stock capped within that copy. Every gap counts, so partial coverage cannot
-        # count as complete.
-        loose_ids = {r['id'] for r in all_instances if r['entity'] == 'stock'}
-        candidates = defaultdict(list)
-        for match in found:
-            if match['target'] == 'stock-part' and match['copy_id'] in loose_ids:
-                candidates[match['copy_id']].append(match)
-        completed = 0
-        for identifier, rows in candidates.items():
-            remaining = {r['source_id']: r['have'] for r in rows}
-            by_target = defaultdict(list)
-            for match in rows:
-                by_target[str(match['target_id'])].append(match)
-            missing = 0
-            for gap in all_gaps:
-                if gap['target'] != 'stock-part' or gap['copy_id'] != identifier:
-                    continue
-                need = gap['need']
-                for match in by_target[str(gap['target_id'])]:
-                    take = min(need, remaining[match['source_id']])
-                    need -= take
-                    remaining[match['source_id']] -= take
-                missing += need
-            completed += missing == 0
-        fits = len({r['copy_id'] for r in mine if r['target'] != 'stock-part'})
-        out['figure_matching_headline'] = f"Fits {fits} {'set' if fits == 1 else 'sets'}, completes {completed} {'figure' if completed == 1 else 'figures'}"
+        out.update(_figure_matching(found, mine, all_gaps, all_instances))
     return out
 
 
@@ -969,17 +1017,8 @@ def _used_in(db, item_id, colour, kind):
     return out
 
 
-def figure_detail(db, row):
-    """Figure-wide display facts: its parts across every holder, the sets and the wishes it is in (retired lines excluded)."""
-    item_id = row['item_id']
-    components = [dict(r) for r in db.execute('''SELECT p.item_id,p.color_id,p.quantity,p.missing,p.damaged,p.copy_id,f.quantity AS figures,f.missing AS figures_missing
-        FROM copy_part p JOIN copy_figure f ON f.id=p.copy_figure_id AND f.copy_id=p.copy_id JOIN copy c ON c.id=p.copy_id
-        WHERE f.item_id=? AND p.retired_at IS NULL AND f.retired_at IS NULL AND c.archived_at IS NULL AND p.is_spare=0''', (item_id,))]
-    loose = [dict(r, stock_id=r['stock_id']) for r in db.execute('''SELECT p.item_id,p.color_id,p.quantity,p.missing,p.damaged,p.stock_id FROM stock_part p
-        JOIN stock s ON s.id=p.stock_id WHERE s.item_id=? AND s.archived_at IS NULL AND p.retired_at IS NULL AND p.is_spare=0''', (item_id,))]
-    catalogue, _ = _catalogue_lines(db, item_id)
-    copies = copy_labels(db, [p['copy_id'] for p in components] + [u['copy_id'] for u in row['used_in']])
-    set_numbers = {u['copy_id']: u['number_text'] or u['name'] for u in row['used_in']}
+def _figure_part_warnings(catalogue, components, loose, copies, set_numbers):
+    """A figure's parts over the catalogue and every holder, `{(item, colour): part}`, each with the holders where it has a gap."""
     parts = {}
     for p in [*catalogue, *components, *loose]:
         key = p['item_id'], p['color_id']
@@ -994,6 +1033,44 @@ def figure_detail(db, row):
             warning = dict(label='Loose', item_no='', missing=p.get('missing') or 0, damaged=p.get('damaged') or 0)
         if warning and warning not in part['warnings']:
             part['warnings'].append(warning)
+    return parts
+
+
+def _loose_conditions(instances):
+    """How many loose figures there are in each condition."""
+    conditions = {}
+    for r in instances:
+        condition = r.get('condition')
+        conditions[condition] = conditions.get(condition, 0) + (r['quantity'] or 0)
+    return conditions
+
+
+def _catalogue_ids(db, row):
+    """The item's number at Rebrickable, BrickLink and Brickset: its born number, then its first confirmed link per provider."""
+    found = {'Rebrickable': row['number'] if row.get('number_source') == 'rebrickable' else None, 'BrickLink': None, 'Brickset': None}
+    if row.get('number_source') == 'bricklink':
+        found['BrickLink'] = row['number']
+    for r in db.execute(f"""SELECT provider,provider_key FROM main.item_link WHERE item_id=? AND status IN ({items.CONFIRMED_SQL})
+                           ORDER BY preferred DESC,provider,provider_key""", (row['item_id'],)):
+        label = {'bricklink': 'BrickLink', 'brickset': 'Brickset'}.get(r['provider'])
+        if label and (found[label] is None):
+            found[label] = r['provider_key']
+    return found
+
+
+def figure_detail(db, row):
+    """Figure-wide display facts: its parts across every holder, the sets and the wishes it is in (retired lines excluded)."""
+    # Kept simple on purpose: a new branch goes into _figure_part_warnings, _loose_conditions or _catalogue_ids, not back into this body.
+    item_id = row['item_id']
+    components = [dict(r) for r in db.execute('''SELECT p.item_id,p.color_id,p.quantity,p.missing,p.damaged,p.copy_id,f.quantity AS figures,f.missing AS figures_missing
+        FROM copy_part p JOIN copy_figure f ON f.id=p.copy_figure_id AND f.copy_id=p.copy_id JOIN copy c ON c.id=p.copy_id
+        WHERE f.item_id=? AND p.retired_at IS NULL AND f.retired_at IS NULL AND c.archived_at IS NULL AND p.is_spare=0''', (item_id,))]
+    loose = [dict(r) for r in db.execute('''SELECT p.item_id,p.color_id,p.quantity,p.missing,p.damaged,p.stock_id FROM stock_part p
+        JOIN stock s ON s.id=p.stock_id WHERE s.item_id=? AND s.archived_at IS NULL AND p.retired_at IS NULL AND p.is_spare=0''', (item_id,))]
+    catalogue, _ = _catalogue_lines(db, item_id)
+    copies = copy_labels(db, [p['copy_id'] for p in components] + [u['copy_id'] for u in row['used_in']])
+    set_numbers = {u['copy_id']: u['number_text'] or u['name'] for u in row['used_in']}
+    parts = _figure_part_warnings(catalogue, components, loose, copies, set_numbers)
     names = _names(db, [k[0] for k in parts])
     row['figure_components'] = decorate(db, [dict(p, name=names.get(p['item_id'], {}).get('name')) for p in parts.values()])
     if has_catalogue(db):
@@ -1006,19 +1083,9 @@ def figure_detail(db, row):
         used['parts_missing'] = sum((p['missing'] or 0) + (p['damaged'] or 0) for p in components if p['copy_id'] == used['copy_id'])
     row['loose_count'] = sum(r['quantity'] or 0 for r in row['instances'])
     row['set_count'] = sum(r['quantity'] or 0 for r in row['used_in'])
-    row['loose_conditions'] = {}
-    for r in row['instances']:
-        condition = r.get('condition')
-        row['loose_conditions'][condition] = row['loose_conditions'].get(condition, 0) + (r['quantity'] or 0)
+    row['loose_conditions'] = _loose_conditions(row['instances'])
     row['figure_wishes'] = [dict(r) for r in db.execute('SELECT * FROM wish WHERE item_id=? AND archived_at IS NULL ORDER BY added_at,id', (item_id,))]
-    row['catalogue_ids'] = {'Rebrickable': row['number'] if row.get('number_source') == 'rebrickable' else None, 'BrickLink': None, 'Brickset': None}
-    if row.get('number_source') == 'bricklink':
-        row['catalogue_ids']['BrickLink'] = row['number']
-    for r in db.execute(f"""SELECT provider,provider_key FROM main.item_link WHERE item_id=? AND status IN ({items.CONFIRMED_SQL})
-                           ORDER BY preferred DESC,provider,provider_key""", (item_id,)):
-        label = {'bricklink': 'BrickLink', 'brickset': 'Brickset'}.get(r['provider'])
-        if label and (row['catalogue_ids'][label] is None):
-            row['catalogue_ids'][label] = r['provider_key']
+    row['catalogue_ids'] = _catalogue_ids(db, row)
 
 
 # ---------- retail and rates ----------
@@ -1075,15 +1142,8 @@ def _like(word):
     return '%' + word.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
 
 
-def search(db, query, limit=20):
-    """Local jump projection: what you own or want that a word of the query names, by name or by either number.
-
-    A word matches an item's name, its born (Rebrickable) number, any confirmed BrickLink number, the item id, or the id of a
-    copy or stock line. Sets first, then the exact number, then the number."""
-    query = query.strip()[:100]
-    if not query:
-        return dict(query=query, results=[], limit=limit, truncated=False)
-    words = list(dict.fromkeys(query.casefold().split()))[:10]
+def _matching_items(db, words):
+    """The ids of the items a word names: by name, born number, a confirmed BrickLink number or the item id."""
     matching = set()
     db.create_function('bw_fold', 1, lambda text: str(text).casefold() if text is not None else None, deterministic=True)   # SQLite's LIKE folds ASCII only
     for word in words:
@@ -1091,12 +1151,29 @@ def search(db, query, limit=20):
         matching |= {r[0] for r in db.execute(f"""SELECT id FROM main.item WHERE bw_fold(name) LIKE ?1 ESCAPE '\\' OR born_key LIKE ?1 ESCAPE '\\' OR cast(id AS TEXT)=?2
             UNION SELECT item_id FROM main.item_link WHERE provider='bricklink' AND status IN ({items.CONFIRMED_SQL}) AND provider_key LIKE ?1 ESCAPE '\\'""",
             (pattern, word))}
+    return matching
+
+
+def search(db, query, limit=20):
+    """Local jump projection: what you own or want that a word of the query names, by name or by either number.
+
+    A word matches an item's name, its born (Rebrickable) number, any confirmed BrickLink number, the item id, or the id of a
+    copy or stock line. Sets first, then the exact number, then the number."""
+    # Kept simple on purpose: a new branch goes into _matching_items or hit, not back into this body.
+    query = query.strip()[:100]
+    if not query:
+        return dict(query=query, results=[], limit=limit, truncated=False)
+    words = list(dict.fromkeys(query.casefold().split()))[:10]
+    matching = _matching_items(db, words)
+
+    def hit(row_id, item_id):
+        return item_id in matching or any(w in str(row_id).casefold() for w in words)
     candidates = {}
     # Every live row of an item some matching row belongs to: the ids alone pick those items, then their rows are read whole.
     scope = {item for row_id, item in db.execute('SELECT id,item_id FROM copy WHERE archived_at IS NULL UNION ALL SELECT id,item_id FROM stock WHERE archived_at IS NULL')
-             if item in matching or any(w in str(row_id).casefold() for w in words)}
+             if hit(row_id, item)}
     for r in _instances(db, None, False, None, item_ids=scope) if scope else ():
-        if r['item_id'] in matching or any(w in str(r['id']).casefold() for w in words):
+        if hit(r['id'], r['item_id']):
             candidate = candidates.setdefault((r['item_id'], r.get('color_id')), dict(r, instances=[]))
             candidate['instances'].append(r)
     for raw in db.execute('''SELECT DISTINCT p.item_id,p.color_id FROM copy_part p JOIN copy c ON c.id=p.copy_id
@@ -1108,7 +1185,7 @@ def search(db, query, limit=20):
     rows = decorate(db, [*candidates.values(), *wishes])
     for row in rows:
         row['instances'] = [dict(i, flags=i.pop('_flags', [])) for i in row['instances']]
-    numbers = {w for w in words}
+    numbers = set(words)
     rows.sort(key=lambda r: (r['kind'] != 'set', r.get('entity') == 'wish', (r['number'] or '').casefold() not in numbers and (r['also'] or '').casefold() not in numbers,
                              r['item_no'], str(r.get('id', ''))))
     return dict(query=query, results=rows[:limit], limit=limit, truncated=len(rows) > limit)

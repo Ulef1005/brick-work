@@ -26,6 +26,27 @@
   <a href="https://brick-work.app/">Website</a>
 </p>
 
+## Roadmap preview: your sets in 3D
+
+<p align="center">
+  <img src="docs/img/readme/6085-1-build-film.gif" alt="A 3D model of set 6085-1 builds itself step by step, then the castle turns pale and four missing parts stand out in colour" width="720">
+</p>
+
+<p align="center"><sub>Preview: design prototype, sample data. Not rendered by the app yet; the four missing parts are invented.<br>
+Model: Stefan Frenz, <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>, <a href="https://library.ldraw.org/media/omr_models/1619/6085-1.mpd">LDraw Official Model Repository</a>; parts: <a href="https://www.ldraw.org/">LDraw.org</a>; converted for Brick Work.</sub></p>
+
+An upcoming milestone brings 3D models of your sets into Brick Work, using community models from the [LDraw Official Model Repository](https://library.ldraw.org/omr). The foundations are in progress; none of the features below is in a release yet.
+
+**Planned**
+
+- **Your set in 3D:** the set page shows a live, turning model of your copy ([#1101](https://github.com/Ulef1005/brick-work/issues/1101)).
+- **Missing parts in the model:** see where each missing part sits in the build ([#1102](https://github.com/Ulef1005/brick-work/issues/1102)).
+- **3D building instructions:** step by step, with the parts each step needs and where they go ([#1104](https://github.com/Ulef1005/brick-work/issues/1104)).
+
+**Ideas** (not yet planned): a build film of your copy, build until you run out of parts, status by section, mark damaged parts, tap a part to find it, "can I build it?", your own MOC files, a share picture, where does this part go, pull the model apart, a collection shelf. [All 3D issues](https://github.com/Ulef1005/brick-work/milestone/29).
+
+3D models are there for sets that have a model in the LDraw repository. For a set without one, Brick Work will point you to LDraw, where you can contribute one.
+
 <p align="center">
   <a href="https://brick-work.app/demo/">
     <picture>

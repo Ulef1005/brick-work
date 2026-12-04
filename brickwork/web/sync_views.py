@@ -184,7 +184,7 @@ def _event_id(value):
 
 
 # The single place for the site a receipt field belongs to (fixed lookups only): use it rather than writing a copy.
-_FIELD_SITE = {'fields_receipt': 'brickset', 'brickowl_lots_receipt': 'brickowl', 'bricklink_stock_receipt': 'bricklink'}
+_FIELD_SITE = {'parts_receipt': 'rebrickable', 'fields_receipt': 'brickset', 'brickowl_lots_receipt': 'brickowl', 'bricklink_stock_receipt': 'bricklink'}
 
 
 def _receipt_source(db, event_id):
@@ -201,13 +201,13 @@ def _receipt_source(db, event_id):
         value = json.loads(row['new_value']) if row['new_value'] else {}
     except ValueError:
         return ''                           # a corrupt receipt names no site
-    return (value.get('source') if isinstance(value, dict) else None) or ('rebrickable' if isinstance(value, dict) else '')
+    return (value.get('source') if isinstance(value, dict) else None) or ''
 
 
 def _row_source(db, r, value):
     """The site a log event belongs to: a receipt names it, a send keeps it as its entity id, an undo takes it from the pull it undid."""
     if r['field'] == 'receipt':
-        return (value or {}).get('source') or 'rebrickable'      # a receipt with no site is Rebrickable's, as `_receipt_source` reads it
+        return (value or {}).get('source') or ''        # a receipt with no site names none, as `_receipt_source` reads it
     if r['field'] == 'parts_receipt':
         return 'rebrickable'
     if r['field'] == 'undo':

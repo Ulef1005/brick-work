@@ -1756,7 +1756,8 @@ def _undo_pull(db, event, via, actor):
         r = json.loads(event['new_value'])
     except (TypeError, ValueError):
         r = None
-    if not isinstance(r, dict) or not r.get('source') or not isinstance(r.get('stock'), list) or not isinstance(r.get('wishes'), list):
+    if (not isinstance(r, dict) or not r.get('source') or not r.get('plan') or not isinstance(r.get('guards'), dict)
+            or not all(isinstance(r.get(key), list) for key in ('stock', 'wishes', 'copies'))):      # every key the undo reads
         raise ValueError('This sync record is incomplete and cannot be undone')
     stamp = store_now()
     changed = 'Something from this sync has changed since · undo the later change first'
@@ -1824,7 +1825,7 @@ def _undo_pull(db, event, via, actor):
         for earlier in db.execute("""SELECT e.at, e.new_value FROM main.event e
                                      WHERE NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
                                        AND e.field='receipt' AND e.entity_kind='sync'
-                                       AND json_extract(e.new_value, '$.source')=? AND e.id < ?
+                                       AND json_valid(e.new_value) AND json_extract(e.new_value, '$.source')=? AND e.id < ?
                                      ORDER BY e.id DESC""", (r['source'], event['id'])):
             value = json.loads(earlier['new_value'])
             if not isinstance(value, dict):

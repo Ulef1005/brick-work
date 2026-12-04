@@ -878,9 +878,10 @@ def test_a_receipt_with_no_site_is_listed_but_never_the_undo_target_1210(pair, w
         _insert_event(db, 'rebrickable', 'receipt', '{"counts": {}}')
         db.commit()
         found = _log(db, limit=50)
-        assert any(r['direction'] == 'Pulled' and r['source'] == 'rebrickable' for r in found)
-        assert [r for r in _shown_runs([dict(r, source='') for r in found]) if r['undoable']] == []
-        for text in ('{"counts": {}, "wishes": [], "stock": []}', '{"source": "rebrickable", "wishes": []}', 'oops'):
+        assert any(r['direction'] == 'Pulled' and r['source'] == '' for r in found)
+        assert [r for r in _shown_runs(found) if r['undoable']] == []
+        for text in ('{"counts": {}, "wishes": [], "stock": []}', '{"source": "rebrickable", "wishes": []}', 'oops',
+                     '{"source": "rebrickable", "wishes": [], "stock": [], "copies": [], "guards": {}}'):         # the last lacks `plan`
             with pytest.raises(ValueError, match='incomplete'):
                 sync._undo_pull(db, dict(id=1, new_value=text), 'app', None)
 
@@ -897,3 +898,17 @@ def test_one_bad_run_row_does_not_break_the_undo_of_a_good_run_1210(pair, world,
             _insert_event(db, 'rebrickable', 'run', text)
         db.commit()
         assert sync_run.undo_run(db, 12) == [11, 12] and undone == [12, 11]
+
+
+def test_undoing_the_latest_pull_ignores_a_malformed_receipt_row_1210(pair, world):
+    from brickwork.core import sync
+
+    with closing(connect(pair)) as db:
+        good = _insert_event(db, 'rebrickable', 'receipt', json.dumps(dict(source='rebrickable', plan='old', counts={})))
+        _insert_event(db, 'rebrickable', 'receipt', '{not json')
+        latest = dict(source='rebrickable', plan='new', stock=[], wishes=[], copies=[], guards={}, marks_only=True, counts={})
+        newest = _insert_event(db, 'rebrickable', 'receipt', json.dumps(latest))
+        sync._put(db, 'rebrickable', 'last_pull', dict(at='2026-12-03T00:00:00Z', plan='new'))
+        sync._undo_pull(db, dict(id=newest, new_value=json.dumps(latest)), 'app', None)
+        assert sync._setting(db, 'rebrickable', 'last_pull')['plan'] == 'old'
+        assert good < newest

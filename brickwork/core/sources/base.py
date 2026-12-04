@@ -430,9 +430,3 @@ class Source:
         state = self.status_key()
         return dict(key='set' if state['configured'] else 'unset', key_state=state, budget=self.daily_budget,
                     used_today=used, last_success=success)
-
-
-def record_change(db, entity, old, new):
-    """Retain before/after snapshots for source-owned display data."""
-    from ..admin import audit
-    audit(db, entity, 'source_record', old, new, via=AUDIT_ORIGIN.get(), actor=AUDIT_ACTOR.get())

@@ -175,11 +175,6 @@ def decorate(db, rows, loaded=None):
     return result
 
 
-def identity_link(row):
-    """The query arguments of an item page for a row: the colour of a part."""
-    return {'colour': row['color_id']} if row.get('color_id') is not None and row.get('item_type') == 'P' else {}
-
-
 # ---------- properties and prices ----------
 
 def properties(db, item_ids, kinds=None, loaded=None):
@@ -702,9 +697,6 @@ def retired_lines(db, copy_id):
         r['figure_name'] = (names.get(r['figure_item_id']) or {}).get('name') if r.get('figure_item_id') else None
         r['marked'] = bool(r.get('checked') or r.get('missing') or r.get('damaged'))
     return out
-
-
-SHEET_LIST_LIMIT = 8
 
 
 def _sheet_lines(db, details):
@@ -1697,7 +1689,7 @@ for _field in ('save', 'archive', 'restore', 'photo', 'caption', 'remove_photo')
     undoing.register('collection', _field, _undo_collection)
 
 
-def undo(db, event_id, *, receipt=None):
+def undo(db, event_id):
     """Undo a collection receipt (or any event with a registered undoer) by its event id; a second Undo of the same event does nothing."""
     return undoing.undo_by_origin(db, event_id)
 

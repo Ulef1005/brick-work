@@ -37,7 +37,6 @@ DEFAULT_MIN_PERCENT = 60
 MAX_LIMIT = 100
 MAX_LINES = 500                 # missing lines a set's detail lists
 WISH_NOTE = 'Buildable from stock'
-MISSING_LINES_SHOWN = 12
 NO_PART_LIST_TO_COMPARE = 'This set has no part list to compare'
 
 

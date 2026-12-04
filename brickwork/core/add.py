@@ -22,7 +22,6 @@ import sqlite3
 import uuid
 from contextlib import nullcontext
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from ..store4 import copies, fetched, identity, jobs, origins, part_list_read, pending
@@ -1433,10 +1432,6 @@ def undo(db, batch, *, via=None, actor=None):
 
 
 # ---------- readers of the 3.3 store, until the piece that ports their callers (M.11 API) ----------
-
-def catalogue_path(db):
-    return Path(db.execute('PRAGMA database_list').fetchone()['file']).with_name('bricklink-catalog.db')
-
 
 def colour_ink(rgb):
     """Readable text for the shared catalogue colour chip."""

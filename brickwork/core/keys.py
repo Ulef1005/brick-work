@@ -68,14 +68,6 @@ def _env_complete(names):
     return bool(names) and all(os.environ.get(n) for n in names)
 
 
-def stored_states(db):
-    """Every live stored key's saved_at in one query, for lists."""
-    try:
-        return {r[0]: r[1] for r in db.execute('SELECT source,saved_at FROM source_key WHERE archived_at IS NULL')}
-    except sqlite3.OperationalError:
-        return {}
-
-
 def state(db, source, names=None, saved=None):
     """Key status without decrypting anything: configured, origin (env|stored|null), saved_at."""
     names = ENV.get(source, ()) if names is None else names
@@ -115,13 +107,6 @@ def credentials(db, source, names, *, label=None):
         secrets.remember(*values)
         return values
     raise SourceNotConfigured(label + ' key is not configured', source=source)
-
-
-def known_user(source):
-    """A per-user credential slot (`rebrickable_user`, `brickset_user`)."""
-    if source in USER_ENV:
-        return source
-    raise errors.NotFound('Unknown source')
 
 
 def clean(source, payload):

@@ -505,11 +505,8 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
     return dict(event_id=event, already_applied=False, counts=counts)
 
 
-def _undo(db, event, via, actor):
-    """Reverse one set-fields pull: restore notes when unchanged since, remove added links, unused created tags, renames, and map."""
-    r = json.loads(event['new_value'])
-    stamp = store_now()
-    undo_fields = (('notes', None, 'note'), ('ratings', 'main.copy', 'rating'), ('priorities', 'main.wish', 'priority'), ('conditions', 'main.copy', 'condition'))
+def _check_fields(db, r, undo_fields):
+    """Single place, use it rather than writing a copy: the check phase of the field and rename entries, `(left, sealed)`; it raises before any write."""
     left = 0                                               # archived targets: nothing to restore on them
     sealed = set()                                         # copies sealed since: their used condition stays as it is
     for key, fixed_tbl, col in undo_fields:
@@ -532,6 +529,12 @@ def _undo(db, event, via, actor):
             continue                                       # the tag is gone: nothing to restore
         if (entry.get('after') is not None and row[0] != entry['after']) or db.execute("SELECT 1 FROM main.flag WHERE kind='tag' AND archived_at IS NULL AND lower(name)=lower(?) AND id<>?", (entry['before'], entry['flag_id'])).fetchone():
             raise ValueError('Something from this sync has changed since · undo the later change first')
+    return left, sealed
+
+
+def _check_rows(db, r):
+    """Single place, use it rather than writing a copy: the check phase of the added, restored, merged rows, `(to_archive, to_undo_stock, to_unmerge, left)`; it raises before any write."""
+    left = 0
     to_archive = []
     to_undo_stock = []
     for key, tbl in (('stock_added', 'main.stock'), ('stock_restored', 'main.stock'), ('wishes_added', 'main.wish')):
@@ -557,6 +560,38 @@ def _undo(db, event, via, actor):
         if row[1] is not None or row[0] != entry['after']:
             raise ValueError('Something from this sync has changed since · undo the later change first')
         to_unmerge.append((entry['id'], entry['before']))
+    return to_archive, to_undo_stock, to_unmerge, left
+
+
+def _restore_map(db, r, deleted_tags):
+    """Single place, use it rather than writing a copy: put the tag map back as the pull found it, keeping the entry of a tag still in use."""
+    current_map = _get_map(db)
+    restored = dict(current_map)
+    for k, v in list(restored.items()):
+        if v in deleted_tags:
+            restored.pop(k, None)
+    surviving = set(r.get('tags_created') or ()) - deleted_tags
+    for k in r.get('map_added') or ():
+        if restored.get(k) not in surviving:             # a reused tag of the person's: the entry goes; a tag this pull made and that is in use keeps its entry
+            restored.pop(k, None)
+    for k, v in (r.get('map_changed') or {}).items():
+        if restored.get(k) not in surviving:
+            restored[k] = v
+    for k, v in (r['map_before'] or {}).items():
+        if k not in restored:
+            restored[k] = v
+    if restored != current_map:
+        _put_map(db, restored)
+
+
+def _undo(db, event, via, actor):
+    """Reverse one set-fields pull: restore notes when unchanged since, remove added links, unused created tags, renames, and map. New branches go into the phases above, not back into this body."""
+    r = json.loads(event['new_value'])
+    stamp = store_now()
+    undo_fields = (('notes', None, 'note'), ('ratings', 'main.copy', 'rating'), ('priorities', 'main.wish', 'priority'), ('conditions', 'main.copy', 'condition'))
+    left, sealed = _check_fields(db, r, undo_fields)
+    to_archive, to_undo_stock, to_unmerge, rows_left = _check_rows(db, r)
+    left += rows_left
     for key, fixed_tbl, col in undo_fields:
         for entry in reversed(r.get(key) or ()):
             if (key, entry['id']) in sealed:
@@ -590,23 +625,7 @@ def _undo(db, event, via, actor):
             left += 1
             continue
         db.execute('UPDATE main.wish SET archived_at=NULL, updated_at=? WHERE id=?', (stamp, entry['id']))
-    current_map = _get_map(db)
-    restored = dict(current_map)
-    for k, v in list(restored.items()):
-        if v in deleted_tags:
-            restored.pop(k, None)
-    surviving = set(r.get('tags_created') or ()) - deleted_tags
-    for k in r.get('map_added') or ():
-        if restored.get(k) not in surviving:             # a reused tag of the person's: the entry goes; a tag this pull made and that is in use keeps its entry
-            restored.pop(k, None)
-    for k, v in (r.get('map_changed') or {}).items():
-        if restored.get(k) not in surviving:
-            restored[k] = v
-    for k, v in (r['map_before'] or {}).items():
-        if k not in restored:
-            restored[k] = v
-    if restored != current_map:
-        _put_map(db, restored)
+    _restore_map(db, r, deleted_tags)
     return undoing.mark_undone(db, event, 'sync:' + r['plan'], dict({'undoes': event['id']}, **({'skipped': left} if left else {})), via=via, actor=actor)
 
 

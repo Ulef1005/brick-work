@@ -590,7 +590,7 @@ def test_every_image_the_readme_and_the_pages_show_exists_and_is_a_built_capture
         sys.path.remove(sys_path)
     stems, site_stems = set(site_shots.PICTURES), set(site_shots.SITE_PICTURES)   # the README's captures are the showcase world's, plus the real-world shots site_shots also writes to the README; the site's are the real-sets world's
     stems |= {stem for stem, spec in site_shots.SITE_PICTURES.items() if site_shots.README in spec[-1]}   # a real-world shot written to the README too (#502, #622)
-    site_stems |= {'part-spotter-photo'}   # the Part Spotter tile is Ulf's own photo of a 2 x 2 brick (part-spotter/own-photos/test/3003, no overlay), not a capture (Ulf, 2026-11-23)
+    site_stems |= {'part-spotter-photo', 'roadmap-3d-build-film-still.png'}   # the Part Spotter tile is Ulf's own photo of a 2 x 2 brick (part-spotter/own-photos/test/3003, no overlay), not a capture (Ulf, 2026-11-23); the roadmap still is a frame of the design-prototype film, also not a capture
     shown = set()
     details = tuple(str(p.relative_to(ROOT)) for p in sorted((ROOT / 'scripts/site/pages').glob('workflow-*.html')))   # the #815 detail pages
     for source in ('README.md', 'scripts/site/landing.html', 'scripts/site/use-cases.md', 'scripts/site/pages/workflows.html') + details:
@@ -788,7 +788,7 @@ def test_every_site_page_has_its_own_description_canonical_and_social_tags_and_n
     from scripts.build_site import origin, site_base
     seen = set()
     for path in ('', 'install/', 'workflows/', 'changelog/', 'about/', 'use-cases/', 'impressum/', 'privacy/', 'coming-from/rebrickable/',
-                 'coming-from/bricklink/', 'coming-from/bricktracker/', 'coming-from/other/', 'coming-from/', 'coming-from/brickie/'):
+                 'coming-from/bricklink/', 'coming-from/bricktracker/', 'coming-from/other/', 'coming-from/', 'coming-from/brickie/', 'roadmap/'):
         text = (site / path / 'index.html').read_text()
         description = re.search(r'<meta name="description" content="([^"]+)"', text)[1]
         assert description not in seen, path

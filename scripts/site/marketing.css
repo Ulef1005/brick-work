@@ -258,6 +258,7 @@ a.drawer{color:inherit}
 .band{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"left pic";gap:24px 40px;align-items:start}
 .band-left{grid-area:left;display:flex;flex-direction:column;gap:12px}
 .band-pic{grid-area:pic}
+.roadmap-media{display:block;max-width:100%;height:auto}
 .band-cells{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .band-cta{display:flex;flex-direction:column;gap:12px}
 @media (max-width:640px){.band{grid-template-columns:minmax(0,1fr);grid-template-areas:"left" "pic";gap:20px}.band-cells{grid-template-columns:minmax(0,1fr)}}

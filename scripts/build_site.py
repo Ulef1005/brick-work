@@ -160,7 +160,7 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
         col('Learn', (('Docs', f'{up}docs/'), ('Changelog', f'{up}changelog/'), ('API', f'{up}docs/developer/api-v2-reference/'),
                       ('MCP', f'{up}docs/brickwork/mcp/'), ('For AI assistants', f'{up}llms.txt'))),
         col('Project', (('About', f'{up}about/'), ('GitHub', f'https://github.com/{repo}'), ('Show and tell', f'https://github.com/{repo}/discussions'),
-                        ('Roadmap', 'https://github.com/users/Ulef1005/projects/3'))),
+                        ('Roadmap', f'{up}roadmap/'))),   # the 3D roadmap preview page (#1276; Ulf, 2026-12-04: "Point it to /roadmap/"), not the GitHub project board
         col('Legal', (('Impressum', f'{up}impressum/'), ('Privacy', f'{up}privacy/'), ('MIT licence', blob('LICENSE')))),
     ))
     return f'''<!doctype html>

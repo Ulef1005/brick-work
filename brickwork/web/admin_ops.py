@@ -59,7 +59,7 @@ def settings_set(key, value):
         if key == 'retail_country':
             if value not in admin.COUNTRIES:
                 raise ValueError('unsupported retail country')
-            admin.save_settings(db, value, admin.settings(db)['priority'], [])
+            admin.save_settings(db, value, None, [])
             return {key: value}
         from ..core.price_settings import save
         if key == 'incomplete_discount_pct' and not str(value).strip().isdigit():

@@ -98,3 +98,16 @@ def test_valid_admin_csrf_allows_audited_write(client, coll, world, pair, action
     assert b'Saved' in response.data or b'Rate saved' in response.data
     assert coll.db.execute('SELECT count(*) FROM event').fetchone()[0] > before
     assert coll.db.execute('SELECT via FROM event ORDER BY id DESC LIMIT 1').fetchone()[0] == 'app'
+
+
+def test_the_settings_form_saves_the_displayed_order_on_a_file_without_the_api_source(client, coll, world, pair):
+    # #1227: the display adds the default rows; echoing them back must not meet "Unknown source" when the file lacks a default source.
+    coll.setting('source_priority', '{"pictures": {"set": ["bricklink"]}}')
+    coll.sql("DELETE FROM source WHERE id='rebrickable_api'")
+    data = {'retail_country': 'US'}
+    data.update({'priority:' + step + ':' + kind: ','.join(sources) for step, kinds in admin.settings(coll.db)['priority'].items() for kind, sources in kinds.items()})
+    client.get('/manage/settings')
+    with client.session_transaction() as session:
+        data['csrf_token'] = session['bw_add_csrf']
+    response = client.post('/manage/settings', data=data, follow_redirects=True)
+    assert response.status_code == 200 and b'Unknown source' not in response.data and b'Saved' in response.data

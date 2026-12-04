@@ -45,14 +45,33 @@ class NoPicture(Exception):
 
 def order(db, kind):
     """The picture sources to try for an item of `kind`, in order: the stored setting (`kind`, else `*`), else design 6.8's default.
-    A source this module does not know is ignored, so an old value never breaks a job."""
+    A source this module does not know is ignored, so an old value never breaks a job. The stored setting is read here and the rule is
+    `order_from`, the single place for the picture order, which the job step, the grid and the settings screen also use; use it rather than a copy."""
     raw = pipeline.setting(db, 'source_priority')
     try:
         stored = (json.loads(raw) if raw else {}).get('pictures') or {}
     except (TypeError, ValueError):
         stored = {}
+    return order_from(stored, kind)
+
+
+def order_from(stored, kind, *, known_only=True):
+    """`order` for a `pictures` table already read (a kind's list, else `*`, else the default; an empty list counts as missing).
+    `known_only=False` keeps a source this module does not know, as the pipeline's step list does."""
+    stored = stored if isinstance(stored, dict) else {}
     wanted = stored.get(kind) or stored.get('*') or DEFAULT_ORDER.get(kind, DEFAULT_ORDER['*'])
-    return [s for s in pipeline.translate_picture_sources(str(s) for s in wanted) if s in SOURCES]
+    names = pipeline.translate_picture_sources(str(s) for s in wanted)
+    return [s for s in names if s in SOURCES] if known_only else names
+
+
+def source_rank(sources, source):
+    """Where a picture row of `source` ranks in the order `sources`: a bare 3.3 `rebrickable` row at the better of the places the legacy
+    translation maps it to (the dump and the API), any other source at its own place; one not in the order ranks last. Single place for the
+    picture rank: the grid (`collection._picture_rank`), the Add list (`add._best_picture`) and the Add review (`preview`) use it, use it rather than writing a copy."""
+    if not source:
+        return len(sources)
+    places = [sources.index(s) for s in pipeline.translate_picture_sources([source]) if s in sources]
+    return min(places) if places else len(sources)
 
 
 # ---------- what an item's pictures are for ----------
@@ -248,7 +267,7 @@ def preview(db, item_id, *, http=None, image_http=None, root=None):
     found = db.execute('SELECT id, source FROM main.picture WHERE item_id=? AND color_id IS NULL ORDER BY fetched_at DESC, id DESC',   # as the review's list
                        (item_id,)).fetchall()
     ranks = order(db, row['kind'])
-    found = sorted(found, key=lambda p: ranks.index(p['source']) if p['source'] in ranks else len(ranks))
+    found = sorted(found, key=lambda p: source_rank(ranks, p['source']))
     return found[0]['id'] if found else None
 
 

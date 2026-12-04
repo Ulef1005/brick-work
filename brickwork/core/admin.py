@@ -237,17 +237,20 @@ def ensure_collection(path):
 
 
 def effective_priority(raw):
-    """The source order per step as the pipeline uses it: the stored `source_priority` where it names the step, else design 6.8's default."""
-    from .pipeline import DEFAULT_PRIORITY, translate_picture_sources
+    """The source order per step as the pipeline uses it: the stored `source_priority` where it names the step, else design 6.8's default.
+    Each picture kind (the stored ones and the default's) shows the order `pictures.order_from` gives the jobs, so a kind with no stored list
+    shows the fallback it gets (`*`, else the default); an unknown source is kept."""
+    from .pipeline import DEFAULT_PRIORITY
+    from .pictures import order_from
     try:
         stored = json.loads(raw) if raw else {}
     except ValueError:
         stored = {}
     stored = stored if isinstance(stored, dict) else {}
     result = {step: stored.get(step) or DEFAULT_PRIORITY[step] for step in SOURCE_STEPS}
-    # 3.3 knew one `rebrickable` picture source; 4.0 has the catalogue's picture and the API. A value the migration did not translate is
-    # shown (and saved) as the order the jobs use (`pictures.order` reads it the same way).
-    result['pictures'] = {kind: translate_picture_sources(sources) for kind, sources in result['pictures'].items()}
+    table = stored.get('pictures')
+    kinds = list(dict.fromkeys([*(table if isinstance(table, dict) else {}), *DEFAULT_PRIORITY['pictures']]))
+    result['pictures'] = {kind: order_from(table, kind, known_only=False) for kind in kinds}
     return result
 
 
@@ -293,8 +296,10 @@ def patch_settings(db, data):
             current = settings(db)
             rules = _freshness_rules(data, current)
             try:
+                if 'source_priority' in data:
+                    validate_priority(data['source_priority'])      # an explicit null is refused, not read as "not sent"
                 save_settings(db, data.get('retail_country', current['retail_country']),
-                              data.get('source_priority', current['priority']), rules, part_list_grouping=data.get('part_list_grouping'),
+                              data['source_priority'] if 'source_priority' in data else None, rules, part_list_grouping=data.get('part_list_grouping'),
                               part_group_overrides=(data['part_group_overrides'] or {}) if 'part_group_overrides' in data else None,
                               rebrickable_lost_parts_rule=data.get('rebrickable_lost_parts_rule'),
                               rebrickable_lost_parts_send=data.get('rebrickable_lost_parts_send'),
@@ -423,7 +428,7 @@ def save_settings(db, country, priority, freshness, part_list_grouping=None, par
     """Save the retail country, the source order, the freshness rules, the part grouping and the category moves (`part_group_overrides`:
     `{category: group}`; `{}` clears them, None leaves them) from the Settings page; returns the event id (None when nothing
     differs from what is stored). `rebrickable_lost_parts_rule` is the sync's Lost Parts rule (None leaves it). Refused whole on a value that
-    does not fit."""
+    does not fit. `priority` None leaves the stored source order alone."""
     # New checks go into _check_settings and the write into _apply_settings, not back into this body.
     from .part_groups import OVERRIDES_KEY, encode_overrides, parse_overrides
     from .sync import lost_parts, lost_parts_send
@@ -431,10 +436,12 @@ def save_settings(db, country, priority, freshness, part_list_grouping=None, par
                                                                rebrickable_lost_parts_rule, rebrickable_lost_parts_send, rebrickable_lost_parts_send_rule)
     with transaction(db):
         stored = _stored_pair(db, ('retail_country', 'source_priority', 'part_list_grouping', OVERRIDES_KEY, 'official_download_limit_mb', lost_parts.KEY, lost_parts_send.KEY, lost_parts_send.RULE_KEY))
-        wanted = {'retail_country': country, 'source_priority': json.dumps(priority, sort_keys=True)}
+        wanted = {'retail_country': country}
         # A value equal to what the screen would show for a setting never stored is not a change.
-        shown = {'retail_country': stored['retail_country'] or 'DE',
-                 'source_priority': json.dumps(effective_priority(stored['source_priority']), sort_keys=True)}
+        shown = {'retail_country': stored['retail_country'] or 'DE'}
+        if priority is not None:                              # None leaves the stored order as it is (the screen's display is not a value to save)
+            wanted['source_priority'] = json.dumps(priority, sort_keys=True)
+            shown['source_priority'] = json.dumps(effective_priority(stored['source_priority']), sort_keys=True)
         if official_download_limit_mb is not None:
             wanted['official_download_limit_mb'] = official_download_limit_mb
             shown['official_download_limit_mb'] = stored['official_download_limit_mb'] or '500'
@@ -501,12 +508,15 @@ def _check_settings(db, country, priority, freshness, part_list_grouping, part_g
     moves = None if part_group_overrides is None else encode_overrides(part_group_overrides)     # ValueError on a move that does not fit
     if country not in COUNTRIES:
         raise ValueError('Choose a supported retail country')
-    validate_priority(priority)
-    known = {r[0] for r in db.execute('SELECT id FROM main.source')}
-    for sources in (s for kinds in priority.values() for s in kinds.values()):
-        for name in sources:
-            if name.split(':')[0] not in known:
-                raise ValueError('Unknown source ' + name)
+    if priority is not None:
+        validate_priority(priority)
+        from .pipeline import DEFAULT_PRIORITY
+        known = {r[0] for r in db.execute('SELECT id FROM main.source')}
+        known |= {n.split(':')[0] for kinds in DEFAULT_PRIORITY.values() for names in kinds.values() for n in names}     # code-owned: echoing a default never fails
+        for sources in (s for kinds in priority.values() for s in kinds.values()):
+            for name in sources:
+                if name.split(':')[0] not in known:
+                    raise ValueError('Unknown source ' + name)
     rules = {}
     for source, kind, days in freshness:
         days = None if days == '' or days is None else int(days)

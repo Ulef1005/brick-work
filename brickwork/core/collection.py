@@ -95,14 +95,8 @@ def _priority(db, group, loaded=None):
 
 
 def _picture_rank(order, kind):
-    sources = [s.split(':')[0] for s in order.get(kind) or order.get('*') or pictures.DEFAULT_ORDER.get(kind, pictures.DEFAULT_ORDER['*'])]
-
-    def rank(source):
-        for position, wanted in enumerate(sources):
-            if source == wanted or source.startswith(wanted + '_'):         # rebrickable -> rebrickable_dump, rebrickable_api
-                return position
-        return len(sources)
-    return rank
+    sources = pictures.order_from(order, kind)
+    return lambda source: pictures.source_rank(sources, source)
 
 
 def decorate(db, rows, loaded=None):

@@ -353,6 +353,86 @@ def test_only_the_picture_order_drops_a_source_it_does_not_know(coll):
     assert pictures.order(coll.db, 'part') == ['bricklink']
 
 
+@pytest.mark.parametrize('table', [{'part': ['bricklink']}, {'part': ['bricklink'], 'set': []}])
+def test_a_picture_table_without_a_star_or_with_an_empty_kind_falls_back_to_the_default_in_every_reader(coll, table):
+    from brickwork.core import collection
+    coll.setting('source_priority', json.dumps({'pictures': table}))
+    expected = pictures.DEFAULT_ORDER['*']
+    assert pictures.order(coll.db, 'set') == expected
+    assert pipeline.sources_for(coll.db, 'pictures', 'set') == expected
+    rank = collection._picture_rank(table, 'set')
+    assert [rank(s) for s in expected] == [0, 1] and rank('rebrickable_api') == 2
+
+
+def test_the_grid_ranks_the_two_rebrickable_sources_apart_and_translates_the_legacy_name():
+    from brickwork.core import collection
+    rank = collection._picture_rank({'part': ['rebrickable_api', 'rebrickable_dump']}, 'part')
+    assert rank('rebrickable_api') == 0 and rank('rebrickable_dump') == 1
+    legacy = collection._picture_rank({'part': ['rebrickable', 'bricklink']}, 'part')
+    assert [legacy(s) for s in ('rebrickable_dump', 'rebrickable_api', 'bricklink')] == [0, 1, 2]
+
+
+def test_the_settings_show_the_order_each_kind_gets_in_a_job(coll):
+    from brickwork.core import admin
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable']}}))
+    shown = admin.effective_priority(pipeline.setting(coll.db, 'source_priority'))['pictures']
+    assert shown['part'] == ['rebrickable_dump', 'rebrickable_api']
+    assert shown['*'] == pictures.DEFAULT_ORDER['*'] and shown['*'] == pipeline.sources_for(coll.db, 'pictures', 'set')
+    assert admin.effective_priority(None)['pictures'] == {'part': pictures.DEFAULT_ORDER['part'], '*': pictures.DEFAULT_ORDER['*']}
+
+
+def test_a_bare_legacy_rebrickable_picture_row_ranks_where_the_dump_does():
+    from brickwork.core import collection
+    rank = collection._picture_rank({'part': ['bricklink', 'rebrickable_dump', 'rebrickable_api']}, 'part')
+    assert [rank(s) for s in ('bricklink', 'rebrickable', 'rebrickable_dump', 'rebrickable_api', 'other')] == [0, 1, 1, 2, 3]
+
+
+def test_a_bare_legacy_row_ranks_first_when_the_api_does_and_the_add_review_and_list_agree_with_the_grid(coll, world):
+    from brickwork.core import add, collection
+    assert collection._picture_rank({'part': ['rebrickable_api', 'bricklink', 'rebrickable_dump']}, 'part')('rebrickable') == 0      # the minimum of the dump's and the API's places
+    coll.setting('source_priority', json.dumps({'pictures': {'set': ['rebrickable_dump', 'bricklink']}}))
+    add_row = lambda source, fetched: coll.sql("INSERT INTO picture(item_id,color_id,source,kind,local_path,fetched_at) VALUES(?,NULL,?,'photo','data/images/x.png',?)",
+                                                (world.keep, source, fetched)).lastrowid
+    legacy, link = add_row('rebrickable', '2026-01-01'), add_row('bricklink', '2026-02-01')
+    assert pictures.preview(coll.db, world.keep) == legacy                                                       # the review
+    assert add.decorate_rows(coll.db, [dict(item_id=world.keep, color_id=None)])[0]['image'] == legacy          # the list
+    assert collection.decorate(coll.db, [dict(item_id=world.keep, color_id=None)])[0]['image'] == legacy        # the grid
+    assert link != legacy
+
+
+def test_a_save_without_a_source_order_leaves_the_stored_one_byte_for_byte(coll):
+    from brickwork.core import admin
+    raw = '{"pictures": {"set": ["bricklink"]}}'
+    coll.setting('source_priority', raw)
+    coll.sql("DELETE FROM source WHERE id='rebrickable_api'")                          # a file made before the seed had it
+    admin.patch_settings(coll.db, {'retail_country': 'US'})
+    assert pipeline.setting(coll.db, 'source_priority') == raw
+    assert pipeline.setting(coll.db, 'retail_country') == 'US'
+
+
+def test_the_displayed_priority_can_be_sent_back_on_a_file_without_the_api_source(coll):
+    from brickwork.core import admin, errors
+    coll.setting('source_priority', '{"pictures": {"set": ["bricklink"]}}')
+    coll.sql("DELETE FROM source WHERE id='rebrickable_api'")
+    shown = admin.settings(coll.db)['priority']
+    assert 'rebrickable_api' in shown['pictures']['part']
+    admin.patch_settings(coll.db, {'source_priority': shown})
+    with pytest.raises(errors.ValidationFailed):
+        admin.patch_settings(coll.db, {'source_priority': {'pictures': {'part': ['nonsense_source']}}})
+
+
+def test_an_explicit_null_source_priority_is_refused_not_ignored(coll):
+    from brickwork.core import admin, errors
+    coll.setting('source_priority', '{"pictures": {"set": ["bricklink"]}}')
+    with pytest.raises(errors.ValidationFailed):
+        admin.patch_settings(coll.db, {'source_priority': None})
+    assert pipeline.setting(coll.db, 'source_priority') == '{"pictures": {"set": ["bricklink"]}}'
+
+
+def test_a_picture_row_without_a_source_ranks_last():
+    assert pictures.source_rank(['bricklink', 'rebrickable_dump'], None) == 2 and pictures.source_rank(['bricklink'], '') == 1
+
+
 def test_the_dump_serves_a_set_or_figure_by_its_img_url(coll, world, pair):
     # #122: a set or a figure has no colour; the dump's own `img_url` of the item serves it.
     import sqlite3

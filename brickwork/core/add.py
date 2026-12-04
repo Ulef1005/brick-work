@@ -270,7 +270,7 @@ def _holdings(db, packed):
 def _best_picture(order, candidates, color_id):
     # The single place for the picture choice: use it, do not write a copy. A stable sort keeps the newest picture of a source first.
     usable = [p for p in candidates if p['color_id'] in (None, color_id)]
-    usable.sort(key=lambda p: order.index(p['source']) if p['source'] in order else len(order))
+    usable.sort(key=lambda p: pictures.source_rank(order, p['source']))
     return usable[0]['id'] if usable else None
 
 

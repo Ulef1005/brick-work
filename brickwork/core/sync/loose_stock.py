@@ -22,22 +22,25 @@ def _make_lot(db, name, note, stamp, via, actor):
     return lot_id
 
 
-def _already(db, plan_id):
+def _already(db, plan_id, field=None):
     # single place for the loose-stock applies' (lots, part lists, set fields) answer to a plan applied before, use it rather than writing a copy; apply_pull keeps its own _already, which adds the placed report
+    # `field`: the receipt this apply writes. Every sync apply marks `sync_pull`, so a plan whose file is gone is this apply's only when its receipt is (#1309)
     from .. import plans
     done = plans.applied(db, 'sync', plan_id)
+    if done and field and not db.execute("SELECT 1 FROM main.event WHERE id=? AND entity_kind='sync' AND field=?", (done['event_id'], field)).fetchone():
+        done = None
     if done:
         return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
     return None
 
 
-def load_or_done(db, plan_id, direction):
+def load_or_done(db, plan_id, direction, field=None):
     # single place for the loose-stock applies' first step, use it rather than writing a copy: `(plan, None)`, or `(None, reply)` when the plan's file is gone or too old and the plan was applied before (#1205)
     from .. import sync
     try:
         return sync.load_plan(db, plan_id, direction), None
     except sync.PlanExpired:
-        done = _already(db, plan_id)
+        done = _already(db, plan_id, field)
         if done:
             return None, done
         raise

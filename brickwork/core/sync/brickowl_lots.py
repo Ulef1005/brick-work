@@ -496,7 +496,7 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
     """Add the ticked rows' difference, and the placed lots' count, to loose stock in one transaction with one receipt (`sync:<plan>` /
     `brickowl_lots_receipt`). Never lowers or removes stock here. New branches go into its helpers, not back into the body."""
     sync = _sync()
-    value, done = loose_stock.load_or_done(db, plan_id, 'parts')      # a plan applied before answers even when its file is gone (#1205)
+    value, done = loose_stock.load_or_done(db, plan_id, 'parts', FIELD)      # a plan applied before answers even when its file is gone (#1205)
     if done:
         return done
     if value.get('source') != 'brickowl':

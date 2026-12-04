@@ -463,7 +463,7 @@ _OPTIONAL_COUNTS = ('ratings', 'priorities', 'conditions', 'stock_added', 'stock
 def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
     """Apply ticked rows and chosen conflict takes in one transaction with one receipt (`sync:<plan>` / `fields_receipt`). New branches go into the helpers above, not back into this body."""
     sync = _sync()
-    value, done = loose_stock.load_or_done(db, plan_id, 'fields')      # a plan applied before answers even when its file is gone (#1205)
+    value, done = loose_stock.load_or_done(db, plan_id, 'fields', FIELD)      # a plan applied before answers even when its file is gone (#1205)
     if done:
         return done
     done = loose_stock._already(db, plan_id)

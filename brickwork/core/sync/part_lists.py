@@ -162,7 +162,7 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
     ({row key: lot id}) puts a row into another live lot than its list's own. Never lowers or removes stock here."""
     # new branches go into its helpers (_check_lots, _own_lots), not back into this body
     sync = _sync()
-    value, done = loose_stock.load_or_done(db, plan_id, 'parts')      # a plan applied before answers even when its file is gone (#1205)
+    value, done = loose_stock.load_or_done(db, plan_id, 'parts', FIELD)      # a plan applied before answers even when its file is gone (#1205)
     if done:
         return done
     if value.get('source') == 'brickowl':

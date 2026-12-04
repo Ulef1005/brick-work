@@ -24,7 +24,7 @@ def test_api_pull_apply_of_a_plan_applied_before_answers_already_applied_when_it
     assert again.status_code == 200, again.json
     assert again.json['data']['already_applied'] is True and again.json['data']['event_id'] == first.json['event_id']
     other = write(v2, '/sync/brickset/pull/apply', body={'plan_id': plan_id}, key='pull-3')
-    assert other.status_code in (404, 422) and 'another source' in other.text
+    assert other.status_code == 422 and 'another source' in other.text
 
 
 def test_api_pull_apply_of_a_plan_never_applied_stays_expired_when_its_file_is_gone(v2, pair, remote):
@@ -67,4 +67,15 @@ def test_api_part_list_apply_still_refuses_an_unknown_plan_a_pull_plan_and_an_ex
     plan_id = write(v2, '/sync/rebrickable/parts/plan').json['data']['id']
     _forget_file(pair, plan_id)
     gone = write(v2, '/sync/rebrickable/parts/apply', body={'plan_id': plan_id}, key='parts-3')
+    assert gone.status_code == 422 and 'expired' in gone.text
+
+
+def test_api_an_expired_pull_plan_applied_before_is_not_answered_by_the_part_list_route(v2, pair, remote):      # review round 2
+    write(v2, '/sources/rebrickable/user', 'put', {'value': TOKEN})
+    plan_id = write(v2, '/sync/rebrickable/pull/plan').json['data']['id']
+    assert write(v2, '/sync/rebrickable/pull/apply', body={'plan_id': plan_id}, key='pull-1').status_code == 200
+    present = write(v2, '/sync/rebrickable/parts/apply', body={'plan_id': plan_id}, key='parts-1')
+    assert present.status_code == 422 and 'pull plan' in present.text
+    _forget_file(pair, plan_id)
+    gone = write(v2, '/sync/rebrickable/parts/apply', body={'plan_id': plan_id}, key='parts-2')
     assert gone.status_code == 422 and 'expired' in gone.text

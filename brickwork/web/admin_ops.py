@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 import sqlite3
 
-from ..core.known_secrets import known_secrets
 
 
 def _media_root():
@@ -643,20 +642,13 @@ def tools_export():
     locked = read_only() if has_app_context() else os.environ.get('BW_READ_ONLY', '').lower() in ('1', 'true', 'yes', 'on')
     with open_collection(read_only=locked, require_catalogue=False) as db:
         if not locked:
-            with db:
-                admin.audit(db, 'database', 'export')
-        with closing(sqlite3.connect(':memory:')) as snapshot:
-            db.backup(snapshot)
-            known = known_secrets(snapshot)
-            from ..core import keys
-            keys.strip(snapshot)  # stored source keys never leave the app, not even encrypted
-            snapshot.execute('PRAGMA journal_mode=DELETE')
-            result = bytearray(snapshot.serialize())
-            # A serialized WAL header cannot be opened without its sidecar.
-            result[18:20] = bytes((1, 1))
-            if any(value.encode() in result for value in known):
-                raise ValueError('Export contains credential material')
-            return bytes(result)
+            try:
+                with db:
+                    admin.audit(db, 'database', 'export')
+            except sqlite3.Error:
+                # The record of the download never stops the download: a long sync can hold the write lock past the busy timeout (#1256).
+                logging.getLogger(__name__).exception('Failed to record the database export')
+        return admin.database_snapshot(db)
 
 
 def brickwork_check():

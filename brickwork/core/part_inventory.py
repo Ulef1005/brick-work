@@ -10,13 +10,12 @@ import base64
 import io
 import json
 import uuid
-from pathlib import Path
 
 from . import add, collection, identify, pictures, stickers, stock
 from . import undo as undoing
 from .admin import audit, audit_returning_id
 from .media import media_root
-from .transaction import on_rollback, transaction
+from .transaction import transaction
 from ..store4.connect import now as stamp_now
 
 CONDITIONS = {'U': 'used', 'N': 'new', 'used': 'used', 'new': 'new'}

@@ -607,12 +607,54 @@ def bw_tokens():
                             show_create=request.args.get('create') == '1', confirm=request.args.get('revoke'))
 
 
+def _token_create(db, form):
+    """The create arm of the token page: replay check, create, the three render outcomes; single place, use it rather than writing a copy."""
+    from ..core import errors, tokens
+    from ..core.admin import operation
+    scopes = form.getlist('scopes')
+    # Reloading the page that showed a secret resends this form: answer, do not create again (#68). The form id is the
+    # operation key of the request that created the token, so "already sent" is read from that token's event.
+    form_id = form.get('form_id', '')
+    if not re.fullmatch(r'[0-9a-f]{32}', form_id or ''):
+        form_id = ''
+    if form_id:
+        if db.execute("SELECT 1 FROM main.event WHERE entity_kind='bw_token' AND field='create' AND operation_key=?", (form_id,)).fetchone():
+            return bw_tokens_render(form_error='This form was already sent: the token exists, and its secret is shown only once.',
+                                    status=409)
+    try:
+        with operation(form_id or None):
+            created, _ = tokens.create(db, form.get('name', ''), scopes)
+    except errors.BrickWorkError as exc:
+        return bw_tokens_render(form_error=str(exc), form_name=form.get('name', ''), form_scopes=scopes,
+                                show_create=True, status=getattr(exc, 'status', 400))
+    return bw_tokens_render(created=created)
+
+
+def _token_undo(db, form):
+    """The undo arm of the token page: event lookup, the two 400s, the flash; single place, use it rather than writing a copy."""
+    from . import token_rows
+    from ..core import tokens
+    from flask import flash
+    identifier = token_rows.event_id(form.get('event', ''))
+    if identifier is None:
+        abort(400, 'Invalid event')
+    found = db.execute("SELECT field,old_value,new_value,at FROM main.event WHERE id=? AND entity_kind='bw_token' AND field IN ('create','revoke')", (identifier,)).fetchone()
+    if found and not token_rows.undoable(found):
+        abort(400, 'This token change cannot be undone')
+    if found and not token_rows.recent(found):
+        abort(400, 'Undo is no longer available for this token change')
+    response, _, _ = tokens.undo(db, identifier)
+    flash('Token restored' if found and found['field'] == 'revoke' and not response.get('already_undone') else response.get('message', 'Done'), 'success')
+    return redirect(url_for('web.bw_tokens'))
+
+
 @web_page.post('/manage/tokens')
 @login_required
 def bw_tokens_write():
-    from . import admin_ops, token_rows
+    """The token page's writes. New branches go into the helpers, not back into this body."""
+    from . import admin_ops
     from ..core import errors, tokens
-    from ..core.admin import database, operation
+    from ..core.admin import database
     from ..core.sources.base import audit_origin
     from flask import flash
     _guard()
@@ -622,37 +664,11 @@ def bw_tokens_write():
     try:
         with database(admin_ops.brickwork_path(), require_catalogue=False) as db, audit_origin('app'):
             if action == 'create':
-                scopes = request.form.getlist('scopes')
-                # Reloading the page that showed a secret resends this form: answer, do not create again (#68). The form id is the
-                # operation key of the request that created the token, so "already sent" is read from that token's event.
-                form_id = request.form.get('form_id', '')
-                if not re.fullmatch(r'[0-9a-f]{32}', form_id or ''):
-                    form_id = ''
-                if form_id:
-                    if db.execute("SELECT 1 FROM main.event WHERE entity_kind='bw_token' AND field='create' AND operation_key=?", (form_id,)).fetchone():
-                        return bw_tokens_render(form_error='This form was already sent: the token exists, and its secret is shown only once.',
-                                                status=409)
-                try:
-                    with operation(form_id or None):
-                        created, _ = tokens.create(db, request.form.get('name', ''), scopes)
-                except errors.BrickWorkError as exc:
-                    return bw_tokens_render(form_error=str(exc), form_name=request.form.get('name', ''), form_scopes=scopes,
-                                            show_create=True, status=getattr(exc, 'status', 400))
-                return bw_tokens_render(created=created)
+                return _token_create(db, request.form)
             if action == 'revoke':
                 _, event = tokens.revoke(db, request.form.get('id', ''))
                 return redirect(url_for('web.bw_tokens', revoked=event))
-            identifier = token_rows.event_id(request.form.get('event', ''))
-            if identifier is None:
-                abort(400, 'Invalid event')
-            found = db.execute("SELECT field,old_value,new_value,at FROM main.event WHERE id=? AND entity_kind='bw_token' AND field IN ('create','revoke')", (identifier,)).fetchone()
-            if found and not token_rows.undoable(found):
-                abort(400, 'This token change cannot be undone')
-            if found and not token_rows.recent(found):
-                abort(400, 'Undo is no longer available for this token change')
-            response, _, _ = tokens.undo(db, identifier)
-            flash('Token restored' if found and found['field'] == 'revoke' and not response.get('already_undone') else response.get('message', 'Done'), 'success')
-            return redirect(url_for('web.bw_tokens'))
+            return _token_undo(db, request.form)
     except (errors.BrickWorkError, ValueError) as exc:
         flash(str(exc) or 'Nothing was saved. Try again.', 'error')
     except sqlite3.Error:
@@ -932,14 +948,59 @@ def bw_add_picture_known():
         return jsonify(error='Choose a part and a colour'), 400
 
 
+def _review_file_upload():
+    """The uploaded list file, up to 2 MB, as (bytes, name); single place, use it rather than writing a copy."""
+    upload = request.files.get('file')
+    if not upload:
+        raise ValueError('Choose a file')
+    raw = upload.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
+        raise ValueError('Choose a file smaller than 2 MB')
+    return raw, upload.filename or ''
+
+
+def _review_photo_upload():
+    """The uploaded photo, up to 8 MB, as image bytes; single place, use it rather than writing a copy."""
+    from ..core.sources.brickognize import photo_bytes
+    upload = request.files.get('file')
+    if not upload:
+        raise ValueError('Choose a photo')
+    return photo_bytes(upload.read(8 * 1024 * 1024 + 1))
+
+
+def _review_rows(db, mode, kind, where, data):
+    """The rows of one Add input by its mode, as (rows, photo, file_origin, missed); single place, use it rather than writing a copy."""
+    from ..core import add, identify
+    photo, file_origin, missed = None, None, []
+    if mode == 'paste':
+        rows = add.paste(data.get('text', '')[:100000], kind)
+    elif mode == 'file':
+        raw, name = _review_file_upload()
+        rows = add.file_rows(raw, name, kind, where)
+        file_origin = add.file_origin(raw, name)
+    elif mode == 'search':
+        rows = data.get('items', [])
+        if not isinstance(rows, list):
+            raise ValueError('Choose items from the search')
+    elif mode == 'photo':
+        photo = _review_photo_upload()
+        choices, missed = identify.recognise(db, photo, kind if kind in ('part', 'minifigure') else None, kinds=('part', 'minifigure', 'set'))
+        if not choices:
+            raise ValueError('Nothing identified · try another photo')
+        rows = [dict(item_id=c['item_id'], quantity=1, score=c['score']) for c in choices]
+    else:
+        raise ValueError('Choose how to add')
+    return rows, photo, file_origin, missed
+
+
 @web_page.post('/manage/add/review')
 @login_required
 def bw_add_review():
+    """The Add review of one input. New branches go into the helpers, not back into this body."""
     import base64
     import json
     import uuid
-    from ..core import add, identify
-    from ..core.sources.brickognize import photo_bytes
+    from ..core import add
     from ..core.sources.base import audit_origin, SourceError
     data = request.get_json(silent=True) if request.is_json else request.form
     data = data or {}
@@ -947,35 +1008,9 @@ def bw_add_review():
     kind, where, mode = data.get('type', 'set'), data.get('where', 'owned'), data.get('mode', 'paste')
     if kind not in add.KIND_NAMES:
         abort(400, 'Choose an item type')
-    photo, file_origin = None, None
     try:
         with _add_database() as db, audit_origin('app'):
-            if mode == 'paste':
-                rows = add.paste(data.get('text', '')[:100000], kind)
-            elif mode == 'file':
-                upload = request.files.get('file')
-                if not upload:
-                    raise ValueError('Choose a file')
-                raw = upload.read(2 * 1024 * 1024 + 1)
-                if len(raw) > 2 * 1024 * 1024:
-                    raise ValueError('Choose a file smaller than 2 MB')
-                rows = add.file_rows(raw, upload.filename or '', kind, where)
-                file_origin = add.file_origin(raw, upload.filename or '')
-            elif mode == 'search':
-                rows = data.get('items', [])
-                if not isinstance(rows, list):
-                    raise ValueError('Choose items from the search')
-            elif mode == 'photo':
-                upload = request.files.get('file')
-                if not upload:
-                    raise ValueError('Choose a photo')
-                photo = photo_bytes(upload.read(8 * 1024 * 1024 + 1))
-                choices, missed = identify.recognise(db, photo, kind if kind in ('part', 'minifigure') else None, kinds=('part', 'minifigure', 'set'))
-                if not choices:
-                    raise ValueError('Nothing identified · try another photo')
-                rows = [dict(item_id=c['item_id'], quantity=1, score=c['score']) for c in choices]
-            else:
-                raise ValueError('Choose how to add')
+            rows, photo, file_origin, missed = _review_rows(db, mode, kind, where, data)
             proposal = add.resolve(db, rows, where, list_id=data.get('list_id') or 'default',
                                    map_wanted_ids=data.get('map_wanted_ids', 'true') not in (False, 'false'))
             if photo:
@@ -1074,9 +1109,41 @@ def bw_add_undo():
     return jsonify(message='Undone')
 
 
+def _step_event(job, s, done, total, job_state):
+    """One step row as a progress event; single place, use it rather than writing a copy."""
+    # The progress widget speaks started/progress/waiting/failed/done.
+    shown = {'waiting_for_budget': 'waiting', 'running': 'progress', 'queued': 'started'}
+    if s['state'] == 'failed' or (s['state'] == 'done' and s['error']):
+        message = s['error']
+    elif s['state'] == 'waiting_for_budget':
+        message = 'Waiting for budget'
+    else:
+        message = 'Importing · ' + s['name']
+    return dict(job_id=job, step=s['name'], state=shown.get(s['state'], s['state']),
+        completed_steps=done, total_steps=total, count=s['count'], total=s['total'],
+        job_state=job_state, retry=s['state'] == 'failed', message=message)
+
+
+def _job_message(job_state, fetch, active):
+    """The message of the job's last event; single place, use it rather than writing a copy."""
+    running = job_state == 'running'
+    if fetch and fetch['state'] != 'waiting':
+        return fetch['message']
+    if job_state == 'done':
+        return 'Import complete'
+    if job_state == 'failed':
+        return 'Import needs attention'
+    if job_state == 'waiting_for_budget':
+        return 'Waiting for budget'
+    if running and active:
+        return 'Importing · ' + active['name'].replace('_', ' ') + (f" · {active['count']} of {active['total']}" if active['total'] else '')
+    return 'Importing' if running else 'Import queued'
+
+
 @web_page.get('/manage/add/jobs/<int:job>')
 @login_required
 def bw_add_job(job):
+    """The job's progress events. New branches go into the helpers, not back into this body."""
     with _add_database(read_only=True) as db:
         snapshot = db.execute('SELECT state FROM job WHERE id=?', (job,)).fetchone()
         if snapshot is None:
@@ -1086,21 +1153,14 @@ def bw_add_job(job):
         fetch = add.fetch_outcome(db, job)           # a Fetch from Rebrickable job says what became of the Add row that asked for it
     # Only the safe step contract is returned; raw payloads and source keys stay server-side.
     done = sum(s['state'] == 'done' for s in steps)
-    # The progress widget speaks started/progress/waiting/failed/done.
-    shown = {'waiting_for_budget': 'waiting', 'running': 'progress', 'queued': 'started'}
-    events = [dict(job_id=job, step=s['name'], state=shown.get(s['state'], s['state']),
-        completed_steps=done, total_steps=len(steps), count=s['count'], total=s['total'],
-        job_state=snapshot['state'], retry=s['state'] == 'failed',
-        message=s['error'] if s['state'] == 'failed' or (s['state'] == 'done' and s['error']) else 'Waiting for budget' if s['state'] == 'waiting_for_budget' else 'Importing · ' + s['name']) for s in steps]
+    events = [_step_event(job, s, done, len(steps), snapshot['state']) for s in steps]
     # The job's own event comes last and sets the bar: while it runs it carries the active step's count, so the bar does not drop back
     # to the finished steps and a running job does not read "Import queued" (#218).
     active = next((s for s in steps if s['state'] != 'done'), None)
     running = snapshot['state'] == 'running'
     events.append(dict(job_id=job, step=None, state='progress' if running else snapshot['state'], completed_steps=done,
         total_steps=len(steps), job_state=snapshot['state'], **(dict(count=active['count'], total=active['total']) if running and active else {}),
-        message=fetch['message'] if fetch and fetch['state'] != 'waiting' else 'Import complete' if snapshot['state'] == 'done' else 'Import needs attention' if snapshot['state'] == 'failed' else 'Waiting for budget' if snapshot['state'] == 'waiting_for_budget'
-        else ('Importing · ' + active['name'].replace('_', ' ') + (f" · {active['count']} of {active['total']}" if active['total'] else '')) if running and active
-        else 'Importing' if running else 'Import queued'))
+        message=_job_message(snapshot['state'], fetch, active)))
     response = jsonify(events=events)
     response.headers['Cache-Control'] = 'no-store'
     return response
@@ -1268,10 +1328,28 @@ def bw_build_scout_page(item_id):
     return response
 
 
+def _scout_sources(data):
+    """The chosen lots and storages of a Build it request; single place, use it rather than writing a copy."""
+    lots, storages = data.get('lots') or [], data.get('storages') or []
+    if not isinstance(lots, list) or not isinstance(storages, list) or not all(isinstance(v, str) for v in lots + storages):
+        raise ValueError('Choose lots and storages by id')
+    return lots, storages
+
+
+def _made_copy_message(made):
+    """The sentence after Build it; single place, use it rather than writing a copy."""
+    pieces = f'{made["pieces"]} piece{"" if made["pieces"] == 1 else "s"}'
+    figures = f' and {made["figures"]} figure{"" if made["figures"] == 1 else "s"}' if made['figures'] else ''
+    missing = f' · {made["missing_parts"]} still missing' if made['missing_parts'] else ''
+    gaps = [f'{n} {noun}{"" if n == 1 else "s"} {what}' for n, noun, what in ((made.get('missing_figures', 0), 'figure', 'missing'), (made.get('damaged_parts', 0), 'piece', 'damaged')) if n]
+    incomplete = f' · incomplete: {", ".join(gaps)}' if gaps else ''
+    return f'Made a copy · {pieces}{figures} moved out of loose stock{missing}{incomplete}'
+
+
 @web_page.post('/workbench/build-scout/<int:item_id>/<action>')
 @login_required
 def bw_build_scout_write(item_id, action):
-    """Build it and Add to wishlist, as the screen's buttons send them (JSON with the CSRF token and the chosen stock)."""
+    """Build it and Add to wishlist, as the screen's buttons send them (JSON with the CSRF token and the chosen stock). New branches go into the helpers, not back into this body."""
     from .admin_ops import brickwork_path
     from ..core import build_scout
     from ..core.admin import database
@@ -1284,16 +1362,9 @@ def bw_build_scout_write(item_id, action):
             if action == 'wishlist':
                 done = build_scout.wish_set(db, item_id)
                 return jsonify(message='Already on the wishlist' if done['already'] else 'Added to the wishlist', event_id=done['event_id'], already=done['already'])
-            lots, storages = data.get('lots') or [], data.get('storages') or []
-            if not isinstance(lots, list) or not isinstance(storages, list) or not all(isinstance(v, str) for v in lots + storages):
-                raise ValueError('Choose lots and storages by id')
+            lots, storages = _scout_sources(data)
             made = build_scout.build_set(db, item_id, lots=lots, storages=storages, loose=data.get('loose') is True, damaged=data.get('damaged') is True)
-        pieces = f'{made["pieces"]} piece{"" if made["pieces"] == 1 else "s"}'
-        figures = f' and {made["figures"]} figure{"" if made["figures"] == 1 else "s"}' if made['figures'] else ''
-        missing = f' · {made["missing_parts"]} still missing' if made['missing_parts'] else ''
-        gaps = [f'{n} {noun}{"" if n == 1 else "s"} {what}' for n, noun, what in ((made.get('missing_figures', 0), 'figure', 'missing'), (made.get('damaged_parts', 0), 'piece', 'damaged')) if n]
-        incomplete = f' · incomplete: {", ".join(gaps)}' if gaps else ''
-        return jsonify(message=f'Made a copy · {pieces}{figures} moved out of loose stock{missing}{incomplete}', event_id=made['event_id'],
+        return jsonify(message=_made_copy_message(made), event_id=made['event_id'],
                        url=url_for('web.bw_collection_item', item_id=item_id, copy=made['copy_id']))
     except (ValueError, Store4Error) as error:
         return jsonify(message=public(error, 'Nothing was saved · the stock may have changed. Review and try again.')), 400
@@ -2452,10 +2523,42 @@ def bw_collection_jump():
     response=jsonify(result);response.headers['Cache-Control']='no-store';return response
 
 
+def _planning_wishlist(db,list_id):
+    # single place, use it rather than writing a copy: the Wishlist screen's rows, its lists and the list shown (an archived one reads as all)
+    from ..core import planning, wishlists
+    lists=wishlists.listing(db, archived=True)
+    if any(l['id']==list_id and l['archived_at'] for l in lists): list_id='all'
+    if list_id != 'all': wishlists.require(db, list_id)
+    rows=[r for r in planning.wishes(db) if list_id=='all' or r['list_id']==list_id]
+    return rows,lists,list_id
+
+
+def _planning_price_types(db):
+    # single place, use it rather than writing a copy: the types that have a price; rows are not rendered here, the page loads compact records and each row's observations on demand
+    from ..core import collection
+    return [collection.type_of(r[0]) for r in db.execute('SELECT DISTINCT i.kind FROM price_current p JOIN item i ON i.id=p.item_id')]
+
+
+def _planning_complete(db,figures_tab,args):
+    # single place, use it rather than writing a copy: the Complete sets screen's `(rows, settings, figure_page)`, the figures tab or the ranking
+    from ..core import planning
+    if not figures_tab:
+        data=planning.ranking(db)
+        return data['rows'],data['settings'],None
+    from ..core import figures
+    from .figure_views import listing, refresh_state
+    rows=figures.compare(db)
+    settings=planning.configuration(db)
+    figure_page=listing(rows,args,settings['bricklink_currency'])
+    figure_page['refresh']=refresh_state(db,figure_page['rows'])
+    return rows,settings,figure_page
+
+
 @web_page.get('/planning/<screen>')
 @login_required
 def bw_planning(screen):
-    from ..core import planning, collection
+    # new branches go into its helpers, not back into the body
+    from ..core import collection
     from ..core.admin import database
     from .admin_ops import brickwork_path
     if screen not in ('wishlist','prices','complete-sets'): abort(404)
@@ -2467,25 +2570,9 @@ def bw_planning(screen):
     if kind and kind not in collection.TYPES: abort(400)
     try:
         with database(brickwork_path(),read_only=True) as db:
-            if screen=='wishlist':
-                from ..core import wishlists
-                lists=wishlists.listing(db, archived=True)
-                if any(l['id']==list_id and l['archived_at'] for l in lists): list_id='all'
-                if list_id != 'all': wishlists.require(db, list_id)
-                rows=[r for r in planning.wishes(db) if list_id=='all' or r['list_id']==list_id]
-            elif screen=='prices':
-                # Rows are not rendered here: the page loads compact records and each row's observations on demand.
-                available_types=[collection.type_of(r[0]) for r in db.execute('SELECT DISTINCT i.kind FROM price_current p JOIN item i ON i.id=p.item_id')]
-            else:
-                if figures_tab:
-                    from ..core import figures
-                    from .figure_views import listing, refresh_state
-                    rows=figures.compare(db)
-                    settings=planning.configuration(db)
-                    figure_page=listing(rows,request.args,settings['bricklink_currency'])
-                    figure_page['refresh']=refresh_state(db,figure_page['rows'])
-                else:
-                    data=planning.ranking(db);rows=data['rows'];settings=data['settings']
+            if screen=='wishlist': rows,lists,list_id=_planning_wishlist(db,list_id)
+            elif screen=='prices': available_types=_planning_price_types(db)
+            else: rows,settings,figure_page=_planning_complete(db,figures_tab,request.args)
     except (ValueError,sqlite3.Error,OSError) as exc: error=public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
     response=current_app.make_response(render_template('web/toni/web/bw_figures.html' if figures_tab else 'web/toni/web/bw_prices.html' if screen=='prices' else 'web/toni/web/bw_planning.html',
         figure_page=figure_page,
@@ -2500,31 +2587,42 @@ def bw_planning(screen):
 ORDER_COPIES_LIMIT=2000
 
 
+def _switch(args,name,default):
+    # single place, use it rather than writing a copy: the last value of a repeated query argument, or `default` when it is absent
+    return (args.getlist(name) or [default])[-1]
+
+
+def _asked(rows,shown,out,args,sell,gain):
+    # single place, use it rather than writing a copy: the shown copy ids the form asked for (`sel=1` or `sel=except`), moved by a switch that changed since the page was drawn
+    from ..core import order_missing
+    # What the form sends is the page as it was drawn (`was_sell`, `was_gain`): a switch that changed since then moves the copies it
+    # leaves out or lets back in, and every other tick stays as it was (a hand-ticked copy that is left out stays ticked).
+    was_sell=(args.get('was_sell',('1' if sell else '0'))!='0');was_gain=(args.get('was_gain',('1' if gain else '0'))=='1')
+    asked=set(args.getlist('copy')) if args.get('sel')=='1' else {r['id'] for r in rows}-bw_order_omitted(args)
+    for r in shown:
+        before=order_missing.left_out(r,sell=was_sell,gain=was_gain)
+        if out[r['id']] and not before: asked.discard(r['id'])
+        elif before and not out[r['id']]: asked.add(r['id'])
+    return [r['id'] for r in shown if r['id'] in asked]
+
+
 def bw_order_choice(rows,args):
     """What the Order missing parts query asks for, read against `rows`: `dict(q, theme, sort, sell, gain, step, shown, out, chosen)`.
 
     `sell` (leave out sets to sell or part out) is on unless the query says 0 and `gain` (only sets that gain value) is off unless it says
     1, so a default survives an unticked box (the form sends a 0 before each switch). The choice is the query's `copy` list when `sel=1`
     (or, written compactly for a long list, every copy of `rows` but the comma-separated `omit` when `sel=except`), nothing for `sel=none`, else (`sel=all` or no `sel`) every shown copy that is not left out. Only copies on the screen count."""
+    # new branches go into its helpers, not back into the body
     from ..core import order_missing
     q=(args.get('q') or '').strip()[:60];theme=(args.get('theme') or '')[:100]
     sort=args.get('sort') if args.get('sort') in dict(order_missing.SORTS) else 'missing'
-    sell=(args.getlist('sell') or ['1'])[-1]!='0';gain=(args.getlist('gain') or ['0'])[-1]=='1'
+    sell=_switch(args,'sell','1')!='0';gain=_switch(args,'gain','0')=='1'
     shown=order_missing.ordered(order_missing.visible(rows,query=q,theme=theme),sort)
     out={r['id']:order_missing.left_out(r,sell=sell,gain=gain) for r in shown}
-    if args.get('sel') in ('1','except'):
-        # What the form sends is the page as it was drawn (`was_sell`, `was_gain`): a switch that changed since then moves the copies it
-        # leaves out or lets back in, and every other tick stays as it was (a hand-ticked copy that is left out stays ticked).
-        was_sell=(args.get('was_sell',('1' if sell else '0'))!='0');was_gain=(args.get('was_gain',('1' if gain else '0'))=='1')
-        asked=set(args.getlist('copy')) if args.get('sel')=='1' else {r['id'] for r in rows}-bw_order_omitted(args)
-        for r in shown:
-            before=order_missing.left_out(r,sell=was_sell,gain=was_gain)
-            if out[r['id']] and not before: asked.discard(r['id'])
-            elif before and not out[r['id']]: asked.add(r['id'])
-        chosen=[r['id'] for r in shown if r['id'] in asked]
+    if args.get('sel') in ('1','except'): chosen=_asked(rows,shown,out,args,sell,gain)
     elif args.get('sel')=='none': chosen=[]
     else: chosen=[r['id'] for r in shown if not out[r['id']]]
-    prefer=(args.getlist('prefer') or ['0'])[-1]=='1'
+    prefer=_switch(args,'prefer','0')=='1'
     src=order_missing.parse_choices(args.getlist('src'))
     tab=args.get('tab') if args.get('tab') in (order_missing.BL,order_missing.PAB) else ''
     return dict(q=q,theme=theme,sort=sort,sell=sell,gain=gain,prefer=prefer,src=src,src_values=[order_missing.choice_value(k,v) for k,v in src.items()],tab=tab,step='review' if args.get('step')=='review' else 'choose',shown=shown,out=out,chosen=chosen)
@@ -2553,11 +2651,37 @@ def bw_order_source_query(choice):
     return query
 
 
+def _order_page(rows,choice,grouping):
+    # single place, use it rather than writing a copy: the `page` dict of Order missing parts (its links, which carry the choice, and the lists the template reads)
+    from ..core import order_missing, part_groups
+    base={k:v for k,v in dict(q=choice['q'],theme=choice['theme'],sort=choice['sort'] if choice['sort']!='missing' else '',
+          sell='0' if not choice['sell'] else '',gain='1' if choice['gain'] else '',prefer='1' if choice['prefer'] else '',
+          tab=choice['tab'],src=[order_missing.choice_value(k,v) for k,v in choice['src'].items()]).items() if v}
+    def link(**change):
+        merged={**base,**change}
+        return url_for('web.bw_planning_order',**{k:v for k,v in merged.items() if v not in ('',None,[])})
+    selection=bw_order_selection(rows,choice['chosen'])
+    picked=dict(**selection,was_sell='1' if choice['sell'] else '0',was_gain='1' if choice['gain'] else '0')
+    file_args={**{k:v for k,v in selection.items() if k!='sel' or v!='1'},**bw_order_source_query(choice)}
+    return dict(link=link,base=base,picked=picked,
+              all_url=link(sel='all'),clear_url=link(sel='none'),review_url=link(**picked,step='review'),back_url=link(**picked),
+              export_url=url_for('web.bw_planning_order_file',**file_args),
+              csv_url=url_for('web.bw_planning_order_pab_file',**file_args),
+              prefer_url=link(**picked,step='review',prefer='' if choice['prefer'] else '1'),
+              tab_url=lambda tab: link(**picked,step='review',tab=tab),
+              chip_url=lambda line,source: link(**picked,step='review',src=[order_missing.choice_value(k,v) for k,v in {**choice['src'],line['key']:source}.items()]),
+              themes=sorted({r['theme'] for r in rows if r['theme']}),sorts=order_missing.SORTS,
+              first=order_missing.FIRST_LINES,grouping=grouping,sections=lambda lines: part_groups.sections(lines,grouping),sold=sum(1 for r in choice['shown'] if choice['sell'] and r['to_sell']),
+              sold_flags=sorted({r['to_sell'] for r in choice['shown'] if choice['sell'] and r['to_sell']}),
+              ticked=set(choice['chosen']))
+
+
 @web_page.get('/planning/order-missing-parts')
 @login_required
 def bw_planning_order():
     """Order missing parts (#225): the copies with gaps, a choice among them (all in the query, so the page is a link), and the combined
     list of what to buy for that choice with the copies each line comes from. A read: it writes nothing and stays on a read-only instance."""
+    # new branches go into its helpers, not back into the body
     from ..core import order_missing, planning
     from ..core.admin import database
     from .admin_ops import brickwork_path
@@ -2576,24 +2700,7 @@ def bw_planning_order():
             part_groups.annotate(db,order['lines'],grouping,is_part=lambda line: line.get('item_type')=='P')          # #315: a whole figure stays outside the sections
     except (ValueError,sqlite3.Error,OSError) as exc:
         error=public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.');choice=bw_order_choice([],request.args)
-    base={k:v for k,v in dict(q=choice['q'],theme=choice['theme'],sort=choice['sort'] if choice['sort']!='missing' else '',
-          sell='0' if not choice['sell'] else '',gain='1' if choice['gain'] else '',prefer='1' if choice['prefer'] else '',
-          tab=choice['tab'],src=[order_missing.choice_value(k,v) for k,v in choice['src'].items()]).items() if v}
-    def link(**change):
-        merged={**base,**change}
-        return url_for('web.bw_planning_order',**{k:v for k,v in merged.items() if v not in ('',None,[])})
-    picked=dict(**bw_order_selection(rows,choice['chosen']),was_sell='1' if choice['sell'] else '0',was_gain='1' if choice['gain'] else '0')
-    page=dict(link=link,base=base,picked=picked,
-              all_url=link(sel='all'),clear_url=link(sel='none'),review_url=link(**picked,step='review'),back_url=link(**picked),
-              export_url=url_for('web.bw_planning_order_file',**{k:v for k,v in bw_order_selection(rows,choice['chosen']).items() if k!='sel' or v!='1'},**bw_order_source_query(choice)),
-              csv_url=url_for('web.bw_planning_order_pab_file',**{k:v for k,v in bw_order_selection(rows,choice['chosen']).items() if k!='sel' or v!='1'},**bw_order_source_query(choice)),
-              prefer_url=link(**picked,step='review',prefer='' if choice['prefer'] else '1'),
-              tab_url=lambda tab: link(**picked,step='review',tab=tab),
-              chip_url=lambda line,source: link(**picked,step='review',src=[order_missing.choice_value(k,v) for k,v in {**choice['src'],line['key']:source}.items()]),
-              themes=sorted({r['theme'] for r in rows if r['theme']}),sorts=order_missing.SORTS,
-              first=order_missing.FIRST_LINES,grouping=grouping,sections=lambda lines: part_groups.sections(lines,grouping),sold=sum(1 for r in choice['shown'] if choice['sell'] and r['to_sell']),
-              sold_flags=sorted({r['to_sell'] for r in choice['shown'] if choice['sell'] and r['to_sell']}),
-              ticked=set(choice['chosen']))
+    page=_order_page(rows,choice,grouping)
     response=current_app.make_response(render_template('web/toni/web/bw_planning_order.html',title='Order missing parts',rows=rows,order=order,
         error=error,settings=settings,choice=choice,page=page,capped=capped,copies_limit=ORDER_COPIES_LIMIT,can_edit=bw_collection_editable()))
     response.headers['Cache-Control']='no-store'
@@ -2611,7 +2718,7 @@ def bw_order_placed(db,args):
     if not ids or len(ids)>ORDER_COPIES_LIMIT or len(set(ids))!=len(ids): raise ValueError('Choose copies to export')
     if not set(ids)<={r['id'] for r in rows}: raise ValueError('Copy is unavailable')
     order=order_missing.order_list(db,rows,set(ids))
-    return order_missing.split(db,order,prefer=(args.getlist('prefer') or ['0'])[-1]=='1',chosen=order_missing.parse_choices(args.getlist('src')),config=planning.configuration(db))
+    return order_missing.split(db,order,prefer=_switch(args,'prefer','0')=='1',chosen=order_missing.parse_choices(args.getlist('src')),config=planning.configuration(db))
 
 
 @web_page.get('/planning/order-missing-parts/missing-parts.xml')
@@ -2685,17 +2792,67 @@ def bw_prices_details():
     response=jsonify(result);response.headers['Cache-Control']='no-store';return response
 
 
+def bw_skipped_lines(result):
+    # single place, use it rather than writing a copy: the lines of a `planning.export` result that had to be left out
+    return [dict(item_no=(r['name'] or ''),color=r['color_name'],quantity=r['quantity'],reason=r['why']) for r in result['skipped']]
+
+
 def bw_missing_parts_file(result):
     """The download of a `planning.export` result: missing-parts.xml, the lines it had to leave out in `X-Bw-Skipped` (one file, one
     set of headers, for Complete sets' export and for Order missing parts)."""
     import json
     from urllib.parse import quote
-    skipped=[dict(item_no=(r['name'] or ''),color=r['color_name'],quantity=r['quantity'],reason=r['why']) for r in result['skipped']]
+    skipped=bw_skipped_lines(result)
     response=current_app.response_class(result['xml'],mimetype='application/xml')
     response.headers['Content-Disposition']='attachment; filename="missing-parts.xml"'
     response.headers['Cache-Control']='no-store'
     response.headers['X-Bw-Skipped']=quote(json.dumps(skipped,separators=(',',':')))
     return response
+
+
+def _planning_refresh(data):
+    # single place, use it rather than writing a copy: the `refresh` action (validate the item ids, queue one market_price job each, answer JSON)
+    from ..core import items as core_items
+    from ..core.admin import database, live_import_job
+    from ..core.pipeline import Pipeline
+    from ..core.transaction import transaction
+    from .admin_ops import brickwork_path
+    identities=data.get('items')
+    if not isinstance(identities,list) or not identities or len(identities)>2000: raise ValueError('Choose priced items')
+    ids=[]
+    for identifier in identities:
+        if type(identifier) is not int or identifier<1: raise ValueError('Choose item identities')
+        if identifier not in ids: ids.append(identifier)
+    with database(brickwork_path()) as db:
+        try:
+            if any(core_items.label(db,i).unidentified for i in ids): raise ValueError('Resolve items before refreshing')
+        except core_items.errors.NotFound: raise ValueError('Choose item identities') from None
+        pipeline=Pipeline(db)
+        jobs=[]
+        tracked_jobs=[]
+        with transaction(db):
+            for i in ids:
+                job=live_import_job(db,i)
+                if job is None:
+                    job=pipeline.queue_steps(i,['market_price'],via='app')
+                    jobs.append(job)
+                tracked_jobs.append(job)
+    bw_start_worker()
+    return jsonify(message='Price refresh queued · budgets checked by the worker',jobs=jobs,
+                   status_urls=[url_for('web.bw_add_job',job=j) for j in tracked_jobs])
+
+
+def _planning_export(data):
+    # single place, use it rather than writing a copy: the `export` action (the file, or JSON with the skipped lines for `summary: true`)
+    from ..core import planning
+    from ..core.admin import database
+    from .admin_ops import brickwork_path
+    with database(brickwork_path(),read_only=True) as db:
+        result=planning.export(db,data.get('ids'))
+    if data.get('summary') is True:
+        return jsonify(content=result['xml'].decode('utf-8'),filename='missing-parts.xml',mimetype='application/xml',
+                       summary=dict(exported=len(result['lines']),skipped=bw_skipped_lines(result)))
+    return bw_missing_parts_file(result)
 
 
 @web_page.post('/planning/action/<action>')
@@ -2705,12 +2862,9 @@ def bw_planning_write(action):
     save one event each, `undo` reverses any receipt by its event id, `export` is the BrickLink XML of the chosen copies' repair lines (a
     read: it stays available on a read-only instance). Lines with no BrickLink number are skipped and listed (`summary: true` answers
     JSON with the list, else the file)."""
-    import json
-    from urllib.parse import quote
-    from ..core import items as core_items, planning
-    from ..core.admin import database, live_import_job
-    from ..core.pipeline import Pipeline
-    from ..core.transaction import transaction
+    # new branches go into its helpers, not back into the body
+    from ..core import planning
+    from ..core.admin import database
     from .admin_ops import brickwork_path
     if action not in ('refresh', 'export', 'pin', 'settings', 'undo'): abort(404)
     if action!='export' and not bw_collection_editable(): abort(403,'Changes are switched off on this instance')
@@ -2718,38 +2872,8 @@ def bw_planning_write(action):
     if not isinstance(data,dict): abort(400)
     bw_add_csrf(data)
     try:
-        if action=='refresh':
-            identities=data.get('items')
-            if not isinstance(identities,list) or not identities or len(identities)>2000: raise ValueError('Choose priced items')
-            ids=[]
-            for identifier in identities:
-                if type(identifier) is not int or identifier<1: raise ValueError('Choose item identities')
-                if identifier not in ids: ids.append(identifier)
-            with database(brickwork_path()) as db:
-                try:
-                    if any(core_items.label(db,i).unidentified for i in ids): raise ValueError('Resolve items before refreshing')
-                except core_items.errors.NotFound: raise ValueError('Choose item identities') from None
-                pipeline=Pipeline(db)
-                jobs=[]
-                tracked_jobs=[]
-                with transaction(db):
-                    for i in ids:
-                        job=live_import_job(db,i)
-                        if job is None:
-                            job=pipeline.queue_steps(i,['market_price'],via='app')
-                            jobs.append(job)
-                        tracked_jobs.append(job)
-            bw_start_worker()
-            return jsonify(message='Price refresh queued · budgets checked by the worker',jobs=jobs,
-                           status_urls=[url_for('web.bw_add_job',job=j) for j in tracked_jobs])
-        if action=='export':
-            with database(brickwork_path(),read_only=True) as db:
-                result=planning.export(db,data.get('ids'))
-            if data.get('summary') is True:
-                skipped=[dict(item_no=(r['name'] or ''),color=r['color_name'],quantity=r['quantity'],reason=r['why']) for r in result['skipped']]
-                return jsonify(content=result['xml'].decode('utf-8'),filename='missing-parts.xml',mimetype='application/xml',
-                               summary=dict(exported=len(result['lines']),skipped=skipped))
-            return bw_missing_parts_file(result)
+        if action=='refresh': return _planning_refresh(data)
+        if action=='export': return _planning_export(data)
         with database(brickwork_path()) as db:
             if action=='undo': planning.undo(db,int(data['event_id']));event=None
             else: event=planning.save(db,action,data)

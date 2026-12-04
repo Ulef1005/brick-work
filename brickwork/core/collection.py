@@ -1297,7 +1297,7 @@ INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part'}
 RESTORABLE = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo'}
 FIELDS = {
     'copy': {'condition', 'storage_id', 'place_id', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'completeness',
-             'completeness_source', 'current_value', 'current_value_currency', 'rating'},
+             'completeness_source', 'current_value', 'current_value_currency', 'rating', 'pinned'},       # pinned: clearing only (#1293)
     'stock': {'condition', 'storage_id', 'place_id', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'lot_id'},
     'wish': {'quantity', 'color_id', 'condition', 'max_price', 'max_price_currency', 'max_price_boxed', 'max_price_boxed_currency', 'note',
              'wishlist_id', 'qty_filled_manual', 'priority'},
@@ -1407,6 +1407,14 @@ def _validate_edits(db, table, ids, old, edits):
         if not 0 <= filled <= 99999:
             raise ValueError('Enter how many you have as a whole number')
         edits['qty_filled_manual'] = filled
+    if 'pinned' in edits:
+        # #1293: Edit set can take a pin off (a copy without part lines has no pin control on Planning); a pin is set on Planning only, so
+        # any other answer leaves the pin as it is now (a sheet opened before the pin went elsewhere still saves its other fields).
+        pinned = edits.pop('pinned')
+        if pinned is not None and pinned not in (0, False, '0', 'false', 1, True, '1', 'true'):
+            raise ValueError('Choose pinned or unpinned')
+        if pinned in (0, False, '0', 'false') and any(r['pinned'] for r in old):
+            edits['pinned'] = 0
     if edits.get('rating') is not None and (type(edits['rating']) is not int or not 1 <= edits['rating'] <= 5):
         raise ValueError('Choose a rating from 1 to 5')
     if edits.get('priority') is not None and (type(edits['priority']) is not int or not 1 <= edits['priority'] <= 999):
@@ -1469,6 +1477,8 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
         if len(old) != len(ids) or any(r['archived_at'] for r in old):
             raise ValueError('Instance is unavailable')
         _validate_edits(db, table, ids, old, edits)
+        if not edits and not archive and 'flags' not in data:            # a pin left as it is was the only field (#1293)
+            raise ValueError('Choose a change to save')
         changes = []
         flag_change, hand_check = _apply_flags(db, table, ids, old, data, edits, create_system_flags)
         stamp = stamp_now()

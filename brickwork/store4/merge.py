@@ -412,6 +412,12 @@ def _held_by_copy_only(copy):
 
 
 COMPLETENESS_DROPPED = 'Completeness is not kept on loose stock; Undo restores it.'
+CHECKED_BY_DROPPED = 'The Rebrickable check is not kept on loose stock; Undo restores it.'      # #1293
+
+
+def _dropped_check(copies):
+    """#1293: the warning of a move to stock when a copy carried the "Checked on Rebrickable" label (`checked_by`), else None."""
+    return CHECKED_BY_DROPPED if any(c['checked_by'] for c in copies) else None
 
 
 def _dropped_completeness(copies):
@@ -440,7 +446,8 @@ def _plan_copies_to_stock(db, log, item_id, new_kind):
             what, fields = _and([w for w, _ in held]), _and([f for _, f in held])
             way_out = (f'restore the copy, clear {fields}, then archive it again' if copy['archived_at'] is not None
                        else f'clear {fields} first')
-            raise MergeRefused(f'copy {cid} has {what}, which a stock row cannot hold · {way_out}')
+            unpin = ' · Edit set has Unpin for the pin' if copy['pinned'] else ''          # #1293: the web way out for a pin
+            raise MergeRefused(f'copy {cid} has {what}, which a stock row cannot hold · {way_out}{unpin}')
         if copy['archived_at'] is None:
             key = (copy['condition'], copy['storage_id'])
             if key in seen:
@@ -588,7 +595,7 @@ def move_kind_in(db, item_id, new_kind, *, via, actor=None, operation_key=None):
     # 1. the rows of the old kind go (the guards refuse a kind change, and a row of the new kind, while they exist)
     if old == 'set':
         plan = _kind_move_stock(db, log, item_id, new_kind)
-        warnings += filter(None, [_dropped_completeness([copy for copy, *_ in plan])])
+        warnings += filter(None, [_dropped_completeness([copy for copy, *_ in plan]), _dropped_check([copy for copy, *_ in plan])])
     elif new_kind == 'set':
         plan = _kind_move_copies(db, log, item_id)
         for row, photos, flags in plan:

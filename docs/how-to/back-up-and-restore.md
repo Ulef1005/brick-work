@@ -29,7 +29,7 @@ An export from the Tools page is recorded in the event log. On a read-only insta
 
 ### Through the API
 
-`GET /api/v2/database/export` returns the same snapshot. Like every read of the API it writes nothing, so it is not recorded in the event log. It needs a token with the `admin` scope:
+`GET /api/v2/database/export` returns the same snapshot. It is not recorded in the event log; only the export from the Tools page is. It needs a token with the `admin` scope:
 
 ```sh
 curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" -o brickwork.db \

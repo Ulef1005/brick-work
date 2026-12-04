@@ -7,7 +7,7 @@ if a known secret would remain in it."""
 
 from flask import Response
 
-from ..core import admin, currency, errors, keys, tokens
+from ..core import admin, currency, tokens
 from . import route
 from .read import direction_of, arguments, page, reading, record, respond
 from .writes import Done, write
@@ -72,7 +72,7 @@ def get_database_check(db):
 @route('/database/export')
 @reading
 def get_database_export(db):
-    """A consistent snapshot of the collection, stripped of the stored keys; never a write (only the Tools page download is recorded, #1257)."""
+    """A consistent snapshot of the collection, stripped of the stored keys; not recorded in the event log (only the Tools page download is, #1257)."""
     arguments()
     content = admin.database_snapshot(db)
     return Response(content, mimetype='application/vnd.sqlite3', headers={'Content-Disposition': 'attachment; filename=brickwork.db'})

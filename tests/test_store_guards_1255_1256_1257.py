@@ -16,10 +16,14 @@ from tests.app4 import app4, coll, pair, world  # noqa: F401 (fixtures)
 
 # ---------- #1255 ----------
 
-def test_a_file_that_cannot_switch_to_wal_is_named_in_a_warning(caplog):
+def test_a_file_that_cannot_switch_to_wal_is_named_in_a_warning_once(caplog, monkeypatch):
+    monkeypatch.setattr(store_connect, '_NOT_WAL', set())
     with closing(sqlite3.connect(':memory:')) as db, caplog.at_level(logging.WARNING, logger='brickwork.store4.connect'):
         assert store_connect._journal_wal(db, '/share/brickwork.db') == 'memory'          # SQLite answers the mode it is in
-    assert any('/share/brickwork.db' in r.getMessage() and 'memory' in r.getMessage() for r in caplog.records)
+        store_connect._journal_wal(db, '/share/brickwork.db')                             # the next open of the same file says nothing
+        store_connect._journal_wal(db, '/share/other.db')
+    named = [r.getMessage() for r in caplog.records if r.name == 'brickwork.store4.connect']
+    assert len(named) == 2 and '/share/brickwork.db' in named[0] and 'memory' in named[0] and '/share/other.db' in named[1]
 
 
 def test_a_collection_that_switches_to_wal_says_nothing(pair, caplog):

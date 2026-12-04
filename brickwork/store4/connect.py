@@ -194,13 +194,17 @@ def connect(path='brickwork.db', catalogue='catalogue.db', *, read_only=False):
         raise
 
 
+_NOT_WAL = set()                    # the files already named in a warning, so a file is named once per process, not on every open
+
+
 def _journal_wal(db, path):
-    """Switch the collection to WAL. SQLite answers the mode it ended in; where it cannot switch (a network share without shared
-    memory, #1255) the file stays in a rollback journal, readers then block writers, and the log says so, naming the file."""
+    """Switch the collection to WAL. SQLite answers the mode it ended in; where it cannot switch (for example on a network share without
+    shared memory, #1255) the file stays in a rollback journal, readers then block writers, and the log says so once, naming the file."""
     mode = db.execute('PRAGMA journal_mode=WAL').fetchone()[0]
-    if str(mode).lower() != 'wal':
+    if str(mode).lower() != 'wal' and str(path) not in _NOT_WAL:
+        _NOT_WAL.add(str(path))
         _log.warning('%s stays in journal mode %s: SQLite could not switch it to WAL, so readers will block writers '
-                     '(a network share without shared memory does this)', path, mode)
+                     '(a network share without shared memory can cause this)', path, mode)
     return mode
 
 

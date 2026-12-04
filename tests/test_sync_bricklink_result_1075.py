@@ -112,3 +112,8 @@ def test_the_result_page_values_with_orders_or_stock_off_undone_or_nothing_chang
     seen = page(empty)
     assert (seen['summary'], seen['calls_text'], seen['subtitle']) == ('No orders were pulled in this run.', '1: 1 orders list', 'Finished just now · 0 of 0 done')
     assert page(dict(RUN, choices=dict(orders='off', stock='off'), stages={}, lot_stages={}))['summary'] == 'Nothing was changed in this run.'
+    both_on_nothing = dict(RUN, choices=dict(orders='into', stock='sync'), stages={}, lot_stages={})
+    assert page(both_on_nothing)['summary'] == 'Nothing was changed in this run.'          # with stock on, the orders-only fallback is not said
+    odd = dict(RUN, lots=[dict(id='l1', label='Odd', here=1, remote=2), dict(id='l2', label='None', here=1, remote=2)],
+               lot_stages=dict(l1=dict(status='done', action='merge'), l2=dict(status='done')))
+    assert [r['text'] for r in page(odd)['lot_results']] == ['Removed here', 'Removed here']   # an action the page has no words for reads as removed

@@ -27,8 +27,7 @@ def test_the_reconciled_pair_gives_the_whole_dict(tmp_path):
     assert got == dict(path=str(paths.catalogue), bytes=paths.catalogue.stat().st_size, build_id=2, built_at=None, last_change_kind='mapping',
                        last_change_at=None, mapping_version=None, items=0, colours=0, retired_items=0, retired_colours=0,
                        retired_inventories=0, previous=False, download_date=None, download_files=0, reconciled_at=NOW, reconciled=True,
-                       builds_pending=0, last_reconcile=None, part_lists=got['part_lists'], reconcile_job=None)
-    assert got['part_lists'] is not None
+                       builds_pending=0, last_reconcile=None, part_lists=dict(copies=0, entries=0, gone=0, by_kind={}), reconcile_job=None)
 
 
 def test_a_build_never_reconciled_is_pending(tmp_path):

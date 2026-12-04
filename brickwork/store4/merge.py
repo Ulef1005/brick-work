@@ -90,12 +90,16 @@ def _refuse_active_jobs(db, *item_ids):
     """A job in flight (queued, running, waiting for budget, or failed and due a retry) for an item writes to the id it was queued with; the
     guards would reject it after a merge or a kind move, so the change waits for the job."""
     marks = ','.join('?' * len(item_ids))
-    job = db.execute(f"""SELECT id, kind, state, item_id FROM main.job WHERE (item_id IN ({marks}) OR (kind='instruction_download' AND EXISTS(
+    job = db.execute(f"""SELECT id, kind, state, item_id, retry_at, CASE WHEN json_valid(payload) THEN json_extract(payload, '$.batch') END IS NOT NULL batched
+                         FROM main.job WHERE (item_id IN ({marks}) OR (kind='instruction_download' AND EXISTS(
                          SELECT 1 FROM main.job_step s JOIN main.instruction_candidate c ON c.id=CAST(s.name AS INTEGER)
                          WHERE s.job_id=job.id AND c.item_id IN ({marks})))) AND {ACTIVE} ORDER BY id LIMIT 1""", (*item_ids, *item_ids)).fetchone()
     if job is not None:
-        raise MergeRefused(f'job {job["id"]} ({job["kind"]}, {job["state"]}) is still in flight for item {job["item_id"]} · '
-                           'let it finish, or cancel it, then try again')
+        state = 'waiting to retry' if job['state'] == 'failed' and job['retry_at'] else job['state']
+        flags = ', batched' if job['batched'] else ''
+        where = f' for item {job["item_id"]}' if job['item_id'] is not None else ''
+        raise MergeRefused(f'job {job["id"]} ({job["kind"]}, {state}{flags}) is still in flight{where} · '
+                           'wait for it to finish, then try again')
 
 
 def _dependents(db, log):

@@ -167,6 +167,8 @@ def _release(db, copy_id, field, via, actor, *, job_id=None):
     if copy['inventory_pending'] is None or (job_id is not None and copy['pending_job_id'] != job_id):
         raise NotPending(f'copy {copy_id} is not waiting for a BrickLink list' + (f' from job {job_id}' if job_id else ''))
     job = _job(db, copy['pending_job_id'])
+    if field == FAILED and not _final_failure(job):         # the decision to release was taken before this transaction: a requeue since makes it stale
+        raise NotPending(f'copy {copy_id} is waiting for job {job["id"]} again ({job["state"]})')
     if field == CANCEL:                                    # cancelling puts back the preference the request remembered (unless it was changed since)
         kept = pending_preference(db, copy)
         if kept and copies.preference_still_ours(db, copy['item_id'], kept):

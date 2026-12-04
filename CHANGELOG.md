@@ -24,6 +24,13 @@
 
 - **API v2: the stock-parts answer and list shapes are documented** (#1212). `PATCH /stock/{id}/parts` answers with every live part; `GET /stock/{id}/parts` pages. The API guide now says so.
 - **One picture order for the jobs and the grid** (#1227). A picture order with no `*` entry, or an empty list for a kind, now falls back to the kind's `*` entry, then the default, in the picture job as well; the grid picks its picture by the same order, so `rebrickable_dump` and `rebrickable_api` no longer rank equally. Settings and the API show the order each kind gets in a job.
+
+- **A merge, unmerge or variant change blocked by a running job says to wait** (#1226). The refusal no longer tells you to cancel the job in Jobs, because a BrickLink or Rebrickable fetch job cannot be cancelled; it names the job and says to wait for it to finish, then try again.
+
+- **A merge, unmerge or variant change blocked by a running job says to wait** (#1226). The refusal no longer tells you to cancel the job in Jobs, because a BrickLink or Rebrickable fetch job cannot be cancelled; it names the job and says to wait for it to finish, then try again; for a bulk action it also points to Cancel in Jobs, and for an instruction download to its own Cancel.
+
+- **A merge, unmerge or variant change blocked by a running job says to wait** (#1226). The refusal no longer tells you to cancel the job in Jobs, because a BrickLink or Rebrickable fetch job cannot be cancelled; it names the job and says to wait for it to finish, then try again; for a bulk action that has not started it also points to Cancel in Jobs, and for an instruction download that is not running to its own Cancel. A fetch job waiting to retry is called that, not running.
+
 - **The MCP server names its real version** (#1151). The `initialize` answer's `serverInfo.version` is now the Brick Work release instead of a fixed `1.0.0`.
 
 ## Brick Work 1.2.1 (schema 4.9) · 2026-12-02

@@ -147,7 +147,10 @@ def _row(db, job_id):
 def status(db, job_id):
     """The job and its step as plain dicts (`number` unpacked from the payload)."""
     job = dict(_row(db, job_id))
-    job['number'] = (json.loads(job['payload'] or '{}') or {}).get('number')       # a foreign job's payload has its own shape
+    try:
+        job['number'] = (json.loads(job['payload'] or '{}') or {}).get('number')    # a foreign job's payload has its own shape
+    except (ValueError, AttributeError):                                            # and a corrupt one still shows its job
+        job['number'] = None
     step = db.execute('SELECT * FROM job_step WHERE job_id=? AND name=?', (job_id, STEP)).fetchone()
     job['step'] = dict(step) if step else None
     return job
@@ -332,7 +335,7 @@ def _claim(db, job_id, now):
             _put(db, job_id, 'failed', t, code='unidentified', attempts=job['attempts'] + 1,
                  error='the set has no BrickLink number, so its BrickLink list cannot be fetched')
             return None
-        if kind == 'rebrickable_set' and in_catalogue(db, json.loads(job['payload'])['number']):
+        if kind == 'rebrickable_set' and _payload_number(job) is not None and in_catalogue(db, _payload_number(job)):
             _put(db, job_id, 'failed', t, code='invalid_reply', attempts=job['attempts'] + 1,
                  error='the catalogue has this set now; use its own part list')
             return None
@@ -347,6 +350,15 @@ def _claim(db, job_id, now):
                       WHERE job_id=? AND name=?''', (stamp, job_id, STEP))
         _CLAIMED.add((os.getpid(), _path(db), job_id))
         return _row(db, job_id)
+
+
+def _payload_number(job):
+    """The set number in the job's payload, only when it is a string a number may be; None otherwise (`run` then fails the job)."""
+    try:
+        number = json.loads(job['payload'])['number']
+    except (ValueError, KeyError, TypeError):
+        return None
+    return number if isinstance(number, str) and NUMBER.fullmatch(number) else None
 
 
 def _configured(source):
@@ -373,11 +385,14 @@ def run(db, job_id, *, http=None, now=None):
     job = _claim(db, job_id, now)
     if job is None:
         return _settled(db, {**status(db, job_id), 'ran': False, 'result': None})
-    source, number = job['source'], json.loads(job['payload'])['number']
+    source = job['source']
     calls = _Calls(db, job, _transport(source, http), now)
     result = None
     try:
         try:
+            number = _payload_number(job)
+            if number is None:                                          # a row nothing in the app writes: fail it, never leave the claim or stop the drain
+                raise InvalidReply('the job has no readable payload')
             if job['kind'] == 'bricklink_subsets':
                 bl_number = _bricklink_number(db, job)                  # once: the reply is stored under the number it was asked for
                 reply = bricklink_api.fetch_subsets(bl_number, http=calls)

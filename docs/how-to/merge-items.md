@@ -36,7 +36,7 @@ If the merge is not allowed the page says why in plain words and offers no butto
 - the other item was merged already
 - the kinds differ
 - a copy holds a line for both items
-- a job for one of them is still running
+- a job for one of them is queued, waiting or running: wait for it to finish, then try again. A fetch job cannot be cancelled. A bulk action that has not started can, in Jobs. A download that is not running can, from its own Cancel. Anything else finishes by itself
 
 If Brick Work is busy (a sync or a job holds the database) the page says **Busy, try again**; nothing was changed. On a read-only instance the page is closed.
 

@@ -125,7 +125,7 @@ def test_a_refusal_is_the_pages_red_message_and_offers_no_confirm(coll, client, 
         target, words = world.brick, 'not the same kind'
     elif case == 'job':
         coll.sql("INSERT INTO job(source,kind,item_id,state,via,created_at,updated_at) VALUES('bricklink','item',?,'queued','app',?,?)", (other, STAMP, STAMP))
-        words = 'still running'
+        words = 'is queued'
     elif case == 'wish':
         coll.add_wish(world.figure, quantity=1)
         coll.add_wish(other, quantity=1)

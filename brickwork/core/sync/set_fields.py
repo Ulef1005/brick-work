@@ -330,9 +330,138 @@ def _select_rows(value, ticked, choices):
     return [r for r in value['rows'] if r['key'] in chosen_keys]
 
 
-def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
-    """Apply ticked rows and chosen conflict takes in one transaction with one receipt (`sync:<plan>` / `fields_receipt`)."""
+def _apply_scalar(db, r, receipt, stamp, via, actor, wish_list, flag_map):
+    """Single place, use it rather than writing a copy: a note, rating or priority row, never over what changed since the plan."""
+    tbl = 'main.copy' if r['table'] == 'copy' else 'main.wish'
+    col = r['kind']
+    cur = db.execute(f'SELECT {col} FROM {tbl} WHERE id=? AND archived_at IS NULL', (r['target_id'],)).fetchone()
+    if cur is None:                                       # archived since the plan
+        receipt['skipped'].append(dict(table=r['table'], id=r['target_id']))
+        return
+    cur_val = (cur[0] or None) if col == 'note' else cur[0]
+    here_val = (r['here'] or None) if col == 'note' else r['here']
+    if cur_val != here_val:                              # changed since the plan: never overwrite what the person wrote meanwhile
+        receipt['skipped'].append(dict(table=r['table'], id=r['target_id']))
+        return
+    if cur[0] != r['remote']:
+        db.execute(f'UPDATE {tbl} SET {col}=?, updated_at=? WHERE id=?', (r['remote'], stamp, r['target_id']))
+        entry = dict(id=r['target_id'], before=cur[0], after=r['remote'])
+        if col == 'note':
+            entry['table'] = r['table']
+            receipt['notes'].append(entry)
+        elif col == 'rating':
+            receipt['ratings'].append(entry)
+        else:
+            receipt['priorities'].append(entry)
+
+
+def _apply_counts(db, r, receipt, stamp, via, actor, wish_list, flag_map):
+    """Single place, use it rather than writing a copy: the condition changes of a counts row."""
+    for ch in r.get('changes') or ():
+        cur = db.execute(
+            'SELECT condition, completeness FROM main.copy WHERE id=? AND archived_at IS NULL',
+            (ch['id'],),
+        ).fetchone()
+        if cur is None or cur[0] != ch['before']:
+            receipt['skipped'].append(dict(table='copy', id=ch['id']))
+            continue
+        if ch['after'] == 'used' and cur[1] == 'sealed':
+            receipt['skipped'].append(dict(table='copy', id=ch['id']))
+            continue
+        db.execute('UPDATE main.copy SET condition=?, updated_at=? WHERE id=?', (ch['after'], stamp, ch['id']))
+        receipt['conditions'].append(dict(table='copy', id=ch['id'], before=ch['before'], after=ch['after']))
+
+
+def _apply_loose(db, r, receipt, stamp, via, actor, wish_list, flag_map):
+    """Single place, use it rather than writing a copy: a minifigure loose-stock row, merged, restored or added."""
+    if minifig_fields._loose_count(db, r['item_id']) != r['here']:
+        receipt['skipped'].append(dict(table='stock', id=r['item_id']))
+        return
+    existing = db.execute(
+        "SELECT id, quantity, archived_at FROM main.stock"
+        " WHERE item_id=? AND color_key=0 AND condition_key='' AND lot_key='' AND storage_key=''"
+        " ORDER BY archived_at IS NULL DESC, id",
+        (r['item_id'],),
+    ).fetchone()
+    with origins.adding('brickset'):
+        items.ensure(db, r['item_id'])
+        if existing is not None and existing[2] is None:
+            new_qty = existing[1] + r['quantity']
+            db.execute('UPDATE main.stock SET quantity=?, updated_at=? WHERE id=?', (new_qty, stamp, existing[0]))
+            receipt['stock_merged'].append(dict(id=existing[0], before=existing[1], after=new_qty))
+        elif existing is not None:
+            db.execute('UPDATE main.stock SET archived_at=NULL, quantity=?, updated_at=? WHERE id=?', (r['quantity'], stamp, existing[0]))
+            receipt['stock_restored'].append(dict(id=existing[0], before=existing[1], quantity=r['quantity']))
+        else:
+            change = stock.add_loose(db, item_id=r['item_id'], quantity=r['quantity'], condition=None, via=via, actor=actor)
+            receipt['stock_added'].append(change)
+
+
+def _apply_wish(db, r, receipt, stamp, via, actor, wish_list, flag_map):
+    """Single place, use it rather than writing a copy: a minifigure wish row, a wish of quantity one unless one is live."""
     from .. import wishlists
+    existing = minifig_fields._live_wishes(db, r['item_id'], wish_list)
+    if existing:
+        receipt['skipped'].append(dict(table='wish', id=existing[0][0]))
+        return
+    with origins.adding('brickset'):
+        wishlists.require(db, wish_list)
+        items.ensure(db, r['item_id'])
+        wid = uuid4().hex
+        db.execute(
+            "INSERT INTO main.wish(id, wishlist_id, kind, item_id, quantity, added_at, updated_at, added_via)"
+            " VALUES(?, ?, 'minifigure', ?, 1, ?, ?, ?)",
+            (wid, wish_list, r['item_id'], stamp, stamp, origins.current()),
+        )
+        receipt['wishes_added'].append(dict(id=wid, quantity=1))
+
+
+def _apply_remove(db, r, receipt, stamp, via, actor, wish_list, flag_map):
+    """Single place, use it rather than writing a copy: a minifigure wish row to archive."""
+    cur = db.execute(
+        'SELECT 1 FROM main.wish WHERE id=? AND archived_at IS NULL',
+        (r['target_id'],),
+    ).fetchone()
+    if cur is None:
+        receipt['skipped'].append(dict(table='wish', id=r['target_id']))
+        return
+    db.execute(
+        'UPDATE main.wish SET archived_at=?, updated_at=? WHERE id=?',
+        (stamp, stamp, r['target_id']),
+    )
+    receipt['wishes_archived'].append(dict(id=r['target_id'], quantity=r['here']))
+
+
+def _apply_fewer(db, r, receipt, stamp, via, actor, wish_list, flag_map):
+    """Single place, use it rather than writing a copy: a fewer-at-Brickset row is information and writes nothing."""
+
+
+def _apply_flag(db, r, receipt, stamp, via, actor, wish_list, flag_map):
+    """Single place, use it rather than writing a copy: a flag row, the tag made or renamed and its link added."""
+    tbl = 'main.copy' if r['table'] == 'copy' else 'main.wish'
+    if db.execute(f'SELECT 1 FROM {tbl} WHERE id=? AND archived_at IS NULL', (r['target_id'],)).fetchone() is None:
+        receipt['skipped'].append(dict(table=r['table'], id=r['target_id']))      # archived since the plan
+        return
+    fid, created, renamed_entry = _ensure_tag(db, flag_map, r['flag'], r['remote'])
+    if created:
+        receipt['tags_created'].append(fid)
+    if renamed_entry is not None:
+        receipt['renamed'].append(renamed_entry)
+    link_tbl, col = ('main.copy_flag', 'copy_id') if r['table'] == 'copy' else ('main.wish_flag', 'wish_id')
+    if db.execute(f'SELECT 1 FROM {link_tbl} WHERE {col}=? AND flag_id=?', (r['target_id'], fid)).fetchone() is None:
+        db.execute(f'INSERT INTO {link_tbl}({col}, flag_id) VALUES(?, ?)', (r['target_id'], fid))
+        receipt['links'].append(dict(table=r['table'], id=r['target_id'], flag_id=fid))
+
+
+_APPLY_BY_KIND = dict(
+    note=_apply_scalar, rating=_apply_scalar, priority=_apply_scalar, counts=_apply_counts, minifig_loose=_apply_loose,
+    minifig_wish=_apply_wish, minifig_remove=_apply_remove, minifig_fewer=_apply_fewer,
+)
+_OPTIONAL_COUNTS = ('ratings', 'priorities', 'conditions', 'stock_added', 'stock_merged', 'stock_restored', 'wishes_added', 'wishes_archived', 'skipped')
+
+
+def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
+    """Apply ticked rows and chosen conflict takes in one transaction with one receipt (`sync:<plan>` / `fields_receipt`). New branches go into the helpers above, not back into this body."""
     sync = _sync()
     value, done = loose_stock.load_or_done(db, plan_id, 'fields')      # a plan applied before answers even when its file is gone (#1205)
     if done:
@@ -354,108 +483,7 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
         receipt['map_before'] = map_before
         flag_map = dict(map_before)
         for r in rows:
-            if r['kind'] in ('note', 'rating', 'priority'):
-                tbl = 'main.copy' if r['table'] == 'copy' else 'main.wish'
-                col = r['kind']
-                cur = db.execute(f'SELECT {col} FROM {tbl} WHERE id=? AND archived_at IS NULL', (r['target_id'],)).fetchone()
-                if cur is None:                                       # archived since the plan
-                    receipt['skipped'].append(dict(table=r['table'], id=r['target_id']))
-                    continue
-                cur_val = (cur[0] or None) if col == 'note' else cur[0]
-                here_val = (r['here'] or None) if col == 'note' else r['here']
-                if cur_val != here_val:                              # changed since the plan: never overwrite what the person wrote meanwhile
-                    receipt['skipped'].append(dict(table=r['table'], id=r['target_id']))
-                    continue
-                if cur[0] != r['remote']:
-                    db.execute(f'UPDATE {tbl} SET {col}=?, updated_at=? WHERE id=?', (r['remote'], stamp, r['target_id']))
-                    entry = dict(id=r['target_id'], before=cur[0], after=r['remote'])
-                    if col == 'note':
-                        entry['table'] = r['table']
-                        receipt['notes'].append(entry)
-                    elif col == 'rating':
-                        receipt['ratings'].append(entry)
-                    else:
-                        receipt['priorities'].append(entry)
-            elif r['kind'] == 'counts':
-                for ch in r.get('changes') or ():
-                    cur = db.execute(
-                        'SELECT condition, completeness FROM main.copy WHERE id=? AND archived_at IS NULL',
-                        (ch['id'],),
-                    ).fetchone()
-                    if cur is None or cur[0] != ch['before']:
-                        receipt['skipped'].append(dict(table='copy', id=ch['id']))
-                        continue
-                    if ch['after'] == 'used' and cur[1] == 'sealed':
-                        receipt['skipped'].append(dict(table='copy', id=ch['id']))
-                        continue
-                    db.execute('UPDATE main.copy SET condition=?, updated_at=? WHERE id=?', (ch['after'], stamp, ch['id']))
-                    receipt['conditions'].append(dict(table='copy', id=ch['id'], before=ch['before'], after=ch['after']))
-            elif r['kind'] == 'minifig_loose':
-                if minifig_fields._loose_count(db, r['item_id']) != r['here']:
-                    receipt['skipped'].append(dict(table='stock', id=r['item_id']))
-                    continue
-                existing = db.execute(
-                    "SELECT id, quantity, archived_at FROM main.stock"
-                    " WHERE item_id=? AND color_key=0 AND condition_key='' AND lot_key='' AND storage_key=''"
-                    " ORDER BY archived_at IS NULL DESC, id",
-                    (r['item_id'],),
-                ).fetchone()
-                with origins.adding('brickset'):
-                    items.ensure(db, r['item_id'])
-                    if existing is not None and existing[2] is None:
-                        new_qty = existing[1] + r['quantity']
-                        db.execute('UPDATE main.stock SET quantity=?, updated_at=? WHERE id=?', (new_qty, stamp, existing[0]))
-                        receipt['stock_merged'].append(dict(id=existing[0], before=existing[1], after=new_qty))
-                    elif existing is not None:
-                        db.execute('UPDATE main.stock SET archived_at=NULL, quantity=?, updated_at=? WHERE id=?', (r['quantity'], stamp, existing[0]))
-                        receipt['stock_restored'].append(dict(id=existing[0], before=existing[1], quantity=r['quantity']))
-                    else:
-                        change = stock.add_loose(db, item_id=r['item_id'], quantity=r['quantity'], condition=None, via=via, actor=actor)
-                        receipt['stock_added'].append(change)
-            elif r['kind'] == 'minifig_wish':
-                existing = minifig_fields._live_wishes(db, r['item_id'], wish_list)
-                if existing:
-                    receipt['skipped'].append(dict(table='wish', id=existing[0][0]))
-                    continue
-                with origins.adding('brickset'):
-                    wishlists.require(db, wish_list)
-                    items.ensure(db, r['item_id'])
-                    wid = uuid4().hex
-                    db.execute(
-                        "INSERT INTO main.wish(id, wishlist_id, kind, item_id, quantity, added_at, updated_at, added_via)"
-                        " VALUES(?, ?, 'minifigure', ?, 1, ?, ?, ?)",
-                        (wid, wish_list, r['item_id'], stamp, stamp, origins.current()),
-                    )
-                    receipt['wishes_added'].append(dict(id=wid, quantity=1))
-            elif r['kind'] == 'minifig_remove':
-                cur = db.execute(
-                    'SELECT 1 FROM main.wish WHERE id=? AND archived_at IS NULL',
-                    (r['target_id'],),
-                ).fetchone()
-                if cur is None:
-                    receipt['skipped'].append(dict(table='wish', id=r['target_id']))
-                    continue
-                db.execute(
-                    'UPDATE main.wish SET archived_at=?, updated_at=? WHERE id=?',
-                    (stamp, stamp, r['target_id']),
-                )
-                receipt['wishes_archived'].append(dict(id=r['target_id'], quantity=r['here']))
-            elif r['kind'] == 'minifig_fewer':
-                continue
-            else:
-                tbl = 'main.copy' if r['table'] == 'copy' else 'main.wish'
-                if db.execute(f'SELECT 1 FROM {tbl} WHERE id=? AND archived_at IS NULL', (r['target_id'],)).fetchone() is None:
-                    receipt['skipped'].append(dict(table=r['table'], id=r['target_id']))      # archived since the plan
-                    continue
-                fid, created, renamed_entry = _ensure_tag(db, flag_map, r['flag'], r['remote'])
-                if created:
-                    receipt['tags_created'].append(fid)
-                if renamed_entry is not None:
-                    receipt['renamed'].append(renamed_entry)
-                link_tbl, col = ('main.copy_flag', 'copy_id') if r['table'] == 'copy' else ('main.wish_flag', 'wish_id')
-                if db.execute(f'SELECT 1 FROM {link_tbl} WHERE {col}=? AND flag_id=?', (r['target_id'], fid)).fetchone() is None:
-                    db.execute(f'INSERT INTO {link_tbl}({col}, flag_id) VALUES(?, ?)', (r['target_id'], fid))
-                    receipt['links'].append(dict(table=r['table'], id=r['target_id'], flag_id=fid))
+            _APPLY_BY_KIND.get(r['kind'], _apply_flag)(db, r, receipt, stamp, via, actor, wish_list, flag_map)
         for str_n, label in sorted((value.get('labels') or {}).items()):
             if label and str_n in flag_map:
                 renamed_entry = _rename_if_fallback(db, flag_map[str_n], label, int(str_n))
@@ -467,24 +495,9 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
             _put_map(db, flag_map)
         counts = dict(notes=len(receipt['notes']), flags=len(receipt['links']),
                       tags_created=len(receipt['tags_created']), renamed=len(receipt['renamed']))
-        if receipt['ratings']:
-            counts['ratings'] = len(receipt['ratings'])
-        if receipt['priorities']:
-            counts['priorities'] = len(receipt['priorities'])
-        if receipt['conditions']:
-            counts['conditions'] = len(receipt['conditions'])
-        if receipt['stock_added']:
-            counts['stock_added'] = len(receipt['stock_added'])
-        if receipt['stock_merged']:
-            counts['stock_merged'] = len(receipt['stock_merged'])
-        if receipt['stock_restored']:
-            counts['stock_restored'] = len(receipt['stock_restored'])
-        if receipt['wishes_added']:
-            counts['wishes_added'] = len(receipt['wishes_added'])
-        if receipt['wishes_archived']:
-            counts['wishes_archived'] = len(receipt['wishes_archived'])
-        if receipt['skipped']:
-            counts['skipped'] = len(receipt['skipped'])      # rows whose note changed, or whose copy or wish was archived, after the plan: left as they are
+        for k in _OPTIONAL_COUNTS:
+            if receipt[k]:
+                counts[k] = len(receipt[k])      # skipped: rows whose note changed, or whose copy or wish was archived, after the plan: left as they are
         receipt['counts'] = counts
         event = loose_stock._record_applied(db, plan_id, FIELD, receipt, counts, stamp, 'brickset', value['created_at'], via, actor)
     value['applied'] = dict(event_id=event, counts=counts, at=stamp)
@@ -492,11 +505,8 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
     return dict(event_id=event, already_applied=False, counts=counts)
 
 
-def _undo(db, event, via, actor):
-    """Reverse one set-fields pull: restore notes when unchanged since, remove added links, unused created tags, renames, and map."""
-    r = json.loads(event['new_value'])
-    stamp = store_now()
-    undo_fields = (('notes', None, 'note'), ('ratings', 'main.copy', 'rating'), ('priorities', 'main.wish', 'priority'), ('conditions', 'main.copy', 'condition'))
+def _check_fields(db, r, undo_fields):
+    """Single place, use it rather than writing a copy: the check phase of the field and rename entries, `(left, sealed)`; it raises before any write."""
     left = 0                                               # archived targets: nothing to restore on them
     sealed = set()                                         # copies sealed since: their used condition stays as it is
     for key, fixed_tbl, col in undo_fields:
@@ -519,6 +529,12 @@ def _undo(db, event, via, actor):
             continue                                       # the tag is gone: nothing to restore
         if (entry.get('after') is not None and row[0] != entry['after']) or db.execute("SELECT 1 FROM main.flag WHERE kind='tag' AND archived_at IS NULL AND lower(name)=lower(?) AND id<>?", (entry['before'], entry['flag_id'])).fetchone():
             raise ValueError('Something from this sync has changed since · undo the later change first')
+    return left, sealed
+
+
+def _check_rows(db, r):
+    """Single place, use it rather than writing a copy: the check phase of the added, restored, merged rows, `(to_archive, to_undo_stock, to_unmerge, left)`; it raises before any write."""
+    left = 0
     to_archive = []
     to_undo_stock = []
     for key, tbl in (('stock_added', 'main.stock'), ('stock_restored', 'main.stock'), ('wishes_added', 'main.wish')):
@@ -544,6 +560,38 @@ def _undo(db, event, via, actor):
         if row[1] is not None or row[0] != entry['after']:
             raise ValueError('Something from this sync has changed since · undo the later change first')
         to_unmerge.append((entry['id'], entry['before']))
+    return to_archive, to_undo_stock, to_unmerge, left
+
+
+def _restore_map(db, r, deleted_tags):
+    """Single place, use it rather than writing a copy: put the tag map back as the pull found it, keeping the entry of a tag still in use."""
+    current_map = _get_map(db)
+    restored = dict(current_map)
+    for k, v in list(restored.items()):
+        if v in deleted_tags:
+            restored.pop(k, None)
+    surviving = set(r.get('tags_created') or ()) - deleted_tags
+    for k in r.get('map_added') or ():
+        if restored.get(k) not in surviving:             # a reused tag of the person's: the entry goes; a tag this pull made and that is in use keeps its entry
+            restored.pop(k, None)
+    for k, v in (r.get('map_changed') or {}).items():
+        if restored.get(k) not in surviving:
+            restored[k] = v
+    for k, v in (r['map_before'] or {}).items():
+        if k not in restored:
+            restored[k] = v
+    if restored != current_map:
+        _put_map(db, restored)
+
+
+def _undo(db, event, via, actor):
+    """Reverse one set-fields pull: restore notes when unchanged since, remove added links, unused created tags, renames, and map. New branches go into the phases above, not back into this body."""
+    r = json.loads(event['new_value'])
+    stamp = store_now()
+    undo_fields = (('notes', None, 'note'), ('ratings', 'main.copy', 'rating'), ('priorities', 'main.wish', 'priority'), ('conditions', 'main.copy', 'condition'))
+    left, sealed = _check_fields(db, r, undo_fields)
+    to_archive, to_undo_stock, to_unmerge, rows_left = _check_rows(db, r)
+    left += rows_left
     for key, fixed_tbl, col in undo_fields:
         for entry in reversed(r.get(key) or ()):
             if (key, entry['id']) in sealed:
@@ -577,23 +625,7 @@ def _undo(db, event, via, actor):
             left += 1
             continue
         db.execute('UPDATE main.wish SET archived_at=NULL, updated_at=? WHERE id=?', (stamp, entry['id']))
-    current_map = _get_map(db)
-    restored = dict(current_map)
-    for k, v in list(restored.items()):
-        if v in deleted_tags:
-            restored.pop(k, None)
-    surviving = set(r.get('tags_created') or ()) - deleted_tags
-    for k in r.get('map_added') or ():
-        if restored.get(k) not in surviving:             # a reused tag of the person's: the entry goes; a tag this pull made and that is in use keeps its entry
-            restored.pop(k, None)
-    for k, v in (r.get('map_changed') or {}).items():
-        if restored.get(k) not in surviving:
-            restored[k] = v
-    for k, v in (r['map_before'] or {}).items():
-        if k not in restored:
-            restored[k] = v
-    if restored != current_map:
-        _put_map(db, restored)
+    _restore_map(db, r, deleted_tags)
     return undoing.mark_undone(db, event, 'sync:' + r['plan'], dict({'undoes': event['id']}, **({'skipped': left} if left else {})), via=via, actor=actor)
 
 

@@ -392,18 +392,29 @@ def _children(db, table, column, value):
 
 
 def _held_by_copy_only(copy):
-    """`(what the copy holds, the field to clear)` for the first value a copy keeps that a stock row has no column for, else None.
-    A derived completeness is left out: it is worked out from the copy's part list, which a stock row never has. Single place, use it
-    rather than writing a copy (#1231 rating, #1248 the rest)."""
+    """`[(what the copy holds, the field to clear)]` for each value a copy keeps that a stock row has no column for and that the owner
+    can clear (#1231 rating, #1248 current value and pin). Completeness is not here: it cannot be cleared, so it goes with a warning
+    (`_dropped_completeness`). Single place, use it rather than writing a copy."""
+    held = []
     if copy['rating'] is not None:
-        return (('a rating of 1 star' if copy['rating'] == 1 else f"a rating of {copy['rating']} stars"), 'the rating')
-    if copy['completeness'] is not None and copy['completeness_source'] == 'manual':
-        return f"a completeness of {copy['completeness']}", 'the completeness'
+        held.append(('a rating of 1 star' if copy['rating'] == 1 else f"a rating of {copy['rating']} stars", 'the rating'))
     if copy['current_value'] is not None:
-        return f"a current value of {copy['current_value']} {copy['current_value_currency']}", 'the current value'
+        held.append((f"a current value of {copy['current_value']} {copy['current_value_currency']}", 'the current value'))
     if copy['pinned']:
-        return 'a pin', 'the pin'
-    return None
+        held.append(('a pin', 'the pin'))
+    return held
+
+
+COMPLETENESS_DROPPED = 'Completeness is not kept on loose stock; Undo restores it.'
+
+
+def _dropped_completeness(copies):
+    """#1248: the warning of a move to stock when a copy had a completeness that was not worked out from its part list, else None."""
+    return COMPLETENESS_DROPPED if any(c['completeness'] is not None and c['completeness_source'] != 'derived' for c in copies) else None
+
+
+def _and(parts):
+    return parts[0] if len(parts) == 1 else ', '.join(parts[:-1]) + ' and ' + parts[-1]
 
 
 def _plan_copies_to_stock(db, log, item_id, new_kind):
@@ -420,9 +431,9 @@ def _plan_copies_to_stock(db, log, item_id, new_kind):
             raise MergeRefused(f'copy {cid} waits for a part list · cancel that first')
         held = _held_by_copy_only(copy)
         if held:
-            what, field = held
-            way_out = (f'restore the copy, clear {field}, then archive it again' if copy['archived_at'] is not None
-                       else f'clear {field} first')
+            what, fields = _and([w for w, _ in held]), _and([f for _, f in held])
+            way_out = (f'restore the copy, clear {fields}, then archive it again' if copy['archived_at'] is not None
+                       else f'clear {fields} first')
             raise MergeRefused(f'copy {cid} has {what}, which a stock row cannot hold · {way_out}')
         if copy['archived_at'] is None:
             key = (copy['condition'], copy['storage_id'])
@@ -555,7 +566,8 @@ def move_kind_in(db, item_id, new_kind, *, via, actor=None, operation_key=None):
     Allowed between `set`, `instructions`, `box`, `gear`, `book` and `catalog` (parts and figures take their kind from their number,
     3.1). Refused (`MergeRefused`) for a merged item, for a set with part lines or a fetched list leaving `set`, and for anything a copy
     or a stock row could not carry, with the row named. The kind source becomes `bricklink` when the item's `kind_differs` status names
-    that kind, else `manual`; that status is cleared. Returns `{event_id, from, to, counts}`; the receipt is the event's `new_value`."""
+    that kind, else `manual`; that status is cleared. Returns `{event_id, from, to, counts}`, plus `warnings` (texts) when a value went
+    that the owner may want to know about (#1248); the receipt is the event's `new_value`."""
     # one driver of three steps: new branches go into its helpers, not back into this body
     _need_transaction(db, 'move_kind_in')
     item = _item(db, item_id)
@@ -566,9 +578,11 @@ def move_kind_in(db, item_id, new_kind, *, via, actor=None, operation_key=None):
     db.execute('PRAGMA defer_foreign_keys=ON')
     log = RowLog(db)
     stock_rows = wish_rows = plan = None
+    warnings = []
     # 1. the rows of the old kind go (the guards refuse a kind change, and a row of the new kind, while they exist)
     if old == 'set':
         plan = _kind_move_stock(db, log, item_id, new_kind)
+        warnings += filter(None, [_dropped_completeness([copy for copy, *_ in plan])])
     elif new_kind == 'set':
         plan = _kind_move_copies(db, log, item_id)
         for row, photos, flags in plan:
@@ -599,7 +613,7 @@ def move_kind_in(db, item_id, new_kind, *, via, actor=None, operation_key=None):
     counts = log.counts('changed')
     receipt = dict(item=item_id, **{'from': old, 'to': new_kind}, counts=counts, changes=log.changes)
     event = _event(db, via, actor, operation_key or uuid.uuid4().hex, 'item', item_id, KIND_FIELD, old, receipt)
-    return {'event_id': event, 'from': old, 'to': new_kind, 'counts': counts}
+    return {'event_id': event, 'from': old, 'to': new_kind, 'counts': counts, **({'warnings': warnings} if warnings else {})}
 
 
 def _refuse_later_sync(db, changes):

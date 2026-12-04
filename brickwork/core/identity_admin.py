@@ -276,7 +276,7 @@ def unmerge_item(db, merge_id):
 
 
 def move_item_kind(db, item_id, kind):
-    """Change an item's kind with its rows (design 3.5). Returns `{event_id, from, to, counts}`."""
+    """Change an item's kind with its rows (design 3.5). Returns `{event_id, from, to, counts}`, plus `warnings` when the move dropped a value (#1248)."""
     return _run(db, moves.move_kind_in, int(item_id), kind)
 
 

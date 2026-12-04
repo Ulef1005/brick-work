@@ -1748,9 +1748,42 @@ def _restore_baseline(current, changed, before):
     return out
 
 
+def _wishes_unchanged(db, by_wish):
+    """Single place, use it rather than writing a copy: refuse the Undo, before any write, when a wish this pull raised is not what it left."""
+    for entries in by_wish.values():
+        row = db.execute('SELECT * FROM main.wish WHERE id=?', (entries[0]['id'],)).fetchone()
+        if row is None or dict(row) != as_current('wish', entries[-1]['after']):
+            raise ValueError(removal.CHANGED)
+
+
+def _previous_pull(db, source, before_id):
+    """Single place, use it rather than writing a copy: the last pull of `source` before event `before_id` that is not undone (`at`, `plan`, `counts`), or None."""
+    for earlier in db.execute(f"""SELECT e.at, e.new_value FROM main.event e
+                                 WHERE NOT {undoing.undone_sql('e')}
+                                   AND e.field='receipt' AND e.entity_kind='sync'
+                                   AND json_valid(e.new_value) AND json_extract(e.new_value, '$.source')=? AND e.id < ?
+                                 ORDER BY e.id DESC""", (source, before_id)):
+        value = json.loads(earlier['new_value'])
+        if isinstance(value, dict):
+            return dict(at=earlier['at'], plan=value.get('plan'), counts=value.get('counts'))
+    return None
+
+
+def _undo_placed(db, entries):
+    """Single place, use it rather than writing a copy: the item links a pull placed, deleted when it made them and put back as they were otherwise."""
+    for entry in reversed(entries):
+        if entry['created']:
+            db.execute('DELETE FROM main.item_link WHERE id=?', (entry['link_id'],))
+        elif entry.get('previous') is not None:
+            prev = entry['previous']
+            db.execute('UPDATE main.item_link SET status=?, method=?, origin=?, evidence_json=? WHERE id=?',
+                       (prev['status'], prev['method'], prev['origin'], prev['evidence_json'], entry['link_id']))
+
+
 def _undo_pull(db, event, via, actor):
     """Reverse one pull exactly: the wishes, the stock, the copies it made (each still untouched), its flag and the baseline. Refused whole when
     anything it wrote was changed since."""
+    # new rules go into the helpers above, not back into this body
     from .. import add
     try:
         r = json.loads(event['new_value'])
@@ -1760,19 +1793,15 @@ def _undo_pull(db, event, via, actor):
             or not all(isinstance(r.get(key), list) for key in ('stock', 'wishes', 'copies'))):      # every key the undo reads
         raise ValueError('This sync record is incomplete and cannot be undone')
     stamp = store_now()
-    changed = 'Something from this sync has changed since · undo the later change first'
     for event_id in reversed((r.get('lost') or {}).get('events', [])):        # #457: the missing marks first; refused whole when a mark changed since
         try:
             undoing.undo_event(db, event_id, via=via, actor=actor)
         except errors.UndoBlocked:
-            raise ValueError(changed) from None
+            raise ValueError(removal.CHANGED) from None
     by_wish = {}      # two rows of one pull can raise one wish: the newest `after` is what the wish must still be, the oldest entry is what Undo restores
     for entry in r['wishes']:
         by_wish.setdefault(entry['id'], []).append(entry)
-    for entries in by_wish.values():
-        row = db.execute('SELECT * FROM main.wish WHERE id=?', (entries[0]['id'],)).fetchone()
-        if row is None or dict(row) != as_current('wish', entries[-1]['after']):
-            raise ValueError(changed)
+    _wishes_unchanged(db, by_wish)
     for entry in reversed([entries[0] for entries in by_wish.values()]):
         row = db.execute('SELECT * FROM main.wish WHERE id=?', (entry['id'],)).fetchone()
         if entry['created']:
@@ -1793,7 +1822,7 @@ def _undo_pull(db, event, via, actor):
             continue
         db.execute('DELETE FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag))
         if not add._copy_untouched(db, copy_id, r['guards'][copy_id]):
-            raise ValueError(changed)
+            raise ValueError(removal.CHANGED)
         if row['inventory_pending']:
             pending.cancel_pending_in(db, copy_id, via=via, actor=actor)
         db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
@@ -1807,13 +1836,7 @@ def _undo_pull(db, event, via, actor):
     origins.restore(db, named.get('dropped', []))
     for entry in reversed(named.get('renamed', [])):
         origins.untouch(db, entry)
-    for entry in reversed(r.get('placed') or ()):
-        if entry['created']:
-            db.execute('DELETE FROM main.item_link WHERE id=?', (entry['link_id'],))
-        elif entry.get('previous') is not None:
-            prev = entry['previous']
-            db.execute('UPDATE main.item_link SET status=?, method=?, origin=?, evidence_json=? WHERE id=?',
-                       (prev['status'], prev['method'], prev['origin'], prev['evidence_json'], entry['link_id']))
+    _undo_placed(db, r.get('placed') or ())
     if not r.get('marks_only'):
         if 'baseline_changed' in r:
             _put(db, r['source'], 'baseline', _restore_baseline(_setting(db, r['source'], 'baseline'), r['baseline_changed'], r['baseline_before']))
@@ -1821,18 +1844,7 @@ def _undo_pull(db, event, via, actor):
             _put(db, r['source'], 'baseline', r['baseline_before'])
     last = _setting(db, r['source'], 'last_pull')
     if (last or {}).get('plan') == r['plan']:                    # only the pull still named as the latest one takes its Last sync back
-        previous = None
-        for earlier in db.execute(f"""SELECT e.at, e.new_value FROM main.event e
-                                     WHERE NOT {undoing.undone_sql('e')}
-                                       AND e.field='receipt' AND e.entity_kind='sync'
-                                       AND json_valid(e.new_value) AND json_extract(e.new_value, '$.source')=? AND e.id < ?
-                                     ORDER BY e.id DESC""", (r['source'], event['id'])):
-            value = json.loads(earlier['new_value'])
-            if not isinstance(value, dict):
-                continue
-            previous = dict(at=earlier['at'], plan=value.get('plan'), counts=value.get('counts'))
-            break
-        _put(db, r['source'], 'last_pull', previous)
+        _put(db, r['source'], 'last_pull', _previous_pull(db, r['source'], event['id']))
     return undoing.mark_undone(db, event, 'sync:' + r['plan'], via=via, actor=actor)
 
 

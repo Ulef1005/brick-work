@@ -827,3 +827,43 @@ def test_a_price_note_never_rounds_up_to_a_value_that_is_sent(db, remote):      
     lots_reply(remote)
     row = next(r for r in sync.plan_send(db, 'brickowl')['rows'] if r['kind'] == 'wanted')
     assert row['terms_note'] == 'Price 0.000499999999 is not sent'      # truncated, so the note never names 0.0005, which is sent
+
+
+def test_p138_preview_and_result_carry_the_send_price_of_a_row_that_went_out(client, remote, pair, db, monkeypatch):
+    from brickwork.core.sync import run as sync_run, run_job
+    from brickwork.web import sync_site
+    from tests.test_sync_brickowl_page import form_of, soup
+    remote.minimum_spacing = 0
+    csrf = token(client)
+    client.post(BASE + '/choose', data={'csrf_token': csrf, 'owned_dir': 'both', 'wishlist_dir': 'both', 'currency': 'EUR', 'start': '0',
+                                        'wishlist_id': ['8101'], 'wish_list:8101': 'default'}, follow_redirects=True)
+    item = Coll(db).item('sets', '1000-3')
+    Coll(db).add_wish(item)
+    db.execute("UPDATE main.wish SET max_price='12.1234', max_price_currency='EUR' WHERE item_id=? AND archived_at IS NULL", (item,))
+    db.commit()
+    remote.lots = {'owned': [], 'wanted': []}
+    lots_reply(remote, times=6)
+    seen = []
+    real = sync_site._render
+    monkeypatch.setattr(sync_site, '_render', lambda source, **context: (seen.append(context), real(source, **context))[1])
+    run = sync_run.start(db, source='brickowl')
+    page = soup(client.get(BASE + f"/run/{run['id']}/preview"))
+    priced = [r for r in seen[-1]['rows'] if r.get('send_price') is not None]
+    assert [(r['number'], str(r['send_price']), r['send_price_currency']) for r in priced] == [('1000-3', '12.123', 'EUR')]
+    assert all('send_price' in r for r in seen[-1]['rows']) and seen[-1]['reads'] is not None
+    data = form_of(page, '/run')
+    data['csrf_token'] = csrf
+    response = client.post(BASE + f"/run/{run['id']}/run", data=data)
+    run_job.drain(db)
+    client.get(response.location)
+    client.get(BASE + f"/run/{run['id']}/result")
+    sent = seen[-1]['sent_rows']
+    assert [(r['number'], r['send_price'], r.get('send_price_currency')) for r in sent if r['send_price'] is not None] == [('1000-3', '12.123', 'EUR')]
+    plans = sync_run.load(db, run['id'])[1]
+    assert plans['send']['state']['terms_sent']
+    plans['send']['state']['terms_sent'] = {}      # the price did not really go out: the result card claims none
+    sync._store_plan(db, plans['send'])
+    db.commit()
+    client.get(BASE + f"/run/{run['id']}/result")
+    assert [r['send_price'] for r in seen[-1]['sent_rows']] == [None]
+    assert [r['number'] for r in seen[-1]['sent_rows']] == ['1000-3']

@@ -79,9 +79,93 @@ def _counts(value):
     return counts if isinstance(counts, dict) else {}
 
 
+def _pulled(r, site, what):
+    """A log row for a pull receipt: Done, or Undone once its undo is recorded."""
+    return dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id'])
+
+
+def _parts_row(db, r, value, site):
+    c = _counts(value)
+    return _pulled(r, site, f"{plural(c.get('pieces', 0), 'loose piece')} added from {plural(c.get('rows', 0), 'part list row')}")
+
+
+def _owl_lots_row(db, r, value, site):
+    c = _counts(value)
+    return _pulled(r, site, f"{plural(c.get('pieces', 0), 'loose piece')} added from {plural(c.get('lots', 0), 'Brick Owl lot')}")
+
+
+def _receipt_row(db, r, value, site):
+    c = _counts(value)
+    names = _list_changes(value.get('lists'))
+    removed = c.get('removed')
+    what = ' · '.join(p for p in (
+        f"{plural(c.get('copies', 0), 'copy', 'copies')} added" if c.get('copies') else '',
+        f"{plural(removed, 'copy', 'copies')} removed" if removed else '',
+        f"{c.get('stock', 0)} loose added" if c.get('stock') else '',
+        f"{plural(c.get('wishes_added', 0), 'wish', 'wishes')} added" if c.get('wishes_added') else '',
+        f"{c.get('wishes_changed', 0)} wish quantities raised" if c.get('wishes_changed') else '',
+        _lost_words(c),
+        f"{plural(names, 'list name')} changed" if names else '') if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if isinstance(value.get('marked'), int) and value['marked'] else 'Nothing new')
+    return _pulled(r, site, what)
+
+
+def _fields_row(db, r, value, site):
+    c = _counts(value)
+    read_parts = [p for p in (
+        plural(c['notes'], 'note') if c.get('notes') else '',
+        plural(c['ratings'], 'rating') if c.get('ratings') else '',
+        plural(c['priorities'], 'priority', 'priorities') if c.get('priorities') else '',
+        plural(c['flags'], 'flag tag') if c.get('flags') else '',
+    ) if p]
+    minifig_loose = sum(c.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))
+    minifig_added = c.get('wishes_added', 0)
+    minifig_removed = c.get('wishes_archived', 0)
+    other_parts = [p for p in (
+        f"{plural(c['conditions'], 'condition')} changed" if c.get('conditions') else '',
+        f"{plural(minifig_loose, 'loose minifigure')} added" if minifig_loose else '',
+        f"{plural(minifig_added, 'minifigure wish', 'minifigure wishes')} added" if minifig_added else '',
+        f"{plural(minifig_removed, 'minifigure wish', 'minifigure wishes')} removed" if minifig_removed else '',
+    ) if p]
+    read = ' · '.join(read_parts) + ' read from Brickset' if read_parts else ''
+    return _pulled(r, site, ' · '.join(p for p in (read, ' · '.join(other_parts)) if p) or 'Nothing new')
+
+
+def _bl_run_row(db, r, value, site):
+    from .sync_bricklink import _run_changed, _run_events, _run_result, _run_what      # one wording for a run, shared with its own page (#890)
+    events = _run_events(value)
+    undone = all_undone(db, events)
+    result = _run_result(db, events)
+    state = 'Undone' if undone else 'Done' if _run_changed(result) else 'Nothing changed'
+    return dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=_run_what(result), state=state, event=r['id'])
+
+
+def _undo_row(db, r, value, site):
+    if _event_id(value.get('undoes')) is None:
+        return None
+    what = 'BrickLink run undone' if site == 'bricklink' else 'Pull ' + str(value.get('undoes')) + ' undone'
+    return dict(id=r['id'], at=r['at'], source=site, direction='Undone', what=what, state='Done', event=None)
+
+
+def _send_row(db, r, value, site):
+    from .sync_bricklink import _run_events          # the one rule for a list of event ids
+    counts = value['counts']
+    sent = counts.get('sent', 0) + counts.get('unchanged', 0)
+    problems = {k: v for k, v in counts.items() if k not in ('sent', 'unchanged')}
+    lost = value.get('kind') == 'lost_parts'
+    what = ('Lost Parts: ' if lost else '') + f"{plural(sent, 'change')} sent" + ''.join(f" · {v} {k.replace('_', ' ')}" for k, v in problems.items())
+    state = 'Interrupted' if value.get('interrupted') else 'Done' if not problems else 'Waiting for you'
+    return dict(id=r['id'], at=r['at'], source=site, direction='Sent', what=what, state=state, event=None, lost=lost,
+                run=value.get('run'), pulls=_run_events({'events': value.get('pulls')}))
+
+
+LOG_ROWS = {'parts_receipt': _parts_row, 'brickowl_lots_receipt': _owl_lots_row, 'receipt': _receipt_row, 'fields_receipt': _fields_row,
+            'run': _bl_run_row, 'undo': _undo_row, 'send': _send_row}    # one row builder per kind of stored record: (db, r, value, site) -> row or None
+
+
 def _log(db, limit=20, source=None):
     """Sync log rows from the receipts, their undos and the send records, newest first.
     With a source, only that site's rows (an undo counts for the site of the pull it undid), read until `limit` of them are found."""
+    # Kept simple on purpose: a new kind of record gets its own builder in LOG_ROWS, not a branch in this loop.
     rows = []
     seen_sends = set()
     for r in db.execute(f"""SELECT e.id, e.entity_id, e.field, e.new_value, e.at, {undoing.undone_sql('e')} AS undone
@@ -101,76 +185,14 @@ def _log(db, limit=20, source=None):
             site = _row_source(db, r, value)
             if source is not None and site != source:
                 continue
-            if r['field'] == 'parts_receipt':
-                c = _counts(value)
-                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
-                                 what=f"{plural(c.get('pieces', 0), 'loose piece')} added from {plural(c.get('rows', 0), 'part list row')}"))
-            elif r['field'] == 'brickowl_lots_receipt':
-                c = _counts(value)
-                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
-                                 what=f"{plural(c.get('pieces', 0), 'loose piece')} added from {plural(c.get('lots', 0), 'Brick Owl lot')}"))
-            elif r['field'] == 'receipt':
-                c = _counts(value)
-                names = _list_changes(value.get('lists'))
-                removed = c.get('removed')
-                what = ' · '.join(p for p in (
-                    f"{plural(c.get('copies', 0), 'copy', 'copies')} added" if c.get('copies') else '',
-                    f"{plural(removed, 'copy', 'copies')} removed" if removed else '',
-                    f"{c.get('stock', 0)} loose added" if c.get('stock') else '',
-                    f"{plural(c.get('wishes_added', 0), 'wish', 'wishes')} added" if c.get('wishes_added') else '',
-                    f"{c.get('wishes_changed', 0)} wish quantities raised" if c.get('wishes_changed') else '',
-                    _lost_words(c),
-                    f"{plural(names, 'list name')} changed" if names else '') if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if isinstance(value.get('marked'), int) and value['marked'] else 'Nothing new')
-                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
-            elif r['field'] == 'fields_receipt':
-                c = _counts(value)
-                read_parts = [p for p in (
-                    plural(c['notes'], 'note') if c.get('notes') else '',
-                    plural(c['ratings'], 'rating') if c.get('ratings') else '',
-                    plural(c['priorities'], 'priority', 'priorities') if c.get('priorities') else '',
-                    plural(c['flags'], 'flag tag') if c.get('flags') else '',
-                ) if p]
-                minifig_loose = sum(c.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))
-                minifig_added = c.get('wishes_added', 0)
-                minifig_removed = c.get('wishes_archived', 0)
-                other_parts = [p for p in (
-                    f"{plural(c['conditions'], 'condition')} changed" if c.get('conditions') else '',
-                    f"{plural(minifig_loose, 'loose minifigure')} added" if minifig_loose else '',
-                    f"{plural(minifig_added, 'minifigure wish', 'minifigure wishes')} added" if minifig_added else '',
-                    f"{plural(minifig_removed, 'minifigure wish', 'minifigure wishes')} removed" if minifig_removed else '',
-                ) if p]
-                read = ' · '.join(read_parts) + ' read from Brickset' if read_parts else ''
-                what = ' · '.join(p for p in (read, ' · '.join(other_parts)) if p) or 'Nothing new'
-                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
-            elif r['field'] == 'run':
-                from .sync_bricklink import _run_changed, _run_events, _run_result, _run_what      # one wording for a run, shared with its own page (#890)
-                events = _run_events(value)
-                undone = all_undone(db, events)
-                result = _run_result(db, events)
-                changed = _run_changed(result)
-                state = 'Undone' if undone else 'Done' if changed else 'Nothing changed'
-                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=_run_what(result),
-                                 state=state, event=r['id']))
-            elif r['field'] == 'undo':
-                if _event_id(value.get('undoes')) is None:
-                    continue
-                what = 'BrickLink run undone' if site == 'bricklink' else 'Pull ' + str((value or {}).get('undoes')) + ' undone'
-                rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Undone', what=what, state='Done', event=None))
-            else:
-                from .sync_bricklink import _run_events          # the one rule for a list of event ids
-                if not isinstance(value.get('counts'), dict):
-                    continue
-                if (value or {}).get('plan') is not None and (value or {}).get('plan') in seen_sends:      # a long run sends one call at a time and records each: the newest record of a send plan stands for it
-                    continue
-                counts = (value or {}).get('counts', {})
-                sent = counts.get('sent', 0) + counts.get('unchanged', 0)
-                problems = {k: v for k, v in counts.items() if k not in ('sent', 'unchanged')}
-                what = ('Lost Parts: ' if (value or {}).get('kind') == 'lost_parts' else '') + f"{plural(sent, 'change')} sent" + ''.join(f" · {v} {k.replace('_', ' ')}" for k, v in problems.items())
-                interrupted = bool((value or {}).get('interrupted'))
-                state = 'Interrupted' if interrupted else 'Done' if not problems else 'Waiting for you'
-                rows.append(dict(id=r['id'], at=r['at'], source=r['entity_id'], direction='Sent', what=what, state=state, event=None, lost=(value or {}).get('kind') == 'lost_parts',
-                                 run=(value or {}).get('run'), pulls=_run_events({'events': (value or {}).get('pulls')})))
-                seen_sends.add((value or {}).get('plan'))          # only once the row is built: a malformed newest record leaves an older valid one showing
+            if r['field'] == 'send' and (not isinstance(value.get('counts'), dict) or (value.get('plan') is not None and value['plan'] in seen_sends)):
+                continue                    # a long run sends one call at a time and records each: the newest record of a send plan stands for it
+            row = LOG_ROWS[r['field']](db, r, value, site)
+            if row is None:
+                continue
+            rows.append(row)
+            if r['field'] == 'send':
+                seen_sends.add(value.get('plan'))          # only once the row is built: a malformed newest record leaves an older valid one showing
         except (TypeError, ValueError, KeyError, AttributeError):
             continue                        # a row with a wrongly typed value is skipped, never a failed hub
     return rows[:limit]
@@ -498,13 +520,87 @@ def _message(exc, source):
     return public(exc, unreached)
 
 
+def _pulled_words(c):
+    """The note after a pull: what came in, and the Lost Parts it marked."""
+    return (f"Pulled · {plural(c['copies'], 'copy', 'copies')}"
+            + (f", {c['stock']} loose" if c.get('stock') else '') + f" and {plural(c['wishes_added'] + c['wishes_changed'], 'wish', 'wishes')} added here." + (' ' + _lost_words(c) + '.' if c.get('lost_sets') else ''))
+
+
+def _account_write(db, source, action, form):
+    """connect, paste, remove and test: change the stored credential and say so; the view then goes back."""
+    from ..core import sync
+    if action == 'connect':
+        sync.connect(db, source, form.get('username', ''), form.get('password', ''))
+        flash('Connected to ' + sync.LABELS[source] + ' · only the token and your username are kept.', 'success')
+    elif action == 'paste':
+        sync.paste(db, source, form.get('value', '').strip())
+        flash('Saved · the value is not shown again.', 'success')
+    elif action == 'remove':
+        sync.remove(db, source)
+        flash('Removed the stored user token.', 'success')
+    elif action == 'test':
+        sync.test(db, source)
+        flash(sync.LABELS[source] + ' accepted the user token.', 'success')
+
+
+def _plan_write(db, source, action, form):
+    """link, pull, send, apply, send_apply and undo: each answers with the redirect to the page that follows."""
+    from ..core import sync
+    if action in ('link', 'pull'):
+        if action == 'link':
+            options = {'wish_list': form.get('wish_list') or 'default'}
+            if source == 'rebrickable':
+                options['owned'] = [int(v) for v in form.getlist('owned') if v.isdigit()]
+                options['wishlist'] = int(form['wishlist']) if form.get('wishlist', '').isdigit() else None
+                send_to = form.get('send_to', '')
+                options['send_to'] = int(send_to) if send_to.isdigit() else (options['owned'][0] if len(options['owned']) == 1 else None)
+            sync.link(db, source, options)
+        # The switch posts a hidden 0 before its checkbox's 1: the last value wins, and a form without the field keeps the remembered one.
+        switch = form.getlist('lost_parts')[-1:] if action == 'pull' else []
+        plan = sync.plan_pull(db, source, lost_parts_switch=(switch[0] == '1') if switch else None)
+        return redirect(url_for('web.bw_sync_plan', source=source, plan_id=plan['id']))
+    elif action == 'send':
+        plan = sync.plan_send(db, source)
+        return redirect(url_for('web.bw_sync_plan', source=source, plan_id=plan['id']))
+    elif action == 'apply':
+        plan_id = form.get('plan_id', '')
+        picks = {k.removeprefix('copy:'): v for k, v in form.items() if k.startswith('copy:') and v}
+        result = sync.apply_pull(db, plan_id, form.getlist('tick'), lost=form.getlist('lost') if form.get('lost_listed') else None,
+                                 picks=picks or None)
+        c = result['counts']
+        if result.get('already_applied'):
+            flash('This plan was already pulled; nothing was added again.', 'info')
+            return redirect(url_for('web.bw_sync_site', source=source, pulled=result['event_id']))
+        flash(_pulled_words(c), 'success')
+        return redirect(url_for('web.bw_sync_site', source=source, pulled=result['event_id']))
+    elif action == 'send_apply':
+        plan_id = form.get('plan_id', '')
+        sync.apply_send(db, plan_id, form.getlist('tick'))
+        return redirect(url_for('web.bw_sync_plan', source=source, plan_id=plan_id))
+    elif action == 'undo':
+        event = _event_id(form.get('event', ''))
+        if event is None:
+            abort(400)
+        if _receipt_source(db, event) != source:   # a pull of another site is undone from its own page
+            abort(404)
+        sync.undo(db, event)
+        flash('Pull undone.', 'success')
+        return redirect(url_for('web.bw_sync_site', source=source))
+    abort(404)
+
+
+ACCOUNT_ACTIONS = ('connect', 'paste', 'remove', 'test')
+PLAN_ACTIONS = ('link', 'pull', 'send', 'apply', 'send_apply', 'undo')
+
+
 @web_page.post('/manage/sync/<source>/<action>')
 @login_required
 def bw_sync_write(source, action):
+    # Kept simple on purpose: a new account action goes into _account_write, a new plan action into _plan_write, not back into this view.
     from ..core import sync
     from ..core.sources.base import audit_origin
     _source(source)
-    if action in ('connect', 'paste', 'remove', 'test') and source not in sync.USER:
+    if action in ACCOUNT_ACTIONS and source not in sync.USER:
         abort(404)   # a site that signs in with its API key alone has no user credential, as in the API (#522)
     _guard()
     form = request.form
@@ -513,59 +609,10 @@ def bw_sync_write(source, action):
         back = url_for('web.bw_sync_site', source=source) if form['next'] == 'site' else _step_url(source, 'connect')
     try:
         with _db() as db, audit_origin('app'):
-            if action == 'connect':
-                sync.connect(db, source, form.get('username', ''), form.get('password', ''))
-                flash('Connected to ' + sync.LABELS[source] + ' · only the token and your username are kept.', 'success')
-            elif action == 'paste':
-                sync.paste(db, source, form.get('value', '').strip())
-                flash('Saved · the value is not shown again.', 'success')
-            elif action == 'remove':
-                sync.remove(db, source)
-                flash('Removed the stored user token.', 'success')
-            elif action == 'test':
-                sync.test(db, source)
-                flash(sync.LABELS[source] + ' accepted the user token.', 'success')
-            elif action in ('link', 'pull'):
-                if action == 'link':
-                    options = {'wish_list': form.get('wish_list') or 'default'}
-                    if source == 'rebrickable':
-                        options['owned'] = [int(v) for v in form.getlist('owned') if v.isdigit()]
-                        options['wishlist'] = int(form['wishlist']) if form.get('wishlist', '').isdigit() else None
-                        send_to = form.get('send_to', '')
-                        options['send_to'] = int(send_to) if send_to.isdigit() else (options['owned'][0] if len(options['owned']) == 1 else None)
-                    sync.link(db, source, options)
-                # The switch posts a hidden 0 before its checkbox's 1: the last value wins, and a form without the field keeps the remembered one.
-                switch = form.getlist('lost_parts')[-1:] if action == 'pull' else []
-                plan = sync.plan_pull(db, source, lost_parts_switch=(switch[0] == '1') if switch else None)
-                return redirect(url_for('web.bw_sync_plan', source=source, plan_id=plan['id']))
-            elif action == 'send':
-                plan = sync.plan_send(db, source)
-                return redirect(url_for('web.bw_sync_plan', source=source, plan_id=plan['id']))
-            elif action == 'apply':
-                plan_id = form.get('plan_id', '')
-                picks = {k.removeprefix('copy:'): v for k, v in form.items() if k.startswith('copy:') and v}
-                result = sync.apply_pull(db, plan_id, form.getlist('tick'), lost=form.getlist('lost') if form.get('lost_listed') else None,
-                                         picks=picks or None)
-                c = result['counts']
-                if result.get('already_applied'):
-                    flash('This plan was already pulled; nothing was added again.', 'info')
-                    return redirect(url_for('web.bw_sync_site', source=source, pulled=result['event_id']))
-                flash(f"Pulled · {plural(c['copies'], 'copy', 'copies')}"
-                      + (f", {c['stock']} loose" if c.get('stock') else '') + f" and {plural(c['wishes_added'] + c['wishes_changed'], 'wish', 'wishes')} added here." + (' ' + _lost_words(c) + '.' if c.get('lost_sets') else ''), 'success')
-                return redirect(url_for('web.bw_sync_site', source=source, pulled=result['event_id']))
-            elif action == 'send_apply':
-                plan_id = form.get('plan_id', '')
-                sync.apply_send(db, plan_id, form.getlist('tick'))
-                return redirect(url_for('web.bw_sync_plan', source=source, plan_id=plan_id))
-            elif action == 'undo':
-                event = _event_id(form.get('event', ''))
-                if event is None:
-                    abort(400)
-                if _receipt_source(db, event) != source:   # a pull of another site is undone from its own page
-                    abort(404)
-                sync.undo(db, event)
-                flash('Pull undone.', 'success')
-                return redirect(url_for('web.bw_sync_site', source=source))
+            if action in ACCOUNT_ACTIONS:
+                _account_write(db, source, action, form)
+            elif action in PLAN_ACTIONS:
+                return _plan_write(db, source, action, form)
             else:
                 abort(404)
     except (ValueError, sqlite3.Error) as exc:

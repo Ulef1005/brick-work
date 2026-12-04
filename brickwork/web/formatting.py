@@ -90,6 +90,7 @@ def missing_counts(parts, figures):
 
 
 def plural(count, noun, plural_noun=None):
+    # single place for "count and noun" wording, use it rather than writing a copy
     return f"{count} {noun if count == 1 else plural_noun or noun + 's'}"
 
 

@@ -6,6 +6,7 @@ import json
 from urllib.parse import urlencode
 
 from ..core import candidate_sets, collection, set_scoring, stickers
+from .formatting import plural
 
 DEFAULT_MIN_SCORE = 30          # the page hides the faintest candidates; the API's default is 0
 SHOW = 10
@@ -85,13 +86,9 @@ def query_of(filters, **more):
     return urlencode(pairs)
 
 
-def _plural(count, one, many):
-    return f'{count} {one if count == 1 else many}'
-
-
 def counts_line(result, ignore_common):
     total, dropped = result['total'], result['input']['ignored_common_lines']
-    text = _plural(total, 'candidate set', 'candidate sets')
+    text = plural(total, 'candidate set')
     if ignore_common and dropped:
         text += f" · {dropped} of the lot's parts {'was' if dropped == 1 else 'were'} too common to count"
     return text

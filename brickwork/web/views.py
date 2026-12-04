@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
 from werkzeug.exceptions import HTTPException
 
 from .admin_ops import open_collection as _database
+from .formatting import plural
 from .safe_errors import public
 from .sync_common import _guard, _same_origin
 from ..store4.errors import Store4Error
@@ -1314,10 +1315,10 @@ def _scout_sources(data):
 
 def _made_copy_message(made):
     """The sentence after Build it; single place, use it rather than writing a copy."""
-    pieces = f'{made["pieces"]} piece{"" if made["pieces"] == 1 else "s"}'
-    figures = f' and {made["figures"]} figure{"" if made["figures"] == 1 else "s"}' if made['figures'] else ''
+    pieces = plural(made['pieces'], 'piece')
+    figures = f' and {plural(made["figures"], "figure")}' if made['figures'] else ''
     missing = f' · {made["missing_parts"]} still missing' if made['missing_parts'] else ''
-    gaps = [f'{n} {noun}{"" if n == 1 else "s"} {what}' for n, noun, what in ((made.get('missing_figures', 0), 'figure', 'missing'), (made.get('damaged_parts', 0), 'piece', 'damaged')) if n]
+    gaps = [f'{plural(n, noun)} {what}' for n, noun, what in ((made.get('missing_figures', 0), 'figure', 'missing'), (made.get('damaged_parts', 0), 'piece', 'damaged')) if n]
     incomplete = f' · incomplete: {", ".join(gaps)}' if gaps else ''
     return f'Made a copy · {pieces}{figures} moved out of loose stock{missing}{incomplete}'
 
@@ -1871,7 +1872,7 @@ def identity_notice(db, text):
             moved = sum(sum(c.values()) for t, c in json.loads(event['new_value'])['counts'].items() if t != 'item')
         except (ValueError, KeyError, TypeError):
             moved = 0
-        words = f'Merged {name(int(event["old_value"]))} into this item' + (f' · {moved} {"row" if moved == 1 else "rows"} moved' if moved else '')
+        words = f'Merged {name(int(event["old_value"]))} into this item' + (f' · {plural(moved, "row")} moved' if moved else '')
     elif event['field'] == 'unmerge':
         words = f'Unmerged {name(int(event["old_value"]))}'
     elif event['field'] == 'change_variant':
@@ -1879,7 +1880,7 @@ def identity_notice(db, text):
             moved = sum(sum(c.values()) for t, c in json.loads(event['new_value'])['counts'].items() if t != 'item_link')
         except (ValueError, KeyError, TypeError):
             moved = 0
-        words = f'Changed variant from {name(int(event["old_value"]))} to this item' + (f' · {moved} {"row" if moved == 1 else "rows"} moved' if moved else '')
+        words = f'Changed variant from {name(int(event["old_value"]))} to this item' + (f' · {plural(moved, "row")} moved' if moved else '')
     elif event['field'] == 'prefer':
         words = 'Preferred link saved'
     elif event['field'] == 'add':

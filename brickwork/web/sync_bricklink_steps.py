@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 from flask import abort, current_app, flash, redirect, request, url_for
 from flask_login import login_required
 
+from .formatting import plural
 from .safe_errors import public
 from .sync_bricklink import (
     LABEL, ROUTES, UNSAVED,
@@ -28,9 +29,9 @@ def _result_summary(placed_lots, failed, lot_results, orders_on=True):
         else:
             lots_text = ', '.join(str(n) for n in placed_lots[:-1]) + f' and {placed_lots[-1]}'
         word = 'lot' if placed_lots == [1] else 'lots'
-        parts.append(f"{count} {'order' if count == 1 else 'orders'} pulled into Orders ({lots_text} {word})")
+        parts.append(f"{plural(count, 'order')} pulled into Orders ({lots_text} {word})")
     if failed:
-        parts.append(f"{failed} {'order' if failed == 1 else 'orders'} could not be imported")
+        parts.append(f"{plural(failed, 'order')} could not be imported")
     done = [r for r in lot_results if r['status'] == 'done' and r['action'] in ('add', 'take', 'remove')]
     details_on = len(done) <= 3
     for action, verb in (('add', 'added'), ('take', 'updated'), ('remove', 'removed')):
@@ -38,7 +39,7 @@ def _result_summary(placed_lots, failed, lot_results, orders_on=True):
         if not rows:
             continue
         k = len(rows)
-        part = f"{k} {'lot' if k == 1 else 'lots'} of loose stock {verb}"
+        part = f"{plural(k, 'lot')} of loose stock {verb}"
         if details_on:
             if action == 'add':
                 details = [f"{r['label']}, {r['remote']} pieces" for r in rows]
@@ -50,7 +51,7 @@ def _result_summary(placed_lots, failed, lot_results, orders_on=True):
         parts.append(part)
     failed_lots = sum(1 for r in lot_results if r['status'] == 'failed')
     if failed_lots:
-        parts.append(f"{failed_lots} {'lot' if failed_lots == 1 else 'lots'} could not be changed")
+        parts.append(f"{plural(failed_lots, 'lot')} could not be changed")
     kept = [r for r in lot_results if r['status'] == 'done' and r['action'] == 'keep']
     for row in kept[:3]:
         parts.append(f"{row['label']} kept here")
@@ -249,7 +250,7 @@ def step_result(run_id):
         parts.append('1 orders list')
     order_calls = len(stages)
     if order_calls:
-        parts.append(f"{order_calls} {'order' if order_calls == 1 else 'orders'}")
+        parts.append(plural(order_calls, 'order'))
     if stock_on:
         parts.append('1 inventory')
     calls_total = (1 if orders_on else 0) + order_calls + (1 if stock_on else 0)

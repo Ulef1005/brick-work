@@ -143,7 +143,7 @@ def _brickset_dirs(db, form, parsed):
     """The directions of owned and wanted sets from the posted fields and `sets_dir`; single place, use it rather than writing a copy."""
     stored = directions(db, 'brickset')
     posted, was = form.get('sets_dir'), form.get('sets_dir_was') or ''
-    if posted is not None and posted not in SEGMENTS['owned']:
+    if (posted is not None and posted not in SEGMENTS['owned']) or (was and was not in SEGMENTS['owned']):      # the stored `was` gets the check `posted` gets (#1233)
         raise errors.ValidationFailed('Choose a direction for sets')
     changed = posted is not None and posted != was
     dirs = {}
@@ -178,6 +178,19 @@ def _link_options(source, form):
     return options
 
 
+def _sets_dirs(db, form, source, parsed):
+    """The directions `_save_sets_choices` stores: from the posted fields, else the stored ones; single place, use it rather than writing a copy."""
+    if source == 'brickset' and parsed is not None:
+        return _brickset_dirs(db, form, parsed)
+    if source == 'brickset' and all(form.get(kind + '_dir') is None for kind in KINDS_BY[source]):
+        stored = directions(db, source)
+        return {kind: stored[kind] for kind in KINDS_BY[source]}
+    for kind in KINDS_BY[source]:
+        if form.get(kind + '_dir') not in SEGMENTS[kind]:
+            raise errors.ValidationFailed('Choose a direction for ' + kind)
+    return {kind: form.get(kind + '_dir') for kind in KINDS_BY[source]}
+
+
 def _save_sets_choices(db, form, source):
     """Step 2 of a site with owned and wanted sets only: `owned_dir`, `wishlist_dir`, `wish_list` (the Brick Work wishlist that takes the wanted
     sets) and, for Brick Owl, the wishlists there: `wishlists` (the linked pairs `{wish_list, wishlist_id}`, several) or the older `wish_list` with
@@ -185,17 +198,8 @@ def _save_sets_choices(db, form, source):
     keeps `unmatched` ('ask' or 'skip'), and Brickset which fields go each way. One transaction."""
     # new branches go into the helpers, not back into this body
     parsed = brickset_fields.parse(form) if source == 'brickset' and 'fields' in form else None
-    if source == 'brickset' and parsed is not None:
-        dirs = _brickset_dirs(db, form, parsed)
-    elif source == 'brickset' and all(form.get(kind + '_dir') is None for kind in KINDS_BY[source]):
-        stored = directions(db, source)
-        dirs = {kind: stored[kind] for kind in KINDS_BY[source]}
-    else:
-        for kind in KINDS_BY[source]:
-            if form.get(kind + '_dir') not in SEGMENTS[kind]:
-                raise errors.ValidationFailed('Choose a direction for ' + kind)
-        dirs = {kind: form.get(kind + '_dir') for kind in KINDS_BY[source]}
-    with transaction(db):
+    with transaction(db):      # the stored directions are read here, in the save's own transaction (BEGIN IMMEDIATE): a stale write-back waits and reads the newer value (#1233)
+        dirs = _sets_dirs(db, form, source, parsed)
         before = dict(directions=_setting_row(db, DIRECTIONS_KEYS[source]))
         sync.link(db, source, _link_options(source, form))
         if source == 'brickowl' and form.get('wishlist_names'):      # the Brick Owl names of the linked wishlists, kept in the same transaction as the link
@@ -470,7 +474,12 @@ def start(db, *, http=None, source=SOURCE):
 def load(db, run_id):
     """`(run, plans)`: the run record and the plans it read (`pull`, `send`, `parts`, `fields`; None where the run read none)."""
     run = sync.load_plan(db, run_id, 'run')
-    return run, {name: (sync.load_plan(db, run[name]) if run.get(name) else None) for name in ('pull', 'send', 'parts', 'fields')}
+    return run, load_plans(db, run)
+
+
+def load_plans(db, run):
+    """The plans a run read (`pull`, `send`, `parts`, `fields`; None where it read none). A caller that may stop on the run record alone (applied, queued) loads the run first and these after."""
+    return {name: (sync.load_plan(db, run[name]) if run.get(name) else None) for name in ('pull', 'send', 'parts', 'fields')}
 
 
 def candidates(db, d, pull, send, lost_send, source=SOURCE, lists=None, fields=None):
@@ -1033,9 +1042,10 @@ def apply(db, run_id, form, *, http=None, via=None, actor=None):
     A stage that fails says so in the run, and the next one still runs. The run is claimed first (a lock, then `applying` written before the
     first call to Rebrickable), so a second request for it, at once or later, changes nothing and gets the run as it is. Returns the run, saved."""
     with _Claim(db, run_id):
-        run, plans = load(db, run_id)
+        run = sync.load_plan(db, run_id, 'run')      # the run record alone first: an applied run answers even when a sub-plan has expired
         if run.get('applied') or run.get('applying') or (run.get('job') and not run.get('applied')):
             return run
+        run, plans = load(db, run_id)
         chosen = validate_choices(db, run, plans, form)
         run['applying'] = now().isoformat()
         sync._store_plan(db, run)
@@ -1557,11 +1567,11 @@ def retry_send(db, run_id, *, http=None, also=()):
     restart cut off: it may have gone out) is sent again only when its key is in `also`; by default it is left."""
     # New branches go into helpers, not back into this body.
     with _Claim(db, run_id):
-        run, plans = load(db, run_id)
-        send = plans['send']
-        stage = (run.get('stages') or {}).get('send')
+        run = sync.load_plan(db, run_id, 'run')
         if run.get('job') and not run.get('applied'):
             raise errors.ValidationFailed('This run is still running')
+        send = load_plans(db, run)['send']
+        stage = (run.get('stages') or {}).get('send')
         if not send or not stage or not stage.get('results'):
             raise errors.ValidationFailed('This run sent nothing that can be retried')
         again = _again(stage, also)

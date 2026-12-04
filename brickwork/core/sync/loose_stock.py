@@ -1,6 +1,6 @@
 """The steps the three loose-stock pulls (BrickLink stock, Brick Owl lots, Rebrickable part lists) and the set-fields pull share (#968).
 
-A leaf module: it imports nothing of `sync/__init__`, so every pull can use it."""
+A leaf module: it imports `sync/__init__` only lazily, inside `load_or_done`, so every pull can use it."""
 from uuid import uuid4
 
 from ...store4 import origins
@@ -29,6 +29,18 @@ def _already(db, plan_id):
     if done:
         return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
     return None
+
+
+def load_or_done(db, plan_id, direction):
+    # single place for the loose-stock applies' first step, use it rather than writing a copy: `(plan, None)`, or `(None, reply)` when the plan's file is gone or too old and the plan was applied before (#1205)
+    from .. import sync
+    try:
+        return sync.load_plan(db, plan_id, direction), None
+    except sync.PlanExpired:
+        done = _already(db, plan_id)
+        if done:
+            return None, done
+        raise
 
 
 def _record_applied(db, plan_id, field, receipt, counts, stamp, source, created_at, via, actor):

@@ -126,7 +126,9 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
     """Add the ticked rows' difference to loose stock in one transaction with one receipt (`sync:<plan>` / `parts_receipt`). `lots`
     ({row key: lot id}) puts a row into another live lot than its list's own. Never lowers or removes stock here."""
     sync = _sync()
-    value = sync.load_plan(db, plan_id, 'parts')
+    value, done = loose_stock.load_or_done(db, plan_id, 'parts')      # a plan applied before answers even when its file is gone (#1205)
+    if done:
+        return done
     if value.get('source') == 'brickowl':
         raise errors.ValidationFailed('This is a Brick Owl lots plan: it runs with a sync run')      # #522 slice 7a
     done = loose_stock._already(db, plan_id)

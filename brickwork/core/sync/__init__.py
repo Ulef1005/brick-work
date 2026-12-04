@@ -19,7 +19,7 @@ import os
 import re
 import tempfile
 from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
 from pathlib import Path
 from uuid import uuid4
 
@@ -650,15 +650,19 @@ def _write_plan(root, plan):
     _write_atomic(root, plan['id'] + '.json', text, prefix=plan['id'] + '.')
 
 
+class PlanExpired(errors.ValidationFailed):
+    """The plan file is missing or older than PLAN_TTL: a plan applied before may still be answered from the database (#1205)."""
+
+
 def load_plan(db, plan_id, direction=None):
     if not isinstance(plan_id, str) or len(plan_id) != 32 or not plan_id.isalnum():
         raise errors.ValidationFailed('Unknown sync plan')
     try:
         plan = json.loads((_root(db) / (plan_id + '.json')).read_text())
     except (OSError, ValueError):
-        raise errors.ValidationFailed('This sync plan has expired · make a new one') from None
+        raise PlanExpired('This sync plan has expired · make a new one') from None
     if datetime.fromisoformat(plan['created_at']) < now() - PLAN_TTL:
-        raise errors.ValidationFailed('This sync plan has expired · make a new one')
+        raise PlanExpired('This sync plan has expired · make a new one')
     if direction and plan['direction'] != direction:
         raise errors.ValidationFailed('This is a ' + plan['direction'] + ' plan')
     return plan
@@ -1380,7 +1384,13 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
     from .. import pictures, plans
     from ..admin import origin
     from ..pipeline import queue_new_items
-    plan = load_plan(db, plan_id, 'pull')
+    try:
+        plan = load_plan(db, plan_id, 'pull')
+    except PlanExpired:      # the file is gone or too old: a plan applied before still answers from the database (#1205)
+        done = plans.applied(db, 'sync', plan_id)
+        if done:
+            return _already(db, done)
+        raise
     done = plans.applied(db, 'sync', plan_id)           # the database decides; the plan file can say applied for a write that rolled back
     if done:
         return _already(db, done)
@@ -1857,6 +1867,12 @@ def _one_item_per_number(db, source, rows):
         row.update(state='not_sent', action=None, tickable=False, reason=reason)      # refused here, not a lot there that Brick Work cannot place (#522 slice 6)
 
 
+def _price_words(raw):
+    """A positive price that rounds to nothing, as the note names it: at most 12 places, so a stored value of a million zeros stays a short note."""
+    floor = Decimal('1e-12')
+    return format(raw.quantize(floor, rounding=ROUND_DOWN), 'f').rstrip('0') if raw >= floor else 'below ' + format(floor, 'f')
+
+
 def _send_terms(db, link_value, row):
     """Single place, use it rather than writing a copy: the price, condition and their notes a send that creates a wish lot writes."""
     # #522 slice 5: only a send that creates a lot writes the here wish's price and condition; what it cannot write is said on the row
@@ -1873,13 +1889,17 @@ def _send_terms(db, link_value, row):
             except ValueError:
                 unreadable = True
             if send_price is None:
+                raw = None
                 if not unreadable:
                     try:
                         raw = Decimal(str(price))
                         unreadable = not (raw.is_finite() and raw >= 0)
                     except (InvalidOperation, TypeError, ValueError):
                         unreadable = True
-                notes.append('Price not readable: not sent' if unreadable else 'Price 0 is not sent')
+                if unreadable:
+                    notes.append('Price not readable: not sent')
+                else:      # a positive price below 0.0005 rounds to nothing: say its own value, not 0 (#1232)
+                    notes.append(f'Price {_price_words(raw)} is not sent' if raw > 0 else 'Price 0 is not sent')
     if condition == 'new':
         row['send_condition'] = 'newi'      # the lowest new code Brick Owl accepts
     elif condition == 'used':
@@ -1896,7 +1916,7 @@ def _lookup_ids(db, source, client, out, remote):
     waiting, unanswered, throttled, lookups = set(), set(), set(), None
     if missing and source == 'brickowl':
         # #522: an id asked once is kept on the set's item; only a set with no known id is asked, and an answer is stored as it arrives
-        wanted = {r['remote_no']: r['item_id'] for r in out if r['remote_no'] in missing}
+        wanted = {r['remote_no']: r['item_id'] for r in out if r['remote_no'] in missing and r['tickable']}      # not a twin refused above: the link goes on the item sent (#1232)
         known.update(brickowl_run.cached_ids(db, wanted))
         todo = {n: i for n, i in wanted.items() if n not in known}
         if todo:

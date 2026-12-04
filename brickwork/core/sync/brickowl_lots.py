@@ -466,6 +466,10 @@ def _place_one(db, sync, entry, key, choice, stamp, shared):
     if problem:
         shared['late'].append(dict(key=key, lot=sync._lot_label(entry), reason=f"Lot {(entry.get('lot_ids') or [key])[0]} not placed: {problem}"))
         return
+    problem = _fits(db, entry, item_id)      # the item's kind may have changed since settle checked it (#1232)
+    if problem:
+        shared['late'].append(dict(key=key, lot=sync._lot_label(entry), reason=f'{problem} for {sync._lot_label(entry)}'))
+        return
     items.ensure(db, item_id)
     if _link_key(entry):      # a minibuild is always "Cannot place": no link is written for it, so it is asked again
         written = _place_link(db, entry, item_id, split(entry['boid'])[0], stamp)
@@ -492,7 +496,9 @@ def apply(db, plan_id, ticked=None, *, placements=None, via=None, actor=None):
     """Add the ticked rows' difference, and the placed lots' count, to loose stock in one transaction with one receipt (`sync:<plan>` /
     `brickowl_lots_receipt`). Never lowers or removes stock here. New branches go into its helpers, not back into the body."""
     sync = _sync()
-    value = sync.load_plan(db, plan_id, 'parts')
+    value, done = loose_stock.load_or_done(db, plan_id, 'parts')      # a plan applied before answers even when its file is gone (#1205)
+    if done:
+        return done
     if value.get('source') != 'brickowl':
         raise errors.ValidationFailed('This is not a Brick Owl lots plan')
     done = loose_stock._already(db, plan_id)

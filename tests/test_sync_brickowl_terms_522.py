@@ -680,7 +680,7 @@ def test_preview_shows_three_decimal_send_price(client, remote, pair, db):
 
 @pytest.mark.parametrize(('stored_price', 'expected_note'), [
     ('0', 'Price 0 is not sent'),
-    ('0.0001', 'Price 0 is not sent'),
+    ('0.0001', 'Price 0.0001 is not sent'),      # #1232: a positive price names its own value, not 0
     ('-1', 'Price not readable: not sent'),
     ('NaN', 'Price not readable: not sent'),
     ('Infinity', 'Price not readable: not sent'),
@@ -800,3 +800,30 @@ def test_a_create_reply_without_a_status_keeps_the_mark(db, remote, reply):
     remote.fail['wishlist/create_lot'] = [reply]
     sync.apply_send(db, send['id'])
     assert sync.load_plan(db, send['id'], 'send')['state']['terms_created'].get(row['key']) is True
+
+
+def test_a_price_note_for_a_tiny_stored_price_stays_short(db, remote):      # #1232
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='usedc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    db.execute("UPDATE main.wish SET max_price=? WHERE item_id=? AND archived_at IS NULL",
+               ('0.' + '0' * 100000 + '1', Coll(db).item('sets', '1000-3')))
+    db.commit()
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    row = next(r for r in sync.plan_send(db, 'brickowl')['rows'] if r['kind'] == 'wanted')
+    assert row['terms_note'] == 'Price below 0.000000000001 is not sent'
+
+
+def test_a_price_note_never_rounds_up_to_a_value_that_is_sent(db, remote):      # round 2 of the #1232 review
+    remote.lots = {'owned': [], 'wanted': [['201', '1000-3', 1]]}
+    sync.link(db, 'brickowl', dict(LINK))
+    lots_reply(remote, lot(remote, '1000-3', price='12.500', full_con='usedc'))
+    sync.apply_pull(db, sync.plan_pull(db, 'brickowl')['id'])
+    db.execute("UPDATE main.wish SET max_price='0.00049999999999995' WHERE item_id=? AND archived_at IS NULL", (Coll(db).item('sets', '1000-3'),))
+    db.commit()
+    remote.lots['wanted'] = []
+    lots_reply(remote)
+    row = next(r for r in sync.plan_send(db, 'brickowl')['rows'] if r['kind'] == 'wanted')
+    assert row['terms_note'] == 'Price 0.000499999999 is not sent'      # truncated, so the note never names 0.0005, which is sent

@@ -334,7 +334,9 @@ def apply(db, plan_id, ticked=None, *, choices=None, via=None, actor=None):
     """Apply ticked rows and chosen conflict takes in one transaction with one receipt (`sync:<plan>` / `fields_receipt`)."""
     from .. import wishlists
     sync = _sync()
-    value = sync.load_plan(db, plan_id, 'fields')
+    value, done = loose_stock.load_or_done(db, plan_id, 'fields')      # a plan applied before answers even when its file is gone (#1205)
+    if done:
+        return done
     done = loose_stock._already(db, plan_id)
     if done:
         return done

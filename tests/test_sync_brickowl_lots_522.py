@@ -297,6 +297,18 @@ def test_slice_6_rules_a_manual_link_wins_a_typed_number_without_version_and_a_s
     assert version
 
 
+def test_an_item_whose_kind_changed_after_the_plan_is_refused_at_apply(db, remote):      # #1232
+    fig = Coll(db).local('minifigure', 'Syn kind figure', born_key='syn892')
+    remote.lots += [figure_lot('5', '773', 2)]
+    plan = lots_plan(db)[1]['parts']
+    key = plan['unmatched'][0]['key']
+    db.execute("UPDATE main.item SET kind='part' WHERE id=?", (fig,))      # the kind changed between the plan and the queued apply
+    result = brickowl_lots.apply(db, plan['id'], [], placements={key: f'place:{fig}'})
+    assert result['counts']['placed'] == 0 and result['counts']['pieces'] == 0
+    assert len(result['counts']['late']) == 1 and 'does not fit' in result['counts']['late'][0]['reason']
+    assert not db.execute("SELECT 1 FROM main.item_link WHERE provider='brickowl' AND item_id=?", (fig,)).fetchone()
+
+
 def test_a_target_retired_after_the_plan_skips_only_that_lot(db, remote):
     fig = Coll(db).local('minifigure', 'Syn late figure', born_key='syn890')
     remote.lots += [figure_lot('5', '771', 2), figure_lot('6', '772', 1)]
@@ -644,6 +656,16 @@ def test_a_placement_that_wrote_nothing_is_not_counted(db, remote):
     plan = lots_plan(db)[1]['parts']
     second = brickowl_lots.apply(db, plan['id'], [], placements={plan['unmatched'][0]['key']: f'place:{target}'})
     assert second['counts']['placed'] == 0 and second['counts']['pieces'] == 0      # no link for a minibuild, no stock to add
+
+
+def test_an_applied_lots_plan_answers_already_applied_once_its_file_is_gone(db, remote):      # #1205
+    remote.lots += [part_lot('2', '3001-55', 3)]
+    plan = lots_plan(db)[1]['parts']
+    first = brickowl_lots.apply(db, plan['id'])
+    (sync._root(db) / (plan['id'] + '.json')).unlink()
+    assert brickowl_lots.apply(db, plan['id']) == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+    with pytest.raises(sync.PlanExpired):
+        brickowl_lots.apply(db, 'e' * 32)
 
 
 def test_a_lots_plan_applied_twice_is_applied_once_even_after_a_lost_file_write_and_a_rollback_leaves_nothing(db, remote):

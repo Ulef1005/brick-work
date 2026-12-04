@@ -4,6 +4,8 @@ tag links and tags and the event trail (kind, field, lot name, origin), so that 
 from contextlib import closing
 import json
 
+import pytest
+
 from brickwork.core import sync, undo as undoing
 from brickwork.core.connect import connect
 from brickwork.core.sync import bricklink_stock, brickowl_lots, part_lists, set_fields
@@ -252,3 +254,38 @@ def test_set_fields_minifig_wish_is_skipped_once_when_a_live_wish_appeared_since
         assert result['counts']['skipped'] == 1
         receipt = db.execute("SELECT new_value FROM main.event WHERE entity_kind='sync' AND field=? ORDER BY id DESC", (set_fields.FIELD,)).fetchone()[0]
         assert json.loads(receipt)['skipped'] == [dict(table='wish', id='w1')]
+
+
+def _forget_file(db, plan_id, days=0):
+    path = sync._root(db) / (plan_id + '.json')
+    if days:
+        from datetime import timedelta
+        plan = json.loads(path.read_text())
+        plan['created_at'] = (sync.now() - sync.PLAN_TTL - timedelta(days=days)).isoformat()
+        path.write_text(json.dumps(plan))
+        db.execute('UPDATE main.plan SET created_at=? WHERE id=?', (plan['created_at'], plan_id))
+        db.commit()
+    else:
+        path.unlink()
+
+
+@pytest.mark.parametrize('days', [0, 2])      # the file gone, then the file and the marker older than PLAN_TTL
+def test_a_part_lists_plan_applied_before_answers_already_applied_when_its_file_is_gone_or_old(store, days):      # #1205
+    plan = part_lists.plan(store, http=ready(store))
+    first = part_lists.apply(store, plan['id'])
+    _forget_file(store, plan['id'], days)
+    assert part_lists.apply(store, plan['id']) == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+    with pytest.raises(sync.PlanExpired):
+        part_lists.apply(store, 'e' * 32)
+
+
+@pytest.mark.parametrize('days', [0, 2])
+def test_a_set_fields_plan_applied_before_answers_already_applied_when_its_file_is_gone_or_old(pair, days):      # #1205
+    with closing(connect(pair)) as db:
+        Coll(db).add_copy('1000-1')
+        plan = set_fields.plan(db, {'1000-1': {'notes': '', 'flags': [2]}}, {})
+        first = set_fields.apply(db, plan['id'])
+        _forget_file(db, plan['id'], days)
+        assert set_fields.apply(db, plan['id']) == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+        with pytest.raises(sync.PlanExpired):
+            set_fields.apply(db, 'e' * 32)

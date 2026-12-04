@@ -357,6 +357,46 @@ def test_a_failing_send_unit_keeps_the_rows_the_plan_holds(three_sends, monkeypa
         assert stage['counts'].get('failed') and sync_run.retry_send(db, run_id)['stages']['send']['status'] == 'done'
 
 
+def test_a_run_settled_before_its_job_closed_ends_done_when_a_sub_plan_is_gone(client, remote, pair):  # noqa: F811
+    """Round 3 of the #1205 review: the crash-recovery branch reads the run record alone; a missing sub-plan does not fail the job."""
+    csrf = connected(client, pair)
+    with db_of(pair) as db:
+        Coll(db).add_copy('1000-4')
+    run_id = start(client, csrf)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['applied'] = dict(at=sync_run.now().isoformat(), events=[])      # settled in the run, the process stopped before the job
+        sync._store_plan(db, run)
+        sub = next(run[name] for name in ('pull', 'send', 'parts', 'fields') if run.get(name))
+        (sync._root(db) / (sub + '.json')).unlink()
+        assert run_job.drain(db)
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'done'
+
+
+def test_queue_on_an_applied_run_returns_as_before_when_a_sub_plan_is_gone(client, remote, pair):  # noqa: F811
+    csrf = connected(client, pair)
+    run_id = start(client, csrf, wishlist_dir='off', owned_dir='into')
+    with db_of(pair) as db:
+        applied = sync_run.apply(db, run_id, form_for(db, run_id, send=False))
+        sub = next(applied[name] for name in ('pull', 'send', 'parts', 'fields') if applied.get(name))
+        (sync._root(db) / (sub + '.json')).unlink()
+        assert run_job.queue(db, run_id, MultiDict()) is None
+
+
+def test_an_applied_run_comes_back_even_when_a_sub_plan_has_expired(client, remote, pair):  # noqa: F811
+    """Round 2 of the #1205 review: the run record decides first; its sub-plans are loaded only for a run still to apply."""
+    csrf = connected(client, pair)
+    first = start(client, csrf, wishlist_dir='off', owned_dir='into')
+    with db_of(pair) as db:
+        applied = sync_run.apply(db, first, form_for(db, first, send=False))
+        assert applied.get('applied')
+        sub = next(applied[name] for name in ('pull', 'send', 'parts', 'fields') if applied.get(name))
+        (sync._root(db) / (sub + '.json')).unlink()
+        again = sync_run.apply(db, first, MultiDict())
+        assert again['applied'] == applied['applied']
+
+
 @pytest.mark.parametrize('by_job', [True, False])
 def test_a_run_with_nothing_to_add_still_marks_the_rows_that_match(client, remote, pair, by_job):  # noqa: F811
     """#531: the first run after the upgrade, when the copies here already match the site."""

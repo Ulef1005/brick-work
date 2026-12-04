@@ -67,11 +67,6 @@ def available(db, row, *, defective=None):
     return max(0, (row['quantity'] or 0) - (row['missing'] or 0) - (row['damaged'] or 0))
 
 
-def part_gap(row, whole_missing=0):
-    """Required replacements, with whole missing figures covering constituents."""
-    return max(0, (row['missing'] or 0) + (row['damaged'] or 0) - whole_missing * (row['quantity'] or 0))
-
-
 def identity(row):
     """What a gap or a stock row is matched by: `key` when the row carries one, else item and colour."""
     return row['key'] if 'key' in row else (row['item_id'], row['color_id'])
@@ -120,7 +115,7 @@ def _part_gaps(db, copies, scope):
     result = []
     for r in db.execute(f'''SELECT p.* FROM main.copy_part p JOIN main.copy c ON c.id=p.copy_id AND c.archived_at IS NULL
                            WHERE p.retired_at IS NULL AND {part_gap_sql('p.')}''' + clause + ' ORDER BY p.id', args):
-        need = part_gap(r)
+        need = collection.part_gap(r)
         if need and r['copy_id'] in copies:
             result.append(dict(target='part', target_id=r['id'], copy_id=r['copy_id'], need=need, item_id=r['item_id'], color_id=r['color_id'],
                                quantity=r['quantity'], missing=r['missing'], damaged=r['damaged'], key=(r['item_id'], r['color_id']), copy=copies[r['copy_id']]))
@@ -526,7 +521,7 @@ def _copy_part_gap(db, skey, copy_id, target_id):
     row = db.execute(f'SELECT * FROM main.copy_part WHERE copy_id=? AND id=? AND retired_at IS NULL AND {part_gap_sql()}', (copy_id, part_id)).fetchone()
     if not row or (row['item_id'], row['color_id']) != skey:
         return None
-    return dict(row, copy_id=copy_id, target='part', target_id=row['id'], need=part_gap(row), key=skey)
+    return dict(row, copy_id=copy_id, target='part', target_id=row['id'], need=collection.part_gap(row), key=skey)
 
 
 def _figure_gap(db, skey, copy_id, target_id):

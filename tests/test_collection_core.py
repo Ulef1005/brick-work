@@ -461,3 +461,37 @@ def test_a_parts_row_keeps_loose_and_in_set_defects_apart(world, coll, read):
     assert sum(r['in_sets_damaged'] for r in marked) == 2 and sum(r.get('in_sets_missing', 0) for r in rows) >= 1
     for r in rows:
         assert r['damaged'] == 0 or not r.get('in_sets_damaged')                                # only loose damage is counted on the row itself
+
+
+# ---------- copy labels and the figure part warning rule (P041 #973) ----------
+
+def test_an_archived_copy_counts_in_every_instance_label(world, coll, read):
+    early = coll.add_copy('1000-1')
+    coll.sql("UPDATE copy SET created_at=? WHERE id=?", ('2020-01-01T00:00:00.000Z', early))
+    coll.sql("UPDATE copy SET archived_at=? WHERE id=?", (STAMP, early))
+    with read() as db:
+        assert collection.instance(db, 'copy', early)['label'] == 'Set 1'
+        assert collection.instance(db, 'copy', world.copy_a)['label'] == 'Set 2'
+        assert collection.instance(db, 'copy', world.copy_b)['label'] == 'Set 3'
+        everyone = collection.copy_labels(db, [early, world.copy_a, world.copy_b], include_archived=True)
+        assert everyone == {early: 'Set 1', world.copy_a: 'Set 2', world.copy_b: 'Set 3'}
+        assert collection.copy_labels(db, [early, world.copy_a, world.copy_b]) == {world.copy_a: 'Set 1', world.copy_b: 'Set 2'}
+
+
+FIGURE_ROWS = [(quantity, figures, missing, damaged, figures_missing)
+               for quantity in (0, 1, 2, 3, 7, 49)
+               for figures in (None, 0, 1, 3, 49)
+               for missing in (None, 0, 1, 2)
+               for damaged in (None, 0, 1)
+               for figures_missing in (None, 0, 1, 2)]
+
+
+def test_the_figure_part_warning_rule_equals_the_old_inline_expression():
+    for quantity, figures, missing, damaged, figures_missing in FIGURE_ROWS:
+        part = dict(item_id=1, color_id=2, quantity=quantity, figures=figures, missing=missing, damaged=damaged,
+                    figures_missing=figures_missing, copy_id='c')
+        per_figure = (quantity / figures) if figures else 0
+        gap = max(0, (missing or 0) + (damaged or 0) - (figures_missing or 0) * per_figure)
+        warned = collection._figure_part_warnings([part], [], [], {'c': 'Set 1'}, {})[1, 2]['warnings']
+        assert bool(warned) == bool(gap), part
+        assert not warned or warned == [dict(label='Set 1', item_no='', missing=missing or 0, damaged=damaged or 0)]

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Undo of a Planning save and an API retry of an applied sync plan** (#1309). Undoing a Planning settings save puts back a repair setting longer than 64 characters as it was stored, instead of removing it. `POST /sync/{source}/pull/apply` and `POST /sync/rebrickable/parts/apply` answer "already applied" for a plan applied before whose file has expired or been removed, as the web pages do (#1205).
+- **Undo of a Planning save and an API retry of an applied sync plan** (#1309). Undoing a Planning settings save puts back a repair setting longer than 64 characters as it was stored, instead of removing it (for saves made from this version on). `POST /sync/{source}/pull/apply` and `POST /sync/rebrickable/parts/apply` answer "already applied" for a plan applied before whose file has expired or been removed, as the web pages do (#1205).
 
 - **A Tools export no longer holds its own export event** (#1296). The export records its audit event after the snapshot is taken, so the downloaded file ends before that event.
 

@@ -67,8 +67,9 @@ def plan_of(db, body, source, direction):
             raise
         from ..core import plans
         from ..web.sync_views import _receipt_source
-        done = plans.applied(db, 'sync', body['plan_id'])
-        plan = {'source': _receipt_source(db, done['event_id']) if done else ''}
+        done = plans.applied(db, 'sync', body['plan_id'])          # every sync apply marks `sync_pull`: only a pull receipt makes it a pull
+        pulled = done and db.execute("SELECT 1 FROM main.event WHERE id=? AND entity_kind='sync' AND field='receipt'", (done['event_id'],)).fetchone()
+        plan = {'source': _receipt_source(db, done['event_id']) if pulled else ''}
         if not plan['source']:
             raise
     if plan['source'] != source:

@@ -607,12 +607,54 @@ def bw_tokens():
                             show_create=request.args.get('create') == '1', confirm=request.args.get('revoke'))
 
 
+def _token_create(db, form):
+    """The create arm of the token page: replay check, create, the three render outcomes; single place, use it rather than writing a copy."""
+    from ..core import errors, tokens
+    from ..core.admin import operation
+    scopes = form.getlist('scopes')
+    # Reloading the page that showed a secret resends this form: answer, do not create again (#68). The form id is the
+    # operation key of the request that created the token, so "already sent" is read from that token's event.
+    form_id = form.get('form_id', '')
+    if not re.fullmatch(r'[0-9a-f]{32}', form_id or ''):
+        form_id = ''
+    if form_id:
+        if db.execute("SELECT 1 FROM main.event WHERE entity_kind='bw_token' AND field='create' AND operation_key=?", (form_id,)).fetchone():
+            return bw_tokens_render(form_error='This form was already sent: the token exists, and its secret is shown only once.',
+                                    status=409)
+    try:
+        with operation(form_id or None):
+            created, _ = tokens.create(db, form.get('name', ''), scopes)
+    except errors.BrickWorkError as exc:
+        return bw_tokens_render(form_error=str(exc), form_name=form.get('name', ''), form_scopes=scopes,
+                                show_create=True, status=getattr(exc, 'status', 400))
+    return bw_tokens_render(created=created)
+
+
+def _token_undo(db, form):
+    """The undo arm of the token page: event lookup, the two 400s, the flash; single place, use it rather than writing a copy."""
+    from . import token_rows
+    from ..core import tokens
+    from flask import flash
+    identifier = token_rows.event_id(form.get('event', ''))
+    if identifier is None:
+        abort(400, 'Invalid event')
+    found = db.execute("SELECT field,old_value,new_value,at FROM main.event WHERE id=? AND entity_kind='bw_token' AND field IN ('create','revoke')", (identifier,)).fetchone()
+    if found and not token_rows.undoable(found):
+        abort(400, 'This token change cannot be undone')
+    if found and not token_rows.recent(found):
+        abort(400, 'Undo is no longer available for this token change')
+    response, _, _ = tokens.undo(db, identifier)
+    flash('Token restored' if found and found['field'] == 'revoke' and not response.get('already_undone') else response.get('message', 'Done'), 'success')
+    return redirect(url_for('web.bw_tokens'))
+
+
 @web_page.post('/manage/tokens')
 @login_required
 def bw_tokens_write():
-    from . import admin_ops, token_rows
+    """The token page's writes. New branches go into the helpers, not back into this body."""
+    from . import admin_ops
     from ..core import errors, tokens
-    from ..core.admin import database, operation
+    from ..core.admin import database
     from ..core.sources.base import audit_origin
     from flask import flash
     _guard()
@@ -622,37 +664,11 @@ def bw_tokens_write():
     try:
         with database(admin_ops.brickwork_path(), require_catalogue=False) as db, audit_origin('app'):
             if action == 'create':
-                scopes = request.form.getlist('scopes')
-                # Reloading the page that showed a secret resends this form: answer, do not create again (#68). The form id is the
-                # operation key of the request that created the token, so "already sent" is read from that token's event.
-                form_id = request.form.get('form_id', '')
-                if not re.fullmatch(r'[0-9a-f]{32}', form_id or ''):
-                    form_id = ''
-                if form_id:
-                    if db.execute("SELECT 1 FROM main.event WHERE entity_kind='bw_token' AND field='create' AND operation_key=?", (form_id,)).fetchone():
-                        return bw_tokens_render(form_error='This form was already sent: the token exists, and its secret is shown only once.',
-                                                status=409)
-                try:
-                    with operation(form_id or None):
-                        created, _ = tokens.create(db, request.form.get('name', ''), scopes)
-                except errors.BrickWorkError as exc:
-                    return bw_tokens_render(form_error=str(exc), form_name=request.form.get('name', ''), form_scopes=scopes,
-                                            show_create=True, status=getattr(exc, 'status', 400))
-                return bw_tokens_render(created=created)
+                return _token_create(db, request.form)
             if action == 'revoke':
                 _, event = tokens.revoke(db, request.form.get('id', ''))
                 return redirect(url_for('web.bw_tokens', revoked=event))
-            identifier = token_rows.event_id(request.form.get('event', ''))
-            if identifier is None:
-                abort(400, 'Invalid event')
-            found = db.execute("SELECT field,old_value,new_value,at FROM main.event WHERE id=? AND entity_kind='bw_token' AND field IN ('create','revoke')", (identifier,)).fetchone()
-            if found and not token_rows.undoable(found):
-                abort(400, 'This token change cannot be undone')
-            if found and not token_rows.recent(found):
-                abort(400, 'Undo is no longer available for this token change')
-            response, _, _ = tokens.undo(db, identifier)
-            flash('Token restored' if found and found['field'] == 'revoke' and not response.get('already_undone') else response.get('message', 'Done'), 'success')
-            return redirect(url_for('web.bw_tokens'))
+            return _token_undo(db, request.form)
     except (errors.BrickWorkError, ValueError) as exc:
         flash(str(exc) or 'Nothing was saved. Try again.', 'error')
     except sqlite3.Error:
@@ -932,14 +948,59 @@ def bw_add_picture_known():
         return jsonify(error='Choose a part and a colour'), 400
 
 
+def _review_file_upload():
+    """The uploaded list file, up to 2 MB, as (bytes, name); single place, use it rather than writing a copy."""
+    upload = request.files.get('file')
+    if not upload:
+        raise ValueError('Choose a file')
+    raw = upload.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
+        raise ValueError('Choose a file smaller than 2 MB')
+    return raw, upload.filename or ''
+
+
+def _review_photo_upload():
+    """The uploaded photo, up to 8 MB, as image bytes; single place, use it rather than writing a copy."""
+    from ..core.sources.brickognize import photo_bytes
+    upload = request.files.get('file')
+    if not upload:
+        raise ValueError('Choose a photo')
+    return photo_bytes(upload.read(8 * 1024 * 1024 + 1))
+
+
+def _review_rows(db, mode, kind, where, data):
+    """The rows of one Add input by its mode, as (rows, photo, file_origin, missed); single place, use it rather than writing a copy."""
+    from ..core import add, identify
+    photo, file_origin, missed = None, None, []
+    if mode == 'paste':
+        rows = add.paste(data.get('text', '')[:100000], kind)
+    elif mode == 'file':
+        raw, name = _review_file_upload()
+        rows = add.file_rows(raw, name, kind, where)
+        file_origin = add.file_origin(raw, name)
+    elif mode == 'search':
+        rows = data.get('items', [])
+        if not isinstance(rows, list):
+            raise ValueError('Choose items from the search')
+    elif mode == 'photo':
+        photo = _review_photo_upload()
+        choices, missed = identify.recognise(db, photo, kind if kind in ('part', 'minifigure') else None, kinds=('part', 'minifigure', 'set'))
+        if not choices:
+            raise ValueError('Nothing identified · try another photo')
+        rows = [dict(item_id=c['item_id'], quantity=1, score=c['score']) for c in choices]
+    else:
+        raise ValueError('Choose how to add')
+    return rows, photo, file_origin, missed
+
+
 @web_page.post('/manage/add/review')
 @login_required
 def bw_add_review():
+    """The Add review of one input. New branches go into the helpers, not back into this body."""
     import base64
     import json
     import uuid
-    from ..core import add, identify
-    from ..core.sources.brickognize import photo_bytes
+    from ..core import add
     from ..core.sources.base import audit_origin, SourceError
     data = request.get_json(silent=True) if request.is_json else request.form
     data = data or {}
@@ -947,35 +1008,9 @@ def bw_add_review():
     kind, where, mode = data.get('type', 'set'), data.get('where', 'owned'), data.get('mode', 'paste')
     if kind not in add.KIND_NAMES:
         abort(400, 'Choose an item type')
-    photo, file_origin = None, None
     try:
         with _add_database() as db, audit_origin('app'):
-            if mode == 'paste':
-                rows = add.paste(data.get('text', '')[:100000], kind)
-            elif mode == 'file':
-                upload = request.files.get('file')
-                if not upload:
-                    raise ValueError('Choose a file')
-                raw = upload.read(2 * 1024 * 1024 + 1)
-                if len(raw) > 2 * 1024 * 1024:
-                    raise ValueError('Choose a file smaller than 2 MB')
-                rows = add.file_rows(raw, upload.filename or '', kind, where)
-                file_origin = add.file_origin(raw, upload.filename or '')
-            elif mode == 'search':
-                rows = data.get('items', [])
-                if not isinstance(rows, list):
-                    raise ValueError('Choose items from the search')
-            elif mode == 'photo':
-                upload = request.files.get('file')
-                if not upload:
-                    raise ValueError('Choose a photo')
-                photo = photo_bytes(upload.read(8 * 1024 * 1024 + 1))
-                choices, missed = identify.recognise(db, photo, kind if kind in ('part', 'minifigure') else None, kinds=('part', 'minifigure', 'set'))
-                if not choices:
-                    raise ValueError('Nothing identified · try another photo')
-                rows = [dict(item_id=c['item_id'], quantity=1, score=c['score']) for c in choices]
-            else:
-                raise ValueError('Choose how to add')
+            rows, photo, file_origin, missed = _review_rows(db, mode, kind, where, data)
             proposal = add.resolve(db, rows, where, list_id=data.get('list_id') or 'default',
                                    map_wanted_ids=data.get('map_wanted_ids', 'true') not in (False, 'false'))
             if photo:
@@ -1074,9 +1109,41 @@ def bw_add_undo():
     return jsonify(message='Undone')
 
 
+def _step_event(job, s, done, total, job_state):
+    """One step row as a progress event; single place, use it rather than writing a copy."""
+    # The progress widget speaks started/progress/waiting/failed/done.
+    shown = {'waiting_for_budget': 'waiting', 'running': 'progress', 'queued': 'started'}
+    if s['state'] == 'failed' or (s['state'] == 'done' and s['error']):
+        message = s['error']
+    elif s['state'] == 'waiting_for_budget':
+        message = 'Waiting for budget'
+    else:
+        message = 'Importing · ' + s['name']
+    return dict(job_id=job, step=s['name'], state=shown.get(s['state'], s['state']),
+        completed_steps=done, total_steps=total, count=s['count'], total=s['total'],
+        job_state=job_state, retry=s['state'] == 'failed', message=message)
+
+
+def _job_message(job_state, fetch, active):
+    """The message of the job's last event; single place, use it rather than writing a copy."""
+    running = job_state == 'running'
+    if fetch and fetch['state'] != 'waiting':
+        return fetch['message']
+    if job_state == 'done':
+        return 'Import complete'
+    if job_state == 'failed':
+        return 'Import needs attention'
+    if job_state == 'waiting_for_budget':
+        return 'Waiting for budget'
+    if running and active:
+        return 'Importing · ' + active['name'].replace('_', ' ') + (f" · {active['count']} of {active['total']}" if active['total'] else '')
+    return 'Importing' if running else 'Import queued'
+
+
 @web_page.get('/manage/add/jobs/<int:job>')
 @login_required
 def bw_add_job(job):
+    """The job's progress events. New branches go into the helpers, not back into this body."""
     with _add_database(read_only=True) as db:
         snapshot = db.execute('SELECT state FROM job WHERE id=?', (job,)).fetchone()
         if snapshot is None:
@@ -1086,21 +1153,14 @@ def bw_add_job(job):
         fetch = add.fetch_outcome(db, job)           # a Fetch from Rebrickable job says what became of the Add row that asked for it
     # Only the safe step contract is returned; raw payloads and source keys stay server-side.
     done = sum(s['state'] == 'done' for s in steps)
-    # The progress widget speaks started/progress/waiting/failed/done.
-    shown = {'waiting_for_budget': 'waiting', 'running': 'progress', 'queued': 'started'}
-    events = [dict(job_id=job, step=s['name'], state=shown.get(s['state'], s['state']),
-        completed_steps=done, total_steps=len(steps), count=s['count'], total=s['total'],
-        job_state=snapshot['state'], retry=s['state'] == 'failed',
-        message=s['error'] if s['state'] == 'failed' or (s['state'] == 'done' and s['error']) else 'Waiting for budget' if s['state'] == 'waiting_for_budget' else 'Importing · ' + s['name']) for s in steps]
+    events = [_step_event(job, s, done, len(steps), snapshot['state']) for s in steps]
     # The job's own event comes last and sets the bar: while it runs it carries the active step's count, so the bar does not drop back
     # to the finished steps and a running job does not read "Import queued" (#218).
     active = next((s for s in steps if s['state'] != 'done'), None)
     running = snapshot['state'] == 'running'
     events.append(dict(job_id=job, step=None, state='progress' if running else snapshot['state'], completed_steps=done,
         total_steps=len(steps), job_state=snapshot['state'], **(dict(count=active['count'], total=active['total']) if running and active else {}),
-        message=fetch['message'] if fetch and fetch['state'] != 'waiting' else 'Import complete' if snapshot['state'] == 'done' else 'Import needs attention' if snapshot['state'] == 'failed' else 'Waiting for budget' if snapshot['state'] == 'waiting_for_budget'
-        else ('Importing · ' + active['name'].replace('_', ' ') + (f" · {active['count']} of {active['total']}" if active['total'] else '')) if running and active
-        else 'Importing' if running else 'Import queued'))
+        message=_job_message(snapshot['state'], fetch, active)))
     response = jsonify(events=events)
     response.headers['Cache-Control'] = 'no-store'
     return response
@@ -1268,10 +1328,28 @@ def bw_build_scout_page(item_id):
     return response
 
 
+def _scout_sources(data):
+    """The chosen lots and storages of a Build it request; single place, use it rather than writing a copy."""
+    lots, storages = data.get('lots') or [], data.get('storages') or []
+    if not isinstance(lots, list) or not isinstance(storages, list) or not all(isinstance(v, str) for v in lots + storages):
+        raise ValueError('Choose lots and storages by id')
+    return lots, storages
+
+
+def _made_copy_message(made):
+    """The sentence after Build it; single place, use it rather than writing a copy."""
+    pieces = f'{made["pieces"]} piece{"" if made["pieces"] == 1 else "s"}'
+    figures = f' and {made["figures"]} figure{"" if made["figures"] == 1 else "s"}' if made['figures'] else ''
+    missing = f' · {made["missing_parts"]} still missing' if made['missing_parts'] else ''
+    gaps = [f'{n} {noun}{"" if n == 1 else "s"} {what}' for n, noun, what in ((made.get('missing_figures', 0), 'figure', 'missing'), (made.get('damaged_parts', 0), 'piece', 'damaged')) if n]
+    incomplete = f' · incomplete: {", ".join(gaps)}' if gaps else ''
+    return f'Made a copy · {pieces}{figures} moved out of loose stock{missing}{incomplete}'
+
+
 @web_page.post('/workbench/build-scout/<int:item_id>/<action>')
 @login_required
 def bw_build_scout_write(item_id, action):
-    """Build it and Add to wishlist, as the screen's buttons send them (JSON with the CSRF token and the chosen stock)."""
+    """Build it and Add to wishlist, as the screen's buttons send them (JSON with the CSRF token and the chosen stock). New branches go into the helpers, not back into this body."""
     from .admin_ops import brickwork_path
     from ..core import build_scout
     from ..core.admin import database
@@ -1284,16 +1362,9 @@ def bw_build_scout_write(item_id, action):
             if action == 'wishlist':
                 done = build_scout.wish_set(db, item_id)
                 return jsonify(message='Already on the wishlist' if done['already'] else 'Added to the wishlist', event_id=done['event_id'], already=done['already'])
-            lots, storages = data.get('lots') or [], data.get('storages') or []
-            if not isinstance(lots, list) or not isinstance(storages, list) or not all(isinstance(v, str) for v in lots + storages):
-                raise ValueError('Choose lots and storages by id')
+            lots, storages = _scout_sources(data)
             made = build_scout.build_set(db, item_id, lots=lots, storages=storages, loose=data.get('loose') is True, damaged=data.get('damaged') is True)
-        pieces = f'{made["pieces"]} piece{"" if made["pieces"] == 1 else "s"}'
-        figures = f' and {made["figures"]} figure{"" if made["figures"] == 1 else "s"}' if made['figures'] else ''
-        missing = f' · {made["missing_parts"]} still missing' if made['missing_parts'] else ''
-        gaps = [f'{n} {noun}{"" if n == 1 else "s"} {what}' for n, noun, what in ((made.get('missing_figures', 0), 'figure', 'missing'), (made.get('damaged_parts', 0), 'piece', 'damaged')) if n]
-        incomplete = f' · incomplete: {", ".join(gaps)}' if gaps else ''
-        return jsonify(message=f'Made a copy · {pieces}{figures} moved out of loose stock{missing}{incomplete}', event_id=made['event_id'],
+        return jsonify(message=_made_copy_message(made), event_id=made['event_id'],
                        url=url_for('web.bw_collection_item', item_id=item_id, copy=made['copy_id']))
     except (ValueError, Store4Error) as error:
         return jsonify(message=public(error, 'Nothing was saved · the stock may have changed. Review and try again.')), 400

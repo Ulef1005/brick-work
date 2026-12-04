@@ -29,3 +29,24 @@ def test_the_jobs_page_marks_only_a_running_job_without_a_live_owner_as_interrup
     assert flags[running_dead] is True      # a killed worker: the owner row is left, its process is gone
     assert flags[waiting_owned] is False
     assert flags[waiting_none] is False
+
+
+def test_a_claim_committed_while_the_page_reads_does_not_flag_the_job_interrupted(coll, pair, monkeypatch):
+    # #1250 (item 12): owners and jobs come from one read snapshot, so a worker's claim landing between the two reads is not seen half.
+    from contextlib import closing
+    from brickwork.core import admin
+    from brickwork.core.connect import connect
+    monkeypatch.setattr(admin_ops, 'brickwork_path', lambda: pair)
+    monkeypatch.setattr(pipeline, 'owner_pid_alive', lambda pid, boot, ticks, path=None, job=None: True)
+    queued = _job(coll, 'queued')
+    real_jobs = admin.jobs
+
+    def claim_then_read(db, *args, **kwargs):
+        with closing(connect(pair)) as other:                     # the worker's claim commits after the owners were read
+            other.execute("UPDATE job SET state='running' WHERE id=?", (queued,))
+            other.execute("INSERT INTO job_owner(job_id, pid, claimed_at) VALUES(?, 1, '2026-11-04T10:00:01.000Z')", (queued,))
+            other.commit()
+        return real_jobs(db, *args, **kwargs)
+    monkeypatch.setattr(admin, 'jobs', claim_then_read)
+    flags = {job['id']: (job['state'], job['interrupted']) for job in admin_ops.tools_read('jobs')['jobs']}
+    assert flags[queued] == ('queued', False)

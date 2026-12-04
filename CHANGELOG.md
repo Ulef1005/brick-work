@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Smaller fixes to import and Jobs** (#1250).
+  - An own-file import names a row whose id or reference is a list or object as unresolved, instead of stopping with an error, and refuses a file nested too deep as not a Brick Work export.
+  - Running an applied import again queues the pictures its first run did not reach.
+  - The Jobs page no longer flags a job as interrupted when a worker claims it while the page loads.
+  - A merge or kind change waiting for jobs counts all of them, and offers the bulk Cancel only when it would stop every one.
+
 - **A kind change no longer drops a set copy's star rating** (#1231). Changing a set to gear or another loose-stock kind moved each copy to a stock row, which has no rating, and the stars were lost without a word. The change now refuses and asks to clear the rating first.
 
 - **The worth-only title counts the copies in its total** (#1203). When no copy has a price paid, the Statistics title "Worth … across N copies" now counts only the copies with a worth, not those with no quote or no rate.

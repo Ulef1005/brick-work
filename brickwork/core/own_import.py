@@ -124,11 +124,16 @@ def _read_members(zf, infos):
     return raw_members
 
 
+def _scalar(value):
+    """A value an imported id or reference part may be: text, a whole number or none (not a list, object or float)."""
+    return value is None or isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
+
+
 def _manifest_of(raw):
     """The manifest of an export file: its format, version and sections checked."""
     try:
         manifest = json.loads(raw.decode('utf-8'))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):      # #1250: nesting too deep for the parser
         raise errors.ValidationFailed('This is not a Brick Work export file') from None
     if not isinstance(manifest, dict) or manifest.get('format') != own_export.FORMAT:
         raise errors.ValidationFailed('This is not a Brick Work export file')
@@ -155,7 +160,7 @@ def _jsonl_rows(filename, raw):
             continue
         try:
             obj = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):                     # #1250: nesting too deep for the parser
             raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object') from None
         if not isinstance(obj, dict):
             raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object')
@@ -468,7 +473,7 @@ def _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color
             if required:
                 reason = f'Missing {parent_table}'
                 break
-        elif pid not in live_ids[parent_table] and pid not in planned_new[parent_table]:
+        elif not _scalar(pid) or (pid not in live_ids[parent_table] and pid not in planned_new[parent_table]):     # #1250: a list or object id
             reason = f'Parent {parent_table} not found'
             break
     if reason is None:
@@ -523,6 +528,8 @@ def _classify(db, parsed_tables, chosen, in_file=None):
         if not isinstance(ref, dict):
             return None
         key = (ref.get('provider'), ref.get('namespace'), ref.get('key'), ref.get('kind'), bool(ref.get('local')))
+        if not all(map(_scalar, key[:4])):                          # #1250: a list or object in a reference finds nothing
+            return None
         if key not in item_cache:
             item_cache[key] = resolve_item(db, ref)
         return item_cache[key]
@@ -531,6 +538,8 @@ def _classify(db, parsed_tables, chosen, in_file=None):
         if not isinstance(ref, dict):
             return None
         key = (ref.get('provider'), ref.get('key'), bool(ref.get('local')))
+        if not all(map(_scalar, key[:2])):                          # #1250: a list or object in a reference finds nothing
+            return None
         if key not in color_cache:
             color_cache[key] = resolve_color(db, ref)
         return color_cache[key]
@@ -932,6 +941,18 @@ def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched):
     )
 
 
+def _applied_again(db, done, queue, via, actor):
+    """The answer of a rerun of an applied import. The pictures are queued again for the receipt's items (#1250): a stop after the
+    commit and before `pictures.queue_missing` would otherwise leave them unqueued. `queue_missing` skips what has pictures or a job."""
+    if queue:
+        from . import pictures
+        row = db.execute("SELECT new_value FROM main.event WHERE id=? AND entity_kind='import' AND field='receipt'", (done['event_id'],)).fetchone()
+        items = (json.loads(row[0]) if row and row[0] else {}).get('items') or []
+        if items:
+            pictures.queue_missing(db, items)
+    return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+
+
 def apply(db, plan_id, *, via=None, actor=None, queue=True):
     """Apply a stored own-file import plan in one transaction and record an undoable receipt."""
     # Copies, stock and wishes go through _write_copy, _write_stock and _write_wish: a new write goes into its helper, not back into this body.
@@ -940,7 +961,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
     saved = sync.load_plan(db, plan_id, DIRECTION)
     done = plans.applied(db, 'import', plan_id)
     if done:
-        return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])
+        return _applied_again(db, done, queue, via, actor)
     if via is None:
         via, actor = origin()
     stamp = store_now()
@@ -992,6 +1013,7 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
             if not skipped:
                 touched.add(entry['item_id'])
         receipt['jobs'] = queue_new_items(db, touched) if queue else []
+        receipt['items'] = sorted(touched)                         # #1250: a rerun after a stop before the picture queue fills it then
         counts = _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched)
         receipt['counts'] = counts
         event = audit_returning_id(db, 'import:' + plan_id, 'receipt', None, receipt, via=via, actor=actor)

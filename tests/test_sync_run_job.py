@@ -8,7 +8,7 @@ from werkzeug.datastructures import MultiDict
 
 from brickwork.core import drainer, errors, sync
 from brickwork.core.connect import connect
-from brickwork.core.sources.base import WaitingForBudget
+from brickwork.core.sources.base import SourceError, WaitingForBudget
 from brickwork.core.sync import adapters
 from brickwork.core.sync import run as sync_run
 from brickwork.core.sync import run_job
@@ -826,3 +826,27 @@ def test_a_per_key_brickset_send_that_pauses_in_the_second_unit_pauses_its_keys_
     assert stage['results'] == [dict(key='k1', result='sent', detail=None), dict(key='k2', result='sent', detail=None),
                                 dict(key='k3', result='paused', detail=message, retry_at='2026-12-03T10:00:00'),
                                 dict(key='k5', result='paused', detail=message, retry_at='2026-12-03T10:00:00'), dict(key='k4', result='paused', detail=None)]
+
+
+def test_a_real_per_key_lost_out_send_marks_a_failing_later_key_and_sends_the_keys_after_it(monkeypatch):
+    """#1249: the real `_lost_out_calls` with a client whose call fails for k2 only. `lost_parts_send.apply` turns the error into a failed
+    row, so k1 and k3 are sent, k2 is failed with the reason and the stage is partial."""
+    rows = [dict(key=k, set_no='1000-1', part_no=p, item_id=1, state='add', inv_part_id=n, after=1, ticked=True)
+            for k, p, n in (('k1', 'a', 11), ('k2', 'b', 12), ('k3', 'c', 13))]
+    run = dict(id='r' * 32, source='rebrickable', stages={}, lost_out=dict(rows=rows))
+
+    class Client:
+        def lost_part_add(self, inv_part_id, quantity):
+            if inv_part_id == 12:
+                raise SourceError('Rebrickable could not be reached.')
+            return dict(id=inv_part_id * 10)
+
+    monkeypatch.setattr(lost_parts_send, 'SEND_LOCKED', False)
+    monkeypatch.setattr(adapters, 'adapter', lambda db, source, http: Client())
+    monkeypatch.setattr(sync_run, '_audit_lost_out', lambda db, run, counts: None)
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run: None)
+    stage = sync_run.stage_lost_out(None, run, dict(lostsend=['k1', 'k2', 'k3']), per_key=True)
+    by_key = {r['key']: r for r in run['lost_out']['rows']}
+    assert [by_key[k].get('outcome') for k in ('k1', 'k2', 'k3')] == ['sent', 'failed', 'sent']
+    assert 'Rebrickable could not be reached.' in by_key['k2']['reason']
+    assert stage['status'] == 'partial' and stage['counts'] == dict(sent=2, failed=1, waiting=0)

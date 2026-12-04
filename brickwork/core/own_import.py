@@ -9,7 +9,7 @@ import zlib
 
 from ..store4 import origins
 from ..store4.connect import as_current, has_catalogue, now as store_now
-from . import add, errors, items, own_export, stock, sync
+from . import add, errors, items, ledger, own_export, stock, sync
 from . import undo as undoing
 from .admin import audit, audit_returning_id, origin
 from . import collection
@@ -366,8 +366,8 @@ def _whole(row, name, low=0):
 
 def _value_problem(table, row):
     """Kinds, conditions and completeness come from add.py's constants ('' stays refused). Name a value the store would refuse, so a row is never promised as new when it cannot be written."""
-    # Four checks in this order, the first reason wins: a new check goes into its helper, not back into this body.
-    for check in (_shape_problem, _money_problem, _date_problem, _copy_state_problem):
+    # Five checks in this order, the first reason wins: a new check goes into its helper, not back into this body.
+    for check in (_shape_problem, _money_problem, _date_problem, _copy_state_problem, _field_problem):
         problem = check(table, row)
         if problem:
             return problem
@@ -398,6 +398,53 @@ def _shape_problem(table, row):
     if table == 'wish' and row.get('priority') is not None and not (type(row['priority']) is int and 1 <= row['priority'] <= 999):
         return 'Priority must be 1 to 999'
     return None
+
+
+_FLAG_KINDS = ('status', 'tag', 'owner')                         # store4 flag.kind CHECK
+_NOTE_TABLES = ('storage', 'lot', 'wishlist', 'copy', 'stock', 'wish')
+
+
+def _text(value):
+    """None or a string SQLite can bind (a lone surrogate from JSON cannot be)."""
+    return value is None or (isinstance(value, str) and _scalar(value))
+
+
+def _integer(value, low=None):
+    """None or a plain int that fits SQLite's 64 bits (not a bool), at least `low` when given."""
+    return value is None or (_scalar(value) and type(value) is int and (low is None or value >= low))
+
+
+def _line_counts_problem(table, row):
+    """Missing and damaged on a copy's figure and part lines and a stock's part lines: Apply reads them with `int()`."""
+    lines = row.get('lines')
+    if table == 'copy' and isinstance(lines, dict):
+        figures, parts, _bad = _line_lists(lines)
+        entries = [(fig, ('missing',)) for fig in figures] + [(part, ('missing', 'damaged')) for part in parts]
+    elif table == 'stock' and isinstance(lines, list):
+        entries = [(part, ('missing', 'damaged')) for part in lines]
+    else:
+        return None
+    for entry, names in entries:
+        if isinstance(entry, dict) and not all(_integer(entry.get(name)) for name in names):
+            return 'Missing and damaged on a line must be whole numbers'
+    return None
+
+
+def _field_problem(table, row):
+    """#1299: values Apply writes as given, which the store would refuse or Python could not convert."""
+    if table == 'flag' and row.get('kind') not in _FLAG_KINDS:
+        return 'Flag kind must be status, tag or owner'
+    if table in _NOTE_TABLES and not _text(row.get('note')):
+        return 'Note must be text'
+    if table == 'place' and row.get('kind') not in (None, *ledger.PLACE_KINDS):
+        return 'This kind of place is not one this install knows'
+    if table == 'storage' and row.get('type') not in (None, *ledger.STORAGE_TYPES):
+        return 'This storage type is not one this install knows'
+    if table == 'wishlist' and not _integer(row.get('sort')):
+        return 'Sort must be a whole number'
+    if table == 'wish' and not _integer(row.get('qty_filled_manual'), 0):
+        return 'Filled by hand must be a whole number, zero or more'
+    return _line_counts_problem(table, row)
 
 
 def _money_problem(table, row):

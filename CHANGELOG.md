@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **An own-file import refuses values Apply could not write** (#1299). A flag kind, a note, a place kind, a storage type, a wishlist sort, a wish's filled-by-hand count, or a line's missing or damaged count that is the wrong type made every Apply of that plan fail. The plan now names the field on that row, and the rest of the file applies.
+
 - **Smaller fixes to import and Jobs** (#1250).
   - An own-file import names a row whose id or reference is a list or object as unresolved, instead of stopping with an error, and refuses a file nested too deep for the reader as a bad file.
   - Running an applied import again queues the pictures its first run did not reach.

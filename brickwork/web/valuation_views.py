@@ -12,6 +12,7 @@ from flask_login import login_required
 from ..core import valuation
 from .formatting import money, plural, short_age, short_date
 from .safe_errors import public
+from .admin_ops import open_collection as _database
 from .views import csv_download, render_no_store, text_error, web_page
 
 PAGE_SIZE = 15                                                         # the shared pager's page (12h)
@@ -312,9 +313,7 @@ def pager(total, page, size, link):
 
 
 def _report():
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
-    with database(brickwork_path(), read_only=True) as db:
+    with _database(read_only=True) as db:
         return valuation.report(db)
 
 
@@ -349,11 +348,9 @@ def bw_insurance_csv():
     """The report's CSV: every copy (the API's `GET /export/insurance.csv`, the same file name). With `price=0`
     the two paid columns and the paid notes in Remarks are left out by the Export page's own reader, so the two downloads agree."""
     from ..core import export_page
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     price = request.args.get('price') != '0'
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             body = valuation.report_csv(db) if price else export_page._insurance(db, False)['content'].decode('utf-8')
     except (sqlite3.Error, OSError, ValueError) as exc:
         return text_error(exc, 'Could not build the report · try again', 400)

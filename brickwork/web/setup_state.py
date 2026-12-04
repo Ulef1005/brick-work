@@ -11,9 +11,8 @@ from ..core import keys
 
 
 def _database():
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
-    return database(brickwork_path(), read_only=True, require_catalogue=False)
+    from .admin_ops import open_collection
+    return open_collection(read_only=True, require_catalogue=False)
 
 
 def key_states():

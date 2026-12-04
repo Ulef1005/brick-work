@@ -6,6 +6,7 @@ from flask import abort, request, url_for
 from .safe_errors import public
 from flask_login import login_required
 
+from .admin_ops import open_collection as _database
 from .views import csv_download, render_no_store, text_error, web_page
 
 KINDS = {'missing': 'Missing parts', 'picker': 'Part Runner', 'wishlist': 'Wishlist'}
@@ -14,9 +15,7 @@ KINDS = {'missing': 'Missing parts', 'picker': 'Part Runner', 'wishlist': 'Wishl
 def _rows(kind, grouped=False):
     """`(rows, copies, grouping)`. With `grouped` (the print page) every part row carries its `group` and `grouping` is the saved mode; the CSV does not group."""
     from ..core import list_exports, part_groups
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
-    with database(brickwork_path(), read_only=True) as db:
+    with _database(read_only=True) as db:
         if kind == 'missing':
             copies = request.args.getlist('copy')
             if not copies:
@@ -64,14 +63,12 @@ def bw_list_print(kind):
 @login_required
 def bw_list_csv(kind):
     from ..core import errors, list_exports
-    from ..core.admin import database
     from ..core.known_secrets import known_secrets
-    from .admin_ops import brickwork_path
     if kind not in KINDS:
         abort(404)
     try:
         rows, _, _ = _rows(kind)
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             secrets = known_secrets(db)
         content = list_exports.to_csv(kind, rows, secrets=secrets)
     except errors.Conflict as exc:
@@ -86,12 +83,10 @@ def bw_list_csv(kind):
 def bw_orders_export():
     """#44: order lines or a per-order summary as CSV, for a date range and a store."""
     from ..core import errors, order_exports
-    from ..core.admin import database
     from ..core.known_secrets import known_secrets
-    from .admin_ops import brickwork_path
     kind = request.args.get('kind', 'lines')
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             data = order_exports.rows(db, kind, request.args.get('from') or None, request.args.get('to') or None,
                                       request.args.get('store') or None)
             secrets = known_secrets(db)

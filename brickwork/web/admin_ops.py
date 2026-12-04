@@ -15,6 +15,12 @@ def _media_root():
     return root_for(brickwork_path())
 
 
+def open_collection(read_only=False, require_catalogue=True):
+    """The single place a web page opens the collection (core.admin.database on the configured path); use it rather than writing a copy."""
+    from ..core import admin
+    return admin.database(brickwork_path(), read_only=read_only, require_catalogue=require_catalogue)
+
+
 def _settings_db(read_only=False):
     from ..core.connect import connect
     return closing(connect(brickwork_path(), read_only=read_only, require_catalogue=False))
@@ -212,8 +218,7 @@ def sources_status():
             result[source] = dict(key='set' if instance.configured() else 'unset', key_state=instance.status_key(),
                                   budget=instance.daily_budget, used_today=0, last_success=None)
         return result
-    from ..core.admin import database
-    with database(brickwork_path(), read_only=True, require_catalogue=False) as db:
+    with open_collection(read_only=True, require_catalogue=False) as db:
         return {source: source_ops.view(db, source) for source in source_ops.clients()}
 
 
@@ -247,8 +252,7 @@ def jobs_retry(job, step=None, progress=None):
     from ..core.pipeline import retry
     from ..core.instruction_thumbnails import runner_for
     source_ops.register_handlers()
-    from ..core.admin import database
-    with database(brickwork_path()) as db:
+    with open_collection() as db:
         row = db.execute('SELECT kind FROM main.job WHERE id=?', (job,)).fetchone()
         if row and row['kind'] in ('instruction_download', 'instruction_thumbnail'):
             return runner_for(db, row['kind']).retry(job, step)
@@ -376,7 +380,7 @@ def catalogues_view(data, key_fields, key_entry, result=None, replace=None):
 def tools_read(page, group=None):
     # New branches go into the page helpers, not back into this body.
     from ..core import admin
-    with admin.database(brickwork_path(), read_only=True, require_catalogue=False) as db:
+    with open_collection(read_only=True, require_catalogue=False) as db:
         if page == 'values':
             return admin.value_rows(db, group)
         if page == 'settings':
@@ -523,7 +527,7 @@ def tools_write(operation, **args):
 def _tools_write(operation, **args):
     # New branches go into the operation helpers, not back into this body.
     from ..core import admin
-    with admin.database(brickwork_path(), require_catalogue=False) as db:
+    with open_collection(require_catalogue=False) as db:
         if operation == 'instruction_rename':
             return admin.instruction_rename(db, **args)
         if operation == 'instruction_upload':
@@ -632,7 +636,7 @@ def tools_export():
     from ..api import read_only
     # A read-only instance writes nothing, not even this event (#68); the CLI has no app context.
     locked = read_only() if has_app_context() else os.environ.get('BW_READ_ONLY', '').lower() in ('1', 'true', 'yes', 'on')
-    with admin.database(brickwork_path(), read_only=locked, require_catalogue=False) as db:
+    with open_collection(read_only=locked, require_catalogue=False) as db:
         if not locked:
             with db:
                 admin.audit(db, 'database', 'export')
@@ -656,7 +660,7 @@ def brickwork_check():
     from ..core import admin
     from ..core.connect import NoCatalogue
     try:
-        with admin.database(brickwork_path(), read_only=True, require_catalogue=False) as db:
+        with open_collection(read_only=True, require_catalogue=False) as db:
             return {'brickwork': admin.check_all(db)}
     except NoCatalogue as exc:
         from ..store4 import connect as store4_connect

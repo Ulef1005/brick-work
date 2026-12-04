@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
 from werkzeug.exceptions import HTTPException
 
+from .admin_ops import open_collection as _database
 from .safe_errors import public
 from .sync_common import _guard, _same_origin
 from ..store4.errors import Store4Error
@@ -135,9 +136,8 @@ def bw_admin(page):
                 data['headline'] = stats_charts.headline(data['completeness'])
                 data['charts'] = stats_charts.charts(data)
                 from . import valuation_views
-                from ..core.admin import database as paid_database
                 try:
-                    with paid_database(admin_ops.brickwork_path(), read_only=True, require_catalogue=False) as vdb:
+                    with _database(read_only=True, require_catalogue=False) as vdb:
                         data['paid_vs_value'] = valuation_views.paid_vs_value(vdb)
                 except (sqlite3.Error, OSError, ValueError):
                     data['paid_vs_value'] = dict(state='error')
@@ -145,8 +145,7 @@ def bw_admin(page):
                 data['done'] = identity_undo_offer(request.args.get('done', ''))
             if page == 'settings':
                 from ..core import currency
-                from ..core.admin import database
-                with database(admin_ops.brickwork_path(), read_only=True, require_catalogue=False) as rdb:
+                with _database(read_only=True, require_catalogue=False) as rdb:
                     data['currency'] = dict(display=currency.display_currency(rdb), rates=currency.listing(rdb))
                     data['labels_address'] = rdb.execute("SELECT value FROM main.setting WHERE key='labels_address'").fetchone()
                     data['labels_address'] = data['labels_address'][0] if data['labels_address'] else ''
@@ -176,13 +175,12 @@ def bw_admin(page):
 
 def identity_undo_offer(text):
     """`?done=<event id>` on the Unresolved screen: the id when that event is an identity decision that can still be undone, else None."""
-    from . import admin_ops, token_rows
+    from . import token_rows
     from ..core import undo as undoing
-    from ..core.admin import database
     identifier = token_rows.event_id(text)
     if identifier is None:
         return None
-    with database(admin_ops.brickwork_path(), read_only=True, require_catalogue=False) as db:
+    with _database(read_only=True, require_catalogue=False) as db:
         found = db.execute(f"SELECT 1 FROM main.event e WHERE e.id=? AND {undoing.undoable_sql('e')} AND NOT {undoing.undone_sql('e')} "
                            "AND e.entity_kind IN ('item','item_link','item_provider_status')", (identifier,)).fetchone()
     return identifier if found else None
@@ -277,8 +275,7 @@ def bw_admin_write(page):
             if not bw_collection_editable():
                 # Read-only instance: check on a read-only connection and report; nothing is stored or audited.
                 from ..core import admin as core_admin
-                from ..core.admin import database
-                with database(admin_ops.brickwork_path(), read_only=True, require_catalogue=False) as db:
+                with _database(read_only=True, require_catalogue=False) as db:
                     result = core_admin.check_all(db)
                 findings = len(result['foreign_key_check'])
                 ok = core_admin.check_ok(result)
@@ -295,8 +292,7 @@ def bw_admin_write(page):
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
             from ..core import labels
-            from ..core.admin import database
-            with database(admin_ops.brickwork_path(), require_catalogue=False) as db:
+            with _database(require_catalogue=False) as db:
                 saved = labels.save_address(db, request.form.get('labels_address', ''))
             if saved is None:
                 flash('Nothing changed', 'success')
@@ -319,8 +315,7 @@ def bw_admin_write(page):
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
             from ..core import currency
-            from ..core.admin import database
-            with database(admin_ops.brickwork_path(), require_catalogue=False) as db:
+            with _database(require_catalogue=False) as db:
                 if request.form['action'] == 'display_currency':
                     flash('Display currency ' + currency.set_display(db, request.form.get('display_currency')), 'success')
                 elif request.form['action'] == 'rate':
@@ -374,11 +369,10 @@ def bw_admin_write(page):
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
             from ..core import pipeline as bulk_jobs
-            from ..core.admin import database
             batch = request.form.get('batch', '')
             if not re.fullmatch(r'[a-z-]+-[0-9a-f]{8}', batch):
                 raise ValueError('Unknown batch')
-            with database(admin_ops.brickwork_path()) as wdb:
+            with _database() as wdb:
                 stopped = bulk_jobs.cancel_batch(wdb, batch)
             flash(f'Cancelled · {stopped} not started' if stopped else 'Nothing left to cancel', 'success')
             return redirect(url_for('web.bw_admin', page='jobs'))
@@ -392,9 +386,8 @@ def bw_admin_write(page):
             # Queue Retry for the same worker used by refresh, without blocking the request.
             if request.form.get('action') == 'resume':
                 import json
-                from ..core.admin import database
                 from ..store4 import jobs as fetch_jobs
-                with database(admin_ops.brickwork_path(), read_only=True, require_catalogue=False) as db:
+                with _database(read_only=True, require_catalogue=False) as db:
                     saved_job = db.execute("SELECT state FROM job WHERE id=? AND (source='import' OR kind IN (SELECT value FROM json_each(?)))",
                                            (job, json.dumps(sorted(fetch_jobs.KINDS)))).fetchone()
                     if saved_job is None or saved_job['state'] not in ('running', 'waiting_for_budget'):
@@ -590,13 +583,12 @@ def bw_tokens_render(*, created=None, revoked_event=None, form_error=None, form_
                      show_create=False, confirm=None, status=200):
     """The API tokens page. The one-time secret exists only in this response, never in a redirect, flash or log."""
     import uuid
-    from . import admin_ops, token_rows
+    from . import token_rows
     from ..core import tokens
-    from ..core.admin import database
     from ..core.sources.base import now
     error, stored, environment, revoked_name, revoked_undo = None, [], [], None, False
     try:
-        with database(admin_ops.brickwork_path(), read_only=True, require_catalogue=False) as db:
+        with _database(read_only=True, require_catalogue=False) as db:
             stored, environment = token_rows.rows(tokens.listing(db), now())
             if revoked_event is not None:
                 revoked_name, revoked_undo = token_rows.revoked_event(db, revoked_event) or (None, False)
@@ -666,9 +658,7 @@ def _token_undo(db, form):
 @login_required
 def bw_tokens_write():
     """The token page's writes. New branches go into the helpers, not back into this body."""
-    from . import admin_ops
     from ..core import errors, tokens
-    from ..core.admin import database
     from ..core.sources.base import audit_origin
     from flask import flash
     _guard()
@@ -676,7 +666,7 @@ def bw_tokens_write():
     if action not in ('create', 'revoke', 'undo'):
         abort(400)
     try:
-        with database(admin_ops.brickwork_path(), require_catalogue=False) as db, audit_origin('app'):
+        with _database(require_catalogue=False) as db, audit_origin('app'):
             if action == 'create':
                 return _token_create(db, request.form)
             if action == 'revoke':
@@ -706,7 +696,6 @@ def bw_start_worker():
 def bw_resume_imports(app):
     """Resume durable fetch jobs when the standalone app starts (a refused file, such as a 3.3 one, stops the start with its message)."""
     from .admin_ops import brickwork_path
-    from ..core.admin import database
     with app.app_context():
         path = brickwork_path()
         if not path.is_file():
@@ -715,11 +704,11 @@ def bw_resume_imports(app):
         from ..api import read_only
         if not read_only():
             try:
-                with database(path, require_catalogue=False) as db:
+                with _database(require_catalogue=False) as db:
                     orders.fill_currencies(db)                             # orders stored before a currency could stand without a total (#114)
             except sqlite3.IntegrityError as exc:                          # a 4.0 file made with the old CHECK: the app still starts
                 current_app.logger.warning('order currency backfill skipped: purchase_order still has the old currency CHECK (%s)', exc)
-        with database(path, read_only=True, require_catalogue=False) as db:
+        with _database(read_only=True, require_catalogue=False) as db:
             pending = drainer.pending(db)
         queued = drainer.queue_startup_work(path) is not None            # a catalogue not reconciled yet: one job for the drainer (design 6.2)
         if pending or queued:
@@ -749,7 +738,6 @@ def bw_image(image_id):
 
     Pictures are fetched by the pipeline's `pictures` step (`core.pictures`): a number with no row answers 404, like a row whose file is gone."""
     from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core.media import root_for
     from flask import send_file
     path = brickwork_path()
@@ -757,7 +745,7 @@ def bw_image(image_id):
     own = not image_id.isdigit()
     if own and not re.fullmatch(r'[0-9a-f]{32}', image_id):
         abort(404)
-    with database(path, read_only=True) as db:
+    with _database(read_only=True) as db:
         row = (db.execute('SELECT local_path FROM photo WHERE id=? AND archived_at IS NULL', (image_id,)) if own
                else db.execute('SELECT local_path FROM picture WHERE id=?', (int(image_id),))).fetchone()
     if not row:
@@ -816,8 +804,7 @@ def bw_guess_picture_fetch():
         return jsonify(error='Not a picture to fetch'), 400
     # Only a number that is an open guess is fetched, so the endpoint cannot be used to fill the media folder with other pictures.
     from ..core import identity_admin
-    from ..core.admin import database
-    with database(brickwork_path(), read_only=True, require_catalogue=False) as rdb:
+    with _database(read_only=True, require_catalogue=False) as rdb:
         if not identity_admin.is_guess(rdb, letter, number):
             return jsonify(error='Not a picture to fetch'), 400
     state, _ = guess_pictures.fetch(root_for(brickwork_path()), letter, number, colour)
@@ -828,11 +815,10 @@ def bw_guess_picture_fetch():
 @login_required
 def bw_instruction_download(identifier):
     from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core.media import root_for
     from flask import send_file
     path = brickwork_path()
-    with database(path, read_only=True) as db:
+    with _database(read_only=True) as db:
         row = db.execute('SELECT path,thumbnail_path FROM instruction_file WHERE id=? AND archived_at IS NULL', (identifier,)).fetchone()
     if not row:
         abort(404)
@@ -883,9 +869,7 @@ def bw_add_csrf(data):
 def _add_database(read_only=False):
     """The collection for the Add screens. Opened without insisting on a catalogue, so a missing or inactive one is answered with the fix
     (`add.require_catalogue`) instead of a failed request."""
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
-    return database(brickwork_path(), read_only=read_only, require_catalogue=False)
+    return _database(read_only=read_only, require_catalogue=False)
 
 
 @web_page.get('/manage/add')
@@ -1204,12 +1188,10 @@ def bw_add_retry(job):
 @web_page.get('/workbench/check-parts')
 @login_required
 def bw_check_parts():
-    from .admin_ops import brickwork_path
     from ..core import checker
-    from ..core.admin import database
     error, copies = None, []
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             copies = checker.choices(db)
     except (ValueError, sqlite3.Error, OSError):
         error = 'Brick Work database is not available. Check BW_DB_PATH and try again.'
@@ -1219,11 +1201,9 @@ def bw_check_parts():
 @web_page.get('/workbench/check-parts/<copy_id>')
 @login_required
 def bw_check_copy(copy_id):
-    from .admin_ops import brickwork_path
     from ..core import checker
-    from ..core.admin import database
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             state = checker.view(db, copy_id)
     except ValueError as error:
         abort(404, str(error))
@@ -1234,11 +1214,9 @@ def bw_check_copy(copy_id):
 @login_required
 def bw_check_figure(copy_id, copy_figure_id):
     """Check figure parts: one whole figure line's own parts inside a copy (4.8a)."""
-    from .admin_ops import brickwork_path
     from ..core import checker
-    from ..core.admin import database
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             state = checker.figure_view(db, copy_id, copy_figure_id)
     except ValueError as error:
         abort(404, str(error))
@@ -1259,15 +1237,13 @@ def bw_matcher():
 
 
 def bw_workbench_page(mode):
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import workbench
     rows, copies, history, selected, error = [], [], [], request.args.getlist('copy'), None
     match_groups = []
     ranking = request.args.getlist('rank') if request.args.get('ranked') else list(workbench.PICKER_DEFAULT)
     rank_keys = []
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             all_gaps = workbench.gaps(db)
             by_copy = {}
             for row in (r for r in all_gaps if r['target'] == 'part'):
@@ -1306,14 +1282,12 @@ def bw_build_scout_set(item_id):
 
 
 def bw_build_scout_page(item_id):
-    from .admin_ops import brickwork_path
     from ..api import read_only
-    from ..core.admin import database
     from . import build_scout_page as scout_page
     params = scout_page.parse(request.args)
     shown, error = None, params['problem']
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             if item_id is None:
                 if params['scan']:
                     shown = scout_page.context(db, params, int(request.args['set']) if request.args.get('set', '').isdigit() else None)
@@ -1352,15 +1326,13 @@ def _made_copy_message(made):
 @login_required
 def bw_build_scout_write(item_id, action):
     """Build it and Add to wishlist, as the screen's buttons send them (JSON with the CSRF token and the chosen stock). New branches go into the helpers, not back into this body."""
-    from .admin_ops import brickwork_path
     from ..core import build_scout
-    from ..core.admin import database
     data = request.get_json(silent=True) or {}
     bw_add_csrf(data)
     if action not in ('build', 'wishlist'):
         abort(404)
     try:
-        with database(brickwork_path()) as db:
+        with _database() as db:
             if action == 'wishlist':
                 done = build_scout.wish_set(db, item_id)
                 return jsonify(message='Already on the wishlist' if done['already'] else 'Added to the wishlist', event_id=done['event_id'], already=done['already'])
@@ -1377,14 +1349,12 @@ def bw_build_scout_write(item_id, action):
 @web_page.post('/workbench/build-scout/undo')
 @login_required
 def bw_build_scout_undo():
-    from .admin_ops import brickwork_path
     from ..core import collection
-    from ..core.admin import database
     from ..core.errors import BrickWorkError
     data = request.get_json(silent=True) or {}
     bw_add_csrf(data)
     try:
-        with database(brickwork_path()) as db:
+        with _database() as db:
             collection.undo(db, int(data['event_id']))
         return jsonify(message='Undone')
     except (BrickWorkError, KeyError, TypeError, ValueError, sqlite3.Error) as error:
@@ -1395,13 +1365,11 @@ def bw_build_scout_undo():
 @login_required
 def bw_build_scout_xml(item_id):
     """The BrickLink wanted list of the set's missing parts and figures for the chosen stock, by the exporter the copies use."""
-    from .admin_ops import brickwork_path
     from ..core import build_scout
-    from ..core.admin import database
     from . import build_scout_page as scout_page
     params = scout_page.parse(request.args)
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             export = build_scout.missing_export(db, item_id, **scout_page.sources(params))
     except ValueError as error:
         abort(404, public(error, 'Nothing is missing of this set'))
@@ -1423,9 +1391,7 @@ def bw_check_figure_write(copy_id, copy_figure_id):
 
 def bw_check_save(copy_id, figure=None):
     import uuid
-    from .admin_ops import brickwork_path
     from ..core import checker
-    from ..core.admin import database
     _same_origin()
     payload = request.get_json(silent=True) if request.is_json else dict(request.form)
     if not isinstance(payload, dict):
@@ -1438,7 +1404,7 @@ def bw_check_save(copy_id, figure=None):
             abort(400)
     back = url_for('web.bw_check_figure', copy_id=copy_id, copy_figure_id=figure) if figure else url_for('web.bw_check_copy', copy_id=copy_id)
     try:
-        with database(brickwork_path()) as db:
+        with _database() as db:
             state = checker.write(db, copy_id, payload, figure)
     except (ValueError, sqlite3.Error, OSError) as error:
         message = public(error, 'The answer could not be saved. Retry.')
@@ -1456,13 +1422,11 @@ def bw_check_save(copy_id, figure=None):
 @web_page.post('/workbench/save/<action>')
 @login_required
 def bw_workbench_save(action):
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import workbench
     data = request.get_json(silent=True) or {}
     bw_add_csrf(data)
     try:
-        with database(brickwork_path()) as db:
+        with _database() as db:
             if action == 'transfer':
                 event = workbench.transfer(db,data['source_id'],data['copy_id'],data['target'],data['target_id'],data['quantity'])
             elif action == 'found':
@@ -1486,12 +1450,10 @@ def bw_workbench_save(action):
 @web_page.get('/workbench/part-to-inventory')
 @login_required
 def bw_inventory():
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core.part_inventory import options
     error, data = None, dict(colours=[], lots=[], storages=[])
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             data = options(db)
     except (ValueError, sqlite3.Error) as exc:
         error = public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
@@ -1510,13 +1472,11 @@ def bw_ledger_payload():
 @web_page.get('/workbench/orders')
 @login_required
 def bw_orders():
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import orders
     error = None
     rows = []
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             rows = orders.listing(db)
     except (ValueError, sqlite3.Error) as exc:
         error = public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
@@ -1526,11 +1486,9 @@ def bw_orders():
 @web_page.get('/workbench/orders/<int:order_id>')
 @login_required
 def bw_order(order_id):
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import orders, ledger, add
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             data = orders.detail(db, order_id)
             rows = orders.listing(db)
             data['destinations'] = orders.destinations(db, data['saved'])
@@ -1553,8 +1511,6 @@ def bw_order(order_id):
 def bw_inventory_detect():
     import base64
     import uuid
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import identify
     from ..core.sources.brickognize import photo_bytes
     from ..core.sources.base import audit_origin, SourceError
@@ -1567,7 +1523,7 @@ def bw_inventory_detect():
         endpoint = request.form.get('endpoint', 'parts')
         if endpoint not in ('parts', 'figs'):
             raise ValueError('Choose parts or figures')
-        with database(brickwork_path()) as db, audit_origin('app'):
+        with _database() as db, audit_origin('app'):
             choices, unresolved = identify.recognise(db, photo, {'parts': 'part', 'figs': 'minifigure'}[endpoint])
         if not choices:
             return jsonify(error='Nothing identified · try another photo', unresolved=unresolved), 400
@@ -1582,8 +1538,6 @@ def bw_inventory_detect():
 def bw_inventory_save():
     import hashlib
     from itsdangerous import BadSignature, SignatureExpired
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import part_inventory
     data = request.get_json(silent=True) or {}
     bw_add_csrf(data)
@@ -1602,7 +1556,7 @@ def bw_inventory_save():
         if len(set(ids)) != len(ids):
             raise ValueError('A piece can only be added once')
         batch = hashlib.sha256('|'.join(ids).encode()).hexdigest()
-        with database(brickwork_path()) as db:
+        with _database() as db:
             event = part_inventory.save(db, pieces, batch=batch, condition=data.get('condition', 'U'), lot_id=data.get('lot_id'), new_lot=data.get('new_lot'), keep_photos=data.get('keep_photos', True) is True)
             created = None
             if data.get('new_lot'):
@@ -1618,13 +1572,11 @@ def bw_inventory_save():
 @web_page.post('/workbench/part-to-inventory/undo')
 @login_required
 def bw_inventory_undo():
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core.part_inventory import undo
     data = request.get_json(silent=True) or {}
     bw_add_csrf(data)
     try:
-        with database(brickwork_path()) as db:
+        with _database() as db:
             undo(db, int(data.get('event', 0)))
         return jsonify(message='Undone')
     except (ValueError, TypeError, sqlite3.Error) as exc:
@@ -1632,13 +1584,11 @@ def bw_inventory_undo():
 @web_page.post('/workbench/orders/action/<action>')
 @login_required
 def bw_orders_action(action):
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import orders
     from ..core.sources.base import audit_origin, SourceError
     data = bw_ledger_payload()
     try:
-        with database(brickwork_path()) as db, audit_origin('app'):
+        with _database() as db, audit_origin('app'):
             if action == 'placed':
                 from ..core.sources.bricklink import BrickLink
                 imported = {str(row['bricklink_order_id']) for row in orders.listing(db)}
@@ -1679,10 +1629,8 @@ def bw_orders_action(action):
 def bw_order_short(order_id):
     import json
     from urllib.parse import quote
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core.orders import short_export
-    with database(brickwork_path(), read_only=True) as db:
+    with _database(read_only=True) as db:
         try:
             result = short_export(db, order_id)
         except ValueError:
@@ -1699,15 +1647,13 @@ def bw_order_short(order_id):
 @web_page.get('/workbench/storage/<identifier>')
 @login_required
 def bw_storages(identifier=None):
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import ledger
     error, rows, detail, history = None, [], None, []
     from ..core import labels
     label_address = dict(value=request.host_url.rstrip('/'), warning=False)
     explicit = bool(identifier)
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             rows = ledger.storages(db)
             label_address = labels.address(db, request.host_url)
             places = [r for r in rows if r['id']]
@@ -1728,13 +1674,11 @@ def bw_storages(identifier=None):
 def bw_storage_labels(output):
     from io import BytesIO
     from flask import send_file
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import labels, errors
     if output not in ('plan', 'preview.png', 'download'):
         abort(404)
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             found = labels.plan(db, (request.args.get('ids') or '').split(',') if request.args.get('ids') else [], request.args.get('layout', 'a4-21'), request.host_url)
         if output == 'plan':
             response = jsonify(found)
@@ -1762,12 +1706,10 @@ def bw_storage_labels(output):
 @web_page.post('/workbench/storage/action/<action>')
 @login_required
 def bw_storage_action(action):
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import ledger
     data = bw_ledger_payload()
     try:
-        with database(brickwork_path()) as db:
+        with _database() as db:
             if action == 'save':
                 extra = {k: data[k] for k in ('type', 'parent_id', 'note') if k in data}
                 identifier, event = ledger.storage_save(db, data.get('id'), data['name'], **extra)
@@ -1806,7 +1748,6 @@ def bw_lot_sorter():
 def bw_collection(kind):
     from . import ui
     from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection
     from ..core.connect import NoCatalogue
     from . import setup_state
@@ -1817,7 +1758,7 @@ def bw_collection(kind):
     rows, choices = [], dict(storages=[], places=[], lots=[], flags=[], colours=[])
     try:
         if brickwork_path().is_file():                                 # no file yet: the first-run page, as with no catalogue
-            with database(brickwork_path(), read_only=True) as db:
+            with _database(read_only=True) as db:
                 rows = collection.listing(db, kind)
                 choices = collection.options(db)
     except NoCatalogue:
@@ -1868,13 +1809,11 @@ def _figure_module(db, item_id, args):
 @login_required
 def bw_collection_item(item_id):
     # new branches go into the helpers above, not back into this body
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection
     from ..store4.connect import has_catalogue
     try:
         colour_arg = request.args.get('colour')
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             moved = db.execute('SELECT new_id FROM item_redirect WHERE old_id=?', (item_id,)).fetchone()
             if moved:                                                      # a merged item answers with the item it was merged into (design 3.6)
                 from .ui import passthrough_args
@@ -1953,14 +1892,12 @@ def identity_notice(db, text):
 
 def _identity_choice_page(item_id, blocker, search, preview, template, title, name):
     # the single place for the merge and change-variant pages: use it rather than writing a copy
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection
     if not bw_collection_editable():
         abort(403, 'Changes are switched off on this instance')
     query, target = request.args.get('q', '').strip()[:60], request.args.get('target')
     try:
-        with database(brickwork_path(), require_catalogue=False) as db:
+        with _database(require_catalogue=False) as db:
             base = db.execute('SELECT * FROM main.item WHERE id=?', (item_id,)).fetchone()
             if base is None:
                 abort(404, 'Item is unavailable')
@@ -2001,13 +1938,11 @@ def bw_item_change_variant(item_id):
 def _identity_refusal(exc, action, item_id, target):
     """The refusal text of a decision on an item page: the change of a variant, and Undo (which may undo one), in plain words; any other as it is."""
     from ..core import errors, identity_admin
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     text = str(exc)
     if not isinstance(exc, errors.Conflict) or not (action == 'change_variant' or (action == 'undo' and 'since the change of variant' in text)):
         return text
     try:
-        with database(brickwork_path(), require_catalogue=False) as db:
+        with _database(require_catalogue=False) as db:
             return identity_admin.explain_variant_refusal(db, text, item_id, int(target) if target and target.isdigit() else None)
     except Exception:                                                                # the plain words are a courtesy: never lose the refusal itself
         return text
@@ -2045,16 +1980,14 @@ def bw_item_identity(item_id):
 def bw_collection_item_by_number(kind, number):
     """Number URLs of earlier versions (and a pasted number): the item the number names, through `core.items.find`. The colour of
     a part is a BrickLink colour number there, and means the colour that number stands for."""
-    from .admin_ops import brickwork_path
     from .ui import passthrough_args
-    from ..core.admin import database
     from ..core import items
     from ..store4 import identity
     kind_word = items.kind_of_type(kind.upper()) if len(kind) == 1 and kind.upper() in items.KIND_TYPE.values() else kind if kind in items.KINDS else None
     if kind_word is None:
         abort(404, 'Item is unavailable')
     args = passthrough_args('kind', 'number', 'item_id')            # item_id is the destination's own parameter
-    with database(brickwork_path(), read_only=True) as db:
+    with _database(read_only=True) as db:
         found = items.find(db, kind_word, number, limit=1)
         if not found:
             abort(404, 'Item is unavailable')
@@ -2081,13 +2014,11 @@ def bw_collection_detail_response(detail, choices, title):
 @login_required
 def bw_collection_wishes():
     from . import ui
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection
     error = None
     rows, choices = [], dict(storages=[], places=[], lots=[], flags=[], colours=[])
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             rows, choices = collection.listing(db, 'S', wishes=True), collection.options(db)
     except (sqlite3.Error, OSError, ValueError) as exc:
         error = public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
@@ -2100,10 +2031,8 @@ def bw_collection_wishes():
 @web_page.get('/collection/wishes/<identifier>')
 @login_required
 def bw_collection_wish(identifier):
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection
-    with database(brickwork_path(), read_only=True) as db:
+    with _database(read_only=True) as db:
         wish = db.execute('SELECT * FROM wish WHERE id=? AND archived_at IS NULL', (identifier,)).fetchone()
         if not wish: abort(404)
         try:
@@ -2115,13 +2044,11 @@ def bw_collection_wish(identifier):
 
 def bw_lot_page(identifier, stock_id=None):
     """The lot page: its parts with their Sticker tags, the Set detection section (#200) and, for a part line, the chooser panel (#201)."""
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection, errors, stickers
     from . import lot_detect
     chooser = None
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             detail,choices=collection.lot_detail(db,identifier),collection.options(db)
             sticker_lines=lot_detect.lot_stickers(db,detail['rows'])
             detect=lot_detect.section(db,identifier,request.args)
@@ -2152,15 +2079,13 @@ def bw_lot_sticker(identifier,stock_id):
 @login_required
 def bw_lot_sticker_write(identifier,stock_id,action):
     """"This one" (`confirm`) and "Not a sticker" (`clear`) from the chooser, as plain form posts; the page it returns to offers Undo."""
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import errors, stickers
     if not bw_collection_editable(): abort(403,'Changes are switched off on this instance')
     if action not in ('confirm','clear'): abort(404)
     data=request.form.to_dict()
     bw_add_csrf(data)
     try:
-        with database(brickwork_path()) as db:
+        with _database() as db:
             if action=='confirm':
                 done=stickers.confirm(db,identifier,stock_id,int(data.get('set_item_id','')),int(data.get('sheet_item_id','')))
             else:
@@ -2173,14 +2098,12 @@ def bw_lot_sticker_write(identifier,stock_id,action):
 @web_page.post('/collection/lots/<identifier>/sticker-undo')
 @login_required
 def bw_lot_sticker_undo(identifier):
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import errors, undo as undoing
     if not bw_collection_editable(): abort(403,'Changes are switched off on this instance')
     data=request.form.to_dict()
     bw_add_csrf(data)
     try:
-        with database(brickwork_path()) as db:
+        with _database() as db:
             event=db.execute("SELECT entity_kind,json_extract(new_value,'$.lot_id') AS lot FROM event WHERE id=?",(int(data.get('event_id','')),)).fetchone()
             if event is None or event['entity_kind']!='stock_sticker' or event['lot']!=identifier: abort(404)
             undoing.undo_event(db,int(data['event_id']))
@@ -2191,12 +2114,10 @@ def bw_lot_sticker_undo(identifier):
 
 def bw_pull_page(identifier,set_id,*,confirm=False,error=None,status=200):
     """The pull list of a set for a lot (#202): the lines with their counters, the Make it a copy card and, for the confirm, the dialog."""
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection, errors
     from . import pull_page
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             shown=pull_page.page(db,identifier,set_id,request.args)
             detail=collection.lot_detail(db,identifier)
             copy=None
@@ -2238,8 +2159,6 @@ def _pull_back(identifier,set_id,form,**more):
 @login_required
 def bw_pull_found(identifier,set_id):
     """One counter of the pull list (the buttons − and +, the tick), as a plain form post; it returns to the line it came from."""
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import errors, pull_list
     if not bw_collection_editable(): abort(403,'Changes are switched off on this instance')
     data=request.form.to_dict()
@@ -2248,7 +2167,7 @@ def bw_pull_found(identifier,set_id):
         item=int(data.get('item_id',''))
         colour=int(data['color_id']) if data.get('color_id') else None
         found=int(data.get('found',''))
-        with database(brickwork_path()) as db:
+        with _database() as db:
             pull_list.set_found(db,identifier,set_id,item,colour,found)
     except errors.NotFound as exc: abort(404,str(exc))
     except ValueError as exc: abort(400,public(exc,'Choose a whole number of pieces'))
@@ -2259,14 +2178,12 @@ def bw_pull_found(identifier,set_id):
 @login_required
 def bw_pull_make_copy(identifier,set_id):
     """Make it a copy: the found pieces move out of the lot into a new copy, one undoable event. A refusal shows on the pull list."""
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import errors, pull_list
     if not bw_collection_editable(): abort(403,'Changes are switched off on this instance')
     data=request.form.to_dict()
     bw_add_csrf(data)
     try:
-        with database(brickwork_path()) as db:
+        with _database() as db:
             made=pull_list.make_copy(db,identifier,set_id)
     except errors.NotFound as exc: abort(404,str(exc))
     except (ValueError,Store4Error) as exc:
@@ -2279,8 +2196,6 @@ def bw_pull_make_copy(identifier,set_id):
 @web_page.post('/collection/lots/<identifier>/pull/<int:set_id>/undo')
 @login_required
 def bw_pull_undo(identifier,set_id):
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection
     from ..core.errors import BrickWorkError
     if not bw_collection_editable(): abort(403,'Changes are switched off on this instance')
@@ -2288,7 +2203,7 @@ def bw_pull_undo(identifier,set_id):
     bw_add_csrf(data)
     try:
         event_id=int(data.get('event_id',''))
-        with database(brickwork_path()) as db:
+        with _database() as db:
             event=db.execute("SELECT entity_kind,field,new_value FROM event WHERE id=?",(event_id,)).fetchone()
             receipt=json.loads(event['new_value']) if event and event['field']=='make_from_stock' else None
             held=receipt and db.execute('SELECT count(*) FROM stock WHERE lot_id=? AND id IN (SELECT value FROM json_each(?))',(identifier,json.dumps([t[0] for t in receipt['taken']]))).fetchone()[0]
@@ -2302,11 +2217,9 @@ def bw_pull_undo(identifier,set_id):
 @web_page.get('/collection/purchase-places')
 @login_required
 def bw_collection_places():
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             rows=collection.purchase_places(db)
     except (ValueError, sqlite3.Error, OSError):
         return render_template('web/toni/error.html', error='Brick Work database is not available. Check BW_DB_PATH and try again.', status=503), 503
@@ -2331,7 +2244,6 @@ def bw_number_values(values):
 @login_required
 def bw_collection_write(action):
     from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection, workbench
     if not bw_collection_editable(): abort(403,'Changes are switched off on this instance')
     data = request.get_json(silent=True) if request.is_json else request.form.to_dict()
@@ -2339,7 +2251,7 @@ def bw_collection_write(action):
     bw_add_csrf(data)
     result = {}
     try:
-        with database(brickwork_path()) as db:
+        with _database() as db:
             if action in ('save','archive'):
                 if action=='save':
                     event,also=collection.save_with_photos(db,data.get('entity'),data.get('ids'),bw_number_values(data.get('values',{})),data.get('photo_captions'),data.get('remove_photos'),create_system_flags=True)       # one transaction: the details and the photo edits, or nothing
@@ -2454,12 +2366,10 @@ def _part_list_write(db,action,data):
 @login_required
 def bw_copy_part_list(copy_id):
     """The Switch sheet's body for one copy (design 4.4), loaded when the sheet opens: the choices and, for each, what it would change."""
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection
     if not bw_collection_editable(): abort(403,'Changes are switched off on this instance')
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             sheet=collection.part_list_sheet(db,copy_id,choose=request.args.get('choose'))
     except (Store4Error,ValueError) as exc:
         abort(404,str(exc))
@@ -2470,11 +2380,9 @@ def bw_copy_part_list(copy_id):
 @login_required
 def bw_collection_jump():
     from . import ui
-    from .admin_ops import brickwork_path
-    from ..core.admin import database
     from ..core import collection
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             result=collection.search(db,request.args.get('q',''))
             from ..core import ledger
             storage_hits = ledger.storage_search(db, request.args.get('q',''))
@@ -2538,8 +2446,6 @@ def _planning_complete(db,figures_tab,args):
 def bw_planning(screen):
     # new branches go into its helpers, not back into the body
     from ..core import collection
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     if screen not in ('wishlist','prices','complete-sets'): abort(404)
     error=None;rows=[];settings={};available_types=[];lists=[]
     figures_tab=screen=='complete-sets' and request.args.get('tab')=='figures'
@@ -2548,7 +2454,7 @@ def bw_planning(screen):
     kind=request.args.get('kind') or None
     if kind and kind not in collection.TYPES: abort(400)
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             if screen=='wishlist': rows,lists,list_id=_planning_wishlist(db,list_id)
             elif screen=='prices': available_types=_planning_price_types(db)
             else: rows,settings,figure_page=_planning_complete(db,figures_tab,request.args)
@@ -2660,12 +2566,10 @@ def bw_planning_order():
     list of what to buy for that choice with the copies each line comes from. A read: it writes nothing and stays on a read-only instance."""
     # new branches go into its helpers, not back into the body
     from ..core import order_missing, planning
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     from ..core import part_groups
     error=None;rows=[];order=dict(lines=[],skipped=[],pieces=0);settings={};capped=False;grouping='none'
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             rows=order_missing.candidates(db)
             choice=bw_order_choice(rows,request.args)
             capped=len(choice['chosen'])>ORDER_COPIES_LIMIT                      # the exporter takes at most this many copies
@@ -2702,10 +2606,8 @@ def bw_planning_order_file():
     """The BrickLink XML of the chosen copies' lines placed on BrickLink (`planning.export`'s file when none is on Pick a Brick), by link
     so the page needs no script. A read, so it stays on a read-only instance."""
     from ..core import gaps, order_missing
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             order=bw_order_placed(db,request.args)
             result=gaps.export_lines(db,None,named=([l for l in order['lines'] if l['source']==order_missing.BL],order['skipped']))
     except (ValueError,sqlite3.Error,OSError) as exc: abort(400,public(exc, 'Brick Work database is not available · try again'))
@@ -2718,10 +2620,8 @@ def bw_planning_order_pab_file():
     """The Pick a Brick upload file (`elementId,quantity`) of the lines placed on Pick a Brick. A read, from the stored element ids only:
     nothing is asked of LEGO.com."""
     from ..core import order_missing
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             text=order_missing.pick_a_brick_csv(bw_order_placed(db,request.args))
     except (ValueError,sqlite3.Error,OSError) as exc: abort(400,public(exc, 'Brick Work database is not available · try again'))
     response=current_app.response_class(text,mimetype='text/csv')
@@ -2736,10 +2636,8 @@ def bw_prices_records():
     """Compact Prices rows for the client list: positional fields, display text only."""
     import json
     from ..core import planning
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             result=planning.price_records(planning.priced_items(db))
     except (ValueError,sqlite3.Error,OSError) as exc: return jsonify(message=public(exc, 'Brick Work database is not available · try again')),503
     response=current_app.response_class(json.dumps(result,separators=(',',':'),ensure_ascii=False),mimetype='application/json')
@@ -2752,15 +2650,13 @@ def bw_prices_records():
 def bw_prices_details():
     """The observation list of one identity, loaded when its Details disclosure opens."""
     from ..core import planning, collection
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     try:
         item_id=int(request.args['item_id'])
         colour=int(request.args['colour']) if request.args.get('colour') not in (None,'') else None
     except (KeyError,ValueError): abort(400)
     if item_id<1 or colour is not None and not 0<colour<2**31: abort(400)
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             result=planning.price_details(db,item_id,colour)
     except (ValueError,sqlite3.Error,OSError) as exc: return jsonify(message=public(exc, 'Brick Work database is not available · try again')),503
     if result is None: abort(404)
@@ -2788,17 +2684,16 @@ def bw_missing_parts_file(result):
 def _planning_refresh(data):
     # single place, use it rather than writing a copy: the `refresh` action (validate the item ids, queue one market_price job each, answer JSON)
     from ..core import items as core_items
-    from ..core.admin import database, live_import_job
+    from ..core.admin import live_import_job
     from ..core.pipeline import Pipeline
     from ..core.transaction import transaction
-    from .admin_ops import brickwork_path
     identities=data.get('items')
     if not isinstance(identities,list) or not identities or len(identities)>2000: raise ValueError('Choose priced items')
     ids=[]
     for identifier in identities:
         if type(identifier) is not int or identifier<1: raise ValueError('Choose item identities')
         if identifier not in ids: ids.append(identifier)
-    with database(brickwork_path()) as db:
+    with _database() as db:
         try:
             if any(core_items.label(db,i).unidentified for i in ids): raise ValueError('Resolve items before refreshing')
         except core_items.errors.NotFound: raise ValueError('Choose item identities') from None
@@ -2820,9 +2715,7 @@ def _planning_refresh(data):
 def _planning_export(data):
     # single place, use it rather than writing a copy: the `export` action (the file, or JSON with the skipped lines for `summary: true`)
     from ..core import planning
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
-    with database(brickwork_path(),read_only=True) as db:
+    with _database(read_only=True) as db:
         result=planning.export(db,data.get('ids'))
     if data.get('summary') is True:
         return jsonify(content=result['xml'].decode('utf-8'),filename='missing-parts.xml',mimetype='application/xml',
@@ -2839,8 +2732,6 @@ def bw_planning_write(action):
     JSON with the list, else the file)."""
     # new branches go into its helpers, not back into the body
     from ..core import planning
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     if action not in ('refresh', 'export', 'pin', 'settings', 'undo'): abort(404)
     if action!='export' and not bw_collection_editable(): abort(403,'Changes are switched off on this instance')
     data=request.get_json(silent=True)
@@ -2849,7 +2740,7 @@ def bw_planning_write(action):
     try:
         if action=='refresh': return _planning_refresh(data)
         if action=='export': return _planning_export(data)
-        with database(brickwork_path()) as db:
+        with _database() as db:
             if action=='undo': planning.undo(db,int(data['event_id']));event=None
             else: event=planning.save(db,action,data)
     except (ValueError,KeyError,TypeError,sqlite3.Error,OSError) as exc: return jsonify(message=public(exc, 'Nothing was saved · review the values and try again')),400
@@ -2860,14 +2751,12 @@ def bw_planning_write(action):
 @login_required
 def bw_wishlists_write(action):
     from ..core import wishlists, collection
-    from ..core.admin import database
     from ..core.sources.base import audit_origin
-    from .admin_ops import brickwork_path
     data=request.get_json(silent=True) or {}
     bw_add_csrf(data)
     if not bw_collection_editable(): abort(403, 'Changes are switched off on this instance')
     try:
-        with database(brickwork_path()) as db, audit_origin('app'):
+        with _database() as db, audit_origin('app'):
             if action=='undo':
                 collection.undo(db, int(data['event_id'])); event=None
             elif action=='transfer':
@@ -2884,11 +2773,9 @@ def bw_wishlists_write(action):
 @login_required
 def bw_wishlists_export(identifier,format):
     from ..core import wishlists
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     if format not in ('xml','csv'): abort(404)
     try:
-        with database(brickwork_path(),read_only=True) as db:
+        with _database(read_only=True) as db:
             result=wishlists.export(db,identifier,format='bricklink' if format=='xml' else 'rebrickable',kind=request.args.get('kind','parts'))
         if request.args.get('summary')=='true': return jsonify(result)
         response=current_app.response_class(result['content'],mimetype=result['mimetype'])
@@ -2911,11 +2798,9 @@ from . import valuation_views  # noqa: E402,F401 — value and gain, Paid vs val
 @login_required
 def bw_item_supersets(item_id):
     from ..core import errors, supersets
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     try:
         color = int(request.args['color'])
-        with database(brickwork_path(), read_only=True, require_catalogue=False) as db:
+        with _database(read_only=True, require_catalogue=False) as db:
             found = supersets.found_in(db, item_id, color, type=request.args.get('type', 'all'),
                 search=request.args.get('q', ''), sort=request.args.get('sort', 'newest'),
                 offset=int(request.args.get('offset', 0)))

@@ -57,16 +57,13 @@ def toggle(db, source, enabled):
 
 
 def _undo_toggle(db, event, via, actor):
-    from .admin import audit_returning_id
     source = event['entity_id']
     old, new = json.loads(event['old_value']), json.loads(event['new_value'])
     row = db.execute('SELECT enabled FROM source WHERE id=?', (source,)).fetchone()
     if row is None or row[0] != new:
         raise ValueError('Item changed · undo the later save first')
     db.execute('UPDATE source SET enabled=? WHERE id=?', (old, source))
-    undo_id = audit_returning_id(db, 'source:' + source, 'undo', new=event['id'], via=via, actor=actor)
-    db.execute('INSERT INTO event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'source:' + source, event['id'], via=via, actor=actor)
 
 
 from . import undo as undoing  # noqa: E402

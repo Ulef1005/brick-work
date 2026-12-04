@@ -79,19 +79,13 @@ for _field in ('storage', 'place', 'move', 'archive'):
 
 def undo(db, event_id):
     """Undo a ledger save by its event id; a second Undo of the same save does nothing."""
-    row = db.execute('SELECT entity_kind FROM main.event WHERE id=?', (int(event_id),)).fetchone()
-    if row is None or row['entity_kind'] != ENTITY:
-        raise ValueError('Save is unavailable')
-    return undoing.undo_event(db, int(event_id), via='app')
+    return undoing.undo_of_kind(db, event_id, ENTITY, 'Save is unavailable')
 
 
 def undo_history(db, event_id):
     """Undo a ledger save from its history list; a save already undone says so."""
     with transaction(db):
-        row = db.execute('SELECT entity_kind FROM main.event WHERE id=?', (int(event_id),)).fetchone()
-        if row is None or row['entity_kind'] != ENTITY:
-            raise ValueError('Save is unavailable')
-        if undoing.undo_event(db, int(event_id), via='app')['already_undone']:
+        if undoing.undo_of_kind(db, event_id, ENTITY, 'Save is unavailable')['already_undone']:
             raise ValueError('This save has already been undone')
 
 

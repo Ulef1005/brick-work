@@ -364,9 +364,7 @@ def _undo(db, event, via, actor):
         origins.untouch(db, entry)
     for lot_id in reversed(r.get('lots_made') or []):
         loose_stock._archive_if_empty(db, lot_id, stamp, via, actor)
-    undo_id = audit_returning_id(db, 'sync:' + SITE, 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'sync:' + SITE, via=via, actor=actor)
 
 
 undoing.register('sync', FIELD, _undo)

@@ -1408,9 +1408,7 @@ def _undo_receipt(db, event, via, actor):
             pending.cancel_pending_in(db, copy_id, via=via, actor=actor)
         db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
         audit(db, 'copy:' + copy_id, 'archived_at', None, stamp, via=via, actor=actor)
-    undo_id = _event(db, 'add:' + r['batch'], 'undo', None, {'undoes': event['id'], 'index': r['index']}, via, actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'add:' + r['batch'], {'undoes': event['id'], 'index': r['index']}, via=via, actor=actor)
 
 
 undoing.register('add', 'receipt', _undo_receipt)

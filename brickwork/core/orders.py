@@ -1186,10 +1186,7 @@ for _field in ('import', 'match', 'review', 'reopen', 'save', 'received', 'alloc
 
 def undo(db, event_id):
     """Undo an order save by its event id; a second Undo of the same save does nothing."""
-    row = db.execute('SELECT entity_kind FROM main.event WHERE id=?', (int(event_id),)).fetchone()
-    if row is None or row['entity_kind'] != ENTITY:
-        raise ValueError('Save is unavailable')
-    return undoing.undo_event(db, int(event_id), via='app')
+    return undoing.undo_of_kind(db, event_id, ENTITY, 'Save is unavailable')
 
 
 def undo_history(db, event_id):

@@ -15,7 +15,7 @@ import json
 
 from . import collection, errors, gaps, items, workbench, collection_prices
 from . import undo as undoing
-from .admin import audit_returning_id, origin
+from .admin import audit_returning_id
 from .sources.base import now
 
 REPAIR_KEYS = ('repair_shipping', 'repair_fees', 'repair_min_order',
@@ -559,9 +559,7 @@ def _undo_save(db, event, via, actor):
                 db.execute('DELETE FROM setting WHERE key=?', (key,))
             else:
                 db.execute('INSERT OR REPLACE INTO setting(key,value) VALUES(?,?)', (key, value))
-    undo_id = audit_returning_id(db, ENTITY, 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    db.execute('INSERT INTO event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, ENTITY, via=via, actor=actor)
 
 
 for _field in ('pin', 'settings'):
@@ -570,8 +568,7 @@ for _field in ('pin', 'settings'):
 
 def undo(db, event_id):
     """Undo a pin or a settings save by its event id; a second Undo of the same event does nothing."""
-    via, actor = origin()
-    return undoing.undo_event(db, int(event_id), via=via, actor=actor)
+    return undoing.undo_by_origin(db, event_id)
 
 
 def repair_totals(db, ids):

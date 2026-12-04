@@ -531,9 +531,7 @@ def _undo_settings(db, event, via, actor):
     if _stored_pair(db, new['setting']) != new['setting'] or _stored_freshness(db, new['freshness']) != new['freshness']:
         raise ValueError('Item changed · undo the later save first')
     _apply_settings(db, old['setting'], old['freshness'])
-    undo_id = audit_returning_id(db, 'settings', 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'settings', via=via, actor=actor)
 
 
 def stale_prices(db):

@@ -80,6 +80,34 @@ def undo_event(db, event_id, *, via='app', actor=None, identity=None):
     return dict(undone_event_id=event_id, already_undone=False, undo_event_id=(result or {}).get('event_id'))
 
 
+def link_undone(db, event_id, undo_id):
+    # single place for the event_undo row, use it rather than writing a copy
+    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event_id, undo_id))
+
+
+def mark_undone(db, event, entity, new=None, *, via, actor):
+    # single place for an undoer's closing event and its event_undo row, use it rather than writing a copy
+    from .admin import audit_returning_id
+    undo_id = audit_returning_id(db, entity, 'undo', None, dict(undoes=event['id']) if new is None else new, via=via, actor=actor)
+    link_undone(db, event['id'], undo_id)
+    return {'event_id': undo_id}
+
+
+def undo_of_kind(db, event_id, entity_kind, refusal, via='app'):
+    # single place for "refuse an event of another kind, else undo it", use it rather than writing a copy
+    row = db.execute('SELECT entity_kind FROM main.event WHERE id=?', (int(event_id),)).fetchone()
+    if row is None or row['entity_kind'] != entity_kind:
+        raise ValueError(refusal)
+    return undo_event(db, int(event_id), via=via)
+
+
+def undo_by_origin(db, event_id):
+    # single place for "undo as the current request's origin", use it rather than writing a copy
+    from .admin import origin
+    via, actor = origin()
+    return undo_event(db, int(event_id), via=via, actor=actor)
+
+
 def _undo_switch(db, event, via, actor):
     from ..store4 import copies
     return copies.undo_switch_in(db, event['id'], via=via, actor=actor)

@@ -150,9 +150,7 @@ def _undo_batch(db, event, via, actor):
         db.execute('UPDATE main.photo SET archived_at=? WHERE id=? AND archived_at IS NULL', (stamp, photo_id))
     for identifier in receipt['identifications']:
         db.execute('UPDATE main.identification SET archived_at=? WHERE id=? AND archived_at IS NULL', (stamp, identifier))
-    undo_id = audit_returning_id(db, 'part_inventory:' + receipt['batch'], 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'part_inventory:' + receipt['batch'], via=via, actor=actor)
 
 
 undoing.register('part_inventory', 'receipt', _undo_batch)
@@ -160,7 +158,4 @@ undoing.register('part_inventory', 'receipt', _undo_batch)
 
 def undo(db, event_id):
     """Undo a batch receipt by its event id; a second Undo does nothing."""
-    row = db.execute('SELECT entity_kind FROM main.event WHERE id=?', (int(event_id),)).fetchone()
-    if row is None or row['entity_kind'] != 'part_inventory':
-        raise ValueError('Choose a batch receipt')
-    return undoing.undo_event(db, int(event_id), via='app')
+    return undoing.undo_of_kind(db, event_id, 'part_inventory', 'Choose a batch receipt')

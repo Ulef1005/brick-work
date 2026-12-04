@@ -24,7 +24,7 @@ from ...store4.connect import now as store_now
 from ...store4.fetched import add_item_link, store_source_record
 from .. import errors, items, stock
 from .. import undo as undoing
-from ..admin import audit_returning_id, origin
+from ..admin import origin
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget
 from ..transaction import transaction
 from . import brickowl_run, loose_stock
@@ -589,9 +589,7 @@ def _undo(db, event, via, actor):
         loose_stock._archive_if_empty(db, lot_id, stamp, via, actor)
     if r.get('flag_created'):
         loose_stock._drop_unused_flag(db, r['flag_created'])
-    undo_id = audit_returning_id(db, 'sync:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'sync:' + r['plan'], via=via, actor=actor)
 
 
 undoing.register('sync', FIELD, _undo)

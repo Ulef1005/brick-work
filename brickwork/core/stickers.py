@@ -179,9 +179,7 @@ def _undo_clear(db, event, via, actor):
 
 
 def _undone(db, event, via, actor):
-    undo_id = audit_returning_id(db, f"{KIND}:{event['entity_id']}", 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, f"{KIND}:{event['entity_id']}", via=via, actor=actor)
 
 
 undoing.register(KIND, CONFIRM, _undo_confirm)

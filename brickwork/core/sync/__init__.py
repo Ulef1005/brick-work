@@ -1833,9 +1833,7 @@ def _undo_pull(db, event, via, actor):
             previous = dict(at=earlier['at'], plan=value.get('plan'), counts=value.get('counts'))
             break
         _put(db, r['source'], 'last_pull', previous)
-    undo_id = audit_returning_id(db, 'sync:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'sync:' + r['plan'], via=via, actor=actor)
 
 
 undoing.register('sync', 'receipt', _undo_pull)

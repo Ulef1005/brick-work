@@ -1101,7 +1101,7 @@ def undo_receipt(db, event, via, actor):
             'SELECT 1 FROM main.wish_flag f JOIN main.wish c ON c.id=f.wish_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
         )):
             db.execute('UPDATE main.flag SET archived_at=? WHERE id=? AND system=0 AND archived_at IS NULL', (stamp, ident))
-    return shared.record_undo(db, r, event, via, actor)
+    return undoing.mark_undone(db, event, 'import:' + r['plan'], via=via, actor=actor)
 
 
 def undo(db, event_id):

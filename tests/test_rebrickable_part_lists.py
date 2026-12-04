@@ -207,6 +207,39 @@ def test_link_rejects_falsy_non_list_part_lists(store):
     assert part_lists.chosen(store) == []
 
 
+def test_undo_of_an_old_receipt_with_a_list_of_lots_archives_the_lot_and_drops_its_link(store):
+    remote = ready(store, (31, 32))
+    result = part_lists.apply(store, part_lists.plan(store, http=remote)['id'])
+    lots = dict(sync._setting(store, 'rebrickable', 'link')['part_list_lots'])
+    event = dict(store.execute("SELECT * FROM event WHERE id=?", (result['event_id'],)).fetchone())
+    receipt = json.loads(event['new_value'])
+    assert isinstance(receipt['lots_made'], dict)
+    receipt['lots_made'] = list(receipt['lots_made'].values())
+    with transaction(store):
+        part_lists._undo(store, dict(event, new_value=json.dumps(receipt)), 'cli', None)
+    assert not store.execute('SELECT 1 FROM lot WHERE archived_at IS NULL').fetchone()
+    assert all(store.execute('SELECT archived_at FROM lot WHERE id=?', (lot,)).fetchone()[0] for lot in lots.values())
+    assert sync._setting(store, 'rebrickable', 'link')['part_list_lots'] == {}
+
+
+def test_a_plan_sorts_add_differs_and_only_here_rows_and_numbers_the_only_here_row_from_the_catalogue(store):
+    remote = ready(store)
+    part_lists.apply(store, part_lists.plan(store, http=remote)['id'])
+    lot_id = sync._setting(store, 'rebrickable', 'link')['part_list_lots']['31']
+    item_id = store.execute("SELECT id FROM main.item WHERE born_key='3001'").fetchone()[0]
+    other = store.execute("SELECT id FROM main.color WHERE born_provider='rebrickable' AND born_key='15'").fetchone()[0]
+    with transaction(store):
+        stock.add_loose(store, item_id=item_id, color_id=other, quantity=2, condition=None, lot_id=lot_id, via='cli', actor=None)
+    remote.part_lists[31] = ('Bin A', [('3001', 4, 7), ('3023', 15, 1)])
+    rows = part_lists.plan(store, http=remote)['rows']
+    assert rows == sorted(rows, key=lambda r: (r['item_id'], -1 if r['color_id'] is None else r['color_id']))
+    assert [(r['part_no'], r['color_no'], r['state'], r['remote'], r['here'], r['count'], r['tickable'], r['action']) for r in rows if r['item_id'] == item_id] == sorted([
+        ('3001', 4, 'add', 7, 5, 2, True, 'add'), ('3001', 15, 'only_here', 0, 2, 0, False, None)], key=lambda t: next(
+            r['color_id'] for r in rows if (r['part_no'], r['color_no']) == t[:2]))
+    assert [(r['part_no'], r['color_no'], r['state'], r['remote'], r['here'], r['count'], r['tickable'], r['action']) for r in rows if r['item_id'] != item_id] == [
+        ('3023', 15, 'differs', 1, 2, 0, False, None)]
+
+
 def test_redirected_row_does_not_reappear_on_next_plan(store):
     remote = ready(store)
     plan = part_lists.plan(store, http=remote)

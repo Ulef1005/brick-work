@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Smaller fixes to import and Jobs** (#1250).
-  - An own-file import names a row whose id or reference is a list or object as unresolved, instead of stopping with an error, and refuses a file nested too deep as not a Brick Work export.
+  - An own-file import names a row whose id or reference is a list or object as unresolved, instead of stopping with an error, and refuses a file nested too deep for the reader as a bad file.
   - Running an applied import again queues the pictures its first run did not reach.
   - The Jobs page no longer flags a job as interrupted when a worker claims it while the page loads.
   - A merge or kind change waiting for jobs counts all of them, and offers the bulk Cancel only when it would stop every one.

@@ -50,3 +50,21 @@ def test_a_claim_committed_while_the_page_reads_does_not_flag_the_job_interrupte
     monkeypatch.setattr(admin, 'jobs', claim_then_read)
     flags = {job['id']: (job['state'], job['interrupted']) for job in admin_ops.tools_read('jobs')['jobs']}
     assert flags[queued] == ('queued', False)
+
+
+def test_a_job_that_finishes_while_the_page_reads_is_not_flagged_interrupted(coll, pair, monkeypatch):
+    # #1250 review round 3: the worker finishes and exits after the snapshot, before its liveness is checked.
+    from contextlib import closing
+    from brickwork.core.connect import connect
+    monkeypatch.setattr(admin_ops, 'brickwork_path', lambda: pair)
+    running = _job(coll, 'running', owner=True)
+
+    def finished_meanwhile(pid, boot, ticks, path=None, job=None):
+        with closing(connect(pair)) as other:
+            other.execute("UPDATE job SET state='done' WHERE id=?", (job,))
+            other.execute('DELETE FROM job_owner WHERE job_id=?', (job,))
+            other.commit()
+        return False
+    monkeypatch.setattr(pipeline, 'owner_pid_alive', finished_meanwhile)
+    flags = {job['id']: job['interrupted'] for job in admin_ops.tools_read('jobs')['jobs']}
+    assert flags[running] is False

@@ -87,7 +87,7 @@ def test_a_save_is_refused_in_these_words_and_writes_nothing(world, coll, entity
 
 def test_wishes_that_would_repeat_an_item_and_colour_are_a_conflict(world, coll):
     db, w = coll.db, world
-    other = wishlists.save(db, None, dict(name='Second list'))
+    wishlists.save(db, None, dict(name='Second list'))
     second = db.execute("SELECT id FROM wishlist WHERE name='Second list'").fetchone()[0]
     twin = coll.add_wish(w.plate, colour=w.white, wishlist=second)
     before = state(db)
@@ -97,7 +97,7 @@ def test_wishes_that_would_repeat_an_item_and_colour_are_a_conflict(world, coll)
     with pytest.raises(Conflict) as refused:                                  # the moved row would meet a live one
         collection.save(db, 'wish', [w.wish_part], dict(wishlist_id=second))
     assert str(refused.value) == 'Another live wish for this item and colour exists · archive or edit it first'
-    assert state(db) == before and other is not None
+    assert state(db) == before
 
 
 def test_an_unavailable_instance_is_refused_before_any_edit_is_read(world, coll):

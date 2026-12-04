@@ -1346,7 +1346,7 @@ def _pairs(db, edits, old):
 
 
 def _validate_edits(db, table, ids, old, edits):
-    """Every refusal of an edit, in the order a save names them (the first one wins). Normalises `edits` in place: a filled count is an
+    """The refusals of an edit's values, in the order a save names them (the first one wins). Normalises `edits` in place: a filled count is an
     int, a price has its currency, a wish has its quantity and colour as numbers."""
     if 'condition' in edits and edits['condition'] not in CONDITIONS[table]:
         raise ValueError('Choose a condition')
@@ -1404,7 +1404,7 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
     have among the live flags; links to archived flags are left alone). Stock that ends up with another live row's merge key merges into
     it (`stock.plan_edit`), and the receipt keeps both rows. With `create_system_flags` (the web sheet) a flag entry `system:<name>` stands for
     the system status flag of that name, made in the same transaction when the collection has none yet (a system flag cannot be archived, so Undo drops the link and leaves the flag)."""
-    # Kept simple on purpose: a new refusal goes into _validate_edits, a new flag rule into _apply_flags, not back into this body.
+    # Kept simple on purpose: a new check of an edit's value goes into _validate_edits, a new flag rule into _apply_flags, not back into this body.
     table = entity if entity in FIELDS else None
     if not table or not isinstance(ids, list) or not ids or len(ids) > 2000 or len(set(ids)) != len(ids):
         raise ValueError('Choose collection instances')

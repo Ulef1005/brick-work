@@ -9,7 +9,7 @@ import zlib
 
 from ..store4 import origins
 from ..store4.connect import as_current, has_catalogue, now as store_now
-from . import add, errors, items, own_export, stock, sync
+from . import add, errors, items, ledger, own_export, stock, sync
 from . import undo as undoing
 from .admin import audit, audit_returning_id, origin
 from . import collection
@@ -139,7 +139,7 @@ def _manifest_of(raw):
     """The manifest of an export file: its format, version and sections checked."""
     try:
         manifest = json.loads(raw.decode('utf-8'))
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):      # #1250: nesting too deep for the parser
+    except (ValueError, RecursionError):      # bad UTF-8 or JSON, a number too long to read (#1299), nesting too deep (#1250)
         raise errors.ValidationFailed('This is not a Brick Work export file') from None
     if not isinstance(manifest, dict) or manifest.get('format') != own_export.FORMAT:
         raise errors.ValidationFailed('This is not a Brick Work export file')
@@ -166,7 +166,7 @@ def _jsonl_rows(filename, raw):
             continue
         try:
             obj = json.loads(line)
-        except (json.JSONDecodeError, RecursionError):                     # #1250: nesting too deep for the parser
+        except (ValueError, RecursionError):                    # bad JSON, a number too long to read (#1299), nesting too deep (#1250)
             raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object') from None
         if not isinstance(obj, dict):
             raise errors.ValidationFailed(f'{filename} line {lineno}: not a JSON object')
@@ -361,13 +361,13 @@ _MONEY_PAIRS = {
 
 def _whole(row, name, low=0):
     value = row.get(name)
-    return value is None or (type(value) is int and value >= low)
+    return value is None or (type(value) is int and low <= value < 2**63)      # #1299: the store binds 64 bits
 
 
 def _value_problem(table, row):
     """Kinds, conditions and completeness come from add.py's constants ('' stays refused). Name a value the store would refuse, so a row is never promised as new when it cannot be written."""
-    # Four checks in this order, the first reason wins: a new check goes into its helper, not back into this body.
-    for check in (_shape_problem, _money_problem, _date_problem, _copy_state_problem):
+    # Five checks in this order, the first reason wins: a new check goes into its helper, not back into this body.
+    for check in (_shape_problem, _money_problem, _date_problem, _copy_state_problem, _field_problem):
         problem = check(table, row)
         if problem:
             return problem
@@ -388,8 +388,11 @@ def _shape_problem(table, row):
             return 'Missing and damaged must be whole numbers'
         if type(row.get('quantity')) is int and type(row.get('missing')) is int and row['missing'] > row['quantity']:
             return 'Missing is more than the quantity'
-    if table in ('storage', 'place', 'flag', 'lot', 'wishlist') and not (isinstance(row.get('name'), str) and row['name'].strip()):
-        return 'It has no name'
+    if table in ('storage', 'place', 'flag', 'lot', 'wishlist'):
+        if not (isinstance(row.get('name'), str) and row['name'].strip()):
+            return 'It has no name'
+        if not _scalar(row['name']):                               # #1299: a lone surrogate cannot be bound
+            return 'Name must be text'
     conditions = {'copy': add.CONDITIONS['owned'], 'stock': add.CONDITIONS['loose'], 'wish': add.CONDITIONS['wishlist']}
     if table in conditions and row.get('condition') not in (None, *conditions[table]):
         return 'This condition is not one this install knows'
@@ -397,6 +400,74 @@ def _shape_problem(table, row):
         return 'Rating must be 1 to 5'
     if table == 'wish' and row.get('priority') is not None and not (type(row['priority']) is int and 1 <= row['priority'] <= 999):
         return 'Priority must be 1 to 999'
+    return None
+
+
+_FLAG_KINDS = ('status', 'tag', 'owner')                         # store4 flag.kind CHECK
+_FIGURE_MAX = 2**31 - 1                                         # times a part list's count, it stays far inside 64 bits
+_NOTE_TABLES = ('storage', 'lot', 'wishlist', 'copy', 'stock', 'wish')
+
+
+def _bindable(value):
+    """A value SQLite stores in a TEXT column: None, a number that fits, or a string without a lone surrogate. Lists and objects are not."""
+    return _scalar(value) or isinstance(value, (bool, float))
+
+
+def _integer(value, low=None):
+    """None or an int (a bool binds as 0 or 1) that fits SQLite's 64 bits, at least `low` when given."""
+    return value is None or (isinstance(value, int) and -2**63 <= value < 2**63 and (low is None or value >= low))
+
+
+def _count(value):
+    """Apply reads a line's missing and damaged with `int(value or 0)` and caps them at the line's quantity, so anything `int()` takes is fine."""
+    try:
+        int(value or 0)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return True
+
+
+def _line_counts_problem(table, row, find_item, find_color):
+    """Missing and damaged on the copy figure and part lines and stock part lines Apply matches: it reads them with `int()` once a
+    line matches, and counts a line that does not match as unmatched without reading them, so only matched lines are checked."""
+    lines = row.get('lines')
+    if table == 'copy' and isinstance(lines, dict):
+        figures, parts, _bad = _line_lists(lines)
+        entries = [(fig, ('missing',)) for fig in figures if isinstance(fig, dict) and find_item(fig.get('item')) is not None]
+    elif table == 'stock' and isinstance(lines, list):
+        entries, parts = [], lines
+    else:
+        return None
+    for part in parts:
+        if not isinstance(part, dict) or find_item(part.get('item')) is None or find_color(part.get('color')) is None:
+            continue
+        if table == 'copy' and part.get('figure') is not None and find_item(part.get('figure')) is None:
+            continue                                               # a copy matches on the figure too; a stock line never reads it
+        entries.append((part, ('missing', 'damaged')))
+    for entry, names in entries:
+        if not all(_count(entry.get(name)) for name in names):
+            return 'Missing and damaged on a line must be whole numbers'
+    return None
+
+
+def _field_problem(table, row):
+    """#1299: values Apply writes as given, which the store would refuse or Python could not convert."""
+    if table == 'flag' and row.get('kind') not in _FLAG_KINDS:
+        return 'Flag kind must be status, tag or owner'
+    if table in _NOTE_TABLES and not _bindable(row.get('note')):
+        return 'Note must be text'
+    if table == 'place' and row.get('kind') not in (None, *ledger.PLACE_KINDS):
+        return 'This kind of place is not one this install knows'
+    if table == 'storage' and row.get('type') not in (None, *ledger.STORAGE_TYPES):
+        return 'This storage type is not one this install knows'
+    if table == 'wishlist' and not _integer(row.get('sort')):
+        return 'Sort must be a whole number'
+    if table == 'wish' and not _integer(row.get('qty_filled_manual'), 0):
+        return 'Filled by hand must be a whole number, zero or more'
+    if table in ('copy', 'stock', 'wish') and not isinstance(row.get('flags'), (type(None), list)):
+        return 'Flags must be a list'                              # Apply walks them; a number cannot be walked, a string walks its letters
+    if table == 'stock' and row.get('kind') == 'minifigure' and type(row.get('quantity')) is int and row['quantity'] > _FIGURE_MAX:
+        return 'Quantity is too large for a minifigure'            # each part line is the figure quantity times its count
     return None
 
 
@@ -495,7 +566,7 @@ def _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color
             reason = f'Parent {parent_table} not found'
             break
     if reason is None:
-        reason = _value_problem(table, row)
+        reason = _value_problem(table, row) or _line_counts_problem(table, row, find_item, find_color)
     item_id = color_id = None
     if reason is None and table in ('copy', 'stock', 'wish'):
         item_ref = row.get('item')
@@ -589,6 +660,9 @@ def _classify(db, parsed_tables, chosen, in_file=None):
             row_id = row.get('id')
             if not isinstance(row_id, str) or not row_id:
                 record(row, 'unresolved', reason='Missing row id')
+                continue
+            if not _scalar(row_id):                                    # #1299: a lone surrogate cannot be bound
+                record(row, 'unresolved', reason='Row id must be text')
                 continue
             if row_id in seen_ids:
                 record(row, 'unresolved', reason='The same id twice in the file')

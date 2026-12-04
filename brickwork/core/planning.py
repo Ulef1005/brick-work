@@ -556,8 +556,9 @@ def _undo_save(db, event, via, actor):
             raise ValueError(LATER)
         db.execute('UPDATE copy SET pinned=? WHERE id=?', (before[0]['pinned'], current['id']))
     else:
-        current = _stored(db, list(after))
-        if current != after:
+        changed = db.execute('''SELECT count(*) FROM json_each(?) j LEFT JOIN setting s ON s.key=j.key
+                                WHERE NOT (s.value IS j.value)''', (json.dumps(after),)).fetchone()[0]
+        if changed:              # compared in SQL on the raw text, in one read: a long row a pre-1224 save wrote still undoes
             raise ValueError(LATER)
         for key, value in before.items():
             if value is None:

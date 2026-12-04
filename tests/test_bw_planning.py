@@ -305,6 +305,22 @@ def test_an_oversized_stored_setting_is_unset_for_the_settings_page_and_planning
     assert coll.db.execute("SELECT count(*) FROM setting WHERE key='repair_shipping'").fetchone()[0] == 0     # deleted, not restored
 
 
+def test_a_save_made_before_the_bound_with_a_long_value_still_undoes(coll, client):
+    """#1224: the old form stored any text; its save's undo compares the raw rows, so a 70-character row does not block it."""
+    token = csrf(client)
+    values = dict(repair_shipping='4', repair_fees='0', repair_min_order='0', repair_use_loose_stock='0', incomplete_discount_pct='30')
+    old = dict(values, repair_fees='0' * 70)
+    for key, value in old.items():
+        coll.setting(key, value)
+    saved = admin.audit_returning_id(coll.db, planning.ENTITY, 'settings', {k: None for k in old}, old)    # as the old form wrote it
+    coll.db.commit()
+    assert submit(client, token, 'undo', event_id=saved).status_code == 200
+    assert coll.db.execute("SELECT count(*) FROM setting WHERE key LIKE 'repair_%'").fetchone()[0] == 0
+    later = submit(client, token, 'settings', values=values).json['event_id']
+    coll.setting('repair_fees', '2')
+    assert submit(client, token, 'undo', event_id=later).status_code != 200          # a real later change still blocks it
+
+
 def test_settings_that_were_never_stored_come_back_absent_after_undo(coll, world, client, read):
     token = csrf(client)
     values = dict(repair_shipping='4.5', repair_fees='0', repair_min_order='12', repair_use_loose_stock='1', incomplete_discount_pct='30')

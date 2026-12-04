@@ -473,6 +473,9 @@ def test_an_archived_copy_counts_in_every_instance_label(world, coll, read):
         assert collection.instance(db, 'copy', early)['label'] == 'Set 1'
         assert collection.instance(db, 'copy', world.copy_a)['label'] == 'Set 2'
         assert collection.instance(db, 'copy', world.copy_b)['label'] == 'Set 3'
+        everyone = collection.copy_labels(db, [early, world.copy_a, world.copy_b], include_archived=True)
+        assert everyone == {early: 'Set 1', world.copy_a: 'Set 2', world.copy_b: 'Set 3'}
+        assert collection.copy_labels(db, [early, world.copy_a, world.copy_b]) == {world.copy_a: 'Set 1', world.copy_b: 'Set 2'}
 
 
 FIGURE_ROWS = [(quantity, figures, missing, damaged, figures_missing)

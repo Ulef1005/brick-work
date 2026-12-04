@@ -412,8 +412,7 @@ def instance(db, entity, identifier):
             return None
         row = dict(row)
         # "Set N" is the position among every copy of the set (archived included), in creation order.
-        row['label'] = 'Set ' + str(db.execute('''SELECT count(*) FROM copy d WHERE d.item_id=? AND (d.created_at,d.id)<=(?,?)''',
-                                               (row['item_id'], row['created_at'], row['id'])).fetchone()[0])
+        row['label'] = copy_labels(db, [identifier], include_archived=True)[identifier]
         row['missing'], row['damaged'], row['missing_parts'], row['missing_figures'] = _copy_defects(db, 'c.id=?', (identifier,)).get(identifier, (0, 0, 0, 0))
     else:
         row = db.execute(f'{_STOCK} WHERE s.id=?', (identifier,)).fetchone()
@@ -425,11 +424,13 @@ def instance(db, entity, identifier):
     return row
 
 
-def copy_labels(db, ids):
-    """`{copy id: 'Set N'}` for live copies among `ids`, numbered as `instances(db, 'set')` numbers them."""
-    return {r[0]: 'Set ' + str(r[1]) for r in db.execute('''SELECT c.id,(SELECT count(*) FROM copy d WHERE d.archived_at IS NULL
-        AND d.item_id=c.item_id AND (d.created_at,d.id)<=(c.created_at,c.id)) FROM copy c
-        WHERE c.archived_at IS NULL AND c.id IN (SELECT value FROM json_each(?))''', (_in(ids),))}
+def copy_labels(db, ids, include_archived=False):
+    """`{copy id: 'Set N'}` for the copies among `ids` (live ones, or every one with `include_archived`), numbered as `instances(db, 'set')` numbers them.
+    The single place that reads a copy's number from SQL, use it rather than writing a copy."""
+    counted, listed = ('', '') if include_archived else (' AND d.archived_at IS NULL', ' AND c.archived_at IS NULL')
+    return {r[0]: 'Set ' + str(r[1]) for r in db.execute(f'''SELECT c.id,(SELECT count(*) FROM copy d WHERE d.item_id=c.item_id
+        AND (d.created_at,d.id)<=(c.created_at,c.id){counted}) FROM copy c
+        WHERE c.id IN (SELECT value FROM json_each(?)){listed}''', (_in(ids),))}
 
 
 # ---------- the lists ----------
@@ -619,7 +620,8 @@ def external_links(db, row):
 # ---------- the item page ----------
 
 def part_gap(row, whole_missing=0):
-    """Required replacements, with whole missing figures covering constituents."""
+    """Required replacements, with whole missing figures covering constituents.
+    The single place for this rule, use it rather than writing a copy."""
     return max(0, (row['missing'] or 0) + (row['damaged'] or 0) - whole_missing * (row['quantity'] or 0))
 
 
@@ -1123,8 +1125,7 @@ def _figure_part_warnings(catalogue, components, loose, copies, set_numbers):
         warning = None
         if p.get('copy_id') in copies:
             per_figure = (p['quantity'] / p['figures']) if p.get('figures') else 0
-            gap = max(0, (p['missing'] or 0) + (p['damaged'] or 0) - (p['figures_missing'] or 0) * per_figure)
-            if gap:
+            if part_gap(dict(missing=p['missing'], damaged=p['damaged'], quantity=per_figure), whole_missing=p['figures_missing'] or 0):
                 warning = dict(label=copies[p['copy_id']], item_no=set_numbers.get(p['copy_id'], ''), missing=p['missing'] or 0, damaged=p['damaged'] or 0)
         elif (p.get('missing') or p.get('damaged')) and p.get('stock_id'):
             warning = dict(label='Loose', item_no='', missing=p.get('missing') or 0, damaged=p.get('damaged') or 0)

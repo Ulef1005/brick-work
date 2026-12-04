@@ -8,6 +8,7 @@ def test_task_entries_follow_unreleased_title_newest_first():
     assert headings[:15] == [
         '# Changelog',
         '## Unreleased',
+        '## Brick Work 1.2.2 (schema 4.9) · 2026-12-04',
         '## Brick Work 1.2.1 (schema 4.9) · 2026-12-02',
         '## Brick Work 1.2.0 (schema 4.7) · 2026-11-23',
         '## Brick Work 1.1.1 (schema 4.6) · 2026-11-19',
@@ -20,7 +21,6 @@ def test_task_entries_follow_unreleased_title_newest_first():
         '## Brick Work 0.7.0 (schema 4.1) · 2026-11-03',
         '## Brick Work 0.6.0 (schema 4.0, API v2) · 2026-10-28',
         '## Brick Work 0.5.0 (first public release) · 2026-10-18',
-        '### All changes in this release',
     ]
     assert lines[0] == '# Changelog'
     assert headings.count('# Changelog') == 1

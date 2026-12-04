@@ -596,7 +596,7 @@ def test_a_kind_move_to_stock_names_every_value_it_refuses_for_at_once(coll, wor
     with pytest.raises(MergeRefused) as refused:
         moves.move_kind(db, item, 'gear', via='app')
     assert str(refused.value) == ('copy full-copy has a rating of 1 star, a current value of 9.50 EUR and a pin, which a stock row cannot hold'
-                                  ' · clear the rating, the current value and the pin first')
+                                  ' · clear the rating, the current value and the pin first · Edit set has Unpin for the pin')   # #1293
 
 
 @pytest.mark.parametrize('source, warned', [('manual', True), (None, True), ('derived', False)])

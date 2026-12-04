@@ -35,6 +35,8 @@ A figure that has no BrickLink number cannot be priced and is named as *unmapped
 
 Press **Pin** on a row to list that copy first whatever its ratio; the title then ends **· pins listed first**. **Unpin** puts it back in order. **Undo** appears next to the message at the top and takes the pin back.
 
+A pinned copy can also be unpinned from its own page: open **Edit set**, switch on **Unpin** and save. This works for a copy that this list does not show, for example one without a part list. A set with a pin cannot become loose stock until the pin is off.
+
 ## Change the repair settings
 
 Open **Repair settings** above the list: **Shipping**, **Fees**, **Minimum order** and the **Incomplete discount**, and **Use loose stock**. With *Use loose stock* on, parts you hold loose count against a gap before anything is bought, so a gap your loose parts cover costs nothing but the fixed charges. Parts already promised to an incoming order are not counted. Press **Save settings**; **Undo** puts the old values back unless you saved again since.

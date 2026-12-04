@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A pin can be taken off in Edit set, and a kind change says when it drops the Rebrickable check** (#1293). Edit set shows **Unpin** for a pinned set copy, so a copy without part lines, which the Planning screen does not list, can be unpinned before a kind change. Changing a set to a loose-stock kind now warns that the "Checked on Rebrickable" label is not kept on loose stock; Undo restores it.
+
 - **An export with an unusual line break in a note imports again** (#1306). A note holding a Unicode line or paragraph separator made its own export file fail to import ("not a JSON object"); the import now splits data files on newlines only. A manifest whose row counts are not a table-by-table object is refused as a bad file instead of stopping with an error.
 
 - **An own-file import refuses values Apply could not write** (#1299). A list or object where a flag kind, note, place kind, storage type, wishlist sort, wish's filled-by-hand count or a line's missing or damaged count goes, flags that are not a list, a quantity too large to store, or a row id or name with a broken character made every Apply of that plan fail. The plan now names the field on that row, and the rest of the file applies.

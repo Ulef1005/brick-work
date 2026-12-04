@@ -26,6 +26,13 @@ def test_an_api_request_cannot_undo_an_admin_change_through_an_entry_without_ide
     assert call(v2, '/settings').json['data']['retail_country'] == 'US'
 
 
+def test_an_undo_passed_via_api_without_identity_is_refused_too(v2, coll):
+    event = settings_change(v2)
+    with pytest.raises(errors.Forbidden):
+        undo.undo_event(coll.db, event, via='api', actor='writer')          # the argument names the API even without an API context
+    assert not undo.is_undone(coll.db, event)
+
+
 @pytest.mark.parametrize('via', ['app', 'cli'])
 def test_the_web_and_the_cli_still_undo_an_admin_change(v2, coll, via):
     event = settings_change(v2)

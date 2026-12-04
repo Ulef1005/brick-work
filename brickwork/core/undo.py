@@ -77,7 +77,7 @@ def undo_event(db, event_id, *, via='app', actor=None, identity=None):
                 # #1265: an API request names its token (undo_operation passes it). An entry that does not pass it on (collection.undo,
                 # planning.undo, ...) cannot undo an admin-only change from an API request, whatever route reaches it.
                 from .admin import origin
-                if origin()[0] == 'api':
+                if 'api' in (via, origin()[0]):        # the argument or the request's origin: either names an API request
                     raise errors.Forbidden()
         try:
             result = undoer.handler(db, event, via, actor)

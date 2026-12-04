@@ -13,7 +13,7 @@ from flask_login import login_required
 from .safe_errors import public
 from .sync_common import LOCAL, _day, _guard, _key_checked_day, _run_site, _same_site
 from .views import web_page
-from .sync_views import PREFIX, _by_id_unreached, _connected, _db, _event_id, _log, _message, _page, _receipt_source, _unavailable, _unreached_words, lost_result
+from .sync_views import PREFIX, _by_id_unreached, _connected, _db, _event_id, _log, _message, _page, _receipt_source, _unavailable, _unreached_words, all_undone, lost_result
 
 SOURCE = 'rebrickable'
 LABEL = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
@@ -697,7 +697,7 @@ def step_progress(source, run_id):
         rows = {r['key']: r for r in sync_run.rows(db, run, plans)} if interrupted else {}
         undo_listed = bool(interrupted) and _undo_listed(_runs(db, source), run_id)
         events = sync_run.pull_events(run)
-        pull_undone = bool(interrupted and events and all(db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone() for e in events))      # one of two undone: not "the pull"
+        pull_undone = bool(interrupted) and all_undone(db, events)      # one of two undone: not "the pull"
     stages = {s['name']: s for s in info['stages']}
     send = run['stages'].get('send') or {}
     sent_rows = [r for r in send.get('results', ()) if r['result'] in ('sent', 'unchanged')]
@@ -753,10 +753,7 @@ def step_result(source, run_id):
         bo_lots = send_state.get('lots') or {}
         lots_of = _lots_of(bo_lots)
         bo_currency = sync.link_currency(db, (plans['send'] or {}).get('link') or {})
-        undone = False
-        events = run['applied']['events']
-        if events:      # a run has up to two pulls; with one still there it is not undone (Undo skips the one that is)
-            undone = all(db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone() for e in events)
+        undone = all_undone(db, run['applied']['events'])      # a run has up to two pulls; with one still there it is not undone (Undo skips the one that is)
         pull = (run['stages'].get('pull') or {})
         figures = sync_run.figures_check(db, run)
         send_to = ((plans['send'] or {}).get('state') or {}).get('send_to')

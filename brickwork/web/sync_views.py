@@ -6,6 +6,7 @@ import sqlite3
 from flask import abort, flash, get_flashed_messages, redirect, render_template, request, url_for
 from flask_login import login_required
 
+from ..core import undo as undoing
 from . import token_rows
 from .formatting import parse_stamp
 from .sync_common import _guard
@@ -83,7 +84,7 @@ def _log(db, limit=20, source=None):
     With a source, only that site's rows (an undo counts for the site of the pull it undid), read until `limit` of them are found."""
     rows = []
     seen_sends = set()
-    for r in db.execute("""SELECT e.id, e.entity_id, e.field, e.new_value, e.at, EXISTS(SELECT 1 FROM event_undo u WHERE u.event_id=e.id) AS undone
+    for r in db.execute(f"""SELECT e.id, e.entity_id, e.field, e.new_value, e.at, {undoing.undone_sql('e')} AS undone
             FROM event e WHERE e.entity_kind='sync' AND (e.field IN ('receipt', 'undo', 'send', 'parts_receipt', 'fields_receipt', 'brickowl_lots_receipt')
             OR (e.field='run' AND e.entity_id='bricklink')) ORDER BY e.id DESC"""):
         if len(rows) >= limit:              # read until `limit` rows are found: a long run records every call, and those collapse into one row
@@ -144,10 +145,7 @@ def _log(db, limit=20, source=None):
             elif r['field'] == 'run':
                 from .sync_bricklink import _run_changed, _run_events, _run_result, _run_what      # one wording for a run, shared with its own page (#890)
                 events = _run_events(value)
-                undone = bool(events) and all(
-                    db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
-                    for e in events
-                )
+                undone = all_undone(db, events)
                 result = _run_result(db, events)
                 changed = _run_changed(result)
                 state = 'Undone' if undone else 'Done' if changed else 'Nothing changed'
@@ -181,6 +179,11 @@ def _log(db, limit=20, source=None):
 def _event_id(value):
     """An event id from a query or form value: ASCII digits that fit SQLite's integer, else None (never a 500 on '²' or a 30-digit id)."""
     return token_rows.event_id(str(value or ''))
+
+
+def all_undone(db, events):
+    # single place for "every event of this run is undone" (no events: not undone), use it rather than writing a copy
+    return bool(events) and all(undoing.is_undone(db, e) for e in events)
 
 
 # The single place for the site a receipt field belongs to (fixed lookups only): use it rather than writing a copy.
@@ -300,8 +303,8 @@ def _last_import(db):
     candidates = {
         r['id']
         for r in db.execute(
-            """SELECT e.id FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
-               AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
+            f"""SELECT e.id FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
+               AND NOT {undoing.undone_sql('e')}
                ORDER BY e.id DESC LIMIT 1"""
         )
     }
@@ -332,8 +335,8 @@ def _last_import(db):
             event_id = _event_id(meta.get('event_id'))
             if event_id is not None:
                 row = db.execute(
-                    """SELECT e.id FROM main.event e WHERE e.id=?
-                       AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)""",
+                    f"""SELECT e.id FROM main.event e WHERE e.id=?
+                       AND NOT {undoing.undone_sql('e')}""",
                     (event_id,),
                 ).fetchone()
                 if row:
@@ -342,9 +345,9 @@ def _last_import(db):
             batches = sorted({b for b in meta_batches if isinstance(b, str) and b}) if isinstance(meta_batches, list) else []
             if batches:
                 row = db.execute(
-                    """SELECT e.id FROM main.event e WHERE e.entity_kind='add' AND e.field='receipt'
+                    f"""SELECT e.id FROM main.event e WHERE e.entity_kind='add' AND e.field='receipt'
                        AND e.entity_id IN (SELECT value FROM json_each(?))
-                       AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
+                       AND NOT {undoing.undone_sql('e')}
                        ORDER BY e.id DESC LIMIT 1""",
                     (json.dumps(batches),),
                 ).fetchone()
@@ -356,8 +359,8 @@ def _last_import(db):
     if not candidates:
         return 'Never'
     row = db.execute(
-        """SELECT e.at FROM main.event e WHERE e.id IN (SELECT value FROM json_each(?))
-           AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
+        f"""SELECT e.at FROM main.event e WHERE e.id IN (SELECT value FROM json_each(?))
+           AND NOT {undoing.undone_sql('e')}
            ORDER BY e.id DESC LIMIT 1""",
         (json.dumps(sorted(candidates)),),
     ).fetchone()
@@ -374,10 +377,7 @@ def _last_bricklink_sync(db):
     """Newest BrickLink run that changed something, formatted with stamp, or 'Never' (#890)."""
     from .sync_bricklink import _run_changed, _run_result, _run_rows
     for row, _, events in _run_rows(db):
-        undone = bool(events) and all(
-            db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
-            for e in events
-        )
+        undone = all_undone(db, events)
         if row['at'] and not undone and _run_changed(_run_result(db, events)):
             return stamp(row['at'])
     return 'Never'

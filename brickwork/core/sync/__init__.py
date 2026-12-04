@@ -1822,8 +1822,8 @@ def _undo_pull(db, event, via, actor):
     last = _setting(db, r['source'], 'last_pull')
     if (last or {}).get('plan') == r['plan']:                    # only the pull still named as the latest one takes its Last sync back
         previous = None
-        for earlier in db.execute("""SELECT e.at, e.new_value FROM main.event e
-                                     WHERE NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
+        for earlier in db.execute(f"""SELECT e.at, e.new_value FROM main.event e
+                                     WHERE NOT {undoing.undone_sql('e')}
                                        AND e.field='receipt' AND e.entity_kind='sync'
                                        AND json_valid(e.new_value) AND json_extract(e.new_value, '$.source')=? AND e.id < ?
                                      ORDER BY e.id DESC""", (r['source'], event['id'])):

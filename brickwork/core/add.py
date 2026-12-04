@@ -1205,7 +1205,7 @@ def _save_receipt(db, receipt, via, actor):
 # ---------- Fetch from Rebrickable: the copies its receipt asked for (M.8f) ----------
 
 UNSETTLED = f"""FROM main.event e WHERE e.entity_kind='add' AND e.field='receipt' AND json_extract(e.new_value, '$.fetch_job') IS NOT NULL
-    AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)
+    AND NOT {undoing.undone_sql('e')}
     AND NOT EXISTS(SELECT 1 FROM main.event f WHERE f.entity_kind='add' AND f.entity_id=e.entity_id AND f.field IN ('fetched', 'fetch_failed')
                    AND json_extract(f.new_value, '$.receipt')=e.id)"""
 

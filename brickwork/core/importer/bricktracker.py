@@ -256,8 +256,8 @@ def _cleanup(root):
 def _imported(db):
     """BrickTracker ids an earlier, not undone import into this collection placed."""
     found = set()
-    for row in db.execute("""SELECT e.new_value FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
-                             AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)"""):
+    for row in db.execute(f"""SELECT e.new_value FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
+                              AND NOT {undoing.undone_sql('e')}"""):
         found.update(json.loads(row[0]).get('origin', {}))
     return found
 

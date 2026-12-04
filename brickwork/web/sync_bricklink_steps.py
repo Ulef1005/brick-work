@@ -12,7 +12,7 @@ from .sync_bricklink import (
     _error_text, _is_bricklink_event, _load, _order_url, _pick_lede, _render, _route, _run_audit, _steps,
 )
 from .sync_common import LOCAL, _guard
-from .sync_views import _db, _event_id, _unavailable
+from .sync_views import _db, _event_id, _unavailable, all_undone
 from .views import web_page
 
 
@@ -188,10 +188,7 @@ def step_result(run_id):
         if not run.get('applied'):
             return redirect(url_for('web.bw_sync_bl_preview', run_id=run['id']))
         _, events, finished_at = _run_audit(db, run['id'])
-        undone = bool(events) and all(
-            db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
-            for e in events
-        )
+        undone = all_undone(db, events)
         budget = bricklink_run.budget(db)
     stages = run.get('stages') or {}
     results = []

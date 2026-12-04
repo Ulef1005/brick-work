@@ -428,8 +428,8 @@ def _copy_state_problem(table, row):
 def _imported(db):
     """File row ids an earlier, not undone own-file import placed here (the store mints a copy's id, so the file's id is only in the receipt)."""
     found = set()
-    for row in db.execute("""SELECT e.new_value FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
-                             AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)"""):
+    for row in db.execute(f"""SELECT e.new_value FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
+                              AND NOT {undoing.undone_sql('e')}"""):
         receipt = json.loads(row[0])
         if receipt.get('source') == SOURCE:
             found.update(receipt.get('origin', {}))

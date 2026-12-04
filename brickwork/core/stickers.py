@@ -48,9 +48,13 @@ def line(db, lot_id, stock_id):
     return dict(row)
 
 
+def _live_events_sql():
+    # single place for the live sticker events of a line (parameter: the stock id), use it rather than writing a copy
+    return f"FROM main.event e WHERE e.entity_kind='{KIND}' AND e.entity_id=? AND e.field IN ('{CONFIRM}','{CLEAR}') AND NOT {undoing.undone_sql('e')}"
+
+
 def _latest_sql():
-    return (f"SELECT e.id,e.field,e.new_value FROM main.event e WHERE e.entity_kind='{KIND}' AND e.entity_id=? AND e.field IN ('{CONFIRM}','{CLEAR}') "
-            'AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id) ORDER BY e.id DESC LIMIT 1')
+    return f'SELECT e.id,e.field,e.new_value {_live_events_sql()} ORDER BY e.id DESC LIMIT 1'
 
 
 def decision(db, stock_id):
@@ -165,8 +169,7 @@ def _undo_confirm(db, event, via, actor):
 def _undo_clear(db, event, via, actor):
     """Undo "Not a sticker": the flag goes back on the line (refused when the line is gone); the earlier confirmation counts again."""
     body = json.loads(event['new_value'])
-    if db.execute(f"SELECT 1 FROM main.event e WHERE e.entity_kind='{KIND}' AND e.entity_id=? AND e.id>? AND e.field IN ('{CONFIRM}','{CLEAR}') "
-                  'AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)', (body['stock_id'], event['id'])).fetchone():
+    if db.execute(f'SELECT 1 {_live_events_sql()} AND e.id>?', (body['stock_id'], event['id'])).fetchone():
         raise ValueError('The sticker of this part changed since · undo the later change first')
     row = db.execute('SELECT 1 FROM main.stock WHERE id=? AND archived_at IS NULL', (body['stock_id'],)).fetchone()
     if row is None:

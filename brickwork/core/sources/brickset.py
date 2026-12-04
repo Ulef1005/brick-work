@@ -57,9 +57,6 @@ class Brickset(Source):
     def check_key(self):
         return self.call('checkKey')
 
-    def key_usage_stats(self):
-        return self.call('getKeyUsageStats')
-
     def country(self):
         # Not retail.country: this one validates against CURRENCIES and raises; the plain reader does not.
         row = self.db.execute("SELECT value FROM setting WHERE key='retail_country'").fetchone()

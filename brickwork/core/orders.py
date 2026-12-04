@@ -1061,17 +1061,6 @@ def short_export(db, order_id):
     return dict(xml=ET.tostring(root, encoding='unicode'), skipped=skipped)
 
 
-def short_xml(db, order_id):
-    return short_export(db, order_id)['xml']
-
-
-def allocation_review(db, order_id):
-    get(db, order_id)
-    saved = [r for r in decorate_lines(db, lines(db, order_id)) if _is_saved(r)]    # decorate every line first, as before: the gap table reads them all
-    where = destinations(db, saved)
-    return [dict(id=r['id'], line=r, available=r['received'] - r['allocated'], destinations=where[r['id']]) for r in saved]
-
-
 def allocation_history(db, order_id):
     get(db, order_id)
     return allocation_rows(db, order_id, decorate_lines(db, lines(db, order_id)))

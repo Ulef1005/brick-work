@@ -10,10 +10,6 @@ import os
 from pathlib import Path
 
 
-def store_dir(db):
-    return Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve().parent
-
-
 def root_for(database_path):
     """The media root for a database file path."""
     configured = os.environ.get('BW_MEDIA_PATH', '').strip()

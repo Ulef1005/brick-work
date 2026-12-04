@@ -280,12 +280,6 @@ def _wish_rows(db, items, colors, secrets):
     ]
 
 
-def _jsonl(rows):
-    if not rows:
-        return ''
-    return '\n'.join(json.dumps(row, sort_keys=True, ensure_ascii=False) for row in rows) + '\n'
-
-
 REFERENCES = (('storage', 'parent_id', 'storage'), ('lot', 'storage_id', 'storage'), ('lot', 'place_id', 'place'),
               ('copy', 'storage_id', 'storage'), ('copy', 'place_id', 'place'), ('stock', 'storage_id', 'storage'),
               ('stock', 'place_id', 'place'), ('stock', 'lot_id', 'lot'))

@@ -354,30 +354,50 @@ def instances(db, kind=None, *, include_archived=False, item_id=None, stock_only
     return out
 
 
+def _row_filter(alias, include_archived, item_id, item_ids, kind=None):
+    """(sql, params) of the WHERE that scopes copies (`c`) or stock (`s`): live or all, one item, a kind (stock only), some items."""
+    sql, params = _scope(include_archived, alias), []
+    if item_id is not None:
+        sql, params = sql + f' AND {alias}.item_id=?', params + [item_id]
+    if kind:
+        sql, params = sql + f' AND {alias}.kind=?', params + [kind]
+    if item_ids is not None:
+        sql, params = sql + f' AND {alias}.item_id IN (SELECT value FROM json_each(?))', params + [_in(item_ids)]
+    return sql, params
+
+
+def _labelled_copies(db, where, params):
+    """The copies of a `_row_filter('c', ...)` scope, labelled `Set N` in creation order, with their defect counts."""
+    copies = [dict(r) for r in db.execute(f'{_COPY} WHERE {where} ORDER BY c.item_id,c.created_at,c.id', params)]
+    counts = defaultdict(int)
+    for row in copies:
+        counts[row['item_id']] += 1
+        row['label'] = 'Set ' + str(counts[row['item_id']])
+    defects = _copy_defects(db, where, params)
+    for row in copies:
+        row['missing'], row['damaged'], row['missing_parts'], row['missing_figures'] = defects.get(row['id'], (0, 0, 0, 0))
+    return copies
+
+
 def _instances(db, kind, include_archived, item_id, stock_only=False, item_ids=None):
     """`instances` before decoration: the rows with their flags in `_flags`. `item_ids` scopes the read to those items (every row of
     each, so a copy's `Set N` counts as in the whole list)."""
-    one, params = (' AND c.item_id=?', [item_id]) if item_id is not None else ('', [])
-    if item_ids is not None:
-        one, params = one + ' AND c.item_id IN (SELECT value FROM json_each(?))', params + [_in(item_ids)]
-    where = f'{_scope(include_archived, "c")}{one}'
+    # Kept simple on purpose: a new branch goes into _row_filter or _labelled_copies, not back into this body.
     copies = []
     if kind in (None, 'set') and not stock_only:
-        copies = [dict(r) for r in db.execute(f'{_COPY} WHERE {where} ORDER BY c.item_id,c.created_at,c.id', params)]
-        counts = defaultdict(int)
-        for row in copies:
-            counts[row['item_id']] += 1
-            row['label'] = 'Set ' + str(counts[row['item_id']])
-        defects = _copy_defects(db, where, params)
-        for row in copies:
-            row['missing'], row['damaged'], row['missing_parts'], row['missing_figures'] = defects.get(row['id'], (0, 0, 0, 0))
-    stock_where = (f'{_scope(include_archived, "s")}' + (' AND s.item_id=?' if item_id is not None else '') + (' AND s.kind=?' if kind else '')
-                   + (' AND s.item_id IN (SELECT value FROM json_each(?))' if item_ids is not None else ''))
-    stock_params = ([item_id] if item_id is not None else []) + ([kind] if kind else []) + ([_in(item_ids)] if item_ids is not None else [])
-    rows = [] if kind == 'set' else [dict(r) for r in db.execute(f'{_STOCK} WHERE {stock_where} ORDER BY s.item_id,s.color_id,s.created_at,s.id', stock_params)]
+        copies = _labelled_copies(db, *_row_filter('c', include_archived, item_id, item_ids))
+    rows = []
+    if kind != 'set':
+        stock_where, stock_params = _row_filter('s', include_archived, item_id, item_ids, kind)
+        rows = [dict(r) for r in db.execute(f'{_STOCK} WHERE {stock_where} ORDER BY s.item_id,s.color_id,s.created_at,s.id', stock_params)]
     scoped = item_id is not None or kind or item_ids is not None
-    flags = _flags(db, {'stock': [r['id'] for r in rows] if scoped else None} if stock_only else
-                   {'copy': [r['id'] for r in copies], 'stock': [r['id'] for r in rows]} if scoped else {'copy': None, 'stock': None})
+    if stock_only:
+        scopes = {'stock': [r['id'] for r in rows] if scoped else None}
+    elif scoped:
+        scopes = {'copy': [r['id'] for r in copies], 'stock': [r['id'] for r in rows]}
+    else:
+        scopes = {'copy': None, 'stock': None}
+    flags = _flags(db, scopes)
     for row in copies + rows:
         row['_flags'] = flags[row['entity'], row['id']]
     return copies + rows
@@ -420,91 +440,116 @@ def _blank(row, **extra):
                 missing=0, damaged=0, **extra)
 
 
+def _wish_listing(db, loaded):
+    """The Wishes screen's rows before the shared tail: every live wish, decorated, with its flags and sources."""
+    rows = [dict(r, entity='wish', instances=[]) for r in db.execute('''SELECT w.*,w.wishlist_id AS list_id,i.name,i.year,i.theme_name AS theme,
+        i.category_name AS category,l.name AS list_name FROM wish w JOIN wishlist l ON l.id=w.wishlist_id JOIN item i ON i.id=w.item_id
+        WHERE w.archived_at IS NULL ORDER BY w.added_at,w.id''')]
+    rows = decorate(db, rows, loaded)
+    flags = _flags(db, {'wish': None})
+    for row in rows:
+        row['flags'] = flags['wish', row['id']]
+        row['flag_names'] = [f['name'] or '' for f in row['flags']]
+        _row_sources(row, [row.get('added_via')])
+    return rows
+
+
+def _group_instances(db, kind):
+    """`{(item, colour): row}`: the live instances of a kind grouped into one row per item and colour, in reading order."""
+    grouped = {}
+    for r in _instances(db, kind, False, None):
+        r['flags'] = r.pop('_flags')
+        key = r['item_id'], r.get('color_id')
+        row = grouped.setdefault(key, _blank(r, missing_parts=0, missing_figures=0) if kind == 'set' else _blank(r))
+        row['quantity'] += r['quantity'] or 0
+        row['instances'].append(r)
+        row['ids'].append(r['id'])
+        row['conditions'].append(r['condition'] or '')
+        row['statuses'].append(r.get('completeness') or '')
+        row['storages'].append(r['storage_id'] or 'null')
+        row['places'].append(r['place_id'] or 'null')
+        row['flag_names'].extend(f['name'] or '' for f in r['flags'])
+        row['lots'].append(r.get('lot_id') or 'null')
+        row['missing'] += r.get('missing') or 0
+        row['damaged'] += r.get('damaged') or 0
+        if kind == 'set':
+            row['missing_parts'] += r.get('missing_parts', 0)
+            row['missing_figures'] += r.get('missing_figures', 0)
+            row['added'] = max(row.get('added') or '', r.get('created_at') or '')    # #226: the newest copy's date added, sets only
+    return grouped
+
+
+def _set_extras(db, rows):
+    """What only the Sets rows carry: each copy's bar, how the copies came in (`via`) and the lists they came from."""
+    bars = _copy_bars(db, [i['id'] for r in rows for i in r['instances']])           # in the order of the row's instances (core/list_records.py)
+    for row in rows:
+        row['bars'] = [bars.get(i['id']) for i in row['instances']]
+    sources = origins.sources_of(db, 'copy', [i['id'] for r in rows for i in r['instances']])   # #551: the Source filter of the Sets page
+    for row in rows:
+        row['via'] = sorted({i.get('added_via') or 'before' for i in row['instances']})
+        found = {origins.list_value(s): origins.list_label(s) for i in row['instances'] for s in sources[i['id']]}
+        row['list'] = sorted(found)
+        row['list_labels'] = found
+
+
+def _add_in_sets(db, kind, grouped, rows):
+    """For parts and figures: the pieces inside set copies, added to their row; an item held only in sets gets a row of its own."""
+    in_sets = []
+    if kind == 'part':
+        in_sets = [dict(r) for r in db.execute('''SELECT p.item_id,p.color_id,sum(p.quantity) AS quantity,sum(p.missing) AS missing,sum(p.damaged) AS damaged
+            FROM copy_part p JOIN copy c ON c.id=p.copy_id WHERE c.archived_at IS NULL AND p.retired_at IS NULL AND p.is_spare=0
+            GROUP BY p.item_id,p.color_id''')]
+    elif kind == 'minifigure':
+        in_sets = [dict(r) for r in db.execute('''SELECT f.item_id,NULL AS color_id,sum(f.quantity) AS quantity,sum(f.missing) AS missing,0 AS damaged
+            FROM copy_figure f JOIN copy c ON c.id=f.copy_id WHERE c.archived_at IS NULL AND f.retired_at IS NULL GROUP BY f.item_id''')]
+    base = {}
+    if in_sets:
+        for r in db.execute('''SELECT i.id AS item_id,i.name,i.year,i.theme_name AS theme,i.category_name AS category,i.kind FROM item i
+                               WHERE i.id IN (SELECT value FROM json_each(?))''', (_in(r['item_id'] for r in in_sets),)):
+            base[r['item_id']] = dict(r)
+    for raw in in_sets:
+        key = raw['item_id'], raw['color_id']
+        row = grouped.get(key)
+        if row is None:
+            row = grouped[key] = _blank(dict(base[raw['item_id']], color_id=raw['color_id'], entity='stock'))
+            rows.append(row)
+        row['in_sets'] = (row.get('in_sets') or 0) + (raw['quantity'] or 0)
+        row['in_sets_missing'] = row.get('in_sets_missing', 0) + (raw['missing'] or 0)      # #463: a row's missing/damaged are the loose pieces; these are the ones inside set copies
+        row['in_sets_damaged'] = row.get('in_sets_damaged', 0) + (raw['damaged'] or 0)
+
+
+def _owned_rows(db, kind, loaded):
+    """An owned screen's rows before the shared tail: the grouped instances, the kind's extras and the pieces in sets, decorated."""
+    grouped = _group_instances(db, kind)
+    rows = list(grouped.values())
+    if kind == 'set':
+        _set_extras(db, rows)
+    else:
+        for row in rows:
+            _row_sources(row, [i.get('added_via') for i in row['instances'] if i.get('quantity') != 0])   # an emptied stock row holds nothing
+    _add_in_sets(db, kind, grouped, rows)
+    rows = decorate(db, rows, loaded)
+    if kind == 'instructions':
+        # Booklets share their set's files, just as on the detail screen: an instructions item is a set's booklet.
+        files = instruction_files(db, [r['item_id'] for r in rows])
+        for row in rows:
+            row['pdf_available'] = any(f['path'] for f in files.get(row['item_id'], []))
+    return rows
+
+
 def listing(db, type_letter, *, wishes=False):
     """The rows of a collection screen: `type_letter` S, M, P, I, O, G, B or C (wishes: every kind, `type_letter` is ignored).
 
     A row is an item (and colour): its owned instances grouped, with counts in sets for parts and figures, the used-sold price,
     and the theme, category and year projected on the item (design 6.3)."""
+    # Kept simple on purpose: a new branch goes into _wish_listing or _owned_rows and their helpers, not back into this body.
     loaded = priorities(db)
     if wishes:
-        rows = [dict(r, entity='wish', instances=[]) for r in db.execute('''SELECT w.*,w.wishlist_id AS list_id,i.name,i.year,i.theme_name AS theme,
-            i.category_name AS category,l.name AS list_name FROM wish w JOIN wishlist l ON l.id=w.wishlist_id JOIN item i ON i.id=w.item_id
-            WHERE w.archived_at IS NULL ORDER BY w.added_at,w.id''')]
-        rows = decorate(db, rows, loaded)
-        flags = _flags(db, {'wish': None})
-        for row in rows:
-            row['flags'] = flags['wish', row['id']]
-            row['flag_names'] = [f['name'] or '' for f in row['flags']]
-            _row_sources(row, [row.get('added_via')])
+        rows = _wish_listing(db, loaded)
     else:
         if type_letter not in TYPES:
             raise ValueError('Unknown collection')
-        kind = TYPE_KIND[type_letter]
-        grouped = {}
-        for r in _instances(db, kind, False, None):
-            r['flags'] = r.pop('_flags')
-            key = r['item_id'], r.get('color_id')
-            row = grouped.setdefault(key, _blank(r, missing_parts=0, missing_figures=0) if kind == 'set' else _blank(r))
-            row['quantity'] += r['quantity'] or 0
-            row['instances'].append(r)
-            row['missing_parts'] = row.get('missing_parts', 0) + r.get('missing_parts', 0)
-            row['missing_figures'] = row.get('missing_figures', 0) + r.get('missing_figures', 0)
-            row['ids'].append(r['id'])
-            row['conditions'].append(r['condition'] or '')
-            row['statuses'].append(r.get('completeness') or '')
-            row['storages'].append(r['storage_id'] or 'null')
-            row['places'].append(r['place_id'] or 'null')
-            row['flag_names'].extend(f['name'] or '' for f in r['flags'])
-            row['lots'].append(r.get('lot_id') or 'null')
-            row['missing'] += r.get('missing') or 0
-            row['damaged'] += r.get('damaged') or 0
-            if kind == 'set':                                                        # #226: the newest copy's date added, sets only
-                row['added'] = max(row.get('added') or '', r.get('created_at') or '')
-        rows = list(grouped.values())
-        if kind == 'set':                                                            # the bar of each copy, in the order of the row's instances (core/list_records.py)
-            bars = _copy_bars(db, [i['id'] for r in rows for i in r['instances']])
-            for row in rows:
-                row['bars'] = [bars.get(i['id']) for i in row['instances']]
-            sources = origins.sources_of(db, 'copy', [i['id'] for r in rows for i in r['instances']])   # #551: the Source filter of the Sets page
-            for row in rows:
-                row['via'] = sorted({i.get('added_via') or 'before' for i in row['instances']})
-                found = {origins.list_value(s): origins.list_label(s) for i in row['instances'] for s in sources[i['id']]}
-                row['list'] = sorted(found)
-                row['list_labels'] = found
-        else:
-            for row in rows:
-                _row_sources(row, [i.get('added_via') for i in row['instances'] if i.get('quantity') != 0])   # an emptied stock row holds nothing
-        in_sets = []
-        if kind == 'part':
-            in_sets = [dict(r) for r in db.execute('''SELECT p.item_id,p.color_id,sum(p.quantity) AS quantity,sum(p.missing) AS missing,sum(p.damaged) AS damaged
-                FROM copy_part p JOIN copy c ON c.id=p.copy_id WHERE c.archived_at IS NULL AND p.retired_at IS NULL AND p.is_spare=0
-                GROUP BY p.item_id,p.color_id''')]
-        elif kind == 'minifigure':
-            in_sets = [dict(r) for r in db.execute('''SELECT f.item_id,NULL AS color_id,sum(f.quantity) AS quantity,sum(f.missing) AS missing,0 AS damaged
-                FROM copy_figure f JOIN copy c ON c.id=f.copy_id WHERE c.archived_at IS NULL AND f.retired_at IS NULL GROUP BY f.item_id''')]
-        base = {}
-        if in_sets:
-            for r in db.execute('''SELECT i.id AS item_id,i.name,i.year,i.theme_name AS theme,i.category_name AS category,i.kind FROM item i
-                                   WHERE i.id IN (SELECT value FROM json_each(?))''', (_in(r['item_id'] for r in in_sets),)):
-                base[r['item_id']] = dict(r)
-        for raw in in_sets:
-            key = raw['item_id'], raw['color_id']
-            row = grouped.get(key)
-            if row is None:
-                row = grouped[key] = _blank(dict(base[raw['item_id']], color_id=raw['color_id'], entity='stock'))
-                rows.append(row)
-            row['in_sets'] = (row.get('in_sets') or 0) + (raw['quantity'] or 0)
-            row['in_sets_missing'] = row.get('in_sets_missing', 0) + (raw['missing'] or 0)      # #463: a row's missing/damaged are the loose pieces; these are the ones inside set copies
-            row['in_sets_damaged'] = row.get('in_sets_damaged', 0) + (raw['damaged'] or 0)
-        rows = decorate(db, rows, loaded)
-        if kind != 'set':
-            for row in rows:
-                row.pop('missing_parts', None), row.pop('missing_figures', None)
-        if kind == 'instructions':
-            # Booklets share their set's files, just as on the detail screen: an instructions item is a set's booklet.
-            files = instruction_files(db, [r['item_id'] for r in rows])
-            for row in rows:
-                row['pdf_available'] = any(f['path'] for f in files.get(row['item_id'], []))
+        rows = _owned_rows(db, TYPE_KIND[type_letter], loaded)
     pairs = [(r['item_id'], r.get('color_id')) for r in rows]
     props = properties(db, [i for i, _ in pairs], {r['item_id']: r['kind'] for r in rows}, loaded)
     market = prices(db, pairs=pairs) if wishes else prices(db, pairs=pairs, used_sold=True)       # a list row reads one quote, so only that one is fetched

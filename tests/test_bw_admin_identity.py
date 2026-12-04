@@ -253,3 +253,14 @@ def test_a_linked_number_gives_an_unidentified_item_an_identity_without_a_born_k
     assert pipeline._identity(db, world.mystery) == (None, None)
     undo.undo_event(db, step['event_id'])
     assert table_digest(db) == before and world.mystery in rows(db)
+
+
+def test_a_kind_move_that_drops_a_hand_set_completeness_says_so_on_the_screen(coll, client, world):
+    """#1248: the warning of the kind move reaches the Unresolved page after Saved."""
+    item = coll.local('set', 'A promo to move', born_key='promo-screen')
+    coll.sql("INSERT INTO copy(id,item_id,inventory_source,condition,storage_id,completeness,completeness_source,created_at,updated_at) "
+             "VALUES('screen-copy',?,'none','used',?,'incomplete','manual',?,?)", (item, world.shelf, STAMP, STAMP))
+    response = post(client, action='move_kind', item=str(item), kind='gear')
+    assert response.status_code == 302
+    text = client.get(response.headers['Location']).get_data(as_text=True)
+    assert 'Saved' in text and 'Completeness is not kept on loose stock; Undo restores it.' in text

@@ -245,7 +245,7 @@ def test_a_set_becomes_gear_and_its_copy_stock_with_flags_and_photos(coll, world
     item = coll.local('set', 'A promo item', born_key='promo-1')
     flag = coll.flag('Shelf piece')
     coll.sql("""INSERT INTO copy(id,item_id,inventory_source,condition,storage_id,purchase_price,purchase_currency,note,pinned,created_at,updated_at)
-                VALUES('promo-copy',?,'none','used',?,'4.00','EUR','a note',1,?,?)""", (item, world.shelf, STAMP, STAMP))
+                VALUES('promo-copy',?,'none','used',?,'4.00','EUR','a note',0,?,?)""", (item, world.shelf, STAMP, STAMP))
     coll.tag('copy', 'promo-copy', flag)
     coll.sql("INSERT INTO photo(id,item_id,copy_id,local_path,created_at) VALUES('photo-1',?,'promo-copy','data/images/own/p.jpg',?)", (item, STAMP))
     before = table_digest(db)
@@ -498,7 +498,7 @@ def test_a_kind_move_records_its_changes_in_a_fixed_order(coll, world):
     one = kind_move_trace(db, moves.move_kind(db, single, 'set', via='app'))
     # set -> gear, a copy with a flag, a photo and a last-synced line
     item = coll.local('set', 'A promo item', born_key='promo-1')
-    coll.sql("INSERT INTO copy(id,item_id,inventory_source,condition,storage_id,note,pinned,created_at,updated_at) VALUES('promo-copy',?,'none','used',?,'n',1,?,?)",
+    coll.sql("INSERT INTO copy(id,item_id,inventory_source,condition,storage_id,note,pinned,created_at,updated_at) VALUES('promo-copy',?,'none','used',?,'n',0,?,?)",
              (item, world.shelf, STAMP, STAMP))
     coll.tag('copy', 'promo-copy', coll.flag('Shelf piece'))
     coll.sql("INSERT INTO photo(id,item_id,copy_id,local_path,created_at) VALUES('photo-2',?,'promo-copy','data/images/own/q.jpg',?)", (item, STAMP))
@@ -566,3 +566,65 @@ def test_a_rated_copy_is_refused_a_kind_move_to_stock_and_an_unrated_one_still_m
     coll.sql("UPDATE copy SET rating=NULL WHERE id='rated-copy'")
     moves.move_kind(db, item, 'gear', via='app')
     assert count(db, 'stock', item_id=item) == 1 and count(db, 'copy', item_id=item) == 0
+
+
+@pytest.mark.parametrize('columns, values, refused, cleared', [
+    ('current_value,current_value_currency', "'62.00','EUR'", r'a current value of 62\.00 EUR.*clear the current value first',
+     'current_value=NULL, current_value_currency=NULL'),
+    ('pinned', '1', r'a pin.*clear the pin first', 'pinned=0'),
+])
+def test_a_kind_move_to_stock_refuses_each_value_a_stock_row_has_no_column_for(coll, world, columns, values, refused, cleared):
+    """#1248: the current value and the pin would be dropped by the move, so it refuses like a rating."""
+    db = coll.db
+    item = coll.local('set', 'A promo with a value', born_key='promo-held')
+    coll.sql(f"INSERT INTO copy(id,item_id,inventory_source,condition,storage_id,{columns},created_at,updated_at) "
+             f"VALUES('held-copy',?,'none','used',?,{values},?,?)", (item, world.shelf, STAMP, STAMP))
+    before = table_digest(db)
+    with pytest.raises(MergeRefused, match=r'copy held-copy has ' + refused):
+        moves.move_kind(db, item, 'gear', via='app')
+    assert table_digest(db) == before and not db.in_transaction
+    coll.sql(f"UPDATE copy SET {cleared} WHERE id='held-copy'")
+    moves.move_kind(db, item, 'gear', via='app')
+    assert count(db, 'stock', item_id=item) == 1 and count(db, 'copy', item_id=item) == 0
+
+
+def test_a_kind_move_to_stock_names_every_value_it_refuses_for_at_once(coll, world):
+    db = coll.db
+    item = coll.local('set', 'A promo with everything', born_key='promo-all')
+    coll.sql("INSERT INTO copy(id,item_id,inventory_source,condition,storage_id,rating,current_value,current_value_currency,pinned,created_at,updated_at) "
+             "VALUES('full-copy',?,'none','used',?,1,'9.50','EUR',1,?,?)", (item, world.shelf, STAMP, STAMP))
+    with pytest.raises(MergeRefused) as refused:
+        moves.move_kind(db, item, 'gear', via='app')
+    assert str(refused.value) == ('copy full-copy has a rating of 1 star, a current value of 9.50 EUR and a pin, which a stock row cannot hold'
+                                  ' · clear the rating, the current value and the pin first')
+
+
+@pytest.mark.parametrize('source, warned', [('manual', True), (None, True), ('derived', False)])
+def test_a_kind_move_to_stock_drops_completeness_and_warns_unless_it_was_worked_out(coll, world, source, warned):
+    """#1248 (product, 2026-12-04): completeness cannot be cleared, so it goes; one the owner set (or of no known source) is named in a
+    warning, one worked out from a part list is not. Undo brings it back."""
+    db = coll.db
+    item = coll.local('set', 'A promo checked', born_key='promo-complete')
+    coll.sql("INSERT INTO copy(id,item_id,inventory_source,condition,storage_id,completeness,completeness_source,created_at,updated_at) "
+             "VALUES('done-copy',?,'none','used',?,'complete',?,?,?)", (item, world.shelf, source, STAMP, STAMP))
+    before = table_digest(db)
+    moved = moves.move_kind(db, item, 'gear', via='app')
+    assert count(db, 'stock', item_id=item) == 1 and count(db, 'copy', item_id=item) == 0
+    assert moved.get('warnings') == (['Completeness is not kept on loose stock; Undo restores it.'] if warned else None)
+    db.execute('BEGIN IMMEDIATE')
+    moves.undo_kind_move_in(db, moved['event_id'], via='app')
+    db.commit()
+    assert table_digest(db) == before
+
+
+@pytest.mark.parametrize('column, value, field', [('rating', '2', 'the rating'), ('current_value,current_value_currency', "'5.00','EUR'", 'the current value'),
+                                                  ('pinned', '1', 'the pin')])
+def test_an_archived_copy_names_the_way_past_the_refusal(coll, world, column, value, field):
+    """#1248 item 15: an archived copy cannot be edited, so the refusal says to restore it, clear the value and archive it again."""
+    db = coll.db
+    item = coll.local('set', 'An archived promo', born_key='promo-archived')
+    coll.sql(f"INSERT INTO copy(id,item_id,inventory_source,condition,storage_id,{column},created_at,updated_at,archived_at) "
+             f"VALUES('old-copy',?,'none','used',?,{value},?,?,?)", (item, world.shelf, STAMP, STAMP, STAMP))
+    with pytest.raises(MergeRefused, match=rf'copy old-copy has .*restore the copy, clear {field}, then archive it again'):
+        moves.move_kind(db, item, 'gear', via='app')
+    assert not db.in_transaction

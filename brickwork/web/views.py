@@ -250,6 +250,8 @@ def bw_admin_write(page):
                 flash('Undone', 'success')
                 return redirect(url_for('web.bw_admin', page='unresolved'))
             flash('Saved', 'success')
+            for warning in (result.get('warnings') or ()) if isinstance(result, dict) else ():      # #1248: what the kind move did not keep
+                flash(warning, 'warning')
             return redirect(url_for('web.bw_admin', page='unresolved', done=result.get('event_id') if isinstance(result, dict) else None))
         if page == 'instructions':
             if request.form['action'] == 'fetch_missing':

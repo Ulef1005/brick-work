@@ -13,6 +13,7 @@ from tests.app4 import app4, client, coll, csrf, pair  # noqa: F401 (fixtures)
 from tests.test_sync_apply_pull_receipt_1052 import shape
 
 GOLDEN = Path(__file__).with_name('golden_sync_log_1078') / 'log.json'
+RECORD = 10 ** 6                    # `undoes=RECORD + n` names the n-th record below (0-based) by its stored id
 FULL = dict(copies=2, removed=1, stock=3, wishes_added=1, wishes_changed=2, lost_sets=1, lost_added=2, lost_replaced=1)
 
 # (entity id, field, new value): stored oldest first; `_log` reads newest first
@@ -36,23 +37,31 @@ RECORDS = [
     ('rebrickable', 'send', dict(counts=dict(sent=1, failed=2, not_found=1), plan='p1')),               # the newest record of plan p1 stands for it
     ('rebrickable', 'send', dict(counts=dict(sent=1), plan='p2', kind='lost_parts', run='r1', pulls=[1, 2], interrupted=True)),
     ('brickset', 'send', dict(counts='bad', plan='p3')),                                                   # skipped
-    ('rebrickable', 'undo', dict(undoes=1)),
+    ('bricklink', 'bricklink_stock_receipt', dict(counts={})),                                             # no log row of its own
+    ('rebrickable', 'undo', dict(undoes=1)),                                                               # undoes an event that is no receipt
     ('rebrickable', 'undo', dict(undoes='9' * 30)),                                                         # an id SQLite cannot hold: skipped
-    ('rebrickable', 'undo', dict(undoes=4)),
+    ('rebrickable', 'undo', dict(undoes=RECORD + 3)),                                                       # the Brick Owl receipt: undone
+    ('bricklink', 'undo', dict(undoes=RECORD + 17)),                                                        # the BrickLink stock receipt: undone
     ('bricklink', 'run', None),                                                                             # bad JSON: 'Nothing changed'
     ('bricklink', 'run', dict(events=[])),
     ('rebrickable', 'receipt', 'not json'),                                                                 # skipped
-    ('rebrickable', 'receipt', dict(source='rebrickable', counts='bad')),                                   # a wrongly typed value: skipped
+    ('rebrickable', 'receipt', dict(source='rebrickable', counts='bad')),                                   # counts of the wrong type read as none: 'Nothing new'
 ]
 
 
 def stored(db):
+    """Store RECORDS oldest first; an undo of a record is linked in `event_undo`, as `core.undo` links it, so that pull reads as Undone."""
+    ids = []
     for entity, field, value in RECORDS:
+        if isinstance(value, dict) and isinstance(value.get('undoes'), int) and value['undoes'] >= RECORD:
+            value = dict(value, undoes=ids[value['undoes'] - RECORD])
         text = value if isinstance(value, str) else None if value is None else json.dumps(value)
         if field == 'run' and value is None:
             text = '{not json'
-        db.execute("INSERT INTO event(at,via,entity_kind,entity_id,field,new_value) VALUES('2026-12-04T10:00:00.000Z','app','sync',?,?,?)",
-                   (entity, field, text))
+        ids.append(db.execute("INSERT INTO event(at,via,entity_kind,entity_id,field,new_value) VALUES('2026-12-04T10:00:00.000Z','app','sync',?,?,?)",
+                              (entity, field, text)).lastrowid)
+        if field == 'undo' and value['undoes'] in ids:
+            db.execute('INSERT INTO event_undo(event_id,undo_event_id) VALUES(?,?)', (value['undoes'], ids[-1]))
     db.commit()
 
 

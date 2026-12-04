@@ -17,6 +17,7 @@ import json
 import re
 import uuid
 
+from ..store4 import copies as store_copies
 from ..store4.audit import value_text
 from ..store4.connect import now
 from . import collection, errors, part_groups
@@ -25,7 +26,7 @@ from .admin import OPERATION_KEY, audit, origin
 from .completeness import derived_state
 from .transaction import transaction
 
-CHECKED_FLAG = 'Set is checked'
+CHECKED_FLAG = store_copies.CHECKED_FLAG
 ORDERS = ('inventory', 'largest', 'colour', 'group')
 SESSION_COLUMNS = ('session_id', 'order_mode', 'spares', 'session_json', 'finished', 'started_at', 'updated_at')
 _REQUEST = ContextVar('checker_request_operation', default=None)       # the client's operation id while an Undo runs, for its receipt
@@ -118,9 +119,14 @@ def checked_flag(db, create=False):
     return flag['id']
 
 
+def _all_flagged(db):
+    """Single place for every copy that carries the live flag "Set is checked" (the flag alone, not `checked_by`), use it rather than writing a copy."""
+    return {r[0] for r in db.execute(f'SELECT copy_id FROM {store_copies.CHECKED_FLAG_COPIES}')}
+
+
 def checked(db, copy_id):
-    return db.execute("""SELECT 1 FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
-                         WHERE cf.copy_id=? AND f.kind='status' AND f.name=?""", (copy_id, CHECKED_FLAG)).fetchone() is not None
+    """Whether the copy has the flag "Set is checked"; flag-only on purpose (the API shows `checked` and `checked_by` apart)."""
+    return db.execute(f'SELECT {store_copies.checked_flag_on("?")}', (copy_id,)).fetchone()[0] == 1
 
 
 def _tidy(text):
@@ -392,8 +398,7 @@ def _required_tokens(db, copy_ids):
 def choices(db):
     """The chooser: every live copy with its counts and its set-level session. A fixed number of queries, however many copies."""
     # New branches go into the helpers, not back into this body.
-    flagged = {r[0] for r in db.execute("""SELECT cf.copy_id FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
-                                           WHERE f.kind='status' AND f.name=?""", (CHECKED_FLAG,))}
+    flagged = _all_flagged(db)
     sessions = {r['copy_id']: _model(r) for r in db.execute('SELECT * FROM main.part_check WHERE copy_figure_id IS NULL')}
     required = _required_tokens(db, sessions)
     counts = {r[0]: (r[1], r[2]) for r in db.execute('''SELECT copy_id,count(*),sum(is_spare=0) FROM main.copy_part

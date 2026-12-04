@@ -60,6 +60,8 @@ def test_a_pull_labels_a_copy_only_when_it_is_not_checked(store, monkeypatch, na
             flag = 'archived-checked-flag'
             store.execute("INSERT INTO flag(id,name,kind,created_at,archived_at) VALUES(?,'Set is checked','status','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z')", (flag,))
         relabel_before_the_label_step(monkeypatch, f"INSERT OR IGNORE INTO copy_flag(copy_id,flag_id) SELECT id,'{flag}' FROM copy WHERE {where}")
+        if labelled:                          # 'both': checked_by too, set after the flag in the same step
+            relabel_before_the_label_step(monkeypatch, f"UPDATE copy SET checked_by='rebrickable' WHERE {where}")
     else:
         value = "'rebrickable'" if labelled else 'NULL'
         relabel_before_the_label_step(monkeypatch, f'UPDATE copy SET checked_by={value} WHERE {where}')

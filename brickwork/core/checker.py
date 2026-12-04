@@ -119,16 +119,14 @@ def checked_flag(db, create=False):
     return flag['id']
 
 
-def _flagged(db, copy_id=None):
-    """Single place for the copies that carry the live flag "Set is checked" (the flag alone, not `checked_by`; one copy with `copy_id`), use it rather than writing a copy."""
-    if copy_id is None:
-        return {r[0] for r in db.execute(f'SELECT copy_id FROM {store_copies.CHECKED_FLAG_COPIES}')}
-    return {r[0] for r in db.execute(f'SELECT copy_id FROM {store_copies.CHECKED_FLAG_COPIES} WHERE copy_id=?', (copy_id,))}
+def _all_flagged(db):
+    """Single place for every copy that carries the live flag "Set is checked" (the flag alone, not `checked_by`), use it rather than writing a copy."""
+    return {r[0] for r in db.execute(f'SELECT copy_id FROM {store_copies.CHECKED_FLAG_COPIES}')}
 
 
 def checked(db, copy_id):
     """Whether the copy has the flag "Set is checked"; flag-only on purpose (the API shows `checked` and `checked_by` apart)."""
-    return bool(_flagged(db, copy_id))
+    return db.execute(f'SELECT {store_copies.checked_flag_on("?")}', (copy_id,)).fetchone()[0] == 1
 
 
 def _tidy(text):
@@ -400,7 +398,7 @@ def _required_tokens(db, copy_ids):
 def choices(db):
     """The chooser: every live copy with its counts and its set-level session. A fixed number of queries, however many copies."""
     # New branches go into the helpers, not back into this body.
-    flagged = _flagged(db)
+    flagged = _all_flagged(db)
     sessions = {r['copy_id']: _model(r) for r in db.execute('SELECT * FROM main.part_check WHERE copy_figure_id IS NULL')}
     required = _required_tokens(db, sessions)
     counts = {r[0]: (r[1], r[2]) for r in db.execute('''SELECT copy_id,count(*),sum(is_spare=0) FROM main.copy_part

@@ -422,7 +422,7 @@ def _label_without_lost_parts(db, section, translate, flag_name, new_copies, gro
         row = db.execute(f"""SELECT c.completeness,c.completeness_source,c.checked_by,c.inventory_source,
                 (SELECT 1 FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
                   WHERE cf.copy_id=c.id AND f.kind='tag' AND lower(f.name)=lower(?)) AS pulled,
-                c.id IN {store_copies.CHECKED_FLAG_COPIES} AS flagged,
+                {store_copies.checked_flag_on('c.id')} AS flagged,
                 (SELECT 1 FROM main.copy_part WHERE copy_id=c.id AND retired_at IS NULL AND (checked>0 OR missing>0 OR damaged>0)
                  UNION ALL SELECT 1 FROM main.copy_figure WHERE copy_id=c.id AND retired_at IS NULL AND missing>0 LIMIT 1) AS marked
                 FROM main.copy c WHERE c.id=?""", (flag_name, copy_id)).fetchone()

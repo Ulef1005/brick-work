@@ -1375,7 +1375,7 @@ def _system_flags_made(db, wanted):
 
 def _has_checked_flag(db, copy_id):
     """Whether the copy has the status flag "Set is checked" itself, not `checked_by`: save() must see the flag change."""
-    return db.execute(f'SELECT 1 FROM {store_copies.CHECKED_FLAG_COPIES} WHERE copy_id=?', (copy_id,)).fetchone() is not None
+    return db.execute(f'SELECT {store_copies.checked_flag_on("?")}', (copy_id,)).fetchone()[0] == 1
 
 
 def _set_flags(db, table, owner, wanted):

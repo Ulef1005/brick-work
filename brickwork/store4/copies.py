@@ -28,6 +28,13 @@ CHECKED_FLAG_COPIES = f"""(SELECT DISTINCT cf.copy_id FROM main.copy_flag cf JOI
                             WHERE f.kind='status' AND f.name='{CHECKED_FLAG}')"""
 
 
+def checked_flag_on(column):
+    """Single place for "the copy in `column` carries the live status flag Set is checked" for one copy at a time (correlated, so it reads
+    `copy_flag` by its key instead of building the whole flagged set per statement), use it rather than writing a copy."""
+    return f"""EXISTS(SELECT 1 FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
+                   WHERE cf.copy_id={column} AND f.kind='status' AND f.name='{CHECKED_FLAG}')"""
+
+
 class NoPartList(Store4Error):
     """The set has no part list to build a copy from."""
 
@@ -518,7 +525,7 @@ def preview_switch(db, copy_id, choice):
 
 def is_checked(db, copy_id):
     """The single place for "this copy is checked" (the status flag `Set is checked` or a pull's `checked_by`, #489), use it rather than writing a copy."""
-    return db.execute(f'SELECT 1 FROM main.copy WHERE id=? AND (checked_by IS NOT NULL OR id IN {CHECKED_FLAG_COPIES})', (copy_id,)).fetchone() is not None
+    return db.execute(f'SELECT 1 FROM main.copy c WHERE c.id=? AND (c.checked_by IS NOT NULL OR {checked_flag_on("c.id")})', (copy_id,)).fetchone() is not None
 
 
 def checked_ids(db, ids):

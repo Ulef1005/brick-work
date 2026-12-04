@@ -338,9 +338,12 @@ def _load(db, run_id, source):
     """`(run, plans)`; `(None, None)` for a run that is gone, expired or belongs to the other site (a run id of one site opens nothing on the other)."""
     from ..core import errors
     from ..core.sync import run as sync_run
+    from ..core import sync
     try:
         run, plans = sync_run.load(db, run_id)
     except errors.BrickWorkError as exc:
+        if isinstance(exc, sync.RunApplied):      # #1251: a run whose file is gone still belongs to its site
+            _run_site({'source': exc.source}, source)
         flash(str(exc), 'warning')
         return None, None
     _run_site(run, source)

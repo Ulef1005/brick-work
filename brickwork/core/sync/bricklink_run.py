@@ -185,7 +185,12 @@ def start(db, *, client=None):
 
 
 def load(db, run_id):
-    run = sync.load_plan(db, run_id, 'run')
+    try:
+        run = sync.load_plan(db, run_id, 'run')
+    except sync.RunApplied as exc:      # #1251: a run whose file is gone still belongs to its site
+        if exc.source != SOURCE:
+            raise errors.ValidationFailed('This run is not a BrickLink run') from None
+        raise
     if run.get('source') != SOURCE:
         raise errors.ValidationFailed('This run is not a BrickLink run')
     return run

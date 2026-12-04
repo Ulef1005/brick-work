@@ -179,8 +179,6 @@ def step_apply(run_id):
     except bricklink_run.FAILURES as exc:
         if isinstance(exc, errors.ValidationFailed) and 'not a BrickLink run' in str(exc):
             abort(404)
-        if isinstance(exc, sync.RunApplied) and exc.source != 'bricklink':      # #1251: another site's run, its file gone
-            abort(404)
         flash(_error_text(exc), 'warning')
         if isinstance(exc, sync.RunApplied):      # #1251: the run's file is gone; its preview would only say so again
             return redirect(url_for('web.bw_sync_bl_site'))

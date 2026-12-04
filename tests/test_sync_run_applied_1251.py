@@ -89,14 +89,21 @@ def test_a_bricklink_run_id_whose_file_is_gone_opens_nothing_on_another_site(cli
     assert client.post(f'/workbench/sync/rebrickable/run/{run_id}/run', data={'csrf_token': csrf}).status_code == 404
 
 
-def test_a_rebrickable_run_id_whose_file_is_gone_opens_nothing_on_bricklink(client, remote, pair, monkeypatch):
-    from brickwork.core.sync import bricklink_run
+def test_another_sites_run_whose_file_is_gone_opens_nothing_on_any_route(client, remote, pair, monkeypatch):
+    set_keys(monkeypatch)
     csrf = token(client)
-
-    def applied(db, run_id, form, **kwargs):
-        raise sync.RunApplied('This run already ran on 2026-12-04 · start a new one to sync again', 'rebrickable')
-    monkeypatch.setattr(bricklink_run, 'apply', applied)
-    assert client.post(f'{BASE}/run/' + 'e' * 32 + '/run', data={'csrf_token': csrf}).status_code == 404
+    rebrickable_run, bricklink_id = 'f' * 32, start_run(client, csrf)
+    client.get(f'{BASE}/run/{bricklink_id}/pick')
+    client.post(f'{BASE}/run/{bricklink_id}/run', data={'csrf_token': csrf, 'order:1001': 'pull'})
+    with db_of(pair) as db:
+        (_root(db) / (bricklink_id + '.json')).unlink()
+        with transaction(db):
+            audit(db, 'sync:rebrickable', 'run', None, dict(run=rebrickable_run, events=[]), via='app')
+    for url in (f'{BASE}/run/{rebrickable_run}/pick', f'{BASE}/run/{rebrickable_run}/run'):
+        assert client.post(url, data={'csrf_token': csrf, 'item': ['1001']}).status_code == 404
+    assert client.get(f'{BASE}/run/{rebrickable_run}/preview').status_code == 404
+    assert client.get(f'/workbench/sync/rebrickable/run/{bricklink_id}/preview').status_code == 404
+    assert client.post(f'/workbench/sync/rebrickable/run/{bricklink_id}/run', data={'csrf_token': csrf}).status_code == 404
 
 
 def test_a_lookup_the_database_cannot_answer_says_expired(pair):

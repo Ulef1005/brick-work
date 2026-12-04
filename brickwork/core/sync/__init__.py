@@ -670,8 +670,8 @@ def _expired(db, plan_id, direction):
     is. A run claimed and never settled has none and still answers expired; so does any lookup the database cannot answer."""
     if direction == 'run':
         try:
-            row = db.execute("SELECT at, entity_id FROM main.event WHERE entity_kind='sync' AND field='run' AND json_valid(new_value) "
-                             "AND json_extract(new_value, '$.run')=? ORDER BY id LIMIT 1", (plan_id,)).fetchone()
+            row = db.execute("SELECT at, entity_id FROM main.event WHERE entity_kind='sync' AND field='run' "
+                             "AND CASE WHEN json_valid(new_value) THEN json_extract(new_value, '$.run') END=? ORDER BY id LIMIT 1", (plan_id,)).fetchone()
         except sqlite3.Error:
             row = None
         if row is not None:

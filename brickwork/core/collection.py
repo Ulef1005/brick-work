@@ -99,6 +99,42 @@ def _picture_rank(order, kind):
     return lambda source: pictures.source_rank(sources, source)
 
 
+def _colours_by_id(db, wanted):
+    """The colour rows of `wanted` ids: the collection's own first, the catalogue's for what is left."""
+    colour_rows = {}
+    for store in ('main', 'catalogue'):
+        left = wanted - colour_rows.keys()
+        if not left or (store == 'catalogue' and not has_catalogue(db)):
+            break
+        for r in db.execute(f'SELECT id,name,rgb FROM {store}.color WHERE id IN (SELECT value FROM json_each(?))', (_in(left),)):
+            colour_rows.setdefault(r['id'], r)
+    return colour_rows
+
+
+def _best_pictures(db, ids, kind_of, order):
+    """`{(item, colour): (rank, position, picture id)}`: per pair the picture the order prefers, then the newest."""
+    ranks = {}
+    best = {}
+    for position, r in enumerate(db.execute('SELECT id,item_id,color_id,source FROM picture WHERE item_id IN (SELECT value FROM json_each(?)) ORDER BY fetched_at DESC,id DESC', (ids,))):
+        kind = kind_of.get(r['item_id'], '*')
+        rank = ranks.setdefault(kind, _picture_rank(order, kind))
+        candidate = (rank(r['source']), position, r['id'])
+        key = r['item_id'], r['color_id']
+        if key not in best or candidate < best[key]:
+            best[key] = candidate
+    return best
+
+
+def _shown_colour(colour_rows, shown, colour_id):
+    """(name, rgb, ink) of one colour id, worked out once per id in `shown`."""
+    if colour_id not in shown:
+        colour = colour_rows.get(colour_id)
+        rgb = (colour['rgb'] if colour else None) or ''
+        rgb = rgb if re.fullmatch('[a-fA-F0-9]{6}', rgb) else None
+        shown[colour_id] = (colour['name'] if colour else None, rgb, add.colour_ink(rgb))
+    return shown[colour_id]
+
+
 def decorate(db, rows, loaded=None):
     """Identity (`core.items`), colour, picture and the unresolved mark for rows that carry `item_id` (and `color_id`).
 
@@ -107,6 +143,7 @@ def decorate(db, rows, loaded=None):
     writes), `item_no` (= `number`, '' for an unidentified item), `unidentified`, `unresolved`, `image`, `color_name`, `rgb`, `ink`.
     Name and year stay what the row has; a row without a name takes the item's. Loaded in a fixed number of queries (`loaded` is
     `priorities(db)` when the caller has it)."""
+    # Kept simple on purpose: a new branch goes into _colours_by_id, _best_pictures or _shown_colour, not back into this body.
     if not rows:
         return []
     pairs = {(r['item_id'], r.get('color_id')) for r in rows}
@@ -114,34 +151,10 @@ def decorate(db, rows, loaded=None):
     ids = _in(i for i, _ in pairs)
     unresolved = {r[0] for r in db.execute("""SELECT item_id FROM main.item_link WHERE status='to_check' AND item_id IN (SELECT value FROM json_each(?))
                                               UNION SELECT item_id FROM main.item_provider_status WHERE status='to_check' AND item_id IN (SELECT value FROM json_each(?))""", (ids, ids))}
-    colour_rows = {}
-    wanted = {c for _, c in pairs if c is not None}
-    for store in ('main', 'catalogue'):
-        left = wanted - colour_rows.keys()
-        if not left or (store == 'catalogue' and not has_catalogue(db)):
-            break
-        for r in db.execute(f'SELECT id,name,rgb FROM {store}.color WHERE id IN (SELECT value FROM json_each(?))', (_in(left),)):
-            colour_rows.setdefault(r['id'], r)
+    colour_rows = _colours_by_id(db, {c for _, c in pairs if c is not None})
     order = _priority(db, 'pictures', loaded)
-    kind_of = {label.item_id: label.kind for label in labels.values()}
-    ranks = {}
-    pictures = {}
-    for position, r in enumerate(db.execute('SELECT id,item_id,color_id,source FROM picture WHERE item_id IN (SELECT value FROM json_each(?)) ORDER BY fetched_at DESC,id DESC', (ids,))):
-        kind = kind_of.get(r['item_id'], '*')
-        rank = ranks.setdefault(kind, _picture_rank(order, kind))
-        candidate = (rank(r['source']), position, r['id'])
-        key = r['item_id'], r['color_id']
-        if key not in pictures or candidate < pictures[key]:
-            pictures[key] = candidate
-    shown = {}                                                          # per colour id: (name, rgb, ink), worked out once
-
-    def colour_of(colour_id):
-        if colour_id not in shown:
-            colour = colour_rows.get(colour_id)
-            rgb = (colour['rgb'] if colour else None) or ''
-            rgb = rgb if re.fullmatch('[a-fA-F0-9]{6}', rgb) else None
-            shown[colour_id] = (colour['name'] if colour else None, rgb, add.colour_ink(rgb))
-        return shown[colour_id]
+    best = _best_pictures(db, ids, {label.item_id: label.kind for label in labels.values()}, order)
+    shown = {}
     result = []
     for source in rows:
         row = dict(source)
@@ -154,10 +167,10 @@ def decorate(db, rows, loaded=None):
                 row['name'] = label.name
         else:
             row.update(item_type='?', number=None, number_source=None, also=None, number_text='', item_no='', unidentified=True)
-        found = [pictures[key] for key in {(row['item_id'], None), (row['item_id'], row.get('color_id'))} if key in pictures]
+        found = [best[key] for key in {(row['item_id'], None), (row['item_id'], row.get('color_id'))} if key in best]
         row['image'] = min(found)[2] if found else None
         row['unresolved'] = bool(row['unidentified'] or row['item_id'] in unresolved)
-        row['color_name'], row['rgb'], row['ink'] = colour_of(row.get('color_id'))
+        row['color_name'], row['rgb'], row['ink'] = _shown_colour(colour_rows, shown, row.get('color_id'))
         result.append(row)
     return result
 
@@ -215,37 +228,55 @@ def prices(db, item_id=None, colour=None, *, pairs=None, used_sold=False):
     return result if pairs is not None else result.get((item_id, colour), [])
 
 
+def _price_label(r):
+    """What a quote is called: its condition, ' listings' for a stock guide, then its slot ('With box' for a boxed set)."""
+    label = {'new': 'New', 'used': 'Used'}.get(r['condition'], 'Price')
+    if r['guide'] == 'stock':
+        label += ' listings'
+    if r['slot']:
+        label = 'With box' if r['item_type'] == 'S' and r['slot'] == 'boxed' else label + ' · ' + r['slot'].replace('_', ' ')
+    return label
+
+
+def _stale(r, clock):
+    """Whether a quote is older than its source allows. `clock` is a one-value memo: `now()` is read at most once per
+    `decorate_prices` call, and only when a row needs it."""
+    try:
+        if r['observed_at'] and r['max_age_days'] is not None:
+            date = collection_prices.dated(r['observed_at'])
+            if date is not None:
+                clock[0] = clock[0] or now()
+                return (clock[0] - date).days > r['max_age_days']
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return False
+
+
+def _sold_range(r):
+    """Where the average sits between the lowest and the highest sold price, in percent; None when that says nothing."""
+    try:
+        if r['guide'] == 'sold' and r['price'] is not None and r['min'] is not None and r['max'] is not None and (r['sold'] or 0) > 1:
+            low, avg, high = map(Decimal, (r['min'], r['price'], r['max']))
+            if low < high and low <= avg <= high:
+                return float((avg-low)/(high-low)*100)
+    except (InvalidOperation, ValueError, TypeError, AttributeError):
+        pass
+    return None
+
+
 def decorate_prices(rows):
+    # Kept simple on purpose: a new branch goes into _price_label, _stale or _sold_range, not back into this loop.
     result = []
-    current = None
+    clock = [None]
     for raw in rows:
         r = dict(raw)
         r['item_type'] = type_of(r.get('kind')) if r.get('kind') else r.get('item_type')
-        r['label'] = {'new': 'New', 'used': 'Used'}.get(r['condition'], 'Price')
         # #173: Brickset's new/used values came from its website in 3.3; its API has none, so they are history, never refreshed.
         r['legacy'] = r.get('source') == 'brickset' and r.get('guide') == 'valuation'
-        if r['guide'] == 'stock':
-            r['label'] += ' listings'
-        if r['slot']:
-            r['label'] = 'With box' if r['item_type'] == 'S' and r['slot'] == 'boxed' else r['label'] + ' · ' + r['slot'].replace('_', ' ')
+        r['label'] = _price_label(r)
         r['age'] = r['observed_at'][:10] if isinstance(r['observed_at'], str) and r['observed_at'] else 'Age not recorded'
-        r['stale'] = False
-        r['range'] = None
-        try:
-            if r['observed_at'] and r['max_age_days'] is not None:
-                date = collection_prices.dated(r['observed_at'])
-                if date is not None:
-                    current = current or now()
-                    r['stale'] = (current - date).days > r['max_age_days']
-        except (ValueError, TypeError, AttributeError):
-            r['stale'] = False
-        try:
-            if r['guide'] == 'sold' and r['price'] is not None and r['min'] is not None and r['max'] is not None and (r['sold'] or 0) > 1:
-                low, avg, high = map(Decimal, (r['min'], r['price'], r['max']))
-                if low < high and low <= avg <= high:
-                    r['range'] = float((avg-low)/(high-low)*100)
-        except (InvalidOperation, ValueError, TypeError, AttributeError):
-            r['range'] = None
+        r['stale'] = _stale(r, clock)
+        r['range'] = _sold_range(r)
         result.append(r)
     return result
 

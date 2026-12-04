@@ -126,7 +126,13 @@ def _read_members(zf, infos):
 
 def _scalar(value):
     """A value an imported id or reference part may be: text, a whole number SQLite can hold, or none (not a list, object or float)."""
-    return value is None or isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool) and -2**63 <= value < 2**63)
+    if isinstance(value, str):
+        try:
+            value.encode('utf-8')                                  # a lone surrogate from JSON cannot be bound to SQLite
+        except UnicodeEncodeError:
+            return False
+        return True
+    return value is None or (isinstance(value, int) and not isinstance(value, bool) and -2**63 <= value < 2**63)
 
 
 def _manifest_of(raw):
@@ -294,15 +300,24 @@ def _differs(table, row, existing, main_items, main_colors, skip=()):
     return diffs
 
 
+def _line_lists(lines):
+    """`(figures, parts, unmatched)` of a copy's `lines`: each list as given, or empty and counted as one unmatched line when it is not a list.
+    Single place for the shape check, used by the plan's count and by the apply, so both agree."""
+    figures, parts, unmatched = lines.get('figures') or [], lines.get('parts') or [], 0
+    if not isinstance(figures, (list, tuple)):
+        figures, unmatched = [], unmatched + 1
+    if not isinstance(parts, (list, tuple)):
+        parts, unmatched = [], unmatched + 1
+    return figures, parts, unmatched
+
+
 def _count_unmatched_lines(table, row, find_item, find_color):
     unmatched = 0
     if table == 'copy':
         lines = row.get('lines')
         if not isinstance(lines, dict):
             return 0
-        figures, parts = lines.get('figures') or (), lines.get('parts') or ()
-        if not isinstance(figures, (list, tuple)) or not isinstance(parts, (list, tuple)):   # #1250: a number or object where the lines go matches nothing
-            return 1
+        figures, parts, unmatched = _line_lists(lines)          # #1250: a number or object where a list goes counts as one unmatched line
         for fig in figures:
             if not isinstance(fig, dict) or find_item(fig.get('item')) is None:
                 unmatched += 1
@@ -744,10 +759,8 @@ def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
     """Apply figure and part marks from the file to a newly created copy."""
     if not isinstance(lines, dict):
         return 0
-    if not isinstance(lines.get('figures') or (), (list, tuple)) or not isinstance(lines.get('parts') or (), (list, tuple)):
-        return 1                                                   # #1250: as `_count_unmatched_lines` counts it, the copy comes without marks
-    unmatched = 0
-    for fig in lines.get('figures') or ():
+    figures, parts, unmatched = _line_lists(lines)              # #1250: a malformed list counts once and the other list still applies
+    for fig in figures:
         fig_item = find_item(fig.get('item')) if isinstance(fig, dict) else None
         if fig_item is None:
             unmatched += 1
@@ -762,7 +775,7 @@ def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
         missing = min(max(int(fig.get('missing') or 0), 0), row['quantity'])
         db.execute('UPDATE main.copy_figure SET missing=? WHERE id=?', (missing, row['id']))
     marks = []
-    for part in lines.get('parts') or ():
+    for part in parts:
         if not isinstance(part, dict):
             unmatched += 1
             continue
@@ -946,7 +959,7 @@ def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched):
     )
 
 
-def _applied_again(db, done, queue, via, actor):
+def applied_again(db, done, queue=True, via=None, actor=None):
     """The answer of a rerun of an applied import. The pictures are queued for the receipt's items that have had no pictures job since
     the import (#1250): a stop after the commit and before `pictures.queue_missing` would otherwise leave them unqueued. An item that
     had one, whatever came of it, is left alone, so reruns one after another do not queue the same fetch again. An undone import
@@ -967,10 +980,10 @@ def apply(db, plan_id, *, via=None, actor=None, queue=True):
     # Copies, stock and wishes go through _write_copy, _write_stock and _write_wish: a new write goes into its helper, not back into this body.
     from . import pictures, plans, wishlists
     from .pipeline import queue_new_items
-    saved = sync.load_plan(db, plan_id, DIRECTION)
-    done = plans.applied(db, 'import', plan_id)
+    done = plans.applied(db, 'import', plan_id)              # before the plan file: an applied plan answers after its file expired too
     if done:
-        return _applied_again(db, done, queue, via, actor)
+        return applied_again(db, done, queue, via, actor)
+    saved = sync.load_plan(db, plan_id, DIRECTION)
     if via is None:
         via, actor = origin()
     stamp = store_now()

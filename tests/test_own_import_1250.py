@@ -140,3 +140,24 @@ def test_a_rerun_of_an_undone_import_queues_no_pictures(coll, world, tmp_path, m
         asked = []
         monkeypatch.setattr(pictures, 'queue_missing', lambda db, item_ids, **kw: asked.append(sorted(item_ids)) or [])
         assert own_import.apply(db, saved['id'])['already_applied'] is True and asked == []
+
+
+def test_each_line_list_is_checked_on_its_own():
+    assert own_import._line_lists({'figures': [{'x': 1}], 'parts': 5}) == ([{'x': 1}], [], 1)
+    assert own_import._line_lists({'figures': 'x', 'parts': 5}) == ([], [], 2)
+    assert own_import._line_lists({}) == ([], [], 0)
+
+
+def test_a_lone_surrogate_is_not_an_id():
+    assert own_import._scalar('\ud800') is False and own_import._scalar('3001') is True
+
+
+def test_an_applied_plan_answers_after_its_file_is_gone(coll, world, tmp_path):
+    from brickwork.core import sync
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        saved = own_import.plan(db, content)
+        first = own_import.apply(db, saved['id'], queue=False)
+        (sync._root(db) / (saved['id'] + '.json')).unlink()
+        again = own_import.apply(db, saved['id'], queue=False)
+        assert again['already_applied'] is True and again['event_id'] == first['event_id']

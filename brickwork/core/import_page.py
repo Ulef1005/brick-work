@@ -1331,6 +1331,7 @@ def _run_brickwork_zip(db, meta, ticks):
     if plan_id:
         record = plans.applied(db, 'import', plan_id)
         if record:
+            own_import.applied_again(db, record, via='app')     # #1250: queues the pictures a stopped first run did not reach
             stored_counts = record['counts']
             return dict(
                 stage='done', finished=_clock(), counts=stored_counts, applied=stored_counts,

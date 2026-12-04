@@ -667,7 +667,7 @@ def _job_wait(text, then):
         hint = ', or cancel the bulk action in Jobs'
     elif kind == 'instruction_download' and state != 'running':
         hint = ', or cancel the download where you started it'
-    what = 'is waiting to retry' if state == 'waiting to retry' else 'is still running'
+    what = {'waiting to retry': 'is waiting to retry', 'queued': 'is queued', 'waiting_for_budget': "is waiting for the day's budget"}.get(state, 'is still running')
     return f'A job for one of these items {what} (job {number}). Wait for it to finish{hint}, then {then}.'
 
 

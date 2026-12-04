@@ -535,7 +535,7 @@ def database_path(path=None):
     return Path('data/brickwork.db')
 
 
-BATCH_SQL = "(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.batch') END)"       # a malformed payload is no batch, not an error
+BATCH_SQL = "(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.batch') END)"       # only the listing and the count read a malformed payload as no batch; the pipeline still stops on such a row elsewhere
 
 
 def fetch_waiting(db):

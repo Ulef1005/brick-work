@@ -412,7 +412,7 @@ def instance(db, entity, identifier):
             return None
         row = dict(row)
         # "Set N" is the position among every copy of the set (archived included), in creation order.
-        row['label'] = copy_labels(db, [identifier], include_archived=True)[identifier]
+        row['label'] = copy_labels(db, [row['id']], include_archived=True)[row['id']]
         row['missing'], row['damaged'], row['missing_parts'], row['missing_figures'] = _copy_defects(db, 'c.id=?', (identifier,)).get(identifier, (0, 0, 0, 0))
     else:
         row = db.execute(f'{_STOCK} WHERE s.id=?', (identifier,)).fetchone()
@@ -425,7 +425,7 @@ def instance(db, entity, identifier):
 
 
 def copy_labels(db, ids, include_archived=False):
-    """`{copy id: 'Set N'}` for the copies among `ids` (live ones, or every one with `include_archived`), numbered as `instances(db, 'set')` numbers them.
+    """`{copy id: 'Set N'}` for the copies among `ids` (live ones, or every one with `include_archived`), numbered as `instances(db, 'set')` numbers them (with `include_archived`, as `instances(db, 'set', include_archived=True)` does).
     The single place that reads a copy's number from SQL, use it rather than writing a copy."""
     counted, listed = ('', '') if include_archived else (' AND d.archived_at IS NULL', ' AND c.archived_at IS NULL')
     return {r[0]: 'Set ' + str(r[1]) for r in db.execute(f'''SELECT c.id,(SELECT count(*) FROM copy d WHERE d.item_id=c.item_id

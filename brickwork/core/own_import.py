@@ -404,6 +404,7 @@ def _shape_problem(table, row):
 
 
 _FLAG_KINDS = ('status', 'tag', 'owner')                         # store4 flag.kind CHECK
+_FIGURE_MAX = 2**31 - 1                                         # times a part list's count, it stays far inside 64 bits
 _NOTE_TABLES = ('storage', 'lot', 'wishlist', 'copy', 'stock', 'wish')
 
 
@@ -426,18 +427,25 @@ def _count(value):
     return True
 
 
-def _line_counts_problem(table, row):
-    """Missing and damaged on a copy's figure and part lines and a stock's part lines: Apply reads them with `int()`."""
+def _line_counts_problem(table, row, find_item, find_color):
+    """Missing and damaged on the copy figure and part lines and stock part lines Apply matches: it reads them with `int()` once a
+    line matches, and counts a line that does not match as unmatched without reading them, so only matched lines are checked."""
     lines = row.get('lines')
     if table == 'copy' and isinstance(lines, dict):
         figures, parts, _bad = _line_lists(lines)
-        entries = [(fig, ('missing',)) for fig in figures] + [(part, ('missing', 'damaged')) for part in parts]
+        entries = [(fig, ('missing',)) for fig in figures if isinstance(fig, dict) and find_item(fig.get('item')) is not None]
     elif table == 'stock' and isinstance(lines, list):
-        entries = [(part, ('missing', 'damaged')) for part in lines]
+        entries, parts = [], lines
     else:
         return None
+    for part in parts:
+        if not isinstance(part, dict) or find_item(part.get('item')) is None or find_color(part.get('color')) is None:
+            continue
+        if part.get('figure') is not None and find_item(part.get('figure')) is None:
+            continue
+        entries.append((part, ('missing', 'damaged')))
     for entry, names in entries:
-        if isinstance(entry, dict) and not all(_count(entry.get(name)) for name in names):
+        if not all(_count(entry.get(name)) for name in names):
             return 'Missing and damaged on a line must be whole numbers'
     return None
 
@@ -456,7 +464,11 @@ def _field_problem(table, row):
         return 'Sort must be a whole number'
     if table == 'wish' and not _integer(row.get('qty_filled_manual'), 0):
         return 'Filled by hand must be a whole number, zero or more'
-    return _line_counts_problem(table, row)
+    if table in ('copy', 'stock', 'wish') and not isinstance(row.get('flags'), (type(None), list)):
+        return 'Flags must be a list'                              # Apply walks them; a number cannot be walked, a string walks its letters
+    if table == 'stock' and row.get('kind') == 'minifigure' and type(row.get('quantity')) is int and row['quantity'] > _FIGURE_MAX:
+        return 'Quantity is too large for a minifigure'            # each part line is the figure quantity times its count
+    return None
 
 
 def _money_problem(table, row):
@@ -554,7 +566,7 @@ def _new_row_reason(db, table, row, live_ids, planned_new, find_item, find_color
             reason = f'Parent {parent_table} not found'
             break
     if reason is None:
-        reason = _value_problem(table, row)
+        reason = _value_problem(table, row) or _line_counts_problem(table, row, find_item, find_color)
     item_id = color_id = None
     if reason is None and table in ('copy', 'stock', 'wish'):
         item_ref = row.get('item')
@@ -648,6 +660,9 @@ def _classify(db, parsed_tables, chosen, in_file=None):
             row_id = row.get('id')
             if not isinstance(row_id, str) or not row_id:
                 record(row, 'unresolved', reason='Missing row id')
+                continue
+            if not _scalar(row_id):                                    # #1299: a lone surrogate cannot be bound
+                record(row, 'unresolved', reason='Row id must be text')
                 continue
             if row_id in seen_ids:
                 record(row, 'unresolved', reason='The same id twice in the file')

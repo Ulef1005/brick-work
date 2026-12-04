@@ -30,6 +30,9 @@ CASES = [
     ('wish', {'qty_filled_manual': -1}, 'Filled by hand must be a whole number, zero or more'),
     ('copy', {'part_missing': 'two'}, 'Missing and damaged on a line must be whole numbers'),
     ('copy', {'part_damaged': [1]}, 'Missing and damaged on a line must be whole numbers'),
+    ('copy', {'flags': 1}, 'Flags must be a list'),
+    ('wish', {'flags': 'tag'}, 'Flags must be a list'),
+    ('storage', {'id': '\ud800'}, 'Row id must be text'),
 ]
 APPENDED = ('storage', 'place', 'flag', 'lot', 'wishlist')          # one row of each, appended under a new id so it is new here
 
@@ -59,18 +62,36 @@ def test_a_value_apply_cannot_write_is_a_plan_problem_and_the_rest_applies(coll,
     content = own_export.build(coll.db)['content']
     with closing(connect(_fresh_db(tmp_path))) as db:
         planned = own_import.plan(db, _bad_file(content, table, change))
-        row = next(r for r in planned['rows'][table] if r.get('id') == 'bad-1299')
+        bad_id = change.get('id', 'bad-1299')
+        row = next(r for r in planned['rows'][table] if r.get('id') == bad_id)
         assert (row['status'], row['reason']) == ('unresolved', reason)
         own_import.apply(db, planned['id'], queue=False)            # before #1299: TypeError, binding error or OverflowError
         written = {r[0] for r in db.execute(f'SELECT id FROM main.{table}')}
-        assert 'bad-1299' not in written
+        assert bad_id not in written
         assert written, 'the rest of the file applied'
 
 
+FOUND = lambda ref: 1                                               # noqa: E731  every reference resolves
+NOT_FOUND = lambda ref: None                                         # noqa: E731
+
+
 @pytest.mark.parametrize('line', [{'missing': 'x'}, {'damaged': [2]}, {'missing': float('inf')}])
-def test_a_stock_part_line_count_apply_cannot_read_is_a_plan_problem(line):
+def test_a_matched_stock_part_line_count_apply_cannot_read_is_a_plan_problem(line):
     row = {'kind': 'minifigure', 'quantity': 1, 'lines': [{'item': {'key': 'x'}, 'color': {'key': 1}, **line}]}
-    assert own_import._value_problem('stock', row) == 'Missing and damaged on a line must be whole numbers'
+    assert own_import._line_counts_problem('stock', row, FOUND, FOUND) == 'Missing and damaged on a line must be whole numbers'
+
+
+def test_a_line_apply_does_not_match_keeps_its_counts_unread():
+    # Apply counts an unmatched line without reading its counts, so the row is not refused for them (round 2, finding 4)
+    stock = {'lines': [{'item': {'key': 'x'}, 'color': {'key': 999}, 'missing': '2 pieces'}]}
+    copy = {'lines': {'figures': [{'item': {'key': 'f'}, 'missing': 'x'}], 'parts': [{'item': {'key': 'p'}, 'color': {'key': 1}, 'figure': {'key': 'f'}, 'damaged': 'x'}]}}
+    assert own_import._line_counts_problem('stock', stock, FOUND, NOT_FOUND) is None
+    assert own_import._line_counts_problem('copy', copy, lambda ref: None if ref.get('key') == 'f' else 1, FOUND) is None
+
+
+def test_a_minifigure_quantity_its_part_list_would_overflow_is_a_plan_problem():
+    assert own_import._field_problem('stock', {'kind': 'minifigure', 'quantity': 2**62}) == 'Quantity is too large for a minifigure'
+    assert own_import._field_problem('stock', {'kind': 'part', 'quantity': 2**62}) is None
 
 
 def test_good_values_stay_accepted():
@@ -79,8 +100,9 @@ def test_good_values_stay_accepted():
     assert own_import._field_problem('storage', {'type': 'Box', 'note': 'top shelf'}) is None
     assert own_import._field_problem('wishlist', {'sort': -3}) is None
     assert own_import._field_problem('wish', {'qty_filled_manual': 0}) is None
-    assert own_import._field_problem('copy', {'lines': {'figures': [{'missing': 1}], 'parts': [{'missing': None, 'damaged': 0}, 'odd']}}) is None
-    assert own_import._field_problem('stock', {'note': 5, 'lines': [{'missing': '2', 'damaged': 2.0}, {'missing': True, 'damaged': ''}, {'missing': 2**70}]}) is None
+    assert own_import._line_counts_problem('copy', {'lines': {'figures': [{'missing': 1}], 'parts': [{'missing': None, 'damaged': 0}, 'odd']}}, FOUND, FOUND) is None
+    assert own_import._line_counts_problem('stock', {'lines': [{'missing': '2', 'damaged': 2.0}, {'missing': True, 'damaged': ''}, {'missing': 2**70}]}, FOUND, FOUND) is None
+    assert own_import._field_problem('stock', {'note': 5, 'flags': []}) is None
     assert own_import._field_problem('wish', {'note': True, 'qty_filled_manual': True}) is None   # values Apply wrote before #1299 stay accepted
     assert own_import._field_problem('flag', {'kind': True}) == 'Flag kind must be status, tag or owner'
     assert own_import._field_problem('stock', {'note': ['x']}) == 'Note must be text'

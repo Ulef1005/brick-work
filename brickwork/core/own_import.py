@@ -248,7 +248,7 @@ def _order_storage(rows):
     by_id = {r['id']: r for r in rows if isinstance(r.get('id'), str)}
     ordered, done, remaining = [], set(), list(rows)
     while remaining:
-        ready = [r for r in remaining if r.get('parent_id') not in by_id or r.get('parent_id') in done]
+        ready = [r for r in remaining if not _scalar(r.get('parent_id')) or r.get('parent_id') not in by_id or r.get('parent_id') in done]
         if not ready:
             ready = [remaining[0]]
         ready_objs = {id(r) for r in ready}
@@ -300,10 +300,13 @@ def _count_unmatched_lines(table, row, find_item, find_color):
         lines = row.get('lines')
         if not isinstance(lines, dict):
             return 0
-        for fig in lines.get('figures') or ():
+        figures, parts = lines.get('figures') or (), lines.get('parts') or ()
+        if not isinstance(figures, (list, tuple)) or not isinstance(parts, (list, tuple)):   # #1250: a number or object where the lines go matches nothing
+            return 1
+        for fig in figures:
             if not isinstance(fig, dict) or find_item(fig.get('item')) is None:
                 unmatched += 1
-        for part in lines.get('parts') or ():
+        for part in parts:
             if not isinstance(part, dict):
                 unmatched += 1
                 continue
@@ -942,12 +945,15 @@ def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched):
 
 
 def _applied_again(db, done, queue, via, actor):
-    """The answer of a rerun of an applied import. The pictures are queued again for the receipt's items (#1250): a stop after the
-    commit and before `pictures.queue_missing` would otherwise leave them unqueued. `queue_missing` skips what has pictures or a job."""
+    """The answer of a rerun of an applied import. The pictures are queued for the receipt's items that have had no pictures job since
+    the import (#1250): a stop after the commit and before `pictures.queue_missing` would otherwise leave them unqueued. An item that
+    had one, whatever came of it, is left alone, so a rerun never queues the same fetch twice."""
     if queue:
         from . import pictures
         row = db.execute("SELECT new_value FROM main.event WHERE id=? AND entity_kind='import' AND field='receipt'", (done['event_id'],)).fetchone()
-        items = (json.loads(row[0]) if row and row[0] else {}).get('items') or []
+        items = [i for i in (json.loads(row[0]) if row and row[0] else {}).get('items') or [] if not db.execute(
+            "SELECT 1 FROM main.job j JOIN main.job_step s ON s.job_id=j.id WHERE j.item_id=? AND s.name='pictures' AND j.created_at>=?",
+            (i, done['at'])).fetchone()]
         if items:
             pictures.queue_missing(db, items)
     return dict(event_id=done['event_id'], already_applied=True, counts=done['counts'])

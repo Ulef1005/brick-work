@@ -123,3 +123,15 @@ def test_jobs_cancel_is_offered_only_when_it_would_stop_every_job_in_flight(coll
     assert identity_admin._job_wait(str(refused.value), 'merge') == (
         f'Jobs for these items are still in flight (job {first} and 1 more). Wait for them to finish, then merge.')
     assert second
+
+
+def test_jobs_in_two_batches_get_no_bulk_cancel_hint(coll, world):
+    # #1250 review: Cancel in Jobs stops one batch, so jobs of two batches are not all stopped by it.
+    from brickwork.store4.errors import MergeRefused
+    from brickwork.store4 import merge
+    first = _job(coll, 'item', 'queued', '{"batch": "b1"}', item=world.brick)
+    _job(coll, 'item', 'queued', '{"batch": "b2"}', item=world.brick)
+    with pytest.raises(MergeRefused) as refused:
+        merge._refuse_active_jobs(coll.db, world.brick)
+    assert identity_admin._job_wait(str(refused.value), 'merge') == (
+        f'Jobs for these items are still in flight (job {first} and 1 more). Wait for them to finish, then merge.')

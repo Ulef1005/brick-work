@@ -90,8 +90,8 @@ def _refuse_active_jobs(db, *item_ids):
     """A job in flight (queued, running, waiting for budget, or failed and due a retry) for an item writes to the id it was queued with; the
     guards would reject it after a merge or a kind move, so the change waits for the job."""
     marks = ','.join('?' * len(item_ids))
-    jobs = db.execute(f"""SELECT id, kind, state, item_id, retry_at, CASE WHEN json_valid(payload) THEN json_extract(payload, '$.batch') END IS NOT NULL
-                          AND kind='item' AND (state='waiting_for_budget' OR (state='queued' AND NOT EXISTS(SELECT 1 FROM main.job_owner o WHERE o.job_id=job.id)))
+    jobs = db.execute(f"""SELECT id, kind, state, item_id, retry_at, CASE WHEN json_valid(payload) THEN json_extract(payload, '$.batch') END batch,
+                          CASE WHEN json_valid(payload) THEN json_extract(payload, '$.batch') END IS NOT NULL AND kind='item' AND (state='waiting_for_budget' OR (state='queued' AND NOT EXISTS(SELECT 1 FROM main.job_owner o WHERE o.job_id=job.id)))
                           cancellable
                           FROM main.job WHERE (item_id IN ({marks}) OR (kind='instruction_download' AND EXISTS(
                           SELECT 1 FROM main.job_step s JOIN main.instruction_candidate c ON c.id=CAST(s.name AS INTEGER)
@@ -99,9 +99,9 @@ def _refuse_active_jobs(db, *item_ids):
     if jobs:
         job = jobs[0]
         state = 'waiting to retry' if job['state'] == 'failed' and job['retry_at'] else job['state']
-        # `batched` only when Jobs' Cancel (`pipeline.cancel_batch`) would stop every job named here (#1250): it skips a queued job that has
-        # an owner row, and a running one.
-        flags = ', batched' if all(j['cancellable'] for j in jobs) else ''
+        # `batched` only when one Jobs' Cancel (`pipeline.cancel_batch`, one batch) would stop every job named here (#1250): it skips a
+        # queued job that has an owner row, and a running one.
+        flags = ', batched' if all(j['cancellable'] for j in jobs) and len({j['batch'] for j in jobs}) == 1 else ''
         more = f' and {len(jobs) - 1} more' if len(jobs) > 1 else ''
         where = f' for item {job["item_id"]}' if job['item_id'] is not None else ''
         raise MergeRefused(f'job {job["id"]} ({job["kind"]}, {state}{flags}){more} is still in flight{where} · '

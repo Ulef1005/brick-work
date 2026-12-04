@@ -69,3 +69,35 @@ def test_a_rerun_of_an_applied_import_queues_the_pictures_of_its_items(coll, wor
         assert again['already_applied'] is True and asked == [sorted(items)]
         own_import.apply(db, saved['id'], queue=False)
         assert asked == [sorted(items)]                               # no queue asked, none made
+
+
+def test_a_storage_parent_that_is_a_list_and_lines_that_are_a_number_do_not_stop_the_plan(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/storage.jsonl':
+            return _edit_jsonl(data, lambda rows: rows.append({**rows[0], 'id': 'storage-bad-parent', 'name': 'Odd Shelf', 'parent_id': ['x']}))
+        if name == 'data/copy.jsonl':
+            return _edit_jsonl(data, lambda rows: next(r for r in rows if r['id'] == world.copy_a)['lines'].update(parts=5))
+        return data
+
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, _repack(content, mutate=mutate), store=False)
+        storage = {r['id']: r for r in planned['rows']['storage']}
+        assert storage['storage-bad-parent']['status'] == 'unresolved'
+        assert planned['counts']['copy']['lines_unmatched'] >= 1
+
+
+def test_a_rerun_leaves_an_item_alone_that_had_a_pictures_job_since_the_import(coll, world, tmp_path, monkeypatch):
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        saved = own_import.plan(db, content)
+        first = own_import.apply(db, saved['id'], queue=False)
+        items = _receipt(db, first['event_id'])['items']
+        pictures.queue_missing(db, items[:1])                          # a pictures job for the first item, done or failed later
+        fetched = {r[0] for r in db.execute("SELECT j.item_id FROM main.job j JOIN main.job_step s ON s.job_id=j.id WHERE s.name='pictures'")}
+        assert fetched == {items[0]}                                   # the case under test: one item had its job
+        asked = []
+        monkeypatch.setattr(pictures, 'queue_missing', lambda db, item_ids, **kw: asked.append(sorted(item_ids)) or [])
+        own_import.apply(db, saved['id'])
+        assert asked == ([sorted(set(items) - fetched)] if set(items) - fetched else [])

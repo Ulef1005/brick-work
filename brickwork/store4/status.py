@@ -21,43 +21,55 @@ def _counts(row):
     return counts if isinstance(counts, dict) else {}
 
 
-def catalogue_build(paths):
-    """The current catalogue build: its date, the Rebrickable download it came from, what it holds, when the collection was last
-    reconciled with it, and whether a reconcile is still due. None when there is no catalogue file."""
-    if not paths.catalogue.exists():
-        return None
+def _catalogue_facts(paths):
+    """One read-only open of the catalogue file: (what the newest dump build and the newest build say, the ids of all builds)."""
     with closing(_ro(paths.catalogue)) as db:
         dump = db.execute("SELECT id, finished_at, mapping_version, counts_json, files_json FROM build WHERE kind='rebrickable_dump' "
                           'ORDER BY id DESC LIMIT 1').fetchone()
         newest = db.execute('SELECT id, kind, finished_at FROM build ORDER BY id DESC LIMIT 1').fetchone()
-        counts = _counts(dump) if dump else {}
-        out = dict(path=str(paths.catalogue), bytes=paths.catalogue.stat().st_size, build_id=newest['id'] if newest else None,
-                   built_at=(dump or newest or {})['finished_at'] if (dump or newest) else None,
-                   last_change_kind=newest['kind'] if newest else None, last_change_at=newest['finished_at'] if newest else None,
-                   mapping_version=dump['mapping_version'] if dump else None,
-                   items=counts.get('live_items', counts.get('items', 0)), colours=counts.get('colours', 0),
-                   retired_items=counts.get('retired_items', 0), retired_colours=counts.get('retired_colours', 0),
-                   retired_inventories=counts.get('retired_inventories', 0), previous=paths.catalogue.with_name('catalogue.db.prev').exists())
+        build_ids = [r[0] for r in db.execute('SELECT id FROM build ORDER BY id')]
+    counts = _counts(dump) if dump else {}
+    first = dump or newest
+    return dict(path=str(paths.catalogue), bytes=paths.catalogue.stat().st_size, build_id=newest['id'] if newest else None,
+                built_at=first['finished_at'] if first else None,
+                last_change_kind=newest['kind'] if newest else None, last_change_at=newest['finished_at'] if newest else None,
+                mapping_version=dump['mapping_version'] if dump else None,
+                items=counts.get('live_items', counts.get('items', 0)), colours=counts.get('colours', 0),
+                retired_items=counts.get('retired_items', 0), retired_colours=counts.get('retired_colours', 0),
+                retired_inventories=counts.get('retired_inventories', 0),
+                previous=paths.catalogue.with_name('catalogue.db.prev').exists()), build_ids
+
+
+def _collection_facts(paths, build_ids):
+    """One read-only open of the collection file: when it was last reconciled, how many builds are still due (those it has not
+    reconciled and those of `build_ids` it does not know), what the last reconcile did and the start-up reconcile job, if one was queued."""
+    with closing(_ro(paths.collection)) as db:
+        builds = db.execute('SELECT id, reconciled_at, counts_json FROM catalogue_build ORDER BY id').fetchall()
+        row = db.execute("SELECT state, error FROM job WHERE kind='reconcile' ORDER BY id DESC LIMIT 1").fetchone()
+        job = dict(row) if row else None
+    known = {b['id'] for b in builds}
+    unactivated = [i for i in build_ids if i not in known]
+    pending = [b for b in builds if not b['reconciled_at']]
+    last = next((b for b in reversed(builds) if b['reconciled_at']), None)
+    rec = _counts(last).get('reconcile') if last else None
+    return dict(reconciled_at=max((b['reconciled_at'] for b in builds if b['reconciled_at']), default=None),
+                reconciled=bool(builds) and not pending and not unactivated, builds_pending=len(pending) + len(unactivated),
+                last_reconcile=summary(rec) if rec else None, reconcile_job=job)
+
+
+def catalogue_build(paths):
+    """The current catalogue build: its date, the Rebrickable download it came from, what it holds, when the collection was last
+    reconciled with it, and whether a reconcile is still due. None when there is no catalogue file."""
+    # new branches go into the helpers (_catalogue_facts, _collection_facts), not back into this body
+    if not paths.catalogue.exists():
+        return None
+    out, build_ids = _catalogue_facts(paths)
     found = newest_download(paths)
     out['download_date'] = found[1].get('date', found[0].name) if found else None
     out['download_files'] = len(found[1].get('files', [])) if found else 0
     out.update(reconciled_at=None, reconciled=None, builds_pending=0, last_reconcile=None, part_lists=None, reconcile_job=None)
     if paths.collection.exists():
-        with closing(_ro(paths.collection)) as db:
-            builds = db.execute('SELECT id, reconciled_at, counts_json FROM catalogue_build ORDER BY id').fetchall()
-            known = {r['id'] for r in builds}
-        with closing(_ro(paths.catalogue)) as db:
-            unactivated = [r[0] for r in db.execute('SELECT id FROM build ORDER BY id') if r[0] not in known]
-        pending = [b for b in builds if not b['reconciled_at']]
-        out.update(reconciled_at=max((b['reconciled_at'] for b in builds if b['reconciled_at']), default=None),
-                   reconciled=bool(builds) and not pending and not unactivated, builds_pending=len(pending) + len(unactivated))
-        last = next((b for b in reversed(builds) if b['reconciled_at']), None)
-        rec = _counts(last).get('reconcile') if last else None
-        out['last_reconcile'] = summary(rec) if rec else None
-        out['part_lists'] = part_list_summary(paths)
-        with closing(_ro(paths.collection)) as db:                  # the start-up reconcile job (reconcile_job.py), if one was queued
-            row = db.execute("SELECT state, error FROM job WHERE kind='reconcile' ORDER BY id DESC LIMIT 1").fetchone()
-            out['reconcile_job'] = dict(row) if row else None
+        out.update(_collection_facts(paths, build_ids), part_lists=part_list_summary(paths))
     return out
 
 

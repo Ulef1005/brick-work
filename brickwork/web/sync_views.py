@@ -3,14 +3,14 @@ from contextlib import closing
 import json
 import sqlite3
 
-from flask import abort, flash, get_flashed_messages, redirect, render_template, request, url_for
+from flask import abort, flash, get_flashed_messages, redirect, request, url_for
 from flask_login import login_required
 
 from ..core import undo as undoing
 from . import token_rows
-from .formatting import parse_stamp
+from .formatting import parse_stamp, plural
 from .sync_common import _guard
-from .views import web_page, bw_add_token, bw_collection_editable
+from .views import web_page, bw_add_token, bw_collection_editable, render_no_store
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 # The short name of each site in its step endpoints (`web.bw_sync_<prefix>_<step>`, web/sync_site.py).
@@ -104,40 +104,40 @@ def _log(db, limit=20, source=None):
             if r['field'] == 'parts_receipt':
                 c = _counts(value)
                 rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
-                                 what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('rows', 0)} part list {'row' if c.get('rows') == 1 else 'rows'}"))
+                                 what=f"{plural(c.get('pieces', 0), 'loose piece')} added from {plural(c.get('rows', 0), 'part list row')}"))
             elif r['field'] == 'brickowl_lots_receipt':
                 c = _counts(value)
                 rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', event=r['id'], state='Undone' if r['undone'] else 'Done',
-                                 what=f"{c.get('pieces', 0)} loose {'piece' if c.get('pieces') == 1 else 'pieces'} added from {c.get('lots', 0)} Brick Owl {'lot' if c.get('lots') == 1 else 'lots'}"))
+                                 what=f"{plural(c.get('pieces', 0), 'loose piece')} added from {plural(c.get('lots', 0), 'Brick Owl lot')}"))
             elif r['field'] == 'receipt':
                 c = _counts(value)
                 names = _list_changes(value.get('lists'))
                 removed = c.get('removed')
                 what = ' · '.join(p for p in (
-                    f"{c.get('copies', 0)} {'copy' if c.get('copies') == 1 else 'copies'} added" if c.get('copies') else '',
-                    f"{removed} {'copy' if removed == 1 else 'copies'} removed" if removed else '',
+                    f"{plural(c.get('copies', 0), 'copy', 'copies')} added" if c.get('copies') else '',
+                    f"{plural(removed, 'copy', 'copies')} removed" if removed else '',
                     f"{c.get('stock', 0)} loose added" if c.get('stock') else '',
-                    f"{c.get('wishes_added', 0)} {'wish' if c.get('wishes_added') == 1 else 'wishes'} added" if c.get('wishes_added') else '',
+                    f"{plural(c.get('wishes_added', 0), 'wish', 'wishes')} added" if c.get('wishes_added') else '',
                     f"{c.get('wishes_changed', 0)} wish quantities raised" if c.get('wishes_changed') else '',
                     _lost_words(c),
-                    f"{names} list {'name' if names == 1 else 'names'} changed" if names else '') if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if isinstance(value.get('marked'), int) and value['marked'] else 'Nothing new')
+                    f"{plural(names, 'list name')} changed" if names else '') if p) or (f"Last synced from recorded on {value['marked']:,} {'row' if value['marked'] == 1 else 'rows'}" if isinstance(value.get('marked'), int) and value['marked'] else 'Nothing new')
                 rows.append(dict(id=r['id'], at=r['at'], source=site, direction='Pulled', what=what, state='Undone' if r['undone'] else 'Done', event=r['id']))
             elif r['field'] == 'fields_receipt':
                 c = _counts(value)
                 read_parts = [p for p in (
-                    f"{c['notes']} {'note' if c['notes'] == 1 else 'notes'}" if c.get('notes') else '',
-                    f"{c['ratings']} {'rating' if c['ratings'] == 1 else 'ratings'}" if c.get('ratings') else '',
-                    f"{c['priorities']} {'priority' if c['priorities'] == 1 else 'priorities'}" if c.get('priorities') else '',
-                    f"{c['flags']} {'flag tag' if c['flags'] == 1 else 'flag tags'}" if c.get('flags') else '',
+                    plural(c['notes'], 'note') if c.get('notes') else '',
+                    plural(c['ratings'], 'rating') if c.get('ratings') else '',
+                    plural(c['priorities'], 'priority', 'priorities') if c.get('priorities') else '',
+                    plural(c['flags'], 'flag tag') if c.get('flags') else '',
                 ) if p]
                 minifig_loose = sum(c.get(k, 0) for k in ('stock_added', 'stock_merged', 'stock_restored'))
                 minifig_added = c.get('wishes_added', 0)
                 minifig_removed = c.get('wishes_archived', 0)
                 other_parts = [p for p in (
-                    f"{c['conditions']} {'condition' if c['conditions'] == 1 else 'conditions'} changed" if c.get('conditions') else '',
-                    f"{minifig_loose} {'loose minifigure' if minifig_loose == 1 else 'loose minifigures'} added" if minifig_loose else '',
-                    f"{minifig_added} {'minifigure wish' if minifig_added == 1 else 'minifigure wishes'} added" if minifig_added else '',
-                    f"{minifig_removed} {'minifigure wish' if minifig_removed == 1 else 'minifigure wishes'} removed" if minifig_removed else '',
+                    f"{plural(c['conditions'], 'condition')} changed" if c.get('conditions') else '',
+                    f"{plural(minifig_loose, 'loose minifigure')} added" if minifig_loose else '',
+                    f"{plural(minifig_added, 'minifigure wish', 'minifigure wishes')} added" if minifig_added else '',
+                    f"{plural(minifig_removed, 'minifigure wish', 'minifigure wishes')} removed" if minifig_removed else '',
                 ) if p]
                 read = ' · '.join(read_parts) + ' read from Brickset' if read_parts else ''
                 what = ' · '.join(p for p in (read, ' · '.join(other_parts)) if p) or 'Nothing new'
@@ -165,7 +165,7 @@ def _log(db, limit=20, source=None):
                 counts = (value or {}).get('counts', {})
                 sent = counts.get('sent', 0) + counts.get('unchanged', 0)
                 problems = {k: v for k, v in counts.items() if k not in ('sent', 'unchanged')}
-                what = ('Lost Parts: ' if (value or {}).get('kind') == 'lost_parts' else '') + f"{sent} {'change' if sent == 1 else 'changes'} sent" + ''.join(f" · {v} {k.replace('_', ' ')}" for k, v in problems.items())
+                what = ('Lost Parts: ' if (value or {}).get('kind') == 'lost_parts' else '') + f"{plural(sent, 'change')} sent" + ''.join(f" · {v} {k.replace('_', ' ')}" for k, v in problems.items())
                 interrupted = bool((value or {}).get('interrupted'))
                 state = 'Interrupted' if interrupted else 'Done' if not problems else 'Waiting for you'
                 rows.append(dict(id=r['id'], at=r['at'], source=r['entity_id'], direction='Sent', what=what, state=state, event=None, lost=(value or {}).get('kind') == 'lost_parts',
@@ -223,7 +223,7 @@ def _lost_words(c):
     marked = c.get('lost_added', 0) + c.get('lost_replaced', 0)
     if not c.get('lost_sets'):
         return ''
-    words = f"Lost Parts: {marked} {'part' if marked == 1 else 'parts'} marked on {c['lost_sets']} {'set' if c['lost_sets'] == 1 else 'sets'}"
+    words = f"Lost Parts: {plural(marked, 'part')} marked on {plural(c['lost_sets'], 'set')}"
     return words + (f", {c['lost_cleared']} cleared" if c.get('lost_cleared') else '')
 
 
@@ -255,12 +255,9 @@ def stamp(value):
 
 
 def _page(template, **context):
-    from flask import current_app
     context.setdefault('stamp', stamp)
-    response = current_app.make_response(render_template(template, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
-                                                         messages=get_flashed_messages(with_categories=True), **context))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store(template, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
+                           messages=get_flashed_messages(with_categories=True), **context)
 
 
 _SITE_DESCRIPTIONS = {
@@ -290,7 +287,7 @@ def _state_tag(status, connected):
         return None
     waiting = status['waiting']
     if waiting:
-        return dict(text=f"{waiting} {'change' if waiting == 1 else 'changes'} waiting", dashed=True)
+        return dict(text=f"{plural(waiting, 'change')} waiting", dashed=True)
     if status.get('last_pull') or status.get('last_send'):
         return dict(text='In sync', dashed=False)
     return None
@@ -553,9 +550,8 @@ def bw_sync_write(source, action):
                 if result.get('already_applied'):
                     flash('This plan was already pulled; nothing was added again.', 'info')
                     return redirect(url_for('web.bw_sync_site', source=source, pulled=result['event_id']))
-                flash(f"Pulled · {c['copies']} {'copy' if c['copies'] == 1 else 'copies'}"
-                      + (f", {c['stock']} loose" if c.get('stock') else '') + f" and {c['wishes_added'] + c['wishes_changed']} "
-                      f"{'wish' if c['wishes_added'] + c['wishes_changed'] == 1 else 'wishes'} added here." + (' ' + _lost_words(c) + '.' if c.get('lost_sets') else ''), 'success')
+                flash(f"Pulled · {plural(c['copies'], 'copy', 'copies')}"
+                      + (f", {c['stock']} loose" if c.get('stock') else '') + f" and {plural(c['wishes_added'] + c['wishes_changed'], 'wish', 'wishes')} added here." + (' ' + _lost_words(c) + '.' if c.get('lost_sets') else ''), 'success')
                 return redirect(url_for('web.bw_sync_site', source=source, pulled=result['event_id']))
             elif action == 'send_apply':
                 plan_id = form.get('plan_id', '')

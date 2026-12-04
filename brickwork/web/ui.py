@@ -311,11 +311,11 @@ def navigation_counts():
         return g._toni_nav_counts
     counts = {}
     from .admin_ops import brickwork_path
-    from ..core.admin import database
+    from .admin_ops import open_collection
     path = brickwork_path()
     if path.is_file():
         try:
-            with database(path, read_only=True) as db:
+            with open_collection(read_only=True) as db:
                 counts = dict(db.execute("""SELECT 'Sets',count(DISTINCT item_id) FROM copy WHERE archived_at IS NULL
                     UNION ALL SELECT CASE kind WHEN 'minifigure' THEN 'Minifigures' WHEN 'part' THEN 'Parts'
                     WHEN 'instructions' THEN 'Instructions' WHEN 'box' THEN 'Boxes' END,sum(quantity)

@@ -9,6 +9,7 @@ import sqlite3
 from flask import abort, current_app, flash, redirect, request, url_for
 from flask_login import login_required
 
+from .formatting import plural
 from .safe_errors import public
 from .sync_common import LOCAL, _day, _guard, _key_checked_day, _run_site, _same_site
 
@@ -141,7 +142,7 @@ def _run_what(result):
     orders, _, stock = result
     if not orders and not stock:
         return 'Nothing changed'
-    what = f"{orders} {'order' if orders == 1 else 'orders'} pulled"
+    what = f"{plural(orders, 'order')} pulled"
     if stock:
         what = what + ' · stock updated' if orders else 'Stock updated'
     return what

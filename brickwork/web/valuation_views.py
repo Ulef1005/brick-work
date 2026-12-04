@@ -6,13 +6,14 @@ error state is the page's own answer when the read fails, with Retry as a link t
 from decimal import Decimal
 import sqlite3
 
-from flask import Response, current_app, render_template, request, url_for
+from flask import request, url_for
 from flask_login import login_required
 
 from ..core import valuation
 from .formatting import money, plural, short_age, short_date
 from .safe_errors import public
-from .views import web_page
+from .admin_ops import open_collection as _database
+from .views import csv_download, render_no_store, text_error, web_page
 
 PAGE_SIZE = 15                                                         # the shared pager's page (12h)
 SHOWN_PHOTOS = 4                                                       # photos in a row's strip; the rest read "n more"
@@ -312,9 +313,7 @@ def pager(total, page, size, link):
 
 
 def _report():
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
-    with database(brickwork_path(), read_only=True) as db:
+    with _database(read_only=True) as db:
         return valuation.report(db)
 
 
@@ -337,12 +336,10 @@ def bw_insurance_report():
     else:
         paging = None
     template = 'web/toni/web/bw_insurance_print.html' if printing else 'web/toni/web/bw_insurance_report.html'
-    response = current_app.make_response(render_template(template, title='Insurance report', error=error, header=header, rows=shown, pager=paging, paid=paid,
+    return render_no_store(template, title='Insurance report', error=error, header=header, rows=shown, pager=paging, paid=paid,
         total=len(rows), print_url=url_for('web.bw_insurance_report', print=1),
         csv_url=url_for('web.bw_insurance_csv', **({} if paid else {'price': '0'})),
-        back_url=url_for('web.bw_admin', page='statistics'), add_url=url_for('web.bw_add')))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        back_url=url_for('web.bw_admin', page='statistics'), add_url=url_for('web.bw_add'))
 
 
 @web_page.get('/manage/insurance-report.csv')
@@ -351,14 +348,10 @@ def bw_insurance_csv():
     """The report's CSV: every copy (the API's `GET /export/insurance.csv`, the same file name). With `price=0`
     the two paid columns and the paid notes in Remarks are left out by the Export page's own reader, so the two downloads agree."""
     from ..core import export_page
-    from ..core.admin import database
-    from .admin_ops import brickwork_path
     price = request.args.get('price') != '0'
     try:
-        with database(brickwork_path(), read_only=True) as db:
+        with _database(read_only=True) as db:
             body = valuation.report_csv(db) if price else export_page._insurance(db, False)['content'].decode('utf-8')
     except (sqlite3.Error, OSError, ValueError) as exc:
-        return current_app.response_class(public(exc, 'Could not build the report · try again'), status=400, mimetype='text/plain')
-    response = Response(body, mimetype='text/csv', headers={'Content-Disposition': f'attachment; filename={CSV_NAME}'})
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        return text_error(exc, 'Could not build the report · try again', 400)
+    return csv_download(body, CSV_NAME)

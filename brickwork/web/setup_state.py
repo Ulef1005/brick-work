@@ -46,11 +46,12 @@ def catalogue_file():
 
 def catalogue_loaded():
     """The catalogue is beside the collection and a build of it is active in the collection (design 6.1 step 3)."""
+    from .admin_ops import catalogue_build_rows
     if not catalogue_file():
         return False
     try:
         with _database() as db:
-            return db.execute('SELECT 1 FROM main.catalogue_build LIMIT 1').fetchone() is not None
+            return bool(catalogue_build_rows(db))
     except (sqlite3.Error, OSError, ValueError):
         return False
 

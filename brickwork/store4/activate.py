@@ -22,6 +22,12 @@ def activate(db, *, via='cli', actor=None, operation_key=None):
     return report
 
 
+def unactivated_builds(db):
+    """The attached catalogue's builds (id, kind, mapping_version, counts_json, in id order) this collection has not activated. Single place, use it rather than writing a copy."""
+    have = {r[0] for r in db.execute('SELECT id FROM main.catalogue_build')}
+    return [r for r in db.execute('SELECT id, kind, mapping_version, counts_json FROM catalogue.build ORDER BY id') if r[0] not in have]
+
+
 def apply_activation(db):
     """The writes of `activate`, inside the caller's open transaction and without the event (the 3.3 migration runs them
     inside its own single transaction and writes its one migration event instead). Returns (report, changed)."""
@@ -29,8 +35,7 @@ def apply_activation(db):
     coll = dict(db.execute('SELECT key, value FROM main.meta').fetchall())
     bound = coll.get('catalogue_id')
     check_compatible(db)
-    have = {r[0] for r in db.execute('SELECT id FROM main.catalogue_build')}
-    new = [r for r in db.execute('SELECT id, kind, mapping_version, counts_json FROM catalogue.build ORDER BY id') if r['id'] not in have]
+    new = unactivated_builds(db)
     stamp = now()
     db.executemany("INSERT INTO main.catalogue_build(id, kind, mapping_version, activated_at, reconciled_at, counts_json) VALUES(?, ?, ?, ?, NULL, ?)",
                    [(r['id'], r['kind'], r['mapping_version'], stamp, r['counts_json']) for r in new])

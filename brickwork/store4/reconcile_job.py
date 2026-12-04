@@ -6,7 +6,7 @@ job (or one whose process died), activates any build the collection has not reco
 `failed` with the reason. Nothing here touches the schema: the job is an ordinary row (source `mapping`, kind `reconcile`, no steps)."""
 import os
 
-from .activate import activate
+from .activate import activate, unactivated_builds
 from .audit import Events, transaction
 from .connect import has_catalogue
 from .errors import public_text
@@ -31,7 +31,7 @@ def reconcile_due(db):
         return False
     if db.execute('SELECT 1 FROM main.catalogue_build WHERE reconciled_at IS NULL LIMIT 1').fetchone():
         return True
-    return db.execute('SELECT 1 FROM catalogue.build WHERE id NOT IN (SELECT id FROM main.catalogue_build) LIMIT 1').fetchone() is not None
+    return bool(unactivated_builds(db))
 
 
 def active_job(db):

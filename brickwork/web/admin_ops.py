@@ -455,6 +455,11 @@ def _hub_page(db):
                 price_key=bricklink_list_switch(db)['key'])
 
 
+def catalogue_build_rows(db):
+    """The collection's activated catalogue builds (id, kind, activated_at, reconciled_at) in id order. Single place, use it rather than writing a copy."""
+    return [dict(zip(('id', 'kind', 'activated_at', 'reconciled_at'), r)) for r in db.execute('SELECT id,kind,activated_at,reconciled_at FROM main.catalogue_build ORDER BY id')]
+
+
 def catalogue_card(db):
     """What the Catalogues & keys page says of the catalogue: whether it is attached and activated, when it was built and reconciled, what
     it holds, the BrickLink item lists, and (when something is missing) the command that fixes it. Reads database rows and one directory
@@ -466,7 +471,7 @@ def catalogue_card(db):
     fix = f'python -m brickwork.store4 --data {data} '
     card = dict(available=has_catalogue(db), path=str(catalogue_path(path)), builds=[], counts={}, colours=dict(total=0, with_rgb=0),
                 bricklink_items=0, activated=False, reconciled=False, last_built=None, last_reconciled=None, commands=[])
-    builds = [dict(r) for r in db.execute('SELECT id,kind,activated_at,reconciled_at FROM main.catalogue_build ORDER BY id')]
+    builds = catalogue_build_rows(db)
     card.update(builds=builds, activated=bool(builds), reconciled=bool(builds) and all(b['reconciled_at'] for b in builds),
                 last_reconciled=max((b['reconciled_at'] for b in builds if b['reconciled_at']), default=None))
     if not card['available']:

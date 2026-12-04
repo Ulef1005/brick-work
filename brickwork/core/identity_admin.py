@@ -920,7 +920,7 @@ def _typed_survivors(db, row, loser, text, limit):
         clause, args = add._name_clause(tokens)
         found += [dict(item_id=r[0], how='search') for r in db.execute(
             f"SELECT id FROM main.item WHERE origin='local' AND kind=? AND merged_into IS NULL AND {clause} ORDER BY name, id LIMIT 20", (row['kind'], *args))]
-    if not db.execute('SELECT 1 FROM main.catalogue_build LIMIT 1').fetchone():          # nothing can be projected: offer only what is in the collection
+    if not add.catalogue_is_active(db):          # nothing can be projected: offer only what is in the collection
         kept = {r[0] for r in db.execute('SELECT id FROM main.item WHERE id IN (SELECT value FROM json_each(?))', (json.dumps([f['item_id'] for f in found]),))}
         found = [f for f in found if f['item_id'] in kept]
     seen = {loser}

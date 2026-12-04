@@ -53,12 +53,17 @@ ASK_KEYS = ('number', 'where', 'quantity', 'condition', 'completeness', 'note', 
 
 # ---------- the catalogue ----------
 
+def catalogue_is_active(db):
+    """Is a catalogue build activated in this collection (no has_catalogue check)? Single place, use it rather than writing a copy."""
+    return db.execute('SELECT 1 FROM main.catalogue_build LIMIT 1').fetchone() is not None
+
+
 def require_catalogue(db):
     """Add needs an activated catalogue build (design 6.1 step 3). Without one it says what to run; it never fails with a 500."""
     if not has_catalogue(db):
         raise errors.CatalogueNotLoaded('There is no catalogue beside the collection yet. Open the first page (Sets) and press Download the catalogue, '
                                         'or run `python -m brickwork.store4 --data <the folder of brickwork.db> catalogue download`.')
-    if not db.execute('SELECT 1 FROM main.catalogue_build LIMIT 1').fetchone():
+    if not catalogue_is_active(db):
         raise errors.CatalogueNotLoaded(f'No catalogue is active in this collection yet. Open the first page (Sets) and press Activate the catalogue, '
                                         f'or run `{FIX}`, then search again.')
 

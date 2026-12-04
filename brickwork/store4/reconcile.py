@@ -6,6 +6,7 @@ from collections import defaultdict
 import json
 import sqlite3
 
+from .activate import unactivated_builds
 from .audit import Events, need_catalogue, transaction
 from .connect import check_compatible, now
 from .errors import AmbiguousIdentity, NotActivated
@@ -27,8 +28,7 @@ def reconcile(db, *, via='cli', actor=None, operation_key=None):
     need_catalogue(db, 'reconcile')
     with transaction(db, 'reconcile'):
         check_compatible(db)
-        have = {r[0] for r in db.execute('SELECT id FROM main.catalogue_build')}
-        missing = [r[0] for r in db.execute('SELECT id FROM catalogue.build ORDER BY id') if r[0] not in have]
+        missing = [r[0] for r in unactivated_builds(db)]
         if missing:
             raise NotActivated(f'catalogue builds {missing} are not activated in this collection; activate first')
         events = Events(db, via, actor, operation_key)

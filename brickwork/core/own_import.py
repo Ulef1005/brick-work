@@ -148,6 +148,8 @@ def _manifest_of(raw):
         raise errors.ValidationFailed('This is not a Brick Work export file')
     if version > own_export.FORMAT_VERSION:
         raise errors.ValidationFailed('This file is from a newer Brick Work · update first')
+    if not isinstance(manifest.get('counts'), (dict, type(None))):     # #1306: read with .get() per table
+        raise errors.ValidationFailed('This is not a Brick Work export file')
     sections = manifest.get('sections')
     if not isinstance(sections, list) or not sections or any(not isinstance(s, str) or s not in own_export.SECTIONS for s in sections):
         raise errors.ValidationFailed('Export manifest has unknown sections')
@@ -161,7 +163,7 @@ def _jsonl_rows(filename, raw):
     except UnicodeDecodeError:
         raise errors.ValidationFailed(f'{filename}: not valid UTF-8') from None
     rows = []
-    for lineno, line in enumerate(text.splitlines(), 1):
+    for lineno, line in enumerate(text.split('\n'), 1):          # #1306: splitlines() also breaks on U+2028, U+2029 and U+0085, which the export writes raw
         if not line.strip():
             continue
         try:

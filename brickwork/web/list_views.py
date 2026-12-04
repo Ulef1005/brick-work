@@ -2,11 +2,11 @@
 from datetime import date
 import sqlite3
 
-from flask import abort, current_app, render_template, request, url_for
+from flask import abort, request, url_for
 from .safe_errors import public
 from flask_login import login_required
 
-from .views import web_page
+from .views import csv_download, render_no_store, text_error, web_page
 
 KINDS = {'missing': 'Missing parts', 'picker': 'Part Runner', 'wishlist': 'Wishlist'}
 
@@ -55,11 +55,9 @@ def bw_list_print(kind):
     back_url = (url_for('web.bw_planning', screen='complete-sets') if kind == 'missing'
                 else url_for('web.bw_picker', copy=copies, pick='1') if kind == 'picker'
                 else url_for('web.bw_planning', screen='wishlist', list=request.args.get('list', 'all')))
-    response = current_app.make_response(render_template('web/toni/web/bw_print_list.html', kind=kind, title=KINDS[kind],
+    return render_no_store('web/toni/web/bw_print_list.html', kind=kind, title=KINDS[kind],
         rows=rows, outside=outside, sections=found, copies=copies, error=error, pictures=pictures, today=date.today().isoformat(),
-        total=sum(r['quantity'] or 0 for r in rows), toggle_url=toggle_url, back_url=back_url, csv_url=url_for('web.bw_list_csv', kind=kind, **passthrough_args('kind'))))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        total=sum(r['quantity'] or 0 for r in rows), toggle_url=toggle_url, back_url=back_url, csv_url=url_for('web.bw_list_csv', kind=kind, **passthrough_args('kind')))
 
 
 @web_page.get('/lists/<kind>.csv')
@@ -77,13 +75,10 @@ def bw_list_csv(kind):
             secrets = known_secrets(db)
         content = list_exports.to_csv(kind, rows, secrets=secrets)
     except errors.Conflict as exc:
-        return current_app.response_class(public(exc, 'Could not build this list · try again'), status=409, mimetype='text/plain')
+        return text_error(exc, 'Could not build this list · try again', 409)
     except (ValueError, sqlite3.Error) as exc:
-        return current_app.response_class(public(exc, 'Could not build this list · try again'), status=400, mimetype='text/plain')
-    response = current_app.response_class(content, mimetype='text/csv')
-    response.headers['Content-Disposition'] = f'attachment; filename=brickwork-{kind}-{date.today().isoformat()}.csv'
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        return text_error(exc, 'Could not build this list · try again', 400)
+    return csv_download(content, f'brickwork-{kind}-{date.today().isoformat()}.csv')
 
 
 @web_page.get('/workbench/orders/export.csv')
@@ -101,15 +96,12 @@ def bw_orders_export():
                                       request.args.get('store') or None)
             secrets = known_secrets(db)
     except (ValueError, sqlite3.Error) as exc:
-        return current_app.response_class(public(exc, 'Could not build this list · try again'), status=400, mimetype='text/plain')
+        return text_error(exc, 'Could not build this list · try again', 400)
     try:
         content = order_exports.to_csv(kind, data, secrets=secrets)
     except errors.Conflict as exc:
-        return current_app.response_class(public(exc, 'Could not build this list · try again'), status=409, mimetype='text/plain')
-    response = current_app.response_class(content, mimetype='text/csv')
-    response.headers['Content-Disposition'] = f'attachment; filename=brickwork-orders-{kind}-{date.today().isoformat()}.csv'
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        return text_error(exc, 'Could not build this list · try again', 409)
+    return csv_download(content, f'brickwork-orders-{kind}-{date.today().isoformat()}.csv')
 
 
 @web_page.get('/workbench/what-is-this')
@@ -117,7 +109,5 @@ def bw_orders_export():
 def bw_what_is_this():
     """#45: identify a part or minifigure by photo and see what you already have of it."""
     from .views import bw_add_token, bw_collection_editable
-    response = current_app.make_response(render_template('web/toni/web/bw_what_is_this.html', csrf_token=bw_add_token(),
-        can_edit=bw_collection_editable(), detect_url=url_for('web.bw_inventory_detect')))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_what_is_this.html', csrf_token=bw_add_token(),
+        can_edit=bw_collection_editable(), detect_url=url_for('web.bw_inventory_detect'))

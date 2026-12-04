@@ -16,6 +16,29 @@ from flask_login import login_required
 web_page = Blueprint('web', __name__)
 
 
+def no_store(response):
+    """The single place that marks a response not to be stored; use it rather than writing the header again."""
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def render_no_store(template, **context):
+    """The single place that renders a template as a no-store page; use it rather than writing a copy."""
+    return no_store(current_app.make_response(render_template(template, **context)))
+
+
+def csv_download(content, filename):
+    """The single place that answers a CSV file download (disposition, mimetype, no-store); use it rather than writing a copy."""
+    response = current_app.response_class(content, mimetype='text/csv')
+    response.headers['Content-Disposition'] = f'attachment; filename={filename}'
+    return no_store(response)
+
+
+def text_error(exc, fallback, status):
+    """The single place that answers a failed download with a plain-text error; use it rather than writing a copy."""
+    return current_app.response_class(public(exc, fallback), status=status, mimetype='text/plain')
+
+
 @web_page.before_request
 def bw_read_only_guard():
     """A read-only instance refuses every browser write, as the API does (one rule for all routes)."""
@@ -145,12 +168,10 @@ def bw_admin(page):
     from ..core.items import KIND_TYPE
     from ..core.admin import SOURCE_STEPS
     from ..core import keys, secrets
-    response = current_app.make_response(render_template('web/toni/web/bw_admin.html',
+    return render_no_store('web/toni/web/bw_admin.html',
         page=page, title=titles[page], data=data, error=error, group=group,
         steps=SOURCE_STEPS, item_types=sorted(TYPES), type_letters=sorted(KIND_TYPE.values()), csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
-        key_fields=keys.field_map(), key_entry=secrets.entry_available()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        key_fields=keys.field_map(), key_entry=secrets.entry_available())
 
 
 def identity_undo_offer(text):
@@ -487,11 +508,9 @@ def bw_get_started():
                                              request.args.get('replace'))
     except (ValueError, sqlite3.Error, OSError):
         key_view = None
-    response = current_app.make_response(render_template('web/toni/web/bw_get_started.html', title='Get started', first_run=flow,
-                                                         keys=key_view, key_help=onboarding.KEY_HELP,
-                                                         csrf_token=bw_add_token(), can_edit=bw_collection_editable()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_get_started.html', title='Get started', first_run=flow,
+                           keys=key_view, key_help=onboarding.KEY_HELP,
+                           csrf_token=bw_add_token(), can_edit=bw_collection_editable())
 
 
 @web_page.get('/manage/get-started/collection')
@@ -501,11 +520,9 @@ def bw_get_started_collection():
     user follows one, those pages offer the way back here, where the summary says what came in and what is left to finish."""
     from . import onboarding, setup_state
     session['bw_flow_return'] = True
-    response = current_app.make_response(render_template('web/toni/web/bw_get_started_collection.html', title='Bring your collection in',
+    return render_no_store('web/toni/web/bw_get_started_collection.html', title='Bring your collection in',
         first_run=setup_state.first_run(bw_collection_editable()), summary=onboarding.collection_summary(), can_edit=bw_collection_editable(),
-        key_gaps={source: setup_state.key_missing(source) for source in ('rebrickable', 'brickset')}))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        key_gaps={source: setup_state.key_missing(source) for source in ('rebrickable', 'brickset')})
 
 
 @web_page.get('/manage/get-started/guide')
@@ -514,10 +531,8 @@ def bw_get_started_guide():
     """#87: step 4, how Brick Work thinks about a collection: five short cards, each linking to the screen it explains. "Got it" marks the
     step done; the guide stays here for later."""
     from . import setup_state
-    response = current_app.make_response(render_template('web/toni/web/bw_get_started_guide.html', title='How the inventory works',
-        first_run=setup_state.first_run(bw_collection_editable()), csrf_token=bw_add_token(), can_edit=bw_collection_editable()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_get_started_guide.html', title='How the inventory works',
+        first_run=setup_state.first_run(bw_collection_editable()), csrf_token=bw_add_token(), can_edit=bw_collection_editable())
 
 
 @web_page.app_context_processor
@@ -589,13 +604,12 @@ def bw_tokens_render(*, created=None, revoked_event=None, form_error=None, form_
         error = 'Brick Work database is not available. Check BW_DB_PATH and try again.'
     editable = bw_collection_editable()
     confirm_row = next((r for r in stored if r['id'] == confirm), None) if editable else None
-    response = current_app.make_response(render_template('web/toni/web/bw_tokens.html',
+    response = render_no_store('web/toni/web/bw_tokens.html',
         error=error, stored=stored, environment=environment, can_edit=editable, csrf_token=bw_add_token(), created=created,
         revoked_name=revoked_name, revoked_undo=revoked_undo, revoked_event=revoked_event, form_error=form_error, form_name=form_name,
         form_scopes=form_scopes, scope_help=token_rows.SCOPE_HELP, show_create=show_create and editable, confirm_row=confirm_row,
-        form_id=uuid.uuid4().hex))
+        form_id=uuid.uuid4().hex)
     response.status_code = status
-    response.headers['Cache-Control'] = 'no-store'
     return response
 
 
@@ -892,12 +906,10 @@ def bw_add():
     from ..core import items, instruction_sources
     asked = request.args.get('type', '')
     asked = items.TYPE_KIND.get(asked, asked) if len(asked) == 1 else asked          # old links carry the BrickLink letter
-    response = current_app.make_response(render_template('web/toni/web/bw_add.html', initial_kind=asked if asked in add.KIND_NAMES else 'set',
+    return render_no_store('web/toni/web/bw_add.html', initial_kind=asked if asked in add.KIND_NAMES else 'set',
         kinds=add.KIND_NAMES, colours=colours, wishlists=lists, error=error, csrf_token=bw_add_token(),
         instruction_sources_ready=any(getattr(a, 'unavailable', None) is None for a in instruction_sources.registry.adapters.values()),
-        instruction_source_reason=' · '.join(a.unavailable for a in instruction_sources.registry.adapters.values() if getattr(a, 'unavailable', None)) or 'No instruction source is set up yet'))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        instruction_source_reason=' · '.join(a.unavailable for a in instruction_sources.registry.adapters.values() if getattr(a, 'unavailable', None)) or 'No instruction source is set up yet')
 
 
 @web_page.get('/manage/add/search')
@@ -1201,9 +1213,7 @@ def bw_check_parts():
             copies = checker.choices(db)
     except (ValueError, sqlite3.Error, OSError):
         error = 'Brick Work database is not available. Check BW_DB_PATH and try again.'
-    response = current_app.make_response(render_template('web/toni/web/bw_checker.html', copies=copies, state=None, error=error, csrf_token=bw_add_token()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_checker.html', copies=copies, state=None, error=error, csrf_token=bw_add_token())
 
 
 @web_page.get('/workbench/check-parts/<copy_id>')
@@ -1217,9 +1227,7 @@ def bw_check_copy(copy_id):
             state = checker.view(db, copy_id)
     except ValueError as error:
         abort(404, str(error))
-    response = current_app.make_response(render_template('web/toni/web/bw_checker.html', state=state, error=None, csrf_token=bw_add_token()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_checker.html', state=state, error=None, csrf_token=bw_add_token())
 
 
 @web_page.get('/workbench/check-parts/<copy_id>/figure/<int:copy_figure_id>')
@@ -1234,9 +1242,7 @@ def bw_check_figure(copy_id, copy_figure_id):
             state = checker.figure_view(db, copy_id, copy_figure_id)
     except ValueError as error:
         abort(404, str(error))
-    response = current_app.make_response(render_template('web/toni/web/bw_checker.html', state=state, error=None, csrf_token=bw_add_token()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_checker.html', state=state, error=None, csrf_token=bw_add_token())
 
 
 @web_page.get('/workbench/part-picker')
@@ -1280,11 +1286,9 @@ def bw_workbench_page(mode):
     except (ValueError, sqlite3.Error, OSError):
         error = 'Brick Work database is not available. Check BW_DB_PATH and try again.'
     start = min(max(request.args.get('part', 1, type=int) - 1, 0), max(len(rows) - 1, 0)) if mode == 'picker' else 0   # ?part=7 puts the run on its 7th part (a reload, a link)
-    response = current_app.make_response(render_template('web/toni/web/bw_workbench.html', mode=mode, start=start,
+    return render_no_store('web/toni/web/bw_workbench.html', mode=mode, start=start,
         rows=rows, ranking=ranking, rank_keys=rank_keys, picking=request.args.get('pick') == '1', match_groups=match_groups, copies=copies,
-        selected=selected, history=history, error=error, csrf_token=bw_add_token()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        selected=selected, history=history, error=error, csrf_token=bw_add_token())
 
 
 @web_page.get('/workbench/build-scout')
@@ -1322,10 +1326,8 @@ def bw_build_scout_page(item_id):
                 shown = dict(panel=panel, options=scout_page.options(db), rows=[], answer=None)
     except (ValueError, sqlite3.Error, OSError) as exc:
         error = public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
-    response = current_app.make_response(render_template('web/toni/web/bw_build_scout.html', shown=shown, params=params, query=scout_page.query, error=error,
-                                                         single=item_id is not None, read_only=read_only(), csrf_token=bw_add_token()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_build_scout.html', shown=shown, params=params, query=scout_page.query, error=error,
+                           single=item_id is not None, read_only=read_only(), csrf_token=bw_add_token())
 
 
 def _scout_sources(data):
@@ -1493,9 +1495,7 @@ def bw_inventory():
             data = options(db)
     except (ValueError, sqlite3.Error) as exc:
         error = public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
-    response = current_app.make_response(render_template('web/toni/web/bw_inventory.html', **data, error=error, csrf_token=bw_add_token()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_inventory.html', **data, error=error, csrf_token=bw_add_token())
 
 
 def bw_ledger_payload():
@@ -1520,9 +1520,7 @@ def bw_orders():
             rows = orders.listing(db)
     except (ValueError, sqlite3.Error) as exc:
         error = public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
-    response = current_app.make_response(render_template('web/toni/web/bw_orders.html', rows=rows, detail=None, error=error, csrf_token=bw_add_token()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_orders.html', rows=rows, detail=None, error=error, csrf_token=bw_add_token())
 
 
 @web_page.get('/workbench/orders/<int:order_id>')
@@ -1544,12 +1542,10 @@ def bw_order(order_id):
     order_view = request.args.get('view', 'detail')
     if order_view not in ('detail', 'count', 'allocation', 'history'):
         order_view = 'detail'
-    response = current_app.make_response(render_template(
+    return render_no_store(
         'web/toni/web/bw_orders.html', rows=rows, detail=data,
         order_phase=next(r['phase'] for r in rows if r['id'] == order_id),
-        order_view=order_view, error=None, csrf_token=bw_add_token()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        order_view=order_view, error=None, csrf_token=bw_add_token())
 
 
 @web_page.post('/workbench/part-to-inventory/detect')
@@ -1723,10 +1719,8 @@ def bw_storages(identifier=None):
             history = ledger.history(db, actions=('storage', 'move', 'archive'))
     except (ValueError, sqlite3.Error) as exc:
         error = ('The storage on this label was archived. Undo it in History, or print a new label for where the items are now.' if str(exc) == 'Location is unavailable' else public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.'))
-    response = current_app.make_response(render_template('web/toni/web/bw_storage.html', rows=rows, detail=detail, explicit=explicit, history=history, error=error, csrf_token=bw_add_token(),
-        storage_types=_ledger().STORAGE_TYPES, label_address=label_address, label_layouts=labels.LAYOUTS))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_storage.html', rows=rows, detail=detail, explicit=explicit, history=history, error=error, csrf_token=bw_add_token(),
+        storage_types=_ledger().STORAGE_TYPES, label_address=label_address, label_layouts=labels.LAYOUTS)
 
 
 @web_page.get('/workbench/storage/labels/<output>')
@@ -1830,15 +1824,13 @@ def bw_collection(kind):
         pass                                                           # first run: the page says how to get a catalogue
     except (sqlite3.Error, OSError, ValueError) as exc:
         error = public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
-    response = current_app.make_response(render_template('web/toni/web/bw_collection.html',
+    return render_no_store('web/toni/web/bw_collection.html',
         title='Lot Sorter' if request.endpoint == 'web.bw_lot_sorter' else collection.TYPES[kind], kind=kind, rows=rows, records=ui.bw_collection_records(rows), choices=choices, error=error,
         storage_index=collection.storage_index(rows, choices['storages']) if kind == 'S' else [],
         source_chips=collection.source_chips(rows), source_words=collection.source_words(),
         lot_total=ui.lot_total(rows) if kind == 'P' else 0,
         csrf_token=bw_add_token(), can_edit=bw_collection_editable(), detail=None,
-        first_run=setup_state.first_run(bw_collection_editable()) if kind == 'S' and not rows and not error else None))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+        first_run=setup_state.first_run(bw_collection_editable()) if kind == 'S' and not rows and not error else None)
 
 
 def bw_collection_editable():
@@ -1983,10 +1975,8 @@ def _identity_choice_page(item_id, blocker, search, preview, template, title, na
                 shown = preview(db, item_id, int(target))
     except ValueError as exc:
         abort(404, str(exc))
-    response = current_app.make_response(render_template(template, title=title, **{name: this}, blocker=refusal, query=query,
-        results=results, chosen=chosen, preview=shown, csrf_token=bw_add_token(), can_edit=True))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store(template, title=title, **{name: this}, blocker=refusal, query=query,
+        results=results, chosen=chosen, preview=shown, csrf_token=bw_add_token(), can_edit=True)
 
 
 @web_page.get('/collection/item/<int:item_id>/merge')
@@ -2083,10 +2073,8 @@ def bw_collection_item_by_number(kind, number):
 def bw_collection_detail_response(detail, choices, title):
     for photo in detail.get('photos', ()):                                 # an own photo is served by the image route, by its text id
         photo['url'] = url_for('web.bw_image', image_id=photo['id'])
-    response = current_app.make_response(render_template('web/toni/web/bw_collection_detail.html',
-        title=title, detail=detail, choices=choices, csrf_token=bw_add_token(), can_edit=bw_collection_editable()))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_collection_detail.html',
+        title=title, detail=detail, choices=choices, csrf_token=bw_add_token(), can_edit=bw_collection_editable())
 
 
 @web_page.get('/collection/wishes')
@@ -2103,12 +2091,10 @@ def bw_collection_wishes():
             rows, choices = collection.listing(db, 'S', wishes=True), collection.options(db)
     except (sqlite3.Error, OSError, ValueError) as exc:
         error = public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
-    response = current_app.make_response(render_template('web/toni/web/bw_collection.html',
+    return render_no_store('web/toni/web/bw_collection.html',
         title='Wishlist', kind='wish', rows=rows, records=ui.bw_collection_records(rows), choices=choices, error=error, csrf_token=bw_add_token(),
         source_chips=collection.source_chips(rows), source_words=collection.source_words(),
-        can_edit=bw_collection_editable(), detail=None))
-    response.headers['Cache-Control']='no-store'
-    return response
+        can_edit=bw_collection_editable(), detail=None)
 
 
 @web_page.get('/collection/wishes/<identifier>')
@@ -2145,11 +2131,9 @@ def bw_lot_page(identifier, stock_id=None):
                 except errors.NotFound: abort(404,'No such part in this lot')
                 if not chooser['state']['flagged']: abort(404,'This part is not marked as having a sticker')
     except ValueError as exc: abort(404,str(exc))
-    response=current_app.make_response(render_template('web/toni/web/bw_collection_extra.html',
+    return render_no_store('web/toni/web/bw_collection_extra.html',
         title='Part lot',detail=detail,rows=detail['rows'],choices=choices,can_edit=bw_collection_editable(),csrf_token=bw_add_token(),
-        detect=detect,detect_query=lot_detect.query_of,chooser=chooser,sticker_lines=sticker_lines,done=request.args.get('done'),lot_url=url_for('web.bw_collection_lot',identifier=identifier)))
-    response.headers['Cache-Control']='no-store'
-    return response
+        detect=detect,detect_query=lot_detect.query_of,chooser=chooser,sticker_lines=sticker_lines,done=request.args.get('done'),lot_url=url_for('web.bw_collection_lot',identifier=identifier))
 
 
 @web_page.get('/collection/lots/<identifier>')
@@ -2221,11 +2205,10 @@ def bw_pull_page(identifier,set_id,*,confirm=False,error=None,status=200):
     except errors.NotFound as exc: abort(404,str(exc))
     except ValueError as exc: abort(404,public(exc,'No pull list for this set'))
     view=shown['view']
-    response=current_app.make_response(render_template('web/toni/web/bw_pull_list.html',title='Pull list',detail=detail,csrf_token=bw_add_token(),can_edit=bw_collection_editable(),
+    response=render_no_store('web/toni/web/bw_pull_list.html',title='Pull list',detail=detail,csrf_token=bw_add_token(),can_edit=bw_collection_editable(),
         lot_url=url_for('web.bw_collection_lot',identifier=identifier),pull_url=url_for('web.bw_pull_list',identifier=identifier,set_id=set_id),pull_query=pull_page.query_of,
-        confirm=confirm,error=error,done=request.args.get('done'),copy=copy,undone=request.args.get('undone'),show_label=pull_page.SHOW_LABEL,sort_label=pull_page.SORT_LABEL,**shown))
+        confirm=confirm,error=error,done=request.args.get('done'),copy=copy,undone=request.args.get('undone'),show_label=pull_page.SHOW_LABEL,sort_label=pull_page.SORT_LABEL,**shown)
     response.status_code=status
-    response.headers['Cache-Control']='no-store'
     return response
 
 
@@ -2327,11 +2310,9 @@ def bw_collection_places():
             rows=collection.purchase_places(db)
     except (ValueError, sqlite3.Error, OSError):
         return render_template('web/toni/error.html', error='Brick Work database is not available. Check BW_DB_PATH and try again.', status=503), 503
-    response=current_app.make_response(render_template('web/toni/web/bw_purchase_locations.html',
+    return render_no_store('web/toni/web/bw_purchase_locations.html',
         rows=rows,csrf_token=bw_add_token(),can_edit=bw_collection_editable(),
-        place_kinds=_ledger().PLACE_KINDS))
-    response.headers['Cache-Control']='no-store'
-    return response
+        place_kinds=_ledger().PLACE_KINDS)
 
 
 def bw_number_values(values):
@@ -2482,9 +2463,7 @@ def bw_copy_part_list(copy_id):
             sheet=collection.part_list_sheet(db,copy_id,choose=request.args.get('choose'))
     except (Store4Error,ValueError) as exc:
         abort(404,str(exc))
-    response=current_app.make_response(render_template('web/toni/brickwork/part_list_sheet.html',sheet=sheet,copy_id=copy_id,csrf_token=bw_add_token()))
-    response.headers['Cache-Control']='no-store'
-    return response
+    return render_no_store('web/toni/brickwork/part_list_sheet.html',sheet=sheet,copy_id=copy_id,csrf_token=bw_add_token())
 
 
 @web_page.get('/collection/jump')
@@ -2574,14 +2553,12 @@ def bw_planning(screen):
             elif screen=='prices': available_types=_planning_price_types(db)
             else: rows,settings,figure_page=_planning_complete(db,figures_tab,request.args)
     except (ValueError,sqlite3.Error,OSError) as exc: error=public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.')
-    response=current_app.make_response(render_template('web/toni/web/bw_figures.html' if figures_tab else 'web/toni/web/bw_prices.html' if screen=='prices' else 'web/toni/web/bw_planning.html',
+    return render_no_store('web/toni/web/bw_figures.html' if figures_tab else 'web/toni/web/bw_prices.html' if screen=='prices' else 'web/toni/web/bw_planning.html',
         figure_page=figure_page,
         screen=screen,title={'wishlist':'Wishlist','prices':'Prices','complete-sets':'Complete sets'}[screen],
         source_chips=collection.source_chips(rows)[0] if screen=='wishlist' else [],
         rows=rows,settings=settings,error=error,kind=kind,types=collection.TYPES,available_types=available_types, wishlists=lists, list_id=list_id,
-        can_edit=bw_collection_editable(),csrf_token=bw_add_token()))
-    response.headers['Cache-Control']='no-store'
-    return response
+        can_edit=bw_collection_editable(),csrf_token=bw_add_token())
 
 
 ORDER_COPIES_LIMIT=2000
@@ -2701,10 +2678,8 @@ def bw_planning_order():
     except (ValueError,sqlite3.Error,OSError) as exc:
         error=public(exc, 'Brick Work database is not available. Check BW_DB_PATH and try again.');choice=bw_order_choice([],request.args)
     page=_order_page(rows,choice,grouping)
-    response=current_app.make_response(render_template('web/toni/web/bw_planning_order.html',title='Order missing parts',rows=rows,order=order,
-        error=error,settings=settings,choice=choice,page=page,capped=capped,copies_limit=ORDER_COPIES_LIMIT,can_edit=bw_collection_editable()))
-    response.headers['Cache-Control']='no-store'
-    return response
+    return render_no_store('web/toni/web/bw_planning_order.html',title='Order missing parts',rows=rows,order=order,
+        error=error,settings=settings,choice=choice,page=page,capped=capped,copies_limit=ORDER_COPIES_LIMIT,can_edit=bw_collection_editable())
 
 
 def bw_order_placed(db,args):
@@ -2944,10 +2919,8 @@ def bw_item_supersets(item_id):
             found = supersets.found_in(db, item_id, color, type=request.args.get('type', 'all'),
                 search=request.args.get('q', ''), sort=request.args.get('sort', 'newest'),
                 offset=int(request.args.get('offset', 0)))
-        response = current_app.make_response(render_template('web/toni/brickwork/found_in_results.html',
-            found=found, can_edit=bw_collection_editable()))
-        response.headers['Cache-Control'] = 'no-store'
-        return response
+        return render_no_store('web/toni/brickwork/found_in_results.html',
+            found=found, can_edit=bw_collection_editable())
     except (ValueError, KeyError, errors.BrickWorkError):
         abort(400, 'Choose a valid colour, type, sort and page.')
 

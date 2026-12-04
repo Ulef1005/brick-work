@@ -16,7 +16,7 @@ from ..core import price_settings
 from ..core.errors import UnknownFilter
 from .safe_errors import public
 from .sync_views import _page, _unavailable
-from .views import web_page
+from .views import no_store, text_error, web_page
 
 _log = logging.getLogger(__name__)
 
@@ -38,11 +38,6 @@ TEMPLATE = 'web/toni/web/bw_sync_export.html'
 
 def _now():
     return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
-
-
-def _no_store(response):
-    response.headers['Cache-Control'] = 'no-store'
-    return response
 
 
 def _price():
@@ -135,7 +130,7 @@ def _bad(exc, fallback, kind):
     # New branches go into its helpers, not back into the body.
     info = service.KINDS.get(kind)
     if info is None:                                       # an unknown kind: back to the picker, never a silent swap
-        return _no_store(_render('pick', 1, kinds=service.KINDS, error=public(exc, fallback))), 400
+        return no_store(_render('pick', 1, kinds=service.KINDS, error=public(exc, fallback))), 400
     runner_choices, loose_stock, wish_count = [], False, 0
     try:
         with _db(kind) as db:
@@ -295,7 +290,7 @@ def _state(db, kind, make=None, screen=None):
 @login_required
 @_unavailable
 def bw_export_page():
-    return _no_store(_render('pick', 1, kinds=service.KINDS))
+    return no_store(_render('pick', 1, kinds=service.KINDS))
 
 
 @web_page.get('/workbench/sync/export/go')
@@ -309,11 +304,11 @@ def bw_export_go():
         choice_param = service.KINDS[kind]['choice_param']
         if params and choice_param in request.args:
             params[choice_param] = request.args[choice_param]
-        return _no_store(redirect(url_for('web.bw_export_choose', kind=kind, **params)))
+        return no_store(redirect(url_for('web.bw_export_choose', kind=kind, **params)))
     response = _render('pick', 1, kinds=service.KINDS,
                        error=public(ValueError('Choose what to export'), 'Choose what to export'))
     response.status_code = 400
-    return _no_store(response)
+    return no_store(response)
 
 
 @web_page.get('/workbench/sync/export/<kind>')
@@ -325,7 +320,7 @@ def bw_export_choose(kind):
             state = _state(db, kind, screen='choose')
     except (ValueError, UnknownFilter) as exc:
         return _bad(exc, 'This export could not be prepared', kind)
-    return _no_store(_render('choose', 1, **state))
+    return no_store(_render('choose', 1, **state))
 
 
 @web_page.get('/workbench/sync/export/<kind>/preview')
@@ -337,7 +332,7 @@ def bw_export_preview(kind):
             state = _state(db, kind, screen='preview')
     except (ValueError, UnknownFilter) as exc:
         return _bad(exc, 'The preview could not be read', kind)
-    return _no_store(_render('preview', 3, **state))
+    return no_store(_render('preview', 3, **state))
 
 
 @web_page.get('/workbench/sync/export/<kind>/result')
@@ -349,7 +344,7 @@ def bw_export_result(kind):
             state = _state(db, kind, screen='result')
     except (ValueError, UnknownFilter) as exc:
         return _bad(exc, 'This export is not available', kind)
-    return _no_store(_render('result', 5, finished=_now(), **state))
+    return no_store(_render('result', 5, finished=_now(), **state))
 
 
 def _record_export(kind, fmt):
@@ -379,7 +374,7 @@ def bw_export_file(kind):
     if info is not None:
         fmt = request.args.get('format') or next(iter(info['formats']))
         if fmt in info['link_formats']:
-            return _no_store(redirect(url_for('web.bw_insurance_report', print=1, **({} if _price() else {'price': '0'}))))
+            return no_store(redirect(url_for('web.bw_insurance_report', print=1, **({} if _price() else {'price': '0'}))))
     try:
         with _db(kind) as db:
             began = not db.in_transaction                  # one read snapshot, as `summary()` has: the lines and the totals come from one state
@@ -392,10 +387,10 @@ def bw_export_file(kind):
                     db.rollback()
     except UnknownFilter as exc:
         response, status = _bad(exc, 'This export is not available', kind)
-        return _no_store(response), status
+        return no_store(response), status
     except (ValueError, sqlite3.Error, OSError) as exc:
-        return _no_store(Response(public(exc, 'This export is not available'), status=400, mimetype='text/plain'))
+        return no_store(text_error(exc, 'This export is not available', 400))
     response = Response(state['built']['content'], mimetype=state['built']['mimetype'])
     response.headers['Content-Disposition'] = 'attachment; filename=' + state['safe']
     _record_export(kind, fmt)
-    return _no_store(response)
+    return no_store(response)

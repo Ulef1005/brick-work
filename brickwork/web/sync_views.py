@@ -3,14 +3,14 @@ from contextlib import closing
 import json
 import sqlite3
 
-from flask import abort, flash, get_flashed_messages, redirect, render_template, request, url_for
+from flask import abort, flash, get_flashed_messages, redirect, request, url_for
 from flask_login import login_required
 
 from ..core import undo as undoing
 from . import token_rows
 from .formatting import parse_stamp
 from .sync_common import _guard
-from .views import web_page, bw_add_token, bw_collection_editable
+from .views import web_page, bw_add_token, bw_collection_editable, render_no_store
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 # The short name of each site in its step endpoints (`web.bw_sync_<prefix>_<step>`, web/sync_site.py).
@@ -255,12 +255,9 @@ def stamp(value):
 
 
 def _page(template, **context):
-    from flask import current_app
     context.setdefault('stamp', stamp)
-    response = current_app.make_response(render_template(template, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
-                                                         messages=get_flashed_messages(with_categories=True), **context))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store(template, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
+                           messages=get_flashed_messages(with_categories=True), **context)
 
 
 _SITE_DESCRIPTIONS = {

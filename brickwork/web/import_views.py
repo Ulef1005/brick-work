@@ -7,12 +7,12 @@ from contextlib import closing
 import sqlite3
 import uuid
 
-from flask import abort, current_app, flash, get_flashed_messages, redirect, render_template, request, url_for
+from flask import abort, flash, get_flashed_messages, redirect, request, url_for
 from .safe_errors import public
 from flask_login import login_required
 
 from .sync_common import _guard
-from .views import web_page, bw_add_token, bw_collection_editable
+from .views import web_page, bw_add_token, bw_collection_editable, render_no_store
 
 LIMIT_MB = 200
 
@@ -24,10 +24,8 @@ def _db():
 
 
 def _render(**context):
-    response = current_app.make_response(render_template('web/toni/web/bw_import.html', csrf_token=bw_add_token(),
-        can_edit=bw_collection_editable(), messages=get_flashed_messages(with_categories=True), **context))
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    return render_no_store('web/toni/web/bw_import.html', csrf_token=bw_add_token(),
+        can_edit=bw_collection_editable(), messages=get_flashed_messages(with_categories=True), **context)
 
 
 @web_page.get('/manage/import-legacy')

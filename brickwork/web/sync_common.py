@@ -30,6 +30,9 @@ def _same_site(db, run_id, source):
     from ..core import errors, sync
     try:
         run = sync.load_plan(db, run_id, 'run')
+    except sync.RunApplied as exc:      # #1251: a run whose file is gone still belongs to its site
+        _run_site({'source': exc.source}, source)
+        return
     except errors.BrickWorkError:
         return
     _run_site(run, source)

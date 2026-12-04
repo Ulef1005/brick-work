@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A Lost Parts send goes on past a failing part** (#1249). When one part of a per-part Lost Parts send failed after an earlier part had gone through, the run stopped there, left that part unmarked and reported the send as done. That part is now marked failed with its reason, the parts after it are still sent, and the stage reports a partial result. The send is still locked until #750.
+
 - **A kind change no longer drops a set copy's star rating** (#1231). Changing a set to gear or another loose-stock kind moved each copy to a stock row, which has no rating, and the stars were lost without a word. The change now refuses and asks to clear the rating first.
 
 - **The worth-only title counts the copies in its total** (#1203). When no copy has a price paid, the Statistics title "Worth … across N copies" now counts only the copies with a worth, not those with no quote or no rate.

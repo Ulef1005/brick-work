@@ -790,6 +790,35 @@ def test_a_per_key_lost_out_send_paused_at_the_second_key_marks_that_key_and_the
     assert stage['message'].startswith('Rebrickable is paused: the daily budget is used up. 2 Lost Parts wait.')
 
 
+def test_a_per_key_lost_out_send_marks_a_failing_later_key_reports_it_and_still_tries_the_keys_after_it(monkeypatch):
+    """#1249: k1 went through, k2 fails with a source error; k2 is failed with the reason, k3 is still sent, and the stage is partial."""
+    run = _lost_out_run(gone='it had 1')
+    sent = (dict(status='done', counts=dict(sent=1, failed=0, waiting=0), message=None, failed=[]), dict(retry_at=None, key_rejected=False, budget_error=False))
+    broken = (dict(status='failed', message='Rebrickable API unsuccessful.'), dict(retry_at=None, key_rejected=False, budget_error=False))
+    calls = _fake_lost_calls(monkeypatch, dict(k1=sent, k2=broken, k3=sent))
+    seen = []
+    stage = sync_run.stage_lost_out(None, run, dict(lostsend=['k1', 'k2', 'k3']), per_key=True, on_call=lambda *a, **kw: seen.append(a))
+    by_key = {r['key']: r for r in run['lost_out']['rows']}
+    assert calls == ['k1', 'k2', 'k3']
+    assert seen == [('before', 'k1', 0), ('after', 'k1', 1), ('before', 'k2', 1), ('after', 'k2', 1), ('before', 'k3', 1), ('after', 'k3', 2)]
+    assert [by_key[k].get('outcome') for k in ('k1', 'k2', 'k3')] == ['sent', 'failed', 'sent']
+    assert by_key['k2']['reason'] == 'Rebrickable API unsuccessful. it had 1'
+    assert stage['status'] == 'partial' and stage['counts'] == dict(sent=2, failed=1, waiting=0)
+    assert stage['message'] == 'Rebrickable API unsuccessful.'
+    assert stage['failed'] == [dict(key='k2', set_no='1000-1', part_no='b', reason='Rebrickable API unsuccessful. it had 1')]
+
+
+def test_a_per_key_lost_out_send_whose_every_key_fails_the_same_way_fails_the_stage(monkeypatch):
+    """#1249: with nothing sent, the stage keeps the plain failure it had, and each key now carries the reason."""
+    run = _lost_out_run()
+    broken = (dict(status='failed', message='No Rebrickable key.'), dict(retry_at=None, key_rejected=False, budget_error=False))
+    calls = _fake_lost_calls(monkeypatch, dict(k1=broken, k2=broken, k3=broken))
+    stage = sync_run.stage_lost_out(None, run, dict(lostsend=['k1', 'k2', 'k3']), per_key=True)
+    assert calls == ['k1', 'k2', 'k3']
+    assert stage == dict(status='failed', message='No Rebrickable key.')
+    assert [(r.get('outcome'), r.get('reason')) for r in run['lost_out']['rows']] == [('failed', 'No Rebrickable key.')] * 3
+
+
 def test_a_per_key_lost_out_send_that_pauses_after_a_call_that_went_through_leaves_the_current_key_as_it_was(monkeypatch):
     run = _lost_out_run()
     waiting = (dict(status='partial', counts=dict(sent=0, failed=0, waiting=1), message=None, failed=[]), dict(retry_at='2026-12-04T00:00:00', key_rejected=False, budget_error=False, settle=False))

@@ -1411,6 +1411,8 @@ def _validate_edits(db, table, ids, old, edits):
         raise ValueError('Choose a rating from 1 to 5')
     if edits.get('priority') is not None and (type(edits['priority']) is not int or not 1 <= edits['priority'] <= 999):
         raise ValueError('Choose a priority from 1 to 999')
+    if edits.get('purchase_date') is not None and not isinstance(edits['purchase_date'], str):
+        raise ValueError('Enter a valid purchase date')                    # #1281: a number, a list or false is no date either
     if 'purchase_date' in edits and edits['purchase_date'] and any(r['purchase_date'] != edits['purchase_date'] for r in old):
         try:
             datetime.fromisoformat(edits['purchase_date'].replace('Z', '+00:00'))
@@ -1435,6 +1437,8 @@ def _apply_flags(db, table, ids, old, data, edits, create_system_flags):
         if table not in ENTITY_FLAGS or len(ids) != 1 or not isinstance(data['flags'], list):
             raise ValueError('Edit flags on one instance')
         wanted = _system_flags_made(db, data['flags']) if create_system_flags else data['flags']
+        if not all(isinstance(flag, str) for flag in wanted):             # #1281: a flag is named by its id, a text
+            raise ValueError('Unknown flag')
         before_checked = table == 'copy' and _has_checked_flag(db, str(ids[0]))
         flag_change = _set_flags(db, table, str(ids[0]), set(wanted))
         if table == 'copy' and old[0]['checked_by'] and _has_checked_flag(db, str(ids[0])) != before_checked:
@@ -1505,7 +1509,13 @@ def _check_wish_edits(db, ids, old, edits):
     if 'quantity' in edits:
         edits['quantity'] = add.quantity(edits['quantity'])
     if 'color_id' in edits:
-        colour = int(edits['color_id']) if edits['color_id'] is not None else None
+        value = edits['color_id']
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+            raise ValueError('Choose a colour')                              # #1281: true or 4.7 names no colour
+        try:
+            colour = int(value) if value is not None else None
+        except (TypeError, ValueError, OverflowError):                      # #1281: 'abc' or infinity is no colour, never Python's own message
+            raise ValueError('Choose a colour') from None
         edits['color_id'] = colour
         for row in old:
             if row['kind'] == 'part':
@@ -1722,13 +1732,12 @@ def _store_photo(db, root, photo_id, image, item_id, color_id, copy_id, stock_id
     return photo_id
 
 
-def photo(db, root, entity, identifier, content, caption):
-    """Keep an own photo of a copy or loose stock row: the file under data/images/own, the row in `photo`. Undo archives the row; the
-    file stays (it is the user's)."""
+def decoded_photo(content):
+    """An uploaded photo, checked and decoded: the single place an own photo's bytes are opened (`photo` here, Part Spotter and Add's photo
+    mode through `part_inventory.keep_photo`, #1280), reuse it. Refuses a file over 15 MB, one that is not a readable image and one over
+    30 M pixels, each before it is decoded into memory."""
     from io import BytesIO
     from PIL import Image, UnidentifiedImageError
-    if entity not in ('copy', 'stock'):
-        raise ValueError('Choose an owned instance')
     if not content or len(content) > 15 * 1024 * 1024:
         raise ValueError('Choose a photo up to 15 MB')
     try:
@@ -1743,6 +1752,15 @@ def photo(db, root, entity, identifier, content, caption):
         image.load()
     except (OSError, ValueError, Image.DecompressionBombError):
         raise ValueError('Choose a readable photo') from None
+    return image
+
+
+def photo(db, root, entity, identifier, content, caption):
+    """Keep an own photo of a copy or loose stock row: the file under data/images/own, the row in `photo`. Undo archives the row; the
+    file stays (it is the user's)."""
+    if entity not in ('copy', 'stock'):
+        raise ValueError('Choose an owned instance')
+    image = decoded_photo(content)
     root = Path(root).resolve()
     photo_id = _photo_id()
     relative = 'data/images/own/' + photo_id + '.jpg'

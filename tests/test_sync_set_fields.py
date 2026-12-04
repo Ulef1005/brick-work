@@ -661,3 +661,40 @@ def test_undo_records_how_many_archived_targets_it_left_and_handles_a_wish(pair)
         assert tuple(db.execute('SELECT note, priority FROM wish WHERE id=?', (wish,)).fetchone()) == ('wish note', 7)
         payload = json.loads(db.execute('SELECT new_value FROM event WHERE id=?', (undone['undo_event_id'],)).fetchone()[0])
         assert payload == {'undoes': res['event_id'], 'skipped': 2}                                  # the wish's note and priority
+
+
+def test_the_receipt_counts_keep_their_order_when_every_kind_of_row_is_applied(pair):
+    with db_of(pair) as db:
+        coll = Coll(db)
+        coll.add_copy('1000-1')
+        coll.add_copy('2070-1', condition='used')
+        coll.add_wish(coll.item('sets', '1000-2'), quantity=1)
+        merged = coll.local('minifigure', 'Merged', born_key='fig-merged')
+        restored = coll.local('minifigure', 'Restored', born_key='fig-restored')
+        removed = coll.local('minifigure', 'Removed', born_key='fig-removed')
+        coll.local('minifigure', 'Added', born_key='fig-added')
+        coll.local('minifigure', 'Wanted', born_key='fig-wanted')
+        coll.add_stock('minifigure', merged, quantity=1, condition=None)
+        old = coll.add_stock('minifigure', restored, quantity=1, condition=None)
+        db.execute("UPDATE main.stock SET archived_at='2026-01-01T00:00:00.000Z' WHERE id=?", (old,))
+        coll.add_wish(removed, quantity=1)
+        db.commit()
+        c1 = _copy_ratings(db, '1000-1')[0][0]
+        p = set_fields.plan(db, {
+            '1000-1': {'notes': 'one', 'flags': [3], 'rating': 5},
+            '2070-1': {'notes': '', 'flags': [], 'rating': 4, 'counts': {'new': 1, 'used': 0}},
+            '1000-2': {'notes': '', 'flags': [], 'priority': 7},
+        }, {}, minifigs={
+            'fig-added': {'name': 'Added', 'loose': 2, 'wanted': False},
+            'fig-merged': {'name': 'Merged', 'loose': 3, 'wanted': False},
+            'fig-restored': {'name': 'Restored', 'loose': 2, 'wanted': False},
+            'fig-wanted': {'name': 'Wanted', 'loose': 0, 'wanted': True},
+            'fig-removed': {'name': 'Removed', 'loose': 0, 'wanted': False},
+        })
+        db.execute('UPDATE copy SET note=?, rating=? WHERE id=?', ('later', 3, c1))      # changed after the plan: skipped
+        db.commit()
+        ticked = [r['key'] for r in p['rows'] if r.get('tickable')]
+        choices = {r['key']: 'take' for r in p['rows'] if r['state'] == 'conflict'}
+        res = set_fields.apply(db, p['id'], ticked, choices=choices)
+        assert list(res['counts']) == ['notes', 'flags', 'tags_created', 'renamed', 'ratings', 'priorities', 'conditions', 'stock_added',
+                                       'stock_merged', 'stock_restored', 'wishes_added', 'wishes_archived', 'skipped']

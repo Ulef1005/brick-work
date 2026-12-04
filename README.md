@@ -37,13 +37,14 @@ Model: Stefan Frenz, <a href="https://creativecommons.org/licenses/by/2.0/">CC B
 
 An upcoming milestone brings 3D models of your sets into Brick Work, using community models from the [LDraw Official Model Repository](https://library.ldraw.org/omr). The foundations are in progress; none of the features below is in a release yet.
 
-**Planned**
+**Planned first**
 
-- **Your set in 3D:** the set page shows a live, turning model of your copy ([#1101](https://github.com/Ulef1005/brick-work/issues/1101)).
+- **Your set in 3D:** for most sets, the set page shows a live, turning model of your copy ([#1101](https://github.com/Ulef1005/brick-work/issues/1101)).
 - **Missing parts in the model:** see where each missing part sits in the build ([#1102](https://github.com/Ulef1005/brick-work/issues/1102)).
 - **3D building instructions:** step by step, with the parts each step needs and where they go ([#1104](https://github.com/Ulef1005/brick-work/issues/1104)).
+- **A build film of your copy:** one button plays your copy building itself, with the missing parts standing out ([#1259](https://github.com/Ulef1005/brick-work/issues/1259)).
 
-**Ideas** (not yet planned): a build film of your copy, build until you run out of parts, status by section, mark damaged parts, tap a part to find it, "can I build it?", your own MOC files, a share picture, where does this part go, pull the model apart, a collection shelf. [All 3D issues](https://github.com/Ulef1005/brick-work/milestone/29).
+**Planned after:** build until you run out of parts, status by section, mark damaged parts, tap a part to find it, "can I build it?", a close part from your loose stock in place of a missing one, pictures for sets without a photo, your own MOC files, a share picture, 3D models in the demo, where does this part go, pull the model apart, a collection shelf. [All 3D issues](https://github.com/Ulef1005/brick-work/milestone/29).
 
 3D models are there for sets that have a model in the LDraw repository. For a set without one, Brick Work will point you to LDraw, where you can contribute one.
 

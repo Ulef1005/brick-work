@@ -1580,6 +1580,24 @@ def _photo_id():
             return identifier
 
 
+def _store_photo(db, root, photo_id, image, item_id, color_id, copy_id, stock_id, caption):
+    """The one place an own photo is written (`photo` here and `part_inventory.keep_photo`), reuse it: the JPEG under data/images/own
+    and its row in `photo`. Needs a managed transaction: a rollback takes the file away again. Returns the photo id."""
+    relative = 'data/images/own/' + photo_id + '.jpg'
+    target = Path(root).resolve() / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        width, height = image.size
+        image.convert('RGB').save(target, 'JPEG', quality=90)
+        on_rollback(db, lambda: target.unlink(missing_ok=True))
+        db.execute('''INSERT INTO main.photo(id,item_id,color_id,copy_id,stock_id,local_path,width,height,caption,taken_at,created_at)
+                      VALUES(?,?,?,?,?,?,?,?,?,NULL,?)''', (photo_id, item_id, color_id, copy_id, stock_id, relative, width, height, caption, stamp_now()))
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    return photo_id
+
+
 def photo(db, root, entity, identifier, content, caption):
     """Keep an own photo of a copy or loose stock row: the file under data/images/own, the row in `photo`. Undo archives the row; the
     file stays (it is the user's)."""
@@ -1615,16 +1633,9 @@ def photo(db, root, entity, identifier, content, caption):
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.resolve().is_relative_to(root / 'data/images'):
             raise ValueError('Photo storage is unavailable')
-        try:
-            image.convert('RGB').save(target, 'JPEG', quality=90)
-            on_rollback(db, lambda: target.unlink(missing_ok=True))
-            db.execute('''INSERT INTO main.photo(id,item_id,color_id,copy_id,stock_id,local_path,width,height,caption,taken_at,created_at)
-                          VALUES(?,?,?,?,?,?,?,?,?,NULL,?)''', (photo_id, owner['item_id'], owner.get('color_id'), identifier if entity == 'copy' else None,
-                                                                 identifier if entity == 'stock' else None, relative, image.width, image.height, caption or None, stamp_now()))
-            return receipt(db, [('photo', [], snapshot(db, 'photo', [photo_id]))], 'photo')
-        except BaseException:
-            target.unlink(missing_ok=True)
-            raise
+        _store_photo(db, root, photo_id, image, owner['item_id'], owner.get('color_id'), identifier if entity == 'copy' else None,
+                     identifier if entity == 'stock' else None, caption or None)
+        return receipt(db, [('photo', [], snapshot(db, 'photo', [photo_id]))], 'photo')
 
 
 def caption(db, identifier, value):

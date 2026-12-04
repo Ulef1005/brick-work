@@ -6,7 +6,6 @@ import json
 import pytest
 
 from brickwork.core import add, own_import, set_scoring, stickers, sync, undo
-from brickwork.core.importer import bricktracker
 from brickwork.web import sync_bricklink, sync_views
 from tests.app4 import coll, pair  # noqa: F401 (fixtures)
 
@@ -52,14 +51,13 @@ def test_an_add_fetch_receipt_is_unsettled_only_while_it_is_not_undone(coll):
     assert dead_receipt != live_receipt and not add.has_unsettled_fetches(db)
 
 
-def test_the_import_readers_skip_an_undone_receipt(coll):
+def test_the_own_import_reader_skips_an_undone_receipt(coll):     # the tracker import reader is pinned under tests/importer
     db = coll.db
     receipt_of(db, 'import', 'own:live', 'receipt', {'source': own_import.SOURCE, 'origin': {'own-live': 1}})
     receipt_of(db, 'import', 'own:dead', 'receipt', {'source': own_import.SOURCE, 'origin': {'own-dead': 1}}, undo_it=True)
     receipt_of(db, 'import', 'bt:live', 'receipt', {'source': 'tracker', 'origin': {'bt-live': 1}})
     receipt_of(db, 'import', 'bt:dead', 'receipt', {'source': 'tracker', 'origin': {'bt-dead': 1}}, undo_it=True)
     assert own_import._imported(db) == {'own-live'}
-    assert bricktracker._imported(db) == {'own-live', 'bt-live'}
 
 
 def test_a_sticker_decision_is_the_newest_choice_that_was_not_undone_and_a_later_choice_blocks_undoing_a_clear(coll):

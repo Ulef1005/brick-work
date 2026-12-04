@@ -15,10 +15,11 @@ Batched: the flags, the lines and the quotes are three reads for any number of c
 from decimal import Decimal, ROUND_HALF_UP
 import json
 
+from ..store4 import copies as store_copies
 from . import collection, planning
 from . import currency as fx
 
-CHECKED = 'Set is checked'
+CHECKED = store_copies.CHECKED_FLAG
 CENT = Decimal('0.01')
 
 
@@ -31,10 +32,7 @@ def checked(db, copies):
     ids = [c['id'] for c in copies]
     if not ids:
         return set()
-    flagged = {r[0] for r in db.execute("""SELECT x.copy_id FROM copy_flag x JOIN flag f ON f.id=x.flag_id
-        WHERE f.name=? AND f.kind='status' AND f.archived_at IS NULL AND x.copy_id IN (SELECT value FROM json_each(?))""", (CHECKED, json.dumps(ids)))}
-    labelled = {r[0] for r in db.execute('SELECT id FROM copy WHERE checked_by IS NOT NULL AND id IN (SELECT value FROM json_each(?))', (json.dumps(ids),))}   # #489
-    return flagged | labelled | {c['id'] for c in copies if c.get('completeness') == 'sealed'}
+    return store_copies.checked_ids(db, ids) | {c['id'] for c in copies if c.get('completeness') == 'sealed'}
 
 
 def lines(db, copy_ids, stamp):

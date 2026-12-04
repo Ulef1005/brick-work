@@ -12,6 +12,7 @@ A choice is a dict: `{'source': 'rebrickable', 'version': n}` (`version` None = 
 (the latest fetched BrickLink list) or `{'source': 'rebrickable_api'}` (the latest fetched Rebrickable list, for a set newer than
 the catalogue). Nothing here touches the network."""
 from dataclasses import dataclass, field
+import json
 import uuid
 
 from . import identity, jobs, merge, origins
@@ -21,6 +22,10 @@ from .connect import has_catalogue, now
 from .errors import Store4Error
 
 SOURCES = ('rebrickable', 'bricklink', 'rebrickable_api')
+CHECKED_FLAG = 'Set is checked'      # single place for the name of the checked flag, use it rather than writing a copy
+# Single place for the SQL of "the copies that carry the live status flag Set is checked" (a subquery of `copy_id`), use it rather than writing a copy.
+CHECKED_FLAG_COPIES = f"""(SELECT DISTINCT cf.copy_id FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
+                            WHERE f.kind='status' AND f.name='{CHECKED_FLAG}')"""
 
 
 class NoPartList(Store4Error):
@@ -511,6 +516,17 @@ def preview_switch(db, copy_id, choice):
             'counts': _counts(plan), 'not_carried_over': plan['not_carried_over']}
 
 
+def is_checked(db, copy_id):
+    """The single place for "this copy is checked" (the status flag `Set is checked` or a pull's `checked_by`, #489), use it rather than writing a copy."""
+    return db.execute(f'SELECT 1 FROM main.copy WHERE id=? AND (checked_by IS NOT NULL OR id IN {CHECKED_FLAG_COPIES})', (copy_id,)).fetchone() is not None
+
+
+def checked_ids(db, ids):
+    """The single place for "which of these copies are checked" in one read (flag or `checked_by`, as `is_checked`), use it rather than writing a copy."""
+    return {r[0] for r in db.execute(f'SELECT id FROM main.copy WHERE id IN (SELECT value FROM json_each(?)) AND (checked_by IS NOT NULL OR id IN {CHECKED_FLAG_COPIES})',
+                                     (json.dumps(list(ids)),))}
+
+
 def derived_completeness(db, copy_id):
     """The 3.3 rule (`core/completeness.py`) on 4.0 tables: 'complete' when the copy has the status flag "Set is checked" (or was checked by a
     Rebrickable pull, `checked_by`, #489) and no
@@ -519,8 +535,7 @@ def derived_completeness(db, copy_id):
     copy = _copy_row(db, copy_id)
     if copy['completeness_source'] != 'derived':
         return None
-    checked = copy['checked_by'] or db.execute('''SELECT 1 FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
-                            WHERE cf.copy_id=? AND f.kind='status' AND f.name='Set is checked' ''', (copy_id,)).fetchone()
+    checked = is_checked(db, copy_id)
     defects = db.execute('''SELECT 1 FROM main.copy_part WHERE copy_id=? AND retired_at IS NULL AND is_spare=0 AND copy_figure_id IS NULL
                             AND (missing>0 OR damaged>0)
                             UNION ALL SELECT 1 FROM main.copy_figure WHERE copy_id=? AND retired_at IS NULL AND missing>0''',

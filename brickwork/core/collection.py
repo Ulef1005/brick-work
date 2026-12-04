@@ -292,12 +292,11 @@ def _copy_bars(db, ids):
     The rest of `total` is still to check. The figures missing come next (a figure is no part of the bar, but a copy without one is not complete); the damaged pieces are
     present, so they leave the bar alone, but they are a gap by the completeness rule, so the line names them. The last entry is who checked the copy: 'rebrickable'
     after a pull, else None (Brick Work, or nobody). A copy with no part list has no entry."""
-    return {r['copy_id']: [r['found'], r['missing'], r['total'], r['figures'], r['damaged'], r['checked_by']] for r in db.execute('''SELECT p.copy_id,sum(p.quantity) AS total,sum(p.missing) AS missing,sum(p.damaged) AS damaged,
+    return {r['copy_id']: [r['found'], r['missing'], r['total'], r['figures'], r['damaged'], r['checked_by']] for r in db.execute(f'''SELECT p.copy_id,sum(p.quantity) AS total,sum(p.missing) AS missing,sum(p.damaged) AS damaged,
         sum(CASE WHEN p.checked=1 OR f.copy_id IS NOT NULL OR c.checked_by IS NOT NULL THEN p.quantity-p.missing ELSE 0 END) AS found,c.checked_by AS checked_by,
         (SELECT coalesce(sum(g.missing),0) FROM copy_figure g WHERE g.copy_id=p.copy_id AND g.retired_at IS NULL) AS figures
         FROM copy_part p JOIN copy c ON c.id=p.copy_id
-        LEFT JOIN (SELECT DISTINCT cf.copy_id FROM copy_flag cf JOIN flag g ON g.id=cf.flag_id AND g.archived_at IS NULL
-                                    WHERE g.kind='status' AND g.name='Set is checked') f ON f.copy_id=p.copy_id
+        LEFT JOIN {store_copies.CHECKED_FLAG_COPIES} f ON f.copy_id=p.copy_id
         WHERE p.retired_at IS NULL AND p.is_spare=0 AND p.copy_figure_id IS NULL AND p.copy_id IN (SELECT value FROM json_each(?))
         GROUP BY p.copy_id HAVING total>0''', (_in(ids),))}
 
@@ -811,8 +810,9 @@ def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=Non
         row['retired_lines'] = retired_lines(db, selected['id'])
     required = [p for p in consists if p['item_type'] != 'M' and not p.get('minifig_no') and not p['spare']]
     flag_names = [f['name'] for f in (selected or {}).get('flags', []) if f['kind'] == 'status']
+    set_is_checked = store_copies.CHECKED_FLAG in flag_names or bool((selected or {}).get('checked_by'))
     check_recorded = bool(selected and selected['entity'] == 'copy' and (
-        any(r['checked'] or r['missing'] or r['damaged'] for r in consists if r['missing'] is not None) or 'Set is checked' in flag_names or selected.get('checked_by')))
+        any(r['checked'] or r['missing'] or r['damaged'] for r in consists if r['missing'] is not None) or set_is_checked))
     row['progress'] = dict(
         total=sum(p['quantity'] or 0 for p in required), missing=sum(p['deficit'] for p in required),
         checked=sum(p['quantity'] or 0 for p in required if p.get('checked')), can_take=sum(p['can_take'] for p in required),
@@ -824,7 +824,7 @@ def detail(db, item_id, *, colour=None, copy_id=None, stock_id=None, wish_id=Non
     row['figure_progress'] = dict(total=sum(p['quantity'] or 0 for p in figures),
                                   present=sum(max((p['quantity'] or 0)-(p['missing'] or 0), 0) for p in figures))
     row['progress']['known'] = bool(required) and bool(selected and selected['entity'] == 'copy') and (
-        row['progress']['missing'] > 0 or row['progress']['checked'] > 0 or 'Set is checked' in flag_names or bool(selected.get('checked_by')))
+        row['progress']['missing'] > 0 or row['progress']['checked'] > 0 or set_is_checked)
     owner = selected if selected and selected['entity'] in ('copy', 'stock') else None
     row['photos'] = [dict(r, url=None) for r in db.execute(                   # the file route for an own photo comes with M.8d
         'SELECT * FROM photo WHERE item_id=? AND copy_id IS ? AND stock_id IS ? AND archived_at IS NULL ORDER BY created_at,id',
@@ -1281,9 +1281,9 @@ def save(db, entity, ids, data, *, archive=False, create_system_flags=False):
             if table not in ENTITY_FLAGS or len(ids) != 1 or not isinstance(data['flags'], list):
                 raise ValueError('Edit flags on one instance')
             wanted = _system_flags_made(db, data['flags']) if create_system_flags else data['flags']
-            before_checked = table == 'copy' and _set_checked(db, str(ids[0]))
+            before_checked = table == 'copy' and _has_checked_flag(db, str(ids[0]))
             flag_change = _set_flags(db, table, str(ids[0]), set(wanted))
-            if table == 'copy' and old[0]['checked_by'] and _set_checked(db, str(ids[0])) != before_checked:
+            if table == 'copy' and old[0]['checked_by'] and _has_checked_flag(db, str(ids[0])) != before_checked:
                 hand_check = True
         stamp = stamp_now()
         written = dict(edits)
@@ -1373,10 +1373,9 @@ def _system_flags_made(db, wanted):
     return ids
 
 
-def _set_checked(db, copy_id):
-    """Whether the copy has the status flag "Set is checked"."""
-    return db.execute("""SELECT 1 FROM main.copy_flag cf JOIN main.flag f ON f.id=cf.flag_id AND f.archived_at IS NULL
-                         WHERE cf.copy_id=? AND f.kind='status' AND f.name='Set is checked'""", (copy_id,)).fetchone() is not None
+def _has_checked_flag(db, copy_id):
+    """Whether the copy has the status flag "Set is checked" itself, not `checked_by`: save() must see the flag change."""
+    return db.execute(f'SELECT 1 FROM {store_copies.CHECKED_FLAG_COPIES} WHERE copy_id=?', (copy_id,)).fetchone() is not None
 
 
 def _set_flags(db, table, owner, wanted):

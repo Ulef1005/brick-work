@@ -86,3 +86,22 @@ def test_both_exports_are_one_snapshot_and_only_the_tools_page_records_it(v2, wo
     with closing(connect(pair)) as db:
         assert exports(db) == before + 1
     assert len(built) == 2
+
+
+# ---------- #1296 ----------
+
+def test_an_export_refused_for_credential_material_records_nothing(coll, pair, monkeypatch):
+    from cryptography.fernet import Fernet
+    from brickwork.core import keys, secrets
+    monkeypatch.setenv('BW_SECRET_KEY', Fernet.generate_key().decode())
+    key = ''.join(['BW-1296-', 'REBRICK-', 'NOTE-7c1e'])
+    keys.save(coll.db, 'rebrickable', {'key': key})
+    coll.db.commit()
+    coll.lot('Lot with secret note', note=key)
+    secrets.forget()
+    before = exports(coll.db)
+    monkeypatch.setenv('BW_DB_PATH', str(pair))
+    with pytest.raises(ValueError, match='Export contains credential material'):
+        admin_ops.tools_export()
+    with closing(connect(pair)) as db:
+        assert exports(db) == before

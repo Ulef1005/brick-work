@@ -641,6 +641,7 @@ def tools_export():
     # A read-only instance writes nothing, not even this event (#68); the CLI has no app context.
     locked = read_only() if has_app_context() else os.environ.get('BW_READ_ONLY', '').lower() in ('1', 'true', 'yes', 'on')
     with open_collection(read_only=locked, require_catalogue=False) as db:
+        content = admin.database_snapshot(db)        # first: an export refused for credential material records nothing (#1296)
         if not locked:
             try:
                 with db:
@@ -648,7 +649,7 @@ def tools_export():
             except sqlite3.Error:
                 # The record of the download never stops the download: a long sync can hold the write lock past the busy timeout (#1256).
                 logging.getLogger(__name__).exception('Failed to record the database export')
-        return admin.database_snapshot(db)
+        return content
 
 
 def brickwork_check():

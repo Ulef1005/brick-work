@@ -175,10 +175,7 @@ def _runs(db, limit=5):
     rows = []
     for r, _, events in _run_rows(db, skip_bad=False, limit=limit):
         event = events[0] if events else None
-        undone = bool(events) and all(
-            db.execute('SELECT 1 FROM event_undo WHERE event_id=?', (e,)).fetchone()
-            for e in events
-        )
+        undone = all_undone(db, events)
         result = _run_result(db, events)
         changed = _run_changed(result)
         undoable = bool(events) and changed and not undone
@@ -331,4 +328,4 @@ def step_start():
 
 # #907: import the views (and through them the fully loaded sync_views) only once this module's names exist, so views can import the steps
 from .views import web_page  # noqa: E402,F401
-from .sync_views import _db, _event_id, _page, _unavailable, stamp  # noqa: E402
+from .sync_views import _db, _event_id, _page, all_undone, _unavailable, stamp  # noqa: E402

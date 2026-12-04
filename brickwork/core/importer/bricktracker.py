@@ -35,7 +35,7 @@ from ..currency import configured_currency
 from ..sources.base import now
 from ..transaction import transaction
 from . import bricktracker_upgrade
-from .shared import archive_copies, flag_ids, line_digest, mark_lines, norm, record_undo, reverse_wishes, used  # noqa: F401 — shared with the own-file import
+from .shared import archive_copies, flag_ids, line_digest, mark_lines, norm, reverse_wishes, used  # noqa: F401 — shared with the own-file import
 
 PLAN_TTL = timedelta(hours=24)
 KINDS = ('copy', 'stock', 'lot', 'wish')
@@ -256,8 +256,8 @@ def _cleanup(root):
 def _imported(db):
     """BrickTracker ids an earlier, not undone import into this collection placed."""
     found = set()
-    for row in db.execute("""SELECT e.new_value FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
-                             AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)"""):
+    for row in db.execute(f"""SELECT e.new_value FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
+                              AND NOT {undoing.undone_sql('e')}"""):
         found.update(json.loads(row[0]).get('origin', {}))
     return found
 
@@ -615,7 +615,7 @@ def _undo_import(db, event, via, actor):
         db.execute('DELETE FROM main.stock_flag WHERE stock_id=? AND flag_id=?', (stock_id, flag_id))
     archive_copies(db, r, stamp, via, actor)
     _archive_unused(db, r, stamp)
-    return record_undo(db, r, event, via, actor)
+    return undoing.mark_undone(db, event, 'import:' + r['plan'], via=via, actor=actor)
 
 
 undoing.register('import', 'receipt', _undo_import, admin=True)

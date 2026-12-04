@@ -428,8 +428,8 @@ def _copy_state_problem(table, row):
 def _imported(db):
     """File row ids an earlier, not undone own-file import placed here (the store mints a copy's id, so the file's id is only in the receipt)."""
     found = set()
-    for row in db.execute("""SELECT e.new_value FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
-                             AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id)"""):
+    for row in db.execute(f"""SELECT e.new_value FROM main.event e WHERE e.entity_kind='import' AND e.field='receipt'
+                              AND NOT {undoing.undone_sql('e')}"""):
         receipt = json.loads(row[0])
         if receipt.get('source') == SOURCE:
             found.update(receipt.get('origin', {}))
@@ -1101,7 +1101,7 @@ def undo_receipt(db, event, via, actor):
             'SELECT 1 FROM main.wish_flag f JOIN main.wish c ON c.id=f.wish_id WHERE f.flag_id=? AND c.archived_at IS NULL LIMIT 1',
         )):
             db.execute('UPDATE main.flag SET archived_at=? WHERE id=? AND system=0 AND archived_at IS NULL', (stamp, ident))
-    return shared.record_undo(db, r, event, via, actor)
+    return undoing.mark_undone(db, event, 'import:' + r['plan'], via=via, actor=actor)
 
 
 def undo(db, event_id):

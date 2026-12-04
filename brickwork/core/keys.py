@@ -213,10 +213,7 @@ def _undo_key(db, event, via, actor):
             db.execute('DELETE FROM source_key_previous WHERE source=?', (source,))
     else:
         raise errors.NotUndoable()
-    from .admin import audit_returning_id
-    undo_id = audit_returning_id(db, 'source_key:' + source, 'undo', new=event['id'], via=via, actor=actor)
-    db.execute('INSERT INTO event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'source_key:' + source, event['id'], via=via, actor=actor)
 
 
 undoing.register('source_key', 'save', _undo_key, admin=True)

@@ -514,11 +514,12 @@ def _gather(rows):
 
 
 def _stock_rows(db, where, params):
+    from . import undo as undoing        # not at the top: undo's own imports reach this module (a cycle)
     return _gather(db.execute(
         f"""SELECT s.item_id,s.color_id,s.quantity,s.kind,
               (SELECT group_concat(f.name,char(31)) FROM main.stock_flag x JOIN main.flag f ON f.id=x.flag_id AND f.archived_at IS NULL WHERE x.stock_id=s.id),
               (SELECT json_extract(e.new_value,'$.set_item_id') FROM main.event e WHERE e.entity_kind='stock_sticker' AND e.entity_id=s.id
-                 AND e.field IN ('confirm','clear') AND NOT EXISTS(SELECT 1 FROM main.event_undo u WHERE u.event_id=e.id) ORDER BY e.id DESC LIMIT 1)
+                 AND e.field IN ('confirm','clear') AND NOT {undoing.undone_sql('e')} ORDER BY e.id DESC LIMIT 1)
             FROM main.stock s WHERE s.archived_at IS NULL AND s.quantity>0 AND s.kind IN ('part','minifigure') {where}""", params))
 
 

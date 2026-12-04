@@ -11,7 +11,7 @@ from ...store4 import origins
 from ...store4.connect import now as store_now
 from .. import errors, items, stock
 from .. import undo as undoing
-from ..admin import audit_returning_id, origin
+from ..admin import origin
 from ..transaction import transaction
 from . import loose_stock, minifig_fields
 
@@ -594,9 +594,7 @@ def _undo(db, event, via, actor):
             restored[k] = v
     if restored != current_map:
         _put_map(db, restored)
-    undo_id = audit_returning_id(db, 'sync:' + r['plan'], 'undo', None, dict({'undoes': event['id']}, **({'skipped': left} if left else {})), via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'sync:' + r['plan'], dict({'undoes': event['id']}, **({'skipped': left} if left else {})), via=via, actor=actor)
 
 
 undoing.register('sync', FIELD, _undo)

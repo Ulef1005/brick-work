@@ -11,7 +11,7 @@ import re
 
 from . import errors, items
 from . import undo as undoing
-from .admin import audit, audit_returning_id, origin
+from .admin import audit
 from .sources import base
 from .transaction import transaction
 from ..store4.connect import has_catalogue
@@ -99,9 +99,7 @@ def _undo_receipt(db, event, via, actor):
             if previous:
                 db.execute('INSERT INTO price_current(item_id,color_id,condition,guide,slot,region,currency,observation_id) VALUES(?,?,?,?,?,?,?,?)',
                            (*(previous[k] for k in KEY), previous['id']))
-    undo_id = audit_returning_id(db, ENTITY, 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    db.execute('INSERT INTO event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, ENTITY, via=via, actor=actor)
 
 
 undoing.register(ENTITY, 'receipt', _undo_receipt)
@@ -109,5 +107,4 @@ undoing.register(ENTITY, 'receipt', _undo_receipt)
 
 def undo(db, event_id):
     """Undo a manual-price receipt by its event id; a second Undo of the same event does nothing."""
-    via, actor = origin()
-    return undoing.undo_event(db, int(event_id), via=via, actor=actor)
+    return undoing.undo_by_origin(db, event_id)

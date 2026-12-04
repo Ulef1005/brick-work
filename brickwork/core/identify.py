@@ -25,7 +25,7 @@ from ..store4.connect import now as stamp_now
 from ..store4.seeds import LOCAL_BASE
 from . import errors, items
 from . import undo as undoing
-from .admin import audit, audit_returning_id
+from .admin import audit
 from .transaction import on_rollback, transaction
 
 PREDICTED_KINDS = {'P': 'part', 'M': 'minifigure', 'S': 'set'}
@@ -178,9 +178,7 @@ def _undo(db, event, via, actor):
         if row[0] != value['archived_at']:
             raise ValueError('Item changed · undo the later save first')
         db.execute('UPDATE main.identification SET archived_at=NULL WHERE id=?', (identifier,))
-    undo_id = audit_returning_id(db, 'identification:' + identifier, 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'identification:' + identifier, via=via, actor=actor)
 
 
 undoing.register('identification', 'create', _undo)
@@ -189,7 +187,4 @@ undoing.register('identification', 'archive', _undo)
 
 def undo(db, event_id):
     """Undo a stored or archived record by its event id; a second Undo does nothing."""
-    row = db.execute('SELECT entity_kind FROM main.event WHERE id=?', (int(event_id),)).fetchone()
-    if row is None or row['entity_kind'] != 'identification':
-        raise ValueError('Choose an identification')
-    return undoing.undo_event(db, int(event_id), via='app')
+    return undoing.undo_of_kind(db, event_id, 'identification', 'Choose an identification')

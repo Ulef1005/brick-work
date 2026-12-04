@@ -101,9 +101,7 @@ def _undo_token(db, event, via, actor):
         raise ValueError('Token changed since this event')
     revoked = now().isoformat() if event['field'] == 'create' else json.loads(event['old_value'])['revoked_at']
     db.execute('UPDATE main.api_token SET revoked_at=? WHERE id=?', (revoked, new['id']))
-    undo_id = audit_returning_id(db, 'bw_token', 'undo', None, dict(undoes=event['id'], id=new['id']), via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'bw_token', dict(undoes=event['id'], id=new['id']), via=via, actor=actor)
 
 
 undoing.register('bw_token', 'create', _undo_token, admin=True)

@@ -64,11 +64,3 @@ def archive_copies(db, r, stamp, via, actor):
             pending.cancel_pending_in(db, copy_id, via=via, actor=actor)
         db.execute('UPDATE main.copy SET archived_at=?, updated_at=? WHERE id=?', (stamp, stamp, copy_id))
         audit(db, 'copy:' + copy_id, 'archived_at', None, stamp, via=via, actor=actor)
-
-
-def record_undo(db, r, event, via, actor):
-    # single place for the closing record of an import undo, use it rather than writing a copy
-    from ..admin import audit_returning_id
-    undo_id = audit_returning_id(db, 'import:' + r['plan'], 'undo', None, {'undoes': event['id']}, via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}

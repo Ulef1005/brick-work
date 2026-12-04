@@ -1459,9 +1459,7 @@ def _undo_collection(db, event, via, actor):
         _put_back(db, pairs, stamp)
     except sqlite3.IntegrityError:                                      # a row that would now duplicate a live one (stock key, wish key)
         raise ValueError(changed) from None
-    undo_id = audit_returning_id(db, 'collection', 'undo', None, dict(undoes=event['id']), via=via, actor=actor)
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo_id))
-    return {'event_id': undo_id}
+    return undoing.mark_undone(db, event, 'collection', via=via, actor=actor)
 
 
 def _put_back(db, pairs, stamp):
@@ -1493,8 +1491,7 @@ for _field in ('save', 'archive', 'restore', 'photo', 'caption', 'remove_photo')
 
 def undo(db, event_id, *, receipt=None):
     """Undo a collection receipt (or any event with a registered undoer) by its event id; a second Undo of the same event does nothing."""
-    via, actor = origin()
-    return undoing.undo_event(db, int(event_id), via=via, actor=actor)
+    return undoing.undo_by_origin(db, event_id)
 
 
 # ---------- photos, lots, restore, wishes ----------

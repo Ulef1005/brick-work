@@ -498,7 +498,7 @@ def _undo_logged(db, event, via, actor):
     db.execute('PRAGMA defer_foreign_keys=ON')
     log.restore()
     undo = moves._event(db, via, actor, OPERATION_KEY.get(), event['entity_kind'], event['entity_id'], event['field'] + '_undo', None, dict(undoes=event['id']))
-    db.execute('INSERT INTO main.event_undo(event_id, undo_event_id) VALUES(?, ?)', (event['id'], undo))
+    undoing.link_undone(db, event['id'], undo)
     return dict(event_id=undo)
 
 

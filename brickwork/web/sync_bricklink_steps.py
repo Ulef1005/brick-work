@@ -167,6 +167,7 @@ def step_apply(run_id):
     """Pull the ticked new orders into Orders under audit and open the Result screen."""
     from ..core import errors
     from ..core.sources.base import audit_origin
+    from ..core import sync
     from ..core.sync import bricklink_run
     _guard()
     try:
@@ -179,6 +180,8 @@ def step_apply(run_id):
         if isinstance(exc, errors.ValidationFailed) and 'not a BrickLink run' in str(exc):
             abort(404)
         flash(_error_text(exc), 'warning')
+        if isinstance(exc, sync.RunApplied):      # #1251: the run's file is gone; its preview would only say so again
+            return redirect(url_for('web.bw_sync_bl_site'))
         return redirect(url_for('web.bw_sync_bl_preview', run_id=run_id))
     return redirect(url_for('web.bw_sync_bl_result', run_id=run_id))
 

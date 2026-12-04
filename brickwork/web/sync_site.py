@@ -338,9 +338,12 @@ def _load(db, run_id, source):
     """`(run, plans)`; `(None, None)` for a run that is gone, expired or belongs to the other site (a run id of one site opens nothing on the other)."""
     from ..core import errors
     from ..core.sync import run as sync_run
+    from ..core import sync
     try:
         run, plans = sync_run.load(db, run_id)
     except errors.BrickWorkError as exc:
+        if isinstance(exc, sync.RunApplied):      # #1251: a run whose file is gone still belongs to its site
+            _run_site({'source': exc.source}, source)
         flash(str(exc), 'warning')
         return None, None
     _run_site(run, source)
@@ -646,6 +649,7 @@ def step_apply(source, run_id):
     from ..core import errors
     from ..core.sources.base import audit_origin
     from ..core.sync import run as sync_run
+    from ..core import sync
     from ..core.sync import run_job
     _guard()
     form = MultiDict(request.form)
@@ -664,6 +668,8 @@ def step_apply(source, run_id):
         return redirect(url_for('web.bw_sync_site', source=source))
     except (errors.BrickWorkError, *sync_run.FAILURES) as exc:
         flash(_message(exc, source), 'warning')
+        if isinstance(exc, sync.RunApplied):      # #1251: the run's file is gone; its preview would only say so again
+            return _gone(source)
         return redirect(_to(source, 'preview', run_id=run_id))
     unmatched = {u['key']: u for u in ((plans['parts'] or {}).get('unmatched') or ()) if 'key' in u}      # a Brick Owl lot (#522 slice 7a)
     unmatched.update({u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())})

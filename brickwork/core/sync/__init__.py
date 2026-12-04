@@ -17,6 +17,7 @@ from contextlib import contextmanager
 import json
 import os
 import re
+import sqlite3
 import tempfile
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_UP
@@ -654,15 +655,39 @@ class PlanExpired(errors.ValidationFailed):
     """The plan file is missing or older than PLAN_TTL: a plan applied before may still be answered from the database (#1205)."""
 
 
+class RunApplied(PlanExpired):
+    """A run whose file is gone or too old, but which ran to its end (#1251): its run audit event says so, when, and for which site
+    (`source`), so a caller can keep a run id of another site opening nothing."""
+
+    def __init__(self, message, source):
+        super().__init__(message)
+        self.source = source
+
+
+def _expired(db, plan_id, direction):
+    """The refusal for a plan file that is gone or too old. A run that ran to its end answers that it ran (#1251): the audit event a run
+    writes when it settles (`entity sync:<source>`, field `run`) is its marker, whatever its stages did, as the run file's own `applied`
+    is. A run claimed and never settled has none and still answers expired; so does any lookup the database cannot answer."""
+    if direction == 'run':
+        try:
+            row = db.execute("SELECT at, entity_id FROM main.event WHERE entity_kind='sync' AND field='run' "
+                             "AND CASE WHEN json_valid(new_value) THEN json_extract(new_value, '$.run') END=? ORDER BY id LIMIT 1", (plan_id,)).fetchone()
+        except sqlite3.Error:
+            row = None
+        if row is not None:
+            return RunApplied(f'This run already ran on {row["at"][:10]} · start a new one to sync again', row['entity_id'])
+    return PlanExpired('This sync plan has expired · make a new one')
+
+
 def load_plan(db, plan_id, direction=None):
     if not isinstance(plan_id, str) or len(plan_id) != 32 or not plan_id.isalnum():
         raise errors.ValidationFailed('Unknown sync plan')
     try:
         plan = json.loads((_root(db) / (plan_id + '.json')).read_text())
     except (OSError, ValueError):
-        raise PlanExpired('This sync plan has expired · make a new one') from None
+        raise _expired(db, plan_id, direction) from None
     if datetime.fromisoformat(plan['created_at']) < now() - PLAN_TTL:
-        raise PlanExpired('This sync plan has expired · make a new one')
+        raise _expired(db, plan_id, direction)
     if direction and plan['direction'] != direction:
         raise errors.ValidationFailed('This is a ' + plan['direction'] + ' plan')
     return plan

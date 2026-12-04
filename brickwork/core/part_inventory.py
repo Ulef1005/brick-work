@@ -7,7 +7,6 @@ The recognition call itself (Brickognize, `/workbench/part-to-inventory/detect`)
 is its mapping of predictions to items.
 """
 import base64
-import io
 import json
 import uuid
 
@@ -38,8 +37,7 @@ def candidates(db, predictions):
 def keep_photo(db, root, item_id, color_id, content, *, stock_id=None, copy_id=None):
     """An own photo of the piece or set: the file under data/images/own, the row in `photo` (on the stock row or the copy). Returns the photo id.
     Add's photo mode keeps its photo the same way."""
-    from PIL import Image
-    with Image.open(io.BytesIO(content)) as image:
+    with collection.decoded_photo(content) as image:                   # the upload guards of an own photo (#1280)
         return collection._store_photo(db, root, collection._photo_id(), image, item_id, color_id, copy_id, stock_id, None)
 
 

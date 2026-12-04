@@ -1,5 +1,5 @@
 """Price preferences in the `setting` table of the 4.0 store (M.8g); no Flask dependency."""
-from decimal import Decimal, InvalidOperation
+from decimal import Context, Decimal, InvalidOperation
 import logging
 import os
 import re
@@ -13,6 +13,36 @@ REGIONS = ('asia', 'africa', 'north_america', 'south_america', 'middle_east',
            'europe', 'eu', 'oceania', 'all')
 
 
+MAX_ADJUSTED, MAX_STORED = 15, 64  # a price is below 10**16; stored text of a price setting is at most 64 characters (#1224)
+PRICE_KEYS = ('repair_shipping', 'repair_fees', 'repair_min_order')
+_TWELVE = Decimal('1e-12')
+TOO_LARGE = 'Price is too large (below 10^16)'
+
+
+def price_amount(value):
+    """A repair amount as a bounded non-negative Decimal, or ValidationFailed: below 10**16, at most 12 decimals (more are rounded off).
+    Nothing is written out before the bound is checked (single place, use it rather than writing a copy)."""
+    try:
+        if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
+            raise InvalidOperation
+        amount = Decimal(str(value))
+        if not amount.is_finite() or amount < 0:
+            raise InvalidOperation
+    except (InvalidOperation, ValueError):
+        raise ValidationFailed('Price must be a finite non-negative Decimal') from None
+    if amount.is_zero():
+        return Decimal(0)
+    if amount.adjusted() > MAX_ADJUSTED:
+        raise ValidationFailed(TOO_LARGE)
+    if amount.as_tuple().exponent < -12:
+        amount = amount.quantize(_TWELVE, context=Context(prec=40))   # round first: 9999999999999999.9999999999999 becomes 10^16
+        if amount.is_zero():
+            return Decimal(0)
+        if amount.adjusted() > MAX_ADJUSTED:
+            raise ValidationFailed(TOO_LARGE)
+    return amount
+
+
 def _stored_value(key, value):
     if value is None:
         if key == 'changed_at':
@@ -22,15 +52,15 @@ def _stored_value(key, value):
         raise ValueError('Invalid region')
     if key == 'bricklink_currency' and (not isinstance(value, str) or not re.fullmatch('[A-Z]{3}', value)):
         raise ValueError('Invalid currency')
-    if key in ('incomplete_discount_pct', 'repair_shipping', 'repair_fees', 'repair_min_order'):
+    if key in PRICE_KEYS:
+        return format(price_amount(value), 'f')
+    if key == 'incomplete_discount_pct':
         amount = Decimal(str(value))
         if not amount.is_finite() or amount < 0:
             raise ValueError('Invalid amount')
-        if key == 'incomplete_discount_pct':
-            if amount > 95:
-                raise ValueError('Invalid discount')
-            return int(amount) if amount == amount.to_integral_value() else float(amount)
-        return format(amount, 'f')
+        if amount > 95:
+            raise ValueError('Invalid discount')
+        return int(amount) if amount == amount.to_integral_value() else float(amount)
     if key == 'repair_use_loose_stock':
         loose = str(value).lower()
         if loose in ('true', 'false'):
@@ -43,8 +73,8 @@ def _stored_value(key, value):
 
 
 def _read(db):
-    values = dict(db.execute('SELECT key,value FROM setting'))
-    result, invalid = dict(DEFAULTS), set()
+    values = dict(db.execute('SELECT key,value FROM setting WHERE value IS NULL OR length(value)<=?', (MAX_STORED,)))
+    result, invalid = dict(DEFAULTS), {k for (k,) in db.execute('SELECT key FROM setting WHERE length(value)>?', (MAX_STORED,)) if k in DEFAULTS}
     for key in DEFAULTS.keys() & values.keys():
         try:
             result[key] = _stored_value(key, values[key])
@@ -63,16 +93,8 @@ def region_locked():
 
 
 def _amount(value):
-    """A repair amount as the text stored, or ValidationFailed (single place, use it rather than writing a copy)."""
-    try:
-        if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
-            raise InvalidOperation
-        amount = Decimal(str(value))
-        if not amount.is_finite() or amount < 0:
-            raise InvalidOperation
-        return format(amount, 'f')
-    except (InvalidOperation, ValueError):
-        raise ValidationFailed('Price must be a finite non-negative Decimal') from None
+    """A repair amount as the text stored, or ValidationFailed."""
+    return format(price_amount(value), 'f')
 
 
 def _validated(old, data):
@@ -108,8 +130,10 @@ def save(db, data):
         new = _validated(old, data)
         if invalid.intersection(data) or any(new[k] != old[k] for k in data):
             new['changed_at'] = now().isoformat()
+            written = {k: v for k, v in new.items() if k in data or k == 'changed_at'}  # a stored value that was not named stays as it is
             db.executemany('INSERT OR REPLACE INTO setting(key,value) VALUES(?,?)',
                            [(k, str(int(v)) if isinstance(v, bool) else str(v) if v is not None else None)
-                            for k, v in new.items()])
-            audit(db, 'settings', 'price', old, new)
+                            for k, v in written.items()])
+            audit(db, 'settings', 'price', {k: v for k, v in old.items() if k not in invalid or k in data},
+                  {k: v for k, v in new.items() if k not in invalid or k in data})
         return new

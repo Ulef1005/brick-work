@@ -232,6 +232,95 @@ def test_pin_settings_undo_conflict(coll, client, app4, read):
     assert submit(c, token, 'pin', id=e.copy, pinned=True).status_code == 403
 
 
+def test_planning_settings_refuse_an_absurd_price_and_read_a_stored_one_as_unset(coll, client, read):
+    """#1224: the planning form shares the price bound; a stored huge value reads as the default, so the views do not overflow."""
+    token = csrf(client)
+    values = dict(repair_shipping='4.5', repair_fees='0', repair_min_order='12', repair_use_loose_stock='1', incomplete_discount_pct='30')
+    for key, bad in (('repair_shipping', '1e1000000000'), ('repair_fees', '1e16'), ('repair_min_order', '10000000000000000'), ('repair_fees', '9999999999999999.9999999999999')):
+        refused = submit(client, token, 'settings', values=dict(values, **{key: bad}))
+        assert refused.status_code == 400 and 'too large' in refused.json['message']
+    assert coll.db.execute("SELECT count(*) FROM setting WHERE key='repair_shipping'").fetchone()[0] == 0
+    assert submit(client, token, 'settings', values=dict(values, repair_fees='1e-1000000000')).status_code == 200
+    assert coll.db.execute("SELECT value FROM setting WHERE key='repair_fees'").fetchone()[0] == '0'
+    for stored in ('1e1000000000', '9' * 500):
+        coll.setting('repair_shipping', stored)
+        with read() as db:
+            config = planning.configuration(db)
+            assert config['repair_shipping'] == '3.00'
+            planning.ranking(db)
+
+
+def test_both_writers_store_and_planning_reads_the_same_normalised_text(coll, client, read):
+    """#1224: PATCH /settings and the planning form store one text for a price; legacy raw text reads normalised."""
+    from brickwork.core import admin
+    token = csrf(client)
+    values = dict(repair_shipping='1e-1000000000', repair_fees='3.0000000000000', repair_min_order='0E+5', repair_use_loose_stock='0', incomplete_discount_pct='30')
+    assert submit(client, token, 'settings', values=values).status_code == 200
+    form = coll.db.execute("SELECT key,value FROM setting WHERE key LIKE 'repair_%'").fetchall()
+    coll.db.execute("DELETE FROM setting WHERE key LIKE 'repair_%'")
+    admin.patch_settings(coll.db, {'repair': {'shipping': '1e-1000000000', 'fees': '3.0000000000000', 'min_order': '0E+5'}})
+    api = coll.db.execute("SELECT key,value FROM setting WHERE key IN ('repair_shipping','repair_fees','repair_min_order')").fetchall()
+    assert {k: v for k, v in api} == {k: v for k, v in form if k in dict(api)} == dict(repair_shipping='0', repair_fees='3.000000000000', repair_min_order='0')
+    for legacy in ('1e-1000000000', '0E+1000000000'):
+        coll.setting('repair_shipping', legacy)
+        with read() as db:
+            assert planning.configuration(db)['repair_shipping'] == '0'
+
+
+def test_an_invalid_stored_switch_or_percentage_reads_as_the_default_after_an_unrelated_patch(coll, world, read):
+    """#1224: a PATCH writes only its keys, so a bad stored value survives it; planning must read it as the settings page does."""
+    from brickwork.core import admin
+    coll.setting('repair_use_loose_stock', 'invalid')
+    coll.setting('incomplete_discount_pct', 'ten')
+    admin.patch_settings(coll.db, {'repair': {'fees': '1'}})
+    assert [coll.db.execute('SELECT value FROM setting WHERE key=?', (k,)).fetchone()[0] for k in ('repair_use_loose_stock', 'incomplete_discount_pct')] == ['invalid', 'ten']
+    with read() as db:
+        config = planning.configuration(db)
+        assert (config['repair_use_loose_stock'], config['incomplete_discount_pct']) == (0, Decimal(30))
+        planning.ranking(db)
+
+
+def test_the_planning_form_refuses_what_the_reader_would_discard(coll, client):
+    """#1224: 96 to 100 percent, and text over 64 characters, read back as the default, so the form refuses them; a normal save still undoes."""
+    token = csrf(client)
+    values = dict(repair_shipping='4.5', repair_fees='0', repair_min_order='12', repair_use_loose_stock='1', incomplete_discount_pct='30')
+    for key, bad in (('incomplete_discount_pct', '96'), ('incomplete_discount_pct', '1' * 72), ('repair_use_loose_stock', '0' * 72), ('repair_fees', '0' * 72)):
+        refused = submit(client, token, 'settings', values=dict(values, **{key: bad}))
+        assert refused.status_code == 400, (key, bad)
+    assert coll.db.execute("SELECT count(*) FROM setting WHERE key LIKE 'repair_%'").fetchone()[0] == 0
+    saved = submit(client, token, 'settings', values=dict(values, incomplete_discount_pct='95'))
+    assert saved.status_code == 200 and submit(client, token, 'undo', event_id=saved.json['event_id']).status_code == 200
+    assert coll.db.execute("SELECT count(*) FROM setting WHERE key LIKE 'repair_%'").fetchone()[0] == 0
+
+
+def test_an_oversized_stored_setting_is_unset_for_the_settings_page_and_planning_undo(coll, client):
+    from brickwork.core import admin
+    token = csrf(client)
+    coll.setting('repair_shipping', '9' * 5000)
+    assert admin.settings(coll.db)['repair_shipping'] == '3.00'
+    values = dict(repair_shipping='4', repair_fees='0', repair_min_order='0', repair_use_loose_stock='0', incomplete_discount_pct='30')
+    saved = submit(client, token, 'settings', values=values)
+    assert saved.status_code == 200
+    assert submit(client, token, 'undo', event_id=saved.json['event_id']).status_code == 200
+    assert coll.db.execute("SELECT count(*) FROM setting WHERE key='repair_shipping'").fetchone()[0] == 0     # deleted, not restored
+
+
+def test_a_save_made_before_the_bound_with_a_long_value_still_undoes(coll, client):
+    """#1224: the old form stored any text; its save's undo compares the raw rows, so a 70-character row does not block it."""
+    token = csrf(client)
+    values = dict(repair_shipping='4', repair_fees='0', repair_min_order='0', repair_use_loose_stock='0', incomplete_discount_pct='30')
+    old = dict(values, repair_fees='0' * 70)
+    for key, value in old.items():
+        coll.setting(key, value)
+    saved = admin.audit_returning_id(coll.db, planning.ENTITY, 'settings', {k: None for k in old}, old)    # as the old form wrote it
+    coll.db.commit()
+    assert submit(client, token, 'undo', event_id=saved).status_code == 200
+    assert coll.db.execute("SELECT count(*) FROM setting WHERE key LIKE 'repair_%'").fetchone()[0] == 0
+    later = submit(client, token, 'settings', values=values).json['event_id']
+    coll.setting('repair_fees', '2')
+    assert submit(client, token, 'undo', event_id=later).status_code != 200          # a real later change still blocks it
+
+
 def test_settings_that_were_never_stored_come_back_absent_after_undo(coll, world, client, read):
     token = csrf(client)
     values = dict(repair_shipping='4.5', repair_fees='0', repair_min_order='12', repair_use_loose_stock='1', incomplete_discount_pct='30')

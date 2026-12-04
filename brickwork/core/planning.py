@@ -144,20 +144,13 @@ def compute(copies, config, now):
     return dict(groups, settings=config, ratio_scale=scale)
 
 
-def _switch(value):
-    """A stored on/off setting as 0 or 1: '1', '0', 'true', 'false' (price_settings stores a number, an old save may say a word)."""
-    if isinstance(value, bool):
-        return int(value)
-    text = str(value).strip().lower()
-    return int(text == 'true') if text in ('true', 'false') else int(Decimal(text))
-
-
 def configuration(db):
-    """The repair and price settings from `setting`, with the documented defaults for what is not stored."""
-    from .price_settings import DEFAULTS
-    config = {**DEFAULTS, **{k: v for k, v in db.execute('SELECT key,value FROM setting') if k in DEFAULTS}}
+    """The repair and price settings from `setting`, with the documented defaults for what is not stored, is oversized or is invalid
+    (the rule of `price_settings.read`, as the settings page shows it); prices are the normalised text."""
+    from .price_settings import read
+    config = read(db)
     config['incomplete_discount_pct'] = Decimal(str(config['incomplete_discount_pct']))
-    config['repair_use_loose_stock'] = _switch(config['repair_use_loose_stock'])
+    config['repair_use_loose_stock'] = int(config['repair_use_loose_stock'])
     return config
 
 
@@ -506,7 +499,9 @@ def _written(db):
 
 def _stored(db, keys):
     """`{key: stored text or None}` for setting keys, in one read."""
-    found = dict(db.execute('SELECT key,value FROM setting WHERE key IN (SELECT value FROM json_each(?))', (json.dumps(sorted(keys)),)))
+    from .price_settings import MAX_STORED
+    found = dict(db.execute('SELECT key,value FROM setting WHERE key IN (SELECT value FROM json_each(?)) AND length(value)<=?',
+                            (json.dumps(sorted(keys)), MAX_STORED)))                       # an oversized row counts as unset
     return {k: found.get(k) for k in keys}
 
 
@@ -526,6 +521,8 @@ def save(db, action, data):
             values = data.get('values')
             if not isinstance(values, dict) or set(values) != set(REPAIR_KEYS):
                 raise ValueError('Choose all repair settings')
+            from .price_settings import MAX_STORED, _stored_value
+            after = {}
             for k, v in values.items():
                 try:
                     n = Decimal(str(v))
@@ -533,8 +530,16 @@ def save(db, action, data):
                     raise ValueError('Use a non-negative number') from exc
                 if not n.is_finite() or n < 0 or (k == 'incomplete_discount_pct' and n > 100) or (k == 'repair_use_loose_stock' and n not in (0, 1)):
                     raise ValueError('Repair setting is out of range')
+                if len(str(v)) > MAX_STORED:
+                    raise ValueError('Repair setting is out of range')
+                try:                                             # the rule the reader applies, so what is saved reads back as saved
+                    kept = _stored_value(k, str(v))
+                except errors.ValidationFailed as exc:
+                    raise ValueError(str(exc)) from None
+                except (InvalidOperation, ValueError):
+                    raise ValueError('Repair setting is out of range') from None
+                after[k] = str(int(kept)) if isinstance(kept, bool) else str(kept)
             before = _stored(db, REPAIR_KEYS)
-            after = {k: str(v) for k, v in values.items()}
             db.executemany('INSERT OR REPLACE INTO setting(key,value) VALUES(?,?)', sorted(after.items()))
             audit(db, ENTITY, 'settings', before, after)
         else:
@@ -551,8 +556,9 @@ def _undo_save(db, event, via, actor):
             raise ValueError(LATER)
         db.execute('UPDATE copy SET pinned=? WHERE id=?', (before[0]['pinned'], current['id']))
     else:
-        current = _stored(db, list(after))
-        if current != after:
+        changed = db.execute('''SELECT count(*) FROM json_each(?) j LEFT JOIN setting s ON s.key=j.key
+                                WHERE NOT (s.value IS j.value)''', (json.dumps(after),)).fetchone()[0]
+        if changed:              # compared in SQL on the raw text, in one read: a long row a pre-1224 save wrote still undoes
             raise ValueError(LATER)
         for key, value in before.items():
             if value is None:

@@ -252,7 +252,9 @@ def effective_priority(raw):
 
 
 def settings(db):
-    values = dict(db.execute('SELECT key,value FROM main.setting'))
+    from .price_settings import DEFAULTS, MAX_STORED
+    values = dict(db.execute('SELECT key,value FROM main.setting WHERE length(value)<=? OR key NOT IN (SELECT value FROM json_each(?))',
+                             (MAX_STORED, json.dumps(sorted(DEFAULTS)))))   # a price preference over 64 characters counts as unset (#1224)
     from . import part_groups
     from .sync import lost_parts, lost_parts_send
     from .price_settings import read

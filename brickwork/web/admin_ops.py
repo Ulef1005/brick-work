@@ -641,7 +641,9 @@ def tools_export():
     # A read-only instance writes nothing, not even this event (#68); the CLI has no app context.
     locked = read_only() if has_app_context() else os.environ.get('BW_READ_ONLY', '').lower() in ('1', 'true', 'yes', 'on')
     with open_collection(read_only=locked, require_catalogue=False) as db:
-        content = admin.database_snapshot(db)        # first: an export refused for credential material records nothing (#1296)
+        # First the snapshot: an export refused for credential material records nothing (#1296). The file then does not hold its own
+        # record, and a process that dies between the two leaves a download unrecorded; both are accepted.
+        content = admin.database_snapshot(db)
         if not locked:
             try:
                 with db:

@@ -101,7 +101,10 @@ def test_an_export_refused_for_credential_material_records_nothing(coll, pair, m
     secrets.forget()
     before = exports(coll.db)
     monkeypatch.setenv('BW_DB_PATH', str(pair))
-    with pytest.raises(ValueError, match='Export contains credential material'):
-        admin_ops.tools_export()
+    try:
+        with pytest.raises(ValueError, match='Export contains credential material'):
+            admin_ops.tools_export()
+    finally:
+        secrets.forget()                                    # the export remembered the stored key: later tests start from an empty cache
     with closing(connect(pair)) as db:
         assert exports(db) == before

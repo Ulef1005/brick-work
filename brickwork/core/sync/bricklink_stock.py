@@ -95,13 +95,17 @@ def _colour_name(db, color_id):
     return row['name'] if row is not None else None
 
 
-def _part_name(db, item_id, color_id):
+def _label(db, item_id):
+    """The one guarded items.label call per lot: single place, use it rather than writing a copy."""
     if item_id is None:
         return None
     try:
-        found = items.label(db, item_id)
+        return items.label(db, item_id)
     except (ValueError, errors.BrickWorkError):
         return None
+
+
+def _part_name(db, found, color_id):
     name = getattr(found, 'name', None)
     if not name:
         return None
@@ -109,17 +113,9 @@ def _part_name(db, item_id, color_id):
     return name + (' · ' + colour if colour else '')
 
 
-def _number(db, item_id, fallback):
-    if item_id is not None:
-        try:
-            found = items.label(db, item_id)
-        except (ValueError, errors.BrickWorkError):
-            found = None
-        if found is not None:
-            number = getattr(found, 'number', None)
-            if number:
-                return number
-    return fallback
+def _number(found, fallback):
+    number = getattr(found, 'number', None)
+    return number if number else fallback
 
 
 def _detail(number, condition, quantity):
@@ -141,8 +137,35 @@ def _unmatched(entry, reason):
                 item_id=None, color_id=None, condition=_condition(entry), remote=quantity, here=None, stock_id=None, reason=reason)
 
 
+def _refusal(entry):
+    """Why a BrickLink entry is not pulled into loose stock, or None: single place, use it rather than writing a copy."""
+    if entry['type'] != 'PART':
+        return 'Only parts are pulled into loose stock'
+    if not _positive(entry['quantity']):
+        return 'No quantity at BrickLink'
+    return None
+
+
+def _gone_lots(db, read, seen):
+    """Linked rows whose lot BrickLink no longer lists: single place, use it rather than writing a copy."""
+    lots = []
+    for row in db.execute(
+        "SELECT s.*, f.list_key FROM main.stock s JOIN main.synced_from f ON f.stock_id=s.id "
+        "WHERE f.site='bricklink' AND f.list_key GLOB 'lot:*' AND s.archived_at IS NULL AND s.kind='part' ORDER BY s.id"):
+        inventory = row['list_key'][len(LIST_PREFIX):]
+        if inventory in read or row['id'] in seen:
+            continue
+        seen.add(row['id'])
+        found = _label(db, row['item_id'])
+        label = _part_name(db, found, row['color_id']) or f'BrickLink lot {inventory}'
+        lots.append(dict(id=inventory, state='gone', label=label, detail=_detail(_number(found, None), row['condition'], row['quantity']),
+                         item_id=row['item_id'], color_id=row['color_id'], condition=row['condition'],
+                         remote=None, here=row['quantity'], stock_id=row['id'], reason=None))
+    return lots
+
+
 def plan(db, client):
-    """One store-lot call, compared with the linked loose stock. Writes nothing anywhere."""
+    """One store-lot call, compared with the linked loose stock. Writes nothing anywhere. New branches go into its helpers, not back into the body."""
     lots, same, read, seen, done = [], 0, set(), set(), set()
     for raw in client.store_lots() or ():
         entry = _entry(raw)
@@ -154,14 +177,16 @@ def plan(db, client):
         done.add(inventory)
         quantity = entry['quantity']
         found = _linked(db, inventory)
-        if found is not None:
-            if quantity == 0 and not isinstance(quantity, bool):
-                continue      # sold out at BrickLink: the gone loop below offers Keep or Remove
-            read.add(inventory)
-            if entry['type'] != 'PART' or not _positive(quantity):
+        if found is not None and quantity == 0 and not isinstance(quantity, bool):
+            continue      # sold out at BrickLink: the gone loop below offers Keep or Remove
+        read.add(inventory)
+        refusal = _refusal(entry)
+        if refusal:
+            if found is not None:
                 seen.add(found['id'])
-                lots.append(_unmatched(entry, 'Only parts are pulled into loose stock' if entry['type'] != 'PART' else 'No quantity at BrickLink'))
-                continue
+            lots.append(_unmatched(entry, refusal))
+            continue
+        if found is not None:
             if found['id'] in seen:
                 continue
             seen.add(found['id'])
@@ -171,40 +196,21 @@ def plan(db, client):
             item_id, color_id = found['item_id'], found['color_id']
             state, here, stock_id, pending = 'differs', found['quantity'], found['id'], False
         else:
-            read.add(inventory)
-            if entry['type'] != 'PART':
-                lots.append(_unmatched(entry, 'Only parts are pulled into loose stock'))
-                continue
-            if not _positive(quantity):
-                lots.append(_unmatched(entry, 'No quantity at BrickLink'))
-                continue
             item_id, color_id, why, pending = _resolve(db, entry)
             if item_id is None and not pending:
                 lots.append(_unmatched(entry, why))
                 continue
             state, here, stock_id = 'new', None, None
         condition = _condition(entry)
-        number = _number(db, item_id, entry.get('no'))
-        label = _part_name(db, item_id, color_id) or entry.get('name') or f'BrickLink lot {inventory}'
-        lot = dict(id=inventory, state=state, label=label, detail=_detail(number, condition, quantity),
+        part = _label(db, item_id)
+        label = _part_name(db, part, color_id) or entry.get('name') or f'BrickLink lot {inventory}'
+        lot = dict(id=inventory, state=state, label=label, detail=_detail(_number(part, entry.get('no')), condition, quantity),
                    item_id=item_id, color_id=color_id, condition=condition,
                    remote=quantity, here=here, stock_id=stock_id, reason=None)
         if pending:
             lot.update(no=entry.get('no'), color_key=str(entry.get('color_id')))
         lots.append(lot)
-    for row in db.execute(
-        "SELECT s.*, f.list_key FROM main.stock s JOIN main.synced_from f ON f.stock_id=s.id "
-        "WHERE f.site='bricklink' AND f.list_key GLOB 'lot:*' AND s.archived_at IS NULL AND s.kind='part' ORDER BY s.id"):
-        inventory = row['list_key'][len(LIST_PREFIX):]
-        if inventory in read or row['id'] in seen:
-            continue
-        seen.add(row['id'])
-        number = _number(db, row['item_id'], None)
-        label = _part_name(db, row['item_id'], row['color_id']) or f'BrickLink lot {inventory}'
-        lots.append(dict(id=inventory, state='gone', label=label, detail=_detail(number, row['condition'], row['quantity']),
-                         item_id=row['item_id'], color_id=row['color_id'], condition=row['condition'],
-                         remote=None, here=row['quantity'], stock_id=row['id'], reason=None))
-    return dict(lots=lots, same=same)
+    return dict(lots=lots + _gone_lots(db, read, seen), same=same)
 
 
 def _choices(lot):
@@ -276,26 +282,55 @@ def _remove(db, lot, receipt, stamp):
     receipt['archived'].append(dict(id=lot['stock_id'], archived_at=stamp, updated_at=stamp))
 
 
-def apply(db, run, form, *, via=None, actor=None):
-    """Write the chosen lot rows in one transaction with one receipt. Skip and Keep write nothing (and no stage)."""
-    lots = {}
-    for lot in run.get('lots') or ():
-        lots.setdefault(lot['id'], lot)
-    chosen = []
+def _chosen(run, form):
+    """The (row, action) pairs to write, one per lot: single place, use it rather than writing a copy."""
+    chosen, handled = [], set()
     for row in rows(run):
         if not row['options']:
             continue
         action = form.get(row['key']) if isinstance(form, dict) else None
         if action not in {option['id'] for option in row['options']}:
             action = row['default']
-        if action in ('skip', 'keep'):
+        if action in ('skip', 'keep') or row['id'] in handled:
             continue
+        handled.add(row['id'])
         chosen.append((row, action))
+    return chosen
+
+
+def _already(db, plan_id):
+    """The first apply's answer when this run was applied, else None: single place, use it rather than writing a copy."""
+    from .. import plans
+    done = plans.applied(db, 'sync', plan_id)
+    if done:
+        return dict(event=done['event_id'], stages=dict(done['counts'].get('stages') or {}), already_applied=True)
+    return None
+
+
+def _dispatch(db, action, lot, stamp, via, actor):
+    """One lot's write in its own transaction, returning the receipt part: single place, use it rather than writing a copy."""
+    part = dict(lots_made=[], synced=[], stock=[], edits=[], archived=[])
+    with transaction(db):
+        if action == 'add':
+            _add(db, lot, part, stamp, via, actor)
+        elif action == 'take':
+            _take(db, lot, part, stamp)
+        elif action == 'remove':
+            _remove(db, lot, part, stamp)
+    return part
+
+
+def apply(db, run, form, *, via=None, actor=None):
+    """Write the chosen lot rows in one transaction with one receipt. Skip and Keep write nothing (and no stage). New branches go into its helpers, not back into the body."""
+    lots = {}
+    for lot in run.get('lots') or ():
+        lots.setdefault(lot['id'], lot)
+    chosen = _chosen(run, form)
     from .. import plans
     plan_id = 'stock:' + str(run['id'])      # its own plan row: a run's loose-stock pull is applied at most once, even after an interruption
-    done = plans.applied(db, 'sync', plan_id)
+    done = _already(db, plan_id)
     if done:      # checked before "nothing chosen", so a rerun after a stop still hands back the first event and its stages
-        return dict(event=done['event_id'], stages=dict(done['counts'].get('stages') or {}), already_applied=True)
+        return done
     if not chosen:
         return dict(event=None, stages={})
     if via is None:
@@ -304,24 +339,12 @@ def apply(db, run, form, *, via=None, actor=None):
     receipt = dict(run=run['id'], lots_made=[], synced=[], stock=[], edits=[], archived=[])
     stages = {}
     with transaction(db), origins.adding(SITE):
-        done = plans.applied(db, 'sync', plan_id)
+        done = _already(db, plan_id)
         if done:
-            return dict(event=done['event_id'], stages=dict(done['counts'].get('stages') or {}), already_applied=True)
-        handled = set()
+            return done
         for row, action in chosen:
-            if row['id'] in handled:
-                continue
-            handled.add(row['id'])
-            lot = lots[row['id']]
-            part = dict(lots_made=[], synced=[], stock=[], edits=[], archived=[])
             try:
-                with transaction(db):
-                    if action == 'add':
-                        _add(db, lot, part, stamp, via, actor)
-                    elif action == 'take':
-                        _take(db, lot, part, stamp)
-                    elif action == 'remove':
-                        _remove(db, lot, part, stamp)
+                part = _dispatch(db, action, lots[row['id']], stamp, via, actor)
             except ValueError as exc:
                 stages[row['id']] = dict(status='failed', action=action, message=str(exc))
             else:
@@ -335,26 +358,36 @@ def apply(db, run, form, *, via=None, actor=None):
     return dict(event=event, stages=stages)
 
 
+def _unarchive(db, entry, stamp, changed):
+    """Put one removed row back, refusing when it changed or a newer live row claims its lot: single place, use it rather than writing a copy."""
+    row = db.execute('SELECT * FROM main.stock WHERE id=?', (entry['id'],)).fetchone()
+    if row is None or row['archived_at'] != entry['archived_at'] or row['updated_at'] != entry['updated_at']:
+        raise ValueError(changed)
+    if db.execute('SELECT 1 FROM main.synced_from mine JOIN main.synced_from other ON other.site=mine.site AND other.list_key=mine.list_key '
+                  'AND other.stock_id<>mine.stock_id JOIN main.stock s ON s.id=other.stock_id AND s.archived_at IS NULL '
+                  'WHERE mine.stock_id=? AND mine.site=? LIMIT 1', (entry['id'], SITE)).fetchone():
+        raise ValueError(changed)      # a newer live row is linked to the same BrickLink lot: two rows would claim it
+    db.execute('UPDATE main.stock SET archived_at=NULL, updated_at=? WHERE id=?', (stamp, entry['id']))
+
+
+def _unedit(db, entry, changed):
+    """Put one taken quantity back, refusing when the row changed since: single place, use it rather than writing a copy."""
+    row = db.execute('SELECT * FROM main.stock WHERE id=?', (entry['id'],)).fetchone()
+    if row is None or row['quantity'] != entry['quantity'] or row['updated_at'] != entry['updated_at']:
+        raise ValueError(changed)
+    db.execute('UPDATE main.stock SET quantity=?, updated_at=? WHERE id=?',
+               (entry['before']['quantity'], entry['before']['updated_at'], entry['id']))
+
+
 def _undo(db, event, via, actor):
-    """Reverse one loose-stock pull exactly, refusing when anything it wrote was changed since."""
+    """Reverse one loose-stock pull exactly, refusing when anything it wrote was changed since. The five steps keep their order; new branches go into its helpers, not back into the body."""
     r = json.loads(event['new_value'])
     changed = 'Something from this sync has changed since · undo the later change first'
     stamp = store_now()
     for entry in reversed(r.get('archived') or []):
-        row = db.execute('SELECT * FROM main.stock WHERE id=?', (entry['id'],)).fetchone()
-        if row is None or row['archived_at'] != entry['archived_at'] or row['updated_at'] != entry['updated_at']:
-            raise ValueError(changed)
-        if db.execute('SELECT 1 FROM main.synced_from mine JOIN main.synced_from other ON other.site=mine.site AND other.list_key=mine.list_key '
-                      'AND other.stock_id<>mine.stock_id JOIN main.stock s ON s.id=other.stock_id AND s.archived_at IS NULL '
-                      'WHERE mine.stock_id=? AND mine.site=? LIMIT 1', (entry['id'], SITE)).fetchone():
-            raise ValueError(changed)      # a newer live row is linked to the same BrickLink lot: two rows would claim it
-        db.execute('UPDATE main.stock SET archived_at=NULL, updated_at=? WHERE id=?', (stamp, entry['id']))
+        _unarchive(db, entry, stamp, changed)
     for entry in reversed(r.get('edits') or []):
-        row = db.execute('SELECT * FROM main.stock WHERE id=?', (entry['id'],)).fetchone()
-        if row is None or row['quantity'] != entry['quantity'] or row['updated_at'] != entry['updated_at']:
-            raise ValueError(changed)
-        db.execute('UPDATE main.stock SET quantity=?, updated_at=? WHERE id=?',
-                   (entry['before']['quantity'], entry['before']['updated_at'], entry['id']))
+        _unedit(db, entry, changed)
     for change in reversed(r.get('stock') or []):
         try:
             stock.undo_added(db, change, via=via, actor=actor)

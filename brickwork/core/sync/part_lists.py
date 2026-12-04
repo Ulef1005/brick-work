@@ -71,8 +71,42 @@ def _numbers(db, item, colour):
     return found
 
 
+def _there(db, client, list_id, unmatched):
+    # single place to read a Rebrickable list as {(item, colour): [quantity, part number, colour id]}, use it rather than writing a copy
+    there = {}
+    for raw in client.part_list_parts(list_id):
+        if raw is None:
+            unmatched.append(dict(list_id=list_id, part_no=None, color_no=None, quantity=None, reason='Rebrickable sent a row that could not be read'))
+            continue
+        item, colour = _part_item(db, raw['part_no']), _colour(db, raw['color_id'])
+        if item is None or colour is None:
+            unmatched.append(dict(list_id=list_id, part_no=raw['part_no'], color_no=raw['color_id'], quantity=raw['quantity'],
+                                  reason='No part with this number here' if item is None else 'No colour with this Rebrickable id here'))
+            continue
+        entry = there.setdefault((item, colour), [0, raw['part_no'], raw['color_id']])
+        entry[0] += raw['quantity']
+    return there
+
+
+def _here(db, lot, list_id):
+    # single place for the loose parts a list is compared with, {(item, colour): quantity}, use it rather than writing a copy
+    return {(r[0], r[1]): r[2] for r in db.execute(
+        "SELECT s.item_id, s.color_id, sum(s.quantity) FROM main.stock s "
+        "WHERE s.kind='part' AND s.archived_at IS NULL AND ("
+        "(? IS NOT NULL AND s.lot_id=?) OR "
+        "EXISTS (SELECT 1 FROM main.synced_from f WHERE f.stock_id=s.id AND f.site='rebrickable' AND f.list_key=?)"
+        ") GROUP BY s.item_id, s.color_id", (lot, lot, f'part:{list_id}'))}
+
+
+def _state(r, h):
+    # single place for a row's state and the count to pull (remote r differs from here h), use it rather than writing a copy
+    state = 'add' if r > h else 'only_here' if r == 0 else 'differs'
+    return state, r - h if state == 'add' else 0
+
+
 def plan(db, *, http=None):
     """The preview of a part-list pull. Writes nothing to the collection."""
+    # new branches go into its helpers (_there, _here, _state), not back into this body
     sync = _sync()
     wanted = chosen(db)
     if not wanted:
@@ -86,33 +120,14 @@ def plan(db, *, http=None):
     rows, unmatched, out_lists = [], [], []
     for list_id in wanted:
         lot = lots.get(str(list_id)) if loose_stock._live_lot(db, lots.get(str(list_id))) else None
-        there = {}
-        for raw in client.part_list_parts(list_id):
-            if raw is None:
-                unmatched.append(dict(list_id=list_id, part_no=None, color_no=None, quantity=None, reason='Rebrickable sent a row that could not be read'))
-                continue
-            item, colour = _part_item(db, raw['part_no']), _colour(db, raw['color_id'])
-            if item is None or colour is None:
-                unmatched.append(dict(list_id=list_id, part_no=raw['part_no'], color_no=raw['color_id'], quantity=raw['quantity'],
-                                      reason='No part with this number here' if item is None else 'No colour with this Rebrickable id here'))
-                continue
-            entry = there.setdefault((item, colour), [0, raw['part_no'], raw['color_id']])
-            entry[0] += raw['quantity']
-        here = {}
-        for r in db.execute(
-            "SELECT s.item_id, s.color_id, sum(s.quantity) FROM main.stock s "
-            "WHERE s.kind='part' AND s.archived_at IS NULL AND ("
-            "(? IS NOT NULL AND s.lot_id=?) OR "
-            "EXISTS (SELECT 1 FROM main.synced_from f WHERE f.stock_id=s.id AND f.site='rebrickable' AND f.list_key=?)"
-            ") GROUP BY s.item_id, s.color_id", (lot, lot, f'part:{list_id}')):
-            here[(r[0], r[1])] = r[2]
+        there = _there(db, client, list_id, unmatched)
+        here = _here(db, lot, list_id)
         for (item, colour) in sorted(set(there) | set(here), key=lambda k: (k[0], -1 if k[1] is None else k[1])):
             r, part_no, color_no = there.get((item, colour)) or [0, *_numbers(db, item, colour)]
             h = here.get((item, colour), 0)
             if r == h:
                 continue
-            state = 'add' if r > h else 'only_here' if r == 0 else 'differs'
-            count = r - h if state == 'add' else 0
+            state, count = _state(r, h)
             rows.append(dict(key=f'{list_id}:{item}:{colour}', list_id=list_id, item_id=item, color_id=colour, part_no=part_no, color_no=color_no,
                              remote=r, here=h, state=state, count=count, tickable=count > 0, action='add' if count else None))
         out_lists.append(dict(id=list_id, name=lists[list_id]['name'], lot_id=lot, new_lot=lot is None))
@@ -122,9 +137,30 @@ def plan(db, *, http=None):
     return sync._save_plan(db, value)
 
 
+def _check_lots(value, lots):
+    # single place to check the lots a caller sent ({row key: lot id}) against the plan's rows, use it rather than writing a copy
+    lots = {} if lots is None else lots
+    if not isinstance(lots, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in lots.items()):
+        raise errors.ValidationFailed('Send the lots as an object of row key to lot id')
+    if set(lots) - {r['key'] for r in value['rows']}:
+        raise errors.ValidationFailed('Unknown part-list rows')
+    return lots
+
+
+def _own_lots(db, value, rows, lots, own, receipt, stamp, via, actor):
+    # single place to make the lots of the lists that need one (fills `own` and the receipt), use it rather than writing a copy
+    for entry in value['lists']:
+        needed = any(r['list_id'] == entry['id'] and r['key'] not in lots for r in rows)
+        if needed and not loose_stock._live_lot(db, own.get(str(entry['id']))):
+            lot_id = loose_stock._make_lot(db, entry['name'] or f'Rebrickable part list {entry["id"]}', 'From Rebrickable', stamp, via, actor)
+            receipt['lots_made'][str(entry['id'])] = lot_id
+            own[str(entry['id'])] = lot_id
+
+
 def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
     """Add the ticked rows' difference to loose stock in one transaction with one receipt (`sync:<plan>` / `parts_receipt`). `lots`
     ({row key: lot id}) puts a row into another live lot than its list's own. Never lowers or removes stock here."""
+    # new branches go into its helpers (_check_lots, _own_lots), not back into this body
     sync = _sync()
     value, done = loose_stock.load_or_done(db, plan_id, 'parts')      # a plan applied before answers even when its file is gone (#1205)
     if done:
@@ -135,11 +171,7 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
     if done:
         return done
     rows = sync._ticked(value, ticked)
-    lots = {} if lots is None else lots
-    if not isinstance(lots, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in lots.items()):
-        raise errors.ValidationFailed('Send the lots as an object of row key to lot id')
-    if set(lots) - {r['key'] for r in value['rows']}:
-        raise errors.ValidationFailed('Unknown part-list rows')
+    lots = _check_lots(value, lots)
     if via is None:
         via, actor = origin()
     stamp = store_now()
@@ -155,12 +187,7 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
         receipt['link_before'] = link_value
         own = dict(link_value.get('part_list_lots') or {})
         flag = receipt['flag'] = sync._flag(db, 'rebrickable', receipt) if rows else None
-        for entry in value['lists']:
-            needed = any(r['list_id'] == entry['id'] and r['key'] not in lots for r in rows)
-            if needed and not loose_stock._live_lot(db, own.get(str(entry['id']))):
-                lot_id = loose_stock._make_lot(db, entry['name'] or f'Rebrickable part list {entry["id"]}', 'From Rebrickable', stamp, via, actor)
-                receipt['lots_made'][str(entry['id'])] = lot_id
-                own[str(entry['id'])] = lot_id
+        _own_lots(db, value, rows, lots, own, receipt, stamp, via, actor)
         names = {e['id']: e['name'] for e in value['lists']}
         for row in rows:
             lot_id = lots.get(row['key']) or own[str(row['list_id'])]
@@ -180,20 +207,8 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
     return dict(event_id=event, already_applied=False, counts=counts)
 
 
-def _undo(db, event, via, actor):
-    """Reverse one part-list pull exactly: the stock it added, its tag links, the lots it made (still empty) and Last synced from."""
-    r = json.loads(event['new_value'])
-    sync = _sync()
-    loose_stock._undo_stock(db, r, via, actor)
-    stamp = store_now()
-    lots_made = r['lots_made']
-    made_items = lots_made.items() if isinstance(lots_made, dict) else [(None, lid) for lid in lots_made]
-    archived = set()
-    for _, lot_id in made_items:
-        if loose_stock._archive_if_empty(db, lot_id, stamp, via, actor):
-            archived.add(lot_id)
-    if r.get('flag_created'):
-        loose_stock._drop_unused_flag(db, r['flag_created'])
+def _forget_lots(db, sync, made_items, archived):
+    # single place to drop the link's entries of the lots this undo archived, use it rather than writing a copy
     current = sync._setting(db, 'rebrickable', 'link', {})
     after_lots = dict(current.get('part_list_lots') or {})
     changed = False
@@ -211,6 +226,24 @@ def _undo(db, event, via, actor):
                     changed = True
     if changed:
         sync._put(db, 'rebrickable', 'link', dict(current, part_list_lots=after_lots))
+
+
+def _undo(db, event, via, actor):
+    """Reverse one part-list pull exactly: the stock it added, its tag links, the lots it made (still empty) and Last synced from."""
+    # new branches go into its helpers (_forget_lots and the loose_stock undo helpers), not back into this body
+    r = json.loads(event['new_value'])
+    sync = _sync()
+    loose_stock._undo_stock(db, r, via, actor)
+    stamp = store_now()
+    lots_made = r['lots_made']
+    made_items = lots_made.items() if isinstance(lots_made, dict) else [(None, lid) for lid in lots_made]
+    archived = set()
+    for _, lot_id in made_items:
+        if loose_stock._archive_if_empty(db, lot_id, stamp, via, actor):
+            archived.add(lot_id)
+    if r.get('flag_created'):
+        loose_stock._drop_unused_flag(db, r['flag_created'])
+    _forget_lots(db, sync, made_items, archived)
     return undoing.mark_undone(db, event, 'sync:' + r['plan'], via=via, actor=actor)
 
 

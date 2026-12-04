@@ -13,10 +13,11 @@ from . import route
 from .copies import FIGURES, LINES, check_state, completeness_body, copy_row, figure_body, part_body
 from .items import for_write
 from .loose import stock_part_body, stock_part_lines
+from .ranking import require_live
 from .read import bodies, integer_id
 from .shapes import copy_bodies, stock_bodies, wish_bodies, wish_rows
 from .wishes import wishlist_body
-from .writes import Done, identified, item_of, live_row, match, one_of, stored_row, write
+from .writes import Done, identified, item_of, live_row, match, stored_row, write
 
 
 # ---------- guards and bodies ----------
@@ -134,10 +135,8 @@ def post_items_by_id_build(db, body, id):
     event (`copy` / `make_from_stock`); Undo (`POST /events/{id}/undo`) puts the stock back and archives the copy."""
     item_id = for_write(db, id)
     lots, storages = body.get('lots', []), body.get('storages', [])
-    for table, ids in (('lot', lots), ('storage', storages)):
-        for identifier in ids:
-            if not db.execute(f'SELECT 1 FROM main.{table} WHERE id=? AND archived_at IS NULL', (identifier,)).fetchone():
-                raise errors.NotFound(f'No such {table}')
+    require_live(db, 'lot', lots)
+    require_live(db, 'storage', storages)
     made = build_scout.build_set(db, item_id, lots=lots, storages=storages, loose=bool(body.get('loose')), damaged=bool(body.get('damaged')))
     return Done({'copy_id': made['copy_id'], 'item': bodies(db, items=[item_id]).item(item_id), 'pieces': made['pieces'], 'figures': made['figures'],
                  'missing_parts': made['missing_parts'], 'missing_figures': made['missing_figures'], 'completeness': made['completeness']}, made['event_id'])

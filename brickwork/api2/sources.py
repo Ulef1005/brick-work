@@ -8,9 +8,8 @@ Admin page does (`web/catalogue_jobs.py`). `POST /colors/sync` is gone: the colo
 from contextlib import closing
 
 from ..core import admin, errors, keys, source_ops, sync
-from ..core.sources.base import now
 from . import route
-from .read import direction_of, arguments, page, reading, record, respond
+from .read import direction_of, arguments, page, reading, record
 from .writes import Done, write
 
 

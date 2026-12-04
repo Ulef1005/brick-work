@@ -14,7 +14,7 @@ from ..store4 import lookup
 from ..store4.connect import has_catalogue
 from . import route
 from .items import known_kind
-from .read import also, arguments, bodies, decode_cursor, encode_cursor, integer_id, limit_of, page, reading, record, respond
+from .read import arguments, bodies, decode_cursor, encode_cursor, integer_id, limit_of, page, reading, record, respond
 
 CAP = 5000                                                    # hits ordered for a text search; the exact count is not promised beyond it
 

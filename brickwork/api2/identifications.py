@@ -8,11 +8,11 @@ import json
 
 from flask import Response
 
-from ..core import errors, identify, ownership
+from ..core import errors, identify
 from ..core.media import media_root
-from ..core.sources.brickognize import Brickognize, photo_bytes
+from ..core.sources.brickognize import photo_bytes
 from . import route
-from .read import direction_of, arguments, bodies, flag, page, reading, record, respond, text_id
+from .read import direction_of, arguments, bodies, page, reading, record, respond, text_id
 from .writes import Done, write
 
 

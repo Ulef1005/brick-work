@@ -180,47 +180,62 @@ def whole(args, name, default, low, high):
     return value
 
 
-@route('/planning/set-scores')
-@reading
-def get_planning_set_scores(db):
-    """The catalogue's sets ranked by how much of a pile of loose parts each explains (`core/set_scoring.py`, ADR 0026). Read-only."""
-    args = arguments()
-    stock = request.args.getlist('stock')
+def line_body(book, body):
+    """A part line with its item and colour spelled out; single place, use it rather than writing a copy."""
+    return {**{k: v for k, v in body.items() if k not in ('item_id', 'color_id')}, 'item': book.item(body['item_id']), 'color': book.color(body.get('color_id'))}
+
+
+def swaps_body(book, swaps):
+    """A swaps block with both sides of each swap spelled out; single place, use it rather than writing a copy."""
+    return {**swaps, 'items': [{**s, 'have': line_body(book, s['have']), 'wanted': line_body(book, s['wanted'])} for s in swaps['items']]}
+
+
+def _selected(args, stock):
+    """The one pile selector the query names (`lot`, `storage`, `loose` or `stock`); anything else is refused."""
     chosen = [name for name in SELECTORS if (stock if name == 'stock' else args.get(name) not in (None, '', 'false'))]
     if len(chosen) != 1 or (args.get('loose') not in (None, '', 'true', 'false')):
         raise errors.ValidationFailed('Give exactly one of lot, storage, loose=true or stock')
-    limit, offset, detail = whole(args, 'limit', 20, 1, 100), whole(args, 'offset', 0, 0, 10 ** 9), whole(args, 'detail', 10, 0, 50)
+    return chosen[0]
+
+
+def _pile(db, args, stock, kind):
+    """`(parts, flags)` of the chosen pile; an unknown one is `404`, any other refusal of the core `422`."""
     try:
-        if chosen[0] == 'lot':
-            parts, flags = set_scoring.from_lot(db, args['lot'])
-        elif chosen[0] == 'storage':
-            parts, flags = set_scoring.from_storage(db, args['storage'])
-        elif chosen[0] == 'stock':
+        if kind == 'lot':
+            return set_scoring.from_lot(db, args['lot'])
+        if kind == 'storage':
+            return set_scoring.from_storage(db, args['storage'])
+        if kind == 'stock':
             if len(stock) > 5000 or len(set(stock)) != len(stock):
                 raise errors.ValidationFailed('Choose 1 to 5000 different stock lines')
-            parts, flags = set_scoring.from_stock(db, stock)
-        else:
-            parts, flags = set_scoring.from_loose(db)
+            return set_scoring.from_stock(db, stock)
+        return set_scoring.from_loose(db)
     except errors.BrickWorkError:
         raise
     except ValueError as error:
         raise (errors.NotFound(str(error)) if str(error).startswith('No such') else errors.ValidationFailed(str(error))) from None
+
+
+@route('/planning/set-scores')
+@reading
+def get_planning_set_scores(db):
+    """The catalogue's sets ranked by how much of a pile of loose parts each explains (`core/set_scoring.py`, ADR 0026). Read-only. New branches go into its helpers, not back into the body."""
+    args = arguments()
+    stock = request.args.getlist('stock')
+    kind = _selected(args, stock)
+    limit, offset, detail = whole(args, 'limit', 20, 1, 100), whole(args, 'offset', 0, 0, 10 ** 9), whole(args, 'detail', 10, 0, 50)
+    parts, flags = _pile(db, args, stock, kind)
     result = set_scoring.score(db, parts, flags, limit=limit, offset=offset, detail=detail)
     lines = [*result['input']['unmatched']]
     for r in result['results']:
         lines += r['matched'] + [s[k] for s in r['swaps']['items'] for k in ('have', 'wanted')]
     book = bodies(db, items={r['set_item_id'] for r in result['results']} | {i['item_id'] for i in lines}, colors={i['color_id'] for i in lines})
-
-    def line(body):
-        return {**{k: v for k, v in body.items() if k not in ('item_id', 'color_id')}, 'item': book.item(body['item_id']), 'color': book.color(body['color_id'])}
-
     sets = [{**{k: v for k, v in r.items() if k not in ('set_item_id', 'matched', 'swaps')}, 'item': book.item(r['set_item_id']),
-             'matched': [line(m) for m in r['matched']],
-             'swaps': {**r['swaps'], 'items': [{**s, 'have': line(s['have']), 'wanted': line(s['wanted'])} for s in r['swaps']['items']]}}
+             'matched': [line_body(book, m) for m in r['matched']], 'swaps': swaps_body(book, r['swaps'])}
             for r in result['results']]
     given = result['input']
-    return respond(dict(catalogue=result['catalogue'], source=dict(kind=chosen[0], id=None if chosen[0] in ('loose', 'stock') else args[chosen[0]]),
-                        input=dict(given, unmatched=[line(u) for u in given['unmatched']]),
+    return respond(dict(catalogue=result['catalogue'], source=dict(kind=kind, id=None if kind in ('loose', 'stock') else args[kind]),
+                        input=dict(given, unmatched=[line_body(book, u) for u in given['unmatched']]),
                         total=result['total'], limit=limit, offset=offset, results=sets))
 
 
@@ -264,11 +279,8 @@ def pictures_of(db, pairs):
     return found
 
 
-@route('/lots/<id>/candidate-sets')
-@reading
-def get_lots_by_id_candidate_sets(db, id):
-    """The sets a lot may have come from (Lot Detective, `core/candidate_sets.py`): ranked, with reasons and distinctive parts. Read-only."""
-    args = arguments()
+def _candidate_filters(args):
+    """The keywords of `candidate_sets.candidates` the query sets, refused in this order: `ignore_common`, paging, `min_score`, the ranges."""
     ignore_common = flag(args, 'ignore_common')
     ignore_common = True if ignore_common is None else ignore_common
     limit, offset = whole(args, 'limit', 20, 1, 100), whole(args, 'offset', 0, 0, 10 ** 9)
@@ -277,10 +289,18 @@ def get_lots_by_id_candidate_sets(db, id):
     for low, high, names in ((year_from, year_to, 'year_from and year_to'), (parts_min, parts_max, 'parts_min and parts_max')):
         if low is not None and high is not None and low > high:
             raise errors.ValidationFailed(f'{names} are a range: the first is above the second')
+    return dict(min_score=min_score, theme=args.get('theme'), year_from=year_from, year_to=year_to, parts_min=parts_min, parts_max=parts_max,
+                ignore_common=ignore_common, limit=limit, offset=offset)
+
+
+@route('/lots/<id>/candidate-sets')
+@reading
+def get_lots_by_id_candidate_sets(db, id):
+    """The sets a lot may have come from (Lot Detective, `core/candidate_sets.py`): ranked, with reasons and distinctive parts. Read-only. New branches go into its helpers, not back into the body."""
+    filters = _candidate_filters(arguments())
     text_id(id, 'lot')
     try:
-        result = candidate_sets.candidates(db, id, min_score=min_score, theme=args.get('theme'), year_from=year_from, year_to=year_to,
-                                           parts_min=parts_min, parts_max=parts_max, ignore_common=ignore_common, limit=limit, offset=offset)
+        result = candidate_sets.candidates(db, id, **filters)
     except ValueError as error:
         raise (errors.NotFound(str(error)) if str(error) == 'No such lot' else errors.ValidationFailed(str(error))) from None
     parts = [p for r in result['results'] for p in r['distinctive_found_parts'] + r['distinctive_missing_parts']]
@@ -290,15 +310,10 @@ def get_lots_by_id_candidate_sets(db, id):
     shots = pictures_of(db, {(p['item_id'], p['color_id']) for p in parts} | {(i, None) for i in set_ids})
 
     def part(body):
-        return {**{k: v for k, v in body.items() if k not in ('item_id', 'color_id')}, 'item': book.item(body['item_id']),
-                'color': book.color(body['color_id']), 'picture': shots.get((body['item_id'], body['color_id']))}
-
-    def line(body):
-        return {**{k: v for k, v in body.items() if k not in ('item_id', 'color_id')}, 'item': book.item(body['item_id']), 'color': book.color(body['color_id'])}
+        return {**line_body(book, body), 'picture': shots.get((body['item_id'], body['color_id']))}
 
     sets = [{**{k: v for k, v in r.items() if k not in ('set_item_id', 'distinctive_found_parts', 'distinctive_missing_parts', 'swaps')},
-             'item': book.item(r['set_item_id']), 'picture': shots.get((r['set_item_id'], None)),
-             'swaps': {**r['swaps'], 'items': [{**s, 'have': line(s['have']), 'wanted': line(s['wanted'])} for s in r['swaps']['items']]},
+             'item': book.item(r['set_item_id']), 'picture': shots.get((r['set_item_id'], None)), 'swaps': swaps_body(book, r['swaps']),
              'distinctive_found_parts': [part(p) for p in r['distinctive_found_parts']],
              'distinctive_missing_parts': [part(p) for p in r['distinctive_missing_parts']]} for r in result['results']]
     return respond(dict(result, lot=id, results=sets))
@@ -306,15 +321,20 @@ def get_lots_by_id_candidate_sets(db, id):
 
 # ---------- Build Scout (#9) ----------
 
+def require_live(db, table, ids):
+    """Each id is a live (not archived) row of `table`, else `404`; single place, use it rather than writing a copy."""
+    for identifier in ids:
+        if not db.execute(f'SELECT 1 FROM main.{table} WHERE id=? AND archived_at IS NULL', (identifier,)).fetchone():
+            raise errors.NotFound(f'No such {table}')
+
+
 def chosen_sources(db, args):
     """`(lots, storages, loose, damaged)` of the query: repeated `lot` and `storage` (an unknown or archived one is `404`), `loose` and `damaged`."""
     lots, storages = request.args.getlist('lot'), request.args.getlist('storage')
     for table, ids in (('lot', lots), ('storage', storages)):
         if len(set(ids)) != len(ids) or len(ids) > 500:
             raise errors.ValidationFailed(f'Choose 1 to 500 different {table}s')
-        for identifier in ids:
-            if not db.execute(f'SELECT 1 FROM main.{table} WHERE id=? AND archived_at IS NULL', (identifier,)).fetchone():
-                raise errors.NotFound(f'No such {table}')
+        require_live(db, table, ids)
     return lots, storages, bool(flag(args, 'loose')), bool(flag(args, 'damaged'))
 
 
@@ -338,15 +358,12 @@ def get_planning_build_scout(db):
         lines += [s[k] for s in r.get('swaps', {}).get('items', []) for k in ('have', 'wanted')]
     book = bodies(db, items={r['set_item_id'] for r in found['results']} | {i['item_id'] for i in lines}, colors={i.get('color_id') for i in lines})
 
-    def line(body):
-        return {**{k: v for k, v in body.items() if k not in ('item_id', 'color_id')}, 'item': book.item(body['item_id']), 'color': book.color(body.get('color_id'))}
-
     def row(r):
         out = {k: v for k, v in r.items() if k not in ('set_item_id', 'theme_id', 'gaps', 'figure_gaps', 'swaps')}
         out['item'] = book.item(r['set_item_id'])
         if 'gaps' in r:
-            out['gaps'] = [line(m) for m in r['gaps']]
-            out['figure_gaps'] = [line(m) for m in r['figure_gaps']]
-            out['swaps'] = {**r['swaps'], 'items': [{**s, 'have': line(s['have']), 'wanted': line(s['wanted'])} for s in r['swaps']['items']]}
+            out['gaps'] = [line_body(book, m) for m in r['gaps']]
+            out['figure_gaps'] = [line_body(book, m) for m in r['figure_gaps']]
+            out['swaps'] = swaps_body(book, r['swaps'])
         return out
     return respond(dict(found, results=[row(r) for r in found['results']]))

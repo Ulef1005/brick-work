@@ -393,7 +393,7 @@ def _children(db, table, column, value):
 
 def _held_by_copy_only(copy):
     """`[(what the copy holds, the field to clear)]` for each value a copy keeps that a stock row has no column for and that the owner
-    can clear (#1231 rating, #1248 current value and pin). Completeness is not here: it cannot be cleared, so it goes with a warning
+    can clear (#1231 rating, #1248 current value and pin). Completeness is not here: the API cannot clear it (product, 2026-12-04), so it goes with a warning
     (`_dropped_completeness`). Single place, use it rather than writing a copy."""
     held = []
     if copy['rating'] is not None:

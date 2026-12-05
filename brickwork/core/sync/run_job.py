@@ -499,6 +499,8 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
         db.execute("UPDATE job_step SET state='failed', error_code='source_error', error=?, updated_at=? WHERE job_id=? AND state IN ('running', 'queued')",
                    (msg, stamp, job_id))
         _release(db, job_id)
+        if settled:      # in the same transaction as the close: a failing event write rolls the close back and the job stays takeover-able (#1304)
+            _ensure_run_event(db, job, run)
     if run is None:
         return
     try:
@@ -527,9 +529,6 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
         if began and not settled:
             with transaction(db):
                 sync_run.audit_run(db, run, run['applied']['events'], job['via'], job['actor'])
-        elif settled:      # the run was applied, the audit write after it failed (#1304)
-            with transaction(db):
-                _ensure_run_event(db, job, run)
     except Exception as exc:
         LOG.warning('sync_run job %s: the failed run could not be stored: %s', job_id, type(exc).__name__)
 

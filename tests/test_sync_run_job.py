@@ -895,3 +895,31 @@ def test_a_takeover_of_a_settled_run_writes_the_event_it_lacks_once(three_sends)
         db.commit()
         run_job.drain(db)
         assert run_events(db, run_id) == 1
+
+
+def test_a_settled_run_is_not_closed_done_without_its_event_when_the_failure_path_cannot_write_it(three_sends, monkeypatch):
+    """#1304 round 1: `_fail_unexpected` closes the job and writes the event in one transaction; a failing write leaves the job open."""
+    pair, run_id, keys = three_sends
+    real, state = sync_run.audit_run, {'calls': 0}
+
+    def audit_run(db, run, events, via, actor):
+        state['calls'] += 1
+        if state['calls'] <= 2:                                            # the worker's write and the failure path's both fail
+            raise sqlite3.OperationalError('database is locked')
+        return real(db, run, events, via, actor)
+
+    monkeypatch.setattr(sync_run, 'audit_run', audit_run)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['applied'] = dict(at=sync_run.now().isoformat(), events=[])      # settled in the run, no event
+        sync._store_plan(db, run)
+        with pytest.raises(sqlite3.OperationalError):
+            run_job.drain(db)
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] != 'done'
+        assert run_events(db, run_id) == 0
+        db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))      # the dead owner's job is taken over
+        db.commit()
+        run_job.drain(db)
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'done'
+        assert run_events(db, run_id) == 1

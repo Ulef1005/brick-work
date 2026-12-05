@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A sync run that finished always has its log entry** (#1304). When the entry could not be written right after a run was marked applied (a locked database, a stopped process), the run now gets it when its job is closed, so the sync log lists the run and the run still answers "already ran" after its file expires.
+
 - **A wrong catalogue is refused before an old collection is upgraded** (#938). Opening an older collection with a catalogue it is not bound to now stops before anything is written: the file stays as it was, and the message says brickwork.db was not changed instead of telling you to restore it.
 
 - **The workbench's To check / Unidentified link can be followed with Enter** (#933). The part picker's Enter key no longer takes the key from a link, button, field or summary.

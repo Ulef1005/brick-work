@@ -324,6 +324,15 @@ def _settle_done(db, job, run, *, error=None):
         _release(db, job['id'])
 
 
+def _ensure_run_event(db, job, run):
+    """A settled run always has its audit event (#1304): the run file says applied before the event is written, so a failed or interrupted audit
+    write leaves a settled run without it. The settled branches call this; it writes the event only when none names the run. The caller owns the transaction."""
+    marked = db.execute("SELECT 1 FROM event WHERE entity_kind='sync' AND field='run' "
+                        "AND CASE WHEN json_valid(new_value) THEN json_extract(new_value, '$.run') END=? LIMIT 1", (run['id'],)).fetchone()
+    if marked is None:
+        sync_run.audit_run(db, run, (run.get('applied') or {}).get('events', []), job['via'], job['actor'])
+
+
 def _settle_budget(db, job, run, stage_name, stage_msg, retry_at):
     t = now()
     stamp = jobs._stamp(t)
@@ -347,8 +356,9 @@ def _run_one(db, job, http):
     form_data = run.get('job_form')
     if form_data is None:
         raise ValueError('Run has no job_form')
-    if run.get('applied'):                   # settled in the run, the process stopped before the job: close the job only
+    if run.get('applied'):                   # settled in the run, the process stopped before the job: close the job (and write the event it may lack, #1304)
         with transaction(db):
+            _ensure_run_event(db, job, run)
             db.execute("UPDATE job SET state='done', updated_at=? WHERE id=?", (jobs._stamp(now()), job_id))
             _release(db, job_id)
         return
@@ -517,6 +527,9 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
         if began and not settled:
             with transaction(db):
                 sync_run.audit_run(db, run, run['applied']['events'], job['via'], job['actor'])
+        elif settled:      # the run was applied, the audit write after it failed (#1304)
+            with transaction(db):
+                _ensure_run_event(db, job, run)
     except Exception as exc:
         LOG.warning('sync_run job %s: the failed run could not be stored: %s', job_id, type(exc).__name__)
 

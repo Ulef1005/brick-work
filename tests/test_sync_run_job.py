@@ -2,6 +2,7 @@
 from contextlib import closing
 import json
 import os
+import sqlite3
 
 import pytest
 from werkzeug.datastructures import MultiDict
@@ -850,3 +851,47 @@ def test_a_real_per_key_lost_out_send_marks_a_failing_later_key_and_sends_the_ke
     assert [by_key[k].get('outcome') for k in ('k1', 'k2', 'k3')] == ['sent', 'failed', 'sent']
     assert 'Rebrickable could not be reached.' in by_key['k2']['reason']
     assert stage['status'] == 'partial' and stage['counts'] == dict(sent=2, failed=1, waiting=0)
+
+
+def run_events(db, run_id):
+    return db.execute("SELECT count(*) FROM event WHERE entity_kind='sync' AND field='run' AND json_extract(new_value, '$.run')=?", (run_id,)).fetchone()[0]
+
+
+def test_an_audit_write_that_fails_once_after_the_applied_state_still_leaves_the_run_its_event(three_sends, monkeypatch):
+    """#1304: the run file says applied before the event is written; a failed audit write must not leave the settled run without it."""
+    pair, run_id, keys = three_sends
+    real, state = sync_run.audit_run, {'failed': False}
+
+    def audit_run(db, run, events, via, actor):
+        if not state['failed']:
+            state['failed'] = True
+            raise sqlite3.OperationalError('database is locked')
+        return real(db, run, events, via, actor)
+
+    monkeypatch.setattr(sync_run, 'audit_run', audit_run)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id))
+        run_job.drain(db)
+        assert state['failed'] and sync_run.load(db, run_id)[0]['applied']
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'done'
+        assert run_events(db, run_id) == 1
+        run_job.drain(db)                                                  # a later pass writes nothing twice
+        assert run_events(db, run_id) == 1
+
+
+def test_a_takeover_of_a_settled_run_writes_the_event_it_lacks_once(three_sends):
+    """#1304: the process died after the run file said applied: the settled branch of the takeover writes the missing event, and only one."""
+    pair, run_id, keys = three_sends
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['applied'] = dict(at=sync_run.now().isoformat(), events=[])      # settled in the run, no event, the job still open
+        sync._store_plan(db, run)
+        assert run_events(db, run_id) == 0
+        run_job.drain(db)
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'done'
+        assert run_events(db, run_id) == 1
+        db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))      # taken over again: the event is there, nothing is added
+        db.commit()
+        run_job.drain(db)
+        assert run_events(db, run_id) == 1

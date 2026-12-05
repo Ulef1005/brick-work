@@ -642,10 +642,9 @@ def tools_export():
     """Consistent new-store snapshot with an app event; no filesystem side effects."""
     import sqlite3
     from ..core import admin
-    from flask import has_app_context
     from ..api import read_only
-    # A read-only instance writes nothing, not even this event (#68); the CLI has no app context.
-    locked = read_only() if has_app_context() else os.environ.get('BW_READ_ONLY', '').lower() in ('1', 'true', 'yes', 'on')
+    # A read-only instance writes nothing, not even this event (#68); the CLI has no app context, and read_only() then reads the environment (#1092).
+    locked = read_only()
     with open_collection(read_only=locked, require_catalogue=False) as db:
         # First the snapshot: an export refused for credential material records nothing (#1296). The file then does not hold its own
         # record, and a process that dies between the two leaves a download unrecorded; both are accepted.

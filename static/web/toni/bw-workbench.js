@@ -335,7 +335,7 @@
     if(['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName))return;
     const key=event.key.toLowerCase();
     if(key==='z' && lastEvent){event.preventDefault();undo(lastEvent);return;}
-    if(key==='enter' && event.target.tagName==='BUTTON')return;
+    if(key==='enter' && (event.target.tagName==='BUTTON' || event.target.closest?.('a,button,input,select,textarea,summary,[contenteditable]')))return;   // a link, button or field keeps its own Enter (#933)
     if(root.dataset.mode!=='picker' || root.querySelector('[data-pick]')?.hidden || dialog)return;
     if(/^[1-9]$/.test(key)){
       const node=visible()[active]?.node;if(!node)return;   // no part on screen: nothing to count

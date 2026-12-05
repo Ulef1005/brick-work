@@ -1,6 +1,4 @@
-"""#907: each module the sync_site cycle touched imports alone in a fresh interpreter.
-
-sync_views and export_page still fail alone (pre-existing, not part of #907); the app always enters through views."""
+"""#907, #924: each module the sync_site cycle touched imports alone in a fresh interpreter, sync_views and export_page included."""
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
     'brickwork.web.import_page',
     'brickwork.web.sync_site',
     'brickwork.web.sync_common',
+    'brickwork.web.sync_views',
+    'brickwork.web.export_page',
 ])
 def test_import_alone(module):
     result = subprocess.run([sys.executable, '-c', f'import {module}'], cwd=ROOT, capture_output=True, text=True, timeout=60)

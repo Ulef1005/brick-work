@@ -1,20 +1,15 @@
 """12n Collection sync pages (#10): sources, link, pull preview, send review. Services live in core.sync."""
-from contextlib import closing
 import json
 import sqlite3
 
-from flask import abort, flash, get_flashed_messages, redirect, request, url_for
+from flask import abort, flash, redirect, request, url_for
 from flask_login import login_required
 
 from ..core import undo as undoing
-from . import token_rows
 from .formatting import parse_stamp, plural
-from .sync_common import _guard
-from .views import web_page, bw_add_token, bw_collection_editable, render_no_store
+from .sync_common import PREFIX, _db, _event_id, _guard, _page, _unavailable, all_undone, stamp  # noqa: F401 — re-exported for sync_site and the others (#924)
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
-# The short name of each site in its step endpoints (`web.bw_sync_<prefix>_<step>`, web/sync_site.py).
-PREFIX = {'rebrickable': 'rb', 'brickset': 'bs', 'brickowl': 'bo'}
 
 
 def _connected(status):
@@ -25,28 +20,6 @@ def _connected(status):
 
 def _step_url(source, step):
     return url_for(f'web.bw_sync_{PREFIX[source]}_{step}')
-
-
-def _db():
-    from ..core.connect import connect
-    from .admin_ops import brickwork_path
-    return closing(connect(brickwork_path()))
-
-
-def _unavailable(view):
-    """Before setup there is no database: the usual notice, not a 500 (#68)."""
-    from functools import wraps
-    from flask import render_template
-
-    @wraps(view)
-    def wrapped(*args, **kwargs):
-        import sqlite3
-        from ..core.connect import NoCatalogue
-        try:
-            return view(*args, **kwargs)
-        except (sqlite3.OperationalError, NoCatalogue):
-            return render_template('web/toni/error.html', error='Brick Work database is not available. Check BW_DB_PATH and try again.', status=503), 503
-    return wrapped
 
 
 def _source(source):
@@ -198,16 +171,6 @@ def _log(db, limit=20, source=None):
     return rows[:limit]
 
 
-def _event_id(value):
-    """An event id from a query or form value: ASCII digits that fit SQLite's integer, else None (never a 500 on '²' or a 30-digit id)."""
-    return token_rows.event_id(str(value or ''))
-
-
-def all_undone(db, events):
-    # single place for "every event of this run is undone" (no events: not undone), use it rather than writing a copy
-    return bool(events) and all(undoing.is_undone(db, e) for e in events)
-
-
 # The single place for the site a receipt field belongs to (fixed lookups only): use it rather than writing a copy.
 _FIELD_SITE = {'parts_receipt': 'rebrickable', 'fields_receipt': 'brickset', 'brickowl_lots_receipt': 'brickowl', 'bricklink_stock_receipt': 'bricklink'}
 
@@ -266,20 +229,6 @@ def lost_result(db, event_id):
     row = db.execute("SELECT new_value FROM event WHERE id=? AND entity_kind='sync' AND field='receipt'", (event_id,)).fetchone()
     value = _decoded(row['new_value']) if row else None
     return value.get('lost') if value else None
-
-
-def stamp(value):
-    """'2026-10-14T21:10:…' -> '14 Oct · 21:10' (UTC as stored)."""
-    moment = parse_stamp(value)
-    if moment is None:
-        return 'Not recorded'
-    return moment.strftime('%d %b · %H:%M')
-
-
-def _page(template, **context):
-    context.setdefault('stamp', stamp)
-    return render_no_store(template, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
-                           messages=get_flashed_messages(with_categories=True), **context)
 
 
 _SITE_DESCRIPTIONS = {
@@ -402,6 +351,37 @@ def _last_bricklink_sync(db):
     return 'Never'
 
 
+def _by_id_unreached(text, source):
+    """Whether a text is Brick Owl's client saying it could not be reached under its id ('brickowl could not be reached', perhaps with more
+    after it); the pages say it with the site's label (#522)."""
+    return source == 'brickowl' and str(text or '').startswith(source + ' could not be reached')
+
+
+def _unreached_words(source):
+    from ..core.sync import LABELS
+    return LABELS[source] + ' could not be reached · nothing was changed. Try again.'
+
+
+def _message(exc, source):
+    from ..core.sources.base import KeyRejected, SourceNotConfigured, WaitingForBudget
+    from ..core.sync import LABELS, credential_words
+    if isinstance(exc, KeyRejected):
+        return LABELS[source] + ' rejected the ' + credential_words(source) + '. Nothing was changed there.'
+    if isinstance(exc, WaitingForBudget):
+        return LABELS[source] + ' is paused: the daily budget is used up. Try again after ' + (exc.retry_at or 'midnight UTC')[:16].replace('T', ' ') + '.'
+    if isinstance(exc, SourceNotConfigured):
+        return str(exc) + '.'
+    from .safe_errors import public
+    unreached = _unreached_words(source)
+    if _by_id_unreached(exc, source):      # the client names itself by its id
+        return unreached
+    return public(exc, unreached)
+
+
+# #924: the views import comes once every name sync_site takes from this module exists, so this module also imports alone.
+from .views import web_page  # noqa: E402
+
+
 @web_page.get('/workbench/sync')
 @login_required
 @_unavailable
@@ -491,33 +471,6 @@ def bw_sync_plan(source, plan_id):
     return _page('web/toni/web/bw_sync.html', screen=plan['direction'], title=('Pull from ' if plan['direction'] == 'pull' else 'Send to ') + sync.LABELS[source],
                  source=source, label=sync.LABELS[source], plan=plan, budget=budget, status=status,
                  results=plan.get('results', {}), receipt=request.args.get('event'), rule_labels=lost_parts.RULE_LABELS)
-
-
-def _by_id_unreached(text, source):
-    """Whether a text is Brick Owl's client saying it could not be reached under its id ('brickowl could not be reached', perhaps with more
-    after it); the pages say it with the site's label (#522)."""
-    return source == 'brickowl' and str(text or '').startswith(source + ' could not be reached')
-
-
-def _unreached_words(source):
-    from ..core.sync import LABELS
-    return LABELS[source] + ' could not be reached · nothing was changed. Try again.'
-
-
-def _message(exc, source):
-    from ..core.sources.base import KeyRejected, SourceNotConfigured, WaitingForBudget
-    from ..core.sync import LABELS, credential_words
-    if isinstance(exc, KeyRejected):
-        return LABELS[source] + ' rejected the ' + credential_words(source) + '. Nothing was changed there.'
-    if isinstance(exc, WaitingForBudget):
-        return LABELS[source] + ' is paused: the daily budget is used up. Try again after ' + (exc.retry_at or 'midnight UTC')[:16].replace('T', ' ') + '.'
-    if isinstance(exc, SourceNotConfigured):
-        return str(exc) + '.'
-    from .safe_errors import public
-    unreached = _unreached_words(source)
-    if _by_id_unreached(exc, source):      # the client names itself by its id
-        return unreached
-    return public(exc, unreached)
 
 
 def _pulled_words(c):

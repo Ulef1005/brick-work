@@ -1,7 +1,15 @@
-"""Shared sync-page helpers (LOCAL, _same_origin, _guard, _day, _key_checked_day): a leaf module with no module-level brickwork imports, so sync_bricklink_steps, sync_bricklink and import_page no longer load sync_site half-built (#907)."""
+"""Shared sync-page helpers (LOCAL, PREFIX, _same_origin, _guard, _day, _key_checked_day, _db, _page, _unavailable, stamp, _event_id, all_undone): a leaf module that imports nothing from its web siblings at module level except the leaf formatting and token_rows, so sync_bricklink_steps, sync_bricklink, import_page, export_page and sync_views no longer load sync_site half-built (#907, #924)."""
+from contextlib import closing
 import sqlite3
 
-from flask import abort, request
+from flask import abort, get_flashed_messages, request
+
+from ..core import undo as undoing
+from . import token_rows
+from .formatting import parse_stamp
+
+# The short name of each site in its step endpoints (`web.bw_sync_<prefix>_<step>`, web/sync_site.py).
+PREFIX = {'rebrickable': 'rb', 'brickset': 'bs', 'brickowl': 'bo'}
 
 
 # A local write failure: the database (sqlite3.Error) or a file (OSError), but never what the source layer reports (SourceError, BrickWorkError).
@@ -65,3 +73,50 @@ def _key_checked_day(key, last_success):
     if seen is None or (saved_at and (saved is None or seen < saved)):        # a save time that cannot be read hides the day, never shows an old key's
         return None
     return _day(last_success)
+
+
+def _db():
+    from ..core.connect import connect
+    from .admin_ops import brickwork_path
+    return closing(connect(brickwork_path()))
+
+
+def _unavailable(view):
+    """Before setup there is no database: the usual notice, not a 500 (#68)."""
+    from functools import wraps
+    from flask import render_template
+
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        import sqlite3
+        from ..core.connect import NoCatalogue
+        try:
+            return view(*args, **kwargs)
+        except (sqlite3.OperationalError, NoCatalogue):
+            return render_template('web/toni/error.html', error='Brick Work database is not available. Check BW_DB_PATH and try again.', status=503), 503
+    return wrapped
+
+
+def _event_id(value):
+    """An event id from a query or form value: ASCII digits that fit SQLite's integer, else None (never a 500 on '²' or a 30-digit id)."""
+    return token_rows.event_id(str(value or ''))
+
+
+def all_undone(db, events):
+    # single place for "every event of this run is undone" (no events: not undone), use it rather than writing a copy
+    return bool(events) and all(undoing.is_undone(db, e) for e in events)
+
+
+def stamp(value):
+    """'2026-10-14T21:10:…' -> '14 Oct · 21:10' (UTC as stored)."""
+    moment = parse_stamp(value)
+    if moment is None:
+        return 'Not recorded'
+    return moment.strftime('%d %b · %H:%M')
+
+
+def _page(template, **context):
+    from .views import bw_add_token, bw_collection_editable, render_no_store
+    context.setdefault('stamp', stamp)
+    return render_no_store(template, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
+                           messages=get_flashed_messages(with_categories=True), **context)

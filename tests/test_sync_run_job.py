@@ -2,6 +2,7 @@
 from contextlib import closing
 import json
 import os
+import sqlite3
 
 import pytest
 from werkzeug.datastructures import MultiDict
@@ -14,7 +15,7 @@ from brickwork.core.sync import run as sync_run
 from brickwork.core.sync import run_job
 from brickwork.store4 import jobs
 from tests.app4 import Coll, app4, client  # noqa: F401
-from tests.test_sync_rebrickable_page import connected, db_of, pair, remote, start  # noqa: F401
+from tests.test_sync_rebrickable_page import connected, db_of, pair, remote, start, token  # noqa: F401
 from brickwork.core.sync import lost_parts_send
 
 @pytest.fixture(autouse=True)
@@ -850,3 +851,98 @@ def test_a_real_per_key_lost_out_send_marks_a_failing_later_key_and_sends_the_ke
     assert [by_key[k].get('outcome') for k in ('k1', 'k2', 'k3')] == ['sent', 'failed', 'sent']
     assert 'Rebrickable could not be reached.' in by_key['k2']['reason']
     assert stage['status'] == 'partial' and stage['counts'] == dict(sent=2, failed=1, waiting=0)
+
+
+def run_events(db, run_id):
+    return db.execute("SELECT count(*) FROM event WHERE entity_kind='sync' AND field='run' AND json_extract(new_value, '$.run')=?", (run_id,)).fetchone()[0]
+
+
+def test_an_audit_write_that_fails_once_after_the_applied_state_still_leaves_the_run_its_event(three_sends, monkeypatch):
+    """#1304: the run file says applied before the event is written; a failed audit write must not leave the settled run without it."""
+    pair, run_id, keys = three_sends
+    real, state = sync_run.audit_run, {'failed': False}
+
+    def audit_run(db, run, events, via, actor):
+        if not state['failed']:
+            state['failed'] = True
+            raise sqlite3.OperationalError('database is locked')
+        return real(db, run, events, via, actor)
+
+    monkeypatch.setattr(sync_run, 'audit_run', audit_run)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id))
+        run_job.drain(db)
+        assert state['failed'] and sync_run.load(db, run_id)[0]['applied']
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'done'
+        assert run_events(db, run_id) == 1
+        run_job.drain(db)                                                  # a later pass writes nothing twice
+        assert run_events(db, run_id) == 1
+
+
+def test_a_takeover_of_a_settled_run_writes_the_event_it_lacks_once(three_sends):
+    """#1304: the process died after the run file said applied: the settled branch of the takeover writes the missing event, and only one."""
+    pair, run_id, keys = three_sends
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['applied'] = dict(at=sync_run.now().isoformat(), events=[])      # settled in the run, no event, the job still open
+        sync._store_plan(db, run)
+        assert run_events(db, run_id) == 0
+        run_job.drain(db)
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'done'
+        assert run_events(db, run_id) == 1
+        db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))      # taken over again: the event is there, nothing is added
+        db.commit()
+        run_job.drain(db)
+        assert run_events(db, run_id) == 1
+
+
+def test_a_settled_run_is_not_closed_done_without_its_event_when_the_failure_path_cannot_write_it(three_sends, monkeypatch):
+    """#1304 round 1: `_fail_unexpected` closes the job and writes the event in one transaction; a failing write leaves the job open."""
+    pair, run_id, keys = three_sends
+    real, state = sync_run.audit_run, {'calls': 0}
+
+    def audit_run(db, run, events, via, actor):
+        state['calls'] += 1
+        if state['calls'] <= 2:                                            # the worker's write and the failure path's both fail
+            raise sqlite3.OperationalError('database is locked')
+        return real(db, run, events, via, actor)
+
+    monkeypatch.setattr(sync_run, 'audit_run', audit_run)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['applied'] = dict(at=sync_run.now().isoformat(), events=[])      # settled in the run, no event
+        sync._store_plan(db, run)
+        run_job.drain(db)      # the pass goes on: the job that could not be closed stays open
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] != 'done'
+        assert run_events(db, run_id) == 0
+        db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))      # the dead owner's job is taken over
+        db.commit()
+        run_job.drain(db)
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'done'
+        assert run_events(db, run_id) == 1
+
+
+def test_a_job_that_cannot_be_closed_does_not_end_the_pass_for_the_jobs_after_it(three_sends, client, monkeypatch):  # noqa: F811
+    """#1304 round 2: `_fail_unexpected` can raise now; one such job leaves itself open and the next job still runs in the same drain."""
+    pair, run_id, keys = three_sends
+    real = sync_run.audit_run
+
+    def audit_run(db, run, events, via, actor):
+        if run['id'] == run_id:
+            raise sqlite3.OperationalError('database is locked')
+        return real(db, run, events, via, actor)
+
+    monkeypatch.setattr(sync_run, 'audit_run', audit_run)
+    second = start(client, token(client))
+    with db_of(pair) as db:
+        first_job = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['applied'] = dict(at=sync_run.now().isoformat(), events=[])      # settled in the run, no event: its close always fails
+        sync._store_plan(db, run)
+        second_job = run_job.queue(db, second, form_for(db, second, send=False))
+        run_job.drain(db)
+        state = lambda job: db.execute('SELECT state FROM job WHERE id=?', (job,)).fetchone()[0]
+        assert state(first_job) != 'done'
+        assert state(second_job) == 'done'

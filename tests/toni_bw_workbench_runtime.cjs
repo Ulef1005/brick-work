@@ -163,6 +163,8 @@ assert.deepEqual([...api.pageItems(3,1)],[1,2,3]);assert.deepEqual([...api.pageI
  cards[0].decrement.trigger();assert.equal(Number(form.nodes['[data-selector-count]'].textContent),1);
  const allocated=form.groups['[data-assignment]'][0];allocated.value='2';allocated.trigger('input');assert.equal(Number(form.nodes['[data-selector-count]'].textContent),2);
  let prevented=false;d.trigger('keydown',{key:'Enter',target:{tagName:'BUTTON'},preventDefault(){prevented=true;}});assert.equal(prevented,false);
+ // #933: Enter on a link (or a span inside one) is left to the browser, so the To check / Unidentified link can be followed.
+ for(const stub of [{tagName:'A',closest(){return this;}},{tagName:'SPAN',closest:()=>({tagName:'A'})}]){prevented=false;d.trigger('keydown',{key:'Enter',target:stub,preventDefault(){prevented=true;}});assert.equal(prevented,false,'Enter on '+stub.tagName+' is not taken by the picker');}
  cards[0].nodes['[data-open]'].click();   // the destination keys work while the dialog is open
  d.trigger('keydown',{key:'2',target:{tagName:'INPUT',type:'radio'}});assert.equal(form.nodes['input[value="loose"]'].checked,true);
  form.elements.destination.value='loose';form.nodes['input[value="loose"]'].trigger('change');assert.equal(form.nodes['[data-quantity]'].hidden,false);assert.equal(form.nodes['.bw-assignments'].hidden,true);

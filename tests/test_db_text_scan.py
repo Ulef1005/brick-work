@@ -109,6 +109,26 @@ def test_corrupt_database_fails_and_is_named(tmp_path):
     assert 'x.db' in scan(tmp_path, ['x.db'])[0]
 
 
+def test_a_database_with_free_pages_is_refused_naming_vacuum(tmp_path):
+    """#1311: a deleted row can still sit in a free page; the dump reads live rows only, so the gate refuses the file until it is vacuumed."""
+    path = make_db(tmp_path / 'x.db', 'seed')
+    connection = sqlite3.connect(path)
+    connection.execute('insert into note (body) values (?)', (KEY + ' ' * 20000,))
+    connection.commit()
+    connection.execute('delete from note where id = 2')
+    connection.commit()
+    assert connection.execute('pragma freelist_count').fetchone()[0] > 0
+    connection.close()
+    with pytest.raises(DbTextError, match='x.db.*free page.*VACUUM'):
+        dump_lines(path, 'x.db')
+    with pytest.raises(DbTextError, match='VACUUM'):
+        dump_bytes(path.read_bytes(), 'x.db')
+    connection = sqlite3.connect(path)
+    connection.execute('vacuum')
+    connection.close()
+    assert any('seed' in line for line in dump_lines(path, 'x.db'))     # vacuumed: it dumps again
+
+
 def test_dump_command_fails_on_a_corrupt_file_and_names_it(repo, tmp_path):
     make_db(repo / 'ok.db', 'fine')
     (repo / 'sub').mkdir()

@@ -153,6 +153,7 @@ def parent(args):
     work = Path(args.work).resolve() if args.work else Path(tempfile.mkdtemp(prefix='released-dbs-'))
     out = ROOT / args.out
     out.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(work / 'cat', ignore_errors=True)                     # build_catalogue makes its folders without exist_ok: start from nothing on a rerun
     (work / 'cat').mkdir(parents=True, exist_ok=True)
     catalogue = build_catalogue(work / 'cat')
     mappings = work / 'maps'
@@ -160,25 +161,42 @@ def parent(args):
     manifest = out / 'manifest.json'
     entries = {e['tag']: e for e in json.loads(manifest.read_text())['releases']} if manifest.exists() else {}
     try:
-        build_all(args, work, out, catalogue, mappings, entries)
+        built = build_all(args, work, catalogue, mappings, entries)
+        publish(built, out, manifest, entries)                            # only now: a failure at tag N leaves out/ and the manifest as they were (#1311)
     finally:
         if not args.work:
             shutil.rmtree(work, ignore_errors=True)
+
+
+def publish(built, out, manifest, entries):
+    """Move the built files into `out` and write the manifest, once every tag is built. A stale sidecar is refused before any file is copied."""
+    for tag, path in built.items():
+        target = out / f'{tag}.db'
+        for suffix in ('-wal', '-shm'):                                   # checked before the copy: a stale sidecar must never meet a new file
+            for side in (Path(f'{path}{suffix}'), Path(f'{target}{suffix}')):
+                if side.exists():
+                    raise SystemExit(f'{tag}: {side} exists; checkpoint or remove it, then build again')
+    for tag, path in built.items():
+        shutil.copyfile(path, out / f'{tag}.db')
     releases = [entries[t] for t in TAGS if t in entries]
     manifest.write_text(json.dumps({'generated_by': 'scripts/build_released_dbs.py', 'note': NOTE, 'releases': releases}, indent=1, sort_keys=True) + '\n')
 
 
-def build_all(args, work, out, catalogue, mappings, entries):
+def build_all(args, work, catalogue, mappings, entries):
+    """Build every tag under `work` (a rerun with the same `work` is fine); returns {tag: built file}. Nothing is written to the output folder."""
+    built_files = {}
     for tag in args.tags:
         commit = subprocess.run(['git', 'rev-parse', f'{tag}^{{commit}}'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
         tree = work / 'src' / tag
-        tree.mkdir(parents=True)
+        shutil.rmtree(tree, ignore_errors=True)                            # a rerun with the same work folder starts this tag from nothing
+        tree.mkdir(parents=True, exist_ok=True)
         archive = subprocess.Popen(['git', 'archive', tag], cwd=ROOT, stdout=subprocess.PIPE)
         subprocess.run(['tar', '-x', '-C', str(tree)], stdin=archive.stdout, check=True)
         if archive.wait():
             raise SystemExit(f'{tag}: git archive failed')
         outdir = work / 'out' / tag
-        outdir.mkdir(parents=True)
+        shutil.rmtree(outdir, ignore_errors=True)
+        outdir.mkdir(parents=True, exist_ok=True)
         if tag == 'v0.5.0':
             path = Path(run_child('core33', tag, tree, catalogue, mappings, outdir)['database'])
             verify_core33(path)
@@ -188,16 +206,15 @@ def build_all(args, work, out, catalogue, mappings, entries):
         else:
             answer = run_child('store4', tag, tree, catalogue, mappings, outdir)
             path, built = Path(answer['database']), answer['built_with']
-        target = out / f'{tag}.db'
-        for suffix in ('-wal', '-shm'):                                   # checked before the copy: a stale sidecar must never meet a new file
-            for side in (Path(f'{path}{suffix}'), Path(f'{target}{suffix}')):
-                if side.exists():
-                    raise SystemExit(f'{tag}: {side} exists; checkpoint or remove it, then build again')
+        target = work / 'built' / f'{tag}.db'
+        target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
+        built_files[tag] = target
         version, counts, empty = describe(target)
-        entries[tag] = dict(tag=tag, commit=commit, file=target.name, schema_version=version, built_with=built, size=target.stat().st_size,
+        entries[tag] = dict(tag=tag, commit=commit, file=f'{tag}.db', schema_version=version, built_with=built, size=target.stat().st_size,
                             counts=counts, left_empty=empty)
         print(f'{tag}: schema {version}, {target.stat().st_size} bytes, {len(empty)} tables empty')
+    return built_files
 
 
 def main():

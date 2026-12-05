@@ -3,6 +3,7 @@ import importlib.util
 import io
 import os
 import shutil
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -80,3 +81,51 @@ def test_a_seeded_bad_page_fails_the_gate(tmp_path, monkeypatch):
     monkeypatch.setenv('VALE', binary)
     assert vale.check(gate=False) == 0
     assert vale.check(gate=True) == 1
+
+
+# The docs step of scripts/check.sh: a missing Vale fails it, naming the fix, and never skips silently (#710).
+def vale_gate(tmp_path, **extra):
+    """Run check.sh's vale_gate function alone, with a throw-away HOME and cache, and any fetch pointed at a dead proxy."""
+    function = subprocess.run(['sed', '-n', '/^vale_gate() {/,/^}/p', 'scripts/check.sh'], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    assert function.startswith('vale_gate()')
+    env = {k: v for k, v in os.environ.items() if k not in ('CI', 'VALE', 'BW_SKIP_VALE', 'GITHUB_ACTIONS', 'no_proxy', 'NO_PROXY')}
+    env.update(BW_VALE_CACHE=str(tmp_path / 'cache'), https_proxy='http://127.0.0.1:9', HTTPS_PROXY='http://127.0.0.1:9')
+    env.update(extra)
+    return subprocess.run(['bash', '-c', function + '\nvale_gate'], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+
+
+def test_the_docs_step_fails_naming_the_fix_when_vale_cannot_be_fetched(tmp_path):
+    result = vale_gate(tmp_path)
+    assert result.returncode != 0
+    assert 'Run `python3 scripts/vale.py path` once with network to fetch and cache it.' in result.stdout and 'FAILED' in result.stdout
+    assert 'set VALE to its path' in result.stdout
+    assert 'skipped' not in result.stdout.lower()
+
+
+def test_the_docs_step_runs_a_cached_vale(tmp_path):
+    key = vale.build_key()
+    if key not in vale.BUILDS:
+        pytest.skip(f'unpinned platform {key}: vale.py has no pinned Vale build here, so the cache is not read')
+    binary = tmp_path / 'cache' / vale.VERSION / 'vale'
+    binary.parent.mkdir(parents=True)
+    binary.write_text('#!/bin/sh\necho "docs/x.md:1:1:Google.Test:something"\n')
+    binary.chmod(0o755)
+    result = vale_gate(tmp_path)
+    assert result.returncode == 1 and 'docs/x.md:1:1' in result.stdout   # Vale ran, and its finding fails the gate
+    binary.write_text('#!/bin/sh\n')
+    result = vale_gate(tmp_path)
+    assert result.returncode == 0 and 'Vale: 0 finding(s)' in result.stdout
+
+
+def test_the_opt_out_is_loud_and_refused_in_ci(tmp_path):
+    result = vale_gate(tmp_path, BW_SKIP_VALE='1')
+    assert result.returncode == 0 and 'BW_SKIP_VALE=1' in result.stdout and 'SKIPPED' in result.stdout
+    result = vale_gate(tmp_path, BW_SKIP_VALE='1', CI='true')
+    assert result.returncode == 1 and 'FAILED: BW_SKIP_VALE=1 is set in CI' in result.stdout
+
+
+def test_ci_never_sets_the_opt_out():
+    workflows = [path for pattern in ('*.yml', '*.yaml') for path in (ROOT / '.github').rglob(pattern)]
+    assert workflows or not (ROOT / '.github').exists()
+    for workflow in workflows:
+        assert 'BW_SKIP_VALE' not in workflow.read_text(), workflow

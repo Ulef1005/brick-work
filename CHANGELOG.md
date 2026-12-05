@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A wrong catalogue is refused before an old collection is upgraded** (#938). Opening an older collection with a catalogue it is not bound to now stops before anything is written: the file stays as it was, and the message says brickwork.db was not changed instead of telling you to restore it.
+
 - **The workbench's To check / Unidentified link can be followed with Enter** (#933). The part picker's Enter key no longer takes the key from a link, button, field or summary.
 
 ## Brick Work 1.2.2 (schema 4.9) · 2026-12-04

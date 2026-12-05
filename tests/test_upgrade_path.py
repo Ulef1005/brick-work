@@ -24,7 +24,7 @@ import pytest
 from brickwork.core.admin import check_all, check_ok
 from brickwork.store4 import connect as connect_module, origins
 from brickwork.store4.connect import SCHEMA_VERSION, UPGRADES, connect
-from brickwork.store4.errors import SchemaMismatch, UpgradeFailed
+from brickwork.store4.errors import CatalogueMismatch, SchemaMismatch, UpgradeFailed
 from brickwork.store4.migrate_run import run
 from tests.store4_migrate_fixtures import build_33
 from tests.store4_mint_fixtures import FIXTURES, build_catalogue
@@ -216,6 +216,19 @@ def test_a_released_database_reaches_the_current_schema(entry, tmp_path, catalog
             assert set(columns(path, name)) == {r[1] for r in fresh.execute(f'PRAGMA main.table_xinfo({name})')}, name
     with closing(connect(path, catalogue)) as db:                         # a second open changes nothing
         assert counts(db) == expected
+
+
+@pytest.mark.parametrize('entry', [e for e in RELEASES if e['tag'] != 'v0.5.0' and e['schema_version'] in UPGRADES], ids=lambda e: e['tag'])
+def test_a_wrong_catalogue_is_refused_before_a_released_database_is_upgraded(entry, tmp_path, catalogue):
+    """#938: the catalogue binding is judged before the upgrade; the refused file is byte for byte as it was, its side files too."""
+    path = released_copy(entry, tmp_path)                                 # still bound to the catalogue it was made with, not to this one
+    side = [Path(str(path) + suffix) for suffix in ('-wal', '-shm', '-journal')]
+    before = (path.read_bytes(), [f.exists() and f.read_bytes() for f in side])
+    with pytest.raises(CatalogueMismatch) as refused:
+        connect(path, catalogue)
+    assert (path.read_bytes(), [f.exists() and f.read_bytes() for f in side]) == before
+    assert version(path) == entry['schema_version']
+    assert 'was not changed' in str(refused.value) and 'restore brickwork.db' not in str(refused.value)
 
 
 def test_a_released_050_database_migrates_to_the_current_schema(tmp_path, catalogue, mappings):

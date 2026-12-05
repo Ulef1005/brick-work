@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The workbench's To check / Unidentified link can be followed with Enter** (#933). The part picker's Enter key no longer takes the key from a link, button, field or summary.
+
 ## Brick Work 1.2.2 (schema 4.9) · 2026-12-04
 
 - **Undo of a Planning save and an API retry of an applied sync plan** (#1309). Undoing a Planning settings save puts back a repair setting longer than 64 characters as it was stored, instead of removing it (for saves made from this version on). `POST /sync/{source}/pull/apply` and `POST /sync/rebrickable/parts/apply` answer "already applied" for a plan applied before whose file has expired or been removed, as the web pages do (#1205).

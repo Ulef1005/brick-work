@@ -238,6 +238,25 @@ PY
   return $rc
 }
 
+vale_skipped=0
+vale_gate() {
+  local vale
+  if [[ ${BW_SKIP_VALE:-} == 1 ]]; then
+    if [[ -n ${CI:-} ]]; then
+      echo 'FAILED: BW_SKIP_VALE=1 is set in CI; the prose check always runs there.'
+      return 1
+    fi
+    vale_skipped=1
+    echo '!!! BW_SKIP_VALE=1: THE VALE PROSE CHECK IS SKIPPED. CI runs it; a long sentence or a banned word shows up there, not here. !!!'
+    return 0
+  fi
+  if ! vale=$(python3 scripts/vale.py path); then
+    echo 'FAILED: no Vale binary, so the prose check cannot run. Run `python3 scripts/vale.py path` once with network to fetch and cache it. On a platform with no pinned Vale (anything but linux-x86_64 and darwin-arm64) or after a checksum refusal the fetch cannot help (the reason is printed above): install Vale and set VALE to its path. BW_SKIP_VALE=1 skips the check on purpose, never in CI.'
+    return 1
+  fi
+  VALE=$vale python3 scripts/vale.py check --gate
+}
+
 docs() {
   # The docs check in report mode over the commits not yet landed (CI passes the pushed range);
   # the blocking check is the commit hook in .githooks/ (App Standard, Repo & checks).
@@ -251,16 +270,13 @@ docs() {
     echo 'NOTE: no upstream and no DOCS_RANGE; docs check skipped'
   fi
   # The page checks and Vale are a gate (App Docs Standard: User Docs and Developer Docs; doc-standard-v1 B6, the docs are migrated); the stale-page report is a report.
-  # Vale needs its pinned binary (scripts/vale.py downloads it into the cache); with no network and no cached binary it is skipped with a note rather than
-  # failing the gate, and CI, which has the network, always runs it.
+  # Vale needs its pinned binary: scripts/vale.py path downloads it into the cache (checked by SHA-256). A gate that cannot run fails (App Standard,
+  # Repo and checks); it is never skipped with a note (#710). The one opt-out is BW_SKIP_VALE=1, loud, named in the summary and refused when CI is set;
+  # VALE=<path> only picks a different binary, which still runs the check.
   local rc=0
   python3 scripts/check_docs.py pages --gate || rc=1
   python3 scripts/check_docs.py stale
-  if vale=$(python3 scripts/vale.py path 2>/dev/null); then
-    VALE=$vale python3 scripts/vale.py check --gate || rc=1
-  else
-    echo 'NOTE: no Vale binary (no network and nothing cached); prose check skipped'
-  fi
+  vale_gate || rc=1
   return $rc
 }
 
@@ -319,6 +335,7 @@ if (( ! run_tests )); then
   echo '--- Tests ---'
   echo 'Tests: not run here (the test suite, Chrome and the Node harnesses); the pull request'"'"'s check runs them on GitHub. BW_LOCAL_TESTS=1 runs them here.'
 fi
+(( vale_skipped )) && echo 'Skipped Vale prose check (BW_SKIP_VALE=1)'
 echo '--- Screenshot gate ---'
 echo 'Screenshot gate: not run (removed from the check, 2026-11-13)'
 

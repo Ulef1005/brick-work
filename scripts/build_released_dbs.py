@@ -206,7 +206,7 @@ def build_all(args, work, catalogue, mappings, entries):
         else:
             answer = run_child('store4', tag, tree, catalogue, mappings, outdir)
             path, built = Path(answer['database']), answer['built_with']
-        left = sorted(p.name for p in outdir.iterdir() if p.name.endswith(('-wal', '-shm', '-journal')))
+        left = sorted(str(p.relative_to(outdir)) for p in outdir.rglob('*') if p.name.endswith(('-wal', '-shm', '-journal')))      # store4 builds in outdir/o/
         if left:                                                          # the child must close its file cleanly: a log beside it would not travel with the copy
             raise SystemExit(f'{tag}: the build left {", ".join(left)} in {outdir}; its database was not closed cleanly')
         target = work / 'built' / f'{tag}.db'

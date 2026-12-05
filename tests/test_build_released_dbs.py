@@ -21,7 +21,7 @@ class FakeProcess:
 @pytest.fixture
 def fake_build(monkeypatch):
     """Two store4 tags build into a tiny database; `fail` names the tag whose build stops."""
-    state = SimpleNamespace(fail=None, stamp=0, leave_wal=False)
+    state = SimpleNamespace(fail=None, stamp=0, leave_wal=False, nested_journal=False)
 
     def run(command, **kwargs):
         return SimpleNamespace(stdout='abc123\n', returncode=0)
@@ -29,12 +29,15 @@ def fake_build(monkeypatch):
     def run_child(mode, tag, tree, catalogue, mappings, outdir):
         if tag == state.fail:
             raise SystemExit(f'{tag}: the build failed')
-        database = Path(outdir) / 'brickwork.db'
+        database = Path(outdir) / 'o' / 'brickwork.db'
+        database.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(database) as db:
             db.execute('CREATE TABLE meta (key TEXT, value TEXT)')
             db.execute("INSERT INTO meta VALUES ('schema_version', '4.1')")
             db.execute(f'PRAGMA user_version={state.stamp}')
         sqlite3.connect(database).close()
+        if state.nested_journal:
+            Path(f'{database}-journal').write_bytes(b'a hot journal')
         if state.leave_wal:
             Path(f'{database}-wal').write_bytes(b'pages not in the main file')
         return {'database': str(database), 'built_with': 'stand-in'}
@@ -74,3 +77,10 @@ def test_a_child_that_leaves_a_log_beside_its_database_fails_the_build(tmp_path,
     with pytest.raises(SystemExit, match='-wal'):
         generator.parent(args_for(tmp_path, ['v0.6.0']))
     assert not (tmp_path / 'out' / 'v0.6.0.db').exists()
+
+
+def test_a_journal_beside_a_nested_database_fails_the_build(tmp_path, fake_build):
+    """#1311 round 2: store4 builds in outdir/o/brickwork.db, so the check looks in the whole outdir, not its top level."""
+    fake_build.nested_journal = True
+    with pytest.raises(SystemExit, match='-journal'):
+        generator.parent(args_for(tmp_path, ['v0.6.0']))

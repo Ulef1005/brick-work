@@ -555,7 +555,10 @@ def drain(db, http=None):
             ran.append(dict(db.execute('SELECT * FROM job WHERE id=?', (job_id,)).fetchone()))
         except Exception as exc:
             LOG.warning('sync_run job %s failed unexpectedly: %s', job_id, type(exc).__name__)
-            _fail_unexpected(db, job_id, write_failed=isinstance(exc, (OSError, sqlite3.Error)))
+            try:
+                _fail_unexpected(db, job_id, write_failed=isinstance(exc, (OSError, sqlite3.Error)))
+            except Exception as again:      # the close could not be written (#1304): the job stays open, the next pass takes it, the other jobs go on
+                LOG.warning('sync_run job %s could not be closed after its failure: %s', job_id, type(again).__name__)
         except BaseException:
             if db.in_transaction:
                 db.rollback()

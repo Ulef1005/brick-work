@@ -15,7 +15,7 @@ from brickwork.core.sync import run as sync_run
 from brickwork.core.sync import run_job
 from brickwork.store4 import jobs
 from tests.app4 import Coll, app4, client  # noqa: F401
-from tests.test_sync_rebrickable_page import connected, db_of, pair, remote, start  # noqa: F401
+from tests.test_sync_rebrickable_page import connected, db_of, pair, remote, start, token  # noqa: F401
 from brickwork.core.sync import lost_parts_send
 
 @pytest.fixture(autouse=True)
@@ -914,8 +914,7 @@ def test_a_settled_run_is_not_closed_done_without_its_event_when_the_failure_pat
         run = sync.load_plan(db, run_id, 'run')
         run['applied'] = dict(at=sync_run.now().isoformat(), events=[])      # settled in the run, no event
         sync._store_plan(db, run)
-        with pytest.raises(sqlite3.OperationalError):
-            run_job.drain(db)
+        run_job.drain(db)      # the pass goes on: the job that could not be closed stays open
         assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] != 'done'
         assert run_events(db, run_id) == 0
         db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))      # the dead owner's job is taken over
@@ -923,3 +922,27 @@ def test_a_settled_run_is_not_closed_done_without_its_event_when_the_failure_pat
         run_job.drain(db)
         assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'done'
         assert run_events(db, run_id) == 1
+
+
+def test_a_job_that_cannot_be_closed_does_not_end_the_pass_for_the_jobs_after_it(three_sends, client, monkeypatch):  # noqa: F811
+    """#1304 round 2: `_fail_unexpected` can raise now; one such job leaves itself open and the next job still runs in the same drain."""
+    pair, run_id, keys = three_sends
+    real = sync_run.audit_run
+
+    def audit_run(db, run, events, via, actor):
+        if run['id'] == run_id:
+            raise sqlite3.OperationalError('database is locked')
+        return real(db, run, events, via, actor)
+
+    monkeypatch.setattr(sync_run, 'audit_run', audit_run)
+    second = start(client, token(client))
+    with db_of(pair) as db:
+        first_job = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['applied'] = dict(at=sync_run.now().isoformat(), events=[])      # settled in the run, no event: its close always fails
+        sync._store_plan(db, run)
+        second_job = run_job.queue(db, second, form_for(db, second, send=False))
+        run_job.drain(db)
+        state = lambda job: db.execute('SELECT state FROM job WHERE id=?', (job,)).fetchone()[0]
+        assert state(first_job) != 'done'
+        assert state(second_job) == 'done'

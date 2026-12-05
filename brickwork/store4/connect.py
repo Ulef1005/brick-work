@@ -254,29 +254,47 @@ def _attach(db, catalogue, fix=FIX):
 def _probe_mode(path):
     """`ro&immutable=1` for a file with no log (an immutable open makes no -wal or -shm and has nothing to miss), plain `ro` when a non-empty
     -wal holds pages the probe must read. The file may vanish between the two calls: then there is no log."""
+    return 'ro' if _non_empty(Path(str(path) + '-wal')) else 'ro&immutable=1'
+
+
+def _non_empty(side):
     try:
-        empty = Path(str(path) + '-wal').stat().st_size == 0
+        return side.stat().st_size > 0
     except FileNotFoundError:
-        empty = True
-    return 'ro&immutable=1' if empty else 'ro'
+        return False
+
+
+def _probe_version(probe):
+    """The schema version the probe reads. A file with no meta table has none; any other read error is raised, never read as "no version"."""
+    try:
+        return dict(probe.execute('SELECT key, value FROM main.meta').fetchall()).get('schema_version')
+    except sqlite3.OperationalError as exc:
+        if 'no such table' in str(exc):
+            return None
+        raise
 
 
 def _check_binding_unchanged(path, catalogue):
     """The `_attach` check on a collection that still needs an upgrade, through a read-only probe taken before any read-write open: a
     mismatch is refused with the file exactly as it was (no upgrade, no checkpoint of its log, no pragma that writes, #938). A current
-    or missing file needs no judgement here: `connect` attaches it as before."""
-    if not path.exists():
+    or missing file needs no judgement here: `connect` attaches it as before. A hot -journal is invisible to an immutable probe: that file
+    is not judged here, `_open` recovers it and the attach after the upgrade judges."""
+    if not path.exists() or _non_empty(Path(str(path) + '-journal')):
         return
+    shm = Path(str(path) + '-shm')
+    had_shm = shm.exists()
     try:
         with closing(sqlite3.connect(_uri(path, _probe_mode(path)), uri=True)) as probe:
             probe.row_factory = sqlite3.Row
-            old = (_meta(probe) or {}).get('schema_version')
-            if old in UPGRADES:
+            if _probe_version(probe) in UPGRADES:
                 _attach(probe, catalogue, FIX_UNCHANGED)
-    except sqlite3.OperationalError as exc:
+    except sqlite3.DatabaseError as exc:
         hint = ('another process holds the file; open it again in a moment' if 'locked' in str(exc) or 'busy' in str(exc)
                 else 'make it readable and open it again')
         raise UpgradeFailed(f'{path} could not be checked against {catalogue} before its upgrade to {SCHEMA_VERSION} ({exc}); {hint}') from exc
+    finally:
+        if not had_shm:                       # a read-only open of a file with a log makes a -shm: an index of the log, not data, and not ours to leave
+            shm.unlink(missing_ok=True)
 
 
 def check_compatible(db, label='the attached catalogue', fix=FIX):

@@ -249,9 +249,12 @@ def test_a_wrong_catalogue_leaves_a_released_database_with_a_log_as_it_was(entry
     wal = Path(str(live) + '-wal')
     assert wal.stat().st_size > 0
     before = (live.read_bytes(), wal.read_bytes())
+    shm = Path(str(live) + '-shm')
+    assert not shm.exists()
     with pytest.raises(CatalogueMismatch):
         connect(live, catalogue)
     assert (live.read_bytes(), wal.read_bytes()) == before
+    assert not shm.exists()                                               # a probe of a file with a log may make a -shm; the refusal leaves none
 
 
 def test_a_locked_probe_is_refused_with_an_upgrade_failure_before_the_upgrade(tmp_path, catalogue, monkeypatch):
@@ -266,6 +269,30 @@ def test_a_locked_probe_is_refused_with_an_upgrade_failure_before_the_upgrade(tm
     with pytest.raises(UpgradeFailed) as refused:
         connect(path, catalogue)
     assert 'another process holds the file' in str(refused.value)
+    assert version(path) == entry['schema_version']
+
+
+def test_a_file_with_a_hot_journal_is_not_judged_by_the_immutable_probe(tmp_path, catalogue):
+    """#938 round 2: `immutable=1` ignores a hot -journal, so the pre-check steps aside and the open goes on as before (the attach after the upgrade judges)."""
+    entry = next(e for e in RELEASES if e['tag'] != 'v0.5.0' and e['schema_version'] in UPGRADES)
+    path = released_copy(entry, tmp_path)
+    Path(str(path) + '-journal').write_bytes(b'\0' * 512)
+    with pytest.raises(CatalogueMismatch):                                # as before the pre-check: the upgrade ran, then the attach refused
+        connect(path, catalogue)
+    assert version(path) == SCHEMA_VERSION
+
+
+def test_a_probe_that_cannot_read_the_version_is_refused_not_skipped(tmp_path, catalogue, monkeypatch):
+    """#938 round 2: a read error in the probe must not read as "no version" and skip the check."""
+    entry = next(e for e in RELEASES if e['tag'] != 'v0.5.0' and e['schema_version'] in UPGRADES)
+    path = released_copy(entry, tmp_path)
+
+    def failing(probe):
+        raise sqlite3.OperationalError('disk I/O error')
+
+    monkeypatch.setattr(connect_module, '_probe_version', failing)
+    with pytest.raises(UpgradeFailed):
+        connect(path, catalogue)
     assert version(path) == entry['schema_version']
 
 

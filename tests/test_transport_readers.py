@@ -56,7 +56,36 @@ def test_read_only_config_inside_an_app_context(monkeypatch):
 
 
 
-def test_read_only_outside_an_app_context_raises(monkeypatch):
-    monkeypatch.setenv('BW_READ_ONLY', '1')
-    with pytest.raises(RuntimeError):
-        transport.read_only()
+@pytest.mark.parametrize('value, expected', [('1', True), ('true', True), ('on', True), ('0', False), ('', False), (None, False)])
+def test_read_only_outside_an_app_context_reads_the_environment(monkeypatch, value, expected):
+    """#1092: no app context (the CLI) is an answer from BW_READ_ONLY, not an exception."""
+    if value is None:
+        monkeypatch.delenv('BW_READ_ONLY', raising=False)
+    else:
+        monkeypatch.setenv('BW_READ_ONLY', value)
+    assert bool(transport.read_only()) is expected
+
+
+@pytest.mark.parametrize('flag, expected', [('1', True), (None, False)])
+def test_tools_export_asks_read_only_with_and_without_an_app_context(monkeypatch, flag, expected):
+    """#1092: tools_export calls read_only() unconditionally; the answer it opens the collection with is the same in and out of an app."""
+    from brickwork.web import admin_ops
+    if flag is None:
+        monkeypatch.delenv('BW_READ_ONLY', raising=False)
+    else:
+        monkeypatch.setenv('BW_READ_ONLY', flag)
+    opened = []
+
+    class Stop(Exception):
+        pass
+
+    def fake_open(read_only=False, require_catalogue=True):
+        opened.append(read_only)
+        raise Stop
+
+    monkeypatch.setattr(admin_ops, 'open_collection', fake_open)
+    with pytest.raises(Stop):
+        admin_ops.tools_export()                                          # no app context
+    with _app().app_context(), pytest.raises(Stop):
+        admin_ops.tools_export()                                          # inside one
+    assert [bool(v) for v in opened] == [expected, expected]

@@ -7,7 +7,9 @@ A database is a binary file: the private-names scans skip non-UTF-8 files, and g
 held nothing (a planted key went unseen). The gate therefore dumps each one as text (what `sqlite3 .dump`
 prints, through `iterdump()`, plus comment lines with the readable text of BLOB values and of TEXT values holding
 a NUL) and scans the dump. The file is opened read-only and immutable, so nothing is
-written beside it (no -wal, no -shm). A file that cannot be read, is not SQLite or is encrypted is an error
+written beside it (no -wal, no -shm). A file whose `PRAGMA freelist_count` is not 0 is refused too: its free pages can still hold deleted rows the dump never reads, so VACUUM it.
+That is all the check covers: a deleted cell left inside a live page is not detected.
+A file that cannot be read, is not SQLite or is encrypted is an error
 that names it: a database the gate cannot read must fail the gate, never pass it.
 Standard library only. Exit 0: all dumped. Exit 1: a file could not be dumped (named). Exit 2: the run itself failed.
 """
@@ -80,6 +82,10 @@ def dump_lines(path, label=None):
         connection = sqlite3.connect(uri, uri=True)
         try:
             connection.text_factory = lambda raw: raw.decode('utf-8', 'replace')
+            free = connection.execute('PRAGMA freelist_count').fetchone()[0]
+            if free:                                              # deleted rows can sit in free pages, which no read of the live rows shows (#1311)
+                raise DbTextError(f'{label}: {free} free page(s) may still hold deleted rows the secrets check cannot read; '
+                                  'run VACUUM on the file (sqlite3 FILE VACUUM) and commit it again (this check sees free pages only, not deleted cells inside live pages)')
             lines = list(connection.iterdump())
             lines.extend(value_lines(connection))
             return lines

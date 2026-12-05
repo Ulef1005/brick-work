@@ -15,7 +15,7 @@ from ..core import export_page as service
 from ..core import price_settings
 from ..core.errors import UnknownFilter
 from .safe_errors import public
-from .sync_views import _page, _unavailable
+from .sync_common import _page, _unavailable
 from .views import no_store, text_error, web_page
 
 _log = logging.getLogger(__name__)

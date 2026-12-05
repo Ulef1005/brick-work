@@ -50,6 +50,8 @@ CATALOGUE_VERSION = 'catalogue-4.0'
 HERE = Path(__file__).parent
 FIX = ('restore brickwork.db and catalogue.db from the same archive, '
        'or run `brickwork catalogue rebuild` to rebuild the catalogue seeded from this collection')
+FIX_UNCHANGED = ('brickwork.db was not changed: use the catalogue.db it belongs to (from the same archive), '
+                 'or run `brickwork catalogue rebuild` to rebuild the catalogue seeded from this collection')   # a refusal before an upgrade (#938)
 
 
 def now():
@@ -164,6 +166,8 @@ def connect(path='brickwork.db', catalogue='catalogue.db', *, read_only=False):
     path, catalogue = Path(path), Path(catalogue)
     if not read_only and not path.exists():
         _create(path, 'brickwork.sql', [('schema_version', SCHEMA_VERSION), ('install_id', str(uuid.uuid4()))], exclusive=False)
+    if not read_only and catalogue.exists():             # #938: the binding of an old file is judged before any read-write open touches it
+        _check_binding_unchanged(path, catalogue)
     db = _open(path, read_only)
     version = (_meta(db) or {}).get('schema_version')
     if version in UPGRADES:
@@ -242,32 +246,80 @@ def _create(path, schema, meta, *, exclusive):
             Path(str(tmp) + suffix).unlink(missing_ok=True)
 
 
-def _attach(db, catalogue):
+def _attach(db, catalogue, fix=FIX):
     db.execute('ATTACH DATABASE ? AS catalogue', (_uri(catalogue, 'ro'),))
-    check_compatible(db, catalogue)
+    check_compatible(db, catalogue, fix)
 
 
-def check_compatible(db, label='the attached catalogue'):
+def _probe_mode(path):
+    """`ro&immutable=1` for a file with no log (an immutable open makes no -wal or -shm and has nothing to miss), plain `ro` when a non-empty
+    -wal holds pages the probe must read. The file may vanish between the two calls: then there is no log."""
+    return 'ro' if _non_empty(Path(str(path) + '-wal')) else 'ro&immutable=1'
+
+
+def _non_empty(side):
+    try:
+        return side.stat().st_size > 0
+    except FileNotFoundError:
+        return False
+
+
+def _probe_version(probe):
+    """The schema version the probe reads. A file with no meta table has none; any other read error is raised, never read as "no version"."""
+    try:
+        return dict(probe.execute('SELECT key, value FROM main.meta').fetchall()).get('schema_version')
+    except sqlite3.OperationalError as exc:
+        if 'no such table' in str(exc):
+            return None
+        raise
+
+
+def _check_binding_unchanged(path, catalogue):
+    """The `_attach` check on a collection that still needs an upgrade, through a read-only probe taken before any read-write open: a
+    mismatch is refused with the file exactly as it was (no upgrade, no checkpoint of its log, no pragma that writes, #938). A current
+    or missing file needs no judgement here: `connect` attaches it as before. A hot -journal is invisible to an immutable probe: that file
+    is not judged here, `_open` recovers it and the attach after the upgrade judges."""
+    if not path.exists() or _non_empty(Path(str(path) + '-journal')):
+        return
+    shm = Path(str(path) + '-shm')
+    had_shm = shm.exists()
+    try:
+        with closing(sqlite3.connect(_uri(path, _probe_mode(path)), uri=True)) as probe:
+            probe.row_factory = sqlite3.Row
+            if _probe_version(probe) in UPGRADES:
+                _attach(probe, catalogue, FIX_UNCHANGED)
+    except sqlite3.DatabaseError as exc:
+        hint = ('another process holds the file; open it again in a moment' if 'locked' in str(exc) or 'busy' in str(exc)
+                else 'make it readable and open it again')
+        raise UpgradeFailed(f'{path} could not be checked against {catalogue} before its upgrade to {SCHEMA_VERSION} ({exc}); {hint}') from exc
+    finally:
+        if not had_shm:                       # a read-only open of a file with a log makes a -shm: an index of the log, not data, and not ours to leave
+            shm.unlink(missing_ok=True)
+
+
+def check_compatible(db, label='the attached catalogue', fix=FIX):
     """Do the collection and the attached catalogue belong together? The id binding, every build the collection activated,
     and the high-water marks. Called at attach, and again by activation and reconcile inside their write transaction: a
     connection opened before a rebuild keeps the old file, which another connection may have moved past."""
     cat = _meta(db, 'catalogue')
     if cat is None or cat.get('schema_version') != CATALOGUE_VERSION:
-        raise CatalogueError(f'{label} is not a Brick Work catalogue ({CATALOGUE_VERSION}); {FIX}')
+        raise CatalogueError(f'{label} is not a Brick Work catalogue ({CATALOGUE_VERSION}); {fix}')
     mode = db.execute('PRAGMA catalogue.journal_mode').fetchone()[0]
     if mode != 'delete':
-        raise CatalogueError(f'{label} has journal_mode={mode}, not delete (a read-only attach needs no -shm); {FIX}')
+        raise CatalogueError(f'{label} has journal_mode={mode}, not delete (a read-only attach needs no -shm); {fix}')
     coll = _meta(db)
+    if coll is None:
+        raise CatalogueError(f'the collection has no meta table to check {label} against; {fix}')
     bound = coll.get('catalogue_id')
     if bound is not None and bound != cat.get('catalogue_id'):
-        raise CatalogueMismatch(f'{label} is another catalogue than the one this collection is bound to; {FIX}')
+        raise CatalogueMismatch(f'{label} is another catalogue than the one this collection is bound to; {fix}')
     have = {r[0] for r in db.execute('SELECT id FROM catalogue.build')}
     missing = sorted(r[0] for r in db.execute('SELECT id FROM main.catalogue_build') if r[0] not in have)
     if missing:
-        raise CatalogueMismatch(f'this collection activated catalogue builds {missing} that {label} lacks; {FIX}')
+        raise CatalogueMismatch(f'this collection activated catalogue builds {missing} that {label} lacks; {fix}')
     for mine, theirs in (('catalogue_item_high_water', 'item_high_water'), ('catalogue_color_high_water', 'color_high_water')):
         if int(coll.get(mine) or 0) > int(cat.get(theirs) or 0):
-            raise CatalogueMismatch(f'{label} is older than this collection ({theirs} {cat.get(theirs) or 0} < {coll[mine]}); {FIX}')
+            raise CatalogueMismatch(f'{label} is older than this collection ({theirs} {cat.get(theirs) or 0} < {coll[mine]}); {fix}')
 
 
 def has_catalogue(db):

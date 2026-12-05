@@ -231,6 +231,44 @@ def test_a_wrong_catalogue_is_refused_before_a_released_database_is_upgraded(ent
     assert 'was not changed' in str(refused.value) and 'restore brickwork.db' not in str(refused.value)
 
 
+@pytest.mark.parametrize('entry', [e for e in RELEASES if e['tag'] != 'v0.5.0' and e['schema_version'] in UPGRADES][:1], ids=lambda e: e['tag'])
+def test_a_wrong_catalogue_leaves_a_released_database_with_a_log_as_it_was(entry, tmp_path, catalogue):
+    """#938 round 1: a read-write open of the refused file would checkpoint and delete a non-empty -wal when it closed."""
+    path = released_copy(entry, tmp_path)
+    (tmp_path / 'live').mkdir()
+    live = tmp_path / 'live' / path.name
+    holder = sqlite3.connect(path)
+    try:
+        holder.execute('PRAGMA journal_mode=WAL')
+        holder.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('log_marker', '1')")
+        holder.commit()
+        shutil.copyfile(path, live)                                       # the log is still there while the holder is open
+        shutil.copyfile(str(path) + '-wal', str(live) + '-wal')
+    finally:
+        holder.close()
+    wal = Path(str(live) + '-wal')
+    assert wal.stat().st_size > 0
+    before = (live.read_bytes(), wal.read_bytes())
+    with pytest.raises(CatalogueMismatch):
+        connect(live, catalogue)
+    assert (live.read_bytes(), wal.read_bytes()) == before
+
+
+def test_a_locked_probe_is_refused_with_an_upgrade_failure_before_the_upgrade(tmp_path, catalogue, monkeypatch):
+    """#938 round 1: a probe that cannot read the file says so in the upgrade failure's words, not as a bare sqlite error."""
+    entry = next(e for e in RELEASES if e['tag'] != 'v0.5.0' and e['schema_version'] in UPGRADES)
+    path = released_copy(entry, tmp_path)
+
+    def locked(*args):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(connect_module, '_attach', locked)
+    with pytest.raises(UpgradeFailed) as refused:
+        connect(path, catalogue)
+    assert 'another process holds the file' in str(refused.value)
+    assert version(path) == entry['schema_version']
+
+
 def test_a_released_050_database_migrates_to_the_current_schema(tmp_path, catalogue, mappings):
     entry = next(e for e in RELEASES if e['tag'] == 'v0.5.0')
     old = released_copy(entry, tmp_path)

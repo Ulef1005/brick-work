@@ -166,6 +166,8 @@ def connect(path='brickwork.db', catalogue='catalogue.db', *, read_only=False):
     path, catalogue = Path(path), Path(catalogue)
     if not read_only and not path.exists():
         _create(path, 'brickwork.sql', [('schema_version', SCHEMA_VERSION), ('install_id', str(uuid.uuid4()))], exclusive=False)
+    if not read_only and catalogue.exists():             # #938: the binding of an old file is judged before any read-write open touches it
+        _check_binding_unchanged(path, catalogue)
     db = _open(path, read_only)
     version = (_meta(db) or {}).get('schema_version')
     if version in UPGRADES:
@@ -173,8 +175,6 @@ def connect(path='brickwork.db', catalogue='catalogue.db', *, read_only=False):
         if read_only:                                    # a read-only open never writes: the file stays as it is
             raise UpgradeFailed(f'{path} is a Brick Work {version} collection; open it read-write once (start the app) to upgrade '
                                 f'it to {SCHEMA_VERSION} in place')
-        if catalogue.exists():                           # #938: the binding is judged on the old file, before anything writes to it
-            _check_binding_unchanged(path, catalogue)
         bring_up_to_date(path)
         db = _open(path, read_only)
         version = (_meta(db) or {}).get('schema_version')
@@ -251,15 +251,32 @@ def _attach(db, catalogue, fix=FIX):
     check_compatible(db, catalogue, fix)
 
 
+def _probe_mode(path):
+    """`ro&immutable=1` for a file with no log (an immutable open makes no -wal or -shm and has nothing to miss), plain `ro` when a non-empty
+    -wal holds pages the probe must read. The file may vanish between the two calls: then there is no log."""
+    try:
+        empty = Path(str(path) + '-wal').stat().st_size == 0
+    except FileNotFoundError:
+        empty = True
+    return 'ro&immutable=1' if empty else 'ro'
+
+
 def _check_binding_unchanged(path, catalogue):
-    """The `_attach` check on a collection that still needs an upgrade, through a read-only probe: a mismatch is refused with the file
-    exactly as it was (no upgrade, no pragma that writes, #938)."""
-    wal = Path(str(path) + '-wal')
-    # A file with no log has nothing the probe could miss, and an immutable open makes no -wal or -shm; with a log the plain read-only open reads it.
-    mode = 'ro&immutable=1' if not wal.exists() or wal.stat().st_size == 0 else 'ro'
-    with closing(sqlite3.connect(_uri(path, mode), uri=True)) as probe:
-        probe.row_factory = sqlite3.Row
-        _attach(probe, catalogue, FIX_UNCHANGED)
+    """The `_attach` check on a collection that still needs an upgrade, through a read-only probe taken before any read-write open: a
+    mismatch is refused with the file exactly as it was (no upgrade, no checkpoint of its log, no pragma that writes, #938). A current
+    or missing file needs no judgement here: `connect` attaches it as before."""
+    if not path.exists():
+        return
+    try:
+        with closing(sqlite3.connect(_uri(path, _probe_mode(path)), uri=True)) as probe:
+            probe.row_factory = sqlite3.Row
+            old = (_meta(probe) or {}).get('schema_version')
+            if old in UPGRADES:
+                _attach(probe, catalogue, FIX_UNCHANGED)
+    except sqlite3.OperationalError as exc:
+        hint = ('another process holds the file; open it again in a moment' if 'locked' in str(exc) or 'busy' in str(exc)
+                else 'make it readable and open it again')
+        raise UpgradeFailed(f'{path} could not be checked against {catalogue} before its upgrade to {SCHEMA_VERSION} ({exc}); {hint}') from exc
 
 
 def check_compatible(db, label='the attached catalogue', fix=FIX):
@@ -273,6 +290,8 @@ def check_compatible(db, label='the attached catalogue', fix=FIX):
     if mode != 'delete':
         raise CatalogueError(f'{label} has journal_mode={mode}, not delete (a read-only attach needs no -shm); {fix}')
     coll = _meta(db)
+    if coll is None:
+        raise CatalogueError(f'the collection has no meta table to check {label} against; {fix}')
     bound = coll.get('catalogue_id')
     if bound is not None and bound != cat.get('catalogue_id'):
         raise CatalogueMismatch(f'{label} is another catalogue than the one this collection is bound to; {fix}')

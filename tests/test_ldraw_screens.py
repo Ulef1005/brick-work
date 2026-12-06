@@ -50,3 +50,22 @@ def test_a_catalogue_built_without_the_files_says_so_on_both_pages_and_in_the_bo
     monkeypatch.setattr(admin_ops, 'store4_paths', lambda: paths)
     assert admin_ops.catalogue_pages('catalogue')['build']['ldraw'] is None
     assert admin_ops.catalogue_pages('catalogue-mappings')['layers']['ldraw'] is None
+
+
+def test_an_ldraw_error_shows_on_both_pages_and_parts_count_uses_distinct_ids(client, world, tmp_path, monkeypatch):
+    from brickwork.web import admin_ops
+    sub = tmp_path / 'broken'
+    sub.mkdir()
+    broken = make_pair(sub, rich=True, extra_dump={
+        'part_mappings': [['3001', 'LD', '3001', 'True', 'True'], ['3023', 'LD', '3001', 'True', 'False']],
+        'color_mappings': [['4', 'LD', '99999999999999999999', '["Red"]', 'True', 'True'], ['0', 'LD', '0', '["Black"]', 'True', 'True']],
+    })
+    monkeypatch.setattr(admin_ops, 'store4_paths', lambda: Paths(broken.parent))
+    for name, count_text in (('catalogue', '1 parts, 1 colours'), ('catalogue-mappings', '1 parts and 1 colours carry an LDraw number')):
+        response = client.get('/manage/' + name)
+        assert response.status_code == 200
+        soup = BeautifulSoup(response.get_data(as_text=True), 'html.parser')
+        text = ' '.join(soup.get_text(' ').split())
+        assert count_text in text
+        box = soup.select_one('[data-ldraw-error]')
+        assert box is not None and 'LDraw ids were skipped in this build:' in box.get_text() and 'out of range' in box.get_text()

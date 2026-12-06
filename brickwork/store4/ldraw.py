@@ -81,16 +81,38 @@ def tables_present(db, schema='catalogue'):
     return found == {'ldraw_part', 'ldraw_color'}
 
 
+def has_rows(db, schema='catalogue'):
+    """Does `schema` have the LDraw tables and at least one row in `ldraw_part` or `ldraw_color`?"""
+    # single place for the availability rule, reuse it
+    if not tables_present(db, schema):
+        return False
+    return bool(db.execute(f'SELECT 1 FROM {schema}.ldraw_part LIMIT 1').fetchone()
+                or db.execute(f'SELECT 1 FROM {schema}.ldraw_color LIMIT 1').fetchone())
+
+
+def last_error(db, schema='catalogue'):
+    """The `error` of the `ldraw` entry in `counts_json` of the newest `{schema}.build` row, or None."""
+    if schema == 'catalogue' and not has_catalogue(db):
+        return None
+    row = db.execute(f'SELECT counts_json FROM {schema}.build ORDER BY id DESC LIMIT 1').fetchone()
+    if row is None or not row[0]:
+        return None
+    try:
+        counts = json.loads(row[0])
+    except ValueError:
+        return None
+    entry = counts.get('ldraw') if isinstance(counts, dict) else None
+    return entry.get('error') if isinstance(entry, dict) else None
+
+
 def summary(db, schema='catalogue'):
     """What the catalogue knows of the mapping, for the status screens and the status API: `{available, part_rows, ldraw_ids,
     colour_codes, built_at, source, files}`, or None when the catalogue has no LDraw rows (not attached, built before the mapping
     existed, or built from a download without Rebrickable's two files)."""
-    if not tables_present(db, schema):
+    if not has_rows(db, schema):
         return None
     row = (db.execute(f'SELECT build_id FROM {schema}.ldraw_part LIMIT 1').fetchone()
            or db.execute(f'SELECT build_id FROM {schema}.ldraw_color LIMIT 1').fetchone())
-    if row is None:
-        return None
     build = db.execute(f'SELECT finished_at, counts_json, files_json FROM {schema}.build WHERE id=?', (row[0],)).fetchone()
     counts = json.loads(build['counts_json'] or '{}').get('ldraw') or {} if build else {}
     files = [f for f in json.loads(build['files_json'] or '[]') if f.get('name', '').split('.')[0] in ('part_mappings', 'color_mappings')] if build else []
@@ -110,7 +132,7 @@ class Resolver:
     def available(self):
         """Is there a mapping to resolve against? False for a catalogue file without the tables or built without the files."""
         if self._available is None:
-            self._available = bool(tables_present(self.db) and self.db.execute('SELECT 1 FROM catalogue.ldraw_part LIMIT 1').fetchone())
+            self._available = has_rows(self.db)
         return self._available
 
     # ---------- parts ----------
@@ -118,9 +140,10 @@ class Resolver:
     def part(self, ldraw_id, *, within=None):
         """The part an LDraw id stands for. `within`: the set of item ids of the inventory being matched, which turns on rule 6."""
         text, kind = normalise(ldraw_id)
-        if text not in self._parts:
-            self._parts[text] = self._part(text, kind)
-        found = self._parts[text]
+        key = (text, kind)
+        if key not in self._parts:
+            self._parts[key] = self._part(text, kind)
+        found = self._parts[key]
         if within is not None and found.item_id is not None and found.item_id not in within:
             found = self._within(found, set(within))
         return found

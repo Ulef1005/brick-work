@@ -323,9 +323,10 @@ def _flag(text):
 
 def ldraw_mappings(db, ctx):
     """part_mappings.csv.gz and color_mappings.csv.gz (system LD) -> ldraw_part, ldraw_color (#1098). A row naming an item or colour
-    the new file lacks is skipped and counted. One colour per LDraw code is marked `inverse_preferred`: the only import row; of
-    several import rows the colour whose Rebrickable id is the code, else the lowest id (`inferred`, Rebrickable did not choose);
-    none when no row is an import row. Every row is kept, so the direction Rebrickable to LDraw stays complete."""
+    the new file lacks is skipped and counted. One colour per LDraw code is marked `inverse_preferred`: a lone row (`matched` when
+    an import row, `inferred` when not); of several rows, the only import row; of several import rows the colour whose Rebrickable
+    id is the code, else the lowest id (`inferred`, Rebrickable did not choose); none when several rows have no import row. Every
+    row is kept, so the direction Rebrickable to LDraw stays complete."""
     found = ctx.ldraw or dict(present=False, parts=[], colours=[], error=None)
     report = dict(present=found['present'], part_rows=0, ldraw_ids=0, multi_item_ids=0, colour_rows=0, colour_codes=0,
                   multi_colour_codes=0, error=found['error'])
@@ -347,7 +348,7 @@ def ldraw_mappings(db, ctx):
     for row in part_rows:
         per_id[row['ldraw_id']].add(row['item_id'])
     report.update(part_rows=len(part_rows), ldraw_ids=len(per_id), multi_item_ids=sum(1 for v in per_id.values() if len(v) > 1))
-    seen, by_code = set(), defaultdict(list)
+    seen, by_code, out_of_range = set(), defaultdict(list), 0
     for r in found['colours']:
         color_id = ctx.color_ids.get(r[0])
         if color_id is None:
@@ -358,6 +359,10 @@ def ldraw_mappings(db, ctx):
         except ValueError:
             _count(ctx.report, 'mapping_skipped', 'ldraw_colour_code_not_a_number')
             continue
+        if not 0 <= code < 2**63:
+            _count(ctx.report, 'mapping_skipped', 'ldraw_colour_code_out_of_range')
+            out_of_range += 1
+            continue
         if (code, color_id) in seen:
             _count(ctx.report, 'mapping_skipped', 'ldraw_colour_duplicate')
             continue
@@ -367,6 +372,8 @@ def ldraw_mappings(db, ctx):
     for code, rows in by_code.items():
         if len(rows) == 1:
             rows[0]['inverse_preferred'] = 1
+            if not rows[0]['is_import']:
+                rows[0]['status'] = 'inferred'
             continue
         imports = [x for x in rows if x['is_import']]
         if len(imports) == 1:
@@ -377,6 +384,8 @@ def ldraw_mappings(db, ctx):
     colour_rows = [x for rows in by_code.values() for x in rows]
     db.executemany(f"INSERT INTO ldraw_color({','.join(LDRAW_COLOUR_COLS)}) VALUES({','.join(':' + c for c in LDRAW_COLOUR_COLS)})", colour_rows)
     report.update(colour_rows=len(colour_rows), colour_codes=len(by_code), multi_colour_codes=sum(1 for v in by_code.values() if len(v) > 1))
+    if out_of_range and report['error'] is None:
+        report['error'] = f"{out_of_range} LDraw colour {'code' if out_of_range == 1 else 'codes'} out of range {'was' if out_of_range == 1 else 'were'} skipped"
 
 
 # The LDraw layer sits before bl_digests, which stays last: builder.LAYERS puts the BrickLink list carry between the two.

@@ -467,3 +467,49 @@ def test_a_resolver_remembers_what_it_found(world):
     n = len(queries)
     resolver.colour('112')
     assert len(queries) == n
+
+
+def test_an_out_of_range_ldraw_colour_code_is_skipped_and_reported(tmp_path):
+    report, cat = make(tmp_path, color_mappings=[*COLOUR_MAPPINGS, ('4', 'LD', '99999999999999999999', '["TooBig"]', T, T),
+                                                 ('0', 'LD', '-1', '["Negative"]', T, T)])
+    ld = report['counts']['ldraw']
+    assert ld['present'] is True and ld['error'] and 'out of range' in ld['error']
+    assert report['counts']['mapping_skipped']['ldraw_colour_code_out_of_range'] == 2
+    assert ld['colour_rows'] == 13
+    with closing(attached(cat)) as db:
+        assert ldraw.last_error(db) == ld['error']
+
+
+def test_a_lone_non_import_colour_row_is_preferred_and_inferred(tmp_path):
+    _, cat = make(tmp_path, color_mappings=[('4', 'LD', '4', '["Red"]', T, T), ('0', 'LD', '0', '["Black"]', T, F)])
+    with closing(attached(cat)) as db:
+        rows = {r['ldraw_code']: r for r in db.execute('SELECT ldraw_code, status, inverse_preferred FROM catalogue.ldraw_color')}
+        assert (rows[4]['status'], rows[4]['inverse_preferred']) == ('matched', 1)
+        assert (rows[0]['status'], rows[0]['inverse_preferred']) == ('inferred', 1)
+        resolver = ldraw.Resolver(db)
+        assert resolver.colour(4).status == 'matched'
+        assert resolver.colour(0).status == 'inferred' and resolver.colour(0).color_id is not None
+
+
+def test_availability_checks_either_ldraw_table(tmp_path):
+    _, cat = make(tmp_path, part_mappings=[], color_mappings=[('4', 'LD', '4', '["Red"]', T, T)])
+    with closing(attached(cat)) as db:
+        assert ldraw.has_rows(db) is True
+        assert ldraw.Resolver(db).available() is True
+        s = ldraw.summary(db)
+        assert s is not None and s['available'] is True and s['colour_codes'] == 1
+    with closing(sqlite3.connect(cat)) as db:
+        db.execute('DELETE FROM ldraw_color')
+        db.commit()
+    with closing(attached(cat)) as db:
+        assert ldraw.has_rows(db) is False
+        assert ldraw.Resolver(db).available() is False
+        assert ldraw.summary(db) is None
+
+
+def test_a_primitive_and_a_part_with_the_same_basename_do_not_share_a_cache_entry(world):
+    resolver = world.resolver()
+    prim = resolver.part('p/3001')
+    part_res = resolver.part('3001')
+    assert (prim.status, prim.reason, prim.item_id) == ('unmatched', 'primitive', None)
+    assert (part_res.status, part_res.reason, part_res.item_id) == ('inferred', None, world.items['3001'])

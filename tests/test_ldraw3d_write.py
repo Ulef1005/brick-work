@@ -1,0 +1,335 @@
+"""#1168 slice 5: the converter writes the GLB, its .gz and the .bw.json sidecar (rules 1 to 10)."""
+
+from __future__ import annotations
+
+import dataclasses
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from brickwork.ldraw3d import CONVERTER_VERSION, Stats, convert
+from brickwork.ldraw3d import write as write_mod
+from brickwork.ldraw3d.__main__ import main as cli_main
+from brickwork.ldraw3d.load import load, m4_compose
+from brickwork.ldraw3d.mesh import edges, meshes
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ldraw3d_glbread import Glb  # noqa: E402
+
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "model3d"
+MODEL = FIXTURE_DIR / "fixture.mpd"
+LDRAW = FIXTURE_DIR / "ldraw"
+SUFFIXES = (".glb", ".glb.gz", ".bw.json")
+CREDIT = {"author": "A. Builder", "licence": "CC BY 4.0", "omr": "https://library.ldraw.org/omr/set/bwt-1"}
+RELEASE = "2026-01"
+# Half a 14-bit step plus the bit-replication error of a normalised int16 read back as x / 32767.
+POS_TOL = 0.5 / 8191 + 1.0 / 32767
+REMAKE = (
+    "python -m brickwork.ldraw3d tests/fixtures/model3d/fixture.mpd tests/fixtures/model3d/ldraw "
+    "tests/fixtures/model3d fixture"
+)
+
+
+def _read(out: Path, name: str = "fixture") -> SimpleNamespace:
+    glb_bytes = (out / f"{name}.glb").read_bytes()
+    side_text = (out / f"{name}.bw.json").read_text(encoding="utf-8")
+    glb = Glb(glb_bytes)
+    return SimpleNamespace(
+        out=out,
+        glb_bytes=glb_bytes,
+        gz_bytes=(out / f"{name}.glb.gz").read_bytes(),
+        side_text=side_text,
+        side=json.loads(side_text),
+        glb=glb,
+        js=glb.j,
+        bw=glb.j["scenes"][glb.j["scene"]]["extras"]["bw"],
+    )
+
+
+@pytest.fixture(scope="module")
+def converted(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
+    out = tmp_path_factory.mktemp("converted")
+    stats = convert(MODEL, LDRAW, out, "fixture", library_release=RELEASE, credit=CREDIT)
+    res = _read(out)
+    res.stats = stats
+    return res
+
+
+@pytest.fixture(scope="module")
+def slice4() -> SimpleNamespace:
+    model = load(MODEL, LDRAW)
+    return SimpleNamespace(model=model, meshes=meshes(model, LDRAW), edges=edges(model, LDRAW))
+
+
+def _batch_nodes(js: dict) -> list[dict]:
+    return [n for n in js["nodes"] if n["name"].startswith("batch-")]
+
+
+def _edge_nodes(js: dict) -> list[dict]:
+    return [n for n in js["nodes"] if n["name"].startswith("edge-")]
+
+
+def _volume(positions: list[np.ndarray]) -> tuple[np.ndarray, float]:
+    allpos = np.concatenate(positions).astype(np.float64)
+    lo = allpos.min(axis=0)
+    hi = allpos.max(axis=0)
+    return lo + (hi - lo) / 2, float(np.max((hi - lo) / 2))
+
+
+def _match_triangles(idx: np.ndarray, pos: np.ndarray, want: np.ndarray) -> np.ndarray:
+    """Rotate each decoded triangle's corners to line up with the expected corners.
+
+    meshopt's index codec keeps every triangle and its winding but may start it at another corner
+    (a cyclic rotation), so corners are compared per triangle up to rotation, never mirrored.
+    """
+    tri = idx.reshape(-1, 3)
+    want3 = want.reshape(-1, 3, 3)
+    rots = np.stack([np.roll(tri, -r, axis=1) for r in range(3)])
+    err = np.stack([np.abs(pos[rot] - want3).max(axis=(1, 2)) for rot in rots])
+    best = err.argmin(axis=0)
+    return rots[best, np.arange(len(tri))].reshape(-1)
+
+
+def test_fixture_converts_to_five_batches_one_mirrored_rule_1(converted: SimpleNamespace) -> None:
+    st = converted.stats
+    assert isinstance(st, Stats)
+    assert (st.instances, st.batches, st.max_step) == (8, 5, 3)
+    assert st.converter_version == CONVERTER_VERSION == 1
+    assert isinstance(st.warnings, list)
+    assert sorted(os.listdir(converted.out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
+    bw = converted.bw
+    assert len(bw["batches"]) == 5
+    assert [b["mirrored"] for b in bw["batches"]].count(True) == 1
+    js = converted.js
+    assert set(js["extensionsUsed"]) == {"EXT_mesh_gpu_instancing", "EXT_meshopt_compression", "KHR_mesh_quantization"}
+    assert set(js["extensionsRequired"]) == {"EXT_meshopt_compression", "KHR_mesh_quantization"}
+    triangles = 0
+    for b, node in zip(bw["batches"], _batch_nodes(js)):
+        prims = js["meshes"][node["mesh"]]["primitives"]
+        triangles += sum(js["accessors"][p["indices"]]["count"] // 3 for p in prims) * len(b["inst"])
+    assert len(_batch_nodes(js)) == 5
+    assert st.triangles == triangles > 0
+
+
+def test_extras_bw_equals_sidecar_rule_2(converted: SimpleNamespace) -> None:
+    assert converted.bw == converted.side
+    assert converted.side_text == json.dumps(converted.side, separators=(",", ":"), sort_keys=True) + "\n"
+    assert list(converted.side) == sorted(
+        ["parts", "subs", "places", "maxStep", "inst", "batches", "lines", "credit", "source_sha256"]
+    )
+
+
+def test_batch_rows_rise_and_step_ends_rule_3(converted: SimpleNamespace) -> None:
+    bw = converted.bw
+    n_steps = bw["maxStep"] + 1
+    seen: list[int] = []
+    for b in bw["batches"]:
+        rows = b["inst"]
+        assert rows == sorted(rows) and len(set(rows)) == len(rows)
+        ends = b["stepEnd"]
+        assert len(ends) == n_steps
+        assert all(x <= y for x, y in zip(ends, ends[1:]))
+        assert ends[-1] == len(rows)
+        for j, r in enumerate(rows):
+            row = bw["inst"][r]
+            assert (row[0], row[1]) == (b["part"], b["colour"])
+            assert sum(1 for s in ends if s <= j) == row[2]
+        seen += rows
+    assert sorted(seen) == list(range(len(bw["inst"])))
+    for line in bw["lines"]:
+        ends = line["stepEnd"]
+        assert len(ends) == n_steps
+        assert all(x <= y for x, y in zip(ends, ends[1:]))
+        assert ends[-1] > 0 and line["cond"] is False and line["dups"] >= 0
+
+
+def test_decoded_glb_matches_meshes_edges_and_matrices_rule_4(converted: SimpleNamespace, slice4: SimpleNamespace) -> None:
+    glb, js, bw = converted.glb, converted.js, converted.bw
+    model = slice4.model
+    nodes = _batch_nodes(js)
+    assert len(nodes) == len(bw["batches"]) == len(slice4.meshes)
+    for b, node in zip(bw["batches"], nodes):
+        mesh = slice4.meshes[(bw["parts"][b["part"]], b["colour"], b["mirrored"])]
+        groups = list(mesh.groups.items())
+        prims = js["meshes"][node["mesh"]]["primitives"]
+        assert len(prims) == len(groups)
+        off, scale = _volume([g.positions for _, g in groups])
+        for (colour, group), prim in zip(groups, prims):
+            assert prim["mode"] == 4
+            code = js["materials"][prim["material"]]["extras"]["code"]
+            assert code == "-1" or int(code) == colour
+            corners = group.indices.reshape(-1).astype(np.int64)
+            idx = glb.acc(prim["indices"]).astype(np.int64)
+            assert len(idx) == len(corners)
+            pos = glb.acc(prim["attributes"]["POSITION"])
+            want = (group.positions[corners].astype(np.float64) - off) / scale
+            idx = _match_triangles(idx, pos, want)
+            assert np.abs(pos[idx] - want).max() <= POS_TOL
+            nor = glb.acc(prim["attributes"]["NORMAL"]).astype(np.float64)[idx]
+            nor /= np.linalg.norm(nor, axis=1)[:, None]
+            assert np.einsum("ij,ij->i", nor, group.normals[corners].astype(np.float64)).min() >= 0.999
+        tt, rq, ss = glb.instances(js["nodes"].index(node))
+        assert len(tt) == len(rq) == len(ss) == len(b["inst"])
+        tm = np.eye(4)
+        tm[:3, 3] = off
+        tm[0, 0] = tm[1, 1] = tm[2, 2] = scale
+        for k, r in enumerate(b["inst"]):
+            part, colour, step, _sub, _place, matrix, mirrored = model.inst[r]
+            assert (part, colour, mirrored) == (b["part"], b["colour"], b["mirrored"])
+            want_m = matrix @ tm
+            got = m4_compose(tuple(map(float, tt[k])), tuple(map(float, rq[k])), tuple(map(float, ss[k])))
+            assert np.abs(got - want_m).max() <= 1e-4 * np.abs(want_m).max()
+    edge_nodes = _edge_nodes(js)
+    assert len(edge_nodes) == len(slice4.edges) == len(bw["lines"]) > 0
+    for node, (colour, chunks), line in zip(edge_nodes, slice4.edges.items(), bw["lines"]):
+        prim = js["meshes"][node["mesh"]]["primitives"][0]
+        assert prim["mode"] == 1
+        idx = glb.acc(prim["indices"]).astype(np.int64)
+        scale = node["scale"][0]
+        world = glb.acc(prim["attributes"]["POSITION"])[idx] * scale + np.array(node["translation"])
+        want = np.concatenate([segs for _, segs in chunks]).reshape(-1, 3).astype(np.float64)
+        assert world.shape == want.shape
+        assert np.abs(world - want).max() <= POS_TOL * scale + 1e-5
+        assert line["stepEnd"][-1] == len(want)
+
+
+def test_gz_unpacks_to_the_glb_with_mtime_zero_rule_5(converted: SimpleNamespace) -> None:
+    gz = converted.gz_bytes
+    assert gz[:3] == b"\x1f\x8b\x08"
+    assert gz[3] & 0x08 == 0, "the gzip header must not carry a file name"
+    assert int.from_bytes(gz[4:8], "little") == 0
+    assert gz[8] == 2, "level 9 (XFL = 2)"
+    assert gzip.decompress(gz) == converted.glb_bytes
+
+
+def test_two_conversions_are_byte_identical_rule_6(tmp_path: Path, converted: SimpleNamespace) -> None:
+    for sub in ("a", "b"):
+        (tmp_path / sub).mkdir()
+        convert(MODEL, LDRAW, tmp_path / sub, "fixture", library_release=RELEASE, credit=dict(CREDIT))
+    for suffix in SUFFIXES:
+        a = (tmp_path / "a" / f"fixture{suffix}").read_bytes()
+        assert a == (tmp_path / "b" / f"fixture{suffix}").read_bytes()
+        assert a == (converted.out / f"fixture{suffix}").read_bytes()
+
+
+def test_without_credit_the_table_has_an_empty_credit_and_no_copyright(tmp_path: Path) -> None:
+    convert(MODEL, LDRAW, tmp_path, "plain")
+    res = _read(tmp_path, "plain")
+    assert res.bw["credit"] == {} and res.side == res.bw
+    assert "copyright" not in res.js["asset"]
+
+
+def test_golden_checked_in_files_rule_7(tmp_path: Path) -> None:
+    convert(MODEL, LDRAW, tmp_path, "fixture")
+    hint = (
+        f"re-make the checked-in files with `{REMAKE}` (run from the repository root) and bump "
+        "CONVERTER_VERSION in brickwork/ldraw3d/write.py if the change of the output is deliberate"
+    )
+    for suffix in SUFFIXES:
+        golden = FIXTURE_DIR / f"fixture{suffix}"
+        assert golden.is_file(), f"{golden.name} is missing: {hint}"
+        fresh = (tmp_path / f"fixture{suffix}").read_bytes()
+        assert fresh == golden.read_bytes(), f"{golden.name} differs from a fresh conversion: {hint}"
+
+
+def test_failure_in_the_middle_leaves_out_dir_empty_rule_8(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(_data: bytes) -> bytes:
+        assert any(p.name.endswith(".glb.tmp") for p in tmp_path.iterdir()), "the .glb is written first"
+        raise RuntimeError("forced failure")
+
+    monkeypatch.setattr(write_mod, "gzip_bytes", boom)
+    with pytest.raises(RuntimeError, match="forced failure"):
+        convert(MODEL, LDRAW, tmp_path, "fixture")
+    assert os.listdir(tmp_path) == []
+
+
+def test_failure_while_moving_restores_out_dir_rule_8(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real_replace = os.replace
+
+    def failing_replace(src, dst, *args, **kwargs):
+        if Path(dst).name == "fixture.glb.gz":
+            raise OSError("forced failure")
+        return real_replace(src, dst, *args, **kwargs)
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    old = tmp_path / "old"
+    old.mkdir()
+    (old / "fixture.glb").write_bytes(b"old glb")
+    monkeypatch.setattr(write_mod.os, "replace", failing_replace)
+    for out in (empty, old):
+        with pytest.raises(OSError, match="forced failure"):
+            convert(MODEL, LDRAW, out, "fixture")
+    assert os.listdir(empty) == []
+    assert os.listdir(old) == ["fixture.glb"]
+    assert (old / "fixture.glb").read_bytes() == b"old glb"
+
+
+def test_materials_rule_9(converted: SimpleNamespace) -> None:
+    js = converted.js
+    mats = js["materials"]
+    faces = {m["extras"]["code"]: m for m in mats if not m["name"].endswith(" - Edge")}
+    glass = faces["43"]
+    assert glass["alphaMode"] == "BLEND"
+    assert glass["pbrMetallicRoughness"]["baseColorFactor"][3] == pytest.approx(128 / 255)
+    chrome = faces["383"]["pbrMetallicRoughness"]
+    assert chrome["metallicFactor"] == 1
+    assert chrome["roughnessFactor"] == 0
+    for node in _batch_nodes(js):
+        for prim in js["meshes"][node["mesh"]]["primitives"]:
+            assert not mats[prim["material"]]["name"].endswith(" - Edge")
+    edge_nodes = _edge_nodes(js)
+    assert edge_nodes
+    for node in edge_nodes:
+        (prim,) = js["meshes"][node["mesh"]]["primitives"]
+        assert mats[prim["material"]]["name"].endswith(" - Edge")
+
+
+def test_table_credit_and_hash_rule_10(converted: SimpleNamespace, slice4: SimpleNamespace) -> None:
+    model = slice4.model
+    for table in (converted.bw, converted.side):
+        assert table["parts"] == ["bwt-box.dat", "bwt-wedge.dat", "bwt-combo.dat"] == model.parts
+        assert table["subs"] == ["main", "main > tower.ldr"] == model.subs
+        assert table["places"] == [0, 1] == model.places
+        assert table["maxStep"] == 3
+        assert [row[2] for row in table["inst"]] == [0, 0, 0, 1, 2, 2, 3, 3]
+        assert table["inst"] == [
+            [0, 4, 0, 0, 0],
+            [0, 4, 0, 0, 0],
+            [0, 2, 0, 1, 1],
+            [0, 2, 1, 1, 1],
+            [1, 1, 2, 0, 0],
+            [1, 1, 2, 0, 0],
+            [0, 4, 3, 0, 0],
+            [2, 1, 3, 0, 0],
+        ]
+        assert table["inst"] == [list(row[:5]) for row in model.inst]
+        assert table["credit"] == {**CREDIT, "library_release": RELEASE}
+        assert table["source_sha256"] == hashlib.sha256(MODEL.read_bytes()).hexdigest()
+    copyright_text = converted.js["asset"]["copyright"]
+    for value in (*CREDIT.values(), RELEASE):
+        assert value in copyright_text
+
+
+def test_cli_prints_stats_and_exits_1_on_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str], converted: SimpleNamespace) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    args = [str(MODEL), str(LDRAW), str(out), "fixture", "--library-release", RELEASE, "--credit-json", json.dumps(CREDIT)]
+    assert cli_main(args) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == dataclasses.asdict(converted.stats)
+    for suffix in SUFFIXES:
+        assert (out / f"fixture{suffix}").read_bytes() == (converted.out / f"fixture{suffix}").read_bytes()
+    failed = tmp_path / "failed"
+    failed.mkdir()
+    assert cli_main([str(tmp_path / "missing.mpd"), str(LDRAW), str(failed), "fixture"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "missing.mpd" in captured.err
+    assert os.listdir(failed) == []

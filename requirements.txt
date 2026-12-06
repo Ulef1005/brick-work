@@ -31,3 +31,7 @@ cryptography>=51.0.0,<52
 
 mcp>=1.30,<2
 PyYAML>=6.0.4,<7
+
+# 3D set models (meshoptimizer is an sdist built in the Dockerfile's builder stage)
+numpy==2.5.5
+meshoptimizer==0.2.30a0

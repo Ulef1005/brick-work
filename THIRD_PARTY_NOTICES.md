@@ -32,3 +32,5 @@ The term 'BrickLink' is a trademark of the LEGO Group BrickLink. This applicatio
 - Beautiful Soup 4.15.0 (beautifulsoup4) and Soup Sieve 4.1: MIT, HTML parsing for the Official instructions source. Installed from PyPI at image build time. https://www.crummy.com/software/BeautifulSoup/ and https://github.com/facelessuser/soupsieve
 
 - pypdfium2 5.15.2: BSD-3-Clause or Apache-2.0. PDFium: BSD-3-Clause, with bundled dependency licences included in the installed distribution. Used for instruction previews. https://github.com/pypdfium2-team/pypdfium2
+- numpy 2.5.5: BSD-3-Clause (plus the licences of its bundled libraries, included in the installed distribution). Installed from PyPI at image build time. https://numpy.org/
+- meshoptimizer 0.2.30a0: MIT. Its C++ library is built from the sdist in the image's builder stage; the wheel is installed in the final stage. https://github.com/zeux/meshoptimizer

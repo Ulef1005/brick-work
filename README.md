@@ -26,6 +26,13 @@
   <a href="https://brick-work.app/">Website</a>
 </p>
 
+<p align="center"><sub>Listed on
+  <a href="https://brickset.com/article/131478/app-directory">Brickset</a> ·
+  <a href="https://selfh.st/weekly/2026-12-04/">Self-Host Weekly</a> ·
+  <a href="https://www.brickdiscovery.com/tools/brick-work/">Brick Discovery</a> ·
+  <a href="https://ca.unraid.net/apps/brick-work-1lgx2601p4cr10">Unraid Apps</a>
+</sub></p>
+
 ## Roadmap preview: your sets in 3D
 
 <p align="center">
@@ -143,6 +150,17 @@ Keep it. Brick Work works with your collection wherever it lives, and it does th
 - **Installable on a phone or desktop** from the browser, over HTTPS, no app store.
 
 Not built for sealed-box investors, BrickLink store fulfilment or social profiles. It works next to BrickLink, Rebrickable, Brickset and Brick Owl, not instead of them, and is not affiliated with them or the LEGO Group.
+
+## Listed on
+
+- [Brickset app directory](https://brickset.com/article/131478/app-directory): apps that use the Brickset API
+- [Self-Host Weekly](https://selfh.st/weekly/2026-12-04/) (selfh.st): New Software, 4 December 2026
+- [Brick Discovery](https://www.brickdiscovery.com/tools/brick-work/): directory of tools for LEGO fans
+- [Unraid Community Applications](https://ca.unraid.net/apps/brick-work-1lgx2601p4cr10): install from the Apps tab
+- [AlternativeTo](https://alternativeto.net/software/brick-work/): software directory
+- [Glama](https://glama.ai/mcp/servers/Ulef1005/brick-work): directory of MCP servers
+
+A listing is not an endorsement.
 
 ## Where we stand
 

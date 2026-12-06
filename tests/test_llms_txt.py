@@ -37,7 +37,7 @@ def test_llms_full_inlines_the_linked_pages_and_names_the_long_one():
         assert f'<!-- source: https://raw.githubusercontent.com/Ulef1005/brick-work/main/{long} -->' not in text
         assert f'- https://raw.githubusercontent.com/Ulef1005/brick-work/main/{long}\n' in text
     assert not [link for link in re.findall(r'\]\(([^)\s]+)\)', text) if not link.startswith(('https://', 'http://localhost', '#'))], 'links are absolute'
-    assert len(text) < 150_000
+    assert len(text) < 152_000   # was 150_000 until the README gained its "Listed on" section (06.12.)
 
 
 def test_llms_txt_points_at_the_full_file():

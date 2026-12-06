@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import shutil
+import tempfile
 
 from brickwork.core import models3d
 from brickwork.core.media import media_root
@@ -16,6 +17,13 @@ _READY_FIXTURES = (
 )
 
 
+def _require_temp_media_root(root):
+    resolved = root.resolve()
+    allowed = {Path(tempfile.gettempdir()).resolve(), Path('/tmp').resolve()}
+    if not any(resolved.is_relative_to(base) for base in allowed):
+        raise RuntimeError(f'Refusing to write test media outside temp area: {resolved}')
+
+
 def add_model(db, item_id, state='ready', **fields):
     """Insert a `set_model` row for `item_id` and copy fixture files into `media_root(db)` as needed.
 
@@ -23,7 +31,13 @@ def add_model(db, item_id, state='ready', **fields):
     `media_root(db)` when writing `fixture.mpd` (`pending`/`failed`/`ready`) and the converted
     `fixture.glb`, `fixture.glb.gz`, `fixture.bw.json` files (`ready`).
     """
-    fetched_at = fields.get('fetched_at') or utc_now()
+    will_copy = state == 'ready' or (state in ('pending', 'failed') and 'source_path' not in fields)
+    root = media_root(db)
+    if will_copy:
+        _require_temp_media_root(root)
+
+    raw_fetched = fields.get('fetched_at')
+    fetched_at = models3d._now_iso(raw_fetched) if raw_fetched is not None else utc_now()
     position = fields.get('position', 0)
     raw_flags = fields.get('flags', [])
     flags_json = raw_flags if isinstance(raw_flags, str) else json.dumps(list(raw_flags))
@@ -49,7 +63,11 @@ def add_model(db, item_id, state='ready', **fields):
     converter_version = fields.get('converter_version', '1.0' if state in ('ready', 'failed') else None)
     library_version = fields.get('library_version', '2025-01' if state in ('ready', 'failed') else None)
     triangles = fields.get('triangles', 12 if state == 'ready' else None)
-    converted_at = fields.get('converted_at', fetched_at if state == 'ready' else None)
+    if 'converted_at' in fields:
+        raw_converted = fields['converted_at']
+        converted_at = models3d._now_iso(raw_converted) if raw_converted is not None else None
+    else:
+        converted_at = fetched_at if state == 'ready' else None
 
     cur = db.execute(
         'INSERT INTO set_model('
@@ -66,7 +84,7 @@ def add_model(db, item_id, state='ready', **fields):
 
     source_path = fields.get('source_path')
     glb_path = fields.get('glb_path')
-    dest_dir = media_root(db) / 'data' / 'models'
+    dest_dir = root / 'data' / 'models'
 
     if state == 'ready':
         dest_dir.mkdir(parents=True, exist_ok=True)

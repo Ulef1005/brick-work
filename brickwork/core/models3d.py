@@ -2,6 +2,10 @@
 from datetime import datetime, timezone
 import json
 
+from brickwork.store4.errors import Store4Error
+
+VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
+
 _COLUMNS = (
     'id', 'item_id', 'position', 'omr_file', 'omr_url', 'title', 'flags',
     'author', 'licence', 'source_path', 'glb_path', 'state',
@@ -15,8 +19,15 @@ def _now_iso(now=None):
         return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
     value = now() if callable(now) else now
     if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError('Datetime must be timezone-aware')
         return value.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
     return str(value)
+
+
+def _need_transaction(db, what):
+    if not db.in_transaction:
+        raise Store4Error(f'{what} needs an open write transaction')
 
 
 def _row_to_dict(row):
@@ -50,17 +61,40 @@ def main(db, item_id):
     return _row_to_dict(row) if row is not None else None
 
 
+def _validate_lookup_answer(answer):
+    if not isinstance(answer, dict) or not isinstance(answer.get('models'), list):
+        raise ValueError("Lookup answer must be a dict with a 'models' list")
+    models = answer['models']
+    seen = set()
+    for model in models:
+        if not isinstance(model, dict):
+            raise ValueError('Each model in lookup answer must be a dict')
+        for key in ('omr_file', 'url', 'title'):
+            val = model.get(key)
+            if not isinstance(val, str) or not val.strip():
+                raise ValueError(f'Each model in lookup answer requires a non-empty {key}')
+        omr_file = model['omr_file']
+        if omr_file in seen:
+            raise ValueError(f'Duplicate omr_file in lookup answer: {omr_file!r}')
+        seen.add(omr_file)
+        flags = model.get('flags')
+        if not isinstance(flags, list) or any(not isinstance(f, str) or f not in VALID_FLAGS for f in flags):
+            raise ValueError(f'Invalid flags {flags!r}; expected a list of {sorted(VALID_FLAGS)}')
+    return models
+
+
 def put_lookup(db, item_id, answer, *, now=None):
     """Write the `set_model` rows for an OMR lookup answer inside the caller's transaction.
 
     `answer` is a dict matching slice 4's lookup output:
-    - models found: `{'models': [{'omr_file': str, 'url': str | None, 'title': str | None, 'flags': list[str]}, ...]}`
+    - models found: `{'models': [{'omr_file': str, 'url': str, 'title': str, 'flags': list[str]}, ...]}`
     - no model: `{'models': [], 'omr_page': <url>}`
 
     `now` defaults to the current UTC timestamp in ISO-8601 form with trailing `Z`.
     """
+    _need_transaction(db, 'put_lookup')
     fetched_at = _now_iso(now)
-    models = list((answer or {}).get('models') or ())
+    models = _validate_lookup_answer(answer)
     existing = for_item(db, item_id)
     none_rows = [row for row in existing if row['state'] == 'none']
     model_rows = [row for row in existing if row['state'] != 'none']
@@ -69,20 +103,15 @@ def put_lookup(db, item_id, answer, *, now=None):
         for row in none_rows:
             db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
         by_file = {row['omr_file']: row for row in model_rows}
-        listed = set()
-        for model in models:
-            omr_file = model.get('omr_file')
-            if not omr_file:
-                raise ValueError('Each model in lookup answer requires a non-empty omr_file')
-            listed.add(omr_file)
+        listed = {model['omr_file'] for model in models}
         for row in model_rows:
             if row['omr_file'] not in listed and not _has_file(row):
                 db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
         for position, model in enumerate(models):
             omr_file = model['omr_file']
-            omr_url = model.get('url')
-            title = model.get('title')
-            flags_json = json.dumps(list(model.get('flags') or ()))
+            omr_url = model['url']
+            title = model['title']
+            flags_json = json.dumps(model['flags'])
             if omr_file in by_file:
                 db.execute(
                     'UPDATE set_model SET position=?, omr_url=?, title=?, flags=?, fetched_at=? WHERE id=?',
@@ -110,7 +139,7 @@ def put_lookup(db, item_id, answer, *, now=None):
             db.execute(
                 "INSERT INTO set_model(item_id, position, omr_file, omr_url, title, flags, state, fetched_at)"
                 " VALUES(?, 0, NULL, ?, NULL, '[]', 'none', ?)",
-                (item_id, (answer or {}).get('omr_page'), fetched_at),
+                (item_id, answer.get('omr_page'), fetched_at),
             )
     return for_item(db, item_id)
 
@@ -126,6 +155,7 @@ def _require_row(db, model_id, allowed, target):
 
 def set_pending(db, model_id, *, source_path, author, licence):
     """Move a model from `found`, `failed`, or `pending` to `pending` with its downloaded source file."""
+    _need_transaction(db, 'set_pending')
     _require_row(db, model_id, ('found', 'failed', 'pending'), 'pending')
     if not source_path:
         raise ValueError(f'set_model {model_id} requires source_path for pending')
@@ -138,6 +168,7 @@ def set_pending(db, model_id, *, source_path, author, licence):
 
 def set_ready(db, model_id, *, glb_path, triangles, converter_version, library_version, now=None):
     """Move a model from `pending`, `failed`, or `ready` to `ready`; requires an existing `source_path`."""
+    _need_transaction(db, 'set_ready')
     row = _require_row(db, model_id, ('pending', 'failed', 'ready'), 'ready')
     if not row['source_path']:
         raise ValueError(f'set_model {model_id} cannot become ready without source_path')
@@ -153,6 +184,7 @@ def set_ready(db, model_id, *, glb_path, triangles, converter_version, library_v
 
 def set_failed(db, model_id, *, converter_version, library_version):
     """Move a model from `pending` or `failed` to `failed`, recording converter and library versions."""
+    _need_transaction(db, 'set_failed')
     _require_row(db, model_id, ('pending', 'failed'), 'failed')
     db.execute(
         "UPDATE set_model SET state='failed', converter_version=?, library_version=? WHERE id=?",

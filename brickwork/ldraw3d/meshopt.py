@@ -67,16 +67,14 @@ def decode_indices(encoded, count: int, index_size: int = 4) -> np.ndarray:
     """Decode an encoded index buffer via 32-bit C decode, avoiding broken 16-bit wrapper decode."""
     if index_size not in (2, 4):
         raise ValueError(f"index_size must be 2 or 4, got {index_size}")
-    if count < 0:
-        raise ValueError(f"count must be non-negative, got {count}")
+    if count < 0 or count % 3:
+        raise ValueError(f"count must be a non-negative multiple of 3 (whole triangles), got {count}")
     fn = _index_decoder()
     if count == 0:
         return np.empty(0, dtype=np.uint16 if index_size == 2 else np.uint32)
-    raw = (
-        np.ascontiguousarray(encoded, dtype=np.uint8)
-        if isinstance(encoded, np.ndarray)
-        else np.frombuffer(encoded, dtype=np.uint8)
-    )
+    if isinstance(encoded, np.ndarray) and encoded.dtype != np.uint8:
+        raise ValueError(f"encoded must be bytes or a uint8 array, got {encoded.dtype}")
+    raw = np.ascontiguousarray(encoded) if isinstance(encoded, np.ndarray) else np.frombuffer(encoded, dtype=np.uint8)
     out = np.empty(count, dtype=np.uint32)
     rc = fn(
         out.ctypes.data_as(ctypes.c_void_p),
@@ -87,4 +85,8 @@ def decode_indices(encoded, count: int, index_size: int = 4) -> np.ndarray:
     )
     if rc != 0:
         raise RuntimeError(f"meshopt_decodeIndexBuffer failed with error code {rc}")
-    return out.astype(np.uint16) if index_size == 2 else out
+    if index_size == 2:
+        if out.max(initial=0) > 0xFFFF:
+            raise ValueError("an index does not fit in 16 bits; decode with index_size=4")
+        return out.astype(np.uint16)
+    return out

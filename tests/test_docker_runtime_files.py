@@ -95,8 +95,10 @@ def test_runtime_files_in_docker_context():
 
 
 def test_docker_base_is_digest_pinned():
-    base = (ROOT / 'Dockerfile').read_text().splitlines()[0]
-    assert re.fullmatch(r'FROM python:[^@\s]+@sha256:[0-9a-f]{64}', base)
+    # every stage, the meshoptimizer builder of #1168 included, starts from a digest-pinned base
+    bases = [line for line in (ROOT / 'Dockerfile').read_text().splitlines() if line.startswith('FROM ')]
+    assert bases
+    assert all(re.fullmatch(r'FROM python:[^@\s]+@sha256:[0-9a-f]{64}( AS \w+)?', base) for base in bases), bases
 
 
 def test_docker_workflow_builds_without_publishing():

@@ -131,4 +131,19 @@ def test_missing_c_symbol_raises_pinned_version(monkeypatch):
         meshopt.encode_filter_oct(np.zeros((1, 3), dtype=np.float32))
 
     with pytest.raises(RuntimeError, match="0.2.30a0"):
-        meshopt.decode_indices(b"\x00", 1)
+        meshopt.decode_indices(b"\x00", 3)
+
+
+def test_index_decoding_refuses_what_it_cannot_decode_safely():
+    # whole triangles only: the C decoder writes three indices at a time
+    with pytest.raises(ValueError, match="multiple of 3"):
+        meshopt.decode_indices(b"\x00", 4)
+    # bytes, not values: a wider array would be cast element by element
+    with pytest.raises(ValueError, match="uint8"):
+        meshopt.decode_indices(np.zeros(8, dtype=np.uint32), 3)
+    # an index above 65535 does not wrap silently on the 16-bit path
+    big = np.array([0, 1, 70000], dtype=np.uint32)
+    encoded = _encode_index_buffer(big)
+    np.testing.assert_array_equal(meshopt.decode_indices(encoded, 3), big)
+    with pytest.raises(ValueError, match="16 bits"):
+        meshopt.decode_indices(encoded, 3, index_size=2)

@@ -10,7 +10,7 @@ from ..core import errors, items as items_core
 from ..core.secrets import secret_values
 from ..core.sources.base import redact
 from ..core.listing import natural
-from ..store4 import lookup
+from ..store4 import ldraw, lookup
 from ..store4.connect import has_catalogue
 from . import route
 from .items import known_kind
@@ -76,8 +76,41 @@ def get_catalogue_status(db):
     reconcile = None
     if last:
         reconcile = {'at': last['reconciled_at'], 'summary': json.loads(last['counts_json'] or '{}').get('reconcile')}
-    status.update(items=_count(db), builds=builds, coverage=coverage, last_reconcile=reconcile)
+    status.update(items=_count(db), builds=builds, coverage=coverage, last_reconcile=reconcile, ldraw=ldraw.summary(db))
     return respond(status)
+
+
+@route('/catalogue/ldraw')
+@reading
+def get_catalogue_ldraw(db):
+    """The part and the colour an LDraw id and colour code stand for (#1098): `ldraw.Resolver` and nothing else; nothing is written."""
+    args = arguments()
+    part, colour = (args.get(k, '').strip() for k in ('part', 'color'))
+    if not part and not colour:
+        raise errors.ValidationFailed('Give part, color or both')
+    if len(part) > 200:
+        raise errors.ValidationFailed('part is an LDraw part id or file name, at most 200 characters')
+    if colour and not (colour.isascii() and colour.isdigit()):
+        raise errors.ValidationFailed('color is an LDraw colour code, a whole number')
+    _require(db)
+    resolver = ldraw.Resolver(db)
+    if not resolver.available():
+        return respond({'available': False, 'part': None, 'colour': None})
+    found_part = resolver.part(part) if part else None
+    found_colour = resolver.colour(int(colour)) if colour else None
+    wanted = set(found_part.item_ids) | {a[1] for a in found_part.alternates} if found_part else set()
+    items = lookup.item_bodies(db, wanted) if wanted else {}
+    body_part = body_colour = None
+    if found_part:
+        body_part = {'ldraw_id': found_part.ldraw_id, 'used_id': found_part.used_id, 'rule': found_part.rule, 'status': found_part.status,
+                     'reason': found_part.reason, 'printed': found_part.printed, 'item': items.get(found_part.item_id),
+                     'candidates': [items[i] for i in found_part.item_ids if i in items] if found_part.item_id is None else [],
+                     'alternates': [{'rel': rel, 'item': items[i]} for rel, i in found_part.alternates if i in items]}
+    if found_colour:
+        colours = lookup.color_bodies(db, set(found_colour.color_ids)) if found_colour.color_ids else {}
+        body_colour = {'ldraw_code': int(colour), 'status': found_colour.status, 'rule': found_colour.color_rule, 'reason': found_colour.reason,
+                       'color': colours.get(found_colour.color_id)}
+    return respond({'available': True, 'part': body_part, 'colour': body_colour})
 
 
 def owned_counts(db, ids):

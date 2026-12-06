@@ -70,7 +70,7 @@ The **Catalogue** card says what the catalogue file beside your collection holds
 
 ## Catalogue
 
-**First run.** An empty install shows **Nothing here yet** on **Sets**. **Download the catalogue** there needs no key and no login. As a background job with a progress bar, it fetches Rebrickable's twelve files (about 17 MB) and builds the catalogue. It also creates your collection file if it is missing and switches the catalogue on. It takes about a minute: 51 s on a Raspberry Pi 5, most of it building the catalogue. Rebrickable asks for at most one download a day, so if today's files are on disk already the button reads **Build from today's files** and fetches nothing. When it is done, **Add a set** opens: add a set by its number and open **Set Inspector**. Keys are optional; they bring prices and part lists for sets newer than the catalogue. A catalogue file that is beside the collection but not switched on yet shows **Activate the catalogue**.
+**First run.** An empty install shows **Nothing here yet** on **Sets**. **Download the catalogue** there needs no key and no login. As a background job with a progress bar, it fetches Rebrickable's twelve files (about 17 MB) and builds the catalogue. It also fetches the two files with LDraw numbers, when Rebrickable has them. It also creates your collection file if it is missing and switches the catalogue on. It takes about a minute: 51 s on a Raspberry Pi 5, most of it building the catalogue. Rebrickable asks for at most one download a day, so if today's files are on disk already the button reads **Build from today's files** and fetches nothing. When it is done, **Add a set** opens: add a set by its number and open **Set Inspector**. Keys are optional; they bring prices and part lists for sets newer than the catalogue. A catalogue file that is beside the collection but not switched on yet shows **Activate the catalogue**.
 
 The first run is one flow of four steps:
 
@@ -83,7 +83,7 @@ The first run is one flow of four steps:
 
 **Tools & Admin → Maintenance → Catalogue** shows the current catalogue under **Current build**. It shows when it was built, the date of the Rebrickable download it came from and how many items and colours it holds. It also shows how many retired items it keeps (items that left Rebrickable's files keep their ids), and when your collection was last reconciled with it.
 
-- **Re-download** fetches Rebrickable's twelve files again (about 17 MB, no login) and builds the catalogue from them, then reconciles your collection. Rebrickable asks for at most one download a day: if today's files are on disk already, they are used instead.
+- **Re-download** fetches Rebrickable's twelve files again (about 17 MB, no login) and builds the catalogue from them, then reconciles your collection. It also fetches the two files with LDraw part and colour numbers. **Current build** shows an **LDraw ids** line with the number of parts and colours and when it was built, or says that this catalogue has none. Rebrickable asks for at most one download a day. If today's files are on disk already, they are used instead. A download from before LDraw numbers existed gets them with the next day's download.
 - **Rebuild** builds the catalogue again from the files already downloaded, with no network. The current file is moved aside as `catalogue.db.damaged-DATE`, never deleted. It is disabled until a download is on disk.
 
 Both run in the background. The page shows a progress bar and the step it is on, and you can leave it: the result is there when you come back. Only one job runs at a time; the buttons come back when it finishes. If a job fails, the page says why in plain words. Folder names are cut to the file name, and an unexpected error says only that the details are in the server log. The catalogue that was in place before stays in place.
@@ -100,7 +100,7 @@ The page keeps the last load: how many items were listed and how many links were
 
 ## Mappings and coverage
 
-**Tools & Admin → Maintenance → Mappings and coverage** shows where BrickLink numbers come from. Your own links come first, then the BrickLink lists, then the local mapping files in `mappings/` beside your collection. Then come the files that ship with the app and the rules. It lists the shipped and local files with their rows and version.
+**Tools & Admin → Maintenance → Mappings and coverage** shows where BrickLink numbers come from. Your own links come first, then the BrickLink lists, then the local mapping files in `mappings/` beside your collection. Then come the files that ship with the app and the rules. It lists the shipped and local files with their rows and version, and the two Rebrickable files that give LDraw numbers with their rows and build date.
 
 Two figures say how well that covers your collection: how many of your items have a BrickLink number, and how many part and colour pairs have a known picture. Each is a count and a bar. The items figure appears after the first reconcile.
 

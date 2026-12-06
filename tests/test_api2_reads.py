@@ -34,7 +34,7 @@ def paths(w):
     copy = w.copy_a
     return {
         'get_storages_labels_pdf': f'/storages/labels.pdf?ids={w.shelf}', 'get_storages_labels_link': f'/storages/labels?ids={w.shelf}',
-        'get_catalogue_items': '/catalogue/items?limit=3', 'get_catalogue_items_by_id': f'/catalogue/items/{w.keep}', 'get_catalogue_status': '/catalogue/status',
+        'get_catalogue_items': '/catalogue/items?limit=3', 'get_catalogue_items_by_id': f'/catalogue/items/{w.keep}', 'get_catalogue_status': '/catalogue/status', 'get_catalogue_ldraw': '/catalogue/ldraw?part=3001&color=4',
         'get_colors': '/colors', 'get_colors_by_color_id': '/colors/4', 'get_items': '/items', 'get_items_by_id_inventory': f'/items/{w.keep}/inventory',
         'get_items_by_id_used_in': f'/items/{w.brick}/used-in', 'get_items_by_id_supersets': f'/items/{w.brick}/supersets?color={w.red}', 'get_items_by_id_colors': f'/items/{w.brick}/colors', 'get_items_by_id_images': f'/items/{w.keep}/images', 'get_items_by_id_instruction_links': f'/items/{w.keep}/instruction-links',
         'get_images_by_id_content': '/images/1/content', 'get_copies': '/copies', 'get_copies_by_id': f'/copies/{copy}',
@@ -67,7 +67,7 @@ def full(coll, world, pair):
 
 
 def test_every_read_operation_has_a_case(world):
-    assert len(READS) == 72 and set(paths(world)) == set(READS)
+    assert len(READS) == 73 and set(paths(world)) == set(READS)
 
 
 @pytest.mark.parametrize('operation', READS)

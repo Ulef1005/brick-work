@@ -8,7 +8,7 @@ from brickwork.store4.connect import connect
 from tests.store4_fixtures import NOW, pair
 
 KEYS = ['path', 'bytes', 'build_id', 'built_at', 'last_change_kind', 'last_change_at', 'mapping_version', 'items', 'colours', 'retired_items',
-        'retired_colours', 'retired_inventories', 'previous', 'download_date', 'download_files', 'reconciled_at', 'reconciled',
+        'retired_colours', 'retired_inventories', 'previous', 'ldraw', 'ldraw_error', 'download_date', 'download_files', 'reconciled_at', 'reconciled',
         'builds_pending', 'last_reconcile', 'part_lists', 'reconcile_job']
 
 
@@ -26,7 +26,7 @@ def test_the_reconciled_pair_gives_the_whole_dict(tmp_path):
     assert list(got) == KEYS
     assert got == dict(path=str(paths.catalogue), bytes=paths.catalogue.stat().st_size, build_id=2, built_at=None, last_change_kind='mapping',
                        last_change_at=None, mapping_version=None, items=0, colours=0, retired_items=0, retired_colours=0,
-                       retired_inventories=0, previous=False, download_date=None, download_files=0, reconciled_at=NOW, reconciled=True,
+                       retired_inventories=0, previous=False, ldraw=None, ldraw_error=None, download_date=None, download_files=0, reconciled_at=NOW, reconciled=True,
                        builds_pending=0, last_reconcile=None, part_lists=dict(copies=0, entries=0, gone=0, by_kind={}), reconcile_job=None)
 
 

@@ -638,6 +638,47 @@ paths:
           $ref: '#/components/responses/Problem'
       x-v1: get_catalogue_status
       x-piece: M.11b
+  /catalogue/ldraw:
+    get:
+      operationId: get_catalogue_ldraw
+      x-mcp-tool: resolve_ldraw
+      summary: The Brick Work part and colour an LDraw part id and colour code stand for.
+      description: 'Give `part` (an LDraw file name, with or without `.dat`, or a name a model file embeds as `<model> - <id>`), `color` (an LDraw colour
+        code) or both; at least one is required. Read-only. The answer starts from Rebrickable''s own LDraw mapping (`matched`) and widens it by fixed
+        rules, each `inferred` and named in `rule`: a variant letter, a print (`printed`: the plain part, the print itself is not identified), an
+        embedded name. Nothing found is `unmatched` with a `reason`. `alternates` lists the alternates (A) and moulds (M) of the part, which a
+        caller matching an inventory may use. `available` is false when the catalogue was built without Rebrickable''s LDraw files; a Re-download
+        adds them. ADR 0048.'
+      tags:
+      - Catalogue
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - name: part
+        in: query
+        schema:
+          type: string
+          maxLength: 200
+        description: An LDraw part id or file name, for example `3001`, `3001.dat`, `973p40`.
+      - name: color
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+        description: An LDraw colour code.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OneLdrawResolution'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
   /colors:
     get:
       operationId: get_colors
@@ -15046,6 +15087,145 @@ components:
               type: string
               format: date-time
             summary: {}
+        ldraw:
+          $ref: '#/components/schemas/LdrawSummary'
+    LdrawSummary:
+      type:
+      - object
+      - 'null'
+      description: What the catalogue holds of Rebrickable's LDraw mapping; null when it holds none.
+      properties:
+        available:
+          type: boolean
+        part_rows:
+          type:
+          - integer
+          - 'null'
+        ldraw_ids:
+          type:
+          - integer
+          - 'null'
+        colour_codes:
+          type:
+          - integer
+          - 'null'
+        built_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        source:
+          type: string
+        files:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              sha256:
+                type:
+                - string
+                - 'null'
+              rows:
+                type:
+                - integer
+                - 'null'
+    LdrawResolution:
+      type: object
+      required:
+      - available
+      - part
+      - colour
+      properties:
+        available:
+          type: boolean
+          description: False when the catalogue has no LDraw mapping; `part` and `colour` are then null.
+        part:
+          type:
+          - object
+          - 'null'
+          properties:
+            ldraw_id:
+              type: string
+              description: The id as asked, in lower case without a directory or `.dat`.
+            used_id:
+              type:
+              - string
+              - 'null'
+              description: The id the matching rule used (a variant, the plain part of a print, the id after an embedded model name).
+            rule:
+              type:
+              - string
+              - 'null'
+              description: ld_row, identity, variant, print, or embedded> and one of them. Null when nothing matched.
+            status:
+              type: string
+              enum:
+              - matched
+              - inferred
+              - unmatched
+            reason:
+              type:
+              - string
+              - 'null'
+              description: Why it is unmatched (subpart, primitive, ambiguous, no_mapping).
+            printed:
+              type: boolean
+            item:
+              oneOf:
+              - $ref: '#/components/schemas/Item'
+              - type: 'null'
+            candidates:
+              type: array
+              description: Every part the id may stand for, when the mapping is ambiguous and `item` is null.
+              items:
+                $ref: '#/components/schemas/Item'
+            alternates:
+              type: array
+              items:
+                type: object
+                properties:
+                  rel:
+                    type: string
+                    enum:
+                    - A
+                    - M
+                  item:
+                    $ref: '#/components/schemas/Item'
+        colour:
+          type:
+          - object
+          - 'null'
+          properties:
+            ldraw_code:
+              type: integer
+            status:
+              type: string
+              enum:
+              - matched
+              - inferred
+              - unmatched
+            rule:
+              type:
+              - string
+              - 'null'
+            reason:
+              type:
+              - string
+              - 'null'
+              description: Why it is unmatched (inherit, direct, ambiguous, no_mapping).
+            color:
+              oneOf:
+              - $ref: '#/components/schemas/Color'
+              - type: 'null'
+    OneLdrawResolution:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          $ref: '#/components/schemas/LdrawResolution'
     OneItem:
       type: object
       required:

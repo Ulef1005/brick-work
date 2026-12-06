@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import math
 from pathlib import Path
 import shutil
 import time
@@ -10,7 +11,8 @@ import time
 import numpy as np
 import pytest
 
-from brickwork.ldraw3d.load import load, parse_text
+import brickwork.ldraw3d.load as load_mod
+from brickwork.ldraw3d.load import _sanitize_library_warning, load, parse_text
 import brickwork.ldraw3d.mesh as mesh_mod
 from brickwork.ldraw3d.mesh import Mesh, MeshGroup, edges, meshes
 
@@ -578,3 +580,149 @@ def test_check_sub_includes_colour_24_matches_3efb04f7(tmp_path: Path) -> None:
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
     assert set(ms[("bwt-subpath.dat", 4, False)].groups.keys()) == {4}
+
+
+def test_uncertified_quad_with_diagonal_v3_gives_unit_normals(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "parts" / "bwt-diag.dat").write_text(
+        "0 !LDRAW_ORG Part\n4 16 0 0 0 10 0 0 10 10 0 5 5 0\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "diag.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-diag.dat\n", encoding="utf-8")
+
+    model = load(ldr, lib_copy)
+    ms = meshes(model, lib_copy)
+    g = ms[("bwt-diag.dat", 4, False)].groups[4]
+    assert g.indices.shape == (2, 3)
+    norms = np.linalg.norm(g.normals, axis=1)
+    assert np.allclose(norms, 1.0, atol=1e-5)
+
+
+def test_uncertified_curved_part_negates_smoothed_normals_on_twins(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    angles = [i * math.radians(30.0) for i in range(5)]
+    lines = ["0 !LDRAW_ORG Part"]
+    for i in range(4):
+        x0, z0 = 10.0 * math.cos(angles[i]), 10.0 * math.sin(angles[i])
+        x1, z1 = 10.0 * math.cos(angles[i + 1]), 10.0 * math.sin(angles[i + 1])
+        lines.append(
+            f"4 16 {x0:.6f} 0 {z0:.6f} {x0:.6f} 10 {z0:.6f} {x1:.6f} 10 {z1:.6f} {x1:.6f} 0 {z1:.6f}"
+        )
+    (lib_copy / "parts" / "bwt-curved.dat").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    ldr = tmp_path / "curved.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-curved.dat\n", encoding="utf-8")
+
+    model = load(ldr, lib_copy)
+    ms = meshes(model, lib_copy)
+    g = ms[("bwt-curved.dat", 4, False)].groups[4]
+    assert g.indices.shape == (16, 3)
+
+    tris = g.positions[g.indices]
+    norms = g.normals[g.indices]
+    gn = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    unit_gn = gn / np.linalg.norm(gn, axis=1)[:, None]
+    centroids = tris.mean(axis=1)
+    radial = np.stack([centroids[:, 0], np.zeros(len(centroids)), centroids[:, 2]], axis=1)
+    front = np.sum(unit_gn * radial, axis=1) > 0.0
+    back = ~front
+    assert int(np.count_nonzero(front)) == 8
+    assert int(np.count_nonzero(back)) == 8
+    assert not np.allclose(norms[front], unit_gn[front][:, None, :], atol=1e-3)
+
+    front_by_pos: dict[tuple[float, float, float], np.ndarray] = {}
+    for pos, nor in zip(tris[front].reshape(-1, 3), norms[front].reshape(-1, 3)):
+        front_by_pos[tuple(pos.tolist())] = nor
+    for pos, nor in zip(tris[back].reshape(-1, 3), norms[back].reshape(-1, 3)):
+        key = tuple(pos.tolist())
+        assert key in front_by_pos
+        assert np.allclose(nor, -front_by_pos[key], atol=1e-6)
+
+
+def test_quad_with_v3_eq_v1_gives_face_normals(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "parts" / "bwt-qv3v1.dat").write_text(
+        "0 !LDRAW_ORG Part\n0 BFC CERTIFY CCW\n4 16 0 0 0 10 0 0 10 10 0 10 0 0\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "qv3v1.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-qv3v1.dat\n", encoding="utf-8")
+
+    model = load(ldr, lib_copy)
+    ms = meshes(model, lib_copy)
+    g = ms[("bwt-qv3v1.dat", 4, False)].groups[4]
+    assert g.indices.shape == (2, 3)
+    norms = np.linalg.norm(g.normals, axis=1)
+    assert np.allclose(norms, 1.0, atol=1e-6)
+    expected_fn = np.array([0.0, 0.0, 1.0], dtype=np.float32)
+    assert np.allclose(g.normals, expected_fn, atol=1e-6)
+
+
+def test_sanitize_library_warning_whole_prefixes_and_unreadable_part(
+    tmp_path: Path, monkeypatch
+) -> None:
+    assert (
+        _sanitize_library_warning("lib/LDConfig.ldr:3: unknown lib colour in mylib/a", Path("lib"))
+        == "LDConfig.ldr:3: unknown lib colour in mylib/a"
+    )
+    assert (
+        _sanitize_library_warning(
+            "/x/ldraw/LDConfig.ldr:3: see /x/ldraw2/LDConfig.ldr", Path("/x/ldraw")
+        )
+        == "LDConfig.ldr:3: see /x/ldraw2/LDConfig.ldr"
+    )
+
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    real_read = load_mod.read_ldraw_text
+
+    def _fail_part(path: Path) -> str:
+        if Path(path).name == "bwt-box.dat":
+            raise PermissionError(13, "Permission denied")
+        return real_read(path)
+
+    monkeypatch.setattr(load_mod, "read_ldraw_text", _fail_part)
+    ldr = tmp_path / "unreadable.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n", encoding="utf-8")
+    model = load(ldr, lib_copy)
+    assert any("Unreadable part file: parts/bwt-box.dat" in w for w in model.warnings)
+    assert not any(str(lib_copy) in w for w in model.warnings)
+
+
+def test_fetch_path_48_and_8_subpaths(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "p" / "48").mkdir(parents=True)
+    (lib_copy / "p" / "48" / "bwt-hi.dat").write_text(
+        "0 !LDRAW_ORG Primitive\n0 BFC CERTIFY CCW\n3 16 0 0 0 10 0 0 0 10 0\n",
+        encoding="utf-8",
+    )
+    (lib_copy / "parts" / "48").mkdir(parents=True)
+    (lib_copy / "parts" / "48" / "bwt-hi-part.dat").write_text(
+        "0 !LDRAW_ORG Primitive\n0 BFC CERTIFY CCW\n3 16 0 0 0 10 0 0 0 10 0\n",
+        encoding="utf-8",
+    )
+    (lib_copy / "parts" / "8").mkdir(parents=True)
+    (lib_copy / "parts" / "8" / "bwt-lo.dat").write_text(
+        "0 !LDRAW_ORG Primitive\n0 BFC CERTIFY CCW\n3 16 0 0 0 10 0 0 0 10 0\n",
+        encoding="utf-8",
+    )
+    (lib_copy / "parts" / "bwt-usehi.dat").write_text(
+        "0 !LDRAW_ORG Part\n0 BFC CERTIFY CCW\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 48\\bwt-hi.dat\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "hi.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-usehi.dat\n", encoding="utf-8")
+
+    model = load(ldr, lib_copy)
+    ms = meshes(model, lib_copy)
+    assert ms[("bwt-usehi.dat", 4, False)].groups[4].indices.shape == (1, 3)
+    assert model.warnings == []
+    assert model.loader is not None
+    assert model.loader.fetch_path("48\\bwt-hi.dat") == "p/48/bwt-hi.dat"
+    assert model.loader.fetch_path("48\\bwt-hi-part.dat") == "parts/48/bwt-hi-part.dat"
+    assert model.loader.fetch_path("p/48/bwt-hi-part.dat") == "parts/48/bwt-hi-part.dat"
+    assert model.loader.fetch_path("8\\bwt-lo.dat") == "parts/8/bwt-lo.dat"

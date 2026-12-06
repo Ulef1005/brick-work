@@ -111,11 +111,45 @@ def _ray_hash(v0: np.ndarray, v1: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return origin, dr
 
 
+def _classify_faces(
+    fv: np.ndarray,
+    fnv: np.ndarray,
+) -> tuple[list[bool], list[Optional[tuple[int, list[int]]]]]:
+    """Identify unique faces vs coincident duplicates and reversed twins before quad split."""
+    num_faces = len(fnv)
+    if num_faces == 0:
+        return [], []
+    hashes = _vhash(fv.reshape(-1, 3))
+    nv = fnv.tolist()
+    seen_fwd: dict[tuple[tuple[int, int, int], ...], tuple[int, int]] = {}
+    keep_face = [False] * num_faces
+    twin_of: list[Optional[tuple[int, list[int]]]] = [None] * num_faces
+    for i in range(num_faces):
+        n = nv[i]
+        hs = tuple(hashes[i * 4 + k] for k in range(n))
+        fwd, r_fwd = min((hs[r:] + hs[:r], r) for r in range(n))
+        if fwd in seen_fwd:
+            continue
+        rhs = hs[::-1]
+        bwd, r_bwd = min((rhs[r:] + rhs[:r], r) for r in range(n))
+        if bwd in seen_fwd:
+            orig, r_orig = seen_fwd[bwd]
+            cmap = [(r_orig + n - 1 - k - r_bwd) % n for k in range(n)]
+            twin_of[i] = (orig, cmap)
+            continue
+        seen_fwd[fwd] = (i, r_fwd)
+        keep_face[i] = True
+    return keep_face, twin_of
+
+
 def smooth_normals(
     fv: np.ndarray,
     fnv: np.ndarray,
     hard: np.ndarray,
     check_sub: bool,
+    *,
+    keep_face: Optional[list[bool]] = None,
+    twin_of: Optional[list[Optional[tuple[int, list[int]]]]] = None,
 ) -> tuple[np.ndarray, list[list[Optional[dict[str, list[float]]]]]]:
     """Compute face normals and smoothed per-vertex normal accumulators."""
     num_faces = len(fnv)
@@ -136,20 +170,8 @@ def smooth_normals(
     fn_list = fn.tolist()
     hashes = _vhash(fv.reshape(-1, 3))
     nv = fnv.tolist()
-    seen_fwd: set[tuple[tuple[int, int, int], ...]] = set()
-    keep_face = [False] * num_faces
-    for i in range(num_faces):
-        n = nv[i]
-        hs = tuple(hashes[i * 4 + k] for k in range(n))
-        fwd = min(hs[r:] + hs[:r] for r in range(n))
-        if fwd in seen_fwd:
-            continue
-        rhs = hs[::-1]
-        bwd = min(rhs[r:] + rhs[:r] for r in range(n))
-        if bwd in seen_fwd:
-            continue
-        seen_fwd.add(fwd)
-        keep_face[i] = True
+    if keep_face is None or twin_of is None:
+        keep_face, twin_of = _classify_faces(fv, fnv)
     hard_edges: set[tuple[tuple[int, int, int], tuple[int, int, int]]] = set()
     rays: dict[tuple[tuple[int, int, int], tuple[int, int, int]], dict] = {}
     if len(hard):
@@ -246,6 +268,8 @@ def smooth_normals(
                 if other is None:
                     continue
                 oindex, oi = other
+                if oi == ti:
+                    continue
                 onorm = vnorm[oi]
                 overt = len(onorm)
                 ofn = fn_list[oi]
@@ -270,6 +294,17 @@ def smooth_normals(
                 acc[0] = x * inv
                 acc[1] = y * inv
                 acc[2] = z * inv
+    for i, twin in enumerate(twin_of):
+        if twin is None:
+            continue
+        orig, cmap = twin
+        orig_row = vnorm[orig]
+        orig_fn = fn_list[orig]
+        row = vnorm[i]
+        for k, c in enumerate(cmap):
+            wrapper = orig_row[c]
+            src = wrapper["n"] if wrapper is not None else orig_fn
+            row[k] = {"n": [-src[0], -src[1], -src[2]]}
     return fn, vnorm
 
 
@@ -321,31 +356,104 @@ def _drop_degenerate_faces(
     fcodes: list[str],
     fnv: np.ndarray,
     fv: np.ndarray,
-) -> tuple[list[str], np.ndarray, np.ndarray, int]:
+    keep_face: list[bool],
+    twin_of: list[Optional[tuple[int, list[int]]]],
+) -> tuple[
+    list[str],
+    np.ndarray,
+    np.ndarray,
+    int,
+    list[bool],
+    list[Optional[tuple[int, list[int]]]],
+]:
     """Filter degenerate triangles (splitting quads 0,1,2 / 0,2,3 before checking)."""
-    if len(fnv) == 0:
-        return fcodes, fnv, fv, 0
+    num_faces = len(fnv)
+    if num_faces == 0:
+        return fcodes, fnv, fv, 0, keep_face, twin_of
     ok1 = _tri_valid_mask(fv[:, 0], fv[:, 1], fv[:, 2])
     is_quad = fnv == 4
-    if np.any(is_quad):
-        ok2 = _tri_valid_mask(fv[:, 0], fv[:, 2], fv[:, 3])
-        keep = ok1 | (is_quad & ok2)
-        dropped = int(np.count_nonzero(~ok1) + np.count_nonzero(is_quad & ~ok2))
-        partial_t1 = is_quad & ok1 & ~ok2
-        partial_t2 = is_quad & ~ok1 & ok2
-        if np.any(partial_t1) or np.any(partial_t2):
-            fnv = fnv.copy()
-            fv = fv.copy()
-            fnv[partial_t1 | partial_t2] = 3
-            fv[partial_t2, 1] = fv[partial_t2, 2]
-            fv[partial_t2, 2] = fv[partial_t2, 3]
-            fv[partial_t1 | partial_t2, 3] = 0.0
-    else:
-        keep = ok1
-        dropped = int(np.count_nonzero(~ok1))
+    has_quad = bool(np.any(is_quad))
+    ok2 = _tri_valid_mask(fv[:, 0], fv[:, 2], fv[:, 3]) if has_quad else np.zeros(num_faces, dtype=bool)
+    if np.all(ok1) and (not has_quad or np.all(ok2[is_quad])):
+        return fcodes, fnv, fv, 0, keep_face, twin_of
+    fnv = fnv.copy()
+    fv = fv.copy()
+    keep = np.zeros(num_faces, dtype=bool)
+    action: list[str] = [""] * num_faces
+    dropped = 0
+    for i in range(num_faces):
+        if twin_of[i] is not None:
+            continue
+        if not is_quad[i]:
+            if ok1[i]:
+                action[i] = "keep"
+                keep[i] = True
+            else:
+                action[i] = "drop"
+                dropped += 1
+        elif ok1[i] and ok2[i]:
+            action[i] = "keep"
+            keep[i] = True
+        elif ok1[i]:
+            action[i] = "t1"
+            keep[i] = True
+            fnv[i] = 3
+            fv[i, 3] = 0.0
+            dropped += 1
+        elif ok2[i]:
+            action[i] = "t2"
+            keep[i] = True
+            fnv[i] = 3
+            fv[i, 1] = fv[i, 2]
+            fv[i, 2] = fv[i, 3]
+            fv[i, 3] = 0.0
+            dropped += 1
+        else:
+            action[i] = "drop"
+            dropped += 2
+    for i in range(num_faces):
+        twin = twin_of[i]
+        if twin is None:
+            continue
+        orig, cmap = twin
+        act = action[orig]
+        if act == "drop":
+            dropped += 2 if is_quad[i] else 1
+            continue
+        keep[i] = True
+        inv = [0] * len(cmap)
+        for k, c in enumerate(cmap):
+            inv[c] = k
+        if act == "keep":
+            if is_quad[i] and not (ok1[i] and ok2[i]):
+                fv[i, :4] = fv[i, [inv[2], inv[1], inv[0], inv[3]]]
+                twin_of[i] = (orig, [2, 1, 0, 3])
+        else:
+            sel = [inv[2], inv[1], inv[0]] if act == "t1" else [inv[3], inv[2], inv[0]]
+            fv[i, :3] = fv[i, sel]
+            fv[i, 3] = 0.0
+            fnv[i] = 3
+            twin_of[i] = (orig, [2, 1, 0])
+            dropped += 1
     if dropped == 0:
-        return fcodes, fnv, fv, 0
-    return [c for c, ok in zip(fcodes, keep) if ok], fnv[keep], fv[keep], dropped
+        return fcodes, fnv, fv, 0, keep_face, twin_of
+    new_idx = np.full(num_faces, -1, dtype=np.int64)
+    new_idx[keep] = np.arange(int(np.count_nonzero(keep)), dtype=np.int64)
+    new_keep_face = [kf for kf, ok in zip(keep_face, keep) if ok]
+    new_twin_of: list[Optional[tuple[int, list[int]]]] = []
+    for i in range(num_faces):
+        if not keep[i]:
+            continue
+        twin = twin_of[i]
+        new_twin_of.append((int(new_idx[twin[0]]), twin[1]) if twin is not None else None)
+    return (
+        [c for c, ok in zip(fcodes, keep) if ok],
+        fnv[keep],
+        fv[keep],
+        dropped,
+        new_keep_face,
+        new_twin_of,
+    )
 
 
 def build_mesh(
@@ -361,14 +469,19 @@ def build_mesh(
     fnv = flat.fnv
     fv = flat.fv
     if num_faces:
-        fcodes, fnv, fv, dropped = _drop_degenerate_faces(fcodes, fnv, fv)
+        keep_face, twin_of = _classify_faces(fv, fnv)
+        fcodes, fnv, fv, dropped, keep_face, twin_of = _drop_degenerate_faces(
+            fcodes, fnv, fv, keep_face, twin_of
+        )
         num_faces = len(fcodes)
         if dropped and warnings is not None:
             label = part_name or "<part>"
             warnings.append(f"{label}: dropped {dropped} degenerate triangle(s)")
     if num_faces:
         check_sub = len(flat.fm) > 1
-        fn, vnorm = smooth_normals(fv, fnv, flat.lv, check_sub)
+        fn, vnorm = smooth_normals(
+            fv, fnv, flat.lv, check_sub, keep_face=keep_face, twin_of=twin_of
+        )
         order = sorted(range(num_faces), key=lambda i: fcodes[i])
         ordr = np.array(order, dtype=np.int64)
         nvs = fnv[ordr].astype(np.int64)

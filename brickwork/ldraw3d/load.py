@@ -268,10 +268,16 @@ _normalize_sub_name = normalize_sub_name
 def _sanitize_library_warning(msg: str, library_dir: Path) -> str:
     """Replace absolute library directory paths in a warning with library-relative paths."""
     for base in sorted({library_dir, library_dir.resolve()}, key=lambda p: len(str(p)), reverse=True):
-        for prefix in (f"{base}/", f"{base}\\", f"{base.as_posix()}/"):
-            msg = msg.replace(prefix, "")
-        for bare in (str(base), base.as_posix()):
-            msg = msg.replace(bare, ".")
+        for variant in sorted({str(base), base.as_posix()}, key=len, reverse=True):
+            prefix_str = variant.rstrip("/\\")
+            if not prefix_str:
+                continue
+            pattern = re.compile(rf"(?<![\w./\\:-]){re.escape(prefix_str)}[\\/]+")
+
+            def _repl(match: re.Match[str], _base: Path = base) -> str:
+                return "" if Path(match.group(0).rstrip("/\\")) == _base else match.group(0)
+
+            msg = pattern.sub(_repl, msg)
     return msg
 
 
@@ -538,8 +544,15 @@ class Loader:
 
     def fetch_path(self, name: str) -> str:
         """Locate an LDraw file inside the library using LDrawLoader search order."""
+        raw = name.strip().replace("\\", "/").lower()
         key = normalize_sub_name(name)
-        for candidate in (f"parts/{key}", f"p/{key}", f"models/{key}", key):
+        candidates = [f"parts/{key}", f"p/{key}", f"models/{key}", key]
+        if key.startswith(("p/48/", "p/8/")):
+            candidates.append(f"parts/{key[2:]}")
+        elif raw.startswith(("48/", "8/")):
+            candidates.append(f"parts/{raw}")
+            candidates.append(f"p/{raw}")
+        for candidate in candidates:
             if candidate in self.index:
                 return self.index[candidate]
         raise FileNotFoundError(f'Subobject "{name}" could not be loaded')

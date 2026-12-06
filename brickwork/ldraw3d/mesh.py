@@ -493,7 +493,9 @@ def build_mesh(
         for i in range(num_faces):
             vn = vnorm[i]
             for j, wrapper in enumerate(vn):
-                if wrapper is not None:
+                # A smoothed normal whose sum cancelled out (faces of opposite
+                # winding on one edge) keeps the face's own normal.
+                if wrapper is not None and sum(c * c for c in wrapper["n"]) > 0.25:
                     nvec[i, j] = wrapper["n"]
         nvs_ = nvec[ordr]
         pos = np.empty((n_tri * 3, 3), dtype=np.float64)

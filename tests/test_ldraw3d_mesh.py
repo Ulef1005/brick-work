@@ -726,3 +726,18 @@ def test_fetch_path_48_and_8_subpaths(tmp_path: Path) -> None:
     assert model.loader.fetch_path("48\\bwt-hi-part.dat") == "parts/48/bwt-hi-part.dat"
     assert model.loader.fetch_path("p/48/bwt-hi-part.dat") == "parts/48/bwt-hi-part.dat"
     assert model.loader.fetch_path("8\\bwt-lo.dat") == "parts/8/bwt-lo.dat"
+
+
+def test_degenerate_quad_reversing_a_triangle_keeps_unit_normals(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "parts" / "bwt-flip.dat").write_text(
+        "0 !LDRAW_ORG Part\n0 BFC CERTIFY CCW\n"
+        "4 16 0 0 0 10 0 0 0 10 0 0 10 0\n"
+        "3 16 0 10 0 10 0 0 0 0 0\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "flip.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-flip.dat\n", encoding="utf-8")
+    g = meshes(load(ldr, lib_copy), lib_copy)[("bwt-flip.dat", 4, False)].groups[4]
+    assert np.allclose(np.linalg.norm(g.normals, axis=1), 1.0, atol=1e-5)

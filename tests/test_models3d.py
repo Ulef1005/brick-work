@@ -1,0 +1,303 @@
+"""Tests for `set_model` schema and `brickwork/core/models3d.py` (rules 1 to 9)."""
+from contextlib import closing
+import re
+import shutil
+import sqlite3
+
+import pytest
+
+from brickwork.core import models3d
+from brickwork.core.media import media_root
+from brickwork.store4.connect import HERE, connect
+from tests.model3d_helpers import FIXTURE_DIR, add_model
+
+TS = '2026-12-06T10:00:00.000Z'
+
+
+def _add_set_item(db, item_id=1000000001, name='Test Set'):
+    db.execute(
+        "INSERT INTO item(id,origin,kind,born_provider,born_namespace,born_key,name,kind_source,created_at,updated_at)"
+        " VALUES(?,'local','set',NULL,NULL,NULL,?,'manual',?,?)",
+        (item_id, name, TS, TS),
+    )
+    return item_id
+
+
+def _open_db(tmp_path):
+    db = connect(tmp_path / 'brickwork.db', tmp_path / 'catalogue.db')
+    _add_set_item(db, 1000000001, 'Set One')
+    _add_set_item(db, 1000000002, 'Set Two')
+    db.commit()
+    return db
+
+
+def test_rule1_upgrade_from_49_adds_set_model_and_indexes(tmp_path):
+    path = tmp_path / 'brickwork.db'
+    pre_410 = re.sub(
+        r'-- 3D set models[^\n]*\n.*\Z',
+        '',
+        (HERE / 'brickwork.sql').read_text(),
+        flags=re.S,
+    )
+    with closing(sqlite3.connect(path)) as raw:
+        raw.executescript(pre_410)
+        raw.executemany('INSERT INTO meta(key,value) VALUES(?,?)', [('schema_version', '4.9'), ('install_id', 'x'), ('created_at', TS)])
+        assert raw.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='set_model'").fetchone() is None
+        raw.commit()
+
+    with closing(connect(path, tmp_path / 'catalogue.db')) as db:
+        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == '4.10'
+        assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='set_model'").fetchone() is not None
+        indexes = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='set_model'").fetchall()}
+        assert {'set_model_omr', 'set_model_none', 'set_model_item'} <= indexes
+
+
+def test_rule2_for_item_returns_rows_in_position_order_including_none(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        add_model(db, 1000000001, state='found', position=2, omr_file='c.mpd', title='Third', flags=['stickers'])
+        add_model(db, 1000000001, state='found', position=0, omr_file='a.mpd', title='First', flags=['alternate'])
+        add_model(db, 1000000001, state='found', position=1, omr_file='b.mpd', title='Second')
+        none_row = add_model(db, 1000000002, state='none')
+
+        rows = models3d.for_item(db, 1000000001)
+        assert [r['position'] for r in rows] == [0, 1, 2]
+        assert [r['omr_file'] for r in rows] == ['a.mpd', 'b.mpd', 'c.mpd']
+        assert rows[0]['flags'] == ['alternate']
+        assert models3d.get(db, rows[1]['id']) == rows[1]
+        assert models3d.get(db, 999999) is None
+
+        none_list = models3d.for_item(db, 1000000002)
+        assert len(none_list) == 1 and none_list[0]['id'] == none_row['id'] and none_list[0]['state'] == 'none'
+
+
+def test_rule3_main_returns_first_ready_or_none(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        add_model(db, 1000000002, state='none')
+        assert models3d.main(db, 1000000002) is None
+
+        add_model(db, 1000000001, state='found', position=0, omr_file='0.mpd')
+        add_model(db, 1000000001, state='pending', position=1, omr_file='1.mpd')
+        add_model(db, 1000000001, state='failed', position=2, omr_file='2.mpd')
+        assert models3d.main(db, 1000000001) is None
+
+        r4 = add_model(db, 1000000001, state='ready', position=4, omr_file='4.mpd')
+        r3 = add_model(db, 1000000001, state='ready', position=3, omr_file='3.mpd')
+        chosen = models3d.main(db, 1000000001)
+        assert chosen is not None and chosen['id'] == r3['id'] and chosen['id'] != r4['id']
+        root = media_root(db)
+        assert (root / chosen['glb_path']).is_file()
+        assert (root / chosen['source_path']).is_file()
+        assert (root / f"{chosen['glb_path']}.gz").is_file()
+        assert (root / f"data/models/{chosen['id']}.bw.json").is_file()
+
+
+def test_rule4_put_lookup_two_models_idempotent_and_refreshes_title(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        answer1 = {
+            'models': [
+                {'omr_file': '164-1_Coach.mpd', 'url': 'https://library.ldraw.org/omr/download/164-1_Coach.mpd', 'title': 'Coach', 'flags': ['patterns']},
+                {'omr_file': '164-1_Alt.mpd', 'url': 'https://library.ldraw.org/omr/download/164-1_Alt.mpd', 'title': 'Alternate', 'flags': ['alternate', 'missing_parts']},
+            ]
+        }
+        models3d.put_lookup(db, 1000000001, answer1, now='2026-12-01T10:00:00.000Z')
+        first = models3d.for_item(db, 1000000001)
+        assert len(first) == 2
+        assert [r['state'] for r in first] == ['found', 'found']
+        assert [r['position'] for r in first] == [0, 1]
+        assert first[0]['fetched_at'] == '2026-12-01T10:00:00.000Z'
+
+        models3d.put_lookup(db, 1000000001, answer1, now='2026-12-02T10:00:00.000Z')
+        second = models3d.for_item(db, 1000000001)
+        assert len(second) == 2
+        for before, after in zip(first, second):
+            assert {k: v for k, v in after.items() if k != 'fetched_at'} == {k: v for k, v in before.items() if k != 'fetched_at'}
+            assert after['fetched_at'] == '2026-12-02T10:00:00.000Z'
+
+        answer2 = {
+            'models': [
+                {'omr_file': '164-1_Coach.mpd', 'url': 'https://library.ldraw.org/omr/download/164-1_Coach.mpd', 'title': 'Coach Updated', 'flags': ['patterns']},
+                {'omr_file': '164-1_Alt.mpd', 'url': 'https://library.ldraw.org/omr/download/164-1_Alt.mpd', 'title': 'Alternate', 'flags': ['alternate', 'missing_parts']},
+            ]
+        }
+        models3d.put_lookup(db, 1000000001, answer2, now='2026-12-03T10:00:00.000Z')
+        third = models3d.for_item(db, 1000000001)
+        assert [r['id'] for r in third] == [r['id'] for r in first]
+        assert third[0]['title'] == 'Coach Updated'
+
+
+def test_rule5_put_lookup_no_model_keeps_files_drops_found_adds_none_when_empty(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        models3d.put_lookup(
+            db,
+            1000000001,
+            {
+                'models': [
+                    {'omr_file': 'with_file.mpd', 'url': 'https://example.test/with.mpd', 'title': 'With File', 'flags': []},
+                    {'omr_file': 'no_file.mpd', 'url': 'https://example.test/no.mpd', 'title': 'No File', 'flags': []},
+                ]
+            },
+            now='2026-12-01T10:00:00.000Z',
+        )
+        rows = models3d.for_item(db, 1000000001)
+        models3d.set_pending(db, rows[0]['id'], source_path=f"data/models/{rows[0]['id']}.mpd", author='A', licence='CC-BY-4.0')
+
+        models3d.put_lookup(db, 1000000001, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now='2026-12-02T10:00:00.000Z')
+        remaining = models3d.for_item(db, 1000000001)
+        assert len(remaining) == 1
+        assert remaining[0]['omr_file'] == 'with_file.mpd' and remaining[0]['state'] == 'pending'
+
+        models3d.put_lookup(
+            db,
+            1000000002,
+            {'models': [{'omr_file': 'only_found.mpd', 'url': 'https://example.test/f.mpd', 'title': 'Only', 'flags': []}]},
+            now='2026-12-01T10:00:00.000Z',
+        )
+        models3d.put_lookup(db, 1000000002, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1001-1'}, now='2026-12-02T10:00:00.000Z')
+        none_rows = models3d.for_item(db, 1000000002)
+        assert len(none_rows) == 1
+        assert none_rows[0]['state'] == 'none'
+        assert none_rows[0]['omr_url'] == 'https://library.ldraw.org/omr/set/1001-1'
+        assert none_rows[0]['fetched_at'] == '2026-12-02T10:00:00.000Z'
+
+        models3d.put_lookup(db, 1000000002, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1001-1'}, now='2026-12-03T10:00:00.000Z')
+        again = models3d.for_item(db, 1000000002)
+        assert len(again) == 1 and again[0]['id'] == none_rows[0]['id'] and again[0]['fetched_at'] == '2026-12-03T10:00:00.000Z'
+
+
+def test_rule6_put_lookup_models_after_none_deletes_none(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        models3d.put_lookup(db, 1000000001, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now='2026-12-01T10:00:00.000Z')
+        assert [r['state'] for r in models3d.for_item(db, 1000000001)] == ['none']
+
+        models3d.put_lookup(
+            db,
+            1000000001,
+            {'models': [{'omr_file': 'new.mpd', 'url': 'https://example.test/new.mpd', 'title': 'New', 'flags': []}]},
+            now='2026-12-02T10:00:00.000Z',
+        )
+        rows = models3d.for_item(db, 1000000001)
+        assert len(rows) == 1 and rows[0]['state'] == 'found' and rows[0]['omr_file'] == 'new.mpd'
+
+
+def test_rule7_put_lookup_unlisted_model_deleted_without_file_kept_with_file(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        models3d.put_lookup(
+            db,
+            1000000001,
+            {
+                'models': [
+                    {'omr_file': 'kept.mpd', 'url': 'https://example.test/kept.mpd', 'title': 'Kept', 'flags': []},
+                    {'omr_file': 'gone.mpd', 'url': 'https://example.test/gone.mpd', 'title': 'Gone', 'flags': []},
+                ]
+            },
+            now='2026-12-01T10:00:00.000Z',
+        )
+        initial = models3d.for_item(db, 1000000001)
+        models3d.set_pending(db, initial[0]['id'], source_path=f"data/models/{initial[0]['id']}.mpd", author='A', licence='CC-BY-4.0')
+
+        models3d.put_lookup(
+            db,
+            1000000001,
+            {'models': [{'omr_file': 'added.mpd', 'url': 'https://example.test/added.mpd', 'title': 'Added', 'flags': []}]},
+            now='2026-12-02T10:00:00.000Z',
+        )
+        after = models3d.for_item(db, 1000000001)
+        by_file = {r['omr_file']: r for r in after}
+        assert set(by_file) == {'kept.mpd', 'added.mpd'}
+        assert by_file['kept.mpd']['state'] == 'pending' and by_file['kept.mpd']['fetched_at'] == '2026-12-01T10:00:00.000Z'
+        assert by_file['added.mpd']['state'] == 'found'
+
+
+def test_rule8_table_constraints_refuse_bad_paths_states_and_duplicate_none(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO set_model(item_id,omr_file,source_path,state,fetched_at) VALUES(1000000001,'a.mpd','outside/a.mpd','pending',?)",
+                (TS,),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO set_model(item_id,omr_file,source_path,state,fetched_at) VALUES(1000000001,'a.mpd','data/models/../x.mpd','pending',?)",
+                (TS,),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO set_model(item_id,omr_file,glb_path,state,fetched_at) VALUES(1000000001,'a.mpd','other/a.glb','ready',?)",
+                (TS,),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO set_model(item_id,omr_file,glb_path,state,fetched_at) VALUES(1000000001,'a.mpd','data/models/../x.glb','ready',?)",
+                (TS,),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO set_model(item_id,omr_file,state,fetched_at) VALUES(1000000001,'a.mpd','invalid',?)",
+                (TS,),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO set_model(item_id,omr_file,state,fetched_at) VALUES(1000000001,'a.mpd','none',?)",
+                (TS,),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO set_model(item_id,omr_file,state,fetched_at) VALUES(1000000001,NULL,'found',?)",
+                (TS,),
+            )
+        db.execute("INSERT INTO set_model(item_id,omr_file,state,fetched_at) VALUES(1000000001,NULL,'none',?)", (TS,))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO set_model(item_id,omr_file,state,fetched_at) VALUES(1000000001,NULL,'none',?)", (TS,))
+
+
+def test_rule9_state_transitions_and_refusals(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        none_row = add_model(db, 1000000002, state='none')
+        found_row = add_model(db, 1000000001, state='found', omr_file='a.mpd')
+        ready_row = add_model(db, 1000000001, state='ready', omr_file='ready.mpd')
+
+        with pytest.raises(ValueError):
+            models3d.set_pending(db, none_row['id'], source_path='data/models/x.mpd', author='A', licence='L')
+        with pytest.raises(ValueError):
+            models3d.set_pending(db, ready_row['id'], source_path='data/models/x.mpd', author='A', licence='L')
+        with pytest.raises(ValueError):
+            models3d.set_ready(db, found_row['id'], glb_path='data/models/x.glb', triangles=10, converter_version='1', library_version='1')
+        with pytest.raises(ValueError):
+            models3d.set_failed(db, found_row['id'], converter_version='1', library_version='1')
+        with pytest.raises(ValueError):
+            models3d.set_failed(db, ready_row['id'], converter_version='1', library_version='1')
+
+        pending = models3d.set_pending(db, found_row['id'], source_path=f"data/models/{found_row['id']}.mpd", author='Auth', licence='CC-BY-4.0')
+        assert pending['state'] == 'pending' and pending['author'] == 'Auth'
+        pending = models3d.set_pending(db, pending['id'], source_path=f"data/models/{found_row['id']}.mpd", author='Auth2', licence='CC-BY-4.0')
+        assert pending['state'] == 'pending' and pending['author'] == 'Auth2'
+
+        failed = models3d.set_failed(db, pending['id'], converter_version='1.0', library_version='2025-01')
+        assert failed['state'] == 'failed' and failed['converter_version'] == '1.0' and failed['library_version'] == '2025-01'
+        failed = models3d.set_failed(db, failed['id'], converter_version='1.1', library_version='2025-01')
+        assert failed['state'] == 'failed' and failed['converter_version'] == '1.1'
+
+        re_pending = models3d.set_pending(db, failed['id'], source_path=f"data/models/{failed['id']}.mpd", author='Auth3', licence='CC-BY-4.0')
+        assert re_pending['state'] == 'pending'
+
+        dest_dir = media_root(db) / 'data' / 'models'
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(FIXTURE_DIR / 'fixture.glb', dest_dir / f"{re_pending['id']}.glb")
+        ready = models3d.set_ready(
+            db, re_pending['id'],
+            glb_path=f"data/models/{re_pending['id']}.glb",
+            triangles=42, converter_version='1.2', library_version='2025-02',
+            now='2026-12-06T12:00:00.000Z',
+        )
+        assert ready['state'] == 'ready' and ready['triangles'] == 42 and ready['converted_at'] == '2026-12-06T12:00:00.000Z'
+        ready_again = models3d.set_ready(
+            db, ready['id'],
+            glb_path=ready['glb_path'],
+            triangles=48, converter_version='1.3', library_version='2025-03',
+            now='2026-12-06T13:00:00.000Z',
+        )
+        assert ready_again['state'] == 'ready' and ready_again['triangles'] == 48
+
+        no_source = add_model(db, 1000000001, state='pending', omr_file='nosrc.mpd', source_path=None)
+        with pytest.raises(ValueError, match='source_path'):
+            models3d.set_ready(db, no_source['id'], glb_path='data/models/nosrc.glb', triangles=1, converter_version='1', library_version='1')

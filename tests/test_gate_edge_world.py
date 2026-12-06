@@ -86,10 +86,11 @@ def digest(name):
 # Refreshed for #1098 (03.12.): catalogue.db gains the empty tables `ldraw_part` and `ldraw_color` (the worlds' dumps carry no LDraw files), and
 # the build's counts, which the collection's `catalogue_build` copies, gain an `ldraw` entry; compared table by table with main, only those three
 # tables differ in each of the three worlds.
+# Refreshed for #1099 (06.12.): the collection database gains the empty table `set_model`; compared table by table with the branch's base commit, only that table and the schema version row in `meta` differ in each of the three worlds.
 BEFORE = {
-    'demo': 'c71692993b4bc2992674733e5041595d0f0f0c77a9f97ee1b2f26b546b9f0e53',
-    'showcase': '0f4979cd6abf2ceffb8e88ef9841f34005b22ef07b1533424f4730ce508de429',
-    'extras': '07a499bd49988b6e0240d63482ef812b32e5a1f336a58881876ffde394ff37c2',
+    'demo': '6b8cd2491e9d3b6c704be789ec7463843da13573ffb24b5fb43f8aae767f5401',
+    'showcase': '98c69abda9de74f06d785a999a259c2243bd56cb5cfc13ecf2d177cb078e5e58',
+    'extras': '49e5cd2059690bc23d9a8d4b33f6051c0819c845891a0cd756ad41a9ed1ec00f',
 }
 
 

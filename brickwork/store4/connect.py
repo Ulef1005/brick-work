@@ -12,7 +12,7 @@ from .errors import CatalogueError, CatalogueMismatch, SchemaMismatch, StaleSche
 
 _log = logging.getLogger(__name__)
 MIN_SQLITE = (3, 37, 0)
-SCHEMA_VERSION = '4.9'
+SCHEMA_VERSION = '4.10'
 # In-place upgrades of an older collection, one step per version, each in its own write transaction: {from: (to, statements)}.
 # A step only adds; a fresh file from `brickwork.sql` has the same tables as an upgraded one (tests/test_store4_upgrade.py).
 def _storage_label_statements(filename='storage_labels.sql'):
@@ -39,6 +39,29 @@ UPGRADES = {
     '4.6': ('4.7', tuple(_storage_label_statements('checked_by.sql'))),             # #489: who checked a copy; NULL for every copy already there
     '4.7': ('4.8', tuple(_storage_label_statements('added_via.sql'))),              # #551: where a row came from; NULL ("before this release") for every row already there
     '4.8': ('4.9', tuple(_storage_label_statements('rating_priority.sql'))),        # #690: copy.rating and wish.priority; NULL for every row already there
+    '4.9': ('4.10', (                                    # #1099: set_model table for LDraw OMR 3D models
+        """CREATE TABLE set_model(
+ id INTEGER PRIMARY KEY,
+ item_id INTEGER NOT NULL REFERENCES item(id),
+ position INTEGER NOT NULL DEFAULT 0 CHECK(position>=0),
+ omr_file TEXT,
+ omr_url TEXT,
+ title TEXT,
+ flags TEXT DEFAULT '[]',
+ author TEXT,
+ licence TEXT,
+ source_path TEXT CHECK(source_path IS NULL OR (source_path LIKE 'data/models/%' AND source_path NOT LIKE '%..%')),
+ glb_path TEXT CHECK(glb_path IS NULL OR (glb_path LIKE 'data/models/%' AND glb_path NOT LIKE '%..%')),
+ state TEXT NOT NULL CHECK(state IN ('none','found','pending','ready','failed')),
+ converter_version TEXT,
+ library_version TEXT,
+ triangles INTEGER CHECK(triangles IS NULL OR triangles>=0),
+ fetched_at TEXT NOT NULL,
+ converted_at TEXT,
+ CHECK((state='none') = (omr_file IS NULL))) STRICT""",
+        'CREATE UNIQUE INDEX set_model_omr ON set_model(item_id, omr_file) WHERE omr_file IS NOT NULL',
+        "CREATE UNIQUE INDEX set_model_none ON set_model(item_id) WHERE state='none'",
+        'CREATE INDEX set_model_item ON set_model(item_id, position, id)')),
 }
 # The columns the steps add, by table: a row recorded before its step (an Undo receipt, a RowLog) lacks them and reads them as NULL.
 ADDED_COLUMNS = {}

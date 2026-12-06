@@ -1,7 +1,7 @@
 # 0047. 3D set models: LDraw OMR by set number, converted in Python to an instanced GLB
 
 - **Status:** accepted
-- **Date:** 2026-12-03
+- **Date:** 2026-12-03, last amended 2026-12-06
 - **Decided by:** product session, #1097 C1
 
 ## Context
@@ -33,3 +33,13 @@ Milestone X shows sets in 3D for every user of the open-source app (#1101 to #11
 - Primitives referenced directly by a sub-model are not drawn yet; #1168 draws them or records why not.
 - The OMR set page's HTML is parsed; a test against a saved page shows when it changes.
 - Large models (about 4.5 M triangles) turn at 28 to 40 fps on a current phone until the triangle budget lands.
+
+## Amendment of 2026-12-06: what the converter writes (#1168)
+
+Decided by the product session with the architect's advice, after the cold tests of the #1168 slices. It replaces the matching wording above where they differ.
+
+- **One mode.** The converter always bakes the matrix of nested sub-model groups into the part's geometry (the spike's `--fix-subgroups`). The spike's default, which loses horse heads and winds mirrored hands wrongly, is not kept; neither is its `--pad-like-b2` mode.
+- **Three files per model.** `<name>.glb` (instanced, meshopt, quantization), `<name>.glb.gz` (the same bytes, gzip with a fixed header so the file is repeatable) and `<name>.bw.json`, the sidecar. The instance table in the GLB's `extras.bw` and the sidecar are the same data; the sidecar lets the server and the app read it without opening the GLB. No file carries a date: converting the same model with the same library and the same `CONVERTER_VERSION` gives the same bytes. `CONVERTER_VERSION` is raised on any change of the output.
+- **Instance table.** `inst[i]` is `[part, colour, step, sub, place]`. `subs` lists sub-model paths (`"main"`, `"main > tower.ldr"`, ...), every ancestor before its child. `places[p]` is the `subs` index of the `p`-th sub-model placement, numbered in the pre-order walk of the model tree over every sub-model line, with `p = 0` the main model. One sub-model file placed several times has one `subs` entry and several places, which is how a reader tells the minifigures of OMR sets apart. `places` holds no parent: a reader derives a placement's parent from the pre-order numbering and the paths (#1100 slice 3). A file name that contains `" > "` is a load error. The table holds no positions.
+- **Steps** are the global pre-order counter of the spike's `compute_steps` (the same count three.js's LDrawLoader makes): a `0 STEP` line inside a sub-model advances the steps of everything after it, the main model's later groups included.
+- **Credit** (author, licence, OMR page, converter) and the sha256 of the model file are written into `extras.bw` and the sidecar; the OMR page is derived from the set number.

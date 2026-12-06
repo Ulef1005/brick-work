@@ -12,6 +12,7 @@ Synthetic LDraw fixture model and part library for 3D model tests. None of these
 - `ldraw/parts/bwt-combo.dat`: Composite part referencing `bwt-box.dat` and rotated subpart `s\bwt-combo-s01.dat`.
 - `ldraw/parts/s/bwt-combo-s01.dat`: Subpart containing a single 10x10 LDU translucent quad (colour 43).
 - `ldraw/p/bwt-quad.dat`: Primitive containing a single 10x10 LDU quad (colour 16).
+- `fixture.glb`, `fixture.glb.gz`, `fixture.bw.json`: The fixture converted by `brickwork/ldraw3d` (#1168 slice 5), made from the repository root with `python -m brickwork.ldraw3d tests/fixtures/model3d/fixture.mpd tests/fixtures/model3d/ldraw tests/fixtures/model3d fixture`; `tests/test_ldraw3d_write.py` compares them byte for byte with a fresh conversion, so re-make them and bump `CONVERTER_VERSION` after any deliberate change of the output.
 - `README.md`: Documents each fixture file, instance counts, and expected step numbers.
 
 ## Expected Steps

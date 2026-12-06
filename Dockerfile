@@ -1,9 +1,21 @@
+FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip wheel --no-cache-dir --no-deps --wheel-dir /wheels meshoptimizer==0.2.30a0
+
 FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 WORKDIR /app
 
 # Copy requirements first (so pip install can be cached)
 COPY requirements.txt .
+
+# Pre-built wheels for sdist-only dependencies
+COPY --from=builder /wheels /wheels
+RUN pip install --no-cache-dir /wheels/meshoptimizer-*.whl && rm -rf /wheels
 
 # Python library requirements
 RUN pip install --no-cache-dir -r requirements.txt

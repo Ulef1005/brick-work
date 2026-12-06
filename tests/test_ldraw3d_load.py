@@ -7,8 +7,9 @@ import shutil
 
 import pytest
 
+import brickwork.ldraw3d.load as load_mod
 from brickwork.ldraw3d.colour import Library, hex_linear
-from brickwork.ldraw3d.load import load
+from brickwork.ldraw3d.load import Loader, load
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "model3d"
 FIXTURE_MPD = FIXTURE_DIR / "fixture.mpd"
@@ -181,3 +182,194 @@ def test_file_name_with_separator_is_a_load_error(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match=" > "):
         load(mpd_copy, FIXTURE_LDRAW)
+
+
+def test_colour_24_inherits_from_referencing_line(tmp_path: Path) -> None:
+    mpd_copy = tmp_path / "fixture_24.mpd"
+    text = FIXTURE_MPD.read_text(encoding="utf-8").replace(
+        "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+        "1 24 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+        1,
+    )
+    mpd_copy.write_text(text, encoding="utf-8")
+    model = load(mpd_copy, FIXTURE_LDRAW)
+    tower_sub = model.subs.index("main > tower.ldr")
+    tower_insts = [row for row in model.inst if row[3] == tower_sub]
+    assert len(tower_insts) == 2
+    assert all(row[1] == 2 for row in tower_insts)
+
+
+def test_bom_and_dos_eof_tolerated(tmp_path: Path) -> None:
+    mpd_bom = tmp_path / "bom.mpd"
+    mpd_bom.write_text(
+        "\ufeff" + FIXTURE_MPD.read_text(encoding="utf-8") + "\x1a",
+        encoding="utf-8",
+    )
+    model = load(mpd_bom, FIXTURE_LDRAW)
+    assert len(model.inst) == 8
+    assert model.warnings == []
+
+    cfg_bom = tmp_path / "LDConfig.ldr"
+    cfg_bom.write_text(
+        "\ufeff" + (FIXTURE_LDRAW / "LDConfig.ldr").read_text(encoding="utf-8") + "\x1a",
+        encoding="utf-8",
+    )
+    lib = Library()
+    lib.load_config(cfg_bom)
+    c1 = lib.get("1")
+    assert c1 is not None
+    assert c1.rgb == pytest.approx(hex_linear("#1040C0"))
+    assert lib.warnings == []
+
+
+def test_malformed_lines_and_zero_determinant_warn_and_skip(tmp_path: Path) -> None:
+    bad_mpd = tmp_path / "malformed.mpd"
+    bad_mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 4 0 0 0",
+                "1 4 0 bad 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1",
+                "9 0 0 0 1",
+                "1 4 0 0 0 0 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 2 60 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(bad_mpd, FIXTURE_LDRAW)
+    assert len(model.inst) == 2
+    assert len(model.warnings) == 5
+    for line_no, w in zip((3, 4, 5, 6, 7), model.warnings):
+        assert "malformed.mpd" in w
+        assert str(line_no) in w
+
+
+def test_ldconfig_errors_warn_and_recover(tmp_path: Path) -> None:
+    ldraw_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, ldraw_copy)
+    (ldraw_copy / "LDConfig.ldr").write_text(
+        "\n".join(
+            [
+                "0 !COLOUR",
+                "0 !COLOUR Unknown_Tok CODE 10 VALUE #112233 BOGUS EDGE #202020",
+                "0 !COLOUR Forward_Edge CODE 11 VALUE #445566 EDGE 12",
+                "0 !COLOUR Missing_Edge CODE 13 VALUE #778899 EDGE 99999",
+                "0 !COLOUR Target_Edge CODE 12 VALUE #102030 EDGE #ABCDEF",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    lib = Library()
+    lib.load_config(ldraw_copy / "LDConfig.ldr")
+    c10 = lib.get("10")
+    c11 = lib.get("11")
+    c13 = lib.get("13")
+    assert c10 is not None and c10.rgb == pytest.approx(hex_linear("#112233"))
+    assert c11 is not None and c11.edge is not None
+    assert c11.edge.rgb == pytest.approx(hex_linear("#ABCDEF"))
+    assert c13 is not None and c13.edge is not None
+    assert any("BOGUS" in w for w in lib.warnings)
+    assert any("99999" in w for w in lib.warnings)
+
+    model = load(FIXTURE_MPD, ldraw_copy)
+    assert len(model.inst) == 8
+    assert any("BOGUS" in w for w in model.warnings)
+    assert any("99999" in w for w in model.warnings)
+
+
+def test_missing_ldconfig_warns_and_uses_defaults(tmp_path: Path) -> None:
+    ldraw_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, ldraw_copy)
+    (ldraw_copy / "LDConfig.ldr").unlink()
+    loader = Loader(ldraw_copy)
+    assert loader.lib.get("16") is not None
+    assert loader.lib.get("24") is not None
+    assert any("LDConfig" in w for w in loader.warnings)
+
+    model = load(FIXTURE_MPD, ldraw_copy)
+    assert len(model.inst) == 8
+    assert any("LDConfig" in w for w in model.warnings)
+
+
+def test_submodel_cycles_and_max_nodes_cap(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    self_mpd = tmp_path / "self_cycle.mpd"
+    self_mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE a.ldr",
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 a.ldr",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"sub-model cycle: a\.ldr > a\.ldr"):
+        load(self_mpd, FIXTURE_LDRAW)
+
+    pair_mpd = tmp_path / "pair_cycle.mpd"
+    pair_mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE a.ldr",
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 b.ldr",
+                "0 FILE b.ldr",
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 a.ldr",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"sub-model cycle: a\.ldr > b\.ldr > a\.ldr"):
+        load(pair_mpd, FIXTURE_LDRAW)
+
+    assert load_mod.MAX_NODES == 5_000_000
+    monkeypatch.setattr(load_mod, "MAX_NODES", 4)
+    with pytest.raises(ValueError, match="MAX_NODES"):
+        load(FIXTURE_MPD, FIXTURE_LDRAW)
+
+
+def test_case_insensitive_library_and_embedded_submodels(tmp_path: Path) -> None:
+    ldraw_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, ldraw_copy)
+    tmp_box = ldraw_copy / "parts" / "tmp-box.dat"
+    (ldraw_copy / "parts" / "bwt-box.dat").rename(tmp_box)
+    tmp_box.rename(ldraw_copy / "parts" / "BWT-Box.dat")
+
+    model = load(FIXTURE_MPD, ldraw_copy)
+    assert len(model.inst) == 8
+    assert "bwt-box.dat" in model.parts
+    assert model.warnings == []
+
+    mpd_case = tmp_path / "case_subs.mpd"
+    mpd_case.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "1 2 0 0 0 1 0 0 0 1 0 0 0 1 Tower.ldr",
+                "1 2 60 0 0 1 0 0 0 1 0 0 0 1 tower.ldr",
+                "0 FILE Tower.ldr",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    case_model = load(mpd_case, ldraw_copy)
+    assert case_model.subs == ["main", "main > tower.ldr"]
+    assert case_model.places == [0, 1, 1]
+    assert len(case_model.inst) == 2
+
+
+def test_indexed_library_file_deleted_after_indexing_warns(tmp_path: Path) -> None:
+    ldraw_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, ldraw_copy)
+    loader = Loader(ldraw_copy)
+    assert "parts/bwt-wedge.dat" in loader.index
+    (ldraw_copy / "parts" / "bwt-wedge.dat").unlink()
+
+    assert loader.get("bwt-wedge.dat") is None
+    assert len(loader.warnings) == 1
+    assert "bwt-wedge.dat" in loader.warnings[0]

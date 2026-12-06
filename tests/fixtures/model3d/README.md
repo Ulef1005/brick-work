@@ -30,3 +30,7 @@ Global pre-order step counter (`0 STEP` inside `tower.ldr` advances the counter 
 - `max_step` is 3.
 - The direct `bwt-quad` reference is not an instance.
 - Total: 8 instances (box 5, wedge 2, combo 1).
+
+## expected_3efb04f7.npz
+
+Results of `brickwork/ldraw3d/mesh.py` at commit 3efb04f7 (#1168 slice 4, before its review rounds), pinned once so `tests/test_ldraw3d_mesh.py` can check that the review fixes left well-formed parts unchanged without reading git history: the normals of a part with three faces on one edge, the fixture's edge segments, and the sub-part path of a part with primitives in colours 16 and 24. The part files are written by those tests.

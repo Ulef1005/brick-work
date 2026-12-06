@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 import os
 from pathlib import Path
@@ -204,24 +204,37 @@ def root_matrix() -> np.ndarray:
 class Sub:
     """A type-1 sub-object reference inside a parsed LDraw file."""
 
-    __slots__ = ("code", "M", "name", "step")
+    __slots__ = ("code", "M", "name", "step", "inverted")
 
-    def __init__(self, code: str, matrix: np.ndarray, name: str, step: bool) -> None:
+    def __init__(
+        self,
+        code: str,
+        matrix: np.ndarray,
+        name: str,
+        step: bool,
+        inverted: bool = False,
+    ) -> None:
         self.code = code
         self.M = matrix
         self.name = name
         self.step = step
+        self.inverted = inverted
 
 
 class Parsed:
-    """Parsed metadata and type-1 sub-object list for one LDraw file."""
+    """Parsed metadata, sub-objects, faces, and edge lines for one LDraw file."""
 
-    __slots__ = ("type", "subs", "name")
+    __slots__ = ("type", "subs", "name", "fcodes", "fnv", "fv", "lcodes", "lv")
 
     def __init__(self, file_name: Optional[str]) -> None:
         self.type = "Model"
         self.subs: list[Sub] = []
         self.name = file_name
+        self.fcodes: list[str] = []
+        self.fnv: list[int] = []
+        self.fv: np.ndarray = np.zeros((0, 4, 3), dtype=np.float64)
+        self.lcodes: list[str] = []
+        self.lv: np.ndarray = np.zeros((0, 2, 3), dtype=np.float64)
 
 
 def is_primitive_type(ldraw_type: Optional[str]) -> bool:
@@ -239,13 +252,68 @@ def _validate_file_name(name: str) -> None:
         raise ValueError(f"LDraw file name must not contain ' > ': {name!r}")
 
 
-def _normalize_sub_name(name: str) -> str:
+def normalize_sub_name(name: str) -> str:
+    """Normalize an LDraw subobject or part name for registration and lookup."""
     norm = name.strip().replace("\\", "/").lower()
     if norm.startswith("s/"):
         return "parts/" + norm
     if norm.startswith("48/"):
         return "p/" + norm
     return norm
+
+
+_normalize_sub_name = normalize_sub_name
+
+
+def _sanitize_library_warning(msg: str, library_dir: Path) -> str:
+    """Replace absolute library directory paths in a warning with library-relative paths."""
+    for base in sorted({library_dir, library_dir.resolve()}, key=lambda p: len(str(p)), reverse=True):
+        for variant in sorted({str(base), base.as_posix()}, key=len, reverse=True):
+            prefix_str = variant.rstrip("/\\")
+            if not prefix_str:
+                continue
+            pattern = re.compile(rf"(?<![\w./\\:-]){re.escape(prefix_str)}[\\/]+")
+
+            def _repl(match: re.Match[str], _base: Path = base) -> str:
+                return "" if Path(match.group(0).rstrip("/\\")) == _base else match.group(0)
+
+            msg = pattern.sub(_repl, msg)
+    return msg
+
+
+def _parse_geom_line(
+    line: str,
+    line_type: str,
+    n_floats: int,
+    display_name: str,
+    line_no: int,
+    warnings: Optional[list[str]],
+) -> Optional[tuple[str, list[float]]]:
+    """Parse colour code and coordinate floats for a type 2, 3, or 4 LDraw line."""
+    toks = re.split(r"[ \t]+", line)
+    expected = 2 + n_floats
+    if len(toks) < expected:
+        if warnings is not None:
+            warnings.append(
+                f"{display_name}:{line_no}: malformed type-{line_type} line (expected {expected - 1} fields), skipping"
+            )
+        return None
+    try:
+        colour_to_int(toks[1])
+        coords = [float(x) for x in toks[2:expected]]
+    except (ValueError, OverflowError):
+        if warnings is not None:
+            warnings.append(
+                f"{display_name}:{line_no}: malformed type-{line_type} line (invalid number), skipping"
+            )
+        return None
+    if not all(math.isfinite(x) for x in coords):
+        if warnings is not None:
+            warnings.append(
+                f"{display_name}:{line_no}: malformed type-{line_type} line (non-finite number), skipping"
+            )
+        return None
+    return toks[1], coords
 
 
 def parse_text(
@@ -271,6 +339,15 @@ def parse_text(
     cur_text: list[str] = []
     cur_start_line = 1
     step = False
+    cert = False
+    ccw = True
+    inv = False
+    cull = True
+    fcodes: list[str] = []
+    fnv: list[int] = []
+    fv: list[list[list[float]]] = []
+    lcodes: list[str] = []
+    lv: list[list[float]] = []
     for line_no, line in enumerate(text.split("\n"), start=1 + line_offset):
         if embedded:
             stripped = line.lstrip(" \t")
@@ -312,9 +389,33 @@ def parse_text(
                     cur_name = fname
                     cur_text = []
                     cur_start_line = line_no + 1
+            elif meta == "BFC":
+                for tok in re.split(r"[ \t]+", rest) if rest else []:
+                    if not tok:
+                        continue
+                    if tok == "CERTIFY":
+                        cert = True
+                        ccw = True
+                    elif tok == "NOCERTIFY":
+                        cert = False
+                        ccw = True
+                    elif tok == "CW":
+                        ccw = False
+                    elif tok == "CCW":
+                        ccw = True
+                    elif tok == "INVERTNEXT":
+                        inv = True
+                    elif tok == "CLIP":
+                        cull = True
+                    elif tok == "NOCLIP":
+                        cull = False
+                    elif warnings is not None:
+                        warnings.append(f"{display_name}:{line_no}: unknown BFC token {tok!r}")
             elif meta == "STEP":
                 step = True
         elif lt == "1":
+            cur_inv = inv
+            inv = False
             toks = re.split(r"[ \t]+", s, maxsplit=14)
             if len(toks) < 15 or not toks[14].strip():
                 if warnings is not None:
@@ -364,10 +465,37 @@ def parse_text(
                 continue
             raw_name = toks[14].strip()
             _validate_file_name(raw_name)
-            parsed.subs.append(Sub(toks[1], matrix, _normalize_sub_name(raw_name), step))
+            parsed.subs.append(
+                Sub(toks[1], matrix, normalize_sub_name(raw_name), step, cur_inv)
+            )
             step = False
             has_content = True
-        elif lt in ("2", "3", "4", "5"):
+        elif lt == "2":
+            has_content = True
+            geom = _parse_geom_line(s, lt, 6, display_name, line_no, warnings)
+            if geom is None:
+                continue
+            lcodes.append(geom[0])
+            lv.append(geom[1])
+        elif lt in ("3", "4"):
+            has_content = True
+            n_verts = 3 if lt == "3" else 4
+            geom = _parse_geom_line(s, lt, 3 * n_verts, display_name, line_no, warnings)
+            if geom is None:
+                continue
+            code, coords = geom
+            vs = [coords[3 * k : 3 * k + 3] for k in range(n_verts)]
+            double_sided = (not cert) or (not cull)
+            if not ccw:
+                vs = vs[::-1]
+            fcodes.append(code)
+            fnv.append(n_verts)
+            fv.append(vs)
+            if double_sided:
+                fcodes.append(code)
+                fnv.append(n_verts)
+                fv.append(vs[::-1])
+        elif lt == "5":
             has_content = True
         else:
             if warnings is not None:
@@ -377,6 +505,18 @@ def parse_text(
             store_block(cur_name, cur_text, cur_start_line)
         else:
             store(cur_name, cur_text)
+    parsed.fcodes = fcodes
+    parsed.fnv = fnv
+    fv_arr = np.zeros((len(fcodes), 4, 3), dtype=np.float64)
+    for i, verts in enumerate(fv):
+        fv_arr[i, : len(verts)] = verts
+    parsed.fv = fv_arr
+    parsed.lcodes = lcodes
+    parsed.lv = (
+        np.array(lv, dtype=np.float64).reshape(-1, 2, 3)
+        if lv
+        else np.zeros((0, 2, 3), dtype=np.float64)
+    )
     return parsed
 
 
@@ -389,7 +529,9 @@ class Loader:
         self.lib.load_config(self.library_dir / "LDConfig.ldr")
         self.cache: dict[str, Parsed] = {}
         self.missing: set[str] = set()
-        self.warnings: list[str] = list(self.lib.warnings)
+        self.warnings: list[str] = [
+            _sanitize_library_warning(w, self.library_dir) for w in self.lib.warnings
+        ]
         self.index: dict[str, str] = {}
         for base in ("parts", "p", "models"):
             base_dir = self.library_dir / base
@@ -402,28 +544,37 @@ class Loader:
 
     def fetch_path(self, name: str) -> str:
         """Locate an LDraw file inside the library using LDrawLoader search order."""
-        key = name.strip().replace("\\", "/").lower()
-        for candidate in (f"parts/{key}", f"p/{key}", f"models/{key}", key):
+        raw = name.strip().replace("\\", "/").lower()
+        key = normalize_sub_name(name)
+        candidates = [f"parts/{key}", f"p/{key}", f"models/{key}", key]
+        if key.startswith(("p/48/", "p/8/")):
+            candidates.append(f"parts/{key[2:]}")
+        elif raw.startswith(("48/", "8/")):
+            candidates.append(f"parts/{raw}")
+            candidates.append(f"p/{raw}")
+        for candidate in candidates:
             if candidate in self.index:
                 return self.index[candidate]
         raise FileNotFoundError(f'Subobject "{name}" could not be loaded')
 
     def set_model_text(self, text: str, file_name: Optional[str] = None) -> Parsed:
         """Parse the main model text and register embedded 0 FILE blocks in the cache."""
+        loc = Path(file_name).name if file_name and os.path.isabs(file_name) else file_name
 
         def store_block(name: str, lines: list[str], start_line: int) -> None:
             self.set_data(
                 name,
                 "\n".join(lines) + "\n",
                 line_offset=start_line - 1,
-                loc_name=file_name,
+                loc_name=loc,
             )
 
         return parse_text(
             text,
-            file_name,
+            loc,
             lambda _a, _b: None,
             warnings=self.warnings,
+            loc_name=loc,
             store_block=store_block,
         )
 
@@ -436,7 +587,7 @@ class Loader:
         loc_name: Optional[str] = None,
     ) -> None:
         """Parse and cache an embedded sub-model or part block."""
-        norm = _normalize_sub_name(name)
+        norm = normalize_sub_name(name)
         _validate_file_name(norm)
         parsed = parse_text(
             text,
@@ -450,7 +601,7 @@ class Loader:
 
     def get(self, name: str) -> Optional[Parsed]:
         """Fetch and parse an LDraw subobject, returning None and warning if missing."""
-        key = _normalize_sub_name(name)
+        key = normalize_sub_name(name)
         if key in self.missing:
             return None
         parsed = self.cache.get(key)
@@ -459,11 +610,16 @@ class Loader:
         try:
             rel_path = self.fetch_path(key)
             text = read_ldraw_text(self.library_dir / rel_path)
-        except OSError:
+        except FileNotFoundError:
             self.missing.add(key)
             self.warnings.append(f"Missing part file: {name}")
             return None
-        parsed = parse_text(text, name, lambda _a, _b: None, warnings=self.warnings)
+        except OSError as exc:
+            self.missing.add(key)
+            detail = exc.strerror or type(exc).__name__
+            self.warnings.append(f"Unreadable part file: {rel_path} ({detail})")
+            return None
+        parsed = parse_text(text, name, lambda _a, _b: None, warnings=self.warnings, loc_name=rel_path)
         self.cache[key] = parsed
         return parsed
 
@@ -512,7 +668,7 @@ def _depth_error(chain: list[str]) -> ValueError:
 def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
     """Build the hierarchy of non-primitive groups in subobject order."""
     nodes = 0
-    root_key = _normalize_sub_name(main_parsed.name) if main_parsed.name else None
+    root_key = normalize_sub_name(main_parsed.name) if main_parsed.name else None
 
     def build(
         parsed: Parsed,
@@ -543,7 +699,7 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
         node.L = gt_local(node.M)
         node.is_model = is_model_type(parsed.type)
         for sub_ref in parsed.subs:
-            child_key = _normalize_sub_name(sub_ref.name)
+            child_key = normalize_sub_name(sub_ref.name)
             if child_key in stack:
                 idx = stack.index(child_key)
                 cycle = " > ".join(stack[idx:] + [child_key])
@@ -634,9 +790,7 @@ def list_instances(
                 places.append(c_sub)
                 walk(child, child_chain, c_sub, c_place, mc, depth + 1)
             elif child.type:
-                part_name = child.name.lower()
-                if not part_name.endswith(".dat"):
-                    part_name = f"{part_name}.dat"
+                part_name = normalize_sub_name(child.name)
                 if part_name not in part_idx:
                     part_idx[part_name] = len(parts)
                     parts.append(part_name)
@@ -667,6 +821,7 @@ class Model:
     inst: list[tuple[int, int, int, int, int, np.ndarray, bool]]
     max_step: int
     warnings: list[str]
+    loader: Optional[Loader] = field(default=None, repr=False, compare=False)
 
 
 def load(model_path: str | Path, library_dir: str | Path) -> Model:
@@ -689,5 +844,6 @@ def load(model_path: str | Path, library_dir: str | Path) -> Model:
         places=places,
         inst=inst,
         max_step=max_step,
-        warnings=loader.warnings,
+        warnings=list(loader.warnings),
+        loader=loader,
     )

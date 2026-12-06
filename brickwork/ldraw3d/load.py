@@ -252,13 +252,27 @@ def _validate_file_name(name: str) -> None:
         raise ValueError(f"LDraw file name must not contain ' > ': {name!r}")
 
 
-def _normalize_sub_name(name: str) -> str:
+def normalize_sub_name(name: str) -> str:
+    """Normalize an LDraw subobject or part name for registration and lookup."""
     norm = name.strip().replace("\\", "/").lower()
     if norm.startswith("s/"):
         return "parts/" + norm
     if norm.startswith("48/"):
         return "p/" + norm
     return norm
+
+
+_normalize_sub_name = normalize_sub_name
+
+
+def _sanitize_library_warning(msg: str, library_dir: Path) -> str:
+    """Replace absolute library directory paths in a warning with library-relative paths."""
+    for base in sorted({library_dir, library_dir.resolve()}, key=lambda p: len(str(p)), reverse=True):
+        for prefix in (f"{base}/", f"{base}\\", f"{base.as_posix()}/"):
+            msg = msg.replace(prefix, "")
+        for bare in (str(base), base.as_posix()):
+            msg = msg.replace(bare, ".")
+    return msg
 
 
 def _parse_geom_line(
@@ -446,7 +460,7 @@ def parse_text(
             raw_name = toks[14].strip()
             _validate_file_name(raw_name)
             parsed.subs.append(
-                Sub(toks[1], matrix, _normalize_sub_name(raw_name), step, cur_inv)
+                Sub(toks[1], matrix, normalize_sub_name(raw_name), step, cur_inv)
             )
             step = False
             has_content = True
@@ -509,7 +523,9 @@ class Loader:
         self.lib.load_config(self.library_dir / "LDConfig.ldr")
         self.cache: dict[str, Parsed] = {}
         self.missing: set[str] = set()
-        self.warnings: list[str] = list(self.lib.warnings)
+        self.warnings: list[str] = [
+            _sanitize_library_warning(w, self.library_dir) for w in self.lib.warnings
+        ]
         self.index: dict[str, str] = {}
         for base in ("parts", "p", "models"):
             base_dir = self.library_dir / base
@@ -522,7 +538,7 @@ class Loader:
 
     def fetch_path(self, name: str) -> str:
         """Locate an LDraw file inside the library using LDrawLoader search order."""
-        key = name.strip().replace("\\", "/").lower()
+        key = normalize_sub_name(name)
         for candidate in (f"parts/{key}", f"p/{key}", f"models/{key}", key):
             if candidate in self.index:
                 return self.index[candidate]
@@ -530,20 +546,22 @@ class Loader:
 
     def set_model_text(self, text: str, file_name: Optional[str] = None) -> Parsed:
         """Parse the main model text and register embedded 0 FILE blocks in the cache."""
+        loc = Path(file_name).name if file_name and os.path.isabs(file_name) else file_name
 
         def store_block(name: str, lines: list[str], start_line: int) -> None:
             self.set_data(
                 name,
                 "\n".join(lines) + "\n",
                 line_offset=start_line - 1,
-                loc_name=file_name,
+                loc_name=loc,
             )
 
         return parse_text(
             text,
-            file_name,
+            loc,
             lambda _a, _b: None,
             warnings=self.warnings,
+            loc_name=loc,
             store_block=store_block,
         )
 
@@ -556,7 +574,7 @@ class Loader:
         loc_name: Optional[str] = None,
     ) -> None:
         """Parse and cache an embedded sub-model or part block."""
-        norm = _normalize_sub_name(name)
+        norm = normalize_sub_name(name)
         _validate_file_name(norm)
         parsed = parse_text(
             text,
@@ -570,7 +588,7 @@ class Loader:
 
     def get(self, name: str) -> Optional[Parsed]:
         """Fetch and parse an LDraw subobject, returning None and warning if missing."""
-        key = _normalize_sub_name(name)
+        key = normalize_sub_name(name)
         if key in self.missing:
             return None
         parsed = self.cache.get(key)
@@ -585,9 +603,10 @@ class Loader:
             return None
         except OSError as exc:
             self.missing.add(key)
-            self.warnings.append(f"Unreadable part file: {name} ({exc})")
+            detail = exc.strerror or type(exc).__name__
+            self.warnings.append(f"Unreadable part file: {rel_path} ({detail})")
             return None
-        parsed = parse_text(text, name, lambda _a, _b: None, warnings=self.warnings)
+        parsed = parse_text(text, name, lambda _a, _b: None, warnings=self.warnings, loc_name=rel_path)
         self.cache[key] = parsed
         return parsed
 
@@ -636,7 +655,7 @@ def _depth_error(chain: list[str]) -> ValueError:
 def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
     """Build the hierarchy of non-primitive groups in subobject order."""
     nodes = 0
-    root_key = _normalize_sub_name(main_parsed.name) if main_parsed.name else None
+    root_key = normalize_sub_name(main_parsed.name) if main_parsed.name else None
 
     def build(
         parsed: Parsed,
@@ -667,7 +686,7 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
         node.L = gt_local(node.M)
         node.is_model = is_model_type(parsed.type)
         for sub_ref in parsed.subs:
-            child_key = _normalize_sub_name(sub_ref.name)
+            child_key = normalize_sub_name(sub_ref.name)
             if child_key in stack:
                 idx = stack.index(child_key)
                 cycle = " > ".join(stack[idx:] + [child_key])
@@ -758,9 +777,7 @@ def list_instances(
                 places.append(c_sub)
                 walk(child, child_chain, c_sub, c_place, mc, depth + 1)
             elif child.type:
-                part_name = child.name.lower()
-                if not part_name.endswith(".dat"):
-                    part_name = f"{part_name}.dat"
+                part_name = normalize_sub_name(child.name)
                 if part_name not in part_idx:
                     part_idx[part_name] = len(parts)
                     parts.append(part_name)

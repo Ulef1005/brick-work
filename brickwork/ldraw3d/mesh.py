@@ -16,6 +16,7 @@ from .load import (
     colour_to_int,
     is_primitive_type,
     m4_det3,
+    normalize_sub_name,
 )
 
 _HASH_MULT = (1.0 + 1e-10) * 1e2
@@ -135,14 +136,20 @@ def smooth_normals(
     fn_list = fn.tolist()
     hashes = _vhash(fv.reshape(-1, 3))
     nv = fnv.tolist()
-    fwd_sigs: list[tuple[tuple[int, int, int], ...]] = []
-    bwd_sigs: list[tuple[tuple[int, int, int], ...]] = []
+    seen_fwd: set[tuple[tuple[int, int, int], ...]] = set()
+    keep_face = [False] * num_faces
     for i in range(num_faces):
         n = nv[i]
         hs = tuple(hashes[i * 4 + k] for k in range(n))
+        fwd = min(hs[r:] + hs[:r] for r in range(n))
+        if fwd in seen_fwd:
+            continue
         rhs = hs[::-1]
-        fwd_sigs.append(min(hs[r:] + hs[:r] for r in range(n)))
-        bwd_sigs.append(min(rhs[r:] + rhs[:r] for r in range(n)))
+        bwd = min(rhs[r:] + rhs[:r] for r in range(n))
+        if bwd in seen_fwd:
+            continue
+        seen_fwd.add(fwd)
+        keep_face[i] = True
     hard_edges: set[tuple[tuple[int, int, int], tuple[int, int, int]]] = set()
     rays: dict[tuple[tuple[int, int, int], tuple[int, int, int]], dict] = {}
     if len(hard):
@@ -177,16 +184,21 @@ def smooth_normals(
         idx0: list[int] = []
         idx1: list[int] = []
         for i in range(num_faces):
+            if not keep_face[i]:
+                continue
             n = nv[i]
             for k in range(n):
                 idx0.append(i * 4 + k)
                 idx1.append(i * 4 + (k + 1) % n)
-        eo, ed = _ray_hash(flat_verts[idx0], flat_verts[idx1])
-        ekeys = list(zip(_vhash(eo), _vhash(ed)))
-    half: dict[tuple[tuple[int, int, int], tuple[int, int, int]], list[tuple[int, int]]] = {}
+        if idx0:
+            eo, ed = _ray_hash(flat_verts[idx0], flat_verts[idx1])
+            ekeys = list(zip(_vhash(eo), _vhash(ed)))
+    half: dict[tuple[tuple[int, int, int], tuple[int, int, int]], tuple[int, int]] = {}
     order: list[tuple[tuple[int, int, int], tuple[int, int, int]]] = []
     edge_idx = 0
     for i in range(num_faces):
+        if not keep_face[i]:
+            continue
         n = nv[i]
         for k in range(n):
             nx = (k + 1) % n
@@ -210,61 +222,38 @@ def smooth_normals(
                         continue
             if hsh not in half:
                 order.append(hsh)
-                half[hsh] = [(k, i)]
-            else:
-                half[hsh].append((k, i))
+            half[hsh] = (k, i)
             edge_idx += 1
     vnorm: list[list[Optional[dict[str, list[float]]]]] = [[None] * nv[i] for i in range(num_faces)]
-    visited = [False] * num_faces
     ptr = 0
     while True:
-        while ptr < len(order) and not half.get(order[ptr]):
+        while ptr < len(order) and order[ptr] not in half:
             ptr += 1
         if ptr >= len(order):
             break
-        queue = [half[order[ptr]][0]]
+        queue = [half[order[ptr]]]
         while queue:
             ti = queue.pop()[1]
-            if visited[ti]:
-                continue
-            visited[ti] = True
             vn = vnorm[ti]
             n = nv[ti]
             fnorm = fn_list[ti]
-            ti_bwd = bwd_sigs[ti]
             for index in range(n):
                 nxt = (index + 1) % n
                 hsh = (hashes[ti * 4 + index], hashes[ti * 4 + nxt])
-                cur_list = half.get(hsh)
-                if cur_list is None:
-                    continue
-                try:
-                    cur_list.remove((index, ti))
-                except ValueError:
-                    continue
-                if not cur_list:
-                    del half[hsh]
+                half.pop(hsh, None)
                 rev = (hsh[1], hsh[0])
-                candidates = half.get(rev)
-                if not candidates:
+                other = half.get(rev)
+                if other is None:
                     continue
-                matched_idx = -1
-                for cand_pos, (oindex, oi) in enumerate(candidates):
-                    if oi == ti or fwd_sigs[oi] == ti_bwd:
-                        continue
-                    ofn = fn_list[oi]
-                    if abs(ofn[0] * fnorm[0] + ofn[1] * fnorm[1] + ofn[2] * fnorm[2]) >= 0.25:
-                        matched_idx = cand_pos
-                        break
-                if matched_idx < 0:
-                    continue
-                oindex, oi = candidates.pop(matched_idx)
-                if not candidates:
-                    del half[rev]
-                queue.append((oindex, oi))
+                oindex, oi = other
                 onorm = vnorm[oi]
                 overt = len(onorm)
                 ofn = fn_list[oi]
+                if abs(ofn[0] * fnorm[0] + ofn[1] * fnorm[1] + ofn[2] * fnorm[2]) < 0.25:
+                    continue
+                if rev in half:
+                    queue.append(other)
+                    del half[rev]
                 onext = (oindex + 1) % overt
                 _share_vertex_normal(vn, index, fnorm, onorm, onext, ofn)
                 _share_vertex_normal(vn, nxt, fnorm, onorm, oindex, ofn)
@@ -317,32 +306,46 @@ def _share_vertex_normal(
         acc[2] += ofn[2]
 
 
-def _valid_faces_mask(fv: np.ndarray, fnv: np.ndarray) -> np.ndarray:
-    """Return boolean mask of non-degenerate triangles and quads."""
-    n = len(fnv)
-    if n == 0:
-        return np.zeros(0, dtype=bool)
-    v0 = fv[:, 0]
-    v1 = fv[:, 1]
-    v2 = fv[:, 2]
+def _tri_valid_mask(v0: np.ndarray, v1: np.ndarray, v2: np.ndarray) -> np.ndarray:
+    """Return boolean mask of non-degenerate triangles (v0, v1, v2)."""
     a = v1 - v0
     b = v2 - v0
-    c1 = np.cross(a, b)
+    c = np.cross(a, b)
     la = np.linalg.norm(a, axis=1)
     lb = np.linalg.norm(b, axis=1)
-    nc1 = np.linalg.norm(c1, axis=1)
-    valid = (la > 0.0) & (lb > 0.0) & (nc1 > 1e-12 * la * lb)
+    nc = np.linalg.norm(c, axis=1)
+    return (la > 0.0) & (lb > 0.0) & (nc > 1e-12 * la * lb)
+
+
+def _drop_degenerate_faces(
+    fcodes: list[str],
+    fnv: np.ndarray,
+    fv: np.ndarray,
+) -> tuple[list[str], np.ndarray, np.ndarray, int]:
+    """Filter degenerate triangles (splitting quads 0,1,2 / 0,2,3 before checking)."""
+    if len(fnv) == 0:
+        return fcodes, fnv, fv, 0
+    ok1 = _tri_valid_mask(fv[:, 0], fv[:, 1], fv[:, 2])
     is_quad = fnv == 4
     if np.any(is_quad):
-        v3 = fv[:, 3]
-        d = v3 - v0
-        c2 = np.cross(b, d)
-        ld = np.linalg.norm(d, axis=1)
-        nc2 = np.linalg.norm(c2, axis=1)
-        e13 = np.linalg.norm(v3 - v1, axis=1)
-        quad_ok = (ld > 0.0) & (nc2 > 1e-12 * lb * ld) & (e13 > 1e-12 * la)
-        valid = valid & (~is_quad | quad_ok)
-    return valid
+        ok2 = _tri_valid_mask(fv[:, 0], fv[:, 2], fv[:, 3])
+        keep = ok1 | (is_quad & ok2)
+        dropped = int(np.count_nonzero(~ok1) + np.count_nonzero(is_quad & ~ok2))
+        partial_t1 = is_quad & ok1 & ~ok2
+        partial_t2 = is_quad & ~ok1 & ok2
+        if np.any(partial_t1) or np.any(partial_t2):
+            fnv = fnv.copy()
+            fv = fv.copy()
+            fnv[partial_t1 | partial_t2] = 3
+            fv[partial_t2, 1] = fv[partial_t2, 2]
+            fv[partial_t2, 2] = fv[partial_t2, 3]
+            fv[partial_t1 | partial_t2, 3] = 0.0
+    else:
+        keep = ok1
+        dropped = int(np.count_nonzero(~ok1))
+    if dropped == 0:
+        return fcodes, fnv, fv, 0
+    return [c for c, ok in zip(fcodes, keep) if ok], fnv[keep], fv[keep], dropped
 
 
 def build_mesh(
@@ -358,16 +361,11 @@ def build_mesh(
     fnv = flat.fnv
     fv = flat.fv
     if num_faces:
-        valid = _valid_faces_mask(fv, fnv)
-        dropped = int(num_faces - np.count_nonzero(valid))
-        if dropped:
-            if warnings is not None:
-                label = part_name or "<part>"
-                warnings.append(f"{label}: dropped {dropped} degenerate face(s)")
-            fcodes = [c for c, ok in zip(fcodes, valid) if ok]
-            fnv = fnv[valid]
-            fv = fv[valid]
-            num_faces = len(fcodes)
+        fcodes, fnv, fv, dropped = _drop_degenerate_faces(fcodes, fnv, fv)
+        num_faces = len(fcodes)
+        if dropped and warnings is not None:
+            label = part_name or "<part>"
+            warnings.append(f"{label}: dropped {dropped} degenerate triangle(s)")
     if num_faces:
         check_sub = len(flat.fm) > 1
         fn, vnorm = smooth_normals(fv, fnv, flat.lv, check_sub)
@@ -487,7 +485,7 @@ class _GeometryCache:
         include_faces: bool = True,
     ) -> FlatPart:
         """Flatten a part/primitive (optionally lines only) and enforce MAX_FACES."""
-        key = name.strip().replace("\\", "/").lower()
+        key = normalize_sub_name(name)
         cache = self.flat_cache if include_faces else self.line_cache
         cached = cache.get(key)
         if cached is not None:
@@ -519,7 +517,7 @@ class _GeometryCache:
             cp = self.loader.get(sub.name)
             if cp is None or not is_primitive_type(cp.type):
                 continue
-            child_key = sub.name.strip().replace("\\", "/").lower()
+            child_key = normalize_sub_name(sub.name)
             if child_key in cur_stack:
                 raise ValueError(f"sub-part cycle: {' > '.join(cur_stack + (child_key,))}")
             if len(cur_stack) >= MAX_DEPTH:
@@ -540,7 +538,7 @@ class _GeometryCache:
                 face_code = "16" if sub.code in ("16", "24") else sub.code
                 codes = [face_code if c == "16" else c for c in cf.fcodes]
                 fm |= cf.fm
-                fm.update(codes)
+                fm.update(sub.code if c == "16" else c for c in cf.fcodes)
                 if codes:
                     v = _apply_matrix(mat, cf.fv)
                     flip = (m4_det3(mat) < 0) != sub.inverted
@@ -571,7 +569,7 @@ class _GeometryCache:
 
     def line_groups(self, name: str) -> list[tuple[str, np.ndarray]]:
         """Return cached part-local edge segments grouped by raw LDraw colour code."""
-        key = name.strip().replace("\\", "/").lower()
+        key = normalize_sub_name(name)
         cached = self.line_group_cache.get(key)
         if cached is not None:
             return cached
@@ -581,14 +579,15 @@ class _GeometryCache:
             by_code: dict[str, list[int]] = {}
             for idx, code in enumerate(fp.lcodes):
                 by_code.setdefault(code, []).append(idx)
-            for code, idxs in by_code.items():
-                groups.append((code, fp.lv[idxs]))
+            for code in sorted(by_code):
+                pts = fp.lv[by_code[code]].astype(np.float32).astype(np.float64)
+                groups.append((code, pts))
         self.line_group_cache[key] = groups
         return groups
 
     def mesh(self, name: str) -> MeshData:
         """Return cached part-local MeshData for one LDraw file."""
-        key = name.strip().replace("\\", "/").lower()
+        key = normalize_sub_name(name)
         cached = self.mesh_cache.get(key)
         if cached is None:
             cached = build_mesh(self.flat(name), warnings=self.warnings, part_name=name)
@@ -617,7 +616,7 @@ def _collect_parts(
             cp = cache.loader.get(sub.name)
             if cp is None or is_primitive_type(cp.type):
                 continue
-            child_key = sub.name.strip().replace("\\", "/").lower()
+            child_key = normalize_sub_name(sub.name)
             if child_key in stack:
                 raise ValueError(f"sub-part cycle: {' > '.join(stack + (child_key,))}")
             if len(stack) >= MAX_DEPTH:
@@ -632,7 +631,7 @@ def _collect_parts(
             )
         out.append((inherited_code, rel, inverted, name))
 
-    root_key = part_name.strip().replace("\\", "/").lower()
+    root_key = normalize_sub_name(part_name)
     rec(part_name, "16", np.eye(4, dtype=np.float64), False, (root_key,))
     return out
 

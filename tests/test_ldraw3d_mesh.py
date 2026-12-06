@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 from pathlib import Path
 import shutil
+import subprocess
+import sys
+import time
 
 import numpy as np
 import pytest
@@ -29,6 +33,27 @@ def _signed_volume(mesh: Mesh, matrix: np.ndarray) -> float:
         tris = world[group.indices]
         total += float(np.sum(np.einsum("ij,ij->i", tris[:, 0], np.cross(tris[:, 1], tris[:, 2]))))
     return total / 6.0
+
+
+def _load_3efb04f7_module(tmp_path: Path):
+    """Load the 3efb04f7 reference mesh module into an isolated module object."""
+    src = subprocess.check_output(
+        ["git", "show", "3efb04f7:brickwork/ldraw3d/mesh.py"],
+        cwd=REPO_ROOT,
+        text=True,
+    )
+    mod_path = tmp_path / "mesh_3efb04f7.py"
+    mod_path.write_text(src, encoding="utf-8")
+    mod_name = "brickwork.ldraw3d._ref_3efb04f7"
+    spec = importlib.util.spec_from_file_location(mod_name, mod_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.modules.pop(mod_name, None)
+    return mod
 
 
 def test_bwt_box_mesh_and_dtypes() -> None:
@@ -374,7 +399,7 @@ def test_degenerate_faces_dropped_with_warning(tmp_path: Path) -> None:
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
     g = ms[("bwt-degen.dat", 4, False)].groups[4]
-    assert g.indices.shape == (1, 3)
+    assert g.indices.shape == (2, 3)
     assert np.allclose(np.linalg.norm(g.normals, axis=1), 1.0, atol=1e-5)
     assert sum("degenerate" in w.lower() for w in model.warnings) == 1
 
@@ -396,3 +421,182 @@ def test_primitive_subline_colour_24_inherits_parent(tmp_path: Path) -> None:
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
     assert set(ms[("bwt-col24.dat", 4, False)].groups.keys()) == {4}
+
+
+def test_coincident_quad_chain_12_levels_fast(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "p" / "bwt-qleaf.dat").write_text(
+        "0 !LDRAW_ORG Primitive\n0 BFC CERTIFY CCW\n4 16 0 0 0 10 0 0 10 10 0 0 10 0\n",
+        encoding="utf-8",
+    )
+    for level in range(12):
+        child = "bwt-qleaf.dat" if level == 0 else f"bwt-qlvl{level - 1}.dat"
+        (lib_copy / "p" / f"bwt-qlvl{level}.dat").write_text(
+            "\n".join(
+                [
+                    "0 !LDRAW_ORG Primitive",
+                    "0 BFC CERTIFY CCW",
+                    f"1 16 0 0 0 1 0 0 0 1 0 0 0 1 {child}",
+                    f"1 16 0 0 0 1 0 0 0 1 0 0 0 1 {child}",
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    (lib_copy / "parts" / "bwt-qchain.dat").write_text(
+        "0 !LDRAW_ORG Part\n0 BFC CERTIFY CCW\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-qlvl11.dat\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "qchain.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-qchain.dat\n", encoding="utf-8")
+
+    t0 = time.monotonic()
+    model = load(ldr, lib_copy)
+    ms = meshes(model, lib_copy)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 2.0
+    g = ms[("bwt-qchain.dat", 4, False)].groups[4]
+    assert g.indices.shape == (8192, 3)
+    assert np.allclose(np.linalg.norm(g.normals, axis=1), 1.0, atol=1e-5)
+
+
+def test_three_faces_sharing_edge_matches_3efb04f7(tmp_path: Path) -> None:
+    old_mod = _load_3efb04f7_module(tmp_path)
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "parts" / "bwt-three.dat").write_text(
+        "\n".join(
+            [
+                "0 !LDRAW_ORG Part",
+                "0 BFC CERTIFY CCW",
+                "3 16 0 0 0 10 0 0 5 10 0",
+                "3 16 10 0 0 0 0 0 5 8 6",
+                "3 16 0 0 0 10 0 0 5 8 -6",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "three.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-three.dat\n", encoding="utf-8")
+
+    model = load(ldr, lib_copy)
+    old_ms = old_mod.meshes(model, lib_copy)
+    new_ms = meshes(model, lib_copy)
+
+    assert new_ms.keys() == old_ms.keys()
+    new_g = new_ms[("bwt-three.dat", 4, False)].groups[4]
+    old_g = old_ms[("bwt-three.dat", 4, False)].groups[4]
+    assert np.array_equal(new_g.positions, old_g.positions)
+    assert np.array_equal(new_g.normals, old_g.normals)
+    assert np.array_equal(new_g.indices, old_g.indices)
+
+
+def test_edges_fixture_matches_3efb04f7(tmp_path: Path) -> None:
+    old_mod = _load_3efb04f7_module(tmp_path)
+    model = load(FIXTURE_MPD, FIXTURE_LDRAW)
+    old_es = old_mod.edges(model, FIXTURE_LDRAW)
+    new_es = edges(model, FIXTURE_LDRAW)
+
+    assert list(new_es.keys()) == list(old_es.keys())
+    for col in old_es:
+        assert len(new_es[col]) == len(old_es[col])
+        for (step_new, segs_new), (step_old, segs_old) in zip(new_es[col], old_es[col]):
+            assert step_new == step_old
+            assert segs_new.dtype == segs_old.dtype
+            assert np.array_equal(segs_new, segs_old)
+
+
+def test_embedded_mpd_ldr_part_meshes_and_edges(tmp_path: Path) -> None:
+    mpd = tmp_path / "embedded_ldr.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-local.ldr",
+                "0 STEP",
+                "1 1 30 0 0 1 0 0 0 1 0 0 0 1 bwt-local.ldr",
+                "0 FILE bwt-local.ldr",
+                "0 !LDRAW_ORG Part",
+                "0 BFC CERTIFY CCW",
+                "3 16 0 0 0 10 0 0 0 10 0",
+                "3 16 0 0 0 0 10 0 0 0 10",
+                "2 24 0 0 0 10 0 0",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert model.parts == ["bwt-local.ldr"]
+
+    ms = meshes(model, FIXTURE_LDRAW)
+    assert ("bwt-local.ldr", 4, False) in ms
+    assert ("bwt-local.ldr", 1, False) in ms
+    assert ms[("bwt-local.ldr", 4, False)].groups[4].indices.shape == (2, 3)
+    assert ms[("bwt-local.ldr", 1, False)].groups[1].indices.shape == (2, 3)
+
+    es = edges(model, FIXTURE_LDRAW)
+    assert sum(len(segs) for lst in es.values() for _, segs in lst) == 2
+
+
+def test_quad_with_v3_eq_v0_keeps_one_triangle_and_warns(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "parts" / "bwt-qv3.dat").write_text(
+        "0 !LDRAW_ORG Part\n0 BFC CERTIFY CCW\n4 16 0 0 0 10 0 0 0 10 0 0 0 0\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "qv3.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-qv3.dat\n", encoding="utf-8")
+
+    model = load(ldr, lib_copy)
+    ms = meshes(model, lib_copy)
+    g = ms[("bwt-qv3.dat", 4, False)].groups[4]
+    assert g.indices.shape == (1, 3)
+    assert np.allclose(np.linalg.norm(g.normals, axis=1), 1.0, atol=1e-5)
+    assert sum("degenerate" in w.lower() and "1" in w for w in model.warnings) == 1
+    assert not any(str(tmp_path) in w or w.startswith("/") for w in model.warnings)
+
+
+def test_check_sub_includes_colour_24_matches_3efb04f7(tmp_path: Path) -> None:
+    old_mod = _load_3efb04f7_module(tmp_path)
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "p" / "bwt-sub16.dat").write_text(
+        "0 !LDRAW_ORG Primitive\n0 BFC CERTIFY CCW\n3 16 0 0 0 10 0 0 5 10 0\n",
+        encoding="utf-8",
+    )
+    (lib_copy / "p" / "bwt-sub24.dat").write_text(
+        "0 !LDRAW_ORG Primitive\n0 BFC CERTIFY CCW\n3 16 10 0 0 0 0 0 5 8 6\n2 24 -5 0 0 15 0 0\n",
+        encoding="utf-8",
+    )
+    (lib_copy / "parts" / "bwt-subpath.dat").write_text(
+        "\n".join(
+            [
+                "0 !LDRAW_ORG Part",
+                "0 BFC CERTIFY CCW",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-sub16.dat",
+                "1 24 0 0 0 1 0 0 0 1 0 0 0 1 bwt-sub24.dat",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "subpath.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-subpath.dat\n", encoding="utf-8")
+
+    new_flat = mesh_mod._GeometryCache(lib_copy).flat("bwt-subpath.dat")
+    old_flat = old_mod._GeometryCache(lib_copy).flat("bwt-subpath.dat")
+    assert new_flat.fm == old_flat.fm == {"16", "24"}
+
+    new_built = mesh_mod.build_mesh(new_flat)
+    old_built = old_mod.build_mesh(old_flat)
+    assert np.array_equal(new_built.pos, old_built.pos)
+    assert np.array_equal(new_built.nor, old_built.nor)
+
+    model = load(ldr, lib_copy)
+    ms = meshes(model, lib_copy)
+    assert set(ms[("bwt-subpath.dat", 4, False)].groups.keys()) == {4}

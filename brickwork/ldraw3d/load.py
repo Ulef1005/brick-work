@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 import os
 from pathlib import Path
@@ -579,9 +579,13 @@ class Loader:
         try:
             rel_path = self.fetch_path(key)
             text = read_ldraw_text(self.library_dir / rel_path)
-        except OSError:
+        except FileNotFoundError:
             self.missing.add(key)
             self.warnings.append(f"Missing part file: {name}")
+            return None
+        except OSError as exc:
+            self.missing.add(key)
+            self.warnings.append(f"Unreadable part file: {name} ({exc})")
             return None
         parsed = parse_text(text, name, lambda _a, _b: None, warnings=self.warnings)
         self.cache[key] = parsed
@@ -787,6 +791,7 @@ class Model:
     inst: list[tuple[int, int, int, int, int, np.ndarray, bool]]
     max_step: int
     warnings: list[str]
+    loader: Optional[Loader] = field(default=None, repr=False, compare=False)
 
 
 def load(model_path: str | Path, library_dir: str | Path) -> Model:
@@ -809,5 +814,6 @@ def load(model_path: str | Path, library_dir: str | Path) -> Model:
         places=places,
         inst=inst,
         max_step=max_step,
-        warnings=loader.warnings,
+        warnings=list(loader.warnings),
+        loader=loader,
     )

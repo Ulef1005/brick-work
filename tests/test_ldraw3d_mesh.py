@@ -7,8 +7,10 @@ from pathlib import Path
 import shutil
 
 import numpy as np
+import pytest
 
 from brickwork.ldraw3d.load import load, parse_text
+import brickwork.ldraw3d.mesh as mesh_mod
 from brickwork.ldraw3d.mesh import Mesh, MeshGroup, edges, meshes
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -219,3 +221,178 @@ def test_mesh_module_imports_nothing_from_brickwork() -> None:
                 assert not node.module.startswith("brickwork")
             elif node.level > 1:
                 raise AssertionError("Relative import escapes ldraw3d package")
+
+
+def test_embedded_mpd_part_meshes_and_edges(tmp_path: Path, monkeypatch) -> None:
+    mpd = tmp_path / "embedded.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-local.dat",
+                "0 STEP",
+                "1 1 30 0 0 1 0 0 0 1 0 0 0 1 bwt-local.dat",
+                "0 FILE bwt-local.dat",
+                "0 !LDRAW_ORG Part",
+                "0 BFC CERTIFY CCW",
+                "3 16 0 0 0 10 0 0 0 10 0",
+                "3 16 0 0 0 0 10 0 0 0 10",
+                "2 24 0 0 0 10 0 0",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert model.loader is not None
+    assert "loader=" not in repr(model)
+
+    def _no_new_loader(*_a, **_kw):
+        raise AssertionError("meshes()/edges() must reuse model.loader")
+
+    monkeypatch.setattr(mesh_mod, "Loader", _no_new_loader)
+    ms = meshes(model, FIXTURE_LDRAW)
+    assert ("bwt-local.dat", 4, False) in ms
+    assert ("bwt-local.dat", 1, False) in ms
+    assert ms[("bwt-local.dat", 4, False)].groups[4].indices.shape == (2, 3)
+    assert ms[("bwt-local.dat", 1, False)].groups[1].indices.shape == (2, 3)
+
+    es = edges(model, FIXTURE_LDRAW)
+    assert sum(len(segs) for lst in es.values() for _, segs in lst) == 2
+
+
+def test_non_certified_box_without_edges_unit_normals(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    box_path = lib_copy / "parts" / "bwt-box.dat"
+    lines = box_path.read_text(encoding="utf-8").splitlines()
+    stripped = [ln for ln in lines if "BFC" not in ln and not ln.lstrip().startswith("2 ")]
+    box_path.write_text("\n".join(stripped) + "\n", encoding="utf-8")
+
+    ldr = tmp_path / "box.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n", encoding="utf-8")
+
+    model = load(ldr, lib_copy)
+    ms = meshes(model, lib_copy)
+    g = ms[("bwt-box.dat", 4, False)].groups[4]
+    assert g.indices.shape == (24, 3)
+    norms = np.linalg.norm(g.normals, axis=1)
+    assert np.allclose(norms, 1.0, atol=1e-5)
+
+
+def test_missing_part_and_no_faces_warnings(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "parts" / "bwt-wedge.dat").unlink()
+
+    model = load(FIXTURE_MPD, lib_copy)
+    ms = meshes(model, lib_copy)
+    assert not any(k[0] == "bwt-wedge.dat" for k in ms)
+    assert any("bwt-wedge.dat" in w for w in model.warnings)
+
+    count_before = len(model.warnings)
+    edges(model, lib_copy)
+    assert len(model.warnings) == len(set(model.warnings))
+    assert len(model.warnings) >= count_before
+
+    empty_part = lib_copy / "parts" / "bwt-lines-only.dat"
+    empty_part.write_text("0 !LDRAW_ORG Part\n2 24 0 0 0 10 0 0\n", encoding="utf-8")
+    ldr = tmp_path / "lines_only.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-lines-only.dat\n", encoding="utf-8")
+    m2 = load(ldr, lib_copy)
+    ms2 = meshes(m2, lib_copy)
+    assert ms2 == {}
+    assert any("bwt-lines-only.dat" in w for w in m2.warnings)
+
+
+def test_edges_does_not_run_build_mesh_or_smoothing(monkeypatch) -> None:
+    def _boom(*_a, **_kw):
+        raise AssertionError("edges() must not run build_mesh or smooth_normals")
+
+    monkeypatch.setattr(mesh_mod, "build_mesh", _boom)
+    monkeypatch.setattr(mesh_mod, "smooth_normals", _boom)
+    model = load(FIXTURE_MPD, FIXTURE_LDRAW)
+    es = edges(model, FIXTURE_LDRAW)
+    assert es
+
+
+def test_face_budget_exceeded_raises_value_error(tmp_path: Path, monkeypatch) -> None:
+    assert mesh_mod.MAX_FACES == 20_000_000
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "p" / "bwt-leaf.dat").write_text(
+        "0 !LDRAW_ORG Primitive\n0 BFC CERTIFY CCW\n3 16 0 0 0 1 0 0 0 1 0\n",
+        encoding="utf-8",
+    )
+    for level in range(4):
+        child = "bwt-leaf.dat" if level == 0 else f"bwt-lvl{level - 1}.dat"
+        (lib_copy / "p" / f"bwt-lvl{level}.dat").write_text(
+            "\n".join(
+                [
+                    "0 !LDRAW_ORG Primitive",
+                    "0 BFC CERTIFY CCW",
+                    f"1 16 0 0 0 1 0 0 0 1 0 0 0 1 {child}",
+                    f"1 16 1 0 0 1 0 0 0 1 0 0 0 1 {child}",
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    (lib_copy / "parts" / "bwt-chain.dat").write_text(
+        "0 !LDRAW_ORG Part\n0 BFC CERTIFY CCW\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-lvl3.dat\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "chain.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-chain.dat\n", encoding="utf-8")
+
+    monkeypatch.setattr(mesh_mod, "MAX_FACES", 10)
+    model = load(ldr, lib_copy)
+    with pytest.raises(ValueError, match="bwt-chain.dat"):
+        meshes(model, lib_copy)
+    assert any("MAX_FACES" in w for w in model.warnings)
+
+
+def test_degenerate_faces_dropped_with_warning(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "parts" / "bwt-degen.dat").write_text(
+        "\n".join(
+            [
+                "0 !LDRAW_ORG Part",
+                "0 BFC CERTIFY CCW",
+                "3 16 0 0 0 5 0 0 10 0 0",
+                "4 16 0 0 0 10 0 0 10 0 0 0 10 0",
+                "3 16 0 0 0 10 0 0 0 10 0",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "degen.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-degen.dat\n", encoding="utf-8")
+
+    model = load(ldr, lib_copy)
+    ms = meshes(model, lib_copy)
+    g = ms[("bwt-degen.dat", 4, False)].groups[4]
+    assert g.indices.shape == (1, 3)
+    assert np.allclose(np.linalg.norm(g.normals, axis=1), 1.0, atol=1e-5)
+    assert sum("degenerate" in w.lower() for w in model.warnings) == 1
+
+
+def test_primitive_subline_colour_24_inherits_parent(tmp_path: Path) -> None:
+    lib_copy = tmp_path / "ldraw"
+    shutil.copytree(FIXTURE_LDRAW, lib_copy)
+    (lib_copy / "p" / "bwt-tri.dat").write_text(
+        "0 !LDRAW_ORG Primitive\n0 BFC CERTIFY CCW\n3 16 0 0 0 10 0 0 0 10 0\n",
+        encoding="utf-8",
+    )
+    (lib_copy / "parts" / "bwt-col24.dat").write_text(
+        "0 !LDRAW_ORG Part\n0 BFC CERTIFY CCW\n1 24 0 0 0 1 0 0 0 1 0 0 0 1 bwt-tri.dat\n",
+        encoding="utf-8",
+    )
+    ldr = tmp_path / "col24.ldr"
+    ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-col24.dat\n", encoding="utf-8")
+
+    model = load(ldr, lib_copy)
+    ms = meshes(model, lib_copy)
+    assert set(ms[("bwt-col24.dat", 4, False)].groups.keys()) == {4}

@@ -19,6 +19,7 @@ from .load import (
 )
 
 _HASH_MULT = (1.0 + 1e-10) * 1e2
+MAX_FACES = 20_000_000
 
 
 @dataclass
@@ -133,6 +134,15 @@ def smooth_normals(
         return fn, []
     fn_list = fn.tolist()
     hashes = _vhash(fv.reshape(-1, 3))
+    nv = fnv.tolist()
+    fwd_sigs: list[tuple[tuple[int, int, int], ...]] = []
+    bwd_sigs: list[tuple[tuple[int, int, int], ...]] = []
+    for i in range(num_faces):
+        n = nv[i]
+        hs = tuple(hashes[i * 4 + k] for k in range(n))
+        rhs = hs[::-1]
+        fwd_sigs.append(min(hs[r:] + hs[:r] for r in range(n)))
+        bwd_sigs.append(min(rhs[r:] + rhs[:r] for r in range(n)))
     hard_edges: set[tuple[tuple[int, int, int], tuple[int, int, int]]] = set()
     rays: dict[tuple[tuple[int, int, int], tuple[int, int, int]], dict] = {}
     if len(hard):
@@ -161,7 +171,6 @@ def smooth_normals(
                     d0, d1 = d1, d0
                 info["dist"].append(d0)
                 info["dist"].append(d1)
-    nv = fnv.tolist()
     flat_verts = fv.reshape(-1, 3)
     ekeys: list[tuple[tuple[int, int, int], tuple[int, int, int]]] = []
     if check_sub and rays:
@@ -174,7 +183,7 @@ def smooth_normals(
                 idx1.append(i * 4 + (k + 1) % n)
         eo, ed = _ray_hash(flat_verts[idx0], flat_verts[idx1])
         ekeys = list(zip(_vhash(eo), _vhash(ed)))
-    half: dict[tuple[tuple[int, int, int], tuple[int, int, int]], tuple[int, int]] = {}
+    half: dict[tuple[tuple[int, int, int], tuple[int, int, int]], list[tuple[int, int]]] = {}
     order: list[tuple[tuple[int, int, int], tuple[int, int, int]]] = []
     edge_idx = 0
     for i in range(num_faces):
@@ -201,38 +210,61 @@ def smooth_normals(
                         continue
             if hsh not in half:
                 order.append(hsh)
-            half[hsh] = (k, i)
+                half[hsh] = [(k, i)]
+            else:
+                half[hsh].append((k, i))
             edge_idx += 1
     vnorm: list[list[Optional[dict[str, list[float]]]]] = [[None] * nv[i] for i in range(num_faces)]
+    visited = [False] * num_faces
     ptr = 0
     while True:
-        while ptr < len(order) and order[ptr] not in half:
+        while ptr < len(order) and not half.get(order[ptr]):
             ptr += 1
         if ptr >= len(order):
             break
-        queue = [half[order[ptr]]]
+        queue = [half[order[ptr]][0]]
         while queue:
             ti = queue.pop()[1]
+            if visited[ti]:
+                continue
+            visited[ti] = True
             vn = vnorm[ti]
             n = nv[ti]
             fnorm = fn_list[ti]
+            ti_bwd = bwd_sigs[ti]
             for index in range(n):
                 nxt = (index + 1) % n
                 hsh = (hashes[ti * 4 + index], hashes[ti * 4 + nxt])
-                half.pop(hsh, None)
-                rev = (hsh[1], hsh[0])
-                other = half.get(rev)
-                if other is None:
+                cur_list = half.get(hsh)
+                if cur_list is None:
                     continue
-                oindex, oi = other
+                try:
+                    cur_list.remove((index, ti))
+                except ValueError:
+                    continue
+                if not cur_list:
+                    del half[hsh]
+                rev = (hsh[1], hsh[0])
+                candidates = half.get(rev)
+                if not candidates:
+                    continue
+                matched_idx = -1
+                for cand_pos, (oindex, oi) in enumerate(candidates):
+                    if oi == ti or fwd_sigs[oi] == ti_bwd:
+                        continue
+                    ofn = fn_list[oi]
+                    if abs(ofn[0] * fnorm[0] + ofn[1] * fnorm[1] + ofn[2] * fnorm[2]) >= 0.25:
+                        matched_idx = cand_pos
+                        break
+                if matched_idx < 0:
+                    continue
+                oindex, oi = candidates.pop(matched_idx)
+                if not candidates:
+                    del half[rev]
+                queue.append((oindex, oi))
                 onorm = vnorm[oi]
                 overt = len(onorm)
                 ofn = fn_list[oi]
-                if abs(ofn[0] * fnorm[0] + ofn[1] * fnorm[1] + ofn[2] * fnorm[2]) < 0.25:
-                    continue
-                if rev in half:
-                    queue.append(other)
-                    del half[rev]
                 onext = (oindex + 1) % overt
                 _share_vertex_normal(vn, index, fnorm, onorm, onext, ofn)
                 _share_vertex_normal(vn, nxt, fnorm, onorm, oindex, ofn)
@@ -285,20 +317,67 @@ def _share_vertex_normal(
         acc[2] += ofn[2]
 
 
-def build_mesh(flat: FlatPart) -> MeshData:
+def _valid_faces_mask(fv: np.ndarray, fnv: np.ndarray) -> np.ndarray:
+    """Return boolean mask of non-degenerate triangles and quads."""
+    n = len(fnv)
+    if n == 0:
+        return np.zeros(0, dtype=bool)
+    v0 = fv[:, 0]
+    v1 = fv[:, 1]
+    v2 = fv[:, 2]
+    a = v1 - v0
+    b = v2 - v0
+    c1 = np.cross(a, b)
+    la = np.linalg.norm(a, axis=1)
+    lb = np.linalg.norm(b, axis=1)
+    nc1 = np.linalg.norm(c1, axis=1)
+    valid = (la > 0.0) & (lb > 0.0) & (nc1 > 1e-12 * la * lb)
+    is_quad = fnv == 4
+    if np.any(is_quad):
+        v3 = fv[:, 3]
+        d = v3 - v0
+        c2 = np.cross(b, d)
+        ld = np.linalg.norm(d, axis=1)
+        nc2 = np.linalg.norm(c2, axis=1)
+        e13 = np.linalg.norm(v3 - v1, axis=1)
+        quad_ok = (ld > 0.0) & (nc2 > 1e-12 * lb * ld) & (e13 > 1e-12 * la)
+        valid = valid & (~is_quad | quad_ok)
+    return valid
+
+
+def build_mesh(
+    flat: FlatPart,
+    *,
+    warnings: Optional[list[str]] = None,
+    part_name: Optional[str] = None,
+) -> MeshData:
     """Triangulate faces (quads split 0,1,2 / 0,2,3) and collect edge lines."""
     mesh = MeshData()
     num_faces = len(flat.fcodes)
+    fcodes = flat.fcodes
+    fnv = flat.fnv
+    fv = flat.fv
+    if num_faces:
+        valid = _valid_faces_mask(fv, fnv)
+        dropped = int(num_faces - np.count_nonzero(valid))
+        if dropped:
+            if warnings is not None:
+                label = part_name or "<part>"
+                warnings.append(f"{label}: dropped {dropped} degenerate face(s)")
+            fcodes = [c for c, ok in zip(fcodes, valid) if ok]
+            fnv = fnv[valid]
+            fv = fv[valid]
+            num_faces = len(fcodes)
     if num_faces:
         check_sub = len(flat.fm) > 1
-        fn, vnorm = smooth_normals(flat.fv, flat.fnv, flat.lv, check_sub)
-        order = sorted(range(num_faces), key=lambda i: flat.fcodes[i])
+        fn, vnorm = smooth_normals(fv, fnv, flat.lv, check_sub)
+        order = sorted(range(num_faces), key=lambda i: fcodes[i])
         ordr = np.array(order, dtype=np.int64)
-        nvs = flat.fnv[ordr].astype(np.int64)
+        nvs = fnv[ordr].astype(np.int64)
         counts = np.where(nvs == 3, 3, 6)
         starts = np.cumsum(counts) - counts
         n_tri = int(counts.sum() // 3)
-        fvs = flat.fv[ordr]
+        fvs = fv[ordr]
         nvec = np.repeat(fn[:, None, :], 4, axis=1).copy()
         for i in range(num_faces):
             vn = vnorm[i]
@@ -319,7 +398,7 @@ def build_mesh(flat: FlatPart) -> MeshData:
         groups: list[list] = []
         prev = None
         for j, i in enumerate(order):
-            code = flat.fcodes[i]
+            code = fcodes[i]
             if code != prev:
                 groups.append([code, int(starts[j]), 0])
                 prev = code
@@ -379,15 +458,38 @@ def weld_mesh(mesh: MeshData) -> tuple[np.ndarray, np.ndarray, list[tuple[str, n
 class _GeometryCache:
     """Per-file flattening and part-mesh cache backed by Loader."""
 
-    def __init__(self, library_dir: str | Path) -> None:
-        self.loader = Loader(library_dir)
+    def __init__(
+        self,
+        library_dir: Optional[str | Path],
+        loader: Optional[Loader] = None,
+    ) -> None:
+        if loader is not None:
+            self.loader = loader
+        elif library_dir is not None:
+            self.loader = Loader(library_dir)
+        else:
+            raise ValueError("library_dir is required when loader is None")
+        self.warnings: list[str] = []
         self.flat_cache: dict[str, FlatPart] = {}
+        self.line_cache: dict[str, FlatPart] = {}
+        self.line_group_cache: dict[str, list[tuple[str, np.ndarray]]] = {}
         self.mesh_cache: dict[str, MeshData] = {}
 
     def flat(self, name: str, stack: tuple[str, ...] = ()) -> FlatPart:
         """Flatten a part/primitive and its primitive/subpart children into own space."""
+        return self._flat(name, stack, include_faces=True)
+
+    def _flat(
+        self,
+        name: str,
+        stack: tuple[str, ...] = (),
+        *,
+        include_faces: bool = True,
+    ) -> FlatPart:
+        """Flatten a part/primitive (optionally lines only) and enforce MAX_FACES."""
         key = name.strip().replace("\\", "/").lower()
-        cached = self.flat_cache.get(key)
+        cache = self.flat_cache if include_faces else self.line_cache
+        cached = cache.get(key)
         if cached is not None:
             return cached
         parsed = self.loader.get(name)
@@ -400,13 +502,19 @@ class _GeometryCache:
                 np.zeros((0, 2, 3), dtype=np.float64),
                 set(),
             )
-        fcodes = list(parsed.fcodes)
-        fnv = list(parsed.fnv)
-        fvs = [parsed.fv]
+        fcodes = list(parsed.fcodes) if include_faces else []
+        fnv = list(parsed.fnv) if include_faces else []
+        fvs = [parsed.fv] if include_faces else []
         lcodes = list(parsed.lcodes)
         lvs = [parsed.lv]
         fm: set[str] = set()
         cur_stack = stack if stack else (key,)
+        total_count = len(fcodes) + len(lcodes)
+        if total_count > MAX_FACES:
+            root_label = cur_stack[0]
+            msg = f"Part {name!r} (in {root_label!r}) exceeds MAX_FACES cap ({MAX_FACES})"
+            self.warnings.append(msg)
+            raise ValueError(msg)
         for sub in parsed.subs:
             cp = self.loader.get(sub.name)
             if cp is None or not is_primitive_type(cp.type):
@@ -416,54 +524,84 @@ class _GeometryCache:
                 raise ValueError(f"sub-part cycle: {' > '.join(cur_stack + (child_key,))}")
             if len(cur_stack) >= MAX_DEPTH:
                 raise ValueError(f"sub-part nesting deeper than {MAX_DEPTH}")
-            cf = self.flat(sub.name, cur_stack + (child_key,))
+            cf = self._flat(sub.name, cur_stack + (child_key,), include_faces=include_faces)
+            total_count += len(cf.fcodes) + len(cf.lcodes)
+            if total_count > MAX_FACES:
+                root_label = cur_stack[0]
+                msg = f"Part {name!r} (in {root_label!r}) exceeds MAX_FACES cap ({MAX_FACES})"
+                self.warnings.append(msg)
+                raise ValueError(msg)
             mat = sub.M
             line_code = "24" if sub.code == "16" else sub.code
             lcodes += [line_code if c == "24" else c for c in cf.lcodes]
             if len(cf.lcodes):
                 lvs.append(_apply_matrix(mat, cf.lv))
-            codes = [sub.code if c == "16" else c for c in cf.fcodes]
-            fm |= cf.fm
-            fm.update(codes)
-            if codes:
-                v = _apply_matrix(mat, cf.fv)
-                flip = (m4_det3(mat) < 0) != sub.inverted
-                if flip:
-                    nv = cf.fnv
-                    v = v.copy()
-                    m3 = nv == 3
-                    v[m3] = v[m3][:, [2, 1, 0, 3]]
-                    v[~m3] = v[~m3][:, [3, 2, 1, 0]]
-                fvs.append(v)
-            fcodes += codes
-            fnv += cf.fnv.tolist()
+            if include_faces:
+                face_code = "16" if sub.code in ("16", "24") else sub.code
+                codes = [face_code if c == "16" else c for c in cf.fcodes]
+                fm |= cf.fm
+                fm.update(codes)
+                if codes:
+                    v = _apply_matrix(mat, cf.fv)
+                    flip = (m4_det3(mat) < 0) != sub.inverted
+                    if flip:
+                        nv = cf.fnv
+                        v = v.copy()
+                        m3 = nv == 3
+                        v[m3] = v[m3][:, [2, 1, 0, 3]]
+                        v[~m3] = v[~m3][:, [3, 2, 1, 0]]
+                    fvs.append(v)
+                fcodes += codes
+                fnv += cf.fnv.tolist()
+        fv_out = (
+            (np.concatenate(fvs) if len(fvs) > 1 else fvs[0])
+            if include_faces
+            else np.zeros((0, 4, 3), dtype=np.float64)
+        )
         out = FlatPart(
             fcodes=fcodes,
             fnv=np.array(fnv, dtype=np.int8),
-            fv=np.concatenate(fvs) if len(fvs) > 1 else fvs[0],
+            fv=fv_out,
             lcodes=lcodes,
             lv=np.concatenate(lvs) if len(lvs) > 1 else lvs[0],
             fm=fm,
         )
-        self.flat_cache[key] = out
+        cache[key] = out
         return out
+
+    def line_groups(self, name: str) -> list[tuple[str, np.ndarray]]:
+        """Return cached part-local edge segments grouped by raw LDraw colour code."""
+        key = name.strip().replace("\\", "/").lower()
+        cached = self.line_group_cache.get(key)
+        if cached is not None:
+            return cached
+        fp = self._flat(name, include_faces=False)
+        groups: list[tuple[str, np.ndarray]] = []
+        if fp.lcodes:
+            by_code: dict[str, list[int]] = {}
+            for idx, code in enumerate(fp.lcodes):
+                by_code.setdefault(code, []).append(idx)
+            for code, idxs in by_code.items():
+                groups.append((code, fp.lv[idxs]))
+        self.line_group_cache[key] = groups
+        return groups
 
     def mesh(self, name: str) -> MeshData:
         """Return cached part-local MeshData for one LDraw file."""
         key = name.strip().replace("\\", "/").lower()
         cached = self.mesh_cache.get(key)
         if cached is None:
-            cached = build_mesh(self.flat(name))
+            cached = build_mesh(self.flat(name), warnings=self.warnings, part_name=name)
             self.mesh_cache[key] = cached
         return cached
 
 
-def collect_meshes(
+def _collect_parts(
     cache: _GeometryCache,
     part_name: str,
-) -> list[tuple[str, np.ndarray, bool, MeshData]]:
-    """Collect a part's own MeshData and any non-primitive child parts with local transforms."""
-    out: list[tuple[str, np.ndarray, bool, MeshData]] = []
+) -> list[tuple[str, np.ndarray, bool, str]]:
+    """Collect (inherited_code, rel, inverted, file_name) for non-primitive part trees."""
+    out: list[tuple[str, np.ndarray, bool, str]] = []
 
     def rec(
         name: str,
@@ -492,12 +630,23 @@ def collect_meshes(
                 inverted != sub.inverted,
                 stack + (child_key,),
             )
-        m = cache.mesh(name)
-        if m.pos is not None or m.lpos is not None:
-            out.append((inherited_code, rel, inverted, m))
+        out.append((inherited_code, rel, inverted, name))
 
     root_key = part_name.strip().replace("\\", "/").lower()
     rec(part_name, "16", np.eye(4, dtype=np.float64), False, (root_key,))
+    return out
+
+
+def collect_meshes(
+    cache: _GeometryCache,
+    part_name: str,
+) -> list[tuple[str, np.ndarray, bool, MeshData]]:
+    """Collect a part's own MeshData and any non-primitive child parts with local transforms."""
+    out: list[tuple[str, np.ndarray, bool, MeshData]] = []
+    for inherited_code, rel, inverted, name in _collect_parts(cache, part_name):
+        m = cache.mesh(name)
+        if m.pos is not None or m.lpos is not None:
+            out.append((inherited_code, rel, inverted, m))
     return out
 
 
@@ -565,9 +714,18 @@ def _resolve_edge_colour(
     return colour_to_int(resolved)
 
 
+def _merge_warnings(model: Model, cache: _GeometryCache) -> None:
+    """Append new geometry-pass warnings onto model.warnings without duplicates."""
+    seen = set(model.warnings)
+    for w in (*cache.loader.warnings, *cache.warnings):
+        if w not in seen:
+            model.warnings.append(w)
+            seen.add(w)
+
+
 def meshes(
     model: Model,
-    library_dir: str | Path,
+    library_dir: Optional[str | Path] = None,
 ) -> dict[tuple[str, int, bool], Mesh]:
     """Build welded part-local meshes keyed by ``(part, colour, mirrored)``.
 
@@ -578,54 +736,59 @@ def meshes(
     Mirrored meshes have triangle winding swapped so faces point outward after
     applying the instance matrix.
     """
-    cache = _GeometryCache(library_dir)
+    cache = _GeometryCache(library_dir, loader=model.loader)
     collected: dict[str, list[tuple[str, np.ndarray, bool, MeshData]]] = {}
     out: dict[tuple[str, int, bool], Mesh] = {}
     eye4 = np.eye(4, dtype=np.float64)
-    for part_idx, colour, _step, _sub, _place, _matrix, mirrored in model.inst:
-        part_name = model.parts[part_idx]
-        key = (part_name, colour, mirrored)
-        if key in out:
-            continue
-        pieces = collected.get(part_name)
-        if pieces is None:
-            pieces = collect_meshes(cache, part_name)
-            collected[part_name] = pieces
-        by_mat: dict[int, list[tuple[np.ndarray, np.ndarray, np.ndarray]]] = {}
-        for inherited_code, rel, rel_inverted, m in pieces:
-            if m.pos is None:
+    try:
+        for part_idx, colour, _step, _sub, _place, _matrix, mirrored in model.inst:
+            part_name = model.parts[part_idx]
+            key = (part_name, colour, mirrored)
+            if key in out:
                 continue
-            pos_w, nor_w, fgroups = weld_mesh(m)
-            if not np.array_equal(rel, eye4):
-                pos_t = _apply_matrix(rel, pos_w.astype(np.float64)).astype(np.float32)
-                nm = np.linalg.inv(rel[:3, :3]).T
-                nn = nor_w.astype(np.float64) @ nm.T
-                ln = np.linalg.norm(nn, axis=1)
-                nn = nn / np.where(ln == 0.0, 1.0, ln)[:, None]
-                if rel_inverted:
-                    nn = -nn
-                nor_t = nn.astype(np.float32)
+            pieces = collected.get(part_name)
+            if pieces is None:
+                pieces = collect_meshes(cache, part_name)
+                collected[part_name] = pieces
+            by_mat: dict[int, list[tuple[np.ndarray, np.ndarray, np.ndarray]]] = {}
+            for inherited_code, rel, rel_inverted, m in pieces:
+                if m.pos is None:
+                    continue
+                pos_w, nor_w, fgroups = weld_mesh(m)
+                if not np.array_equal(rel, eye4):
+                    pos_t = _apply_matrix(rel, pos_w.astype(np.float64)).astype(np.float32)
+                    nm = np.linalg.inv(rel[:3, :3]).T
+                    nn = nor_w.astype(np.float64) @ nm.T
+                    ln = np.linalg.norm(nn, axis=1)
+                    nn = nn / np.where(ln == 0.0, 1.0, ln)[:, None]
+                    if rel_inverted:
+                        nn = -nn
+                    nor_t = nn.astype(np.float32)
+                else:
+                    pos_t = pos_w
+                    nor_t = (-nor_w) if rel_inverted else nor_w
+                flip = mirrored != ((m4_det3(rel) < 0) != rel_inverted)
+                for raw_code, raw_idx in fgroups:
+                    mat_col = _resolve_face_colour(raw_code, inherited_code, colour)
+                    idx = raw_idx.copy()
+                    if flip:
+                        idx = idx.reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
+                    pos_c, nor_c, idx_c = _compact_group(pos_t, nor_t, idx)
+                    by_mat.setdefault(mat_col, []).append((pos_c, nor_c, idx_c))
+            if by_mat:
+                out[key] = Mesh(
+                    groups={col: _merge_material_chunks(chunks) for col, chunks in by_mat.items()}
+                )
             else:
-                pos_t = pos_w
-                nor_t = (-nor_w) if rel_inverted else nor_w
-            flip = mirrored != ((m4_det3(rel) < 0) != rel_inverted)
-            for raw_code, raw_idx in fgroups:
-                mat_col = _resolve_face_colour(raw_code, inherited_code, colour)
-                idx = raw_idx.copy()
-                if flip:
-                    idx = idx.reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
-                pos_c, nor_c, idx_c = _compact_group(pos_t, nor_t, idx)
-                by_mat.setdefault(mat_col, []).append((pos_c, nor_c, idx_c))
-        if by_mat:
-            out[key] = Mesh(
-                groups={col: _merge_material_chunks(chunks) for col, chunks in by_mat.items()}
-            )
+                cache.warnings.append(f"Part {part_name!r} yielded no faces")
+    finally:
+        _merge_warnings(model, cache)
     return out
 
 
 def edges(
     model: Model,
-    library_dir: str | Path,
+    library_dir: Optional[str | Path] = None,
 ) -> dict[int, list[tuple[int, np.ndarray]]]:
     """Collect deduplicated world-space edge segments grouped by edge colour.
 
@@ -639,26 +802,30 @@ def edges(
     - duplicate segments (in either endpoint direction) within ``0.001`` world
       units are removed, keeping the earliest ``step``.
     """
-    cache = _GeometryCache(library_dir)
-    collected: dict[str, list[tuple[str, np.ndarray, bool, MeshData]]] = {}
+    cache = _GeometryCache(library_dir, loader=model.loader)
+    collected: dict[str, list[tuple[str, np.ndarray, list[tuple[str, np.ndarray]]]]] = {}
     raw_by_col: dict[int, list[tuple[int, np.ndarray]]] = {}
-    for part_idx, colour, step, _sub, _place, matrix, _mirrored in sorted(
-        model.inst, key=lambda row: row[2]
-    ):
-        part_name = model.parts[part_idx]
-        pieces = collected.get(part_name)
-        if pieces is None:
-            pieces = collect_meshes(cache, part_name)
-            collected[part_name] = pieces
-        for inherited_code, rel, _rel_inverted, m in pieces:
-            if m.lpos is None:
-                continue
-            world_mat = matrix @ rel
-            for raw_code, start, count in m.lgroups:
-                edge_col = _resolve_edge_colour(cache, raw_code, inherited_code, colour)
-                src = m.lpos[start : start + count].astype(np.float64).reshape(-1, 2, 3)
-                segs = _apply_matrix(world_mat, src)
-                raw_by_col.setdefault(edge_col, []).append((step, segs))
+    try:
+        for part_idx, colour, step, _sub, _place, matrix, _mirrored in sorted(
+            model.inst, key=lambda row: row[2]
+        ):
+            part_name = model.parts[part_idx]
+            pieces = collected.get(part_name)
+            if pieces is None:
+                pieces = []
+                for inherited_code, rel, _rel_inverted, name in _collect_parts(cache, part_name):
+                    lgroups = cache.line_groups(name)
+                    if lgroups:
+                        pieces.append((inherited_code, rel, lgroups))
+                collected[part_name] = pieces
+            for inherited_code, rel, lgroups in pieces:
+                world_mat = matrix @ rel
+                for raw_code, src in lgroups:
+                    edge_col = _resolve_edge_colour(cache, raw_code, inherited_code, colour)
+                    segs = _apply_matrix(world_mat, src)
+                    raw_by_col.setdefault(edge_col, []).append((step, segs))
+    finally:
+        _merge_warnings(model, cache)
     out: dict[int, list[tuple[int, np.ndarray]]] = {}
     for edge_col, chunks in raw_by_col.items():
         world = np.concatenate([segs for _, segs in chunks], axis=0)

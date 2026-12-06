@@ -11,7 +11,7 @@ import sqlite3
 
 from brickwork.store4.builder import build
 from brickwork.store4.connect import connect
-from brickwork.store4.dump import HEADERS
+from brickwork.store4.dump import HEADERS, OPTIONAL_HEADERS
 
 FIXTURES = Path(__file__).resolve().parent / 'regression' / 'fixtures' / 'catalogue'
 SCHEMA_33 = Path(__file__).resolve().parent / 'legacy33' / 'schema-3.3.sql'
@@ -40,6 +40,12 @@ def build_catalogue(tmp_path, *, extra_dump=None, extra_parts=(), extra_local=()
         _append(plain, (extra_dump or {}).get(name, ()))
         with open(plain, 'rb') as src, gzip.open(dump / f'{name}.csv.gz', 'wb') as out:
             out.write(src.read())
+    for name, header in OPTIONAL_HEADERS.items():            # Rebrickable's LDraw files exist only when a test gives (invented) rows for them
+        if name in (extra_dump or {}):
+            with gzip.open(dump / f'{name}.csv.gz', 'wt', newline='') as out:
+                out.write(header + '\n')
+                for row in extra_dump[name]:
+                    csv.writer(out, lineterminator='\n').writerow(row)
     maps = tmp_path / 'mappings'
     shutil.copytree(FIXTURES / 'mappings', maps)
     _append(maps / 'parts.csv', extra_parts)

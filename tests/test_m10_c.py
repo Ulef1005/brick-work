@@ -65,6 +65,7 @@ def test_c1_catalogue_shows_the_build_and_both_actions(client, world, paths):
     assert soup.find('button', string='Rebuild').has_attr('disabled') and 'Run Re-download first' in body        # no download on disk yet
     assert 'Rebrickable asks for at most one download a day' in body
     assert 'Reconciled' in body and 'Not reconciled yet' not in body
+    assert 'LDraw ids' in body and 'not in this catalogue' in body and 're-download to add them' in body          # this fixture is built without the files
 
 
 def test_c2_a_running_job_shows_progress_and_holds_the_actions(client, world, paths):

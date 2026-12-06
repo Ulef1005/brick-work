@@ -193,6 +193,32 @@ CREATE UNIQUE INDEX color_link_key ON color_link(provider, provider_key, color_i
 CREATE UNIQUE INDEX color_link_inverse ON color_link(provider, provider_key) WHERE inverse_preferred=1;
 CREATE INDEX color_link_color ON color_link(color_id);
 
+-- LDraw ids of parts and colours (#1098), from Rebrickable's optional part_mappings and color_mappings files. Kept apart from
+-- item_link and color_link: every reader of those two reads a row as a BrickLink or Brickset key. One module resolves them
+-- (brickwork/store4/ldraw.py); an older catalogue file has no such tables and answers "not available".
+CREATE TABLE ldraw_part(                              -- one row per part_mappings row with ext_system='LD'
+ ldraw_id TEXT NOT NULL CHECK(ldraw_id=lower(ldraw_id)),   -- the file name without .dat
+ item_id INTEGER NOT NULL REFERENCES item(id),
+ is_import INTEGER NOT NULL CHECK(is_import IN (0,1)),     -- Rebrickable's is_import_id: this row is the one an LDraw id reads as
+ is_export INTEGER NOT NULL CHECK(is_export IN (0,1)),
+ build_id INTEGER NOT NULL REFERENCES build(id),
+ PRIMARY KEY(ldraw_id, item_id)) STRICT, WITHOUT ROWID;
+CREATE INDEX ldraw_part_item ON ldraw_part(item_id);
+
+CREATE TABLE ldraw_color(                             -- one row per color_mappings row with ext_system='LD'
+ ldraw_code INTEGER NOT NULL,
+ color_id INTEGER NOT NULL REFERENCES color(id),
+ ldraw_name TEXT,                                     -- ext_descr as Rebrickable gives it (a JSON list)
+ is_import INTEGER NOT NULL CHECK(is_import IN (0,1)), is_export INTEGER NOT NULL CHECK(is_export IN (0,1)),
+ status TEXT NOT NULL CHECK(status IN ('matched','inferred')),
+                                                      -- inferred: several import rows, Rebrickable did not choose one
+ inverse_preferred INTEGER NOT NULL DEFAULT 0 CHECK(inverse_preferred IN (0,1)),
+                                                      -- the colour an LDraw code reads as; one per code
+ build_id INTEGER NOT NULL REFERENCES build(id),
+ PRIMARY KEY(ldraw_code, color_id)) STRICT, WITHOUT ROWID;
+CREATE UNIQUE INDEX ldraw_color_inverse ON ldraw_color(ldraw_code) WHERE inverse_preferred=1;
+CREATE INDEX ldraw_color_color ON ldraw_color(color_id);
+
 -- The optional BrickLink item lists (decision 3), provider-native, reached through item_link or
 -- by number in Add. Loading them never creates an item: an item is created (locally) only when
 -- the collection references a BrickLink-only number.

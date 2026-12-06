@@ -63,6 +63,24 @@ unidentified: the step ends `done` with the code `unidentified` and nothing is c
 `brickset` link, else the Rebrickable number of a Rebrickable-born set (`6081-1`), else the BrickLink number of a BrickLink-born set
 (`6081` is read as `6081-1`). Up to 500 numbers go in one call.
 
+## LDraw numbers
+
+Rebrickable's download also holds two files that map its parts and colours to LDraw: `part_mappings` and `color_mappings` (the rows of system `LD`). Brick Work fetches them after the twelve required files. They are optional. A download or a manifest made without them is complete. A failure to fetch them never fails the download.
+
+The catalogue builder stores them in `ldraw_part` and `ldraw_color`, apart from the BrickLink and Brickset links (see [ADR 0048](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0048-ldraw-mapping-own-tables.md)). It builds without them when they are missing, unreadable or changed in shape, and records why under `ldraw` in the build's counts.
+
+`store4/ldraw.py` reads the tables. An id that Rebrickable maps is **matched**. A fixed list of rules **infers** what it does not map, and each answer names its rule:
+
+- a name that a model file embeds as `<model> - <id>`
+- a Rebrickable part number
+- a variant letter
+- a print, which gives the plain part (the print itself is not identified)
+- an alternate or a mould, only with the inventory being matched
+
+What no rule finds is **unmatched**, with a reason. The mapping shows on **Maintenance → Catalogue**, on **Mappings**, in `GET /catalogue/status` and through `GET /catalogue/ldraw` and the MCP tool `resolve_ldraw`.
+
+A download made earlier the same day is complete without the two files, so Re-download returns early. The mapping then comes with the next day's download, or with `catalogue download --force`.
+
 ## Pictures
 
 Three sources (`rebrickable_dump`, `bricklink`, `rebrickable_api`), in the order of `source_priority.pictures` per kind (design 6.8; the

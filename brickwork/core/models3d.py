@@ -18,11 +18,9 @@ def _now_iso(now=None):
     if now is None:
         return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
     value = now() if callable(now) else now
-    if isinstance(value, datetime):
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError('Datetime must be timezone-aware')
-        return value.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
-    return str(value)
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f'now/fetched_at must be a timezone-aware datetime or None, not {value!r}')
+    return value.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
 
 
 def _need_transaction(db, what):
@@ -61,26 +59,50 @@ def main(db, item_id):
     return _row_to_dict(row) if row is not None else None
 
 
+def _check_https(value, what):
+    if not isinstance(value, str) or not value.strip() or not value.startswith('https://') or len(value) <= len('https://'):
+        raise ValueError(f'{what} must be a non-empty https:// URL, not {value!r}')
+
+
 def _validate_lookup_answer(answer):
+    """Check the whole lookup answer and return its models normalised; nothing is written here."""
     if not isinstance(answer, dict) or not isinstance(answer.get('models'), list):
         raise ValueError("Lookup answer must be a dict with a 'models' list")
     models = answer['models']
+    if not models or 'omr_page' in answer:
+        _check_https(answer.get('omr_page'), "Lookup answer 'omr_page'")
     seen = set()
+    clean = []
     for model in models:
         if not isinstance(model, dict):
             raise ValueError('Each model in lookup answer must be a dict')
-        for key in ('omr_file', 'url', 'title'):
-            val = model.get(key)
-            if not isinstance(val, str) or not val.strip():
-                raise ValueError(f'Each model in lookup answer requires a non-empty {key}')
-        omr_file = model['omr_file']
+        omr_file = model.get('omr_file')
+        if not isinstance(omr_file, str) or not omr_file.strip():
+            raise ValueError('Each model in lookup answer requires a non-empty omr_file')
+        _check_https(model.get('url'), 'Each model url in lookup answer')
+        title = model.get('title')
+        if title is not None and not isinstance(title, str):
+            raise ValueError(f'Model title must be a string or absent, not {title!r}')
+        if title is not None and not title.strip():
+            title = None
         if omr_file in seen:
             raise ValueError(f'Duplicate omr_file in lookup answer: {omr_file!r}')
         seen.add(omr_file)
         flags = model.get('flags')
         if not isinstance(flags, list) or any(not isinstance(f, str) or f not in VALID_FLAGS for f in flags):
             raise ValueError(f'Invalid flags {flags!r}; expected a list of {sorted(VALID_FLAGS)}')
-    return models
+        clean.append({'omr_file': omr_file, 'url': model['url'], 'title': title, 'flags': flags})
+    return clean
+
+
+def _renumber_kept(db, rows, start):
+    """Give kept unlisted rows the positions after the listed ones, keeping their old `position, id` order.
+
+    `set_model` has no unique index on `(item_id, position)`, so the order of these UPDATEs cannot clash.
+    """
+    for offset, row in enumerate(rows):
+        if row['position'] != start + offset:
+            db.execute('UPDATE set_model SET position=? WHERE id=?', (start + offset, row['id']))
 
 
 def put_lookup(db, item_id, answer, *, now=None):
@@ -104,8 +126,13 @@ def put_lookup(db, item_id, answer, *, now=None):
             db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
         by_file = {row['omr_file']: row for row in model_rows}
         listed = {model['omr_file'] for model in models}
+        kept = []
         for row in model_rows:
-            if row['omr_file'] not in listed and not _has_file(row):
+            if row['omr_file'] in listed:
+                continue
+            if _has_file(row):
+                kept.append(row)
+            else:
                 db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
         for position, model in enumerate(models):
             omr_file = model['omr_file']
@@ -123,16 +150,18 @@ def put_lookup(db, item_id, answer, *, now=None):
                     " VALUES(?, ?, ?, ?, ?, ?, 'found', ?)",
                     (item_id, position, omr_file, omr_url, title, flags_json, fetched_at),
                 )
+        _renumber_kept(db, kept, len(models))
     else:
-        kept = False
+        kept = []
         for row in model_rows:
             if _has_file(row):
-                kept = True
+                kept.append(row)
             else:
                 db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
         if kept:
             for row in none_rows:
                 db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
+            _renumber_kept(db, kept, 0)
         elif none_rows:
             db.execute('UPDATE set_model SET fetched_at=? WHERE id=?', (fetched_at, none_rows[0]['id']))
         else:

@@ -1,6 +1,6 @@
 """Tests for `set_model` schema and `brickwork/core/models3d.py` (rules 1 to 9)."""
 from contextlib import closing, contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import re
 import shutil
@@ -15,6 +15,11 @@ from brickwork.store4.errors import Store4Error
 from tests.model3d_helpers import FIXTURE_DIR, add_model
 
 TS = '2026-12-06T10:00:00.000Z'
+NOW = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+
+
+def _at(text):
+    return datetime.strptime(text, '%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=timezone.utc)
 
 
 def _add_set_item(db, item_id=1000000001, name='Test Set'):
@@ -110,7 +115,7 @@ def test_rule4_put_lookup_two_models_idempotent_and_refreshes_title(tmp_path):
             ]
         }
         with _tx(db):
-            models3d.put_lookup(db, 1000000001, answer1, now='2026-12-01T10:00:00.000Z')
+            models3d.put_lookup(db, 1000000001, answer1, now=_at('2026-12-01T10:00:00.000Z'))
         first = models3d.for_item(db, 1000000001)
         assert len(first) == 2
         assert [r['state'] for r in first] == ['found', 'found']
@@ -118,7 +123,7 @@ def test_rule4_put_lookup_two_models_idempotent_and_refreshes_title(tmp_path):
         assert first[0]['fetched_at'] == '2026-12-01T10:00:00.000Z'
 
         with _tx(db):
-            models3d.put_lookup(db, 1000000001, answer1, now='2026-12-02T10:00:00.000Z')
+            models3d.put_lookup(db, 1000000001, answer1, now=_at('2026-12-02T10:00:00.000Z'))
         second = models3d.for_item(db, 1000000001)
         assert len(second) == 2
         for before, after in zip(first, second):
@@ -132,7 +137,7 @@ def test_rule4_put_lookup_two_models_idempotent_and_refreshes_title(tmp_path):
             ]
         }
         with _tx(db):
-            models3d.put_lookup(db, 1000000001, answer2, now='2026-12-03T10:00:00.000Z')
+            models3d.put_lookup(db, 1000000001, answer2, now=_at('2026-12-03T10:00:00.000Z'))
         third = models3d.for_item(db, 1000000001)
         assert [r['id'] for r in third] == [r['id'] for r in first]
         assert third[0]['title'] == 'Coach Updated'
@@ -150,12 +155,12 @@ def test_rule5_put_lookup_no_model_keeps_files_drops_found_adds_none_when_empty(
                         {'omr_file': 'no_file.mpd', 'url': 'https://example.test/no.mpd', 'title': 'No File', 'flags': []},
                     ]
                 },
-                now='2026-12-01T10:00:00.000Z',
+                now=_at('2026-12-01T10:00:00.000Z'),
             )
             rows = models3d.for_item(db, 1000000001)
             models3d.set_pending(db, rows[0]['id'], source_path=f"data/models/{rows[0]['id']}.mpd", author='A', licence='CC-BY-4.0')
 
-            models3d.put_lookup(db, 1000000001, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now='2026-12-02T10:00:00.000Z')
+            models3d.put_lookup(db, 1000000001, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now=_at('2026-12-02T10:00:00.000Z'))
         remaining = models3d.for_item(db, 1000000001)
         assert len(remaining) == 1
         assert remaining[0]['omr_file'] == 'with_file.mpd' and remaining[0]['state'] == 'pending'
@@ -165,9 +170,9 @@ def test_rule5_put_lookup_no_model_keeps_files_drops_found_adds_none_when_empty(
                 db,
                 1000000002,
                 {'models': [{'omr_file': 'only_found.mpd', 'url': 'https://example.test/f.mpd', 'title': 'Only', 'flags': []}]},
-                now='2026-12-01T10:00:00.000Z',
+                now=_at('2026-12-01T10:00:00.000Z'),
             )
-            models3d.put_lookup(db, 1000000002, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1001-1'}, now='2026-12-02T10:00:00.000Z')
+            models3d.put_lookup(db, 1000000002, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1001-1'}, now=_at('2026-12-02T10:00:00.000Z'))
         none_rows = models3d.for_item(db, 1000000002)
         assert len(none_rows) == 1
         assert none_rows[0]['state'] == 'none'
@@ -175,7 +180,7 @@ def test_rule5_put_lookup_no_model_keeps_files_drops_found_adds_none_when_empty(
         assert none_rows[0]['fetched_at'] == '2026-12-02T10:00:00.000Z'
 
         with _tx(db):
-            models3d.put_lookup(db, 1000000002, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1001-1'}, now='2026-12-03T10:00:00.000Z')
+            models3d.put_lookup(db, 1000000002, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1001-1'}, now=_at('2026-12-03T10:00:00.000Z'))
         again = models3d.for_item(db, 1000000002)
         assert len(again) == 1 and again[0]['id'] == none_rows[0]['id'] and again[0]['fetched_at'] == '2026-12-03T10:00:00.000Z'
 
@@ -183,7 +188,7 @@ def test_rule5_put_lookup_no_model_keeps_files_drops_found_adds_none_when_empty(
 def test_rule6_put_lookup_models_after_none_deletes_none(tmp_path):
     with closing(_open_db(tmp_path)) as db:
         with _tx(db):
-            models3d.put_lookup(db, 1000000001, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now='2026-12-01T10:00:00.000Z')
+            models3d.put_lookup(db, 1000000001, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now=_at('2026-12-01T10:00:00.000Z'))
         assert [r['state'] for r in models3d.for_item(db, 1000000001)] == ['none']
 
         with _tx(db):
@@ -191,7 +196,7 @@ def test_rule6_put_lookup_models_after_none_deletes_none(tmp_path):
                 db,
                 1000000001,
                 {'models': [{'omr_file': 'new.mpd', 'url': 'https://example.test/new.mpd', 'title': 'New', 'flags': []}]},
-                now='2026-12-02T10:00:00.000Z',
+                now=_at('2026-12-02T10:00:00.000Z'),
             )
         rows = models3d.for_item(db, 1000000001)
         assert len(rows) == 1 and rows[0]['state'] == 'found' and rows[0]['omr_file'] == 'new.mpd'
@@ -209,7 +214,7 @@ def test_rule7_put_lookup_unlisted_model_deleted_without_file_kept_with_file(tmp
                         {'omr_file': 'gone.mpd', 'url': 'https://example.test/gone.mpd', 'title': 'Gone', 'flags': []},
                     ]
                 },
-                now='2026-12-01T10:00:00.000Z',
+                now=_at('2026-12-01T10:00:00.000Z'),
             )
             initial = models3d.for_item(db, 1000000001)
             models3d.set_pending(db, initial[0]['id'], source_path=f"data/models/{initial[0]['id']}.mpd", author='A', licence='CC-BY-4.0')
@@ -218,7 +223,7 @@ def test_rule7_put_lookup_unlisted_model_deleted_without_file_kept_with_file(tmp
                 db,
                 1000000001,
                 {'models': [{'omr_file': 'added.mpd', 'url': 'https://example.test/added.mpd', 'title': 'Added', 'flags': []}]},
-                now='2026-12-02T10:00:00.000Z',
+                now=_at('2026-12-02T10:00:00.000Z'),
             )
         after = models3d.for_item(db, 1000000001)
         by_file = {r['omr_file']: r for r in after}
@@ -308,14 +313,14 @@ def test_rule9_state_transitions_and_refusals(tmp_path):
                 db, re_pending['id'],
                 glb_path=f"data/models/{re_pending['id']}.glb",
                 triangles=42, converter_version='1.2', library_version='2025-02',
-                now='2026-12-06T12:00:00.000Z',
+                now=_at('2026-12-06T12:00:00.000Z'),
             )
             assert ready['state'] == 'ready' and ready['triangles'] == 42 and ready['converted_at'] == '2026-12-06T12:00:00.000Z'
             ready_again = models3d.set_ready(
                 db, ready['id'],
                 glb_path=ready['glb_path'],
                 triangles=48, converter_version='1.3', library_version='2025-03',
-                now='2026-12-06T13:00:00.000Z',
+                now=_at('2026-12-06T13:00:00.000Z'),
             )
             assert ready_again['state'] == 'ready' and ready_again['triangles'] == 48
 
@@ -333,14 +338,15 @@ def test_put_lookup_rejects_invalid_answer_shapes_without_touching_rows(tmp_path
                 db,
                 1000000001,
                 {'models': [{'omr_file': 'keep.mpd', 'url': 'https://example.test/keep.mpd', 'title': 'Keep', 'flags': []}]},
-                now=TS,
+                now=NOW,
             )
         before = models3d.for_item(db, 1000000001)
 
         for bad in (None, {}, {'models': None}, {'models': 'x'}):
-            with pytest.raises(ValueError, match='models'):
-                with _tx(db):
-                    models3d.put_lookup(db, 1000000001, bad, now=TS)
+            with _tx(db):
+                with pytest.raises(ValueError, match='models'):
+                    models3d.put_lookup(db, 1000000001, bad, now=NOW)
+            assert not db.in_transaction
             assert models3d.for_item(db, 1000000001) == before
 
 
@@ -365,12 +371,13 @@ def test_put_lookup_validates_all_models_and_duplicates_before_writing(tmp_path)
                 ]
             },
             {'models': [{'omr_file': 'a.mpd', 'url': '', 'title': 'No URL', 'flags': []}]},
-            {'models': [{'omr_file': 'a.mpd', 'url': 'https://example.test/a.mpd', 'title': '   ', 'flags': []}]},
+            {'models': [{'omr_file': 'a.mpd', 'url': 'javascript:alert(1)', 'title': 'Script', 'flags': []}]},
+            {'models': [{'omr_file': 'a.mpd', 'url': 'http://example.test/a.mpd', 'title': 'Plain HTTP', 'flags': []}]},
         ]
         for answer in bad_answers:
-            with pytest.raises(ValueError):
-                with _tx(db):
-                    models3d.put_lookup(db, 1000000001, answer, now=TS)
+            with _tx(db):
+                with pytest.raises(ValueError):
+                    models3d.put_lookup(db, 1000000001, answer, now=NOW)
             assert models3d.for_item(db, 1000000001) == before
 
 
@@ -380,25 +387,29 @@ def test_writers_require_open_transaction(tmp_path):
         pending_row = add_model(db, 1000000001, state='pending', omr_file='b.mpd')
         db.commit()
         assert not db.in_transaction
+        before = models3d.for_item(db, 1000000001)
 
         with pytest.raises(Store4Error, match='transaction'):
-            models3d.put_lookup(db, 1000000001, {'models': []}, now=TS)
+            models3d.put_lookup(db, 1000000001, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now=NOW)
         with pytest.raises(Store4Error, match='transaction'):
             models3d.set_pending(db, found_row['id'], source_path='data/models/a.mpd', author='A', licence='CC-BY-4.0')
         with pytest.raises(Store4Error, match='transaction'):
             models3d.set_ready(db, pending_row['id'], glb_path='data/models/b.glb', triangles=1, converter_version='1', library_version='1')
         with pytest.raises(Store4Error, match='transaction'):
             models3d.set_failed(db, pending_row['id'], converter_version='1', library_version='1')
+        # No transaction is open, so a write made before the check would already be visible here.
+        assert not db.in_transaction
+        assert models3d.for_item(db, 1000000001) == before
 
 
 def test_put_lookup_rejects_invalid_flags(tmp_path):
     with closing(_open_db(tmp_path)) as db:
         for bad_flags in ('alternate', ['unknown_flag'], [123], None):
             answer = {'models': [{'omr_file': 'a.mpd', 'url': 'https://example.test/a.mpd', 'title': 'A', 'flags': bad_flags}]}
-            with pytest.raises(ValueError, match='flags'):
-                with _tx(db):
-                    models3d.put_lookup(db, 1000000001, answer, now=TS)
-        assert models3d.for_item(db, 1000000001) == []
+            with _tx(db):
+                with pytest.raises(ValueError, match='flags'):
+                    models3d.put_lookup(db, 1000000001, answer, now=NOW)
+            assert models3d.for_item(db, 1000000001) == []
 
 
 def test_naive_datetime_rejected_and_aware_datetime_accepted(tmp_path):
@@ -408,17 +419,19 @@ def test_naive_datetime_rejected_and_aware_datetime_accepted(tmp_path):
         pending_row = add_model(db, 1000000001, state='pending', omr_file='p.mpd')
         db.commit()
 
-        with pytest.raises(ValueError, match='timezone-aware'):
-            with _tx(db):
-                models3d.put_lookup(db, 1000000002, {'models': []}, now=naive)
-        with pytest.raises(ValueError, match='timezone-aware'):
-            with _tx(db):
+        page = {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1001-1'}
+        with _tx(db):
+            with pytest.raises(ValueError, match='timezone-aware'):
+                models3d.put_lookup(db, 1000000002, page, now=naive)
+            with pytest.raises(ValueError, match='timezone-aware'):
                 models3d.set_ready(db, pending_row['id'], glb_path='data/models/p.glb', triangles=5, converter_version='1', library_version='1', now=naive)
+        assert models3d.for_item(db, 1000000002) == []
+        assert models3d.get(db, pending_row['id'])['state'] == 'pending'
         with pytest.raises(ValueError, match='timezone-aware'):
             add_model(db, 1000000002, state='none', fetched_at=naive)
 
         with _tx(db):
-            rows = models3d.put_lookup(db, 1000000002, {'models': []}, now=aware)
+            rows = models3d.put_lookup(db, 1000000002, page, now=aware)
         assert rows[0]['fetched_at'] == '2026-12-06T10:00:00.000Z'
 
 
@@ -430,3 +443,112 @@ def test_helper_refuses_media_root_outside_temp_area(tmp_path, monkeypatch):
         with pytest.raises(RuntimeError, match='outside temp area'):
             add_model(db, 1000000001, state='ready')
     assert not target.exists()
+
+
+def test_put_lookup_renumbers_kept_unlisted_rows_after_listed(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        a = add_model(db, 1000000001, state='ready', position=0, omr_file='a.mpd')
+        b = add_model(db, 1000000001, state='ready', position=1, omr_file='b.mpd')
+        db.commit()
+        assert a['id'] < b['id']
+        assert models3d.main(db, 1000000001)['id'] == a['id']
+
+        with _tx(db):
+            models3d.put_lookup(
+                db,
+                1000000001,
+                {'models': [{'omr_file': 'b.mpd', 'url': 'https://example.test/b.mpd', 'title': 'B', 'flags': []}]},
+                now=NOW,
+            )
+        assert models3d.main(db, 1000000001)['id'] == b['id']
+        rows = models3d.for_item(db, 1000000001)
+        assert [r['id'] for r in rows] == [b['id'], a['id']]
+        assert [r['position'] for r in rows] == [0, 1]
+        assert [r['state'] for r in rows] == ['ready', 'ready']
+
+
+def test_put_lookup_no_model_renumbers_kept_rows_from_zero(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        late = add_model(db, 1000000001, state='ready', position=5, omr_file='late.mpd')
+        early = add_model(db, 1000000001, state='ready', position=2, omr_file='early.mpd')
+        db.commit()
+
+        with _tx(db):
+            models3d.put_lookup(db, 1000000001, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now=NOW)
+        rows = models3d.for_item(db, 1000000001)
+        assert [r['id'] for r in rows] == [early['id'], late['id']]
+        assert [r['position'] for r in rows] == [0, 1]
+        assert models3d.main(db, 1000000001)['id'] == early['id']
+
+
+def test_put_lookup_validates_omr_page_and_urls_before_writing(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        with _tx(db):
+            models3d.put_lookup(
+                db,
+                1000000001,
+                {'models': [{'omr_file': 'found.mpd', 'url': 'https://example.test/found.mpd', 'title': 'Found', 'flags': []}]},
+                now=NOW,
+            )
+        before = models3d.for_item(db, 1000000001)
+        assert len(before) == 1 and before[0]['state'] == 'found'
+
+        model = {'omr_file': 'other.mpd', 'url': 'https://example.test/other.mpd', 'title': 'Other', 'flags': []}
+        bad_answers = [
+            {'models': [], 'omr_page': {'url': 'https://library.ldraw.org/omr/set/1000-1'}},
+            {'models': []},
+            {'models': [], 'omr_page': ''},
+            {'models': [], 'omr_page': 'http://x'},
+            {'models': [model], 'omr_page': 'http://x'},
+            {'models': [dict(model, url='javascript:alert(1)')]},
+        ]
+        for answer in bad_answers:
+            with _tx(db):
+                with pytest.raises(ValueError):
+                    models3d.put_lookup(db, 1000000001, answer, now=NOW)
+            assert not db.in_transaction
+            assert models3d.for_item(db, 1000000001) == before
+
+        with _tx(db):
+            models3d.put_lookup(db, 1000000001, {'models': [model], 'omr_page': 'https://library.ldraw.org/omr/set/1000-1'}, now=NOW)
+        assert [r['omr_file'] for r in models3d.for_item(db, 1000000001)] == ['other.mpd']
+
+
+@pytest.mark.parametrize('bad_now', ['2026-12-06T10:00:00', '', date(2026, 12, 6)])
+def test_now_must_be_a_timezone_aware_datetime(tmp_path, bad_now):
+    with closing(_open_db(tmp_path)) as db:
+        pending_row = add_model(db, 1000000001, state='pending', omr_file='p.mpd')
+        db.commit()
+        page = {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1001-1'}
+
+        with _tx(db):
+            with pytest.raises(ValueError, match='must be a timezone-aware datetime'):
+                models3d.put_lookup(db, 1000000002, page, now=bad_now)
+            with pytest.raises(ValueError, match='must be a timezone-aware datetime'):
+                models3d.set_ready(db, pending_row['id'], glb_path='data/models/p.glb', triangles=5, converter_version='1', library_version='1', now=bad_now)
+        assert models3d.for_item(db, 1000000002) == []
+        assert models3d.get(db, pending_row['id'])['state'] == 'pending'
+
+
+def test_put_lookup_stores_blank_title_as_null(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        with _tx(db):
+            models3d.put_lookup(
+                db,
+                1000000001,
+                {
+                    'models': [
+                        {'omr_file': 'blank.mpd', 'url': 'https://example.test/blank.mpd', 'title': '   ', 'flags': []},
+                        {'omr_file': 'missing.mpd', 'url': 'https://example.test/missing.mpd', 'flags': []},
+                        {'omr_file': 'named.mpd', 'url': 'https://example.test/named.mpd', 'title': 'Named', 'flags': []},
+                    ]
+                },
+                now=NOW,
+            )
+        rows = models3d.for_item(db, 1000000001)
+        assert [(r['omr_file'], r['title']) for r in rows] == [('blank.mpd', None), ('missing.mpd', None), ('named.mpd', 'Named')]
+
+        with _tx(db):
+            with pytest.raises(ValueError, match='title'):
+                models3d.put_lookup(db, 1000000001, {'models': [{'omr_file': 'x.mpd', 'url': 'https://example.test/x.mpd', 'title': 42, 'flags': []}]}, now=NOW)
+        assert models3d.for_item(db, 1000000001) == rows

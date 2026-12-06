@@ -9,6 +9,8 @@ EXPECTED = {'counts': {'adopted': 1,
             'inventories': 4,
             'item_links': {'by_origin_method_status': {'rule/set_number/inferred': 4}, 'total': 4},
             'items': 12,
+            'ldraw': {'colour_codes': 0, 'colour_rows': 0, 'error': None, 'ldraw_ids': 0, 'multi_colour_codes': 0, 'multi_item_ids': 0,
+                      'part_rows': 0, 'present': False},  # the LDraw layer of #1098: this download has no LDraw files
             'lines': 7,
             'live_items': 11,
             'merged_local': [{'born_key': '8888-1', 'catalogue_id': 11, 'local_id': 1000000004, 'namespace': 'sets'}],
@@ -49,7 +51,7 @@ EXPECTED = {'counts': {'adopted': 1,
                        '6, "part_categories": 3, "retired": 0, "retired_items": 0, "retired_colours": 0, "retired_inventories": 0, "retired_themes": '
                        '0, "retired_part_categories": 0, "adopted": 0, "new": 10, "new_items": 10, "new_colours": 4, "skipped": {"inventory_parts": '
                        '2, "elements": 1, "part_relationships": 1}, "merged_local": [], "merged_returning": [], "shadowed_local": [], '
-                       '"colour_links": 0, "item_links": {"total": 2, "by_origin_method_status": {"rule/set_number/inferred": 2}}, "bl_digest": '
+                       '"colour_links": 0, "item_links": {"total": 2, "by_origin_method_status": {"rule/set_number/inferred": 2}}, "ldraw": {"present": false, "part_rows": 0, "ldraw_ids": 0, "multi_item_ids": 0, "colour_rows": 0, "colour_codes": 0, "multi_colour_codes": 0, "error": null}, "bl_digest": '
                        '{"with_digest": 0, "null": 3}, "bl_digest_incomplete": 1}',
                        None,
                        None),
@@ -66,7 +68,7 @@ EXPECTED = {'counts': {'adopted': 1,
                        '6, "part_categories": 3, "retired": 1, "retired_items": 1, "retired_colours": 0, "retired_inventories": 0, "retired_themes": '
                        '0, "retired_part_categories": 0, "adopted": 0, "new": 0, "new_items": 0, "new_colours": 0, "skipped": {"inventory_parts": 1, '
                        '"elements": 1}, "merged_local": [], "merged_returning": [], "shadowed_local": [], "colour_links": 0, "item_links": {"total": '
-                       '2, "by_origin_method_status": {"rule/set_number/inferred": 2}}, "bl_digest": {"with_digest": 0, "null": 3}, '
+                       '2, "by_origin_method_status": {"rule/set_number/inferred": 2}}, "ldraw": {"present": false, "part_rows": 0, "ldraw_ids": 0, "multi_item_ids": 0, "colour_rows": 0, "colour_codes": 0, "multi_colour_codes": 0, "error": null}, "bl_digest": {"with_digest": 0, "null": 3}, '
                        '"bl_digest_incomplete": 1}',
                        None,
                        None),
@@ -86,7 +88,7 @@ EXPECTED = {'counts': {'adopted': 1,
                        '1000000004, "catalogue_id": 11}], "merged_returning": [{"namespace": "parts", "born_key": "3001", "merged_id": 6, '
                        '"merged_into": 7, "new_id": 12}], "shadowed_local": [{"namespace": "sets", "born_key": "5001-1", "local_id": 1000000005, '
                        '"catalogue_id": 1}], "colour_links": 0, "item_links": {"total": 4, "by_origin_method_status": {"rule/set_number/inferred": '
-                       '4}}, "bl_digest": {"with_digest": 0, "null": 4}, "bl_digest_incomplete": 2}',
+                       '4}}, "ldraw": {"present": false, "part_rows": 0, "ldraw_ids": 0, "multi_item_ids": 0, "colour_rows": 0, "colour_codes": 0, "multi_colour_codes": 0, "error": null}, "bl_digest": {"with_digest": 0, "null": 4}, "bl_digest_incomplete": 2}',
                        None,
                        None)],
             'color': [(1, '[No Color/Any Color]', '05131D', 0, 'rebrickable', '9999', 3, None),
@@ -397,6 +399,8 @@ EXPECTED = {'counts': {'adopted': 1,
                            1,
                            '50e2cfbd6545cac2486268b0ea04e8d98d6b232fd31ea178fd63ca478a529c4b',
                            3)],
+            'ldraw_color': [],
+            'ldraw_part': [],
             'meta': [('color_high_water', '7'),
                      ('created_at', '2026-10-23T12:00:00.000Z'),
                      ('item_high_water', '12'),

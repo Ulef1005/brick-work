@@ -91,10 +91,12 @@ def has_rows(db, schema='catalogue'):
 
 
 def last_error(db, schema='catalogue'):
-    """The `error` of the `ldraw` entry in `counts_json` of the newest `{schema}.build` row, or None."""
+    """The `error` of the `ldraw` entry in `counts_json` of the newest `{schema}.build` row that ran the LDraw layer, or None. A later
+    BrickLink list load adds a build row without that entry, so it must not hide the error."""
     if schema == 'catalogue' and not has_catalogue(db):
         return None
-    row = db.execute(f'SELECT counts_json FROM {schema}.build ORDER BY id DESC LIMIT 1').fetchone()
+    row = db.execute(f"SELECT counts_json FROM {schema}.build WHERE json_extract(counts_json, '$.ldraw') IS NOT NULL "
+                     'ORDER BY id DESC LIMIT 1').fetchone()
     if row is None or not row[0]:
         return None
     try:
@@ -251,6 +253,8 @@ class Resolver:
             return Resolved(text, reason='inherit')
         if number >= DIRECT_COLOUR:
             return Resolved(text, reason='direct')
+        if number < 0:                                     # no LDraw code is negative; a huge one would overflow the query
+            return Resolved(text, reason='no_mapping')
         if not self.available():
             return Resolved(text, reason='unavailable')
         rows = self.db.execute('SELECT color_id, status, inverse_preferred FROM catalogue.ldraw_color WHERE ldraw_code=? ORDER BY color_id',

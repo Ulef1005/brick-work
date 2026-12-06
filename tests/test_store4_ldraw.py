@@ -513,3 +513,19 @@ def test_a_primitive_and_a_part_with_the_same_basename_do_not_share_a_cache_entr
     part_res = resolver.part('3001')
     assert (prim.status, prim.reason, prim.item_id) == ('unmatched', 'primitive', None)
     assert (part_res.status, part_res.reason, part_res.item_id) == ('inferred', None, world.items['3001'])
+
+
+def test_an_ldraw_error_outlives_a_later_build_without_the_layer(tmp_path):
+    report, cat = make(tmp_path, color_mappings=[*COLOUR_MAPPINGS, ('4', 'LD', '99999999999999999999', '["TooBig"]', T, T)])
+    with closing(sqlite3.connect(cat)) as db:          # a BrickLink list load adds a build row whose counts have no ldraw entry
+        db.execute("INSERT INTO build(id, kind, started_at, app_version, files_json, counts_json) "
+                   "VALUES((SELECT max(id) + 1 FROM build), 'bricklink_list', '2026-12-06T00:00:00Z', '4.0', '[]', '{\"lists\": 1}')")
+        db.commit()
+    with closing(attached(cat)) as db:
+        assert ldraw.last_error(db) == report['counts']['ldraw']['error'] and 'out of range' in ldraw.last_error(db)
+
+
+def test_a_negative_or_huge_negative_colour_code_is_no_mapping(world):
+    resolver = world.resolver()
+    for code in (-1, -2**63 - 1):
+        assert (resolver.colour(code).status, resolver.colour(code).reason) == ('unmatched', 'no_mapping')

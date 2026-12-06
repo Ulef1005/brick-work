@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import ast
-import importlib.util
 from pathlib import Path
 import shutil
-import subprocess
-import sys
 import time
 
 import numpy as np
@@ -35,25 +32,10 @@ def _signed_volume(mesh: Mesh, matrix: np.ndarray) -> float:
     return total / 6.0
 
 
-def _load_3efb04f7_module(tmp_path: Path):
-    """Load the 3efb04f7 reference mesh module into an isolated module object."""
-    src = subprocess.check_output(
-        ["git", "show", "3efb04f7:brickwork/ldraw3d/mesh.py"],
-        cwd=REPO_ROOT,
-        text=True,
-    )
-    mod_path = tmp_path / "mesh_3efb04f7.py"
-    mod_path.write_text(src, encoding="utf-8")
-    mod_name = "brickwork.ldraw3d._ref_3efb04f7"
-    spec = importlib.util.spec_from_file_location(mod_name, mod_path)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[mod_name] = mod
-    try:
-        spec.loader.exec_module(mod)
-    finally:
-        sys.modules.pop(mod_name, None)
-    return mod
+def _expected_3efb04f7():
+    """Results of mesh.py at 3efb04f7 (before the review rounds), pinned by
+    the one-off script described in tests/fixtures/model3d/README.md."""
+    return np.load(FIXTURE_DIR / "expected_3efb04f7.npz")
 
 
 def test_bwt_box_mesh_and_dtypes() -> None:
@@ -463,7 +445,7 @@ def test_coincident_quad_chain_12_levels_fast(tmp_path: Path) -> None:
 
 
 def test_three_faces_sharing_edge_matches_3efb04f7(tmp_path: Path) -> None:
-    old_mod = _load_3efb04f7_module(tmp_path)
+    exp = _expected_3efb04f7()
     lib_copy = tmp_path / "ldraw"
     shutil.copytree(FIXTURE_LDRAW, lib_copy)
     (lib_copy / "parts" / "bwt-three.dat").write_text(
@@ -483,30 +465,28 @@ def test_three_faces_sharing_edge_matches_3efb04f7(tmp_path: Path) -> None:
     ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-three.dat\n", encoding="utf-8")
 
     model = load(ldr, lib_copy)
-    old_ms = old_mod.meshes(model, lib_copy)
     new_ms = meshes(model, lib_copy)
 
-    assert new_ms.keys() == old_ms.keys()
+    assert list(new_ms.keys()) == [("bwt-three.dat", 4, False)]
     new_g = new_ms[("bwt-three.dat", 4, False)].groups[4]
-    old_g = old_ms[("bwt-three.dat", 4, False)].groups[4]
-    assert np.array_equal(new_g.positions, old_g.positions)
-    assert np.array_equal(new_g.normals, old_g.normals)
-    assert np.array_equal(new_g.indices, old_g.indices)
+    assert np.array_equal(new_g.positions, exp["three_positions"])
+    assert np.array_equal(new_g.normals, exp["three_normals"])
+    assert np.array_equal(new_g.indices, exp["three_indices"])
 
 
 def test_edges_fixture_matches_3efb04f7(tmp_path: Path) -> None:
-    old_mod = _load_3efb04f7_module(tmp_path)
+    exp = _expected_3efb04f7()
     model = load(FIXTURE_MPD, FIXTURE_LDRAW)
-    old_es = old_mod.edges(model, FIXTURE_LDRAW)
     new_es = edges(model, FIXTURE_LDRAW)
 
-    assert list(new_es.keys()) == list(old_es.keys())
-    for col in old_es:
-        assert len(new_es[col]) == len(old_es[col])
-        for (step_new, segs_new), (step_old, segs_old) in zip(new_es[col], old_es[col]):
-            assert step_new == step_old
-            assert segs_new.dtype == segs_old.dtype
-            assert np.array_equal(segs_new, segs_old)
+    assert list(new_es.keys()) == exp["edges_codes"].tolist()
+    for col in new_es:
+        steps = exp[f"edges_{col}_steps"].tolist()
+        assert [step for step, _ in new_es[col]] == steps
+        for i, (_, segs) in enumerate(new_es[col]):
+            old = exp[f"edges_{col}_{i}"]
+            assert segs.dtype == old.dtype
+            assert np.array_equal(segs, old)
 
 
 def test_embedded_mpd_ldr_part_meshes_and_edges(tmp_path: Path) -> None:
@@ -562,7 +542,7 @@ def test_quad_with_v3_eq_v0_keeps_one_triangle_and_warns(tmp_path: Path) -> None
 
 
 def test_check_sub_includes_colour_24_matches_3efb04f7(tmp_path: Path) -> None:
-    old_mod = _load_3efb04f7_module(tmp_path)
+    exp = _expected_3efb04f7()
     lib_copy = tmp_path / "ldraw"
     shutil.copytree(FIXTURE_LDRAW, lib_copy)
     (lib_copy / "p" / "bwt-sub16.dat").write_text(
@@ -589,13 +569,11 @@ def test_check_sub_includes_colour_24_matches_3efb04f7(tmp_path: Path) -> None:
     ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-subpath.dat\n", encoding="utf-8")
 
     new_flat = mesh_mod._GeometryCache(lib_copy).flat("bwt-subpath.dat")
-    old_flat = old_mod._GeometryCache(lib_copy).flat("bwt-subpath.dat")
-    assert new_flat.fm == old_flat.fm == {"16", "24"}
+    assert new_flat.fm == {"16", "24"}
 
     new_built = mesh_mod.build_mesh(new_flat)
-    old_built = old_mod.build_mesh(old_flat)
-    assert np.array_equal(new_built.pos, old_built.pos)
-    assert np.array_equal(new_built.nor, old_built.nor)
+    assert np.array_equal(new_built.pos, exp["subpath_pos"])
+    assert np.array_equal(new_built.nor, exp["subpath_nor"])
 
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)

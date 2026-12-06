@@ -8,7 +8,7 @@
 0 STEP
 1 4 0 -60 0 1 0 0 0 1 0 0 0 1 bwt-box.dat
 1 1 60 -60 0 1 0 0 0 1 0 0 0 1 bwt-combo.dat
-1 16 0 -90 0 1 0 0 0 1 0 0 0 1 p\bwt-quad.dat
+1 16 0 -90 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat
 0 FILE tower.ldr
 1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat
 0 STEP

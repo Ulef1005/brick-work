@@ -4,9 +4,9 @@ Synthetic LDraw fixture model and part library for 3D model tests. None of these
 
 ## Files
 
-- `fixture.mpd`: Multi-part model with main model `fixture.ldr`, embedded sub-model `tower.ldr`, three step groups, a mirrored `bwt-wedge.dat`, and a direct `p\bwt-quad.dat` primitive reference.
-- `inventory.json`: Expected BOM for set `bwt-1` using LDraw part names and colour codes (includes an unplaced `bwt-lamp.dat` line and omits `bwt-combo.dat`).
-- `ldraw/LDConfig.ldr`: Minimal colour table defining codes 1, 2, 4, 24, 43 (`ALPHA 128`), and 383 (`CHROME`).
+- `fixture.mpd`: Multi-part model with main model `fixture.ldr`, embedded sub-model `tower.ldr`, three step groups, a mirrored `bwt-wedge.dat`, and a direct `bwt-quad.dat` primitive reference (a bare name, as real models reference loose studs).
+- `inventory.json`: Made-up set list for later slices: set `bwt-1` using LDraw part names and colour codes (includes an unplaced `bwt-lamp.dat` line and omits `bwt-combo.dat`).
+- `ldraw/LDConfig.ldr`: Minimal colour table with made-up names and values defining codes 1, 2, 4, 24, 43 (`ALPHA 128`), and 383 (`CHROME`).
 - `ldraw/parts/bwt-box.dat`: Closed 20 LDU cube centered on the origin with 6 outward CCW quads and 12 edges.
 - `ldraw/parts/bwt-wedge.dat`: Asymmetric closed wedge with outward CCW winding, one `CHROME` face (colour 383), and no mirror symmetry.
 - `ldraw/parts/bwt-combo.dat`: Composite part referencing `bwt-box.dat` and rotated subpart `s\bwt-combo-s01.dat`.
@@ -19,6 +19,7 @@ Synthetic LDraw fixture model and part library for 3D model tests. None of these
 Global pre-order step counter (`0 STEP` inside `tower.ldr` advances the counter before group 2, giving four step numbers 0 to 3):
 
 | instance | step |
+|---|---|
 | box colour 4 (group 1), twice | 0, 0 |
 | tower box 1 (colour 2) | 0 |
 | tower box 2 (colour 2, after the marker) | 1 |

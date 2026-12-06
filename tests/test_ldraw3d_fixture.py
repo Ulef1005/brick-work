@@ -6,6 +6,7 @@ import pytest
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "model3d"
 LDRAW_ROOT = FIXTURE_ROOT / "ldraw"
+TEXT_SUFFIXES = {".dat", ".ldr", ".mpd", ".json", ".md"}  # the converted .glb and .glb.gz of slice 5 are binary
 
 
 def _resolve_ldraw_ref(name: str, embedded: set[str]) -> bool:
@@ -13,8 +14,6 @@ def _resolve_ldraw_ref(name: str, embedded: set[str]) -> bool:
     normalized = name.replace("\\", "/")
     if normalized in embedded:
         return True
-    if normalized.startswith("p/"):
-        return (LDRAW_ROOT / "p" / normalized[2:]).is_file()
     if normalized.startswith("s/"):
         return (LDRAW_ROOT / "parts" / "s" / normalized[2:]).is_file()
     return (
@@ -34,6 +33,7 @@ def test_type1_references_resolve() -> None:
             embedded.add(parts[2].strip())
 
     sources = [mpd_path, *sorted(LDRAW_ROOT.rglob("*.dat"))]
+    checked = 0
     for src in sources:
         src_embedded = embedded if src == mpd_path else set()
         for lineno, line in enumerate(
@@ -43,9 +43,11 @@ def test_type1_references_resolve() -> None:
             if parts and parts[0] == "1":
                 assert len(parts) == 15, f"{src}:{lineno}: malformed type 1 line"
                 ref = parts[14]
+                checked += 1
                 assert _resolve_ldraw_ref(ref, src_embedded), (
                     f"{src}:{lineno}: unresolved reference {ref!r}"
                 )
+    assert checked == 12, f"expected 12 type 1 lines (10 in fixture.mpd, 2 in bwt-combo.dat), saw {checked}"
 
 
 def test_ldraw_org_matches_folder() -> None:
@@ -77,7 +79,7 @@ def test_ldraw_org_matches_folder() -> None:
 
 def test_no_author_or_license_lines() -> None:
     """No fixture file carries a 0 Author: or 0 !LICENSE line."""
-    files = [p for p in sorted(FIXTURE_ROOT.rglob("*")) if p.is_file()]
+    files = [p for p in sorted(FIXTURE_ROOT.rglob("*")) if p.is_file() and p.suffix in TEXT_SUFFIXES]
     assert files
     for path in files:
         for lineno, line in enumerate(

@@ -23,7 +23,9 @@ def clean_text(text: str) -> str:
     stripped = text.rstrip("\r\n")
     if stripped.endswith("\x1a"):
         text = stripped.rstrip("\x1a\r\n")
-    return "\n".join(text.splitlines())
+    # LDraw ends lines only at CRLF, LF or CR; str.splitlines would also split on
+    # form feeds and Unicode separators inside comments.
+    return "\n".join(re.split(r"\r\n|\r|\n", text))
 
 
 def read_ldraw_text(path: str | Path) -> str:

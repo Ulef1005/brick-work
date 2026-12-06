@@ -496,3 +496,26 @@ def test_embedded_mpd_warning_reports_mpd_line_number(tmp_path: Path) -> None:
     assert len(model.warnings) == 1
     assert mpd_copy.name in model.warnings[0]
     assert ":15:" in model.warnings[0]
+
+
+def test_only_cr_lf_and_crlf_end_a_line() -> None:
+    text = "0 comment  1 16 0 0 0 1 0 0 0 1 0 0 0 1 x.dat\x0cmore\r\nb\rc\nd"
+    assert clean_text(text).split("\n") == [
+        "0 comment  1 16 0 0 0 1 0 0 0 1 0 0 0 1 x.dat\x0cmore",
+        "b",
+        "c",
+        "d",
+    ]
+
+
+def test_overflowing_matrix_with_nan_determinant_is_skipped(tmp_path: Path) -> None:
+    mpd_copy = tmp_path / "fixture_nan.mpd"
+    text = FIXTURE_MPD.read_text(encoding="utf-8").replace(
+        "1 16 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+        "1 16 0 -30 0 1 0 0 0 1e200 1e200 0 1e200 1e200 bwt-box.dat",
+        1,
+    )
+    mpd_copy.write_text(text, encoding="utf-8")
+    model = load(mpd_copy, FIXTURE_LDRAW)
+    assert len(model.inst) == 7
+    assert any("zero-determinant" in w for w in model.warnings)

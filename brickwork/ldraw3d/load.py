@@ -350,7 +350,13 @@ def parse_text(
             sy = math.sqrt(v[4] * v[4] + v[7] * v[7] + v[10] * v[10])
             sz = math.sqrt(v[5] * v[5] + v[8] * v[8] + v[11] * v[11])
             det = m4_det3(matrix)
-            if sx == 0.0 or sy == 0.0 or sz == 0.0 or abs(det) <= 1e-12 * sx * sy * sz:
+            if (
+                sx == 0.0
+                or sy == 0.0
+                or sz == 0.0
+                or not math.isfinite(det)
+                or abs(det) <= 1e-12 * sx * sy * sz
+            ):
                 if warnings is not None:
                     warnings.append(
                         f"{display_name}:{line_no}: zero-determinant matrix on type-1 line, skipping"

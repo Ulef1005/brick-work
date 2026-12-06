@@ -20,9 +20,10 @@ def clean_text(text: str) -> str:
     """Normalize line endings and strip leading BOM and trailing DOS EOF."""
     if text.startswith("\ufeff"):
         text = text[1:]
-    if "\r\n" in text:
-        text = text.replace("\r\n", "\n")
-    return re.sub(r"\x1a+[\r\n]*$", "", text)
+    stripped = text.rstrip("\r\n")
+    if stripped.endswith("\x1a"):
+        text = stripped.rstrip("\x1a\r\n")
+    return "\n".join(text.splitlines())
 
 
 def read_ldraw_text(path: str | Path) -> str:
@@ -30,9 +31,16 @@ def read_ldraw_text(path: str | Path) -> str:
     return clean_text(Path(path).read_text(encoding="utf-8-sig", errors="replace"))
 
 
-def _parse_hex_colour(tok: str) -> Optional[str]:
-    """Normalize #RRGGBB or 0xRRGGBB to #RRGGBB, or return None if malformed."""
-    h = tok[2:] if tok.lower().startswith("0x") else tok[1:] if tok.startswith("#") else ""
+def _parse_hex_colour(tok: str, *, allow_bare: bool = False) -> Optional[str]:
+    """Normalize #RRGGBB, 0xRRGGBB, or optional bare RRGGBB to #RRGGBB."""
+    if tok.lower().startswith("0x"):
+        h = tok[2:]
+    elif tok.startswith("#"):
+        h = tok[1:]
+    elif allow_bare:
+        h = tok
+    else:
+        return None
     if len(h) != 6 or any(c not in "0123456789abcdefABCDEF" for c in h):
         return None
     return "#" + h
@@ -85,13 +93,15 @@ def _tokenize_directive(directive: str) -> list[str]:
     return toks
 
 
-def _parse_luminance(tok: str) -> Optional[float]:
-    """Parse an inline numeric or LUMINANCE<n> token into [0, 1]."""
-    tail = tok[9:] if tok.startswith("LUMINANCE") else tok
-    match = re.match(r"^[+-]?\d+", tail)
-    if match is None:
-        return None
-    return max(0.0, min(1.0, int(match.group(0)) / 255.0))
+def _parse_byte_fraction(tok: str) -> float:
+    """Parse an integer 0..255 token into a clamped [0, 1] float."""
+    return max(0.0, min(1.0, int(tok) / 255.0))
+
+
+def _inline_luminance_token(tok: str) -> Optional[str]:
+    """Return the numeric tail if tok is an inline numeric or LUMINANCE<n> token."""
+    tail = tok[9:] if tok.upper().startswith("LUMINANCE") else tok
+    return tail if re.fullmatch(r"[+-]?\d+", tail) else None
 
 
 class Library:
@@ -124,22 +134,28 @@ class Library:
         while k < len(toks):
             tok = toks[k]
             k += 1
-            inline_lum = _parse_luminance(tok)
-            if inline_lum is not None:
-                lum = inline_lum
+            lum_tail = _inline_luminance_token(tok)
+            if lum_tail is not None:
+                try:
+                    lum = _parse_byte_fraction(lum_tail)
+                except (ValueError, OverflowError):
+                    self.warnings.append(f"{loc}: invalid LUMINANCE value {tok!r}")
                 continue
             u = tok.upper()
             if u == "CODE":
                 if k >= len(toks):
                     self.warnings.append(f"{loc}: missing CODE value")
                 else:
-                    code = toks[k]
+                    try:
+                        code = str(int(toks[k]))
+                    except (ValueError, OverflowError):
+                        self.warnings.append(f"{loc}: invalid CODE value {toks[k]!r}")
                     k += 1
             elif u == "VALUE":
                 if k >= len(toks):
                     self.warnings.append(f"{loc}: missing VALUE colour")
                 else:
-                    parsed_fill = _parse_hex_colour(toks[k])
+                    parsed_fill = _parse_hex_colour(toks[k], allow_bare=True)
                     if parsed_fill is None:
                         self.warnings.append(f"{loc}: invalid VALUE colour {toks[k]!r}")
                     else:
@@ -159,18 +175,17 @@ class Library:
                     elif e.lower().startswith("0x") or e.startswith("#"):
                         self.warnings.append(f"{loc}: invalid EDGE colour {e!r}")
                     else:
-                        ref = self.mats.get(e)
-                        if ref is not None:
-                            edge_mat = ref.edge
-                        else:
-                            pending_edge = e
+                        try:
+                            pending_edge = str(int(e))
+                        except (ValueError, OverflowError):
+                            self.warnings.append(f"{loc}: invalid EDGE colour {e!r}")
             elif u == "ALPHA":
                 if k >= len(toks):
                     self.warnings.append(f"{loc}: missing ALPHA value")
                 else:
                     try:
-                        alpha = max(0.0, min(1.0, int(toks[k]) / 255.0))
-                    except ValueError:
+                        alpha = _parse_byte_fraction(toks[k])
+                    except (ValueError, OverflowError):
                         self.warnings.append(f"{loc}: invalid ALPHA value {toks[k]!r}")
                     k += 1
             elif u == "LUMINANCE":
@@ -178,8 +193,8 @@ class Library:
                     self.warnings.append(f"{loc}: missing LUMINANCE value")
                 else:
                     try:
-                        lum = max(0.0, min(1.0, int(toks[k]) / 255.0))
-                    except ValueError:
+                        lum = _parse_byte_fraction(toks[k])
+                    except (ValueError, OverflowError):
                         self.warnings.append(f"{loc}: invalid LUMINANCE value {toks[k]!r}")
                     k += 1
             elif u in self.FINISH:
@@ -221,9 +236,13 @@ class Library:
         """Parse one `0 !COLOUR ...` directive suffix into a Mat."""
         mat, pending_edge = self._parse_directive(directive)
         if pending_edge is not None:
-            self.warnings.append(
-                f"LDConfig: unknown edge colour {pending_edge!r}, using default edge colour"
-            )
+            ref = self.mats.get(pending_edge)
+            if ref is not None and ref.edge is not None:
+                mat.edge = ref.edge
+            else:
+                self.warnings.append(
+                    f"LDConfig: unknown edge colour {pending_edge!r}, using default edge colour"
+                )
         return mat
 
     def add(self, mat: Mat) -> None:
@@ -239,35 +258,40 @@ class Library:
     def _resolve_pending_edges(self, pending: list[tuple[Mat, str, int]]) -> None:
         """Resolve deferred EDGE code references after the full config is loaded."""
         pending_map: dict[int, tuple[Mat, str, int]] = {id(m): (m, ec, ln) for m, ec, ln in pending}
-
-        def resolve_edge(mat: Mat, visiting: set[int]) -> Optional[Mat]:
-            entry = pending_map.get(id(mat))
-            if entry is None:
-                return mat.edge
-            _, edge_code, ln = entry
-            ref = self.mats.get(edge_code)
-            if ref is None:
-                self.warnings.append(
-                    f"LDConfig line {ln}: unknown edge colour {edge_code!r}, using default edge colour"
-                )
-                pending_map.pop(id(mat), None)
-                return mat.edge
-            if id(ref) in visiting:
-                self.warnings.append(
-                    f"LDConfig line {ln}: cyclic edge colour {edge_code!r}, using default edge colour"
-                )
-                pending_map.pop(id(mat), None)
-                return mat.edge
-            visiting.add(id(mat))
-            resolved = resolve_edge(ref, visiting)
-            if resolved is not None:
-                mat.edge = resolved
-            pending_map.pop(id(mat), None)
-            return mat.edge
-
-        for mat, _, _ in pending:
-            if id(mat) in pending_map:
-                resolve_edge(mat, set())
+        for start_mat, _, _ in pending:
+            if id(start_mat) not in pending_map:
+                continue
+            chain: list[Mat] = []
+            visiting: set[int] = set()
+            cur: Mat = start_mat
+            resolved: Optional[Mat] = None
+            while True:
+                entry = pending_map.get(id(cur))
+                if entry is None:
+                    resolved = cur.edge
+                    break
+                _, edge_code, ln = entry
+                ref = self.mats.get(edge_code)
+                if ref is None:
+                    self.warnings.append(
+                        f"LDConfig line {ln}: unknown edge colour {edge_code!r}, using default edge colour"
+                    )
+                    resolved = cur.edge
+                    break
+                if ref is cur or id(ref) in visiting:
+                    self.warnings.append(
+                        f"LDConfig line {ln}: cyclic edge colour {edge_code!r}, using default edge colour"
+                    )
+                    resolved = cur.edge
+                    break
+                visiting.add(id(cur))
+                chain.append(cur)
+                cur = ref
+            for m in chain:
+                if resolved is not None:
+                    m.edge = resolved
+                pending_map.pop(id(m), None)
+            pending_map.pop(id(cur), None)
 
     def load_config(self, path: str | Path) -> None:
         """Load colour directives from LDConfig.ldr and register default colours."""

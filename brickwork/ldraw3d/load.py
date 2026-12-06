@@ -14,6 +14,7 @@ import numpy as np
 from .colour import Library, clean_text, read_ldraw_text
 
 MAX_NODES = 5_000_000
+MAX_DEPTH = 64
 
 
 def m4_det3(m: np.ndarray) -> float:
@@ -252,33 +253,42 @@ def parse_text(
     file_name: Optional[str],
     store: Callable[[str, list[str]], None],
     warnings: Optional[list[str]] = None,
+    *,
+    line_offset: int = 0,
+    loc_name: Optional[str] = None,
+    store_block: Optional[Callable[[str, list[str], int], None]] = None,
 ) -> Parsed:
     """Parse LDraw text into a Parsed object, forwarding embedded 0 FILE blocks to store."""
     if file_name is not None:
         _validate_file_name(file_name)
     parsed = Parsed(file_name)
     text = clean_text(text)
-    loc_name = file_name or "<unknown>"
+    display_name = loc_name or file_name or "<unknown>"
     embedded = False
     seen_file = False
     has_content = False
     cur_name: Optional[str] = None
     cur_text: list[str] = []
+    cur_start_line = 1
     step = False
-    for line_no, line in enumerate(text.split("\n"), start=1):
-        if not line:
-            continue
+    for line_no, line in enumerate(text.split("\n"), start=1 + line_offset):
         if embedded:
             stripped = line.lstrip(" \t")
             file_match = re.match(r"^0[ \t]+FILE(?:[ \t]+(.*))?$", stripped)
             if file_match is not None:
                 assert cur_name is not None
-                store(cur_name, cur_text)
+                if store_block is not None:
+                    store_block(cur_name, cur_text, cur_start_line)
+                else:
+                    store(cur_name, cur_text)
                 cur_name = (file_match.group(1) or "").strip()
                 _validate_file_name(cur_name)
                 cur_text = []
+                cur_start_line = line_no + 1
             else:
                 cur_text.append(line)
+            continue
+        if not line:
             continue
         s = line.strip(" \t")
         if not s:
@@ -301,6 +311,7 @@ def parse_text(
                     embedded = True
                     cur_name = fname
                     cur_text = []
+                    cur_start_line = line_no + 1
             elif meta == "STEP":
                 step = True
         elif lt == "1":
@@ -308,22 +319,22 @@ def parse_text(
             if len(toks) < 15 or not toks[14].strip():
                 if warnings is not None:
                     warnings.append(
-                        f"{loc_name}:{line_no}: malformed type-1 line (expected 14 fields and file name), skipping"
+                        f"{display_name}:{line_no}: malformed type-1 line (expected 14 fields and file name), skipping"
                     )
                 continue
             try:
                 colour_to_int(toks[1])
                 v = [float(x) for x in toks[2:14]]
-            except ValueError:
+            except (ValueError, OverflowError):
                 if warnings is not None:
                     warnings.append(
-                        f"{loc_name}:{line_no}: malformed type-1 line (invalid number), skipping"
+                        f"{display_name}:{line_no}: malformed type-1 line (invalid number), skipping"
                     )
                 continue
             if not all(math.isfinite(x) for x in v):
                 if warnings is not None:
                     warnings.append(
-                        f"{loc_name}:{line_no}: malformed type-1 line (non-finite number), skipping"
+                        f"{display_name}:{line_no}: malformed type-1 line (non-finite number), skipping"
                     )
                 continue
             matrix = np.array(
@@ -342,7 +353,7 @@ def parse_text(
             if sx == 0.0 or sy == 0.0 or sz == 0.0 or abs(det) <= 1e-12 * sx * sy * sz:
                 if warnings is not None:
                     warnings.append(
-                        f"{loc_name}:{line_no}: zero-determinant matrix on type-1 line, skipping"
+                        f"{display_name}:{line_no}: zero-determinant matrix on type-1 line, skipping"
                     )
                 continue
             raw_name = toks[14].strip()
@@ -354,9 +365,12 @@ def parse_text(
             has_content = True
         else:
             if warnings is not None:
-                warnings.append(f"{loc_name}:{line_no}: unknown line type {lt!r}, skipping")
+                warnings.append(f"{display_name}:{line_no}: unknown line type {lt!r}, skipping")
     if embedded and cur_name is not None:
-        store(cur_name, cur_text)
+        if store_block is not None:
+            store_block(cur_name, cur_text, cur_start_line)
+        else:
+            store(cur_name, cur_text)
     return parsed
 
 
@@ -391,16 +405,41 @@ class Loader:
     def set_model_text(self, text: str, file_name: Optional[str] = None) -> Parsed:
         """Parse the main model text and register embedded 0 FILE blocks in the cache."""
 
-        def store(name: str, lines: list[str]) -> None:
-            self.set_data(name, "\n".join(lines) + "\n")
+        def store_block(name: str, lines: list[str], start_line: int) -> None:
+            self.set_data(
+                name,
+                "\n".join(lines) + "\n",
+                line_offset=start_line - 1,
+                loc_name=file_name,
+            )
 
-        return parse_text(text, file_name, store, warnings=self.warnings)
+        return parse_text(
+            text,
+            file_name,
+            lambda _a, _b: None,
+            warnings=self.warnings,
+            store_block=store_block,
+        )
 
-    def set_data(self, name: str, text: str) -> None:
+    def set_data(
+        self,
+        name: str,
+        text: str,
+        *,
+        line_offset: int = 0,
+        loc_name: Optional[str] = None,
+    ) -> None:
         """Parse and cache an embedded sub-model or part block."""
         norm = _normalize_sub_name(name)
         _validate_file_name(norm)
-        parsed = parse_text(text, norm, lambda _a, _b: None, warnings=self.warnings)
+        parsed = parse_text(
+            text,
+            norm,
+            lambda _a, _b: None,
+            warnings=self.warnings,
+            line_offset=line_offset,
+            loc_name=loc_name,
+        )
         self.cache[norm] = parsed
 
     def get(self, name: str) -> Optional[Parsed]:
@@ -454,6 +493,16 @@ class Node:
         self.is_model = True
 
 
+def _depth_error(chain: list[str]) -> ValueError:
+    """Build a ValueError describing a sub-model chain exceeding MAX_DEPTH."""
+    path = (
+        " > ".join(chain[:3] + ["..."] + chain[-3:])
+        if len(chain) > 6
+        else " > ".join(chain)
+    )
+    return ValueError(f"sub-model nesting deeper than {MAX_DEPTH}: {path}")
+
+
 def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
     """Build the hierarchy of non-primitive groups in subobject order."""
     nodes = 0
@@ -465,8 +514,11 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
         sub: Optional[Sub],
         parent: Optional[Node],
         stack: list[str],
+        depth: int,
     ) -> Node:
         nonlocal nodes
+        if depth > MAX_DEPTH:
+            raise _depth_error(stack)
         nodes += 1
         if nodes > MAX_NODES:
             raise ValueError(f"Model exceeds MAX_NODES cap ({MAX_NODES})")
@@ -493,11 +545,13 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
             child_parsed = loader.get(sub_ref.name)
             if child_parsed is None or is_primitive_type(child_parsed.type):
                 continue
-            node.children.append(build(child_parsed, sub_ref.name, sub_ref, node, stack + [child_key]))
+            node.children.append(
+                build(child_parsed, sub_ref.name, sub_ref, node, stack + [child_key], depth + 1)
+            )
         return node
 
     initial_stack = [root_key] if root_key is not None else []
-    return build(main_parsed, None, None, None, initial_stack)
+    return build(main_parsed, None, None, None, initial_stack, 0)
 
 
 def compute_steps(root: Node) -> int:
@@ -543,8 +597,17 @@ def list_instances(
     if nodes > MAX_NODES:
         raise ValueError(f"Model exceeds MAX_NODES cap ({MAX_NODES})")
 
-    def walk(node: Node, chain: list[str], sub_i: int, place_i: int, mw: list[float]) -> None:
+    def walk(
+        node: Node,
+        chain: list[str],
+        sub_i: int,
+        place_i: int,
+        mw: list[float],
+        depth: int = 0,
+    ) -> None:
         nonlocal nodes
+        if depth > MAX_DEPTH:
+            raise _depth_error(chain)
         for child in node.children:
             nodes += 1
             if nodes > MAX_NODES:
@@ -563,7 +626,7 @@ def list_instances(
                 c_sub = sub_idx[sub_path]
                 c_place = len(places)
                 places.append(c_sub)
-                walk(child, child_chain, c_sub, c_place, mc)
+                walk(child, child_chain, c_sub, c_place, mc, depth + 1)
             elif child.type:
                 part_name = child.name.lower()
                 if not part_name.endswith(".dat"):

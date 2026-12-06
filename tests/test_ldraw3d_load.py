@@ -4,12 +4,13 @@ import ast
 from collections import Counter
 from pathlib import Path
 import shutil
+import time
 
 import pytest
 
 import brickwork.ldraw3d.load as load_mod
-from brickwork.ldraw3d.colour import Library, hex_linear
-from brickwork.ldraw3d.load import Loader, load
+from brickwork.ldraw3d.colour import Library, clean_text, hex_linear
+from brickwork.ldraw3d.load import Loader, Node, list_instances, load, root_matrix
 
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "model3d"
 FIXTURE_MPD = FIXTURE_DIR / "fixture.mpd"
@@ -373,3 +374,125 @@ def test_indexed_library_file_deleted_after_indexing_warns(tmp_path: Path) -> No
     assert loader.get("bwt-wedge.dat") is None
     assert len(loader.warnings) == 1
     assert "bwt-wedge.dat" in loader.warnings[0]
+
+
+def test_submodel_depth_limit_raises_value_error(tmp_path: Path) -> None:
+    assert load_mod.MAX_DEPTH == 64
+    lines: list[str] = []
+    for i in range(100):
+        lines.append(f"0 FILE f{i}.ldr")
+        target = f"f{i + 1}.ldr" if i < 99 else "bwt-box.dat"
+        lines.append(f"1 4 0 0 0 1 0 0 0 1 0 0 0 1 {target}")
+    deep_mpd = tmp_path / "deep.mpd"
+    deep_mpd.write_text("\n".join(lines), encoding="utf-8")
+    with pytest.raises(ValueError, match="sub-model nesting deeper than 64"):
+        load(deep_mpd, FIXTURE_LDRAW)
+
+    root = Node()
+    cur = root
+    for i in range(70):
+        child = Node()
+        child.name = f"f{i}.ldr"
+        child.is_model = True
+        child.parent = cur
+        child.L = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        cur.children.append(child)
+        cur = child
+    with pytest.raises(ValueError, match="sub-model nesting deeper than 64"):
+        list_instances(root, root_matrix())
+
+
+def test_chained_forward_edge_and_cycle(tmp_path: Path) -> None:
+    cfg = tmp_path / "LDConfig.ldr"
+    cfg.write_text(
+        "\n".join(
+            [
+                "0 !COLOUR C1 CODE 1 VALUE #111111 EDGE 3",
+                "0 !COLOUR C2 CODE 2 VALUE #222222 EDGE 1",
+                "0 !COLOUR C3 CODE 3 VALUE #333333 EDGE #ABCDEF",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    lib = Library()
+    lib.load_config(cfg)
+    c1 = lib.get("1")
+    c2 = lib.get("2")
+    assert c1 is not None and c1.edge is not None
+    assert c2 is not None and c2.edge is not None
+    assert c1.edge.rgb == pytest.approx(hex_linear("#ABCDEF"))
+    assert c2.edge.rgb == pytest.approx(hex_linear("#ABCDEF"))
+    assert lib.warnings == []
+
+    cyc_cfg = tmp_path / "LDConfig_cycle.ldr"
+    cyc_cfg.write_text(
+        "\n".join(
+            [
+                "0 !COLOUR Cyc1 CODE 1 VALUE #111111 EDGE 2",
+                "0 !COLOUR Cyc2 CODE 2 VALUE #222222 EDGE 1",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    cyc_lib = Library()
+    cyc_lib.load_config(cyc_cfg)
+    cyc1 = cyc_lib.get("1")
+    assert cyc1 is not None and cyc1.edge is not None
+    assert cyc1.edge.rgb == pytest.approx(hex_linear("#FF00FF"))
+    assert any("cyclic" in w for w in cyc_lib.warnings)
+
+
+def test_ldconfig_large_numbers_bare_value_and_unknown_token(tmp_path: Path) -> None:
+    cfg = tmp_path / "LDConfig.ldr"
+    cfg.write_text(
+        "\n".join(
+            [
+                f"0 !COLOUR BigAlpha CODE 10 VALUE 112233 EDGE #202020 ALPHA {'1' + '0' * 4999}",
+                f"0 !COLOUR BigLum CODE 11 VALUE #445566 EDGE #202020 LUMINANCE {'1' + '0' * 399}",
+                "0 !COLOUR BadTok CODE 12 VALUE #778899 EDGE #202020 3DS",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    lib = Library()
+    lib.load_config(cfg)
+    c10 = lib.get("10")
+    c11 = lib.get("11")
+    c12 = lib.get("12")
+    assert c10 is not None and c10.rgb == pytest.approx(hex_linear("#112233"))
+    assert c11 is not None and c11.emissive is None
+    assert c12 is not None and c12.emissive is None
+    assert any("ALPHA" in w for w in lib.warnings)
+    assert any("LUMINANCE" in w for w in lib.warnings)
+    assert any("'3DS'" in w for w in lib.warnings)
+
+
+def test_clean_text_cr_only_and_dos_eof_performance(tmp_path: Path) -> None:
+    cr_mpd = tmp_path / "cr.mpd"
+    cr_mpd.write_bytes(FIXTURE_MPD.read_text(encoding="utf-8").replace("\n", "\r").encode("utf-8"))
+    model = load(cr_mpd, FIXTURE_LDRAW)
+    assert len(model.inst) == 8
+    assert model.warnings == []
+
+    assert clean_text("a\rb\r\nc\n\x1a\x1a\r\n") == "a\nb\nc"
+
+    payload = "\x1a" * 100_000 + "x"
+    t0 = time.perf_counter()
+    cleaned = clean_text(payload)
+    elapsed = time.perf_counter() - t0
+    assert cleaned == payload
+    assert elapsed < 0.5
+
+
+def test_embedded_mpd_warning_reports_mpd_line_number(tmp_path: Path) -> None:
+    mpd_copy = tmp_path / "fixture.mpd"
+    text = FIXTURE_MPD.read_text(encoding="utf-8").replace(
+        "1 16 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+        "1 16 0 -30 0",
+        1,
+    )
+    mpd_copy.write_text(text, encoding="utf-8")
+    model = load(mpd_copy, FIXTURE_LDRAW)
+    assert len(model.warnings) == 1
+    assert mpd_copy.name in model.warnings[0]
+    assert ":15:" in model.warnings[0]

@@ -1,0 +1,25 @@
+{
+  "set": "bwt-1",
+  "lines": [
+    {
+      "ldraw": "bwt-box.dat",
+      "colour": 4,
+      "quantity": 3
+    },
+    {
+      "ldraw": "bwt-box.dat",
+      "colour": 2,
+      "quantity": 2
+    },
+    {
+      "ldraw": "bwt-wedge.dat",
+      "colour": 1,
+      "quantity": 2
+    },
+    {
+      "ldraw": "bwt-lamp.dat",
+      "colour": 1,
+      "quantity": 1
+    }
+  ]
+}

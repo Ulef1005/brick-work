@@ -274,6 +274,28 @@ def test_rule8_table_constraints_refuse_bad_paths_states_and_duplicate_none(tmp_
             db.execute("INSERT INTO set_model(item_id,omr_file,state,fetched_at) VALUES(1000000001,NULL,'none',?)", (TS,))
 
 
+def test_set_model_item_guards_refuse_merged_and_part_items(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        merged = _add_set_item(db, 1000000003, 'Merged Set')
+        db.execute('UPDATE item SET merged_into=1000000002 WHERE id=?', (merged,))
+        db.execute(
+            "INSERT INTO item(id,origin,kind,born_provider,born_namespace,born_key,name,kind_source,created_at,updated_at)"
+            " VALUES(1000000004,'local','part',NULL,NULL,NULL,'Test Part','manual',?,?)",
+            (TS, TS),
+        )
+        db.commit()
+        insert = "INSERT INTO set_model(item_id,omr_file,state,fetched_at) VALUES(?,'a.mpd','found',?)"
+        for refused in (merged, 1000000004):
+            with pytest.raises(sqlite3.IntegrityError, match='set_model.item_id'):
+                db.execute(insert, (refused, TS))
+        row = db.execute(insert, (1000000001, TS)).lastrowid
+        for refused in (merged, 1000000004):
+            with pytest.raises(sqlite3.IntegrityError, match='set_model.item_id'):
+                db.execute('UPDATE set_model SET item_id=? WHERE id=?', (refused, row))
+        assert db.execute('SELECT item_id FROM set_model WHERE id=?', (row,)).fetchone()[0] == 1000000001
+        db.commit()
+
+
 def test_rule9_state_transitions_and_refusals(tmp_path):
     with closing(_open_db(tmp_path)) as db:
         none_row = add_model(db, 1000000002, state='none')

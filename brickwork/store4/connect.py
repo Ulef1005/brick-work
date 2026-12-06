@@ -61,7 +61,11 @@ UPGRADES = {
  CHECK((state='none') = (omr_file IS NULL))) STRICT""",
         'CREATE UNIQUE INDEX set_model_omr ON set_model(item_id, omr_file) WHERE omr_file IS NOT NULL',
         "CREATE UNIQUE INDEX set_model_none ON set_model(item_id) WHERE state='none'",
-        'CREATE INDEX set_model_item ON set_model(item_id, position, id)')),
+        'CREATE INDEX set_model_item ON set_model(item_id, position, id)',
+        "CREATE TRIGGER set_model_item_guard_insert BEFORE INSERT ON set_model WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set')\n"
+        " BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END",
+        "CREATE TRIGGER set_model_item_guard_update BEFORE UPDATE OF item_id ON set_model WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set')\n"
+        " BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END")),
 }
 # The columns the steps add, by table: a row recorded before its step (an Undo receipt, a RowLog) lacks them and reads them as NULL.
 ADDED_COLUMNS = {}

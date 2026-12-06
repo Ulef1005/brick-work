@@ -204,24 +204,37 @@ def root_matrix() -> np.ndarray:
 class Sub:
     """A type-1 sub-object reference inside a parsed LDraw file."""
 
-    __slots__ = ("code", "M", "name", "step")
+    __slots__ = ("code", "M", "name", "step", "inverted")
 
-    def __init__(self, code: str, matrix: np.ndarray, name: str, step: bool) -> None:
+    def __init__(
+        self,
+        code: str,
+        matrix: np.ndarray,
+        name: str,
+        step: bool,
+        inverted: bool = False,
+    ) -> None:
         self.code = code
         self.M = matrix
         self.name = name
         self.step = step
+        self.inverted = inverted
 
 
 class Parsed:
-    """Parsed metadata and type-1 sub-object list for one LDraw file."""
+    """Parsed metadata, sub-objects, faces, and edge lines for one LDraw file."""
 
-    __slots__ = ("type", "subs", "name")
+    __slots__ = ("type", "subs", "name", "fcodes", "fnv", "fv", "lcodes", "lv")
 
     def __init__(self, file_name: Optional[str]) -> None:
         self.type = "Model"
         self.subs: list[Sub] = []
         self.name = file_name
+        self.fcodes: list[str] = []
+        self.fnv: list[int] = []
+        self.fv: np.ndarray = np.zeros((0, 4, 3), dtype=np.float64)
+        self.lcodes: list[str] = []
+        self.lv: np.ndarray = np.zeros((0, 2, 3), dtype=np.float64)
 
 
 def is_primitive_type(ldraw_type: Optional[str]) -> bool:
@@ -248,6 +261,41 @@ def _normalize_sub_name(name: str) -> str:
     return norm
 
 
+def _parse_geom_line(
+    line: str,
+    line_type: str,
+    n_floats: int,
+    display_name: str,
+    line_no: int,
+    warnings: Optional[list[str]],
+) -> Optional[tuple[str, list[float]]]:
+    """Parse colour code and coordinate floats for a type 2, 3, or 4 LDraw line."""
+    toks = re.split(r"[ \t]+", line)
+    expected = 2 + n_floats
+    if len(toks) < expected:
+        if warnings is not None:
+            warnings.append(
+                f"{display_name}:{line_no}: malformed type-{line_type} line (expected {expected - 1} fields), skipping"
+            )
+        return None
+    try:
+        colour_to_int(toks[1])
+        coords = [float(x) for x in toks[2:expected]]
+    except (ValueError, OverflowError):
+        if warnings is not None:
+            warnings.append(
+                f"{display_name}:{line_no}: malformed type-{line_type} line (invalid number), skipping"
+            )
+        return None
+    if not all(math.isfinite(x) for x in coords):
+        if warnings is not None:
+            warnings.append(
+                f"{display_name}:{line_no}: malformed type-{line_type} line (non-finite number), skipping"
+            )
+        return None
+    return toks[1], coords
+
+
 def parse_text(
     text: str,
     file_name: Optional[str],
@@ -271,6 +319,15 @@ def parse_text(
     cur_text: list[str] = []
     cur_start_line = 1
     step = False
+    cert = False
+    ccw = True
+    inv = False
+    cull = True
+    fcodes: list[str] = []
+    fnv: list[int] = []
+    fv: list[list[list[float]]] = []
+    lcodes: list[str] = []
+    lv: list[list[float]] = []
     for line_no, line in enumerate(text.split("\n"), start=1 + line_offset):
         if embedded:
             stripped = line.lstrip(" \t")
@@ -312,9 +369,33 @@ def parse_text(
                     cur_name = fname
                     cur_text = []
                     cur_start_line = line_no + 1
+            elif meta == "BFC":
+                for tok in re.split(r"[ \t]+", rest) if rest else []:
+                    if not tok:
+                        continue
+                    if tok == "CERTIFY":
+                        cert = True
+                        ccw = True
+                    elif tok == "NOCERTIFY":
+                        cert = False
+                        ccw = True
+                    elif tok == "CW":
+                        ccw = False
+                    elif tok == "CCW":
+                        ccw = True
+                    elif tok == "INVERTNEXT":
+                        inv = True
+                    elif tok == "CLIP":
+                        cull = True
+                    elif tok == "NOCLIP":
+                        cull = False
+                    elif warnings is not None:
+                        warnings.append(f"{display_name}:{line_no}: unknown BFC token {tok!r}")
             elif meta == "STEP":
                 step = True
         elif lt == "1":
+            cur_inv = inv
+            inv = False
             toks = re.split(r"[ \t]+", s, maxsplit=14)
             if len(toks) < 15 or not toks[14].strip():
                 if warnings is not None:
@@ -364,10 +445,37 @@ def parse_text(
                 continue
             raw_name = toks[14].strip()
             _validate_file_name(raw_name)
-            parsed.subs.append(Sub(toks[1], matrix, _normalize_sub_name(raw_name), step))
+            parsed.subs.append(
+                Sub(toks[1], matrix, _normalize_sub_name(raw_name), step, cur_inv)
+            )
             step = False
             has_content = True
-        elif lt in ("2", "3", "4", "5"):
+        elif lt == "2":
+            has_content = True
+            geom = _parse_geom_line(s, lt, 6, display_name, line_no, warnings)
+            if geom is None:
+                continue
+            lcodes.append(geom[0])
+            lv.append(geom[1])
+        elif lt in ("3", "4"):
+            has_content = True
+            n_verts = 3 if lt == "3" else 4
+            geom = _parse_geom_line(s, lt, 3 * n_verts, display_name, line_no, warnings)
+            if geom is None:
+                continue
+            code, coords = geom
+            vs = [coords[3 * k : 3 * k + 3] for k in range(n_verts)]
+            double_sided = (not cert) or (not cull)
+            if not ccw:
+                vs = vs[::-1]
+            fcodes.append(code)
+            fnv.append(n_verts)
+            fv.append(vs)
+            if double_sided:
+                fcodes.append(code)
+                fnv.append(n_verts)
+                fv.append(vs[::-1])
+        elif lt == "5":
             has_content = True
         else:
             if warnings is not None:
@@ -377,6 +485,18 @@ def parse_text(
             store_block(cur_name, cur_text, cur_start_line)
         else:
             store(cur_name, cur_text)
+    parsed.fcodes = fcodes
+    parsed.fnv = fnv
+    fv_arr = np.zeros((len(fcodes), 4, 3), dtype=np.float64)
+    for i, verts in enumerate(fv):
+        fv_arr[i, : len(verts)] = verts
+    parsed.fv = fv_arr
+    parsed.lcodes = lcodes
+    parsed.lv = (
+        np.array(lv, dtype=np.float64).reshape(-1, 2, 3)
+        if lv
+        else np.zeros((0, 2, 3), dtype=np.float64)
+    )
     return parsed
 
 

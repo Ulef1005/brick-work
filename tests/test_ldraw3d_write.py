@@ -250,6 +250,21 @@ def test_failure_in_the_middle_leaves_out_dir_empty_rule_8(tmp_path: Path, monke
     assert os.listdir(tmp_path) == []
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_credit_is_refused_and_writes_nothing(tmp_path: Path, bad: float) -> None:
+    # json.dumps would write NaN / Infinity, which is not JSON for a browser or a strict parser
+    with pytest.raises(ValueError):
+        convert(MODEL, LDRAW, tmp_path, "fixture", credit={"score": bad})
+    assert os.listdir(tmp_path) == []
+
+
+def test_cli_refuses_a_non_finite_credit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = cli_main([str(MODEL), str(LDRAW), str(tmp_path), "fixture", "--credit-json", '{"score": NaN}'])
+    assert code == 1
+    assert "ValueError" in capsys.readouterr().err
+    assert os.listdir(tmp_path) == []
+
+
 def test_failure_while_moving_restores_out_dir_rule_8(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     real_replace = os.replace
 

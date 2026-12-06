@@ -297,7 +297,7 @@ class GlbWriter:
 
 def write_glb(js: dict[str, Any], binb: bytes) -> bytes:
     """Return the GLB container: header, JSON chunk (space padded) and BIN chunk (zero padded)."""
-    jb = json.dumps(js, separators=(",", ":")).encode("utf-8")
+    jb = json.dumps(js, separators=(",", ":"), allow_nan=False).encode("utf-8")
     jb += b" " * ((4 - len(jb) % 4) % 4)
     binb = pad4(binb)
     total = 12 + 8 + len(jb) + 8 + len(binb)
@@ -562,7 +562,7 @@ def build(
         "credit": credit,
         "source_sha256": source_sha256,
     }
-    bw = json.loads(json.dumps(bw, sort_keys=True))
+    bw = json.loads(json.dumps(bw, sort_keys=True, allow_nan=False))
     accessors, buffer_views = gw.encode()
     asset: dict[str, Any] = {"generator": f"brickwork.ldraw3d {CONVERTER_VERSION}", "version": "2.0"}
     if credit:
@@ -604,7 +604,7 @@ def gzip_bytes(data: bytes) -> bytes:
 
 def sidecar_bytes(bw: dict[str, Any]) -> bytes:
     """The `.bw.json` sidecar: the instance table, compact, keys sorted, trailing newline."""
-    return (json.dumps(bw, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
+    return (json.dumps(bw, separators=(",", ":"), sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
 
 
 def _check_name(name: str) -> None:

@@ -784,6 +784,20 @@ def instruction_set_of(db, item_id):
     raise ValueError('A PDF belongs to a set · choose a set or a booklet')
 
 
+def _place(partial, target):
+    """Move a finished `partial` to `target` unless that exists; true when this call placed it. A hard link decides that in one step; a file
+    system without hard links (some network shares) gets a rename."""
+    try:
+        os.link(partial, target)
+    except FileExistsError:
+        return False
+    except OSError:
+        if target.exists():
+            return False
+        os.replace(partial, target)
+    return True
+
+
 def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
     """Hash and write a booklet into the content-addressed store: no database, so no write lock is held while a large file is read and copied.
 
@@ -808,7 +822,7 @@ def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
     relative = Path('data/instructions') / (digest.hexdigest() + '.pdf')
     target = Path(root) / relative
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(target.name + '.part')
+    partial = target.with_name(f'{target.name}.{uuid.uuid4().hex}.part')      # its own name: two writers of one booklet never share it
     created = False
     try:
         with partial.open('wb') as output:
@@ -817,11 +831,7 @@ def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
             else:
                 content.seek(0)
                 shutil.copyfileobj(content, output, 65536)
-        try:
-            os.link(partial, target)
-            created = True
-        except FileExistsError:
-            pass
+        created = _place(partial, target)
     finally:
         partial.unlink(missing_ok=True)
     return relative.as_posix(), created

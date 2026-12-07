@@ -115,7 +115,7 @@ def _record_cut_off(db, job, run, plans, name):
     its page."""
     stage = run['stages'][name]
     if name == 'send' and stage.get('counts'):
-        record = dict(plan=plans['send']['id'], counts=stage['counts'])
+        record = dict(plan=run['send'], counts=stage['counts'])      # from the run file: a takeover reads no sub-plan (#892)
     elif name == 'lost_out':      # counted from the rows known to have gone out
         gone_out = sum(1 for r in (run.get('lost_out') or {}).get('rows', ()) if r.get('outcome') == 'sent')
         record = dict(plan=run['id'], kind='lost_parts', counts=dict(sent=gone_out))
@@ -382,8 +382,7 @@ def _run_one(db, job, http):
         raise ValueError('Run has no job_form')
     if run.get('applied'):                   # settled in the run, the process stopped before the job: close the job (and write the event it may lack, #1304)
         if run.get('cut_off'):
-            plans = sync_run.load_plans(db, run)
-            err = _flush_cut_off(db, job, run, plans)
+            err = _flush_cut_off(db, job, run, None)
             if err is not None:
                 raise err
         with transaction(db):
@@ -532,7 +531,7 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
     try:
         job = db.execute('SELECT * FROM job WHERE id=?', (job_id,)).fetchone()
         run = sync.load_plan(db, json.loads(job['payload'])['run'], 'run')
-        plans = None if (run.get('applied') and not run.get('cut_off')) else sync_run.load_plans(db, run)
+        plans = None if run.get('applied') else sync_run.load_plans(db, run)
     except Exception as exc:
         run = plans = None      # a run whose plans could not be read is not half-read
         LOG.warning('sync_run job %s: its run could not be read: %s', job_id, type(exc).__name__)

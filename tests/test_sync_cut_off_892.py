@@ -68,3 +68,31 @@ def test_the_same_cut_off_record_is_written_once(three_sends):
         run_job._record_cut_off(db, job, run, plans, 'send')
         run_job._record_cut_off(db, job, run, plans, 'send')
         assert len(_cut_off_send_events(db, run_id)) == 1
+
+
+def test_a_takeover_of_a_started_send_whose_record_fails_writes_it_later(three_sends, monkeypatch):
+    """#892: the owner died mid-send; the record fails in the takeover and in its failure path, and the next try writes it once."""
+    from brickwork.core import sync
+    pair, run_id, keys = three_sends
+    real_record, calls = run_job._record_cut_off, {'n': 0}
+
+    def fail_twice(*args):
+        calls['n'] += 1
+        if calls['n'] < 3:
+            raise OSError('disk full')
+        return real_record(*args)
+
+    monkeypatch.setattr(run_job, '_record_cut_off', fail_twice)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id))
+        run = sync_run.load(db, run_id)[0]
+        run['stages'] = {'send': {'status': 'started'}}
+        sync._store_plan(db, run)
+        run_job.drain(db)
+        assert sync_run.load(db, run_id)[0].get('cut_off') == ['send']
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] not in ('done', 'failed')
+        db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))
+        db.commit()
+        run_job.drain(db)
+        assert not sync_run.load(db, run_id)[0].get('cut_off')
+        assert len(_cut_off_send_events(db, run_id)) == 1

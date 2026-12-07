@@ -279,3 +279,11 @@ def test_a_plan_whose_stamp_a_run_renewed_is_still_refused(store):
     sync._store_plan(store, renewed)
     with pytest.raises(errors.ValidationFailed, match='out of date'):
         part_lists.apply(store, held['id'])
+
+
+def test_an_undone_apply_refuses_nothing(store):
+    from brickwork.core import sync
+    remote = ready(store)
+    first, second = part_lists.plan(store, http=remote), part_lists.plan(store, http=remote)
+    sync.undo(store, part_lists.apply(store, first['id'])['event_id'])
+    assert not part_lists.apply(store, second['id'])['already_applied']

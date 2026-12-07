@@ -41,7 +41,7 @@ UPGRADES = {
     '4.8': ('4.9', tuple(_storage_label_statements('rating_priority.sql'))),        # #690: copy.rating and wish.priority; NULL for every row already there
     '4.9': ('4.10', (                                    # #1099: set_model table for LDraw OMR 3D models
         """CREATE TABLE set_model(
- id INTEGER PRIMARY KEY,
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
  item_id INTEGER NOT NULL REFERENCES item(id),
  position INTEGER NOT NULL DEFAULT 0 CHECK(position>=0),
  omr_file TEXT,

@@ -205,3 +205,37 @@ def test_merge_and_unmerge_leave_the_model_files_alone(coll, world):
     assert model_files(db) == files
     moves.unmerge(db, result['merge_id'], via='cli')
     assert model_files(db) == files
+
+
+# ---------- ids are never handed out again (#1336 review: set_model is AUTOINCREMENT) ----------
+
+def test_an_id_the_merge_deleted_is_not_handed_to_a_new_row_and_unmerge_restores_it(coll, world):
+    db = coll.db
+    local = local_set(coll)
+    model(coll, world.gate, 'ready', omr_file='shared.mpd', position=3)
+    deleted = model(coll, local, 'ready', omr_file='shared.mpd', position=0)    # the loser's twin, the highest id: the merge deletes it
+    before, files = rows(db), model_files(db)
+    result = moves.merge(db, local, world.gate, via='cli')
+    assert db.execute('SELECT count(*) FROM main.set_model WHERE id=?', (deleted,)).fetchone()[0] == 0
+    third = local_set(coll, 'third-1')
+    new = model(coll, third, 'ready', omr_file='third.mpd')
+    assert new > deleted
+    assert {k: v for k, v in model_files(db).items() if k in files} == files   # the deleted row's files are not overwritten
+    moves.unmerge(db, result['merge_id'], via='cli')
+    assert [r for r in rows(db) if r[0] != new] == before
+
+
+def test_an_id_the_kind_move_deleted_is_not_handed_to_a_new_row_and_undo_restores_it(coll, world):
+    db = coll.db
+    item = local_set(coll, 'promo-1')
+    deleted = model(coll, item, 'none')
+    before = rows(db)
+    result = moves.move_kind(db, item, 'gear', via='app')
+    assert result['counts']['set_model'] == {'deleted': 1}
+    third = local_set(coll, 'third-1')
+    new = model(coll, third, 'ready', omr_file='third.mpd')
+    assert new > deleted
+    db.execute('BEGIN IMMEDIATE')
+    moves.undo_kind_move_in(db, result['event_id'], via='app')
+    db.commit()
+    assert [r for r in rows(db) if r[0] != new] == before

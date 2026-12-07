@@ -916,7 +916,7 @@ INSERT OR IGNORE INTO source(id,name,kind,enabled) VALUES('brickowl','Brick Owl'
 
 -- 3D set models, schema 4.10 (#1099): LDraw OMR 3D models fetched and converted per set.
 CREATE TABLE set_model(
- id INTEGER PRIMARY KEY,
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
  item_id INTEGER NOT NULL REFERENCES item(id),
  position INTEGER NOT NULL DEFAULT 0 CHECK(position>=0),
  omr_file TEXT,

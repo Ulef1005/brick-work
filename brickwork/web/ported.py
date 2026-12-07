@@ -85,3 +85,7 @@ def install(app):
         return holding()
 
 PORTED |= {'web.bw_storage_labels'}
+# #1101 slice 1: the 3D model file of a set, served to the set page's viewer (brickwork/web/model_views.py)
+PORTED |= {'web.bw_model_file'}
+
+from . import model_views  # noqa: E402,F401 — the 3D model file of a set (#1101 slice 1)

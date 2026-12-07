@@ -52,6 +52,7 @@ def paths(w):
         'get_export_missing_xml': f'/export/missing.xml?ids={copy}', 'get_export_picker_csv': f'/export/picker.csv?copy_id={copy}', 'get_export_wishlist_csv': '/export/wishlist.csv', 'get_export_brickwork_zip': '/export/brickwork.zip', 'get_export_collection_csv': '/export/collection.csv?kind=set', 'get_export_collection_xml': '/export/collection.xml?kind=set', 'get_export_collection_rebrickable_csv': '/export/collection.rebrickable.csv?kind=set',
         'get_events': '/events', 'get_events_by_id': '/events/1', 'get_statistics': '/statistics', 'get_items_by_id_detail': f'/items/{w.keep}/detail',
         'get_items_by_id_links': f'/items/{w.keep}/links', 'get_items_by_id_provider_status': f'/items/{w.keep}/provider-status', 'get_links': '/links',
+        'get_sets_by_number_by_no_models': '/sets/by-number/1000-1/models',
         'get_sets_by_number_by_no_models_by_id_match': '/sets/by-number/1000-1/models/1/match',
         'get_copies_by_id_model_state': f'/copies/{copy}/model-state?model=1'}
 
@@ -72,7 +73,7 @@ def full(coll, world, pair):
 
 
 def test_every_read_operation_has_a_case(world):
-    assert len(READS) == 75 and set(paths(world)) == set(READS)
+    assert len(READS) == 76 and set(paths(world)) == set(READS)
 
 
 @pytest.mark.parametrize('operation', READS)

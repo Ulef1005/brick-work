@@ -7134,6 +7134,93 @@ paths:
           $ref: '#/components/responses/Problem'
       x-mcp-tool: get_set_by_number
       x-piece: M.11a
+  /sets/by-number/{no}/models:
+    get:
+      operationId: get_sets_by_number_by_no_models
+      x-mcp-tool: get_set_models
+      summary: The 3D models of a set in position order, with whether the set was checked and has none.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - name: 'no'
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+        description: The set number.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      models:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                            title:
+                              type:
+                              - string
+                              - 'null'
+                            flags:
+                              type: array
+                              items:
+                                type: string
+                            author:
+                              type:
+                              - string
+                              - 'null'
+                            licence:
+                              type:
+                              - string
+                              - 'null'
+                            omr_url:
+                              type:
+                              - string
+                              - 'null'
+                            state:
+                              type: string
+                            triangles:
+                              type:
+                              - integer
+                              - 'null'
+                            converted_at:
+                              type:
+                              - string
+                              - 'null'
+                            display_url:
+                              type:
+                              - string
+                              - 'null'
+                      checked:
+                        type:
+                        - string
+                        - 'null'
+                      no_model:
+                        type: boolean
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
   /sets/by-number/{no}/models/{id}/match:
     get:
       operationId: get_sets_by_number_by_no_models_by_id_match

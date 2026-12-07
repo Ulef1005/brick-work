@@ -147,7 +147,7 @@ def test_page_agrees_after_take(world, coll, client, card):
     soup = page(client, world, card)
     box = soup.select_one('[data-bc-take]')
     assert box['data-max'] == '1'
-    assert soup.select_one('[aria-label="Copy progress"] h3').get_text() == '1 parts missing, 1 in loose stock'
+    assert soup.select_one('[aria-label="Copy progress"] h3').get_text() == '1 part missing, 1 in loose stock'
     client.post('/collection/save/take', json=dict(csrf_token=token, copy_id=card, item_id=world.brick, color_id=world.red, quantity=1))
     soup = page(client, world, card)
     assert not soup.select_one('[data-bc-take]') and not soup.select_one('.bc-missing-card')

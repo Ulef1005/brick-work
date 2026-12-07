@@ -1125,3 +1125,14 @@ def test_a_brickset_csv_with_set_and_minifigure_columns_reads_as_sets_on_the_imp
             '"1","1000","2","fig-1","X","1","0","1","","0"\n').encode()
     meta = import_page._inspect_brickset(data, 'Brickset-both.csv')
     assert meta['kind'] == 'sets' and meta['rows_found'] == 1
+
+
+def test_the_preview_of_an_order_text_the_run_refuses_still_shows(client, pair, monkeypatch):
+    """#892: the "already here" check never turns a preview into an error."""
+    from brickwork.core import orders
+
+    def refuse(*args):
+        raise ValueError('Choose a document up to 1 MiB')
+    ident = ident_of(upload(client, token(client), 'bricklink_orders', 'order.xml', ORDER))
+    monkeypatch.setattr(orders, '_read_document', refuse)
+    assert preview_of(pair, ident)['counts']['new'] == 2

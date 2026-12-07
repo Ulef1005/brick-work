@@ -960,12 +960,13 @@ def _preview_order(db, meta):
     text = _decode((_work(db, meta['id']) / 'file').read_bytes())
     source = _order_source(meta, text)
     rows, _header = _order_parse(db, meta)
-    _raw, _header, _number, digest = orders._read_document(db, source, text, None, None)
-    existing = db.execute(
-        'SELECT order_id, id, phase FROM main.order_document WHERE source=? AND digest=?',
-        (source, digest),
-    ).fetchall()
-    duplicate = any(row['phase'] != 'undone' for row in existing)
+    try:
+        _raw, _header, _number, digest = orders._read_document(db, source, text, None, None)
+    except ValueError:
+        duplicate = False      # a text the run refuses: the preview shows its rows as before, and the run says why
+    else:
+        existing = db.execute('SELECT phase FROM main.order_document WHERE source=? AND digest=?', (source, digest)).fetchall()
+        duplicate = any(row['phase'] != 'undone' for row in existing)
     state = 'same' if duplicate else 'new'
     items = [_order_item(row, state=state) for row in rows]
     counts = dict(read=len(items), new=0 if duplicate else len(items), changed=0,

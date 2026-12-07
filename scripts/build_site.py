@@ -90,7 +90,8 @@ def render(text):
                              extension_configs={'toc': {'permalink': False}})
 
 
-# Cloudflare Web Analytics (cookieless, public site token): on the pages built here only, never on the docs or the demo (see the privacy page).
+# Cloudflare Web Analytics (cookieless, public site token): on the pages built here and, through `add_top_bar`, on the docs and the demo (Ulf, 07.12.); the privacy page says so.
+# Only the site build adds it: the app and its demo export carry no analytics.
 ANALYTICS = ('<script defer src="https://static.cloudflareinsights.com/beacon.min.js" '
              'data-cf-beacon=\'{"token": "f09e0d34781b4d658aa5ddd6adce3f44"}\'></script>')   # gitleaks:allow (the site token is public by design: it sits in every page's HTML)
 # Microsoft Clarity (sets cookies, records sessions, no consent banner: Ulf's decision, 14.11.): same pages as above, in the head, never on the docs or the demo; the privacy page says so.
@@ -100,17 +101,6 @@ CLARITY = """<script>
         t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i+"?ref=bwt";
         y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
     })(window, document, "clarity", "script", "zdj5z3tzsr");
-</script>"""
-# Google Tag Manager with Consent Mode v2 (Ulf, 16.11.: GA4 cookieless, no banner): every consent signal is set to denied BEFORE the container loads, so the GA4 tag in the container
-# sends cookieless pings only. Same pages as the tags above, in the head, never on the docs or the demo; the privacy page says so. The container id is public in every page's HTML.
-GTM = """<script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('consent', 'default', {'ad_storage': 'denied', 'ad_user_data': 'denied', 'ad_personalization': 'denied', 'analytics_storage': 'denied', 'wait_for_update': 500});
-    gtag('set', 'ads_data_redaction', true);
-    (function(w,d,s,l,i){w[l].push({'gtm.start': new Date().getTime(), event: 'gtm.js'});
-        var f=d.getElementsByTagName(s)[0], j=d.createElement(s);j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i;f.parentNode.insertBefore(j,f);
-    })(window,document,'script','dataLayer','GTM-PKVSLMMS');
 </script>"""
 HOME_TITLE = 'Brick Work: free, self-hosted brick collection workbench'     # the home page's <title> and share title (the other pages end in ' · Brick Work')
 HOME_DESCRIPTION = ('Free, open-source, self-hosted workbench for your brick collection, synced with Rebrickable, Brickset and more. '
@@ -185,7 +175,6 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
 <link rel="stylesheet" href="{up}assets/marketing.css">
 <link rel="alternate" type="text/markdown" href="{up}llms.txt" title="Brick Work for AI assistants">
 {head}
-{GTM}
 {CLARITY}
 </head>
 <body>
@@ -688,7 +677,7 @@ def add_docs_seo(out):
 
 
 def add_top_bar(out):
-    """The site's top bar on every page of /docs/ and /demo/ (#363), so a visitor can get back to the site. The demo's static/ folder holds the app's
+    """The site's top bar and the Cloudflare counter (ANALYTICS) on every page of /docs/ and /demo/ (#363), so a visitor can get back to the site and the visit is counted. The demo's static/ folder holds the app's
     asset templates (the offline page, head snippets), not pages a visitor opens, and keeps none; a redirect stub keeps none either. A page without <head> and <body> fails the build."""
     from scripts import site_nav
     base, repo = site_base(), repository()
@@ -699,7 +688,8 @@ def add_top_bar(out):
             text = file.read_text()
             if 'http-equiv="refresh"' in text and '<body' not in text:   # a redirect stub (the demo's /demo/) shows nothing a bar could sit on
                 continue
-            file.write_text(site_nav.inject(text, base, repo, extra))
+            text = site_nav.inject(text, base, repo, extra)
+            file.write_text(text if ANALYTICS in text else text.replace('</head>', ANALYTICS + '</head>', 1))
 
 
 def rewrite_demo_html(text, demo_base):

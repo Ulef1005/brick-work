@@ -711,9 +711,9 @@ def bw_resume_imports(app):
                     orders.fill_currencies(db)                             # orders stored before a currency could stand without a total (#114)
             except sqlite3.IntegrityError as exc:                          # a 4.0 file made with the old CHECK: the app still starts
                 current_app.logger.warning('order currency backfill skipped: purchase_order still has the old currency CHECK (%s)', exc)
-        with _database(read_only=True, require_catalogue=False) as db:
-            pending = drainer.pending(db)
         queued = drainer.queue_startup_work(path) is not None            # a catalogue not reconciled yet: one job for the drainer (design 6.2)
+        with _database(read_only=True, require_catalogue=False) as db:
+            pending = drainer.pending(db)                                  # after the start-up work, which queues jobs of its own
         if pending or queued:
             bw_start_worker()
 

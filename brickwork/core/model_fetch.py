@@ -147,7 +147,8 @@ def _download_all(db, source, item_id):
             elif first_error is None:                       # any other status is a network error
                 first_error = error
         except NETWORK_ERRORS + (ValueError, omr.OmrError) as error:
-            if first_error is None:
+            # a network error wins over a permanent one: only it makes the step try again
+            if first_error is None or (isinstance(error, NETWORK_ERRORS) and not isinstance(first_error, NETWORK_ERRORS)):
                 first_error = error
     if first_error is not None:
         raise first_error

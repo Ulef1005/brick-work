@@ -15,7 +15,7 @@ from brickwork.core.transaction import transaction
 from brickwork.store4 import jobs, omr, reconcile_job
 from brickwork.store4.connect import now
 from brickwork.web import admin_ops
-from tests.app4 import Coll, coll, pair  # noqa: F401
+from tests.app4 import Coll, app4, coll, pair  # noqa: F401
 
 NUMBER = '1000-1'
 PAGE = f'https://library.ldraw.org/omr/set/{NUMBER}'
@@ -391,6 +391,22 @@ def test_queue_due_queues_29_day_none_rows_and_upgrades_live_jobs(coll, pair, mo
     assert json.loads(startup_job['payload'])['download'] is True
 
 
+def test_app_start_runs_the_worker_for_lookups_it_queued_itself(coll, app4, monkeypatch):
+    from brickwork.web import views
+    _adapter(monkeypatch, {})
+    coll.add_copy('1000-1')
+    item = coll.item('sets', '1000-1')
+    with transaction(coll.db):
+        coll.db.execute('DELETE FROM main.job_step')
+        coll.db.execute('DELETE FROM main.job')
+        models3d.put_lookup(coll.db, item, {'models': [], 'omr_page': PAGE}, now=datetime.now(timezone.utc) - timedelta(days=29))
+    started = []
+    monkeypatch.setattr(views, 'bw_start_worker', lambda: started.append(True))
+    views.bw_resume_imports(app4)
+    assert len(_omr_jobs(coll.db, item)) == 1
+    assert started == [True]
+
+
 def test_live_import_job_ignores_omr_only_jobs_and_keeps_other_steps(coll, monkeypatch):
     _adapter(monkeypatch, {})
     item = coll.project(coll.item('sets', '1000-1'))
@@ -478,3 +494,12 @@ def test_omr_batch_has_a_human_label_on_the_jobs_page(db, monkeypatch):
     [card] = admin_ops._jobs_page(db)['batches']
     assert card['batch'] == batch
     assert card['label'] == 'Look for 3D models'
+
+
+def test_a_network_error_after_an_oversized_file_still_makes_the_step_wait(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: TWO, MAIN: MODEL + b'\n', ALT: URLError('the OMR is down')})
+    monkeypatch.setattr(model_fetch, 'FILE_LIMIT', len(MODEL))
+    item = _set(db)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state']) == ('waiting_for_budget', 'waiting_for_budget')

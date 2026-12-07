@@ -527,3 +527,15 @@ def test_step_result_excludes_uncalled_orders_and_counts_legacy_stages(pair, wor
             stage.pop('called', None)
         sync._store_plan(db, applied)
         assert _step_result_calls(db, monkeypatch, applied['id']) == '3: 1 orders list, 2 orders'
+
+
+def test_a_retry_refused_before_any_request_keeps_the_earlier_call(pair, world):
+    headers = [_header(1001, date_ordered='2026-11-17T10:00:00.000Z')]
+    fake = FakeBrickLink(headers, {}, fail={'1001': WaitingForBudget(retry_at='2026-11-25T00:00:00Z')})
+    with db_of(pair) as db:
+        bricklink_run.save_choices(db, dict(orders_dir='into', since_on='', since='', status='all', region='eu'))
+        run = bricklink_run.start(db, client=fake)
+        run['stages'] = {'1001': dict(status='failed', message='cut off')}      # stored before the flag existed
+        sync._store_plan(db, run)
+        applied = bricklink_run.apply(db, run['id'], {'order:1001': 'pull'}, client=fake)
+        assert applied['stages']['1001']['called'] is True

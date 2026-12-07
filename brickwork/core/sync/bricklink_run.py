@@ -295,7 +295,9 @@ def apply(db, run_id, form, *, client=None, via=None, actor=None):
                     or (headers is not None and header is None)      # without stored headers api_data reads the list first: a call
                     or str((header or {}).get('status') or '').upper() == 'PURGED'
                 )
-                run['stages'][order_no] = dict(status='failed', message=_message(exc), called=not pre_call or (run['stages'].get(order_no) or {}).get('called', False))
+                earlier = run['stages'].get(order_no)      # an attempt before this one; a stage without the flag counts, as on the result page
+                called = not pre_call or bool(earlier and earlier.get('called', True))
+                run['stages'][order_no] = dict(status='failed', message=_message(exc), called=called)
             else:
                 run['stages'][order_no] = dict(status='done', order_id=result['order_id'], placed=result['placed'],
                                                unplaced=result['unplaced'], event=None if result['duplicate'] else result['event_id'],

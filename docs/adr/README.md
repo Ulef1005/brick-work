@@ -56,3 +56,4 @@ One file per decision that binds future work: the API contract, the data model, 
 | [0047](0047-3d-set-models-omr-python-glb.md) | 3D set models: LDraw OMR by set number, converted in Python to an instanced GLB | accepted | 2026-12-03 |
 | [0048](0048-ldraw-mapping-own-tables.md) | LDraw ids live in their own catalogue tables, resolved by one module | accepted | 2026-12-03 |
 | [0049](0049-set-model-table-and-files.md) | Set 3D models: `set_model` table, files under `data/models/`, five states, one module `models3d.py` | accepted | 2026-12-06 |
+| [0050](0050-three-js-importmap.md) | Three.js for the 3D viewer, loaded through an importmap | accepted | 2026-12-07 |

@@ -39,7 +39,9 @@ When no copy has a storage, the label and the index do not appear and the sets s
 
 ## 3D model
 
-A set can have a 3D model from the LDraw Official Model Repository. Its set page then shows the credit under the set picture: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
+A set can have a 3D model from the LDraw Official Model Repository. The model takes the place of the set picture and turns by itself. Drag sideways to turn it; it stops while you touch it. If it cannot load, the picture stays.
+
+The set page shows the credit under the model: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
 
 - With more than one model, a **Model** field lets you choose.
 - A flag names what a model lacks or differs in: **Alternate build**, **Model has missing parts**, **Patterns or stickers missing**.

@@ -115,6 +115,7 @@ VENDORED = {
     'build/three.core.min.js',
     'build/three.module.min.js',
     'examples/jsm/controls/OrbitControls.js',
+    'examples/jsm/environments/RoomEnvironment.js',
     'examples/jsm/libs/meshopt_decoder.module.js',
     'examples/jsm/loaders/GLTFLoader.js',
     'examples/jsm/utils/BufferGeometryUtils.js',

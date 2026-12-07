@@ -196,7 +196,7 @@ def film(phone):
     words = '<div>' + ''.join(f'<div style="display:flex;gap:4px 16px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--tw-divider);font-size:13.5px"><span style="width:170px;color:var(--tw-text-2)">{a}</span><span class="mono" style="font-size:13px">{b}</span></div>' for a, b in rows) + '</div>'
     square = f'<div style="max-width:420px">{stage("end", True, "The saved square picture", endcard(small=True), "1/1")}</div>'
     return sheet(phone, 'The build film', 'Play build runs the model’s steps in 15 seconds in the picture’s place and ends on the end card.',
-                 [('Playing', play, ''), ('End card', end, ''), ('Count line on the end card', words, 'Provisional wording, with marketing.'), ('Saved square picture, 1080 × 1080', square, 'The wide picture, 1920 × 1080, is the same card in 16:9.')], cols=2)
+                 [('Playing', play, ''), ('End card', end, ''), ('Count line on the end card', words, 'A copy not checked to the end, or sealed, also reads “631 parts”.'), ('Saved square picture, 1080 × 1080', square, 'The wide picture, 1920 × 1080, is the same card in 16:9.')], cols=2)
 
 
 # ---- the full 3D view -----------------------------------------------------------------------------------------------

@@ -52,13 +52,25 @@ function hull(g) {
 const ground = new THREE.Mesh(new THREE.CircleGeometry(R * 3, 48), new THREE.ShadowMaterial({ opacity: 0.16 }));
 ground.rotation.x = -Math.PI / 2; scene.add(ground); ground.receiveShadow = true;
 key.shadow.mapSize.set(4096, 4096); key.shadow.bias = -0.0004; key.shadow.radius = 5;
+const paints = {}, paint = c => paints[c] ??= new THREE.MeshStandardMaterial({ color: new THREE.Color(c), roughness: 0.45 });
 let made = [];
 // cfg: w, h (device px), az, el, dist, step (from 0), sub (index list or null), state {position: kind}, rest: kind, lines: opacity
-// kinds: solid (own colour), pale, ghost, glass (nearly clear), mark (own colour + ink outline), damaged (white with ink dots + ink outline), gap (ghost + ink outline), chosen (own colour + violet outline), through (mark, drawn over whatever stands in front of it), hatch, whole, none
+// kinds: solid (own colour), pale, ghost, glass (nearly clear), mark (own colour + ink outline), damaged (white with ink dots + ink outline), gap (ghost + ink outline), chosen (own colour + violet outline), through (mark, drawn over whatever stands in front of it), hatch, whole, none, '#rrggbb' (a piece of another colour in its place: that colour + violet outline, drawn over whatever stands in front of it)
+// apart (0 to 1) with sections [[sub index, ...], ...]: the largest section stays, the others move away from its centre by up to 0.6 of the model's radius, none below the ground (#1263); at then gives the point above each section, for its label
 window.shoot = cfg => {
   made.forEach(m => m.parent.remove(m)); made = [];
   pitch.value = cfg.w > 1000 ? 24 : 12;
   const bb = new THREE.Box3(), step = cfg.step ?? bw.maxStep, t = new THREE.Matrix4(); let counts = {};
+  const off = {}, mids = [], bmoved = new THREE.Box3(), one = new THREE.Box3(), w = new THREE.Matrix4();
+  const boxOf = (m, j) => { m.getMatrixAt(j, t); if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); return one.copy(m.geometry.boundingBox).applyMatrix4(w.multiplyMatrices(m.matrixWorld, t)); };
+  if (cfg.sections?.length) {
+    const boxes = cfg.sections.map(() => new THREE.Box3());
+    for (const [i, m] of meshes) bw.batches[i].inst.forEach((pos, j) => { const s = cfg.sections.findIndex(x => x.includes(bw.inst[pos][3])); if (s >= 0) boxes[s].union(boxOf(m, j)); });
+    const size = cfg.sections.map(x => bw.inst.filter(i => x.includes(i[3])).length), big = size.indexOf(Math.max(...size)), from = boxes[big].getCenter(new THREE.Vector3());
+    boxes.forEach((x, s) => { const v = x.getCenter(new THREE.Vector3()), dir = v.clone().sub(from); if (dir.length() < R * 0.05) dir.set(0, 1, 0); dir.setLength(s === big ? 0 : R * 0.6 * (cfg.apart ?? 0));
+      dir.y = Math.max(dir.y, box.min.y - x.min.y);
+      cfg.sections[s].forEach(k => off[k] = dir); x.translate(dir); bmoved.union(x); mids.push(new THREE.Vector3(v.x + dir.x, x.max.y, v.z + dir.z)); });
+  }
   for (const [i, m] of meshes) {
     m.count = 0; m.frustumCulled = false;
     const by = {};
@@ -68,14 +80,15 @@ window.shoot = cfg => {
     });
     for (const [k, js] of Object.entries(by)) {
       if (k === 'none') continue;
-      const add = (geo, mat, shadow) => { const g = new THREE.InstancedMesh(geo, mat, js.length); if (k === 'through') g.layers.set(1); js.forEach((j, n) => { m.getMatrixAt(j, t); g.setMatrixAt(n, t); });
+      const add = (geo, mat, shadow) => { const g = new THREE.InstancedMesh(geo, mat, js.length); if (k === 'through' || k[0] === '#') g.layers.set(1); js.forEach((j, n) => { m.getMatrixAt(j, t); const o = off[bw.inst[bw.batches[i].inst[j]][3]];
+          if (o) t.premultiply(w.copy(m.matrixWorld).invert().multiply(new THREE.Matrix4().makeTranslation(o)).multiply(m.matrixWorld)); g.setMatrixAt(n, t); });
         g.frustumCulled = false; g.castShadow = g.receiveShadow = shadow; g.matrix.copy(m.matrix); g.matrixAutoUpdate = false; m.parent.add(g); made.push(g); g.updateMatrixWorld(true); g.computeBoundingBox(); if (cfg.sub) bb.union(g.boundingBox.clone().applyMatrix4(g.matrixWorld)); };
-      add(m.geometry, { solid: m.material, pale, ghost, glass, mark: m.material, damaged: dots, hatch, whole, gap: ghost, chosen: m.material, through: m.material }[k], k !== 'ghost' && k !== 'gap' && k !== 'glass');
-      const o = { mark: INK, gap: INK, damaged: INK, chosen: VIOLET, through: INK }[k]; if (o) add(hull(m.geometry), o, false);
+      add(m.geometry, { solid: m.material, pale, ghost, glass, mark: m.material, damaged: dots, hatch, whole, gap: ghost, chosen: m.material, through: m.material }[k] ?? paint(k), k !== 'ghost' && k !== 'gap' && k !== 'glass');
+      const o = { mark: INK, gap: INK, damaged: INK, chosen: VIOLET, through: INK }[k] ?? (k[0] === '#' ? VIOLET : null); if (o) add(hull(m.geometry), o, false);
     }
   }
-  lines.forEach((l, i) => { if (!l) return; l.visible = !cfg.sub; l.material.transparent = true; l.material.opacity = cfg.lines ?? 0.55; l.geometry.setDrawRange(0, bw.lines[i].stepEnd[step]); });
-  const b = cfg.sub ? bb : box, c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2;
+  lines.forEach((l, i) => { if (!l) return; l.visible = !cfg.sub && !cfg.apart; l.material.transparent = true; l.material.opacity = cfg.lines ?? 0.55; l.geometry.setDrawRange(0, bw.lines[i].stepEnd[step]); });
+  const b = cfg.sub ? bb : cfg.sections?.length ? bmoved : box, c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2;
   ground.position.set(c.x, b.min.y - r * 0.002, c.z); key.shadow.normalBias = r * 0.004;
   key.position.set(c.x - r * 1.2, c.y + r * 2.4, c.z + r * 1.4); key.target.position.copy(c);
   const sc = key.shadow.camera; sc.left = sc.bottom = -r * 1.3; sc.right = sc.top = r * 1.3; sc.near = r * 0.2; sc.far = r * 6; sc.updateProjectionMatrix();
@@ -89,6 +102,7 @@ window.shoot = cfg => {
   // where the pieces named in cfg.at land, in share of the picture: the count label's anchor
   const at = (cfg.at || []).map(pos => { for (const [i, m] of meshes) { const j = bw.batches[i].inst.indexOf(pos); if (j < 0) continue; m.getMatrixAt(j, t); m.geometry.computeBoundingBox();
     const v = m.geometry.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(t).applyMatrix4(m.matrixWorld).project(camera); return [(v.x + 1) / 2, (1 - v.y) / 2]; } });
+  if (cfg.sections?.length) mids.forEach(v => { v.project(camera); at.push([(v.x + 1) / 2, (1 - v.y) / 2]); });
   return { counts, at };
 };
 window.ready = true;

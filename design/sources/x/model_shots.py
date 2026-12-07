@@ -57,6 +57,22 @@ for tag, (w, h), (vw, vh) in (('d', D, V), ('p', P, VP)):
 MANY = GAPS + [pieces(p, c)[-1] for p, c in (('2345', 0), ('3010', 0), ('2462', 0), ('3004', 0), ('3021', 7), ('3020', 7), ('3035', 7), ('3460', 7), ('4460a', 0), ('3005', 0), ('3023', 0), ('3024', 0))]   # 16 pieces in 15 lines
 SHOTS |= {'share-tall-d': dict(w=1620, h=1380, dist=.78, state=put('solid', GAPS), **MISS), 'share-many-d': dict(w=1440, h=900, dist=.74, state=put('solid', MANY), **MISS)}
 
+# alternatives from loose stock, what loose stock lacks, the model pulled apart (x3_frames.py: #1103, #1110, #1263)
+DGRAY = '#6D6E5C'
+NEED = {('3004', 0): 28, ('3005', 0): 20, ('3004', 7): 14, ('3005', 7): 10, ('2357', 0): 8, ('3622', 0): 8, ('3010', 0): 6, ('4444', 0): 4, ('2345', 0): 4, ('4495a', 4): 4, ('3021', 7): 3, ('4477', 0): 3, ('4490', 0): 2}
+NEEDED = [i for k, n in NEED.items() for i in pieces(*k)[-n:]]     # 114 pieces in 13 lines, the last ones of each line in step order
+STUCK = min(BW['inst'][i][2] for i in NEEDED)                      # from 0: the first step that lacks a part
+SECTIONS = [[i for i, n in enumerate(BW['subs']) if n.split(' > ')[0] == top] for top in dict.fromkeys(n.split(' > ')[0] for n in BW['subs'])]
+for tag, (w, h), (vw, vh) in (('d', D, V), ('p', P, VP)):
+    b, v = (dict(w=x, h=y, dist=.74 if tag == 'd' else .84) for x, y in ((w, h), (vw, vh)))
+    SHOTS |= {
+        f'view-alt-{tag}': dict(v, state=put('through', BRICK), **MISS), f'view-alt-preview-{tag}': dict(v, state=put('through', BRICK[:-2]) | put(DGRAY, BRICK[-2:]), **MISS),
+        f'view-alt-taken-{tag}': dict(v, state=put('through', BRICK[:-2] + BRICK[-1:]) | put(DGRAY, BRICK[-2:-1]), **MISS),
+        f'hero-need-{tag}': dict(b, state=put('ghost', NEEDED)), f'view-need-{tag}': dict(v, state=put('mark', NEEDED), **MISS),
+        f'view-apart-{tag}': dict(v, state=put('ghost', GAPS), sections=SECTIONS, apart=1, dist=.84), f'view-half-{tag}': dict(v, state=put('ghost', GAPS), sections=SECTIONS, apart=.5, dist=.84),
+    }
+SHOTS |= {'view-need-step-d': dict(w=V[0], h=V[1], dist=.74, step=STUCK, newStep=True, state=put('gap', [i for i in NEEDED if BW['inst'][i][2] == STUCK]), **MISS)}
+
 
 class Files(http.server.SimpleHTTPRequestHandler):
     extensions_map = {'.js': 'text/javascript', '.html': 'text/html', '': 'application/octet-stream'}

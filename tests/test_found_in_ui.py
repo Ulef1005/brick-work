@@ -53,7 +53,7 @@ def test_found_identity_controls_and_singular_counts(client, coll, world):
     found = module.select_one('.bc-found-number').text.strip()
     fragment = BeautifulSoup(client.get(module['data-url'] + '&q=' + found).data, 'html.parser')
     rows = fragment.select('.bc-found-row')
-    sets = sum(r['data-found-kind'] == 'set' for r in rows)
+    sets = len({r.select_one('.bc-found-number').text.strip() for r in rows if r['data-found-kind'] == 'set'})
     figures = sum(r['data-found-kind'] == 'minifigure' for r in rows)
     one = lambda n, word: f"{n} {word}" if n == 1 else f"{n} {word}s"
     lines = [p.text.strip() for p in fragment.select('p')[:2]]

@@ -1,6 +1,7 @@
 """Found in (#40): one colour, owned holders first, then the scoring index's catalogue postings.
 
-Headline counts describe the filtered rows. Owned copies replace their catalogue row in the mixed list;
+Headline counts describe the filtered rows, except the set count is the number of different sets
+(the minifigure count and total stay rows). Owned copies replace their catalogue row in the mixed list;
 multiple owned copies remain separate. Paging counts those displayed rows, without capping the total.
 """
 from . import collection, errors, items, pictures, set_scoring, valuation
@@ -49,7 +50,7 @@ def _catalogue_holders(index, item_id, color_id):
 
 
 def _facts(db, ids, available):
-    """`{item id: dict(id, year, theme)}` from the catalogue first (when attached), then the main store."""
+    """`{item id: dict(id, year, theme)}` with the collection's own year and theme when it has them, else the catalogue's."""
     facts = {}
     for store in ('catalogue', 'main') if available else ('main',):
         if store == 'catalogue':
@@ -57,7 +58,8 @@ def _facts(db, ids, available):
         else:
             sql = 'SELECT id,year,theme_name AS theme FROM main.item'
         for r in db.execute(sql + ' WHERE ' + ('i.' if store == 'catalogue' else '') + 'id IN (SELECT value FROM json_each(?))', (ids,)):
-            facts[r['id']] = dict(r)
+            fact = facts.setdefault(r['id'], {})
+            fact.update({k: v for k, v in dict(r).items() if v is not None or k not in fact})
     return facts
 
 
@@ -110,7 +112,7 @@ def found_in(db, item_id, color_id, *, type='all', search='', sort='newest', lim
                 r['name'] = r['name'] or label.name
                 r['number_text'], r['also'] = label.text, label.also
     rows = _filter_sort(rows, type, query, sort)
-    totals = dict(sets=sum(r["kind"] == "set" for r in rows),
+    totals = dict(sets=len({r['item_id'] for r in rows if r['kind'] == 'set'}),
                   minifigures=sum(r["kind"] == "minifigure" for r in rows))
     total, owned_count = len(rows), sum(r['owned'] for r in rows)
     offset = min(offset, (total - 1) // limit * limit) if total else 0           # a stale pager lands on the last page, not an empty one

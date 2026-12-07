@@ -110,7 +110,9 @@ def _quotes(db, copies):
 
 def _net(worth, deduction, quote, table):
     """The money body `worth` (the average) with a checked copy's deductions taken off: the amount is the Sell card's (the average less the two
-    rows, in whole cents). A converted figure keeps its rate and shows the amount as recorded less the deductions in that currency."""
+    rows, in whole cents). A converted figure keeps its rate and shows the amount as recorded less the deductions in that currency. When both sums are zero, `worth` stands unchanged."""
+    if not deduction['parts'] and not deduction['figures']:      # nothing to take off: the quote stands, as recorded
+        return worth
     body = dict(worth, amount=deductions.net(worth['amount'], deduction))
     if body['converted']:
         back = fx.convert(body['amount'], worth['currency'], quote['currency'], table)   # the net figure back in the quote's currency

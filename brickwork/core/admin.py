@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import shutil
 import uuid
@@ -787,6 +788,7 @@ def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
     """Hash and write a booklet into the content-addressed store: no database, so no write lock is held while a large file is read and copied.
 
     `content` is bytes (an upload) or a seekable binary file (a download), hashed and copied in chunks, never held in memory.
+    The file is written to a `.part` file in the same folder and linked into place, so a partial file never shows under its own name.
     Returns `(relative path, created)`; `created` is true when this call wrote the file.
     """
     from hashlib import sha256
@@ -806,21 +808,22 @@ def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
     relative = Path('data/instructions') / (digest.hexdigest() + '.pdf')
     target = Path(root) / relative
     target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(target.name + '.part')
     created = False
     try:
-        with target.open('xb') as output:
-            created = True
+        with partial.open('wb') as output:
             if isinstance(content, (bytes, bytearray)):
                 output.write(content)
             else:
                 content.seek(0)
                 shutil.copyfileobj(content, output, 65536)
-    except FileExistsError:
-        pass
-    except BaseException:
-        if created:
-            target.unlink(missing_ok=True)
-        raise
+        try:
+            os.link(partial, target)
+            created = True
+        except FileExistsError:
+            pass
+    finally:
+        partial.unlink(missing_ok=True)
     return relative.as_posix(), created
 
 

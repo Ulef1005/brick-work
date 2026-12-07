@@ -374,3 +374,12 @@ def test_a_checked_copy_with_a_converted_quote_shows_the_net_original(coll, monk
     monkeypatch.setattr(currency, 'convert', lambda amount, source, target, t: None if (source, target) == ('EUR', 'USD') else real(amount, source, target, t))
     net = valuation._net(worth, deduction, quote, table)                          # no reverse rate: the original follows the shown net, not the average
     assert (str(net['amount']), str(net['original']['amount'])) == ('70.00', '87.50')
+
+
+def test_an_amount_without_a_deduction_keeps_the_original_quote(coll):
+    rate(coll, 'JPY', '163.7')
+    coll.price(coll.item('sets', '1000-1'), '15000', currency='JPY', condition='used', sold=5, observed='2026-10-09T08:00:00.000Z')
+    copy = coll.add_copy('1000-1', condition='used', completeness='complete')
+    coll.tag('copy', copy, coll.flag('Set is checked', 'status'))
+    r = one(coll, copy)
+    assert r['worth']['converted'] is True and str(r['worth']['original']['amount']) == '15000.00' and r['worth']['original']['currency'] == 'JPY'

@@ -1,7 +1,10 @@
 """Test helpers for seeding `set_model` rows and fixture files under `media_root(db)`."""
 import json
+import os
 from pathlib import Path
+import shlex
 import shutil
+import sys
 import tempfile
 
 from brickwork.core import models3d
@@ -32,14 +35,35 @@ _DEFAULT_TIES_PARTS = {
 _DEFAULT_TIES_COLOURS = {1: '1', 2: '2', 4: '4'}
 
 
-def _require_temp_media_root(root):
-    resolved = root.resolve()
+def _pytest_basetemp():
+    tokens = shlex.split(os.environ.get('PYTEST_ADDOPTS', '')) + list(sys.argv[1:])
+    basetemp = None
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == '--basetemp' and i + 1 < len(tokens):
+            basetemp = tokens[i + 1]
+            i += 2
+            continue
+        if tok.startswith('--basetemp='):
+            basetemp = tok.split('=', 1)[1]
+        i += 1
+    return Path(basetemp).resolve() if basetemp else None
+
+
+def _require_temp_media_root(root, tmp_path=None):
+    resolved = Path(root).resolve()
     allowed = {Path(tempfile.gettempdir()).resolve(), Path('/tmp').resolve()}
+    basetemp = _pytest_basetemp()
+    if basetemp is not None:
+        allowed.add(basetemp)
+    if tmp_path is not None:
+        allowed.add(Path(tmp_path).resolve().parent)
     if not any(resolved.is_relative_to(base) for base in allowed):
         raise RuntimeError(f'Refusing to write test media outside temp area: {resolved}')
 
 
-def add_model(db, item_id, state='ready', fixture='model3d', **fields):
+def add_model(db, item_id, state='ready', fixture='model3d', tmp_path=None, **fields):
     """Insert a `set_model` row for `item_id` and copy fixture files into `media_root(db)` as needed.
 
     Relative `data/models/<id>.*` paths are stored in `source_path`/`glb_path` and resolved against
@@ -53,13 +77,13 @@ def add_model(db, item_id, state='ready', fixture='model3d', **fields):
     will_copy = state == 'ready' or (state in ('pending', 'failed') and 'source_path' not in fields)
     root = media_root(db)
     if will_copy:
-        _require_temp_media_root(root)
+        _require_temp_media_root(root, tmp_path=tmp_path)
 
     raw_fetched = fields.get('fetched_at')
     fetched_at = models3d._now_iso(raw_fetched) if raw_fetched is not None else utc_now()
     position = fields.get('position', 0)
     raw_flags = fields.get('flags', [])
-    flags_json = raw_flags if isinstance(raw_flags, str) else json.dumps(list(raw_flags))
+    flags_json = None if raw_flags is None else (raw_flags if isinstance(raw_flags, str) else json.dumps(list(raw_flags)))
 
     if state == 'none':
         omr_file = fields.get('omr_file')
@@ -88,6 +112,9 @@ def add_model(db, item_id, state='ready', fixture='model3d', **fields):
     else:
         converted_at = fetched_at if state == 'ready' else None
 
+    insert_source = fields['source_path'] if 'source_path' in fields else ('data/models/_placeholder.mpd' if state in ('pending', 'ready') else None)
+    insert_glb = fields['glb_path'] if 'glb_path' in fields else ('data/models/_placeholder.glb' if state == 'ready' else None)
+
     cur = db.execute(
         'INSERT INTO set_model('
         'item_id, position, omr_file, omr_url, title, flags, author, licence, '
@@ -95,7 +122,7 @@ def add_model(db, item_id, state='ready', fixture='model3d', **fields):
         ') VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         (
             item_id, position, omr_file, omr_url, title, flags_json, author, licence,
-            fields.get('source_path'), fields.get('glb_path'), state,
+            insert_source, insert_glb, state,
             converter_version, library_version, triangles, fetched_at, converted_at,
         ),
     )
@@ -116,7 +143,7 @@ def add_model(db, item_id, state='ready', fixture='model3d', **fields):
         shutil.copyfile(fixture_dir / f'{stem}.mpd', dest_dir / f'{model_id}.mpd')
         source_path = f'data/models/{model_id}.mpd'
 
-    if source_path != fields.get('source_path') or glb_path != fields.get('glb_path'):
+    if source_path != insert_source or glb_path != insert_glb:
         db.execute('UPDATE set_model SET source_path=?, glb_path=? WHERE id=?', (source_path, glb_path, model_id))
 
     return models3d.get(db, model_id)
@@ -126,9 +153,9 @@ def add_converted_ties_model(db, item_id, mpd_text, tmp_path, *, ldraw_dir=None)
     """Insert a `ready` model row and convert `mpd_text` through `brickwork.ldraw3d` in temp storage."""
     from brickwork.ldraw3d.write import convert
 
-    model = add_model(db, item_id, state='ready', fixture='model3d_ties')
+    model = add_model(db, item_id, state='ready', fixture='model3d_ties', tmp_path=tmp_path)
     root = media_root(db)
-    _require_temp_media_root(root)
+    _require_temp_media_root(root, tmp_path=tmp_path)
     dest_dir = root / 'data' / 'models'
     mpd_path = Path(tmp_path) / f'{model["id"]}.mpd'
     mpd_path.write_text(mpd_text, encoding='utf-8')

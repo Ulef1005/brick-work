@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 import tempfile
+import urllib.parse
 
 from brickwork.core.media import media_root
 from brickwork.store4 import copies, ldraw
@@ -129,7 +130,13 @@ def queue_due(db, *, now=None):
 
 
 def _check_https(value, what):
-    if not isinstance(value, str) or not value.strip() or not value.startswith('https://') or len(value) <= len('https://'):
+    if not isinstance(value, str) or any(ch.isspace() for ch in value) or not value.startswith('https://'):
+        raise ValueError(f'{what} must be a non-empty https:// URL, not {value!r}')
+    try:
+        host = urllib.parse.urlsplit(value).hostname
+    except ValueError as exc:
+        raise ValueError(f'{what} must be a non-empty https:// URL, not {value!r}') from exc
+    if not host:
         raise ValueError(f'{what} must be a non-empty https:// URL, not {value!r}')
 
 
@@ -138,7 +145,7 @@ def _validate_lookup_answer(answer):
     if not isinstance(answer, dict) or not isinstance(answer.get('models'), list):
         raise ValueError("Lookup answer must be a dict with a 'models' list")
     models = answer['models']
-    if not models or 'omr_page' in answer:
+    if not models or answer.get('omr_page') is not None:
         _check_https(answer.get('omr_page'), "Lookup answer 'omr_page'")
     seen = set()
     clean = []
@@ -251,12 +258,21 @@ def _require_row(db, model_id, allowed, target):
     return row
 
 
+def _check_model_path(model_id, value, what):
+    if (
+        not isinstance(value, str)
+        or not value.startswith('data/models/')
+        or '..' in value
+        or not value.rsplit('/', 1)[-1].strip()
+    ):
+        raise ValueError(f'set_model {model_id} requires a path under data/models/ with a non-blank file name for {what}, not {value!r}')
+
+
 def set_pending(db, model_id, *, source_path, author, licence):
     """Move a model from `found`, `failed`, or `pending` to `pending` with its downloaded source file."""
     _need_transaction(db, 'set_pending')
     _require_row(db, model_id, ('found', 'failed', 'pending'), 'pending')
-    if not source_path:
-        raise ValueError(f'set_model {model_id} requires source_path for pending')
+    _check_model_path(model_id, source_path, 'source_path')
     db.execute(
         "UPDATE set_model SET state='pending', source_path=?, author=?, licence=? WHERE id=?",
         (source_path, author, licence, model_id),
@@ -270,8 +286,7 @@ def set_ready(db, model_id, *, glb_path, triangles, converter_version, library_v
     row = _require_row(db, model_id, ('pending', 'failed', 'ready'), 'ready')
     if not row['source_path']:
         raise ValueError(f'set_model {model_id} cannot become ready without source_path')
-    if not glb_path:
-        raise ValueError(f'set_model {model_id} requires glb_path for ready')
+    _check_model_path(model_id, glb_path, 'glb_path')
     converted_at = _now_iso(now)
     db.execute(
         "UPDATE set_model SET state='ready', glb_path=?, triangles=?, converter_version=?, library_version=?, converted_at=? WHERE id=?",

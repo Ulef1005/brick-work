@@ -9,7 +9,7 @@ verified: 1.1
 
 Brick Work is in Unraid's Community Applications. You install it from the **Apps** tab like your other containers, with no Git and no command line. You need an Unraid server with Docker switched on and about 15 minutes.
 
-**What this guide was tested on.** The steps below follow the Community Applications template, which sets the image, the port, the data folder and the user. The same image was run on plain Docker (Docker 29 on macOS, release 1.1.1). It started on an empty data folder, created its own collection and answered its health check. Nobody has run these steps on a real Unraid server yet; the real Unraid check is tracked in [issue 529](https://github.com/Ulef1005/brick-work/issues/529).
+**What this guide was tested on.** The steps below follow the Community Applications template, which sets the image, the port, the data folder and the user. The same image was run on plain Docker (Docker 29 on macOS, release 1.1.1). It started on an empty data folder, created its own collection and answered its health check. In December 2026 a user installed it on a real Unraid server, signed in, downloaded the catalogue and added sets without problems. A container restart and an update have not been reported on Unraid yet; both are tracked in [issue 529](https://github.com/Ulef1005/brick-work/issues/529).
 
 ## 1. Find it
 

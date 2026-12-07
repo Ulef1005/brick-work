@@ -536,14 +536,24 @@ def _send_requests(source, rows, lost_send_rows):
     return sets_sent + sum(1 for r in lost_send_rows if r.get('ticked')), None, None
 
 
+def _lot_id(entry, fallback):
+    """The lot id of an unmatched Brick Owl entry: its first lot id, else its boid, else `fallback` (single place, use it rather than writing a copy)."""
+    ids = entry.get('lot_ids') or ([entry['boid']] if entry.get('boid') else [])
+    return str(ids[0]) if ids else fallback
+
+
 def _placed_lots(pull, unmatched):
     """The lots the pull placed, each named by its lot id (not the row key) wherever the plan's unmatched entry has one (single place, use it rather than writing a copy)."""
-    placed = []
-    for p in (pull.get('placed') or []):
-        entry = unmatched.get(p.get('key'), {})
-        ids = entry.get('lot_ids') or ([entry['boid']] if entry.get('boid') else [])
-        placed.append(dict(p, lot_id=str(ids[0]) if ids else p['key']))
-    return placed
+    return [dict(p, lot_id=_lot_id(unmatched.get(p.get('key'), {}), p['key'])) for p in (pull.get('placed') or [])]
+
+
+def _loose_skipped(unmatched, chosen, placed_keys):
+    """The loose lots in `plans['parts']['unmatched']` left on Skip: no `piece:<key>` placement in `chosen` and not in `placed_keys` (single place, use it rather than writing a copy)."""
+    return [
+        dict(entry, lot_id=_lot_id(entry, None))
+        for entry in (unmatched or ())
+        if entry.get('key') and entry['key'] not in placed_keys and chosen.get(f"piece:{entry['key']}") in (None, '', 'skip')
+    ]
 
 
 def _send_outcome(rows, results):
@@ -839,12 +849,16 @@ def step_result(source, run_id):
         list_changes = pull.get('lists_changed', 0)                   # distinct lists renamed or dropped, as the preview names them
     unmatched = {u['key']: u for u in ((plans['pull'] or {}).get('unmatched') or ())}
     placed = _placed_lots(pull, unmatched)
-    skipped = [r for r in skipped if r['key'] not in {p['key'] for p in placed}]      # a placed lot is not also a skipped one
+    placed_keys = {p['key'] for p in placed}
     stages = run['stages']
+    chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
+    late_keys = {m['key'] for m in (pull.get('late_refused') or ()) if isinstance(m, dict) and m.get('key')}
+    parts_late_keys = {m['key'] for m in (((stages.get('parts') or {}).get('counts') or {}).get('late') or ()) if isinstance(m, dict) and m.get('key')}
+    loose_skipped = _loose_skipped((plans['parts'] or {}).get('unmatched'), chosen, placed_keys | late_keys | parts_late_keys)
+    skipped = [r for r in skipped if r['key'] not in placed_keys and r['key'] not in {l['key'] for l in loose_skipped}]      # a placed or loose-skipped lot is not also a skipped set row
     send = stages.get('send') or {}
     results = {r['key']: r for r in send.get('results', ())}
     failed_rows, sent_rows, unchanged_rows = _send_outcome(rows, results)
-    chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
     pull_stage = stages.get('pull') or {}
     pulled_keys = {key for key, how in chosen.items() if how in ('pull', 'take', 'removehere')} if pull_stage.get('status') == 'done' else set()
     # #883 items 4 and 7, #914 slice 1: a set the id lookup held back or refused goes under Not changed with its reason, unless the run pulled it into Brick Work
@@ -857,7 +871,7 @@ def step_result(source, run_id):
     here = _changed_here(source, pull.get('counts') or {}, (stages.get('parts') or {}).get('counts') or {}, (stages.get('fields') or {}).get('counts') or {}, list_changes)
     return _render(source, screen='result', title=LABEL[source], run=run, stages=stages, undone=undone, failed_rows=failed_rows,
                  here=here, sent_total=sent_total, failed_total=failed_total, waiting_total=waiting_total, list_changes=list_changes, lost_in=lost_in,
-                 calls_made=calls_made, skipped=skipped, placed=placed, late_refused=pull.get('late_refused') or [], archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, unchanged_rows=unchanged_rows, unanswered=unanswered, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
+                 calls_made=calls_made, skipped=skipped, loose_skipped=loose_skipped, placed=placed, late_refused=pull.get('late_refused') or [], archived=archived, bo_lots=bo_lots, lots_of=lots_of, sent_rows=sent_rows, unchanged_rows=unchanged_rows, unanswered=unanswered, pulled_rows=pulled_rows, read_calls=calls_made - sends_made, sent_calls=sends_made,
                  rule_labels=lost_parts.RULE_LABELS, budget=budget, finished=run['applied']['at'], figures=figures, send_to_name=send_to_name, money=_money, **_steps(6))
 
 

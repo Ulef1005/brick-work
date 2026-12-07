@@ -90,7 +90,7 @@ Approved for B′ (round 2, R2-04; round 6): primary violet and secondary ink-ou
 
 ## 7. Screens
 
-Every B′ screen in `screens-b/`, one folder per screen, light and dark at 1440 and 390 (`<theme>-<width>.html` and `.png`; `52` is drawn at 390 only). The generators are `sources/b/b_frames.py` (`01` to `16`), `sources/b/frames_404.py` (`50` to `53`), `sources/b/wl_frames.py` (`59` to `62`), `sources/b/edit_frames.py` (`63` to `65`) and, for commission N, `sources/n/n_frames.py` (`17` to `24`), `n2_frames.py` (`25` to `36`, `41` to `49`), `n3_frames.py` (`54` to `58`), `n4_frames.py` (`66`), `n5_frames.py` (`67` to `69`), `n6_frames.py` (`70` to `77`) and `n7_frames.py` (`78` to `96`), and, for commission X, `sources/x/x_frames.py` (`97` to `108`). Each has a `check` step: HTML byte for byte, PNGs within 0.1 %.
+Every B′ screen in `screens-b/`, one folder per screen, light and dark at 1440 and 390 (`<theme>-<width>.html` and `.png`; `52` is drawn at 390 only). The generators are `sources/b/b_frames.py` (`01` to `16`), `sources/b/frames_404.py` (`50` to `53`), `sources/b/wl_frames.py` (`59` to `62`), `sources/b/edit_frames.py` (`63` to `65`) and, for commission N, `sources/n/n_frames.py` (`17` to `24`), `n2_frames.py` (`25` to `36`, `41` to `49`), `n3_frames.py` (`54` to `58`), `n4_frames.py` (`66`), `n5_frames.py` (`67` to `69`), `n6_frames.py` (`70` to `77`) and `n7_frames.py` (`78` to `96`), and, for commission X, `sources/x/x_frames.py` (`97` to `108`) and `x2_frames.py` (`109` to `120`). Each has a `check` step: HTML byte for byte, PNGs within 0.1 %.
 
 | Folder | Screen | Round |
 |---|---|---|

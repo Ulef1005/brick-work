@@ -26,6 +26,10 @@ const pale = new THREE.MeshStandardMaterial({ color: 0xE4E6E2, roughness: 0.7 })
 const dots = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.6 });   // damaged: white with ink dots, fixed on the screen
 dots.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
   vec2 q = gl_FragCoord.xy; q.x += mod(floor(q.y / 9.), 2.) * 4.5; if (length(mod(q, 9.) - 4.5) < 2.9) diffuseColor.rgb = vec3(0.01);`); };
+const pitch = { value: 26 }, hatch = new THREE.MeshStandardMaterial({ color: 0xE4E6E2, roughness: 0.7 });  // a section with missing parts: pale with ink stripes, as the bars
+hatch.onBeforeCompile = s => { s.uniforms.pitch = pitch; s.fragmentShader = 'uniform float pitch;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  if (mod(gl_FragCoord.x + gl_FragCoord.y, pitch) < pitch * .2) diffuseColor.rgb = vec3(0.01);`); };
+const whole = new THREE.MeshStandardMaterial({ color: 0x7334CF, roughness: 0.6 });  // a complete section: violet, as the bars
 const ghost = new THREE.MeshStandardMaterial({ color: 0xC9CDC8, roughness: 0.6, transparent: true, opacity: 0.38, depthWrite: false });
 const glass = new THREE.MeshStandardMaterial({ color: 0x8E9692, roughness: 0.6, transparent: true, opacity: 0.07, depthWrite: false });   // See through
 function outline(color, px) {   // an inverted hull with a screen-space width
@@ -50,9 +54,10 @@ ground.rotation.x = -Math.PI / 2; scene.add(ground); ground.receiveShadow = true
 key.shadow.mapSize.set(4096, 4096); key.shadow.bias = -0.0004; key.shadow.radius = 5;
 let made = [];
 // cfg: w, h (device px), az, el, dist, step (from 0), sub (index list or null), state {position: kind}, rest: kind, lines: opacity
-// kinds: solid (own colour), pale, ghost, glass (nearly clear), mark (own colour + ink outline), damaged (white with ink dots + ink outline), gap (ghost + ink outline), chosen (own colour + violet outline), through (mark, drawn over whatever stands in front of it), none
+// kinds: solid (own colour), pale, ghost, glass (nearly clear), mark (own colour + ink outline), damaged (white with ink dots + ink outline), gap (ghost + ink outline), chosen (own colour + violet outline), through (mark, drawn over whatever stands in front of it), hatch, whole, none
 window.shoot = cfg => {
   made.forEach(m => m.parent.remove(m)); made = [];
+  pitch.value = cfg.w > 1000 ? 24 : 12;
   const bb = new THREE.Box3(), step = cfg.step ?? bw.maxStep, t = new THREE.Matrix4(); let counts = {};
   for (const [i, m] of meshes) {
     m.count = 0; m.frustumCulled = false;
@@ -65,7 +70,7 @@ window.shoot = cfg => {
       if (k === 'none') continue;
       const add = (geo, mat, shadow) => { const g = new THREE.InstancedMesh(geo, mat, js.length); if (k === 'through') g.layers.set(1); js.forEach((j, n) => { m.getMatrixAt(j, t); g.setMatrixAt(n, t); });
         g.frustumCulled = false; g.castShadow = g.receiveShadow = shadow; g.matrix.copy(m.matrix); g.matrixAutoUpdate = false; m.parent.add(g); made.push(g); g.updateMatrixWorld(true); g.computeBoundingBox(); if (cfg.sub) bb.union(g.boundingBox.clone().applyMatrix4(g.matrixWorld)); };
-      add(m.geometry, { solid: m.material, pale, ghost, glass, mark: m.material, damaged: dots, gap: ghost, chosen: m.material, through: m.material }[k], k !== 'ghost' && k !== 'gap' && k !== 'glass');
+      add(m.geometry, { solid: m.material, pale, ghost, glass, mark: m.material, damaged: dots, hatch, whole, gap: ghost, chosen: m.material, through: m.material }[k], k !== 'ghost' && k !== 'gap' && k !== 'glass');
       const o = { mark: INK, gap: INK, damaged: INK, chosen: VIOLET, through: INK }[k]; if (o) add(hull(m.geometry), o, false);
     }
   }

@@ -76,11 +76,11 @@ function start(stage) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    updateCamera();
-    requestDraw();
+    drawFrame();
+    syncLoop();
   }
   function onPointerDown(e) {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (dragging || (e.pointerType === 'mouse' && e.button !== 0)) return;
     dragging = true;
     activePointerId = e.pointerId;
     lastX = e.clientX;
@@ -101,7 +101,7 @@ function start(stage) {
     activePointerId = null;
     pauseUntil = performance.now() + 2500;
     if (pauseTimer) clearTimeout(pauseTimer);
-    pauseTimer = setTimeout(() => { pauseTimer = 0; syncLoop(); }, 2500);
+    pauseTimer = setTimeout(() => { pauseTimer = 0; pauseUntil = 0; syncLoop(); }, 2500);
     syncLoop();
   }
   function onContextLost(e) { e.preventDefault(); fallback(new Error('WebGL context lost')); }
@@ -143,7 +143,9 @@ function start(stage) {
     canvas.addEventListener('webglcontextlost', onContextLost, false);
     scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
-    envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const room = new RoomEnvironment();
+    envTex = pmrem.fromScene(room, 0.04).texture;
+    room.dispose();
     scene.environment = envTex;
     scene.environmentIntensity = 0.85;
     pmrem.dispose();
@@ -191,7 +193,7 @@ function start(stage) {
       });
       scene.add(root);
       const box = new THREE.Box3().setFromObject(root);
-      if (box.isEmpty()) throw new Error('Empty model bounds');
+      if (box.isEmpty() || ![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite)) throw new Error('No usable model bounds');
       const center = box.getCenter(new THREE.Vector3());
       radius = Math.max(box.getBoundingSphere(new THREE.Sphere()).radius, 0.001);
       centre = center;
@@ -221,6 +223,8 @@ function start(stage) {
 
       drawFrame();
       shown = true;
+      tabVisible = document.visibilityState !== 'hidden';
+      reducedMotion = Boolean(motionQuery && motionQuery.matches);
       if (picture) { picture.hidden = true; picture.style.display = 'none'; }
       stage.appendChild(canvas);
       Object.assign(viewer, { stage, canvas, renderer, scene, camera, target, batches, instMap });

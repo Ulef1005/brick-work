@@ -34,6 +34,8 @@ def test_fixture_glb_batches_and_instancing():
     batches = gltf["scenes"][0]["extras"]["bw"]["batches"]
     nodes = gltf["nodes"]
     accessors = gltf["accessors"]
+    assert batches
+    assert sum(str(n.get("name")).startswith("batch-") for n in nodes) == len(batches)
     for b, batch in enumerate(batches):
         matching = [n for n in nodes if n.get("name") == f"batch-{b}"]
         assert len(matching) == 1

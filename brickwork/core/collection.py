@@ -867,9 +867,11 @@ def _progress(consists, selected, spare_lines):
     check_recorded = own_copy and bool(
         any(r['checked'] or r['missing'] or r['damaged'] for r in consists if r['missing'] is not None) or set_is_checked)
     missing = sum(p['deficit'] for p in required)
+    missing_pieces = sum(min(p['missing'] or 0, p['deficit']) for p in required)     # #1340: a capped line counts its missing pieces first
     checked = sum(p['quantity'] or 0 for p in required if p.get('checked'))
     progress = dict(
         total=sum(p['quantity'] or 0 for p in required), missing=missing,
+        missing_pieces=missing_pieces, damaged_pieces=missing - missing_pieces,
         checked=checked, can_take=sum(p['can_take'] for p in required),
         different=len({(p['item_id'], p.get('color_id')) for p in required}),
         lines=len(required), checked_lines=sum(bool(p.get('checked')) for p in required),

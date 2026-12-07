@@ -414,7 +414,7 @@ def test_missing_inventory_projection_and_no_invented_progress(coll, client, rea
     else:
         assert progress.select_one('.bc-progress-subline').get_text() == f"{d['progress']['different']} different parts · all checked"
     if state == 'missing':
-        assert progress.h3.get_text() == f"{d['progress']['missing']} parts missing, 0 in loose stock" and '2 to order' in progress.get_text()
+        assert progress.h3.get_text() == "1 part missing · 1 damaged, 0 in loose stock" and '2 to order' in progress.get_text()
         assert soup.select_one('.bc-missing-card') and soup.select_one('[data-bc-present]')
     else:
         assert not soup.select_one('.bc-missing-card')
@@ -452,10 +452,10 @@ def test_consists_text_and_reading_order(coll, client, read, checked):
     progress = soup.select_one('[data-bc-copy-head] [aria-label="Copy progress"]')   # #507: the copy head, outside the Parts tab
     p = d['progress']
     assert p['can_take'] == 0
-    assert progress.h3.get_text() == f"{p['missing']} parts missing, 0 in loose stock"
+    assert progress.h3.get_text() == f"{p['missing_pieces']} parts missing · {p['damaged_pieces']} damaged, 0 in loose stock"
     assert progress.select_one('.bc-progress-present').get_text() == f"{p['total'] - p['missing']}/{p['total']}"   # frame 12: "365/375 · 10 missing"
     assert progress.select_one('.bc-progress-subline').get_text() == f"{p['different']} different parts · " + ('all checked' if checked else '0 checked')
-    assert [n.get_text() for n in progress.select_one('.bc-progress-stats').select('span')] == [f"{p['missing']} missing"]
+    assert [n.get_text() for n in progress.select_one('.bc-progress-stats').select('span')] == [f"{p['missing_pieces']} missing · {p['damaged_pieces']} damaged"]
     stats = ' '.join(n.get_text() for n in progress.select_one('.bc-progress-stats').select('span'))
     assert not any(dash in stats for dash in ['-', '−', '–', '—'])
     assert 'checked' not in stats and 'or damaged' not in stats
@@ -620,7 +620,7 @@ def test_required_card_counts_agree(coll, client, read, context):
         assert progress.h3.get_text() == 'Parts not checked'
         assert soup.select_one('.bc-tab-count, [data-bc-tab=parts] .bc-tab-count').get_text() == '0'
         return
-    assert progress.h3.get_text() == f'{expected} parts missing, 0 in loose stock'
+    assert progress.h3.get_text() == f'{expected} part missing, 0 in loose stock'
     assert progress.select_one('.bc-progress-subline').get_text() == '1 different parts · all checked'
     assert [s.get_text() for s in progress.select_one('.bc-progress-stats').select('span')] == [f'{expected} missing']
     part_cards = [c for c in soup.select('[data-bc-inventory-rows] article[data-bc-row]') if c.select_one('.bc-missing-count') and 'needs 2' in c.get_text()]
@@ -971,3 +971,34 @@ def test_part_name_digits_are_ascii_in_python_and_js():
     assert formatting.part_name('Brick - 1 x 2') == 'Brick · 1 x 2'
     js = Path('static/web/toni/formatting.js').read_text()
     assert '\\d' not in js.split('const nowrapTail')[0] and '(?=[0-9])' in js
+
+
+@pytest.mark.parametrize('lines,heading,stats,counts', [
+    ([(6, 4, 0), (2, 0, 1)], '4 parts missing · 1 damaged', '4 missing · 1 damaged', (4, 1)),
+    ([(6, 4, 0)], '4 parts missing', '4 missing', (4, 0)),
+    ([(6, 0, 1)], '1 part damaged', '1 damaged', (0, 1)),
+    ([(6, 0, 0)], '0 parts missing', '0 missing', (0, 0)),
+    ([(3, 2, 2)], '2 parts missing · 2 damaged', '2 missing · 2 damaged', (2, 2)),
+])
+def test_missing_and_damaged_are_counted_apart(coll, client, read, lines, heading, stats, counts):
+    """#1340: the words of the copy's head, and two counts that add up to the gap."""
+    keep = coll.item('sets', '1000-1')
+    cid = coll.add_copy('1000-1')
+    clear_lines(coll, cid)
+    brick, red = coll.item('parts', '3001'), coll.colour('4')
+    for part, (quantity, missing, damaged) in zip((brick, coll.item('parts', '3023')), lines):
+        add_line(coll, cid, part, red, quantity, missing=missing, damaged=damaged, checked=1)
+    add_line(coll, cid, brick, red, 2, missing=1, damaged=1, checked=1, spare=1)     # a spare is never counted
+    p = detail(read, keep, copy_id=cid)['progress']
+    assert (p['missing_pieces'], p['damaged_pieces']) == counts and sum(counts) == p['missing']
+    progress = item_page(client, keep, copy=cid).select_one('[aria-label="Copy progress"]')
+    assert progress.h3.get_text() == f'{heading}, 0 in loose stock'
+    assert progress.select_one('.bc-progress-stats span').get_text() == stats
+
+
+def test_a_capped_line_counts_missing_pieces_first(coll, read):
+    """#1340: whole missing figures cover part of a line's gap; what is left counts as missing before damaged."""
+    line = dict(item_type='P', spare=0, quantity=2, missing=2, damaged=1, deficit=1, checked=1, can_take=0, item_id=1, color_id=1)
+    progress, _ = collection._progress([line], None, 0)
+    assert (progress['missing'], progress['missing_pieces'], progress['damaged_pieces']) == (1, 1, 0)
+

@@ -382,6 +382,8 @@ def _run_one(db, job, http):
         raise ValueError('Run has no job_form')
     if run.get('applied'):                   # settled in the run, the process stopped before the job: close the job (and write the event it may lack, #1304)
         if run.get('cut_off'):
+            with transaction(db):
+                _ensure_run_event(db, job, run)      # a record that keeps failing does not hold back the run's event (#1304, #892)
             err = _flush_cut_off(db, job, run, None)
             if err is not None:
                 raise err

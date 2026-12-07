@@ -12,7 +12,6 @@ ASSUMED SHAPE (Rebrickable's API documentation, not checked live: the test insta
 returns `{id, name, num_parts}` rows; `GET /users/{token}/partlists/{id}/parts/` returns `{quantity, part: {part_num}, color: {id}}` rows,
 paged as the set lists are. If the reply differs, fix `adapters.parse_part_list_row`."""
 import json
-from datetime import datetime, timezone
 from uuid import uuid4
 
 from ...store4 import origins
@@ -117,7 +116,7 @@ def plan(db, *, http=None):
     gone = [i for i in wanted if i not in lists]
     if gone:
         raise errors.ValidationFailed('A chosen Rebrickable part list no longer exists · choose again')
-    made = sync.now().isoformat()      # before the first read (#892). `planned_at` stays; a sync run renews `created_at` so its plans do not expire
+    seen = db.execute('SELECT coalesce(max(id), 0) FROM main.event').fetchone()[0]      # before the first read (#892): every apply the counts miss is a later event
     lots = _lots(db)
     rows, unmatched, out_lists = [], [], []
     for list_id in wanted:
@@ -133,7 +132,7 @@ def plan(db, *, http=None):
             rows.append(dict(key=f'{list_id}:{item}:{colour}', list_id=list_id, item_id=item, color_id=colour, part_no=part_no, color_no=color_no,
                              remote=r, here=h, state=state, count=count, tickable=count > 0, action='add' if count else None))
         out_lists.append(dict(id=list_id, name=lists[list_id]['name'], lot_id=lot, new_lot=lot is None))
-    value = dict(id=uuid4().hex, created_at=made, planned_at=made, direction='parts', source='rebrickable', lists=out_lists, rows=rows,
+    value = dict(id=uuid4().hex, created_at=sync.now().isoformat(), seen_event=seen, direction='parts', source='rebrickable', lists=out_lists, rows=rows,
                  unmatched=unmatched, summary=dict(add=sum(1 for r in rows if r['state'] == 'add'), differs=sum(1 for r in rows if r['state'] == 'differs'),
                                                    only_here=sum(1 for r in rows if r['state'] == 'only_here'), unmatched=len(unmatched)))
     return sync._save_plan(db, value)
@@ -159,43 +158,14 @@ def _own_lots(db, value, rows, lots, own, receipt, stamp, via, actor):
             own[str(entry['id'])] = lot_id
 
 
-def _parse_ts(stamp):
-    dt = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
-    return dt if dt.tzinfo is None else dt.astimezone(timezone.utc).replace(tzinfo=None)
-
-
-def _applied_at(db, sync, receipt, source):
-    other_id = receipt.get('plan')
-    if not other_id:
-        return None
-    try:
-        other = sync.load_plan(db, other_id, 'parts')
-    except (sync.PlanExpired, errors.ValidationFailed, errors.NotFound, FileNotFoundError):
-        other = None
-    if other is not None and other.get('applied'):
-        if other.get('source') != source:
-            return None
-        return other['applied'].get('at')
-    if receipt.get('source') == source:
-        return receipt.get('applied_at')
-    return None
-
-
-def _check_not_superseded(db, sync, value):
-    # single place to refuse a part-list plan superseded by a later apply of the same source, use it rather than writing a copy
-    created_at = value.get('planned_at') or value.get('created_at')
-    source = value.get('source')
-    if not created_at or not source:
+def _check_not_superseded(db, value):
+    """Single place to refuse a part-list plan that misses a later apply of its source (#892), use it rather than writing a copy. An undone apply counts for nothing."""
+    seen = value.get('seen_event')
+    if seen is None:      # planned before this check existed
         return
-    made = _parse_ts(created_at)
-    for (raw,) in db.execute(f"SELECT e.new_value FROM main.event e WHERE e.entity_kind='sync' AND e.field=? AND NOT {undoing.undone_sql('e')}", (FIELD,)):
-        receipt = json.loads(raw)
-        if receipt.get('plan') == value['id']:
-            continue
-        at = _applied_at(db, sync, receipt, source)
-        if at and _parse_ts(at) > made:
-            raise errors.ValidationFailed(
-                'This part list plan is out of date: another part list plan was applied after it was made. Plan again.')
+    later = db.execute(f"SELECT e.new_value FROM main.event e WHERE e.id>? AND e.entity_kind='sync' AND e.field=? AND NOT {undoing.undone_sql('e')}", (seen, FIELD))
+    if any(json.loads(raw).get('source', 'rebrickable') == value.get('source') for (raw,) in later):
+        raise errors.ValidationFailed('This part list plan is out of date: another part list plan was applied after it was made. Plan again.')
 
 
 def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
@@ -217,12 +187,12 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
         via, actor = origin()
     receipt = dict(plan=plan_id, source=value.get('source') or 'rebrickable',
                    stock=[], stock_flags=[], lots_made={}, link_before=None, flag=None, flag_created=None, synced=[])
+    stamp = store_now()
     with transaction(db), origins.adding('rebrickable'):
         done = loose_stock._already(db, plan_id)
         if done:
             return done
-        _check_not_superseded(db, sync, value)
-        stamp = receipt['applied_at'] = store_now()      # inside the write lock, so later than every plan that could not see this apply (#892)
+        _check_not_superseded(db, value)
         for lot in set(lots.values()):
             if not loose_stock._live_lot(db, lot):
                 raise errors.ValidationFailed('Choose a lot that exists')

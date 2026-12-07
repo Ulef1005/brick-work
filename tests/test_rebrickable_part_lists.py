@@ -267,18 +267,22 @@ def test_a_plan_made_before_another_plan_was_applied_is_refused(store):
     assert again == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
 
 
-def test_a_plan_whose_stamp_a_run_renewed_is_still_refused(store):
-    """#892: a sync run renews `created_at` before its stage; the refusal reads when the rows were counted."""
-    from brickwork.core import sync
+def test_an_apply_made_while_a_plan_was_read_refuses_it(store, monkeypatch):
+    """#892: the other apply commits between two reads of the plan; the plan misses it whatever the clocks say."""
     remote = ready(store)
-    held = part_lists.plan(store, http=remote)
-    other = part_lists.plan(store, http=remote)
-    part_lists.apply(store, other['id'])
-    renewed = sync.load_plan(store, held['id'])
-    renewed['created_at'] = sync.now().isoformat()
-    sync._store_plan(store, renewed)
+    first = part_lists.plan(store, http=remote)
+    real, done = part_lists._here, []
+
+    def apply_first_then_read(*args):
+        if not done:
+            done.append(True)
+            part_lists.apply(store, first['id'])
+        return real(*args)
+
+    monkeypatch.setattr(part_lists, '_here', apply_first_then_read)
+    second = part_lists.plan(store, http=remote)
     with pytest.raises(errors.ValidationFailed, match='out of date'):
-        part_lists.apply(store, held['id'])
+        part_lists.apply(store, second['id'])
 
 
 def test_an_undone_apply_refuses_nothing(store):

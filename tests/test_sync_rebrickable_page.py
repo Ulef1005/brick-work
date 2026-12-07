@@ -191,7 +191,7 @@ def test_a_pull_of_the_old_flow_still_lands_on_the_page_with_its_undo(client, re
     response = client.post('/workbench/sync/rebrickable/undo', data={'csrf_token': csrf, 'event': undo.select_one('input[name=event]')['value']})
     assert response.location.endswith('/workbench/sync/rebrickable')
     page = soup(client.get(response.location))
-    assert 'Run undone.' in page.select_one('.bk-banner').get_text()
+    assert 'This pull was undone.' in page.select_one('.bk-banner').get_text()          # the old flow records no run (#837)
     assert [t.get_text(strip=True) for t in page.select('[data-rb-runs] .sr-tag')][:2] == ['Done', 'Undone']
     with db_of(pair) as db:
         assert db.execute("SELECT count(*) FROM copy c JOIN item i ON i.id=c.item_id WHERE i.born_key='1000-1' AND c.archived_at IS NULL").fetchone()[0] == 0

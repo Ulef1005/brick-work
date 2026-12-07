@@ -304,7 +304,8 @@ def step_undo():
             if not _is_bricklink_event(db, event):
                 abort(404)
             sync_run.undo_run(db, event)
-        flash('Run undone.', 'success')
+            done = sync_run.undone_message(db, event)
+        flash(done, 'success')
     except sqlite3.Error as exc:
         flash(public(exc, UNSAVED), 'warning')
     except (errors.BrickWorkError, ValueError) as exc:

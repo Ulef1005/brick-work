@@ -61,6 +61,8 @@
 #bw-collection[data-b-detail]:not(#_):not(#_):not([data-type=S]) .bc-hero-heading+.bc-hero-status {margin-top:8px}
 @media(max-width:767.98px) {
   #bw-collection[data-b-detail]:not(#_):not(#_)[data-type=S] .bc-hero-heading+.bc-hero-status {margin-top:8px}
+  /* #1317: the wish page is one block flow on a phone, so the parts card keeps the aside's 10px from the card above it */
+  #bw-collection[data-b-wish]:not(#_):not(#_) .bc-detail-aside+.bc-detail-main {margin-top:10px}
 }
 
 /* The wish page (#655, frame 62): the answer first, then Your wish and Prices. */

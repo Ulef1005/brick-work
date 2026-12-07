@@ -18,10 +18,11 @@ numbers sit in a range no catalogue uses (998xx-1 and up)."""
 import random
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 import uuid
 
-from ..core import checker, stock
+from ..core import checker, items, stock
 from ..core.sources import base
 from ..core.transaction import transaction
 from . import clock, dataset, gate_extras, showcase
@@ -242,3 +243,17 @@ class InstructionLayer(Layer):
 
 def instruction_layer(data=dataset.DATA, pictures=True):
     return InstructionLayer(showcase.Path(data), pictures)
+
+
+def stage_wish_parts(store: Path) -> None:
+    """Insert a wish for an owned set and enable part-list grouping on a built demo store (#1317)."""
+    store = Path(store)
+    with closing(sqlite3.connect(str(store))) as db:
+        db.execute('ATTACH DATABASE ? AS catalogue', (str(store.parent / 'catalogue.db'),))
+        number = db.execute("SELECT born_key FROM catalogue.item WHERE born_namespace='sets' AND name=?", ('Animal Tray and Bag Tag',)).fetchone()[0]
+        with transaction(db):
+            item_id = items.ensure(db, dataset.item_by(db, 'sets', number))
+            wishlist_id = db.execute('SELECT id FROM wishlist ORDER BY id LIMIT 1').fetchone()[0]
+            db.execute('''INSERT INTO wish(id, wishlist_id, kind, item_id, color_id, quantity, condition, added_at, updated_at)
+                          VALUES('wish-parts', ?, 'set', ?, NULL, 1, 'new', ?, ?)''', (wishlist_id, item_id, dataset.STAMP, dataset.STAMP))
+            db.execute("INSERT OR REPLACE INTO setting(key,value) VALUES('part_list_grouping','grouped')")

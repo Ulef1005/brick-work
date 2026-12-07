@@ -898,7 +898,7 @@ main .key-need a:not(.button) { min-height:44px;display:inline-flex;align-items:
 
 .bc-part-group { border-top:.5px solid var(--tw-divider); }
 .bc-part-group h3 { margin:0; }
-#bw-collection .bc-part-group-toggle { display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:12px 0;border:0;border-radius:0;background:transparent;color:var(--tw-text);text-align:left; }
+#bw-collection .bc-part-group-toggle { display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:12px 0;border:0;border-radius:0;background:transparent;color:var(--tw-text);text-align:left;justify-content:flex-start; }
 .bc-part-group-toggle strong { font-weight:600; }
 .bc-part-group-count { font-size:12px;font-weight:400; }
 .bc-part-group-toggle .bc-status { margin-left:auto;white-space:nowrap; }

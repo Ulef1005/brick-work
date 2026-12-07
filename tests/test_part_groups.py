@@ -1,4 +1,5 @@
 """Part grouping is an offline presentation of the existing item categories (#315)."""
+import re
 import json
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from brickwork.core import admin, collection, errors, part_groups, undo
 from brickwork.web import admin_ops
 from tests.app4 import app4, client, coll, make_pair, read, world, RICH  # noqa: F401
 from tests.api2 import v2, call, write, validate  # noqa: F401
+from brickwork.web.formatting import plural
 
 
 def test_mapping_is_exclusive_and_covers_inventory_categories():
@@ -107,7 +109,7 @@ def test_set_sections_render_counts_and_no_script_fallback(coll, client, read, g
     pending = detail['part_groups'][1]
     assert sections[1].select_one('.bc-status.incomplete').get_text() == f"Missing {pending['missing']} · {pending['todo']} to check"
     assert f"{pending['checked']} of {len(pending['rows'])} checked" in sections[1].get_text()
-    assert f"{len(pending['rows'])} rows · {pending['pieces']} pieces" in sections[1].get_text()
+    assert f"{plural(len(pending['rows']), 'row')} · {plural(pending['pieces'], 'piece')}" in sections[1].get_text()
     assert module.select_one('[data-bc-sections=expand]') and module.select_one('[data-bc-sections=collapse]')
 
 
@@ -237,7 +239,7 @@ def test_group_status_only_for_owned_copy(coll, client, owned):
     assert sections
     for section in sections:
         header = section.select_one('[data-bc-section-toggle]')
-        assert ' rows · ' in header.get_text() and ' pieces' in header.get_text()
+        assert re.search(r'\d+ rows? · \d+ pieces?', header.get_text())
         assert bool(header.select_one('.bc-status')) == owned
         assert (' checked' in header.get_text()) == owned
         assert (' to check' in header.get_text()) == owned

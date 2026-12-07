@@ -146,7 +146,7 @@
 {{ stepbar() }}
 {{ flashes() }}
 <form method="post" class="sr-preview" data-sy-plan data-sy-direction="run" action="{{ url_for('web.bw_sync_bl_apply', run_id=run.id) }}" data-sy-busy>{{ csrf() }}
-<section class="sr-card" data-rb-changes><h2>{{ diff_count }} {{ 'difference' if diff_count == 1 else 'differences' }}</h2>
+<section class="sr-card" data-rb-changes>{% set unmatched = lot_rows|selectattr('state', 'equalto', 'unmatched')|list|length %}<h2>{{ diff_count }} {{ 'difference' if diff_count == 1 else 'differences' }}{% if unmatched %} · {{ unmatched }} not matched{% endif %}</h2>
 {% if preview_summary %}<p class="sr-lede">{{ preview_summary }}</p>{% endif %}
 <div class="sr-rows">{% for r in rows %}
 <div class="sr-prow" data-sy-row data-state="into" data-name="{{ r.label }} {{ r.detail }}">
@@ -155,7 +155,7 @@
 <div class="sr-rowid"><span><b>{{ r.label }}</b>{% if r.detail %}<span>{{ r.detail }}</span>{% endif %}</span></div>
 <div class="sr-rowdo">{% if r.state == 'new' %}{{ tag('New at BrickLink') }}<span>Pull in</span>{% else %}{{ tag('Imported', true) }}<span>Already in Orders</span>{% endif %}</div></div>
 {% endfor %}
-{% if not rows and not lot_rows %}<p class="bk-text">No orders picked.</p>{% endif %}
+{% if not rows and not lot_rows %}<p class="bk-text">{{ 'No orders picked.' if orders_on else 'No lots picked.' }}</p>{% endif %}
 {% for r in lot_rows %}{% set act = (r.options|rejectattr('id', 'in', ['keep', 'skip'])|list|first).id if r.options else '' %}{% set rest = (r.options|selectattr('id', 'in', ['keep', 'skip'])|list|first).id if r.options else '' %}<div class="sr-prow" data-sy-row data-state="into" data-name="{{ r.label }} {{ r.detail }}"><label class="sr-tickbox">{% if r.options %}<input type="checkbox" {{ 'checked' if r.default != rest }} data-bl-tick data-bl-act="{{ act }}" data-bl-rest="{{ rest }}"><span class="bc-visually-hidden">Apply {{ r.label }}</span>{% endif %}</label><div class="sr-rowid"><span><b>{{ r.label }}</b><span>{{ r.note or r.detail }}</span></span></div><div class="sr-rowdo">{% if r.state == 'new' %}{{ tag('New at BrickLink') }}{% elif r.state == 'differs' %}{{ tag('Differs', true) }}{% elif r.state == 'gone' %}{{ tag('Gone at BrickLink', false, true) }}{% elif r.state == 'unmatched' %}{{ tag('Not matched', true) }}{% endif %}{% if r.options %}<select name="{{ r.key }}" class="sr-select sr-bare" aria-label="Action for {{ r.label }}" data-sy-listpick>{% for o in r.options %}<option value="{{ o.id }}" {{ 'selected' if o.id == r.default }}>{{ o.label }}</option>{% endfor %}</select>{% endif %}</div></div>{% endfor %}</div></section>
 <p class="sr-info">One Undo for the whole run.</p>
 <div class="sr-foot sy-footer"><a class="sr-link" href="{{ url_for('web.bw_sync_bl_pick', run_id=run.id) }}">‹ Back</a><p class="mono sy-total" data-sy-total data-sy-of="{{ diff_count }}" role="status" aria-live="polite"></p>

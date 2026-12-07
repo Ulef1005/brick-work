@@ -91,8 +91,12 @@ def step_pick(run_id):
         checked = tickable and (lot['id'] in saved_lots if saved_lots is not None else lot.get('state') != 'differs')
         lots.append(dict(lot, checked=checked, tickable=tickable))
     lot_picked = sum(1 for lot in lots if lot['checked'])
+    subtitle = (
+        'Pick which orders this run pulls into Orders.' if orders_on
+        else 'Pick which lots this run pulls into your stock.'
+    )
     return _render(
-        screen='pick', title=LABEL, subtitle='Pick which orders this run pulls into Orders.',
+        screen='pick', title=LABEL, subtitle=subtitle,
         run=run, run_id=run['id'], items=items, pick_lede=_pick_lede(choices),
         orders_on=orders_on, stock_on=stock_on, order_picked=order_picked,
         lots=lots, lot_picked=lot_picked, lots_same=run.get('lots_same', 0), **_steps(3),
@@ -152,13 +156,20 @@ def step_preview(run_id):
         if run.get('applied'):
             return redirect(url_for('web.bw_sync_bl_result', run_id=run['id']))
         rows = bricklink_run.rows(db, run)
+    choices = run.get('choices') or {}
+    orders_on = choices.get('orders', 'into') != 'off'
     lot_rows = bricklink_run.lot_rows(run)
     new_count = sum(1 for row in rows if row['state'] == 'new')
-    diff_count = new_count + len(lot_rows)
+    diff_count = new_count + sum(1 for r in lot_rows if r['state'] in ('new', 'differs', 'gone'))
+    subtitle = (
+        'Review what this run will pull into Orders. Nothing has changed yet.' if orders_on
+        else 'Review what this run will change in your stock. Nothing has changed yet.'
+    )
     return _render(
-        screen='preview', title=LABEL, subtitle='Review what this run will pull into Orders. Nothing has changed yet.',
+        screen='preview', title=LABEL, subtitle=subtitle,
         preview_summary=_preview_summary(new_count, lot_rows),
-        run=run, rows=rows, new_count=new_count, lot_rows=lot_rows, diff_count=diff_count, **_steps(4),
+        run=run, rows=rows, new_count=new_count, lot_rows=lot_rows, diff_count=diff_count,
+        orders_on=orders_on, **_steps(4),
     )
 
 
@@ -268,7 +279,7 @@ def step_result(run_id):
     choices = run.get('choices') or {}
     orders_on = choices.get('orders', 'into') != 'off'
     stock_on = choices.get('stock', 'off') != 'off'
-    calls_text = _calls_text(orders_on, stock_on, len(run.get('stages') or {}))
+    calls_text = _calls_text(orders_on, stock_on, sum(1 for s in (run.get('stages') or {}).values() if s.get('called', True)))
     undo_event = events[0] if (changed_count and events and not undone) else None
     attempted = pulled_count + failed_count + sum(1 for r in lot_results if r['action'] in ('add', 'take', 'remove'))
     return _render(

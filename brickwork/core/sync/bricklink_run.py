@@ -12,7 +12,7 @@ from uuid import uuid4
 from .. import errors, orders, price_settings
 from .. import sync
 from ..admin import audit
-from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
+from ..sources.base import KeyRejected, SourceDisabled, SourceError, SourceNotConfigured, WaitingForBudget, now
 from ..sources.bricklink import BrickLink
 from ..transaction import transaction
 from . import run as sync_run
@@ -281,16 +281,27 @@ def apply(db, run_id, form, *, client=None, via=None, actor=None):
         if wanted and client is None:
             client = BrickLink(db)
         headers = run.get('headers')
+        by_id = {str(h['order_id']): h for h in (headers or ()) if isinstance(h, dict) and h.get('order_id') is not None}
         for order_no in wanted:
+            header = by_id.get(order_no)
             try:
                 prepared = orders.api_data(db, order_no, client=client, headers=headers)
                 row = db.execute('SELECT id FROM main.purchase_order WHERE bricklink_order_id=?', (order_no,)).fetchone()
                 result = orders.import_document(db, 'api', number=order_no, prepared=prepared, choice=str(row[0]) if row else 'new')
             except REMOTE_FAILURES as exc:
-                run['stages'][order_no] = dict(status='failed', message=_message(exc))
+                pre_call = (
+                    isinstance(exc, (SourceDisabled, SourceNotConfigured))
+                    or (isinstance(exc, WaitingForBudget) and exc.code != 'source_throttled')      # throttled: BrickLink answered, so a call went out
+                    or (headers is not None and header is None)      # without stored headers api_data reads the list first: a call
+                    or str((header or {}).get('status') or '').upper() == 'PURGED'
+                )
+                earlier = run['stages'].get(order_no)      # an attempt before this one; a stage without the flag counts, as on the result page
+                called = not pre_call or bool(earlier and earlier.get('called', True))
+                run['stages'][order_no] = dict(status='failed', message=_message(exc), called=called)
             else:
                 run['stages'][order_no] = dict(status='done', order_id=result['order_id'], placed=result['placed'],
-                                               unplaced=result['unplaced'], event=None if result['duplicate'] else result['event_id'])
+                                               unplaced=result['unplaced'], event=None if result['duplicate'] else result['event_id'],
+                                               called=True)
             sync._store_plan(db, run)
         events = list(dict.fromkeys(
             s['event'] for s in run['stages'].values() if s.get('status') == 'done' and s.get('event')

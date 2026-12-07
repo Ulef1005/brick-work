@@ -1,5 +1,5 @@
 """#521 slice A: BrickLink orders sync run (choices, filtering, picking, preview rows, apply, audit and Undo). Invented data, no network."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 import json
 import sqlite3
 
@@ -8,7 +8,7 @@ import pytest
 from brickwork.core import errors, orders, price_settings, sync
 from brickwork.core import undo as undoing
 from brickwork.core.connect import connect
-from brickwork.core.sources.base import SourceError
+from brickwork.core.sources.base import SourceError, WaitingForBudget
 from brickwork.core.sync import bricklink_run, run as sync_run
 from tests.api2 import app4, coll, pair, world  # noqa: F401
 
@@ -210,8 +210,8 @@ def test_apply_continues_when_one_order_fails(pair, world):
         run = bricklink_run.start(db, client=fake)
         applied = bricklink_run.apply(db, run['id'], {'order:1001': 'pull', 'order:1002': 'pull'}, client=fake)
         assert applied['applied'] is True
-        assert applied['stages']['1001'] == dict(status='failed', message='BrickLink unavailable')
-        assert applied['stages']['1002']['status'] == 'done'
+        assert applied['stages']['1001'] == dict(status='failed', message='BrickLink unavailable', called=True)
+        assert applied['stages']['1002']['status'] == 'done' and applied['stages']['1002']['called'] is True
         assert [r[0] for r in db.execute('SELECT bricklink_order_id FROM main.purchase_order')] == ['1002']
         audit_row = db.execute("SELECT new_value FROM main.event WHERE entity_kind='sync' AND entity_id='bricklink' AND field='run' ORDER BY id DESC LIMIT 1").fetchone()
         assert json.loads(audit_row['new_value']) == dict(run=run['id'], events=[applied['stages']['1002']['event']])
@@ -468,3 +468,74 @@ def test_save_pick_with_lots(pair, world):
         assert picked['picked_lots'] == ['1002']
         with pytest.raises(errors.ValidationFailed, match='Pick lots from the list'):
             bricklink_run.save_pick(db, run['id'], set(), lot_ids=['9999'])
+
+
+def test_apply_records_called_false_when_no_request_was_sent(pair, world):
+    headers = [
+        _header(1001, date_ordered='2026-11-17T10:00:00.000Z'),
+        _header(1002, date_ordered='2026-11-16T10:00:00.000Z'),
+        _header(1003, status='PURGED', date_ordered='2026-11-15T10:00:00.000Z'),
+        _header(1004, date_ordered='2026-11-14T10:00:00.000Z'),
+    ]
+    fake = FakeBrickLink(headers, {'1002': _items(qty=4)}, fail={'1001': WaitingForBudget(retry_at='2026-11-25T00:00:00Z')})
+    with db_of(pair) as db:
+        bricklink_run.save_choices(db, dict(orders_dir='into', since_on='', since='', status='all', region='eu'))
+        run = bricklink_run.start(db, client=fake)
+        applied = bricklink_run.apply(db, run['id'], {'order:1001': 'pull', 'order:1002': 'pull', 'order:1003': 'pull'}, client=fake)
+        assert applied['stages']['1001']['status'] == 'failed' and applied['stages']['1001']['called'] is False
+        assert applied['stages']['1002']['status'] == 'done' and applied['stages']['1002']['called'] is True
+        assert applied['stages']['1003']['status'] == 'failed' and applied['stages']['1003']['called'] is False
+        assert fake.item_calls == ['1001', '1002']
+
+        missing_run = bricklink_run.start(db, client=fake)
+        missing_run['headers'] = [_header(9999)]
+        sync._store_plan(db, missing_run)
+        missing_applied = bricklink_run.apply(db, missing_run['id'], {'order:1004': 'pull'}, client=fake)
+        assert missing_applied['stages']['1004']['status'] == 'failed' and missing_applied['stages']['1004']['called'] is False
+        assert fake.item_calls == ['1001', '1002']
+
+
+def _step_result_calls(db, monkeypatch, run_id):
+    from brickwork.web import sync_bricklink_steps
+    monkeypatch.setattr(sync_bricklink_steps, '_db', lambda: nullcontext(db))
+    monkeypatch.setattr(sync_bricklink_steps, '_order_url', lambda oid: f'/orders/{oid}')
+    monkeypatch.setattr(sync_bricklink_steps, '_steps', lambda step: {})
+    monkeypatch.setattr(sync_bricklink_steps, '_render', lambda **kw: kw)
+    monkeypatch.setattr(bricklink_run, 'budget', lambda db: None)
+    return sync_bricklink_steps.step_result(run_id)['calls_text']
+
+
+def test_step_result_excludes_uncalled_orders_and_counts_legacy_stages(pair, world, monkeypatch):
+    from brickwork.web.sync_bricklink_steps import _calls_text
+    assert _calls_text(True, False, 0) == '1: 1 orders list'
+    headers = [
+        _header(1001, date_ordered='2026-11-17T10:00:00.000Z'),
+        _header(1002, date_ordered='2026-11-16T10:00:00.000Z'),
+    ]
+    fake = FakeBrickLink(headers, {'1002': _items(qty=4)}, fail={'1001': WaitingForBudget(retry_at='2026-11-25T00:00:00Z')})
+    with db_of(pair) as db:
+        bricklink_run.save_choices(db, dict(orders_dir='into', since_on='', since='', status='all', region='eu'))
+        run = bricklink_run.start(db, client=fake)
+        applied = bricklink_run.apply(db, run['id'], {'order:1001': 'pull', 'order:1002': 'pull'}, client=fake)
+        assert _step_result_calls(db, monkeypatch, applied['id']) == '2: 1 orders list, 1 order'
+
+        none_called = bricklink_run.start(db, client=FakeBrickLink([_header(1003, status='PURGED', date_ordered='2026-11-15T10:00:00.000Z')]))
+        none_applied = bricklink_run.apply(db, none_called['id'], {'order:1003': 'pull'}, client=fake)
+        assert _step_result_calls(db, monkeypatch, none_applied['id']) == '1: 1 orders list'
+
+        for stage in applied['stages'].values():
+            stage.pop('called', None)
+        sync._store_plan(db, applied)
+        assert _step_result_calls(db, monkeypatch, applied['id']) == '3: 1 orders list, 2 orders'
+
+
+def test_a_retry_refused_before_any_request_keeps_the_earlier_call(pair, world):
+    headers = [_header(1001, date_ordered='2026-11-17T10:00:00.000Z')]
+    fake = FakeBrickLink(headers, {}, fail={'1001': WaitingForBudget(retry_at='2026-11-25T00:00:00Z')})
+    with db_of(pair) as db:
+        bricklink_run.save_choices(db, dict(orders_dir='into', since_on='', since='', status='all', region='eu'))
+        run = bricklink_run.start(db, client=fake)
+        run['stages'] = {'1001': dict(status='failed', message='cut off')}      # stored before the flag existed
+        sync._store_plan(db, run)
+        applied = bricklink_run.apply(db, run['id'], {'order:1001': 'pull'}, client=fake)
+        assert applied['stages']['1001']['called'] is True

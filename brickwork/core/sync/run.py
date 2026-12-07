@@ -1050,7 +1050,7 @@ def apply(db, run_id, form, *, http=None, via=None, actor=None):
         run['applying'] = now().isoformat()
         sync._store_plan(db, run)
         _stages(db, run, plans, form, chosen, http, via, actor)
-        run['applied'] = dict(at=now().isoformat(), events=run['applied_events'])
+        run['applied'] = dict(at=now().isoformat(), events=run['applied_events'], calls=list(run_calls(db, run)))
         run.pop('applying', None)
         sync._store_plan(db, run)
         return run
@@ -1577,6 +1577,28 @@ def _job_send_done(db, run):
             db.execute("UPDATE job SET error=NULL, error_code=NULL WHERE id=? AND state='done'", (job_id,))
 
 
+def call_counts(db, source, since):
+    """`(calls made, sends Brick Owl took)` of the replies recorded for `source` since `since`; single place, use it rather than writing a copy.
+    A send is a POST endpoint (create, update, delete); everything else is a read; a refused write is still a call made. A later identical
+    reply re-stamps its record, so a run keeps the counts it had when it was applied (`run['applied']['calls']`, #892)."""
+    made, sends = db.execute("SELECT COUNT(*), COALESCE(SUM(kind IN ('collection/create_lot','collection/update','collection/delete_lot','wishlist/create_lot','wishlist/update','wishlist/delete_lot') AND status='success'), 0) FROM source_record WHERE source=? AND fetched_at>=?", (source, since)).fetchone()
+    return made, sends
+
+
+def run_calls(db, run):
+    """The counts of a run: the stored ones, else counted from its start (`read_from`; a run saved before it had one: `created_at`)."""
+    stored = (run.get('applied') or {}).get('calls') if isinstance(run.get('applied'), dict) else None
+    return tuple(stored) if stored else call_counts(db, run.get('source', SOURCE), run.get('read_from') or run['created_at'])
+
+
+def _add_calls(db, run, before, since):
+    """The calls of a Send again join the run's stored counts (#892); false when the run stores none and is counted live."""
+    if not (isinstance(run.get('applied'), dict) and run['applied'].get('calls')):
+        return False
+    run['applied']['calls'] = [a + b for a, b in zip(before, call_counts(db, run.get('source', SOURCE), since))]
+    return True
+
+
 def retry_send(db, run_id, *, http=None, also=()):
     """Send again the rows of the run's send stage that did not go through (failed, paused or refused). The send plan keeps what was sent. Under
     the run's lock, so two requests do not send the same row twice: the second finds nothing left to retry. A row whose result is `unknown` (a send a
@@ -1597,7 +1619,14 @@ def retry_send(db, run_id, *, http=None, also=()):
             if run.get('job'):
                 _job_send_done(db, run)      # an earlier Send again may have stored the run and then failed to write the job
             raise errors.ValidationFailed('Everything this run sent went through')
-        result = sync.apply_send(db, send['id'], again, http=http)
+        before, since = run_calls(db, run), now().isoformat()
+        try:
+            result = sync.apply_send(db, send['id'], again, http=http)
+        except Exception:
+            if _add_calls(db, run, before, since):
+                sync._store_plan(db, run)      # a Send again cut short still made its calls (#892)
+            raise
+        _add_calls(db, run, before, since)
         kept_unknown = [r for r in stage['results'] if r['result'] == 'unknown' and r['key'] not in again]    # a row left out stays as it was, whatever the send plan says of it
         left_keys = {r['key'] for r in kept_unknown}
         rows = [r for r in result['rows'] if r['key'] not in left_keys] + kept_unknown

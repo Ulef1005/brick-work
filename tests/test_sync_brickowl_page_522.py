@@ -595,3 +595,18 @@ def test_914_conflict_with_refused_reason_shows_page_text_once_in_preview(client
     note = text(row.select_one('p.sr-note'))
     assert note in REFUSED_TEXTS.values(), note
     assert text(row).count(note) == 1 and 'cannot place' not in text(row), text(row)
+
+
+def test_the_calls_of_a_run_stay_the_same_after_a_later_run(client, remote, pair):
+    """#892 R4-5."""
+    run_id, csrf = _only_here_wish(client, remote, pair)
+    preview_apply(client, remote, pair, run_id, csrf)
+
+    def calls():
+        words = soup(client.get(f'{BASE}/run/{run_id}/result')).get_text(' ', strip=True)
+        return words[words.index('Calls this run'):words.index('Collection reads today')]
+
+    first = calls()
+    later, csrf = _only_here_wish(client, remote, pair)
+    preview_apply(client, remote, pair, later, csrf)
+    assert calls() == first

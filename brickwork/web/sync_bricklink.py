@@ -209,6 +209,8 @@ def _order_url(order_id):
 
 def _pick_lede(choices):
     """Heading line for the Pick step, adapted to the saved date and status filters."""
+    if choices.get('orders') == 'off':
+        return 'Tick the lots this run pulls into your stock.'
     since_on = choices.get('since_on') and choices.get('since')
     all_status = choices.get('status') == 'all'
     if since_on and not all_status:

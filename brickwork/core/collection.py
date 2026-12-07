@@ -1363,8 +1363,9 @@ def _price(value, what='price'):
     if not number.is_finite() or number < 0:
         raise ValueError(f'Enter a {what} of zero or more')
     if number == 0:
-        number = Decimal(0)
-    text = format(number, 'f')
+        number = number.copy_abs()                                   # -0 becomes 0; 0.00 keeps its text
+    # The exponent first: writing out 1E+999999999 to measure it would take all the memory.
+    text = format(number, 'f') if number.adjusted() <= 11 and number.as_tuple().exponent >= -8 else ''
     if not _PRICE_TEXT.fullmatch(text):
         raise ValueError(f'Enter a {what} with at most 12 digits before the decimal point and 8 after')
     return text

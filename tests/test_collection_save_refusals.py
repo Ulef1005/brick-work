@@ -202,3 +202,18 @@ def test_max_price_text_checks_bounds_and_normalises_negative_zero():
     with pytest.raises(ValueError) as refused:
         add._max_price_text('abc')
     assert str(refused.value) == 'Invalid MAXPRICE'
+
+
+@pytest.mark.parametrize('value', ['1E+999999999', '1E-999999999'])
+def test_a_huge_exponent_is_refused_without_writing_it_out(value):
+    """#851: the bound is checked on the exponent, so the number is never formatted."""
+    from brickwork.core import collection
+    for check in (collection._price, add._max_price_text):
+        with pytest.raises(ValueError, match='at most 12 digits'):
+            check(value)
+
+
+def test_zero_keeps_its_decimals_and_a_number_maximum_is_read_as_written():
+    from brickwork.core import collection
+    assert collection._price('0.00') == '0.00' and collection._price('-0.00') == '0.00' and collection._price('-0') == '0'
+    assert add._max_price_text(19.99) == '19.99'

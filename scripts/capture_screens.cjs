@@ -5,6 +5,7 @@
 JOBS.json is {"headers": {...optional, e.g. Cookie}, "deterministic"?: true, "now"?: ISO time, "jobs": [{"url", "out", "width", "height"?, "theme": "light"|"dark",
 "wait"?: CSS selector, "script"?: JS run before the capture (open a sheet, tick a box), "max"?: px, default 3000, "sheet_below"?: px,
 "scale"?: device scale (default 2 below 600 px, else 1), "after"?: JS run after the final resize, "crop"?: selector or list of selectors and "crop_pad"?: px (the picture is cut to their union),
+"picture_wait"?: ms to wait for visible pictures to finish loading (default 10000),
 "no_tiles"?: true or a selector: fail the job when the page (or that subtree) shows a missing-picture tile or a picture that did not load,
 "javascript"?: false renders the page with scripts switched off (the app's no-script fallback; every other job runs with them on)}]}.
 "deterministic" (the screenshot gate, scripts/screen_gate.py) starts every capture from an empty browser (no cache, no stored data, empty web storage), loads every declared font face, turns animations and transitions off, hides the caret, asks for reduced motion and, with "now",
@@ -64,6 +65,10 @@ let browser=null;
    await delay(250);
   }
   if(job.after){await evaluate(`(async()=>{${job.after}})()`);await delay(250);}   // after: JS run once the viewport has its final size (the call-out overlays, which are placed from the boxes as they now are)
+  // #1402: a picture that arrives after the screenshot is taken is a gap in it; wait for the visible pictures (at most job.picture_wait ms) before the capture.
+  const limit=job.picture_wait||10000;
+  const slow=await evaluate(`(async()=>{const imgs=[...document.querySelectorAll('img[src]')].filter(e=>e.getClientRects().length>0&&e.getBoundingClientRect().top<innerHeight);imgs.forEach(e=>{e.loading='eager';});const until=performance.now()+${limit};while(imgs.some(e=>!e.complete)&&performance.now()<until)await new Promise(r=>setTimeout(r,100));const bad=imgs.find(e=>!e.complete);if(bad)return bad.getAttribute('src');await Promise.all(imgs.map(e=>e.decode().catch(()=>null)));return null;})()`);
+  if(slow!==null)throw new Error('picture still loading after '+limit+' ms: '+slow+' in '+job.url+' ('+job.out+')');
   // no_tiles: the capture fails when the page (or the selector's subtree) shows the app's missing-picture tile (.bc-no-image, .bw-no-image, .bi-noimg, a .check-picture, .bw-picture or .bc-picture without an img: the lists build the tile in script; a tile holding only the item's number, or any leaf reading "No image") or a picture that
   // did not load (#332: no capture shows a placeholder). It runs with the viewport at its final size: lazy pictures are made eager and given up to 5 s to finish, and one still loading then counts as missing.
   if(job.no_tiles){const scope=typeof job.no_tiles==='string'?job.no_tiles:'body';

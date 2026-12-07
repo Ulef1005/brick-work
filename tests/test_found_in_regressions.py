@@ -80,3 +80,12 @@ def test_a_stale_offset_shows_the_last_page_not_an_empty_one(client, coll):
     part, color = coll.item('parts', '970c03'), coll.colour('0')
     soup = BeautifulSoup(client.get(f'/collection/item/{part}/supersets?color={color}&offset=900').data, 'html.parser')
     assert soup.select('article') and 'of' in soup.text
+
+
+def test_a_set_without_year_or_theme_in_the_collection_keeps_the_catalogue_ones(world, coll):
+    coll.add_copy('1000-1')
+    set_item_id = coll.item('sets', '1000-1')
+    coll.sql('UPDATE main.item SET year=NULL, theme_name=NULL WHERE id=?', (set_item_id,))
+    part, color = coll.item('parts', '970c03'), coll.colour('0')
+    row = next(r for r in supersets.found_in(coll.db, part, color, limit=100)['results'] if r['item_id'] == set_item_id)
+    assert row['year'] == 1990 and row['theme'] == 'Castle'

@@ -1,9 +1,10 @@
 """New-store admin queries and atomic, app-audited mutations. No legacy adapters."""
 from .transaction import transaction
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import shutil
 import uuid
@@ -783,10 +784,25 @@ def instruction_set_of(db, item_id):
     raise ValueError('A PDF belongs to a set · choose a set or a booklet')
 
 
+def _place(partial, target):
+    """Move a finished `partial` to `target` unless that exists; true when this call placed it. A hard link decides that in one step; a file
+    system without hard links (some network shares) gets a rename."""
+    try:
+        os.link(partial, target)
+    except FileExistsError:
+        return False
+    except OSError:
+        if target.exists():
+            return False
+        os.replace(partial, target)
+    return True
+
+
 def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
     """Hash and write a booklet into the content-addressed store: no database, so no write lock is held while a large file is read and copied.
 
     `content` is bytes (an upload) or a seekable binary file (a download), hashed and copied in chunks, never held in memory.
+    The file is written to a `.part` file in the same folder and linked into place, so a partial file never shows under its own name.
     Returns `(relative path, created)`; `created` is true when this call wrote the file.
     """
     from hashlib import sha256
@@ -806,21 +822,21 @@ def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
     relative = Path('data/instructions') / (digest.hexdigest() + '.pdf')
     target = Path(root) / relative
     target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():      # stored before: nothing to write, also on a full disk
+        return relative.as_posix(), False
+    partial = target.with_name(f'{target.name}.{uuid.uuid4().hex}.part')      # its own name: two writers of one booklet never share it
     created = False
     try:
-        with target.open('xb') as output:
-            created = True
+        with partial.open('wb') as output:
             if isinstance(content, (bytes, bytearray)):
                 output.write(content)
             else:
                 content.seek(0)
                 shutil.copyfileobj(content, output, 65536)
-    except FileExistsError:
-        pass
-    except BaseException:
-        if created:
-            target.unlink(missing_ok=True)
-        raise
+        created = _place(partial, target)
+    finally:
+        with suppress(OSError):      # a locked part file does not undo a booklet already in place
+            partial.unlink(missing_ok=True)
     return relative.as_posix(), created
 
 

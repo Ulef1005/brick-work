@@ -374,3 +374,12 @@ def test_a_checked_copy_with_a_converted_quote_shows_the_net_original(coll, monk
     monkeypatch.setattr(currency, 'convert', lambda amount, source, target, t: None if (source, target) == ('EUR', 'USD') else real(amount, source, target, t))
     net = valuation._net(worth, deduction, quote, table)                          # no reverse rate: the original follows the shown net, not the average
     assert (str(net['amount']), str(net['original']['amount'])) == ('70.00', '87.50')
+
+
+def test_an_amount_without_a_deduction_keeps_the_original_quote(coll):
+    from decimal import Decimal
+    table = {'EUR': dict(per_eur=Decimal(1), as_of='2026-10-20'), 'JPY': dict(per_eur=Decimal('163.7'), as_of='2026-10-20')}
+    worth, _ = valuation._money(Decimal('15000'), 'JPY', 'EUR', table)
+    nothing = dict(parts=Decimal('0'), figures=Decimal('0'))                      # a checked copy whose gap has no price
+    net = valuation._net(worth, nothing, dict(currency='JPY'), table)
+    assert str(net['original']['amount']) == '15000.00' and net['original']['currency'] == 'JPY' and net['amount'] == worth['amount']

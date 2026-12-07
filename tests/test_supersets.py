@@ -92,10 +92,22 @@ def test_headline_counts_match_filtered_owned_rows(world, coll):
     part, colour = coll.item('parts', '970c03'), coll.colour('0')
     for options in ({}, {'type': 'sets'}, {'type': 'minifigures'}, {'search': 'no such holder'}):
         result = supersets.found_in(coll.db, part, colour, limit=100, **options)
-        assert sum(result['counts'].values()) == result['total']
-        assert result['counts']['sets'] == sum(r['kind'] == 'set' for r in result['results'])
+        assert result['total'] == len(result['results'])
+        assert sum(result['counts'].values()) <= result['total']
+        assert result['counts']['sets'] == len({r['item_id'] for r in result['results'] if r['kind'] == 'set'})
         assert result['counts']['minifigures'] == sum(r['kind'] == 'minifigure' for r in result['results'])
         assert result['owned_count'] == sum(r['owned'] for r in result['results'])
+
+
+def test_set_count_is_distinct_sets(world, coll):
+    coll.add_copy('1000-1')
+    coll.add_copy('1000-1')
+    part, colour = coll.item('parts', '970c03'), coll.colour('0')
+    result = supersets.found_in(coll.db, part, colour, limit=100)
+    set_rows = sum(r['kind'] == 'set' for r in result['results'])
+    distinct_sets = len({r['item_id'] for r in result['results'] if r['kind'] == 'set'})
+    assert result['counts']['sets'] == distinct_sets
+    assert result['counts']['sets'] < set_rows
 
 
 def test_only_unknown_and_no_colour_postings_make_a_colour_unmatched(cat, monkeypatch):

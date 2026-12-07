@@ -58,7 +58,7 @@ The tabs **All**, **BrickLink** and **Pick a Brick** show each source's lines wi
 - **Pick a Brick:** its lines and pieces and **no price**. Pick a Brick has no price here.
 - **Shipping, estimate:** the shipping from the repair settings, for the BrickLink order only, and the **Estimated total** of parts and shipping. Nothing is added for Pick a Brick.
 
-If a part and colour has several element ids in the catalogue, Brick Work uses the lowest one.
+If a part and colour has several element ids in the catalogue, Brick Work offers the lowest one. That may be an older element that is no longer sold, so check the element on Pick a Brick before you upload the file.
 
 ## Download the two files
 

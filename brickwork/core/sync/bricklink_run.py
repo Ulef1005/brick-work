@@ -290,11 +290,12 @@ def apply(db, run_id, form, *, client=None, via=None, actor=None):
                 result = orders.import_document(db, 'api', number=order_no, prepared=prepared, choice=str(row[0]) if row else 'new')
             except REMOTE_FAILURES as exc:
                 pre_call = (
-                    isinstance(exc, (WaitingForBudget, SourceDisabled, SourceNotConfigured))
-                    or header is None
-                    or str(header.get('status') or '').upper() == 'PURGED'
+                    isinstance(exc, (SourceDisabled, SourceNotConfigured))
+                    or (isinstance(exc, WaitingForBudget) and exc.code != 'source_throttled')      # throttled: BrickLink answered, so a call went out
+                    or (headers is not None and header is None)      # without stored headers api_data reads the list first: a call
+                    or str((header or {}).get('status') or '').upper() == 'PURGED'
                 )
-                run['stages'][order_no] = dict(status='failed', message=_message(exc), called=not pre_call)
+                run['stages'][order_no] = dict(status='failed', message=_message(exc), called=not pre_call or (run['stages'].get(order_no) or {}).get('called', False))
             else:
                 run['stages'][order_no] = dict(status='done', order_id=result['order_id'], placed=result['placed'],
                                                unplaced=result['unplaced'], event=None if result['duplicate'] else result['event_id'],

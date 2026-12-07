@@ -1591,6 +1591,14 @@ def run_calls(db, run):
     return tuple(stored) if stored else call_counts(db, run.get('source', SOURCE), run.get('read_from') or run['created_at'])
 
 
+def _add_calls(db, run, before, since):
+    """The calls of a Send again join the run's stored counts (#892); false when the run stores none and is counted live."""
+    if not (isinstance(run.get('applied'), dict) and run['applied'].get('calls')):
+        return False
+    run['applied']['calls'] = [a + b for a, b in zip(before, call_counts(db, run.get('source', SOURCE), since))]
+    return True
+
+
 def retry_send(db, run_id, *, http=None, also=()):
     """Send again the rows of the run's send stage that did not go through (failed, paused or refused). The send plan keeps what was sent. Under
     the run's lock, so two requests do not send the same row twice: the second finds nothing left to retry. A row whose result is `unknown` (a send a
@@ -1612,9 +1620,13 @@ def retry_send(db, run_id, *, http=None, also=()):
                 _job_send_done(db, run)      # an earlier Send again may have stored the run and then failed to write the job
             raise errors.ValidationFailed('Everything this run sent went through')
         before, since = run_calls(db, run), now().isoformat()
-        result = sync.apply_send(db, send['id'], again, http=http)
-        if isinstance(run.get('applied'), dict) and run['applied'].get('calls'):      # the Send again's own calls join the stored counts (#892)
-            run['applied']['calls'] = [a + b for a, b in zip(before, call_counts(db, run.get('source', SOURCE), since))]
+        try:
+            result = sync.apply_send(db, send['id'], again, http=http)
+        except Exception:
+            if _add_calls(db, run, before, since):
+                sync._store_plan(db, run)      # a Send again cut short still made its calls (#892)
+            raise
+        _add_calls(db, run, before, since)
         kept_unknown = [r for r in stage['results'] if r['result'] == 'unknown' and r['key'] not in again]    # a row left out stays as it was, whatever the send plan says of it
         left_keys = {r['key'] for r in kept_unknown}
         rows = [r for r in result['rows'] if r['key'] not in left_keys] + kept_unknown

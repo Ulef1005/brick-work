@@ -146,7 +146,7 @@
 {{ stepbar() }}
 {{ flashes() }}
 <form method="post" class="sr-preview" data-sy-plan data-sy-direction="run" action="{{ url_for('web.bw_sync_bl_apply', run_id=run.id) }}" data-sy-busy>{{ csrf() }}
-<section class="sr-card" data-rb-changes><h2>{{ diff_count }} {{ 'difference' if diff_count == 1 else 'differences' }}</h2>
+<section class="sr-card" data-rb-changes>{% set unmatched = lot_rows|selectattr('state', 'equalto', 'unmatched')|list|length %}<h2>{{ diff_count }} {{ 'difference' if diff_count == 1 else 'differences' }}{% if unmatched %} · {{ unmatched }} not matched{% endif %}</h2>
 {% if preview_summary %}<p class="sr-lede">{{ preview_summary }}</p>{% endif %}
 <div class="sr-rows">{% for r in rows %}
 <div class="sr-prow" data-sy-row data-state="into" data-name="{{ r.label }} {{ r.detail }}">

@@ -563,6 +563,7 @@ def test_stock_only_pick_and_preview_avoid_orders_text(client, remote, pair, mon
     assert preview_sub == 'Review what this run will change in your stock. Nothing has changed yet.'
     assert 'order' not in preview_sub.lower()
     assert 'order' not in preview_off.select_one('[data-rb-changes]').get_text().lower()
+    assert preview_off.select_one('[data-rb-changes] h2').get_text(strip=True) == '0 differences'      # without unmatched lots the heading names none
 
 
 def test_preview_excludes_unmatched_lots_from_diff_count(client, remote, pair, monkeypatch):
@@ -578,6 +579,6 @@ def test_preview_excludes_unmatched_lots_from_diff_count(client, remote, pair, m
         label='Part 3001 · Bright Red', detail='Unknown part', note='Unknown part', options=[],
     )])
     page = soup(client.get(f"{BASE}/run/{stock_run['id']}/preview"))
-    assert page.select_one('[data-rb-changes] h2').get_text(strip=True) == '0 differences'
+    assert page.select_one('[data-rb-changes] h2').get_text(strip=True) == '0 differences · 1 not matched'
     assert page.select_one('[data-sy-total]')['data-sy-of'] == '0'
     assert page.select_one('[data-rb-changes] .sr-tag').get_text(strip=True) == 'Not matched'

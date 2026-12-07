@@ -1233,7 +1233,7 @@ def _send_per_key(db, run, plans, wanted, http, should_stop, on_call):
     by_key = {r['key']: r for r in send_plan['rows']}
     units = [[r['key'] for r in unit] for unit in sync.send_units(source, [by_key.get(k, dict(key=k)) for k in wanted])]
     done_count = sum(1 for k in wanted if existing.get(k, {}).get('result') in sync.WENT)
-    stopped, paused_retry_at, paused_exc, stopped_keys, failure = False, None, None, {}, None
+    stopped, paused_retry_at, paused_exc, stopped_keys, failure, key_rejected_msg = False, None, None, {}, None, None
     for idx, unit in enumerate(units):
         key = unit[0]
         later = [k for u in units[idx + 1:] for k in u]
@@ -1268,6 +1268,7 @@ def _send_per_key(db, run, plans, wanted, http, should_stop, on_call):
                 if on_call:
                     on_call('paused', key, done_count, retry_at=paused_retry_at)
             else:
+                key_rejected_msg = row_res.get('detail')
                 done_count = len(wanted)
                 if on_call:
                     on_call('after', key, done_count)
@@ -1291,6 +1292,9 @@ def _send_per_key(db, run, plans, wanted, http, should_stop, on_call):
     elif counts.get('paused'):
         exc = paused_exc or WaitingForBudget(None, paused_retry_at)
         stages['send'] = dict(status='waiting', counts=counts, rows=len(wanted), results=agg_rows, message=_message(exc, source))
+    elif counts.get('key_rejected'):
+        status = 'partial' if any(r.get('result') in sync.WENT for r in agg_rows) else 'failed'
+        stages['send'] = dict(status=status, counts=counts, rows=len(wanted), results=agg_rows, message=key_rejected_msg)
     elif stopped:
         stages['send'] = dict(status='stopped', counts=counts, rows=len(wanted), results=agg_rows)
     else:

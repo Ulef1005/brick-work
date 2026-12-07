@@ -17,6 +17,7 @@ import platform
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,24 +48,41 @@ def binary():
     key = build_key()
     if key not in BUILDS:
         raise SystemExit(f'No pinned Vale for {key}; install Vale and set VALE to its path.')
-    target = cache() / 'vale'
-    if target.exists():
+    cache_dir = cache()
+    target = cache_dir / 'vale'
+    if target.is_file() and target.stat().st_size > 0 and os.access(target, os.X_OK):
         return str(target)
     asset, checksum = BUILDS[key]
     with urllib.request.urlopen(URL % (VERSION, VERSION, asset), timeout=120) as response:
         data = response.read()
     if hashlib.sha256(data).hexdigest() != checksum:
         raise SystemExit(f'Vale {VERSION} {asset}: the archive does not match the pinned SHA-256; refused.')
-    cache().mkdir(parents=True, exist_ok=True)
-    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-        member = archive.getmember('vale')
-        target.write_bytes(archive.extractfile(member).read())
-    target.chmod(0o755)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=cache_dir, prefix='.vale-', delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+                extracted = archive.extractfile(archive.getmember('vale'))
+                if extracted is None:
+                    raise SystemExit(f'Vale {VERSION} {asset}: archive member vale is not a file.')
+                tmp.write(extracted.read())
+        os.chmod(tmp_path, 0o755)
+        os.replace(tmp_path, target)
+    except BaseException:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
     return str(target)
 
 
 def check(gate):
-    result = subprocess.run([binary(), '--output=line', '--no-exit', 'docs'], cwd=ROOT, capture_output=True, text=True)
+    exe = binary()
+    try:
+        result = subprocess.run([exe, '--output=line', '--no-exit', 'docs'], cwd=ROOT, capture_output=True, text=True)
+    except OSError as err:
+        hint = '' if os.environ.get('VALE') else f' Remove {cache()} and re-run to re-download.'
+        raise SystemExit(f'Failed to run Vale {exe}: {err}.{hint}') from err
     lines = [line for line in result.stdout.splitlines() if line.strip()]
     for line in lines:
         print(line)

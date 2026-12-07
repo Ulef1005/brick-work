@@ -386,6 +386,8 @@ def all_sources():
 
 
 def main(cmd):
+    if cmd not in ('build', 'check', 'narrow'):
+        print(__doc__); return 0 if cmd in ('-h', '--help') else 2
     B.OUT, B.all_sources = OUT, all_sources
     if cmd == 'narrow':
         B.OUT = OUT.parent / 'narrow' / 'screens-b'; B.all_sources = lambda: sources(((True, 320), (True, 375)))

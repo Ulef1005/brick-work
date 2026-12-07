@@ -6,10 +6,10 @@ The converted model and three.js 0.181.2 are not in this repo: only the pictures
 The gaps are made up. Missing pieces are the last ones of their part and colour in step order (#1259), except in the Missing parts tab, which marks
 every piece of the part and colour (#1102).
 """
-import base64, functools, http.server, json, os, pathlib, struct, sys, threading
+import base64, functools, http.server, json, os, pathlib, struct, sys, threading, urllib.parse
 
 HERE = pathlib.Path(__file__).resolve().parent
-GLB, THREE = pathlib.Path(os.environ['BW_MODEL_GLB']), pathlib.Path(os.environ['BW_THREE'])
+GLB, THREE = pathlib.Path(os.environ['BW_MODEL_GLB']), pathlib.Path(os.environ['BW_THREE']).resolve()
 raw = GLB.read_bytes()
 BW = json.loads(raw[20:20 + struct.unpack('<I', raw[12:16])[0]])['scenes'][0]['extras']['bw']
 
@@ -46,8 +46,12 @@ class Files(http.server.SimpleHTTPRequestHandler):
     extensions_map = {'.js': 'text/javascript', '.html': 'text/html', '': 'application/octet-stream'}
 
     def translate_path(self, path):
-        path = path.split('?')[0]
-        return str(GLB if path == '/model.glb' else THREE / path[7:] if path.startswith('/three/') else HERE / path.lstrip('/'))
+        path = urllib.parse.unquote(path.split('?')[0].split('#')[0])
+        if path == '/model.glb':
+            return str(GLB)
+        root, rest = (THREE, path[7:]) if path.startswith('/three/') else (HERE, path)
+        target = (root / rest.lstrip('/')).resolve()
+        return str(target) if target.is_relative_to(root) else ''       # '' opens nothing: 404 for '..' and links that leave the folder
 
     def log_message(self, *a):
         pass

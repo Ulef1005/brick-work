@@ -1035,6 +1035,19 @@ def _applied_counts(receipt, live_counts, extra_skipped, lines_unmatched):
     )
 
 
+def _receipt_items(db, receipt):
+    """The item ids of the rows a receipt names, for a receipt from before #1250 that has no `items` list (#1300)."""
+    named = (('copy', receipt.get('copies') or []), ('stock', [e['id'] for e in receipt.get('stock') or []]),
+             ('wish', [e['id'] for e in receipt.get('wishes') or []]))
+    found = set()
+    for table, ids in named:
+        for row_id in ids:
+            row = db.execute(f'SELECT item_id FROM main.{table} WHERE id=?', (row_id,)).fetchone()
+            if row and row[0] is not None:
+                found.add(row[0])
+    return sorted(found)
+
+
 def applied_again(db, done, queue=True, via=None, actor=None):
     """The answer of a rerun of an applied import. The pictures are queued for the receipt's items that have had no pictures job since
     the import (#1250): a stop after the commit and before `pictures.queue_missing` would otherwise leave them unqueued. An item that
@@ -1043,7 +1056,8 @@ def applied_again(db, done, queue=True, via=None, actor=None):
     if queue and not undoing.is_undone(db, done['event_id']):
         from . import pictures
         row = db.execute("SELECT new_value FROM main.event WHERE id=? AND entity_kind='import' AND field='receipt'", (done['event_id'],)).fetchone()
-        items = [i for i in (json.loads(row[0]) if row and row[0] else {}).get('items') or [] if not db.execute(
+        receipt = json.loads(row[0]) if row and row[0] else {}
+        items = [i for i in (receipt['items'] if 'items' in receipt else _receipt_items(db, receipt)) or [] if not db.execute(
             "SELECT 1 FROM main.job j JOIN main.job_step s ON s.job_id=j.id WHERE j.item_id=? AND s.name='pictures' AND j.created_at>=?",
             (i, done['at'])).fetchone()]
         if items:

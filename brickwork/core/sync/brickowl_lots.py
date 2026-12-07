@@ -352,12 +352,13 @@ def plan(db, *, client=None, http=None, wishlist_in=True):
                               number=number, name=name, remote=group['remote'], here=0, reason=reason, state='unmatched',
                               options=_options(db, group, found if item_id is None else [], colour_id is not None), default='skip'))
     unmatched += _unreadable_rows(unreadable)
-    unmatched = [] if sync.unmatched_choice(db, 'brickowl') == 'skip' else unmatched
+    always = sync.unmatched_choice(db, 'brickowl') == 'skip'      # #1405: never asked about, but kept so the result can name them
+    skipped_always, unmatched = (unmatched, []) if always else ([], unmatched)
     wishlist = int(getattr(client, 'wishlist_loose', 0) or 0) if wishlist_in else 0      # read, never pulled: one info line, nothing written; only when the wishlist direction pulls
-    if not rows and not unmatched and not wishlist:      # an unreadable lot is an unmatched row
+    if not rows and not unmatched and not skipped_always and not wishlist:      # an unreadable lot is an unmatched row
         return None      # nothing to show: the run has no lots stage, as before
     value = dict(id=uuid4().hex, created_at=sync.now().isoformat(), direction='parts', source='brickowl', lists=[], rows=rows, unmatched=unmatched,
-                 unreadable=unreadable, wishlist_lots=wishlist, reads=state['reads'], stopped=state['stopped'], colours_stop=state['colours_stop'],
+                 skipped_always=skipped_always, unreadable=unreadable, wishlist_lots=wishlist, reads=state['reads'], stopped=state['stopped'], colours_stop=state['colours_stop'],
                  summary=dict(add=sum(1 for r in rows if r['state'] == 'add'), differs=sum(1 for r in rows if r['state'] == 'differs'), only_here=0,
                               unmatched=len(unmatched)))
     return sync._save_plan(db, value)

@@ -690,3 +690,13 @@ def test_a_lots_plan_applied_twice_is_applied_once_even_after_a_lost_file_write_
     events = db.execute('SELECT count(*) FROM event').fetchone()[0]
     assert brickowl_lots.apply(db, plan['id']) == again
     assert db.execute('SELECT count(*) FROM event').fetchone()[0] == events
+
+
+@pytest.mark.parametrize('choice', ['ask', 'skip'])
+def test_always_skipped_lots_are_kept_apart_from_the_ones_asked_about(db, remote, choice):
+    sync.link(db, 'brickowl', dict(LINK, unmatched=choice))
+    remote.lots += [part_lot('2', '3001-57', 3), part_lot('3', '3001-99', 1)]
+    plan = lots_plan(db)[1]['parts']
+    asked, always = (plan['unmatched'], plan['skipped_always']) if choice == 'ask' else (plan['skipped_always'], plan['unmatched'])
+    assert len(asked) == 2 and always == []
+    assert plan['rows'] == [] and plan['summary']['unmatched'] == (2 if choice == 'ask' else 0)

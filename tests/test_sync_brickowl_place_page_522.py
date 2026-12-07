@@ -3,6 +3,7 @@ from pathlib import Path
 unmatched lot; the run, the fake remote and the pages are the ones the other Brick Owl page tests use. Invented data, no network."""
 from uuid import uuid4
 
+import pytest
 from werkzeug.datastructures import MultiDict
 
 from brickwork.core import sync
@@ -342,3 +343,21 @@ def test_a_skipped_lot_without_an_id_is_named_so(client, remote, pair):
     preview_apply(client, remote, pair, run_id, csrf)
     words = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
     assert '1 loose lot was left on Skip: a lot without an id.' in words, words
+
+
+@pytest.mark.parametrize('before_the_update', [False, True])
+def test_the_result_names_the_always_skipped_lots(client, remote, pair, before_the_update):
+    csrf = token(client)
+    run_id = loose_preview_run(client, pair, csrf, key='part:701-1', boid='701-1', lot_ids=['701'])
+    with db_of(pair) as db:
+        _, plans = sync_run.load(db, run_id)
+        entry = plans['parts']['unmatched'].pop()
+        plans['parts']['skipped_always'] = [entry, dict(entry, key='part:702-1', lot_ids=['702'])]
+        if before_the_update:
+            del plans['parts']['skipped_always']
+        sync._store_plan(db, plans['parts'])
+    assert 'lot 701' not in text(soup(client.get(f'{BASE}/run/{run_id}/preview'))).lower()
+    preview_apply(client, remote, pair, run_id, csrf)
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
+    assert ('2 loose lots were left on Skip: lot 701 · lot 702.' in words) is not before_the_update, words
+    assert ('Nothing was skipped.' in words) is before_the_update, words

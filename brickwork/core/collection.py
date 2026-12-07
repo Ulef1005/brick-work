@@ -1360,7 +1360,7 @@ def _price(value, what='price'):
     try:
         raw = str(value)
         if len(raw) > 40:      # 12 + 8 digits fit easily; a text of millions of digits is refused before it is parsed
-            raise ValueError
+            raise InvalidOperation
         number = Decimal(raw)
     except InvalidOperation:
         raise ValueError(f'Enter a {what} of zero or more') from None

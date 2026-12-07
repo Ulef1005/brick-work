@@ -948,7 +948,8 @@ def test_a_begun_run_that_fails_keeps_its_job_open_until_its_event_is_written(th
         db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))      # the dead owner's job is taken over
         db.commit()
         run_job.drain(db)
-        assert state_of() == 'done' and run_events(db, run_id) == 1
+        assert state_of() == 'failed' and run_events(db, run_id) == 1      # ended as the first close would have ended it
+        assert db.execute("SELECT count(*) FROM job_step WHERE job_id=? AND state IN ('running', 'queued')", (job_id,)).fetchone()[0] == 0
 
 
 def test_a_begun_run_that_cannot_be_stored_still_ends_its_job(three_sends, monkeypatch):

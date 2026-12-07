@@ -359,8 +359,11 @@ def _run_one(db, job, http):
     if run.get('applied'):                   # settled in the run, the process stopped before the job: close the job (and write the event it may lack, #1304)
         with transaction(db):
             _ensure_run_event(db, job, run)
-            db.execute("UPDATE job SET state='done', updated_at=? WHERE id=?", (jobs._stamp(now()), job_id))
-            _release(db, job_id)
+            if run.get('job_failed'):      # the failure path stored the run and could not close the job (#1321)
+                _close_unexpected(db, job_id, run, failed=True)
+            else:
+                db.execute("UPDATE job SET state='done', updated_at=? WHERE id=?", (jobs._stamp(now()), job_id))
+                _release(db, job_id)
         return
     run['applying'] = now().isoformat()
     prog = run.setdefault('job_progress', {})
@@ -472,12 +475,26 @@ def _run_one(db, job, http):
     _settle_done(db, job, run)
 
 
+def _close_unexpected(db, job_id, run, *, failed):
+    """Close the job of an unexpected error (inside the caller's transaction): `failed`, or `done` for a run that settled by itself."""
+    stamp = jobs._stamp(now())
+    msg = jobs._safe('Sync run failed unexpectedly') if failed else 'The result was recorded, but the last step of the job failed'
+    db.execute("UPDATE job SET state=?, error_code=?, error=?, retry_at=NULL, updated_at=? WHERE id=?",
+               ('failed' if failed else 'done', 'source_error' if failed else None, msg, stamp, job_id))
+    finished = [n for n, st in (run['stages'] if run else {}).items() if st.get('status') in ('done', 'none')]      # saved before the error: not failed
+    for name in finished:
+        db.execute("UPDATE job_step SET state='done', count=total, updated_at=? WHERE job_id=? AND name=? AND state IN ('running', 'queued')",
+                   (stamp, job_id, name))
+    db.execute("UPDATE job_step SET state='failed', error_code='source_error', error=?, updated_at=? WHERE job_id=? AND state IN ('running', 'queued')",
+               (msg, stamp, job_id))
+    _release(db, job_id)
+
+
 def _fail_unexpected(db, job_id, *, write_failed=False):
     """An unexpected error in the worker. The job ends failed (done, when the run was already settled). A run that had begun shows its stages as
     they stand, with the run's audit entry, so the result page, undo and `retry_send` work; a run that never began is released to be queued again."""
     if db.in_transaction:
         db.rollback()
-    stamp = jobs._stamp(now())
     job = run = plans = None
     try:
         job = db.execute('SELECT * FROM job WHERE id=?', (job_id,)).fetchone()
@@ -488,21 +505,10 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
         LOG.warning('sync_run job %s: its run could not be read: %s', job_id, type(exc).__name__)
     settled = bool(run and run.get('applied'))
     began = bool(run and any(st.get('status') != 'none' for st in run['stages'].values()))        # a `none` record is written before any work
-    msg = 'The result was recorded, but the last step of the job failed' if settled else jobs._safe('Sync run failed unexpectedly')
-    def close():
-        db.execute("UPDATE job SET state=?, error_code=?, error=?, retry_at=NULL, updated_at=? WHERE id=?",
-                   ('done' if settled else 'failed', None if settled else 'source_error', msg, stamp, job_id))
-        finished = [n for n, st in (run['stages'] if run else {}).items() if st.get('status') in ('done', 'none')]      # saved before the error: not failed
-        for name in finished:
-            db.execute("UPDATE job_step SET state='done', count=total, updated_at=? WHERE job_id=? AND name=? AND state IN ('running', 'queued')",
-                       (stamp, job_id, name))
-        db.execute("UPDATE job_step SET state='failed', error_code='source_error', error=?, updated_at=? WHERE job_id=? AND state IN ('running', 'queued')",
-                   (msg, stamp, job_id))
-        _release(db, job_id)
-
+    failed = not settled or bool(run.get('job_failed'))      # `job_failed`: this path stored the run, and its job could not be closed then
     if settled or not began:      # a run that had begun is closed below, together with its audit event (#1321)
         with transaction(db):
-            close()
+            _close_unexpected(db, job_id, run, failed=failed)
             if settled:      # in the same transaction as the close: a failing event write rolls the close back and the job stays takeover-able (#1304)
                 _ensure_run_event(db, job, run)
     if run is None:
@@ -525,6 +531,7 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
                     run['stages'][name] = dict(_interrupted(db, run, plans, run['job_form'], name), cause='error')      # no restart: the run page says so
                     cut_off.append(name)
             run['applied'] = dict(at=now().isoformat(), events=sync_run.pull_events(run))
+            run['job_failed'] = True
         sync._store_plan(db, run)             # the run first: a failing audit below must not leave it stuck as running
         stored = True
         for name in cut_off:
@@ -534,13 +541,13 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
                     db.execute("UPDATE job_step SET state='done', count=total, error=NULL, error_code=NULL WHERE job_id=? AND name=?", (job_id, name))
         if began and not settled:      # one transaction: a failing event write leaves the job open, and the takeover of an applied run writes the event
             with transaction(db):
-                close()
+                _close_unexpected(db, job_id, run, failed=True)
                 _ensure_run_event(db, job, run)
     except Exception as exc:
         LOG.warning('sync_run job %s: the failed run could not be stored: %s', job_id, type(exc).__name__)
         if began and not settled and not stored:      # the run does not read as applied: an open job would be resumed and send again
             with transaction(db):
-                close()
+                _close_unexpected(db, job_id, run, failed=True)
 
 
 def drain(db, http=None):

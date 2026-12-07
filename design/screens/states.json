@@ -104,7 +104,7 @@
    "world": "demo",
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -114,7 +114,7 @@
    "path": "/collection/item/set/99121-1?copy=9d6269ab-614d-549e-90ce-ca84e84afded",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -124,7 +124,7 @@
    "path": "/collection/item/set/99104-1?copy=02a8e1f2-1a00-591a-93b8-9647f7f03d14",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -134,7 +134,7 @@
    "path": "/collection/item/set/99112-1?copy=2e46e1e6-3019-5315-aa7d-c596a5d6a280",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -144,7 +144,7 @@
    "path": "/collection/item/set/99101-1?copy=0133c51c-12df-57b3-97c1-93ce94e8691d",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -154,7 +154,7 @@
    "path": "/collection/item/set/99103-1?copy=f1d1b5b5-8a1f-5819-96d4-8e6d5e444b60",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -164,7 +164,7 @@
    "path": "/collection/item/set/99105-1?copy=d0e368ec-42c1-5320-a57b-2b1572e6b6ef",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "11-Edit-sheet",
@@ -174,7 +174,7 @@
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "script": "document.querySelector(\".bc-info-edit\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "12-Minifigure-detail",
@@ -342,7 +342,7 @@
    "world": "showcase",
    "path": "/collection/item/set/99102-1",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "19-Item-lists",
@@ -399,7 +399,7 @@
    "path": "/collection/item/set/99102-1?copy=941e4ebc-0ac0-5258-809e-b586f2e6254c",
    "script": "document.querySelector(\"[data-bc-focus=current_value]\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "20-Add-into-a-lot",
@@ -409,7 +409,7 @@
    "path": "/manage/instructions",
    "script": "document.querySelector(\"summary\").click();await new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "20-Add-into-a-lot",
@@ -418,7 +418,7 @@
    "world": "showcase",
    "path": "/workbench/orders/1?view=count",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "20-Add-into-a-lot",
@@ -427,7 +427,7 @@
    "world": "showcase",
    "path": "/workbench/orders/2?view=allocation",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "20-Add-into-a-lot",
@@ -453,7 +453,7 @@
    "path": "/manage/add",
    "script": "const wait=async(f,n=100)=>{for(let i=0;i<n&&!f();i++)await new Promise(r=>setTimeout(r,50));};\nconst real=window.fetch.bind(window);\nwindow.fetch=(url,opts)=>{const u=String(url);\n if(u.endsWith('/confirm'))return Promise.resolve(new Response(JSON.stringify({batch:'gate-batch',receipts:[{label:'99851-1',name:\"Lighthouse Keeper's Cabin\",job_id:9001},{label:'99852-1',name:'Sample Set',job_id:9002},{label:'99853-1',name:'Storm Watch Station',job_id:9003}]}),{status:200,headers:{'Content-Type':'application/json'}}));\n const m=u.match(/\\/jobs\\/(\\d+)$/);\n if(m){const id=Number(m[1]),done=id<9003,part=id===9003;\n  const event=done?{job_id:id,step:null,state:'done',total_steps:6,completed_steps:6,message:'Added'}:{job_id:id,step:'inventory',state:'progress',total_steps:6,completed_steps:2,total:112,count:38,message:'Fetching parts from BrickLink · 38 of 112'};\n  return Promise.resolve(new Response(JSON.stringify({events:[event]}),{status:200,headers:{'Content-Type':'application/json'}}));}\n return real(url,opts);};\ndocument.querySelector('input[name=mode][value=paste]').click();\ndocument.querySelector('input[name=where][value=owned]').click();\ndocument.querySelector('[data-paste]').value='99851-1\\n99852-1\\n99853-1';\ndocument.querySelector('[data-paste]').dispatchEvent(new Event('input',{bubbles:true}));\ndocument.querySelector('[data-review]').click();\nawait wait(()=>!document.querySelector('[data-review-panel]').hidden);\ndocument.querySelector('[data-confirm]').click();\nawait wait(()=>!document.querySelector('[data-jobs]').hidden);\nawait new Promise(r=>setTimeout(r,300));",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "21-Collection-capabilities",
@@ -529,7 +529,7 @@
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "script": "document.querySelector('[data-bc-tab=figures]').click();await new Promise(r=>setTimeout(r,200));",
    "built": true,
-   "approved": true,
+   "approved": false,
    "max": 2800
   },
   {
@@ -1287,7 +1287,7 @@
    "world": "demo",
    "path": "/collection/item/set/7286-1?copy=56325b99-16bc-549b-bb98-f7be2ab38829",
    "built": true,
-   "approved": true,
+   "approved": false,
    "script": "document.querySelector('[data-module=prices]').scrollIntoView();",
    "max": 2600
   },
@@ -1675,7 +1675,7 @@
     1440
    ],
    "built": true,
-   "approved": true,
+   "approved": false,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1691,7 +1691,7 @@
     1440
    ],
    "built": true,
-   "approved": true,
+   "approved": false,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1707,7 +1707,7 @@
     1440
    ],
    "built": true,
-   "approved": true,
+   "approved": false,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1723,7 +1723,7 @@
     1440
    ],
    "built": true,
-   "approved": true,
+   "approved": false,
    "script": "document.querySelector('[data-bc-tab=extras]').click();",
    "max": 3600
   },
@@ -1739,7 +1739,7 @@
     1440
    ],
    "built": true,
-   "approved": true,
+   "approved": false,
    "script": "document.querySelector('[data-bc-tab=extras]').click();document.querySelector('[data-bc-booklets] ~ details').open=true;",
    "max": 3600
   },

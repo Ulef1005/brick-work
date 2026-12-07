@@ -1397,6 +1397,8 @@ paths:
                         type: integer
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Invalid'
         default:

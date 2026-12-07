@@ -7,7 +7,7 @@ from collections import defaultdict
 from ..core import checker, collection, completeness, errors, models3d, workbench
 from ..store4 import origins
 from . import route
-from .read import (also, arguments, bodies, etag as etag_of, identity_filter, key_text, narrow, page, reading, record, respond, text_id, used_prices)
+from .read import (also, arguments, bodies, etag as etag_of, identity_filter, integer_id, key_text, narrow, page, reading, record, respond, text_id, used_prices)
 from .shapes import copy_bodies
 
 
@@ -81,12 +81,8 @@ def get_copies_by_id_completeness(db, id):
 @reading
 def get_copies_by_id_model_state(db, id):
     args = arguments()
-    row = copy_row(db, id)
-    try:
-        model_id = int(args.get('model'))
-    except (TypeError, ValueError):
-        raise errors.NotFound('No such model') from None
-    state = models3d.copy_state(db, row['id'], model_id)
+    row = require_live(db, id)
+    state = models3d.copy_state(db, row['id'], integer_id(args.get('model'), 'model'))
     if state is None:
         raise errors.NotFound('No such model')
     return respond(state)

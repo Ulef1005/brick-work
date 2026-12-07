@@ -336,3 +336,10 @@ def test_a_missing_record_answers_404_where_the_contract_says_so(v2, world):
                             ('get_items_by_id_detail', '/items/99999999/detail'), ('get_minifigures_by_id', f'/minifigures/{world.keep}')):
         assert '404' in OPERATION_BY_ID[operation]['responses'], operation
         validate(call(v2, path), operation, '404')
+
+
+def test_model_state_refuses_a_bad_model_id_and_an_archived_copy(v2, full, coll):
+    for query in ('?model=99999999999999999999', '?model=x', ''):
+        assert call(v2, f'/copies/{full.copy_a}/model-state{query}').status_code == 404, query
+    coll.sql("UPDATE copy SET archived_at='2026-12-07T12:00:00.000Z' WHERE id=?", (full.copy_a,))
+    assert call(v2, f'/copies/{full.copy_a}/model-state?model=1').status_code == 409

@@ -669,10 +669,10 @@ def copy_state(db, copy_id, model_id):
     if sc is None:
         return None
     placed = placements(db, model_id)
-    if placed is None:
-        return None
     inst = sc.get('inst', [])
     parts = sc.get('parts', [])
+    if placed is None or len(placed) != len(inst):      # converted again between the two reads
+        return None
     consists = collection.detail(db, copy['item_id'], copy_id=copy_id)['consists']
 
     lines = {}

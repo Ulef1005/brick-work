@@ -507,12 +507,24 @@ def _lots(db):
     return [dict(row) for row in db.execute('SELECT id, name FROM main.lot WHERE archived_at IS NULL ORDER BY name')]
 
 
+def _filled_note(count):
+    n = _num(count)
+    if n <= 0:
+        return None
+    return f"{n} {'row' if n == 1 else 'rows'} had a fill in the file that was not taken over."
+
+
 def _not_imported(meta):
     out = []
     for carry in meta.get('carries') or []:
         key = carry.get('key')
         if key in _NOT_READ:                        # never read, whatever the file holds (Ulf, 30.11.)
             out.append(_NOT_READ[key])
+            continue
+        if key == 'qty_filled':
+            note = _filled_note(carry.get('rows'))
+            if note:
+                out.append(note)
             continue
         noun = _NOUNS.get(key)
         if not noun:
@@ -604,10 +616,13 @@ def _inspect_bricklink_xml(data, name):
     conditions = sorted({(row.get('condition') or '') for row in rows if (row.get('condition') or '') not in ('', 'any')})
     remarks = sum(1 for row in rows if (row.get('note') or '').strip())
     maximum = sum(1 for row in rows if row.get('max_price') not in (None, ''))
+    filled = sum(1 for row in rows if add._filled(row, where) is not None)
     carries = [dict(key='items', label='Items and wanted quantity', count=len(rows), tickable=False),
                dict(key='condition', label='Condition', count=', '.join(conditions) or 'none in file', tickable=False),
                dict(key='max_price', label='Maximum price', count=maximum or 'none in file', tickable=False),
                dict(key='remarks', label='Remarks', count=remarks or 'none in file', tickable=True)]
+    if filled:      # a count that starts with "none" renders as not ticked: this one is not taken over
+        carries.append(dict(key='qty_filled', label='Filled quantity', count=f'none taken over ({filled} in file)', rows=filled, tickable=False))
     return dict(rows_found=len(rows), columns_read=None, kind='wanted list' if where == 'wishlist' else 'inventory', carries=carries)
 
 
@@ -917,6 +932,9 @@ def _preview_add(db, meta, ticks, options):
     counts = _state_counts(read, [row['state'] for row in items], len(unresolved))
     notes = [f"{row.get('number') or '?'} · {row.get('reason')}" for row in unresolved]
     notes += [f"{row.get('number') or '?'} is not in the catalogue" for row in items if row.get('unknown')]
+    fill_note = _filled_note((_carry(meta, 'qty_filled') or {}).get('rows'))
+    if fill_note:
+        notes.append(fill_note)
     if len(items) > SHOWN:
         notes.append(f'and {len(items) - SHOWN} more')
     table = [_table_row(row) for row in items[:SHOWN]]

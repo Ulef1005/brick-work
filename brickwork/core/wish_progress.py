@@ -2,8 +2,8 @@
 
 Derived, not booked: parts count loose stock of the same part and colour in a usable condition (new or used; parts
 inside set copies are needed there and never count); sets count live copies; minifigures and other
-items count loose stock. A manual value per line (qty_filled_manual, also set from BrickLink's
-QTYFILLED on import) overrides the derived one. Three queries for any number of lines.
+items count loose stock. A manual value per line (qty_filled_manual) overrides the derived one.
+Three queries for any number of lines.
 """
 from collections import defaultdict
 import json

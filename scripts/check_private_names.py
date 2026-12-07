@@ -32,19 +32,18 @@ def staged():
 
 def scan():
     from scripts.public_snapshot import PRIVATE, SKIP_SCAN  # compiles the patterns, so a bad file fails here
-    from scripts.db_text import dump_bytes, is_db, private_hits
+    from scripts.db_text import DB_NAME, dump_bytes, is_db, private_hits, file_texts
     hits = []
     for path, blob in staged():
         if path in SKIP_SCAN:
             continue
-        if is_db(path):  # a database is dumped as text; one that cannot be read raises, and the check exits 2
-            hits += private_hits(dump_bytes(git('cat-file', 'blob', blob), path), path, PRIVATE)
+        data = git('cat-file', 'blob', blob)
+        if is_db(data) or DB_NAME.search(path):  # a database is dumped as text; one that cannot be read raises, and the check exits 2
+            hits += private_hits(dump_bytes(data, path), path, PRIVATE)
             continue
-        try:
-            text = git('cat-file', 'blob', blob).decode('utf-8')
-        except UnicodeDecodeError:
-            continue  # other binary files (images, fonts): there is no text to scan
-        hits += [f'{path}:{number}' for number, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)]
+        matched = {number for text in file_texts(data, path)
+                   for number, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)}
+        hits += [f'{path}:{number}' for number in sorted(matched)]
     return hits
 
 

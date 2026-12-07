@@ -1,8 +1,7 @@
 """The public snapshot rules: what is left out, what is kept, and what the private scan catches."""
 import pytest
 
-from scripts.db_text import dump_lines, is_db, private_hits
-from scripts.public_snapshot import PRIVATE, included, rules, tree_modes
+from scripts.public_snapshot import PRIVATE, included, rules, scan, tree_modes
 
 RULES = rules("""
 # comment
@@ -61,19 +60,7 @@ def test_tracked_tree_holds_no_private_material():
     root = Path(__file__).resolve().parents[1]
     listed = subprocess.run(['git', '-C', str(root), '-c', 'core.fsmonitor=false', 'ls-files', '-z'],
                             check=True, capture_output=True).stdout.decode().split('\0')
-    skip = {'scripts/public_snapshot.py', 'tests/test_public_snapshot.py', 'brickwork/demo/privacy.py'}
-    hits = []
-    for name in listed:
-        if not name or name in skip:
-            continue
-        if is_db(name) and (root / name).is_file():  # a database is scanned as its text dump (scripts/db_text.py); an unreadable one fails here
-            hits += private_hits(dump_lines(root / name, name), name, PRIVATE)
-            continue
-        try:
-            text = (root / name).read_text(encoding='utf-8')
-        except (UnicodeDecodeError, OSError):
-            continue
-        hits += [f'{name}:{n}' for n, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)]
+    hits = scan(root, [name for name in listed if name])
     assert not hits, hits[:20]
 
 

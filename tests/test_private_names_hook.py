@@ -98,3 +98,40 @@ def test_a_check_that_cannot_run_blocks_and_says_so(repo, tmp_path):
     git('add', 'a.md')
     result = git('commit', '-q', '-m', 'a', BW_PRIVATE_PATTERNS_FILE=str(broken))
     assert result.returncode != 0 and 'could not run' in result.stderr and 'holds a private name' not in result.stderr
+
+
+def test_a_staged_sqlite_file_named_bak_blocks(repo, tmp_path):
+    import sqlite3
+    git, _ = repo
+    connection = sqlite3.connect(tmp_path / 'repo' / 'x.bak')
+    connection.execute('create table note (id integer primary key, body text)')
+    connection.execute('insert into note (body) values (?)', (f'ssh {NAME}',))
+    connection.commit()
+    connection.close()
+    git('add', 'x.bak')
+    result = git('commit', '-q', '-m', 'bak')
+    assert result.returncode != 0 and 'x.bak(dump):' in result.stderr
+
+
+def test_a_staged_latin1_file_with_private_name_blocks(repo, tmp_path):
+    git, _ = repo
+    (tmp_path / 'repo' / 'latin1.txt').write_bytes(f'M\xfcller {NAME}\n'.encode('latin-1'))
+    git('add', 'latin1.txt')
+    result = git('commit', '-q', '-m', 'latin1')
+    assert result.returncode != 0 and 'latin1.txt:1' in result.stderr
+
+
+def test_a_staged_svg_with_private_name_blocks(repo):
+    git, write = repo
+    write('x.svg', f'<svg><text>{NAME}</text></svg>\n')
+    git('add', 'x.svg')
+    result = git('commit', '-q', '-m', 'svg')
+    assert result.returncode != 0 and 'x.svg:1' in result.stderr
+
+
+def test_a_staged_utf16_file_with_private_name_blocks(repo, tmp_path):
+    git, _ = repo
+    (tmp_path / 'repo' / 'utf16.txt').write_bytes(f'host {NAME}\n'.encode('utf-16-le'))
+    git('add', 'utf16.txt')
+    result = git('commit', '-q', '-m', 'utf16')
+    assert result.returncode != 0 and 'utf16.txt:1' in result.stderr

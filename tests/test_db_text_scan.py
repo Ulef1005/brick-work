@@ -45,9 +45,15 @@ def repo(tmp_path):
     return tmp_path
 
 
-def test_is_db():
-    assert is_db('a/b.db') and is_db('x.sqlite') and is_db('x.SQLITE3')
-    assert not is_db('db.py') and not is_db('x.db.txt')
+def test_is_db(tmp_path):
+    assert is_db(make_db(tmp_path / 'a.db', 'brick'))
+    assert is_db(make_db(tmp_path / 'x.bak', 'brick'))
+    (tmp_path / 'fake.db').write_text('not a database')
+    (tmp_path / 'empty.db').write_bytes(b'')
+    (tmp_path / 'db.py').write_text('x = 1\n')
+    assert not is_db(tmp_path / 'fake.db')
+    assert not is_db(tmp_path / 'empty.db')
+    assert not is_db(tmp_path / 'db.py')
 
 
 def test_clean_database_passes(tmp_path):
@@ -185,3 +191,154 @@ def test_a_blob_with_a_nul_also_reads_with_the_nul_as_a_space(tmp_path):
 def test_a_latin1_blob_reads_with_its_umlaut(tmp_path):
     path = make_table_db(tmp_path / 'a.db', 'note', 'blob', 'Müller'.encode('latin-1'))
     assert any('Müller' in line for line in dump_lines(path))
+
+
+def test_a_blob_with_a_nul_reads_with_the_nul_removed(tmp_path):
+    path = make_table_db(tmp_path / 'a.db', 'note', 'blob', b'name\x00' + LAN.encode())
+    assert f'-- BLOB-text in "note": name{LAN}' in dump_lines(path)
+
+
+def test_a_non_utf8_text_cell_gets_blob_text_lines(tmp_path):
+    path = tmp_path / 'a.db'
+    connection = sqlite3.connect(path)
+    connection.execute('create table note (id integer primary key, body text)')
+    connection.execute('insert into note (body) values (cast(? as text))', ('Müller'.encode('latin-1'),))
+    connection.commit()
+    connection.close()
+    assert '-- BLOB-text in "note": Müller' in dump_lines(path)
+
+
+def test_private_name_in_a_sqlite_bak_file_fails_hook_and_snapshot(repo, monkeypatch):
+    from scripts.public_snapshot import scan
+    make_db(repo / 'x.bak', f'host {LAN}')
+    git(repo, 'add', 'x.bak')
+    monkeypatch.chdir(repo)
+    hook_hits = check_private_names.scan()
+    assert len(hook_hits) == 1 and hook_hits[0].startswith('x.bak(dump):')
+    snapshot_hits = scan(repo, ['x.bak'])
+    assert len(snapshot_hits) == 1 and snapshot_hits[0].startswith('x.bak(dump):')
+
+
+def test_private_name_in_a_latin1_file_fails_hook_and_snapshot(repo, monkeypatch):
+    from scripts.public_snapshot import scan
+    (repo / 'notes.txt').write_bytes(f'M\xfcller host {LAN}\n'.encode('latin-1'))
+    git(repo, 'add', 'notes.txt')
+    monkeypatch.chdir(repo)
+    assert check_private_names.scan() == ['notes.txt:1']
+    assert scan(repo, ['notes.txt']) == ['notes.txt:1']
+
+
+def test_non_ascii_private_name_in_a_latin1_file_fails_hook_and_snapshot(repo, monkeypatch):
+    from scripts import public_snapshot
+    monkeypatch.setattr(public_snapshot, 'PRIVATE', re.compile('Müller'))
+    (repo / 'latin1.txt').write_bytes('Müller\n'.encode('latin-1'))
+    git(repo, 'add', 'latin1.txt')
+    monkeypatch.chdir(repo)
+    assert check_private_names.scan() == ['latin1.txt:1']
+    assert public_snapshot.scan(repo, ['latin1.txt']) == ['latin1.txt:1']
+
+
+def test_private_name_in_a_utf16_file_fails_hook_and_snapshot(repo, monkeypatch):
+    from scripts.public_snapshot import scan
+    (repo / 'u16.txt').write_bytes(f'host {LAN}\n'.encode('utf-16-le'))
+    git(repo, 'add', 'u16.txt')
+    monkeypatch.chdir(repo)
+    assert check_private_names.scan() == ['u16.txt:1']
+    assert scan(repo, ['u16.txt']) == ['u16.txt:1']
+
+
+def test_private_name_in_an_svg_fails_hook_and_snapshot(repo, monkeypatch):
+    from scripts.public_snapshot import scan
+    (repo / 'x.svg').write_text(f'<svg><text>host {LAN}</text></svg>\n')
+    git(repo, 'add', 'x.svg')
+    monkeypatch.chdir(repo)
+    assert check_private_names.scan() == ['x.svg:1']
+    assert scan(repo, ['x.svg']) == ['x.svg:1']
+
+
+def test_dangling_db_symlink_fails(repo, tmp_path, monkeypatch, capsys):
+    from scripts.public_snapshot import scan
+    (repo / 'dangling.db').symlink_to(repo / 'missing.db')
+    git(repo, 'add', 'dangling.db')
+    out = tmp_path / 'out'
+    result = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'db_text.py'), 'dump', str(out)],
+                            cwd=repo, capture_output=True, text=True)
+    assert result.returncode == 1 and 'dangling.db' in result.stderr
+    assert 'dangling.db' in scan(repo, ['dangling.db'])[0]
+    monkeypatch.chdir(repo)
+    assert check_private_names.main() == 2
+    assert 'dangling.db' in capsys.readouterr().err
+
+
+def test_zero_byte_db_file_fails(repo, tmp_path, monkeypatch, capsys):
+    from scripts.public_snapshot import scan
+    (repo / 'empty.db').write_bytes(b'')
+    git(repo, 'add', 'empty.db')
+    with pytest.raises(DbTextError, match='empty.db.*0 bytes'):
+        dump_lines(repo / 'empty.db', 'empty.db')
+    out = tmp_path / 'out'
+    result = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'db_text.py'), 'dump', str(out)],
+                            cwd=repo, capture_output=True, text=True)
+    assert result.returncode == 1 and 'empty.db' in result.stderr
+    assert 'empty.db' in scan(repo, ['empty.db'])[0]
+    monkeypatch.chdir(repo)
+    assert check_private_names.main() == 2
+    assert 'empty.db' in capsys.readouterr().err
+
+
+def test_non_sqlite_db_error_names_path_and_length_without_content(tmp_path):
+    from scripts.public_snapshot import scan
+    payload = b'SECRET_BYTES_MUST_NOT_LEAK_INTO_LOGS'
+    (tmp_path / 'fake.db').write_bytes(payload)
+    with pytest.raises(DbTextError) as exc_info:
+        dump_lines(tmp_path / 'fake.db', 'fake.db')
+    message = str(exc_info.value)
+    assert 'fake.db' in message and str(len(payload)) in message
+    assert 'SECRET_BYTES' not in message and repr(payload[:16]) not in message
+    hit = scan(tmp_path, ['fake.db'])[0]
+    assert 'fake.db' in hit and str(len(payload)) in hit and 'SECRET_BYTES' not in hit
+
+
+def test_deleted_tracked_file_is_skipped_by_tracked_and_dump_tree(repo, tmp_path):
+    from scripts.db_text import tracked
+    make_db(repo / 'gone.db', 'brick')
+    make_db(repo / 'kept.db', 'brick')
+    git(repo, 'add', 'gone.db', 'kept.db')
+    (repo / 'gone.db').unlink()
+    assert tracked(repo) == ['kept.db']
+    written, errors = dump_tree(repo, tmp_path / 'out')
+    assert written == ['kept.db'] and errors == []
+
+
+def test_fifo_and_directory_named_db_fail_without_opening(repo, tmp_path):
+    from scripts.db_text import tracked
+    from scripts.public_snapshot import scan
+    (repo / 'fifo.db').write_bytes(b'')
+    (repo / 'dir.db').write_bytes(b'')
+    git(repo, 'add', 'fifo.db', 'dir.db')
+    (repo / 'fifo.db').unlink()
+    (repo / 'dir.db').unlink()
+    os.mkfifo(repo / 'fifo.db')
+    (repo / 'dir.db').mkdir()
+    assert tracked(repo) == ['dir.db', 'fifo.db']
+    for name in ('fifo.db', 'dir.db'):
+        with pytest.raises(DbTextError, match=name):
+            dump_lines(repo / name, name)
+    written, errors = dump_tree(repo, tmp_path / 'out')
+    assert written == []
+    assert any('fifo.db' in error for error in errors)
+    assert any('dir.db' in error for error in errors)
+    assert scan(repo, ['fifo.db', 'dir.db']) == ['fifo.db: not a regular file', 'dir.db: not a regular file']
+
+
+def test_a_picture_is_matched_once_and_other_binary_files_every_way():
+    from scripts.db_text import file_texts
+    latin = b'M\xfcller'
+    assert not any('\xfc' in text for text in file_texts(b'\x89PNG\r\n\x1a\n' + latin, 'a.png'))
+    assert any('M\xfcller' in text for text in file_texts(b'%PDF-1.4 ' + latin, 'a.pdf'))
+    assert any('M\xfcller' in text for text in file_texts(b'GIF89a ' + latin, 'notes.txt'))      # a picture's first bytes on a text file change nothing
+
+
+def test_the_snapshot_scan_skips_a_file_deleted_in_the_working_tree(tmp_path):
+    from scripts.public_snapshot import scan
+    assert scan(tmp_path, ['docs/gone.md']) == []

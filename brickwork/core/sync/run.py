@@ -1293,8 +1293,7 @@ def _send_per_key(db, run, plans, wanted, http, should_stop, on_call):
         exc = paused_exc or WaitingForBudget(None, paused_retry_at)
         stages['send'] = dict(status='waiting', counts=counts, rows=len(wanted), results=agg_rows, message=_message(exc, source))
     elif counts.get('key_rejected'):
-        status = 'partial' if any(r.get('result') in sync.WENT for r in agg_rows) else 'failed'
-        stages['send'] = dict(status=status, counts=counts, rows=len(wanted), results=agg_rows, message=key_rejected_msg)
+        stages['send'] = dict(status=_refused_status(agg_rows), counts=counts, rows=len(wanted), results=agg_rows, message=key_rejected_msg)
     elif stopped:
         stages['send'] = dict(status='stopped', counts=counts, rows=len(wanted), results=agg_rows)
     else:
@@ -1610,10 +1609,23 @@ def retry_send(db, run_id, *, http=None, also=()):
             with transaction(db):
                 audit(db, 'sync:' + run.get('source', SOURCE), 'send', None, dict(plan=send['id'], counts=counts, interrupted=True, run=run_id, pulls=pull_events(run)))
         else:
-            run['stages']['send'] = dict(status=sync._send_status(rows), counts=counts, rows=len(rows), results=rows)
+            run['stages']['send'] = _sent_again(rows, counts)
         sync._store_plan(db, run)      # the run first: if this fails, the job must not say more than the run does
         _sync_job_step(db, run)
         return run
+
+
+def _refused_status(rows):
+    """Single place for a send whose key was refused: `partial` when rows have gone, else `failed` (#1310, #1382). Use it rather than writing a copy."""
+    return 'partial' if any(r.get('result') in sync.WENT for r in rows) else 'failed'
+
+
+def _sent_again(rows, counts):
+    """The send stage after a Send again that left nothing unchecked; a refused key is named, as after the first send."""
+    refused = next((r for r in rows if r['result'] == 'key_rejected'), None)
+    if refused is None:
+        return dict(status=sync._send_status(rows), counts=counts, rows=len(rows), results=rows)
+    return dict(status=_refused_status(rows), counts=counts, rows=len(rows), results=rows, message=refused.get('detail'))
 
 
 def _again(stage, also):

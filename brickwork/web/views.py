@@ -2007,10 +2007,12 @@ def bw_collection_item_by_number(kind, number):
 
 
 def bw_collection_detail_response(detail, choices, title):
+    from .model_views import set_page_model                                # lazy: model_views imports this module
     for photo in detail.get('photos', ()):                                 # an own photo is served by the image route, by its text id
         photo['url'] = url_for('web.bw_image', image_id=photo['id'])
     return render_no_store('web/toni/web/bw_collection_detail.html',
-        title=title, detail=detail, choices=choices, csrf_token=bw_add_token(), can_edit=bw_collection_editable())
+        title=title, detail=detail, choices=choices, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
+        model3d=set_page_model(detail, request.args))
 
 
 @web_page.get('/collection/wishes')

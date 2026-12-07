@@ -80,8 +80,7 @@ def test_every_page_and_asset_resolves_without_external_requests(site):
                 for url in targets:
                     parsed = urlsplit(url)
                     external = bool(parsed.scheme or parsed.netloc)
-                    analytics = (tag == 'script' and url == 'https://static.cloudflareinsights.com/beacon.min.js'      # the one allowed script,
-                                 and page.relative_to(site).parts[0] not in ('docs', 'demo'))                     # never on the docs or the demo
+                    analytics = (tag == 'script' and url == 'https://static.cloudflareinsights.com/beacon.min.js')      # the one allowed script
                     if tag in ('link', 'script', 'img', 'source') and attrs.get('rel') != 'canonical' and not analytics:
                         assert not external, f'{page}: external {tag} {url}'
                     if external or not parsed.path or tag == 'base':
@@ -849,20 +848,21 @@ def test_no_page_names_the_pages_address_on_the_apex_build(site):
     assert not leaks, leaks
 
 
-def test_analytics_script_is_on_the_site_pages_only_and_the_privacy_page_matches(site):
+def test_the_counter_is_on_every_page_clarity_on_the_site_pages_only_and_the_privacy_page_matches(site):
     tag = 'static.cloudflareinsights.com/beacon.min.js'
     for path in ('', 'install/', 'workflows/', 'changelog/', 'about/', 'privacy/', 'coming-from/rebrickable/'):
         text = (site / path / 'index.html').read_text()
         assert text.count(tag) == 1, path
         assert text.count('clarity.ms/tag/') == 1 and text.index('clarity.ms/tag/') < text.index('</head>'), path
-        assert text.count('googletagmanager.com/gtm.js') == 1 and text.index('googletagmanager.com/gtm.js') < text.index('</head>'), path
-        assert text.index("gtag('consent', 'default'") < text.index('googletagmanager.com/gtm.js'), path     # consent is denied before the container loads
-        default = text[text.index("gtag('consent', 'default'"):text.index('wait_for_update')]
-        assert default.count("'denied'") == 4 and "'granted'" not in default, path
+        assert 'googletagmanager' not in text and 'google-analytics' not in text, path     # removed 07.12. (Ulf)
     for file in list((site / 'docs').rglob('*.html')) + list((site / 'demo').rglob('*.html')):
-        assert tag not in file.read_text() and 'clarity.ms' not in file.read_text() and 'googletagmanager' not in file.read_text(), file
+        text = file.read_text()
+        assert 'clarity.ms' not in text and 'googletagmanager' not in text, file
+        shown = '<header class="bw-topbar" data-bw-topbar>' in text     # a redirect stub and the demo's static/ templates are not pages: no bar, no counter
+        assert text.count(tag) == (1 if shown else 0), file
+        assert not shown or text.index(tag) < text.index('</head>'), file
     privacy = (site / 'privacy/index.html').read_text()
-    assert 'Cloudflare Web Analytics' in privacy and 'Microsoft Clarity' in privacy and '_clck' in privacy and 'Google Tag Manager' in privacy and 'Google Analytics' in privacy and 'hosted here' not in privacy     # the picture line waits for the Rebrickable pictures (#332)
+    assert 'Cloudflare Web Analytics' in privacy and 'Microsoft Clarity' in privacy and '_clck' in privacy and 'Google' not in privacy and 'hosted here' not in privacy     # the picture line waits for the Rebrickable pictures (#332)
 
 
 def test_every_site_page_offers_the_releases_feed_once(site):
@@ -893,7 +893,7 @@ def test_every_page_points_assistants_at_llms_txt(site):
 
 def test_docs_and_demo_pages_carry_the_site_top_bar(site):
     """#363 (Ulf, 13.11.): every page of /docs/ and /demo/ has the site's top bar so a visitor can get back. Redirect stubs and the demo's static/
-    asset templates are not pages; the bar's links are absolute from the site base and it adds no analytics tag."""
+    asset templates are not pages; the bar's links are absolute from the site base."""
     from scripts.build_site import site_base
     base = site_base()
     for area in ('docs', 'demo'):
@@ -908,7 +908,6 @@ def test_docs_and_demo_pages_carry_the_site_top_bar(site):
     assert '.md-header{top:var(--bw-topbar-h)}' in docs and '.bs-aside' not in docs
     sets = (site / 'demo/collection/sets/index.html').read_text()
     assert '.bs-aside' in sets and '.md-header' not in sets
-    assert 'cloudflareinsights' not in docs + sets
 
 
 def test_the_demo_entry_has_share_tags(site):

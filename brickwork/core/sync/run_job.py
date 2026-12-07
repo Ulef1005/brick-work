@@ -124,6 +124,10 @@ def _record_cut_off(db, job, run, plans, name):
     if stage.get('status') != 'done':
         record.update(interrupted=True, run=run['id'], pulls=sync_run.pull_events(run))
     with transaction(db):
+        # #892: a stop between this write and the run file's makes the takeover record again; the same record is written once
+        written = db.execute("SELECT new_value FROM event WHERE entity_kind='sync' AND field='send' AND new_value IS NOT NULL")
+        if any(json.loads(value) == record for (value,) in written):
+            return
         audit(db, 'sync:' + run.get('source', sync_run.SOURCE), 'send', None, record, via=job['via'], actor=job['actor'])
 
 
@@ -408,9 +412,12 @@ def _run_one(db, job, http):
             continue
         if existing and existing.get('status') == 'started':
             run['stages'][name] = _interrupted(db, run, plans, form_data, name)
+            run['cut_off'] = list(dict.fromkeys([*(run.get('cut_off') or ()), name]))      # stored before the record, so a failing one is written later (#892)
             _refresh_plans(db, run)
             finished = run['stages'][name].get('status') == 'done'
-            _record_cut_off(db, job, run, plans, name)
+            err = _flush_cut_off(db, job, run, plans)
+            if err is not None:
+                raise err
             with transaction(db):
                 if finished:
                     _set_step(db, job_id, name, 'done')

@@ -265,3 +265,17 @@ def test_a_plan_made_before_another_plan_was_applied_is_refused(store):
     assert store.execute('SELECT count(*) FROM event').fetchone()[0] == events_before
     again = part_lists.apply(store, plan1['id'])
     assert again == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+
+
+def test_a_plan_whose_stamp_a_run_renewed_is_still_refused(store):
+    """#892: a sync run renews `created_at` before its stage; the refusal reads when the rows were counted."""
+    from brickwork.core import sync
+    remote = ready(store)
+    held = part_lists.plan(store, http=remote)
+    other = part_lists.plan(store, http=remote)
+    part_lists.apply(store, other['id'])
+    renewed = sync.load_plan(store, held['id'])
+    renewed['created_at'] = sync.now().isoformat()
+    sync._store_plan(store, renewed)
+    with pytest.raises(errors.ValidationFailed, match='out of date'):
+        part_lists.apply(store, held['id'])

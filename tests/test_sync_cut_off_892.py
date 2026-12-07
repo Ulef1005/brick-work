@@ -55,3 +55,16 @@ def test_a_cut_off_send_entry_that_fails_once_is_written_once_on_takeover(three_
         db.commit()
         run_job.drain(db)
         assert len(_cut_off_send_events(db, run_id)) == 1
+
+
+def test_the_same_cut_off_record_is_written_once(three_sends):
+    """#892: a stop between the record and the run file's write leaves the name pending; the next try adds no second entry."""
+    pair, run_id, keys = three_sends
+    with db_of(pair) as db:
+        run = sync_run.load(db, run_id)[0]
+        run['stages'] = {'send': {'status': 'failed', 'counts': {'sent': 1}}}
+        job = dict(id='j', via='app', actor=None)
+        plans = sync_run.load_plans(db, run)
+        run_job._record_cut_off(db, job, run, plans, 'send')
+        run_job._record_cut_off(db, job, run, plans, 'send')
+        assert len(_cut_off_send_events(db, run_id)) == 1

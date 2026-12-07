@@ -132,7 +132,8 @@ def plan(db, *, http=None):
             rows.append(dict(key=f'{list_id}:{item}:{colour}', list_id=list_id, item_id=item, color_id=colour, part_no=part_no, color_no=color_no,
                              remote=r, here=h, state=state, count=count, tickable=count > 0, action='add' if count else None))
         out_lists.append(dict(id=list_id, name=lists[list_id]['name'], lot_id=lot, new_lot=lot is None))
-    value = dict(id=uuid4().hex, created_at=sync.now().isoformat(), direction='parts', source='rebrickable', lists=out_lists, rows=rows,
+    made = sync.now().isoformat()      # `planned_at` stays; a sync run renews `created_at` so that its plans do not expire (#892)
+    value = dict(id=uuid4().hex, created_at=made, planned_at=made, direction='parts', source='rebrickable', lists=out_lists, rows=rows,
                  unmatched=unmatched, summary=dict(add=sum(1 for r in rows if r['state'] == 'add'), differs=sum(1 for r in rows if r['state'] == 'differs'),
                                                    only_here=sum(1 for r in rows if r['state'] == 'only_here'), unmatched=len(unmatched)))
     return sync._save_plan(db, value)
@@ -182,7 +183,7 @@ def _applied_at(db, sync, receipt, source):
 
 def _check_not_superseded(db, sync, value):
     # single place to refuse a part-list plan superseded by a later apply of the same source, use it rather than writing a copy
-    created_at = value.get('created_at')
+    created_at = value.get('planned_at') or value.get('created_at')
     source = value.get('source')
     if not created_at or not source:
         return

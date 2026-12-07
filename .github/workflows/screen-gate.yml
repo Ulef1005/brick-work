@@ -1,0 +1,51 @@
+# Runs the screenshot gate (`tests/test_screen_gate.py`) on Linux (ubuntu-latest, ADR 0022), comparing the built app against the approved baselines (#1313).
+# The pull request check does not run this; it is started by hand, and diffs and kept renders are uploaded as the `screen-gate` artifact.
+name: screen-gate
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/screen-gate.yml"]   # the pull request check does not run this; it is started by hand, and the pull request that adds it shows a run
+
+permissions:
+  contents: read
+
+jobs:
+  screen-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22"
+      - name: Cache Chrome for Testing
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/brickwork/chrome
+          key: chrome-${{ runner.os }}-${{ hashFiles('scripts/chrome.py') }}
+      - name: Install
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements-dev.txt
+      - name: Screen gate, pytest
+        run: .venv/bin/python -m pytest tests/test_screen_gate.py -q -s -p no:xdist
+        env:
+          BW_CHROME_NO_SANDBOX: "1"  # the runner's user namespaces may be restricted; the pages are our own test fixtures
+          BW_GATE_KEEP: ${{ github.workspace }}/build/screen-gate
+      - name: Upload diffs and renders
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: screen-gate
+          path: |
+            build/screen-diffs/
+            build/screen-gate/
+          if-no-files-found: ignore

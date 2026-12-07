@@ -48,6 +48,15 @@ def _no_ldraw_download(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_omr_fetch(monkeypatch):
+    """Keep `BW_OMR_FETCH` unset for each test and clear any test OMR adapter afterward."""
+    from brickwork.core import omr_source
+    monkeypatch.delenv('BW_OMR_FETCH', raising=False)
+    yield
+    omr_source.ADAPTER = None
+
+
+@pytest.fixture(autouse=True)
 def _current_item(request):
     """Tell tests/rendered.py which test runs, so that rendered.chrome() can insist on the xdist group (tests/rendered.py)."""
     rendered.CURRENT = request.node

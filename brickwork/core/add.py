@@ -1141,6 +1141,16 @@ def _queue_instructions(db, into, item_id, via, actor):
     into['instruction_jobs'] = queue_find(db, [item_id], via=via, actor=actor)
 
 
+def _queue_model(db, item_id, via, actor):
+    # The single place for the model_fetch.queue call of an Add row: use it, do not write a copy.
+    from . import model_fetch
+    try:
+        with identity.savepoint(db, 'omr_queue'):
+            model_fetch.queue(db, [item_id], download=True, via=via, actor=actor)
+    except Exception:
+        pass
+
+
 def _remember_choice(db, row, via, actor):
     # The single place for "use this for new copies of this set": use it, do not write a copy.
     if row.get('use_for_new') and row.get('part_list_choice') not in (None, 'rebrickable_api'):
@@ -1187,6 +1197,7 @@ def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_i
     elif live['kind'] == 'set':
         _remember_choice(db, row, via, actor)
         _add_copies(db, row, receipt, via, actor)
+        _queue_model(db, row['item_id'], via, actor)
     else:
         receipt['stock'] = stock.add_loose(db, item_id=row['item_id'], color_id=row['color_id'], quantity=row['quantity'], condition=row['condition'],
                                            lot_id=row.get('lot_id'), storage_id=row.get('storage_id'), note=row.get('note'), via=via, actor=actor)
@@ -1271,6 +1282,7 @@ def _create_fetched(db, event, receipt, item_id, via, actor):
                 _add_wish(db, row, made, via, actor)
             else:
                 _add_copies(db, row, made, via, actor)
+                _queue_model(db, item_id, via, actor)
         made['job_id'] = Pipeline(db).queue_steps(item_id, via=via, actor=actor)
         if receipt.get('find_instructions'):
             _queue_instructions(db, made, item_id, via, actor)

@@ -1,9 +1,11 @@
 """3D set models (`set_model` table): the single reader and writer module."""
-from datetime import datetime, timezone
+from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
 import json
 
 from brickwork.store4.errors import Store4Error
 
+RECHECK_AFTER = timedelta(days=28)
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
 
 _COLUMNS = (
@@ -68,6 +70,34 @@ def collection_sets(db):
         " AND EXISTS (SELECT 1 FROM main.copy c WHERE c.item_id=i.id AND c.archived_at IS NULL) ORDER BY i.id"
     ).fetchall()
     return [row[0] for row in rows]
+
+
+def queue_due(db, *, now=None):
+    """Queue `omr` lookups (`download=True`) as one batch for every collection set whose `none` row is older than 28 days."""
+    from . import model_fetch, omr_source, pipeline
+    from .transaction import transaction
+
+    current = datetime.now(timezone.utc) if now is None else (now() if callable(now) else now)
+    if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError(f'now/fetched_at must be a timezone-aware datetime or None, not {current!r}')
+    if omr_source.adapter() is None:
+        return []
+    sets = collection_sets(db)
+    if not sets:
+        return []
+    cutoff = _now_iso(current - RECHECK_AFTER)
+    stale = {
+        row[0]
+        for row in db.execute(
+            "SELECT DISTINCT item_id FROM set_model WHERE state='none' AND fetched_at IS NOT NULL AND fetched_at < ?",
+            (cutoff,),
+        )
+    }
+    due = [item_id for item_id in sets if item_id in stale]
+    if not due:
+        return []
+    with nullcontext() if db.in_transaction else transaction(db):
+        return model_fetch.queue(db, due, download=True, batch=pipeline.new_batch('omr'), via='app', actor=None)
 
 
 def _check_https(value, what):

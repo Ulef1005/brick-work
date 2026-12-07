@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timezone
 
 from ..store4 import jobs, reconcile_job
-from . import add, pictures, pipeline, source_ops, instructions, instruction_thumbnails
+from . import add, models3d, pictures, pipeline, source_ops, instructions, instruction_thumbnails
 from .admin import begin_operation, end_operation
 from .connect import connect
 from .sources.base import audit_origin
@@ -48,6 +48,7 @@ def queue_startup_work(path):
     with closing(connect(path, require_catalogue=False)) as db:          # no catalogue file: nothing to reconcile, and the first-run page must still load
         instruction_thumbnails.queue_missing(db)
         requeue_configured_keys(db)
+        models3d.queue_due(db)
         return reconcile_job.queue_if_due(db, via='app')
 
 

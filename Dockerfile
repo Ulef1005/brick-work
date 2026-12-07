@@ -28,6 +28,9 @@ COPY . .
 # One admin command, including for non-root container users
 ENV PATH="/app/bin:${PATH}"
 
+# Fetch official 3D set models from the LDraw OMR by default in the released image (#1099).
+ENV BW_OMR_FETCH=1
+
 # The code is owned by root and only readable by the app; the app writes only to /app/data (#65).
 RUN chmod -R a+rX,go-w /app \
     && chmod +x entrypoint.sh \

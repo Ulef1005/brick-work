@@ -1,15 +1,16 @@
 """#1099 slice 5 part A: the `omr` step of the item job (OMR lookup, model download, spacing, waits, batches)."""
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 from urllib.error import URLError
 
 import pytest
 
-from brickwork.core import model_fetch, models3d, omr_source, pipeline
+from brickwork.core import add, admin, drainer, model_fetch, models3d, omr_source, pipeline
 from brickwork.core.instruction_sources import RetryAfter
 from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
-from brickwork.store4 import omr
+from brickwork.store4 import jobs, omr
 from brickwork.store4.connect import now
 from tests.app4 import Coll, coll, pair  # noqa: F401
 
@@ -116,6 +117,13 @@ def _payload(db, job):
 
 def _models_folder(db):
     return Path(media_root(db)) / 'data' / 'models'
+
+
+def _omr_jobs(db, item_id):
+    return db.execute(
+        "SELECT j.id, j.payload FROM main.job j JOIN main.job_step s ON s.job_id=j.id WHERE j.item_id=? AND s.name='omr' ORDER BY j.id",
+        (item_id,),
+    ).fetchall()
 
 
 def test_set_with_a_model_ends_pending_with_its_file(db, monkeypatch):
@@ -296,3 +304,97 @@ def test_a_batch_shows_as_one_card_and_can_be_cancelled(db, monkeypatch):
     for job in jobs:
         status = pipeline.Pipeline(db).status(job)
         assert (status['state'], status['error'], status['steps'][0]['state']) == ('failed', pipeline.CANCELLED, 'failed')
+
+
+def test_adding_a_set_queues_omr_and_other_kinds_do_not(coll, db, monkeypatch):
+    _adapter(monkeypatch, {})
+    rows = [
+        ({'kind': 'set', 'number': '1000-1', 'quantity': 1}, 'owned', 'b-set'),
+        ({'kind': 'part', 'number': '3001', 'color_id': coll.colour('4'), 'quantity': 2}, 'loose', 'b-part'),
+        ({'kind': 'minifigure', 'number': 'fig-000004', 'quantity': 1}, 'loose', 'b-fig'),
+        ({'kind': 'set', 'number': '1000-2', 'quantity': 1}, 'wishlist', 'b-wish'),
+    ]
+    for row, where, batch in rows:
+        proposal = add.resolve(db, [row], where)
+        edits = add.validate_edits(db, proposal['items'], [{}])
+        add.confirm(db, edits, batch=batch, via='app')
+
+    [omr_job] = _omr_jobs(db, coll.item('sets', '1000-1'))
+    assert json.loads(omr_job['payload']) == {'steps': ['omr'], 'download': True}
+    assert _omr_jobs(db, coll.item('parts', '3001')) == []
+    assert _omr_jobs(db, coll.item('minifigs', 'fig-000004')) == []
+    assert _omr_jobs(db, coll.item('sets', '1000-2')) == []
+
+
+def test_adding_without_an_adapter_and_queue_errors_never_block_add(coll, db, monkeypatch):
+    proposal = add.resolve(db, [{'kind': 'set', 'number': '1000-1', 'quantity': 1}], 'owned')
+    edits = add.validate_edits(db, proposal['items'], [{}])
+    [receipt] = add.confirm(db, edits, batch='b-no-adapter', via='app')
+    assert len(receipt['copies']) == 1
+    assert _omr_jobs(db, coll.item('sets', '1000-1')) == []
+
+    _adapter(monkeypatch, {})
+    monkeypatch.setattr(model_fetch, 'queue', lambda *a, **kw: (_ for _ in ()).throw(RuntimeError('omr queue down')))
+    proposal = add.resolve(db, [{'kind': 'set', 'number': '1000-2', 'quantity': 1}], 'owned')
+    edits = add.validate_edits(db, proposal['items'], [{}])
+    [receipt] = add.confirm(db, edits, batch='b-queue-err', via='app')
+    assert len(receipt['copies']) == 1
+    assert _omr_jobs(db, coll.item('sets', '1000-2')) == []
+
+
+def test_settled_fetch_queues_omr_for_copy_and_not_for_wishlist(db, monkeypatch):
+    _adapter(monkeypatch, {})
+    monkeypatch.setattr(jobs, '_configured', lambda source: True)
+    fetched_owned = _set(db, '1000-1')
+    fetched_wish = _set(db, '1000-2')
+    for number, where, batch, target in (('9999-1', 'owned', 'b-f1', fetched_owned), ('9998-1', 'wishlist', 'b-f2', fetched_wish)):
+        proposal = add.resolve(db, [{'kind': 'set', 'number': number, 'quantity': 1}], where)
+        edits = add.validate_edits(db, proposal['items'], [{'decision': 'fetch'}])
+        [receipt] = add.confirm(db, edits, batch=batch, via='app')
+        with transaction(db):
+            db.execute("UPDATE main.job SET state='done', item_id=? WHERE id=?", (target, receipt['fetch_job']))
+
+    assert add.settle_fetches(db, via='app') == 2
+    [omr_job] = _omr_jobs(db, fetched_owned)
+    assert json.loads(omr_job['payload']) == {'steps': ['omr'], 'download': True}
+    assert _omr_jobs(db, fetched_wish) == []
+
+
+def test_queue_due_queues_29_day_none_rows_and_upgrades_live_jobs(coll, pair, monkeypatch):
+    _adapter(monkeypatch, {})
+    coll.add_copy('1000-1')
+    coll.add_copy('1000-2')
+    coll.add_copy('2070-1')
+    set_due, set_recent, set_live = coll.item('sets', '1000-1'), coll.item('sets', '1000-2'), coll.item('sets', '2070-1')
+    current = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    with transaction(coll.db):
+        models3d.put_lookup(coll.db, set_due, {'models': [], 'omr_page': PAGE}, now=current - timedelta(days=29))
+        models3d.put_lookup(coll.db, set_recent, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-2'}, now=current - timedelta(days=27))
+        models3d.put_lookup(coll.db, set_live, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/2070-1'}, now=current - timedelta(days=29))
+    [live_job] = _queue(coll.db, [set_live], download=False)
+
+    queued = models3d.queue_due(coll.db, now=current)
+    assert len(queued) == 1
+    assert coll.db.execute('SELECT item_id FROM main.job WHERE id=?', (queued[0],)).fetchone()[0] == set_due
+    assert _payload(coll.db, queued[0])['download'] is True
+    assert _payload(coll.db, live_job)['download'] is True
+    assert len(_omr_jobs(coll.db, set_live)) == 1
+    assert _omr_jobs(coll.db, set_recent) == []
+
+    with transaction(coll.db):
+        models3d.put_lookup(coll.db, set_recent, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-2'}, now=datetime.now(timezone.utc) - timedelta(days=29))
+    drainer.queue_startup_work(pair)
+    [startup_job] = _omr_jobs(coll.db, set_recent)
+    assert json.loads(startup_job['payload'])['download'] is True
+
+
+def test_live_import_job_ignores_omr_only_jobs_and_keeps_other_steps(coll, monkeypatch):
+    _adapter(monkeypatch, {})
+    item = coll.project(coll.item('sets', '1000-1'))
+    with transaction(coll.db):
+        [omr_job] = model_fetch.queue(coll.db, [item], download=True, via='app', actor=None)
+    assert omr_job
+    assert admin.live_import_job(coll.db, item) is None
+
+    with transaction(coll.db):
+        import_job = pipeline.Pipeline(coll.db).queue_steps(item, ['market_price'], via='app')

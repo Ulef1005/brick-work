@@ -96,6 +96,7 @@ WORLDS = ('demo', 'showcase', 'extras', 'edge', 'edge-read-only', 'edge-empty', 
 WORLDS = WORLDS + ('frames-import',)   # the Import page's six frames (74, 75, 82-85): brickwork/demo/frames_import.py
 WORLDS = WORLDS + ('frames-brickset',)   # screen b25 (/workbench/sync/brickset): brickwork/demo/frames_brickset.py
 WORLDS = WORLDS + ('showcase-labels',)   # screen 34's address-warning state: the showcase with a fixed loopback labels_address (build_store), so the QR and the address are not the random gate port
+WORLDS = WORLDS + ('demo-wish-parts',)   # screen 46 [wish-detail-parts] (#1317): the demo world plus a wish for an owned set and grouped part lists
 
 def build_store(name: str, store: Path) -> None:
     """Build the invented collection of world `name` at `store` (and its catalogue beside it), with its staged checks. The one place a gate world's data
@@ -104,8 +105,9 @@ def build_store(name: str, store: Path) -> None:
     layers = {'real': real.layer, 'demo': None, 'showcase': showcase.layer, 'showcase-labels': showcase.layer, 'extras': gate_extras.layer, 'edge': gate_edge.layer, 'edge-read-only': gate_edge.layer, 'edge-empty': gate_edge.empty_layer, 'edge-value': gate_edge.value_layer, 'edge-order': gate_edge.order_layer, 'edge-instructions': gate_edge.instruction_layer, 'frames': frames.layer, 'frames-no-storage': frames.unstored_layer, 'frames-pulled': frames.pulled_layer, 'frames-matcher': frames.matcher_layer, 'frames-instructions': frames.instructions_layer, 'frames-empty': frames.empty_layer, 'frames-scout': frames_scout.scout_layer, 'frames-storage': frames_storage.storage_layer, 'frames-lot': frames_lot.lot_layer, 'frames-order': frames.layer, 'frames-orders': frames_orders.orders_layer, 'frames-setdetail': frames_setdetail.setdetail_layer, 'frames-source': frames_setdetail.source_layer, 'frames-brickowl': frames.layer, 'frames-rebrickable': frames_rebrickable.layer, 'frames-brickset': frames_brickset.layer}
     layers['frames-brickowl'] = frames_brickowl.layer   # frame 72's catalogue holds 31109-1 Pirate Ship
     layers['frames-import'] = frames.layer
+    layers['demo-wish-parts'] = None
     dataset.build(store, layer=layers[name]() if layers[name] else None)
-    checks.stage(store, real.CHECKS if name == 'real' else showcase.CHECKS if name not in ('demo', 'frames', 'frames-no-storage', 'frames-pulled', 'frames-matcher', 'frames-instructions', 'frames-empty', 'frames-storage', 'frames-lot', 'frames-order', 'frames-orders', 'frames-setdetail', 'frames-source', 'frames-brickowl', 'frames-rebrickable', 'frames-import', 'frames-brickset') else None)
+    checks.stage(store, real.CHECKS if name == 'real' else showcase.CHECKS if name not in ('demo', 'demo-wish-parts', 'frames', 'frames-no-storage', 'frames-pulled', 'frames-matcher', 'frames-instructions', 'frames-empty', 'frames-storage', 'frames-lot', 'frames-order', 'frames-orders', 'frames-setdetail', 'frames-source', 'frames-brickowl', 'frames-rebrickable', 'frames-import', 'frames-brickset') else None)
     if name == 'showcase-labels':   # the labels_address row is written the way brickwork/demo/gate_edge.py does (its edge(): INSERT OR REPLACE INTO setting)
         import sqlite3
         from contextlib import closing
@@ -132,6 +134,8 @@ def build_store(name: str, store: Path) -> None:
     if name == 'frames-import':
         from brickwork.demo import frames_import
         frames_import.stage(store)   # frames 74, 75, 82-85: the Import page's staged files and its finished import
+    if name == 'demo-wish-parts':
+        gate_edge.stage_wish_parts(store)   # screen 46 [wish-detail-parts] (#1317): wish for an owned set and grouped part lists
 
 
 @contextmanager

@@ -11,6 +11,7 @@
  ],
  "worlds": {
   "demo": "the demo dataset (brickwork/demo/dataset.py on design/sources/test-data/), clock fixed at 2026-10-12T08:00:00Z",
+  "demo-wish-parts": "the demo world plus a wish for an owned set and grouped part lists (brickwork/demo/gate_edge.py stage_wish_parts, #1317)",
   "showcase": "the demo world: the invented collection of brickwork/demo/showcase.py (orders, a lot, two-copy sets, staged checks), clock fixed at 2026-10-12T08:00:00Z",
   "showcase-labels": "the showcase world plus a stored labels_address of http://127.0.0.1:5000 (scripts/screen_gate.py build_store): the label preview's address is a fixed loopback address with a port, still a warning address, closest to the approved picture",
   "extras": "the showcase world plus brickwork/demo/gate_extras.py (an instruction, boxes, a dollar wish), for the screens the others cannot show",
@@ -965,6 +966,19 @@
    "path": "/collection/wishes/wish-usd-pier",
    "built": true,
    "approved": true
+  },
+  {
+   "screen": "46-Your-max-price-with-a-currency",
+   "section": "12k",
+   "state": "wish-detail-parts",
+   "world": "demo-wish-parts",
+   "path": "/collection/wishes/wish-parts",
+   "built": true,
+   "approved": false,
+   "sizes": [
+    1440,
+    390
+   ]
   },
   {
    "screen": "47-Add",

@@ -95,6 +95,8 @@ When a job is done the page lists what changed (items, colours, retired items ke
 
 **3D set models.** When you add a set, Brick Work asks library.ldraw.org in the background for an official 3D model and keeps the file on the server. A set without one is asked again after 28 days. Set `BW_OMR_FETCH=0` to switch this off (the released image has it on).
 
+**Converting 3D models.** After a 3D model is downloaded, Brick Work converts it to a 3D file in the background. This needs the LDraw parts library, so until the library is downloaded the model stays pending and **Jobs** shows "Waiting for the LDraw parts library". When the library or the converter is updated, Brick Work converts every model again in the background when the app starts. A model that failed is tried again only after such an update.
+
 ## BrickLink item lists
 
 **Tools & Admin → Maintenance → BrickLink item lists** is optional. BrickLink's own catalogue lists confirm BrickLink numbers for sets, offer same-number candidates and correct the kind of zero-part sets. Loading them adds no item by itself. They also help **Orders**. An order e-mail's item names are matched against BrickLink's names. A line naming an item only BrickLink has (an instruction booklet, some sticker and printed parts) becomes an item of Brick Work's own when the order is read (#154). See [Receive a parts order](receive-an-order.md). Put BrickLink's catalogue XML files (all eight item types) in a folder under `bricklink-lists/` beside your collection, choose the folder and press **Load lists**.

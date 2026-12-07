@@ -13,7 +13,7 @@ from ..ldraw3d import CONVERTER_VERSION
 from ..store4 import ldraw_library
 from ..store4.cli import Paths
 from ..store4.connect import now
-from . import models3d
+from . import models3d, pipeline
 from .instruction_thumbnails import CHILD_ENV
 from .media import media_root
 from .pipeline import KIND, LIVE_STATES, Pipeline
@@ -54,6 +54,44 @@ def queue(db, model_id, *, batch=None, via='app', actor=None):
     payload = {'steps': [STEP], 'model': model_id, **({'batch': batch} if batch else {})}
     db.execute('UPDATE main.job SET payload=? WHERE id=?', (json.dumps(payload), job))
     return job
+
+
+def queue_stale(db):
+    """Queue `convert` jobs in one transaction for pending, missing-file, or outdated `set_model` rows; return the count."""
+    db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
+    library = ldraw_library.current(Paths(db_file.parent))
+    release = library['release'] if library is not None else None
+    root = Path(media_root(db))
+    rows = db.execute(
+        "SELECT id, state, glb_path, converter_version, library_version "
+        "FROM set_model WHERE state IN ('pending', 'ready', 'failed') ORDER BY id"
+    ).fetchall()
+    stale_ids = []
+    for model_id, state, glb_path, converter_version, library_version in rows:
+        if state == 'pending':
+            stale_ids.append(model_id)
+        elif state == 'ready' and (not glb_path or not (root / glb_path).is_file()):
+            stale_ids.append(model_id)
+        elif release is not None and not _versions_current(converter_version, library_version, release):
+            stale_ids.append(model_id)
+    if not stale_ids:
+        return 0
+    queued = 0
+    batch = pipeline.new_batch('models')
+    with transaction(db):
+        for model_id in stale_ids:
+            if queue(db, model_id, batch=batch) is not None:
+                queued += 1
+    return queued
+
+
+def _versions_current(converter_version, library_version, release):
+    return (
+        converter_version is not None
+        and str(converter_version) == str(CONVERTER_VERSION)
+        and library_version is not None
+        and str(library_version) == str(release)
+    )
 
 
 def run_step(db, job):

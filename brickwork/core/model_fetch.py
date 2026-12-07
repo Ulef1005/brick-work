@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from ..store4 import omr
 from ..store4.connect import now
-from . import models3d, omr_source
+from . import model_convert, models3d, omr_source, pipeline
 from .instruction_sources import RetryAfter
 from .pipeline import KIND, LIVE_STATES, Pipeline
 from .transaction import transaction
@@ -108,8 +108,9 @@ def _run(db, job, source, number):
     with transaction(db):                                # fetched first, written after: no transaction across a request
         models3d.put_lookup(db, job['item_id'], _for_store(answer))
     notes = list(NOTES.get(answer['answer'], ()))
-    if _payload(job['payload']).get('download'):
-        tried, missing = _download_all(db, source, job['item_id'])
+    payload = _payload(job['payload'])
+    if payload.get('download'):
+        tried, missing = _download_all(db, source, job['item_id'], batch=payload.get('batch'))
         if missing:
             notes.append(f'{missing} of {tried} model files were not available on the OMR')
     return 'done', ' · '.join(notes) or None, None, None
@@ -125,7 +126,7 @@ def _for_store(answer):
     return {'models': [], 'omr_page': answer['omr_url']}
 
 
-def _download_all(db, source, item_id):
+def _download_all(db, source, item_id, *, batch=None):
     """Download the model files the item still needs; `(files tried, files not available)`."""
     from .media import media_root
     root = Path(media_root(db))
@@ -137,8 +138,10 @@ def _download_all(db, source, item_id):
         if row['state'] != 'found' and row['source_path'] and (root / row['source_path']).is_file():
             continue
         tried += 1
+        if batch is None and row['state'] != 'ready':
+            batch = pipeline.new_batch('models')
         try:
-            _download(db, source, row, root)
+            _download(db, source, row, root, batch=batch)
         except RetryAfter:
             raise
         except omr.OmrHttpStatus as error:
@@ -155,7 +158,7 @@ def _download_all(db, source, item_id):
     return tried, missing
 
 
-def _download(db, source, row, root):
+def _download(db, source, row, root, *, batch=None):
     """Fetch one model file, write it as `<id>.mpd.part`, move it into place and record it; nothing partial stays after a failure."""
     relative = f"{MODELS_DIR}/{row['id']}.mpd"
     target = root / relative
@@ -175,6 +178,7 @@ def _download(db, source, row, root):
         header = omr.read_header(target)
         with transaction(db):
             models3d.set_pending(db, row['id'], source_path=relative, author=header['author'], licence=header['licence'])
+            model_convert.queue(db, row['id'], batch=batch or pipeline.new_batch('models'))
     except BaseException:
         if placed:
             _remove(target)

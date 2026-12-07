@@ -12,10 +12,11 @@ import pytest
 
 from brickwork import ldraw3d
 import brickwork.ldraw3d.__main__ as ldraw3d_main
-from brickwork.core import instruction_thumbnails, model_convert, models3d, pipeline
+from brickwork.core import drainer, instruction_thumbnails, model_convert, model_fetch, models3d, omr_source, pipeline
 from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
-from tests.app4 import Coll, coll, pair  # noqa: F401
+from tests.api2 import secret, stored_token, v2, write  # noqa: F401
+from tests.app4 import Coll, app4, coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model
 
 NUMBER = '1000-1'
@@ -178,3 +179,176 @@ def test_duplicate_queue_for_live_job_queues_nothing(db):
     after = db.execute('SELECT count(*) FROM main.job').fetchone()[0]
     assert second is None
     assert after == before
+
+
+OMR_PAGE = f'https://library.ldraw.org/omr/set/{NUMBER}'
+OMR_MODEL_URL = 'https://library.ldraw.org/media/omr_models/123/10294-1.mpd'
+OMR_MODEL_BYTES = (
+    b'0 Titanic\n0 Name: 10294-1.mpd\n0 Author: Jane Doe [jdoe]\n'
+    b'0 !LICENSE Redistributable under CCAL version 2.0 : see CAreadme.txt\n'
+    b'1 16 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n'
+)
+OMR_ONE_HTML = (
+    '<html><body><div>Models</div>'
+    '<button wire:key="model-tile-123" wire:click="openModal(123)">'
+    '<img src="https://library.ldraw.org/media/omr_models/123/10294-1.png">'
+    '<div>Main Model</div></button>'
+    '<div><div>Main Model</div><div><span>Author:</span> Jane Doe</div>'
+    '<div><span>Missing Parts</span>No</div>'
+    '<div><span>Missing Patterns</span>No</div>'
+    '<div><span>Missing Stickers</span>No</div></div>'
+    '</body></html>'
+).encode()
+
+
+class _FakeOmr:
+    def __init__(self, replies):
+        self.replies = dict(replies)
+
+    def fetch(self, url, limit):
+        reply = self.replies[url]
+        if len(reply) > limit:
+            raise ValueError('Response exceeds the download limit')
+        return reply
+
+
+def _adapter(monkeypatch, replies):
+    fake = _FakeOmr(replies)
+    monkeypatch.setattr(omr_source, 'ADAPTER', fake)
+    monkeypatch.setattr(model_fetch, '_LAST_REQUEST', {})
+    monkeypatch.setattr(model_fetch, 'sleep', lambda _: None)
+    return fake
+
+
+def _convert_jobs(db, model_id):
+    return db.execute(
+        "SELECT j.id, j.state, j.payload FROM main.job j "
+        "JOIN main.job_step s ON s.job_id=j.id "
+        "WHERE j.kind=? AND json_valid(j.payload) AND json_extract(j.payload, '$.model')=? AND s.name=? "
+        "ORDER BY j.id",
+        (pipeline.KIND, model_id, model_convert.STEP),
+    ).fetchall()
+
+
+def test_startup_requeues_missing_glb_only_once(db, pair, monkeypatch):
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(
+            db,
+            item_id,
+            state='ready',
+            fixture='model3d',
+            converter_version=ldraw3d.CONVERTER_VERSION,
+            library_version=RELEASE,
+        )
+    (Path(media_root(db)) / model['glb_path']).unlink()
+
+    monkeypatch.setattr(drainer.reconcile_job, 'queue_if_due', lambda *_args, **_kwargs: None)
+    assert drainer.queue_startup_work(pair) is not None
+    jobs = _convert_jobs(db, model['id'])
+    assert len(jobs) == 1
+    assert jobs[0]['state'] == 'queued'
+
+    assert drainer.queue_startup_work(pair) is None
+    assert len(_convert_jobs(db, model['id'])) == 1
+
+
+def test_startup_requeues_stale_versions_only(db, pair):
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        ready_current = add_model(
+            db, item_id, state='ready', position=0,
+            converter_version=ldraw3d.CONVERTER_VERSION, library_version=RELEASE,
+        )
+        ready_old_conv = add_model(
+            db, item_id, state='ready', position=1,
+            converter_version='0', library_version=RELEASE,
+        )
+        ready_old_lib = add_model(
+            db, item_id, state='ready', position=2,
+            converter_version=ldraw3d.CONVERTER_VERSION, library_version='2024-01',
+        )
+        failed_current = add_model(
+            db, item_id, state='failed', position=3,
+            converter_version=ldraw3d.CONVERTER_VERSION, library_version=RELEASE,
+        )
+        failed_old_conv = add_model(
+            db, item_id, state='failed', position=4,
+            converter_version='0', library_version=RELEASE,
+        )
+        failed_old_lib = add_model(
+            db, item_id, state='failed', position=5,
+            converter_version=ldraw3d.CONVERTER_VERSION, library_version='2024-01',
+        )
+
+    assert drainer.queue_startup_work(pair) is not None
+    assert _convert_jobs(db, ready_current['id']) == []
+    assert len(_convert_jobs(db, ready_old_conv['id'])) == 1
+    assert len(_convert_jobs(db, ready_old_lib['id'])) == 1
+    assert _convert_jobs(db, failed_current['id']) == []
+    assert len(_convert_jobs(db, failed_old_conv['id'])) == 1
+    assert len(_convert_jobs(db, failed_old_lib['id'])) == 1
+
+
+def test_retry_route_requeues_failed_convert_job(db, pair, v2):
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    source_file = Path(media_root(db)) / model['source_path']
+    source_file.write_text('0 FILE a.ldr\n1 4 0 0 0 1 0 0 0 1 0 0 0 1 a.ldr\n', encoding='utf-8')
+    job = _queue(db, model['id'])
+    status, step = _run(db, job)
+    assert status['state'] == 'failed'
+    assert step['state'] == 'failed'
+    assert models3d.get(db, model['id'])['state'] == 'failed'
+
+    retried = write(v2, f'/jobs/{job}/retry', body={'step': 'convert'}, key='retry-convert')
+    assert retried.status_code == 202, retried.text
+    assert retried.headers['Location'] == f'/api/v2/jobs/{job}'
+    assert retried.json['data']['state'] == 'queued'
+    assert retried.json['data']['steps'][0]['state'] == 'queued'
+    status = pipeline.Pipeline(db).status(job)
+    assert status['state'] == 'queued'
+    assert status['steps'][0]['state'] == 'queued'
+
+    shutil.copyfile(FIXTURE_LDRAW.parent / 'fixture.mpd', source_file)
+    status, step = _run(db, job)
+    assert status['state'] == 'done'
+    assert step['state'] == 'done'
+    assert models3d.get(db, model['id'])['state'] == 'ready'
+
+
+def test_omr_download_queues_convert_in_omr_batch(db, monkeypatch):
+    _adapter(monkeypatch, {OMR_PAGE: OMR_ONE_HTML, OMR_MODEL_URL: OMR_MODEL_BYTES})
+    item_id = _set(db)
+    with transaction(db):
+        [omr_job] = model_fetch.queue(db, [item_id], download=True, batch='bulk-1', via='app')
+    status, step = _run(db, omr_job)
+    assert status['state'] == 'done'
+    assert step['state'] == 'done'
+
+    [row] = models3d.for_item(db, item_id)
+    assert row['state'] == 'pending'
+    [conv] = _convert_jobs(db, row['id'])
+    assert conv['state'] == 'queued'
+    assert json.loads(conv['payload'])['batch'] == 'bulk-1'
+
+
+def test_omr_download_without_batch_uses_models_batch(db, monkeypatch):
+    _adapter(monkeypatch, {OMR_PAGE: OMR_ONE_HTML, OMR_MODEL_URL: OMR_MODEL_BYTES})
+    item_id = _set(db)
+    with transaction(db):
+        [omr_job] = model_fetch.queue(db, [item_id], download=True, batch=None, via='app')
+    status, step = _run(db, omr_job)
+    assert status['state'] == 'done'
+    assert step['state'] == 'done'
+
+    [row] = models3d.for_item(db, item_id)
+    assert row['state'] == 'pending'
+    [conv] = _convert_jobs(db, row['id'])
+    assert conv['state'] == 'queued'
+    batch = json.loads(conv['payload']).get('batch')
+    assert isinstance(batch, str) and batch.startswith('models-')

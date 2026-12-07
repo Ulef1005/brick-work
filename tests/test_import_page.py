@@ -1094,6 +1094,21 @@ def test_a_bricktracker_file_named_like_our_export_still_undoes_as_a_bricktracke
     assert db.execute('SELECT COUNT(*) FROM main.copy WHERE archived_at IS NULL').fetchone()[0] == 0
 
 
+def test_an_old_bricktracker_receipt_named_like_our_export_is_undone_by_the_own_file_path(db, tmp_path):
+    """#1310: before #1208 a receipt's source was the upload's name, so one named `brickwork_export` reaches the own-file undo. It has no `rows`."""
+    from brickwork.core import own_import
+    from brickwork.core.transaction import transaction
+    result = bricktracker.apply(db, bricktracker.plan(db, upstream(tmp_path / 'app.db'))['id'])
+    live = lambda: {t: db.execute(f'SELECT COUNT(*) FROM main.{t} WHERE archived_at IS NULL').fetchone()[0] for t in ('copy', 'stock', 'wish')}
+    assert all(live().values())
+    event = dict(db.execute('SELECT * FROM event WHERE id=?', (result['event_id'],)).fetchone())
+    receipt = json.loads(event['new_value'])
+    assert 'rows' not in receipt
+    with transaction(db):
+        own_import.undo_receipt(db, {**event, 'new_value': json.dumps({**receipt, 'source': 'brickwork_export'})}, 'app', None)
+    assert live() == {'copy': 0, 'stock': 0, 'wish': 0}
+
+
 def test_a_brickset_csv_with_set_and_minifigure_columns_reads_as_sets_on_the_import_page():
     """#1208: the Add page reads such a file as sets, so the inspection must say sets too instead of refusing it."""
     data = ('SetID,Number,Variant,MinifigNumber,Own,QtyOwned,QtyOwnedNew,QtyOwnedUsed,Want,QtyWanted\n'

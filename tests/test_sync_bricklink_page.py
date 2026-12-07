@@ -15,6 +15,7 @@ from brickwork.core.sources import base
 from brickwork.core.sources.base import SourceError
 from brickwork.core.sync import bricklink_run
 from brickwork.web import admin_ops
+from brickwork.core.sync import run as sync_run
 from tests.app4 import app4, client, pair  # noqa: F401
 from tests.test_sync_bricklink_run import FakeBrickLink, _header, _items
 from tests.web_fixtures import ROOT  # noqa: F401
@@ -301,7 +302,8 @@ def test_apply_reports_a_failing_order_and_still_imports_the_other(client, remot
     assert rows['Order 1002'].select_one('a.sr-link').get_text(strip=True) == 'Open order'
 
 
-def test_undo_reverts_orders_updates_site_and_result_and_checks_event_and_csrf(client, remote, pair, monkeypatch):
+@pytest.mark.parametrize('recorded', [True, False])
+def test_undo_reverts_orders_updates_site_and_result_and_checks_event_and_csrf(client, remote, pair, monkeypatch, recorded):
     set_keys(monkeypatch)
     csrf = token(client)
     run_id = start_run(client, csrf)
@@ -313,10 +315,14 @@ def test_undo_reverts_orders_updates_site_and_result_and_checks_event_and_csrf(c
     assert client.post(BASE + '/undo', data={'event': event}).status_code == 400
     assert client.post(BASE + '/undo', data={'csrf_token': csrf, 'event': '999999'}).status_code == 404
 
+    if not recorded:                                                  # no run record lists the event: a pull made outside a run
+        monkeypatch.setattr(sync_run, 'recorded_run', lambda db, event: None)
     response = client.post(BASE + '/undo', data={'csrf_token': csrf, 'event': event})
     assert response.status_code == 302 and response.location.endswith(BASE)
     site = soup(client.get(response.location))
-    assert 'Run undone.' in site.select_one('.bk-banner').get_text()
+    assert ('Run undone.' if recorded else 'This pull was undone.') in site.select_one('.bk-banner').get_text()
+    if not recorded:
+        return
     assert site.select_one('[data-rb-runs] .sr-run') and not site.select_one('[data-rb-runs] form[action$="/undo"]')
 
     with db_of(pair) as db:

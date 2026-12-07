@@ -1358,13 +1358,18 @@ _DATE_TEXT = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-9]{2}(:[0-9
 
 def _price(value, what='price'):
     try:
-        number = Decimal(str(value))
+        raw = str(value)
+        if len(raw) > 40:      # 12 + 8 digits fit easily; a text of millions of digits is refused before it is parsed
+            raise InvalidOperation
+        number = Decimal(raw)
     except InvalidOperation:
         raise ValueError(f'Enter a {what} of zero or more') from None
     if not number.is_finite() or number < 0:
         raise ValueError(f'Enter a {what} of zero or more')
     if number == 0:
         number = number.copy_abs()                                   # -0 becomes 0; 0.00 keeps its text
+        if number.as_tuple().exponent > 0:
+            number = Decimal(0)                                       # 0E+12 is zero, not past the bound
     # The exponent first: writing out 1E+999999999 to measure it would take all the memory.
     text = format(number, 'f') if number.adjusted() <= 11 and number.as_tuple().exponent >= -8 else ''
     if not _PRICE_TEXT.fullmatch(text):

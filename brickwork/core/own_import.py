@@ -1,8 +1,6 @@
 """Import plan, apply and undo for Brick Work's own zip export (ADR 0040, #524)."""
-from datetime import datetime
 import io
 import json
-import re
 from uuid import uuid4
 import zipfile
 import zlib
@@ -277,19 +275,31 @@ def _existing_rows(db, table):
     return {r['id']: dict(r) for r in db.execute(f"SELECT {', '.join(cols)} FROM main.{table}")}
 
 
+def _try_norm(fn, value):
+    if value is None:
+        return None
+    try:
+        return fn(value)
+    except (ValueError, TypeError):
+        return value
+
+
+def _norm_price(value):
+    return _try_norm(collection._price, value) if _is_valid_price(value) else value
+
+
 def _differs(table, row, existing, main_items, main_colors, skip=()):
     if table == 'lot':
         price, currency = row.get('purchase_price'), row.get('purchase_currency')
         if price is None or not currency:
             price, currency = None, None
-        elif _is_valid_price(price):
-            try:
-                price = collection._price(price)
-            except ValueError:
-                pass
         row = {**row, 'purchase_price': price, 'purchase_currency': currency}
-    diffs = [f for f in PLAIN_FIELDS[table]
-             if f not in skip and _norm(existing[f], f in BOOL_FIELDS) != _norm(row.get(f), f in BOOL_FIELDS)]
+    price_cols = {col for col, _, _ in _MONEY_PAIRS.get(table, ())}
+    date_cols = {'purchase_date'} if table in ('copy', 'stock', 'lot') else ()
+    field_val = lambda rec, f: _norm(  # noqa: E731
+        _norm_price(rec.get(f)) if f in price_cols else _try_norm(collection._date, rec.get(f)) if f in date_cols else rec.get(f),
+        f in BOOL_FIELDS)
+    diffs = [f for f in PLAIN_FIELDS[table] if f not in skip and field_val(existing, f) != field_val(row, f)]
     if table in ('copy', 'stock', 'wish'):
         if _item_sig(main_items.get(existing['item_id'])) != _item_sig(row.get('item')):
             diffs.append('item')
@@ -340,15 +350,8 @@ def _count_unmatched_lines(table, row, find_item, find_color):
     return unmatched
 
 
-_PRICE_RE = re.compile(r'[0-9]{1,12}(\.[0-9]{1,8})?')
-_DATE_RE = re.compile(
-    r'[0-9]{4}-[0-9]{2}-[0-9]{2}'
-    r'([T ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,6})?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?'
-)
-
-
 def _is_valid_price(value):
-    return (type(value) is int and 0 <= value < 10**12) or (isinstance(value, str) and _PRICE_RE.fullmatch(value) is not None)
+    return type(value) is int or (isinstance(value, str) and value.isascii() and value == value.strip())
 
 
 _MONEY_PAIRS = {
@@ -482,7 +485,7 @@ def _money_problem(table, row):
             if not _is_valid_price(price):
                 return f'{label} must be zero or more'
             try:
-                collection._price(price)
+                collection._price(price, label)
             except ValueError:
                 return f'{label} must be zero or more'
         if table in ('copy', 'stock') and price_col == 'purchase_price' and price is None and currency:
@@ -501,10 +504,10 @@ def _date_problem(table, row):
     if table in ('copy', 'stock', 'lot'):
         date = row.get('purchase_date')
         if date is not None:
-            if not isinstance(date, str) or _DATE_RE.fullmatch(date) is None:
+            if not isinstance(date, str):
                 return 'Purchase date is not a valid date'
             try:
-                datetime.fromisoformat(date.replace('Z', '+00:00'))
+                collection._date(date)
             except ValueError:
                 return 'Purchase date is not a valid date'
     return None
@@ -761,6 +764,10 @@ def _price_pair(amount, currency):
     return collection._price(amount), currency
 
 
+def _purchase_date(value):
+    return None if value is None else collection._date(value)
+
+
 def _insert_row(db, table, columns, via, actor, *, read_back=False):
     cols = ', '.join(columns)
     marks = ', '.join('?' * len(columns))
@@ -814,7 +821,7 @@ def _write_plain_tables(db, new_rows, receipt, stamp, via, actor):
         columns = {
             'id': row['id'], 'name': row['name'], 'note': row.get('note'),
             'storage_id': row.get('storage_id'), 'place_id': row.get('place_id'),
-            'purchase_date': row.get('purchase_date'), 'purchase_price': price,
+            'purchase_date': _purchase_date(row.get('purchase_date')), 'purchase_price': price,
             'purchase_currency': currency, 'created_at': stamp, 'updated_at': stamp,
         }
         receipt['rows']['lot'].append(_insert_row(db, 'lot', columns, via, actor, read_back=True))
@@ -887,7 +894,7 @@ def _write_copy(db, entry, receipt, flag_rows, find_item, find_color, via, actor
     c_val, c_curr = _price_pair(row.get('current_value'), row.get('current_value_currency'))
     updates = {
         'storage_id': row.get('storage_id'), 'place_id': row.get('place_id'),
-        'purchase_date': row.get('purchase_date'), 'purchase_price': p_price, 'purchase_currency': p_curr,
+        'purchase_date': _purchase_date(row.get('purchase_date')), 'purchase_price': p_price, 'purchase_currency': p_curr,
         'current_value': c_val, 'current_value_currency': c_curr,
         'pinned': int(bool(row.get('pinned'))), 'note': row.get('note'), 'checked_by': row.get('checked_by'), 'rating': row.get('rating'),
     }
@@ -922,7 +929,7 @@ def _finish_stock(db, change, row, find_item, find_color):
         db.execute(
             'UPDATE main.stock SET place_id=?, purchase_date=?, purchase_price=?, purchase_currency=?, '
             'missing=?, damaged=?, checked=? WHERE id=?',
-            (row.get('place_id'), row.get('purchase_date'), price, currency,
+            (row.get('place_id'), _purchase_date(row.get('purchase_date')), price, currency,
              row.get('missing'), row.get('damaged'), checked_val, change['id']),
         )
         lines = row.get('lines')

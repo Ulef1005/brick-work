@@ -751,8 +751,11 @@ def _max_price_text(value):
     # The single place for a row's MAXPRICE as plain decimal text or None, use it rather than writing a copy.
     if value is None:
         return None
+    text = str(value)
+    if len(text) > 40:                                       # refused before it is parsed, as in collection._price
+        raise ValueError('Invalid MAXPRICE')
     try:
-        amount = Decimal(str(value))
+        amount = Decimal(text)
     except InvalidOperation:
         raise ValueError('Invalid MAXPRICE') from None
     if not amount.is_finite():

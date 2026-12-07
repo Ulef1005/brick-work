@@ -1,6 +1,7 @@
 """#1299: values the plan did not check made every Apply of that plan fail (a TypeError, a binding error or an overflow).
 Each is now a plan problem that names the field, and Apply of the rest of the file goes through. Invented data."""
 from contextlib import closing
+import json
 
 import pytest
 
@@ -129,3 +130,116 @@ def test_a_stock_quantity_or_count_past_64_bits_is_a_plan_problem():
     row = {'kind': 'minifigure', 'quantity': 2**63, 'missing': 0}
     assert own_import._value_problem('stock', row) == 'Quantity must be a whole number'
     assert own_import._value_problem('stock', dict(row, quantity=1, damaged=2**64)) == 'Missing and damaged must be whole numbers'
+
+
+def test_older_price_and_date_forms_plan_and_normalise_on_apply(coll, world, tmp_path):
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/copy.jsonl':
+            def edit(rows):
+                for r in rows:
+                    if r['id'] == world.copy_a:
+                        r['purchase_price'] = '+5'
+                        r['purchase_currency'] = 'EUR'
+                        r['current_value'] = '1_000'
+                        r['current_value_currency'] = 'EUR'
+                        r['purchase_date'] = '20240105'
+                    elif r['id'] == world.copy_b:
+                        r['purchase_price'] = '1e5'
+                        r['purchase_currency'] = 'EUR'
+                        r['current_value'] = '-0'
+                        r['current_value_currency'] = 'EUR'
+            return _edit_jsonl(data, edit)
+        if name == 'data/lot.jsonl':
+            return _edit_jsonl(data, lambda rows: rows.extend([
+                {**rows[0], 'id': 'lot-plus', 'name': 'Plus Lot',
+                 'purchase_price': '+5', 'purchase_currency': 'EUR', 'purchase_date': '20240105'},
+                {**rows[0], 'id': 'lot-underscore', 'name': 'Underscore Lot',
+                 'purchase_price': '1_000', 'purchase_currency': 'EUR'},
+                {**rows[0], 'id': 'lot-sci', 'name': 'Sci Lot',
+                 'purchase_price': '1e5', 'purchase_currency': 'EUR'},
+                {**rows[0], 'id': 'lot-minus-zero', 'name': 'Minus Zero Lot',
+                 'purchase_price': '-0', 'purchase_currency': 'EUR'},
+            ]))
+        return data
+
+    patched = _repack(content, mutate=mutate)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        planned = own_import.plan(db, patched)
+        assert planned['counts']['copy']['unresolved'] == 0
+        assert planned['counts']['lot']['unresolved'] == 0
+        applied = own_import.apply(db, planned['id'], queue=False)
+        origin_map = json.loads(db.execute('SELECT new_value FROM main.event WHERE id=?', (applied['event_id'],)).fetchone()[0])['origin']
+        copy_a = db.execute('SELECT purchase_price, current_value, purchase_date FROM main.copy WHERE id=?', (origin_map[world.copy_a],)).fetchone()
+        assert (copy_a['purchase_price'], copy_a['current_value'], copy_a['purchase_date']) == ('5', '1000', '2024-01-05')
+        copy_b = db.execute('SELECT purchase_price, current_value FROM main.copy WHERE id=?', (origin_map[world.copy_b],)).fetchone()
+        assert (copy_b['purchase_price'], copy_b['current_value']) == ('100000', '0')
+        for lot_id, expected_price, expected_date in (
+            ('lot-plus', '5', '2024-01-05'),
+            ('lot-underscore', '1000', None),
+            ('lot-sci', '100000', None),
+            ('lot-minus-zero', '0', None),
+        ):
+            lot_row = db.execute('SELECT purchase_price, purchase_date FROM main.lot WHERE id=?', (lot_id,)).fetchone()
+            assert lot_row['purchase_price'] == expected_price
+            if expected_date is not None:
+                assert lot_row['purchase_date'] == expected_date
+
+
+def test_older_price_and_date_forms_match_normalised_stored_values(coll, world):
+    lot_id = coll.db.execute('SELECT id FROM main.lot WHERE archived_at IS NULL LIMIT 1').fetchone()[0]
+    coll.sql("UPDATE lot SET purchase_price='5', purchase_currency='EUR', purchase_date='2024-01-05' WHERE id=?", (lot_id,))
+    coll.sql("UPDATE copy SET purchase_price='5', purchase_currency='EUR', current_value='5', current_value_currency='EUR', purchase_date='2024-01-05' WHERE id=?", (world.copy_a,))
+    coll.sql("UPDATE stock SET purchase_price='5', purchase_currency='EUR', purchase_date='2024-01-05' WHERE id=?", (world.stock_brick,))
+    coll.sql("UPDATE wish SET max_price='5', max_price_currency='EUR', max_price_boxed='5', max_price_boxed_currency='EUR' WHERE id=?", (world.wish_part,))
+    content = own_export.build(coll.db)['content']
+
+    def mutate(name, data):
+        if name == 'data/lot.jsonl':
+            return _edit_jsonl(data, lambda rows: [r.update({'purchase_price': '+5', 'purchase_date': '20240105'}) for r in rows if r['id'] == lot_id])
+        if name == 'data/copy.jsonl':
+            return _edit_jsonl(data, lambda rows: [r.update({'purchase_price': '+5', 'current_value': '+5', 'purchase_date': '20240105'}) for r in rows if r['id'] == world.copy_a])
+        if name == 'data/stock.jsonl':
+            return _edit_jsonl(data, lambda rows: [r.update({'purchase_price': '+5', 'purchase_date': '20240105'}) for r in rows if r['id'] == world.stock_brick])
+        if name == 'data/wish.jsonl':
+            return _edit_jsonl(data, lambda rows: [r.update({'max_price': '+5', 'max_price_boxed': '+5'}) for r in rows if r['id'] == world.wish_part])
+        return data
+
+    planned = own_import.plan(coll.db, _repack(content, mutate=mutate), store=False)
+    for table, row_id in (('lot', lot_id), ('copy', world.copy_a), ('stock', world.stock_brick), ('wish', world.wish_part)):
+        assert planned['counts'][table]['difference'] == 0
+        row = next(r for r in planned['rows'][table] if r['id'] == row_id)
+        assert row['status'] == 'here'
+
+
+def test_differs_on_stored_out_of_bounds_price_does_not_raise():
+    existing = {
+        'name': 'Lot', 'note': None, 'storage_id': None, 'place_id': None,
+        'purchase_date': None, 'purchase_price': '1e999999999', 'purchase_currency': 'EUR',
+        'archived_at': None,
+    }
+    row = {
+        'name': 'Lot', 'note': None, 'storage_id': None, 'place_id': None,
+        'purchase_date': None, 'purchase_price': '5', 'purchase_currency': 'EUR',
+    }
+    assert own_import._differs('lot', row, existing, {}, {}) == ['purchase_price']
+
+
+def test_money_problem_refuses_huge_exponent():
+    assert own_import._money_problem('lot', {'purchase_price': '1E+999999999', 'purchase_currency': 'EUR'}) == 'Price must be zero or more'
+
+
+def test_a_price_text_of_many_digits_is_refused_unparsed_and_a_zero_with_an_exponent_is_zero(monkeypatch):
+    """#851: the length is checked before the text is parsed, with the usual message."""
+    from brickwork.core import add, collection
+    assert collection._price('0E+2') == '0' and collection._price('0E+12') == '0'
+
+    def parsed(text):
+        raise AssertionError('a long text was parsed')
+    monkeypatch.setattr(collection, 'Decimal', parsed)
+    monkeypatch.setattr(add, 'Decimal', parsed)
+    with pytest.raises(ValueError, match='Enter a price of zero or more'):
+        collection._price('x' * 41)
+    with pytest.raises(ValueError, match='Invalid MAXPRICE'):
+        add._max_price_text('1' * 41)

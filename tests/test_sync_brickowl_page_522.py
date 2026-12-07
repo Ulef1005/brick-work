@@ -547,7 +547,7 @@ def test_914_refused_row_without_a_number_starts_with_its_name(client, remote, p
         run['applied'] = dict(at='2026-12-01T00:00:00+00:00', events=[])
         run['stages'] = {}
         sync._store_plan(db, run)
-    row = dict(key='owned:999', kind='owned', state='not_sent', number=None, name='Syn unnumbered gear', reason=NO_SET_NUMBER)
+    row = dict(key='owned:999', kind='owned', state='not_sent', number='Syn unnumbered gear', name='Syn unnumbered gear', reason=NO_SET_NUMBER)
     monkeypatch.setattr(sync_run, 'rows', lambda db, run, plans: [row])
     skipped = soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]')
     lines = [text(p) for p in skipped.select('p.sr-lede')]

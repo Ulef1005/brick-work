@@ -315,6 +315,16 @@ def test_the_same_file_again_previews_as_already_here(client, pair, fmt, name, d
     assert view['counts'] == {'read': 2, 'new': 0, 'changed': 0, 'same': 2, 'not_matched': 0}
 
 
+def test_an_already_imported_order_xml_previews_as_same(client, pair):
+    csrf = token(client)
+    first = ident_of(upload(client, csrf, 'bricklink_orders', 'order.xml', ORDER))
+    assert start_run(client, csrf, first).status_code == 302
+    second = ident_of(upload(client, csrf, 'bricklink_orders', 'order.xml', ORDER))
+    assert preview_of(pair, second)['counts'] == {'read': 2, 'new': 0, 'changed': 0, 'same': 2, 'not_matched': 0}
+    assert start_undo(client, csrf, first).status_code == 302
+    assert preview_of(pair, second)['counts'] == {'read': 2, 'new': 2, 'changed': 0, 'same': 0, 'not_matched': 0}
+
+
 # ---------- the guards ----------
 
 def test_read_only_mode_renders_the_pages_and_refuses_every_post(client, pair, monkeypatch):

@@ -790,3 +790,32 @@ def test_undo_refused_when_live_imported_lot_updated_at_changed(coll, world, tmp
         with pytest.raises(ValueError, match=own_import.CHANGED_ERROR):
             undo.undo_event(db, applied['event_id'])
         assert db.execute('SELECT 1 FROM main.event_undo WHERE event_id=?', (applied['event_id'],)).fetchone() is None
+
+
+def test_print_import_plan_caps_issues_at_twenty_with_remainder(capsys):
+    from brickwork.web.cli import _print_import_plan
+
+    rows = [
+        {'id': f'lot-{i}', 'name': f'Lot {i}', 'status': 'unresolved', 'reason': 'No number to find it by'}
+        for i in range(1, 24)
+    ]
+    result = {
+        'counts': {'lot': {'new': 0, 'here': 0, 'difference': 0, 'unresolved': 23}},
+        'rows': {'lot': rows},
+    }
+    _print_import_plan(result)
+    lines = capsys.readouterr().out.splitlines()
+    issue_lines = [line for line in lines if line.startswith('  unresolved lot ')]
+    assert len(issue_lines) == 20
+    assert issue_lines[0] == '  unresolved lot Lot 1: No number to find it by'
+    assert issue_lines[-1] == '  unresolved lot Lot 20: No number to find it by'
+    assert lines[-1] == '  and 3 more'
+
+    exact = {
+        'counts': {'lot': {'new': 0, 'here': 0, 'difference': 0, 'unresolved': 20}},
+        'rows': {'lot': rows[:20]},
+    }
+    _print_import_plan(exact)
+    exact_lines = capsys.readouterr().out.splitlines()
+    assert len([line for line in exact_lines if line.startswith('  unresolved lot ')]) == 20
+    assert not any(' more' in line for line in exact_lines)

@@ -585,12 +585,12 @@ def _added_by_import(row, seen):
     return key is not None and tuple(key) in seen
 
 
-def _order_item(row):
+def _order_item(row, state='new'):
     number = row.get('item_no') or ''
     name = row.get('name') or row.get('raw_text') or ''
     condition = orders.CONDITIONS.get(row.get('condition'), row.get('condition') or '')
     return dict(label=number or name, number=number, name=name, quantity=row.get('qty') or '', condition=condition,
-                where='order', state='new')
+                where='order', state=state)
 
 
 def _tracker_state(state):
@@ -957,9 +957,19 @@ def _order_parse(db, meta):
 
 
 def _preview_order(db, meta):
+    text = _decode((_work(db, meta['id']) / 'file').read_bytes())
+    source = _order_source(meta, text)
     rows, _header = _order_parse(db, meta)
-    items = [_order_item(row) for row in rows]
-    counts = dict(read=len(items), new=len(items), changed=0, same=0, not_matched=0)
+    _raw, _header, _number, digest = orders._read_document(db, source, text, None, None)
+    existing = db.execute(
+        'SELECT order_id, id, phase FROM main.order_document WHERE source=? AND digest=?',
+        (source, digest),
+    ).fetchall()
+    duplicate = any(row['phase'] != 'undone' for row in existing)
+    state = 'same' if duplicate else 'new'
+    items = [_order_item(row, state=state) for row in rows]
+    counts = dict(read=len(items), new=0 if duplicate else len(items), changed=0,
+                  same=len(items) if duplicate else 0, not_matched=0)
     notes = [f'and {len(items) - SHOWN} more'] if len(items) > SHOWN else []
     return dict(items=items[:SHOWN], counts=counts, notes=notes)
 

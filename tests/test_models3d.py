@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import sys
+import tempfile
 
 import pytest
 
@@ -12,7 +14,7 @@ from brickwork.core import models3d
 from brickwork.core.media import media_root
 from brickwork.store4.connect import HERE, connect
 from brickwork.store4.errors import Store4Error
-from tests.model3d_helpers import FIXTURE_DIR, add_model
+from tests.model3d_helpers import FIXTURE_DIR, _require_temp_media_root, add_model
 
 TS = '2026-12-06T10:00:00.000Z'
 NOW = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
@@ -33,6 +35,25 @@ def _add_set_item(db, item_id=1000000001, name='Test Set'):
 
 def _open_db(tmp_path):
     db = connect(tmp_path / 'brickwork.db', tmp_path / 'catalogue.db')
+    _add_set_item(db, 1000000001, 'Set One')
+    _add_set_item(db, 1000000002, 'Set Two')
+    db.commit()
+    return db
+
+
+def _open_upgraded_49_db(tmp_path):
+    path = tmp_path / 'brickwork.db'
+    pre_410 = re.sub(
+        r'-- 3D set models[^\n]*\n.*\Z',
+        '',
+        (HERE / 'brickwork.sql').read_text(),
+        flags=re.S,
+    )
+    with closing(sqlite3.connect(path)) as raw:
+        raw.executescript(pre_410)
+        raw.executemany('INSERT INTO meta(key,value) VALUES(?,?)', [('schema_version', '4.9'), ('install_id', 'x'), ('created_at', TS)])
+        raw.commit()
+    db = connect(path, tmp_path / 'catalogue.db')
     _add_set_item(db, 1000000001, 'Set One')
     _add_set_item(db, 1000000002, 'Set Two')
     db.commit()
@@ -346,7 +367,7 @@ def test_rule9_state_transitions_and_refusals(tmp_path):
             )
             assert ready_again['state'] == 'ready' and ready_again['triangles'] == 48
 
-        no_source = add_model(db, 1000000001, state='pending', omr_file='nosrc.mpd', source_path=None)
+        no_source = add_model(db, 1000000001, state='failed', omr_file='nosrc.mpd', source_path=None)
         db.commit()
         with _tx(db):
             with pytest.raises(ValueError, match='source_path'):
@@ -457,14 +478,40 @@ def test_naive_datetime_rejected_and_aware_datetime_accepted(tmp_path):
         assert rows[0]['fetched_at'] == '2026-12-06T10:00:00.000Z'
 
 
+def _non_temp_target(tmp_path):
+    bases = {Path(tempfile.gettempdir()).resolve(), Path('/tmp').resolve(), tmp_path.resolve().parent}
+    for candidate in (
+        Path('/bw-unsafe-media-test-never-created'),
+        Path('/var/bw-unsafe-media-test-never-created'),
+        Path.home() / 'bw-unsafe-media-test-never-created',
+    ):
+        resolved = candidate.resolve()
+        if not any(resolved.is_relative_to(base) for base in bases) and not candidate.exists():
+            return candidate
+    pytest.skip('no non-temp path available')
+
+
 def test_helper_refuses_media_root_outside_temp_area(tmp_path, monkeypatch):
-    target = Path.home() / 'bw-unsafe-media-test-never-created'
+    monkeypatch.setenv('HOME', str(tmp_path))
+    target = _non_temp_target(tmp_path)
     assert not target.exists()
     monkeypatch.setenv('BW_MEDIA_PATH', str(target))
     with closing(_open_db(tmp_path)) as db:
         with pytest.raises(RuntimeError, match='outside temp area'):
             add_model(db, 1000000001, state='ready')
     assert not target.exists()
+
+
+def test_helper_accepts_pytest_basetemp_and_still_refuses_real_data_folder(tmp_path, monkeypatch):
+    custom_base = _non_temp_target(tmp_path)
+    real_data = Path('/bw-real-data-folder-never-created')
+    _require_temp_media_root(custom_base / 'test_0', tmp_path=custom_base / 'test_0')
+    with pytest.raises(RuntimeError, match='outside temp area'):
+        _require_temp_media_root(real_data, tmp_path=custom_base / 'test_0')
+    monkeypatch.setattr(sys, 'argv', ['pytest', f'--basetemp={custom_base}'])
+    _require_temp_media_root(custom_base / 'test_0')
+    with pytest.raises(RuntimeError, match='outside temp area'):
+        _require_temp_media_root(real_data)
 
 
 def test_put_lookup_renumbers_kept_unlisted_rows_after_listed(tmp_path):
@@ -574,3 +621,109 @@ def test_put_lookup_stores_blank_title_as_null(tmp_path):
             with pytest.raises(ValueError, match='title'):
                 models3d.put_lookup(db, 1000000001, {'models': [{'omr_file': 'x.mpd', 'url': 'https://example.test/x.mpd', 'title': 42, 'flags': []}]}, now=NOW)
         assert models3d.for_item(db, 1000000001) == rows
+
+
+@pytest.mark.parametrize('upgraded', [False, True])
+def test_table_checks_flags_state_paths_and_blank_filenames(tmp_path, upgraded):
+    opener = _open_upgraded_49_db if upgraded else _open_db
+    with closing(opener(tmp_path)) as db:
+        for bad_flags in ('not-json', '[unclosed'):
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute(
+                    "INSERT INTO set_model(item_id,omr_file,flags,state,fetched_at) VALUES(1000000001,'a.mpd',?,'found',?)",
+                    (bad_flags, TS),
+                )
+        db.execute("INSERT INTO set_model(item_id,omr_file,flags,state,fetched_at) VALUES(1000000001,'null.mpd',NULL,'found',?)", (TS,))
+        db.execute("INSERT INTO set_model(item_id,omr_file,flags,state,fetched_at) VALUES(1000000001,'ok.mpd','[\"alternate\"]','found',?)", (TS,))
+
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO set_model(item_id,omr_file,source_path,state,fetched_at) VALUES(1000000001,'p0.mpd',NULL,'pending',?)",
+                (TS,),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO set_model(item_id,omr_file,source_path,glb_path,state,fetched_at) VALUES(1000000001,'r0.mpd',NULL,'data/models/r0.glb','ready',?)",
+                (TS,),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO set_model(item_id,omr_file,source_path,glb_path,state,fetched_at) VALUES(1000000001,'r1.mpd','data/models/r1.mpd',NULL,'ready',?)",
+                (TS,),
+            )
+        for blank_path in ('data/models/', 'data/models/   ', 'data/models/\t', 'data/models/sub/   '):
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute(
+                    "INSERT INTO set_model(item_id,omr_file,source_path,state,fetched_at) VALUES(1000000001,'p1.mpd',?,'pending',?)",
+                    (blank_path, TS),
+                )
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute(
+                    "INSERT INTO set_model(item_id,omr_file,source_path,glb_path,state,fetched_at) VALUES(1000000001,'r2.mpd','data/models/r2.mpd',?,'ready',?)",
+                    (blank_path, TS),
+                )
+        db.execute(
+            "INSERT INTO set_model(item_id,omr_file,source_path,state,fetched_at) VALUES(1000000001,'pok.mpd','data/models/pok.mpd','pending',?)",
+            (TS,),
+        )
+        db.execute(
+            "INSERT INTO set_model(item_id,omr_file,source_path,glb_path,state,fetched_at) VALUES(1000000001,'rok.mpd','data/models/rok.mpd','data/models/rok.glb','ready',?)",
+            (TS,),
+        )
+
+
+@pytest.mark.parametrize(
+    'bad_url',
+    [
+        'https://   ',
+        'https://',
+        'https:///a.mpd',
+        ' https://example.test/a.mpd',
+        'https://example.test/a.mpd ',
+        'https://example.test/a.mpd\n',
+        'https://example.test/a b.mpd',
+        'https://example.test/a\nb.mpd',
+    ],
+)
+def test_check_https_rejects_blank_host_and_whitespace(tmp_path, bad_url):
+    with closing(_open_db(tmp_path)) as db:
+        for answer in (
+            {'models': [], 'omr_page': bad_url},
+            {'models': [{'omr_file': 'a.mpd', 'url': bad_url, 'title': 'A', 'flags': []}]},
+            {'models': [{'omr_file': 'a.mpd', 'url': 'https://example.test/a.mpd', 'title': 'A', 'flags': []}], 'omr_page': bad_url},
+        ):
+            with _tx(db):
+                with pytest.raises(ValueError):
+                    models3d.put_lookup(db, 1000000001, answer, now=NOW)
+            assert models3d.for_item(db, 1000000001) == []
+
+
+def test_put_lookup_accepts_none_omr_page_with_models_but_not_empty(tmp_path):
+    with closing(_open_db(tmp_path)) as db:
+        with _tx(db):
+            rows = models3d.put_lookup(
+                db,
+                1000000001,
+                {'models': [{'omr_file': 'a.mpd', 'url': 'https://example.test/a.mpd', 'title': 'A', 'flags': []}], 'omr_page': None},
+                now=NOW,
+            )
+        assert len(rows) == 1 and rows[0]['omr_file'] == 'a.mpd'
+        with _tx(db):
+            with pytest.raises(ValueError, match='omr_page'):
+                models3d.put_lookup(db, 1000000002, {'models': [], 'omr_page': None}, now=NOW)
+        assert models3d.for_item(db, 1000000002) == []
+
+
+@pytest.mark.parametrize('bad_path', [None, '', 'outside/a.mpd', '/data/models/a.mpd', 'data/models/../x.mpd', 'data/models/', 'data/models/   ', 'data/models/\t'])
+def test_set_pending_and_set_ready_raise_value_error_for_bad_paths(tmp_path, bad_path):
+    with closing(_open_db(tmp_path)) as db:
+        found_row = add_model(db, 1000000001, state='found', omr_file='a.mpd')
+        pending_row = add_model(db, 1000000001, state='pending', omr_file='b.mpd')
+        db.commit()
+        with _tx(db):
+            with pytest.raises(ValueError):
+                models3d.set_pending(db, found_row['id'], source_path=bad_path, author='A', licence='CC-BY-4.0')
+            with pytest.raises(ValueError):
+                models3d.set_ready(db, pending_row['id'], glb_path=bad_path, triangles=1, converter_version='1', library_version='1')
+        assert models3d.get(db, found_row['id'])['state'] == 'found'
+        assert models3d.get(db, pending_row['id'])['state'] == 'pending'

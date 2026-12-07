@@ -615,6 +615,11 @@ def test_a_refused_write_is_a_call_made_but_not_counted_as_sent(client, remote, 
     remote.minimum_spacing = 0
     csrf = token(client)
     run_id = preview_apply(client, remote, pair, start(client, csrf), csrf)
+    with db_of(pair) as db:      # a run without stored counts (#892) is counted from the replies, which is where a refused write shows
+        from brickwork.core import sync
+        run = sync.load_plan(db, run_id, 'run')
+        run['applied'].pop('calls')
+        sync._store_plan(db, run)
     before = re.search(r'Calls this run (\d+): (\d+) read, (\d+) sent', text(soup(client.get(f'{BASE}/run/{run_id}/result'))))
     assert before, 'no calls line'
     with db_of(pair) as db:

@@ -29,7 +29,8 @@ def test_bottom_bar_variable_and_jump_sheet_css():
     css = (ROOT / 'static/web/toni/shell.css').read_text().replace(':where(:not(.b-prime,.b-prime *))', '')
     # The shell's own variables: no bar under a desktop, the frame's tab bar (--tw-tabbar-h) plus the phone's inset below 1024 px (#245: no forced minimum).
     assert re.search(r'^:root\{[^}]*--bw-bottom:0px', css, re.M)
-    assert '@media(max-width:1023.98px){:root{--tw-topbar-h:56px;--bw-sub-h:40px;--bw-bottom:calc(var(--tw-tabbar-h) + var(--tw-safe-bottom))}}' in css
+    assert '@media(max-width:1023.98px){:root{--tw-topbar-h:56px;--bw-sub-h:40px;--bw-bottom:var(--bw-rail-h)}}' in css
+    assert '--bw-rail-h:max(var(--tw-tabbar-h),calc(56px + var(--tw-safe-bottom,0px)));' in css   # #655: the inset counted once
     assert not re.search(r'--bw-bottom-inset', css) and 'max(34px' not in css
     sheet = re.search(r'#global-jump\{([^}]+)\}', css[css.index('@media(max-width:767.98px)'):]).group(1)
     for value in ('position:fixed', 'inset:0', 'width:100%', 'height:100dvh', 'max-width:none', 'max-height:none', 'border-radius:0'):

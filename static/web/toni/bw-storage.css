@@ -242,7 +242,7 @@
   #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-sort{width:44px;padding:0}
   #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-solo,#bw-ledger.bw-places .pl-page{padding:20px}
   #bw-ledger.bw-storage:not(#_):not(#_):not(#_) dialog.st-sheet:not(.lb-dialog){inset:auto 0 0 0;width:100%;height:auto;max-height:90dvh;border-left:0;border-top:.5px solid var(--tw-divider-strong);border-radius:16px 16px 0 0;padding:20px}
-  #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-bar{bottom:calc(72px + var(--tw-safe-bottom,0px))}
+  #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-bar{bottom:calc(var(--bw-rail-h,78px) - 6px)}
 }
 @media(max-width:600px){
   #bw-ledger.bw-storage:not(#_):not(#_):not(#_) .st-lbl{display:none}

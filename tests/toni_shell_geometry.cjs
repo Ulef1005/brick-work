@@ -39,10 +39,13 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  // The sub row strip scrolls inside itself, never the page.
  assert.equal(await evaluate("getComputedStyle(document.querySelector('.psub')).overflowX"),'auto');
  // #245: content clears the bar with no inset (browser toolbar) and with a 34px home-indicator inset (installed app).
- for(const [inset,bar] of [[0,78],[34,112]]){
+ for(const [inset,bar] of [[0,78],[34,90]]){
   const c=await evaluate(`(()=>{document.documentElement.style.setProperty('--tw-safe-bottom','${inset}px');const b=document.querySelector('.tabbar');window.scrollTo(0,document.documentElement.scrollHeight);
-   const f=document.querySelector('.footer'),last=[...f.children].pop().getBoundingClientRect();return {bar:b.getBoundingClientRect().height,top:b.getBoundingClientRect().top,end:last.bottom,inner:parseFloat(getComputedStyle(b).paddingBottom)};})()`);
-  assert.equal(c.bar,bar,'bar at inset '+inset);assert.equal(c.inner,inset);assert.ok(c.end<=c.top+.5,'last row hidden at inset '+inset+': '+JSON.stringify(c));
+   const f=document.querySelector('.footer'),last=[...f.children].pop().getBoundingClientRect();return {bar:b.getBoundingClientRect().height,top:b.getBoundingClientRect().top,end:last.bottom,inner:parseFloat(getComputedStyle(b).paddingBottom),
+    link:b.querySelector('a').getBoundingClientRect().height,linkBottom:b.querySelector('a').getBoundingClientRect().bottom,
+    save:getComputedStyle(document.querySelector('.savebar')).bottom};})()`);
+  assert.equal(c.bar,bar,'bar at inset '+inset);assert.ok(Math.abs(c.top-(844-bar))<.5,'bar not on the bottom edge: '+JSON.stringify(c));
+  assert.ok(c.link>=44&&c.linkBottom<=844-inset+.5,'link under the inset: '+JSON.stringify(c));assert.equal(c.save,bar+'px','save bar at inset '+inset);assert.equal(c.inner,inset);assert.ok(c.end<=c.top+.5,'last row hidden at inset '+inset+': '+JSON.stringify(c));
  }
  await evaluate("document.documentElement.style.removeProperty('--tw-safe-bottom')");
  // Desktop (1440): top bar 60, sub row 44, no phone bars and no tab bar; the page does not scroll sideways.

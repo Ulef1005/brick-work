@@ -67,7 +67,10 @@ let browser=null;
   if(job.after){await evaluate(`(async()=>{${job.after}})()`);await delay(250);}   // after: JS run once the viewport has its final size (the call-out overlays, which are placed from the boxes as they now are)
   // #1402: a picture that arrives after the screenshot is taken is a gap in it; wait for the visible pictures (at most job.picture_wait ms) before the capture.
   const limit=job.picture_wait||10000;
-  const slow=await evaluate(`(async()=>{const imgs=[...document.querySelectorAll('img[src]')].filter(e=>e.getClientRects().length>0&&e.getBoundingClientRect().top<innerHeight);imgs.forEach(e=>{e.loading='eager';});const until=performance.now()+${limit};while(imgs.some(e=>!e.complete)&&performance.now()<until)await new Promise(r=>setTimeout(r,100));const bad=imgs.find(e=>!e.complete);if(bad)return bad.getAttribute('src');await Promise.all(imgs.map(e=>e.decode().catch(()=>null)));return null;})()`);
+  // Polled from here, not by a timer in the page (a no-script job has none), and asked again each time so a picture added meanwhile counts.
+  const pending="(()=>{const e=[...document.querySelectorAll('img[src]')].filter(i=>i.getClientRects().length>0&&i.getBoundingClientRect().top<innerHeight);e.forEach(i=>{i.loading='eager';});const bad=e.find(i=>!i.complete);return bad?bad.getAttribute('src'):null;})()";
+  let slow=await evaluate(pending);
+  for(const until=Date.now()+limit;slow!==null&&Date.now()<until;slow=await evaluate(pending))await delay(100);
   if(slow!==null)throw new Error('picture still loading after '+limit+' ms: '+slow+' in '+job.url+' ('+job.out+')');
   // no_tiles: the capture fails when the page (or the selector's subtree) shows the app's missing-picture tile (.bc-no-image, .bw-no-image, .bi-noimg, a .check-picture, .bw-picture or .bc-picture without an img: the lists build the tile in script; a tile holding only the item's number, or any leaf reading "No image") or a picture that
   // did not load (#332: no capture shows a placeholder). It runs with the viewport at its final size: lazy pictures are made eager and given up to 5 s to finish, and one still loading then counts as missing.

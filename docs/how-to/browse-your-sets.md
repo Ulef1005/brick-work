@@ -39,10 +39,14 @@ When no copy has a storage, the label and the index do not appear and the sets s
 
 ## 3D model
 
-When a set has a 3D model from the LDraw Official Model Repository, the set page shows a model picker (if more than one model is ready), any model flags (**Alternate build**, **Model has missing parts**, **Patterns or stickers missing**), and the credit line with the author, licence, repository link, conversion date and LDraw.org parts link under the set picture.
+A set can have a 3D model from the LDraw Official Model Repository. Its set page then shows the credit under the set picture: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
 
-While a model is still converting, the set page notes *3D model is being prepared.* When no model is listed for the set yet, the page shows *No 3D model of this set yet* with links to browse the repository and learn how to contribute one.
+- With more than one model, a **Model** field lets you choose.
+- A flag names what a model lacks or differs in: **Alternate build**, **Model has missing parts**, **Patterns or stickers missing**.
+- While a model is converting, the page says *3D model is being prepared.*
+- When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing.
 
-To contribute a model to the repository, see:
-- [LDraw Forum: How to contribute to the OMR](https://forums.ldraw.org/thread-29719.html)
-- [Make an OMR-compliant model](https://library.ldraw.org/omr/make-compliant)
+Anyone can contribute a model:
+
+- [The posting rules on the LDraw forum](https://forums.ldraw.org/thread-29719.html)
+- [A tool that makes a model file fit the rules](https://library.ldraw.org/omr/make-compliant)

@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+import contextlib
 import re
 import sqlite3
 from types import SimpleNamespace
@@ -287,3 +288,13 @@ def test_picker_change_handler_navigates():
     assert 'data-bm-model-select' in js
     assert 'location.assign(' in js
     assert re.search(r"addEventListener\('change'[^\n]*data-bm-model-select[^\n]*location\.assign\(", js)
+
+
+def test_a_cc0_header_line_links_cc0(monkeypatch):
+    from brickwork.web import model_views
+    row = {'id': 1, 'state': 'ready', 'licence': 'Marked with CC0 1.0 : see CAreadme.txt', 'triangles': 10, 'converted_at': None, 'flags': []}
+    monkeypatch.setattr(model_views, '_db', lambda: contextlib.nullcontext(None))
+    monkeypatch.setattr(model_views.models3d, 'for_item', lambda db, item_id: [row])
+    monkeypatch.setattr(model_views.models3d, 'main', lambda db, item_id: row)
+    page = model_views.set_page_model({'item_type': 'S', 'item_id': 1}, {})
+    assert (page['licence'], page['licence_url']) == ('CC0', 'https://creativecommons.org/publicdomain/zero/1.0/')

@@ -14,6 +14,7 @@ _LICENCE_URLS = {
     'CC BY 2.0': 'https://creativecommons.org/licenses/by/2.0/',
     'CC BY 4.0': 'https://creativecommons.org/licenses/by/4.0/',
 }
+_CC0_URL = 'https://creativecommons.org/publicdomain/zero/1.0/'
 _FLAG_LABELS = (
     ('alternate', 'Alternate build'),
     ('missing_parts', 'Model has missing parts'),
@@ -135,6 +136,9 @@ def set_page_model(detail, args):
     under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
     url = _display_url(chosen) if under_cap else None
     licence = chosen.get('licence')
+    licence_url = _LICENCE_URLS.get(licence)
+    if licence and 'CC0' in licence:                # omr.read_header keeps a CC0 header line as written
+        licence, licence_url = 'CC0', _CC0_URL
     raw_copy = args.get('copy') if args else None
     copy = str(raw_copy) if raw_copy else None
 
@@ -146,7 +150,7 @@ def set_page_model(detail, args):
         'triangles': triangles if url else None,
         'author': chosen.get('author'),
         'licence': licence,
-        'licence_url': _LICENCE_URLS.get(licence),
+        'licence_url': licence_url,
         'omr_url': chosen.get('omr_url'),
         'converted_date': _format_converted_date(chosen.get('converted_at')),
         'flags': _format_flags(chosen.get('flags')),

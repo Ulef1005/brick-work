@@ -1,6 +1,8 @@
 from pathlib import Path
 """#522 slice 6, step B5: the Brick Owl preview of a lot Brick Work cannot place. The plan entries are made by hand so each page has one
 unmatched lot; the run, the fake remote and the pages are the ones the other Brick Owl page tests use. Invented data, no network."""
+from uuid import uuid4
+
 from werkzeug.datastructures import MultiDict
 
 from brickwork.core import sync
@@ -32,6 +34,41 @@ def preview_run(client, pair, csrf, **entry):
     ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
     client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
     add_unmatched(client, pair, run_id, **entry)
+    return run_id
+
+
+def add_parts_unmatched(client, pair, run_id, *, key='part:401-1', kind='part', boid='401-1', lot_ids=None, item_id=None, color_id=None, reason='colour not known here', options=None):
+    """Put one unmatched Brick Owl loose lot in the run's parts plan."""
+    entry = dict(
+        key=key, kind=kind, boid=boid,
+        lot_ids=list(lot_ids) if lot_ids is not None else ([str(boid)] if boid is not None else []),
+        item_id=item_id, color_id=color_id, number=None, name=None, remote=1, here=0,
+        reason=reason, state='unmatched',
+        options=list(options) if options is not None else [dict(id='skip', label='Skip', note='')],
+        default='skip',
+    )
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        if plans['parts'] is None:
+            parts = sync._save_plan(db, dict(
+                id=uuid4().hex, created_at=sync.now().isoformat(), direction='parts', source='brickowl',
+                lists=[], rows=[], unmatched=[], unreadable=[], wishlist_lots=0, reads=0, stopped=False,
+                colours_stop=None, summary=dict(add=0, differs=0, only_here=0, unmatched=0),
+            ))
+            run['parts'] = parts['id']
+            sync._store_plan(db, run)
+            plans['parts'] = parts
+        plans['parts']['unmatched'] = list(plans['parts'].get('unmatched') or ()) + [entry]
+        sync._store_plan(db, plans['parts'])
+    return entry
+
+
+def loose_preview_run(client, pair, csrf, **entry):
+    """Start a run, save its pick, then add one unmatched loose lot under test."""
+    run_id = start(client, csrf)
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    add_parts_unmatched(client, pair, run_id, **entry)
     return run_id
 
 
@@ -215,3 +252,85 @@ def test_the_lede_offers_the_choice_when_unmatched_lots_are_asked_about(client, 
     csrf = token(client)
     run_id = preview_run(client, pair, csrf, candidates=[dict(item_id=55, number='8888-1', name='Syn candidate', kind='set')])
     assert 'unless you choose where it goes' in text(soup(client.get(f'{BASE}/run/{run_id}/preview')))
+
+
+def test_a_skipped_minibuild_loose_lot_is_listed_on_the_result_page(client, remote, pair):
+    csrf = token(client)
+    run_id = loose_preview_run(
+        client, pair, csrf,
+        key='build:701', kind='build', boid='701', lot_ids=['701'],
+        reason='Brick Owl minibuilds have no place here',
+    )
+    preview_apply(client, remote, pair, run_id, csrf)
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
+    assert '1 loose lot was left on Skip: lot 701.' in words, words
+    assert 'Nothing was skipped.' not in words, words
+
+
+def test_a_skipped_part_in_an_unknown_colour_is_listed_on_the_result_page(client, remote, pair):
+    csrf = token(client)
+    run_id = loose_preview_run(
+        client, pair, csrf,
+        key='part:3001-999', kind='part', boid='3001-999', lot_ids=['702'],
+        item_id=None, color_id=None, reason='colour not known here',
+    )
+    preview_apply(client, remote, pair, run_id, csrf)
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
+    assert '1 loose lot was left on Skip: lot 702.' in words, words
+    assert 'Nothing was skipped.' not in words, words
+
+
+def test_a_skipped_minifigure_and_multiple_loose_lots_are_listed_on_the_result_page(client, remote, pair):
+    csrf = token(client)
+    run_id = loose_preview_run(
+        client, pair, csrf,
+        key='minifigure:801', kind='minifigure', boid='801', lot_ids=['703'],
+        item_id=None, reason='no matching figure here',
+    )
+    preview_apply(client, remote, pair, run_id, csrf)
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
+    assert '1 loose lot was left on Skip: lot 703.' in words, words
+    assert 'Nothing was skipped.' not in words, words
+
+    run_id = loose_preview_run(
+        client, pair, csrf,
+        key='minifigure:802', kind='minifigure', boid='802', lot_ids=['704'],
+        item_id=None, reason='no matching figure here',
+    )
+    add_parts_unmatched(
+        client, pair, run_id,
+        key='part:3002-999', kind='part', boid='3002-999', lot_ids=['705'],
+        item_id=None, reason='colour not known here',
+    )
+    preview_apply(client, remote, pair, run_id, csrf)
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
+    assert '2 loose lots were left on Skip: lot 704 · lot 705.' in words, words
+    assert 'Nothing was skipped.' not in words, words
+
+
+def test_a_placed_loose_lot_is_not_listed_as_skipped_on_the_result_page(client, remote, pair):
+    csrf = token(client)
+    with db_of(pair) as db:
+        target = Coll(db).local('set', 'Syn placed set', born_key='8888-1')
+        part_id = Coll(db).local('part', 'Syn placed part', born_key='3003')
+    run_id = preview_run(client, pair, csrf, key='501', boid='501', number='7777-7', kind='owned',
+                         candidates=[dict(item_id=target, number='8888-1', name='Syn placed set', kind='set')])
+    add_parts_unmatched(
+        client, pair, run_id,
+        key='part:3003-1', kind='part', boid='3003-1', lot_ids=['706'],
+        item_id=None, reason='no matching part here',
+    )
+    page = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    name = next(r for r in page.select('[data-sy-row]') if r.select_one('select[name^="choice:"]')).select_one('select[name^="choice:"]')['name']
+    response = client.post(f'{BASE}/run/{run_id}/run', data=run_data(page, csrf, **{name: f'place:{target}'}))
+    assert response.status_code == 302
+    with db_of(pair) as db:
+        from brickwork.core.sync import run_job
+        run_job.drain(db)
+        run, _plans = sync_run.load(db, run_id)
+        run.setdefault('job_form', {}).setdefault('chosen', {})['piece:part:3003-1'] = f'place:{part_id}'
+        sync._store_plan(db, run)
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
+    assert 'placed as 8888-1 · Syn placed set' in words, words
+    assert 'left on Skip' not in words and 'lot 706' not in words, words
+    assert 'Nothing was skipped.' in words, words

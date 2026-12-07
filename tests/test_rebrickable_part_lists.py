@@ -249,3 +249,45 @@ def test_redirected_row_does_not_reappear_on_next_plan(store):
     part_lists.apply(store, plan['id'], lots={keys['3001']: 'mine'})
     assert lot_rows(store, 'My drawer') == {('3001', '4'): 5} and lot_rows(store, 'Bin A') == {('3023', '15'): 2}
     assert part_lists.plan(store, http=remote)['rows'] == []
+
+
+def test_a_plan_made_before_another_plan_was_applied_is_refused(store):
+    remote = ready(store)
+    plan1 = part_lists.plan(store, http=remote)
+    plan2 = part_lists.plan(store, http=remote)
+    first = part_lists.apply(store, plan1['id'])
+    assert not first['already_applied']
+    after_first = lot_rows(store, 'Bin A')
+    events_before = store.execute('SELECT count(*) FROM event').fetchone()[0]
+    with pytest.raises(errors.ValidationFailed, match='This part list plan is out of date: another part list plan was applied after it was made\\. Plan again\\.'):
+        part_lists.apply(store, plan2['id'])
+    assert lot_rows(store, 'Bin A') == after_first
+    assert store.execute('SELECT count(*) FROM event').fetchone()[0] == events_before
+    again = part_lists.apply(store, plan1['id'])
+    assert again == dict(event_id=first['event_id'], already_applied=True, counts=first['counts'])
+
+
+def test_an_apply_made_while_a_plan_was_read_refuses_it(store, monkeypatch):
+    """#892: the other apply commits between two reads of the plan; the plan misses it whatever the clocks say."""
+    remote = ready(store)
+    first = part_lists.plan(store, http=remote)
+    real, done = part_lists._here, []
+
+    def apply_first_then_read(*args):
+        if not done:
+            done.append(True)
+            part_lists.apply(store, first['id'])
+        return real(*args)
+
+    monkeypatch.setattr(part_lists, '_here', apply_first_then_read)
+    second = part_lists.plan(store, http=remote)
+    with pytest.raises(errors.ValidationFailed, match='out of date'):
+        part_lists.apply(store, second['id'])
+
+
+def test_an_undone_apply_refuses_nothing(store):
+    from brickwork.core import sync
+    remote = ready(store)
+    first, second = part_lists.plan(store, http=remote), part_lists.plan(store, http=remote)
+    sync.undo(store, part_lists.apply(store, first['id'])['event_id'])
+    assert not part_lists.apply(store, second['id'])['already_applied']

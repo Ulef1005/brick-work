@@ -535,3 +535,20 @@ def test_storage_errors_wait_for_budget_then_fail_after_three_attempts(db, pair,
     assert code == 'invalid_reply'
     assert retry is None
     assert models3d.get(db, model['id'])['state'] == 'failed'
+
+
+def test_a_ready_model_that_cannot_be_saved_three_times_is_tried_again_at_the_next_start(db, pair, monkeypatch):
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='ready', fixture='model3d', converter_version=0, library_version=RELEASE)
+
+    def refuse(*_args, **_kwargs):
+        raise OSError('No space left on device')
+
+    monkeypatch.setattr(model_convert.tempfile, 'mkdtemp', refuse)
+    job = {'payload': json.dumps({'steps': ['convert'], 'model': model['id']}), 'attempts': 3}
+    assert model_convert.run_step(db, job)[0] == 'failed'
+    row = models3d.get(db, model['id'])
+    assert (row['state'], str(row['converter_version'])) == ('ready', '0')
+    assert model_convert.queue_stale(db) == 1

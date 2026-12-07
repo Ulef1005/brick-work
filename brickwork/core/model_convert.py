@@ -101,6 +101,7 @@ def run_step(db, job):
     """Run the `convert` step for `job` and return `(state, message, code, retry_at)`."""
     model_id = None
     release = None
+    was_ready = False
     try:
         raw_model_id = _payload(job.get('payload')).get('model')
         if raw_model_id is None or isinstance(raw_model_id, bool):
@@ -109,6 +110,7 @@ def run_step(db, job):
         row = models3d.get(db, model_id)
         if row is None:
             raise ValueError(f'set_model {model_id} does not exist')
+        was_ready = row['state'] == 'ready'
         if row['state'] not in ('pending', 'failed', 'ready') or not row['source_path']:
             raise ValueError(f'set_model {model_id} cannot be converted from state {row["state"]!r}')
 
@@ -133,7 +135,7 @@ def run_step(db, job):
             library_dir,
             models_dir,
             release,
-            was_ready=row['state'] == 'ready',
+            was_ready=was_ready,
         )
         return 'done', 'Converted the 3D model', None, None
     except subprocess.TimeoutExpired:
@@ -149,7 +151,8 @@ def run_step(db, job):
                     pass
             return 'waiting_for_budget', SAVE_WAIT_MESSAGE, None, _library_retry_at()
         logger.warning('The 3D model conversion failed for model %s', model_id, exc_info=True)
-        _mark_failed(db, model_id, release)
+        if not was_ready:       # a ready row keeps its old versions, so the next start tries again: its new files may not be recorded
+            _mark_failed(db, model_id, release)
         return 'failed', _first_line(error) or FAILED_MESSAGE, 'invalid_reply', None
     except Exception as error:
         logger.warning('The 3D model conversion failed for model %s', model_id, exc_info=True)

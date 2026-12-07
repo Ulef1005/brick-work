@@ -100,6 +100,18 @@ def test_a_broken_executable_in_cache_fails_check_naming_cache_folder(tmp_path, 
     assert str(tmp_path / vale.VERSION) in str(exc.value)
 
 
+def test_a_broken_executable_in_cache_named_by_VALE_still_hints_remove(tmp_path, monkeypatch):
+    monkeypatch.setenv('BW_VALE_CACHE', str(tmp_path))
+    target = tmp_path / vale.VERSION / 'vale'
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b'#!/nonexistent-vale-interpreter\n')
+    target.chmod(0o755)
+    monkeypatch.setenv('VALE', str(target))
+    with pytest.raises(SystemExit) as exc:
+        vale.check(gate=True)
+    assert 'Remove' in str(exc.value) and str(tmp_path / vale.VERSION) in str(exc.value)
+
+
 @pytest.mark.parametrize('target_obj,attr', [(vale.tarfile.TarFile, 'extractfile'), (vale.os, 'replace')])
 def test_a_failure_during_write_leaves_no_vale_file(tmp_path, monkeypatch, target_obj, attr):
     data = archive()

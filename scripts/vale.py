@@ -1,6 +1,6 @@
 """Vale, the prose linter of the docs (App Docs Standard: User Docs § Vale): fetch the pinned release, then run it over docs/.
 
-    python3 scripts/vale.py path          print the Vale binary to use, downloading the pinned release into the cache first when it is not there
+    python3 scripts/vale.py path          print the Vale binary to use, downloading the pinned release into the cache first when it is not there or is broken
     python3 scripts/vale.py check [--gate]  lint docs/ with .vale.ini; a report (exit 0) unless --gate, which exits 1 on any finding at warning level or above
 
 The binary is pinned by version and by the SHA-256 of the archive from the release's own checksums file; an archive with another checksum is
@@ -50,7 +50,7 @@ def binary():
         raise SystemExit(f'No pinned Vale for {key}; install Vale and set VALE to its path.')
     cache_dir = cache()
     target = cache_dir / 'vale'
-    if target.is_file() and target.stat().st_size > 0 and os.access(target, os.X_OK):
+    if target.is_file() and target.stat().st_size > 0 and target.stat().st_mode & 0o111:
         return str(target)
     asset, checksum = BUILDS[key]
     with urllib.request.urlopen(URL % (VERSION, VERSION, asset), timeout=120) as response:
@@ -67,6 +67,8 @@ def binary():
                 if extracted is None:
                     raise SystemExit(f'Vale {VERSION} {asset}: archive member vale is not a file.')
                 tmp.write(extracted.read())
+            tmp.flush()
+            os.fsync(tmp.fileno())
         os.chmod(tmp_path, 0o755)
         os.replace(tmp_path, target)
     except BaseException:
@@ -81,7 +83,8 @@ def check(gate):
     try:
         result = subprocess.run([exe, '--output=line', '--no-exit', 'docs'], cwd=ROOT, capture_output=True, text=True)
     except OSError as err:
-        hint = '' if os.environ.get('VALE') else f' Remove {cache()} and re-run to re-download.'
+        cache_dir = cache()
+        hint = f' Remove {cache_dir} and re-run to re-download.' if exe == str(cache_dir / 'vale') else ''
         raise SystemExit(f'Failed to run Vale {exe}: {err}.{hint}') from err
     lines = [line for line in result.stdout.splitlines() if line.strip()]
     for line in lines:

@@ -315,6 +315,16 @@ def test_the_same_file_again_previews_as_already_here(client, pair, fmt, name, d
     assert view['counts'] == {'read': 2, 'new': 0, 'changed': 0, 'same': 2, 'not_matched': 0}
 
 
+def test_an_already_imported_order_xml_previews_as_same(client, pair):
+    csrf = token(client)
+    first = ident_of(upload(client, csrf, 'bricklink_orders', 'order.xml', ORDER))
+    assert start_run(client, csrf, first).status_code == 302
+    second = ident_of(upload(client, csrf, 'bricklink_orders', 'order.xml', ORDER))
+    assert preview_of(pair, second)['counts'] == {'read': 2, 'new': 0, 'changed': 0, 'same': 2, 'not_matched': 0}
+    assert start_undo(client, csrf, first).status_code == 302
+    assert preview_of(pair, second)['counts'] == {'read': 2, 'new': 2, 'changed': 0, 'same': 0, 'not_matched': 0}
+
+
 # ---------- the guards ----------
 
 def test_read_only_mode_renders_the_pages_and_refuses_every_post(client, pair, monkeypatch):
@@ -1115,3 +1125,14 @@ def test_a_brickset_csv_with_set_and_minifigure_columns_reads_as_sets_on_the_imp
             '"1","1000","2","fig-1","X","1","0","1","","0"\n').encode()
     meta = import_page._inspect_brickset(data, 'Brickset-both.csv')
     assert meta['kind'] == 'sets' and meta['rows_found'] == 1
+
+
+def test_the_preview_of_an_order_text_the_run_refuses_still_shows(client, pair, monkeypatch):
+    """#892: the "already here" check never turns a preview into an error."""
+    from brickwork.core import orders
+
+    def refuse(*args):
+        raise ValueError('Choose a document up to 1 MiB')
+    ident = ident_of(upload(client, token(client), 'bricklink_orders', 'order.xml', ORDER))
+    monkeypatch.setattr(orders, '_read_document', refuse)
+    assert preview_of(pair, ident)['counts']['new'] == 2

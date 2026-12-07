@@ -188,6 +188,8 @@ def _print_import_plan(result):
     for table, row in issues[:20]:
         detail = row['reason'] if row['status'] == 'unresolved' else 'differs: ' + ', '.join(row['differs'])
         print(f"  {row['status']} {table} {row['name'] or row['id']}: {detail}")
+    if len(issues) > 20:
+        print(f'  and {len(issues) - 20} more')
 
 
 def main(argv=None):

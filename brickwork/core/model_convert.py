@@ -5,6 +5,7 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,8 @@ STEP = 'convert'
 TIMEOUT = 120
 LIBRARY_WAIT = timedelta(minutes=10)
 ERROR_LIMIT = 200
+MAX_ATTEMPTS = 3
+SAVE_WAIT_MESSAGE = 'The 3D model could not be saved yet'
 MODELS_DIR = 'data/models'
 MISSING_LIBRARY_MESSAGE = 'Waiting for the LDraw parts library'
 TIMEOUT_MESSAGE = 'The 3D model conversion timed out'
@@ -123,18 +126,41 @@ def run_step(db, job):
         if not source_path.is_relative_to(models_dir) or not source_path.is_file():
             raise ValueError('Model source file is missing')
 
-        _run_converter(db, model_id, source_path, library_dir, models_dir, release)
+        _run_converter(
+            db,
+            model_id,
+            source_path,
+            library_dir,
+            models_dir,
+            release,
+            was_ready=row['state'] == 'ready',
+        )
         return 'done', 'Converted the 3D model', None, None
     except subprocess.TimeoutExpired:
         _mark_failed(db, model_id, release)
         return 'failed', TIMEOUT_MESSAGE, 'invalid_reply', None
+    except (OSError, sqlite3.OperationalError) as error:
+        if (job.get('attempts') or 0) < MAX_ATTEMPTS:
+            logger.warning('The 3D model conversion could not save for model %s', model_id, exc_info=True)
+            if db.in_transaction:
+                try:
+                    db.rollback()
+                except sqlite3.Error:
+                    pass
+            return 'waiting_for_budget', SAVE_WAIT_MESSAGE, None, _library_retry_at()
+        logger.warning('The 3D model conversion failed for model %s', model_id, exc_info=True)
+        _mark_failed(db, model_id, release)
+        return 'failed', _first_line(error) or FAILED_MESSAGE, 'invalid_reply', None
     except Exception as error:
         logger.warning('The 3D model conversion failed for model %s', model_id, exc_info=True)
         _mark_failed(db, model_id, release)
         return 'failed', _first_line(error) or FAILED_MESSAGE, 'invalid_reply', None
 
 
-def _run_converter(db, model_id, source_path, library_dir, models_dir, release):
+def _run_converter(db, model_id, source_path, library_dir, models_dir, release, *, was_ready=None):
+    if was_ready is None:
+        row = models3d.get(db, model_id)
+        was_ready = row is not None and row['state'] == 'ready'
     stem = str(int(model_id))
     temp_dir = Path(tempfile.mkdtemp(prefix=f'{stem}-', dir=models_dir))
     placed = []
@@ -159,7 +185,10 @@ def _run_converter(db, model_id, source_path, library_dir, models_dir, release):
             check=False,
         )
         if proc.returncode != 0:
-            raise ValueError(_first_line(proc.stderr) or FAILED_MESSAGE)
+            detail = _first_line(proc.stderr)
+            if detail:
+                logger.warning('The 3D model converter child failed for model %s: %s', model_id, detail)
+            raise ValueError(detail or FAILED_MESSAGE)
         stats = _parse_stats(proc.stdout)
         staged = [temp_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
         if not all(path.is_file() and not path.is_symlink() for path in staged):
@@ -178,11 +207,12 @@ def _run_converter(db, model_id, source_path, library_dir, models_dir, release):
                 library_version=release,
             )
     except BaseException:
-        for dst in placed:
-            try:
-                dst.unlink(missing_ok=True)
-            except OSError:
-                pass
+        if not was_ready:
+            for dst in placed:
+                try:
+                    dst.unlink(missing_ok=True)
+                except OSError:
+                    pass
         raise
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -212,9 +242,19 @@ def _mark_failed(db, model_id, release):
         if db.in_transaction:
             db.rollback()
         row = models3d.get(db, model_id)
-        if row is not None and row['state'] in ('pending', 'failed'):
+        if row is None:
+            return
+        if row['state'] in ('pending', 'failed'):
             with transaction(db):
                 models3d.set_failed(
+                    db,
+                    model_id,
+                    converter_version=CONVERTER_VERSION,
+                    library_version=release,
+                )
+        elif row['state'] == 'ready':
+            with transaction(db):
+                models3d.set_ready_versions(
                     db,
                     model_id,
                     converter_version=CONVERTER_VERSION,
@@ -246,3 +286,6 @@ def _first_line(value):
         text = '' if value is None else str(value)
     for line in text.splitlines():
         line = line.strip()
+        if line:
+            return line[:ERROR_LIMIT]
+    return ''

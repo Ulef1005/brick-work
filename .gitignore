@@ -61,3 +61,6 @@ design/sources/assets/data/sets/
 design/sources/assets/data/minifigs/
 design/sources/assets/data/photos/
 uploads/
+
+# Vendored upstream files keep their own folder layout (#1101)
+!static/brickwork/vendor/*/build/

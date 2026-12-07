@@ -26,3 +26,7 @@ Brick Work converts LDraw OMR models for a set into an instanced GLB (ADR 0047).
 - Moving media means moving `data/models/` inside `media_root` without updating database rows.
 - Later slices (OMR lookup/download, conversion jobs, API endpoints, and UI) call `brickwork/core/models3d.py` and never query or write `set_model` directly.
 - Tests: `tests/test_models3d.py`, `tests/test_store4_upgrade.py`.
+
+## Amendment of 2026-12-07
+
+A model is an alternate build by its `alternate` flag, not by its position.

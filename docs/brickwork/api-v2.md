@@ -219,7 +219,7 @@ What the 60 read operations (M.11b) and the 67 write operations (M.11c, further 
 
 ### 3.1 Summary
 
-217 operations in all (including instruction discovery, confirmed downloads and the instruction links); v1 had 179 operations.
+218 operations in all (including instruction discovery, confirmed downloads and the instruction links); v1 had 179 operations.
 
 | Group | Operations | Pieces |
 |---|---|---|
@@ -228,7 +228,7 @@ What the 60 read operations (M.11b) and the 67 write operations (M.11c, further 
 | Items | 9 | M.11a 1, M.11b 7, M.11d 1 |
 | Identity | 11 | M.11a 4, M.11b 3, M.11c 4 |
 | Images | 1 | M.11b 1 |
-| Copies | 19 | M.11b 6, M.11c 13 |
+| Copies | 20 | M.11b 7, M.11c 13 |
 | Copy parts | 5 | M.11b 2, M.11c 3 |
 | Loose stock | 13 | M.11b 3, M.11c 10 |
 | Minifigures | 2 | M.11b 2 |
@@ -320,6 +320,7 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 | `GET /copies/{id}/check` | Part-check session state for this copy. | read | M.11b | same |
 | `POST /copies/{id}/check` | Apply one part-check action (start, answer, found_one, skip, select, back, next, spares, recheck, finish, undo; `start` takes `scope` `all` or `missing`). | write | M.11c | same |
 | `PUT /copies/{id}/checked` | Set or clear the "Set is checked" flag and recompute derived completeness. | write | M.11c | same |
+| `GET /copies/{id}/model-state` | Missing and damaged instances of a ready 3D model for a copy (`model` names it); MCP tool `get_copy_model_state` (#1259 slice 1). | read | M.11b | **NEW** |
 | `GET /copies/{id}/completeness` | Stored and derived completeness, checked flag, and missing and damaged counts. | read | M.11b | same |
 | `PUT /copies/{id}/flags` | Replace the copy flags. | write | M.11c | same |
 | `GET /copies/{id}/gaps` | Missing, damaged, and absent items of the copy. | read | M.11b | same |
@@ -645,6 +646,7 @@ Operations by piece: M.11a 9, M.11b 64, M.11c 71, M.11d 57 (201 in all). The two
 | `POST /api/v2/copies/{id}/inventory` | M.11c | `brickwork.api2.write_identity.post_copies_by_id_inventory` |
 | `DELETE /api/v2/copies/{id}/inventory/pending` | M.11c | `brickwork.api2.write_identity.delete_copies_by_id_inventory_pending` |
 | `GET /api/v2/copies/{id}/matches` | M.11b | `brickwork.api2.copies.get_copies_by_id_matches` |
+| `GET /api/v2/copies/{id}/model-state` | M.11b | `brickwork.api2.copies.get_copies_by_id_model_state` |
 | `GET /api/v2/copies/{id}/parts` | M.11b | `brickwork.api2.copies.get_copies_by_id_parts` |
 | `POST /api/v2/copies/{id}/parts/bulk` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_parts_bulk` |
 | `PATCH /api/v2/copies/{id}/parts/{part_id}` | M.11c | `brickwork.api2.write_collection.patch_copies_by_id_parts_by_part_id` |

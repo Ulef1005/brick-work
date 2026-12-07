@@ -52,7 +52,8 @@ def paths(w):
         'get_export_missing_xml': f'/export/missing.xml?ids={copy}', 'get_export_picker_csv': f'/export/picker.csv?copy_id={copy}', 'get_export_wishlist_csv': '/export/wishlist.csv', 'get_export_brickwork_zip': '/export/brickwork.zip', 'get_export_collection_csv': '/export/collection.csv?kind=set', 'get_export_collection_xml': '/export/collection.xml?kind=set', 'get_export_collection_rebrickable_csv': '/export/collection.rebrickable.csv?kind=set',
         'get_events': '/events', 'get_events_by_id': '/events/1', 'get_statistics': '/statistics', 'get_items_by_id_detail': f'/items/{w.keep}/detail',
         'get_items_by_id_links': f'/items/{w.keep}/links', 'get_items_by_id_provider_status': f'/items/{w.keep}/provider-status', 'get_links': '/links',
-        'get_sets_by_number_by_no_models_by_id_match': '/sets/by-number/1000-1/models/1/match'}
+        'get_sets_by_number_by_no_models_by_id_match': '/sets/by-number/1000-1/models/1/match',
+        'get_copies_by_id_model_state': f'/copies/{copy}/model-state?model=1'}
 
 
 @pytest.fixture
@@ -71,7 +72,7 @@ def full(coll, world, pair):
 
 
 def test_every_read_operation_has_a_case(world):
-    assert len(READS) == 74 and set(paths(world)) == set(READS)
+    assert len(READS) == 75 and set(paths(world)) == set(READS)
 
 
 @pytest.mark.parametrize('operation', READS)
@@ -335,3 +336,10 @@ def test_a_missing_record_answers_404_where_the_contract_says_so(v2, world):
                             ('get_items_by_id_detail', '/items/99999999/detail'), ('get_minifigures_by_id', f'/minifigures/{world.keep}')):
         assert '404' in OPERATION_BY_ID[operation]['responses'], operation
         validate(call(v2, path), operation, '404')
+
+
+def test_model_state_refuses_a_bad_model_id_and_an_archived_copy(v2, full, coll):
+    for query in ('?model=99999999999999999999', '?model=x', ''):
+        assert call(v2, f'/copies/{full.copy_a}/model-state{query}').status_code == 404, query
+    coll.sql("UPDATE copy SET archived_at='2026-12-07T12:00:00.000Z' WHERE id=?", (full.copy_a,))
+    assert call(v2, f'/copies/{full.copy_a}/model-state?model=1').status_code == 409

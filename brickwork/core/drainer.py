@@ -47,7 +47,7 @@ def pending(db):
 
 def queue_startup_work(path):
     """At start (the embedded drainer's and `brickwork worker`'s): a catalogue swapped in but not reconciled yet becomes one reconcile job
-    (design 6.2), run by the drain like any other. Returns the reconcile job id, a non-None marker when conversions were queued, or None when nothing is due."""
+    (design 6.2), run by the drain like any other. Returns the reconcile job id, or None when no reconcile is due."""
     with closing(connect(path, require_catalogue=False)) as db:          # no catalogue file: nothing to reconcile, and the first-run page must still load
         instruction_thumbnails.queue_missing(db)
         requeue_configured_keys(db)
@@ -55,15 +55,11 @@ def queue_startup_work(path):
             models3d.queue_due(db)
         except Exception:
             logger.warning('Could not queue due 3D model lookups at start-up', exc_info=True)
-        stale_queued = 0
         try:
-            stale_queued = model_convert.queue_stale(db)
+            model_convert.queue_stale(db)                              # the caller asks `pending` afterwards, which sees these jobs
         except Exception:
             logger.warning('Could not queue 3D model conversions at start-up', exc_info=True)
-        reconcile_id = reconcile_job.queue_if_due(db, via='app')
-        if reconcile_id is not None:
-            return reconcile_id
-        return True if stale_queued else None
+        return reconcile_job.queue_if_due(db, via='app')
 
 
 def requeue_configured_keys(db):

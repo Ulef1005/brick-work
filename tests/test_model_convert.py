@@ -245,12 +245,13 @@ def test_startup_requeues_missing_glb_only_once(db, pair, monkeypatch):
     (Path(media_root(db)) / model['glb_path']).unlink()
 
     monkeypatch.setattr(drainer.reconcile_job, 'queue_if_due', lambda *_args, **_kwargs: None)
-    assert drainer.queue_startup_work(pair) is not None
+    drainer.queue_startup_work(pair)
     jobs = _convert_jobs(db, model['id'])
     assert len(jobs) == 1
     assert jobs[0]['state'] == 'queued'
+    assert drainer.pending(db)                       # what the web app's start asks before it starts the worker
 
-    assert drainer.queue_startup_work(pair) is None
+    drainer.queue_startup_work(pair)
     assert len(_convert_jobs(db, model['id'])) == 1
 
 

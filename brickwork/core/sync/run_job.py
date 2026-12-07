@@ -465,11 +465,12 @@ def _run_one(db, job, http):
                 _set_step(db, job_id, name, 'done', count=done_holder['count'], error='Stopped at your request')
             _finish_stopped(db, job, run, plans, form_data, idx + 1)
             return
+        done = sum(1 for r in (stage or {}).get('results') or () if r.get('result') in sync.WENT) if name == 'send' else total
         with transaction(db):
             if status == 'failed':
-                _set_step(db, job_id, name, 'failed', count=done_holder['count'], error=stage.get('message'))
+                refused = name == 'send' and (stage.get('counts') or {}).get('key_rejected')      # a refused key fills the progress bar: count what went
+                _set_step(db, job_id, name, 'failed', count=done if refused else done_holder['count'], error=stage.get('message'))
             else:
-                done = sum(1 for r in (stage or {}).get('results') or () if r.get('result') in sync.WENT) if name == 'send' else total
                 _set_step(db, job_id, name, 'done', count=done)
 
     _settle_done(db, job, run)

@@ -17,6 +17,7 @@ from brickwork.store4 import jobs
 from tests.app4 import Coll, app4, client  # noqa: F401
 from tests.test_sync_rebrickable_page import connected, db_of, pair, remote, start, token  # noqa: F401
 from brickwork.core.sync import lost_parts_send
+from brickwork.core.sources.base import KeyRejected
 
 @pytest.fixture(autouse=True)
 def _lost_parts_send_unlocked(monkeypatch):
@@ -991,3 +992,44 @@ def test_a_job_that_cannot_be_closed_does_not_end_the_pass_for_the_jobs_after_it
         state = lambda job: db.execute('SELECT state FROM job WHERE id=?', (job,)).fetchone()[0]
         assert state(first_job) != 'done'
         assert state(second_job) == 'done'
+
+
+@pytest.mark.parametrize('reject_at,expected_status,expected_counts', [
+    ('k1', 'failed', dict(key_rejected=3)),
+    ('k2', 'partial', dict(sent=1, key_rejected=2)),
+])
+def test_a_per_key_send_rejected_key_sets_stage_status_and_message(monkeypatch, reject_at, expected_status, expected_counts):
+    rows = [dict(key=k, remote_no=n) for k, n in (('k1', 'A'), ('k2', 'B'), ('k3', 'C'))]
+    plan = dict(id='s', rows=rows, results={})
+    message = 'Rebrickable rejected the key.'
+
+    def apply_send(db, plan_id, unit, http=None):
+        result = 'key_rejected' if unit[0] == reject_at else 'sent'
+        detail = message if result == 'key_rejected' else None
+        for k in unit:
+            plan['results'][k] = dict(result=result, detail=detail)
+        return dict(rows=[dict(key=k, result=result, detail=detail) for k in unit])
+
+    monkeypatch.setattr(sync, 'apply_send', apply_send)
+    monkeypatch.setattr(sync, 'load_plan', lambda db, plan_id, kind: plan)
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run: None)
+    run = dict(source='rebrickable', stages={})
+    stage = sync_run.stage_send(None, run, dict(send=dict(id='s')), dict(chosen=dict(k1='send', k2='send', k3='send')), per_key=True)
+    assert stage['status'] == expected_status
+    assert stage['message'] == message
+    assert stage['counts'] == expected_counts
+
+
+def test_a_job_whose_first_send_is_refused_counts_nothing_as_sent(three_sends, monkeypatch):
+    """#1310: the refusal ends the stage as failed; its job step must not read as if every row had gone."""
+    pair, run_id, keys = three_sends
+
+    def refused(self, row, link, state):
+        raise KeyRejected('rebrickable')
+
+    monkeypatch.setattr(adapters.RebrickableUser, 'send', refused)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id))
+        run_job.drain(db)
+        step = db.execute("SELECT state, count, error FROM job_step WHERE job_id=? AND name='send'", (job_id,)).fetchone()
+        assert (step['state'], step['count']) == ('failed', 0) and 'refused the' in step['error']

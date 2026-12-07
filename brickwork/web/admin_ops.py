@@ -795,6 +795,24 @@ def migration_report_dir():
     return Path(custom) if custom else brickwork_path().resolve().parent / 'migration-report'
 
 
+def _ldraw_library_line(paths):
+    """The LDraw parts library line of the catalogue page (`store4.ldraw_library.current`): the release, when it was downloaded and that
+    time as a stamp, or None. Read whatever the catalogue state is, a fresh install with no build included; no local path is passed on."""
+    from datetime import timezone
+    from ..store4 import ldraw_library
+    from .formatting import short_stamp
+    library = ldraw_library.current(paths)
+    if library is None:
+        return None
+    at = library['downloaded_at']
+    try:                                              # the library writes isoformat() with microseconds; the stamps read '...Z'
+        moment = datetime.fromisoformat(at.replace('Z', '+00:00'))
+        at = (moment.astimezone(timezone.utc) if moment.tzinfo else moment).strftime('%Y-%m-%dT%H:%M:%SZ')
+    except ValueError:
+        pass
+    return dict(release=library['release'], downloaded_at=library['downloaded_at'], downloaded_text=short_stamp(at, True))
+
+
 def catalogue_pages(page):
     """Everything the catalogue lifecycle pages show, prepared once (stamps formatted, nothing written)."""
     from . import catalogue_jobs
@@ -820,7 +838,7 @@ def catalogue_pages(page):
                          megabytes=round(build['bytes'] / 1_000_000, 1))
             if build.get('ldraw'):
                 build['ldraw']['built_text'] = short_stamp(build['ldraw']['built_at'], True)
-        out.update(build=build, can_rebuild=cli.newest_download(paths) is not None)
+        out.update(build=build, can_rebuild=cli.newest_download(paths) is not None, ldraw_library=_ldraw_library_line(paths))
     elif page == 'catalogue-lists':
         lists = status.bricklink_lists(paths)
         if lists['loaded']:

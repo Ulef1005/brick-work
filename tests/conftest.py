@@ -34,6 +34,20 @@ def _pipeline_handlers_restored():
 
 
 @pytest.fixture(autouse=True)
+def _no_ldraw_download(monkeypatch):
+    """The catalogue jobs' LDraw library step (`catalogue_jobs.LDRAW_TEXT`, `LDRAW_FILE`) fails at once with OSError unless a test sets its
+    own fetchers: no test downloads the library. The library's own fetchers stay real for tests/test_ldraw_library.py."""
+    from brickwork.web import catalogue_jobs
+
+    def refuse(*args, **kwargs):
+        raise OSError('tests do not download the LDraw parts library; set catalogue_jobs.LDRAW_TEXT and LDRAW_FILE')
+
+    monkeypatch.setattr(catalogue_jobs, 'LDRAW_TEXT', refuse)
+    monkeypatch.setattr(catalogue_jobs, 'LDRAW_FILE', refuse)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _current_item(request):
     """Tell tests/rendered.py which test runs, so that rendered.chrome() can insist on the xdist group (tests/rendered.py)."""
     rendered.CURRENT = request.node

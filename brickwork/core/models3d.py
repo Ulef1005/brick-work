@@ -118,17 +118,17 @@ def unchecked_sets(db):
 
 
 def batch_summary(db, batch):
-    """Return `{'models': N, 'sets': M}` of `found` models and their sets for one bulk batch."""
+    """Return `{'models': N, 'sets': M}` of `found` models for the collection sets of one bulk batch."""
     from .pipeline import BATCH_SQL, KIND
 
-    row = db.execute(
-        "SELECT count(*), count(DISTINCT item_id) FROM set_model"
-        " WHERE state='found' AND item_id IN ("
-        f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?"
-        ")",
+    held = set(collection_sets(db))
+    rows = db.execute(
+        "SELECT item_id FROM set_model WHERE state='found' AND item_id IN ("
+        f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?)",
         (KIND, batch),
-    ).fetchone()
-    return {'models': row[0], 'sets': row[1]}
+    ).fetchall()
+    found = [row[0] for row in rows if row[0] in held]
+    return {'models': len(found), 'sets': len(set(found))}
 
 
 def queue_due(db, *, now=None):

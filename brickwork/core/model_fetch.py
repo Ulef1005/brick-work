@@ -76,7 +76,7 @@ def check_sets(db, *, via, actor=None):
 
     An empty list of jobs means nothing was queued (no collection set to check, or no 3D model source set up)."""
     with transaction(db):
-        batch = pipeline.new_batch('models')
+        batch = pipeline.new_batch('models-check')
         ids = models3d.unchecked_sets(db)
         jobs = queue(db, ids, download=False, batch=batch, via=via, actor=actor)
     return batch, jobs
@@ -89,11 +89,11 @@ def download_found(db, batch, *, via, actor=None):
     with transaction(db):
         new = pipeline.new_batch('models-download')
         found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
-        if batch is None:
-            scope = models3d.collection_sets(db)
-        else:
-            scope = [row[0] for row in db.execute(f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?", (KIND, batch))]
-        ids = sorted(found.intersection(scope))
+        found.intersection_update(models3d.collection_sets(db))             # a set merged or sold since the check is left out
+        if batch is not None:
+            found.intersection_update(row[0] for row in db.execute(
+                f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?", (KIND, batch)))
+        ids = sorted(found)
         if not ids:
             return new, []
         jobs = queue(db, ids, download=True, batch=new, via=via, actor=actor)

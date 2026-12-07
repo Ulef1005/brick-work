@@ -61,11 +61,11 @@ def test_unchecked_sets_excludes_archived_and_parts(coll, db):
 
 def test_batch_summary_counts_found_models_and_sets(db, tmp_path):
     c = Coll(db)
-    s1 = c.project(c.item('sets', '1000-1'))
-    s2 = c.project(c.item('sets', '1000-2'))
-    s3 = c.project(c.item('sets', '2070-1'))
+    for number in ('1000-1', '1000-2', '2070-1'):
+        c.add_copy(number)
+    s1, s2, s3 = (c.item('sets', number) for number in ('1000-1', '1000-2', '2070-1'))
     outside = c.local('set', 'Outside batch set')
-    batch = pipeline.new_batch('models')
+    batch = pipeline.new_batch('models-check')
     with transaction(db):
         for item_id in (s1, s2, s3):
             pipeline.Pipeline(db).queue_steps(item_id, ['omr'], via='app', batch=batch)
@@ -75,13 +75,13 @@ def test_batch_summary_counts_found_models_and_sets(db, tmp_path):
         add_model(db, s3, state='ready', tmp_path=tmp_path)
         add_model(db, outside, state='found', position=0)
     assert models3d.batch_summary(db, batch) == {'models': 3, 'sets': 2}
-    assert models3d.batch_summary(db, 'models-unknown') == {'models': 0, 'sets': 0}
+    assert models3d.batch_summary(db, 'models-check-unknown') == {'models': 0, 'sets': 0}
 
 
 def test_check_sets_without_adapter_returns_empty(coll, db):
     coll.add_copy('1000-1')
     batch, jobs = model_fetch.check_sets(db, via='app')
-    assert batch.startswith('models-')
+    assert batch.startswith('models-check-')
     assert jobs == []
     assert db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 0
 
@@ -96,7 +96,7 @@ def test_check_sets_queues_unchecked_sets_only(coll, db, monkeypatch):
         add_model(db, s_found, state='found')
 
     batch, jobs = model_fetch.check_sets(db, via='app')
-    assert batch.startswith('models-')
+    assert batch.startswith('models-check-')
     assert len(jobs) == 1
     rows = db.execute('SELECT id, item_id, payload FROM main.job ORDER BY id').fetchall()
     assert len(rows) == 1
@@ -114,7 +114,7 @@ def test_download_found_queues_sets_with_found_models(coll, db, tmp_path, monkey
     coll.add_copy('1000-2')
     s_found = coll.item('sets', '1000-1')
     s_ready = coll.item('sets', '1000-2')
-    batch = pipeline.new_batch('models')
+    batch = pipeline.new_batch('models-check')
     with transaction(db):
         for item_id in (s_found, s_ready):
             job_id = pipeline.Pipeline(db).queue_steps(item_id, ['omr'], via='app', batch=batch)
@@ -133,7 +133,7 @@ def test_download_found_queues_sets_with_found_models(coll, db, tmp_path, monkey
     assert payload['batch'] == new_batch
     assert db.execute("SELECT count(*) FROM main.job WHERE item_id=? AND state!='done'", (s_ready,)).fetchone()[0] == 0
 
-    empty_batch, empty_jobs = model_fetch.download_found(db, 'models-unknown', via='app')
+    empty_batch, empty_jobs = model_fetch.download_found(db, 'models-check-unknown', via='app')
     assert empty_batch.startswith('models-download-')
     assert empty_jobs == []
 
@@ -156,7 +156,7 @@ def test_hub_check_models_queues_unchecked_sets(client, coll, monkeypatch):
     assert {r['item_id'] for r in rows} == {s1, s2}
     assert all(r['kind'] == 'item' and r['state'] == 'queued' for r in rows)
     batches = {json.loads(r['payload'])['batch'] for r in rows}
-    assert len(batches) == 1 and next(iter(batches)).startswith('models-')
+    assert len(batches) == 1 and next(iter(batches)).startswith('models-check-')
 
 
 def test_hub_check_models_without_adapter_flashes_and_queues_nothing(client, coll, monkeypatch):
@@ -196,7 +196,7 @@ def test_jobs_download_models_queues_found_sets(client, coll, monkeypatch):
     coll.add_copy('1000-1')
     coll.add_copy('1000-2')
     s_found, s_empty = coll.item('sets', '1000-1'), coll.item('sets', '1000-2')
-    batch = pipeline.new_batch('models')
+    batch = pipeline.new_batch('models-check')
     with transaction(coll.db):
         for item_id in (s_found, s_empty):
             job_id = pipeline.Pipeline(coll.db).queue_steps(item_id, ['omr'], via='app', batch=batch)
@@ -215,7 +215,7 @@ def test_jobs_download_models_without_found_rows_flashes(client, coll, monkeypat
     monkeypatch.setattr(omr_source, 'ADAPTER', object())
     coll.add_copy('1000-1')
     s1 = coll.item('sets', '1000-1')
-    batch = pipeline.new_batch('models')
+    batch = pipeline.new_batch('models-check')
     with transaction(coll.db):
         job_id = pipeline.Pipeline(coll.db).queue_steps(s1, ['omr'], via='app', batch=batch)
         coll.db.execute("UPDATE main.job SET state='done' WHERE id=?", (job_id,))
@@ -229,7 +229,7 @@ def test_jobs_page_shows_found_models_summary_and_download_form(client, coll, mo
     monkeypatch.setattr(omr_source, 'ADAPTER', object())
     coll.add_copy('1000-1')
     s1 = coll.item('sets', '1000-1')
-    batch = pipeline.new_batch('models')
+    batch = pipeline.new_batch('models-check')
     with transaction(coll.db):
         job_id = pipeline.Pipeline(coll.db).queue_steps(s1, ['omr'], via='app', batch=batch)
         coll.db.execute("UPDATE main.job SET state='done' WHERE id=?", (job_id,))
@@ -245,7 +245,7 @@ def test_jobs_page_shows_no_new_models_found_without_download_form(client, coll,
     monkeypatch.setattr(omr_source, 'ADAPTER', object())
     coll.add_copy('1000-1')
     s1 = coll.item('sets', '1000-1')
-    batch = pipeline.new_batch('models')
+    batch = pipeline.new_batch('models-check')
     with transaction(coll.db):
         job_id = pipeline.Pipeline(coll.db).queue_steps(s1, ['omr'], via='app', batch=batch)
         coll.db.execute("UPDATE main.job SET state='done' WHERE id=?", (job_id,))
@@ -269,10 +269,17 @@ def test_hub_get_shows_unchecked_count_and_check_models_form(client, coll, monke
     text = ' '.join(soup.get_text(' ').split())
     assert re.search(r'(?:\b2\b(?:\s+\w+){0,3}\s+without a 3D model|without a 3D model[:\s(]+\b2\b)', text)
     assert soup.select_one('form [value="check_models"]')
+    assert soup.select_one('form [value="check_models"]').find_parent('form')['action'] == '/manage/hub'   # `/manage/tools` takes no POST of its own
 
 
 def test_download_found_without_a_batch_takes_every_collection_set(coll, db, tmp_path, monkeypatch):
+    coll.add_copy('1000-1')
+    held = models3d.collection_sets(db)
+    assert held
+    with transaction(db):
+        db.execute("INSERT INTO set_model(item_id,position,omr_file,omr_url,state,fetched_at)"
+                   " VALUES(?,0,'a.mpd','https://library.ldraw.org/a','found','2026-12-08T00:00:00Z')", (held[0],))
     seen = []
     monkeypatch.setattr(model_fetch, 'queue', lambda db, ids, **kw: seen.append((ids, kw['download'])) or [])
-    assert model_fetch.download_found(db, None, via='api')[1] == []
-    assert seen == []
+    model_fetch.download_found(db, None, via='api')
+    assert seen == [([held[0]], True)]

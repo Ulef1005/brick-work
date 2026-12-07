@@ -399,7 +399,7 @@ def bw_admin_write(page):
             if not jobs:
                 flash('No models to download', 'info')
             else:
-                flash(f'Downloading {len(jobs)} models for the sets found', 'info')
+                flash(f"Downloading the models of {len(jobs)} {'set' if len(jobs) == 1 else 'sets'}", 'info')
                 bw_start_worker()
             return redirect(url_for('web.bw_admin', page='jobs'))
         elif page == 'jobs':

@@ -432,7 +432,7 @@ def _jobs_page(db):
     labels = items.labels(db, {(f['item_id'], None) for b in found for f in b['failures'] if f['item_id'] is not None})
     for b in found:
         b['label'] = BATCH_LABELS.get(b['batch'].rsplit('-', 1)[0], 'Bulk refresh')
-        b['models'] = models3d.batch_summary(db, b['batch']) if b['batch'].rsplit('-', 1)[0] == 'models' else None
+        b['models'] = models3d.batch_summary(db, b['batch']) if b['batch'].rsplit('-', 1)[0] == 'models-check' else None
         b['started'] = short_stamp(b['created_at'], True)
         b['retry_text'] = short_stamp(b['retry_at'], True) if b['retry_at'] else None
         for f in b['failures']:
@@ -705,7 +705,7 @@ def setup(if_missing=False):
 
 # #127: the bulk actions a batch comes from, by the name in its id.
 BATCH_LABELS = {'pictures': 'Refresh pictures', 'prices': 'Bulk refresh prices', 'identity': 'Fetch missing booklets',
-                'omr': 'Look for 3D models', 'models': 'Check for 3D models', 'models-download': 'Download 3D models'}
+                'omr': 'Look for 3D models', 'models-check': 'Check for 3D models', 'models': 'Convert 3D models', 'models-download': 'Download 3D models'}
 
 CATALOGUE_PAGES = {'catalogue': 'Catalogue', 'catalogue-lists': 'BrickLink item lists', 'catalogue-mappings': 'Mappings and coverage',
                    'migration': 'Migration report'}

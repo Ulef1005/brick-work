@@ -228,3 +228,11 @@ def test_differs_on_stored_out_of_bounds_price_does_not_raise():
 
 def test_money_problem_refuses_huge_exponent():
     assert own_import._money_problem('lot', {'purchase_price': '1E+999999999', 'purchase_currency': 'EUR'}) == 'Price must be zero or more'
+
+
+def test_a_price_text_of_many_digits_is_refused_and_a_zero_with_an_exponent_is_zero():
+    """#851: the length is checked before the text is parsed."""
+    from brickwork.core import collection
+    with pytest.raises(ValueError):
+        collection._price('0.' + '1' * 100)
+    assert collection._price('0E+2') == '0' and collection._price('0E+12') == '0'

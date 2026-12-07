@@ -17,14 +17,14 @@ CPU_LIMIT = 20  # CPU seconds of the render child
 CHILD_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 
 
-def limit_child():
-    """Cap the render child's memory and CPU before it parses an untrusted PDF.
+def limit_child(memory=MEMORY_LIMIT, cpu=CPU_LIMIT):
+    """Cap the child process's memory and CPU before it parses untrusted input.
 
     Runs inside the child itself (not as the parent's preexec_fn, which is unsafe in a threaded server). A platform that
     refuses a limit (macOS does not enforce RLIMIT_AS) keeps running without it.
     """
     import resource
-    for name, value in (('RLIMIT_AS', MEMORY_LIMIT), ('RLIMIT_CPU', CPU_LIMIT)):
+    for name, value in (('RLIMIT_AS', memory), ('RLIMIT_CPU', cpu)):
         try:
             resource.setrlimit(getattr(resource, name), (value, value))
         except (ValueError, OSError, AttributeError):

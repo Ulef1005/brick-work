@@ -2,4 +2,7 @@
 
 from .write import CONVERTER_VERSION, Stats, convert
 
-__all__ = ["CONVERTER_VERSION", "Stats", "convert"]
+MEMORY_LIMIT = 2 * 1024 * 1024 * 1024
+CPU_LIMIT = 120
+
+__all__ = ["CONVERTER_VERSION", "CPU_LIMIT", "MEMORY_LIMIT", "Stats", "convert"]

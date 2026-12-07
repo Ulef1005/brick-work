@@ -1,0 +1,210 @@
+"""The `convert` step of the pipeline's `item` job (#1168): convert one downloaded set model to GLB."""
+from datetime import datetime, timedelta, timezone
+import json
+import logging
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from ..ldraw3d import CONVERTER_VERSION
+from ..store4 import ldraw_library
+from ..store4.cli import Paths
+from ..store4.connect import now
+from . import models3d
+from .instruction_thumbnails import CHILD_ENV
+from .media import media_root
+from .pipeline import KIND, LIVE_STATES, Pipeline
+from .transaction import transaction
+
+logger = logging.getLogger(__name__)
+
+STEP = 'convert'
+TIMEOUT = 120
+LIBRARY_WAIT = timedelta(minutes=10)
+ERROR_LIMIT = 200
+MODELS_DIR = 'data/models'
+MISSING_LIBRARY_MESSAGE = 'Waiting for the LDraw parts library'
+TIMEOUT_MESSAGE = 'The 3D model conversion timed out'
+FAILED_MESSAGE = 'The 3D model could not be converted'
+OUTPUT_SUFFIXES = ('.glb', '.glb.gz', '.bw.json')
+_STATS_INT_FIELDS = ('instances', 'batches', 'triangles', 'max_step', 'converter_version')
+
+
+def queue(db, model_id, *, batch=None, via='app', actor=None):
+    """Queue a `convert` job for `model_id` inside the caller's write transaction unless a live one exists."""
+    if not db.in_transaction:
+        raise ValueError("queue needs the caller's open write transaction")
+    model_id = int(model_id)
+    row = models3d.get(db, model_id)
+    if row is None:
+        raise ValueError(f'set_model {model_id} does not exist')
+    live = db.execute(
+        f"""SELECT j.id FROM main.job j WHERE j.kind=? AND j.state IN {LIVE_STATES}
+            AND json_valid(j.payload) AND json_extract(j.payload, '$.model')=?
+            AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?)
+            ORDER BY j.id LIMIT 1""",
+        (KIND, model_id, STEP),
+    ).fetchone()
+    if live is not None:
+        return None
+    job = Pipeline(db).queue_steps(row['item_id'], [STEP], via=via, actor=actor, batch=batch)
+    payload = {'steps': [STEP], 'model': model_id, **({'batch': batch} if batch else {})}
+    db.execute('UPDATE main.job SET payload=? WHERE id=?', (json.dumps(payload), job))
+    return job
+
+
+def run_step(db, job):
+    """Run the `convert` step for `job` and return `(state, message, code, retry_at)`."""
+    model_id = None
+    release = None
+    try:
+        raw_model_id = _payload(job.get('payload')).get('model')
+        if raw_model_id is None or isinstance(raw_model_id, bool):
+            raise ValueError(FAILED_MESSAGE)
+        model_id = int(raw_model_id)
+        row = models3d.get(db, model_id)
+        if row is None:
+            raise ValueError(f'set_model {model_id} does not exist')
+        if row['state'] not in ('pending', 'failed', 'ready') or not row['source_path']:
+            raise ValueError(f'set_model {model_id} cannot be converted from state {row["state"]!r}')
+
+        db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
+        library = ldraw_library.current(Paths(db_file.parent))
+        if library is None:
+            return 'waiting_for_budget', MISSING_LIBRARY_MESSAGE, None, _library_retry_at()
+
+        release = library['release']
+        library_dir = Path(library['dir']).resolve()
+        root = Path(media_root(db)).resolve()
+        models_dir = (root / MODELS_DIR).resolve()
+        models_dir.mkdir(parents=True, exist_ok=True)
+        source_path = (root / row['source_path']).resolve()
+        if not source_path.is_relative_to(models_dir) or not source_path.is_file():
+            raise ValueError('Model source file is missing')
+
+        _run_converter(db, model_id, source_path, library_dir, models_dir, release)
+        return 'done', 'Converted the 3D model', None, None
+    except subprocess.TimeoutExpired:
+        _mark_failed(db, model_id, release)
+        return 'failed', TIMEOUT_MESSAGE, 'invalid_reply', None
+    except Exception as error:
+        logger.warning('The 3D model conversion failed for model %s', model_id, exc_info=True)
+        _mark_failed(db, model_id, release)
+        return 'failed', _first_line(error) or FAILED_MESSAGE, 'invalid_reply', None
+
+
+def _run_converter(db, model_id, source_path, library_dir, models_dir, release):
+    stem = str(int(model_id))
+    temp_dir = Path(tempfile.mkdtemp(prefix=f'{stem}-', dir=models_dir))
+    placed = []
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                '-m',
+                'brickwork.core.model_convert_child',
+                str(source_path),
+                str(library_dir),
+                str(temp_dir),
+                stem,
+                '--library-release',
+                str(release),
+            ],
+            cwd=str(Path(__file__).resolve().parents[2]),
+            timeout=TIMEOUT,
+            env=CHILD_ENV,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise ValueError(_first_line(proc.stderr) or FAILED_MESSAGE)
+        stats = _parse_stats(proc.stdout)
+        staged = [temp_dir / f'{stem}{suffix}' for suffix in OUTPUT_SUFFIXES]
+        if not all(path.is_file() and not path.is_symlink() for path in staged):
+            raise ValueError(FAILED_MESSAGE)
+        for src, suffix in zip(staged, OUTPUT_SUFFIXES):
+            dst = models_dir / f'{stem}{suffix}'
+            os.replace(src, dst)
+            placed.append(dst)
+        with transaction(db):
+            models3d.set_ready(
+                db,
+                model_id,
+                glb_path=f'{MODELS_DIR}/{stem}.glb',
+                triangles=stats['triangles'],
+                converter_version=CONVERTER_VERSION,
+                library_version=release,
+            )
+    except BaseException:
+        for dst in placed:
+            try:
+                dst.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _parse_stats(raw_stdout):
+    text = raw_stdout.decode('utf-8', errors='replace') if isinstance(raw_stdout, bytes) else raw_stdout
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        raise ValueError(FAILED_MESSAGE) from None
+    if not isinstance(data, dict):
+        raise ValueError(FAILED_MESSAGE)
+    for key in _STATS_INT_FIELDS:
+        value = data.get(key)
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ValueError(FAILED_MESSAGE)
+    if data['triangles'] < 0 or not isinstance(data.get('warnings'), list):
+        raise ValueError(FAILED_MESSAGE)
+    return data
+
+
+def _mark_failed(db, model_id, release):
+    if model_id is None:
+        return
+    try:
+        if db.in_transaction:
+            db.rollback()
+        row = models3d.get(db, model_id)
+        if row is not None and row['state'] in ('pending', 'failed'):
+            with transaction(db):
+                models3d.set_failed(
+                    db,
+                    model_id,
+                    converter_version=CONVERTER_VERSION,
+                    library_version=release,
+                )
+    except Exception:
+        logger.warning('Failed to record conversion failure for model %s', model_id, exc_info=True)
+
+
+def _library_retry_at():
+    current = datetime.fromisoformat(now().replace('Z', '+00:00'))
+    return (current + LIBRARY_WAIT).astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+
+
+def _payload(raw):
+    try:
+        value = json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _first_line(value):
+    if isinstance(value, bytes):
+        text = value.decode('utf-8', errors='replace')
+    elif isinstance(value, BaseException):
+        text = str(value)
+    else:
+        text = '' if value is None else str(value)
+    for line in text.splitlines():
+        line = line.strip()

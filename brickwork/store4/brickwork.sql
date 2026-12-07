@@ -5,7 +5,7 @@
 -- =====================================================================
 
 CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) STRICT;
--- keys: schema_version='4.9' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
+-- keys: schema_version='4.10' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
 -- refuses a catalogue whose catalogue_id differs); catalogue_item_high_water and
 -- catalogue_color_high_water (copied at every activation: a rebuild from scratch mints above
 -- them); migrated_from (3.3 file name, sha256, migration report digest) after the migration.
@@ -911,3 +911,31 @@ ALTER TABLE copy ADD COLUMN rating INTEGER;
 ALTER TABLE wish ADD COLUMN priority INTEGER;
 -- Brick Owl is a source like the other three sites, so its calls count against a daily budget (#522). Idempotent; a user's enabled=0 stays.
 INSERT OR IGNORE INTO source(id,name,kind,enabled) VALUES('brickowl','Brick Owl','api',1);
+
+-- 3D set models, schema 4.10 (#1099): LDraw OMR 3D models fetched and converted per set.
+CREATE TABLE set_model(
+ id INTEGER PRIMARY KEY,
+ item_id INTEGER NOT NULL REFERENCES item(id),
+ position INTEGER NOT NULL DEFAULT 0 CHECK(position>=0),
+ omr_file TEXT,
+ omr_url TEXT,
+ title TEXT,
+ flags TEXT DEFAULT '[]',
+ author TEXT,
+ licence TEXT,
+ source_path TEXT CHECK(source_path IS NULL OR (source_path LIKE 'data/models/%' AND source_path NOT LIKE '%..%')),
+ glb_path TEXT CHECK(glb_path IS NULL OR (glb_path LIKE 'data/models/%' AND glb_path NOT LIKE '%..%')),
+ state TEXT NOT NULL CHECK(state IN ('none','found','pending','ready','failed')),
+ converter_version TEXT,
+ library_version TEXT,
+ triangles INTEGER CHECK(triangles IS NULL OR triangles>=0),
+ fetched_at TEXT NOT NULL,
+ converted_at TEXT,
+ CHECK((state='none') = (omr_file IS NULL))) STRICT;
+CREATE UNIQUE INDEX set_model_omr ON set_model(item_id, omr_file) WHERE omr_file IS NOT NULL;
+CREATE UNIQUE INDEX set_model_none ON set_model(item_id) WHERE state='none';
+CREATE INDEX set_model_item ON set_model(item_id, position, id);
+CREATE TRIGGER set_model_item_guard_insert BEFORE INSERT ON set_model WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set')
+ BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END;
+CREATE TRIGGER set_model_item_guard_update BEFORE UPDATE OF item_id ON set_model WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set')
+ BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END;

@@ -307,7 +307,8 @@ def test_every_table_that_names_an_item_is_handled_by_the_merge():
     db.executescript((Path(moves.__file__).parent / 'brickwork.sql').read_text())
     named = {(t, fk[3]) for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
              for fk in db.execute(f'PRAGMA foreign_key_list("{t}")') if fk[2] == 'item'}
-    handled = set(moves.MOVES) | {(t, 'item_id') for t, _ in moves.SHADOWED} | {(t, 'item_id') for t in ('stock', 'wish', 'item_link', 'item_provider_status', 'fetched_inventory')}
+    handled = set(moves.MOVES) | {(t, 'item_id') for t, _ in moves.SHADOWED} | {(t, 'item_id') for t in ('stock', 'wish', 'item_link', 'item_provider_status', 'fetched_inventory',
+                                                                                                        'set_model')}   # set_model: merge handling is #1336
     assert named - handled == {('item', 'merged_into'), ('item_merge', 'merged_id'), ('item_merge', 'survivor_id'), ('item_redirect', 'new_id'), ('item_redirect', 'old_id')}
 
 

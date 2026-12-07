@@ -109,7 +109,7 @@ def test_a_050_collection_reaches_the_current_schema_step_by_step(tmp_path, cata
         assert not set(added) & set(columns(live, table))
     with closing(sqlite3.connect(live)) as db:
         at_40 = counts(db)
-    later = {'instruction_candidate': 0, 'instruction_search': 0, 'origin': len(origins.ORIGINS), 'synced_from': 0}   # 4.8 (#551) seeds `origin`
+    later = {'instruction_candidate': 0, 'instruction_search': 0, 'origin': len(origins.ORIGINS), 'synced_from': 0, 'set_model': 0}   # 4.8 (#551) seeds `origin`
     assert at_40 | later == carried                                     # every row came across; only the later tables and columns are missing
     with pytest.raises(UpgradeFailed):                          # a read-only open never upgrades (the app's read-only instance)
         connect(live, catalogue, read_only=True)
@@ -181,7 +181,7 @@ def expected_after_upgrade(entry, path):
     if before < (4, 9):                                                   # 4.9 (#690) adds the Brick Owl source unless the file has it
         with closing(sqlite3.connect(path)) as db:
             expected['source'] += 0 if db.execute("SELECT 1 FROM source WHERE id='brickowl'").fetchone() else 1
-    for table in ('instruction_candidate', 'instruction_search', 'synced_from'):   # tables the later steps create, empty
+    for table in ('instruction_candidate', 'instruction_search', 'synced_from', 'set_model'):   # tables the later steps create, empty
         expected.setdefault(table, 0)
     return expected
 

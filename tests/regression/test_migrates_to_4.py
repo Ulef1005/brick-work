@@ -74,6 +74,7 @@ def test_migrates_to_4(fixture, tmp_path, world):
             DROP INDEX copy_added_via; DROP INDEX stock_added_via; DROP INDEX wish_added_via;
             ALTER TABLE copy DROP COLUMN added_via; ALTER TABLE stock DROP COLUMN added_via; ALTER TABLE wish DROP COLUMN added_via;
             DROP TABLE origin;
+            DROP TABLE set_model;
             UPDATE meta SET value='4.2' WHERE key='schema_version';""")
     assert upgrade(older) == SCHEMA_VERSION
     with closing(sqlite3.connect(older)) as db:

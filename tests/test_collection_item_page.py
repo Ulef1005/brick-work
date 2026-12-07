@@ -482,7 +482,7 @@ def test_consists_text_and_reading_order(coll, client, read, checked):
         assert kids[-1].get_text() == card.select_one('.bc-missing-count').get_text()
         count = card.select_one('.bc-missing-count')
         assert count.get_text().startswith('needs ')
-        assert ' missing' in count.get_text() and '−' not in count.get_text()
+        assert (' missing' in count.get_text() or ' damaged' in count.get_text()) and '−' not in count.get_text()
         assert 'checked' not in count.get_text()
         assert not card.select_one('.bc-loose-stock')                       # no loose stock is read until M.8e
     for part in gaps:

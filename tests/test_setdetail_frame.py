@@ -2,7 +2,10 @@
 from decimal import Decimal
 import json
 import subprocess
+from pathlib import Path
 
+from bs4 import BeautifulSoup
+import jinja2
 import pytest
 
 from brickwork.core import partout, selling
@@ -111,3 +114,25 @@ def test_on_a_phone_the_parts_toolbar_shows_icons_and_the_cards_fill_the_page():
     assert all(b['icon'] > 0 and b['word'] == 0 for b in phone['buttons']), phone
     assert all(b['icon'] == 0 and b['word'] > 0 for b in desktop['buttons']), desktop
     assert all(abs(width - phone['full']) <= 1 for width in phone['columns']) and phone['scroll'] <= 390, phone
+
+
+def test_missing_identity_splits_missing_and_damaged():
+    """The short-part deficit line splits missing and damaged pieces and caps damaged at the rest (#1396)."""
+    templates_dir = Path(__file__).resolve().parents[1] / 'templates'
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(templates_dir)))
+    env.tests['plain_day'] = lambda value: False
+    env.globals.update(toni_part_name=lambda name: name, toni_nowrap_tail=lambda text: text, toni_icon=lambda name: '')
+    missing_identity = env.get_template('web/toni/brickwork/collection_modules.html').module.missing_identity
+
+    cases = [
+        (dict(quantity=2, deficit=1, missing=1, damaged=0), 'needs 2 · 1 missing'),
+        (dict(quantity=2, deficit=1, missing=0, damaged=1), 'needs 2 · 1 damaged'),
+        (dict(quantity=4, deficit=3, missing=2, damaged=1), 'needs 4 · 2 missing · 1 damaged'),
+        (dict(quantity=2, deficit=2, missing=5, damaged=5), 'needs 2 · 2 missing'),
+        (dict(quantity=2, deficit=2, missing=1, damaged=5), 'needs 2 · 1 missing · 1 damaged'),
+    ]
+    base = dict(item_type='P', name='Brick 1 x 4', item_no='3010', number_text='3010',
+                unidentified=False, unresolved=False, color_id=5, color_name='Red', rgb='C91A09', ink='#fff')
+    for overrides, expected in cases:
+        html = missing_identity({**base, **overrides}, need=True)
+        assert BeautifulSoup(str(html), 'html.parser').select_one('.bc-missing-need').get_text() == expected

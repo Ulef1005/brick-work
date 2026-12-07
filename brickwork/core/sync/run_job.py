@@ -127,6 +127,26 @@ def _record_cut_off(db, job, run, plans, name):
         audit(db, 'sync:' + run.get('source', sync_run.SOURCE), 'send', None, record, via=job['via'], actor=job['actor'])
 
 
+def _flush_cut_off(db, job, run, plans):
+    """Record each pending cut-off sync-log entry once, removing it from `run['cut_off']` after each success. Returns the first error if any."""
+    first_err = None
+    for name in list(run.get('cut_off') or ()):
+        try:
+            _record_cut_off(db, job, run, plans, name)
+        except Exception as exc:
+            first_err = first_err or exc
+            LOG.warning('sync_run job %s: cut-off record %s failed: %s', job['id'], name, type(exc).__name__)
+        else:
+            run['cut_off'] = [n for n in run['cut_off'] if n != name]
+            if not run['cut_off']:
+                run.pop('cut_off', None)
+            sync._store_plan(db, run)
+        if run['stages'].get(name, {}).get('status') == 'done':      # every result was saved before the error
+            with transaction(db):
+                db.execute("UPDATE job_step SET state='done', count=total, error=NULL, error_code=NULL WHERE job_id=? AND name=?", (job['id'], name))
+    return first_err
+
+
 def _has_plan(run, plans, name):
     return bool(sync_run.lost_out(run)) if name == 'lost_out' else bool(plans.get(name))
 
@@ -357,6 +377,11 @@ def _run_one(db, job, http):
     if form_data is None:
         raise ValueError('Run has no job_form')
     if run.get('applied'):                   # settled in the run, the process stopped before the job: close the job (and write the event it may lack, #1304)
+        if run.get('cut_off'):
+            plans = sync_run.load_plans(db, run)
+            err = _flush_cut_off(db, job, run, plans)
+            if err is not None:
+                raise err
         with transaction(db):
             _ensure_run_event(db, job, run)
             if run.get('job_failed'):      # the failure path stored the run and could not close the job (#1321)
@@ -500,49 +525,50 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
     try:
         job = db.execute('SELECT * FROM job WHERE id=?', (job_id,)).fetchone()
         run = sync.load_plan(db, json.loads(job['payload'])['run'], 'run')
-        plans = None if run.get('applied') else sync_run.load_plans(db, run)
+        plans = None if (run.get('applied') and not run.get('cut_off')) else sync_run.load_plans(db, run)
     except Exception as exc:
         run = plans = None      # a run whose plans could not be read is not half-read
         LOG.warning('sync_run job %s: its run could not be read: %s', job_id, type(exc).__name__)
     settled = bool(run and run.get('applied'))
     began = bool(run and any(st.get('status') != 'none' for st in run['stages'].values()))        # a `none` record is written before any work
     failed = not settled or bool(run.get('job_failed'))      # `job_failed`: this path stored the run, and its job could not be closed then
-    if settled or not began:      # a run that had begun is closed below, together with its audit event (#1321)
+    closed = False
+    if (settled and not run.get('cut_off')) or not began:      # a run that had begun (or still has cut-off entries) is closed below, together with its audit event (#1321)
         with transaction(db):
             _close_unexpected(db, job_id, run, failed=failed)
             if settled:      # in the same transaction as the close: a failing event write rolls the close back and the job stays takeover-able (#1304)
                 _ensure_run_event(db, job, run)
+        closed = True
     if run is None:
         return
     stored = False
     try:
         run.pop('applying', None)
-        cut_off = []
         if 'job_progress' in run:
             run['job_progress']['now'] = None
         if not began and not settled:      # nothing ran: the run can be queued again
-            for key in ('job', 'job_form', 'job_progress'):
+            for key in ('job', 'job_form', 'job_progress', 'cut_off'):
                 run.pop(key, None)
             run['stages'] = {}      # only `none` records here: kept, the next try would skip those stages whatever is chosen then
         elif not settled:
             if write_failed:      # the data folder or database refused a write: what is stored may lack what went out, and the run page warns of that
                 run['write_failed'] = True
+            cut_off = []
             for name, stage in run['stages'].items():
                 if stage.get('status') == 'started':
                     run['stages'][name] = dict(_interrupted(db, run, plans, run['job_form'], name), cause='error')      # no restart: the run page says so
                     cut_off.append(name)
+            pending = list(dict.fromkeys([*(run.get('cut_off') or ()), *cut_off]))
+            if pending:
+                run['cut_off'] = pending
             run['applied'] = dict(at=now().isoformat(), events=sync_run.pull_events(run))
             run['job_failed'] = True
         sync._store_plan(db, run)             # the run first: a failing audit below must not leave it stuck as running
         stored = True
-        for name in cut_off:
-            _record_cut_off(db, job, run, plans, name)
-            if run['stages'][name]['status'] == 'done':      # every result was saved before the error
-                with transaction(db):
-                    db.execute("UPDATE job_step SET state='done', count=total, error=NULL, error_code=NULL WHERE job_id=? AND name=?", (job_id, name))
-        if began and not settled:      # one transaction: a failing event write leaves the job open, and the takeover of an applied run writes the event
+        _flush_cut_off(db, job, run, plans)
+        if not closed and not run.get('cut_off'):      # one transaction: a failing event write leaves the job open, and the takeover of an applied run writes the event
             with transaction(db):
-                _close_unexpected(db, job_id, run, failed=True)
+                _close_unexpected(db, job_id, run, failed=failed)
                 _ensure_run_event(db, job, run)
     except Exception as exc:
         LOG.warning('sync_run job %s: the failed run could not be stored: %s', job_id, type(exc).__name__)

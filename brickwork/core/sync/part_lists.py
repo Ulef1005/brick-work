@@ -12,6 +12,7 @@ ASSUMED SHAPE (Rebrickable's API documentation, not checked live: the test insta
 returns `{id, name, num_parts}` rows; `GET /users/{token}/partlists/{id}/parts/` returns `{quantity, part: {part_num}, color: {id}}` rows,
 paged as the set lists are. If the reply differs, fix `adapters.parse_part_list_row`."""
 import json
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from ...store4 import origins
@@ -157,10 +158,49 @@ def _own_lots(db, value, rows, lots, own, receipt, stamp, via, actor):
             own[str(entry['id'])] = lot_id
 
 
+def _parse_ts(stamp):
+    dt = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+    return dt if dt.tzinfo is None else dt.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _applied_at(db, sync, receipt, source):
+    other_id = receipt.get('plan')
+    if not other_id:
+        return None
+    try:
+        other = sync.load_plan(db, other_id, 'parts')
+    except (sync.PlanExpired, errors.ValidationFailed, errors.NotFound, FileNotFoundError):
+        other = None
+    if other is not None and other.get('applied'):
+        if other.get('source') != source:
+            return None
+        return other['applied'].get('at')
+    if receipt.get('source') == source:
+        return receipt.get('applied_at')
+    return None
+
+
+def _check_not_superseded(db, sync, value):
+    # single place to refuse a part-list plan superseded by a later apply of the same source, use it rather than writing a copy
+    created_at = value.get('created_at')
+    source = value.get('source')
+    if not created_at or not source:
+        return
+    made = _parse_ts(created_at)
+    for (raw,) in db.execute("SELECT new_value FROM main.event WHERE entity_kind='sync' AND field=?", (FIELD,)):
+        receipt = json.loads(raw)
+        if receipt.get('plan') == value['id']:
+            continue
+        at = _applied_at(db, sync, receipt, source)
+        if at and _parse_ts(at) > made:
+            raise errors.ValidationFailed(
+                'This part list plan is out of date: another part list plan was applied after it was made. Plan again.')
+
+
 def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
     """Add the ticked rows' difference to loose stock in one transaction with one receipt (`sync:<plan>` / `parts_receipt`). `lots`
     ({row key: lot id}) puts a row into another live lot than its list's own. Never lowers or removes stock here."""
-    # new branches go into its helpers (_check_lots, _own_lots), not back into this body
+    # new branches go into its helpers (_check_lots, _own_lots, _check_not_superseded), not back into this body
     sync = _sync()
     value, done = loose_stock.load_or_done(db, plan_id, 'parts', FIELD)      # a plan applied before answers even when its file is gone (#1205)
     if done:
@@ -175,11 +215,13 @@ def apply(db, plan_id, ticked=None, *, lots=None, via=None, actor=None):
     if via is None:
         via, actor = origin()
     stamp = store_now()
-    receipt = dict(plan=plan_id, stock=[], stock_flags=[], lots_made={}, link_before=None, flag=None, flag_created=None, synced=[])
+    receipt = dict(plan=plan_id, source=value.get('source') or 'rebrickable', applied_at=stamp,
+                   stock=[], stock_flags=[], lots_made={}, link_before=None, flag=None, flag_created=None, synced=[])
     with transaction(db), origins.adding('rebrickable'):
         done = loose_stock._already(db, plan_id)
         if done:
             return done
+        _check_not_superseded(db, sync, value)
         for lot in set(lots.values()):
             if not loose_stock._live_lot(db, lot):
                 raise errors.ValidationFailed('Choose a lot that exists')

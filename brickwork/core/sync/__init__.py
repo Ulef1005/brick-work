@@ -15,6 +15,7 @@ after the cutover shows a full comparison and `_changed_both` has nothing to com
 expire after 24 hours; whether a plan was applied is the `plan` table's (`core/plans.py`)."""
 from contextlib import contextmanager
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -32,6 +33,8 @@ from ..admin import audit, audit_returning_id
 from ..sources.base import KeyRejected, SourceError, WaitingForBudget, now
 from ..transaction import transaction
 from . import adapters, bricklink_stock, brickowl_run, brickset_fields, loose_stock, lost_parts, removal
+
+LOG = logging.getLogger(__name__)
 
 SOURCES = ('rebrickable', 'brickset', 'brickowl')
 LABELS = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
@@ -1474,7 +1477,10 @@ def apply_pull(db, plan_id, ticked=None, *, late=None, lost=None, picks=None, li
         plans.mark(db, 'sync', plan_id, dict(event_id=event, counts=counts, at=stamp), source=source, created_at=plan['created_at'])
     pictures.queue_missing(db, touched, via=via, actor=actor)     # #183: items that had a job but still lack a picture (new ones are queued above)
     plan['applied'] = dict(event_id=event, counts=counts, at=stamp)
-    _store_plan(db, plan)
+    try:
+        _store_plan(db, plan)
+    except Exception as exc:
+        LOG.warning('Failed to store sync plan %s after commit: %s', plan_id, type(exc).__name__)
     out = dict(event_id=event, already_applied=False, counts=counts)
     if placements:
         out['placed'] = placed_report

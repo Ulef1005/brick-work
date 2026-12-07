@@ -22,7 +22,7 @@ Rebrickable and Brickset need their API key (Catalogues & keys) and a per-user c
 
 A Rebrickable pull with `keep_list_names` on plans one line per list it recorded before (renamed, removed, unlinked or unchanged at Rebrickable); `POST /sync/rebrickable/pull/apply` takes the choices as `list_choices`. A list name follows its list on every set that carries it, whether the set is picked or not.
 
-**Part lists** (#471, pull only): `POST /sync/rebrickable/parts/plan` compares each linked part list with the loose parts of its lot. Each list has its own lot. The lot is made at the first pull and named after the list. `POST /sync/rebrickable/parts/apply` (`plan_id`, `ticked`, optional `lots`) adds the difference to loose stock in one transaction with one Undo. Only **New there** rows are ticked; more here or only here is listed and never pulled. Code: `core/sync/part_lists.py`.
+**Part lists** (#471, pull only): `POST /sync/rebrickable/parts/plan` compares each linked part list with the loose parts of its lot. Each list has its own lot. The lot is made at the first pull and named after the list. `POST /sync/rebrickable/parts/apply` (`plan_id`, `ticked`, optional `lots`) adds the difference to loose stock in one transaction with one Undo. Only **New there** rows are ticked; more here or only here is listed and never pulled. Code: `core/sync/part_lists.py`. A part-list plan made before another part-list plan of the same source was applied is refused: plan again (#892). Nothing is added twice, and the API answers the same refusal.
 
 ## Brick Owl
 

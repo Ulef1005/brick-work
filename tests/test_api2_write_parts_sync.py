@@ -126,3 +126,19 @@ def test_part_lists_are_chosen_through_the_link_write(v2, pair, remote):
     assert write(v2, '/sync/rebrickable/link', 'put', {'part_lists': [11, 11]}, token=writer).status_code == 422
     set_link(pair, part_lists=False)
     assert write(v2, '/sync/rebrickable/link', 'put', {'lost_parts': True}, token=writer).status_code == 200
+
+
+def test_part_lists_apply_refuses_plan_made_before_another_apply(v2, pair, remote):
+    writer = stored_token(pair, ['read', 'write'], 'writer')
+    assert write(v2, '/sources/rebrickable/user', 'put', {'value': TOKEN}).status_code == 200
+    set_link(pair, part_lists=[11])
+    plan1 = write(v2, '/sync/rebrickable/parts/plan', token=writer)
+    plan2 = write(v2, '/sync/rebrickable/parts/plan', token=writer)
+    assert plan1.status_code == 201 and plan2.status_code == 201
+    applied = write(v2, '/sync/rebrickable/parts/apply', body={'plan_id': plan1.json['data']['id']}, token=writer)
+    assert applied.status_code == 200, applied.json
+    after_first = loose_stock(pair)
+    refused = write(v2, '/sync/rebrickable/parts/apply', body={'plan_id': plan2.json['data']['id']}, token=writer)
+    assert 400 <= refused.status_code < 500
+    assert 'This part list plan is out of date: another part list plan was applied after it was made. Plan again.' in refused.text
+    assert loose_stock(pair) == after_first

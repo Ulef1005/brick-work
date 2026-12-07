@@ -1,18 +1,19 @@
 """OMR (LDraw Official Model Repository) HTML lookup and LDraw header reader."""
 from html.parser import HTMLParser
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 PAGE_LIMIT = 2 * 1024 * 1024
 MAX_MODELS = 50
+MAX_DIV_DEPTH = 200
 HEADER_MAX_LINES = 100
 HEADER_VALUE_LIMIT = 120
 OMR_SETS_URL = 'https://library.ldraw.org/omr/sets'
 
 _SET_NO_RE = re.compile(r'[A-Za-z0-9._-]{1,40}')
-_TILE_KEY_RE = re.compile(r'model-tile-(\d+)')
-_TILE_CLICK_RE = re.compile(r'openModal\((\d+)\)')
-_THUMB_PATH_RE = re.compile(r'/media/omr_models/(\d+)/([^/]+)\.png')
+_TILE_KEY_RE = re.compile(r'model-tile-(\d{1,9})')
+_TILE_CLICK_RE = re.compile(r'openModal\((\d{1,9})\)')
+_THUMB_PATH_RE = re.compile(r'/media/omr_models/(\d{1,9})/([^/]+)\.png')
 _FILE_STEM_RE = re.compile(r'[A-Za-z0-9._()+%-]{1,120}')
 
 _CELL_FLAGS = {
@@ -42,7 +43,10 @@ def _collapse(chunks):
 def _parse_thumbnail_src(src, expected_id):
     if not src:
         raise OmrError('Model tile thumbnail missing src')
-    parts = urlsplit(src)
+    try:
+        parts = urlsplit(src)
+    except ValueError as exc:
+        raise OmrError(f'Invalid thumbnail URL: {src!r}') from exc
     if parts.scheme != 'https' or parts.netloc != 'library.ldraw.org' or parts.fragment:
         raise OmrError(f'Invalid thumbnail URL: {src!r}')
     match = _THUMB_PATH_RE.fullmatch(parts.path)
@@ -52,7 +56,17 @@ def _parse_thumbnail_src(src, expected_id):
     stem = match.group(2)
     if thumb_id != expected_id:
         raise OmrError(f'Thumbnail id {thumb_id} does not match tile id {expected_id}')
-    if not _FILE_STEM_RE.fullmatch(stem) or '..' in stem:
+    decoded_stem = unquote(stem)
+    if (
+        not _FILE_STEM_RE.fullmatch(stem)
+        or '..' in stem
+        or not decoded_stem
+        or decoded_stem == '.'
+        or '/' in decoded_stem
+        or '\\' in decoded_stem
+        or '..' in decoded_stem
+        or any(ord(ch) < 32 or 0x7F <= ord(ch) <= 0x9F for ch in decoded_stem)
+    ):
         raise OmrError(f'Invalid model file stem: {stem!r}')
     return f'{stem}.mpd', f'https://library.ldraw.org/media/omr_models/{thumb_id}/{stem}.mpd'
 
@@ -64,6 +78,7 @@ class _OmrPageParser(HTMLParser):
         self.details = []
         self.has_no_models_yet = False
         self._seen_ids = set()
+        self._seen_files = set()
         self._ignored_depth = 0
         self._button_depth = 0
         self._current_tile = None
@@ -127,6 +142,8 @@ class _OmrPageParser(HTMLParser):
         if self._current_tile is not None:
             if tag == 'div':
                 self._current_tile['div_depth'] += 1
+                if self._current_tile['div_depth'] > MAX_DIV_DEPTH:
+                    raise OmrError('HTML div nesting exceeds limit')
             elif tag == 'img':
                 if self._current_tile['img'] is not None:
                     raise OmrError('Multiple thumbnails in model tile')
@@ -140,10 +157,14 @@ class _OmrPageParser(HTMLParser):
 
         if not self._in_models:
             if tag == 'div':
+                if len(self._pre_div_stack) >= MAX_DIV_DEPTH:
+                    raise OmrError('HTML div nesting exceeds limit')
                 self._pre_div_stack.append({'chunks': [], 'has_child_div': False})
             return
 
         if tag == 'div':
+            if len(self._pre_div_stack) + len(self._div_stack) >= MAX_DIV_DEPTH:
+                raise OmrError('HTML div nesting exceeds limit')
             self._div_stack.append({
                 'own_chunks': [],
                 'all_chunks': [],
@@ -172,6 +193,9 @@ class _OmrPageParser(HTMLParser):
                 if img is None:
                     raise OmrError('Model tile missing thumbnail')
                 file_name, file_url = img
+                if file_name in self._seen_files:
+                    raise OmrError(f'Duplicate OMR model file: {file_name}')
+                self._seen_files.add(file_name)
                 self.tiles.append({
                     'omr_id': self._current_tile['omr_id'],
                     'file': file_name,
@@ -280,7 +304,12 @@ class _OmrPageParser(HTMLParser):
 
 def lookup(number, fetch):
     """Fetch and parse the OMR set page for `number`."""
-    if not isinstance(number, str) or not _SET_NO_RE.fullmatch(number) or '..' in number:
+    if (
+        not isinstance(number, str)
+        or not _SET_NO_RE.fullmatch(number)
+        or '..' in number
+        or not any(ch.isalnum() for ch in number)
+    ):
         raise OmrError(f'Invalid set number: {number!r}')
     omr_url = f'https://library.ldraw.org/omr/set/{number}'
     try:
@@ -292,8 +321,11 @@ def lookup(number, fetch):
 
     html_text = raw.decode('utf-8', errors='replace')
     parser = _OmrPageParser()
-    parser.feed(html_text)
-    parser.finish()
+    try:
+        parser.feed(html_text)
+        parser.finish()
+    except ValueError as exc:
+        raise OmrError(f'Malformed OMR page: {exc}') from exc
 
     if len(parser.tiles) != len(parser.details):
         raise OmrError(f'Model tile count ({len(parser.tiles)}) != detail count ({len(parser.details)})')

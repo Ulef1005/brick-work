@@ -115,6 +115,8 @@ def test_lookup_404_and_passthrough_errors():
         lookup('99999-1', lambda u, l: (_ for _ in ()).throw(RetryAfter('10')))
     with pytest.raises(OSError):
         lookup('99999-1', lambda u, l: (_ for _ in ()).throw(OSError('network down')))
+    with pytest.raises(ValueError):
+        lookup('99999-1', lambda u, l: (_ for _ in ()).throw(ValueError('bad response')))
 
 
 def test_lookup_flags_entities_and_bad_utf8():
@@ -141,7 +143,10 @@ def test_lookup_non_404_http_status_raises_omr_error(status):
         lookup('164-1', fetch)
 
 
-@pytest.mark.parametrize('bad_number', ['', '../etc', '164..1', '164/1', '164 1', 'a' * 41, '164-1\n'])
+@pytest.mark.parametrize(
+    'bad_number',
+    ['', '../etc', '164..1', '164/1', '164 1', 'a' * 41, '164-1\n', '.', '-', '_._'],
+)
 def test_lookup_bad_number_makes_no_request(bad_number):
     calls = []
     with pytest.raises(OmrError):
@@ -214,11 +219,70 @@ def test_lookup_omr_error_page_shapes():
             [('Main Model', 'No', 'No', 'No'), ('Main Model', 'No', 'No', 'No')],
         ))
 
+    # Duplicate model file name with different ids
+    with pytest.raises(OmrError):
+        lookup('1-1', lambda u, l: _make_page(
+            [(1, 'Main Model', 'https://library.ldraw.org/media/omr_models/1/same.png'),
+             (2, 'Alt', 'https://library.ldraw.org/media/omr_models/2/same.png')],
+            [('Main Model', 'No', 'No', 'No'), ('Alt', 'No', 'No', 'No')],
+        ))
+
+    # Invalid thumbnail URL causing urlsplit ValueError
+    with pytest.raises(OmrError):
+        lookup('1-1', lambda u, l: _make_page(
+            [(1, 'Main Model', 'https://[x/media/omr_models/1/a.png')],
+            [('Main Model', 'No', 'No', 'No')],
+        ))
+
+    # Id exceeding 9 digits or thousands of digits
+    for huge_id in ('1' * 10, '1' * 5000):
+        huge_html = (
+            f'<html><body>'
+            f'<button type="button" wire:click="openModal({huge_id})" wire:key="model-tile-{huge_id}">'
+            f'<div>Main Model</div><img src="https://library.ldraw.org/media/omr_models/{huge_id}/a.png"></button>'
+            f'<div><div>Models</div><div><div>Main Model</div><div><span>Author:</span>Tester</div>'
+            f'<div><div><span>Missing Parts</span><br>No</div><div><span>Missing Patterns</span><br>No</div>'
+            f'<div><span>Missing Stickers</span><br>No</div></div></div></div></body></html>'
+        ).encode('utf-8')
+        with pytest.raises(OmrError):
+            lookup('1-1', lambda u, l, page=huge_html: page)
+
+    # Percent-decoded stem checks
+    for bad_stem in ('a%2fb', 'a%5cb', '%2e%2e', 'a%2e%2eb', '%2e', '.', 'a%00b', 'a%0ab', 'a%7fb'):
+        with pytest.raises(OmrError):
+            lookup('1-1', lambda u, l, stem=bad_stem: _make_page(
+                [(1, 'Main Model', f'https://library.ldraw.org/media/omr_models/1/{stem}.png')],
+                [('Main Model', 'No', 'No', 'No')],
+            ))
+
+    # Div nesting deeper than 200 (pre-models, in-models, and inside tile)
+    deep_pre = b'<html><body>' + b'<div>' * 201 + b'<div>No Models Yet</div>' + b'</div>' * 201 + b'</body></html>'
+    with pytest.raises(OmrError):
+        lookup('1-1', lambda u, l: deep_pre)
+
+    deep_in = b'<html><body><div><div>Models</div>' + b'<div>' * 201 + b'<div>No Models Yet</div>' + b'</div>' * 201 + b'</div></body></html>'
+    with pytest.raises(OmrError):
+        lookup('1-1', lambda u, l: deep_in)
+
+    deep_tile = (
+        b'<html><body><button type="button" wire:click="openModal(1)" wire:key="model-tile-1">'
+        + b'<div>' * 201 + b'Main Model' + b'</div>' * 201
+        + b'<img src="https://library.ldraw.org/media/omr_models/1/a.png"></button>'
+        + b'<div><div>Models</div><div><div>Main Model</div><div><span>Author:</span>Tester</div>'
+        + b'<div><div><span>Missing Parts</span><br>No</div><div><span>Missing Patterns</span><br>No</div>'
+        + b'<div><span>Missing Stickers</span><br>No</div></div></div></div></body></html>'
+    )
+    with pytest.raises(OmrError):
+        lookup('1-1', lambda u, l: deep_tile)
+
     # More than 50 models
     tiles_51 = [(i, f'M{i}', f'https://library.ldraw.org/media/omr_models/{i}/m{i}.png') for i in range(1, 52)]
     details_51 = [(f'M{i}', 'No', 'No', 'No') for i in range(1, 52)]
     with pytest.raises(OmrError):
         lookup('1-1', lambda u, l: _make_page(tiles_51, details_51))
+
+    ok_depth_200 = b'<html><body>' + b'<div>' * 199 + b'<div>No Models Yet</div>' + b'</div>' * 200 + b'</body></html>'
+    assert lookup('1-1', lambda u, l: ok_depth_200)['answer'] == 'none'
 
 
 def test_read_header(tmp_path):

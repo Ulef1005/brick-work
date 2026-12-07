@@ -1033,3 +1033,27 @@ def test_a_job_whose_first_send_is_refused_counts_nothing_as_sent(three_sends, m
         run_job.drain(db)
         step = db.execute("SELECT state, count, error FROM job_step WHERE job_id=? AND name='send'", (job_id,)).fetchone()
         assert (step['state'], step['count']) == ('failed', 0) and 'refused the' in step['error']
+
+
+@pytest.mark.parametrize('first_goes,again_refused,status', [(0, True, 'failed'), (1, True, 'partial'), (0, False, 'done')])
+def test_send_again_names_a_key_that_is_still_refused(three_sends, monkeypatch, first_goes, again_refused, status):
+    """#1382: Send again follows the first send's rule for a refused key."""
+    pair, run_id, keys = three_sends
+    real, calls = adapters.RebrickableUser.send, []
+
+    def refused(self, row, link, state):
+        calls.append(row['key'])
+        if len(calls) <= first_goes:
+            return real(self, row, link, state)
+        raise KeyRejected('rebrickable')
+
+    monkeypatch.setattr(adapters.RebrickableUser, 'send', refused)
+    with db_of(pair) as db:
+        run_job.queue(db, run_id, form_for(db, run_id))
+        run_job.drain(db)
+        if not again_refused:
+            monkeypatch.setattr(adapters.RebrickableUser, 'send', real)
+        stage = sync_run.retry_send(db, run_id)['stages']['send']
+        assert stage['status'] == status
+        assert ('refused the' in (stage.get('message') or '')) is again_refused
+        assert sum(1 for r in stage['results'] if r['result'] in sync.WENT) == (len(keys) if status == 'done' else first_goes)

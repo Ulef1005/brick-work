@@ -25,20 +25,20 @@ def test_ledger_set_tiles_order(monkeypatch):
     monkeypatch.setattr(collection, 'listing', lambda *a, **kw: [])
     copies = [{'id': f'c{i}', 'item_id': i, 'item_no': number, 'name': name} for i, (number, name) in enumerate(ITEMS, start=1)]
     tiles = ledger.set_tiles(None, copies)
-    assert [t['item_no'] or t['name'] for t in tiles] == ['7286-1', '7286-10', '7286-2', '10188-1', 'Promo', 'Yard box', 'sw0001']
+    assert [t['item_no'] or t['name'] for t in tiles] == ['7286-1', '7286-2', '7286-10', '10188-1', 'sw0001', 'Promo', 'Yard box']
 
 
 def test_collection_storage_index_order():
     storages = [{'id': f's{i}', 'name': number or '(empty)', 'short_id': ''} for i, (number, _) in enumerate(ITEMS, start=1)]
     rows = [{'item_no': number, 'storages': [f's{i}']} for i, (number, _) in enumerate(ITEMS, start=1)]
     assert [s['name'] for s in collection.storage_index(rows, storages)] == [
-        '(empty)', 'Promo', 'sw0001', '7286-1', '7286-10', '7286-2', '10188-1'
+        '7286-1', '7286-2', '7286-10', '10188-1', 'sw0001', 'Promo', '(empty)'
     ]
 
 
 def test_listing_ordered_by_number():
     rows = [{'id': i, 'number': number} for i, (number, _) in enumerate(ITEMS, start=1)]
-    expected = ['', '7286-1', '7286-2', '7286-10', '10188-1', 'Promo', 'sw0001']
+    expected = ['7286-1', '7286-2', '7286-10', '10188-1', 'sw0001', 'Promo', '']
     assert [r['number'] for r in listing.ordered(rows, 'number', 'asc')] == expected
     assert [r['number'] for r in listing.ordered(rows, 'number', 'desc')] == list(reversed(expected))
 
@@ -64,7 +64,7 @@ def test_valuation_copies_order(valuation_coll):
     empty_row = next(r for r in rows if r['id'] == copy_ids[''])
     assert empty_row['number'] == str(empty_item)
     assert [r['number'] for r in rows if r['id'] != copy_ids['']] == [
-        '7286-1', '7286-2', '7286-10', '10188-1', 'Promo', 'sw0001'
+        '7286-1', '7286-2', '7286-10', '10188-1', 'sw0001', 'Promo'
     ]
 
 
@@ -74,7 +74,7 @@ def test_supersets_filter_sort_by_number():
         for i, (number, name) in enumerate(ITEMS, start=1)
     ]
     assert [r['number_text'] for r in supersets._filter_sort(rows, 'all', '', 'number')] == [
-        '', '7286-1', '7286-2', '7286-10', '10188-1', 'Promo', 'sw0001'
+        '7286-1', '7286-2', '7286-10', '10188-1', 'sw0001', 'Promo', ''
     ]
 
 
@@ -89,8 +89,29 @@ def test_catalogue_text_page_by_number(monkeypatch):
         all_ids = list(range(1, len(ITEMS) + 1))
         monkeypatch.setattr(catalogue, '_text_hits', lambda *a, **kw: all_ids)
         id_by_number = {number: i for i, (number, _) in enumerate(ITEMS, start=1)}
-        expected = [id_by_number[n] for n in ['', '7286-1', '7286-2', '7286-10', '10188-1', 'Promo', 'sw0001']]
+        expected = [id_by_number[n] for n in ['7286-1', '7286-2', '7286-10', '10188-1', 'sw0001', 'Promo', '']]
         chosen_asc, _, _ = catalogue._text_page(db, 'set', 'q', 'number', 'asc', {}, 100, None)
         chosen_desc, _, _ = catalogue._text_page(db, 'set', 'q', 'number', 'desc', {}, 100, None)
         assert chosen_asc == expected
         assert chosen_desc == list(reversed(expected))
+
+
+def test_listing_name_sort_unchanged():
+    rows = [
+        {'id': 1, 'name': 'Apple10', 'number': '100'},
+        {'id': 2, 'name': 'apple9', 'number': '999'},
+        {'id': 3, 'name': 'Banana', 'number': '2'},
+        {'id': 4, 'name': 'castle', 'number': '1'},
+    ]
+    expected = ['apple9', 'Apple10', 'Banana', 'castle']
+    assert [r['name'] for r in listing.ordered(rows, 'name', 'asc')] == expected
+    assert [r['name'] for r in listing.ordered(rows, 'name', 'desc')] == list(reversed(expected))
+
+
+def test_number_key_rules():
+    assert listing.number_key('7286-2') < listing.number_key('7286-10')
+    assert listing.number_key('10188-1') < listing.number_key('sw0001')
+    assert listing.number_key('Apple') < listing.number_key('banana')
+    for value in ('7286-2', 'sw0001', 'Promo', '7286²'):
+        assert listing.number_key(value) < listing.number_key('')
+    assert isinstance(listing.number_key('7286²'), tuple)

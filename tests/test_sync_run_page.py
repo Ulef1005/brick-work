@@ -771,3 +771,17 @@ def test_the_brickset_budget_hint_does_not_show_on_a_rebrickable_budget_pause(cl
     page = soup(apply_run(client, csrf, run_id, lostsend=[lost_parts_send.row_key('1000-1', '3001', 4, False)]))
     assert 'Brickset allows 100 calls a day per key.' not in page.get_text()
     assert 'waiting for the daily budget' in page.select_one('[data-rb-send]').get_text()
+
+
+def test_undo_of_a_recorded_run_says_run_undone(three_sends, client):  # noqa: F811
+    """#837: the site page says "Run undone." only when a run record lists the event."""
+    from brickwork.core.admin import audit
+    from brickwork.core.transaction import transaction
+    pair, run_id, keys = three_sends
+    _interrupt(pair, run_id)
+    with db_of(pair) as db:
+        first = sync_run.pull_events(sync_run.load(db, run_id)[0])[0]
+        with transaction(db):
+            audit(db, 'sync:rebrickable', 'run', None, dict(run=run_id, events=[first]), via='app')
+    page = client.post('/workbench/sync/rebrickable/undo', data={'csrf_token': _csrf(client), 'event': first}, follow_redirects=True)
+    assert 'Run undone.' in text(soup(page).select_one('.bk-banner'))

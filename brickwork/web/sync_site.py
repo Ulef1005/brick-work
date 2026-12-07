@@ -867,7 +867,8 @@ def step_undo(source):
             if _receipt_source(db, event) != source:
                 abort(404)
             sync_run.undo_run(db, event)
-        flash('Run undone.', 'success')
+            done = sync_run.undone_message(db, event)
+        flash(done, 'success')
     except (errors.BrickWorkError, ValueError, sqlite3.Error) as exc:
         flash(str(exc) if isinstance(exc, ValueError) else _message(exc, source), 'warning')
     return redirect(url_for('web.bw_sync_site', source=source))

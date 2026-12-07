@@ -66,6 +66,7 @@ def test_every_url_served_before_the_move_answers_with_the_same_bytes(app4):
 def test_the_served_files_are_generated_from_design():
     assert brand_assets.problems() == []
     on_disk = {p.relative_to(brand_assets.SERVED).as_posix() for p in brand_assets.SERVED.rglob('*') if p.is_file()}
+    on_disk = {name for name in on_disk if not name.startswith('vendor/')}   # third-party files, pinned by test_model3d_vendor
     assert on_disk == set(brand_assets.mapping()) | brand_assets.APP_OWNED   # generated + brick-work.css + manifest.webmanifest
 
 
@@ -80,6 +81,8 @@ def test_check_finds_a_drifted_a_stray_and_a_missing_file(tmp_path, monkeypatch)
     (served / 'stray.png').write_bytes(b'no source')
     (served / 'splash').joinpath('splash-iphone16-1179x2556-dark.png').unlink()
     (served / 'brick-work.css').write_text('app-owned, ignored')
+    (served / 'vendor' / 'lib').mkdir(parents=True)
+    (served / 'vendor' / 'lib' / 'lib.js').write_text('third party, ignored')
     found = brand_assets.problems()
     assert len(found) == 3 and any('mark.svg differs' in line for line in found)
     assert any('stray.png has no source' in line for line in found) and any('is missing' in line for line in found)

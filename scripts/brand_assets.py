@@ -28,6 +28,7 @@ APP_OWNED = {'brick-work.css', 'manifest.webmanifest', 'b-prime.css'}   # b-prim
 DOCS_COPIES = {'docs/assets/app-icon.svg': 'design/app-icon/app-icon.svg',   # the docs site's logo and favicon (mkdocs theme), also generated
                'docs/assets/favicon.svg': 'design/app-icon/favicon.svg'}
 RETIRED = 'retired'
+VENDOR = 'vendor'   # static/brickwork/vendor/: unmodified third-party files (ADR 0050), not generated from design/
 
 
 def mapping() -> dict[str, Path]:
@@ -46,7 +47,8 @@ def mapping() -> dict[str, Path]:
 
 
 def served_files() -> set[str]:
-    return {p.relative_to(SERVED).as_posix() for p in SERVED.rglob('*') if p.is_file()} - APP_OWNED
+    found = (p.relative_to(SERVED) for p in SERVED.rglob('*') if p.is_file())
+    return {p.as_posix() for p in found if p.parts[0] != VENDOR} - APP_OWNED
 
 
 def build() -> int:

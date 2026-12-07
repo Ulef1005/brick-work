@@ -752,12 +752,15 @@ def _max_price_text(value):
     if value is None:
         return None
     try:
-        amount = Decimal(value)
+        amount = Decimal(str(value))
     except InvalidOperation:
         raise ValueError('Invalid MAXPRICE') from None
     if not amount.is_finite():
         raise ValueError('Invalid MAXPRICE')
-    return format(amount, 'f') if amount >= 0 else None      # BrickLink exports use a negative sentinel for no limit
+    if amount < 0:                                           # BrickLink exports use a negative sentinel for no limit
+        return None
+    from .collection import _price
+    return _price(amount, 'max price')
 
 
 def _filled(row, where):

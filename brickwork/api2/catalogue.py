@@ -9,7 +9,7 @@ import re
 from ..core import errors, items as items_core
 from ..core.secrets import secret_values
 from ..core.sources.base import redact
-from ..core.listing import natural
+from ..core.listing import number_key
 from ..store4 import ldraw, lookup
 from ..store4.connect import has_catalogue
 from . import route
@@ -169,7 +169,7 @@ def _text_page(db, kind, query, sort, direction, args, limit, signature):
     keys = {r['id']: r for r in db.execute('SELECT id, born_key, name_key FROM catalogue.item WHERE retired_at IS NULL AND id IN (SELECT value FROM json_each(?))',
                                            (json.dumps(sorted(ids)),))}
     ids = [i for i in ids if i in keys]
-    pick = (lambda i: natural(keys[i]['born_key'])) if sort == 'number' else (lambda i: keys[i]['name_key'])
+    pick = (lambda i: number_key(keys[i]['born_key'])) if sort == 'number' else (lambda i: keys[i]['name_key'])
     ordered = sorted(ids, key=lambda i: (pick(i), i), reverse=direction == 'desc')
     start = 0
     if args.get('cursor'):

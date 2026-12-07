@@ -1293,8 +1293,7 @@ def _send_per_key(db, run, plans, wanted, http, should_stop, on_call):
         exc = paused_exc or WaitingForBudget(None, paused_retry_at)
         stages['send'] = dict(status='waiting', counts=counts, rows=len(wanted), results=agg_rows, message=_message(exc, source))
     elif counts.get('key_rejected'):
-        status = 'partial' if any(r.get('result') in sync.WENT for r in agg_rows) else 'failed'
-        stages['send'] = dict(status=status, counts=counts, rows=len(wanted), results=agg_rows, message=key_rejected_msg)
+        stages['send'] = dict(status=_refused_status(agg_rows), counts=counts, rows=len(wanted), results=agg_rows, message=key_rejected_msg)
     elif stopped:
         stages['send'] = dict(status='stopped', counts=counts, rows=len(wanted), results=agg_rows)
     else:
@@ -1538,11 +1537,8 @@ def pull_events(run):
     return [run['stages'][s]['event'] for s in ('pull', 'parts', 'fields') if (run['stages'].get(s) or {}).get('event') is not None]
 
 
-def undo_run(db, event_id):
-    """Undo a pull and the part-list pull of the same run in one step (the run is found by either event). Raises UndoBlocked, and undoes
-    nothing, when something it wrote changed since."""
-    from .. import undo as undoing
-    ids = [event_id]
+def recorded_run(db, event_id):
+    """The events of the run record that lists `event_id`, or None: a pull made outside a run (the API) has none (#837)."""
     for row in db.execute("SELECT new_value FROM event WHERE entity_kind='sync' AND field='run' ORDER BY id DESC"):      # no limit: an older run must not be undone by half
         try:
             value = json.loads(row['new_value']) if row['new_value'] else {}
@@ -1550,8 +1546,20 @@ def undo_run(db, event_id):
             continue
         events = value.get('events', []) if isinstance(value, dict) else []
         if isinstance(events, list) and event_id in events:
-            ids = list(events)
-            break
+            return list(events)
+    return None
+
+
+def undone_message(db, event_id):
+    """What the page may say after `undo_run`: "Run undone." only when a run record named what belongs to the run."""
+    return 'Run undone.' if recorded_run(db, event_id) else 'This pull was undone.'
+
+
+def undo_run(db, event_id):
+    """Undo a pull and the part-list pull of the same run in one step (the run is found by either event). Raises UndoBlocked, and undoes
+    nothing, when something it wrote changed since."""
+    from .. import undo as undoing
+    ids = recorded_run(db, event_id) or [event_id]
     with transaction(db):
         for e in reversed(ids):
             undoing.undo_event(db, e)
@@ -1601,10 +1609,23 @@ def retry_send(db, run_id, *, http=None, also=()):
             with transaction(db):
                 audit(db, 'sync:' + run.get('source', SOURCE), 'send', None, dict(plan=send['id'], counts=counts, interrupted=True, run=run_id, pulls=pull_events(run)))
         else:
-            run['stages']['send'] = dict(status=sync._send_status(rows), counts=counts, rows=len(rows), results=rows)
+            run['stages']['send'] = _sent_again(rows, counts)
         sync._store_plan(db, run)      # the run first: if this fails, the job must not say more than the run does
         _sync_job_step(db, run)
         return run
+
+
+def _refused_status(rows):
+    """Single place for a send whose key was refused: `partial` when rows have gone, else `failed` (#1310, #1382). Use it rather than writing a copy."""
+    return 'partial' if any(r.get('result') in sync.WENT for r in rows) else 'failed'
+
+
+def _sent_again(rows, counts):
+    """The send stage after a Send again that left nothing unchecked; a refused key is named, as after the first send."""
+    refused = next((r for r in rows if r['result'] == 'key_rejected'), None)
+    if refused is None:
+        return dict(status=sync._send_status(rows), counts=counts, rows=len(rows), results=rows)
+    return dict(status=_refused_status(rows), counts=counts, rows=len(rows), results=rows, message=refused.get('detail'))
 
 
 def _again(stage, also):

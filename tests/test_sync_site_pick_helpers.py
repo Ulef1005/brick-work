@@ -88,3 +88,11 @@ def test_count_words_name_the_wishlist_only_when_there_are_several():
     assert _count_words('wanted', 0, 0, 'Mine', True) == 'Wanted (Mine) · not at Brick Owl · not here yet'
     assert _count_words('wanted', 1, 0, 'Mine', False) == 'Wanted · 1 at Brick Owl · not here yet'
     assert _count_words('wanted', 1, 1, None, True) == 'Wanted · 1 at Brick Owl · 1 here'
+
+
+def test_an_interrupted_run_without_a_pull_drops_out_after_five_newer_rows():
+    """#837: only a live pull keeps an interrupted run listed past the newest five."""
+    interrupted = _log_row(9, 'Sent', 'Interrupted', pulls=[], event=None)
+    newer = [_log_row(i, 'Sent', 'Done') for i in range(1, 6)]
+    assert [r['id'] for r in _shown_runs(newer[:4] + [interrupted])] == [1, 2, 3, 4, 9]
+    assert [r['id'] for r in _shown_runs(newer + [interrupted])] == [1, 2, 3, 4, 5]

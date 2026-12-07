@@ -32,7 +32,7 @@ def staged():
 
 def scan():
     from scripts.public_snapshot import PRIVATE, SKIP_SCAN  # compiles the patterns, so a bad file fails here
-    from scripts.db_text import DB_NAME, dump_bytes, is_db, private_hits
+    from scripts.db_text import DB_NAME, dump_bytes, is_db, private_hits, file_texts
     hits = []
     for path, blob in staged():
         if path in SKIP_SCAN:
@@ -41,8 +41,9 @@ def scan():
         if is_db(data) or DB_NAME.search(path):  # a database is dumped as text; one that cannot be read raises, and the check exits 2
             hits += private_hits(dump_bytes(data, path), path, PRIVATE)
             continue
-        text = data.decode('utf-8', 'replace')
-        hits += [f'{path}:{number}' for number, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)]
+        matched = {number for text in file_texts(data)
+                   for number, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)}
+        hits += [f'{path}:{number}' for number in sorted(matched)]
     return hits
 
 

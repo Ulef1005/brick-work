@@ -11,6 +11,7 @@ import argparse
 import fnmatch
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / 'scripts' / 'public-snapshot.txt'
 sys.path.insert(0, str(ROOT))
 from brickwork.demo.privacy import pattern  # noqa: E402
-from scripts.db_text import DB_NAME, DbTextError, dump_lines, is_db, private_hits  # noqa: E402
+from scripts.db_text import DB_NAME, DbTextError, dump_lines, file_texts, is_db, private_hits  # noqa: E402
 
 # Private material that must never reach the public tree (generic patterns plus the maintainer's own,
 # from BW_PRIVATE_PATTERNS_FILE). The scan skips this file and its rules.
@@ -52,6 +53,10 @@ def scan(root, paths):
             continue
         target = root / relative
         try:
+            info = target.stat()
+            if not stat.S_ISREG(info.st_mode):
+                hits.append(f'{relative}: not a regular file')
+                continue
             raw = target.read_bytes()
         except OSError as error:
             hits.append(f'{relative}: cannot read: {error}')
@@ -62,10 +67,9 @@ def scan(root, paths):
             except DbTextError as error:
                 hits.append(f'{error}')
             continue
-        text = raw.decode('utf-8', 'replace')
-        for number, line in enumerate(text.splitlines(), 1):
-            if PRIVATE.search(line):
-                hits.append(f'{relative}:{number}: {line.strip()[:160]}')
+        matched = {number for text in file_texts(raw)
+                   for number, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)}
+        hits += [f'{relative}:{number}' for number in sorted(matched)]
     return hits
 
 

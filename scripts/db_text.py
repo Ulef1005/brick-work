@@ -16,6 +16,7 @@ Standard library only. Exit 0: all dumped. Exit 1: a file could not be dumped (n
 import os
 import re
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,9 @@ def is_db(path):
     if isinstance(path, (bytes, bytearray)):
         return bytes(path[:len(HEADER)]) == HEADER
     try:
+        target = Path(path)
+        if not stat.S_ISREG(target.stat().st_mode):
+            return False
         with Path(path).open('rb') as handle:
             return handle.read(len(HEADER)) == HEADER
     except OSError:
@@ -72,24 +76,47 @@ def value_lines(connection):
     return lines
 
 
-def blob_texts(value):
-    """A BLOB with NULs reads twice (NULs as spaces, NULs removed), as TEXT does; a variant that is not UTF-8 also reads as latin-1."""
-    variants = [value]
-    if b'\x00' in value:
-        variants = [value.replace(b'\x00', b' '), value.replace(b'\x00', b'')]
+def text_variants(data):
+    """Readable text forms of `data`: NULs as spaces and removed, plus latin-1 when strict UTF-8 fails."""
+    variants = [data]
+    if b'\x00' in data:
+        variants = [data.replace(b'\x00', b' '), data.replace(b'\x00', b'')]
     texts = []
     for variant in variants:
-        text = variant.decode('utf-8', 'replace')
-        texts.append(text)
-        if '\ufffd' in text:
+        try:
+            texts.append(variant.decode('utf-8'))
+        except UnicodeDecodeError:
+            texts.append(variant.decode('utf-8', 'replace'))
             texts.append(variant.decode('latin-1'))
     return texts
+
+
+# Compressed media: decoded as latin-1 or without NULs, their bytes are noise in which a short pattern matches by chance.
+MEDIA = (b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff', b'GIF87a', b'GIF89a', b'wOFF', b'wOF2')
+
+
+def file_texts(data):
+    """The forms of a tracked file to match: a picture or font once as UTF-8 with replacement, anything else every way it can be read."""
+    if data.startswith(MEDIA) or (data[:4] == b'RIFF' and data[8:12] == b'WEBP'):
+        return [data.decode('utf-8', 'replace')]
+    return text_variants(data)
+
+
+def blob_texts(value):
+    """A BLOB with NULs reads twice (NULs as spaces, NULs removed), as TEXT does; a variant that is not UTF-8 also reads as latin-1."""
+    return text_variants(value)
 
 
 def dump_lines(path, label=None):
     """The dump of the SQLite file at `path` as a list of text lines; DbTextError (naming `label` or the path) when unreadable."""
     label = label or str(path)
     path = Path(path)
+    try:
+        info = path.stat()
+    except OSError as error:
+        raise DbTextError(f'{label}: cannot read the database: {error}') from error
+    if not stat.S_ISREG(info.st_mode):
+        raise DbTextError(f'{label}: not a regular file')
     try:
         with path.open('rb') as handle:
             head = handle.read(len(HEADER))
@@ -137,7 +164,13 @@ def tracked(root):
     selected = []
     for name in sorted(set(names)):
         target = Path(root) / name
+        if not os.path.lexists(target):
+            continue
         try:
+            info = target.stat()
+            if not stat.S_ISREG(info.st_mode):
+                selected.append(name)
+                continue
             with target.open('rb') as handle:
                 head = handle.read(len(HEADER))
         except OSError:

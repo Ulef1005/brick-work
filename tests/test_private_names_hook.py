@@ -127,3 +127,11 @@ def test_a_staged_svg_with_private_name_blocks(repo):
     git('add', 'x.svg')
     result = git('commit', '-q', '-m', 'svg')
     assert result.returncode != 0 and 'x.svg:1' in result.stderr
+
+
+def test_a_staged_utf16_file_with_private_name_blocks(repo, tmp_path):
+    git, _ = repo
+    (tmp_path / 'repo' / 'utf16.txt').write_bytes(f'host {NAME}\n'.encode('utf-16-le'))
+    git('add', 'utf16.txt')
+    result = git('commit', '-q', '-m', 'utf16')
+    assert result.returncode != 0 and 'utf16.txt:1' in result.stderr

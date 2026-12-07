@@ -7067,6 +7067,85 @@ paths:
           $ref: '#/components/responses/Problem'
       x-mcp-tool: get_set_by_number
       x-piece: M.11a
+  /sets/by-number/{no}/models/{id}/match:
+    get:
+      operationId: get_sets_by_number_by_no_models_by_id_match
+      summary: 'How a set''s ready 3D model matches its part list: instances, tied, untied by cause, share of lines and pieces, lines with no instance
+        and the model''s flags. A share is never a quality score of the model. Not found for a model of another set or one that is not ready.'
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - name: 'no'
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+        description: The set number.
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: The model.
+      - $ref: '#/components/parameters/Q_color'
+      responses:
+        '200':
+          description: The report.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      instances:
+                        type: integer
+                      tied:
+                        type: integer
+                      share_lines:
+                        type: number
+                      share_pieces:
+                        type: number
+                      untied:
+                        type: object
+                        additionalProperties:
+                          type: integer
+                      unplaced:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            item_id:
+                              type: integer
+                            color_id:
+                              type:
+                              - integer
+                              - 'null'
+                            quantity:
+                              type: integer
+                            cause:
+                              type: string
+                      flags:
+                        type: array
+                        items:
+                          type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Ambiguous'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-mcp-tool: get_model_match
+      x-piece: M.11b
   /parts/by-number/{no}:
     get:
       operationId: get_parts_by_number_by_no

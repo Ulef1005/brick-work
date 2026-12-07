@@ -311,6 +311,8 @@ def test_a_printed_part_ties_to_its_only_listed_print_else_the_plain_line(ties_e
     assert tie(print_a, plain) == ((print_a, c4), None)
     assert tie(print_a, print_b, plain) == ((plain, c4), None)
     assert tie(print_a, print_b) == (None, 'not_on_list')
+    # a figure's printed part, not on the set's own list, is the figure's
+    assert models3d._tie_instance(db, Printed(), 'x', 4, {}, set(), {}, {print_a}) == (None, 'figure')
 
 
 def test_a_cut_off_sidecar_is_no_placement_and_a_failed_write_keeps_the_answer(ties_env, monkeypatch):

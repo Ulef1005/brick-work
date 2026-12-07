@@ -354,7 +354,8 @@ def _tie_instance(db, resolver, ldraw_id, code, lines, set_items, print_cache, f
             return (variants[0], color_id), None
         if (item_id, color_id) in lines:
             return (item_id, color_id), None
-        if item_id in figure_items and item_id not in set_items:
+        # a figure's list holds the print itself, so ask for the plain part and every print of it
+        if item_id not in set_items and any(item in figure_items and item not in set_items for item in (item_id, *print_cache[item_id])):
             return None, 'figure'
         return None, 'not_on_list'
     if (item_id, color_id) in lines:

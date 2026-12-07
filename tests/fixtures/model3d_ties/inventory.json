@@ -1,0 +1,61 @@
+{
+  "set": "bwt-1",
+  "lines": [
+    {
+      "ldraw": "bwt-box.dat",
+      "colour": 4,
+      "quantity": 3
+    },
+    {
+      "ldraw": "bwt-box.dat",
+      "colour": 2,
+      "quantity": 2
+    },
+    {
+      "ldraw": "bwt-wedge.dat",
+      "colour": 1,
+      "quantity": 2
+    },
+    {
+      "ldraw": "bwt-split-a.dat",
+      "colour": 1,
+      "quantity": 3
+    },
+    {
+      "ldraw": "bwt-split-b.dat",
+      "colour": 1,
+      "quantity": 2
+    },
+    {
+      "ldraw": "bwt-lamp.dat",
+      "colour": 1,
+      "quantity": 1
+    }
+  ],
+  "figures": [
+    {
+      "ldraw": "fig-a.ldr",
+      "quantity": 2,
+      "pieces": [
+        {"ldraw": "bwt-fig-torso.dat", "colour": 4, "quantity": 1},
+        {"ldraw": "bwt-fig-hips.dat", "colour": 2, "quantity": 1},
+        {"ldraw": "bwt-fig-arm.dat", "colour": 1, "quantity": 2},
+        {"ldraw": "bwt-fig-hand.dat", "colour": 1, "quantity": 2},
+        {"ldraw": "bwt-fig-leg.dat", "colour": 1, "quantity": 2},
+        {"ldraw": "bwt-fig-head.dat", "colour": 1, "quantity": 1}
+      ]
+    },
+    {
+      "ldraw": "fig-b.ldr",
+      "quantity": 1,
+      "pieces": [
+        {"ldraw": "bwt-fig-torso.dat", "colour": 1, "quantity": 1},
+        {"ldraw": "bwt-fig-hips.dat", "colour": 1, "quantity": 1},
+        {"ldraw": "bwt-fig-arm.dat", "colour": 1, "quantity": 2},
+        {"ldraw": "bwt-fig-hand.dat", "colour": 1, "quantity": 2},
+        {"ldraw": "bwt-fig-leg.dat", "colour": 1, "quantity": 2},
+        {"ldraw": "bwt-fig-head.dat", "colour": 1, "quantity": 1}
+      ]
+    }
+  ]
+}

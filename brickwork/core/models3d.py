@@ -2,11 +2,18 @@
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 import json
+import os
+from pathlib import Path
+import tempfile
 
+from brickwork.core.media import media_root
+from brickwork.store4 import copies, ldraw
+from brickwork.store4.connect import has_catalogue
 from brickwork.store4.errors import Store4Error
 
 RECHECK_AFTER = timedelta(days=28)
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
+TIES_VERSION = 1
 
 _COLUMNS = (
     'id', 'item_id', 'position', 'omr_file', 'omr_url', 'title', 'flags',
@@ -261,3 +268,168 @@ def set_failed(db, model_id, *, converter_version, library_version):
         (converter_version, library_version, model_id),
     )
     return get(db, model_id)
+
+
+def _models_dir(db):
+    return Path(media_root(db)) / 'data' / 'models'
+
+
+def _catalogue_build_id(db):
+    """Return the newest activated catalogue build id from `main.catalogue_build`, or `None`."""
+    row = db.execute('SELECT max(id) FROM main.catalogue_build').fetchone()
+    return row[0] if row is not None else None
+
+
+def sidecar(db, model_id):
+    """Return the parsed `<model_id>.bw.json` sidecar of a `ready` model, or `None`."""
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return None
+    path = _models_dir(db) / f'{model_id}.bw.json'
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except (FileNotFoundError, OSError):
+        return None
+
+
+def inventory_lines(db, item_id):
+    """Return the set's lines, spares, figures, figure parts, and cache key from `build_target`."""
+    choice = copies.part_list_choices(db, item_id)['preselected']
+    if choice is None or choice.get('source') == 'bricklink':
+        choice = {'source': 'rebrickable'}
+    try:
+        target = copies.build_target(db, item_id, choice)
+    except (copies.NoPartList, copies.BrickLinkPending):
+        return {'lines': {}, 'spares': {}, 'figures': {}, 'figure_parts': {}, 'key': None}
+    lines = {(item, colour): qty for (item, colour, spare), qty in target.parts.items() if not spare and qty > 0}
+    spares = {(item, colour): qty for (item, colour, spare), qty in target.parts.items() if spare and qty > 0}
+    figures = {fig.item_id: fig.quantity for fig in target.figures if fig.quantity > 0}
+    figure_parts = {
+        fig.item_id: {(item, colour): qty for (item, colour, spare), qty in fig.parts.items() if not spare and qty > 0}
+        for fig in target.figures
+        if fig.quantity > 0
+    }
+    key = [
+        target.digest,
+        target.source,
+        target.version,
+        [[fig.item_id, fig.digest] for fig in target.figures],
+        _catalogue_build_id(db),
+    ]
+    return {
+        'lines': lines,
+        'spares': spares,
+        'figures': figures,
+        'figure_parts': figure_parts,
+        'key': key,
+    }
+
+
+def _printed_variants(db, item_id):
+    """The printed variants of a plain part (Rebrickable's `P` relation: the child is the print of the parent)."""
+    if not has_catalogue(db):
+        return ()
+    rows = db.execute("SELECT child_item_id FROM catalogue.part_relationship WHERE parent_item_id=? AND rel_type='P'", (item_id,))
+    return tuple(row[0] for row in rows if row[0] != item_id)
+
+
+def _tie_instance(db, resolver, ldraw_id, code, lines, within, print_cache):
+    resolved = resolver.resolve(ldraw_id, code, within=within)
+    if resolved.status == 'unmatched':
+        cause = 'subpart' if resolved.reason in ('subpart', 'primitive') else 'no_mapping'
+        return None, cause
+    item_id, color_id = resolved.item_id, resolved.color_id
+    if resolved.printed:
+        if item_id not in print_cache:
+            print_cache[item_id] = _printed_variants(db, item_id)
+        variants = [variant for variant in print_cache[item_id] if (variant, color_id) in lines]
+        if len(variants) == 1:
+            return (variants[0], color_id), None
+        if (item_id, color_id) in lines:
+            return (item_id, color_id), None
+        return None, 'not_on_list'
+    if (item_id, color_id) in lines:
+        return (item_id, color_id), None
+    if item_id in within:
+        return None, 'colour'
+    return None, 'not_on_list'
+
+
+def _read_place_cache(path, key, inst_count):
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(data, dict) or data.get('key') != key:
+            return None
+        raw_placed = data['placements']
+        raw_untied = data['untied']
+        if not isinstance(raw_placed, list) or not isinstance(raw_untied, dict) or len(raw_placed) != inst_count:
+            return None
+        placed = [tuple(entry) if entry is not None else None for entry in raw_placed]
+        untied_map = {int(pos): cause for pos, cause in raw_untied.items()}
+        return placed, untied_map
+    except (FileNotFoundError, OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def _write_place_cache(path, key, placed, untied_map):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f'.{path.name}.', suffix='.tmp', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            json.dump({'key': key, 'placements': placed, 'untied': untied_map}, handle)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _resolve_placements(db, model_id):
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return None, {}
+    sc = sidecar(db, model_id)
+    if sc is None:
+        return None, {}
+    inst = sc.get('inst', [])
+    parts = sc.get('parts', [])
+    inv = inventory_lines(db, row['item_id'])
+    cache_path = _models_dir(db) / f'{model_id}.place.json'
+    key = None
+    if inv['key'] is not None:
+        key = [TIES_VERSION, row['converted_at'], inv['key']]
+        cached = _read_place_cache(cache_path, key, len(inst))
+        if cached is not None:
+            return cached
+    resolver = ldraw.Resolver(db)
+    if not resolver.available():
+        return [None] * len(inst), {pos: 'no_mapping' for pos in range(len(inst))}
+    if key is None:
+        return [None] * len(inst), {pos: 'not_on_list' for pos in range(len(inst))}
+    lines = inv['lines']
+    within = {item_id for item_id, _ in lines}
+    print_cache = {}
+    placed = []
+    untied_map = {}
+    for pos, entry in enumerate(inst):
+        part_index, code = entry[0], entry[1]                 # the sidecar's instance row: part index, colour code, ...
+        tied, cause = _tie_instance(db, resolver, parts[part_index], code, lines, within, print_cache)
+        placed.append(tied)
+        if tied is None:
+            untied_map[pos] = cause
+    _write_place_cache(cache_path, key, placed, untied_map)
+    return placed, untied_map
+
+
+def placements(db, model_id):
+    """Return the placement list for a `ready` model (`(item_id, color_id)` or `None` per instance), or `None`."""
+    placed, _ = _resolve_placements(db, model_id)
+    return placed
+
+
+def untied(db, model_id):
+    """Return `{position: cause}` for the `None` entries in `placements(db, model_id)`."""
+    _, untied_map = _resolve_placements(db, model_id)
+    return untied_map

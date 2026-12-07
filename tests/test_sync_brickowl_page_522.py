@@ -6,11 +6,12 @@ import pytest
 
 from brickwork.core import sync
 from brickwork.core.sources import base
-from brickwork.core.sync import SLOWED, UNANSWERED, adapters
+from brickwork.core.sync import NO_SET_NUMBER, OTHER_ITEM_NUMBER, SLOWED, UNANSWERED, adapters
+from brickwork.web.sync_site import REFUSED_TEXTS
 from tests.app4 import app4, client  # noqa: F401
 from tests.sources4 import keyed, unkeyed
 from tests.app4 import Coll
-from tests.test_sync_brickowl_page import form_of, BASE, db_of, link_of, pair, preview_apply, soup, text, token  # noqa: F401
+from tests.test_sync_brickowl_page import form_of, BASE, db_of, link_of, pair, preview_apply, soup, start, text, token  # noqa: F401
 from tests.test_sync_brickowl_wishlists_522 import Two
 from cryptography.fernet import Fernet
 from brickwork.core.sync import run as sync_run
@@ -519,3 +520,78 @@ def test_883_r4_held_back_row_ticked_for_a_pull_is_named_unless_the_pull_finishe
         sync._store_plan(db, run)
     skipped = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]'))
     assert (SLOWED in skipped) is listed, skipped
+
+
+@pytest.mark.parametrize('reason, page_text', list(REFUSED_TEXTS.items()))
+def test_914_refused_row_shows_its_page_text_under_not_changed(client, remote, pair, reason, page_text):
+    run_id, _ = _unanswered_wish_run(client, remote, pair)
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        target = next(r for r in plans['send']['rows'] if r.get('number') == '1000-3')
+        target['reason'] = reason
+        sync._store_plan(db, plans['send'])
+        run['applied'] = dict(at='2026-12-01T00:00:00+00:00', events=[])
+        run['stages'] = {}
+        sync._store_plan(db, run)
+    skipped = soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]')
+    lines = [text(p) for p in skipped.select('p.sr-lede') if page_text in text(p)]
+    expected_name = target.get('name') or 'Name not recorded'
+    assert lines == [f'1000-3 · {expected_name} {page_text}'], lines
+    assert 'Nothing was skipped.' not in text(skipped)
+
+
+def test_914_refused_row_without_a_number_starts_with_its_name(client, remote, pair, monkeypatch):
+    run_id, _ = _unanswered_wish_run(client, remote, pair)
+    with db_of(pair) as db:
+        run, _plans = sync_run.load(db, run_id)
+        run['applied'] = dict(at='2026-12-01T00:00:00+00:00', events=[])
+        run['stages'] = {}
+        sync._store_plan(db, run)
+    row = dict(key='owned:999', kind='owned', state='not_sent', number=None, name='Syn unnumbered gear', reason=NO_SET_NUMBER)
+    monkeypatch.setattr(sync_run, 'rows', lambda db, run, plans: [row])
+    skipped = soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]')
+    lines = [text(p) for p in skipped.select('p.sr-lede')]
+    assert lines == [f'Syn unnumbered gear {REFUSED_TEXTS[NO_SET_NUMBER]}'], lines
+    assert not lines[0].startswith('None') and ' · ' not in lines[0]
+
+
+@pytest.mark.parametrize('pull_status, listed', [('failed', True), ('done', False)])
+def test_914_refused_row_pulled_into_brick_work_is_not_under_not_changed(client, remote, pair, pull_status, listed):
+    run_id, _ = _unanswered_wish_run(client, remote, pair)
+    with db_of(pair) as db:
+        run, plans = sync_run.load(db, run_id)
+        target = next(r for r in plans['send']['rows'] if r.get('number') == '1000-3')
+        target['reason'] = OTHER_ITEM_NUMBER
+        sync._store_plan(db, plans['send'])
+        run['job_form'] = dict(chosen={target['key']: 'pull'})
+        run['applied'] = dict(at='2026-12-01T00:00:00+00:00', events=[])
+        run['stages'] = dict(pull=dict(status=pull_status))
+        sync._store_plan(db, run)
+    skipped = text(soup(client.get(f'{BASE}/run/{run_id}/result')).select_one('[data-rb-skipped]'))
+    assert (REFUSED_TEXTS[OTHER_ITEM_NUMBER] in skipped) is listed, skipped
+
+
+def test_914_conflict_with_refused_reason_shows_page_text_once_in_preview(client, remote, pair):
+    remote.lots = {'owned': [], 'wanted': [], 'w2': []}
+    with db_of(pair) as db:
+        coll = Coll(db)
+        first = coll.local('gear', 'Syn first', born_key='5555-1')
+        coll.add_stock('gear', first)
+        db.commit()
+        remote.boids['5555-1'] = '955551'
+        sync.apply_send(db, sync.plan_send(db, 'brickowl')['id'])
+        coll.sql('UPDATE main.stock SET quantity=2 WHERE item_id=?', (first,))
+        coll.local('book', 'Syn second', born_key='5555-1')
+        db.commit()
+        remote.lots['owned'] = []
+    csrf = token(client)
+    run_id = start(client, csrf, owned_dir='both', wishlist_dir='off')
+    ids = [i['value'] for i in soup(client.get(f'{BASE}/run/{run_id}/pick')).select('input[name=item]')]
+    client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ids})
+    preview = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    conflicts = preview.select_one('[data-rb-conflicts]')
+    assert conflicts is not None
+    row = next(r for r in conflicts.select('[data-sy-row]') if '5555-1' in text(r))
+    note = text(row.select_one('p.sr-note'))
+    assert note in REFUSED_TEXTS.values(), note
+    assert text(row).count(note) == 1 and 'cannot place' not in text(row), text(row)

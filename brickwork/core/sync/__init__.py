@@ -41,6 +41,12 @@ NOT_ASKED = 'Brick Owl was not asked about this set yet: the budget resets tomor
 # #883: a set the id lookup could not settle; the pick and result pages name it with its reason. The two texts without
 # a full stop are how plans stored before #883 carry them (a plan lives up to PLAN_TTL).
 HELD_BACK = (UNANSWERED, SLOWED, NOT_ASKED, SLOWED[:-1], NOT_ASKED[:-1])
+NO_WISHLIST = 'Link a Brick Owl wishlist to send wishes to'
+SEVERAL_NUMBERS = 'Several Brick Owl numbers name this item: not sent'
+SET_NUMBER_FORM = 'Brick Owl needs a set number like 1234-1'
+OTHER_ITEM_NUMBER = 'Another item here has this number at Brick Owl'
+NO_SET_NUMBER = 'No set number on Brick Owl (the item has no number yet)'
+REFUSED = (NO_WISHLIST, SEVERAL_NUMBERS, SET_NUMBER_FORM, OTHER_ITEM_NUMBER, NO_SET_NUMBER)
 USER = {'rebrickable': 'rebrickable_user', 'brickset': 'brickset_user'}
 PLAN_TTL = timedelta(hours=24)
 KINDS = ('owned', 'wanted')      # the two kinds of row a comparison has
@@ -1884,7 +1890,7 @@ def undo(db, event_id):
 def _no_wishlist(rows, source):
     for row in rows:
         if row['kind'] == 'wanted' and row['tickable']:
-            row.update(action=None, tickable=False, reason=f'Link a {LABELS[source]} wishlist to send wishes to')
+            row.update(action=None, tickable=False, reason=NO_WISHLIST if source == 'brickowl' else f'Link a {LABELS[source]} wishlist to send wishes to')
 
 
 def _one_item_per_number(db, source, rows):
@@ -1896,11 +1902,11 @@ def _one_item_per_number(db, source, rows):
         if row['state'] in ('unmatched', 'not_sent'):
             continue
         if len(row.get('remote_numbers') or ()) > 1:
-            reason = 'Several Brick Owl numbers name this item: not sent'      # the item's total cannot be written to the lots of one of them
+            reason = SEVERAL_NUMBERS      # the item's total cannot be written to the lots of one of them
         elif brickowl_run._normalize_set_number(row['remote_no']) != row['remote_no']:
-            reason = 'Brick Owl needs a set number like 1234-1'
+            reason = SET_NUMBER_FORM
         elif named.get(row['remote_no']) != row['item_id']:
-            reason = 'Another item here has this number at Brick Owl'
+            reason = OTHER_ITEM_NUMBER
         else:
             continue
         row.update(state='not_sent', action=None, tickable=False, reason=reason)      # refused here, not a lot there that Brick Work cannot place (#522 slice 6)
@@ -2029,7 +2035,7 @@ def plan_send(db, source, *, http=None, kinds=None, fetched=None, presence=None)
         out.append(dict(row, remote_no=remote_no, send=send, state='unmatched' if unmatched_here else state,
                         action='send' if state in ('add', 'change') and not unmatched_here else None,
                         tickable=not unmatched_here,
-                        reason='No set number on ' + LABELS[source] + ' (the item has no number yet)' if unmatched_here else None))
+                        reason=(NO_SET_NUMBER if source == 'brickowl' else 'No set number on ' + LABELS[source] + ' (the item has no number yet)') if unmatched_here else None))
     extra = {}
     if source == 'brickowl':
         _one_item_per_number(db, source, out)

@@ -141,7 +141,7 @@ def test_a_refused_send_shows_its_reason_but_is_not_a_skipped_lot(client, remote
     assert row['state'] == 'not_sent' and row['reason']
 
     shown = next(r for r in soup(client.get(f'{BASE}/run/{run_id}/preview')).select('[data-sy-row]') if '5555-1' in text(r))
-    assert 'Not sent' in text(shown) and row['reason'] in text(shown)
+    assert text(shown).count('Not sent: another item here has the same Brick Owl number.') == 1
     assert not shown.select_one('select[name^="choice:"]') and not shown.select_one('input[name^="typed:"]')
 
     preview_apply(client, remote, pair, run_id, csrf)

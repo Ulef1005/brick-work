@@ -1,5 +1,7 @@
 """Set detail in the B′ design (frame 12, #507): the 'frames-setdetail' world stages 7213-1 copy 1 with the frame's gaps, loose stock, prices and part-out coverage."""
 from decimal import Decimal
+import json
+import subprocess
 
 import pytest
 
@@ -94,3 +96,18 @@ def test_the_page_carries_the_shapes_of_frame_12():
         needs = {c.select_one('.bc-missing-meta .mono').get_text(): c.select_one('.bc-missing-need').get_text() for c in cards}
         assert needs['3008'] == 'needs 2 · 2 missing' and needs['3633'] == 'needs 4 · 3 missing'
         assert sorted(c.select_one('.bc-take-go').get_text() for c in cards if c.select_one('.bc-take-go')) == ['Take 1', 'Take 1', 'Take 2']
+
+
+@rendered.group
+def test_on_a_phone_the_parts_toolbar_shows_icons_and_the_cards_fill_the_page():
+    """#1391: below 768 px Filters and Sort are their icons, from there on their words; the columns are as wide as the page however narrow their content."""
+    node, chrome = rendered.need_node(), rendered.chrome()
+    with screen_gate.world('frames-setdetail') as base:
+        result = subprocess.run([node, 'tests/toni_bw_setdetail_phone.cjs', str(chrome), base + '/collection/item/set/7213-1', '390', '1024'],
+                                capture_output=True, text=True, timeout=180, cwd=screen_gate.ROOT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = json.loads(result.stdout.splitlines()[0])
+    phone, desktop = shown['390'], shown['1024']
+    assert all(b['icon'] > 0 and b['word'] == 0 for b in phone['buttons']), phone
+    assert all(b['icon'] == 0 and b['word'] > 0 for b in desktop['buttons']), desktop
+    assert all(abs(width - phone['full']) <= 1 for width in phone['columns']) and phone['scroll'] <= 390, phone

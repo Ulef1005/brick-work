@@ -203,8 +203,10 @@
 #bw-collection[data-b-copy] .bc-toolbar .bc-search input::placeholder {color:var(--tw-text-muted);opacity:1}
 #bw-collection[data-b-copy] .bc-toolbar [data-bc-filters],
 #bw-collection[data-b-copy] .bc-toolbar [data-bc-sort-open] {display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;min-height:0;padding:0 14px;border:0;border-radius:var(--tw-r-1);background:transparent;color:var(--tw-text);box-shadow:inset 0 0 0 1.5px var(--tw-text);font:600 14px var(--tw-font);white-space:nowrap;cursor:pointer}
-#bw-collection[data-b-copy] .bc-toolbar [data-bc-filters] svg,
-#bw-collection[data-b-copy] .bc-toolbar [data-bc-sort-open] svg {display:none}
+@media(min-width:768px) {   /* below that the words are hidden (bw-collection.css), so the icons stay (#1391) */
+  #bw-collection[data-b-copy] .bc-toolbar [data-bc-filters] svg,
+  #bw-collection[data-b-copy] .bc-toolbar [data-bc-sort-open] svg {display:none}
+}
 #bw-collection[data-b-copy] .bc-toolbar .bc-list-options:has([data-bc-count]:empty),#bw-collection[data-b-copy] .bc-toolbar .bc-list-options:has([data-bc-count][hidden]) {display:none}
 #bw-collection[data-b-copy] .bc-toolbar [data-bc-count] {font:400 12px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-2)}
 #bw-collection[data-b-copy] [data-bc-chips]:empty {display:none}
@@ -289,7 +291,7 @@
   #bw-collection[data-b-copy] .bc-check-actions {grid-column:1;grid-row:4;margin-top:12px;align-self:start}
   #bw-collection[data-b-copy] .bc-pl-checked {grid-row:2}
   #bw-collection[data-b-copy] .bc-pl-switch-note {grid-row:3}
-  #bw-collection[data-b-copy] .bc-detail-layout {display:flex;flex-direction:column;gap:10px}
+  #bw-collection[data-b-copy] .bc-detail-layout {display:flex;flex-direction:column;align-items:stretch;gap:10px}
   #bw-collection[data-b-copy] .bc-part-group .bc-inventory-row:not(.bc-missing-card) {flex-wrap:wrap;row-gap:2px}
   #bw-collection[data-b-copy] .bc-part-group .bc-inventory-row:not(.bc-missing-card)>a {flex:1 0 calc(100% - 56px)}
   #bw-collection[data-b-copy] .bc-part-group .bc-inventory-row:not(.bc-missing-card)>.bc-pl-read {flex:1 0 100%;padding-left:56px;text-align:left}

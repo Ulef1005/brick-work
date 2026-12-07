@@ -7,7 +7,9 @@ PAGE_LIMIT = 2 * 1024 * 1024
 MAX_MODELS = 50
 MAX_DIV_DEPTH = 200
 HEADER_MAX_LINES = 100
+HEADER_LINE_LIMIT = 4096
 HEADER_VALUE_LIMIT = 120
+ERROR_TEXT_LIMIT = 120
 OMR_SETS_URL = 'https://library.ldraw.org/omr/sets'
 
 _SET_NO_RE = re.compile(r'[A-Za-z0-9._-]{1,40}')
@@ -46,12 +48,12 @@ def _parse_thumbnail_src(src, expected_id):
     try:
         parts = urlsplit(src)
     except ValueError as exc:
-        raise OmrError(f'Invalid thumbnail URL: {src!r}') from exc
+        raise OmrError(f'Invalid thumbnail URL: {src[:ERROR_TEXT_LIMIT]!r}') from exc
     if parts.scheme != 'https' or parts.netloc != 'library.ldraw.org' or parts.fragment:
-        raise OmrError(f'Invalid thumbnail URL: {src!r}')
+        raise OmrError(f'Invalid thumbnail URL: {src[:ERROR_TEXT_LIMIT]!r}')
     match = _THUMB_PATH_RE.fullmatch(parts.path)
     if not match:
-        raise OmrError(f'Invalid thumbnail path: {src!r}')
+        raise OmrError(f'Invalid thumbnail path: {src[:ERROR_TEXT_LIMIT]!r}')
     thumb_id = int(match.group(1))
     stem = match.group(2)
     if thumb_id != expected_id:
@@ -67,7 +69,7 @@ def _parse_thumbnail_src(src, expected_id):
         or '..' in decoded_stem
         or any(ord(ch) < 32 or 0x7F <= ord(ch) <= 0x9F for ch in decoded_stem)
     ):
-        raise OmrError(f'Invalid model file stem: {stem!r}')
+        raise OmrError(f'Invalid model file stem: {stem[:ERROR_TEXT_LIMIT]!r}')
     return f'{stem}.mpd', f'https://library.ldraw.org/media/omr_models/{thumb_id}/{stem}.mpd'
 
 
@@ -270,7 +272,7 @@ class _OmrPageParser(HTMLParser):
                 if label in self._current_detail['cells']:
                     raise OmrError(f'Duplicate cell {label!r}')
                 if own_text not in ('Yes', 'No'):
-                    raise OmrError(f'Invalid cell value {own_text!r} for {label!r}')
+                    raise OmrError(f'Invalid cell value {own_text[:ERROR_TEXT_LIMIT]!r} for {label!r}')
                 self._current_detail['cells'][label] = own_text
             elif not frame['has_child_div']:
                 if all_text == 'No Models Yet':
@@ -340,7 +342,8 @@ def lookup(number, fetch):
     for tile, detail in zip(parser.tiles, parser.details):
         if detail['title'] != tile['title']:
             raise OmrError(
-                f"Detail heading {detail['title']!r} does not match tile heading {tile['title']!r}"
+                f"Detail heading {detail['title'][:ERROR_TEXT_LIMIT]!r} does not match "
+                f"tile heading {tile['title'][:ERROR_TEXT_LIMIT]!r}"
             )
         flags = []
         if tile['title'] != 'Main Model':
@@ -365,10 +368,16 @@ def read_header(path):
     licence = None
     seen_author = False
     seen_licence = False
+    in_long_line = False
     with open(path, 'r', encoding='utf-8-sig', errors='replace') as handle:
-        for lineno, line in enumerate(handle):
-            if lineno >= HEADER_MAX_LINES:
+        for _ in range(HEADER_MAX_LINES):
+            line = handle.readline(HEADER_LINE_LIMIT)
+            if not line:
                 break
+            was_long_line = in_long_line
+            in_long_line = not line.endswith('\n')
+            if was_long_line:
+                continue
             stripped = line.strip()
             if not seen_author and stripped.startswith('0 Author:'):
                 seen_author = True

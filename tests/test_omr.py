@@ -284,6 +284,19 @@ def test_lookup_omr_error_page_shapes():
     ok_depth_200 = b'<html><body>' + b'<div>' * 199 + b'<div>No Models Yet</div>' + b'</div>' * 200 + b'</body></html>'
     assert lookup('1-1', lambda u, l: ok_depth_200)['answer'] == 'none'
 
+    # Oversized src and heading are truncated in OmrError messages
+    for huge_src in (
+        'https://evil.test/' + ('a' * (1024 * 1024)),
+        'https://library.ldraw.org/media/omr_models/1/' + ('a' * (1024 * 1024)) + '.png',
+    ):
+        with pytest.raises(OmrError) as exc_info:
+            lookup('1-1', lambda u, l, src=huge_src: _make_page([(1, 'Main Model', src)], [('Main Model', 'No', 'No', 'No')]))
+        assert len(str(exc_info.value)) < 300
+
+    with pytest.raises(OmrError) as exc_info:
+        lookup('1-1', lambda u, l: _make_page([(1, 'H' * 1000, 'https://library.ldraw.org/media/omr_models/1/a.png')], [('Other', 'No', 'No', 'No')]))
+    assert len(str(exc_info.value)) < 300
+
 
 def test_read_header(tmp_path):
     ccal = tmp_path / 'ccal.mpd'
@@ -318,6 +331,14 @@ def test_read_header(tmp_path):
     late_file = tmp_path / 'late.mpd'
     late_file.write_text(('0 // pad\n' * 100) + '0 Author: Too Late\n', encoding='utf-8')
     assert read_header(late_file) == {'author': None, 'licence': None}
+
+    long_line = tmp_path / 'long_line.mpd'
+    long_line.write_text('0 // ' + ('x' * (100 * 4096)) + '0 Author: Too Far\n', encoding='utf-8')
+    assert read_header(long_line) == {'author': None, 'licence': None}
+
+    long_line_mid = tmp_path / 'long_line_mid.mpd'
+    long_line_mid.write_text('0 // ' + ('x' * 4096) + '0 Author: Same Line\n', encoding='utf-8')
+    assert read_header(long_line_mid) == {'author': None, 'licence': None}
 
 
 class _FakeResponse(io.BytesIO):

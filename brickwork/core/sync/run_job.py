@@ -489,7 +489,7 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
     settled = bool(run and run.get('applied'))
     began = bool(run and any(st.get('status') != 'none' for st in run['stages'].values()))        # a `none` record is written before any work
     msg = 'The result was recorded, but the last step of the job failed' if settled else jobs._safe('Sync run failed unexpectedly')
-    with transaction(db):
+    def close():
         db.execute("UPDATE job SET state=?, error_code=?, error=?, retry_at=NULL, updated_at=? WHERE id=?",
                    ('done' if settled else 'failed', None if settled else 'source_error', msg, stamp, job_id))
         finished = [n for n, st in (run['stages'] if run else {}).items() if st.get('status') in ('done', 'none')]      # saved before the error: not failed
@@ -499,10 +499,15 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
         db.execute("UPDATE job_step SET state='failed', error_code='source_error', error=?, updated_at=? WHERE job_id=? AND state IN ('running', 'queued')",
                    (msg, stamp, job_id))
         _release(db, job_id)
-        if settled:      # in the same transaction as the close: a failing event write rolls the close back and the job stays takeover-able (#1304)
-            _ensure_run_event(db, job, run)
+
+    if settled or not began:      # a run that had begun is closed below, together with its audit event (#1321)
+        with transaction(db):
+            close()
+            if settled:      # in the same transaction as the close: a failing event write rolls the close back and the job stays takeover-able (#1304)
+                _ensure_run_event(db, job, run)
     if run is None:
         return
+    stored = False
     try:
         run.pop('applying', None)
         cut_off = []
@@ -521,16 +526,21 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
                     cut_off.append(name)
             run['applied'] = dict(at=now().isoformat(), events=sync_run.pull_events(run))
         sync._store_plan(db, run)             # the run first: a failing audit below must not leave it stuck as running
+        stored = True
         for name in cut_off:
             _record_cut_off(db, job, run, plans, name)
             if run['stages'][name]['status'] == 'done':      # every result was saved before the error
                 with transaction(db):
                     db.execute("UPDATE job_step SET state='done', count=total, error=NULL, error_code=NULL WHERE job_id=? AND name=?", (job_id, name))
-        if began and not settled:
+        if began and not settled:      # one transaction: a failing event write leaves the job open, and the takeover of an applied run writes the event
             with transaction(db):
-                sync_run.audit_run(db, run, run['applied']['events'], job['via'], job['actor'])
+                close()
+                _ensure_run_event(db, job, run)
     except Exception as exc:
         LOG.warning('sync_run job %s: the failed run could not be stored: %s', job_id, type(exc).__name__)
+        if began and not settled and not stored:      # the run does not read as applied: an open job would be resumed and send again
+            with transaction(db):
+                close()
 
 
 def drain(db, http=None):

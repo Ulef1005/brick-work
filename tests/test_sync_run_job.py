@@ -924,6 +924,50 @@ def test_a_settled_run_is_not_closed_done_without_its_event_when_the_failure_pat
         assert run_events(db, run_id) == 1
 
 
+def test_a_begun_run_that_fails_keeps_its_job_open_until_its_event_is_written(three_sends, monkeypatch):
+    """#1321: the failure path stores a begun run as applied; if the event write then fails, the job stays open and its takeover writes the event."""
+    pair, run_id, keys = three_sends
+    real, state = sync_run.audit_run, {'failed': False}
+
+    def audit_run(db, run, events, via, actor):
+        if not state['failed']:
+            state['failed'] = True
+            raise sqlite3.OperationalError('database is locked')
+        return real(db, run, events, via, actor)
+
+    monkeypatch.setattr(sync_run, 'audit_run', audit_run)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['stages'] = {'pull': dict(status='done', event=9001)}      # begun, not settled
+        sync._store_plan(db, run)
+        state_of = lambda: db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0]
+        run_job._fail_unexpected(db, job_id)
+        assert state['failed'] and sync_run.load(db, run_id)[0]['applied']
+        assert state_of() not in ('done', 'failed') and run_events(db, run_id) == 0
+        db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))      # the dead owner's job is taken over
+        db.commit()
+        run_job.drain(db)
+        assert state_of() == 'done' and run_events(db, run_id) == 1
+
+
+def test_a_begun_run_that_cannot_be_stored_still_ends_its_job(three_sends, monkeypatch):
+    """#1321: a job whose run could not be stored as applied is not left open: a takeover would resume it."""
+    pair, run_id, keys = three_sends
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['stages'] = {'pull': dict(status='done', event=9001)}
+        sync._store_plan(db, run)
+
+        def refuse(db, run):
+            raise OSError('disk full')
+
+        monkeypatch.setattr(sync, '_store_plan', refuse)
+        run_job._fail_unexpected(db, job_id)
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'failed'
+
+
 def test_a_job_that_cannot_be_closed_does_not_end_the_pass_for_the_jobs_after_it(three_sends, client, monkeypatch):  # noqa: F811
     """#1304 round 2: `_fail_unexpected` can raise now; one such job leaves itself open and the next job still runs in the same drain."""
     pair, run_id, keys = three_sends

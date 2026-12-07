@@ -6,15 +6,30 @@ import tempfile
 
 from brickwork.core import models3d
 from brickwork.core.media import media_root
+from brickwork.store4 import ldraw
 from brickwork.store4.connect import now as utc_now
 
-FIXTURE_DIR = Path(__file__).resolve().parent / 'fixtures' / 'model3d'
-_READY_FIXTURES = (
-    ('fixture.glb', '.glb'),
-    ('fixture.glb.gz', '.glb.gz'),
-    ('fixture.bw.json', '.bw.json'),
-    ('fixture.mpd', '.mpd'),
-)
+FIXTURES_ROOT = Path(__file__).resolve().parent / 'fixtures'
+FIXTURE_DIR = FIXTURES_ROOT / 'model3d'
+_FIXTURE_STEMS = {
+    'model3d': 'fixture',
+    'model3d_ties': 'model',
+}
+_READY_SUFFIXES = ('.glb', '.glb.gz', '.bw.json', '.mpd')
+_DEFAULT_TIES_PARTS = {
+    'bwt-box': '3001',
+    'bwt-wedge': '3023',
+    'bwt-combo': 'bwt-combo',
+    'bwt-split-a': 'bwt-split-a',
+    'bwt-split-b': 'bwt-split-b',
+    'bwt-fig-torso': 'bwt-fig-torso',
+    'bwt-fig-arm': 'bwt-fig-arm',
+    'bwt-fig-hand': 'bwt-fig-hand',
+    'bwt-fig-hips': 'bwt-fig-hips',
+    'bwt-fig-leg': 'bwt-fig-leg',
+    'bwt-fig-head': 'bwt-fig-head',
+}
+_DEFAULT_TIES_COLOURS = {1: '1', 2: '2', 4: '4'}
 
 
 def _require_temp_media_root(root):
@@ -24,13 +39,17 @@ def _require_temp_media_root(root):
         raise RuntimeError(f'Refusing to write test media outside temp area: {resolved}')
 
 
-def add_model(db, item_id, state='ready', **fields):
+def add_model(db, item_id, state='ready', fixture='model3d', **fields):
     """Insert a `set_model` row for `item_id` and copy fixture files into `media_root(db)` as needed.
 
     Relative `data/models/<id>.*` paths are stored in `source_path`/`glb_path` and resolved against
-    `media_root(db)` when writing `fixture.mpd` (`pending`/`failed`/`ready`) and the converted
-    `fixture.glb`, `fixture.glb.gz`, `fixture.bw.json` files (`ready`).
+    `media_root(db)` when writing `<stem>.mpd` (`pending`/`failed`/`ready`) and the converted
+    `<stem>.glb`, `<stem>.glb.gz`, `<stem>.bw.json` files (`ready`).
     """
+    if fixture not in _FIXTURE_STEMS:
+        raise ValueError(f'Unknown model3d fixture {fixture!r}')
+    fixture_dir = FIXTURES_ROOT / fixture
+    stem = _FIXTURE_STEMS[fixture]
     will_copy = state == 'ready' or (state in ('pending', 'failed') and 'source_path' not in fields)
     root = media_root(db)
     if will_copy:
@@ -54,7 +73,7 @@ def add_model(db, item_id, state='ready', **fields):
                 "SELECT count(*) FROM set_model WHERE item_id=? AND omr_file IS NOT NULL",
                 (item_id,),
             ).fetchone()[0]
-            omr_file = 'fixture.mpd' if existing_count == 0 else f'fixture-{existing_count}.mpd'
+            omr_file = f'{stem}.mpd' if existing_count == 0 else f'{stem}-{existing_count}.mpd'
         omr_url = fields.get('omr_url', f'https://library.ldraw.org/omr/download/{omr_file}')
         title = fields.get('title', 'Fixture Model')
 
@@ -88,16 +107,55 @@ def add_model(db, item_id, state='ready', **fields):
 
     if state == 'ready':
         dest_dir.mkdir(parents=True, exist_ok=True)
-        for src_name, suffix in _READY_FIXTURES:
-            shutil.copyfile(FIXTURE_DIR / src_name, dest_dir / f'{model_id}{suffix}')
+        for suffix in _READY_SUFFIXES:
+            shutil.copyfile(fixture_dir / f'{stem}{suffix}', dest_dir / f'{model_id}{suffix}')
         source_path = source_path if 'source_path' in fields else f'data/models/{model_id}.mpd'
         glb_path = glb_path if 'glb_path' in fields else f'data/models/{model_id}.glb'
     elif state in ('pending', 'failed') and 'source_path' not in fields:
         dest_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(FIXTURE_DIR / 'fixture.mpd', dest_dir / f'{model_id}.mpd')
+        shutil.copyfile(fixture_dir / f'{stem}.mpd', dest_dir / f'{model_id}.mpd')
         source_path = f'data/models/{model_id}.mpd'
 
     if source_path != fields.get('source_path') or glb_path != fields.get('glb_path'):
         db.execute('UPDATE set_model SET source_path=?, glb_path=? WHERE id=?', (source_path, glb_path, model_id))
 
     return models3d.get(db, model_id)
+
+
+def add_ties_mapping(db, parts=None, colours=None, *, build_id=None):
+    """Insert `catalogue.ldraw_part` and `catalogue.ldraw_color` rows for `model3d_ties` without creating items."""
+    parts_map = _DEFAULT_TIES_PARTS if parts is None else parts
+    colours_map = _DEFAULT_TIES_COLOURS if colours is None else colours
+    if build_id is None:
+        row = db.execute('SELECT max(id) FROM catalogue.build').fetchone()
+        build_id = row[0] if row and row[0] is not None else 1
+
+    for raw_ldraw_id, target in parts_map.items():
+        ldraw_id, _ = ldraw.normalise(raw_ldraw_id)
+        if isinstance(target, int) and not isinstance(target, bool):
+            target_item_id = target
+        else:
+            row = db.execute(
+                "SELECT id FROM catalogue.item WHERE born_provider='rebrickable' AND born_namespace='parts' AND born_key=?",
+                (str(target),),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f'No catalogue part for {raw_ldraw_id!r} -> {target!r}')
+            target_item_id = row[0]
+        db.execute('DELETE FROM catalogue.ldraw_part WHERE ldraw_id=?', (ldraw_id,))
+        db.execute('INSERT INTO catalogue.ldraw_part(ldraw_id, item_id, is_import, is_export, build_id) VALUES(?, ?, 1, 1, ?)', (ldraw_id, target_item_id, build_id))
+
+    for code, target in colours_map.items():
+        ldraw_code = int(code)
+        if isinstance(target, int) and not isinstance(target, bool):
+            target_color_id = target
+        else:
+            row = db.execute("SELECT id FROM catalogue.color WHERE born_provider='rebrickable' AND born_key=?", (str(target),)).fetchone()
+            if row is None:
+                raise ValueError(f'No catalogue colour for {code!r} -> {target!r}')
+            target_color_id = row[0]
+        db.execute('DELETE FROM catalogue.ldraw_color WHERE ldraw_code=?', (ldraw_code,))
+        db.execute(
+            "INSERT INTO catalogue.ldraw_color(ldraw_code, color_id, is_import, is_export, status, inverse_preferred, build_id) VALUES(?, ?, 1, 1, 'matched', 1, ?)",
+            (ldraw_code, target_color_id, build_id),
+        )

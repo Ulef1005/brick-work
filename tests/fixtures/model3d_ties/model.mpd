@@ -1,0 +1,39 @@
+0 FILE model.ldr
+1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat
+1 4 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat
+1 4 0 -60 0 1 0 0 0 1 0 0 0 1 bwt-box.dat
+1 2 60 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat
+1 2 60 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat
+0 STEP
+1 1 0 0 60 1 0 0 0 1 0 0 0 1 bwt-wedge.dat
+1 1 -60 0 60 -1 0 0 0 1 0 0 0 1 bwt-wedge.dat
+1 1 60 -60 0 1 0 0 0 1 0 0 0 1 bwt-combo.dat
+1 1 -60 -60 0 1 0 0 0 1 0 0 0 1 bwt-split-a.dat
+1 1 -60 -90 0 1 0 0 0 1 0 0 0 1 bwt-split-a.dat
+1 1 -60 -120 0 1 0 0 0 1 0 0 0 1 bwt-split-a.dat
+1 1 60 -90 0 1 0 0 0 1 0 0 0 1 bwt-split-b.dat
+1 1 60 -120 0 1 0 0 0 1 0 0 0 1 bwt-split-b.dat
+1 1 0 -150 0 1 0 0 0 1 0 0 0 1 bwt-acc.dat
+1 1 120 0 0 1 0 0 0 1 0 0 0 1 fig-a.ldr
+1 1 120 -60 0 1 0 0 0 1 0 0 0 1 fig-a.ldr
+1 1 120 -120 0 1 0 0 0 1 0 0 0 1 fig-b.ldr
+0 FILE fig-a.ldr
+1 4 0 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-torso.dat
+1 16 -20 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-arm.dat
+1 16 20 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-arm.dat
+1 16 -20 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hand.dat
+1 16 20 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hand.dat
+1 2 0 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hips.dat
+1 16 -8 -60 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat
+1 16 8 -60 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat
+1 16 0 -36 0 1 0 0 0 1 0 0 0 1 bwt-fig-head.dat
+0 FILE fig-b.ldr
+1 1 0 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-torso.dat
+1 16 -20 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-arm.dat
+1 16 20 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-arm.dat
+1 16 -20 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hand.dat
+1 16 20 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hand.dat
+1 1 0 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hips.dat
+1 16 -8 -60 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat
+1 16 8 -60 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat
+1 16 0 -36 0 1 0 0 0 1 0 0 0 1 bwt-fig-head.dat

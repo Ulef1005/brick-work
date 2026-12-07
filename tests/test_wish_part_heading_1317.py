@@ -25,3 +25,15 @@ def test_part_group_toggle_is_left_aligned_in_collection_css():
     css = (ROOT / 'static' / 'web' / 'toni' / 'bw-collection.css').read_text(encoding='utf-8')
     match = re.search(r'#bw-collection\s+\.bc-part-group-toggle\s*\{([^}]*)\}', css)
     assert match is not None and re.search(r'justify-content\s*:\s*flex-start\b', match.group(1))
+
+
+def test_part_group_counts_use_the_singular_for_one():
+    template = (ROOT / 'templates/web/toni/brickwork/collection_modules.html').read_text(encoding='utf-8')
+    assert ' rows · ' not in template and template.count("toni_plural(batch.rows|length,'row')") == 2
+    from brickwork.web.formatting import plural
+    assert (plural(1, 'row'), plural(1, 'piece'), plural(2, 'row')) == ('1 row', '1 piece', '2 rows')
+
+
+def test_the_wish_page_keeps_the_card_gap_above_the_parts_on_a_phone():
+    css = (ROOT / 'static/web/toni/bw-detail-b.css').read_text(encoding='utf-8')
+    assert '[data-b-wish]:not(#_):not(#_) .bc-detail-aside+.bc-detail-main {margin-top:10px}' in css

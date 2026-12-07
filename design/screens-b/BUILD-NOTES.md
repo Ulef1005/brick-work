@@ -522,3 +522,17 @@ Review artifact https://claude.ai/artifact/2rT6QJkS3wDAJF2ErShyAB, version 1; th
 - **Record-only preview:** when the "sets compared" count is 0 and rows will be recorded, the page head is "checked <time>" plus "· last run <time>" where there is one. The empty-list line and the record-only line do not change.
 
 Frame `94-rebrickable-run-applying` draws the greyed Stop in the app's dashed disabled style (redrawn 2026-11-27; the dark pair is derived).
+
+## Commission X stage D (approved 2026-12-07, "Approve all 12 (Recommended)"): 3D set models (#1097)
+
+Review artifact https://claude.ai/artifact/XzymnsKstFcFrEoEmbS5hd, version 7. Frames `97` to `108`. The model, its 746 pieces, 14 sub-models and 43 steps are real; missing and damaged parts, prices, stock and storage places are made up.
+
+- **Set page (`97` to `99`, #1101):** the model takes the set picture's place, for the selected copy. The controls and the credit sit under the picture, never on it. Play build is an outline button; Check parts stays the page's violet one. No zoom here. With Missing on and no line tapped, pieces behind others stay hidden; tapping a line draws its pieces through the model.
+- **Copy head (#1340):** missing and damaged are counted apart: "4 parts missing · 1 damaged", and under the bar "626/631 · 4 missing · 1 damaged". The copies on `12-set-detail` and `97` have no damaged part, so their words stay.
+- **Build film (`100`, #1259):** the end card is a dark strip under the model. A damaged part is not counted as present, as on the set page. The count line's wording is provisional (marketing).
+- **Full view (`101` to `106`):** the controls sit under the model on all three tabs: zoom, Front, Side, Top, Angled, Reset, Spin (off until pressed), Pan (dragging moves the model), See through (what is not marked turns nearly clear) and Keys. On the phone: no zoom buttons and no Keys; the controls are hidden while the part sheet is open.
+- **Views are per model:** Front, Side and Top depend on how a file faces (#1168 slice 7). The angles in `model_shots.py` fit 6085-1 only.
+- **Sub-models (#1101):** the picker starts with Whole model and has no Main model entry; the choice holds across the tabs. A sub-model shown alone has no edge lines, because the lines are grouped by step.
+- **Missing parts (`102`, `103`, #1102):** every piece of a part and colour with a gap is marked: missing in its own colour, damaged in white with ink dots. The Missing / Damaged / Both switch of #1108 is not drawn.
+- **Building instructions (`105`, #1104):** every line says have or missing and where the part is stored. Layers appear only for a file without steps.
+- **Check for 3D models (`107`, `108`, #1099):** a third block beside Prices and Pictures in Tools & Admin. The Jobs card is the shipped bulk card plus the result line and the download button; its failed, waiting and cancelled states do not change.

@@ -21,6 +21,7 @@ def pieces(part, colour):
 BRICK, ARCH, FLAG, PANEL = pieces('3622', 0), pieces('4490', 0), pieces('4495a', 4), pieces('2345', 0)
 GAPS = BRICK[-2:] + ARCH[-1:] + FLAG[-1:]
 SUB = {n.split(' > ')[-1][7:-4]: i for i, n in enumerate(BW['subs'])}
+inside = lambda *names: [i for i, x in enumerate(BW['inst']) if x[3] in {SUB[n] for n in names}]
 put = lambda kind, *lists: {p: kind for ps in lists for p in ps}
 D, P, V, VP = (1440, 900), (780, 780), (2080, 1480), (780, 720)     # hero desktop and phone, full view desktop and phone, in device px
 MISS = dict(rest='pale', lines=.25)
@@ -40,6 +41,21 @@ for tag, (w, h), (vw, vh) in (('d', D, V), ('p', P, VP)):
         f'view-front-{tag}': dict(v, az=1.5708, el=.12), f'view-side-{tag}': dict(v, az=0, el=.12), f'view-top-{tag}': dict(v, az=1.5708, el=1.5),
         f'view-part-{tag}': dict(v, state=put('chosen', PANEL), at=PANEL, **MISS),
     }
+    # the frames after D3 (x2_frames.py): one kind only, the last complete step, sections by status, one part at its steps
+    SHOTS |= {
+        f'view-step30-{tag}': dict(v, step=29, newStep=True, **MISS), f'view-place-{tag}': dict(v, step=8, state=put('mark', PANEL), **MISS),
+        f'view-sections-{tag}': dict(v, state=put('hatch', inside('Castle', 'Sarrasin', 'Drawbridge', 'Horse1')), rest='whole'),
+    }
+    if tag == 'd':   # on the states sheet only, one size
+        SHOTS |= {
+            f'view-only-missing-{tag}': dict(v, state=put('mark', BRICK, ARCH, FLAG), **MISS), f'view-only-damaged-{tag}': dict(v, state=put('damaged', PANEL), **MISS),
+            f'view-sections-all-{tag}': dict(v, state=put('hatch', inside('Horse1', 'Horse4')) | put('damaged', inside('Horse2')) | put('pale', inside('MiniFig05-08', 'MiniFig01-02')), rest='whole'),
+            f'view-place21-{tag}': dict(v, step=20, state=put('mark', PANEL), **MISS),
+            f'view-gap31-{tag}': dict(v, step=30, state=put('mark', ARCH[:-1]) | put('gap', ARCH[-1:]), **MISS),
+        }
+
+MANY = GAPS + [pieces(p, c)[-1] for p, c in (('2345', 0), ('3010', 0), ('2462', 0), ('3004', 0), ('3021', 7), ('3020', 7), ('3035', 7), ('3460', 7), ('4460a', 0), ('3005', 0), ('3023', 0), ('3024', 0))]   # 16 pieces in 15 lines
+SHOTS |= {'share-tall-d': dict(w=1620, h=1380, dist=.78, state=put('solid', GAPS), **MISS), 'share-many-d': dict(w=1440, h=900, dist=.74, state=put('solid', MANY), **MISS)}
 
 
 class Files(http.server.SimpleHTTPRequestHandler):

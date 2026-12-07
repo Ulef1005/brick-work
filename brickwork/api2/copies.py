@@ -4,8 +4,6 @@ A copy is a row of `copy` (design 5); its lines are `copy_part` and `copy_figure
 left it) is no line (design 4.4). Gaps and matches are the Workbench's (`core/workbench.py`), restricted to the copy."""
 from collections import defaultdict
 
-from flask import request
-
 from ..core import checker, collection, completeness, errors, models3d, workbench
 from ..store4 import origins
 from . import route
@@ -82,18 +80,12 @@ def get_copies_by_id_completeness(db, id):
 @route('/copies/<id>/model-state')
 @reading
 def get_copies_by_id_model_state(db, id):
-    try:
-        args = arguments()
-    except KeyError:
-        args = request.args
+    args = arguments()
     row = copy_row(db, id)
-    raw_model = args.get('model')
-    if isinstance(raw_model, bool):
-        raise errors.NotFound('No such model')
     try:
-        model_id = int(raw_model)
+        model_id = int(args.get('model'))
     except (TypeError, ValueError):
-        raise errors.NotFound('No such model')
+        raise errors.NotFound('No such model') from None
     state = models3d.copy_state(db, row['id'], model_id)
     if state is None:
         raise errors.NotFound('No such model')

@@ -1337,6 +1337,71 @@ paths:
           $ref: '#/components/responses/Problem'
       x-v1: put_copies_by_id_pin
       x-piece: M.11c
+  /copies/{id}/model-state:
+    get:
+      operationId: get_copies_by_id_model_state
+      x-mcp-tool: get_copy_model_state
+      summary: Which instances of a ready 3D model of the copy's set are missing or damaged, by their position in the model, and the first step the
+        build would stop at. Not found for a model that is not ready or is another set's.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      - name: model
+        in: query
+        required: true
+        schema:
+          type: integer
+        description: The model.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      model_id:
+                        type: integer
+                      copy_id:
+                        type: string
+                      missing:
+                        type: array
+                        items:
+                          type: integer
+                      damaged:
+                        type: array
+                        items:
+                          type: integer
+                      first_stuck_step:
+                        type:
+                        - integer
+                        - 'null'
+                      missing_placed:
+                        type: integer
+                      damaged_placed:
+                        type: integer
+                      missing_not_placed:
+                        type: integer
+                      instances_total:
+                        type: integer
+                      instances_before_stuck:
+                        type: integer
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
   /copies/{id}/completeness:
     get:
       operationId: get_copies_by_id_completeness

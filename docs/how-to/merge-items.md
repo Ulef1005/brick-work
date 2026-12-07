@@ -50,6 +50,7 @@ A merge is allowed only for a local item (or one the catalogue has retired), int
 
 - **Added up.** Loose stock of the same condition, lot and storage becomes one row with the quantities added; the other row is archived. Two wishes for the same list and colour become one with the quantities added.
 - **The catalogue item's row stays.** Where both items hold the same price key, property, picture, link, set preference or status, the catalogue item's row stays and the local one is dropped. A migration guess that asked for this decision is dropped too.
+- **3D models move over.** The models of a set (and a kept "no model" answer) come over after the survivor's own. Where both sets hold the same model file, the survivor's row stays; a model whose file is only on the local item keeps that file. A set that has a downloaded 3D model cannot change kind; models not yet downloaded are dropped by the move, and Undo brings them back.
 - **The number is kept.** The local item's own number stays on the catalogue item as a link, so the number still finds it.
 - **Refused.** A copy, a loose figure or a fetched part list that holds a line for both items in one colour. Correct that line by hand first; the message names the copy.
 

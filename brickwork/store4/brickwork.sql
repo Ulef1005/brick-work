@@ -778,6 +778,7 @@ CREATE TRIGGER item_merge_guard BEFORE UPDATE OF merged_into ON item WHEN new.me
  OR EXISTS(SELECT 1 FROM fetched_inventory_figure WHERE item_id=old.id)
  OR EXISTS(SELECT 1 FROM instruction_file WHERE item_id=old.id)
  OR EXISTS(SELECT 1 FROM set_preference WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM set_model WHERE item_id=old.id)
  OR EXISTS(SELECT 1 FROM order_line WHERE item_id=old.id)
  OR EXISTS(SELECT 1 FROM order_line WHERE sticker_set_item_id=old.id)
  OR EXISTS(SELECT 1 FROM allocation WHERE item_id=old.id)
@@ -807,7 +808,8 @@ CREATE TRIGGER item_kind_guard BEFORE UPDATE OF kind ON item WHEN new.kind IS NO
  OR EXISTS(SELECT 1 FROM fetched_inventory_part AS t WHERE t.item_id=old.id AND new.kind != 'part')
  OR EXISTS(SELECT 1 FROM fetched_inventory_figure AS t WHERE t.item_id=old.id AND new.kind != 'minifigure')
  OR EXISTS(SELECT 1 FROM instruction_file AS t WHERE t.item_id=old.id AND new.kind != 'set')
- OR EXISTS(SELECT 1 FROM set_preference AS t WHERE t.item_id=old.id AND new.kind != 'set'))
+ OR EXISTS(SELECT 1 FROM set_preference AS t WHERE t.item_id=old.id AND new.kind != 'set')
+ OR EXISTS(SELECT 1 FROM set_model AS t WHERE t.item_id=old.id AND new.kind != 'set'))
  BEGIN SELECT RAISE(ABORT,'kind change refused: the item is referenced as its current kind'); END;
 CREATE TRIGGER item_redirect_guard BEFORE INSERT ON item_redirect
  WHEN (SELECT merged_into FROM item WHERE id=new.old_id) IS NOT new.new_id
@@ -914,7 +916,7 @@ INSERT OR IGNORE INTO source(id,name,kind,enabled) VALUES('brickowl','Brick Owl'
 
 -- 3D set models, schema 4.10 (#1099): LDraw OMR 3D models fetched and converted per set.
 CREATE TABLE set_model(
- id INTEGER PRIMARY KEY,
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
  item_id INTEGER NOT NULL REFERENCES item(id),
  position INTEGER NOT NULL DEFAULT 0 CHECK(position>=0),
  omr_file TEXT,

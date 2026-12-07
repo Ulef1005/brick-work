@@ -41,7 +41,7 @@ UPGRADES = {
     '4.8': ('4.9', tuple(_storage_label_statements('rating_priority.sql'))),        # #690: copy.rating and wish.priority; NULL for every row already there
     '4.9': ('4.10', (                                    # #1099: set_model table for LDraw OMR 3D models
         """CREATE TABLE set_model(
- id INTEGER PRIMARY KEY,
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
  item_id INTEGER NOT NULL REFERENCES item(id),
  position INTEGER NOT NULL DEFAULT 0 CHECK(position>=0),
  omr_file TEXT,
@@ -65,7 +65,55 @@ UPGRADES = {
         "CREATE TRIGGER set_model_item_guard_insert BEFORE INSERT ON set_model WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set')\n"
         " BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END",
         "CREATE TRIGGER set_model_item_guard_update BEFORE UPDATE OF item_id ON set_model WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set')\n"
-        " BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END")),
+        " BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END",
+        # #1336: set_model joins the merge and kind guards; 4.10 is unreleased, so both change inside it, with the text of brickwork.sql
+        'DROP TRIGGER IF EXISTS item_merge_guard',
+        """CREATE TRIGGER item_merge_guard BEFORE UPDATE OF merged_into ON item WHEN new.merged_into IS NOT NULL AND (
+ (old.origin='catalogue' AND old.catalogue_retired_at IS NULL)
+ OR (SELECT merged_into FROM item WHERE id=new.merged_into) IS NOT NULL
+ OR (SELECT kind FROM item WHERE id=new.merged_into) IS NOT old.kind
+ OR EXISTS(SELECT 1 FROM copy WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM copy_figure WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM copy_part WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM stock WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM stock_part WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM wish WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM fetched_inventory WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM fetched_inventory_part WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM fetched_inventory_figure WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM instruction_file WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM set_preference WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM set_model WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM order_line WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM order_line WHERE sticker_set_item_id=old.id)
+ OR EXISTS(SELECT 1 FROM allocation WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM price_observation WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM price_current WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM price_watch WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM item_property WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM picture WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM photo WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM identification_action WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM stock_transfer WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM item_link WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM item_provider_status WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM job WHERE item_id=old.id))
+ BEGIN SELECT RAISE(ABORT,'merge: only a local or retired item, of the same kind, after every reference moved'); END""",
+        'DROP TRIGGER IF EXISTS item_kind_guard',
+        """CREATE TRIGGER item_kind_guard BEFORE UPDATE OF kind ON item WHEN new.kind IS NOT old.kind AND (
+ EXISTS(SELECT 1 FROM copy AS t WHERE t.item_id=old.id AND new.kind != 'set')
+ OR EXISTS(SELECT 1 FROM copy_figure AS t WHERE t.item_id=old.id AND new.kind != 'minifigure')
+ OR EXISTS(SELECT 1 FROM copy_part AS t WHERE t.item_id=old.id AND new.kind != 'part')
+ OR EXISTS(SELECT 1 FROM stock AS t WHERE t.item_id=old.id AND new.kind != t.kind)
+ OR EXISTS(SELECT 1 FROM stock_part AS t WHERE t.item_id=old.id AND new.kind != 'part')
+ OR EXISTS(SELECT 1 FROM wish AS t WHERE t.item_id=old.id AND new.kind != t.kind)
+ OR EXISTS(SELECT 1 FROM fetched_inventory AS t WHERE t.item_id=old.id AND new.kind NOT IN ('set','minifigure'))
+ OR EXISTS(SELECT 1 FROM fetched_inventory_part AS t WHERE t.item_id=old.id AND new.kind != 'part')
+ OR EXISTS(SELECT 1 FROM fetched_inventory_figure AS t WHERE t.item_id=old.id AND new.kind != 'minifigure')
+ OR EXISTS(SELECT 1 FROM instruction_file AS t WHERE t.item_id=old.id AND new.kind != 'set')
+ OR EXISTS(SELECT 1 FROM set_preference AS t WHERE t.item_id=old.id AND new.kind != 'set')
+ OR EXISTS(SELECT 1 FROM set_model AS t WHERE t.item_id=old.id AND new.kind != 'set'))
+ BEGIN SELECT RAISE(ABORT,'kind change refused: the item is referenced as its current kind'); END""")),
 }
 # The columns the steps add, by table: a row recorded before its step (an Undo receipt, a RowLog) lacks them and reads them as NULL.
 ADDED_COLUMNS = {}

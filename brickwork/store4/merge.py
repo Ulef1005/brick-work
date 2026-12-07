@@ -13,6 +13,9 @@ What a merge decides where two rows meet (the rules of 3.6; each is also in `doc
   `price_watch`. A cached or derived row is not worth a conflict; the receipt holds the deleted row.
 - **the merge is the decision**: the loser's `to_check` links and statuses are dropped (they asked for exactly this decision).
 - **numbers**: the loser's fetched part lists are renumbered after the survivor's and are not `latest` where the survivor has one.
+- **3D models** (`set_model`): the loser's rows come over numbered on after the survivor's; of two rows of one `omr_file` the survivor's
+  stays, unless only the loser's has its file (`source_path`), which then takes the survivor's place. A `none` row stays only where no
+  model is left, and then only the survivor's. No file under `data/models/` is touched (files follow the row's id), so unmerge finds them.
 - **the loser's own number is kept**: a BrickLink- or Rebrickable-born loser leaves an `inferred` link of its born key on the survivor
   when the survivor holds none, so the number still finds the item.
 - **refused**: a copy, a loose figure or a fetched list that holds lines for both items (`copy_figure`, `copy_part`, `stock_part`,
@@ -21,7 +24,8 @@ What a merge decides where two rows meet (the rules of 3.6; each is also in `doc
 
 The kind move (3.5) changes an item's kind when the schema's guards refuse a plain UPDATE because rows reference the old kind. The
 rows of the old kind are replaced by rows of the new one (`copy` <-> `stock`, `stock` and `wish` with the same id and the new kind),
-under one receipt, and `move_kind_in` refuses whatever it would lose."""
+under one receipt, and `move_kind_in` refuses whatever it would lose. A set's 3D models without a file (`none`, `found`) go under the
+same receipt, so Undo brings them back; a model with a file refuses the move."""
 import json
 import uuid
 
@@ -243,6 +247,46 @@ def _merge_fetched(log, loser, survivor):
         log.update('fetched_inventory', row, **sets)
 
 
+def _merge_models(log, loser, survivor):
+    """set_model (#1336): the loser's 3D models come over numbered on after the survivor's. Of two rows of one `omr_file` the survivor's
+    stays, unless only the loser's has its file (`source_path`): then the loser's stays, at the survivor's position. A `none` row stays
+    only where no model row is left, and then only one, the survivor's. No file is touched: files under `data/models/` follow the row's id."""
+    mine = log.select('set_model', 'item_id=? ORDER BY position, id', (loser,))
+    if not mine:
+        return
+    theirs = log.select('set_model', 'item_id=? ORDER BY position, id', (survivor,))
+    kept = {r['omr_file']: r for r in theirs if r['omr_file'] is not None}
+    top = max((r['position'] for r in kept.values()), default=None)
+    moving = []
+    for row in mine:
+        if row['omr_file'] is None:
+            continue
+        twin = kept.get(row['omr_file'])
+        if twin is None:
+            moving.append(row)
+        elif row['source_path'] is not None and twin['source_path'] is None:
+            log.delete('set_model', twin)                       # first, so (item, omr_file) stays unique at every step
+            kept[row['omr_file']] = log.update('set_model', row, item_id=survivor, position=twin['position'])
+        else:
+            log.delete('set_model', row)
+    for row in moving:
+        sets = dict(item_id=survivor)
+        if top is not None:
+            top += 1
+            sets['position'] = top
+        kept[row['omr_file']] = log.update('set_model', row, **sets)
+    nones = [r for r in theirs if r['omr_file'] is None]
+    if kept:
+        for row in nones:
+            log.delete('set_model', row)
+    for row in mine:
+        if row['omr_file'] is None:
+            if kept or nones:
+                log.delete('set_model', row)
+            else:
+                log.update('set_model', row, item_id=survivor)
+
+
 def _merge_stock(db, log, loser, survivor, stamp):
     for row in log.select('stock', 'item_id=? ORDER BY created_at, id', (loser,)):
         twin = None
@@ -321,6 +365,7 @@ def merge_in(db, loser, survivor, *, via, actor=None, operation_key=None):
     _merge_statuses(db, log, loser, survivor)
     _merge_shadowed(log, loser, survivor)
     _merge_fetched(log, loser, survivor)
+    _merge_models(log, loser, survivor)
     _merge_stock(db, log, loser, survivor, stamp)
     _merge_wishes(db, log, loser, survivor, stamp)
     for table, column in MOVES:
@@ -473,6 +518,8 @@ def _kind_move_stock(db, log, item_id, new_kind):
         for synced in log.select('synced_from', 'copy_id=?', (copy['id'],)):   # #551: Last synced from follows the row
             log.update('synced_from', synced, copy_id=None, stock_id=stock_id)
         log.delete('copy', copy)
+    for model in log.select('set_model', 'item_id=? ORDER BY id', (item_id,)):   # #1336: 3D models without a file (_refuse_kind_move); Undo restores them
+        log.delete('set_model', model)
     return plan
 
 
@@ -544,6 +591,10 @@ def _refuse_kind_move(db, item, new_kind):
         for table in ('fetched_inventory', 'instruction_file', 'instruction_search', 'instruction_candidate', 'set_preference'):
             if _children(db, table, 'item_id', item_id):
                 raise MergeRefused(f'the set has {table.replace("_", " ")} rows, which only a set can hold')
+        filed = db.execute("""SELECT count(*) FROM main.set_model WHERE item_id=? AND (state NOT IN ('none','found')
+                              OR source_path IS NOT NULL OR glb_path IS NOT NULL)""", (item_id,)).fetchone()[0]
+        if filed:                                      # #1336: rows without a file (none, found) go with the receipt instead
+            raise MergeRefused(f'the set has 3D models with a file ({filed} {"row" if filed == 1 else "rows"}), which only a set can hold')
 
 
 def _kind_move_copies(db, log, item_id):

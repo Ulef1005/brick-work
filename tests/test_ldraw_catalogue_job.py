@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import time
 import zipfile
 
 import jinja2
@@ -17,8 +18,9 @@ import pytest
 from brickwork.store4 import cli, ldraw_library
 from brickwork.store4 import jobs as fetch_jobs
 from brickwork.store4.cli import Paths
-from brickwork.web import admin_ops, catalogue_jobs
+from brickwork.web import admin_ops, catalogue_jobs, setup_state
 from brickwork.web.formatting import short_stamp
+from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
 STEP = 'Downloading the LDraw parts library'
@@ -262,3 +264,56 @@ def test_the_kinds_and_steps_name_the_library(paths):
         'ldraw': (STEP,)}
     _running(paths, 'redownload')
     assert catalogue_jobs.read(paths)['steps'] == list(catalogue_jobs.STEPS['redownload'])
+
+
+# Review fixes: HTTP route for ldraw, first-run job filtering, and interrupted ldraw wording.
+
+def test_post_ldraw_starts_the_job_and_checks_page_and_editing(app4, client, pair, world, monkeypatch):
+    app_paths = Paths(pair.parent)
+    token = csrf(client)
+    assert client.post('/manage/catalogue-lists', data={'csrf_token': token, 'action': 'ldraw'}).status_code == 400
+    app4.config['BW_READ_ONLY'] = True
+    try:
+        assert client.post('/manage/catalogue', data={'csrf_token': token, 'action': 'ldraw'}).status_code == 403
+    finally:
+        app4.config['BW_READ_ONLY'] = False
+    assert catalogue_jobs.read(app_paths) is None
+    _library(monkeypatch)
+    r = client.post('/manage/catalogue', data={'csrf_token': token, 'action': 'ldraw'})
+    assert r.status_code == 302 and r.headers['Location'].endswith('/manage/catalogue')
+    state = None
+    for _ in range(200):
+        state = catalogue_jobs.read(app_paths)
+        if state and state['state'] != 'running':
+            break
+        time.sleep(0.05)
+    assert state and state['state'] == 'done' and state['kind'] == 'ldraw'
+    assert state['result'] == {'ldraw': {'release': RELEASE, 'downloaded': True}}
+    assert ldraw_library.current(app_paths)['release'] == RELEASE
+
+
+def test_first_run_leaves_out_failed_and_interrupted_ldraw_jobs_but_shows_running(app4, pair):
+    app_paths = Paths(pair.parent)
+    app_paths.catalogue.unlink()
+    with app4.test_request_context():
+        catalogue_jobs.start(app_paths, 'ldraw', background=False)
+        assert catalogue_jobs.read(app_paths)['state'] == 'failed'
+        assert setup_state.first_run(True)['job'] is None
+        catalogue_jobs._write(app_paths, dict(kind='ldraw', state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                              finished_at=None, step=0, folder=None, error=None, result=None))
+        assert setup_state.first_run(True)['job'] is None
+        _running(app_paths, 'ldraw')
+        assert setup_state.first_run(True)['job']['kind'] == 'ldraw'
+        assert setup_state.first_run(True)['job']['state'] == 'running'
+        catalogue_jobs._write(app_paths, dict(kind='first', state='failed', pid=os.getpid(), started_at='2026-12-07T08:00:00Z',
+                                              finished_at='2026-12-07T08:01:00Z', step=0, folder=None, error='boom', result=None))
+        assert setup_state.first_run(True)['job']['kind'] == 'first'
+        assert setup_state.first_run(True)['job']['state'] == 'failed'
+
+
+def test_an_interrupted_ldraw_job_says_to_run_the_library_download_again(paths):
+    catalogue_jobs._write(paths, dict(kind='ldraw', state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                      finished_at=None, step=0, folder=None, error=None, result=None))
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'interrupted'
+    assert state['error'] == 'Brick Work stopped while this was running. Run Download LDraw parts library again.'

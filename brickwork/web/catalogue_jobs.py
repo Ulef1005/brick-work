@@ -69,7 +69,8 @@ def read(paths):
     if not isinstance(state, dict) or state.get('kind') not in KINDS:
         return None
     if state.get('state') == 'running' and not _alive(state):
-        state = dict(state, state='interrupted', error='Brick Work stopped while this was running. Nothing was half written: the old catalogue is still in place.')
+        tail = 'Run Download LDraw parts library again.' if state['kind'] == 'ldraw' else 'Nothing was half written: the old catalogue is still in place.'
+        state = dict(state, state='interrupted', error=f'Brick Work stopped while this was running. {tail}')
     state['label'] = KINDS[state['kind']]
     # First import and Re-download end with the library step; a state written before it existed (no `ldraw_step`) keeps its own steps
     state['steps'] = list(STEPS[state['kind']]) + ([LDRAW_STEP] if state.get('ldraw_step') else [])

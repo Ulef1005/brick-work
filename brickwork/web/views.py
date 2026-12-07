@@ -460,7 +460,7 @@ def catalogue_write(page, action):
     from ..store4.errors import Store4Error
     if not bw_collection_editable():
         abort(403, 'Changes are switched off on this instance')
-    kind = {'redownload': 'redownload', 'rebuild': 'rebuild', 'reconcile': 'reconcile', 'load_lists': 'lists'}.get(action)
+    kind = {'redownload': 'redownload', 'rebuild': 'rebuild', 'reconcile': 'reconcile', 'load_lists': 'lists', 'ldraw': 'ldraw'}.get(action)
     if kind is None or (kind == 'lists') != (page == 'catalogue-lists') or page in ('catalogue-mappings', 'migration'):
         abort(400)
     try:

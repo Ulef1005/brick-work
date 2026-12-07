@@ -16,6 +16,19 @@ def natural(value):
     return [(1, int(v)) if v.isdigit() else (0, v.casefold()) for v in re.split(r'(\d+)', str(value or ''))]
 
 
+def number_key(value):
+    """The sort key of an item number: numbers with digits first, by their digit runs as numbers (7286-2 before 7286-10), a number
+    starting with a digit before one starting with anything else; then numbers without digits, alphabetically without regard to case;
+    then empty numbers."""
+    text = str(value or '')
+    if not text:
+        return (2, 0, ())
+    parts = re.split(r'([0-9]+)', text.casefold())
+    if len(parts) == 1:
+        return (1, 0, (parts[0],))
+    return (0, 0 if parts[0] == '' else 1, tuple(int(p) if i % 2 else p for i, p in enumerate(parts)))
+
+
 def _value(r, key):
     if key == 'ranking':
         rank = r.get('ranking', [0, 0, '0', '0', 0, '', ''])
@@ -29,6 +42,8 @@ def _value(r, key):
         return float(r.get(key) or 0)
     if key == 'added':                          # #226: an ISO time, the newest copy's on a list row, a record's own on the API
         return str(r.get('added') or r.get('created_at') or '')
+    if key == 'number':
+        return number_key(r.get('number'))
     return natural(r.get(key))
 
 

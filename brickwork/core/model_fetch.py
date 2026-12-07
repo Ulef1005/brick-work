@@ -83,17 +83,17 @@ def check_sets(db, *, via, actor=None):
 
 
 def download_found(db, batch, *, via, actor=None):
-    """Queue one batch of `omr` downloads for every set in `batch` that has a `found` model."""
+    """Queue one batch of `omr` downloads for every set of `batch` that has a `found` model; with `batch` None, for every collection set."""
     from .pipeline import BATCH_SQL, KIND
 
     with transaction(db):
         new = pipeline.new_batch('models-download')
-        rows = db.execute(
-            "SELECT DISTINCT item_id FROM set_model WHERE state='found' AND item_id IN "
-            f"(SELECT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?) ORDER BY item_id",
-            (KIND, batch),
-        ).fetchall()
-        ids = [row[0] for row in rows]
+        found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
+        if batch is None:
+            scope = models3d.collection_sets(db)
+        else:
+            scope = [row[0] for row in db.execute(f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?", (KIND, batch))]
+        ids = sorted(found.intersection(scope))
         if not ids:
             return new, []
         jobs = queue(db, ids, download=True, batch=new, via=via, actor=actor)

@@ -527,6 +527,7 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 | `GET /jobs` | Import and refresh jobs with steps. | read | M.11d | same |
 | `POST /jobs/drain` | Run one drain of due jobs in the request worker. | write | M.11d | same |
 | `POST /jobs/instruction-identities` | Queue identity refresh for booklets without a file. | write | M.11d | same |
+| `POST /jobs/models` | Check the collection's sets for 3D models, or download the models that were found. | write | M.11d | new |
 | `POST /jobs/pictures` | Queue a picture refresh for a scope. | write | M.11d | same |
 | `GET /jobs/{id}` | One job. | read | M.11d | same |
 | `POST /jobs/{id}/resume` | Resume an interrupted or budget-waiting job; a failed job needs retry. | write | M.11d | same |
@@ -724,6 +725,7 @@ Operations by piece: M.11a 9, M.11b 64, M.11c 71, M.11d 57 (201 in all). The two
 | `GET /api/v2/jobs` | M.11d | `brickwork.api2.jobs.get_jobs` |
 | `POST /api/v2/jobs/drain` | M.11d | `brickwork.api2.jobs.post_jobs_drain` |
 | `POST /api/v2/jobs/instruction-identities` | M.11d | `brickwork.api2.jobs.post_jobs_instruction_identities` |
+| `POST /api/v2/jobs/models` | M.11d | `brickwork.api2.jobs.post_jobs_models` |
 | `POST /api/v2/jobs/pictures` | M.11d | `brickwork.api2.jobs.post_jobs_pictures` |
 | `GET /api/v2/jobs/{id}` | M.11d | `brickwork.api2.jobs.get_jobs_by_id` |
 | `POST /api/v2/jobs/{id}/resume` | M.11d | `brickwork.api2.jobs.post_jobs_by_id_resume` |

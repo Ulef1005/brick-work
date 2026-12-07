@@ -5469,6 +5469,43 @@ paths:
           $ref: '#/components/responses/Problem'
       x-v1: post_jobs_pictures
       x-piece: M.11d
+  /jobs/models:
+    post:
+      operationId: post_jobs_models
+      x-mcp-tool: check_set_models
+      summary: Check the collection's sets for 3D models, or download the models that were found.
+      tags:
+      - Jobs
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelCheck'
+      responses:
+        '202':
+          description: Accepted. The jobs run in the background; poll GET /jobs/{id}. Nothing to do answers an empty list.
+          headers:
+            Location:
+              description: Poll this job.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenJobList'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11d
   /sources:
     get:
       operationId: get_sources
@@ -11229,6 +11266,13 @@ components:
           type:
           - string
           - 'null'
+    ModelCheck:
+      type: object
+      additionalProperties: false
+      properties:
+        download:
+          type: boolean
+          description: false (the default) looks up the sets without a model; true downloads the models that were found.
     PictureRefresh:
       type: object
       additionalProperties: false

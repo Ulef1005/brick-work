@@ -269,3 +269,10 @@ def test_hub_get_shows_unchecked_count_and_check_models_form(client, coll, monke
     text = ' '.join(soup.get_text(' ').split())
     assert re.search(r'(?:\b2\b(?:\s+\w+){0,3}\s+without a 3D model|without a 3D model[:\s(]+\b2\b)', text)
     assert soup.select_one('form [value="check_models"]')
+
+
+def test_download_found_without_a_batch_takes_every_collection_set(coll, db, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(model_fetch, 'queue', lambda db, ids, **kw: seen.append((ids, kw['download'])) or [])
+    assert model_fetch.download_found(db, None, via='api')[1] == []
+    assert seen == []

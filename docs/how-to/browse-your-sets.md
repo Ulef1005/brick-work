@@ -36,3 +36,13 @@ When no copy has a storage, the label and the index do not appear and the sets s
 ## Drawers and Ledger
 
 **Drawers** shows the sets as tiles under their labels. **Ledger** shows the same sets as one row each. Your choice stays while the tab is open. The other lists under **Collection** (Minifigures, Parts, Instructions, Boxes) have the same switch: **Drawers** for tiles, **Ledger** for rows.
+
+## 3D model
+
+When a set has a 3D model from the LDraw Official Model Repository, the set page shows a model picker (if more than one model is ready), any model flags (**Alternate build**, **Model has missing parts**, **Patterns or stickers missing**), and the credit line with the author, licence, repository link, conversion date and LDraw.org parts link under the set picture.
+
+While a model is still converting, the set page notes *3D model is being prepared.* When no model is listed for the set yet, the page shows *No 3D model of this set yet* with links to browse the repository and learn how to contribute one.
+
+To contribute a model to the repository, see:
+- [LDraw Forum: How to contribute to the OMR](https://forums.ldraw.org/thread-29719.html)
+- [Make an OMR-compliant model](https://library.ldraw.org/omr/make-compliant)

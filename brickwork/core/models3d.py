@@ -15,6 +15,7 @@ from brickwork.store4.connect import has_catalogue
 from brickwork.store4.errors import Store4Error
 
 RECHECK_AFTER = timedelta(days=28)
+HERO_MAX_TRIANGLES = 1_500_000
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
 TIES_VERSION = 3
 GROUPS = [

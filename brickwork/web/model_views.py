@@ -1,4 +1,5 @@
 """3D model file view (#1101 slice 1: the 3D model file of a set, fetched by the set page's viewer)."""
+from datetime import datetime
 from pathlib import Path
 
 from flask import abort, request, send_file
@@ -8,6 +9,18 @@ from ..core import models3d
 from ..core.media import media_root
 from .sync_common import _db
 from .views import web_page
+
+_LICENCE_URLS = {
+    'CC BY 2.0': 'https://creativecommons.org/licenses/by/2.0/',
+    'CC BY 4.0': 'https://creativecommons.org/licenses/by/4.0/',
+    'CC0': 'https://creativecommons.org/publicdomain/zero/1.0/',
+    'CC0 1.0': 'https://creativecommons.org/publicdomain/zero/1.0/',
+}
+_FLAG_LABELS = (
+    ('alternate', 'Alternate build'),
+    ('missing_parts', 'Model has missing parts'),
+)
+_MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
 
 
 @web_page.get('/models/<int:model_id>.glb')
@@ -38,7 +51,113 @@ def bw_model_file(model_id):
         response.headers.pop('Content-Encoding', None)
     response.vary.add('Accept-Encoding')
 
-    digits = ''.join(ch for ch in str(row['converted_at'] or '') if ch.isdigit())
+    digits = _converted_digits(row)
     response.set_etag(digits)
     response.headers['Cache-Control'] = 'private, max-age=31536000, immutable'
     return response
+
+
+def _converted_digits(row):
+    stamp = '' if row['converted_at'] is None else str(row['converted_at'])
+    return ''.join(ch for ch in stamp if ch.isdigit())
+
+
+def _display_url(row):
+    if row['state'] != 'ready':
+        return None
+    return f"/models/{row['id']}.glb?v={_converted_digits(row)}"
+
+
+def _detail_attr(detail, name, default=None):
+    if isinstance(detail, dict):
+        return detail.get(name, default)
+    return getattr(detail, name, default)
+
+
+def _format_flags(raw_flags):
+    flags_set = set(raw_flags or ())
+    labels = [label for key, label in _FLAG_LABELS if key in flags_set]
+    if 'patterns' in flags_set or 'stickers' in flags_set:
+        labels.append('Patterns or stickers missing')
+    return labels
+
+
+def _format_converted_date(value):
+    if not value:
+        return None
+    text = str(value).strip()
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        if len(text) < 10:
+            return None
+        try:
+            dt = datetime.strptime(text[:10], '%Y-%m-%d')
+        except ValueError:
+            return None
+    return f'{dt.day} {_MONTHS[dt.month - 1]} {dt.year}'
+
+
+def _pick_ready_model(db, item_id, ready_rows, raw_model):
+    if raw_model is not None:
+        try:
+            requested_id = int(str(raw_model).strip())
+        except (TypeError, ValueError):
+            requested_id = None
+        if requested_id is not None and 0 < requested_id <= 2**63 - 1:
+            match = next((row for row in ready_rows if row['id'] == requested_id), None)
+            if match is not None:
+                return match
+    main_row = models3d.main(db, item_id)
+    return main_row if main_row is not None else ready_rows[0]
+
+
+def set_page_model(detail, args):
+    """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
+    if not detail or _detail_attr(detail, 'item_type') != 'S' or _detail_attr(detail, 'wish'):
+        return None
+    item_id = _detail_attr(detail, 'item_id')
+    if item_id is None:
+        return None
+
+    with _db() as db:
+        rows = models3d.for_item(db, item_id)
+        ready_rows = [row for row in rows if row['state'] == 'ready']
+        if not ready_rows:
+            if any(row['state'] == 'pending' for row in rows):
+                return {'state': 'pending', 'url': None}
+            if any(row['state'] == 'none' for row in rows):
+                return {'state': 'none', 'url': None}
+            return None
+        chosen = _pick_ready_model(db, item_id, ready_rows, args.get('model') if args else None)
+
+    triangles = chosen.get('triangles')
+    under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
+    url = _display_url(chosen) if under_cap else None
+    licence = chosen.get('licence')
+    raw_copy = args.get('copy') if args else None
+    copy = str(raw_copy) if raw_copy else None
+
+    return {
+        'state': 'ready',
+        'id': chosen['id'],
+        'title': chosen.get('title'),
+        'url': url,
+        'triangles': triangles if url else None,
+        'author': chosen.get('author'),
+        'licence': licence,
+        'licence_url': _LICENCE_URLS.get(licence),
+        'omr_url': chosen.get('omr_url'),
+        'converted_date': _format_converted_date(chosen.get('converted_at')),
+        'flags': _format_flags(chosen.get('flags')),
+        'copy': copy,
+        'models': [
+            {
+                'id': row['id'],
+                'title': row.get('title'),
+            }
+            for row in ready_rows
+        ],
+    }

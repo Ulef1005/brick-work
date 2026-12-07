@@ -73,7 +73,7 @@ def states(phone):
         ('Not certain', block('', '', [('Gate Tower', OPEN, 'Not certain', '3 pieces could not be matched to the set’s part list.')]), 'It never says every part is there while pieces are not matched.'),
         ('Missing and damaged', block('', '', [('Siege Camp', MISS, '2 parts missing · 1 damaged', '')]), 'Counted apart, as in the copy’s head.'),
         ('Missing, and not certain', block('', '', [('Siege Camp', MISS, '2 parts missing, not certain', '3 pieces could not be matched to the set’s part list.')]), ''),
-        ('Model file incomplete', block('', '', [('Gate Tower', FILE, 'No missing parts found', 'The model file itself lacks parts.')]), 'The file’s flag stands beside the result.'),
+        ('Model file incomplete', block('', '', [('Gate Tower', FILE, 'No missing parts found', 'The model file itself lacks parts.')]), 'The sentence comes from the model file’s own flag.'),
         ('No copy', block('', '', [('Gate Tower', '', '', ''), ('Siege Camp', '', '', '')]), 'The models are listed without a result.'),
         ('Many models', block('', '', ALTS, 3), 'Two show; the rest open below them.'),
     ]
@@ -234,7 +234,7 @@ MORE = [X.LINES[0], X.PANEL[:6] + (0, ' · 1 damaged')] + X.LINES[1:] + [('3010_
 
 
 def share(square=True, lines=None, more=0, model=True, count='627 of 631 parts · 4 missing'):
-    lines = lines or X.LINES
+    lines = X.LINES if lines is None else lines
     big = len(lines) <= 4
     p, f1, f2 = (92, 29, 25) if big else (52, 24, 21)
     def row(l):
@@ -282,11 +282,12 @@ def matchmaker(phone):
     finally:
         B.MATCH = keep
     mark = '<div style="display:flex;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--tw-divider)">'
+    assert html.count(mark) >= 2, 'b_frames.match_body changed: the copy rows are not found'
     first, second, *others = html.split(mark)
     second = second.replace('<span class="chev" style="', '<span class="chev" style="display:flex;transform:rotate(90deg);')
     def gap(l):
         n = l[5]
-        return (f'<div class="y-m"><div>{B.pic("part-" + l[0], 56, 3).replace("Part picture", "Part")}</div><div style="min-width:0"><div class="x-meta" style="margin:0 0 3px">{B.colour(l[2])}<span>{l[3]}</span></div><div class="x-nm">{l[1]}</div>{SHOWSET}</div>'
+        return (f'<div class="y-m"><div>{B.pic(l[0] if X.XPICS else "part-" + l[0], 56, 3).replace("Part picture", "Part")}</div><div style="min-width:0"><div class="x-meta" style="margin:0 0 3px">{B.colour(l[2])}<span>{l[3]}</span></div><div class="x-nm">{l[1]}</div>{SHOWSET}</div>'
                 f'<div style="display:flex;flex-direction:column;gap:8px"><div class="mono" style="font-size:13px">Needs {n} · have {l[6]}</div><label class="field">Transfer count<span class="input" style="width:110px;height:38px">{n}</span></label>'
                 f'<div style="display:flex;gap:8px"><span class="btn sm">Give {n}</span><span class="btn sec sm">Take {n}</span></div></div></div>')
     opened = '<div style="border-bottom:1px solid var(--tw-divider)"><div style="font-size:13px;color:var(--tw-text-muted);padding:10px 0 12px">Matches · 2 · Give or take</div>' + ''.join(gap(l) for l in X.LINES[:2]) + '</div>'
@@ -296,7 +297,7 @@ def matchmaker(phone):
 def partpage(phone):
     img, name, col, num = X.PANEL[:4]
     back = f'<div style="font:600 13px var(--tw-font);color:var(--tw-accent-text);display:flex;align-items:center;gap:4px">{ic("back", 16)}Parts</div>'
-    hero = (f'<div style="display:flex;gap:20px;align-items:flex-end"><div style="width:{96 if phone else 160}px;flex:none">{B.pic("part-" + img, 96 if phone else 160, 6)}</div><div style="min-width:0"><div class="x-meta" style="margin:0 0 4px">{B.colour(col)}<span>{num} · Panels</span></div>'
+    hero = (f'<div style="display:flex;gap:20px;align-items:flex-end"><div style="width:{96 if phone else 160}px;flex:none">{B.pic(img if X.XPICS else "part-" + img, 96 if phone else 160, 6)}</div><div style="min-width:0"><div class="x-meta" style="margin:0 0 4px">{B.colour(col)}<span>{num} · Panels</span></div>'
             f'<h1 style="font:600 {24 if phone else 34}px/1.15 var(--tw-font);letter-spacing:-.015em">{name}</h1><span class="tag" style="margin-top:8px">×3</span></div></div>')
     def used(no, cp, nm, need, have, model):
         return (f'<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--tw-divider)"><div style="width:56px;flex:none">{B.pic("set-" + no, 56, 3).replace("Set picture", "Set")}</div><div style="flex:1;min-width:150px">'

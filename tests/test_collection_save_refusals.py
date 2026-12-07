@@ -2,7 +2,7 @@
 edit has two faults. A refused save writes nothing. Invented data, on the fixture world of `tests.app4`."""
 import pytest
 
-from brickwork.core import collection, wishlists
+from brickwork.core import add, collection, wishlists
 from brickwork.core.errors import Conflict
 from tests.app4 import app4, client, coll, pair, world  # noqa: F401 (fixtures)
 
@@ -144,3 +144,76 @@ def test_undo_refuses_to_put_a_wish_back_on_an_archived_wishlist(world, coll):
     with pytest.raises(ValueError) as refused:
         collection.undo(db, moved)
     assert str(refused.value) == 'Restore the destination wishlist before Undo' and state(db) == before
+
+
+def test_negative_zero_purchase_price_is_stored_as_zero(world, coll):
+    db, w = coll.db, world
+    collection.save(db, 'copy', [w.copy_a], dict(purchase_price='-0'))
+    assert db.execute('SELECT purchase_price FROM copy WHERE id=?', (w.copy_a,)).fetchone()[0] == '0'
+
+
+@pytest.mark.parametrize('price', ['1' * 13, '1.' + '1' * 9])
+def test_out_of_bounds_purchase_price_is_refused_and_writes_nothing(world, coll, price):
+    db, w = coll.db, world
+    before = state(db)
+    with pytest.raises(ValueError) as refused:
+        collection.save(db, 'copy', [w.copy_a], dict(purchase_price=price))
+    assert str(refused.value) == 'Enter a price with at most 12 digits before the decimal point and 8 after'
+    assert state(db) == before
+
+
+def test_compact_purchase_date_is_stored_with_hyphens(world, coll):
+    db, w = coll.db, world
+    collection.save(db, 'copy', [w.copy_a], dict(purchase_date='20240105'))
+    assert db.execute('SELECT purchase_date FROM copy WHERE id=?', (w.copy_a,)).fetchone()[0] == '2024-01-05'
+
+
+def test_impossible_purchase_date_is_refused_and_writes_nothing(world, coll):
+    db, w = coll.db, world
+    before = state(db)
+    with pytest.raises(ValueError) as refused:
+        collection.save(db, 'copy', [w.copy_a], dict(purchase_date='2024-02-30'))
+    assert str(refused.value) == 'Enter a valid purchase date'
+    assert state(db) == before
+
+
+def test_existing_out_of_bounds_purchase_price_stays_savable_until_changed(world, coll):
+    db, w = coll.db, world
+    stored = '1234567890123'
+    db.execute('UPDATE copy SET purchase_price=? WHERE id=?', (stored, w.copy_a))
+    db.commit()
+    collection.save(db, 'copy', [w.copy_a], {'note': 'x'})
+    assert tuple(db.execute('SELECT note, purchase_price FROM copy WHERE id=?', (w.copy_a,)).fetchone()) == ('x', stored)
+    collection.save(db, 'copy', [w.copy_a], {'purchase_price': stored})
+    assert db.execute('SELECT purchase_price FROM copy WHERE id=?', (w.copy_a,)).fetchone()[0] == stored
+    before = state(db)
+    with pytest.raises(ValueError) as refused:
+        collection.save(db, 'copy', [w.copy_a], {'purchase_price': '9876543210123'})
+    assert str(refused.value) == 'Enter a price with at most 12 digits before the decimal point and 8 after'
+    assert state(db) == before
+
+
+def test_max_price_text_checks_bounds_and_normalises_negative_zero():
+    with pytest.raises(ValueError) as refused:
+        add._max_price_text('1' + '0' * 12)
+    assert str(refused.value) == 'Enter a max price with at most 12 digits before the decimal point and 8 after'
+    assert add._max_price_text('-0') == '0'
+    assert add._max_price_text('-1') is None
+    with pytest.raises(ValueError) as refused:
+        add._max_price_text('abc')
+    assert str(refused.value) == 'Invalid MAXPRICE'
+
+
+@pytest.mark.parametrize('value', ['1E+999999999', '1E-999999999'])
+def test_a_huge_exponent_is_refused_without_writing_it_out(value):
+    """#851: the bound is checked on the exponent, so the number is never formatted."""
+    from brickwork.core import collection
+    for check in (collection._price, add._max_price_text):
+        with pytest.raises(ValueError, match='at most 12 digits'):
+            check(value)
+
+
+def test_zero_keeps_its_decimals_and_a_number_maximum_is_read_as_written():
+    from brickwork.core import collection
+    assert collection._price('0.00') == '0.00' and collection._price('-0.00') == '0.00' and collection._price('-0') == '0'
+    assert add._max_price_text(19.99) == '19.99'

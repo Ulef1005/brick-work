@@ -1352,6 +1352,10 @@ def _need_live(db, table, value, what):
         raise ValueError('Choose an active ' + what)
 
 
+_PRICE_TEXT = re.compile(r'[0-9]{1,12}(\.[0-9]{1,8})?')
+_DATE_TEXT = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,6})?)?(Z|[+-][0-9]{2}:[0-9]{2})?)?')
+
+
 def _price(value, what='price'):
     try:
         number = Decimal(str(value))
@@ -1359,7 +1363,27 @@ def _price(value, what='price'):
         raise ValueError(f'Enter a {what} of zero or more') from None
     if not number.is_finite() or number < 0:
         raise ValueError(f'Enter a {what} of zero or more')
-    return format(number, 'f')
+    if number == 0:
+        number = number.copy_abs()                                   # -0 becomes 0; 0.00 keeps its text
+    # The exponent first: writing out 1E+999999999 to measure it would take all the memory.
+    text = format(number, 'f') if number.adjusted() <= 11 and number.as_tuple().exponent >= -8 else ''
+    if not _PRICE_TEXT.fullmatch(text):
+        raise ValueError(f'Enter a {what} with at most 12 digits before the decimal point and 8 after')
+    return text
+
+
+def _date(value):
+    if _DATE_TEXT.fullmatch(value):
+        text = value
+    elif re.fullmatch(r'[0-9]{8}', value):
+        text = f'{value[:4]}-{value[4:6]}-{value[6:]}'
+    else:
+        raise ValueError('Enter a valid purchase date')
+    try:
+        datetime.fromisoformat(text.replace('Z', '+00:00'))
+    except ValueError:
+        raise ValueError('Enter a valid purchase date') from None
+    return text
 
 
 def _currency(value):
@@ -1382,7 +1406,8 @@ def _pairs(db, edits, old):
                     raise ValueError(f'Enter a {MAXIMA[price]} or clear the currency')
                 edits[currency] = None                           # a cleared price takes its currency with it
             else:
-                edits[price] = _price(edits[price], MAXIMA.get(price, 'price'))
+                if any(r[price] != edits[price] for r in old):
+                    edits[price] = _price(edits[price], MAXIMA.get(price, 'price'))
                 shared = {r[currency] for r in old}
                 edits[currency] = named or (shared.pop() if len(shared) == 1 and None not in shared else (display_currency(db) if currency == 'purchase_currency' else configured_currency(db)))
         elif named is None:
@@ -1425,10 +1450,7 @@ def _validate_edits(db, table, ids, old, edits):
     if edits.get('purchase_date') is not None and not isinstance(edits['purchase_date'], str):
         raise ValueError('Enter a valid purchase date')                    # #1281: a number, a list or false is no date either
     if 'purchase_date' in edits and edits['purchase_date'] and any(r['purchase_date'] != edits['purchase_date'] for r in old):
-        try:
-            datetime.fromisoformat(edits['purchase_date'].replace('Z', '+00:00'))
-        except ValueError:
-            raise ValueError('Enter a valid purchase date') from None
+        edits['purchase_date'] = _date(edits['purchase_date'])
     _pairs(db, edits, old)
     if table == 'wish':
         _check_wish_edits(db, ids, old, edits)

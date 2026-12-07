@@ -114,7 +114,7 @@
    "path": "/collection/item/set/99121-1?copy=9d6269ab-614d-549e-90ce-ca84e84afded",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -144,7 +144,7 @@
    "path": "/collection/item/set/99101-1?copy=0133c51c-12df-57b3-97c1-93ce94e8691d",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -154,7 +154,7 @@
    "path": "/collection/item/set/99103-1?copy=f1d1b5b5-8a1f-5819-96d4-8e6d5e444b60",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "10-Set-detail",
@@ -164,7 +164,7 @@
    "path": "/collection/item/set/99105-1?copy=d0e368ec-42c1-5320-a57b-2b1572e6b6ef",
    "max": 2600,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "11-Edit-sheet",
@@ -342,7 +342,7 @@
    "world": "showcase",
    "path": "/collection/item/set/99102-1",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "19-Item-lists",
@@ -965,7 +965,7 @@
    "world": "extras",
    "path": "/collection/wishes/wish-usd-pier",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "46-Your-max-price-with-a-currency",

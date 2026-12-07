@@ -524,7 +524,7 @@ TABLE_WORDS = {'copy': 'copies', 'copy_figure': 'figure lines', 'copy_part': 'pa
                'item_provider_status': 'provider notes', 'item_property': 'properties', 'picture': 'pictures', 'photo': 'photos',
                'instruction_file': 'instruction files', 'order_line': 'order lines', 'allocation': 'allocations', 'job': 'jobs',
                'fetched_inventory_part': 'fetched part list lines', 'fetched_inventory_figure': 'fetched figure lines', 'fetched_inventory': 'fetched part lists',
-               'set_preference': 'part list choices', 'identification_action': 'identification notes', 'stock_transfer': 'stock transfers'}
+               'set_preference': 'part list choices', 'identification_action': 'identification notes', 'stock_transfer': 'stock transfers', 'set_model': '3D models'}
 CONFIRMED_STATUS = identity.CONFIRMED
 PREVIEW_WAIT_MS = 1500
 NOT_ACTIVATED = "The catalogue isn't activated yet, so this item cannot be brought into your collection. Activate it in Tools & Admin › Catalogues & keys."

@@ -59,6 +59,17 @@ def main(db, item_id):
     return _row_to_dict(row) if row is not None else None
 
 
+def collection_sets(db):
+    """The ids of the collection sets, in id order: set items that are not merged and have at least one copy that is not archived.
+
+    The single place for this definition (#1099 slices 5 and 6); use it rather than writing a copy."""
+    rows = db.execute(
+        "SELECT i.id FROM main.item i WHERE i.kind='set' AND i.merged_into IS NULL"
+        " AND EXISTS (SELECT 1 FROM main.copy c WHERE c.item_id=i.id AND c.archived_at IS NULL) ORDER BY i.id"
+    ).fetchall()
+    return [row[0] for row in rows]
+
+
 def _check_https(value, what):
     if not isinstance(value, str) or not value.strip() or not value.startswith('https://') or len(value) <= len('https://'):
         raise ValueError(f'{what} must be a non-empty https:// URL, not {value!r}')

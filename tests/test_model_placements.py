@@ -2,6 +2,7 @@
 from contextlib import closing
 import json
 from pathlib import Path
+import shutil
 import sqlite3
 from types import SimpleNamespace
 
@@ -12,7 +13,22 @@ from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
 from brickwork.store4 import copies, jobs, ldraw
 from tests.app4 import coll, pair  # noqa: F401
-from tests.model3d_helpers import add_model, add_ties_mapping
+from tests.model3d_helpers import FIXTURES_ROOT, add_converted_ties_model, add_model, add_ties_mapping
+
+FIXTURE_FAMILIES = [
+    {
+        'list': 'bwt-fig-torso',
+        'main': 'bwt-fig-torso',
+        'anchor': True,
+        'members': {'bwt-fig-torso': 1, 'bwt-fig-arm': 2, 'bwt-fig-hand': 2},
+    },
+    {
+        'list': 'bwt-fig-hips',
+        'main': 'bwt-fig-hips',
+        'anchor': False,
+        'members': {'bwt-fig-hips': 1, 'bwt-fig-leg': 2},
+    },
+]
 
 
 def _writable(pair):
@@ -328,21 +344,108 @@ def test_a_cut_off_sidecar_is_no_placement_and_a_failed_write_keeps_the_answer(t
     assert models3d.placements(db, model_id) is None
 
 
-def test_slice2_rules_1_and_2_figure_and_shared_part(ties_env):
-    db, model_id = ties_env['db'], ties_env['model_id']
-    box_id, c4, c1 = ties_env['box_id'], ties_env['c4'], ties_env['c1']
-    with closing(_writable(ties_env['pair'])) as cat:
-        _set_inventory_lines(
-            cat,
-            ties_env['fig_inv_id'],
-            [(box_id, c4, 0, 1)] + [(part_id, c1, 0, 1) for part_id in ties_env['fig_parts'].values()],
+def _new_figure(cat, template_fig_id, template_inv_id, born_key, lines):
+    next_item = (cat.execute('SELECT max(id) FROM catalogue.item').fetchone()[0] or 0) + 1
+    fig_id = _clone_catalogue_row(cat, 'item', template_fig_id, {'id': next_item, 'born_key': born_key, 'name': f'Syn {born_key}'})
+    next_inv = (cat.execute('SELECT max(id) FROM catalogue.inventory').fetchone()[0] or 0) + 1
+    inv_id = _clone_catalogue_row(
+        cat, 'inventory', template_inv_id,
+        {'id': next_inv, 'item_id': fig_id, 'version': 1, 'ordinal': 1, 'is_latest': 1, 'digest': f'fig-{fig_id}'},
+    )
+    _set_inventory_lines(cat, inv_id, lines)
+    return fig_id, inv_id
+
+
+def _patch_figures(monkeypatch, pair, figures):
+    real_build_target = copies.build_target
+
+    def fake_build_target(db, item_id, choice):
+        target = real_build_target(db, item_id, choice)
+        with closing(_writable(pair)) as cat:
+            fig_objs = []
+            for fig_id, fig_inv_id, qty in figures:
+                rows = cat.execute(
+                    'SELECT item_id, color_id, is_spare, quantity FROM catalogue.inventory_part WHERE inventory_id=?',
+                    (fig_inv_id,),
+                ).fetchall()
+                parts = {(r[0], r[1], r[2]): r[3] for r in rows}
+                digest = cat.execute('SELECT digest FROM catalogue.inventory WHERE id=?', (fig_inv_id,)).fetchone()[0]
+                fig_objs.append(SimpleNamespace(item_id=fig_id, quantity=qty, parts=parts, digest=digest))
+        return SimpleNamespace(
+            parts=target.parts,
+            figures=fig_objs,
+            digest=target.digest,
+            source=target.source,
+            version=target.version,
         )
 
-    placed = models3d.placements(db, model_id)
-    untied = models3d.untied(db, model_id)
-    assert placed[0:3] == [(box_id, c4)] * 3
-    assert placed[14:] == [None] * 27
-    assert all(untied[pos] == 'figure' for pos in range(14, 41))
+    monkeypatch.setattr(copies, 'build_target', fake_build_target)
+
+
+def _fixture_mpd():
+    return (FIXTURES_ROOT / 'model3d_ties' / 'model.mpd').read_text(encoding='utf-8')
+
+
+def _fig_a_lines(ties_env):
+    fp = ties_env['fig_parts']
+    return [(fp['bwt-fig-torso'], ties_env['c4'], 0, 1), (fp['bwt-fig-hips'], ties_env['c2'], 0, 1), (fp['bwt-fig-head'], ties_env['c1'], 0, 1)]
+
+
+def _fig_b_lines(ties_env):
+    fp = ties_env['fig_parts']
+    return [(fp['bwt-fig-torso'], ties_env['c1'], 0, 1), (fp['bwt-fig-hips'], ties_env['c1'], 0, 1), (fp['bwt-fig-head'], ties_env['c1'], 0, 1)]
+
+
+def _setup_two_figures(ties_env, monkeypatch, *, qty_a=2, qty_b=1, extra_a=(), extra_b=()):
+    with closing(_writable(ties_env['pair'])) as cat:
+        _set_inventory_lines(cat, ties_env['fig_inv_id'], _fig_a_lines(ties_env) + list(extra_a))
+        fig_b_id, fig_b_inv_id = _new_figure(
+            cat, ties_env['fig_id'], ties_env['fig_inv_id'], 'fig-syn-b', _fig_b_lines(ties_env) + list(extra_b),
+        )
+    monkeypatch.setattr(models3d, 'FAMILIES', FIXTURE_FAMILIES)
+    figs = []
+    if qty_a > 0:
+        figs.append((ties_env['fig_id'], ties_env['fig_inv_id'], qty_a))
+    if qty_b > 0:
+        figs.append((fig_b_id, fig_b_inv_id, qty_b))
+    _patch_figures(monkeypatch, ties_env['pair'], figs)
+    return ties_env['fig_id'], fig_b_id
+
+
+def _piece_block(torso_c, hips_c):
+    return (
+        f'1 {torso_c} 0 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-torso.dat\n'
+        '1 16 -20 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-arm.dat\n'
+        '1 16 20 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-arm.dat\n'
+        '1 16 -20 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hand.dat\n'
+        '1 16 20 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hand.dat\n'
+        f'1 {hips_c} 0 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hips.dat\n'
+        '1 16 -8 -60 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat\n'
+        '1 16 8 -60 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat\n'
+        '1 16 0 -36 0 1 0 0 0 1 0 0 0 1 bwt-fig-head.dat\n'
+    )
+
+
+def test_slice2_rules_1_and_2_figure_and_shared_part(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    box_id, c4 = ties_env['box_id'], ties_env['c4']
+    fig_a_id, _ = _setup_two_figures(ties_env, monkeypatch, qty_a=1, qty_b=0, extra_a=[(box_id, c4, 0, 1)])
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+        '1 1 60 0 0 1 0 0 0 1 0 0 0 1 bwt-fig-head.dat\n'
+        '1 1 120 0 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n'
+        '0 FILE fig-a.ldr\n'
+        + _piece_block(4, 2)
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    untied = models3d.untied(db, model['id'])
+    assert placed[0] == (box_id, c4)
+    assert placed[1] is None and untied[1] == 'figure'
+    assert placed[2:11] == [(fig_a_id, None, 0)] * 9
 
 
 def test_slice2_rules_3_and_4_split_groups_and_place_cache_round_trip(ties_env, monkeypatch):
@@ -368,7 +471,7 @@ def test_slice2_rules_3_and_4_split_groups_and_place_cache_round_trip(ties_env, 
     assert placed[11:13] == [(split_whole_id, c1, 'with')] * 2
 
     data = json.loads(_place_file(db, model_id).read_text(encoding='utf-8'))
-    assert models3d.TIES_VERSION == 2 and data['key'][0] == 2
+    assert models3d.TIES_VERSION == 3 and data['key'][0] == 3
     monkeypatch.setattr(ldraw, 'Resolver', lambda *a, **kw: (_ for _ in ()).throw(AssertionError('Resolver called on cache hit')))
     cached = models3d.placements(db, model_id)
     assert cached == placed
@@ -394,3 +497,436 @@ def test_slice2_rule_5_assembled_part_in_other_colour_does_not_pair(ties_env, mo
     untied = models3d.untied(db, model_id)
     assert placed[8:13] == [None] * 5
     assert all(untied[pos] == 'not_on_list' for pos in range(8, 13))
+
+
+def test_slice3_rule_01_figure_pieces_and_torso_family(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    fig_a_id, fig_b_id = _setup_two_figures(ties_env, monkeypatch)
+
+    placed = models3d.placements(db, model_id)
+    untied = models3d.untied(db, model_id)
+    assert placed[0:3] == [(ties_env['box_id'], ties_env['c4'])] * 3
+    assert placed[14:23] == [(fig_a_id, None, 0)] * 9
+    assert placed[23:32] == [(fig_a_id, None, 1)] * 9
+    assert placed[32:41] == [(fig_b_id, None, 0)] * 9
+    assert not any(pos in untied for pos in range(14, 41))
+
+    monkeypatch.setattr(ldraw, 'Resolver', lambda *a, **kw: (_ for _ in ()).throw(AssertionError('Resolver called on cache hit')))
+    cached = models3d.placements(db, model_id)
+    assert cached == placed
+    assert isinstance(cached[14], tuple) and cached[14] == (fig_a_id, None, 0)
+
+
+def test_slice3_rule_02_shared_legs_part_per_group(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    fig_a_id, fig_b_id = _setup_two_figures(ties_env, monkeypatch)
+
+    placed = models3d.placements(db, model_id)
+    assert placed[20:22] == [(fig_a_id, None, 0)] * 2
+    assert placed[29:31] == [(fig_a_id, None, 1)] * 2
+    assert placed[38:40] == [(fig_b_id, None, 0)] * 2
+
+
+def test_slice3_rule_03_quantity_two_numbers_zero_and_one(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    fig_a_id, _ = _setup_two_figures(ties_env, monkeypatch)
+
+    placed = models3d.placements(db, model_id)
+    assert placed[14:23] == [(fig_a_id, None, 0)] * 9
+    assert placed[23:32] == [(fig_a_id, None, 1)] * 9
+
+
+def test_slice3_rule_04_third_group_for_quantity_two_stays_figure(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    fig_a_id, fig_b_id = _setup_two_figures(ties_env, monkeypatch)
+    mpd = _fixture_mpd().replace(
+        '0 FILE fig-a.ldr',
+        '1 1 120 -180 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n0 FILE fig-a.ldr',
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    untied = models3d.untied(db, model['id'])
+    assert placed[14:23] == [(fig_a_id, None, 0)] * 9
+    assert placed[23:32] == [(fig_a_id, None, 1)] * 9
+    assert placed[32:41] == [(fig_b_id, None, 0)] * 9
+    assert placed[41:50] == [None] * 9
+    assert all(untied[pos] == 'figure' for pos in range(41, 50))
+
+
+def test_slice3_rule_05_loose_accessory_ties_to_first_lacking_figure(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    with closing(_writable(ties_env['pair'])) as cat:
+        acc_id = _ensure_part(cat, ties_env['box_id'], 'bwt-acc')
+        add_ties_mapping(cat, parts={'bwt-acc': acc_id}, colours={})
+    fig_a_id, _ = _setup_two_figures(ties_env, monkeypatch, extra_a=[(acc_id, ties_env['c1'], 0, 1)])
+
+    placed = models3d.placements(db, ties_env['model_id'])
+    untied = models3d.untied(db, ties_env['model_id'])
+    assert placed[13] == (fig_a_id, None, 0)
+    assert 13 not in untied
+
+    # When figure 0 already holds the accessory inside its sub-model, figure 1 gets the loose one
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 1 0 -150 0 1 0 0 0 1 0 0 0 1 bwt-acc.dat\n'
+        '1 1 120 0 0 1 0 0 0 1 0 0 0 1 fig-a-acc.ldr\n'
+        '1 1 120 -60 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n'
+        '0 FILE fig-a-acc.ldr\n'
+        + _piece_block(4, 2)
+        + '1 16 0 -10 0 1 0 0 0 1 0 0 0 1 bwt-acc.dat\n'
+        '0 FILE fig-a.ldr\n'
+        + _piece_block(4, 2)
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+    placed2 = models3d.placements(db, model['id'])
+    assert placed2[0] == (fig_a_id, None, 1)
+    assert placed2[1:11] == [(fig_a_id, None, 0)] * 10
+    assert placed2[11:20] == [(fig_a_id, None, 1)] * 9
+
+
+def test_slice3_rule_06_figure_with_no_group_has_no_placements_entry(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    with closing(_writable(ties_env['pair'])) as cat:
+        acc_id = _ensure_part(cat, ties_env['box_id'], 'bwt-acc')
+        add_ties_mapping(cat, parts={'bwt-acc': acc_id}, colours={})
+    fig_a_id, fig_b_id = _setup_two_figures(ties_env, monkeypatch, qty_a=2, qty_b=1, extra_b=[(acc_id, ties_env['c1'], 0, 1)])
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+        '1 1 0 -150 0 1 0 0 0 1 0 0 0 1 bwt-acc.dat\n'
+        '1 1 120 0 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n'
+        '1 1 120 -60 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n'
+        '0 FILE fig-a.ldr\n'
+        + _piece_block(4, 2)
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    untied = models3d.untied(db, model['id'])
+    assert not any(entry is not None and len(entry) == 3 and entry[0] == fig_b_id for entry in placed)
+    assert placed[1] is None and untied[1] == 'figure'
+    assert placed[2:11] == [(fig_a_id, None, 0)] * 9
+    assert placed[11:20] == [(fig_a_id, None, 1)] * 9
+
+
+def test_slice3_rule_07_main_model_figure_piece_gets_figure_and_shared_part_keeps_set_line(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    box_id, c4 = ties_env['box_id'], ties_env['c4']
+    fig_a_id, _ = _setup_two_figures(ties_env, monkeypatch, qty_a=1, qty_b=0, extra_a=[(box_id, c4, 0, 1)])
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+        '1 1 40 0 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat\n'
+        '1 1 120 0 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n'
+        '0 FILE fig-a.ldr\n'
+        + _piece_block(4, 2)
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    untied = models3d.untied(db, model['id'])
+    assert placed[0] == (box_id, c4)
+    assert placed[1] is None and untied[1] == 'figure'
+    assert placed[2:11] == [(fig_a_id, None, 0)] * 9
+
+
+def test_slice3_rule_08_nested_legs_submodel_placed_twice(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    fig_a_id, _ = _setup_two_figures(ties_env, monkeypatch, qty_a=2, qty_b=0)
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 1 0 0 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n'
+        '1 1 120 0 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n'
+        '0 FILE fig-a.ldr\n'
+        '1 4 0 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-torso.dat\n'
+        '1 16 -20 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-arm.dat\n'
+        '1 16 20 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-arm.dat\n'
+        '1 16 -20 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hand.dat\n'
+        '1 16 20 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hand.dat\n'
+        '1 16 0 -36 0 1 0 0 0 1 0 0 0 1 bwt-fig-head.dat\n'
+        '1 16 0 0 0 1 0 0 0 1 0 0 0 1 legs.ldr\n'
+        '0 FILE legs.ldr\n'
+        '1 2 0 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hips.dat\n'
+        '1 16 -8 -60 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat\n'
+        '1 16 8 -60 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat\n'
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    assert placed[0:9] == [(fig_a_id, None, 0)] * 9
+    assert placed[9:18] == [(fig_a_id, None, 1)] * 9
+
+
+def test_slice3_rule_09_car_submodel_placing_figure_keeps_box_set_lines(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    box_id, c4 = ties_env['box_id'], ties_env['c4']
+    _, fig_b_id = _setup_two_figures(ties_env, monkeypatch, qty_a=0, qty_b=1)
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 1 0 0 0 1 0 0 0 1 0 0 0 1 car.ldr\n'
+        '0 FILE car.ldr\n'
+        '1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+        '1 4 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+        '1 1 0 -60 0 1 0 0 0 1 0 0 0 1 fig-b.ldr\n'
+        '0 FILE fig-b.ldr\n'
+        + _piece_block(1, 1)
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    assert placed[0:2] == [(box_id, c4)] * 2
+    assert placed[2:11] == [(fig_b_id, None, 0)] * 9
+
+
+def test_slice3_rule_10_car_holding_figure_pieces_directly_keeps_box_set_lines(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    box_id, c4 = ties_env['box_id'], ties_env['c4']
+    _, fig_b_id = _setup_two_figures(ties_env, monkeypatch, qty_a=0, qty_b=1)
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 1 0 0 0 1 0 0 0 1 0 0 0 1 car.ldr\n'
+        '0 FILE car.ldr\n'
+        '1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+        '1 4 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+        + _piece_block(1, 1)
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    assert placed[0:2] == [(box_id, c4)] * 2
+    assert placed[2:11] == [(fig_b_id, None, 0)] * 9
+
+
+def test_slice3_rule_11_car_holding_pieces_plus_nested_figure_gives_two_disjoint_groups(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    box_id, c4 = ties_env['box_id'], ties_env['c4']
+    fig_a_id, fig_b_id = _setup_two_figures(ties_env, monkeypatch, qty_a=1, qty_b=1)
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 1 0 0 0 1 0 0 0 1 0 0 0 1 car.ldr\n'
+        '0 FILE car.ldr\n'
+        '1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+        '1 4 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+        + _piece_block(1, 1)
+        + '1 1 120 0 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n'
+        '0 FILE fig-a.ldr\n'
+        + _piece_block(4, 2)
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    assert placed[0:2] == [(box_id, c4)] * 2
+    assert placed[2:11] == [(fig_b_id, None, 0)] * 9
+    assert placed[11:20] == [(fig_a_id, None, 0)] * 9
+
+
+def test_slice3_rule_12_two_torsos_in_one_file_form_no_group(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    _setup_two_figures(ties_env, monkeypatch, qty_a=1, qty_b=1)
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 1 0 0 0 1 0 0 0 1 0 0 0 1 two-figs.ldr\n'
+        '0 FILE two-figs.ldr\n'
+        + _piece_block(4, 2)
+        + _piece_block(1, 1)
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    untied = models3d.untied(db, model['id'])
+    assert placed == [None] * 18
+    assert untied == {pos: 'figure' for pos in range(18)}
+
+
+def test_slice3_rule_13_accessory_in_figure_file_on_set_list_only_keeps_set_line(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    box_id, c4 = ties_env['box_id'], ties_env['c4']
+    _, fig_b_id = _setup_two_figures(ties_env, monkeypatch, qty_a=0, qty_b=1)
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 1 0 0 0 1 0 0 0 1 0 0 0 1 fig-b.ldr\n'
+        '0 FILE fig-b.ldr\n'
+        + _piece_block(1, 1)
+        + '1 4 40 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    assert placed[0:9] == [(fig_b_id, None, 0)] * 9
+    assert placed[9] == (box_id, c4)
+
+
+def test_slice3_rule_14_equal_scores_resolved_by_torso_colour_not_inst_order(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    fp = ties_env['fig_parts']
+    fig_1_id = ties_env['fig_id']
+    with closing(_writable(ties_env['pair'])) as cat:
+        _set_inventory_lines(
+            cat, ties_env['fig_inv_id'],
+            [(fp['bwt-fig-torso'], ties_env['c4'], 0, 1), (fp['bwt-fig-hips'], ties_env['c1'], 0, 1), (fp['bwt-fig-head'], ties_env['c1'], 0, 1)],
+        )
+        fig_2_id, fig_2_inv_id = _new_figure(
+            cat, fig_1_id, ties_env['fig_inv_id'], 'fig-syn-2',
+            [(fp['bwt-fig-torso'], ties_env['c1'], 0, 1), (fp['bwt-fig-hips'], ties_env['c1'], 0, 1), (fp['bwt-fig-head'], ties_env['c1'], 0, 1)],
+        )
+    assert fig_1_id < fig_2_id
+    monkeypatch.setattr(models3d, 'FAMILIES', FIXTURE_FAMILIES)
+    _patch_figures(monkeypatch, ties_env['pair'], [(fig_1_id, ties_env['fig_inv_id'], 1), (fig_2_id, fig_2_inv_id, 1)])
+
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 1 0 0 0 1 0 0 0 1 0 0 0 1 fig-2.ldr\n'
+        '1 1 120 0 0 1 0 0 0 1 0 0 0 1 fig-1.ldr\n'
+        '0 FILE fig-2.ldr\n'
+        + _piece_block(1, 1)
+        + '0 FILE fig-1.ldr\n'
+        + _piece_block(4, 1)
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    assert placed[0:9] == [(fig_2_id, None, 0)] * 9
+    assert placed[9:18] == [(fig_1_id, None, 0)] * 9
+
+
+def test_slice3_rule_15_figure_piece_resolves_to_alternate_on_figure_list(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    fp = ties_env['fig_parts']
+    with closing(_writable(ties_env['pair'])) as cat:
+        head_alt_id = _ensure_part(cat, ties_env['box_id'], 'bwt-fig-head-alt')
+        cat.execute(
+            "INSERT INTO catalogue.part_relationship(rel_type, child_item_id, parent_item_id) VALUES('A', ?, ?)",
+            (head_alt_id, fp['bwt-fig-head']),
+        )
+        _set_inventory_lines(
+            cat, ties_env['fig_inv_id'],
+            [(fp['bwt-fig-torso'], ties_env['c4'], 0, 1), (fp['bwt-fig-hips'], ties_env['c2'], 0, 1), (head_alt_id, ties_env['c1'], 0, 1)],
+        )
+    monkeypatch.setattr(models3d, 'FAMILIES', FIXTURE_FAMILIES)
+    _patch_figures(monkeypatch, ties_env['pair'], [(ties_env['fig_id'], ties_env['fig_inv_id'], 1)])
+    mpd = '0 FILE model.ldr\n1 1 0 0 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n0 FILE fig-a.ldr\n' + _piece_block(4, 2)
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    assert placed == [(ties_env['fig_id'], None, 0)] * 9
+
+
+def test_slice3_rule_16_item_numbered_97000_is_not_a_legs_family(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    ldraw_copy = tmp_path / 'ldraw'
+    shutil.copytree(FIXTURES_ROOT / 'model3d_ties' / 'ldraw', ldraw_copy)
+    box_dat = ldraw_copy / 'parts' / 'bwt-box.dat'
+    names = ('973', '3818', '3819', '3820', '3815', '3816', '3817', '3626c')
+    for name in names:
+        shutil.copyfile(box_dat, ldraw_copy / 'parts' / f'{name}.dat')
+
+    with closing(_writable(ties_env['pair'])) as cat:
+        items = {name: _ensure_part(cat, ties_env['box_id'], name) for name in (*names, '973c01', '97000')}
+        for name in names:
+            cat.execute('DELETE FROM catalogue.ldraw_part WHERE ldraw_id=?', (name,))
+            cat.execute(
+                'INSERT INTO catalogue.ldraw_part(ldraw_id, item_id, is_import, is_export, build_id) VALUES(?, ?, 1, 1, 1)',
+                (name, items[name]),
+            )
+        _set_inventory_lines(
+            cat, ties_env['fig_inv_id'],
+            [(items['973c01'], ties_env['c4'], 0, 1), (items['97000'], ties_env['c2'], 0, 1), (items['3626c'], ties_env['c1'], 0, 1)],
+        )
+    _patch_figures(monkeypatch, ties_env['pair'], [(ties_env['fig_id'], ties_env['fig_inv_id'], 1)])
+
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 1 0 0 0 1 0 0 0 1 0 0 0 1 fig.ldr\n'
+        '0 FILE fig.ldr\n'
+        '1 4 0 -24 0 1 0 0 0 1 0 0 0 1 973.dat\n'
+        '1 16 -20 -24 0 1 0 0 0 1 0 0 0 1 3818.dat\n'
+        '1 16 20 -24 0 1 0 0 0 1 0 0 0 1 3819.dat\n'
+        '1 16 -20 -48 0 1 0 0 0 1 0 0 0 1 3820.dat\n'
+        '1 16 20 -48 0 1 0 0 0 1 0 0 0 1 3820.dat\n'
+        '1 2 0 -48 0 1 0 0 0 1 0 0 0 1 3815.dat\n'
+        '1 16 -8 -60 0 1 0 0 0 1 0 0 0 1 3816.dat\n'
+        '1 16 8 -60 0 1 0 0 0 1 0 0 0 1 3817.dat\n'
+        '1 16 0 -36 0 1 0 0 0 1 0 0 0 1 3626c.dat\n'
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path, ldraw_dir=ldraw_copy)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    untied = models3d.untied(db, model['id'])
+    assert placed[0:5] == [(ties_env['fig_id'], None, 0)] * 5
+    assert placed[5:8] == [None, None, None]
+    assert all(untied[pos] == 'not_on_list' for pos in (5, 6, 7))
+    assert placed[8] == (ties_env['fig_id'], None, 0)
+
+
+def test_slice3_printed_head_and_figure_tied_split_part_not_used_in_set_pair(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    fp = ties_env['fig_parts']
+    ldraw_copy = tmp_path / 'ldraw'
+    shutil.copytree(FIXTURES_ROOT / 'model3d_ties' / 'ldraw', ldraw_copy)
+    shutil.copyfile(ldraw_copy / 'parts' / 'bwt-fig-head.dat', ldraw_copy / 'parts' / '3626cp01.dat')
+
+    with closing(_writable(ties_env['pair'])) as cat:
+        head_print_id = _ensure_part(cat, ties_env['box_id'], '3626cpr01')
+        cat.execute('DELETE FROM catalogue.ldraw_part WHERE ldraw_id=?', ('3626c',))
+        cat.execute(
+            'INSERT INTO catalogue.ldraw_part(ldraw_id, item_id, is_import, is_export, build_id) VALUES(?, ?, 1, 1, 1)',
+            ('3626c', fp['bwt-fig-head']),
+        )
+        cat.execute(
+            "INSERT INTO catalogue.part_relationship(rel_type, child_item_id, parent_item_id) VALUES('P', ?, ?)",
+            (head_print_id, fp['bwt-fig-head']),
+        )
+        _set_inventory_lines(
+            cat, ties_env['inv_id'],
+            [(ties_env['split_whole_id'], ties_env['c1'], 0, 1)],
+        )
+        _set_inventory_lines(
+            cat, ties_env['fig_inv_id'],
+            [
+                (fp['bwt-fig-torso'], ties_env['c4'], 0, 1),
+                (fp['bwt-fig-hips'], ties_env['c2'], 0, 1),
+                (head_print_id, ties_env['c1'], 0, 1),
+                (ties_env['split_a_id'], ties_env['c1'], 0, 1),
+            ],
+        )
+    monkeypatch.setattr(models3d, 'FAMILIES', FIXTURE_FAMILIES)
+    monkeypatch.setattr(models3d, 'GROUPS', [{'members': {'bwt-split-a': 1, 'bwt-split-b': 1}, 'whole': 'bwt-split-whole'}])
+    _patch_figures(monkeypatch, ties_env['pair'], [(ties_env['fig_id'], ties_env['fig_inv_id'], 1)])
+
+    mpd = (
+        '0 FILE model.ldr\n'
+        '1 1 0 0 0 1 0 0 0 1 0 0 0 1 bwt-split-b.dat\n'
+        '1 1 120 0 0 1 0 0 0 1 0 0 0 1 fig-a.ldr\n'
+        '0 FILE fig-a.ldr\n'
+        '1 4 0 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-torso.dat\n'
+        '1 16 -20 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-arm.dat\n'
+        '1 16 20 -24 0 1 0 0 0 1 0 0 0 1 bwt-fig-arm.dat\n'
+        '1 16 -20 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hand.dat\n'
+        '1 16 20 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hand.dat\n'
+        '1 2 0 -48 0 1 0 0 0 1 0 0 0 1 bwt-fig-hips.dat\n'
+        '1 16 -8 -60 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat\n'
+        '1 16 8 -60 0 1 0 0 0 1 0 0 0 1 bwt-fig-leg.dat\n'
+        '1 16 0 -36 0 1 0 0 0 1 0 0 0 1 3626cp01.dat\n'
+        '1 16 30 -36 0 1 0 0 0 1 0 0 0 1 bwt-split-a.dat\n'
+    )
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path, ldraw_dir=ldraw_copy)
+    db.commit()
+
+    placed = models3d.placements(db, model['id'])
+    untied = models3d.untied(db, model['id'])
+    assert placed[0] is None and untied[0] == 'not_on_list'
+    assert placed[1:11] == [(ties_env['fig_id'], None, 0)] * 10

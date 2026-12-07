@@ -14,10 +14,24 @@ from brickwork.store4.errors import Store4Error
 
 RECHECK_AFTER = timedelta(days=28)
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
-TIES_VERSION = 2
+TIES_VERSION = 3
 GROUPS = [
     {'members': {'2429': 1, '2430': 1}, 'whole': '73983'},
     {'members': {'736': 1}, 'whole': '736c02'},
+]
+FAMILIES = [
+    {
+        'list': '973',
+        'main': '973',
+        'anchor': True,
+        'members': {'973': 1, '3818': 1, '3819': 1, '3820': 2},
+    },
+    {
+        'list': '970',
+        'main': '3815',
+        'anchor': False,
+        'members': {'3815': 1, '3816': 1, '3817': 1},
+    },
 ]
 logger = logging.getLogger(__name__)
 
@@ -409,7 +423,7 @@ def _write_place_cache(path, key, placed, untied_map):
         raise
 
 
-def _pair_groups(db, resolver, parts, inst, lines, set_items, print_cache):
+def _pair_groups(db, resolver, parts, inst, lines, set_items, print_cache, skip=()):
     """Pair split members in `inst` order for each group whose assembled part is on `lines`."""
     if not GROUPS:
         return {}
@@ -423,7 +437,7 @@ def _pair_groups(db, resolver, parts, inst, lines, set_items, print_cache):
         whole = group['whole']
         by_line = {}
         for pos, entry in enumerate(inst):
-            if pos in paired:
+            if pos in paired or pos in skip:
                 continue
             part_id = norm_parts[entry[0]]
             if part_id not in members:
@@ -473,15 +487,25 @@ def _resolve_placements(db, model_id):
             return cached
     if key is None:
         return [None] * len(inst), {pos: 'not_on_list' for pos in range(len(inst))}
+    from brickwork.core import model_figures
+
     resolver = ldraw.Resolver(db)
     lines = inv['lines']
     set_items = {item_id for item_id, _ in lines}
     figure_items = {item_id for fig_lines in inv['figure_parts'].values() for item_id, _ in fig_lines}
     print_cache = {}
-    paired = _pair_groups(db, resolver, parts, inst, lines, set_items, print_cache)
+    norm_parts = [ldraw.normalise(p)[0] for p in parts]
+    fig_placed, taken_positions, taken_figures, active_families = model_figures.match_figures(
+        db, resolver, parts, norm_parts, inst, sc.get('places', ()), sc.get('subs', ()),
+        inv, FAMILIES, _tie_instance, print_cache,
+    )
+    paired = _pair_groups(db, resolver, parts, inst, lines, set_items, print_cache, skip=fig_placed)
     placed = []
     untied_map = {}
     for pos, entry in enumerate(inst):
+        if pos in fig_placed:
+            placed.append(fig_placed[pos])
+            continue
         if pos in paired:
             placed.append(paired[pos])
             continue
@@ -489,9 +513,16 @@ def _resolve_placements(db, model_id):
         tied, cause = _tie_instance(
             db, resolver, parts[part_index], code, lines, set_items, print_cache, figure_items,
         )
+        if tied is None and active_families and model_figures.matches_active_family(norm_parts[part_index], active_families):
+            if cause == 'not_on_list' or (cause == 'no_mapping' and resolver.colour(code).color_id is not None):
+                cause = 'figure'
         placed.append(tied)
         if tied is None:
             untied_map[pos] = cause
+    model_figures.fill_figures(
+        db, resolver, parts, norm_parts, inst, inv, FAMILIES, _tie_instance, print_cache,
+        taken_positions, taken_figures, placed, untied_map,
+    )
     try:
         _write_place_cache(cache_path, key, placed, untied_map)
     except OSError:                                     # the file only saves work: the answer stands without it

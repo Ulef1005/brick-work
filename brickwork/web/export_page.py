@@ -1,8 +1,9 @@
 """The Export page (issue #523, slice 2): one stateless GET flow for every file Brick Work writes.
 
 The choices are in the query string, the file is built on each request from `core.export_page`, and no step can
-change the collection: opening a step directly works. The one write is the download's own receipt (#518), for the Sync
-hub's Last export, made after the file is built and never on a read-only instance.
+change the collection: opening a step directly works. A download writes its receipt (#518), for the Sync hub's Last
+export, after the file is built; the database download also writes `admin_ops.tools_export`'s own export event. A
+read-only instance writes neither.
 """
 import logging
 import sqlite3
@@ -22,8 +23,8 @@ _log = logging.getLogger(__name__)
 
 
 def _db(kind=None):
-    """A read-only connection: no export step may write to the collection; the export's own audit line
-    (in `bw_export_file`, after the file is built) is the one write. A missing database raises what
+    """A read-only connection: no export step may write to the collection; only the audit events of a
+    download are written (see the module docstring), on connections of their own. A missing database raises what
     `_unavailable` turns into the setup notice (#68), as on the other Sync pages. A backup works without the
     catalogue attached (as `admin_ops.tools_export` does); every other kind keeps the usual requirement."""
     from contextlib import closing

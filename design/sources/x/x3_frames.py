@@ -162,7 +162,7 @@ def need_card():
     old = Y.X.shot
     Y.X.shot = lambda name, phone: old('hero-need' if name == 'hero-missing' else name, phone)
     try:
-        return Y.share(lines=[l + (0,) for l in NEED[:12]], more=1, count=CAN).replace('and 1 more lines', 'and 1 more line').replace('share-many-d', 'hero-need-d')
+        return Y.share(lines=[l + (0,) for l in NEED[:12]], more=1, count=CAN).replace('and 1 more lines', 'and 1 more line').replace('share-many-d', 'hero-need-d').replace('The model pale, the missing pieces in their colour', 'The model in its colours; the 114 pieces loose stock lacks are pale')
     finally:
         Y.X.shot = old
 

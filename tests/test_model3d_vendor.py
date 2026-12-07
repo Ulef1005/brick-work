@@ -110,6 +110,24 @@ def _strip_js_comments(source):
     return ''.join(out)
 
 
+VENDORED = {
+    'LICENSE',
+    'build/three.core.min.js',
+    'build/three.module.min.js',
+    'examples/jsm/controls/OrbitControls.js',
+    'examples/jsm/libs/meshopt_decoder.module.js',
+    'examples/jsm/loaders/GLTFLoader.js',
+    'examples/jsm/utils/BufferGeometryUtils.js',
+}
+
+
+def test_the_vendor_folder_holds_exactly_the_pinned_files():
+    """The brand asset check skips vendor/, so a stray or missing file is caught here."""
+    root = STATIC_DIR / 'brickwork/vendor'
+    found = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+    assert found == {f'three-0.181.2/{name}' for name in VENDORED}
+
+
 def test_vendored_files_are_served():
     """Every file under static/brickwork/vendor/three-0.181.2/ is served with HTTP 200 and non-empty."""
     files = sorted(p for p in VENDOR_DIR.rglob('*') if p.is_file())

@@ -428,18 +428,43 @@ def test_complete_target_folder_never_cleared(tmp_path):
     release_dir = paths.ldraw / '2026-11'
     (release_dir / 'ldraw').mkdir(parents=True)
     (release_dir / 'ldraw' / 'LDConfig.ldr').write_bytes(b'keep\n')
-    (release_dir / 'manifest.json').write_text(json.dumps({'release': '2026-11'}), encoding='utf-8')
+    (release_dir / 'manifest.json').write_text(
+        json.dumps({'release': '2026-11', 'downloaded_at': '2026-11-01T00:00:00+00:00'}),
+        encoding='utf-8',
+    )
 
     fetch_txt, _, _ = _make_fakes('2026-11', _build_zip_bytes({'ldraw/LDConfig.ldr': b'new\n'}))
 
     def fail_if_called(url: str, target: Path, *, limit: int) -> None:
         raise AssertionError('fetch_file must not be called for complete folder')
 
-    with pytest.raises(LdrawError):
-        download(paths, fetch_text=fetch_txt, fetch_file=fail_if_called)
+    result = download(paths, fetch_text=fetch_txt, fetch_file=fail_if_called)
 
+    assert result['downloaded'] is False
+    assert result['downloaded_at'] == '2026-11-01T00:00:00+00:00'
     assert (release_dir / 'manifest.json').is_file()
     assert (release_dir / 'ldraw' / 'LDConfig.ldr').read_bytes() == b'keep\n'
+
+
+@pytest.mark.parametrize(
+    'manifest',
+    [{'release': '2026-11'}, {'release': '2026-11', 'downloaded_at': ''}],
+)
+def test_manifest_without_downloaded_at_is_replaced(tmp_path, manifest):
+    paths = Paths(tmp_path)
+    release_dir = paths.ldraw / '2026-11'
+    (release_dir / 'ldraw').mkdir(parents=True)
+    (release_dir / 'ldraw' / 'LDConfig.ldr').write_bytes(b'old\n')
+    (release_dir / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    assert current(paths) is None
+
+    zip_bytes = _build_zip_bytes({'ldraw/LDConfig.ldr': b'new\n'})
+    fetch_txt, fetch_fl, _ = _make_fakes('2026-11', zip_bytes)
+    result = download(paths, fetch_text=fetch_txt, fetch_file=fetch_fl)
+
+    assert result['downloaded'] is True
+    assert (release_dir / 'ldraw' / 'LDConfig.ldr').read_bytes() == b'new\n'
+    assert current(paths)['downloaded_at'] == result['downloaded_at']
 
 
 def test_early_return_removes_older_releases(tmp_path):
@@ -567,19 +592,57 @@ def test_failing_cleanup_never_replaces_original_error(tmp_path, monkeypatch):
         'ldraw/parts/a.dat': b'123456',
     })
     fetch_txt, fetch_fl, _ = _make_fakes('2026-11', zip_bytes)
-    monkeypatch.setattr(ldraw_library, 'MAX_UNPACKED_BYTES', 10)
-    monkeypatch.setattr(
-        shutil,
-        'rmtree',
-        lambda path: (_ for _ in ()).throw(PermissionError(13, 'denied', str(path))),
-    )
+    rmtree_calls = []
+
+    def failing_rmtree(path, *args, **kwargs):
+        rmtree_calls.append(Path(path))
+        raise OSError('rmtree boom')
+
+    def failing_write_manifest(release_dir, manifest):
+        raise LdrawError('manifest boom')
+
+    monkeypatch.setattr(shutil, 'rmtree', failing_rmtree)
+    monkeypatch.setattr(ldraw_library, '_write_manifest', failing_write_manifest)
 
     with pytest.raises(LdrawError) as exc_info:
         download(paths, fetch_text=fetch_txt, fetch_file=fetch_fl)
 
-    assert 'exceeds' in str(exc_info.value)
-    assert 'PermissionError' not in str(exc_info.value)
-    assert str(tmp_path) not in str(exc_info.value)
+    assert str(exc_info.value) == 'manifest boom'
+    assert rmtree_calls == [paths.ldraw / '2026-11' / 'ldraw']
+
+
+def test_failing_cleanup_non_os_error_never_replaces_original_error(tmp_path, monkeypatch):
+    paths = Paths(tmp_path)
+    zip_bytes = _build_zip_bytes({
+        'ldraw/LDConfig.ldr': b'12345',
+        'ldraw/parts/a.dat': b'123456',
+    })
+    fetch_txt, fetch_fl, _ = _make_fakes('2026-11', zip_bytes)
+    rmtree_calls = []
+
+    def failing_rmtree(path, *args, **kwargs):
+        rmtree_calls.append(Path(path))
+        raise RuntimeError('rmtree boom')
+
+    def failing_write_manifest(release_dir, manifest):
+        raise LdrawError('manifest boom')
+
+    monkeypatch.setattr(shutil, 'rmtree', failing_rmtree)
+    monkeypatch.setattr(ldraw_library, '_write_manifest', failing_write_manifest)
+
+    with pytest.raises(LdrawError) as exc_info:
+        download(paths, fetch_text=fetch_txt, fetch_file=fetch_fl)
+
+    assert str(exc_info.value) == 'manifest boom'
+    assert rmtree_calls == [paths.ldraw / '2026-11' / 'ldraw']
+
+
+def test_wrapped_os_error_drops_exception_chain(tmp_path):
+    with pytest.raises(LdrawError) as excinfo:
+        ldraw_library._stream_md5_and_size(tmp_path / 'missing.zip')
+    assert excinfo.value.__cause__ is None
+    assert excinfo.value.__suppress_context__ is True
+    assert str(tmp_path) not in str(excinfo.value)
 
 
 def test_preclean_failure_on_half_ldraw_fails_download(tmp_path, monkeypatch):
@@ -687,15 +750,17 @@ def test_fetch_text_limits_and_redirect_checks(tmp_path, monkeypatch):
 
 def test_unpack_real_byte_cap_stops_small_declared_member(tmp_path, monkeypatch):
     paths = Paths(tmp_path)
-    raw = bytearray(_build_zip_bytes({'ldraw/LDConfig.ldr': b'A' * 200}))
-    cd_idx = raw.index(b'PK\x01\x02')
-    raw[cd_idx + 24 : cd_idx + 28] = (5).to_bytes(4, 'little')
-    zip_bytes = bytes(raw)
-
+    zip_bytes = _build_zip_bytes({'ldraw/LDConfig.ldr': b'A' * 5})
     fetch_txt, fetch_fl, _ = _make_fakes('2026-11', zip_bytes)
     monkeypatch.setattr(ldraw_library, 'MAX_UNPACKED_BYTES', 20)
     monkeypatch.setattr(ldraw_library, 'CHUNK_SIZE', 8)
+    monkeypatch.setattr(
+        zipfile.ZipFile,
+        'open',
+        lambda self, *args, **kwargs: io.BytesIO(b'A' * 200),
+    )
 
-    with pytest.raises(LdrawError):
+    with pytest.raises(LdrawError) as exc_info:
         download(paths, fetch_text=fetch_txt, fetch_file=fetch_fl)
+    assert 'Unpacked archive exceeds' in str(exc_info.value)
     assert not (paths.ldraw / '2026-11').exists()

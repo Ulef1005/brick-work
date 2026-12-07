@@ -73,7 +73,7 @@ def fetch_text(url: str) -> str:
     except LdrawError:
         raise
     except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError, LookupError) as exc:
-        raise LdrawError(f'Failed to fetch {url} ({type(exc).__name__})') from exc
+        raise LdrawError(f'Failed to fetch {url} ({type(exc).__name__})') from None
 
 
 def fetch_file(url: str, target: Path | str, *, limit: int) -> None:
@@ -96,7 +96,7 @@ def fetch_file(url: str, target: Path | str, *, limit: int) -> None:
     except LdrawError:
         raise
     except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError) as exc:
-        raise LdrawError(f'Failed to download LDraw archive ({type(exc).__name__})') from exc
+        raise LdrawError(f'Failed to download LDraw archive ({type(exc).__name__})') from None
 
 
 def _validate_release(release: object) -> str:
@@ -142,8 +142,8 @@ def latest(fetch_text=fetch_text) -> dict:
     raw_latest = fetch_text(LATEST_URL)
     try:
         payload = json.loads(raw_latest)
-    except (TypeError, ValueError) as exc:
-        raise LdrawError('Invalid latest release JSON') from exc
+    except (TypeError, ValueError):
+        raise LdrawError('Invalid latest release JSON') from None
     if not isinstance(payload, dict) or not isinstance(payload.get('data'), dict):
         raise LdrawError('Invalid latest release payload')
     release = _validate_release(payload['data'].get('name'))
@@ -161,6 +161,9 @@ def _parse_manifest_data(release_dir: Path) -> dict | None:
         return None
     if not isinstance(data, dict) or data.get('release') != release_dir.name:
         return None
+    downloaded_at = data.get('downloaded_at')
+    if not isinstance(downloaded_at, str) or not downloaded_at:
+        return None
     ldraw_dir = release_dir / 'ldraw'
     ldconfig = ldraw_dir / 'LDConfig.ldr'
     if (
@@ -177,13 +180,10 @@ def _read_manifest(release_dir: Path) -> dict | None:
     data = _parse_manifest_data(release_dir)
     if data is None:
         return None
-    downloaded_at = data.get('downloaded_at')
-    if not isinstance(downloaded_at, str) or not downloaded_at:
-        return None
     return {
         'release': release_dir.name,
         'dir': release_dir / 'ldraw',
-        'downloaded_at': downloaded_at,
+        'downloaded_at': data['downloaded_at'],
     }
 
 
@@ -217,8 +217,8 @@ def _stream_md5_and_size(path: Path) -> tuple[int, str]:
                     break
                 size += len(chunk)
                 digest.update(chunk)
-    except OSError as exc:
-        raise LdrawError('Failed to read downloaded archive') from exc
+    except OSError:
+        raise LdrawError('Failed to read downloaded archive') from None
     return size, digest.hexdigest()
 
 
@@ -286,7 +286,7 @@ def _unpack_zip(zip_path: Path, release_dir: Path) -> int:
         ValueError,
         NotImplementedError,
     ) as exc:
-        raise LdrawError(f'Failed to unpack LDraw archive ({type(exc).__name__})') from exc
+        raise LdrawError(f'Failed to unpack LDraw archive ({type(exc).__name__})') from None
 
 
 def _remove_tree_if_exists(path: Path) -> None:
@@ -338,10 +338,10 @@ def _write_manifest(release_dir: Path, manifest: dict) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp_path, release_dir / 'manifest.json')
-    except OSError as exc:
+    except OSError:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
-        raise LdrawError('Failed to write LDraw manifest') from exc
+        raise LdrawError('Failed to write LDraw manifest') from None
 
 
 def _remove_older_releases(ldraw_root: Path, keep_release: str) -> None:
@@ -389,8 +389,6 @@ def download(paths: Paths, fetch_text=fetch_text, fetch_file=fetch_file) -> dict
                         'downloaded_at': complete['downloaded_at'],
                         'downloaded': False,
                     }
-                if _parse_manifest_data(release_dir) is not None:
-                    raise LdrawError('Complete LDraw release cannot be overwritten')
             release_dir.mkdir(exist_ok=True)
 
             part_path = release_dir / 'complete.zip.part'
@@ -441,4 +439,4 @@ def download(paths: Paths, fetch_text=fetch_text, fetch_file=fetch_file) -> dict
     except (BuildBusy, LdrawError):
         raise
     except Exception as exc:
-        raise LdrawError(f'LDraw download failed ({type(exc).__name__})') from exc
+        raise LdrawError(f'LDraw download failed ({type(exc).__name__})') from None

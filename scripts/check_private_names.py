@@ -41,7 +41,7 @@ def scan():
         if is_db(data) or DB_NAME.search(path):  # a database is dumped as text; one that cannot be read raises, and the check exits 2
             hits += private_hits(dump_bytes(data, path), path, PRIVATE)
             continue
-        matched = {number for text in file_texts(data)
+        matched = {number for text in file_texts(data, path)
                    for number, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)}
         hits += [f'{path}:{number}' for number in sorted(matched)]
     return hits

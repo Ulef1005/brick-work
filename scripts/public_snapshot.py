@@ -58,6 +58,11 @@ def scan(root, paths):
                 hits.append(f'{relative}: not a regular file')
                 continue
             raw = target.read_bytes()
+        except FileNotFoundError:
+            if not target.is_symlink():
+                continue      # deleted in the working tree: nothing to publish, as db_text.tracked() sees it
+            hits.append(f'{relative}: cannot read: a link that points nowhere')
+            continue
         except OSError as error:
             hits.append(f'{relative}: cannot read: {error}')
             continue
@@ -67,7 +72,7 @@ def scan(root, paths):
             except DbTextError as error:
                 hits.append(f'{error}')
             continue
-        matched = {number for text in file_texts(raw)
+        matched = {number for text in file_texts(raw, relative)
                    for number, line in enumerate(text.splitlines(), 1) if PRIVATE.search(line)}
         hits += [f'{relative}:{number}' for number in sorted(matched)]
     return hits

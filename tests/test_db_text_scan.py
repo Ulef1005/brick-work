@@ -334,5 +334,11 @@ def test_fifo_and_directory_named_db_fail_without_opening(repo, tmp_path):
 def test_a_picture_is_matched_once_and_other_binary_files_every_way():
     from scripts.db_text import file_texts
     latin = b'M\xfcller'
-    assert not any('\xfc' in text for text in file_texts(b'\x89PNG\r\n\x1a\n' + latin))
-    assert any('M\xfcller' in text for text in file_texts(b'%PDF-1.4 ' + latin))
+    assert not any('\xfc' in text for text in file_texts(b'\x89PNG\r\n\x1a\n' + latin, 'a.png'))
+    assert any('M\xfcller' in text for text in file_texts(b'%PDF-1.4 ' + latin, 'a.pdf'))
+    assert any('M\xfcller' in text for text in file_texts(b'GIF89a ' + latin, 'notes.txt'))      # a picture's first bytes on a text file change nothing
+
+
+def test_the_snapshot_scan_skips_a_file_deleted_in_the_working_tree(tmp_path):
+    from scripts.public_snapshot import scan
+    assert scan(tmp_path, ['docs/gone.md']) == []

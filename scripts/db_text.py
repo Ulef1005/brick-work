@@ -95,9 +95,12 @@ def text_variants(data):
 MEDIA = (b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff', b'GIF87a', b'GIF89a', b'wOFF', b'wOF2')
 
 
-def file_texts(data):
+MEDIA_NAME = re.compile(r'\.(png|jpe?g|gif|webp|woff2?)$', re.I)
+
+
+def file_texts(data, path):
     """The forms of a tracked file to match: a picture or font once as UTF-8 with replacement, anything else every way it can be read."""
-    if data.startswith(MEDIA) or (data[:4] == b'RIFF' and data[8:12] == b'WEBP'):
+    if MEDIA_NAME.search(str(path)) and (data.startswith(MEDIA) or (data[:4] == b'RIFF' and data[8:12] == b'WEBP')):      # name and bytes both
         return [data.decode('utf-8', 'replace')]
     return text_variants(data)
 

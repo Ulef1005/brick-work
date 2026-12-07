@@ -1,4 +1,5 @@
 """3D set models (`set_model` table): the single reader and writer module."""
+from collections import defaultdict
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 import json
@@ -636,4 +637,131 @@ def match_report(db, model_id):
         'share_lines': round(tied_line_count / total_lines, 4) if total_lines else 0.0,
         'unplaced': unplaced,
         'flags': list(row['flags']),
+    }
+
+
+def _pair_first_positions(pool, inst, parts):
+    """Return `pool` positions whose LDraw part is the first member of a multi-part split group."""
+    first_members = {
+        next(iter(group['members']))
+        for group in GROUPS
+        if group.get('members') and sum(group['members'].values()) > 1
+    }
+    return [
+        pos for pos in pool
+        if 0 <= inst[pos][0] < len(parts) and ldraw.normalise(parts[inst[pos][0]])[0] in first_members
+    ]
+
+
+def copy_state(db, copy_id, model_id):
+    """Return a copy's missing/damaged state mapped onto a `ready` model's `inst` positions, or `None`."""
+    from brickwork.core import collection
+
+    if not isinstance(copy_id, str) or not copy_id:
+        return None
+    copy = collection.instance(db, 'copy', copy_id)
+    if copy is None:
+        return None
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready' or row['item_id'] != copy['item_id']:
+        return None
+    sc = sidecar(db, model_id)
+    if sc is None:
+        return None
+    placed = placements(db, model_id)
+    if placed is None:
+        return None
+    inst = sc.get('inst', [])
+    parts = sc.get('parts', [])
+    consists = collection.detail(db, copy['item_id'], copy_id=copy_id)['consists']
+
+    lines = {}
+    for line in consists:
+        if line.get('spare'):
+            continue
+        key = (line['item_id'], line.get('color_id'))
+        missing = max(0, line.get('missing') or 0)
+        damaged = max(0, line.get('damaged') or 0)
+        prev_m, prev_d = lines.get(key, (0, 0))
+        lines[key] = (prev_m + missing, prev_d + damaged)
+
+    part_pools = defaultdict(list)
+    with_pools = defaultdict(list)
+    fig_pools = defaultdict(lambda: defaultdict(list))
+    for pos, entry in enumerate(placed):
+        if entry is None:
+            continue
+        if len(entry) == 2:
+            part_pools[entry].append(pos)
+        elif len(entry) == 3 and entry[2] == 'with':
+            with_pools[(entry[0], entry[1])].append(pos)
+        elif len(entry) == 3 and entry[1] is None and isinstance(entry[2], int) and not isinstance(entry[2], bool):
+            fig_pools[entry[0]][entry[2]].append(pos)
+
+    missing_set = set()
+    damaged_set = set()
+    missing_placed = 0
+    damaged_placed = 0
+    missing_not_placed = 0
+
+    for (item_id, color_id), (missing, damaged) in lines.items():
+        if color_id is None:
+            by_n = fig_pools.get(item_id, {})
+            ns = sorted(by_n)
+            total = len(ns)
+            missing_n = min(missing, total)
+            damaged_n = min(damaged, total - missing_n)
+            missing_placed += missing_n
+            damaged_placed += damaged_n
+            missing_not_placed += missing - missing_n
+            for n in ns[total - missing_n:]:
+                missing_set.update(by_n[n])
+            for n in ns[total - missing_n - damaged_n:total - missing_n]:
+                damaged_set.update(by_n[n])
+            continue
+
+        pool = part_pools.get((item_id, color_id), [])
+        total = len(pool)
+        missing_n = min(missing, total)
+        damaged_n = min(damaged, total - missing_n)
+        missing_placed += missing_n
+        damaged_placed += damaged_n
+        missing_not_placed += missing - missing_n
+        line_missing = set(pool[total - missing_n:])
+        line_damaged = set(pool[total - missing_n - damaged_n:total - missing_n])
+        missing_set.update(line_missing)
+        damaged_set.update(line_damaged)
+
+        with_positions = with_pools.get((item_id, color_id), [])
+        if with_positions:
+            pair_firsts = _pair_first_positions(pool, inst, parts)
+            if len(pair_firsts) < len(with_positions):
+                pair_firsts = pool
+            for with_pos, first_pos in zip(with_positions, pair_firsts):
+                if first_pos in line_missing:
+                    missing_set.add(with_pos)
+                elif first_pos in line_damaged:
+                    damaged_set.add(with_pos)
+
+    missing_positions = sorted(missing_set)
+    damaged_positions = sorted(damaged_set)
+    instances_total = len(inst)
+    if missing_positions:
+        first_stuck_step = min(inst[pos][2] for pos in missing_positions)
+        instances_before_stuck = sum(1 for entry in inst if entry[2] < first_stuck_step)
+    else:
+        first_stuck_step = None
+        instances_before_stuck = instances_total
+
+    return {
+        'model_id': row['id'],
+        'copy_id': copy_id,
+        'missing': missing_positions,
+        'damaged': damaged_positions,
+        'first_stuck_step': first_stuck_step,
+        'missing_placed': missing_placed,
+        'damaged_placed': damaged_placed,
+        'missing_not_placed': missing_not_placed,
+        'instances_total': instances_total,
+        'instances_before_stuck': instances_before_stuck,
     }

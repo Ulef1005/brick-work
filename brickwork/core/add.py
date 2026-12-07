@@ -47,7 +47,7 @@ LIMIT = 100
 CAP = 5000                                      # hits ordered for a name search; the count stays exact beyond it
 FIX = 'python -m brickwork.store4 catalogue reconcile'
 UNKNOWN_DECISIONS = ('unidentified', 'fetch', 'skip')
-ASK_KEYS = ('number', 'where', 'quantity', 'condition', 'completeness', 'note', 'list_id', 'max_price', 'max_price_currency', 'qty_filled')
+ASK_KEYS = ('number', 'where', 'quantity', 'condition', 'completeness', 'note', 'list_id', 'max_price', 'max_price_currency')
 
 
 # ---------- the catalogue ----------
@@ -804,7 +804,7 @@ def _proposal(db, row, where, context, resolved):
     base = {'quantity': quantity(row.get('quantity', 1)), 'list_id': target, 'list_name': list_name, 'bricklink_list_id': wanted_id,
             'qty_filled': filled, 'max_price': maximum, 'max_price_currency': currency if maximum is not None else None,
             'import_notes': ([f"Max price {money(maximum, currency, fixed=True)} · BrickLink currency setting: {currency}"] if maximum is not None else []) +
-                            ([f'Filled so far {filled} (BrickLink QTYFILLED)'] if filled is not None else []) +
+                            ([f'Filled {filled} (BrickLink QTYFILLED) · not taken over'] if filled is not None else []) +
                             (['Create ' + list_name + ' on confirm'] if target.startswith('new-bl:') else []) +
                             ([row['identity_note']] if row.get('identity_note') else []),
             'where': where, 'color_id': color, 'note': row.get('note'), 'condition': condition, 'completeness': '', 'decision': ''}
@@ -1076,18 +1076,17 @@ def _add_wish(db, row, receipt, via, actor):
     if old:
         before = dict(old)
         condition = old['condition'] if old['condition'] == row['condition'] else 'any'
-        db.execute('''UPDATE main.wish SET quantity=?, condition=?, updated_at=?, note=?, max_price=?, max_price_currency=?,
-                      qty_filled_manual=coalesce(?, qty_filled_manual) WHERE id=?''',
+        db.execute('''UPDATE main.wish SET quantity=?, condition=?, updated_at=?, note=?, max_price=?, max_price_currency=? WHERE id=?''',
                    (old['quantity'] + row['quantity'], condition, stamp, row.get('note') if row.get('note') is not None else old['note'],
                     row.get('max_price') if row.get('max_price') is not None else old['max_price'],
-                    row.get('max_price_currency') if row.get('max_price') is not None else old['max_price_currency'], row.get('qty_filled'), old['id']))
+                    row.get('max_price_currency') if row.get('max_price') is not None else old['max_price_currency'], old['id']))
         wish_id = old['id']
     else:
         before, wish_id = None, uuid.uuid4().hex
         db.execute('''INSERT INTO main.wish(id, wishlist_id, kind, item_id, color_id, quantity, condition, max_price, max_price_currency,
-                      qty_filled_manual, note, added_at, updated_at, added_via) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                      note, added_at, updated_at, added_via) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
                    (wish_id, target, row['kind'], row['item_id'], row['color_id'], row['quantity'], row['condition'], row.get('max_price'),
-                    row.get('max_price_currency') if row.get('max_price') is not None else None, row.get('qty_filled'), row.get('note'), stamp, stamp,
+                    row.get('max_price_currency') if row.get('max_price') is not None else None, row.get('note'), stamp, stamp,
                     origins.current()))
     after = dict(db.execute('SELECT * FROM main.wish WHERE id=?', (wish_id,)).fetchone())
     audit(db, 'wish:' + wish_id, 'added', before, after, via=via, actor=actor)

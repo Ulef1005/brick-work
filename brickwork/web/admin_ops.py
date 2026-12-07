@@ -697,7 +697,8 @@ def setup(if_missing=False):
 
 
 # #127: the bulk actions a batch comes from, by the name in its id.
-BATCH_LABELS = {'pictures': 'Refresh pictures', 'prices': 'Bulk refresh prices', 'identity': 'Fetch missing booklets'}
+BATCH_LABELS = {'pictures': 'Refresh pictures', 'prices': 'Bulk refresh prices', 'identity': 'Fetch missing booklets',
+                'omr': 'Look for 3D models'}
 
 CATALOGUE_PAGES = {'catalogue': 'Catalogue', 'catalogue-lists': 'BrickLink item lists', 'catalogue-mappings': 'Mappings and coverage',
                    'migration': 'Migration report'}

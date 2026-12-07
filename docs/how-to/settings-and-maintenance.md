@@ -93,6 +93,8 @@ When a job is done the page lists what changed (items, colours, retired items ke
 
 **Reconcile** brings your collection up to date with the catalogue (names, links, kinds, part lists to check). It writes only your collection. If the new catalogue is in place but the collection has not been reconciled yet, the page says **Not reconciled yet**. Brick Work reconciles at the next start by itself, as a job you can see under **Jobs**; **Reconcile now** does it straight away.
 
+**3D set models.** When you add a set, Brick Work asks library.ldraw.org in the background for an official 3D model and keeps the file on the server. A set without one is asked again after 28 days. Set `BW_OMR_FETCH=0` to switch this off (the released image has it on).
+
 ## BrickLink item lists
 
 **Tools & Admin → Maintenance → BrickLink item lists** is optional. BrickLink's own catalogue lists confirm BrickLink numbers for sets, offer same-number candidates and correct the kind of zero-part sets. Loading them adds no item by itself. They also help **Orders**. An order e-mail's item names are matched against BrickLink's names. A line naming an item only BrickLink has (an instruction booklet, some sticker and printed parts) becomes an item of Brick Work's own when the order is read (#154). See [Receive a parts order](receive-an-order.md). Put BrickLink's catalogue XML files (all eight item types) in a folder under `bricklink-lists/` beside your collection, choose the folder and press **Load lists**.

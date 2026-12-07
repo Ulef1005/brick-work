@@ -1,0 +1,505 @@
+"""#1099 slice 5 part A: the `omr` step of the item job (OMR lookup, model download, spacing, waits, batches)."""
+from datetime import datetime, timedelta, timezone
+import json
+import logging
+from pathlib import Path
+import sqlite3
+from urllib.error import URLError
+
+import pytest
+
+from brickwork.core import add, admin, drainer, model_fetch, models3d, omr_source, pipeline
+from brickwork.core.instruction_sources import RetryAfter
+from brickwork.core.media import media_root
+from brickwork.core.transaction import transaction
+from brickwork.store4 import jobs, omr, reconcile_job
+from brickwork.store4.connect import now
+from brickwork.web import admin_ops
+from tests.app4 import Coll, app4, coll, pair  # noqa: F401
+
+NUMBER = '1000-1'
+PAGE = f'https://library.ldraw.org/omr/set/{NUMBER}'
+MAIN = 'https://library.ldraw.org/media/omr_models/123/10294-1.mpd'
+ALT = 'https://library.ldraw.org/media/omr_models/124/10294-1-alt.mpd'
+MODEL = (b'0 Titanic\n0 Name: 10294-1.mpd\n0 Author: Jane Doe [jdoe]\n'
+         b'0 !LICENSE Redistributable under CCAL version 2.0 : see CAreadme.txt\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n')
+NO_MODELS = b'<html><body><div>No Models Yet</div></body></html>'
+CHANGED = b'<html><body><div>A brand new page design</div></body></html>'
+PAST = '2000-01-01T00:00:00.000Z'
+
+
+def _page(*models):
+    """An OMR set page in the shape `omr.lookup` reads: a tile and a detail block per (id, file stem, title)."""
+    tiles = ''.join(f'<button wire:key="model-tile-{i}" wire:click="openModal({i})">'
+                    f'<img src="https://library.ldraw.org/media/omr_models/{i}/{stem}.png"><div>{title}</div></button>'
+                    for i, stem, title in models)
+    details = ''.join(f'<div><div>{title}</div><div><span>Author:</span> Jane Doe</div>'
+                      '<div><span>Missing Parts</span>No</div><div><span>Missing Patterns</span>No</div>'
+                      '<div><span>Missing Stickers</span>No</div></div>' for _, _, title in models)
+    return f'<html><body><div>Models</div>{tiles}{details}</body></html>'.encode()
+
+
+ONE = _page((123, '10294-1', 'Main Model'))
+TWO = _page((123, '10294-1', 'Main Model'), (124, '10294-1-alt', 'Alternate Build'))
+
+
+class FakeOmr:
+    """The adapter: a reply per URL (bytes, an exception to raise, or a list taken in turn whose last entry repeats)."""
+
+    def __init__(self, replies):
+        self.replies, self.calls = dict(replies), []
+
+    def fetch(self, url, limit):
+        self.calls.append(url)
+        reply = self.replies[url]
+        if isinstance(reply, list):
+            reply = reply.pop(0) if len(reply) > 1 else reply[0]
+        if isinstance(reply, BaseException):
+            raise reply
+        if len(reply) > limit:
+            raise ValueError('Response exceeds the download limit')
+        return reply
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    """No live fetch, no adapter left over, a fresh spacing table and a fake clock whose `sleep` moves it."""
+    monkeypatch.delenv('BW_OMR_FETCH', raising=False)
+    monkeypatch.setattr(omr_source, 'ADAPTER', None)
+    monkeypatch.setattr(model_fetch, '_LAST_REQUEST', {})
+    state = {'now': 1000.0, 'sleeps': []}
+
+    def sleep(seconds):
+        state['sleeps'].append(seconds)
+        state['now'] += seconds
+
+    monkeypatch.setattr(model_fetch, 'sleep', sleep)
+    monkeypatch.setattr(model_fetch, 'monotonic', lambda: state['now'])
+    return state
+
+
+@pytest.fixture
+def db(coll):
+    return coll.db
+
+
+def _adapter(monkeypatch, replies):
+    fake = FakeOmr(replies)
+    monkeypatch.setattr(omr_source, 'ADAPTER', fake)
+    return fake
+
+
+def _set(db, number=NUMBER):
+    """A catalogue set (projected) or a local set without a number."""
+    c = Coll(db)
+    if number is None:
+        return c.local('set', 'Set without number')
+    return c.project(c.item('sets', number))
+
+
+def _queue(db, item_ids, download=True, batch=None):
+    with transaction(db):
+        return model_fetch.queue(db, item_ids, download=download, batch=batch, via='app', actor=None)
+
+
+def _run(db, job):
+    status = pipeline.Pipeline(db).run(job)
+    [step] = status['steps']
+    return status, step
+
+
+def _due(db, job):
+    with transaction(db):
+        db.execute('UPDATE main.job SET retry_at=? WHERE id=?', (PAST, job))
+        db.execute('UPDATE main.job_step SET retry_at=? WHERE job_id=?', (PAST, job))
+
+
+def _payload(db, job):
+    return json.loads(pipeline.Pipeline(db).status(job)['payload'])
+
+
+def _models_folder(db):
+    return Path(media_root(db)) / 'data' / 'models'
+
+
+def _omr_jobs(db, item_id):
+    return db.execute(
+        "SELECT j.id, j.payload FROM main.job j JOIN main.job_step s ON s.job_id=j.id WHERE j.item_id=? AND s.name='omr' ORDER BY j.id",
+        (item_id,),
+    ).fetchall()
+
+
+def test_set_with_a_model_ends_pending_with_its_file(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    assert _payload(db, job) == {'steps': ['omr'], 'download': True}
+    status, step = _run(db, job)
+    assert (status['state'], step['name'], step['state'], step['error_code']) == ('done', 'omr', 'done', None)
+    [row] = models3d.for_item(db, item)
+    assert row['state'] == 'pending'
+    assert row['source_path'] == f"data/models/{row['id']}.mpd"
+    assert (row['author'], row['licence']) == ('Jane Doe [jdoe]', 'CC BY 2.0')
+    assert (row['omr_file'], row['omr_url']) == ('10294-1.mpd', MAIN)
+    assert (Path(media_root(db)) / row['source_path']).read_bytes() == MODEL
+    assert not list(_models_folder(db).glob('*.part'))
+    assert db.execute("SELECT count(*) FROM main.job_step WHERE name='convert'").fetchone()[0] == 0
+
+
+def test_a_downloaded_file_is_not_fetched_again(db, monkeypatch):
+    fake = _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    item = _set(db)
+    for _ in range(2):
+        [job] = _queue(db, [item])
+        assert _run(db, job)[1]['state'] == 'done'
+    assert fake.calls == [PAGE, MAIN, PAGE]
+    assert [row['state'] for row in models3d.for_item(db, item)] == ['pending']
+
+
+def test_a_model_file_404_leaves_its_row_found_and_the_step_done(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: TWO, MAIN: MODEL, ALT: omr.OmrHttpStatus(404)})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code']) == ('done', 'done', None)
+    assert '1 of 2' in step['error'] and 'not available' in step['error']
+    rows = models3d.for_item(db, item)
+    assert [(row['omr_file'], row['state']) for row in rows] == [('10294-1.mpd', 'pending'), ('10294-1-alt.mpd', 'found')]
+    assert sorted(path.name for path in _models_folder(db).iterdir()) == [f"{rows[0]['id']}.mpd"]
+
+
+def test_another_status_on_a_model_file_is_a_network_error(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: ONE, MAIN: omr.OmrHttpStatus(500)})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state']) == ('waiting_for_budget', 'waiting_for_budget')
+    assert [row['state'] for row in models3d.for_item(db, item)] == ['found']
+
+
+@pytest.mark.parametrize('reply, page', [(NO_MODELS, PAGE), (omr.OmrHttpStatus(404), omr.OMR_SETS_URL)])
+def test_no_model_yet_and_an_unknown_set_end_done_with_a_none_row(db, monkeypatch, reply, page):
+    _adapter(monkeypatch, {PAGE: reply})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code']) == ('done', 'done', None)
+    [row] = models3d.for_item(db, item)
+    assert (row['state'], row['omr_url'], row['source_path']) == ('none', page, None)
+
+
+def test_a_changed_page_fails_with_invalid_reply_and_can_be_retried(db, monkeypatch):
+    fake = _adapter(monkeypatch, {PAGE: CHANGED})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code']) == ('failed', 'failed', 'invalid_reply')
+    assert models3d.for_item(db, item) == []
+    pipeline.Pipeline(db).queue_retry(job, 'omr')
+    assert pipeline.Pipeline(db).status(job)['steps'][0]['state'] == 'queued'
+    fake.replies.update({PAGE: ONE, MAIN: MODEL})
+    status, step = _run(db, job)
+    assert (status['state'], step['state']) == ('done', 'done')
+    assert [row['state'] for row in models3d.for_item(db, item)] == ['pending']
+
+
+def test_a_file_over_the_limit_fails_and_leaves_no_file(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    monkeypatch.setattr(model_fetch, 'FILE_LIMIT', 16)
+    item = _set(db)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code']) == ('failed', 'failed', 'source_error')
+    assert [row['state'] for row in models3d.for_item(db, item)] == ['found']
+    folder = _models_folder(db)
+    assert not folder.exists() or not any(folder.iterdir())
+
+
+def test_a_refused_write_leaves_no_file(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+
+    def refuse(*args, **kwargs):
+        raise ValueError('set_model refused the row')
+
+    monkeypatch.setattr(models3d, 'set_pending', refuse)
+    item = _set(db)
+    [job] = _queue(db, [item])
+    assert _run(db, job)[1]['state'] == 'failed'
+    assert [row['state'] for row in models3d.for_item(db, item)] == ['found']
+    assert not any(_models_folder(db).iterdir())
+
+
+def test_a_live_job_is_not_queued_twice_and_a_download_request_upgrades_it(db, monkeypatch):
+    _adapter(monkeypatch, {})
+    item = _set(db)
+    [job] = _queue(db, [item], download=False)
+    assert _payload(db, job)['download'] is False
+    assert _queue(db, [item], download=False) == []
+    assert _payload(db, job)['download'] is False
+    assert _queue(db, [item], download=True) == []
+    assert _payload(db, job)['download'] is True
+    assert db.execute('SELECT count(*) FROM main.job WHERE item_id=?', (item,)).fetchone()[0] == 1
+
+
+def test_the_second_request_to_the_omr_waits_two_seconds(db, monkeypatch, clock):
+    fake = _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    _run(db, job)
+    assert fake.calls == [PAGE, MAIN]
+    assert clock['sleeps'] == [2.0] == [model_fetch.DELAY]
+
+
+def test_retry_after_makes_the_step_wait(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: RetryAfter('120')})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code']) == ('waiting_for_budget', 'waiting_for_budget', 'budget')
+    assert step['retry_at'] > now() and status['retry_at'] == step['retry_at']
+    assert models3d.for_item(db, item) == []
+
+
+def test_a_network_error_waits_twice_then_fails(db, monkeypatch):
+    fake = _adapter(monkeypatch, {PAGE: URLError('the OMR is down')})
+    item = _set(db)
+    [job] = _queue(db, [item])
+    for _ in range(2):
+        status, step = _run(db, job)
+        assert (status['state'], step['state']) == ('waiting_for_budget', 'waiting_for_budget')
+        _due(db, job)
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code']) == ('failed', 'failed', 'source_error')
+    assert fake.calls == [PAGE] * 3
+
+
+def test_without_an_adapter_nothing_is_queued_and_the_step_is_skipped(db, monkeypatch):
+    item = _set(db)
+    assert _queue(db, [item]) == []
+    assert db.execute('SELECT count(*) FROM main.job WHERE item_id=?', (item,)).fetchone()[0] == 0
+    _adapter(monkeypatch, {})
+    [job] = _queue(db, [item])
+    monkeypatch.setattr(omr_source, 'ADAPTER', None)
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error']) == ('done', 'done', model_fetch.NO_SOURCE)
+    assert models3d.for_item(db, item) == []
+
+
+def test_a_set_without_a_number_is_skipped(db, monkeypatch):
+    fake = _adapter(monkeypatch, {})
+    item = _set(db, number=None)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error']) == ('done', 'done', model_fetch.NO_NUMBER)
+    assert fake.calls == []
+
+
+def test_a_batch_shows_as_one_card_and_can_be_cancelled(db, monkeypatch):
+    _adapter(monkeypatch, {})
+    sets = [_set(db, '1000-1'), _set(db, '1000-2')]
+    batch = pipeline.new_batch('omr')
+    jobs = _queue(db, sets, batch=batch)
+    assert len(jobs) == 2
+    assert _payload(db, jobs[0]) == {'steps': ['omr'], 'download': True, 'batch': batch}
+    [card] = [b for b in pipeline.batches(db) if b['batch'] == batch]
+    assert (card['total'], card['steps'], card['state']) == (2, ['omr'], 'running')
+    assert pipeline.cancel_batch(db, batch) == 2
+    for job in jobs:
+        status = pipeline.Pipeline(db).status(job)
+        assert (status['state'], status['error'], status['steps'][0]['state']) == ('failed', pipeline.CANCELLED, 'failed')
+
+
+def test_adding_a_set_queues_omr_and_other_kinds_do_not(coll, db, monkeypatch):
+    _adapter(monkeypatch, {})
+    rows = [
+        ({'kind': 'set', 'number': '1000-1', 'quantity': 1}, 'owned', 'b-set'),
+        ({'kind': 'part', 'number': '3001', 'color_id': coll.colour('4'), 'quantity': 2}, 'loose', 'b-part'),
+        ({'kind': 'minifigure', 'number': 'fig-000004', 'quantity': 1}, 'loose', 'b-fig'),
+        ({'kind': 'set', 'number': '1000-2', 'quantity': 1}, 'wishlist', 'b-wish'),
+    ]
+    for row, where, batch in rows:
+        proposal = add.resolve(db, [row], where)
+        edits = add.validate_edits(db, proposal['items'], [{}])
+        add.confirm(db, edits, batch=batch, via='app')
+
+    [omr_job] = _omr_jobs(db, coll.item('sets', '1000-1'))
+    assert json.loads(omr_job['payload']) == {'steps': ['omr'], 'download': True}
+    assert _omr_jobs(db, coll.item('parts', '3001')) == []
+    assert _omr_jobs(db, coll.item('minifigs', 'fig-000004')) == []
+    assert _omr_jobs(db, coll.item('sets', '1000-2')) == []
+
+
+def test_adding_without_an_adapter_and_queue_errors_never_block_add(coll, db, monkeypatch):
+    proposal = add.resolve(db, [{'kind': 'set', 'number': '1000-1', 'quantity': 1}], 'owned')
+    edits = add.validate_edits(db, proposal['items'], [{}])
+    [receipt] = add.confirm(db, edits, batch='b-no-adapter', via='app')
+    assert len(receipt['copies']) == 1
+    assert _omr_jobs(db, coll.item('sets', '1000-1')) == []
+
+    _adapter(monkeypatch, {})
+    monkeypatch.setattr(model_fetch, 'queue', lambda *a, **kw: (_ for _ in ()).throw(RuntimeError('omr queue down')))
+    proposal = add.resolve(db, [{'kind': 'set', 'number': '1000-2', 'quantity': 1}], 'owned')
+    edits = add.validate_edits(db, proposal['items'], [{}])
+    [receipt] = add.confirm(db, edits, batch='b-queue-err', via='app')
+    assert len(receipt['copies']) == 1
+    assert _omr_jobs(db, coll.item('sets', '1000-2')) == []
+
+
+def test_settled_fetch_queues_omr_for_copy_and_not_for_wishlist(db, monkeypatch):
+    _adapter(monkeypatch, {})
+    monkeypatch.setattr(jobs, '_configured', lambda source: True)
+    fetched_owned = _set(db, '1000-1')
+    fetched_wish = _set(db, '1000-2')
+    for number, where, batch, target in (('9999-1', 'owned', 'b-f1', fetched_owned), ('9998-1', 'wishlist', 'b-f2', fetched_wish)):
+        proposal = add.resolve(db, [{'kind': 'set', 'number': number, 'quantity': 1}], where)
+        edits = add.validate_edits(db, proposal['items'], [{'decision': 'fetch'}])
+        [receipt] = add.confirm(db, edits, batch=batch, via='app')
+        with transaction(db):
+            db.execute("UPDATE main.job SET state='done', item_id=? WHERE id=?", (target, receipt['fetch_job']))
+
+    assert add.settle_fetches(db, via='app') == 2
+    [omr_job] = _omr_jobs(db, fetched_owned)
+    assert json.loads(omr_job['payload']) == {'steps': ['omr'], 'download': True}
+    assert _omr_jobs(db, fetched_wish) == []
+
+
+def test_queue_due_queues_29_day_none_rows_and_upgrades_live_jobs(coll, pair, monkeypatch):
+    _adapter(monkeypatch, {})
+    coll.add_copy('1000-1')
+    coll.add_copy('1000-2')
+    coll.add_copy('2070-1')
+    set_due, set_recent, set_live = coll.item('sets', '1000-1'), coll.item('sets', '1000-2'), coll.item('sets', '2070-1')
+    current = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    with transaction(coll.db):
+        models3d.put_lookup(coll.db, set_due, {'models': [], 'omr_page': PAGE}, now=current - timedelta(days=29))
+        models3d.put_lookup(coll.db, set_recent, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-2'}, now=current - timedelta(days=27))
+        models3d.put_lookup(coll.db, set_live, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/2070-1'}, now=current - timedelta(days=29))
+    [live_job] = _queue(coll.db, [set_live], download=False)
+
+    queued = models3d.queue_due(coll.db, now=current)
+    assert len(queued) == 1
+    assert coll.db.execute('SELECT item_id FROM main.job WHERE id=?', (queued[0],)).fetchone()[0] == set_due
+    assert _payload(coll.db, queued[0])['download'] is True
+    assert _payload(coll.db, live_job)['download'] is True
+    assert len(_omr_jobs(coll.db, set_live)) == 1
+    assert _omr_jobs(coll.db, set_recent) == []
+
+    with transaction(coll.db):
+        models3d.put_lookup(coll.db, set_recent, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/set/1000-2'}, now=datetime.now(timezone.utc) - timedelta(days=29))
+    drainer.queue_startup_work(pair)
+    [startup_job] = _omr_jobs(coll.db, set_recent)
+    assert json.loads(startup_job['payload'])['download'] is True
+
+
+def test_app_start_runs_the_worker_for_lookups_it_queued_itself(coll, app4, monkeypatch):
+    from brickwork.web import views
+    _adapter(monkeypatch, {})
+    coll.add_copy('1000-1')
+    item = coll.item('sets', '1000-1')
+    with transaction(coll.db):
+        coll.db.execute('DELETE FROM main.job_step')
+        coll.db.execute('DELETE FROM main.job')
+        models3d.put_lookup(coll.db, item, {'models': [], 'omr_page': PAGE}, now=datetime.now(timezone.utc) - timedelta(days=29))
+    started = []
+    monkeypatch.setattr(views, 'bw_start_worker', lambda: started.append(True))
+    views.bw_resume_imports(app4)
+    assert len(_omr_jobs(coll.db, item)) == 1
+    assert started == [True]
+
+
+def test_live_import_job_ignores_omr_only_jobs_and_keeps_other_steps(coll, monkeypatch):
+    _adapter(monkeypatch, {})
+    item = coll.project(coll.item('sets', '1000-1'))
+    with transaction(coll.db):
+        [omr_job] = model_fetch.queue(coll.db, [item], download=True, via='app', actor=None)
+    assert omr_job
+    assert admin.live_import_job(coll.db, item) is None
+
+    with transaction(coll.db):
+        import_job = pipeline.Pipeline(coll.db).queue_steps(item, ['market_price'], via='app')
+    live = admin.live_import_job(coll.db, item)
+    assert live is not None
+    if isinstance(live, int) and not isinstance(live, bool):
+        assert live == import_job
+    elif hasattr(live, 'keys'):
+        assert live['id' if 'id' in live.keys() else 'job_id'] == import_job
+
+
+def test_an_oversized_first_file_does_not_stop_the_second_and_still_fails(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: TWO, MAIN: MODEL + b'\n', ALT: MODEL})
+    monkeypatch.setattr(model_fetch, 'FILE_LIMIT', len(MODEL))
+    item = _set(db)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code']) == ('failed', 'failed', 'source_error')
+    rows = models3d.for_item(db, item)
+    assert [(row['omr_file'], row['state']) for row in rows] == [('10294-1.mpd', 'found'), ('10294-1-alt.mpd', 'pending')]
+    assert sorted(path.name for path in _models_folder(db).iterdir()) == [f"{rows[1]['id']}.mpd"]
+
+
+def test_an_unexpected_error_fails_the_step_and_logs_instead_of_raising(db, monkeypatch, caplog):
+    _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    monkeypatch.setattr(models3d, 'put_lookup', lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError('database is locked')))
+    item = _set(db)
+    [job] = _queue(db, [item])
+    with caplog.at_level(logging.WARNING, logger=model_fetch.__name__):
+        status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code'], step['error']) == ('failed', 'failed', 'source_error', 'The model lookup failed')
+    assert any(r.levelno == logging.WARNING and r.exc_info for r in caplog.records)
+
+
+def test_queue_startup_work_logs_models3d_failure_and_continues(pair, monkeypatch, caplog):
+    seen = []
+    monkeypatch.setattr(models3d, 'queue_due', lambda db: (_ for _ in ()).throw(sqlite3.OperationalError('no such table: set_model')))
+    monkeypatch.setattr(reconcile_job, 'queue_if_due', lambda db, via='app': seen.append(via) or 42)
+    with caplog.at_level(logging.WARNING, logger=drainer.__name__):
+        assert drainer.queue_startup_work(pair) == 42
+    assert seen == ['app']
+    assert any(r.levelno == logging.WARNING and r.exc_info for r in caplog.records)
+
+
+def test_adding_a_set_queues_omr_after_the_import_job(coll, db, monkeypatch):
+    _adapter(monkeypatch, {})
+    proposal = add.resolve(db, [{'kind': 'set', 'number': '1000-1', 'quantity': 1}], 'owned')
+    edits = add.validate_edits(db, proposal['items'], [{}])
+    [receipt] = add.confirm(db, edits, batch='b-order', via='app')
+    [omr_job] = _omr_jobs(db, coll.item('sets', '1000-1'))
+    assert receipt['job_id'] is not None
+    assert omr_job['id'] > receipt['job_id']
+
+    monkeypatch.setattr(jobs, '_configured', lambda source: True)
+    fetched_owned = _set(db, '1000-2')
+    proposal = add.resolve(db, [{'kind': 'set', 'number': '9997-1', 'quantity': 1}], 'owned')
+    edits = add.validate_edits(db, proposal['items'], [{'decision': 'fetch'}])
+    [fetch_receipt] = add.confirm(db, edits, batch='b-fetch-order', via='app')
+    with transaction(db):
+        db.execute("UPDATE main.job SET state='done', item_id=? WHERE id=?", (fetched_owned, fetch_receipt['fetch_job']))
+    assert add.settle_fetches(db, via='app') == 1
+    [fetched_omr] = _omr_jobs(db, fetched_owned)
+    fetched_event = db.execute(
+        "SELECT new_value FROM main.event WHERE entity_kind='add' AND entity_id=? AND field='fetched'",
+        ('b-fetch-order',),
+    ).fetchone()
+    fetched_job_id = json.loads(fetched_event['new_value'])['job_id']
+    assert fetched_job_id is not None
+    assert fetched_omr['id'] > fetched_job_id
+
+
+def test_omr_batch_has_a_human_label_on_the_jobs_page(db, monkeypatch):
+    _adapter(monkeypatch, {})
+    item = _set(db)
+    batch = pipeline.new_batch('omr')
+    _queue(db, [item], batch=batch)
+    assert admin_ops.BATCH_LABELS['omr'] == 'Look for 3D models'
+    [card] = admin_ops._jobs_page(db)['batches']
+    assert card['batch'] == batch
+    assert card['label'] == 'Look for 3D models'
+
+
+def test_a_network_error_after_an_oversized_file_still_makes_the_step_wait(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: TWO, MAIN: MODEL + b'\n', ALT: URLError('the OMR is down')})
+    monkeypatch.setattr(model_fetch, 'FILE_LIMIT', len(MODEL))
+    item = _set(db)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state']) == ('waiting_for_budget', 'waiting_for_budget')

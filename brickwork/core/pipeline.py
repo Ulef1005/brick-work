@@ -31,7 +31,7 @@ from . import items
 from .connect import connect
 from .transaction import transaction
 
-OPTIONAL_STEPS = ('instructions',)
+OPTIONAL_STEPS = ('instructions', 'omr')
 STEPS = ('identity', 'inventory', 'matching', 'pictures', 'metadata', 'market_price')
 TYPES = set(items.KINDS)                        # the keys of `import_order:<kind>` and of the per-kind source lists
 KIND, SOURCE = 'item', 'import'                  # design 5.2 and the user journey: `job(source=import, kind=item, item_id)` + six `job_step`
@@ -42,7 +42,7 @@ DEFAULT_PRIORITY = {                            # design 6.8 for the pictures; s
     'metadata': {'set': ['brickset']}, 'market_price': {'*': ['bricklink']},
 }
 LABELS = {'identity': 'Checking identity', 'inventory': 'Checking the part list', 'matching': 'Matching ids',
-          'pictures': 'Downloading images', 'metadata': 'Fetching set metadata', 'market_price': 'Fetching market price'}
+          'pictures': 'Downloading images', 'metadata': 'Fetching set metadata', 'market_price': 'Fetching market price', 'omr': 'Looking up 3D models'}
 NAMES = {'bricklink': 'BrickLink', 'rebrickable': 'Rebrickable', 'rebrickable_dump': 'Rebrickable', 'rebrickable_api': 'Rebrickable',
          'brickset': 'Brickset', 'catalogue': 'Catalogue', 'picture_refresh': 'Pictures'}
 LEGACY_PICTURE_SOURCES = {'rebrickable': ('rebrickable_dump', 'rebrickable_api')}
@@ -330,6 +330,12 @@ class Pipeline:
             from .instructions import find
             message = find(self.db, job)
             self._put(job['id'], name, 'done', error=message, count=1)
+            return
+        if name == 'omr':                                               # #1099: the OMR lookup and the model download
+            from .model_fetch import run as fetch_models
+            self._put(job['id'], name, 'running')
+            state, message, code, retry_at = fetch_models(self.db, job)
+            self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
             return
         self._put(job['id'], name, 'running', source=sources[saved['source_index']] if saved['source_index'] < len(sources) else None)
         if name in LOCAL:

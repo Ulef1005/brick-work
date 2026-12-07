@@ -1,0 +1,233 @@
+"""The `omr` step of the pipeline's `item` job (#1099 slice 5): look a set up on the LDraw OMR and download its model files.
+
+`queue` adds the step for sets inside the caller's write transaction; `run` is the step, called by `Pipeline._step`, and returns the step's
+outcome `(state, message, code, retry_at)`. No write transaction is held across a request or a wait: each answer is fetched first and
+written after, in its own short transaction. A model file goes to `data/models/<row id>.mpd` under the media root (as the instruction
+PDFs go to `data/instructions/`), written as `<id>.mpd.part` and moved into place; no partial file stays after a failure.
+"""
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from http.client import HTTPException
+import json
+import logging
+import os
+from pathlib import Path
+import time
+from urllib.parse import urlsplit
+
+from ..store4 import omr
+from ..store4.connect import now
+from . import models3d, omr_source
+from .instruction_sources import RetryAfter
+from .pipeline import KIND, LIVE_STATES, Pipeline
+from .transaction import transaction
+
+logger = logging.getLogger(__name__)
+
+STEP = 'omr'
+DELAY = 2.0                                     # seconds between two requests to the same host
+FILE_LIMIT = 20 * 1024 * 1024                   # one model file
+MAX_PAUSE = timedelta(hours=1)                  # a Retry-After is capped
+NETWORK_PAUSE = timedelta(minutes=10)           # the wait after a network error
+MAX_ATTEMPTS = 3                                # a network error waits while the job has had fewer attempts, then fails
+MODELS_DIR = 'data/models'                      # under the media root; `set_model.source_path` is `data/models/<id>.mpd`
+NO_SOURCE = 'skipped: no 3D model source is set up'
+NO_NUMBER = 'skipped: no set number'
+NETWORK_ERRORS = (OSError, HTTPException, omr.OmrHttpStatus)
+ERROR_LIMIT = 200
+
+sleep = time.sleep                              # module functions a test replaces
+monotonic = time.monotonic
+_LAST_REQUEST = {}                              # host -> monotonic() of its last request; holds across drain passes
+
+
+def queue(db, item_ids, *, download, batch=None, via, actor=None):
+    """Queue one `item` job with the single step `omr` per set, inside the caller's open write transaction; returns the new job ids.
+
+    Dedup first: a set that has a live `omr` job gets no second one, and that job is upgraded to `download` when `download` is true.
+    Nothing is queued while no OMR adapter is set up."""
+    if omr_source.adapter() is None:
+        return []
+    if not db.in_transaction:
+        raise ValueError("queue needs the caller's open write transaction")
+    pipeline, jobs = Pipeline(db), []
+    for item_id in dict.fromkeys(item_ids):
+        row = db.execute('SELECT kind, merged_into FROM main.item WHERE id=?', (item_id,)).fetchone()
+        if row is None or row['kind'] != 'set' or row['merged_into'] is not None:
+            raise ValueError('Choose an existing set')
+        live = db.execute(f"""SELECT j.id, j.payload FROM main.job j WHERE j.kind=? AND j.item_id=? AND j.state IN {LIVE_STATES}
+            AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?) ORDER BY j.id LIMIT 1""",
+                          (KIND, item_id, STEP)).fetchone()
+        if live is not None:
+            payload = _payload(live['payload'])
+            if download and not payload.get('download'):
+                payload['download'] = True
+                db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), live['id']))
+            continue
+        job = pipeline.queue_steps(item_id, [STEP], via=via, actor=actor, batch=batch)
+        payload = {'steps': [STEP], 'download': bool(download), **({'batch': batch} if batch else {})}
+        db.execute('UPDATE main.job SET payload=? WHERE id=?', (json.dumps(payload), job))
+        jobs.append(job)
+    return jobs
+
+
+def run(db, job):
+    """The `omr` step of `job` (the claimed job's snapshot): `(state, message, code, retry_at)` for `Pipeline._step` to record.
+
+    The set number is the item's `born_key`; `omr.lookup` answers and `models3d.put_lookup` records it. With `download` in the payload,
+    every `found` model's file is fetched and the row set `pending` (a `pending` or `ready` row whose file is here is not fetched again,
+    a `failed` row is left alone). A 404 on a model file leaves that row `found` and the step still ends done, saying how many files were
+    not available."""
+    source = omr_source.adapter()
+    if source is None:
+        return 'done', NO_SOURCE, None, None
+    item = db.execute('SELECT born_key FROM main.item WHERE id=?', (job['item_id'],)).fetchone()
+    number = item['born_key'] if item is not None else None
+    if not number:
+        return 'done', NO_NUMBER, None, None
+    try:
+        return _run(db, job, source, number)
+    except RetryAfter as wait:
+        return 'waiting_for_budget', 'The OMR asked to wait', 'budget', _pause_until(getattr(wait, 'value', None))
+    except omr.OmrError as error:
+        return 'failed', _clip(f'The OMR page could not be read: {error}'), 'invalid_reply', None
+    except NETWORK_ERRORS:
+        if (job['attempts'] or 0) < MAX_ATTEMPTS:
+            retry_at = _stamp(datetime.now(timezone.utc) + NETWORK_PAUSE)
+            return 'waiting_for_budget', 'The OMR did not answer · trying again later', 'budget', retry_at
+        return 'failed', 'The OMR did not answer', 'source_error', None
+    except ValueError as error:
+        return 'failed', _clip(str(error) or 'The model file could not be stored'), 'source_error', None
+    except Exception:
+        logger.warning('The model lookup failed for item %s', job['item_id'], exc_info=True)
+        return 'failed', 'The model lookup failed', 'source_error', None
+
+
+def _run(db, job, source, number):
+    answer = omr.lookup(number, lambda url, limit: _fetch(source, url, limit))
+    with transaction(db):                                # fetched first, written after: no transaction across a request
+        models3d.put_lookup(db, job['item_id'], _for_store(answer))
+    notes = list(NOTES.get(answer['answer'], ()))
+    if _payload(job['payload']).get('download'):
+        tried, missing = _download_all(db, source, job['item_id'])
+        if missing:
+            notes.append(f'{missing} of {tried} model files were not available on the OMR')
+    return 'done', ' · '.join(notes) or None, None, None
+
+
+NOTES = {'none': ('The OMR has no 3D model of this set yet',), 'unknown': ('The OMR does not know this set',)}
+
+
+def _for_store(answer):
+    """`omr.lookup`'s answer in the form `models3d.put_lookup` takes: `file` is `omr_file`; `none` and `unknown` are the empty form."""
+    if answer['answer'] == 'models':
+        return {'models': [{'omr_file': m['file'], 'url': m['url'], 'title': m['title'], 'flags': m['flags']} for m in answer['models']]}
+    return {'models': [], 'omr_page': answer['omr_url']}
+
+
+def _download_all(db, source, item_id):
+    """Download the model files the item still needs; `(files tried, files not available)`."""
+    from .media import media_root
+    root = Path(media_root(db))
+    tried = missing = 0
+    first_error = None
+    for row in models3d.for_item(db, item_id):
+        if row['state'] not in ('found', 'pending', 'ready') or not row['omr_url']:
+            continue
+        if row['state'] != 'found' and row['source_path'] and (root / row['source_path']).is_file():
+            continue
+        tried += 1
+        try:
+            _download(db, source, row, root)
+        except RetryAfter:
+            raise
+        except omr.OmrHttpStatus as error:
+            if error.status == 404:
+                missing += 1
+            elif first_error is None:                       # any other status is a network error
+                first_error = error
+        except NETWORK_ERRORS + (ValueError, omr.OmrError) as error:
+            # a network error wins over a permanent one: only it makes the step try again
+            if first_error is None or (isinstance(error, NETWORK_ERRORS) and not isinstance(first_error, NETWORK_ERRORS)):
+                first_error = error
+    if first_error is not None:
+        raise first_error
+    return tried, missing
+
+
+def _download(db, source, row, root):
+    """Fetch one model file, write it as `<id>.mpd.part`, move it into place and record it; nothing partial stays after a failure."""
+    relative = f"{MODELS_DIR}/{row['id']}.mpd"
+    target = root / relative
+    partial = target.with_name(target.name + '.part')
+    content = _fetch(source, row['omr_url'], FILE_LIMIT)
+    if len(content) > FILE_LIMIT:
+        raise ValueError('The model file exceeds the download limit')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    placed = False
+    try:
+        with open(partial, 'wb') as handle:
+            handle.write(content)
+        os.replace(partial, target)
+        placed = True
+        if row['state'] == 'ready':                          # a converted model whose source file was lost: the file only
+            return
+        header = omr.read_header(target)
+        with transaction(db):
+            models3d.set_pending(db, row['id'], source_path=relative, author=header['author'], licence=header['licence'])
+    except BaseException:
+        if placed:
+            _remove(target)
+        raise
+    finally:
+        _remove(partial)
+
+
+def _remove(path):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass                                                 # cleanup never replaces the error being reported
+
+
+def _fetch(source, url, limit):
+    """One request through the adapter, `DELAY` seconds after the previous request to the same host."""
+    host = urlsplit(url).hostname
+    last = _LAST_REQUEST.get(host)
+    if last is not None:
+        wait = DELAY - (monotonic() - last)
+        if wait > 0:
+            sleep(wait)
+    _LAST_REQUEST[host] = monotonic()
+    return source.fetch(url, limit)
+
+
+def _payload(raw):
+    try:
+        value = json.loads(raw) if raw else {}
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _stamp(moment):
+    return moment.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+
+
+def _pause_until(value):
+    """The end of a Retry-After pause (seconds or an HTTP date), at least a second and at most `MAX_PAUSE` away."""
+    current = datetime.now(timezone.utc)
+    try:
+        deadline = current + timedelta(seconds=min(max(1, int(value)), int(MAX_PAUSE.total_seconds())))
+    except (ValueError, TypeError, OverflowError):
+        try:
+            deadline = parsedate_to_datetime(value)
+            if deadline.tzinfo is None:
+                deadline = deadline.replace(tzinfo=timezone.utc)
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            deadline = current + timedelta(seconds=60)
+    return _stamp(min(max(deadline, current + timedelta(seconds=1)), current + MAX_PAUSE))
+
+
+def _clip(text):
+    return text[:ERROR_LIMIT]

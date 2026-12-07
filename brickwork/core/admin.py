@@ -582,9 +582,14 @@ def stale_prices(db):
 
 
 def live_import_job(db, item_id):
-    """The id of an item's pipeline job that has not finished (queued, running or waiting for a budget), else None."""
-    row = db.execute(f"SELECT id FROM main.job WHERE kind='item' AND item_id=? AND state IN {LIVE_STATES} ORDER BY id LIMIT 1",
-                     (item_id,)).fetchone()
+    """The id of an item's pipeline job that has not finished (queued, running or waiting for a budget), ignoring model-only (`omr`, `convert`) jobs, else None."""
+    row = db.execute(
+        f"SELECT j.id FROM main.job j WHERE j.kind='item' AND j.item_id=? AND j.state IN {LIVE_STATES}"
+        " AND NOT (EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id)"
+        " AND NOT EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name NOT IN ('omr', 'convert')))"
+        " ORDER BY j.id LIMIT 1",
+        (item_id,),
+    ).fetchone()
     return row[0] if row else None
 
 

@@ -1,5 +1,6 @@
 """The embedded job drainer loop, shared by the web app and the API."""
 from contextlib import closing
+import logging
 import os
 import sqlite3
 import threading
@@ -8,11 +9,13 @@ import time
 from datetime import datetime, timezone
 
 from ..store4 import jobs, reconcile_job
-from . import add, pictures, pipeline, source_ops, instructions, instruction_thumbnails
+from . import add, models3d, pictures, pipeline, source_ops, instructions, instruction_thumbnails
 from .admin import begin_operation, end_operation
 from .connect import connect
 from .sources.base import audit_origin
 from .sync import run_job
+
+logger = logging.getLogger(__name__)
 
 # Two runners share the `job` table and each ignores the other's kinds: `store4.jobs` runs the two fetch kinds, `core.pipeline` the
 # app's own `item` jobs (M.8c). Both are looked at here: one poll, one stop.
@@ -48,6 +51,10 @@ def queue_startup_work(path):
     with closing(connect(path, require_catalogue=False)) as db:          # no catalogue file: nothing to reconcile, and the first-run page must still load
         instruction_thumbnails.queue_missing(db)
         requeue_configured_keys(db)
+        try:
+            models3d.queue_due(db)
+        except Exception:
+            logger.warning('Could not queue due 3D model lookups at start-up', exc_info=True)
         return reconcile_job.queue_if_due(db, via='app')
 
 

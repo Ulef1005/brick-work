@@ -122,6 +122,22 @@ def add_model(db, item_id, state='ready', fixture='model3d', **fields):
     return models3d.get(db, model_id)
 
 
+def add_converted_ties_model(db, item_id, mpd_text, tmp_path, *, ldraw_dir=None):
+    """Insert a `ready` model row and convert `mpd_text` through `brickwork.ldraw3d` in temp storage."""
+    from brickwork.ldraw3d.write import convert
+
+    model = add_model(db, item_id, state='ready', fixture='model3d_ties')
+    root = media_root(db)
+    _require_temp_media_root(root)
+    dest_dir = root / 'data' / 'models'
+    mpd_path = Path(tmp_path) / f'{model["id"]}.mpd'
+    mpd_path.write_text(mpd_text, encoding='utf-8')
+    (dest_dir / f'{model["id"]}.mpd').write_text(mpd_text, encoding='utf-8')
+    lib_dir = Path(ldraw_dir) if ldraw_dir is not None else (FIXTURES_ROOT / 'model3d_ties' / 'ldraw')
+    convert(mpd_path, lib_dir, dest_dir, str(model['id']))
+    return model
+
+
 def add_ties_mapping(db, parts=None, colours=None, *, build_id=None):
     """Insert `catalogue.ldraw_part` and `catalogue.ldraw_color` rows for `model3d_ties` without creating items."""
     parts_map = _DEFAULT_TIES_PARTS if parts is None else parts

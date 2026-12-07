@@ -1,6 +1,6 @@
 """New-store admin queries and atomic, app-audited mutations. No legacy adapters."""
 from .transaction import transaction
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from datetime import datetime, timezone
 import json
@@ -822,6 +822,8 @@ def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
     relative = Path('data/instructions') / (digest.hexdigest() + '.pdf')
     target = Path(root) / relative
     target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():      # stored before: nothing to write, also on a full disk
+        return relative.as_posix(), False
     partial = target.with_name(f'{target.name}.{uuid.uuid4().hex}.part')      # its own name: two writers of one booklet never share it
     created = False
     try:
@@ -833,7 +835,8 @@ def store_instruction_file(root, label, content, *, limit=20 * 1024 * 1024):
                 shutil.copyfileobj(content, output, 65536)
         created = _place(partial, target)
     finally:
-        partial.unlink(missing_ok=True)
+        with suppress(OSError):      # a locked part file does not undo a booklet already in place
+            partial.unlink(missing_ok=True)
     return relative.as_posix(), created
 
 

@@ -72,6 +72,47 @@ def test_ready_model_serves_gzip_only_when_accepted(app4, pair, tmp_path):
     assert 'Content-Encoding' not in fallback.headers
 
 
+def test_ready_model_rejects_gzip_when_q_is_zero(app4, pair, tmp_path):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        model = add_model(db, item_id, state='ready', tmp_path=tmp_path)
+        target = Path(media_root(db)) / model['glb_path']
+        glb_bytes = target.read_bytes()
+        assert target.with_name(target.name + '.gz').is_file()
+
+    auth_client = logged_in(app4)
+    response = auth_client.get(f'/models/{model["id"]}.glb', headers={'Accept-Encoding': 'gzip;q=0'})
+
+    assert response.status_code == 200
+    assert response.data == glb_bytes
+    assert 'Content-Encoding' not in response.headers
+
+
+def test_symlink_gz_outside_media_root_falls_back_to_glb(app4, pair, tmp_path):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        model = add_model(db, item_id, state='ready', tmp_path=tmp_path)
+        root = Path(media_root(db)).resolve()
+        target = root / model['glb_path']
+        glb_bytes = target.read_bytes()
+        gz = target.with_name(target.name + '.gz')
+        outside = root.parent / f'outside-{model["id"]}.glb.gz'
+        outside.write_bytes(b'secret-gz')
+        assert not outside.resolve().is_relative_to(root)
+        gz.unlink()
+        gz.symlink_to(outside)
+
+    try:
+        auth_client = logged_in(app4)
+        response = auth_client.get(f'/models/{model["id"]}.glb', headers={'Accept-Encoding': 'gzip'})
+
+        assert response.status_code == 200
+        assert response.data == glb_bytes
+        assert 'Content-Encoding' not in response.headers
+    finally:
+        outside.unlink(missing_ok=True)
+
+
 @pytest.mark.parametrize('state', ['pending', 'found', 'failed', 'none'])
 def test_non_ready_models_return_404(app4, pair, tmp_path, state):
     with closing(connect(pair)) as db, db:
@@ -103,6 +144,11 @@ def test_traversal_glb_path_outside_media_root_returns_404(app4, pair, tmp_path)
 def test_unknown_model_id_returns_404(app4, pair):
     auth_client = logged_in(app4)
     assert auth_client.get('/models/999999999.glb').status_code == 404
+
+
+def test_overflow_model_id_returns_404(app4, pair):
+    auth_client = logged_in(app4)
+    assert auth_client.get('/models/99999999999999999999.glb').status_code == 404
 
 
 def test_model_route_requires_login(app4, pair, tmp_path):

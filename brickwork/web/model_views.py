@@ -14,6 +14,9 @@ from .views import web_page
 @login_required
 def bw_model_file(model_id):
     """Serve a ready set's 3D model `.glb` (or its pre-compressed `.glb.gz` when gzip is accepted)."""
+    if model_id > 2**63 - 1:
+        abort(404)
+
     with _db() as db:
         row = models3d.get(db, model_id)
         if row is None or row['state'] != 'ready' or not row['glb_path']:
@@ -24,8 +27,8 @@ def bw_model_file(model_id):
     if not target.is_relative_to(root) or not target.is_file():
         abort(404)
 
-    gz = target.with_name(target.name + '.gz')
-    use_gzip = 'gzip' in request.accept_encodings and gz.is_file()
+    gz = target.with_name(target.name + '.gz').resolve()
+    use_gzip = request.accept_encodings.quality('gzip') > 0 and gz.is_relative_to(root) and gz.is_file()
     serve_path = gz if use_gzip else target
 
     response = send_file(serve_path, mimetype='model/gltf-binary', conditional=False)

@@ -540,3 +540,100 @@ def untied(db, model_id):
     """Return `{position: cause}` for the `None` entries in `placements(db, model_id)`."""
     _, untied_map = _resolve_placements(db, model_id)
     return untied_map
+
+
+_UNTIED_CAUSES = ('no_mapping', 'not_on_list', 'colour', 'figure', 'subpart')
+
+
+def _partition_ties(placed):
+    """Split `placements` entries into tied `(item_id, color_id)` part lines and tied `fig_id`s."""
+    tied_parts = set()
+    tied_figures = set()
+    for entry in placed:
+        if entry is None:
+            continue
+        if len(entry) == 2:
+            tied_parts.add(entry)
+        elif len(entry) == 3 and entry[2] == 'with':
+            tied_parts.add((entry[0], entry[1]))
+        elif len(entry) == 3 and entry[1] is None and isinstance(entry[2], int) and not isinstance(entry[2], bool):
+            tied_figures.add(entry[0])
+    return tied_parts, tied_figures
+
+
+def _unplaced_rows(inv, tied_parts, tied_figures):
+    """Yield `(item_id, color_id, quantity, cause)` for every set line without a tied instance."""
+    for (item_id, color_id), qty in inv['lines'].items():
+        if (item_id, color_id) not in tied_parts:
+            yield item_id, color_id, qty, 'other'
+    for (item_id, color_id), qty in inv['spares'].items():
+        yield item_id, color_id, qty, 'spare'
+    for fig_id, qty in inv['figures'].items():
+        if fig_id not in tied_figures:
+            yield fig_id, None, qty, 'figure'
+
+
+def unplaced_lines(db, model_id):
+    """Return `(item_id, color_id, cause)` for every set inventory line with no tied instance.
+
+    Part lines tie to `(item_id, color_id)` or `(item_id, color_id, 'with')` entries in
+    `placements`. `model_figures` writes `(fig_id, None, n)` (with integer `n`) when a figure
+    group matches, so a figure line `(fig_id, None)` is treated as placed when any `(fig_id, None, int)`
+    entry appears in `placements`. Spare lines are never placed by a model and always yield `'spare'`.
+    Returns `[]` when the model is not `ready` or has no placements.
+    """
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return []
+    placed = placements(db, model_id)
+    if placed is None:
+        return []
+    inv = inventory_lines(db, row['item_id'])
+    tied_parts, tied_figures = _partition_ties(placed)
+    return [(item_id, color_id, cause) for item_id, color_id, _, cause in _unplaced_rows(inv, tied_parts, tied_figures)]
+
+
+def match_report(db, model_id):
+    """Return the part-matching report for a `ready` model, or `None` when not ready or without placements.
+
+    `share_pieces` and `share_lines` measure the share of matched parts/lines and are floats rounded
+    to 4 decimal places (`0.0` when the denominator is 0); share is never a quality score of the
+    model. The five untied causes (`no_mapping`, `not_on_list`, `colour`, `figure`, `subpart`) map to
+    themselves; `'primitive'` maps to `'subpart'` and any other unexpected cause falls back to
+    `'not_on_list'` so `tied + sum(untied.values()) == instances` always holds.
+    """
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return None
+    placed, untied_map = _resolve_placements(db, model_id)
+    if placed is None:
+        return None
+    instances = len(placed)
+    tied = sum(1 for entry in placed if entry is not None)
+    untied_counts = {cause: 0 for cause in _UNTIED_CAUSES}
+    for pos, entry in enumerate(placed):
+        if entry is not None:
+            continue
+        cause = untied_map.get(pos, 'not_on_list')
+        if cause == 'primitive':
+            cause = 'subpart'
+        elif cause not in untied_counts:
+            cause = 'not_on_list'
+        untied_counts[cause] += 1
+    inv = inventory_lines(db, row['item_id'])
+    tied_parts, tied_figures = _partition_ties(placed)
+    total_lines = len(inv['lines'])
+    tied_line_count = sum(1 for key in inv['lines'] if key in tied_parts)
+    unplaced = [
+        {'item_id': item_id, 'color_id': color_id, 'quantity': qty, 'cause': cause}
+        for item_id, color_id, qty, cause in _unplaced_rows(inv, tied_parts, tied_figures)
+    ]
+    return {
+        'instances': instances,
+        'tied': tied,
+        'untied': untied_counts,
+        'share_pieces': round(tied / instances, 4) if instances else 0.0,
+        'share_lines': round(tied_line_count / total_lines, 4) if total_lines else 0.0,
+        'unplaced': unplaced,
+        'flags': list(row['flags']),
+    }

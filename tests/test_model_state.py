@@ -493,3 +493,29 @@ def test_rule_13_shared_batch_two_figure_lines(monkeypatch):
     assert state['missing_placed'] == 1
     assert state['first_stuck_step'] == 0
     assert state['instances_before_stuck'] == 0
+
+
+def _line_of_ten(monkeypatch, used, *, missing, damaged=0, flags=('alternate',)):
+    sc = {'parts': ['3001.dat'], 'inst': [[0, 1, step, 0, 0] for step in range(used)]}
+    consists = [{'item_id': 100, 'color_id': 1, 'quantity': 10, 'missing': missing, 'damaged': damaged, 'spare': False}]
+    _mock_sidecar_state(monkeypatch, sc=sc, placed=[(100, 1)] * used, consists=consists)
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'id': mid, 'item_id': 10, 'state': 'ready', 'flags': list(flags)})
+    return models3d.copy_state(None, 'c1', 1)
+
+
+def test_rule_14_an_alternate_gives_the_gaps_to_the_pieces_it_does_not_use(monkeypatch):
+    state = _line_of_ten(monkeypatch, 4, missing=2)
+    assert (state['missing'], state['missing_placed'], state['missing_not_placed']) == ([], 0, 2)
+    state = _line_of_ten(monkeypatch, 4, missing=7)
+    assert (state['missing'], state['missing_not_placed']) == ([3], 6)
+
+
+def test_rule_15_a_main_model_keeps_the_gaps(monkeypatch):
+    state = _line_of_ten(monkeypatch, 4, missing=2, flags=())
+    assert (state['missing'], state['missing_not_placed']) == ([2, 3], 0)
+
+
+def test_rule_16_an_alternate_takes_missing_before_damaged(monkeypatch):
+    state = _line_of_ten(monkeypatch, 8, missing=1, damaged=3)
+    assert (state['missing'], state['damaged'], state['missing_not_placed']) == ([], [6, 7], 1)
+

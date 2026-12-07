@@ -653,6 +653,14 @@ def _pair_first_positions(pool, inst, parts):
     ]
 
 
+def _unused_take_gaps(quantity, used, missing, damaged):
+    """Rule 3a (#1259), alternate models only: the pieces of a line the model does not use take the gaps first.
+    Returns `(missing taken by them, missing left, damaged left)`."""
+    rest = max(0, quantity - used)
+    left = max(0, missing - rest)
+    return missing - left, left, max(0, damaged - max(0, rest - missing))
+
+
 def copy_state(db, copy_id, model_id):
     """Return a copy's missing/damaged state mapped onto a `ready` model's `inst` positions, or `None`."""
     from brickwork.core import collection
@@ -682,8 +690,8 @@ def copy_state(db, copy_id, model_id):
         key = (line['item_id'], line.get('color_id'))
         missing = max(0, line.get('missing') or 0)
         damaged = max(0, line.get('damaged') or 0)
-        prev_m, prev_d = lines.get(key, (0, 0))
-        lines[key] = (prev_m + missing, prev_d + damaged)
+        prev_m, prev_d, prev_q = lines.get(key, (0, 0, 0))
+        lines[key] = (prev_m + missing, prev_d + damaged, prev_q + (line.get('quantity') or 0))
 
     part_pools = defaultdict(list)
     with_pools = defaultdict(list)
@@ -704,11 +712,15 @@ def copy_state(db, copy_id, model_id):
     damaged_placed = 0
     missing_not_placed = 0
 
-    for (item_id, color_id), (missing, damaged) in lines.items():
+    alternate = 'alternate' in (row.get('flags') or [])
+    for (item_id, color_id), (missing, damaged, quantity) in lines.items():
         if color_id is None:
             by_n = fig_pools.get(item_id, {})
             ns = sorted(by_n)
             total = len(ns)
+            if alternate:
+                unused, missing, damaged = _unused_take_gaps(quantity, total, missing, damaged)
+                missing_not_placed += unused
             missing_n = min(missing, total)
             damaged_n = min(damaged, total - missing_n)
             missing_placed += missing_n
@@ -722,6 +734,9 @@ def copy_state(db, copy_id, model_id):
 
         pool = part_pools.get((item_id, color_id), [])
         total = len(pool)
+        if alternate:
+            unused, missing, damaged = _unused_take_gaps(quantity, total, missing, damaged)
+            missing_not_placed += unused
         missing_n = min(missing, total)
         damaged_n = min(damaged, total - missing_n)
         missing_placed += missing_n

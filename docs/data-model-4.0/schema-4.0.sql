@@ -1165,18 +1165,20 @@ CREATE TABLE set_model(
  omr_file TEXT,
  omr_url TEXT,
  title TEXT,
- flags TEXT DEFAULT '[]',
+ flags TEXT DEFAULT '[]' CHECK(flags IS NULL OR (json_valid(flags) AND json_type(flags)='array')),
  author TEXT,
  licence TEXT,
- source_path TEXT CHECK(source_path IS NULL OR (source_path LIKE 'data/models/%' AND source_path NOT LIKE '%..%')),
- glb_path TEXT CHECK(glb_path IS NULL OR (glb_path LIKE 'data/models/%' AND glb_path NOT LIKE '%..%')),
+ source_path TEXT CHECK(source_path IS NULL OR (source_path LIKE 'data/models/%' AND source_path NOT LIKE '%..%' AND rtrim(source_path, char(9,10,11,12,13,32)) NOT LIKE '%/')),
+ glb_path TEXT CHECK(glb_path IS NULL OR (glb_path LIKE 'data/models/%' AND glb_path NOT LIKE '%..%' AND rtrim(glb_path, char(9,10,11,12,13,32)) NOT LIKE '%/')),
  state TEXT NOT NULL CHECK(state IN ('none','found','pending','ready','failed')),
  converter_version TEXT,
  library_version TEXT,
  triangles INTEGER CHECK(triangles IS NULL OR triangles>=0),
  fetched_at TEXT NOT NULL,
  converted_at TEXT,
- CHECK((state='none') = (omr_file IS NULL))) STRICT;
+ CHECK((state='none') = (omr_file IS NULL)),
+ CHECK(state!='pending' OR source_path IS NOT NULL),
+ CHECK(state!='ready' OR (source_path IS NOT NULL AND glb_path IS NOT NULL))) STRICT;
 CREATE UNIQUE INDEX set_model_omr ON set_model(item_id, omr_file) WHERE omr_file IS NOT NULL;
 CREATE UNIQUE INDEX set_model_none ON set_model(item_id) WHERE state='none';
 CREATE INDEX set_model_item ON set_model(item_id, position, id);

@@ -17,6 +17,7 @@ from brickwork.store4 import jobs
 from tests.app4 import Coll, app4, client  # noqa: F401
 from tests.test_sync_rebrickable_page import connected, db_of, pair, remote, start, token  # noqa: F401
 from brickwork.core.sync import lost_parts_send
+from brickwork.core.sources.base import KeyRejected
 
 @pytest.fixture(autouse=True)
 def _lost_parts_send_unlocked(monkeypatch):
@@ -924,6 +925,51 @@ def test_a_settled_run_is_not_closed_done_without_its_event_when_the_failure_pat
         assert run_events(db, run_id) == 1
 
 
+def test_a_begun_run_that_fails_keeps_its_job_open_until_its_event_is_written(three_sends, monkeypatch):
+    """#1321: the failure path stores a begun run as applied; if the event write then fails, the job stays open and its takeover writes the event."""
+    pair, run_id, keys = three_sends
+    real, state = sync_run.audit_run, {'failed': False}
+
+    def audit_run(db, run, events, via, actor):
+        if not state['failed']:
+            state['failed'] = True
+            raise sqlite3.OperationalError('database is locked')
+        return real(db, run, events, via, actor)
+
+    monkeypatch.setattr(sync_run, 'audit_run', audit_run)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['stages'] = {'pull': dict(status='done', event=9001)}      # begun, not settled
+        sync._store_plan(db, run)
+        state_of = lambda: db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0]
+        run_job._fail_unexpected(db, job_id)
+        assert state['failed'] and sync_run.load(db, run_id)[0]['applied']
+        assert state_of() not in ('done', 'failed') and run_events(db, run_id) == 0
+        db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))      # the dead owner's job is taken over
+        db.commit()
+        run_job.drain(db)
+        assert state_of() == 'failed' and run_events(db, run_id) == 1      # ended as the first close would have ended it
+        assert db.execute("SELECT count(*) FROM job_step WHERE job_id=? AND state IN ('running', 'queued')", (job_id,)).fetchone()[0] == 0
+
+
+def test_a_begun_run_that_cannot_be_stored_still_ends_its_job(three_sends, monkeypatch):
+    """#1321: a job whose run could not be stored as applied is not left open: a takeover would resume it."""
+    pair, run_id, keys = three_sends
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id, send=False))
+        run = sync.load_plan(db, run_id, 'run')
+        run['stages'] = {'pull': dict(status='done', event=9001)}
+        sync._store_plan(db, run)
+
+        def refuse(db, run):
+            raise OSError('disk full')
+
+        monkeypatch.setattr(sync, '_store_plan', refuse)
+        run_job._fail_unexpected(db, job_id)
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'failed'
+
+
 def test_a_job_that_cannot_be_closed_does_not_end_the_pass_for_the_jobs_after_it(three_sends, client, monkeypatch):  # noqa: F811
     """#1304 round 2: `_fail_unexpected` can raise now; one such job leaves itself open and the next job still runs in the same drain."""
     pair, run_id, keys = three_sends
@@ -946,3 +992,44 @@ def test_a_job_that_cannot_be_closed_does_not_end_the_pass_for_the_jobs_after_it
         state = lambda job: db.execute('SELECT state FROM job WHERE id=?', (job,)).fetchone()[0]
         assert state(first_job) != 'done'
         assert state(second_job) == 'done'
+
+
+@pytest.mark.parametrize('reject_at,expected_status,expected_counts', [
+    ('k1', 'failed', dict(key_rejected=3)),
+    ('k2', 'partial', dict(sent=1, key_rejected=2)),
+])
+def test_a_per_key_send_rejected_key_sets_stage_status_and_message(monkeypatch, reject_at, expected_status, expected_counts):
+    rows = [dict(key=k, remote_no=n) for k, n in (('k1', 'A'), ('k2', 'B'), ('k3', 'C'))]
+    plan = dict(id='s', rows=rows, results={})
+    message = 'Rebrickable rejected the key.'
+
+    def apply_send(db, plan_id, unit, http=None):
+        result = 'key_rejected' if unit[0] == reject_at else 'sent'
+        detail = message if result == 'key_rejected' else None
+        for k in unit:
+            plan['results'][k] = dict(result=result, detail=detail)
+        return dict(rows=[dict(key=k, result=result, detail=detail) for k in unit])
+
+    monkeypatch.setattr(sync, 'apply_send', apply_send)
+    monkeypatch.setattr(sync, 'load_plan', lambda db, plan_id, kind: plan)
+    monkeypatch.setattr(sync, '_store_plan', lambda db, run: None)
+    run = dict(source='rebrickable', stages={})
+    stage = sync_run.stage_send(None, run, dict(send=dict(id='s')), dict(chosen=dict(k1='send', k2='send', k3='send')), per_key=True)
+    assert stage['status'] == expected_status
+    assert stage['message'] == message
+    assert stage['counts'] == expected_counts
+
+
+def test_a_job_whose_first_send_is_refused_counts_nothing_as_sent(three_sends, monkeypatch):
+    """#1310: the refusal ends the stage as failed; its job step must not read as if every row had gone."""
+    pair, run_id, keys = three_sends
+
+    def refused(self, row, link, state):
+        raise KeyRejected('rebrickable')
+
+    monkeypatch.setattr(adapters.RebrickableUser, 'send', refused)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id))
+        run_job.drain(db)
+        step = db.execute("SELECT state, count, error FROM job_step WHERE job_id=? AND name='send'", (job_id,)).fetchone()
+        assert (step['state'], step['count']) == ('failed', 0) and 'refused the' in step['error']

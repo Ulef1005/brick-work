@@ -32,7 +32,7 @@
 @media(max-width:1023.98px){
   .bp-shell.b-prime:not(#_):not(#_):not(#_) .top,.bp-shell.b-prime:not(#_):not(#_):not(#_) .sub{display:none}
   .bp-shell.b-prime:not(#_):not(#_):not(#_) .ptop,.bp-shell.b-prime:not(#_):not(#_):not(#_) .psub{display:flex}
-  .bp-tabbar.b-prime:not(#_):not(#_):not(#_) .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;height:calc(var(--tw-tabbar-h) + var(--tw-safe-bottom));padding-bottom:var(--tw-safe-bottom);box-sizing:border-box}
+  .bp-tabbar.b-prime:not(#_):not(#_):not(#_) .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;height:var(--bw-rail-h);padding-bottom:var(--tw-safe-bottom);box-sizing:border-box}
   .bp-tabbar.b-prime:not(#_):not(#_):not(#_) .tabbar a{min-height:44px}
 }
 @media(prefers-color-scheme:dark){:root:not(.tw-light) .bp-shell.b-prime:not(#_):not(#_):not(#_) .lockup-light{display:none}:root:not(.tw-light) .bp-shell.b-prime:not(#_):not(#_):not(#_) .lockup-dark{display:block}}

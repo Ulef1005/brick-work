@@ -219,7 +219,7 @@ What the 60 read operations (M.11b) and the 67 write operations (M.11c, further 
 
 ### 3.1 Summary
 
-218 operations in all (including instruction discovery, confirmed downloads and the instruction links); v1 had 179 operations.
+219 operations in all (including instruction discovery, confirmed downloads and the instruction links); v1 had 179 operations.
 
 | Group | Operations | Pieces |
 |---|---|---|
@@ -300,6 +300,7 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 | `GET /minifigures/by-number/{no}` | Find the item for a minifigure number; the same item body as /items/{id} (decision 2). Default provider bricklink; provider=rebrickable for Rebrickable numbers. Several items answer 409 ambiguous with the candidates, none 404. | read | M.11a | **NEW** |
 | `GET /parts/by-number/{no}` | Find the item for a part number; the same item body as /items/{id} (decision 2). Default provider bricklink; provider=rebrickable for Rebrickable numbers. Several items answer 409 ambiguous with the candidates, none 404. | read | M.11a | **NEW** |
 | `GET /sets/by-number/{no}` | Find the item for a set number; the same item body as /items/{id} (decision 2). A set number is the same at both providers. Several items answer 409 ambiguous with the candidates, none 404. | read | M.11a | **NEW** |
+| `GET /sets/by-number/{no}/models` | The 3D models of a set, with whether it was checked and has none; MCP tool `get_set_models` (#1101 slice 1). | read | M.11b | **NEW** |
 | `GET /sets/by-number/{no}/models/{id}/match` | Match report of a ready model for this set (instances, tied, untied counts, share_pieces, share_lines, unplaced, flags; #1100 slice 4). Answers 404 for a model of another set or one that is not ready. The share is never a quality score of the model. | read | M.11b | **NEW** |
 
 #### Images
@@ -777,6 +778,7 @@ Operations by piece: M.11a 9, M.11b 64, M.11c 71, M.11d 57 (201 in all). The two
 | `POST /api/v2/prices/refresh` | M.11d | `brickwork.api2.jobs.post_prices_refresh` |
 | `GET /api/v2/prices/stale` | M.11b | `brickwork.api2.prices.get_prices_stale` |
 | `GET /api/v2/sets/by-number/{no}` | M.11a | `brickwork.api2.items.get_sets_by_number_by_no` |
+| `GET /api/v2/sets/by-number/{no}/models` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/match` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_match` |
 | `GET /api/v2/settings` | M.11c | `brickwork.api2.write_money.get_settings` |
 | `PATCH /api/v2/settings` | M.11c | `brickwork.api2.write_money.patch_settings` |

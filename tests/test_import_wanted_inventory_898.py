@@ -7,7 +7,8 @@ from contextlib import closing
 import pytest
 from xml.etree import ElementTree as ET
 
-from brickwork.core import add, collection_export, export_page, gaps, import_page, orders, wishlists
+from brickwork.core import add, collection_export, export_page, gaps, import_page, orders, wish_progress, wishlists
+from brickwork.core.transaction import transaction
 from brickwork.core.connect import connect
 from tests.app4 import app4, coll, make_pair, pair, world  # noqa: F401
 
@@ -418,3 +419,92 @@ def test_a_qtyfilled_of_odd_digits_is_ignored_not_an_error(coll, world, tmp_path
         assert meta['kind'] == 'wanted list'
         assert result['stage'] == 'done'
         assert _wishes(db) == (1, 2)
+
+
+def test_wanted_list_import_writes_no_manual_fill_and_follows_stock(coll, world, tmp_path):
+    """A wanted-list import writes no manual fill, so the wish follows stock from the start."""
+    part = _own_item(coll, world)
+    xml = _inventory(
+        f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
+        '<MINQTY>4</MINQTY><QTYFILLED>2</QTYFILLED><CONDITION>N</CONDITION><NOTIFY>N</NOTIFY></ITEM>'
+    ).encode('utf-8')
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        _meta, preview, result = _import(db, xml)
+        line = '1 row had a fill in the file that was not taken over.'
+        assert line in preview['notes']
+        assert line in result['not_imported']
+        wish = dict(db.execute("SELECT * FROM main.wish WHERE archived_at IS NULL AND added_via='bricklink_xml'").fetchone())
+        assert wish['qty_filled_manual'] is None
+        before = wish_progress.annotate(db, [dict(wish)])[0]
+        assert before['qty_filled_manual'] is None
+        assert before['qty_filled_source'] == 'derived'
+        assert before['qty_filled'] == 0
+
+        proposal = add.resolve(db, [dict(item_id=wish['item_id'], color_id=wish['color_id'], quantity=2, condition='new')], 'loose')
+        assert proposal['unresolved'] == []
+        add.confirm(db, [{**row, 'decision': 'another'} for row in proposal['items']], batch='898-add-stock')
+        after = wish_progress.annotate(db, [dict(wish)])[0]
+        assert after['qty_filled_source'] == 'derived'
+        assert after['qty_filled'] == 2
+
+
+def test_importing_onto_existing_wish_preserves_hand_set_qty_filled_manual(coll, world, tmp_path):
+    """Importing onto an existing wish leaves a hand-set qty_filled_manual value unchanged."""
+    part = _own_item(coll, world)
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        first_prop = add.resolve(
+            db,
+            [dict(kind='part', number=part['ITEMID'], bl_color=part['COLOR'], quantity=3, condition='new')],
+            'wishlist',
+        )
+        assert first_prop['unresolved'] == []
+        first_res = add.confirm(db, [{**row, 'decision': ''} for row in first_prop['items']], batch='898-hand-wish')
+        wish_id = first_res[0]['wish']['id']
+        with transaction(db):
+            db.execute('UPDATE main.wish SET qty_filled_manual=2 WHERE id=?', (wish_id,))
+
+        xml = _inventory(
+            f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
+            '<MINQTY>4</MINQTY><QTYFILLED>1</QTYFILLED><CONDITION>N</CONDITION><NOTIFY>N</NOTIFY></ITEM>'
+        ).encode('utf-8')
+        rows = add.file_rows(xml, 'wanted.xml', 'set', 'wishlist')
+        second_prop = add.resolve(db, rows, 'wishlist')
+        assert second_prop['unresolved'] == []
+        assert any('not taken over' in note for note in second_prop['items'][0]['import_notes'])
+        add.confirm(db, [{**row, 'decision': 'another'} for row in second_prop['items']], batch='898-import-onto-wish')
+        updated = dict(db.execute('SELECT * FROM main.wish WHERE id=?', (wish_id,)).fetchone())
+        assert updated['quantity'] == 7
+        assert updated['qty_filled_manual'] == 2
+
+
+def test_fill_count_line_in_preview_and_result(coll, world, tmp_path):
+    """Preview and result report how many rows had a fill that was not taken over."""
+    part = _own_item(coll, world)
+    xml = _inventory(
+        f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
+        '<MINQTY>4</MINQTY><QTYFILLED>1</QTYFILLED><CONDITION>N</CONDITION><NOTIFY>N</NOTIFY></ITEM>',
+        '<ITEM><ITEMTYPE>M</ITEMTYPE><ITEMID>syn-fig-0004</ITEMID>'
+        '<MINQTY>3</MINQTY><QTYFILLED>2</QTYFILLED><CONDITION>N</CONDITION><NOTIFY>N</NOTIFY></ITEM>',
+        '<ITEM><ITEMTYPE>S</ITEMTYPE><ITEMID>1000-1</ITEMID>'
+        '<MINQTY>1</MINQTY><QTYFILLED>0</QTYFILLED><CONDITION>U</CONDITION><NOTIFY>N</NOTIFY></ITEM>',
+    ).encode('utf-8')
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        meta, preview, result = _import(db, xml)
+        assert next(c for c in meta['carries'] if c['key'] == 'qty_filled')['count'] == 'none taken over (2 in file)'
+        line = '2 rows had a fill in the file that was not taken over.'
+        assert line in preview['notes']
+        assert line in result['not_imported']
+
+
+def test_zero_fill_count_shows_no_line_in_preview_or_result(coll, world, tmp_path):
+    """When no row has a positive fill, neither preview nor result carries a fill line."""
+    part = _own_item(coll, world)
+    xml = _inventory(
+        f"<ITEM><ITEMTYPE>{part['ITEMTYPE']}</ITEMTYPE><ITEMID>{part['ITEMID']}</ITEMID><COLOR>{part['COLOR']}</COLOR>"
+        '<MINQTY>3</MINQTY><QTYFILLED>0</QTYFILLED><CONDITION>N</CONDITION><NOTIFY>N</NOTIFY></ITEM>'
+    ).encode('utf-8')
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        meta, preview, result = _import(db, xml)
+        assert not [c for c in meta['carries'] if c['key'] == 'qty_filled']
+        assert not any('not taken over' in line for line in preview['notes'])
+        assert not any('not taken over' in line for line in result['not_imported'])

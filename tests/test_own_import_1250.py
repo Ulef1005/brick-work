@@ -1,8 +1,10 @@
 """#1250: an own-file import refuses a row with a list or object where an id or reference part goes, refuses JSON nested too deep for
 the parser, and a rerun of an applied import queues the pictures its first run may not have reached. Invented data."""
-from contextlib import closing
 import json
+import os
 import secrets
+import time
+from contextlib import closing
 
 import pytest
 
@@ -161,3 +163,53 @@ def test_an_applied_plan_answers_after_its_file_is_gone(coll, world, tmp_path):
         (sync._root(db) / (saved['id'] + '.json')).unlink()
         again = own_import.apply(db, saved['id'], queue=False)
         assert again['already_applied'] is True and again['event_id'] == first['event_id']
+
+
+def test_a_rerun_of_a_receipt_without_items_queues_the_pictures_of_its_rows(coll, world, tmp_path, monkeypatch):
+    """#1300: a receipt from before #1250 names its copies, stock and wishes but has no `items` list."""
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        saved = own_import.plan(db, content)
+        first = own_import.apply(db, saved['id'], queue=False)
+        receipt = _receipt(db, first['event_id'])
+        items = receipt.pop('items')
+        stamp = db.execute('SELECT created_at FROM main.job ORDER BY created_at DESC LIMIT 1').fetchone()
+        stamp = stamp[0] if stamp else '2000-01-01'
+        assert receipt['copies'] and receipt['stock'] and receipt['wishes']
+        asked = []
+        monkeypatch.setattr(pictures, 'queue_missing', lambda db, item_ids, **kw: asked.append(sorted(item_ids)) or [])
+
+        def rerun_with(changed):
+            asked.clear()
+            row = dict(db.execute('SELECT * FROM main.event WHERE id=?', (first['event_id'],)).fetchone())      # events are append-only: add one
+            del row['id']
+            row['new_value'] = json.dumps(changed)
+            event = db.execute(f"INSERT INTO main.event ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values())).lastrowid
+            db.commit()
+            own_import.applied_again(db, dict(event_id=event, counts={}, at=stamp))
+            return asked
+
+        assert rerun_with(receipt) == [sorted(items)]
+        for kept in ('copies', 'stock', 'wishes'):                    # each kind of row is read on its own
+            only = {**receipt, **{k: [] for k in ('copies', 'stock', 'wishes') if k != kept}}
+            assert rerun_with(only) and set(asked[0]) <= set(items)
+        assert rerun_with({**receipt, 'items': []}) == []             # an empty list stays empty
+
+
+def test_a_rerun_long_after_the_plan_file_expired_still_queues(coll, world, tmp_path, monkeypatch):
+    """#1300: the 24-hour expiry of the plan file does not stop the requeue."""
+    from brickwork.core import sync
+    content = own_export.build(coll.db)['content']
+    with closing(connect(_fresh_db(tmp_path))) as db:
+        saved = own_import.plan(db, content)
+        first = own_import.apply(db, saved['id'], queue=False)
+        old = time.time() - 48 * 3600
+        for path in sync._root(db).glob(saved['id'] + '*'):
+            data = json.loads(path.read_text())
+            data['created_at'] = '2000-01-01T00:00:00+00:00'
+            path.write_text(json.dumps(data))
+            os.utime(path, (old, old))
+        asked = []
+        monkeypatch.setattr(pictures, 'queue_missing', lambda db, item_ids, **kw: asked.append(sorted(item_ids)) or [])
+        own_import.apply(db, saved['id'])
+        assert asked == [sorted(_receipt(db, first['event_id'])['items'])]

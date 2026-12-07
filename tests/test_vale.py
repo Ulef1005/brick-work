@@ -68,6 +68,64 @@ def test_an_unpinned_platform_asks_for_VALE(monkeypatch):
         vale.binary()
 
 
+def test_a_partial_cache_file_is_repaired_on_next_run(tmp_path, monkeypatch):
+    data = archive()
+    monkeypatch.setenv('BW_VALE_CACHE', str(tmp_path))
+    monkeypatch.delenv('VALE', raising=False)
+    monkeypatch.setattr(vale, 'build_key', lambda: 'linux-x86_64')
+    monkeypatch.setitem(vale.BUILDS, 'linux-x86_64', ('Linux_64-bit', vale.hashlib.sha256(data).hexdigest()))
+    monkeypatch.setattr(vale.urllib.request, 'urlopen', lambda *args, **kwargs: Response(data))
+    target = tmp_path / vale.VERSION / 'vale'
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b'partial')
+    target.chmod(0o644)
+    assert vale.binary() == str(target)
+    assert target.stat().st_mode & 0o111 and target.read_bytes() == b'#!/bin/sh\necho vale\n'
+    target.write_bytes(b'')
+    target.chmod(0o755)
+    assert vale.binary() == str(target)
+    assert target.read_bytes() == b'#!/bin/sh\necho vale\n'
+
+
+def test_a_broken_executable_in_cache_fails_check_naming_cache_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv('BW_VALE_CACHE', str(tmp_path))
+    monkeypatch.delenv('VALE', raising=False)
+    monkeypatch.setattr(vale, 'build_key', lambda: 'linux-x86_64')
+    target = tmp_path / vale.VERSION / 'vale'
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b'#!/nonexistent-vale-interpreter\n')
+    target.chmod(0o755)
+    with pytest.raises(SystemExit) as exc:
+        vale.check(gate=True)
+    assert str(tmp_path / vale.VERSION) in str(exc.value)
+
+
+def test_a_broken_executable_in_cache_named_by_VALE_still_hints_remove(tmp_path, monkeypatch):
+    monkeypatch.setenv('BW_VALE_CACHE', str(tmp_path))
+    target = tmp_path / vale.VERSION / 'vale'
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b'#!/nonexistent-vale-interpreter\n')
+    target.chmod(0o755)
+    monkeypatch.setenv('VALE', str(target))
+    with pytest.raises(SystemExit) as exc:
+        vale.check(gate=True)
+    assert 'Remove' in str(exc.value) and str(tmp_path / vale.VERSION) in str(exc.value)
+
+
+@pytest.mark.parametrize('target_obj,attr', [(vale.tarfile.TarFile, 'extractfile'), (vale.os, 'replace')])
+def test_a_failure_during_write_leaves_no_vale_file(tmp_path, monkeypatch, target_obj, attr):
+    data = archive()
+    monkeypatch.setenv('BW_VALE_CACHE', str(tmp_path))
+    monkeypatch.delenv('VALE', raising=False)
+    monkeypatch.setattr(vale, 'build_key', lambda: 'linux-x86_64')
+    monkeypatch.setitem(vale.BUILDS, 'linux-x86_64', ('Linux_64-bit', vale.hashlib.sha256(data).hexdigest()))
+    monkeypatch.setattr(vale.urllib.request, 'urlopen', lambda *args, **kwargs: Response(data))
+    monkeypatch.setattr(target_obj, attr, lambda *args, **kwargs: (_ for _ in ()).throw(OSError('write failed')))
+    with pytest.raises(OSError, match='write failed'):
+        vale.binary()
+    assert list((tmp_path / vale.VERSION).iterdir()) == []
+
+
 @pytest.mark.skipif(shutil.which('vale') is None and not os.environ.get('VALE') and not (Path.home() / '.cache/brickwork/vale').exists(), reason='no Vale binary available offline')
 def test_a_seeded_bad_page_fails_the_gate(tmp_path, monkeypatch):
     binary = os.environ.get('VALE') or shutil.which('vale') or vale.binary()

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 import json
+import logging
 import os
 from pathlib import Path
 import time
@@ -20,6 +21,8 @@ from . import models3d, omr_source
 from .instruction_sources import RetryAfter
 from .pipeline import KIND, LIVE_STATES, Pipeline
 from .transaction import transaction
+
+logger = logging.getLogger(__name__)
 
 STEP = 'omr'
 DELAY = 2.0                                     # seconds between two requests to the same host
@@ -95,6 +98,9 @@ def run(db, job):
         return 'failed', 'The OMR did not answer', 'source_error', None
     except ValueError as error:
         return 'failed', _clip(str(error) or 'The model file could not be stored'), 'source_error', None
+    except Exception:
+        logger.warning('The model lookup failed for item %s', job['item_id'], exc_info=True)
+        return 'failed', 'The model lookup failed', 'source_error', None
 
 
 def _run(db, job, source, number):
@@ -124,6 +130,7 @@ def _download_all(db, source, item_id):
     from .media import media_root
     root = Path(media_root(db))
     tried = missing = 0
+    first_error = None
     for row in models3d.for_item(db, item_id):
         if row['state'] not in ('found', 'pending', 'ready') or not row['omr_url']:
             continue
@@ -132,10 +139,18 @@ def _download_all(db, source, item_id):
         tried += 1
         try:
             _download(db, source, row, root)
+        except RetryAfter:
+            raise
         except omr.OmrHttpStatus as error:
-            if error.status != 404:                          # any other status is a network error
-                raise
-            missing += 1
+            if error.status == 404:
+                missing += 1
+            elif first_error is None:                       # any other status is a network error
+                first_error = error
+        except NETWORK_ERRORS + (ValueError, omr.OmrError) as error:
+            if first_error is None:
+                first_error = error
+    if first_error is not None:
+        raise first_error
     return tried, missing
 
 

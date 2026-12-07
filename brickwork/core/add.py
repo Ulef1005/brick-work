@@ -1197,7 +1197,6 @@ def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_i
     elif live['kind'] == 'set':
         _remember_choice(db, row, via, actor)
         _add_copies(db, row, receipt, via, actor)
-        _queue_model(db, row['item_id'], via, actor)
     else:
         receipt['stock'] = stock.add_loose(db, item_id=row['item_id'], color_id=row['color_id'], quantity=row['quantity'], condition=row['condition'],
                                            lot_id=row.get('lot_id'), storage_id=row.get('storage_id'), note=row.get('note'), via=via, actor=actor)
@@ -1207,6 +1206,8 @@ def _confirm_row(db, pipeline, row, batch, index, via, actor, photo=None, find_i
         receipt['photos'].append(part_inventory.keep_photo(db, media_root(db), row['item_id'], row['color_id'], photo,
                                                            stock_id=(receipt['stock'] or {}).get('id'), copy_id=receipt['copies'][0] if receipt['copies'] else None))
     receipt['job_id'] = pipeline.queue_steps(row['item_id'], via=via, actor=actor)
+    if row['where'] != 'wishlist' and live['kind'] == 'set':
+        _queue_model(db, row['item_id'], via, actor)
     return _save_receipt(db, receipt, via, actor)
 
 
@@ -1282,8 +1283,9 @@ def _create_fetched(db, event, receipt, item_id, via, actor):
                 _add_wish(db, row, made, via, actor)
             else:
                 _add_copies(db, row, made, via, actor)
-                _queue_model(db, item_id, via, actor)
         made['job_id'] = Pipeline(db).queue_steps(item_id, via=via, actor=actor)
+        if ask.get('where') != 'wishlist':
+            _queue_model(db, item_id, via, actor)
         if receipt.get('find_instructions'):
             _queue_instructions(db, made, item_id, via, actor)
         _event(db, 'add:' + receipt['batch'], 'fetched', None, made, via, actor)

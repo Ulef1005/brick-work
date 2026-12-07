@@ -1,7 +1,9 @@
 """#1099 slice 5 part A: the `omr` step of the item job (OMR lookup, model download, spacing, waits, batches)."""
 from datetime import datetime, timedelta, timezone
 import json
+import logging
 from pathlib import Path
+import sqlite3
 from urllib.error import URLError
 
 import pytest
@@ -10,8 +12,9 @@ from brickwork.core import add, admin, drainer, model_fetch, models3d, omr_sourc
 from brickwork.core.instruction_sources import RetryAfter
 from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
-from brickwork.store4 import jobs, omr
+from brickwork.store4 import jobs, omr, reconcile_job
 from brickwork.store4.connect import now
+from brickwork.web import admin_ops
 from tests.app4 import Coll, coll, pair  # noqa: F401
 
 NUMBER = '1000-1'
@@ -398,3 +401,80 @@ def test_live_import_job_ignores_omr_only_jobs_and_keeps_other_steps(coll, monke
 
     with transaction(coll.db):
         import_job = pipeline.Pipeline(coll.db).queue_steps(item, ['market_price'], via='app')
+    live = admin.live_import_job(coll.db, item)
+    assert live is not None
+    if isinstance(live, int) and not isinstance(live, bool):
+        assert live == import_job
+    elif hasattr(live, 'keys'):
+        assert live['id' if 'id' in live.keys() else 'job_id'] == import_job
+
+
+def test_an_oversized_first_file_does_not_stop_the_second_and_still_fails(db, monkeypatch):
+    _adapter(monkeypatch, {PAGE: TWO, MAIN: MODEL + b'\n', ALT: MODEL})
+    monkeypatch.setattr(model_fetch, 'FILE_LIMIT', len(MODEL))
+    item = _set(db)
+    [job] = _queue(db, [item])
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code']) == ('failed', 'failed', 'source_error')
+    rows = models3d.for_item(db, item)
+    assert [(row['omr_file'], row['state']) for row in rows] == [('10294-1.mpd', 'found'), ('10294-1-alt.mpd', 'pending')]
+    assert sorted(path.name for path in _models_folder(db).iterdir()) == [f"{rows[1]['id']}.mpd"]
+
+
+def test_an_unexpected_error_fails_the_step_and_logs_instead_of_raising(db, monkeypatch, caplog):
+    _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    monkeypatch.setattr(models3d, 'put_lookup', lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError('database is locked')))
+    item = _set(db)
+    [job] = _queue(db, [item])
+    with caplog.at_level(logging.WARNING, logger=model_fetch.__name__):
+        status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code'], step['error']) == ('failed', 'failed', 'source_error', 'The model lookup failed')
+    assert any(r.levelno == logging.WARNING and r.exc_info for r in caplog.records)
+
+
+def test_queue_startup_work_logs_models3d_failure_and_continues(pair, monkeypatch, caplog):
+    seen = []
+    monkeypatch.setattr(models3d, 'queue_due', lambda db: (_ for _ in ()).throw(sqlite3.OperationalError('no such table: set_model')))
+    monkeypatch.setattr(reconcile_job, 'queue_if_due', lambda db, via='app': seen.append(via) or 42)
+    with caplog.at_level(logging.WARNING, logger=drainer.__name__):
+        assert drainer.queue_startup_work(pair) == 42
+    assert seen == ['app']
+    assert any(r.levelno == logging.WARNING and r.exc_info for r in caplog.records)
+
+
+def test_adding_a_set_queues_omr_after_the_import_job(coll, db, monkeypatch):
+    _adapter(monkeypatch, {})
+    proposal = add.resolve(db, [{'kind': 'set', 'number': '1000-1', 'quantity': 1}], 'owned')
+    edits = add.validate_edits(db, proposal['items'], [{}])
+    [receipt] = add.confirm(db, edits, batch='b-order', via='app')
+    [omr_job] = _omr_jobs(db, coll.item('sets', '1000-1'))
+    assert receipt['job_id'] is not None
+    assert omr_job['id'] > receipt['job_id']
+
+    monkeypatch.setattr(jobs, '_configured', lambda source: True)
+    fetched_owned = _set(db, '1000-2')
+    proposal = add.resolve(db, [{'kind': 'set', 'number': '9997-1', 'quantity': 1}], 'owned')
+    edits = add.validate_edits(db, proposal['items'], [{'decision': 'fetch'}])
+    [fetch_receipt] = add.confirm(db, edits, batch='b-fetch-order', via='app')
+    with transaction(db):
+        db.execute("UPDATE main.job SET state='done', item_id=? WHERE id=?", (fetched_owned, fetch_receipt['fetch_job']))
+    assert add.settle_fetches(db, via='app') == 1
+    [fetched_omr] = _omr_jobs(db, fetched_owned)
+    fetched_event = db.execute(
+        "SELECT new_value FROM main.event WHERE entity_kind='add' AND entity_id=? AND field='fetched'",
+        ('b-fetch-order',),
+    ).fetchone()
+    fetched_job_id = json.loads(fetched_event['new_value'])['job_id']
+    assert fetched_job_id is not None
+    assert fetched_omr['id'] > fetched_job_id
+
+
+def test_omr_batch_has_a_human_label_on_the_jobs_page(db, monkeypatch):
+    _adapter(monkeypatch, {})
+    item = _set(db)
+    batch = pipeline.new_batch('omr')
+    _queue(db, [item], batch=batch)
+    assert admin_ops.BATCH_LABELS['omr'] == 'Look for 3D models'
+    [card] = admin_ops._jobs_page(db)['batches']
+    assert card['batch'] == batch
+    assert card['label'] == 'Look for 3D models'

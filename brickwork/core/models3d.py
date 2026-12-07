@@ -14,7 +14,11 @@ from brickwork.store4.errors import Store4Error
 
 RECHECK_AFTER = timedelta(days=28)
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
-TIES_VERSION = 1
+TIES_VERSION = 2
+GROUPS = [
+    {'members': {'2429': 1, '2430': 1}, 'whole': '73983'},
+    {'members': {'736': 1}, 'whole': '736c02'},
+]
 logger = logging.getLogger(__name__)
 
 _COLUMNS = (
@@ -335,7 +339,8 @@ def _printed_variants(db, item_id):
     return tuple(row[0] for row in rows if row[0] != item_id)
 
 
-def _tie_instance(db, resolver, ldraw_id, code, lines, within, print_cache):
+def _tie_instance(db, resolver, ldraw_id, code, lines, set_items, print_cache, figure_items=()):
+    within = set_items | set(figure_items)
     resolved = resolver.resolve(ldraw_id, code, within=within)
     if resolved.status == 'unmatched':
         cause = 'subpart' if resolved.reason in ('subpart', 'primitive') else 'no_mapping'
@@ -349,11 +354,15 @@ def _tie_instance(db, resolver, ldraw_id, code, lines, within, print_cache):
             return (variants[0], color_id), None
         if (item_id, color_id) in lines:
             return (item_id, color_id), None
+        if item_id in figure_items and item_id not in set_items:
+            return None, 'figure'
         return None, 'not_on_list'
     if (item_id, color_id) in lines:
         return (item_id, color_id), None
-    if item_id in within:
+    if item_id in set_items:
         return None, 'colour'
+    if item_id in figure_items:
+        return None, 'figure'
     return None, 'not_on_list'
 
 
@@ -388,6 +397,49 @@ def _write_place_cache(path, key, placed, untied_map):
         raise
 
 
+def _pair_groups(db, resolver, parts, inst, lines, set_items, print_cache):
+    """Pair split members in `inst` order for each group whose assembled part is on `lines`."""
+    if not GROUPS:
+        return {}
+    paired = {}
+    whole_cache = {}
+    norm_parts = [ldraw.normalise(p)[0] for p in parts]
+    for group in GROUPS:
+        members = group['members']
+        if not members:
+            continue
+        whole = group['whole']
+        by_line = {}
+        for pos, entry in enumerate(inst):
+            if pos in paired:
+                continue
+            part_id = norm_parts[entry[0]]
+            if part_id not in members:
+                continue
+            code = entry[1]
+            cache_key = (whole, code)
+            if cache_key not in whole_cache:
+                whole_cache[cache_key], _ = _tie_instance(db, resolver, whole, code, lines, set_items, print_cache)
+            tied = whole_cache[cache_key]
+            if tied is None:
+                continue
+            by_line.setdefault(tied, {m: [] for m in members})[part_id].append(pos)
+        for tied, member_positions in by_line.items():
+            pair_count = min(len(member_positions[m]) // per_whole for m, per_whole in members.items())
+            if pair_count <= 0:
+                continue
+            cursors = {m: 0 for m in members}
+            for _ in range(pair_count):
+                first = True
+                for m, per_whole in members.items():
+                    start = cursors[m]
+                    cursors[m] = start + per_whole
+                    for pos in member_positions[m][start:start + per_whole]:
+                        paired[pos] = tied if first else (*tied, 'with')
+                        first = False
+    return paired
+
+
 def _resolve_placements(db, model_id):
     row = get(db, model_id)
     if row is None or row['state'] != 'ready':
@@ -411,13 +463,20 @@ def _resolve_placements(db, model_id):
         return [None] * len(inst), {pos: 'not_on_list' for pos in range(len(inst))}
     resolver = ldraw.Resolver(db)
     lines = inv['lines']
-    within = {item_id for item_id, _ in lines}
+    set_items = {item_id for item_id, _ in lines}
+    figure_items = {item_id for fig_lines in inv['figure_parts'].values() for item_id, _ in fig_lines}
     print_cache = {}
+    paired = _pair_groups(db, resolver, parts, inst, lines, set_items, print_cache)
     placed = []
     untied_map = {}
     for pos, entry in enumerate(inst):
+        if pos in paired:
+            placed.append(paired[pos])
+            continue
         part_index, code = entry[0], entry[1]                 # the sidecar's instance row: part index, colour code, ...
-        tied, cause = _tie_instance(db, resolver, parts[part_index], code, lines, within, print_cache)
+        tied, cause = _tie_instance(
+            db, resolver, parts[part_index], code, lines, set_items, print_cache, figure_items,
+        )
         placed.append(tied)
         if tied is None:
             untied_map[pos] = cause

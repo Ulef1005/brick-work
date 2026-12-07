@@ -71,12 +71,14 @@ def ties_env(coll, pair):
         'SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL',
         (set_id,),
     ).fetchone()[0]
+    fig_id = coll.item('minifigs', 'fig-000004')
     with closing(_writable(pair)) as cat:
         box_id = coll.item('parts', '3001')
         wedge_id = coll.item('parts', '3023')
         combo_id = _ensure_part(cat, box_id, 'bwt-combo')
         split_a_id = _ensure_part(cat, box_id, 'bwt-split-a')
         split_b_id = _ensure_part(cat, box_id, 'bwt-split-b')
+        split_whole_id = _ensure_part(cat, box_id, 'bwt-split-whole')
         lamp_id = _ensure_part(cat, box_id, 'bwt-lamp')
         fig_parts = {
             name: _ensure_part(cat, box_id, name)
@@ -100,12 +102,26 @@ def ties_env(coll, pair):
                 (lamp_id, c1, 0, 1),
             ],
         )
+        fig_inv_row = cat.execute(
+            'SELECT id FROM catalogue.inventory WHERE item_id=? AND is_latest=1 AND retired_at IS NULL',
+            (fig_id,),
+        ).fetchone()
+        if fig_inv_row is not None:
+            fig_inv_id = fig_inv_row[0]
+        else:
+            next_inv_id = (cat.execute('SELECT max(id) FROM catalogue.inventory').fetchone()[0] or 0) + 1
+            fig_inv_id = _clone_catalogue_row(
+                cat, 'inventory', inv_id,
+                {'id': next_inv_id, 'item_id': fig_id, 'version': 1, 'ordinal': 1, 'is_latest': 1, 'digest': f'fig-{fig_id}'},
+            )
+        _set_inventory_lines(cat, fig_inv_id, [(part_id, c1, 0, 1) for part_id in fig_parts.values()])
         part_map = {
             'bwt-box': box_id,
             'bwt-wedge': wedge_id,
             'bwt-combo': combo_id,
             'bwt-split-a': split_a_id,
             'bwt-split-b': split_b_id,
+            'bwt-split-whole': split_whole_id,
             **fig_parts,
         }
         colour_map = {1: c1, 2: c2, 4: c4}
@@ -124,7 +140,11 @@ def ties_env(coll, pair):
         'combo_id': combo_id,
         'split_a_id': split_a_id,
         'split_b_id': split_b_id,
+        'split_whole_id': split_whole_id,
         'lamp_id': lamp_id,
+        'fig_id': fig_id,
+        'fig_inv_id': fig_inv_id,
+        'fig_parts': fig_parts,
         'c1': c1,
         'c2': c2,
         'c4': c4,
@@ -161,9 +181,9 @@ def test_rules_1_to_6_instances_untied_and_order(ties_env):
     assert placed[11:13] == [(split_b_id, c1)] * 2
     # Rule 5: bwt-acc has no mapping row -> no_mapping
     assert placed[13] is None and untied[13] == 'no_mapping'
-    # Figure instances (slice 1 ties only set-list parts)
+    # Figure instances (slice 2 marks figure parts not on the set's list as 'figure')
     assert placed[14:] == [None] * 27
-    assert all(untied[pos] == 'not_on_list' for pos in range(14, 41))
+    assert all(untied[pos] == 'figure' for pos in range(14, 41))
 
 
 def test_rule_4_unlisted_colour_reports_colour(ties_env):
@@ -304,3 +324,71 @@ def test_a_cut_off_sidecar_is_no_placement_and_a_failed_write_keeps_the_answer(t
     (Path(media_root(db)) / 'data' / 'models' / f'{model_id}.bw.json').write_text('{"inst": [', encoding='utf-8')
     assert models3d.sidecar(db, model_id) is None
     assert models3d.placements(db, model_id) is None
+
+
+def test_slice2_rules_1_and_2_figure_and_shared_part(ties_env):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    box_id, c4, c1 = ties_env['box_id'], ties_env['c4'], ties_env['c1']
+    with closing(_writable(ties_env['pair'])) as cat:
+        _set_inventory_lines(
+            cat,
+            ties_env['fig_inv_id'],
+            [(box_id, c4, 0, 1)] + [(part_id, c1, 0, 1) for part_id in ties_env['fig_parts'].values()],
+        )
+
+    placed = models3d.placements(db, model_id)
+    untied = models3d.untied(db, model_id)
+    assert placed[0:3] == [(box_id, c4)] * 3
+    assert placed[14:] == [None] * 27
+    assert all(untied[pos] == 'figure' for pos in range(14, 41))
+
+
+def test_slice2_rules_3_and_4_split_groups_and_place_cache_round_trip(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    split_whole_id, c1 = ties_env['split_whole_id'], ties_env['c1']
+    monkeypatch.setattr(models3d, 'GROUPS', [{'members': {'bwt-split-a': 1, 'bwt-split-b': 1}, 'whole': 'bwt-split-whole'}])
+    with closing(_writable(ties_env['pair'])) as cat:
+        _set_inventory_lines(
+            cat,
+            ties_env['inv_id'],
+            [
+                (ties_env['box_id'], ties_env['c4'], 0, 3),
+                (ties_env['box_id'], ties_env['c2'], 0, 2),
+                (ties_env['wedge_id'], c1, 0, 2),
+                (split_whole_id, c1, 0, 2),
+            ],
+        )
+
+    placed = models3d.placements(db, model_id)
+    untied = models3d.untied(db, model_id)
+    assert placed[8:10] == [(split_whole_id, c1)] * 2
+    assert placed[10] is None and untied[10] == 'not_on_list'
+    assert placed[11:13] == [(split_whole_id, c1, 'with')] * 2
+
+    data = json.loads(_place_file(db, model_id).read_text(encoding='utf-8'))
+    assert models3d.TIES_VERSION == 2 and data['key'][0] == 2
+    monkeypatch.setattr(ldraw, 'Resolver', lambda *a, **kw: (_ for _ in ()).throw(AssertionError('Resolver called on cache hit')))
+    cached = models3d.placements(db, model_id)
+    assert cached == placed
+    assert cached[11] == (split_whole_id, c1, 'with') and isinstance(cached[11], tuple)
+
+
+def test_slice2_rule_5_assembled_part_in_other_colour_does_not_pair(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    monkeypatch.setattr(models3d, 'GROUPS', [{'members': {'bwt-split-a': 1, 'bwt-split-b': 1}, 'whole': 'bwt-split-whole'}])
+    with closing(_writable(ties_env['pair'])) as cat:
+        _set_inventory_lines(
+            cat,
+            ties_env['inv_id'],
+            [
+                (ties_env['box_id'], ties_env['c4'], 0, 3),
+                (ties_env['box_id'], ties_env['c2'], 0, 2),
+                (ties_env['wedge_id'], ties_env['c1'], 0, 2),
+                (ties_env['split_whole_id'], ties_env['c4'], 0, 2),
+            ],
+        )
+
+    placed = models3d.placements(db, model_id)
+    untied = models3d.untied(db, model_id)
+    assert placed[8:13] == [None] * 5
+    assert all(untied[pos] == 'not_on_list' for pos in range(8, 13))

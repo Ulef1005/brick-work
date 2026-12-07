@@ -291,3 +291,16 @@ def test_a_printed_part_ties_to_its_only_listed_print_else_the_plain_line(ties_e
     assert tie(print_a, plain) == ((print_a, c4), None)
     assert tie(print_a, print_b, plain) == ((plain, c4), None)
     assert tie(print_a, print_b) == (None, 'not_on_list')
+
+
+def test_a_cut_off_sidecar_is_no_placement_and_a_failed_write_keeps_the_answer(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+
+    def refuse(*args, **kwargs):
+        raise PermissionError('read-only media')
+
+    monkeypatch.setattr(models3d, '_write_place_cache', refuse)
+    assert len(models3d.placements(db, model_id)) == 41
+    (Path(media_root(db)) / 'data' / 'models' / f'{model_id}.bw.json').write_text('{"inst": [', encoding='utf-8')
+    assert models3d.sidecar(db, model_id) is None
+    assert models3d.placements(db, model_id) is None

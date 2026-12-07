@@ -2,6 +2,7 @@
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 import json
+import logging
 import os
 from pathlib import Path
 import tempfile
@@ -14,6 +15,7 @@ from brickwork.store4.errors import Store4Error
 RECHECK_AFTER = timedelta(days=28)
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
 TIES_VERSION = 1
+logger = logging.getLogger(__name__)
 
 _COLUMNS = (
     'id', 'item_id', 'position', 'omr_file', 'omr_url', 'title', 'flags',
@@ -288,7 +290,7 @@ def sidecar(db, model_id):
     path = _models_dir(db) / f'{model_id}.bw.json'
     try:
         return json.loads(path.read_text(encoding='utf-8'))
-    except (FileNotFoundError, OSError):
+    except (OSError, ValueError):                       # missing or cut off: as a model without a sidecar
         return None
 
 
@@ -395,6 +397,8 @@ def _resolve_placements(db, model_id):
         return None, {}
     inst = sc.get('inst', [])
     parts = sc.get('parts', [])
+    if not ldraw.has_rows(db):                          # no mapping in this catalogue: say so, and neither read nor keep a file
+        return [None] * len(inst), {pos: 'no_mapping' for pos in range(len(inst))}
     inv = inventory_lines(db, row['item_id'])
     cache_path = _models_dir(db) / f'{model_id}.place.json'
     key = None
@@ -403,11 +407,9 @@ def _resolve_placements(db, model_id):
         cached = _read_place_cache(cache_path, key, len(inst))
         if cached is not None:
             return cached
-    resolver = ldraw.Resolver(db)
-    if not resolver.available():
-        return [None] * len(inst), {pos: 'no_mapping' for pos in range(len(inst))}
     if key is None:
         return [None] * len(inst), {pos: 'not_on_list' for pos in range(len(inst))}
+    resolver = ldraw.Resolver(db)
     lines = inv['lines']
     within = {item_id for item_id, _ in lines}
     print_cache = {}
@@ -419,7 +421,10 @@ def _resolve_placements(db, model_id):
         placed.append(tied)
         if tied is None:
             untied_map[pos] = cause
-    _write_place_cache(cache_path, key, placed, untied_map)
+    try:
+        _write_place_cache(cache_path, key, placed, untied_map)
+    except OSError:                                     # the file only saves work: the answer stands without it
+        logger.warning('could not keep the placements of model %s', model_id, exc_info=True)
     return placed, untied_map
 
 

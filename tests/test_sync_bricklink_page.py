@@ -530,3 +530,54 @@ def test_start_and_save_pick_oserror_flash_unsaved(client, remote, pair, monkeyp
     pick_resp = client.post(f'{BASE}/run/{run_id}/pick', data={'csrf_token': csrf, 'item': ['1001']})
     assert pick_resp.status_code == 302 and pick_resp.location.endswith(f'/run/{run_id}/pick')
     assert sync_bricklink.UNSAVED in soup(client.get(pick_resp.location)).select_one('.bk-banner').get_text()
+
+
+def test_stock_only_pick_and_preview_avoid_orders_text(client, remote, pair, monkeypatch):
+    from brickwork.web import sync_bricklink
+    set_keys(monkeypatch)
+    csrf = token(client)
+    run_id = start_run(client, csrf)
+
+    pick_on = soup(client.get(f'{BASE}/run/{run_id}/pick'))
+    assert pick_on.select_one('.sr-headrow p').get_text(strip=True) == 'Pick which orders this run pulls into Orders.'
+    assert 'Tick the orders this run pulls into Orders.' in pick_on.select_one('.sr-lede').get_text()
+    preview_on = soup(client.get(f'{BASE}/run/{run_id}/preview'))
+    assert preview_on.select_one('.sr-headrow p').get_text(strip=True) == 'Review what this run will pull into Orders. Nothing has changed yet.'
+
+    with db_of(pair) as db:
+        stock_run = sync._save_plan(db, dict(
+            id='c' * 32, created_at=base.now().isoformat(), direction='run',
+            source='bricklink', choices={'orders': 'off', 'stock': 'into'},
+            candidates=[], picked=None, stages={}, lots=[], lots_same=0,
+        ))
+
+    assert 'order' not in sync_bricklink._pick_lede({'orders': 'off', 'stock': 'into'}).lower()
+    pick_off = soup(client.get(f"{BASE}/run/{stock_run['id']}/pick"))
+    pick_sub = pick_off.select_one('.sr-headrow p').get_text(strip=True)
+    assert pick_sub == 'Pick which lots this run pulls into your stock.'
+    assert 'order' not in pick_sub.lower()
+    assert all('order' not in lede.get_text().lower() for lede in pick_off.select('.sr-lede'))
+
+    preview_off = soup(client.get(f"{BASE}/run/{stock_run['id']}/preview"))
+    preview_sub = preview_off.select_one('.sr-headrow p').get_text(strip=True)
+    assert preview_sub == 'Review what this run will change in your stock. Nothing has changed yet.'
+    assert 'order' not in preview_sub.lower()
+    assert 'order' not in preview_off.select_one('[data-rb-changes]').get_text().lower()
+
+
+def test_preview_excludes_unmatched_lots_from_diff_count(client, remote, pair, monkeypatch):
+    set_keys(monkeypatch)
+    with db_of(pair) as db:
+        stock_run = sync._save_plan(db, dict(
+            id='d' * 32, created_at=base.now().isoformat(), direction='run',
+            source='bricklink', choices={'orders': 'off', 'stock': 'into'},
+            candidates=[], picked=None, stages={}, lots=[], lots_same=0,
+        ))
+    monkeypatch.setattr(bricklink_run, 'lot_rows', lambda r: [dict(
+        id='9001', key='lot:9001', state='unmatched',
+        label='Part 3001 · Bright Red', detail='Unknown part', note='Unknown part', options=[],
+    )])
+    page = soup(client.get(f"{BASE}/run/{stock_run['id']}/preview"))
+    assert page.select_one('[data-rb-changes] h2').get_text(strip=True) == '0 differences'
+    assert page.select_one('[data-sy-total]')['data-sy-of'] == '0'
+    assert page.select_one('[data-rb-changes] .sr-tag').get_text(strip=True) == 'Not matched'

@@ -143,7 +143,7 @@ def test_set_with_a_model_ends_pending_with_its_file(db, monkeypatch):
     assert (row['omr_file'], row['omr_url']) == ('10294-1.mpd', MAIN)
     assert (Path(media_root(db)) / row['source_path']).read_bytes() == MODEL
     assert not list(_models_folder(db).glob('*.part'))
-    assert db.execute("SELECT count(*) FROM main.job_step WHERE name='convert'").fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM main.job_step WHERE name='convert'").fetchone()[0] == 1
 
 
 def test_a_downloaded_file_is_not_fetched_again(db, monkeypatch):

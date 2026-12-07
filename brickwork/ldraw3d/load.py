@@ -411,7 +411,7 @@ def parse_text(
                         cull = False
                     elif warnings is not None:
                         warnings.append(f"{display_name}:{line_no}: unknown BFC token {tok!r}")
-            elif meta == "STEP":
+            elif meta in ("STEP", "ROTSTEP"):
                 step = True
         elif lt == "1":
             cur_inv = inv

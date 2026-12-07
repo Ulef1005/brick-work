@@ -276,6 +276,17 @@ def set_failed(db, model_id, *, converter_version, library_version):
     return get(db, model_id)
 
 
+def set_ready_versions(db, model_id, *, converter_version, library_version):
+    """Record converter and library versions on a `ready` model after re-conversion fails, keeping it `ready`."""
+    _need_transaction(db, 'set_ready_versions')
+    _require_row(db, model_id, ('ready',), 'ready')
+    db.execute(
+        "UPDATE set_model SET converter_version=?, library_version=? WHERE id=?",
+        (converter_version, library_version, model_id),
+    )
+    return get(db, model_id)
+
+
 def _models_dir(db):
     return Path(media_root(db)) / 'data' / 'models'
 

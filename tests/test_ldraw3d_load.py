@@ -519,3 +519,30 @@ def test_overflowing_matrix_with_nan_determinant_is_skipped(tmp_path: Path) -> N
     model = load(mpd_copy, FIXTURE_LDRAW)
     assert len(model.inst) == 7
     assert any("zero-determinant" in w for w in model.warnings)
+
+
+def _two_part_step_numbers(path: Path, step_line: str) -> list[int]:
+    path.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                step_line,
+                "1 2 60 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return [row[2] for row in load(path, FIXTURE_LDRAW).inst]
+
+
+def test_rotstep_closes_step_like_step(tmp_path: Path) -> None:
+    expected = _two_part_step_numbers(tmp_path / "step.ldr", "0 STEP")
+    assert expected == [0, 1]
+    assert _two_part_step_numbers(tmp_path / "rotstep.ldr", "0 ROTSTEP 0 0 180 REL") == expected
+
+
+def test_rotstep_end_closes_step_like_step(tmp_path: Path) -> None:
+    expected = _two_part_step_numbers(tmp_path / "step.ldr", "0 STEP")
+    assert expected == [0, 1]
+    assert _two_part_step_numbers(tmp_path / "rotstep_end.ldr", "0 ROTSTEP END") == expected

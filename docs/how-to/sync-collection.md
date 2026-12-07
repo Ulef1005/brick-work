@@ -43,7 +43,7 @@ The page shows your account (API key and today's budget, with **Test**, **Change
 3. **Pick sets.** The sets the run could touch, **All linked**, **By theme**, **By year** or **One by one** (Brickset has no lists to pick by). A set you do not pick stays as it is on both sides.
 4. **Preview.** The same rows and choices as on the Rebrickable page: **Add here**, **Add there**, a quantity that differs, and **Changed in both places** with **Keep**, **Take** and **Send**. A wanted set has a quantity on both sides. **Before you send** names the number of changes and today's budget. A run reads your owned and wanted sets once, for both directions. A set that changes in more than one way is sent in one call.
 5. **Run.** The run is queued and followed on its progress page, as in [a Rebrickable run](#a-rebrickable-run).
-6. **Result.** What changed here, with **Undo this run**, and what happened on Brickset, with a **Retry** for a row that failed. **Undo this run** takes back the pull and the fields of the run in one step. A change sent to Brickset cannot be undone here.
+6. **Result.** What changed here, with **Undo this run**, and what happened on Brickset, with a **Retry** for a row that failed. **Undo this run** takes back the pull and the fields of the run in one step. A change sent to Brickset cannot be undone here. A note, flag, rating, priority or count that has nothing here to go to is not taken, and the page does not say so.
 
 Brickset allows 100 calls a day per key, and it counts every call. Brick Work counts them the same way: reads, sends, the check of your user hash, key checks and logins. You can ask Brickset for a higher limit ([Brickset web services](https://brickset.com/article/52666/brickset-web-services)), then set `BW_BRICKSET_DAILY_BUDGET` to it.
 
@@ -82,7 +82,7 @@ The page shows your account (key and today's budget, with **Test**, **Change** a
 2. **Choose what.** **Orders**: **Into Brick Work** or **Off**, with an optional **Orders since** date and **Orders to pull**, either **Received and paid** or **All orders**. **Price guide**: the region that prices are read for. An installation can lock the region (`BW_PRICE_SETTINGS_LOCK`, on by default); the control then shows the region and cannot change it.
 3. **Pick lots.** The orders the run could pull, newest first. Ticked orders come in; an order you already imported is marked **Imported** and stays as it is. After **Undo this run**, its orders are no longer marked on this page and you can pull them again here.
 4. **Preview.** One row for each picked order. **Pull in** brings an order into Orders as a draft, with its lines placed on your items. Nothing changes until you run.
-5. **Result.** What each order did, with a link to it, and **Undo this run**. One Undo takes back every order the run pulled.
+5. **Result.** What each order did, with a link to it, and **Undo this run**. One Undo takes back every order the run pulled. Undo of a run that pulled loose-stock lots takes the stock back; a part that the run added to your items, with its BrickLink link, stays.
 
 Loose stock on BrickLink and the wanted-list file are on the BrickLink page: **Loose stock on BrickLink** and **Wanted lists by file**.
 
@@ -171,7 +171,7 @@ The preview shows a **Lost Parts from Rebrickable** section before anything is w
 
 Nothing is cleared when Brick Work could not read the whole list. If Rebrickable could not be reached, or any row of the list could not be read, the preview says so and that pull clears nothing. The sets and wishes are pulled as usual.
 
-**Several copies of one set.** Rebrickable records a lost part against a set, not a copy. With exactly one copy of the set, the marks go to that copy. With several, the preview lists that set's lost parts and a chooser asks which copy to use. A set with no copy picked is left out, and the result lists it as **Choose a copy**. Sync again to pick one. Archived copies do not count. Each copy in the chooser says what choosing it would do, for example **adds 2, clears 1 mark**.
+**Several copies of one set.** Rebrickable records a lost part against a set, not a copy. With exactly one copy of the set, the marks go to that copy. With several, the preview lists that set's lost parts and a chooser asks which copy to use. A set with no copy picked is left out, and the result lists it as **Choose a copy**. Sync again to pick one. Archived copies do not count. Each copy in the chooser says what choosing it would do, for example **adds 2, clears 1 mark**. When the lost parts fit exactly one of the copies, the web page picks it for you. The API and the CLI do not: without a pick the set is left out.
 
 **A set the same pull brings in.** Say a set has no copy here yet and the pull adds exactly one. Its Lost Parts are marked on that new copy in the same pull, and the preview shows them like any other set. When the pull adds several copies of the set, the set is listed as not matched. Sync again afterward and pick the copy. When you untick the set's row, no copy is made and its Lost Parts wait for the next sync.
 

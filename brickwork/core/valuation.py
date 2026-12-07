@@ -19,17 +19,16 @@ from collections import defaultdict
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import io
 import json
-import re
 
 from . import collection, collection_prices, csv_safe, deductions, items, planning
 from . import currency as fx
 from .gaps import figure_gap_sql, part_gap_sql
 from .known_secrets import known_secrets
+from .listing import number_key
 from .retail import display_currency
 from .sources.base import now
 
 CENT = Decimal('0.01')
-NATURAL = re.compile(r'(\d+)')
 SOURCE_WORDS = {'override': 'Your value', 'used': 'Used sold average', 'new': 'New sold average'}
 MIN_COMPARABLE = 3                                                     # "Charts need more data" under this many comparable copies
 NOT_RECORDED = 'Not recorded'
@@ -61,7 +60,7 @@ def _percent(gain, paid):
 
 
 def _natural(number):
-    return tuple(int(p) if p.isdigit() else p for p in NATURAL.split(number or ''))
+    return number_key(number)
 
 
 def _money(amount, currency, display, table):

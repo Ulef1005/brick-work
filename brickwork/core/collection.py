@@ -21,6 +21,7 @@ from .currency import configured_currency, display_currency, rates as currency_r
 from .retail import country as retail_country, lookup as retail_lookup
 from .admin import SYSTEM_FLAGS, audit, audit_returning_id, origin
 from .completeness import derived_state
+from .listing import number_key
 from .sources.base import now
 from ..store4 import copies as store_copies, identity, origins, part_list_read
 from ..store4.connect import as_current, has_catalogue, now as stamp_now
@@ -570,10 +571,10 @@ def storage_index(rows, storages):
             copies[s] = copies.get(s, 0) + 1
         if held:
             number = row.get('item_no') or ''
-            key = (int(re.match(r'\d*', number).group() or 0), number)
+            key = number_key(number)
             sets[held[0]] = sets.get(held[0], 0) + 1
             first[held[0]] = min(first.get(held[0], key), key)
-    order = sorted(copies, key=lambda s: (-sets.get(s, 0), -copies[s], first.get(s, (0, '')), by_id[s].get('short_id') or '', s))
+    order = sorted(copies, key=lambda s: (-sets.get(s, 0), -copies[s], first.get(s, (-1,)), by_id[s].get('short_id') or '', s))
     return [dict(id=s, code=by_id[s].get('short_id') or '', name=by_id[s]['name'], copies=copies[s], sets=sets.get(s, 0)) for s in order]
 
 

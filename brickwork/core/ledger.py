@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from . import collection, stock as stock_module, workbench
 from . import undo as undoing
+from .listing import number_key
 from .transaction import transaction
 
 ENTITY = 'ledger'
@@ -169,8 +170,7 @@ def set_tiles(db, copies):
 
     def natural(tile):
         number = tile['item_no'] or ''
-        head = number.split('-')[0]
-        return (0, int(head), number) if head.isdigit() else (1, 0, number or tile['name'])
+        return number_key(number) if number else (2, 0, (tile['name'],))
     return sorted(tiles.values(), key=natural)
 
 

@@ -14,6 +14,7 @@ from .safe_errors import public
 from .sync_common import LOCAL, _day, _guard, _key_checked_day, _run_site, _same_site
 from .views import web_page
 from .sync_views import PREFIX, _by_id_unreached, _connected, _db, _event_id, _log, _message, _page, _receipt_source, _unavailable, _unreached_words, all_undone, lost_result
+from ..core.sync import NO_SET_NUMBER, NO_WISHLIST, OTHER_ITEM_NUMBER, SET_NUMBER_FORM, SEVERAL_NUMBERS
 
 SOURCE = 'rebrickable'
 LABEL = {'rebrickable': 'Rebrickable', 'brickset': 'Brickset', 'brickowl': 'Brick Owl'}
@@ -22,6 +23,13 @@ STEPS = ('Connect', 'Choose what', 'Pick sets', 'Preview', 'Run', 'Result')
 KEY_FIELD = 'key:key'
 UNSAVED = ('Brick Work could not write down this run: the data folder may be full or read-only. What Rebrickable already took stays there; '
            'check the sync log and Rebrickable before you start a new run.')
+REFUSED_TEXTS = {      # #914 slice 1: page text for each Brick Owl refused reason
+    NO_WISHLIST: 'Not sent: no Brick Owl wishlist is linked.',
+    SEVERAL_NUMBERS: 'Not sent: Brick Owl has several numbers for this item.',
+    SET_NUMBER_FORM: 'Not sent: Brick Owl needs a set number like 1234-1.',
+    OTHER_ITEM_NUMBER: 'Not sent: another item here has the same Brick Owl number.',
+    NO_SET_NUMBER: 'Not sent: the item has no set number yet.',
+}
 STEPS_LIST = []
 
 
@@ -47,6 +55,7 @@ def _render(source, **context):
     if source == 'brickowl' and 'steps' in context:
         context['steps'] = tuple('Pick lots' if name == 'Pick sets' else name for name in context['steps'])
     context.setdefault('held_back_reasons', HELD_BACK)      # #883: the pages name the held-back reasons, not their own copy of the texts
+    context.setdefault('refused_texts', REFUSED_TEXTS)      # #914 slice 1: the pages name the refused reasons, not their own copy of the texts
     return _page(TEMPLATE, source=source, label=LABEL[source], pre=PREFIX[source], **context)
 
 
@@ -797,7 +806,7 @@ def step_stop(source, run_id):
 def step_result(source, run_id):
     # new branches go into the helpers above, not back into this body
     from ..core import sync
-    from ..core.sync import HELD_BACK, lost_parts
+    from ..core.sync import HELD_BACK, REFUSED, lost_parts
     from ..core.sync import run as sync_run
     with _db() as db:
         run, plans = _load(db, run_id, source)
@@ -838,8 +847,8 @@ def step_result(source, run_id):
     chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
     pull_stage = stages.get('pull') or {}
     pulled_keys = {key for key, how in chosen.items() if how in ('pull', 'take', 'removehere')} if pull_stage.get('status') == 'done' else set()
-    # #883 items 4 and 7: a set the id lookup held back goes under Not changed with its reason, unless the run pulled it into Brick Work
-    unanswered = [dict(r) for r in rows.values() if r.get('reason') in HELD_BACK and r['key'] not in results and r['key'] not in pulled_keys]
+    # #883 items 4 and 7, #914 slice 1: a set the id lookup held back or refused goes under Not changed with its reason, unless the run pulled it into Brick Work
+    unanswered = [dict(r) for r in rows.values() if (r.get('reason') in HELD_BACK or r.get('reason') in REFUSED) and r['key'] not in results and r['key'] not in pulled_keys]
     send_rows = {r['key']: r for r in (send_plan.get('rows') or ())}
     terms_sent = send_state.get('terms_sent') or {}      # only a price that really went out is claimed on the result card
     sent_rows = [_with_send_price(r, send_rows.get(r['key'], {}), bo_currency, r['key'] in terms_sent) for r in sent_rows]      # #522 slice 5: the price sent with a wish travels with the row to the result card's lede

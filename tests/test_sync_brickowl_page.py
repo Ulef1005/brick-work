@@ -592,12 +592,14 @@ def test_a_blocked_conflict_shows_its_reason_in_the_preview(client, remote, pair
         remote.lots['owned'] = []
     csrf = token(client)
     run_id = start(client, csrf, owned_dir='to', wishlist_dir='off')
+    from brickwork.web.sync_site import REFUSED_TEXTS
     with db_of(pair) as db:
         run, plans = sync_run.load(db, run_id)
         reason = next(r['reason'] for r in sync_run.rows(db, run, plans) if r['item_id'] == first)
     assert reason
+    expected = REFUSED_TEXTS.get(reason, reason)
     rows = [text(r) for r in soup(client.get(f'{BASE}/run/{run_id}/preview')).select('[data-sy-row]')]
-    assert any(reason in row for row in rows)
+    assert any(expected in row for row in rows)
 
 
 def test_the_plan_summary_counts_send_side_unmatched_rows(remote, pair):

@@ -60,6 +60,7 @@ class Paths:
         self.collection = self.data / 'brickwork.db'
         self.catalogue = self.data / 'catalogue.db'
         self.downloads = self.data / 'catalogue-src' / 'rebrickable'
+        self.ldraw = self.data / 'catalogue-src' / 'ldraw'     # the LDraw parts library (#1099)
         self.mappings = self.data / 'mappings'
         self.lists = self.data / 'bricklink-lists'
 

@@ -267,12 +267,12 @@ def test_rule8_table_constraints_refuse_bad_paths_states_and_duplicate_none(tmp_
             )
         with pytest.raises(sqlite3.IntegrityError):
             db.execute(
-                "INSERT INTO set_model(item_id,omr_file,glb_path,state,fetched_at) VALUES(1000000001,'a.mpd','other/a.glb','ready',?)",
+                "INSERT INTO set_model(item_id,omr_file,source_path,glb_path,state,fetched_at) VALUES(1000000001,'a.mpd','data/models/a.mpd','other/a.glb','ready',?)",
                 (TS,),
             )
         with pytest.raises(sqlite3.IntegrityError):
             db.execute(
-                "INSERT INTO set_model(item_id,omr_file,glb_path,state,fetched_at) VALUES(1000000001,'a.mpd','data/models/../x.glb','ready',?)",
+                "INSERT INTO set_model(item_id,omr_file,source_path,glb_path,state,fetched_at) VALUES(1000000001,'a.mpd','data/models/a.mpd','data/models/../x.glb','ready',?)",
                 (TS,),
             )
         with pytest.raises(sqlite3.IntegrityError):
@@ -627,7 +627,7 @@ def test_put_lookup_stores_blank_title_as_null(tmp_path):
 def test_table_checks_flags_state_paths_and_blank_filenames(tmp_path, upgraded):
     opener = _open_upgraded_49_db if upgraded else _open_db
     with closing(opener(tmp_path)) as db:
-        for bad_flags in ('not-json', '[unclosed'):
+        for bad_flags in ('not-json', '[unclosed', 'null', '5', '{"a":1}'):
             with pytest.raises(sqlite3.IntegrityError):
                 db.execute(
                     "INSERT INTO set_model(item_id,omr_file,flags,state,fetched_at) VALUES(1000000001,'a.mpd',?,'found',?)",
@@ -678,6 +678,8 @@ def test_table_checks_flags_state_paths_and_blank_filenames(tmp_path, upgraded):
         'https://   ',
         'https://',
         'https:///a.mpd',
+        'https://:443/x',
+        'https://user@/x',
         ' https://example.test/a.mpd',
         'https://example.test/a.mpd ',
         'https://example.test/a.mpd\n',

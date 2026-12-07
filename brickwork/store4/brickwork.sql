@@ -922,7 +922,7 @@ CREATE TABLE set_model(
  omr_file TEXT,
  omr_url TEXT,
  title TEXT,
- flags TEXT DEFAULT '[]' CHECK(flags IS NULL OR json_valid(flags)),
+ flags TEXT DEFAULT '[]' CHECK(flags IS NULL OR (json_valid(flags) AND json_type(flags)='array')),
  author TEXT,
  licence TEXT,
  source_path TEXT CHECK(source_path IS NULL OR (source_path LIKE 'data/models/%' AND source_path NOT LIKE '%..%' AND rtrim(source_path, char(9,10,11,12,13,32)) NOT LIKE '%/')),

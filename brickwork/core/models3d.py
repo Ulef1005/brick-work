@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 import tempfile
+import urllib.parse
 
 from brickwork.core.media import media_root
 from brickwork.store4 import copies, ldraw
@@ -131,7 +132,10 @@ def queue_due(db, *, now=None):
 def _check_https(value, what):
     if not isinstance(value, str) or any(ch.isspace() for ch in value) or not value.startswith('https://'):
         raise ValueError(f'{what} must be a non-empty https:// URL, not {value!r}')
-    host = value[len('https://'):].split('/', 1)[0].split('?', 1)[0].split('#', 1)[0]
+    try:
+        host = urllib.parse.urlsplit(value).hostname
+    except ValueError as exc:
+        raise ValueError(f'{what} must be a non-empty https:// URL, not {value!r}') from exc
     if not host:
         raise ValueError(f'{what} must be a non-empty https:// URL, not {value!r}')
 

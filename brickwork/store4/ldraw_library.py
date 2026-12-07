@@ -17,7 +17,7 @@ import urllib.request
 import zipfile
 import zlib
 
-from brickwork.core.sources.base import USER_AGENT
+from brickwork.version import __version__
 from brickwork.store4.cli import BuildBusy, Paths, download_lock
 
 LATEST_URL = 'https://library.ldraw.org/update/latest'
@@ -30,6 +30,8 @@ MAX_ZIP_MEMBERS = 100_000
 MAX_UNPACKED_BYTES = int(1.5 * 1024 * 1024 * 1024)
 REQUEST_TIMEOUT = 30
 CHUNK_SIZE = 64 * 1024
+
+USER_AGENT = f'BrickWork/{__version__} (+self-hosted)'   # as brickwork/core/sources/base.py; store4 does not import core
 
 _RELEASE_RE = re.compile(r'^[0-9]{4}-[0-9]{2}$')
 _MD5_RE = re.compile(r'^[0-9a-fA-F]{32}$')

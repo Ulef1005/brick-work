@@ -94,6 +94,7 @@ Stored paths are relative, so moving the media means moving the four folders. Th
 | `BW_BRICKLINK_DAILY_BUDGET` | `4400` | BrickLink API calls per day. BrickLink allows 5,000; the rest is a margin for other tools on the same key. Must be a positive whole number. |
 | `BW_REBRICKABLE_DAILY_BUDGET` | `1000` | Rebrickable API calls per day. Rebrickable has no daily limit, only about one request a second; this is Brick Work's own cap. Must be a positive whole number. |
 | `BW_BRICKSET_DAILY_BUDGET` | `100` | Brickset API calls per day. Brickset allows 100 a day per key and counts every call; set this higher only after Brickset has raised your key's limit. Must be a positive whole number. |
+| `BW_OMR_FETCH` | off | `1` lets Brick Work ask library.ldraw.org for official 3D models of sets. |
 | `BW_BRICKOGNIZE_DAILY_BUDGET` | `100` | Photo identifications per day. |
 | `BW_PRICE_SETTINGS_LOCK` | on | Refuses changes to the BrickLink region and currency, which every stored price depends on. Only `0` unlocks them. |
 

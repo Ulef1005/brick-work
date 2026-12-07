@@ -17,6 +17,7 @@ from brickwork.store4 import jobs
 from tests.app4 import Coll, app4, client  # noqa: F401
 from tests.test_sync_rebrickable_page import connected, db_of, pair, remote, start, token  # noqa: F401
 from brickwork.core.sync import lost_parts_send
+from brickwork.core.sources.base import KeyRejected
 
 @pytest.fixture(autouse=True)
 def _lost_parts_send_unlocked(monkeypatch):
@@ -1017,3 +1018,18 @@ def test_a_per_key_send_rejected_key_sets_stage_status_and_message(monkeypatch, 
     assert stage['status'] == expected_status
     assert stage['message'] == message
     assert stage['counts'] == expected_counts
+
+
+def test_a_job_whose_first_send_is_refused_counts_nothing_as_sent(three_sends, monkeypatch):
+    """#1310: the refusal ends the stage as failed; its job step must not read as if every row had gone."""
+    pair, run_id, keys = three_sends
+
+    def refused(self, row, link, state):
+        raise KeyRejected('rebrickable')
+
+    monkeypatch.setattr(adapters.RebrickableUser, 'send', refused)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id))
+        run_job.drain(db)
+        step = db.execute("SELECT state, count, error FROM job_step WHERE job_id=? AND name='send'", (job_id,)).fetchone()
+        assert (step['state'], step['count']) == ('failed', 0) and 'refused the' in step['error']

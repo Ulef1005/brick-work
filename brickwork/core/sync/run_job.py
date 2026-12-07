@@ -336,7 +336,7 @@ def _settle_done(db, job, run, *, error=None):
     stamp = jobs._stamp(t)
     if error is None and any(st.get('status') in ('failed', 'partial') or (st.get('counts') or {}).get('key_rejected') for st in run['stages'].values()):
         error = 'Some changes were not made; see the result'
-    run['applied'] = dict(at=t.isoformat(), events=events)       # the run first: a crash between the two leaves a done run, which a takeover settles
+    run['applied'] = dict(at=t.isoformat(), events=events, calls=list(sync_run.run_calls(db, run)))       # the run first: a crash between the two leaves a done run, which a takeover settles
     run.pop('applying', None)
     if 'job_progress' in run:
         run['job_progress']['now'] = None
@@ -569,7 +569,7 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
             pending = list(dict.fromkeys([*(run.get('cut_off') or ()), *cut_off]))
             if pending:
                 run['cut_off'] = pending
-            run['applied'] = dict(at=now().isoformat(), events=sync_run.pull_events(run))
+            run['applied'] = dict(at=now().isoformat(), events=sync_run.pull_events(run), calls=list(sync_run.run_calls(db, run)))
             run['job_failed'] = True
         sync._store_plan(db, run)             # the run first: a failing audit below must not leave it stuck as running
         stored = True

@@ -1,4 +1,5 @@
-.bc-detail-hero.bm-hero {
+/* The :not(#_) pair beats the set page sheets (bw-setdetail-b.css, bw-detail-b.css), which this sheet overrides only for the model hero. */
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   gap: var(--bw-space-6, 32px);
@@ -11,6 +12,80 @@
   flex-direction: column;
   gap: var(--bw-space-3, 12px);
   min-width: 0;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero > .bm-hero-left {
+  width: 100%;
+  min-width: 0;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero .bc-hero-text,
+#bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero .bc-copy-head {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  flex: initial;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-hero .bc-copy-head {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--bw-space-3, 12px);
+  align-items: start;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-stage > .bc-hero-picture {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 11;
+  padding: 12px;
+  box-sizing: border-box;
+  border: 0;
+  background: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-stage > .bc-hero-picture :is(button, img) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-picker {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-picker select {
+  margin: 0;
+  flex: none;
+}
+
+/* The copy head stands in the narrow left column: one column, the buttons under the switch, as the phone layout does. */
+#bw-collection[data-type]:not(#_):not(#_) .bm-hero .bc-check-actions {
+  grid-column: 1;
+  grid-row: 4;
+  justify-self: start;
+  align-self: start;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-hero .bc-desktop-links {
+  margin-left: 0;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-picker label,
+#bw-collection[data-type]:not(#_):not(#_) .bm-credit a {
+  min-height: 0;
+  margin: 0;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-credit a {
+  display: inline;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-ext-btn {
+  color: var(--tw-text, inherit);
 }
 
 .bm-stage {
@@ -119,11 +194,62 @@
 }
 
 @media (max-width: 760px) {
-  .bc-detail-hero.bm-hero {
-    grid-template-columns: minmax(0, 1fr);
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--bw-space-3, 12px);
   }
 
-  .bm-hero-right {
-    order: -1;
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero > .bm-hero-left {
+    display: contents;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero .bc-detail-back {
+    order: 1;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero > .bm-hero-right {
+    order: 2;
+    width: 100%;
+    margin-bottom: var(--bw-space-2, 8px);
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero .bc-hero-text {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    order: 3;
+    width: 100%;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero .bc-copy-head {
+    order: 4;
+    width: 100%;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero .bc-hero-text {
+    gap: 10px;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bm-hero .bc-phone-links {
+    order: 1;
+    margin: 0;
+  }
+
+  .bm-stage {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .bm-picker {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .bm-picker select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
   }
 }

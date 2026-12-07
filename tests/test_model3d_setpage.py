@@ -279,3 +279,11 @@ def test_model_picker_selection_copy_preservation_and_fallbacks(setpage_env):
     for bad in (other_set['id'], not_ready['id'], 'abc', '9' * 30):
         fallback_html = render(_set_detail(109), query=f'?model={bad}')
         assert f'data-model-url="/models/{first["id"]}.glb?v=' in fallback_html
+
+
+def test_picker_change_handler_navigates():
+    js = (ROOT / 'static/web/toni/bw-collection.js').read_text(encoding='utf-8')
+    assert "addEventListener('change'" in js
+    assert 'data-bm-model-select' in js
+    assert 'location.assign(' in js
+    assert re.search(r"addEventListener\('change'[^\n]*data-bm-model-select[^\n]*location\.assign\(", js)

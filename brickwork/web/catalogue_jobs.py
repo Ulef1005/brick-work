@@ -9,26 +9,33 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import fcntl
 import json
+import logging
 import os
 from pathlib import Path
 import itertools
 import threading
 
 from ..core import admin
-from ..store4 import cli, status
+from ..store4 import cli, ldraw_library, status
 from ..store4 import jobs as fetch_jobs
 from ..store4.connect import connect
 from ..store4.errors import Store4Error, public_text
 
 FILE = 'catalogue-job.json'
-KINDS = {'first': 'First import', 'redownload': 'Re-download', 'rebuild': 'Rebuild', 'reconcile': 'Reconcile', 'lists': 'Load BrickLink item lists'}
+KINDS = {'first': 'First import', 'redownload': 'Re-download', 'rebuild': 'Rebuild', 'reconcile': 'Reconcile', 'lists': 'Load BrickLink item lists',
+         'ldraw': 'Download LDraw parts library'}
+LDRAW_STEP = 'Downloading the LDraw parts library'        # the last step of First import and Re-download (read() adds it), the only one of kind ldraw
 STEPS = {'first': ('Downloading the Rebrickable files', 'Building the catalogue', 'Setting up your collection'),
          'redownload': ('Downloading the Rebrickable files', 'Building the catalogue', 'Reconciling the collection'),
          'rebuild': ('Rebuilding the catalogue from the downloaded files', 'Reconciling the collection'),
          'reconcile': ('Reconciling the collection',),
-         'lists': ('Building the catalogue with the lists', 'Reconciling the collection')}
+         'lists': ('Building the catalogue with the lists', 'Reconciling the collection'),
+         'ldraw': (LDRAW_STEP,)}
 _PARTS = itertools.count()
 FETCH = None                                              # tests and frames put a fetch function here; None is the real download
+LDRAW_TEXT = None                                         # the LDraw library's fetch_text for tests; None is ldraw_library's own
+LDRAW_FILE = None                                         # the LDraw library's fetch_file for tests; None is ldraw_library's own
+logger = logging.getLogger(__name__)
 
 
 class Busy(Store4Error):
@@ -64,7 +71,8 @@ def read(paths):
     if state.get('state') == 'running' and not _alive(state):
         state = dict(state, state='interrupted', error='Brick Work stopped while this was running. Nothing was half written: the old catalogue is still in place.')
     state['label'] = KINDS[state['kind']]
-    state['steps'] = list(STEPS[state['kind']])
+    # First import and Re-download end with the library step; a state written before it existed (no `ldraw_step`) keeps its own steps
+    state['steps'] = list(STEPS[state['kind']]) + ([LDRAW_STEP] if state.get('ldraw_step') else [])
     return state
 
 
@@ -116,6 +124,8 @@ def start(paths, kind, *, folder=None, background=True, operation_key=None):
             directory = paths.lists / folder
         boot_id, start_ticks = fetch_jobs.owner_identity()
         state = dict(kind=kind, state='running', pid=os.getpid(), boot_id=boot_id, start_ticks=start_ticks, started_at=_now(), finished_at=None, step=0, folder=folder, error=None, result=None)
+        if kind in ('first', 'redownload'):
+            state['ldraw_step'] = True                       # the library is their last, optional step
         _write(paths, state)
     if not background:
         return _run(paths, state, directory, operation_key)
@@ -143,6 +153,10 @@ def _run(paths, state, directory, operation_key=None):
             result['build'] = _build(built)
             _step(paths, state, 2)
             result['reconcile'] = _reconcile(paths, operation_key)
+            _step(paths, state, len(STEPS[kind]))
+            result['ldraw'] = _ldraw_optional(paths)          # last and optional: a failure is named in the result, the job stays done
+        elif kind == 'ldraw':
+            result['ldraw'] = _ldraw(paths)                   # only the library: no catalogue, no collection, no reconcile
         elif kind == 'rebuild':
             out = cli.do_rebuild(paths)
             result['build'] = _build(out['build'])
@@ -166,8 +180,24 @@ def _run(paths, state, directory, operation_key=None):
 
 
 def _words(exc, paths):
-    known = [paths.data, paths.collection, paths.catalogue, paths.downloads, paths.lists, paths.mappings]
+    known = [paths.data, paths.collection, paths.catalogue, paths.downloads, paths.lists, paths.mappings, paths.ldraw]
     return public_text(exc, what='the catalogue job', known=known)
+
+
+def _ldraw(paths):
+    """Download the LDraw parts library (`store4.ldraw_library.download`) with this module's fetch hooks: the release and whether it was fetched."""
+    hooks = {name: hook for name, hook in (('fetch_text', LDRAW_TEXT), ('fetch_file', LDRAW_FILE)) if hook is not None}
+    got = ldraw_library.download(paths, **hooks)
+    return dict(release=got['release'], downloaded=bool(got['downloaded']))
+
+
+def _ldraw_optional(paths):
+    """The library step of First import and Re-download: any failure of it is logged and named in the result; the job still succeeds."""
+    try:
+        return _ldraw(paths)
+    except Exception as exc:
+        logger.warning('The LDraw parts library was not downloaded (%s)', type(exc).__name__, exc_info=True)
+        return dict(error=_words(exc, paths))
 
 
 def _build(built):
@@ -187,7 +217,7 @@ def result_view(paths, state):
     if not state or state.get('state') != 'done':
         return None
     out = dict(state['result'] or {})
-    if paths.collection.exists() and paths.catalogue.exists():
+    if state.get('kind') != 'ldraw' and paths.collection.exists() and paths.catalogue.exists():     # the library alone changes no copy
         with closing(connect(paths.collection, paths.catalogue, read_only=True)) as db:
             out['copies'], out['copies_total'] = status.changed_copies(db)
     return out

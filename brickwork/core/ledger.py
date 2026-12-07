@@ -170,7 +170,7 @@ def set_tiles(db, copies):
 
     def natural(tile):
         number = tile['item_no'] or ''
-        return number_key(number) if number else (2, 0, (tile['name'],))
+        return (number_key(number) if number else (2, 0, (tile['name'],)), number)      # the text decides between equal keys
     return sorted(tiles.values(), key=natural)
 
 

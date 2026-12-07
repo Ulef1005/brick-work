@@ -13,6 +13,7 @@ from brickwork.api2 import operations
 from brickwork.core import secrets as secret_store
 from tests.api2 import CONTRACT, OPERATION_BY_ID, PREFIX, add_files, call, stored_token, v2, validate  # noqa: F401
 from tests.api2 import app4, coll, pair, world  # noqa: F401
+from tests.model3d_helpers import add_model
 
 READS = sorted(op for op, o in OPERATION_BY_ID.items() if o['x-piece'] == 'M.11b')
 FILES = {'get_images_by_id_content', 'get_instruction_files_by_id_content', 'get_export_missing_csv', 'get_export_missing_xml', 'get_export_picker_csv',
@@ -50,7 +51,8 @@ def paths(w):
         'get_export_missing_csv': f'/export/missing.csv?copy_id={copy}', 'get_export_missing_json': f'/export/missing.json?copy_id={copy}',
         'get_export_missing_xml': f'/export/missing.xml?ids={copy}', 'get_export_picker_csv': f'/export/picker.csv?copy_id={copy}', 'get_export_wishlist_csv': '/export/wishlist.csv', 'get_export_brickwork_zip': '/export/brickwork.zip', 'get_export_collection_csv': '/export/collection.csv?kind=set', 'get_export_collection_xml': '/export/collection.xml?kind=set', 'get_export_collection_rebrickable_csv': '/export/collection.rebrickable.csv?kind=set',
         'get_events': '/events', 'get_events_by_id': '/events/1', 'get_statistics': '/statistics', 'get_items_by_id_detail': f'/items/{w.keep}/detail',
-        'get_items_by_id_links': f'/items/{w.keep}/links', 'get_items_by_id_provider_status': f'/items/{w.keep}/provider-status', 'get_links': '/links'}
+        'get_items_by_id_links': f'/items/{w.keep}/links', 'get_items_by_id_provider_status': f'/items/{w.keep}/provider-status', 'get_links': '/links',
+        'get_sets_by_number_by_no_models_by_id_match': '/sets/by-number/1000-1/models/1/match'}
 
 
 @pytest.fixture
@@ -63,11 +65,13 @@ def full(coll, world, pair):
     coll.place('Second shop', kind='Market')
     coll.sql("INSERT INTO instruction_file(item_id,path,label,added_at) VALUES(?,'data/instructions/missing.pdf','Not on disk','2026-10-26T12:00:00.000Z')", (world.gate,))
     coll.mark(world.copy_b, '3023', '15', missing=1)
+    add_model(coll.db, world.keep, state='ready')
+    coll.db.commit()
     return world
 
 
 def test_every_read_operation_has_a_case(world):
-    assert len(READS) == 73 and set(paths(world)) == set(READS)
+    assert len(READS) == 74 and set(paths(world)) == set(READS)
 
 
 @pytest.mark.parametrize('operation', READS)

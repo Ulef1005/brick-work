@@ -314,3 +314,12 @@ def test_api2_model_match_endpoint_and_404s(ties_env, api2_client, monkeypatch):
     assert resp.get_json() == {'data': models3d.match_report(db, model_id)}
 
     flagged = add_model(db, ties_env['set_id'], state='ready', fixture='model3d_ties', position=1, flags=['alternate'])
+    db.commit()
+    resp = api2_client.get(f'/api/v2/sets/by-number/1000-1/models/{flagged["id"]}/match{qs}')
+    assert resp.status_code == 200 and resp.get_json()['data']['flags'] == ['alternate']
+
+    pending = add_model(db, ties_env['set_id'], state='pending', fixture='model3d_ties', position=2)
+    db.commit()
+    for path in (f'1000-1/models/{pending["id"]}', '1000-1/models/99999', '1000-1/models/x', f'1000-2/models/{model_id}'):
+        resp = api2_client.get(f'/api/v2/sets/by-number/{path}/match{qs}')
+        assert resp.status_code == 404, path

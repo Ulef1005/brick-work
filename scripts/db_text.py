@@ -13,6 +13,7 @@ A file that cannot be read, is not SQLite or is encrypted is an error
 that names it: a database the gate cannot read must fail the gate, never pass it.
 Standard library only. Exit 0: all dumped. Exit 1: a file could not be dumped (named). Exit 2: the run itself failed.
 """
+import os
 import re
 import sqlite3
 import subprocess
@@ -30,25 +31,44 @@ class DbTextError(Exception):
 
 
 def is_db(path):
-    return bool(DB_NAME.search(str(path)))
+    """True when `path` (or raw bytes) begins with the 16-byte SQLite header."""
+    if isinstance(path, (bytes, bytearray)):
+        return bytes(path[:len(HEADER)]) == HEADER
+    try:
+        with Path(path).open('rb') as handle:
+            return handle.read(len(HEADER)) == HEADER
+    except OSError:
+        return False
 
 
 CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]')   # C0, DEL and C1: one comment line stays one line
 
 
+def _text_or_bytes(raw):
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        return raw
+
+
 def value_lines(connection):
     """iterdump() writes values through SQL quote(): a NUL cuts a TEXT value and a BLOB is only hex. Comment lines add the readable text of both."""
-    names = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'")]
     lines = []
-    for name in names:
-        quoted = '"' + name.replace('"', '""') + '"'
-        for row in connection.execute(f'SELECT * FROM {quoted}'):
-            for value in row:
-                if isinstance(value, str) and '\x00' in value:  # NULs as spaces, then removed (UTF-16 reads h o s t otherwise)
-                    lines.append(f'-- NUL-text in {quoted}: ' + CONTROL.sub(' ', value))
-                    lines.append(f'-- NUL-text in {quoted}: ' + CONTROL.sub(' ', value.replace('\x00', '')))
-                elif isinstance(value, bytes) and value:
-                    lines.extend(f'-- BLOB-text in {quoted}: ' + CONTROL.sub(' ', text) for text in blob_texts(value))
+    previous = connection.text_factory
+    connection.text_factory = _text_or_bytes
+    try:
+        names = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'")]
+        for name in names:
+            quoted = '"' + name.replace('"', '""') + '"'
+            for row in connection.execute(f'SELECT * FROM {quoted}'):
+                for value in row:
+                    if isinstance(value, str) and '\x00' in value:  # NULs as spaces, then removed (UTF-16 reads h o s t otherwise)
+                        lines.append(f'-- NUL-text in {quoted}: ' + CONTROL.sub(' ', value))
+                        lines.append(f'-- NUL-text in {quoted}: ' + CONTROL.sub(' ', value.replace('\x00', '')))
+                    elif isinstance(value, bytes) and value:
+                        lines.extend(f'-- BLOB-text in {quoted}: ' + CONTROL.sub(' ', text) for text in blob_texts(value))
+    finally:
+        connection.text_factory = previous
     return lines
 
 
@@ -73,10 +93,11 @@ def dump_lines(path, label=None):
     try:
         with path.open('rb') as handle:
             head = handle.read(len(HEADER))
+            size = os.fstat(handle.fileno()).st_size
     except OSError as error:
         raise DbTextError(f'{label}: cannot read the database: {error}') from error
     if head != HEADER:
-        raise DbTextError(f'{label}: not an unencrypted SQLite database (header {head[:16]!r})')
+        raise DbTextError(f'{label}: not an unencrypted SQLite database ({size} bytes)')
     uri = f'file:{quote(str(path.resolve()))}?mode=ro&immutable=1'
     try:
         connection = sqlite3.connect(uri, uri=True)
@@ -109,11 +130,22 @@ def private_hits(lines, label, pattern):
 
 
 def tracked(root):
-    """Paths (relative, as git lists them) of tracked and untracked-not-ignored database files that exist."""
+    """Paths (relative, as git lists them) of tracked and untracked-not-ignored database files, or unreadable paths."""
     listing = subprocess.run(['git', '-C', str(root), '-c', 'core.fsmonitor=false', 'ls-files', '-z', '--cached', '--others',
                               '--exclude-standard'], check=True, capture_output=True).stdout
     names = [name.decode('utf-8', 'surrogateescape') for name in listing.split(b'\0') if name]
-    return sorted({name for name in names if is_db(name) and (Path(root) / name).is_file()})
+    selected = []
+    for name in sorted(set(names)):
+        target = Path(root) / name
+        try:
+            with target.open('rb') as handle:
+                head = handle.read(len(HEADER))
+        except OSError:
+            selected.append(name)
+            continue
+        if head == HEADER or DB_NAME.search(name):
+            selected.append(name)
+    return selected
 
 
 def dump_tree(root, out):

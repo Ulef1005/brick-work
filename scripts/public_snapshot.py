@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / 'scripts' / 'public-snapshot.txt'
 sys.path.insert(0, str(ROOT))
 from brickwork.demo.privacy import pattern  # noqa: E402
-from scripts.db_text import DbTextError, dump_lines, is_db, private_hits  # noqa: E402
+from scripts.db_text import DB_NAME, DbTextError, dump_lines, is_db, private_hits  # noqa: E402
 
 # Private material that must never reach the public tree (generic patterns plus the maintainer's own,
 # from BW_PRIVATE_PATTERNS_FILE). The scan skips this file and its rules.
@@ -50,16 +50,19 @@ def scan(root, paths):
     for relative in paths:
         if relative in SKIP_SCAN:
             continue
-        if is_db(relative):  # a database is scanned as its text dump; one that cannot be read is a hit
+        target = root / relative
+        try:
+            raw = target.read_bytes()
+        except OSError as error:
+            hits.append(f'{relative}: cannot read: {error}')
+            continue
+        if is_db(raw) or DB_NAME.search(relative):  # a database is scanned as its text dump; one that cannot be read is a hit
             try:
-                hits += [f'{hit}: private name in the database dump' for hit in private_hits(dump_lines(root / relative, relative), relative, PRIVATE)]
+                hits += [f'{hit}: private name in the database dump' for hit in private_hits(dump_lines(target, relative), relative, PRIVATE)]
             except DbTextError as error:
                 hits.append(f'{error}')
             continue
-        try:
-            text = (root / relative).read_text(encoding='utf-8')
-        except (UnicodeDecodeError, OSError):
-            continue  # other binary files (images, fonts): there is no text to scan
+        text = raw.decode('utf-8', 'replace')
         for number, line in enumerate(text.splitlines(), 1):
             if PRIVATE.search(line):
                 hits.append(f'{relative}:{number}: {line.strip()[:160]}')
@@ -124,7 +127,7 @@ def main(argv=None):
         # gitleaks reads a database as nothing: scan the text dumps of the exported databases too (scripts/db_text.py).
         with tempfile.TemporaryDirectory() as dumps:
             for relative in kept:
-                if is_db(relative):
+                if is_db(out / relative):
                     try:
                         text = '\n'.join(dump_lines(out / relative, relative)) + '\n'
                     except DbTextError:

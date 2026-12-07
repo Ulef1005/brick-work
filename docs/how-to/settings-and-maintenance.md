@@ -20,6 +20,16 @@ The page is for things you do. Choices you make once are under **Settings**. Fro
 - **Maintenance.** Collapsed. **Show 8 tools** lists Catalogue, BrickLink item lists, Mappings and coverage, Backup and database check, API tokens, Import from BrickTracker, Migration report and Part Spotter history. **Import from BrickTracker** opens the **Import** page with that format chosen.
 - **About.** About Brick Work and, once the card is gone, Set-up steps.
 
+## 3D models
+
+**Tools & Admin** has a **3D models** block beside Prices and Pictures. It shows how many sets in the collection have no 3D model and has the button **Check for 3D models**.
+
+The button checks every set in the collection that has no model, including sets whose last answer was "no model" (they are checked again at once). The lookups run as one batch on the **Jobs** page, one request at a time. The card then shows how many models were found for how many sets.
+
+**Download N models** downloads the models found in that batch. When no models are found, the card says "No new models found". If no 3D model source is set up, the button queues nothing and says so.
+
+Models are kept on the server under the media folder, and the sets page shows the model when one is ready.
+
 ## Settings
 
 **Tools & Admin → Settings** holds the preferences that are yours to choose, in four sections. Each row shows its title and its current value on one line, so most visits need no row opened. Select a row to open it in place and change it. Only one row is open at a time. A link such as `Settings#pictures` opens the row it names, and the four section rows on **Tools & Admin** open the page at their section.

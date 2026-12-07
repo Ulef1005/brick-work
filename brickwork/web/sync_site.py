@@ -550,7 +550,7 @@ def _placed_lots(pull, unmatched):
 def _loose_skipped(unmatched, chosen, placed_keys):
     """The loose lots in `plans['parts']['unmatched']` left on Skip: no `piece:<key>` placement in `chosen` and not in `placed_keys` (single place, use it rather than writing a copy)."""
     return [
-        dict(entry, lot_id=_lot_id(entry, entry['key']))
+        dict(entry, lot_id=_lot_id(entry, None))
         for entry in (unmatched or ())
         if entry.get('key') and entry['key'] not in placed_keys and chosen.get(f"piece:{entry['key']}") in (None, '', 'skip')
     ]

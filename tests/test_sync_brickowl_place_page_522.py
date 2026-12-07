@@ -334,3 +334,11 @@ def test_a_placed_loose_lot_is_not_listed_as_skipped_on_the_result_page(client, 
     assert 'placed as 8888-1 · Syn placed set' in words, words
     assert 'left on Skip' not in words and 'lot 706' not in words, words
     assert 'Nothing was skipped.' in words, words
+
+
+def test_a_skipped_lot_without_an_id_is_named_so(client, remote, pair):
+    csrf = token(client)
+    run_id = loose_preview_run(client, pair, csrf, key='lot:unreadable:none:0', kind='lot', boid=None, lot_ids=[], reason='Could not be read')
+    preview_apply(client, remote, pair, run_id, csrf)
+    words = text(soup(client.get(f'{BASE}/run/{run_id}/result')))
+    assert '1 loose lot was left on Skip: a lot without an id.' in words, words

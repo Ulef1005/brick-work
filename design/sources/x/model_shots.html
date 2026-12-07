@@ -1,0 +1,90 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:transparent}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<canvas id="cv"></canvas><script type="module">
+// The D3 model pictures: one state of the converted 6085-1 per call of shoot(cfg). Light, camera and ghosts are those of the approved hero prototype.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('cv'), antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.85;
+const key = new THREE.DirectionalLight(0xffffff, 1.6); key.castShadow = true; key.layers.enableAll(); scene.add(key, key.target);
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+const root = (await loader.loadAsync('/model.glb')).scene, bw = root.userData.bw;
+scene.add(root); root.updateMatrixWorld(true);
+const box = new THREE.Box3().setFromObject(root), C = box.getCenter(new THREE.Vector3()), R = box.getSize(new THREE.Vector3()).length() / 2;
+const meshes = [], lines = [];
+root.traverse(o => {
+  const m = /^(batch|edge)-(\d+)$/.exec(o.name || ''); if (!m) return;
+  if (m[1] === 'batch') o.traverse(x => { if (x.isInstancedMesh) meshes.push([+m[2], x]); });
+  else o.traverse(x => { if (x.isLineSegments || x.isLine) lines[+m[2]] = x; });
+});
+const pale = new THREE.MeshStandardMaterial({ color: 0xE4E6E2, roughness: 0.7 });
+const dots = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.6 });   // damaged: white with ink dots, fixed on the screen
+dots.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  vec2 q = gl_FragCoord.xy; q.x += mod(floor(q.y / 9.), 2.) * 4.5; if (length(mod(q, 9.) - 4.5) < 2.9) diffuseColor.rgb = vec3(0.01);`); };
+const ghost = new THREE.MeshStandardMaterial({ color: 0xC9CDC8, roughness: 0.6, transparent: true, opacity: 0.38, depthWrite: false });
+const glass = new THREE.MeshStandardMaterial({ color: 0x8E9692, roughness: 0.6, transparent: true, opacity: 0.07, depthWrite: false });   // See through
+function outline(color, px) {   // an inverted hull with a screen-space width
+  return new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: { c: { value: new THREE.Color(color) }, px: { value: px }, res: { value: new THREE.Vector2() } },
+    vertexShader: `uniform float px; uniform vec2 res; void main(){ vec4 p = projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      vec3 n = normalize(mat3(modelViewMatrix)*mat3(instanceMatrix)*normal); vec2 d = normalize((projectionMatrix*vec4(n,0.)).xy*res + 1e-6);
+      p.xy += d*px*2./res*p.w; gl_Position = p; }`,
+    fragmentShader: `uniform vec3 c; void main(){ gl_FragColor = vec4(c,1.);
+#include <colorspace_fragment>
+}` });
+}
+const INK = outline(0x1A1E1E, 3.5), VIOLET = outline(0x7334CF, 7);
+const hulls = new Map();
+function hull(g) {
+  if (!hulls.has(g)) { const p = g.getAttribute('position'), a = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { a[i*3] = p.getX(i); a[i*3+1] = p.getY(i); a[i*3+2] = p.getZ(i); }
+    const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.BufferAttribute(a, 3)); if (g.index) s.setIndex(g.index.clone());
+    const m = mergeVertices(s, 1e-4); m.computeVertexNormals(); hulls.set(g, m); }
+  return hulls.get(g);
+}
+const ground = new THREE.Mesh(new THREE.CircleGeometry(R * 3, 48), new THREE.ShadowMaterial({ opacity: 0.16 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground); ground.receiveShadow = true;
+key.shadow.mapSize.set(4096, 4096); key.shadow.bias = -0.0004; key.shadow.radius = 5;
+let made = [];
+// cfg: w, h (device px), az, el, dist, step (from 0), sub (index list or null), state {position: kind}, rest: kind, lines: opacity
+// kinds: solid (own colour), pale, ghost, glass (nearly clear), mark (own colour + ink outline), damaged (white with ink dots + ink outline), gap (ghost + ink outline), chosen (own colour + violet outline), through (mark, drawn over whatever stands in front of it), none
+window.shoot = cfg => {
+  made.forEach(m => m.parent.remove(m)); made = [];
+  const bb = new THREE.Box3(), step = cfg.step ?? bw.maxStep, t = new THREE.Matrix4(); let counts = {};
+  for (const [i, m] of meshes) {
+    m.count = 0; m.frustumCulled = false;
+    const by = {};
+    bw.batches[i].inst.forEach((pos, j) => {
+      const it = bw.inst[pos]; if (it[2] > step || (cfg.sub && !cfg.sub.includes(it[3]))) return;
+      const k = cfg.state?.[pos] ?? ((cfg.newStep && it[2] === step) ? 'mark' : cfg.rest ?? 'solid'); (by[k] ??= []).push(j); counts[k] = (counts[k] || 0) + 1;
+    });
+    for (const [k, js] of Object.entries(by)) {
+      if (k === 'none') continue;
+      const add = (geo, mat, shadow) => { const g = new THREE.InstancedMesh(geo, mat, js.length); if (k === 'through') g.layers.set(1); js.forEach((j, n) => { m.getMatrixAt(j, t); g.setMatrixAt(n, t); });
+        g.frustumCulled = false; g.castShadow = g.receiveShadow = shadow; g.matrix.copy(m.matrix); g.matrixAutoUpdate = false; m.parent.add(g); made.push(g); g.updateMatrixWorld(true); g.computeBoundingBox(); if (cfg.sub) bb.union(g.boundingBox.clone().applyMatrix4(g.matrixWorld)); };
+      add(m.geometry, { solid: m.material, pale, ghost, glass, mark: m.material, damaged: dots, gap: ghost, chosen: m.material, through: m.material }[k], k !== 'ghost' && k !== 'gap' && k !== 'glass');
+      const o = { mark: INK, gap: INK, damaged: INK, chosen: VIOLET, through: INK }[k]; if (o) add(hull(m.geometry), o, false);
+    }
+  }
+  lines.forEach((l, i) => { if (!l) return; l.visible = !cfg.sub; l.material.transparent = true; l.material.opacity = cfg.lines ?? 0.55; l.geometry.setDrawRange(0, bw.lines[i].stepEnd[step]); });
+  const b = cfg.sub ? bb : box, c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).length() / 2;
+  ground.position.set(c.x, b.min.y - r * 0.002, c.z); key.shadow.normalBias = r * 0.004;
+  key.position.set(c.x - r * 1.2, c.y + r * 2.4, c.z + r * 1.4); key.target.position.copy(c);
+  const sc = key.shadow.camera; sc.left = sc.bottom = -r * 1.3; sc.right = sc.top = r * 1.3; sc.near = r * 0.2; sc.far = r * 6; sc.updateProjectionMatrix();
+  renderer.setPixelRatio(1); renderer.setSize(cfg.w, cfg.h); [INK, VIOLET].forEach(o => o.uniforms.res.value.set(cfg.w, cfg.h));
+  const camera = new THREE.PerspectiveCamera(30, cfg.w / cfg.h, 0.1, 100), az = cfg.az ?? 0.75, el = cfg.el ?? 0.42;
+  const d = r / Math.sin(THREE.MathUtils.degToRad(15)) / Math.min(1, camera.aspect * 0.95) * (cfg.dist ?? 0.86);
+  camera.near = d / 50; camera.far = d * 4; camera.updateProjectionMatrix();
+  camera.position.set(c.x + Math.sin(az) * Math.cos(el) * d, c.y + Math.sin(el) * d, c.z + Math.cos(az) * Math.cos(el) * d); camera.lookAt(c.x, c.y - r * 0.06, c.z); camera.updateMatrixWorld(true);
+  renderer.autoClear = true; renderer.render(scene, camera);
+  renderer.autoClear = false; renderer.clearDepth(); camera.layers.set(1); renderer.render(scene, camera); camera.layers.set(0);
+  // where the pieces named in cfg.at land, in share of the picture: the count label's anchor
+  const at = (cfg.at || []).map(pos => { for (const [i, m] of meshes) { const j = bw.batches[i].inst.indexOf(pos); if (j < 0) continue; m.getMatrixAt(j, t); m.geometry.computeBoundingBox();
+    const v = m.geometry.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(t).applyMatrix4(m.matrixWorld).project(camera); return [(v.x + 1) / 2, (1 - v.y) / 2]; } });
+  return { counts, at };
+};
+window.ready = true;
+</script>

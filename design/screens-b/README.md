@@ -79,7 +79,19 @@ The approved frames of commission U, built by `../sources/b/b_frames.py` (`build
 | `94-rebrickable-run-applying/` | A run while the pull is applied (#685); the greyed Stop is dashed (picture check PC-3) | N round 5, picture check |
 | `95-sync-long-run-applying/` | A long run during the sends (#685) | N round 5, copy in round 6 |
 | `96-sync-run-interrupted/` | The run after a restart (#685); the states it does not draw are in `../APPROVALS.md` | N rounds 6 to 8 |
+| `97-set-3d-hero/` | D3-01 Set page with the 3D model (#1101) | X stage D |
+| `98-set-3d-missing-line/` | D3-02 Set page, one missing line tapped (#1101) | X stage D |
+| `99-set-3d-states/` | D3-03 Set page, the model's other states (#1101) | X stage D |
+| `100-build-film/` | D3-04 The build film and its end card (#1259) | X stage D |
+| `101-3d-view/` | D3-05 Full 3D view, Model tab, with the controls (#1101) | X stage D |
+| `102-3d-missing-parts/`, `103-3d-missing-line/` | D3-06, D3-07 Missing parts tab, and one line tapped (#1102) | X stage D |
+| `104-3d-part/` | D3-08 Tapping a part (#1109) | X stage D |
+| `105-3d-building-instructions/` | D3-09 Building instructions tab (#1104) | X stage D |
+| `106-3d-view-states/` | D3-10 Full 3D view, the other states, See through, the views and the keys | X stage D |
+| `107-check-3d-models/`, `108-jobs-3d-models/` | D3-11, D3-12 Check for 3D models in Tools & Admin, and its Jobs card (#1099) | X stage D |
 
 Commission N (Sync and files, #517) adds `17` to `24` (round 1), built by `../sources/n/n_frames.py` (`build`, `check`, `narrow`), which imports `b_frames.py`, and `25` to `36` and `41` to `48` (round 2: Brickset, BrickLink, Brick Owl, Import & export, the complete export, the source of a row and the list names as its detail, #551 and #531, and the label of a pulled copy, #489; `37` to `40` were the first form of the list names, as tags on the copy, replaced by `44` to `47` on 2026-11-20), built by `../sources/n/n2_frames.py` (same commands, default folder `screens-b`); its review artifact is https://claude.ai/artifact/1sWRRsfiYxkEgHXxKxrsUn. Round 1 also changed approved frames: Sync is the last Workbench entry in `06`, `07`, `09`, `10`, `11`, `13`, `14` and `16` (C-01), Tools & Admin drops Collection sync (C-02, `01`) and Settings points to Sync (C-03, `02`). Its new components NC-01 to NC-06 (step bar, radio row, select field, filter chip, three-way choice, info box) are drawn inside the frames; `BUILD-NOTES.md` describes them.
+
+Commission X stage D (3D set models, #1097) adds `97` to `108`, built by `../sources/x/x_frames.py` (`build`, `check`, `narrow`), which imports `b_frames.py`; its review artifact is https://claude.ai/artifact/XzymnsKstFcFrEoEmbS5hd. The model pictures in `model-6085-1/` are made by `../sources/x/model_shots.py` from a converted model file that is not in this repo. Model: Stefan Frenz, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), [LDraw Official Model Repository](https://library.ldraw.org/media/omr_models/1619/6085-1.mpd), converted and rendered; parts: [LDraw.org](https://www.ldraw.org/).
 
 These frames replace the v1.3 frames in `../screens/` screen by screen as each is approved; `../screens/` and its manifest stay the record of what is built today until the app is rebuilt (milestone U). Set pictures are empty white tiles with their alt text, because this public repo carries no catalogue pictures; the review showed the real pictures (https://claude.ai/artifact/FX8PAj3J9cgVkY42oPGc8a, version 3).

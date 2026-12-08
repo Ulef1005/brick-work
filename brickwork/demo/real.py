@@ -30,6 +30,8 @@ MODELS = {
     '21028-1': dict(title='New York City', author='Damien Roux', licence='CC BY 2.0', omr_file='21028-1.mpd', omr_url='https://library.ldraw.org/media/omr_models/284/21028-1.mpd'),
 }
 SOURCE = 'rebrickable_images'
+OWN_SOURCE = 'ldraw_renders'          # our renders of the LDraw models are not Rebrickable's pictures
+CASTLE = '6085-1'                      # a copy in the exported demo only; a wish in the worlds that pin seven sets
 SEED = 20261113
 
 # number: (what the owner did with the copy, storage, purchase place, purchase date, owner, tags)
@@ -59,6 +61,7 @@ LOT_SHARED = 3
 PULL_TICKS = 6
 # Wished sets: list, set number, condition, maximum price
 WISHES = [('wl-birthday', '6382-1', 'any', 79.0), ('wl-birthday', '6985-1', 'new', 249.0),
+          ('wl-castle', '6085-1', 'used', 95.0),
           ('wl-castle', '6270-1', 'any', 120.0), ('default', '6542-1', 'used', 140.0)]
 
 # The running checks the exported demo and the pictures show: copy id: (share of the steps answered, keep the missing counts)
@@ -107,6 +110,10 @@ class Layer(showcase.Layer):
         self.folder, self.pictures, self.demo = Path(folder), pictures, demo
         rng = self.rng = random.Random(SEED)
         data = snapshot(self.folder)
+        if not demo:
+            wished = list(data['wished'])
+            wished[2:2] = [e for e in data['sets'] if e['set'] == CASTLE]
+            data = dict(data, sets=[e for e in data['sets'] if e['set'] != CASTLE], wished=wished)
         self.sets, self.catalogue, self.inventories, self.figures = [], [], {}, []
         for index, entry in enumerate(data['sets']):
             number, state = entry['set'], COPIES[entry['set']][0]
@@ -188,7 +195,7 @@ class Layer(showcase.Layer):
                 self.flea_market(db)
                 if self.pictures:
                     self.illustrate(db)
-                    if MODELS_FOLDER.is_dir():
+                    if self.demo and MODELS_FOLDER.is_dir():
                         self.models(db)
                 if self.demo:
                     self.clear_picture_queue(db)
@@ -206,6 +213,8 @@ class Layer(showcase.Layer):
         """Loose parts that finish two of the incomplete copies (the Matchmaker offers them as complete-able) and half-finish a third."""
         with transaction(db):
             for number, share in FINISHING.items():
+                if number not in self.inventories:
+                    continue
                 rows = [r for r in self.inventories[number]['parts'] if r['missing'] or r['damaged']]
                 for row in rows[:max(1, round(len(rows) * share))]:
                     stock.add_loose(db, item_id=dataset.item_by(db, 'parts', row['part']), color_id=dataset.colour_by(db, row['color']['id']),
@@ -249,7 +258,7 @@ class Layer(showcase.Layer):
         with transaction(db):
             for key, name, order in lists:
                 db.execute("INSERT OR IGNORE INTO wishlist(id,name,sort,created_at) VALUES(?,?,?,?)", (key, name, order, dataset.STAMP))
-            for index, (key, number, condition, maximum) in enumerate(WISHES):
+            for index, (key, number, condition, maximum) in enumerate(w for w in WISHES if w[1] not in self.inventories):
                 item = items.ensure(db, dataset.item_by(db, 'sets', number))
                 db.execute('''INSERT INTO wish(id, wishlist_id, kind, item_id, color_id, quantity, condition, max_price, max_price_currency, added_at, updated_at)
                               VALUES(?, ?, 'set', ?, NULL, 1, ?, ?, 'EUR', ?, ?)''', ('wish-' + dataset.slug(number), key, item, condition, f'{maximum:.2f}', dataset.STAMP, dataset.STAMP))
@@ -321,23 +330,29 @@ class Layer(showcase.Layer):
         `picture` row, source "Rebrickable". An item without one keeps the missing-picture tile."""
         from ..core.media import media_root
         entries = picture_entries(self.folder)
+        if not self.demo:
+            entries = {k: v for k, v in entries.items() if v[0] == self.folder / 'images'}
         folder = media_root(db) / 'data' / 'images'
         folder.mkdir(parents=True, exist_ok=True)
         with transaction(db):
             db.execute("INSERT OR IGNORE INTO source(id, name, kind, enabled) VALUES(?, 'Rebrickable', 'file', 1)", (SOURCE,))
+            if self.demo:
+                db.execute("INSERT OR IGNORE INTO source(id, name, kind, enabled) VALUES(?, 'LDraw renders', 'file', 1)", (OWN_SOURCE,))
             for row in showcase.picture_targets(db):
                 entry = entries.get(showcase.picture_key(row))
                 if entry is None:
                     continue
                 images, file = entry
+                own = images != self.folder / 'images'
+                source = OWN_SOURCE if own else SOURCE
                 name = file.replace('/', '-')
                 shutil.copyfile(images / file, folder / name)
                 width, height = size_of(images / file)
                 db.execute('INSERT OR IGNORE INTO picture(item_id, color_id, source, kind, local_path, url, width, height, fetched_at) VALUES(?, ?, ?, ?, ?, NULL, ?, ?, ?)',
-                           (row['item_id'], row['color_id'], SOURCE, 'photo' if row['kind'] == 'part' else 'render', 'data/images/' + name, width, height, dataset.STAMP))
+                           (row['item_id'], row['color_id'], source, 'photo' if row['kind'] == 'part' and not own else 'render', 'data/images/' + name, width, height, dataset.STAMP))
                 if (row['born_key'], row['colour_key']) in COLOURLESS:
                     db.execute('INSERT INTO picture(item_id, color_id, source, kind, local_path, url, width, height, fetched_at) VALUES(?, NULL, ?, ?, ?, NULL, ?, ?, ?)',
-                               (row['item_id'], SOURCE, 'render', 'data/images/' + name, width, height, dataset.STAMP))
+                               (row['item_id'], source, 'render', 'data/images/' + name, width, height, dataset.STAMP))
 
     def models(self, db):
         """Attach the converted 3D models from not-mit/models/ as ready set_model rows and copy their display files under data/models/."""

@@ -17,7 +17,7 @@ def build(tmp_path, name='w', **options):
 
 
 def test_the_world_holds_the_eight_real_sets_and_four_wished_ones(tmp_path):
-    counts, db, catalogue = build(tmp_path)
+    counts, db, catalogue = build(tmp_path, demo=True)
     assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok' and not db.execute('PRAGMA foreign_key_check').fetchall()
     keys = {k for (k,) in catalogue.execute("SELECT born_key FROM item WHERE born_namespace='sets'")}
     assert keys == set(SETS) | {'6382-1', '6985-1', '6270-1', '6542-1'}                           # no invented 99xxx set
@@ -33,8 +33,8 @@ def test_the_world_holds_the_eight_real_sets_and_four_wished_ones(tmp_path):
 def test_the_part_lists_are_rebrickables_and_deterministic(tmp_path):
     data = {e['set']: e for e in real.snapshot()['sets']}
     assert sorted(data) == SETS
-    first, db, _ = build(tmp_path, 'a')
-    second, other, _ = build(tmp_path, 'b')
+    first, db, _ = build(tmp_path, 'a', demo=True)
+    second, other, _ = build(tmp_path, 'b', demo=True)
     assert {k: v for k, v in first.items() if k != 'ids'} == {k: v for k, v in second.items() if k != 'ids'}
     assert first['ids'] == second['ids']
     lines = db.execute("SELECT count(*) FROM copy_part cp JOIN copy c ON c.id = cp.copy_id WHERE cp.copy_figure_id IS NULL AND cp.retired_at IS NULL").fetchone()[0]
@@ -53,8 +53,9 @@ def test_each_set_has_its_picture_and_every_picture_has_a_file(tmp_path):
     assert all((real.MODELS_FOLDER / 'images' / f).is_file() for f in models.values())
     entries = real.picture_entries()
     assert models.keys() == {'sets/6085-1', *(k for k in models if k.startswith(('parts/', 'minifigs/')))} and len(models) == 27 and {'minifigs/fig-006565', 'minifigs/fig-006583', 'minifigs/fig-006584', 'minifigs/fig-006592', 'minifigs/fig-006730', 'minifigs/fig-006737'} <= models.keys() and all(entries[k][0] == real.MODELS_FOLDER / 'images' for k in models) and not (models.keys() & manifest.keys())
-    _, db, _ = build(tmp_path)
-    assert db.execute("SELECT count(*) FROM picture WHERE source='rebrickable_images'").fetchone()[0] == db.execute('SELECT count(*) FROM picture').fetchone()[0] == len(manifest) + len(models) + len(real.COLOURLESS)   # every manifest entry matched an item; the Change variant pair also has a colourless row
+    _, db, _ = build(tmp_path, demo=True)
+    assert db.execute("SELECT count(*) FROM picture WHERE source='ldraw_renders' AND kind='render'").fetchone()[0] == len(models)   # our renders are not credited to Rebrickable
+    assert db.execute('SELECT count(*) FROM picture').fetchone()[0] == len(manifest) + len(models) + len(real.COLOURLESS)   # every manifest entry matched an item; the Change variant pair also has a colourless row
     assert db.execute("SELECT name FROM source WHERE id='rebrickable_images'").fetchone()[0] == 'Rebrickable'
     for (path,) in db.execute('SELECT local_path FROM picture'):
         assert (tmp_path / 'w' / path).is_file()
@@ -166,7 +167,7 @@ def test_the_real_demo_reaches_lot_sorter_build_scout_and_order_missing_parts(tm
 
 def test_the_real_sets_carry_rebrickables_element_ids_and_the_demo_still_builds_from_the_repo_alone(tmp_path):
     """#676: the element ids of the seven sets' part lines (elements.csv, ids only) reach the demo's catalogue; nothing else of that file does."""
-    _, db, catalogue = build(tmp_path)
+    _, db, catalogue = build(tmp_path, demo=True)
     data = json.loads((real.FOLDER / 'sets.json').read_text())
     lines = [l for e in data['sets'] for l in e['parts_list'] + [x for ls in e['minifigure_parts'].values() for x in ls]]
     wanted = {str(l['element']) for l in lines if l['element']}
@@ -236,5 +237,14 @@ def test_without_models_folder_the_export_has_no_models(tmp_path, monkeypatch):
     assert not (out / 'models').exists()
     assert not any('data-model-url' in (out / folder / 'index.html').read_text(encoding='utf-8') for folder in manifest['pages'].values())
     assert not any(key.startswith('/models/copy-state/') for key in manifest['gets'])
-    _, db, _ = build(tmp_path, 'db')
+    _, db, _ = build(tmp_path, 'db', demo=True)
     assert db.execute('SELECT count(*) FROM set_model').fetchone()[0] == 0
+
+
+def test_the_worlds_that_pin_seven_sets_keep_the_castle_as_a_wish(tmp_path):
+    _, db, _ = build(tmp_path)
+    owned = {k for (k,) in db.execute("SELECT i.born_key FROM copy c JOIN item i ON i.id = c.item_id WHERE c.archived_at IS NULL")}
+    assert owned == set(SETS) - {'6085-1'}
+    assert db.execute("SELECT count(*) FROM wish w JOIN item i ON i.id = w.item_id WHERE i.born_key='6085-1'").fetchone()[0] == 1
+    assert db.execute('SELECT count(*) FROM set_model').fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM picture WHERE source<>'rebrickable_images'").fetchone()[0] == 0

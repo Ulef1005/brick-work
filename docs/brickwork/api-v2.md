@@ -618,7 +618,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 64, M.11c 71, M.11d 57 (201 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 77, M.11c 71, M.11d 64 (221 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -781,6 +781,7 @@ Operations by piece: M.11a 9, M.11b 64, M.11c 71, M.11d 57 (201 in all). The two
 | `GET /api/v2/prices/stale` | M.11b | `brickwork.api2.prices.get_prices_stale` |
 | `GET /api/v2/sets/by-number/{no}` | M.11a | `brickwork.api2.items.get_sets_by_number_by_no` |
 | `GET /api/v2/sets/by-number/{no}/models` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models` |
+| `GET /api/v2/sets/by-number/{no}/models/{id}/instances/{n}` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_instances_by_n` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/match` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_match` |
 | `GET /api/v2/settings` | M.11c | `brickwork.api2.write_money.get_settings` |
 | `PATCH /api/v2/settings` | M.11c | `brickwork.api2.write_money.patch_settings` |

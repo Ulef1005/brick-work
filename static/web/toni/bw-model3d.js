@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { FILM_DURATION_MS, stepLimit, splitShown, stepAt, progressFraction } from './bw-model3d-steps.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 export const viewer = { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() };
@@ -51,6 +52,21 @@ function parseInstances(raw) {
   }
 }
 
+function setPlayLabel(btn, label) {
+  const span = btn.querySelector('[data-bm-play-label], span');
+  if (span && !span.children.length) {
+    if (span.textContent !== label) span.textContent = label;
+    return;
+  }
+  for (const node of btn.childNodes) {
+    if (node.nodeType === 3 && node.nodeValue.trim()) {
+      if (node.nodeValue.trim() !== label) node.nodeValue = label;
+      return;
+    }
+  }
+  if (btn.textContent !== label) btn.textContent = label;
+}
+
 function start(stage) {
   const url = stage.dataset.modelUrl;
   if (!url || document.querySelector('canvas[data-bw-model3d]')) return;
@@ -58,6 +74,7 @@ function start(stage) {
   const picture = stage.querySelector(':scope > .bc-hero-picture');
   const rootEl = document.getElementById('bw-collection');
   const controlsEl = document.querySelector('[data-bm-controls]');
+  const playBtn = document.querySelector('[data-bm-play]');
   const missingSwitch = document.querySelector('[data-bm-missing-switch]');
   const choiceNote = document.querySelector('[data-bm-choice-note]');
   const stageLabel = stage.querySelector('[data-bm-stage-label]');
@@ -70,21 +87,47 @@ function start(stage) {
   let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1;
   let stateStatus = stateUrl ? 'loading' : 'none', viewMode = 'default';
   let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
-  const missingSet = new Set(), batchRecords = [], looseMeshes = [];
+  let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
+  const missingSet = new Set(), batchRecords = [], looseMeshes = [], edgeLines = [];
+  const scratchMatrix = new THREE.Matrix4(), scratchDrop = new THREE.Vector3();
+
+  const progressEl = document.createElement('div');
+  progressEl.className = 'bm-play-progress';
+  progressEl.hidden = true;
+  progressEl.setAttribute('aria-hidden', 'true');
+  const progressFill = document.createElement('i');
+  progressEl.appendChild(progressFill);
+
+  function computeLocalUp(obj) {
+    const inv = (obj ? obj.matrixWorld : new THREE.Matrix4()).clone().invert();
+    const p0 = new THREE.Vector3(0, 0, 0).applyMatrix4(inv);
+    const p1 = new THREE.Vector3(0, 1, 0).applyMatrix4(inv);
+    return p1.sub(p0);
+  }
 
   function classifyInstance(pos) {
     if (stateStatus !== 'ready') return 'solid';
-    if (viewMode === 'default') return missingSet.has(pos) ? 'ghost' : 'solid';
+    if (playing || viewMode === 'default') return missingSet.has(pos) ? 'ghost' : 'solid';
     if (viewMode === 'missing') return missingSet.has(pos) ? 'solid' : 'ghost';
     return (missingSet.has(pos) && activeLineInstances.has(pos)) ? 'focus' : 'ghost';
   }
 
   // Rewrites a batch's slots: after this, a slot is no longer the index of `instMap`; `batchRecords[].matrices` keeps that order.
-  function writeInstances(targetMesh, matrices, colors, indices, copyColors) {
+  function writeInstances(targetMesh, matrices, colors, indices, copyColors, dropFrom = Infinity, localUp = null, dropY = 0) {
     targetMesh.count = indices.length;
+    const hasDrop = dropY > 0 && localUp !== null;
+    if (hasDrop) scratchDrop.copy(localUp).multiplyScalar(dropY);
     for (let k = 0; k < indices.length; k++) {
       const src = indices[k];
-      targetMesh.setMatrixAt(k, matrices[src]);
+      if (hasDrop && src >= dropFrom) {
+        scratchMatrix.copy(matrices[src]);
+        scratchMatrix.elements[12] += scratchDrop.x;
+        scratchMatrix.elements[13] += scratchDrop.y;
+        scratchMatrix.elements[14] += scratchDrop.z;
+        targetMesh.setMatrixAt(k, scratchMatrix);
+      } else {
+        targetMesh.setMatrixAt(k, matrices[src]);
+      }
       if (copyColors && colors) targetMesh.setColorAt(k, colors[src]);
     }
     targetMesh.instanceMatrix.needsUpdate = true;
@@ -112,17 +155,15 @@ function start(stage) {
   }
 
   function applyBatchVisuals() {
+    const ghostLoose = !playing && stateStatus === 'ready' && viewMode !== 'default';
     for (const rec of batchRecords) {
       if (rec.kind === 'instanced') {
-        const solidIdx = [], ghostIdx = [], focusIdx = [];
-        for (let i = 0; i < rec.origCount; i++) {
-          const role = i < rec.inst.length ? classifyInstance(rec.inst[i]) : (stateStatus === 'ready' && viewMode !== 'default' ? 'ghost' : 'solid');
-          if (role === 'focus') focusIdx.push(i);
-          else if (role === 'ghost') ghostIdx.push(i);
-          else solidIdx.push(i);
-        }
+        const limit = playing && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
+        const prevLimit = playing && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
+        const { solid: solidIdx, ghost: ghostIdx, focus: focusIdx } = splitShown(limit, i =>
+          i < rec.inst.length ? classifyInstance(rec.inst[i]) : (stateStatus === 'ready' && viewMode !== 'default' ? 'ghost' : 'solid'));
         if (solidIdx.length) {
-          writeInstances(rec.mesh, rec.matrices, rec.colors, solidIdx, true);
+          writeInstances(rec.mesh, rec.matrices, rec.colors, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           rec.mesh.material = rec.origMaterial;
           rec.mesh.castShadow = true;
           rec.mesh.receiveShadow = true;
@@ -133,19 +174,31 @@ function start(stage) {
         }
         if (ghostIdx.length) {
           const gm = ensureCloneMesh(rec, 'ghost', makeGhostMaterial, 1);
-          writeInstances(gm, rec.matrices, rec.colors, ghostIdx, false);
+          writeInstances(gm, rec.matrices, rec.colors, ghostIdx, false, prevLimit, rec.localUp, filmDropY);
           gm.visible = true;
         } else if (rec.ghostMesh) {
           rec.ghostMesh.visible = false;
         }
         if (focusIdx.length) {
           const fm = ensureCloneMesh(rec, 'focus', makeFocusMaterial, 2);
-          writeInstances(fm, rec.matrices, rec.colors, focusIdx, true);
+          writeInstances(fm, rec.matrices, rec.colors, focusIdx, true, prevLimit, rec.localUp, filmDropY);
           fm.visible = true;
         } else if (rec.focusMesh) {
           rec.focusMesh.visible = false;
         }
       } else {
+        const limit = playing && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, 1) : 1;
+        const prevLimit = playing && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, 1) : 0) : 1;
+        if (limit === 0) {
+          rec.mesh.visible = false;
+          continue;
+        }
+        rec.mesh.visible = true;
+        if (playing && prevLimit === 0 && filmDropY > 0 && rec.localUp) {
+          rec.mesh.position.copy(rec.origPos).addScaledVector(rec.localUp, filmDropY);
+        } else {
+          rec.mesh.position.copy(rec.origPos);
+        }
         const pos = rec.inst[0];
         const role = pos !== undefined ? classifyInstance(pos) : (stateStatus === 'ready' && viewMode !== 'default' ? 'ghost' : 'solid');
         rec.mesh.onBeforeRender = noop;
@@ -170,8 +223,15 @@ function start(stage) {
         }
       }
     }
-    const ghostLoose = stateStatus === 'ready' && viewMode !== 'default';
+    // Lines and loose triangles wait until the current step's instances have landed.
+    const landedStep = (!playing || reducedMotion || filmDropFrac >= 1) ? filmStep : filmStep - 1;
+    for (const el of edgeLines) {
+      const count = playing && el.stepEnd ? stepLimit(el.stepEnd, landedStep, el.origCount) : el.origCount;
+      el.geometry.setDrawRange(playing ? 0 : el.origStart, count);
+    }
     for (const lm of looseMeshes) {
+      const count = playing && lm.stepEnd ? stepLimit(lm.stepEnd, landedStep, lm.origCount) : lm.origCount;
+      lm.mesh.geometry.setDrawRange(playing ? 0 : lm.origStart, count);
       if (ghostLoose) {
         if (!lm.ghostMaterial) lm.ghostMaterial = cloneMaterialVariant(lm.origMaterial, makeGhostMaterial);
         lm.mesh.material = lm.ghostMaterial;
@@ -190,7 +250,17 @@ function start(stage) {
   function syncUI() {
     if (rootEl && stateStatus !== 'none') rootEl.dataset.bmState = stateStatus;
     const ready = stateStatus === 'ready' && missingSet.size > 0;
-    if (controlsEl) controlsEl.hidden = !ready;
+    const modelReady = shown && !disposed;
+    const canPlay = modelReady && totalSteps > 0;
+    const showMissing = !playing && ready;
+    if (playBtn) {
+      playBtn.hidden = !canPlay;
+      setPlayLabel(playBtn, playing ? 'Stop' : 'Play build');
+      playBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+      playBtn.classList.toggle('bm-playing', playing);
+    }
+    if (missingSwitch) missingSwitch.hidden = !showMissing;
+    if (controlsEl) controlsEl.hidden = !(canPlay || (modelReady && showMissing));
 
     let matchedActive = false;
     for (const btn of document.querySelectorAll('[data-bm-show-line]')) {
@@ -217,9 +287,13 @@ function start(stage) {
       activeLineInfo = null;
     }
     if (missingSwitch) missingSwitch.setAttribute('aria-pressed', ready && viewMode !== 'default' ? 'true' : 'false');
-    if (choiceNote) choiceNote.hidden = !(ready && viewMode !== 'default');
+    if (choiceNote) choiceNote.hidden = !(!playing && ready && viewMode !== 'default');
     if (stageLabel) {
-      if (ready && viewMode === 'line' && activeLineInfo) {
+      if (playing && totalSteps > 0) {
+        const label = `Step ${filmStep + 1} of ${totalSteps}`;
+        if (stageLabel.textContent !== label) stageLabel.textContent = label;
+        stageLabel.hidden = false;
+      } else if (!playing && ready && viewMode === 'line' && activeLineInfo) {
         stageLabel.textContent = `${activeLineInfo.name} · ${activeLineInfo.missing} of ${activeLineInfo.quantity} missing`;
         stageLabel.hidden = false;
       } else {
@@ -227,6 +301,53 @@ function start(stage) {
         stageLabel.textContent = '';
       }
     }
+  }
+
+  function updateFilmFrame() {
+    const info = stepAt(filmElapsedMs, totalSteps);
+    filmStep = info.step;
+    filmDropFrac = reducedMotion ? 1 : info.dropFrac;
+    const ease = 1 - filmDropFrac;
+    filmDropY = reducedMotion ? 0 : ease * ease * ease * dropHeight;
+    if (stageLabel) {
+      const label = `Step ${filmStep + 1} of ${totalSteps}`;
+      if (stageLabel.textContent !== label) stageLabel.textContent = label;
+      stageLabel.hidden = false;
+    }
+    progressFill.style.width = `${(progressFraction(filmElapsedMs) * 100).toFixed(2)}%`;
+    applyBatchVisuals();
+  }
+
+  function startFilm() {
+    if (disposed || !shown || playing || totalSteps <= 0) return;
+    playing = true;
+    filmElapsedMs = 0;
+    progressEl.hidden = false;
+    updateFilmFrame();
+    syncUI();
+    drawFrame();
+    syncLoop();
+  }
+
+  function stopFilm({ redraw = true, sync = true } = {}) {
+    if (!playing) return;
+    playing = false;
+    filmElapsedMs = 0;
+    filmStep = totalSteps > 0 ? totalSteps - 1 : 0;
+    filmDropFrac = 1;
+    filmDropY = 0;
+    progressEl.hidden = true;
+    progressFill.style.width = '0%';
+    if (sync) syncUI();
+    applyBatchVisuals();
+    if (redraw && shown) requestDraw();
+    if (sync) syncLoop();
+  }
+
+  function onPlayClick() {
+    if (disposed || !shown) return;
+    if (playing) stopFilm();
+    else startFilm();
   }
 
   function refreshState() {
@@ -282,6 +403,7 @@ function start(stage) {
     const insts = parseInstances(card?.dataset.instances);
     const matching = insts.filter(pos => missingSet.has(pos));
     if (!matching.length) return;
+    if (playing) stopFilm({ redraw: false, sync: false });
     const key = `${card.dataset.instances}|${btn.dataset.bmLine || ''}`;
     if (viewMode === 'line' && activeLineKey === key) {
       viewMode = 'default';
@@ -324,11 +446,19 @@ function start(stage) {
   function tick(ts) {
     rafId = 0;
     if (!canDraw()) return;
-    if (shouldSpin()) {
-      if (lastTs) azimuth += Math.min((ts - lastTs) / 1000, 0.1) * TURN_SPEED;
+    if (shouldSpin() || playing) {
+      const dtMs = lastTs ? Math.min(Math.max(ts - lastTs, 0), 100) : 0;
       lastTs = ts;
+      if (dtMs && shouldSpin()) azimuth += (dtMs / 1000) * TURN_SPEED;
+      if (playing) {
+        filmElapsedMs += dtMs;
+        // no syncLoop from here: this tick asks for the next frame itself, a second request would run a second loop
+        if (filmElapsedMs >= FILM_DURATION_MS) { stopFilm({ redraw: false, sync: false }); syncUI(); }
+        else updateFilmFrame();
+      }
       drawFrame();
-      rafId = requestAnimationFrame(tick);
+      if (shouldSpin() || playing) rafId = requestAnimationFrame(tick);
+      else lastTs = 0;
     } else {
       lastTs = 0;
       if (needsDraw) drawFrame();
@@ -341,7 +471,7 @@ function start(stage) {
       lastTs = 0;
       return;
     }
-    if (shouldSpin() || needsDraw) {
+    if (shouldSpin() || playing || needsDraw) {
       if (!rafId) { lastTs = 0; rafId = requestAnimationFrame(tick); }
     } else if (rafId) {
       cancelAnimationFrame(rafId);
@@ -351,7 +481,14 @@ function start(stage) {
   }
   function requestDraw() { needsDraw = true; syncLoop(); }
   function onVisibility() { tabVisible = document.visibilityState !== 'hidden'; syncLoop(); }
-  function onMotionChange(e) { reducedMotion = e.matches; syncLoop(); }
+  function onMotionChange(e) {
+    reducedMotion = e.matches;
+    if (playing) {
+      updateFilmFrame();
+      requestDraw();
+    }
+    syncLoop();
+  }
   function onResize() {
     if (!shown || disposed) return;
     const w = stage.clientWidth, h = stage.clientHeight;
@@ -391,6 +528,7 @@ function start(stage) {
   function fallback(err) {
     if (disposed) return;
     disposed = true;
+    playing = false;
     if (err) console.warn('bw-model3d:', err);
     if (rafId) cancelAnimationFrame(rafId);
     if (pauseTimer) clearTimeout(pauseTimer);
@@ -401,9 +539,11 @@ function start(stage) {
     domObs?.disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('click', onDocClick);
+    playBtn?.removeEventListener('click', onPlayClick);
     motionQuery?.removeEventListener?.('change', onMotionChange);
     canvas?.removeEventListener('webglcontextlost', onContextLost, false);
     if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
+    if (progressEl.parentNode) progressEl.parentNode.removeChild(progressEl);
     if (picture) { picture.hidden = false; picture.style.display = ''; }
     stateStatus = stateUrl ? 'failed' : 'none';
     viewMode = 'default';
@@ -450,7 +590,7 @@ function start(stage) {
   }
 
   missingSwitch?.addEventListener('click', () => {
-    if (stateStatus !== 'ready' || missingSet.size === 0) return;
+    if (playing || stateStatus !== 'ready' || missingSet.size === 0) return;
     viewMode = viewMode === 'default' ? 'missing' : 'default';      // a tapped line has the model pale too: the switch is on
     activeLineKey = '';
     activeLineInstances.clear();
@@ -459,6 +599,7 @@ function start(stage) {
     applyBatchVisuals();
     if (shown) requestDraw();
   });
+  playBtn?.addEventListener('click', onPlayClick);
   document.addEventListener('click', onDocClick);
   const initialStatePromise = stateUrl ? refreshState() : Promise.resolve();
 
@@ -470,10 +611,14 @@ function start(stage) {
       const root = gltf.scene;
       const bw = root.userData?.bw || {};
       const bwBatches = Array.isArray(bw.batches) ? bw.batches : [];
+      const bwLines = Array.isArray(bw.lines) ? bw.lines : [];
+      const bwLoose = Array.isArray(bw.loose) ? bw.loose : [];
+      totalSteps = Number.isInteger(bw.maxStep) && bw.maxStep >= 0 ? bw.maxStep + 1 : 0;
       const instMap = new Map();
       const batches = [];
       for (let b = 0; b < bwBatches.length; b++) {
         const inst = Array.isArray(bwBatches[b]?.inst) ? bwBatches[b].inst : [];
+        const stepEnd = Array.isArray(bwBatches[b]?.stepEnd) ? bwBatches[b].stepEnd : null;
         for (let i = 0; i < inst.length; i++) instMap.set(inst[i], { batch: b, index: i });
         const node = root.getObjectByName(`batch-${b}`);
         const meshes = [];
@@ -495,10 +640,13 @@ function start(stage) {
             }
             batchRecords.push({
               kind: 'instanced', inst, mesh: obj, origMaterial: obj.material, origCount: obj.count,
-              matrices, colors, ghostMesh: null, ghostMaterial: null, focusMesh: null, focusMaterial: null,
+              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, focusMesh: null, focusMaterial: null,
             });
           } else {
-            batchRecords.push({ kind: 'single', inst, mesh: obj, origMaterial: obj.material, ghostMaterial: null, focusMaterial: null });
+            batchRecords.push({
+              kind: 'single', inst, mesh: obj, origMaterial: obj.material, origPos: obj.position.clone(),
+              stepEnd, localUp: null, ghostMaterial: null, focusMaterial: null,
+            });
           }
           meshes.push(obj);
         });
@@ -506,6 +654,8 @@ function start(stage) {
       }
       root.traverse(obj => {
         if (!obj.name || !obj.name.startsWith('edge-')) return;
+        const idx = Number(obj.name.slice(5));
+        const stepEnd = Number.isInteger(idx) && Array.isArray(bwLines[idx]?.stepEnd) ? bwLines[idx].stepEnd : null;
         obj.traverse(child => {
           if (!child.material) return;
           const mats = Array.isArray(child.material) ? child.material : [child.material];
@@ -513,24 +663,40 @@ function start(stage) {
           child.frustumCulled = false;
           child.castShadow = false;
           child.receiveShadow = false;
+          if (child.geometry) {
+            edgeLines.push({
+              geometry: child.geometry, stepEnd,
+              origStart: child.geometry.drawRange.start, origCount: child.geometry.drawRange.count,
+            });
+          }
         });
       });
       root.traverse(obj => {
         if (!obj.name || !obj.name.startsWith('loose-')) return;        // primitives placed directly in a model
+        const idx = Number(obj.name.slice(6));
+        const stepEnd = Number.isInteger(idx) && Array.isArray(bwLoose[idx]?.stepEnd) ? bwLoose[idx].stepEnd : null;
         obj.traverse(child => {
           if (child.isMesh) {
             child.frustumCulled = false;
             child.castShadow = true;
             child.receiveShadow = true;
-            looseMeshes.push({ mesh: child, origMaterial: child.material, ghostMaterial: null });
+            looseMeshes.push({
+              mesh: child, origMaterial: child.material, ghostMaterial: null, stepEnd,
+              origStart: child.geometry.drawRange.start, origCount: child.geometry.drawRange.count,
+            });
           }
         });
       });
       scene.add(root);
+      root.updateMatrixWorld(true);
+      for (const rec of batchRecords) {
+        rec.localUp = computeLocalUp(rec.kind === 'instanced' ? rec.mesh : rec.mesh.parent);
+      }
       const box = new THREE.Box3().setFromObject(root);
       if (box.isEmpty() || ![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite)) throw new Error('No usable model bounds');
       const center = box.getCenter(new THREE.Vector3());
       radius = Math.max(box.getBoundingSphere(new THREE.Sphere()).radius, 0.001);
+      dropHeight = radius * 0.35;
       centre = center;
       target = new THREE.Vector3(center.x, center.y - radius * 0.06, center.z);
 
@@ -557,13 +723,14 @@ function start(stage) {
       scene.add(ground);
 
       applyBatchVisuals();
-      syncUI();
       drawFrame();
       shown = true;
       tabVisible = document.visibilityState !== 'hidden';
       reducedMotion = Boolean(motionQuery && motionQuery.matches);
       if (picture) { picture.hidden = true; picture.style.display = 'none'; }
       stage.appendChild(canvas);
+      stage.appendChild(progressEl);
+      syncUI();
       Object.assign(viewer, { stage, canvas, renderer, scene, camera, target, batches, instMap });
 
       canvas.addEventListener('pointerdown', onPointerDown);

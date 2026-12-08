@@ -2,7 +2,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from flask import abort, request, send_file
+from flask import abort, jsonify, request, send_file, url_for
 from flask_login import login_required
 
 from ..core import models3d
@@ -53,6 +53,34 @@ def bw_model_file(model_id):
     digits = _converted_digits(row)
     response.set_etag(digits)
     response.headers['Cache-Control'] = 'private, max-age=31536000, immutable'
+    return response
+
+
+@web_page.get('/models/copy-state/<copy_id>')
+@login_required
+def bw_model_copy_state(copy_id):
+    """Return a copy's missing/damaged state mapped onto a ready 3D model's instances."""
+    raw_model = request.args.get('model')
+    try:
+        model_id = int(str(raw_model).strip())
+    except (TypeError, ValueError):
+        abort(404)
+    if model_id <= 0 or model_id > 2**63 - 1:
+        abort(404)
+
+    with _db() as db:
+        row = models3d.get(db, model_id)
+        if row is None or row['state'] != 'ready':
+            abort(404)
+        copy_row = db.execute('SELECT archived_at FROM copy WHERE id = ?', (copy_id,)).fetchone()
+        if copy_row is None or copy_row[0] is not None:
+            abort(404)
+        state = models3d.copy_state(db, copy_id, model_id)
+
+    if state is None:
+        abort(404)
+    response = jsonify(state)
+    response.headers['Cache-Control'] = 'no-store'
     return response
 
 
@@ -113,6 +141,18 @@ def _pick_ready_model(db, item_id, ready_rows, raw_model):
     return main_row if main_row is not None else ready_rows[0]
 
 
+def _model_placements_map(db, model_id):
+    raw = models3d.placements(db, model_id)
+    if not raw:
+        return {}
+    by_part = {}
+    for pos, entry in enumerate(raw):
+        if not entry or len(entry) < 2 or entry[0] is None:
+            continue
+        by_part.setdefault((entry[0], entry[1]), []).append(pos)
+    return by_part
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S' or _detail_attr(detail, 'wish'):
@@ -120,6 +160,14 @@ def set_page_model(detail, args):
     item_id = _detail_attr(detail, 'item_id')
     if item_id is None:
         return None
+
+    raw_copy = args.get('copy') if args else None
+    copy = str(raw_copy) if raw_copy else None
+    # The state is that of the copy the page shows, not of whatever the address names.
+    selected = _detail_attr(detail, 'selected')
+    shown = None
+    if selected is not None and _detail_attr(selected, 'entity') == 'copy' and _detail_attr(selected, 'id') is not None:
+        shown = str(_detail_attr(selected, 'id'))
 
     with _db() as db:
         rows = models3d.for_item(db, item_id)
@@ -131,22 +179,24 @@ def set_page_model(detail, args):
                 return {'state': 'none', 'url': None}
             return None
         chosen = _pick_ready_model(db, item_id, ready_rows, args.get('model') if args else None)
+        triangles = chosen.get('triangles')
+        under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
+        url = _display_url(chosen) if under_cap else None
+        state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
+        instances = _model_placements_map(db, chosen['id']) if state_url else {}
 
-    triangles = chosen.get('triangles')
-    under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
-    url = _display_url(chosen) if under_cap else None
     licence = chosen.get('licence')
     licence_url = _LICENCE_URLS.get(licence)
     if licence and 'CC0' in licence:                # omr.read_header keeps a CC0 header line as written
         licence, licence_url = 'CC0', _CC0_URL
-    raw_copy = args.get('copy') if args else None
-    copy = str(raw_copy) if raw_copy else None
 
     return {
         'state': 'ready',
         'id': chosen['id'],
         'title': chosen.get('title'),
         'url': url,
+        'state_url': state_url,
+        'instances': instances,
         'triangles': triangles if url else None,
         'author': chosen.get('author'),
         'licence': licence,

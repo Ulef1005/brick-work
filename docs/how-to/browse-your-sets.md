@@ -48,6 +48,12 @@ The set page shows the credit under the model: the author, the licence, the repo
 - While a model is converting, the page says *3D model is being prepared.*
 - When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing.
 
+For a copy with missing parts, the model shows those pieces pale, in their place. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.
+
+- **Missing** turns the model pale and shows the missing pieces in their colour. Pieces behind others stay hidden.
+- **Show in the model** on a missing line shows only that line's missing pieces, through whatever stands in front. Tap it again to go back.
+- A line whose part is not in the model has no such link.
+
 Anyone can contribute a model:
 
 - [The posting rules on the LDraw forum](https://forums.ldraw.org/thread-29719.html)

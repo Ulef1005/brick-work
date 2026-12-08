@@ -96,6 +96,7 @@ def _make_render_app():
     )
     web_bp = Blueprint('web', __name__)
     web_bp.add_url_rule('/collection/<kind>', 'bw_collection', lambda kind: '')
+    web_bp.add_url_rule('/models/copy-state/<copy_id>', 'bw_model_copy_state', lambda copy_id: '')
     web_bp.add_url_rule('/collection/wishes', 'bw_collection_wishes', lambda: '')
     web_bp.add_url_rule('/collection/item/<int:item_id>', 'bw_collection_item', lambda item_id: '')
     web_bp.add_url_rule('/collection/write/<action>', 'bw_collection_write', lambda action: '')

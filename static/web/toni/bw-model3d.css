@@ -202,7 +202,7 @@
   font-weight: 700;
 }
 
-#bw-collection[data-type]:not(#_):not(#_) .bc-missing-card.bm-line-active {
+#bw-collection[data-type]:not(#_):not(#_) .bc-row.bm-line-active {
   border-color: var(--bw-accent, var(--tw-accent, currentColor));
   box-shadow: 0 0 0 1px var(--bw-accent, var(--tw-accent, currentColor));
   background: color-mix(in srgb, var(--bw-accent, var(--tw-accent, #2563eb)) 6%, var(--bw-tile, var(--tw-tile, transparent)));

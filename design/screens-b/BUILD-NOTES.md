@@ -585,3 +585,16 @@ Review artifact https://claude.ai/artifact/5o2HRr9EGva58zsWHigFWB, version 1, fo
 - **What takes the colour (`140`):** the Missing view, the Missing parts tab and a single tapped line. Damaged parts keep their white with dots. With Missing off, the pieces are pale as before.
 - **Remembered:** for each set, in the browser; another set starts with Part colour (#1440).
 - **Front and Side** are left out of the toolbar in `138` and `139`, as built.
+
+## Missing in the full view, and the rest of the model in colour (#1449, approved 2026-12-08, "approved")
+
+Review artifact https://claude.ai/artifact/Tz5myjRp9DaRFjLNKDHBFQ, version 1, for `141` to `147`. They extend `101`, `102` and `136` to `140`; what they do not change stays as there. The gaps are made up.
+
+- **Missing in the Model tab (`141`, `142`):** beside Play build in the panel, as on the set page, not in the row with Top, Spin and Pan. Off at first: the model is complete (#1444). On: the same pieces as on the set page. Not there when nothing is missing in the model.
+- **Two lines, one control on all three pages (`142` to `145`):** "Missing shown in" (#1440), then "Rest of the model" with Pale and In colour. Both are there only while missing pieces are marked. On the desktop set page they stand side by side; on the phone and in the panel one below the other, with the open colour choices between them.
+- **In colour (`143`, `144`, `145`):** the rest in its real part colours, the missing pieces in the chosen colour. Damaged parts keep their white with dots. A single tapped line follows the same look.
+- **Outline:** while the rest is in colour, each missing piece has an ink line and a white line around it, on all three pages. In the pictures the ink line is 1.75 px and the white edge reaches 4 px from the piece on the desktop, 1 px and 2.25 px on the phone. With the rest pale, the set page and the Model tab have no outline, as before.
+- **Pale (`146`):** while the rest is in colour, the first choice is called Pale, with a pale swatch (`#E4E6E2`), because the missing pieces are pale then. It is the same stored choice as Part colour.
+- **See through** wins over In colour: the rest is nearly clear, as today, and the missing pieces keep their chosen colour and the outline (settled with product 2026-12-08; not drawn).
+- **Keyboard (`147`):** "Rest of the model" is one radio group and one Tab stop; the arrow keys change it at once.
+- **Remembered:** for each set, in the browser, together with the colour. Another set starts with Part colour and Pale. Play build does not change (#1449).

@@ -15,7 +15,7 @@ from _pytest.nodeid import coerce_node_id
 # dealt largest first to the lightest shard. A unit costs what tests/shard_costs.json says (seconds measured with a BW_NO_CHROME=1 run,
 # scripts/shard_costs.py rewrites it), else COST_PER_TEST seconds a test; the cost only balances the shards, nothing depends on it being right.
 COST_PER_TEST = 0.1
-CHROME_ON_COST = {'rendered': 120.0}   # without BW_NO_CHROME=1 (a push to main) the Chrome tests really run
+CHROME_ON_COST = {'rendered': 600.0}   # without BW_NO_CHROME=1 (a push to main) the Chrome tests really run
 SHARD_ONE_EXTRA = 60.0   # seconds of the non-pytest steps that shard 1 alone runs (names, tokens, docs, secrets, API checks)
 
 

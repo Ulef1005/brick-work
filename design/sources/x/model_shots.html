@@ -41,7 +41,8 @@ function outline(color, px) {   // an inverted hull with a screen-space width
 #include <colorspace_fragment>
 }` });
 }
-const INK = outline(0x1A1E1E, 3.5), VIOLET = outline(0x7334CF, 7);
+const INK = outline(0x1A1E1E, 3.5), VIOLET = outline(0x7334CF, 7), WHITE = outline(0xFFFFFF, 8);
+WHITE.polygonOffset = true; WHITE.polygonOffsetFactor = 2; WHITE.polygonOffsetUnits = 8;   // behind the ink line of the same piece
 const hulls = new Map();
 function hull(g) {
   if (!hulls.has(g)) { const p = g.getAttribute('position'), a = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { a[i*3] = p.getX(i); a[i*3+1] = p.getY(i); a[i*3+2] = p.getZ(i); }
@@ -54,12 +55,12 @@ ground.rotation.x = -Math.PI / 2; scene.add(ground); ground.receiveShadow = true
 key.shadow.mapSize.set(4096, 4096); key.shadow.bias = -0.0004; key.shadow.radius = 5;
 const paints = {}, paint = c => paints[c] ??= new THREE.MeshStandardMaterial({ color: new THREE.Color(c), roughness: 0.45 });
 let made = [];
-// cfg: w, h (device px), az, el, dist, step (from 0), sub (index list or null), state {position: kind}, rest: kind, lines: opacity
+// cfg: halo (marked pieces get an ink line and a white line around it), w, h (device px), az, el, dist, step (from 0), sub (index list or null), state {position: kind}, rest: kind, lines: opacity
 // kinds: solid (own colour), pale, ghost, glass (nearly clear), mark (own colour + ink outline), damaged (white with ink dots + ink outline), gap (ghost + ink outline), chosen (own colour + violet outline), through (mark, drawn over whatever stands in front of it), hatch, whole, none, 'solid:#rrggbb' and so on (#1440), '#rrggbb' (a piece of another colour in its place: that colour + violet outline, drawn over whatever stands in front of it)
 // apart (0 to 1) with sections [[sub index, ...], ...]: the largest section stays, the others move away from its centre by up to 0.6 of the model's radius, none below the ground (#1263); at then gives the point above each section, for its label
 window.shoot = cfg => {
   made.forEach(m => m.parent.remove(m)); made = [];
-  pitch.value = cfg.w > 1000 ? 24 : 12;
+  pitch.value = cfg.w > 1000 ? 24 : 12; INK.uniforms.px.value = cfg.halo && cfg.w < 1000 ? 2 : 3.5; WHITE.uniforms.px.value = cfg.w < 1000 ? 4.5 : 8;
   const bb = new THREE.Box3(), step = cfg.step ?? bw.maxStep, t = new THREE.Matrix4(); let counts = {};
   const off = {}, mids = [], bmoved = new THREE.Box3(), one = new THREE.Box3(), w = new THREE.Matrix4();
   const boxOf = (m, j) => { m.getMatrixAt(j, t); if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); return one.copy(m.geometry.boundingBox).applyMatrix4(w.multiplyMatrices(m.matrixWorld, t)); };
@@ -86,6 +87,7 @@ window.shoot = cfg => {
         g.frustumCulled = false; g.castShadow = g.receiveShadow = shadow; g.matrix.copy(m.matrix); g.matrixAutoUpdate = false; m.parent.add(g); made.push(g); g.updateMatrixWorld(true); g.computeBoundingBox(); if (cfg.sub) bb.union(g.boundingBox.clone().applyMatrix4(g.matrixWorld)); };
       add(m.geometry, { solid: m.material, pale, ghost, glass, mark: m.material, damaged: dots, hatch, whole, gap: ghost, chosen: m.material, through: m.material }[k] ?? paint(shown ?? k), k !== 'ghost' && k !== 'gap' && k !== 'glass');
       const o = { mark: INK, gap: INK, damaged: INK, chosen: VIOLET, through: INK }[base] ?? (k[0] === '#' ? VIOLET : null); if (o) add(hull(m.geometry), o, false);
+      if (cfg.halo && (o === INK || base === 'solid' && shown)) { if (o !== INK) add(hull(m.geometry), INK, false); add(hull(m.geometry), WHITE, false); }   // marked pieces in a model in its part colours (#1449)
     }
   }
   lines.forEach((l, i) => { if (!l) return; l.visible = !cfg.sub && !cfg.apart; l.material.transparent = true; l.material.opacity = cfg.lines ?? 0.55; l.geometry.setDrawRange(0, bw.lines[i].stepEnd[step]); });
@@ -93,7 +95,7 @@ window.shoot = cfg => {
   ground.position.set(c.x, b.min.y - r * 0.002, c.z); key.shadow.normalBias = r * 0.004;
   key.position.set(c.x - r * 1.2, c.y + r * 2.4, c.z + r * 1.4); key.target.position.copy(c);
   const sc = key.shadow.camera; sc.left = sc.bottom = -r * 1.3; sc.right = sc.top = r * 1.3; sc.near = r * 0.2; sc.far = r * 6; sc.updateProjectionMatrix();
-  renderer.setPixelRatio(1); renderer.setSize(cfg.w, cfg.h); [INK, VIOLET].forEach(o => o.uniforms.res.value.set(cfg.w, cfg.h));
+  renderer.setPixelRatio(1); renderer.setSize(cfg.w, cfg.h); [INK, VIOLET, WHITE].forEach(o => o.uniforms.res.value.set(cfg.w, cfg.h));
   const camera = new THREE.PerspectiveCamera(30, cfg.w / cfg.h, 0.1, 100), az = cfg.az ?? 0.75, el = cfg.el ?? 0.42;
   const d = r / Math.sin(THREE.MathUtils.degToRad(15)) / Math.min(1, camera.aspect * 0.95) * (cfg.dist ?? 0.86);
   camera.near = d / 50; camera.far = d * 4; camera.updateProjectionMatrix();

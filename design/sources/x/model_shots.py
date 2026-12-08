@@ -85,6 +85,19 @@ for tag, (w, h), (vw, vh) in (('d', D, V), ('p', P, VP)):
         SHOTS |= {f'hero-light-{n}-d': dict(b, state=put('solid:' + c, LIGHT), **MISS) for n, c in SHOWN.items()}
         SHOTS |= {f'view-missing-{n}-d': dict(v, state=put('mark:' + SHOWN[n], BRICK, ARCH, FLAG) | put('damaged', PANEL), **MISS) for n in ('blue', 'pink')}
 
+# the rest of the model in its part colours, and Missing in the full view's Model tab (x6_frames.py: #1449)
+PALE = '#E4E6E2'
+for tag, (w, h), (vw, vh) in (('d', D, V), ('p', P, VP)):
+    b, v = (dict(w=x, h=y, dist=.74 if tag == 'd' else .84) for x, y in ((w, h), (vw, vh)))
+    for n, c in (('orange', SHOWN['orange']), ('pale', PALE)):
+        SHOTS |= {f'hero-in-{n}-{tag}': dict(b, state=put('solid:' + c, GAPS), halo=True), f'view-gaps-in-{n}-{tag}': dict(v, state=put('solid:' + c, GAPS), halo=True),
+                  f'view-missing-in-{n}-{tag}': dict(v, state=put('mark:' + c, BRICK, ARCH, FLAG) | put('damaged', PANEL), halo=True)}
+    SHOTS |= {f'view-whole-{tag}': dict(v), f'view-gaps-orange-{tag}': dict(v, state=put('solid:' + SHOWN['orange'], GAPS), **MISS), f'view-gaps-{tag}': dict(v, state=put('solid', GAPS), **MISS)}
+    if tag == 'd':
+        SHOTS |= {f'hero-in-{n}-d': dict(b, state=put('solid:' + SHOWN[n], GAPS), halo=True) for n in ('blue', 'pink')}
+        SHOTS |= {'hero-light-in-orange-d': dict(b, state=put('solid:' + SHOWN['orange'], LIGHT), halo=True), 'hero-light-in-pale-d': dict(b, state=put('solid:' + PALE, LIGHT), halo=True),
+                  'view-missing-line-in-orange-d': dict(v, state=put('through:' + SHOWN['orange'], ARCH), at=ARCH, halo=True)}
+
 
 class Files(http.server.SimpleHTTPRequestHandler):
     extensions_map = {'.js': 'text/javascript', '.html': 'text/html', '': 'application/octet-stream'}

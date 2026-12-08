@@ -89,6 +89,7 @@
 }
 
 .bm-stage {
+  position: relative;
   background: var(--bw-tile, var(--tw-tile, #fff));
   border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
   border-radius: var(--bw-r-2, var(--tw-r-2, 4px));
@@ -96,6 +97,115 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.bm-stage-label {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 2;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  background: color-mix(in srgb, var(--bw-tile, var(--tw-tile, #fff)) 92%, transparent);
+  color: var(--bw-text, var(--tw-text, inherit));
+  font-family: var(--tw-mono, monospace);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.bm-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bm-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--bw-space-2, 8px);
+}
+
+.bm-controls[hidden],
+.bm-missing-switch[hidden],
+.bm-choice-note[hidden],
+.bm-stage-label[hidden],
+.bm-show-line[hidden] {
+  display: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-missing-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--bw-text-muted, var(--tw-text-muted, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  background: var(--bw-field, var(--bw-surface, var(--tw-field, transparent)));
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-missing-switch .bm-switch-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  box-sizing: border-box;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-missing-switch[aria-pressed="true"] {
+  border-color: var(--tw-text, #1b1f1e);
+  background: var(--tw-text, #1b1f1e);
+  color: var(--tw-bg, #fff);
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-missing-switch[aria-pressed="true"] .bm-switch-dot {
+  background: currentColor;
+}
+
+.bm-choice-note {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--bw-text-2, var(--tw-text-2, inherit));
+}
+
+#bw-collection[data-bm-state="failed"] [data-bm-show-line],
+#bw-collection[data-bm-state="empty"] [data-bm-show-line] {
+  display: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-show-line {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tw-accent-text, inherit);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-show-line[aria-pressed="true"] {
+  font-weight: 700;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bc-missing-card.bm-line-active {
+  border-color: var(--bw-accent, var(--tw-accent, currentColor));
+  box-shadow: 0 0 0 1px var(--bw-accent, var(--tw-accent, currentColor));
+  background: color-mix(in srgb, var(--bw-accent, var(--tw-accent, #2563eb)) 6%, var(--bw-tile, var(--tw-tile, transparent)));
 }
 
 .bm-stage > .bc-picture,

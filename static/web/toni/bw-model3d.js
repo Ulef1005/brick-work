@@ -7,17 +7,300 @@ export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 export const viewer = { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() };
 
 const TURN_SPEED = (Math.PI * 2) / 30;
+const GHOST_COLOUR = 0xe4e5e7;
+
+// Pale and opaque: with Missing on, a piece behind a ghost stays hidden (build notes, stage D).
+function makeGhostMaterial(mat) {
+  if (mat.isLineBasicMaterial) return mat;
+  return new THREE.MeshStandardMaterial({ color: GHOST_COLOUR, roughness: 0.75, metalness: 0, side: mat.side,
+    polygonOffset: mat.polygonOffset, polygonOffsetFactor: mat.polygonOffsetFactor, polygonOffsetUnits: mat.polygonOffsetUnits });
+}
+
+function makeFocusMaterial(mat) {
+  const f = mat.clone();
+  f.transparent = true;       // sorts it after the ghosts (renderOrder), so nothing is drawn over it
+  f.needsUpdate = true;
+  return f;
+}
+
+function cloneMaterialVariant(orig, transform) {
+  return Array.isArray(orig) ? orig.map(transform) : transform(orig);
+}
+
+function disposeMaterialVariant(mat) {
+  if (!mat) return;
+  const mats = Array.isArray(mat) ? mat : [mat];
+  for (const m of mats) m?.dispose?.();
+}
+
+// A marked piece shows through whatever stands in front of it: the depth is cleared once a frame, before the first one.
+const drawThrough = gl => {
+  if (gl.userData_bwCleared === gl.info.render.frame) return;
+  gl.userData_bwCleared = gl.info.render.frame;
+  gl.clearDepth();
+};
+const noop = () => {};
+
+function parseInstances(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = raw.startsWith('[') ? JSON.parse(raw) : raw.split(',').map(s => Number(s.trim()));
+    return Array.isArray(parsed) ? parsed.filter(Number.isFinite) : [];
+  } catch (_) {
+    return [];
+  }
+}
 
 function start(stage) {
   const url = stage.dataset.modelUrl;
   if (!url || document.querySelector('canvas[data-bw-model3d]')) return;
+  const stateUrl = stage.dataset.stateUrl || '';
   const picture = stage.querySelector(':scope > .bc-hero-picture');
+  const rootEl = document.getElementById('bw-collection');
+  const controlsEl = document.querySelector('[data-bm-controls]');
+  const missingSwitch = document.querySelector('[data-bm-missing-switch]');
+  const choiceNote = document.querySelector('[data-bm-choice-note]');
+  const stageLabel = stage.querySelector('[data-bm-stage-label]');
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let disposed = false, shown = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
   let azimuth = DEFAULT_CAMERA.azimuth, tabVisible = document.visibilityState !== 'hidden', inView = true;
   let reducedMotion = Boolean(motionQuery && motionQuery.matches);
-  let envTex = null, resizeObs = null, viewObs = null, renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1;
+  let envTex = null, resizeObs = null, viewObs = null, domObs = null, refreshTimer = 0, fetchSeq = 0;
+  let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1;
+  let stateStatus = stateUrl ? 'loading' : 'none', viewMode = 'default';
+  let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
+  const missingSet = new Set(), batchRecords = [], looseMeshes = [];
+
+  function classifyInstance(pos) {
+    if (stateStatus !== 'ready') return 'solid';
+    if (viewMode === 'default') return missingSet.has(pos) ? 'ghost' : 'solid';
+    if (viewMode === 'missing') return missingSet.has(pos) ? 'solid' : 'ghost';
+    return (missingSet.has(pos) && activeLineInstances.has(pos)) ? 'focus' : 'ghost';
+  }
+
+  function writeInstances(targetMesh, matrices, colors, indices, copyColors) {
+    targetMesh.count = indices.length;
+    for (let k = 0; k < indices.length; k++) {
+      const src = indices[k];
+      targetMesh.setMatrixAt(k, matrices[src]);
+      if (copyColors && colors) targetMesh.setColorAt(k, colors[src]);
+    }
+    targetMesh.instanceMatrix.needsUpdate = true;
+    if (copyColors && colors && targetMesh.instanceColor) targetMesh.instanceColor.needsUpdate = true;
+  }
+
+  function ensureCloneMesh(rec, kind, matTransform, renderOrder) {
+    const matKey = `${kind}Material`, meshKey = `${kind}Mesh`;
+    if (!rec[matKey]) rec[matKey] = cloneMaterialVariant(rec.origMaterial, matTransform);
+    if (!rec[meshKey]) {
+      const clone = new THREE.InstancedMesh(rec.mesh.geometry, rec[matKey], rec.origCount);
+      clone.position.copy(rec.mesh.position);
+      clone.quaternion.copy(rec.mesh.quaternion);
+      clone.scale.copy(rec.mesh.scale);
+      clone.frustumCulled = false;
+      clone.castShadow = false;
+      clone.receiveShadow = false;
+      clone.renderOrder = renderOrder;
+      if (kind === 'focus') clone.onBeforeRender = drawThrough;
+      clone.visible = false;
+      rec.mesh.parent?.add(clone);
+      rec[meshKey] = clone;
+    }
+    return rec[meshKey];
+  }
+
+  function applyBatchVisuals() {
+    for (const rec of batchRecords) {
+      if (rec.kind === 'instanced') {
+        const solidIdx = [], ghostIdx = [], focusIdx = [];
+        for (let i = 0; i < rec.origCount; i++) {
+          const role = i < rec.inst.length ? classifyInstance(rec.inst[i]) : (stateStatus === 'ready' && viewMode !== 'default' ? 'ghost' : 'solid');
+          if (role === 'focus') focusIdx.push(i);
+          else if (role === 'ghost') ghostIdx.push(i);
+          else solidIdx.push(i);
+        }
+        if (solidIdx.length) {
+          writeInstances(rec.mesh, rec.matrices, rec.colors, solidIdx, true);
+          rec.mesh.material = rec.origMaterial;
+          rec.mesh.castShadow = true;
+          rec.mesh.receiveShadow = true;
+          rec.mesh.renderOrder = 0;
+          rec.mesh.visible = true;
+        } else {
+          rec.mesh.visible = false;
+        }
+        if (ghostIdx.length) {
+          const gm = ensureCloneMesh(rec, 'ghost', makeGhostMaterial, 1);
+          writeInstances(gm, rec.matrices, rec.colors, ghostIdx, false);
+          gm.visible = true;
+        } else if (rec.ghostMesh) {
+          rec.ghostMesh.visible = false;
+        }
+        if (focusIdx.length) {
+          const fm = ensureCloneMesh(rec, 'focus', makeFocusMaterial, 2);
+          writeInstances(fm, rec.matrices, rec.colors, focusIdx, true);
+          fm.visible = true;
+        } else if (rec.focusMesh) {
+          rec.focusMesh.visible = false;
+        }
+      } else {
+        const pos = rec.inst[0];
+        const role = pos !== undefined ? classifyInstance(pos) : (stateStatus === 'ready' && viewMode !== 'default' ? 'ghost' : 'solid');
+        rec.mesh.onBeforeRender = noop;
+        if (role === 'focus') {
+          if (!rec.focusMaterial) rec.focusMaterial = cloneMaterialVariant(rec.origMaterial, makeFocusMaterial);
+          rec.mesh.material = rec.focusMaterial;
+          rec.mesh.castShadow = false;
+          rec.mesh.receiveShadow = false;
+          rec.mesh.renderOrder = 2;
+          rec.mesh.onBeforeRender = drawThrough;
+        } else if (role === 'ghost') {
+          if (!rec.ghostMaterial) rec.ghostMaterial = cloneMaterialVariant(rec.origMaterial, makeGhostMaterial);
+          rec.mesh.material = rec.ghostMaterial;
+          rec.mesh.castShadow = false;
+          rec.mesh.receiveShadow = false;
+          rec.mesh.renderOrder = 1;
+        } else {
+          rec.mesh.material = rec.origMaterial;
+          rec.mesh.castShadow = true;
+          rec.mesh.receiveShadow = true;
+          rec.mesh.renderOrder = 0;
+        }
+      }
+    }
+    const ghostLoose = stateStatus === 'ready' && viewMode !== 'default';
+    for (const lm of looseMeshes) {
+      if (ghostLoose) {
+        if (!lm.ghostMaterial) lm.ghostMaterial = cloneMaterialVariant(lm.origMaterial, makeGhostMaterial);
+        lm.mesh.material = lm.ghostMaterial;
+        lm.mesh.castShadow = false;
+        lm.mesh.receiveShadow = false;
+        lm.mesh.renderOrder = 1;
+      } else {
+        lm.mesh.material = lm.origMaterial;
+        lm.mesh.castShadow = true;
+        lm.mesh.receiveShadow = true;
+        lm.mesh.renderOrder = 0;
+      }
+    }
+  }
+
+  function syncUI() {
+    if (rootEl && stateStatus !== 'none') rootEl.dataset.bmState = stateStatus;
+    const ready = stateStatus === 'ready' && missingSet.size > 0;
+    if (controlsEl) controlsEl.hidden = !ready;
+    if (missingSwitch) missingSwitch.setAttribute('aria-pressed', ready && viewMode !== 'default' ? 'true' : 'false');
+    if (choiceNote) choiceNote.hidden = !(ready && viewMode !== 'default');
+
+    let matchedActive = false;
+    for (const btn of document.querySelectorAll('[data-bm-show-line]')) {
+      const card = btn.closest('[data-instances]');
+      const insts = parseInstances(card?.dataset.instances);
+      const hasMissing = ready && insts.some(pos => missingSet.has(pos));
+      btn.hidden = !hasMissing;
+      const key = hasMissing ? `${card.dataset.instances}|${btn.dataset.bmLine || ''}` : '';
+      const isActive = hasMissing && viewMode === 'line' && activeLineKey === key;
+      if (isActive) {
+        matchedActive = true;
+        activeLineInstances = new Set(insts.filter(pos => missingSet.has(pos)));
+      }
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      const words = isActive ? 'Shown in the model' : 'Show in the model';
+      if (btn.textContent !== words) btn.textContent = words;       // the DOM observer below would answer a rewrite with another
+      card?.classList.toggle('bm-line-active', isActive);
+    }
+
+    if (viewMode === 'line' && (!ready || !matchedActive)) {
+      viewMode = 'default';
+      activeLineKey = '';
+      activeLineInstances.clear();
+      activeLineInfo = null;
+      if (choiceNote) choiceNote.hidden = true;
+    }
+    if (stageLabel) {
+      if (ready && viewMode === 'line' && activeLineInfo) {
+        stageLabel.textContent = `${activeLineInfo.name} · ${activeLineInfo.missing} of ${activeLineInfo.quantity} missing`;
+        stageLabel.hidden = false;
+      } else {
+        stageLabel.hidden = true;
+        stageLabel.textContent = '';
+      }
+    }
+  }
+
+  function refreshState() {
+    if (!stateUrl || disposed) return Promise.resolve();
+    const seq = ++fetchSeq;
+    return fetch(stateUrl, { cache: 'no-store' })
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then(data => {
+        if (disposed || seq !== fetchSeq) return;
+        if (!data || !Array.isArray(data.missing)) throw new Error('Invalid state payload');
+        missingSet.clear();
+        for (const pos of data.missing) {
+          if (Number.isFinite(pos)) missingSet.add(pos);
+        }
+        stateStatus = missingSet.size > 0 ? 'ready' : 'empty';
+        if (stateStatus !== 'ready') {
+          viewMode = 'default';
+          activeLineKey = '';
+          activeLineInstances.clear();
+          activeLineInfo = null;
+        }
+        syncUI();
+        applyBatchVisuals();
+        if (shown) requestDraw();
+      })
+      .catch(() => {
+        if (disposed || seq !== fetchSeq) return;
+        missingSet.clear();
+        stateStatus = 'failed';
+        viewMode = 'default';
+        activeLineKey = '';
+        activeLineInstances.clear();
+        activeLineInfo = null;
+        syncUI();
+        applyBatchVisuals();
+        if (shown) requestDraw();
+      });
+  }
+
+  function scheduleRefresh() {
+    if (!stateUrl || disposed) return;
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => { refreshTimer = 0; refreshState(); }, 150);
+  }
+
+  function onDocClick(e) {
+    const btn = e.target.closest?.('[data-bm-show-line]');
+    if (!btn || stateStatus !== 'ready' || missingSet.size === 0) return;
+    const card = btn.closest('[data-instances]');
+    const insts = parseInstances(card?.dataset.instances);
+    const matching = insts.filter(pos => missingSet.has(pos));
+    if (!matching.length) return;
+    const key = `${card.dataset.instances}|${btn.dataset.bmLine || ''}`;
+    if (viewMode === 'line' && activeLineKey === key) {
+      viewMode = 'default';
+      activeLineKey = '';
+      activeLineInstances.clear();
+      activeLineInfo = null;
+    } else {
+      let info = null;
+      try { info = JSON.parse(btn.dataset.bmLine || 'null'); } catch (_) {}
+      viewMode = 'line';
+      activeLineKey = key;
+      activeLineInstances = new Set(matching);
+      activeLineInfo = info || { name: 'Part', missing: matching.length, quantity: insts.length };
+      stage.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'nearest' });
+    }
+    syncUI();
+    applyBatchVisuals();
+    if (shown) requestDraw();
+  }
 
   const canDraw = () => !disposed && shown && tabVisible && inView;
   const shouldSpin = () => canDraw() && !reducedMotion && !dragging && performance.now() >= pauseUntil;
@@ -111,14 +394,25 @@ function start(stage) {
     if (err) console.warn('bw-model3d:', err);
     if (rafId) cancelAnimationFrame(rafId);
     if (pauseTimer) clearTimeout(pauseTimer);
-    rafId = 0; pauseTimer = 0;
+    if (refreshTimer) clearTimeout(refreshTimer);
+    rafId = 0; pauseTimer = 0; refreshTimer = 0;
     resizeObs?.disconnect();
     viewObs?.disconnect();
+    domObs?.disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
+    document.removeEventListener('click', onDocClick);
     motionQuery?.removeEventListener?.('change', onMotionChange);
     canvas?.removeEventListener('webglcontextlost', onContextLost, false);
     if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
     if (picture) { picture.hidden = false; picture.style.display = ''; }
+    stateStatus = stateUrl ? 'failed' : 'none';
+    viewMode = 'default';
+    syncUI();
+    for (const rec of batchRecords) {
+      disposeMaterialVariant(rec.ghostMaterial);
+      disposeMaterialVariant(rec.focusMaterial);
+    }
+    for (const lm of looseMeshes) disposeMaterialVariant(lm.ghostMaterial);
     envTex?.dispose();
     renderer?.dispose();
     Object.assign(viewer, { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() });
@@ -155,6 +449,19 @@ function start(stage) {
     return;
   }
 
+  missingSwitch?.addEventListener('click', () => {
+    if (stateStatus !== 'ready' || missingSet.size === 0) return;
+    viewMode = viewMode === 'default' ? 'missing' : 'default';      // a tapped line has the model pale too: the switch is on
+    activeLineKey = '';
+    activeLineInstances.clear();
+    activeLineInfo = null;
+    syncUI();
+    applyBatchVisuals();
+    if (shown) requestDraw();
+  });
+  document.addEventListener('click', onDocClick);
+  const initialStatePromise = stateUrl ? refreshState() : Promise.resolve();
+
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   loader.load(url, gltf => {
@@ -175,7 +482,24 @@ function start(stage) {
           obj.frustumCulled = false;
           obj.castShadow = true;
           obj.receiveShadow = true;
-          if (obj.isInstancedMesh) { obj.computeBoundingBox(); obj.computeBoundingSphere(); }
+          if (obj.isInstancedMesh) {
+            obj.computeBoundingBox();
+            obj.computeBoundingSphere();
+            const matrices = [], m = new THREE.Matrix4();
+            for (let i = 0; i < obj.count; i++) { obj.getMatrixAt(i, m); matrices.push(m.clone()); }
+            let colors = null;
+            if (obj.instanceColor) {
+              colors = [];
+              const c = new THREE.Color();
+              for (let i = 0; i < obj.count; i++) { obj.getColorAt(i, c); colors.push(c.clone()); }
+            }
+            batchRecords.push({
+              kind: 'instanced', inst, mesh: obj, origMaterial: obj.material, origCount: obj.count,
+              matrices, colors, ghostMesh: null, ghostMaterial: null, focusMesh: null, focusMaterial: null,
+            });
+          } else {
+            batchRecords.push({ kind: 'single', inst, mesh: obj, origMaterial: obj.material, ghostMaterial: null, focusMaterial: null });
+          }
           meshes.push(obj);
         });
         batches.push({ node: node || null, meshes, inst });
@@ -193,7 +517,14 @@ function start(stage) {
       });
       root.traverse(obj => {
         if (!obj.name || !obj.name.startsWith('loose-')) return;        // primitives placed directly in a model
-        obj.traverse(child => { if (child.isMesh) { child.frustumCulled = false; child.castShadow = true; child.receiveShadow = true; } });
+        obj.traverse(child => {
+          if (child.isMesh) {
+            child.frustumCulled = false;
+            child.castShadow = true;
+            child.receiveShadow = true;
+            looseMeshes.push({ mesh: child, origMaterial: child.material, ghostMaterial: null });
+          }
+        });
       });
       scene.add(root);
       const box = new THREE.Box3().setFromObject(root);
@@ -225,6 +556,8 @@ function start(stage) {
       ground.receiveShadow = true;
       scene.add(ground);
 
+      applyBatchVisuals();
+      syncUI();
       drawFrame();
       shown = true;
       tabVisible = document.visibilityState !== 'hidden';
@@ -247,6 +580,24 @@ function start(stage) {
         });
         viewObs.observe(canvas);
       }
+      if (stateUrl && rootEl && window.MutationObserver) {
+        domObs = new MutationObserver(mutations => {
+          let shouldSync = false, shouldRefetch = false;
+          for (const m of mutations) {
+            if (m.type === 'attributes') {
+              shouldRefetch = true;
+            } else if (m.target.closest?.('[data-bc-pl-progress], [data-bc-pl-receipt], [data-bc-found-message], [data-bc-take-message], [data-bc-message]')) {
+              shouldRefetch = true;
+            } else if (m.target.closest?.('[data-bc-missing-rows], [data-bc-tab-inventory]')) {
+              shouldSync = true;
+            }
+          }
+          if (shouldSync) syncUI();
+          if (shouldRefetch) scheduleRefresh();
+        });
+        domObs.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bc-pl-missing', 'data-record'] });
+      }
+      initialStatePromise.then(() => { if (!disposed && shown) requestDraw(); });
       syncLoop();
     } catch (err) {
       fallback(err);

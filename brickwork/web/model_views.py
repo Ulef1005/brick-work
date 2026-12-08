@@ -8,8 +8,9 @@ from flask import abort, jsonify, redirect, request, send_file, url_for
 from flask_login import login_required
 from werkzeug.routing import BuildError
 
-from ..core import endcard, models3d
+from ..core import endcard, model_instance, models3d
 from ..core.media import media_root
+from ..core.model_instance import _detail_attr, _shown_copy
 from .admin_ops import open_collection
 from .sync_common import _db
 from .views import render_no_store, web_page
@@ -102,12 +103,6 @@ def _display_url(row):
     if row['state'] != 'ready':
         return None
     return f"/models/{row['id']}.glb?v={_converted_digits(row)}"
-
-
-def _detail_attr(detail, name, default=None):
-    if isinstance(detail, dict):
-        return detail.get(name, default)
-    return getattr(detail, name, default)
 
 
 def _format_flags(raw_flags):
@@ -210,17 +205,6 @@ def _format_credit(author, licence, converted_date):
         parts.append(f'converted {converted_date}')
     parts.append('parts: LDraw.org')
     return ' · '.join(parts)
-
-
-def _shown_copy(detail):
-    selected = _detail_attr(detail, 'selected')
-    shown = None
-    completeness = None
-    if selected is not None and _detail_attr(selected, 'entity') == 'copy':
-        if _detail_attr(selected, 'id') is not None:
-            shown = str(_detail_attr(selected, 'id'))
-        completeness = _detail_attr(selected, 'completeness')
-    return shown, completeness
 
 
 def _credit_fields(chosen):
@@ -416,103 +400,11 @@ def _parse_plain_int(raw):
     return int(stripped)
 
 
-def _find_consists_line(set_detail, part_id, color_id):
-    for line in set_detail.get('consists') or ():
-        if line.get('spare'):
-            continue
-        if line.get('item_id') != part_id:
-            continue
-        if line.get('color_id') == color_id or (color_id is None and line.get('minifig_no')):
-            return line
-    return None
-
-
-def _tied_part_data(db, collection, collection_prices, set_detail, part_id, color_id, printed):
-    try:
-        part_detail = collection.detail(db, part_id, colour=color_id)
-    except ValueError:
-        abort(404)
-    line = _find_consists_line(set_detail, part_id, color_id)
-    shown_copy = _shown_copy(set_detail)[0]
-    quantity = line.get('quantity') if line else None
-    raw_missing = line.get('missing') if (line and shown_copy is not None) else None
-    missing_recorded = shown_copy is not None and raw_missing is not None
-    have = max(0, quantity - raw_missing) if (missing_recorded and quantity is not None) else None
-
-    loose_stock = [
-        {
-            'quantity': inst.get('quantity'),
-            'storage_name': inst.get('storage_name'),
-            'place_name': inst.get('place_name'),
-        }
-        for inst in (part_detail.get('instances') or ())
-        if inst.get('entity') == 'stock'
-        and (color_id is None or 'color_id' not in inst or inst.get('color_id') == color_id)
-    ]
-
-    price_rows = collection.prices(db, pairs=[(part_id, color_id)]).get((part_id, color_id), [])
-    sold_rows = [r for r in price_rows if r.get('guide') == 'sold' and r.get('slot') != 'boxed']
-    kind = part_detail.get('kind') or {'P': 'part', 'M': 'minifig', 'S': 'set'}.get(part_detail.get('item_type'), 'part')
-    price_priority = collection_prices.priority(db)
-    price = collection_prices.choose(sold_rows, kind, price_priority, 'used')
-
-    raw_rgb = part_detail.get('rgb') if part_detail.get('rgb') is not None else (line.get('rgb') if line else None)
-    clean_rgb = raw_rgb.strip().lstrip('#') if isinstance(raw_rgb, str) and _HEX_COLOUR_RE.match(raw_rgb.strip()) else None
-
-    return {
-        'tied': True,
-        'item_id': part_id,
-        'color_id': color_id,
-        'image': part_detail.get('image') or (line.get('image') if line else None),
-        'name': part_detail.get('name') or (line.get('name') if line else None),
-        'color_name': part_detail.get('color_name') or (line.get('color_name') if line else None),
-        'rgb': clean_rgb,
-        'ink': part_detail.get('ink') if part_detail.get('ink') is not None else (line.get('ink') if line else None),
-        'number_text': part_detail.get('number_text') or (line.get('number_text') if line else None),
-        'quantity': quantity,
-        'show_copy': shown_copy is not None,
-        'missing_recorded': missing_recorded,
-        'missing': raw_missing if missing_recorded else None,
-        'have': have,
-        'loose_stock': loose_stock,
-        'price': price,
-        'printed': printed,
-        'url': url_for('web.bw_collection_item', item_id=part_id),
-    }
-
-
-def _untied_part_data(db, collection, resolved, ldraw_id, colour_code, cause, printed):
-    resolved_name = None
-    resolved_item_id = None
-    if resolved is not None and resolved.status != 'unmatched' and resolved.item_id is not None:
-        resolved_item_id = resolved.item_id
-        try:
-            resolved_detail = collection.detail(db, resolved_item_id, colour=resolved.color_id)
-            resolved_name = resolved_detail.get('name')
-        except ValueError:
-            resolved_name = None
-        if not resolved_name:
-            name_row = db.execute('SELECT name FROM item WHERE id = ?', (resolved_item_id,)).fetchone()
-            resolved_name = name_row[0] if name_row else None
-
-    return {
-        'tied': False,
-        'item_id': resolved_item_id,
-        'name': resolved_name or ldraw_id,
-        'ldraw_id': ldraw_id,
-        'colour_code': colour_code,
-        'cause': cause,
-        'printed': printed,
-        'url': None,
-    }
-
-
 @web_page.get('/collection/item/<int:item_id>/3d/part')
 @login_required
 def bw_model_part(item_id):
     """Return the tapped 3D instance's part detail fragment (#1109 part 1)."""
     from ..core import collection, collection_prices
-    from ..store4 import ldraw
 
     if item_id <= 0 or item_id > 2**63 - 1:
         abort(404)
@@ -523,53 +415,73 @@ def bw_model_part(item_id):
     copy = request.args.get('copy') or None
 
     with open_collection(read_only=True) as db:
-        row = models3d.get(db, model_id)
-        if row is None or row['state'] != 'ready' or row['item_id'] != item_id:
+        info = model_instance.instance(db, collection, item_id, model_id, pos, copy_id=copy)
+        if info is None:
             abort(404)
-        placed = models3d.placements(db, model_id)
-        if not placed or pos >= len(placed):
-            abort(404)
-        sc = models3d.sidecar(db, model_id)
-        sc = sc if isinstance(sc, dict) else {}
-        inst_rows = sc.get('inst') or []
-        parts = sc.get('parts') or []
-        if pos < len(inst_rows):
-            inst_row = inst_rows[pos]
-            part_index, colour_code = inst_row[0], inst_row[1]
-            ldraw_id = parts[part_index] if 0 <= part_index < len(parts) else None
+        if info['tied']:
+            part_id = info['item_id']
+            color_id = info['colour_id']
+            try:
+                part_detail = collection.detail(db, part_id, colour=color_id)
+            except ValueError:
+                abort(404)
+
+            loose_stock = [
+                {
+                    'quantity': inst.get('quantity'),
+                    'storage_name': inst.get('storage_name'),
+                    'place_name': inst.get('place_name'),
+                }
+                for inst in (part_detail.get('instances') or ())
+                if inst.get('entity') == 'stock'
+                and (color_id is None or 'color_id' not in inst or inst.get('color_id') == color_id)
+            ]
+
+            price_rows = collection.prices(db, pairs=[(part_id, color_id)]).get((part_id, color_id), [])
+            sold_rows = [r for r in price_rows if r.get('guide') == 'sold' and r.get('slot') != 'boxed']
+            kind = part_detail.get('kind') or {'P': 'part', 'M': 'minifig', 'S': 'set'}.get(part_detail.get('item_type'), 'part')
+            price_priority = collection_prices.priority(db)
+            price = collection_prices.choose(sold_rows, kind, price_priority, 'used')
+
+            line = info['line'] or {}
+
+            def field(name):
+                return part_detail.get(name) if part_detail.get(name) is not None else line.get(name)
+
+            raw_rgb = field('rgb')
+            clean_rgb = raw_rgb.strip().lstrip('#') if isinstance(raw_rgb, str) and _HEX_COLOUR_RE.match(raw_rgb.strip()) else None
+
+            part = {
+                'tied': True,
+                'item_id': part_id,
+                'color_id': color_id,
+                'image': part_detail.get('image') or line.get('image'),
+                'name': part_detail.get('name') or line.get('name'),
+                'color_name': part_detail.get('color_name') or line.get('color_name'),
+                'rgb': clean_rgb,
+                'ink': field('ink'),
+                'number_text': part_detail.get('number_text') or line.get('number_text'),
+                'quantity': info['quantity'],
+                'show_copy': info['show_copy'],
+                'missing_recorded': info['missing_recorded'],
+                'missing': info['missing'],
+                'have': info['have'],
+                'loose_stock': loose_stock,
+                'price': price,
+                'printed': info['printed'],
+                'url': url_for('web.bw_collection_item', item_id=part_id),
+                'instances': info['instances'],
+            }
         else:
-            colour_code = None
-            ldraw_id = None
-
-        try:
-            set_detail = collection.detail(db, item_id, copy_id=copy)
-        except ValueError:
-            abort(404)
-        if set_detail.get('item_type') != 'S' or set_detail.get('wish'):
-            abort(404)
-
-        inv = models3d.inventory_lines(db, item_id)
-        within = {i for i, _ in inv['lines']} | {
-            i for fig_lines in inv['figure_parts'].values() for i, _ in fig_lines
-        }
-        for line in set_detail.get('consists') or ():
-            if line.get('item_id') is not None:
-                within.add(line['item_id'])
-        resolved = ldraw.Resolver(db).resolve(ldraw_id, colour_code, within=within) if ldraw_id is not None else None
-        printed = bool(resolved and resolved.printed)
-
-        entry = placed[pos]
-        if entry is not None:
-            part = _tied_part_data(
-                db, collection, collection_prices, set_detail,
-                entry[0], entry[1], printed,
-            )
-            # every piece of this part and colour, for the highlight
-            part['instances'] = [i for i, other in enumerate(placed) if other and other[:2] == entry[:2]]
-        else:
-            cause = (models3d.untied(db, model_id) or {}).get(pos)
-            part = _untied_part_data(
-                db, collection, resolved, ldraw_id, colour_code, cause, printed,
-            )
+            part = {
+                'tied': False,
+                'item_id': info['item_id'],
+                'name': info['name'],
+                'ldraw_id': info['ldraw_id'],
+                'colour_code': info['colour_code'],
+                'cause': info['cause'],
+                'printed': info['printed'],
+                'url': None,
+            }
 
     return render_no_store('web/toni/web/bw_model_part.html', item_id=item_id, model_id=model_id, pos=pos, part=part)

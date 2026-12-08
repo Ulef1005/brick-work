@@ -54,6 +54,7 @@ def paths(w):
         'get_items_by_id_links': f'/items/{w.keep}/links', 'get_items_by_id_provider_status': f'/items/{w.keep}/provider-status', 'get_links': '/links',
         'get_sets_by_number_by_no_models': '/sets/by-number/1000-1/models',
         'get_sets_by_number_by_no_models_by_id_match': '/sets/by-number/1000-1/models/1/match',
+        'get_sets_by_number_by_no_models_by_id_instances_by_n': '/sets/by-number/1000-1/models/1/instances/0',
         'get_copies_by_id_model_state': f'/copies/{copy}/model-state?model=1'}
 
 
@@ -73,7 +74,7 @@ def full(coll, world, pair):
 
 
 def test_every_read_operation_has_a_case(world):
-    assert len(READS) == 76 and set(paths(world)) == set(READS)
+    assert len(READS) == 77 and set(paths(world)) == set(READS)
 
 
 @pytest.mark.parametrize('operation', READS)

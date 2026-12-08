@@ -1,9 +1,14 @@
 """API v2: `GET /sets/by-number/{no}/models` (#1101 slice 1)."""
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
+from brickwork.core import collection, models3d
+from brickwork.store4 import ldraw
 from tests.api2 import call, stored_token, v2, validate  # noqa: F401
 from tests.api2 import app4, coll, pair, world  # noqa: F401
 from tests.model3d_helpers import add_model
+from tests.test_model3d_full_view import _SYNTHETIC_SIDECAR, _seed_item
+from tests.test_model3d_part import _mock_detail
 
 
 def data(response):
@@ -115,3 +120,157 @@ def test_unknown_set_number_matches_get_set_by_number(v2, world):
 def test_requires_read_token(v2, pair, world):
     assert call(v2, '/sets/by-number/1000-1/models', token=stored_token(pair, ['read'])).status_code == 200
     assert call(v2, '/sets/by-number/1000-1/models', token=None).status_code == 401
+
+
+def _instance_data(response):
+    validate(response, 'get_sets_by_number_by_no_models_by_id_instances_by_n')
+    return response.json['data']
+
+
+def _part_and_color(db, set_id):
+    part_row = db.execute("SELECT id FROM catalogue.item WHERE born_namespace='parts' LIMIT 1").fetchone()
+    if part_row is None:
+        part_row = db.execute('SELECT id FROM catalogue.item WHERE id != ? ORDER BY id DESC LIMIT 1', (set_id,)).fetchone()
+    part_id = part_row[0] if part_row is not None else set_id
+    color_row = db.execute('SELECT id FROM catalogue.color WHERE id=4').fetchone()
+    if color_row is None:
+        color_row = db.execute('SELECT id FROM catalogue.color LIMIT 1').fetchone()
+    color_id = color_row[0]
+    return part_id, color_id
+
+
+def _detail_for(set_id, part_id, color_id, *, missing=None):
+    base = _mock_detail(set_id, part_id, missing=missing)
+    if color_id == 4:
+        return base
+
+    def _detail(db, req_item_id, copy_id=None, colour=None):
+        result = base(db, req_item_id, copy_id=copy_id, colour=colour)
+        if req_item_id == set_id:
+            result['consists'][0]['color_id'] = color_id
+        return result
+
+    return _detail
+
+
+def _setup_instance_model(coll, world, monkeypatch, *, missing=1, copies=None):
+    model = add_model(coll.db, world.keep, state='ready')
+    coll.db.commit()
+    part_id, color_id = _part_and_color(coll.db, world.keep)
+    monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
+    monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(part_id, color_id), None, (part_id, color_id), None])
+    monkeypatch.setattr(models3d, 'untied', lambda db, model_id: {1: 'not_on_list', 3: 'no_mapping'})
+    monkeypatch.setattr(collection, 'detail', _detail_for(world.keep, part_id, color_id, missing=missing))
+    if copies is not None:
+        monkeypatch.setattr(collection, 'instance', lambda db, entity, item_id: copies.get(item_id) if entity == 'copy' else None)
+    return model, part_id, color_id
+
+
+def test_instance_tied_without_and_with_copy(v2, coll, world, monkeypatch):
+    copies = {'c1': {'id': 'c1', 'item_id': world.keep, 'archived_at': None}}
+    model, part_id, color_id = _setup_instance_model(coll, world, monkeypatch, missing=1, copies=copies)
+
+    body = _instance_data(call(v2, f"/sets/by-number/1000-1/models/{model['id']}/instances/0"))
+    assert set(body) == {
+        'tied', 'item', 'color', 'ldraw_id', 'colour_code',
+        'printed', 'cause', 'quantity', 'instances', 'missing', 'have',
+    }
+    assert body['tied'] is True
+    assert body['item']['id'] == part_id
+    assert body['color']['id'] == color_id
+    assert body['cause'] is None
+    assert body['quantity'] == 4
+    assert body['instances'] == [0, 2]
+    assert body['missing'] is None
+    assert body['have'] is None
+
+    copy_body = _instance_data(call(v2, f"/sets/by-number/1000-1/models/{model['id']}/instances/0?copy=c1"))
+    assert copy_body['tied'] is True
+    assert copy_body['item']['id'] == part_id
+    assert copy_body['color']['id'] == color_id
+    assert copy_body['quantity'] == 4
+    assert copy_body['instances'] == [0, 2]
+    assert copy_body['missing'] == 1
+    assert copy_body['have'] == 3
+
+    monkeypatch.setattr(collection, 'detail', _detail_for(world.keep, part_id, color_id, missing=None))
+    unrecorded = _instance_data(call(v2, f"/sets/by-number/1000-1/models/{model['id']}/instances/0?copy=c1"))
+    assert unrecorded['missing'] is None
+    assert unrecorded['have'] is None
+
+
+def test_instance_untied_unresolved_and_resolved(v2, coll, world, monkeypatch):
+    model, part_id, color_id = _setup_instance_model(coll, world, monkeypatch)
+
+    unmapped = _instance_data(call(v2, f"/sets/by-number/1000-1/models/{model['id']}/instances/1"))
+    assert unmapped['tied'] is False
+    assert unmapped['item'] is None
+    assert unmapped['color'] is None
+    assert unmapped['quantity'] is None
+    assert unmapped['instances'] is None
+    assert unmapped['cause'] == 'not_on_list'
+    assert unmapped['missing'] is None
+    assert unmapped['have'] is None
+
+    no_mapping = _instance_data(call(v2, f"/sets/by-number/1000-1/models/{model['id']}/instances/3"))
+    assert no_mapping['tied'] is False
+    assert no_mapping['item'] is None
+    assert no_mapping['color'] is None
+    assert no_mapping['quantity'] is None
+    assert no_mapping['instances'] is None
+    assert no_mapping['cause'] == 'no_mapping'
+
+    class _MappedResolver:
+        def __init__(self, db):
+            pass
+
+        def resolve(self, ldraw_id, code, within=()):
+            return SimpleNamespace(status='matched', item_id=part_id, color_id=color_id, printed=False, reason=None)
+
+    monkeypatch.setattr(ldraw, 'Resolver', _MappedResolver)
+    mapped = _instance_data(call(v2, f"/sets/by-number/1000-1/models/{model['id']}/instances/1"))
+    assert mapped['tied'] is False
+    assert mapped['item']['id'] == part_id
+    assert mapped['color'] is None
+    assert mapped['quantity'] is None
+    assert mapped['instances'] is None
+    assert mapped['cause'] == 'not_on_list'
+    assert mapped['missing'] is None
+    assert mapped['have'] is None
+
+
+def test_instance_404_cases(v2, coll, world, monkeypatch):
+    other_id = _seed_item(coll.db, name='api2-instance-other-set')
+    copies = {
+        'c2': {'id': 'c2', 'item_id': other_id, 'archived_at': None},
+        'c3': {'id': 'c3', 'item_id': world.keep, 'archived_at': '2026-01-01T00:00:00Z'},
+    }
+    model, _, _ = _setup_instance_model(coll, world, monkeypatch, copies=copies)
+    other_model = add_model(coll.db, other_id, state='ready')
+    pending_model = add_model(coll.db, world.keep, state='pending')
+    coll.db.commit()
+
+    paths = [
+        f"/sets/by-number/1000-1/models/{other_model['id']}/instances/0",
+        f"/sets/by-number/1000-1/models/{pending_model['id']}/instances/0",
+        f"/sets/by-number/1000-1/models/{model['id']}/instances/4",
+        f"/sets/by-number/1000-1/models/{model['id']}/instances/x",
+        f"/sets/by-number/1000-1/models/{model['id']}/instances/0?copy=c2",
+        f"/sets/by-number/1000-1/models/{model['id']}/instances/0?copy=c3",
+        f"/sets/by-number/1000-1/models/{model['id']}/instances/0?copy=c999",
+    ]
+    for path in paths:
+        response = call(v2, path)
+        assert response.status_code == 404, path
+        assert response.json['code'] == 'not_found', path
+
+    bad_filter = call(v2, f"/sets/by-number/1000-1/models/{model['id']}/instances/0?bogus=1")
+    assert bad_filter.status_code == 400
+    assert bad_filter.json['code'] == 'unknown_filter'
+
+
+def test_instance_requires_read_token(v2, coll, pair, world, monkeypatch):
+    model, _, _ = _setup_instance_model(coll, world, monkeypatch)
+    path = f"/sets/by-number/1000-1/models/{model['id']}/instances/0"
+    assert call(v2, path, token=stored_token(pair, ['read'])).status_code == 200
+    assert call(v2, path, token=None).status_code == 401

@@ -1,8 +1,9 @@
 """3D set model reads (#1100 slice 4)."""
 from flask import jsonify, request
 
-from ..core import errors, models3d
+from ..core import collection, errors, model_instance, models3d
 from . import database, items, route
+from .read import bodies, integer_id, text_id
 
 
 def _model_id(text):
@@ -75,3 +76,46 @@ def get_sets_by_number_by_no_models_by_id_match(no, id):
         if report is None:
             raise errors.NotFound('No such model')
         return jsonify(data=_json_safe(report))
+
+
+@route('/sets/by-number/<no>/models/<id>/instances/<n>')
+def get_sets_by_number_by_no_models_by_id_instances_by_n(no, id, n):
+    unknown = set(request.args) - {'provider', 'color', 'copy'}
+    if unknown:
+        raise errors.UnknownFilter('Unknown filter: ' + ', '.join(sorted(unknown)))
+    provider = request.args.get('provider', items.DEFAULT_PROVIDER)
+    kind = 'set'
+    db = database()
+    with items.snapshot(db):
+        set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
+        model_id = _model_id(id)
+        row = models3d.get(db, model_id)
+        if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
+            raise errors.NotFound('No such model')
+        pos = integer_id(n, 'model')
+        copy_id = None
+        if request.args.get('copy'):
+            copy_row = collection.instance(db, 'copy', text_id(request.args['copy'], 'model'))
+            if copy_row is None or copy_row['item_id'] != set_item['id'] or copy_row['archived_at']:
+                raise errors.NotFound('No such model')
+            copy_id = str(copy_row['id'])
+        info = model_instance.instance(db, collection, set_item['id'], model_id, pos, copy_id=copy_id)
+        if info is None:
+            raise errors.NotFound('No such model')
+        item_id = info['item_id']
+        colour_id = info['colour_id'] if info['tied'] else None
+        book = bodies(db, items=[item_id], colors=[colour_id])
+        body = {
+            'tied': bool(info['tied']),
+            'item': book.item(item_id) if item_id is not None else None,
+            'color': book.color(colour_id),
+            'ldraw_id': info['ldraw_id'],
+            'colour_code': info['colour_code'],
+            'printed': info['printed'],
+            'cause': info['cause'],
+            'quantity': info['quantity'],
+            'instances': info['instances'],
+            'missing': info['missing'] if copy_id is not None else None,
+            'have': info['have'] if copy_id is not None else None,
+        }
+        return jsonify(data=_json_safe(body))

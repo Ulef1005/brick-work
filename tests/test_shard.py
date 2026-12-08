@@ -25,14 +25,15 @@ def test_the_deal_is_deterministic_complete_and_balanced(monkeypatch):
     assert max(cost) < 1.5 * min(cost), cost
 
 
-def test_the_browser_group_gets_a_shard_to_itself_at_its_real_cost(monkeypatch):
+def test_four_shards_stay_even_with_the_browser_group_at_its_measured_time(monkeypatch):
     monkeypatch.delenv('BW_NO_CHROME', raising=False)
-    # 57 files of 30 s are less than three times the browser group's 600 s, so no file belongs beside it; costed by its test count (9 s) it would get many
-    units = {f'tests/test_{i}.py': 300 for i in range(57)} | {'rendered': 90}
+    # about the real suite: 3,600 s of other tests beside the browser group. The 600 s are written out here: a cost in xdist_groups that is far off,
+    # or ignored, deals the files as if the group took another time and the shard that holds it ends up much longer or shorter than the rest
+    units = {f'tests/test_{i}.py': 300 for i in range(120)} | {'rendered': 90}
     placed = xdist_groups.shard_of(units, 4)
-    assert [unit for unit in units if placed[unit] == placed['rendered']] == ['rendered']
-    files = [sum(1 for unit in units if placed[unit] == shard) for shard in (1, 2, 3, 4) if shard != placed['rendered']]
-    assert sum(files) == 57 and max(files) - min(files) <= 2, files     # shard 1 takes two fewer: its other steps are 60 s
+    seconds = [sum(600 if unit == 'rendered' else 30 for unit in units if placed[unit] == shard) for shard in (1, 2, 3, 4)]
+    seconds[0] += xdist_groups.SHARD_ONE_EXTRA
+    assert max(seconds) < 1.1 * min(seconds), seconds
 
 
 @pytest.mark.parametrize('text', ['', '3', '0/3', '4/3', 'a/b', '1/2/3'])

@@ -117,6 +117,7 @@ def test_missing_tab_unplaced_lines_listed_separately(app4, pair, tmp_path, monk
     ])
     monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(101, 4)])
     monkeypatch.setattr(models3d, 'unplaced_lines', lambda db, model_id: [(201, 1, 'other')])
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)      # a catalogue with LDraw numbers
 
     resp = logged_in(app4).get(f'/collection/item/{item_id}/3d?tab=missing&copy=c1')
     body = resp.get_data(as_text=True)
@@ -144,6 +145,7 @@ def test_missing_tab_complete_copy_shows_nothing_missing_and_whole_model(app4, p
     monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
     monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(101, 4), (102, 1)])
     monkeypatch.setattr(models3d, 'unplaced_lines', lambda db, model_id: [])
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
 
     resp = logged_in(app4).get(f'/collection/item/{item_id}/3d?tab=missing&copy=c1&sub=2')
     body = resp.get_data(as_text=True)

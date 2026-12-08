@@ -3,14 +3,17 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
+from urllib.parse import quote
 
 from flask import abort, jsonify, redirect, request, send_file, url_for
 from flask_login import login_required
 from werkzeug.routing import BuildError
 
+from ..api import read_only
 from ..core import endcard, model_instance, models3d
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
+from ..store4 import ldraw
 from .admin_ops import open_collection
 from .sync_common import _db
 from .views import render_no_store, web_page
@@ -30,6 +33,13 @@ _FULL_VIEW_TABS = (
     ('missing', 'Missing parts'),
     ('steps', 'Building instructions'),
 )
+
+
+def _is_read_only():
+    try:
+        return bool(read_only() if callable(read_only) else read_only)
+    except RuntimeError:
+        return False
 
 
 @web_page.get('/models/<int:model_id>.glb')
@@ -207,7 +217,7 @@ def _format_credit(author, licence, converted_date):
     return ' · '.join(parts)
 
 
-def _credit_fields(chosen):
+def _credit_fields(chosen, set_number):
     author = chosen.get('author')
     licence = chosen.get('licence')
     licence_url = _LICENCE_URLS.get(licence)
@@ -217,7 +227,8 @@ def _credit_fields(chosen):
         'author': author,
         'licence': licence,
         'licence_url': licence_url,
-        'omr_url': chosen.get('omr_url'),
+        # The credit links to the repository's page of the set; `omr_url` is the model file itself, which a phone downloads.
+        'omr_page': f'https://library.ldraw.org/omr/set/{quote(str(set_number))}' if chosen.get('omr_url') and set_number else None,
         'converted_date': _format_converted_date(chosen.get('converted_at')),
         'flags': _format_flags(chosen.get('flags')),
     }
@@ -258,8 +269,9 @@ def set_page_model(detail, args):
         url = _display_url(chosen) if under_cap else None
         state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
+        catalogue_hint = ldraw.hint_due(db)
 
-    credit = _credit_fields(chosen)
+    credit = _credit_fields(chosen, _detail_attr(detail, 'item_no'))
     progress = _detail_attr(detail, 'progress')
     figure_progress = _detail_attr(detail, 'figure_progress')
     consists = _detail_attr(detail, 'consists') or []
@@ -272,6 +284,8 @@ def set_page_model(detail, args):
         'state_url': state_url,
         'instances': instances,
         'triangles': triangles if url else None,
+        'catalogue_hint': catalogue_hint,
+        'read_only': _is_read_only(),
         **credit,
         'copy': copy,
         'full_url': _full_view_url(item_id, chosen['id'], copy),
@@ -325,6 +339,7 @@ def bw_model_full_view(item_id):
             gap_lines, unplaced, gap_positions = _missing_parts_data(db, chosen['id'], detail)
         else:
             gap_lines, unplaced, gap_positions = [], [], '[]'
+        catalogue_hint = ldraw.hint_due(db)
 
     shown_copy, _ = _shown_copy(detail)
     state_url = url_for('web.bw_model_copy_state', copy_id=shown_copy, model=chosen['id']) if shown_copy else None
@@ -351,7 +366,7 @@ def bw_model_full_view(item_id):
         if value != 'missing' or missing_tab_offered
     ]
 
-    credit = _credit_fields(chosen)
+    credit = _credit_fields(chosen, set_no)
     credit['triangles'] = chosen.get('triangles')
     form_hidden = []
     if copy:
@@ -384,6 +399,8 @@ def bw_model_full_view(item_id):
         item_id=item_id,
         back_url=url_for('web.bw_collection_item', item_id=item_id, **back_args),
         form_action=url_for('web.bw_model_full_view', item_id=item_id),
+        catalogue_hint=catalogue_hint,
+        read_only=_is_read_only(),
     )
 
 
@@ -418,6 +435,7 @@ def bw_model_part(item_id):
         info = model_instance.instance(db, collection, item_id, model_id, pos, copy_id=copy)
         if info is None:
             abort(404)
+        catalogue_hint = ldraw.hint_due(db)
         if info['tied']:
             part_id = info['item_id']
             color_id = info['colour_id']
@@ -484,4 +502,12 @@ def bw_model_part(item_id):
                 'url': None,
             }
 
-    return render_no_store('web/toni/web/bw_model_part.html', item_id=item_id, model_id=model_id, pos=pos, part=part)
+    return render_no_store(
+        'web/toni/web/bw_model_part.html',
+        item_id=item_id,
+        model_id=model_id,
+        pos=pos,
+        part=part,
+        catalogue_hint=catalogue_hint,
+        read_only=_is_read_only(),
+    )

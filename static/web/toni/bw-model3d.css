@@ -75,12 +75,14 @@
 }
 
 #bw-collection[data-type]:not(#_):not(#_) .bm-picker label,
-#bw-collection[data-type]:not(#_):not(#_) .bm-credit a {
+#bw-collection[data-type]:not(#_):not(#_) .bm-credit a,
+#bw-collection[data-type]:not(#_):not(#_) .bm-note a {
   min-height: 0;
   margin: 0;
 }
 
-#bw-collection[data-type]:not(#_):not(#_) .bm-credit a {
+#bw-collection[data-type]:not(#_):not(#_) .bm-credit a,
+#bw-collection[data-type]:not(#_):not(#_) .bm-note a {
   display: inline;
 }
 

@@ -90,6 +90,28 @@ def has_rows(db, schema='catalogue'):
                 or db.execute(f'SELECT 1 FROM {schema}.ldraw_color LIMIT 1').fetchone())
 
 
+def hint_due(db):
+    """Is there a catalogue without LDraw numbers, so that a model's missing parts cannot be tied?"""
+    # the one place for the condition of the catalogue hint (#1430)
+    return db is not None and not has_rows(db) and has_catalogue(db)
+
+
+def cache_stamp(db, schema='catalogue'):
+    """Return a cache-key token identifying the newest `{schema}.build` and LDraw mapping build."""
+    if schema == 'catalogue' and not has_catalogue(db):
+        return None
+    row = db.execute(f'SELECT id, finished_at FROM {schema}.build ORDER BY id DESC LIMIT 1').fetchone()
+    build = [row[0], row[1]] if row is not None else None
+    part_build = None
+    color_build = None
+    if tables_present(db, schema):
+        p_row = db.execute(f'SELECT max(build_id) FROM {schema}.ldraw_part').fetchone()
+        c_row = db.execute(f'SELECT max(build_id) FROM {schema}.ldraw_color').fetchone()
+        part_build = p_row[0] if p_row is not None else None
+        color_build = c_row[0] if c_row is not None else None
+    return [build, part_build, color_build]
+
+
 def last_error(db, schema='catalogue'):
     """The `error` of the `ldraw` entry in `counts_json` of the newest `{schema}.build` row that ran the LDraw layer, or None. A later
     BrickLink list load adds a build row without that entry, so it must not hide the error."""

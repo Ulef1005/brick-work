@@ -147,6 +147,7 @@ def setpage_env(tmp_path, monkeypatch):
         yield db
 
     monkeypatch.setattr(model_views, '_db', _open_db)
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
     monkeypatch.setattr(model3d_helpers, 'media_root', lambda _db: tmp_path)
     app = _make_render_app()
     csrf_counter = iter(range(1, 100))
@@ -189,7 +190,7 @@ def test_ready_model_hero_assets_and_credit(setpage_env):
     assert '<script type="module" src="/static/web/toni/bw-model3d.js' in html
     assert 'Model: Stefan Frenz' in html
     assert 'href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener noreferrer">CC BY 2.0</a>' in html
-    assert 'href="https://library.ldraw.org/omr/download/6085-1.mpd" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>' in html
+    assert 'href="https://library.ldraw.org/omr/set/6085-1" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>' in html
     assert 'converted 3 Dec 2026' in html
     assert 'parts: <a href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a>' in html
     assert '<select' not in html

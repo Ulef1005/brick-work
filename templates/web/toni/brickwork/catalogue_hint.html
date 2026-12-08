@@ -1,0 +1,3 @@
+{% macro catalogue_hint(read_only=false) -%}
+<p class="bm-note">Missing parts cannot be shown in 3D yet: your catalogue is older than this feature. {% if not read_only %}<a href="{{ url_for('web.bw_admin', page='catalogue') }}">Download the catalogue again.</a>{% else %}Download the catalogue again.{% endif %}</p>
+{%- endmacro %}

@@ -1,5 +1,6 @@
 {% extends 'web/toni/base.html' %}
 {% from 'web/toni/brickwork/collection_modules.html' import model3d_assets with context %}
+{% from 'web/toni/brickwork/catalogue_hint.html' import catalogue_hint as render_catalogue_hint with context %}
 {% block title %} · 3D model of {{ set_number }}{% endblock %}
 {% block page_assets %}
 <link rel="stylesheet" href="{{ bw_static('web/toni/bw-model3d.css') }}">
@@ -61,6 +62,9 @@
   </div>
   {% if tab == 'missing' %}
   <div class="bm-missing-panel">
+    {% if catalogue_hint %}
+    {{ render_catalogue_hint(read_only) }}
+    {% endif %}
     {% if gap_lines %}
     <p class="bm-note">Every piece of a part and colour with a gap is marked. Brick Work knows how many are missing, not which ones.</p>
     <h2 class="bm-gap-head">Missing · {{ gap_lines|length }} {{ 'line' if gap_lines|length == 1 else 'lines' }}</h2>
@@ -69,11 +73,11 @@
       <li><button type="button" class="bm-gap-line" data-bm-gap-line aria-pressed="false" data-instances='{{ line.positions|tojson }}' data-bm-line="{{ line.item_id }}-{{ line.color_id if line.color_id is not none else 'none' }}">{{ gap_row(line) }}</button></li>
       {% endfor %}
     </ul>
-    {% elif not unplaced %}
+    {% elif not unplaced and not catalogue_hint %}
     <p class="bm-note">Nothing missing</p>
     {% endif %}
     {% if unplaced %}
-    <h2 class="bm-gap-head">Not in the model: {{ unplaced|length }} {{ 'line' if unplaced|length == 1 else 'lines' }}</h2>
+    <h2 class="bm-gap-head">{{ 'Missing' if catalogue_hint else 'Not in the model' }}: {{ unplaced|length }} {{ 'line' if unplaced|length == 1 else 'lines' }}</h2>
     <ul class="bm-gap-list">
       {% for line in unplaced %}
       <li><div class="bm-gap-row">{{ gap_row(line) }}</div></li>
@@ -97,7 +101,7 @@
     <button type="submit">Show</button>
   </form>
   {% endif %}
-  <p class="bm-credit">Model: {{ credit.author or 'Unknown' }}{% if credit.licence %} · {% if credit.licence_url %}<a href="{{ credit.licence_url }}" target="_blank" rel="noopener noreferrer">{{ credit.licence }}</a>{% else %}{{ credit.licence }}{% endif %}{% endif %} · {% if credit.omr_url %}<a href="{{ credit.omr_url }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}{% if credit.converted_date %} · converted {{ credit.converted_date }}{% endif %} · parts: <a href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a></p>
+  <p class="bm-credit">Model: {{ credit.author or 'Unknown' }}{% if credit.licence %} · {% if credit.licence_url %}<a href="{{ credit.licence_url }}" target="_blank" rel="noopener noreferrer">{{ credit.licence }}</a>{% else %}{{ credit.licence }}{% endif %}{% endif %} · {% if credit.omr_page %}<a href="{{ credit.omr_page }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}{% if credit.converted_date %} · converted {{ credit.converted_date }}{% endif %} · parts: <a href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a></p>
   {% if flags %}<div class="bm-flags">{% for flag in flags %}<span class="bm-flag">{{ flag }}</span>{% endfor %}</div>{% endif %}
   {% else %}
   <p class="bm-note">The model cannot be shown.</p>

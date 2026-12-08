@@ -839,7 +839,10 @@ function start(stage) {
   function updateCamera(viewWidth = window.innerWidth) {
     if (!camera || !target) return;
     const distFactor = fullView ? 0.9 : (viewWidth <= 760 ? 0.84 : 0.74);
-    const d = (radius / Math.sin(THREE.MathUtils.degToRad(DEFAULT_CAMERA.fov * 0.5))) * distFactor;
+    // A canvas taller than it is wide (the full view on a phone) is limited by its width, not by the vertical field of view.
+    const halfV = THREE.MathUtils.degToRad(DEFAULT_CAMERA.fov * 0.5);
+    const half = Math.min(halfV, Math.atan(Math.tan(halfV) * camera.aspect));
+    const d = (radius / Math.sin(half)) * distFactor;
     const cosEl = Math.cos(elevation);
     camera.position.set(centre.x + d * cosEl * Math.sin(azimuth), centre.y + d * Math.sin(elevation), centre.z + d * cosEl * Math.cos(azimuth));
     camera.near = d / 50;

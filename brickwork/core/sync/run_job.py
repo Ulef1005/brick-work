@@ -139,15 +139,16 @@ def _drop_cut_off(run, name):
         run.pop('cut_off', None)
 
 
-def _flush_cut_off(db, job, run, plans):
-    """Record each pending cut-off sync-log entry once, removing it from `run['cut_off']` after each success. Returns the first error if any."""
+def _flush_cut_off(db, job, run, plans, *, count=True):
+    """Record each pending cut-off sync-log entry once, removing it from `run['cut_off']` after each success. Returns the first error if any.
+    `count=False` is the second try inside one pass: it does not use up one of CUT_OFF_TRIES (#1410)."""
     first_err = None
     for name in list(run.get('cut_off') or ()):
         try:
             _record_cut_off(db, job, run, plans, name)
         except Exception as exc:
             tries = run.setdefault('cut_off_tries', {})
-            tries[name] = tries.get(name, 0) + 1
+            tries[name] = tries.get(name, 0) + int(count)
             if tries[name] >= CUT_OFF_TRIES:
                 _drop_cut_off(run, name)
                 run['cut_off_lost'] = True
@@ -605,7 +606,7 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
             run['job_failed'] = True
         sync._store_plan(db, run)             # the run first: a failing audit below must not leave it stuck as running
         stored = True
-        _flush_cut_off(db, job, run, plans)
+        _flush_cut_off(db, job, run, plans, count=False)      # the pass that failed has counted its try
         if not closed and not run.get('cut_off'):      # one transaction: a failing event write leaves the job open, and the takeover of an applied run writes the event
             with transaction(db):
                 _close_unexpected(db, job_id, run, failed=failed)

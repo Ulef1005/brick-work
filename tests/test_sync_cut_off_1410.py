@@ -75,26 +75,20 @@ def test_failing_cut_off_closes_job_after_five_tries(three_sends, monkeypatch):
     monkeypatch.setattr(run_job, '_record_cut_off', always_fail)
     with db_of(pair) as db:
         job_id = run_job.queue(db, run_id, form_for(db, run_id))
-        run_job.drain(db)        # try 1 (in _fail_unexpected)
-        assert sync_run.load(db, run_id)[0].get('cut_off_tries') == {'send': 1}
-        assert db.execute('SELECT state, error FROM job WHERE id=?', (job_id,)).fetchone()[0] not in ('done', 'failed')
-
+        run_job.drain(db)        # the pass that breaks: its record is tried, not counted
+        for tries in range(1, 5):
+            assert db.execute('SELECT state, error FROM job WHERE id=?', (job_id,)).fetchone()[1] is None
+            db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))
+            db.commit()
+            run_job.drain(db)        # one try per pass
+            run = sync_run.load(db, run_id)[0]
+            assert run.get('cut_off') == ['send'] and run.get('cut_off_tries') == {'send': tries}
+            assert not run.get('cut_off_lost')
         db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))
         db.commit()
-        run_job.drain(db)        # tries 2 and 3
+        run_job.drain(db)        # try 5
         run = sync_run.load(db, run_id)[0]
-        assert run.get('cut_off') == ['send'] and run.get('cut_off_tries') == {'send': 3}
-        assert not run.get('cut_off_lost')
-        state, error = db.execute('SELECT state, error FROM job WHERE id=?', (job_id,)).fetchone()
-        assert state not in ('done', 'failed') and error is None
-
-        db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))
-        db.commit()
-        run_job.drain(db)        # tries 4 and 5 (closes in _fail_unexpected)
-        run = sync_run.load(db, run_id)[0]
-        assert not run.get('cut_off')
-        assert run.get('cut_off_lost') is True
-        assert run.get('cut_off_tries') == {'send': 5}
+        assert not run.get('cut_off') and run.get('cut_off_lost') is True
         state, error = db.execute('SELECT state, error FROM job WHERE id=?', (job_id,)).fetchone()
         assert state == 'failed'
         assert error == 'A record of this run could not be written to the sync log'
@@ -115,20 +109,16 @@ def test_failing_cut_off_before_fifth_try_stays_open_and_fifth_in_applied_closes
         run['stages'] = {'send': {'status': 'started'}}
         sync._store_plan(db, run)
 
-        run_job.drain(db)        # tries 1 and 2
-        db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))
-        db.commit()
-        run_job.drain(db)        # tries 3 and 4
-        run = sync_run.load(db, run_id)[0]
-        assert run.get('cut_off') == ['send']
-        assert run.get('cut_off_tries') == {'send': 4}
-        assert not run.get('cut_off_lost')
-        state, error = db.execute('SELECT state, error FROM job WHERE id=?', (job_id,)).fetchone()
-        assert state not in ('done', 'failed') and error is None
-
-        db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))
-        db.commit()
-        run_job.drain(db)        # try 5 (closes in _run_one's applied branch)
+        for tries in range(1, 5):
+            run_job.drain(db)        # one try per pass
+            run = sync_run.load(db, run_id)[0]
+            assert run.get('cut_off') == ['send'] and run.get('cut_off_tries') == {'send': tries}
+            assert not run.get('cut_off_lost')
+            state, error = db.execute('SELECT state, error FROM job WHERE id=?', (job_id,)).fetchone()
+            assert state not in ('done', 'failed') and error is None
+            db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))
+            db.commit()
+        run_job.drain(db)        # try 5 closes in _run_one's applied branch
         run = sync_run.load(db, run_id)[0]
         assert not run.get('cut_off')
         assert run.get('cut_off_lost') is True

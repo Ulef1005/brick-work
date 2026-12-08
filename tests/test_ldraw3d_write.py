@@ -119,7 +119,8 @@ def test_fixture_converts_to_five_batches_one_mirrored_rule_1(converted: SimpleN
         prims = js["meshes"][node["mesh"]]["primitives"]
         triangles += sum(js["accessors"][p["indices"]]["count"] // 3 for p in prims) * len(b["inst"])
     assert len(_batch_nodes(js)) == 5
-    assert st.triangles == triangles > 0
+    loose = sum(js["accessors"][js["meshes"][n["mesh"]]["primitives"][0]["indices"]]["count"] // 3 for n in _loose_nodes(js))
+    assert st.triangles == triangles + loose > loose > 0
 
 
 def test_extras_bw_equals_sidecar_rule_2(converted: SimpleNamespace) -> None:
@@ -414,3 +415,13 @@ def test_model_without_loose_primitives_has_empty_loose(tmp_path: Path, converte
     assert _loose_nodes(res.js) == []
     for key in ("parts", "subs", "places", "inst"):
         assert res.bw[key] == converted.bw[key]
+
+
+def test_loose_triangles_are_counted_in_the_stats(tmp_path: Path, converted: SimpleNamespace) -> None:
+    lines = [ln for ln in MODEL.read_text(encoding="utf-8").splitlines() if "bwt-quad.dat" not in ln]
+    mpd = tmp_path / "noloose.mpd"
+    mpd.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    without = convert(mpd, LDRAW, out, "noloose", library_release=RELEASE, credit=CREDIT)
+    assert converted.stats.triangles == without.triangles + 2

@@ -564,6 +564,7 @@ def build(
         qp = quantize_positions(merged.positions, off, scale)
         on = encode_oct8(quantize_int16(merged.normals.astype(np.float64), NORMAL_BITS))
         idx_flat = merged.indices.reshape(-1)
+        triangles += idx_flat.size // 3
         idt, idc = _index_type(len(merged.positions))
         ai = gw.add("idx_tri", idx_flat.astype(idt), "SCALAR", idc, False)
         ap = gw.add("pos", _pos4(qp), "VEC3", SHORT, True, qp.min(axis=0).tolist(), qp.max(axis=0).tolist())

@@ -79,6 +79,7 @@ function start(stage) {
     return (missingSet.has(pos) && activeLineInstances.has(pos)) ? 'focus' : 'ghost';
   }
 
+  // Rewrites a batch's slots: after this, a slot is no longer the index of `instMap`; `batchRecords[].matrices` keeps that order.
   function writeInstances(targetMesh, matrices, colors, indices, copyColors) {
     targetMesh.count = indices.length;
     for (let k = 0; k < indices.length; k++) {
@@ -190,8 +191,6 @@ function start(stage) {
     if (rootEl && stateStatus !== 'none') rootEl.dataset.bmState = stateStatus;
     const ready = stateStatus === 'ready' && missingSet.size > 0;
     if (controlsEl) controlsEl.hidden = !ready;
-    if (missingSwitch) missingSwitch.setAttribute('aria-pressed', ready && viewMode !== 'default' ? 'true' : 'false');
-    if (choiceNote) choiceNote.hidden = !(ready && viewMode !== 'default');
 
     let matchedActive = false;
     for (const btn of document.querySelectorAll('[data-bm-show-line]')) {
@@ -216,8 +215,9 @@ function start(stage) {
       activeLineKey = '';
       activeLineInstances.clear();
       activeLineInfo = null;
-      if (choiceNote) choiceNote.hidden = true;
     }
+    if (missingSwitch) missingSwitch.setAttribute('aria-pressed', ready && viewMode !== 'default' ? 'true' : 'false');
+    if (choiceNote) choiceNote.hidden = !(ready && viewMode !== 'default');
     if (stageLabel) {
       if (ready && viewMode === 'line' && activeLineInfo) {
         stageLabel.textContent = `${activeLineInfo.name} · ${activeLineInfo.missing} of ${activeLineInfo.quantity} missing`;
@@ -592,7 +592,7 @@ function start(stage) {
               shouldSync = true;
             }
           }
-          if (shouldSync) syncUI();
+          if (shouldSync) { syncUI(); applyBatchVisuals(); if (shown) requestDraw(); }
           if (shouldRefetch) scheduleRefresh();
         });
         domObs.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bc-pl-missing', 'data-record'] });

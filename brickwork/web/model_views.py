@@ -163,12 +163,11 @@ def set_page_model(detail, args):
 
     raw_copy = args.get('copy') if args else None
     copy = str(raw_copy) if raw_copy else None
-    if copy is None:
-        selected = _detail_attr(detail, 'selected')
-        if selected is not None and _detail_attr(selected, 'entity') == 'copy':
-            selected_id = _detail_attr(selected, 'id')
-            if selected_id is not None:
-                copy = str(selected_id)
+    # The state is that of the copy the page shows, not of whatever the address names.
+    selected = _detail_attr(detail, 'selected')
+    shown = None
+    if selected is not None and _detail_attr(selected, 'entity') == 'copy' and _detail_attr(selected, 'id') is not None:
+        shown = str(_detail_attr(selected, 'id'))
 
     with _db() as db:
         rows = models3d.for_item(db, item_id)
@@ -183,7 +182,7 @@ def set_page_model(detail, args):
         triangles = chosen.get('triangles')
         under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
         url = _display_url(chosen) if under_cap else None
-        state_url = url_for('web.bw_model_copy_state', copy_id=copy, model=chosen['id']) if url and copy else None
+        state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
 
     licence = chosen.get('licence')

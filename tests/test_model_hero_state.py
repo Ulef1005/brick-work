@@ -182,7 +182,7 @@ def test_missing_line_carries_data_instances_only_when_model_holds_part(monkeypa
     db = _make_db()
     fake = _FakeModels3d(
         rows=[{'id': 7, 'item_id': 10, 'state': 'ready', 'glb_path': 'data/models/7.glb', 'converted_at': '2026-01-01T00:00:00Z', 'triangles': 100}],
-        placements_by_model={7: [(101, 1), (202, 2), (101, 1, 'with'), (999, None, 0), None]},
+        placements_by_model={7: [(101, 1), (202, 2), (101, 1, 'with'), (404, None, 0), None]},
     )
     monkeypatch.setattr(model_views, '_db', lambda: _db_ctx(db))
     monkeypatch.setattr(model_views, 'models3d', fake)
@@ -200,14 +200,14 @@ def test_missing_line_carries_data_instances_only_when_model_holds_part(monkeypa
         'can_take': 0, 'minifig_no': None, 'unresolved': False, 'unidentified': False, 'contexts': [],
     }
     copy_sel = {'entity': 'copy', 'id': 'c1', 'name': 'Test Set', 'item_no': '1000-1', 'item_type': 'S', 'quantity': 1, 'label': 'Copy 1', 'completeness': 'incomplete', 'condition': 'used', 'flags': []}
-    detail = _set_detail(selected=copy_sel, missing_pieces=2, consists=[row_in_model, row_not_in_model])
+    figure_row = dict(row_not_in_model, id=3, item_type='M', item_id=404, color_id=0, item_no='cas001', number_text='cas001', name='Knight')
+    detail = _set_detail(selected=copy_sel, missing_pieces=3, consists=[row_in_model, row_not_in_model, figure_row])
     m3d = _hero(detail, {'copy': 'c1'})
     html = _render_detail(detail, m3d)
 
     matches = re.findall(r"data-instances='([^']+)'", html)
-    assert len(matches) == 1
-    assert json.loads(matches[0]) == [0, 2]
-    assert html.count('Show in the model') == 1
+    assert sorted(json.loads(m) for m in matches) == [[0, 2], [3]]
+    assert html.count('Show in the model') == 2
 
 
 def test_copy_state_route_returns_state_and_404_for_archived_or_unready(monkeypatch):
@@ -235,3 +235,13 @@ def test_copy_state_route_returns_state_and_404_for_archived_or_unready(monkeypa
     assert client.get('/models/copy-state/c1?model=8').status_code == 404
     assert client.get('/models/copy-state/missing-copy?model=7').status_code == 404
     assert client.get('/models/copy-state/c1').status_code == 404
+
+
+def test_state_url_follows_the_shown_copy_not_the_address(monkeypatch):
+    db = _make_db()
+    fake = _FakeModels3d(rows=[{'id': 7, 'item_id': 10, 'state': 'ready', 'glb_path': 'data/models/7.glb', 'converted_at': '2026-01-01T00:00:00Z', 'triangles': 100}])
+    monkeypatch.setattr(model_views, '_db', lambda: _db_ctx(db))
+    monkeypatch.setattr(model_views, 'models3d', fake)
+    copy_sel = {'entity': 'copy', 'id': 'c1', 'flags': []}
+    assert _hero(_set_detail(selected=copy_sel), {'copy': '../x'})['state_url'] == '/models/copy-state/c1?model=7'
+    assert _hero(_set_detail(), {'copy': 'c1'})['state_url'] is None

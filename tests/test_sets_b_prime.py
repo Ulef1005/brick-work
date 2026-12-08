@@ -134,3 +134,24 @@ def test_the_page_never_scrolls_sideways_below_390(tmp_path, width):
         (tmp_path / 'jobs.json').write_text(json.dumps(jobs))
         result = subprocess.run(['node', str(ROOT / 'scripts' / 'capture_screens.cjs'), chrome, str(tmp_path / 'jobs.json')], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+ONE_LINE = ("const a=document.querySelector('[data-bc-export-these]'),r=document.createRange();r.selectNodeContents(a);"
+            "if(new Set([...r.getClientRects()].map(x=>Math.round(x.top))).size!==1)throw new Error('Export these is not on one line');"
+            "const i=document.querySelector('input[data-bc-search]'),s=getComputedStyle(i),c=document.createElement('canvas').getContext('2d');c.font=s.font;"
+            "const room=i.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight),need=c.measureText(i.placeholder).width;"
+            "if(need>room)throw new Error('placeholder cut: '+need+' > '+room);"
+            "const w=document.querySelector('.bp-tabwrap');if(w&&w.scrollWidth>w.clientWidth)throw new Error('hidden tabs: '+w.scrollWidth+' > '+w.clientWidth);"
+            "if(document.documentElement.scrollWidth>innerWidth)throw new Error('sideways');")
+
+
+@rendered.group
+@pytest.mark.parametrize('kind', ['sets', 'P', 'M'])
+def test_a_list_toolbar_fits_a_tablet_in_landscape(tmp_path, kind):
+    """#1401: at 1024 "Export these" stays on one line, the search shows its whole placeholder and every Sets status tab is in view."""
+    chrome = rendered.chrome()
+    with screen_gate.world('frames') as base:
+        jobs = {'jobs': [{'url': f'{base}/collection/{kind}', 'out': str(tmp_path / f'{kind}.png'), 'width': 1024, 'theme': 'light', 'wait': 'main', 'script': ONE_LINE}]}
+        (tmp_path / 'jobs.json').write_text(json.dumps(jobs))
+        result = subprocess.run(['node', str(ROOT / 'scripts' / 'capture_screens.cjs'), chrome, str(tmp_path / 'jobs.json')], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

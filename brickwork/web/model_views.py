@@ -5,7 +5,7 @@ from pathlib import Path
 from flask import abort, jsonify, request, send_file, url_for
 from flask_login import login_required
 
-from ..core import models3d
+from ..core import endcard, models3d
 from ..core.media import media_root
 from .sync_common import _db
 from .views import web_page
@@ -153,6 +153,17 @@ def _model_placements_map(db, model_id):
     return by_part
 
 
+def _format_credit(author, licence, converted_date):
+    parts = [f"Model: {author or 'Unknown'}"]
+    if licence:
+        parts.append(licence)
+    parts.append('LDraw Official Model Repository')
+    if converted_date:
+        parts.append(f'converted {converted_date}')
+    parts.append('parts: LDraw.org')
+    return ' · '.join(parts)
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S' or _detail_attr(detail, 'wish'):
@@ -166,8 +177,11 @@ def set_page_model(detail, args):
     # The state is that of the copy the page shows, not of whatever the address names.
     selected = _detail_attr(detail, 'selected')
     shown = None
-    if selected is not None and _detail_attr(selected, 'entity') == 'copy' and _detail_attr(selected, 'id') is not None:
-        shown = str(_detail_attr(selected, 'id'))
+    completeness = None
+    if selected is not None and _detail_attr(selected, 'entity') == 'copy':
+        if _detail_attr(selected, 'id') is not None:
+            shown = str(_detail_attr(selected, 'id'))
+        completeness = _detail_attr(selected, 'completeness')
 
     with _db() as db:
         rows = models3d.for_item(db, item_id)
@@ -185,10 +199,15 @@ def set_page_model(detail, args):
         state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
 
+    author = chosen.get('author')
     licence = chosen.get('licence')
     licence_url = _LICENCE_URLS.get(licence)
     if licence and 'CC0' in licence:                # omr.read_header keeps a CC0 header line as written
         licence, licence_url = 'CC0', _CC0_URL
+    converted_date = _format_converted_date(chosen.get('converted_at'))
+    progress = _detail_attr(detail, 'progress')
+    figure_progress = _detail_attr(detail, 'figure_progress')
+    consists = _detail_attr(detail, 'consists') or []
 
     return {
         'state': 'ready',
@@ -198,13 +217,19 @@ def set_page_model(detail, args):
         'state_url': state_url,
         'instances': instances,
         'triangles': triangles if url else None,
-        'author': chosen.get('author'),
+        'author': author,
         'licence': licence,
         'licence_url': licence_url,
         'omr_url': chosen.get('omr_url'),
-        'converted_date': _format_converted_date(chosen.get('converted_at')),
+        'converted_date': converted_date,
         'flags': _format_flags(chosen.get('flags')),
         'copy': copy,
+        'card': {
+            'name': _detail_attr(detail, 'name') or _detail_attr(detail, 'item_no'),
+            'count': endcard.count_text(progress, figure_progress, consists, completeness),
+            'credit': _format_credit(author, licence, converted_date),
+            'set_number': _detail_attr(detail, 'item_no'),
+        },
         'models': [
             {
                 'id': row['id'],

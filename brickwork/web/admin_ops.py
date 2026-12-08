@@ -417,7 +417,7 @@ def _job_interrupted(job, live):
 
 def _jobs_page(db):
     from ..api2.items import snapshot
-    from ..core import admin, items
+    from ..core import admin, items, models3d
     from ..core.pipeline import batches as bulk, owner_pid_alive
     from .formatting import short_stamp
     with snapshot(db):                                          # #1250: owners and jobs from one state, so a claim between them is not 'interrupted'
@@ -432,6 +432,7 @@ def _jobs_page(db):
     labels = items.labels(db, {(f['item_id'], None) for b in found for f in b['failures'] if f['item_id'] is not None})
     for b in found:
         b['label'] = BATCH_LABELS.get(b['batch'].rsplit('-', 1)[0], 'Bulk refresh')
+        b['models'] = models3d.batch_summary(db, b['batch']) if b['batch'].rsplit('-', 1)[0] == 'models-check' else None
         b['started'] = short_stamp(b['created_at'], True)
         b['retry_text'] = short_stamp(b['retry_at'], True) if b['retry_at'] else None
         for f in b['failures']:
@@ -451,13 +452,13 @@ def _catalogues_page(db):
 
 
 def _hub_page(db):
-    from ..core import admin, pictures
+    from ..core import admin, models3d, pictures
     # #460: the hub leads with the two refreshes, so it also reads what the picture dialog adds up and whether prices have a key.
     state = pictures.state(db)
     return dict(stale=len({r['item_id'] for r in admin.stale_prices(db)}), jobs=admin.count_jobs(db), unresolved=admin.count_unresolved(db),
                 instructions=db.execute('SELECT count(*) FROM instruction_file WHERE archived_at IS NULL').fetchone()[0],
                 missing=sum(row['missing'] for row in state['summary']), pictures={**state, 'matrix': pictures.matrix(db)},
-                price_key=bricklink_list_switch(db)['key'])
+                models_missing=len(models3d.unchecked_sets(db)), price_key=bricklink_list_switch(db)['key'])
 
 
 def catalogue_build_rows(db):
@@ -549,6 +550,12 @@ def _tools_write(operation, **args):
         if operation == 'pictures':
             from ..core.pictures import queue
             return queue(db, **args)
+        if operation == 'models_check':
+            from ..core import model_fetch
+            return model_fetch.check_sets(db, via='app')
+        if operation == 'models_download':
+            from ..core import model_fetch
+            return model_fetch.download_found(db, args['batch'], via='app')
         if operation == 'settings':
             return admin.save_settings(db, **args)
         if operation == 'settings_undo':
@@ -698,7 +705,7 @@ def setup(if_missing=False):
 
 # #127: the bulk actions a batch comes from, by the name in its id.
 BATCH_LABELS = {'pictures': 'Refresh pictures', 'prices': 'Bulk refresh prices', 'identity': 'Fetch missing booklets',
-                'omr': 'Look for 3D models'}
+                'omr': 'Look for 3D models', 'models-check': 'Check for 3D models', 'models': 'Convert 3D models', 'models-download': 'Download 3D models'}
 
 CATALOGUE_PAGES = {'catalogue': 'Catalogue', 'catalogue-lists': 'BrickLink item lists', 'catalogue-mappings': 'Mappings and coverage',
                    'migration': 'Migration report'}

@@ -182,3 +182,11 @@ def test_the_bulk_price_refresh_queues_the_stale_items_once(v2, world, pair):
     assert made.json['data']['skipped'] == [] and all([s['name'] for s in j['steps']] == ['market_price'] for j in jobs)
     assert write(v2, '/prices/refresh').json['data']['jobs'] == [] if jobs else True
     assert write(v2, '/prices/refresh', token=stored_token(pair, ['read'], 'r')).status_code == 403
+
+
+def test_post_jobs_models_answers_the_job_list(v2, monkeypatch):
+    queued = write(v2, '/jobs/models', body={}, key='models-1')
+    assert queued.status_code == 202
+    validate(queued, 'post_jobs_models', '202')
+    assert write(v2, '/jobs/models', body={'download': True}, key='models-2').json['data']['jobs'] == []   # nothing found yet
+    assert write(v2, '/jobs/models', body={'download': 'yes'}).status_code == 422

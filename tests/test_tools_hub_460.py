@@ -15,7 +15,7 @@ def hub(client):
 
 
 def cells(soup):
-    return soup.select('#refresh .bw-refresh-cell')
+    return soup.select('#refresh .bw-refresh-cell')[:2]                                              # the third cell, 3D models, has its own tests (test_model3d_check.py)
 
 
 def finish_setup(client):

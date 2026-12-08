@@ -313,6 +313,19 @@ def bw_admin_write(page):
             bw_start_worker()
             flash(f'{len(jobs)} picture jobs queued for {count} items · No Undo for picture refresh; existing files are kept', 'success')
             return redirect(url_for('web.bw_admin', page='jobs'))
+        elif page in ('hub', 'settings') and request.form.get('action') == 'check_models':
+            if not bw_collection_editable():
+                abort(403, 'Changes are switched off on this instance')
+            from ..core import omr_source
+            batch, jobs = admin_ops.tools_write('models_check')
+            if not jobs and omr_source.adapter() is None:
+                flash('No 3D model source is set up, so nothing was queued', 'warning')
+            elif not jobs:
+                flash('Every set has a 3D model check already, or the collection has no sets: nothing was queued', 'info')
+            else:
+                flash(f'Checking 3D models for {len(jobs)} sets', 'info')
+                bw_start_worker()
+            return redirect(url_for('web.bw_admin', page=page))
         elif page == 'settings' and request.form.get('action') in ('display_currency', 'rate', 'ecb'):
             # #39: display currency and exchange rates; stored amounts never change.
             if not bw_collection_editable():
@@ -378,6 +391,19 @@ def bw_admin_write(page):
             with _database() as wdb:
                 stopped = bulk_jobs.cancel_batch(wdb, batch)
             flash(f'Cancelled · {stopped} not started' if stopped else 'Nothing left to cancel', 'success')
+            return redirect(url_for('web.bw_admin', page='jobs'))
+        elif page == 'jobs' and request.form.get('action') == 'download_models':
+            if not bw_collection_editable():
+                abort(403, 'Changes are switched off on this instance')
+            batch, jobs = admin_ops.tools_write('models_download', batch=request.form['batch'])
+            from ..core import omr_source
+            if not jobs and omr_source.adapter() is None:
+                flash('No 3D model source is set up, so nothing was queued', 'warning')
+            elif not jobs:
+                flash('No models to download', 'info')
+            else:
+                flash(f"Downloading the models of {len(jobs)} {'set' if len(jobs) == 1 else 'sets'}", 'info')
+                bw_start_worker()
             return redirect(url_for('web.bw_admin', page='jobs'))
         elif page == 'jobs':
             if not bw_collection_editable():

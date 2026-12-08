@@ -5,7 +5,7 @@ the embedded worker is woken after the commit (`writes.wake_worker`), and `POST 
 write. Queued work answers `202` with `Location: /api/v2/jobs/{id}` when it made one job, else the list of jobs it made."""
 import json
 
-from ..core import admin, errors, pictures, pipeline, source_ops
+from ..core import admin, errors, model_fetch, pictures, pipeline, source_ops
 from ..core.pipeline import Pipeline
 from ..store4 import jobs as fetch_jobs
 from . import route
@@ -166,6 +166,20 @@ def post_jobs_pictures(db, body):
     except ValueError as error:
         raise errors.ValidationFailed(str(error)) from None
     admin.audit(db, 'jobs', 'pictures_requested', new={'jobs': ids, 'selected': selected})
+    return Done(job_list(db, ids), status=202)
+
+
+@route('/jobs/models', 'POST')
+@write
+def post_jobs_models(db, body):
+    """Check the collection's sets for 3D models, or with `download` fetch the models that were found."""
+    via, actor = admin.origin()
+    download = bool(body.get('download', False))
+    if download:
+        _batch, ids = model_fetch.download_found(db, None, via=via, actor=actor)
+    else:
+        _batch, ids = model_fetch.check_sets(db, via=via, actor=actor)
+    admin.audit(db, 'jobs', 'models_requested', new={'jobs': ids, 'download': download})
     return Done(job_list(db, ids), status=202)
 
 

@@ -1277,6 +1277,24 @@
       "undo_nullable": true
     },
     {
+      "endpoint": "post_jobs_models",
+      "event_nullable": true,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/jobs/models",
+      "piece": "M.11d",
+      "query": [],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/ModelCheck"
+      },
+      "statuses": [
+        202
+      ],
+      "undo_nullable": true
+    },
+    {
       "endpoint": "patch_sources_by_source",
       "event_nullable": false,
       "if_match": false,
@@ -3144,6 +3162,16 @@
       "required": [
         "survivor"
       ],
+      "type": "object"
+    },
+    "ModelCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "download": {
+          "description": "false (the default) looks up the sets without a model; true downloads the models that were found.",
+          "type": "boolean"
+        }
+      },
       "type": "object"
     },
     "NameInput": {

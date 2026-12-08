@@ -102,6 +102,35 @@ def collection_sets(db):
     return [row[0] for row in rows]
 
 
+def unchecked_sets(db):
+    """Return the ids of `collection_sets(db)` with no `set_model` row of a model, in id order.
+
+    This is the set list of "Check for 3D models": sets with no `set_model` row or only a `none` row.
+    """
+    sets = collection_sets(db)
+    if not sets:
+        return []
+    checked = {
+        row[0]
+        for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none'")
+    }
+    return [item_id for item_id in sets if item_id not in checked]
+
+
+def batch_summary(db, batch):
+    """Return `{'models': N, 'sets': M}` of `found` models for the collection sets of one bulk batch."""
+    from .pipeline import BATCH_SQL, KIND
+
+    held = set(collection_sets(db))
+    rows = db.execute(
+        "SELECT item_id FROM set_model WHERE state='found' AND item_id IN ("
+        f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?)",
+        (KIND, batch),
+    ).fetchall()
+    found = [row[0] for row in rows if row[0] in held]
+    return {'models': len(found), 'sets': len(set(found))}
+
+
 def queue_due(db, *, now=None):
     """Queue `omr` lookups (`download=True`) as one batch for every collection set whose `none` row is older than 28 days."""
     from . import model_fetch, omr_source, pipeline

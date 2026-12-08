@@ -645,7 +645,15 @@ def test_quad_with_v3_eq_v1_gives_face_normals(tmp_path: Path) -> None:
     lib_copy = tmp_path / "ldraw"
     shutil.copytree(FIXTURE_LDRAW, lib_copy)
     (lib_copy / "parts" / "bwt-qv3v1.dat").write_text(
-        "0 !LDRAW_ORG Part\n0 BFC CERTIFY CCW\n4 16 0 0 0 10 0 0 10 10 0 10 0 0\n",
+        "\n".join(
+            [
+                "0 !LDRAW_ORG Part",
+                "0 BFC CERTIFY CCW",
+                "4 16 0 0 0 10 0 0 10 10 0 10 0 0",
+                "3 16 0 0 0 10 0 0 5 -5 10",
+            ]
+        )
+        + "\n",
         encoding="utf-8",
     )
     ldr = tmp_path / "qv3v1.ldr"
@@ -654,11 +662,25 @@ def test_quad_with_v3_eq_v1_gives_face_normals(tmp_path: Path) -> None:
     model = load(ldr, lib_copy)
     ms = meshes(model, lib_copy)
     g = ms[("bwt-qv3v1.dat", 4, False)].groups[4]
-    assert g.indices.shape == (2, 3)
+    assert g.indices.shape == (3, 3)
     norms = np.linalg.norm(g.normals, axis=1)
     assert np.allclose(norms, 1.0, atol=1e-6)
-    expected_fn = np.array([0.0, 0.0, 1.0], dtype=np.float32)
-    assert np.allclose(g.normals, expected_fn, atol=1e-6)
+    # The quad's v1->v2 and v2->v3 edges are reverses within the same face (v3 == v1).
+    # Skipping self-pairing (oi == ti) keeps corner 1 unsmoothed at fn_quad and prevents
+    # double-accumulating fn_quad onto the shared v0-v1 accumulator at corner 3.
+    fn_quad = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    fn_tri_raw = np.array([0.0, -100.0, -50.0], dtype=np.float64)
+    fn_tri = fn_tri_raw / np.linalg.norm(fn_tri_raw)
+    shared = (fn_quad + fn_tri) / np.linalg.norm(fn_quad + fn_tri)
+    expected_tri_normals = np.array(
+        [
+            [shared, fn_quad, fn_quad],
+            [shared, fn_quad, shared],
+            [shared, shared, fn_tri],
+        ],
+        dtype=np.float32,
+    )
+    assert np.allclose(g.normals[g.indices], expected_tri_normals, atol=1e-6)
 
 
 def test_sanitize_library_warning_whole_prefixes_and_unreadable_part(

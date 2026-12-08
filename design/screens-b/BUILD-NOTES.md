@@ -572,3 +572,16 @@ Review artifact https://claude.ai/artifact/BAE4Bu6et618uwQqLFBL3Q, version 1, fo
 - **More than fit (`134`):** one row always. On the phone it scrolls sideways; on the desktop it has an arrow button at each end, only when the row does not fit.
 - **Other states (`135`):** a loading or failed photo keeps its box. A large model has no 3D preview; nothing loads before "View in 3D" is tapped. The row is one Tab stop, and the arrow keys choose. A set not yet checked for a model gets the large picture only when it has photos.
 - **Not in these frames:** adding and deleting photos (Edit panel), and remembering the last choice.
+
+## Colour of the missing pieces (#1440, approved 2026-12-08, "colors look good")
+
+Review artifact https://claude.ai/artifact/5o2HRr9EGva58zsWHigFWB, version 1, for `136` to `140`. They extend `97`, `102`, `103` and `130`; what they do not change stays as there. The gaps are made up.
+
+- **Colours:** Part colour (the default), Orange `#DA4E08`, Blue `#0B5FC0`, Pink `#B00D6B`, the same in light and dark. Contrast with the pale model (`#E4E5E7`): 3.3, 4.9 and 5.4 to 1. Part colour has a swatch of four parts.
+- **Set page (`136`, `137`):** the line "Missing shown in" with the button stands under Play build, Missing and Open 3D view, above the credit, and only while Missing is on.
+- **Missing parts tab (`138`, `139`):** the same line at the top of the panel. It replaces the key "Missing, in its colour" of `102`; the key "Damaged" stays below it. The list keeps the real part colour.
+- **Open:** the four choices unfold in the page and move the content below them down; nothing covers the model or the credit. They stay open after a choice, until the button is pressed again. Two by two on the phone and in the tab, one row on the desktop set page.
+- **Chosen:** a 3 px violet frame and a tick. The choices are one radio group: the arrow keys change the colour at once. The button's name for screen readers says the chosen colour.
+- **What takes the colour (`140`):** the Missing view, the Missing parts tab and a single tapped line. Damaged parts keep their white with dots. With Missing off, the pieces are pale as before.
+- **Remembered:** for each set, in the browser; another set starts with Part colour (#1440).
+- **Front and Side** are left out of the toolbar in `138` and `139`, as built.

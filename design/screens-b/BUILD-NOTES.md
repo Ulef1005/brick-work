@@ -559,3 +559,16 @@ Review artifact https://claude.ai/artifact/CCC3HDehd6x8GcPATyaGba, version 3, fo
 - **Stand-in (`123`, `124`):** the same violet outline, named in the key. The missing count stays, and the copy stays incomplete. "Stand-ins no longer needed" stands below the missing lines after a part check found the exact parts. A line that is not in the model has no Preview.
 - **Can I build it? (`125` to `127`, #1110):** only for a set without a live copy and with a ready model; the page opens with the switch off. On the phone the answer stands right below the model, above the set's name. In the full view the switch takes the place of the copy choice. The Missing parts tab marks only the pieces still needed, not every piece of the part as `102` does for a copy. The building instructions mark the first step that lacks a part; the step's parts stand without have or missing.
 - **Apart (`128`, `129`, #1263):** differs from the issue's first rule, and Ulf approved the difference: the largest section stays where it is; the others move away from its centre by up to 0.6 of the model's radius, and none goes below the ground. From half way on the names show. A name that would cover another is left out, and sections with gaps get their place first; the list beside the model always has all of them.
+
+## Set page pictures (#1437, approved 2026-12-08, "all approved"): 3D model, set picture, own photos
+
+Review artifact https://claude.ai/artifact/BAE4Bu6et618uwQqLFBL3Q, version 1, for `130` to `135`. They extend `97` and `99`; what they do not change stays as there. The photos are stand-ins and their captions are made up.
+
+- **The row (`130`, `132`):** under the large picture, above the buttons and the credit. Order: 3D, set picture, then the photos of the selected copy. It holds only what exists and shows only with two or more entries. The page opens as before: the model where there is one, else the set picture. Switching the copy shows that copy's photos.
+- **Previews:** 56 × 56 px, whole picture, never cropped. 3D is the cube with the word, not a still. The chosen one has a 3 px frame and a bar below it.
+- **5:4 on the phone:** the large picture is 5:4 in every state of this page, not square as in `97`. The set's name then starts 4 px lower than in `97`.
+- **A photo chosen (`131`):** the model stops; Play build, Missing, Open 3D view and the credit go away, and the caption with "photo 2 of 3" takes their place. Without a caption only "Photo 2 of 3" stands there. The photo is shown whole. "Show in the model" stays on the missing lines; a tap switches back to 3D and shows the part. Choosing 3D again does not load the file again.
+- **No model (`133`):** no 3D preview. The note "No 3D model of this set yet" stands with the set picture only.
+- **More than fit (`134`):** one row always. On the phone it scrolls sideways; on the desktop it has an arrow button at each end, only when the row does not fit.
+- **Other states (`135`):** a loading or failed photo keeps its box. A large model has no 3D preview; nothing loads before "View in 3D" is tapped. The row is one Tab stop, and the arrow keys choose. A set not yet checked for a model gets the large picture only when it has photos.
+- **Not in these frames:** adding and deleting photos (Edit panel), and remembering the last choice.

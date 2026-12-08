@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0}</style><canvas id="cv"></canvas>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+// An invented castle of plain bricks on a table: stand-ins for a user's own photos. No LDraw part and no real set is used.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('cv'), antialias: true, preserveDrawingBuffer: true });
+r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+const s = new THREE.Scene(); s.background = new THREE.Color(0x8d8478); s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), .04).texture; s.environmentIntensity = .45;
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const mats = {}, mat = c => mats[c] ??= new THREE.MeshStandardMaterial({ color: c, roughness: .28 });
+const K = 0x1b2226, G = 0x9ba19d, GR = 0x2c8f45, R = 0xc4281c, B = 0x1f5fb0;
+const studG = new THREE.CylinderGeometry(.3, .3, .2, 20);
+const add = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; s.add(o); return o; };
+function brick(x, l, z, w, d, c, h = 1.2, y0 = .4) {   // x, z: corner in studs; l: layer
+  const y = y0 + l * 1.2; add(new THREE.BoxGeometry(w - .03, h - .03, d - .03), mat(c), x + w / 2, y + h / 2, z + d / 2);
+  for (let i = 0; i < w; i++) for (let k = 0; k < d; k++) add(studG, mat(c), x + i + .5, y + h + .08, z + k + .5);
+}
+function wall(x, z, len, along, layers, skip = () => false, d = 1) {
+  for (let l = 0; l < layers; l++) for (let i = l % 2 ? -1 : 0; i < len; i += 2) {
+    const a = Math.max(i, 0), w = Math.min(i + 2, len) - a; if (w < 1 || skip(a, l) || skip(a + w - 1, l)) continue;
+    const c = rnd() < .13 ? G : K; along === 'x' ? brick(x + a, l, z, w, d, c) : brick(x, l, z + a, d, w, c);
+  }
+}
+function tower(x, z, n, layers, flag) {
+  wall(x, z, n, 'x', layers); wall(x, z + n - 1, n, 'x', layers, (a, l) => l > 3 && l < 6 && a === 1); wall(x, z, n, 'z', layers); wall(x + n - 1, z, n, 'z', layers);
+  brick(x - .5, layers, z - .5, n + 1, n + 1, G, .4); for (let i = 0; i <= n; i += 2) for (const k of [0, n]) { brick(x - .5 + i, layers + .334, z - .5 + k, 1, 1, K); if (i > 0 && i < n) { brick(x - .5, layers + .334, z - .5 + i, 1, 1, K); brick(x - .5 + n, layers + .334, z - .5 + i, 1, 1, K); } }
+  const top = .4 + (layers + .33) * 1.2; add(new THREE.CylinderGeometry(.14, .14, 6, 12), mat(K), x + n / 2, top + 3, z + n / 2); add(new THREE.BoxGeometry(3, 1.5, .12), mat(flag), x + n / 2 + 1.55, top + 5.1, z + n / 2).rotation.y = .12;
+}
+brick(0, 0, 0, 32, 24, GR, .4, 0);
+wall(6, 3, 20, 'x', 7); wall(6, 20, 20, 'x', 5, (a, l) => a >= 8 && a <= 11 && l < 4); wall(3, 6, 12, 'z', 6); wall(28, 6, 12, 'z', 6);
+for (let i = 6; i < 26; i += 2) { brick(i, 7, 3, 1, 1, G); if (i < 13 || i > 18) brick(i, 5, 20, 1, 1, G); }
+tower(1, 1, 5, 11, R); tower(26, 1, 5, 9, B); tower(1, 18, 5, 8, B); tower(26, 18, 5, 8, R); tower(12, 5, 7, 12, R);
+brick(13, 0, 21, 6, 8, 0x5d3a22, .4, .1);
+for (let i = 0; i < 9; i++) brick(34 + rnd() * 7, 0, 4 + i * 2.3, 2, i % 3 ? 2 : 1, [R, B, G, K][i % 4], 1.2, 0);
+const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 1024; const g = cv.getContext('2d'); g.fillStyle = '#b98d60'; g.fillRect(0, 0, 2048, 1024);
+for (let p = 0; p < 6; p++) { g.globalAlpha = .12 * rnd(); g.fillStyle = '#5a3517'; g.fillRect(0, p * 171, 2048, 171); for (let k = 0; k < 80; k++) { g.globalAlpha = .03 + .08 * rnd(); g.strokeStyle = '#5a3517'; g.lineWidth = 1 + 2 * rnd(); const y = p * 171 + 171 * rnd(); g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(700, y + 9 * rnd(), 1400, y - 9 * rnd(), 2048, y); g.stroke(); } g.globalAlpha = .5; g.fillStyle = '#5a3517'; g.fillRect(0, p * 171, 2048, 3); }
+const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16;
+const table = add(new THREE.BoxGeometry(150, 3, 90), new THREE.MeshStandardMaterial({ map: tex, roughness: .55 }), 16, -1.5, 8); table.castShadow = false;
+add(new THREE.BoxGeometry(400, 200, 1), new THREE.MeshStandardMaterial({ color: 0xb9b3a6, roughness: 1 }), 16, 40, -60).castShadow = false;
+const l = new THREE.DirectionalLight(0xffe6c4, 2.6); l.position.set(-40, 55, 50); l.target.position.set(16, 5, 12); l.castShadow = true; l.shadow.mapSize.set(4096, 4096);
+Object.assign(l.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 220 }); l.shadow.bias = -.0004; l.shadow.normalBias = .03; l.shadow.radius = 5; s.add(l, l.target);
+window.shot = (w, h, fov, p, t) => { const c = new THREE.PerspectiveCamera(fov, w / h, .5, 800); c.position.set(...p); c.lookAt(...t); r.setPixelRatio(1); r.setSize(w, h, false); r.toneMappingExposure = .95; r.render(s, c); return r.domElement.toDataURL('image/png'); };
+window.ready = 1;
+</script>

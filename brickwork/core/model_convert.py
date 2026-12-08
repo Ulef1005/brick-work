@@ -23,7 +23,7 @@ from .transaction import transaction
 logger = logging.getLogger(__name__)
 
 STEP = 'convert'
-TIMEOUT = 120
+TIMEOUT = 240
 LIBRARY_WAIT = timedelta(minutes=10)
 ERROR_LIMIT = 200
 MAX_ATTEMPTS = 3

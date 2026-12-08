@@ -27,9 +27,34 @@
   <div class="bm-stage bm-full-stage" data-model-url="{{ model_url }}" data-bm-view="full"{% if state_url %} data-state-url="{{ state_url }}"{% endif %}{% if gap_lines or unplaced %} data-bm-gaps="{{ gap_positions }}"{% endif %}{% if shown %} data-bm-shown="{{ shown }}"{% endif %}>
     <div class="bm-stage-label" data-bm-stage-label hidden aria-live="polite"></div>
   </div>
-  <div class="bm-full-controls">
+  <div class="bm-full-controls" data-bm-controls hidden>
+    <button type="button" class="bm-full-btn" data-bm-zoom="in" aria-label="Zoom in">+</button>
+    <button type="button" class="bm-full-btn" data-bm-zoom="out" aria-label="Zoom out">−</button>
+    <div class="bm-full-seg" role="group" aria-label="Camera view">
+      <button type="button" class="bm-full-btn" data-bm-camera="front" aria-pressed="false">Front</button>
+      <button type="button" class="bm-full-btn" data-bm-camera="side" aria-pressed="false">Side</button>
+      <button type="button" class="bm-full-btn" data-bm-camera="top" aria-pressed="false">Top</button>
+      <button type="button" class="bm-full-btn" data-bm-camera="angled" aria-pressed="true">Angled</button>
+    </div>
     <button type="button" class="bm-full-btn" data-bm-reset>Reset</button>
+    <button type="button" class="bm-full-btn" data-bm-spin aria-pressed="false">Spin</button>
+    <button type="button" class="bm-full-btn" data-bm-pan aria-pressed="false">Pan</button>
+    <button type="button" class="bm-full-btn" data-bm-see-through aria-pressed="false">See through</button>
+    <button type="button" class="bm-full-btn" data-bm-keys aria-expanded="false" aria-controls="bm-keys-list">Keys</button>
     <button type="button" class="bm-full-btn" data-bm-fullscreen hidden>Full screen</button>
+  </div>
+  <div class="bm-keys" id="bm-keys-list" data-bm-keys-list hidden>
+    <dl>
+      <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom in and out</dd>
+      <dt><kbd>1</kbd></dt><dd>Front</dd>
+      <dt><kbd>2</kbd></dt><dd>Side</dd>
+      <dt><kbd>3</kbd></dt><dd>Top</dd>
+      <dt><kbd>4</kbd></dt><dd>Angled</dd>
+      <dt><kbd>0</kbd></dt><dd>Reset</dd>
+      <dt><kbd>S</kbd></dt><dd>Spin</dd>
+      <dt><kbd>P</kbd></dt><dd>Pan</dd>
+      <dt><kbd>T</kbd></dt><dd>See through</dd>
+    </dl>
   </div>
   <aside class="bm-part-panel" data-bm-part-panel hidden role="dialog" aria-label="Part details" aria-live="polite">
     <div class="bm-part-panel-head">

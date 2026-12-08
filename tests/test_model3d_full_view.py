@@ -154,6 +154,45 @@ def test_full_view_tab_links_keep_model_and_sub_and_placeholder_tabs(app4, pair,
     assert 'Not built yet.' in steps_resp.get_data(as_text=True)
 
 
+def test_full_view_control_row_on_every_tab(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
+    auth_client = logged_in(app4)
+
+    markers = (
+        'data-bm-controls',
+        'data-bm-zoom="in"',
+        'data-bm-zoom="out"',
+        'data-bm-camera="front"',
+        'data-bm-camera="side"',
+        'data-bm-camera="top"',
+        'data-bm-camera="angled"',
+        'data-bm-reset',
+        'data-bm-spin',
+        'data-bm-pan',
+        'data-bm-see-through',
+        'data-bm-keys',
+        'data-bm-keys-list',
+        'data-bm-fullscreen',
+    )
+    for query in ('', '?tab=missing'):
+        response = auth_client.get(f'/collection/item/{item_id}/3d{query}')
+        body = response.get_data(as_text=True)
+        assert response.status_code == 200
+        for marker in markers:
+            assert len(re.findall(rf'{re.escape(marker)}(?![-\w])', body)) == 1
+        assert 'data-bm-camera="angled" aria-pressed="true"' in body
+
+    steps_resp = auth_client.get(f'/collection/item/{item_id}/3d?tab=steps')
+    steps_body = steps_resp.get_data(as_text=True)
+    assert steps_resp.status_code == 200
+    assert 'Not built yet.' in steps_body
+    assert 'data-bm-controls' not in steps_body
+
+
 def test_set_page_hero_link_and_triangle_cap(app4, pair, tmp_path):
     with closing(connect(pair)) as db, db:
         item_id = _seed_item(db)

@@ -94,7 +94,7 @@ def get_sets_by_number_by_no_models_by_id_instances_by_n(no, id, n):
             raise errors.NotFound('No such model')
         pos = integer_id(n, 'model')
         copy_id = None
-        if 'copy' in request.args:
+        if request.args.get('copy'):
             copy_row = collection.instance(db, 'copy', text_id(request.args['copy'], 'model'))
             if copy_row is None or copy_row['item_id'] != set_item['id'] or copy_row['archived_at']:
                 raise errors.NotFound('No such model')

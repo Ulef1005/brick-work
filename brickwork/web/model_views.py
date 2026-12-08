@@ -443,19 +443,24 @@ def bw_model_part(item_id):
             price_priority = collection_prices.priority(db)
             price = collection_prices.choose(sold_rows, kind, price_priority, 'used')
 
-            raw_rgb = part_detail.get('rgb')
+            line = info['line'] or {}
+
+            def field(name):
+                return part_detail.get(name) if part_detail.get(name) is not None else line.get(name)
+
+            raw_rgb = field('rgb')
             clean_rgb = raw_rgb.strip().lstrip('#') if isinstance(raw_rgb, str) and _HEX_COLOUR_RE.match(raw_rgb.strip()) else None
 
             part = {
                 'tied': True,
                 'item_id': part_id,
                 'color_id': color_id,
-                'image': part_detail.get('image'),
-                'name': part_detail.get('name'),
-                'color_name': part_detail.get('color_name'),
+                'image': part_detail.get('image') or line.get('image'),
+                'name': part_detail.get('name') or line.get('name'),
+                'color_name': part_detail.get('color_name') or line.get('color_name'),
                 'rgb': clean_rgb,
-                'ink': part_detail.get('ink'),
-                'number_text': part_detail.get('number_text'),
+                'ink': field('ink'),
+                'number_text': part_detail.get('number_text') or line.get('number_text'),
                 'quantity': info['quantity'],
                 'show_copy': info['show_copy'],
                 'missing_recorded': info['missing_recorded'],

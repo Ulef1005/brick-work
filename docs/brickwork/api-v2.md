@@ -302,6 +302,7 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 | `GET /sets/by-number/{no}` | Find the item for a set number; the same item body as /items/{id} (decision 2). A set number is the same at both providers. Several items answer 409 ambiguous with the candidates, none 404. | read | M.11a | **NEW** |
 | `GET /sets/by-number/{no}/models` | The 3D models of a set, with whether it was checked and has none; MCP tool `get_set_models` (#1101 slice 1). | read | M.11b | **NEW** |
 | `GET /sets/by-number/{no}/models/{id}/match` | Match report of a ready model for this set (instances, tied, untied counts, share_pieces, share_lines, unplaced, flags; #1100 slice 4). Answers 404 for a model of another set or one that is not ready. The share is never a quality score of the model. | read | M.11b | **NEW** |
+| `GET /sets/by-number/{no}/models/{id}/instances/{n}` | What one piece of a ready model is: part, colour, count in the set and every position of the same part and colour, or its LDraw number and cause when untied; with `copy`, that copy's missing and have counts; MCP tool `get_model_instance` (#1109). | read | M.11b | **NEW** |
 
 #### Images
 

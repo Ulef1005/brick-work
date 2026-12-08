@@ -95,6 +95,7 @@ def instance(db, collection, item_id, model_id, pos, copy_id=None):
             'missing': raw_missing if missing_recorded else None,
             'have': have,
             'instances': instances,
+            'line': line,   # the set's part-list line, for a caller's fallbacks (the panel)
         }
 
     cause = (models3d.untied(db, model_id) or {}).get(pos)

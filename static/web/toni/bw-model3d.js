@@ -236,9 +236,9 @@ function start(stage) {
   const missingSwitch = document.querySelector('[data-bm-missing-switch]');
   const choiceNote = document.querySelector('[data-bm-choice-note]');
   const stageLabel = stage.querySelector('[data-bm-stage-label]');
-  const endCardEl = stage.querySelector('[data-bm-endcard]') || document.querySelector('[data-bm-endcard]');
-  const playAgainBtn = endCardEl?.querySelector('[data-bm-play-again]') || null;
-  const saveButtons = endCardEl ? Array.from(endCardEl.querySelectorAll('[data-bm-save]')) : [];
+  const endCardEl = document.querySelector('[data-bm-endcard]');
+  const playAgainBtn = document.querySelector('[data-bm-play-again]');
+  const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let disposed = false, shown = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
@@ -421,8 +421,8 @@ function start(stage) {
     const ready = stateStatus === 'ready' && missingSet.size > 0;
     const modelReady = shown && !disposed;
     const isEnded = modelReady && ended && Boolean(endCardEl);
-    stage.classList.toggle('bm-stage--ended', isEnded);
     if (endCardEl) endCardEl.hidden = !isEnded;
+    for (const b of [playAgainBtn, ...saveButtons]) if (b) b.hidden = !isEnded;
     const canPlay = modelReady && totalSteps > 0 && !isEnded;
     const showMissing = !playing && !isEnded && ready;
     if (playBtn) {
@@ -432,7 +432,7 @@ function start(stage) {
       playBtn.classList.toggle('bm-playing', playing);
     }
     if (missingSwitch) missingSwitch.hidden = !showMissing;
-    if (controlsEl) controlsEl.hidden = !(canPlay || (modelReady && showMissing));
+    if (controlsEl) controlsEl.hidden = !(canPlay || isEnded || (modelReady && showMissing));
 
     let matchedActive = false;
     for (const btn of document.querySelectorAll('[data-bm-show-line]')) {

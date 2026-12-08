@@ -372,6 +372,7 @@ def bw_model_full_view(item_id):
     if copy:
         form_hidden.append(('copy', copy))
     form_hidden.append(('model', str(chosen['id'])))
+    form_hidden.append(('tab', tab))   # choosing a sub-model stays on the tab
     back_args = {k: request.args[k] for k in ('copy', 'model') if k in request.args}
     back_args['model'] = chosen['id']
 

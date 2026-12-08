@@ -153,6 +153,7 @@ def test_missing_tab_complete_copy_shows_nothing_missing_and_whole_model(app4, p
     assert 'bm-gap-line' not in body
     assert 'data-bm-gaps' not in body
     assert 'data-bm-shown="[2]"' in body   # the chosen sub-model carries to this tab
+    assert 'name="tab" value="missing"' in body   # and the picker stays on the tab
     assert 'Not in the model' not in body
 
 

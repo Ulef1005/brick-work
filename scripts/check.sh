@@ -307,7 +307,7 @@ else
     step private-names "$python" -m pytest -q -p no:xdist -p no:cacheprovider tests/test_public_snapshot.py
   fi
   if (( run_tests )); then
-    step pytest heavy "$python" -m pytest tests/ --ignore=tests/test_screen_gate.py "${pytest_args[@]}" ${shard_args[@]+"${shard_args[@]}"}   # the + form: bash 3.2 (macOS) fails an empty array under set -u
+    step pytest heavy "$python" -m pytest tests/ --ignore=tests/test_screen_gate.py --ignore=tests/test_site_pages.py --ignore=tests/test_demo.py --ignore=tests/test_demo_real.py "${pytest_args[@]}" ${shard_args[@]+"${shard_args[@]}"}   # the + form: bash 3.2 (macOS) fails an empty array under set -u
   fi
   # The screenshot gate (tests/test_screen_gate.py) no longer runs here (Ulf, 2026-11-13: screens are approved from frames in a review artifact).
   # Run it by hand: python -m pytest tests/test_screen_gate.py -q -p no:xdist

@@ -166,8 +166,6 @@ def test_full_view_control_row_on_every_tab(app4, pair, tmp_path, monkeypatch):
         'data-bm-controls',
         'data-bm-zoom="in"',
         'data-bm-zoom="out"',
-        'data-bm-camera="front"',
-        'data-bm-camera="side"',
         'data-bm-camera="top"',
         'data-bm-camera="angled"',
         'data-bm-reset',

@@ -6,10 +6,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FILM_DURATION_MS, stepLimit, splitShown, stepAt, progressFraction } from './bw-model3d-steps.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
-// Front and Side face the model's +z and +x; per-model facing is a later slice (#1168 slice 7), so these are the defaults for every model.
+// No Front or Side: model files do not agree on which way they face (#1101).
 const FULL_VIEW_DIRECTIONS = {
-  front: { azimuth: 0, elevation: DEFAULT_CAMERA.elevation },
-  side: { azimuth: Math.PI / 2, elevation: DEFAULT_CAMERA.elevation },
   top: { azimuth: 0, elevation: Math.PI / 2 - 0.02 },
   angled: { azimuth: DEFAULT_CAMERA.azimuth, elevation: DEFAULT_CAMERA.elevation },
 };
@@ -1069,10 +1067,8 @@ function start(stage) {
     '=': () => zoomBy('in'),
     '-': () => zoomBy('out'),
     '\u2212': () => zoomBy('out'),
-    '1': () => selectCameraView('front'),
-    '2': () => selectCameraView('side'),
-    '3': () => selectCameraView('top'),
-    '4': () => selectCameraView('angled'),
+    '1': () => selectCameraView('top'),
+    '2': () => selectCameraView('angled'),
     '0': onResetClick,
     s: onSpinClick,
     p: onPanClick,

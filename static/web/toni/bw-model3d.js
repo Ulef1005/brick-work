@@ -6,16 +6,28 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FILM_DURATION_MS, stepLimit, splitShown, stepAt, progressFraction } from './bw-model3d-steps.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
+// No Front or Side: model files do not agree on which way they face (#1101).
+const FULL_VIEW_DIRECTIONS = {
+  top: { azimuth: 0, elevation: Math.PI / 2 - 0.02 },
+  angled: { azimuth: DEFAULT_CAMERA.azimuth, elevation: DEFAULT_CAMERA.elevation },
+};
 export const viewer = { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() };
 let activeCapture = null;
 
 const TURN_SPEED = (Math.PI * 2) / 30;
+const FULL_SPIN_SPEED = 0.6;
 const GHOST_COLOUR = 0xe4e5e7;
 
 // Pale and opaque: with Missing on, a piece behind a ghost stays hidden (build notes, stage D).
 function makeGhostMaterial(mat) {
   if (mat.isLineBasicMaterial) return mat;
   return new THREE.MeshStandardMaterial({ color: GHOST_COLOUR, roughness: 0.75, metalness: 0, side: mat.side,
+    polygonOffset: mat.polygonOffset, polygonOffsetFactor: mat.polygonOffsetFactor, polygonOffsetUnits: mat.polygonOffsetUnits });
+}
+
+function makeSeeThroughMaterial(mat) {
+  if (mat.isLineBasicMaterial) return mat;
+  return new THREE.MeshStandardMaterial({ color: GHOST_COLOUR, roughness: 0.75, metalness: 0, transparent: true, opacity: 0.08, depthWrite: false, side: mat.side,
     polygonOffset: mat.polygonOffset, polygonOffsetFactor: mat.polygonOffsetFactor, polygonOffsetUnits: mat.polygonOffsetUnits });
 }
 
@@ -280,6 +292,15 @@ function start(stage) {
   const fullscreenBtn = fullView ? document.querySelector('[data-bm-fullscreen]') : null;
   const fullscreenEl = stage.closest('[data-bm-full-view]') || stage;   // with its buttons, so full screen has an exit
   const fullViewEl = fullView ? stage.closest('[data-bm-full-view]') : null;
+  const fullControlsEl = fullView ? (fullViewEl?.querySelector('[data-bm-controls]') || controlsEl) : null;
+  const zoomInBtn = fullViewEl?.querySelector('[data-bm-zoom="in"]') || null;
+  const zoomOutBtn = fullViewEl?.querySelector('[data-bm-zoom="out"]') || null;
+  const spinBtn = fullViewEl?.querySelector('[data-bm-spin]') || null;
+  const panBtn = fullViewEl?.querySelector('[data-bm-pan]') || null;
+  const seeThroughBtn = fullViewEl?.querySelector('[data-bm-see-through]') || null;
+  const keysBtn = fullViewEl?.querySelector('[data-bm-keys]') || null;
+  const keysListEl = fullViewEl?.querySelector('[data-bm-keys-list]') || null;
+  const cameraBtns = fullViewEl ? Array.from(fullViewEl.querySelectorAll('[data-bm-camera]')) : [];
   const partUrlBase = fullViewEl?.dataset.bmPartUrl || '';
   const partPanelEl = fullViewEl?.querySelector('[data-bm-part-panel]') || null;
   const partBodyEl = partPanelEl?.querySelector('[data-bm-part-body]') || null;
@@ -290,9 +311,9 @@ function start(stage) {
   let disposed = false, shown = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
   let tapPointerId = null, tapStartX = 0, tapStartY = 0;
-  let azimuth = DEFAULT_CAMERA.azimuth, tabVisible = document.visibilityState !== 'hidden', inView = true;
+  let azimuth = DEFAULT_CAMERA.azimuth, elevation = DEFAULT_CAMERA.elevation, tabVisible = document.visibilityState !== 'hidden', inView = true;
   let reducedMotion = Boolean(motionQuery && motionQuery.matches);
-  let controls = null, viewFitted = false;
+  let controls = null, viewFitted = false, inTick = false, spinOn = false, panOn = false, seeThroughOn = false;
   let envTex = null, resizeObs = null, viewObs = null, domObs = null, refreshTimer = 0, fetchSeq = 0;
   let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1;
   let stateStatus = (!gapSet && stateUrl) ? 'loading' : 'none', viewMode = gapSet ? 'missing' : 'default';
@@ -387,6 +408,29 @@ function start(stage) {
       : viewMode;
     const isPartFocus = !isPlaying && effectiveMode === 'line' && Boolean(partLineKey) && activeLineKey === partLineKey;
     const ghostLoose = !isPlaying && (Boolean(gapSet) || stateStatus === 'ready' || isPartFocus) && effectiveMode !== 'default' && effectiveMode !== 'whole';
+    let seeAll = false;
+    if (seeThroughOn && activeLineInstances.size === 0) {
+      let hasGhost = false;
+      for (const rec of batchRecords) {
+        if (rec.kind === 'instanced') {
+          const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
+          for (let i = 0; i < limit; i++) {
+            if (shownSet && !shownSet.has(rec.inst[i])) continue;
+            const role = i < rec.inst.length ? classifyInstance(rec.inst[i]) : (ghostLoose ? 'ghost' : 'solid');
+            if (role === 'ghost') { hasGhost = true; break; }
+          }
+        } else {
+          const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, 1) : 1;
+          const pos = rec.inst[0];
+          if (limit > 0 && (!shownSet || (pos !== undefined && shownSet.has(pos)))) {
+            const role = pos !== undefined ? classifyInstance(pos) : (ghostLoose ? 'ghost' : 'solid');
+            if (role === 'ghost') hasGhost = true;
+          }
+        }
+        if (hasGhost) break;
+      }
+      seeAll = !hasGhost;
+    }
     for (const rec of batchRecords) {
       if (rec.kind === 'instanced') {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
@@ -399,6 +443,18 @@ function start(stage) {
           solidIdx = solidIdx.filter(inSub);
           ghostIdx = ghostIdx.filter(inSub);
           focusIdx = focusIdx.filter(inSub);
+        }
+        let seeIdx = [];
+        if (seeThroughOn) {
+          if (seeAll) {
+            seeIdx = solidIdx.concat(ghostIdx, focusIdx);
+            solidIdx = [];
+            ghostIdx = [];
+            focusIdx = [];
+          } else {
+            seeIdx = ghostIdx;
+            ghostIdx = [];
+          }
         }
         if (solidIdx.length) {
           writeInstances(rec.mesh, rec.matrices, rec.colors, solidIdx, true, prevLimit, rec.localUp, filmDropY);
@@ -416,6 +472,13 @@ function start(stage) {
           gm.visible = true;
         } else if (rec.ghostMesh) {
           rec.ghostMesh.visible = false;
+        }
+        if (seeIdx.length) {
+          const sm = ensureCloneMesh(rec, 'see', makeSeeThroughMaterial, 1);
+          writeInstances(sm, rec.matrices, rec.colors, seeIdx, false, prevLimit, rec.localUp, filmDropY);
+          sm.visible = true;
+        } else if (rec.seeMesh) {
+          rec.seeMesh.visible = false;
         }
         if (focusIdx.length) {
           const fm = ensureCloneMesh(rec, 'focus', makeFocusMaterial, 2);
@@ -444,7 +507,13 @@ function start(stage) {
         }
         const role = pos !== undefined ? classifyInstance(pos) : (ghostLoose ? 'ghost' : 'solid');
         rec.mesh.onBeforeRender = noop;
-        if (role === 'focus') {
+        if (seeThroughOn && (role === 'ghost' || seeAll)) {
+          if (!rec.seeMaterial) rec.seeMaterial = cloneMaterialVariant(rec.origMaterial, makeSeeThroughMaterial);
+          rec.mesh.material = rec.seeMaterial;
+          rec.mesh.castShadow = false;
+          rec.mesh.receiveShadow = false;
+          rec.mesh.renderOrder = 1;
+        } else if (role === 'focus') {
           if (!rec.focusMaterial) rec.focusMaterial = cloneMaterialVariant(rec.origMaterial, makeFocusMaterial);
           rec.mesh.material = rec.focusMaterial;
           rec.mesh.castShadow = false;
@@ -480,7 +549,13 @@ function start(stage) {
       lm.mesh.visible = true;
       const count = isPlaying && lm.stepEnd ? stepLimit(lm.stepEnd, landedStep, lm.origCount) : lm.origCount;
       lm.mesh.geometry.setDrawRange(isPlaying ? 0 : lm.origStart, count);
-      if (ghostLoose) {
+      if (seeThroughOn && (ghostLoose || seeAll)) {
+        if (!lm.seeMaterial) lm.seeMaterial = cloneMaterialVariant(lm.origMaterial, makeSeeThroughMaterial);
+        lm.mesh.material = lm.seeMaterial;
+        lm.mesh.castShadow = false;
+        lm.mesh.receiveShadow = false;
+        lm.mesh.renderOrder = 1;
+      } else if (ghostLoose) {
         if (!lm.ghostMaterial) lm.ghostMaterial = cloneMaterialVariant(lm.origMaterial, makeGhostMaterial);
         lm.mesh.material = lm.ghostMaterial;
         lm.mesh.castShadow = false;
@@ -511,7 +586,7 @@ function start(stage) {
       playBtn.classList.toggle('bm-playing', playing);
     }
     if (missingSwitch) missingSwitch.hidden = !showMissing;
-    if (controlsEl) controlsEl.hidden = !(canPlay || isEnded || (modelReady && showMissing));
+    if (controlsEl && !fullView) controlsEl.hidden = !(canPlay || isEnded || (modelReady && showMissing));
 
     let matchedActive = false;
     if (gapSet) {
@@ -759,22 +834,25 @@ function start(stage) {
   }
 
   const canDraw = () => !disposed && shown && tabVisible && inView;
-  const shouldSpin = () => !fullView && canDraw() && !reducedMotion && !dragging && performance.now() >= pauseUntil;
+  const shouldSpin = () => canDraw() && (fullView ? spinOn : (!reducedMotion && !dragging && performance.now() >= pauseUntil));
 
   function updateCamera(viewWidth = window.innerWidth) {
     if (!camera || !target) return;
     const distFactor = fullView ? 0.9 : (viewWidth <= 760 ? 0.84 : 0.74);
     const d = (radius / Math.sin(THREE.MathUtils.degToRad(DEFAULT_CAMERA.fov * 0.5))) * distFactor;
-    const cosEl = Math.cos(DEFAULT_CAMERA.elevation);
-    camera.position.set(centre.x + d * cosEl * Math.sin(azimuth), centre.y + d * Math.sin(DEFAULT_CAMERA.elevation), centre.z + d * cosEl * Math.cos(azimuth));
+    const cosEl = Math.cos(elevation);
+    camera.position.set(centre.x + d * cosEl * Math.sin(azimuth), centre.y + d * Math.sin(elevation), centre.z + d * cosEl * Math.cos(azimuth));
     camera.near = d / 50;
     camera.far = d * 4;
+    if (fullView && controls) controls.maxDistance = d * 2.5;   // zoomed further out, the model leaves the far plane
     camera.lookAt(target);
     camera.updateProjectionMatrix();
   }
-  function fitFullCamera() {
+  function fitFullCamera(view = 'angled') {
     if (!controls || !camera || !target || !centre) return;
-    azimuth = DEFAULT_CAMERA.azimuth;
+    const dir = Object.hasOwn(FULL_VIEW_DIRECTIONS, view) ? FULL_VIEW_DIRECTIONS[view] : FULL_VIEW_DIRECTIONS.angled;
+    azimuth = dir.azimuth;
+    elevation = dir.elevation;
     target.copy(centre);
     controls.target.copy(target);
     updateCamera();
@@ -835,25 +913,34 @@ function start(stage) {
   function tick(ts) {
     rafId = 0;
     if (!canDraw()) return;
-    if (shouldSpin() || playing) {
-      const dtMs = lastTs ? Math.min(Math.max(ts - lastTs, 0), 100) : 0;
-      lastTs = ts;
-      if (dtMs && shouldSpin()) azimuth += (dtMs / 1000) * TURN_SPEED;
-      if (playing) {
-        filmElapsedMs += dtMs;
-        // no syncLoop from here: this tick asks for the next frame itself, a second request would run a second loop
-        if (filmElapsedMs >= FILM_DURATION_MS) { stopFilm({ redraw: false, sync: false, naturalEnd: true }); syncUI(); }
-        else updateFilmFrame();
+    inTick = true;
+    try {
+      if (shouldSpin() || playing) {
+        const dtMs = lastTs ? Math.min(Math.max(ts - lastTs, 0), 100) : 0;
+        lastTs = ts;
+        if (dtMs && !fullView && shouldSpin()) azimuth += (dtMs / 1000) * TURN_SPEED;
+        if (playing) {
+          filmElapsedMs += dtMs;
+          // no syncLoop from here: this tick asks for the next frame itself, a second request would run a second loop
+          if (filmElapsedMs >= FILM_DURATION_MS) { stopFilm({ redraw: false, sync: false, naturalEnd: true }); syncUI(); }
+          else updateFilmFrame();
+        }
+        drawFrame();
+      } else {
+        lastTs = 0;
+        if (needsDraw) drawFrame();
       }
-      drawFrame();
-      if (shouldSpin() || playing) rafId = requestAnimationFrame(tick);
-      else lastTs = 0;
+    } finally {
+      inTick = false;
+    }
+    if (canDraw() && (shouldSpin() || playing || needsDraw)) {
+      if (!rafId) rafId = requestAnimationFrame(tick);
     } else {
       lastTs = 0;
-      if (needsDraw) drawFrame();
     }
   }
   function syncLoop() {
+    if (inTick) return;
     if (!canDraw()) {
       if (rafId) cancelAnimationFrame(rafId);
       rafId = 0;
@@ -889,9 +976,77 @@ function start(stage) {
     drawFrame();
     syncLoop();
   }
+  function setViewButtons(view) {
+    for (const btn of cameraBtns) {
+      btn.setAttribute('aria-pressed', view && btn.dataset.bmCamera === view ? 'true' : 'false');
+    }
+  }
+  function selectCameraView(view) {
+    if (disposed || !shown || !fullView) return;
+    if (!Object.hasOwn(FULL_VIEW_DIRECTIONS, view)) return;
+    fitFullCamera(view);
+    setViewButtons(view);
+    drawFrame();
+  }
+  function onCameraClick(e) {
+    selectCameraView(e.currentTarget.dataset.bmCamera);
+  }
+  function zoomBy(direction) {
+    if (disposed || !shown || !fullView || !controls) return;
+    if (direction === 'in') controls.dollyIn(1.25);
+    else controls.dollyOut(1.25);
+    controls.update();
+    requestDraw();
+  }
+  function onZoomClick(e) {
+    zoomBy(e.currentTarget.dataset.bmZoom);
+  }
+  function applyPanMode() {
+    if (controls) {
+      controls.mouseButtons.LEFT = panOn ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+      controls.touches.ONE = panOn ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    }
+    panBtn?.setAttribute('aria-pressed', panOn ? 'true' : 'false');
+  }
+  function onSpinClick() {
+    if (disposed || !shown || !fullView || !controls) return;
+    spinOn = !spinOn;
+    controls.autoRotate = spinOn;
+    spinBtn?.setAttribute('aria-pressed', spinOn ? 'true' : 'false');
+    syncLoop();
+  }
+  function onPanClick() {
+    if (disposed || !shown || !fullView || !controls) return;
+    panOn = !panOn;
+    applyPanMode();
+  }
+  function onSeeThroughClick() {
+    if (disposed || !shown || !fullView) return;
+    seeThroughOn = !seeThroughOn;
+    seeThroughBtn?.setAttribute('aria-pressed', seeThroughOn ? 'true' : 'false');
+    applyBatchVisuals();
+    requestDraw();
+  }
+  function onKeysClick() {
+    if (disposed || !shown || !fullView || !keysBtn || !keysListEl) return;
+    const open = keysListEl.hidden;
+    keysListEl.hidden = !open;
+    keysBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function onControlsStart() {
+    if (disposed) return;
+    setViewButtons(null);
+    const wasSpinning = spinOn;
+    spinOn = false;
+    if (controls) controls.autoRotate = false;
+    spinBtn?.setAttribute('aria-pressed', 'false');
+    if (wasSpinning) syncLoop();
+  }
   function onResetClick() {
     if (disposed || !shown || !fullView) return;
     closePartPanel();
+    panOn = false;
+    applyPanMode();
     if (gapSet) {
       viewMode = 'missing';
       activeLineKey = '';
@@ -900,8 +1055,34 @@ function start(stage) {
       syncUI();
       applyBatchVisuals();
     }
-    fitFullCamera();
+    fitFullCamera('angled');
+    setViewButtons('angled');
     drawFrame();
+  }
+  function isEditableTarget(el) {
+    return Boolean(el && ((el.tagName && /^(INPUT|TEXTAREA|SELECT)$/i.test(el.tagName)) || el.isContentEditable));
+  }
+  const fullKeyActions = fullView ? {
+    '+': () => zoomBy('in'),
+    '=': () => zoomBy('in'),
+    '-': () => zoomBy('out'),
+    '\u2212': () => zoomBy('out'),
+    '1': () => selectCameraView('top'),
+    '2': () => selectCameraView('angled'),
+    '0': onResetClick,
+    s: onSpinClick,
+    p: onPanClick,
+    t: onSeeThroughClick,
+  } : null;
+  function onFullKeydown(event) {
+    if (!shown || disposed || event.defaultPrevented || event.repeat || typeof event.key !== 'string') return;
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+    const key = event.key.toLowerCase();
+    const action = fullKeyActions && Object.hasOwn(fullKeyActions, key) ? fullKeyActions[key] : null;
+    if (!action) return;
+    event.preventDefault();
+    action();
   }
   function onFullscreenClick() {
     if (disposed || !shown || !fullView) return;
@@ -981,6 +1162,7 @@ function start(stage) {
       if (rec.kind === 'instanced') {
         if (rec.mesh.visible && rec.mesh.count > 0) targets.push(rec.mesh);
         if (rec.ghostMesh?.visible && rec.ghostMesh.count > 0) targets.push(rec.ghostMesh);
+        if (rec.seeMesh?.visible && rec.seeMesh.count > 0) targets.push(rec.seeMesh);
         if (rec.focusMesh?.visible && rec.focusMesh.count > 0) targets.push(rec.focusMesh);
       } else if (rec.mesh.visible) {
         targets.push(rec.mesh);
@@ -1039,14 +1221,14 @@ function start(stage) {
   }
   function onCanvasPointerDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (tapPointerId !== null) { tapPointerId = null; return; }
+    if (tapPointerId !== null) { tapPointerId = null; onControlsStart(); return; }   // a second finger
     tapPointerId = e.pointerId;
     tapStartX = e.clientX;
     tapStartY = e.clientY;
   }
   function onCanvasPointerMove(e) {
     if (e.pointerId !== tapPointerId) return;
-    if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) >= 6) tapPointerId = null;
+    if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) >= 6) { tapPointerId = null; onControlsStart(); }
   }
   function onCanvasPointerUp(e) {
     if (e.pointerId !== tapPointerId) return;
@@ -1066,6 +1248,8 @@ function start(stage) {
     playing = false;
     ended = false;
     saving = false;
+    spinOn = false;
+    seeThroughOn = false;
     captureLook = null;
     if (activeCapture?.stage === stage) activeCapture = null;
     if (err) console.warn('bw-model3d:', err);
@@ -1082,11 +1266,19 @@ function start(stage) {
     playBtn?.removeEventListener('click', onPlayClick);
     playAgainBtn?.removeEventListener('click', onPlayAgainClick);
     resetBtn?.removeEventListener('click', onResetClick);
+    zoomInBtn?.removeEventListener('click', onZoomClick);
+    zoomOutBtn?.removeEventListener('click', onZoomClick);
+    spinBtn?.removeEventListener('click', onSpinClick);
+    panBtn?.removeEventListener('click', onPanClick);
+    seeThroughBtn?.removeEventListener('click', onSeeThroughClick);
+    keysBtn?.removeEventListener('click', onKeysClick);
+    for (const btn of cameraBtns) btn.removeEventListener('click', onCameraClick);
     fullscreenBtn?.removeEventListener('click', onFullscreenClick);
     document.removeEventListener('fullscreenchange', onFullscreenChange);
+    document.removeEventListener('keydown', onFullKeydown);
     partCloseBtn?.removeEventListener('click', closePartPanel);
     if (fullView && err) {
-      for (const b of [resetBtn, fullscreenBtn]) if (b) b.hidden = true;
+      for (const b of [fullControlsEl, resetBtn, fullscreenBtn]) if (b) b.hidden = true;
       stage.textContent = 'The model cannot be shown.';
     }
     for (const btn of saveButtons) btn.removeEventListener('click', onSaveClick);
@@ -1104,10 +1296,16 @@ function start(stage) {
     syncUI();
     for (const rec of batchRecords) {
       disposeMaterialVariant(rec.ghostMaterial);
+      disposeMaterialVariant(rec.seeMaterial);
       disposeMaterialVariant(rec.focusMaterial);
     }
-    for (const lm of looseMeshes) disposeMaterialVariant(lm.ghostMaterial);
+    for (const lm of looseMeshes) {
+      disposeMaterialVariant(lm.ghostMaterial);
+      disposeMaterialVariant(lm.seeMaterial);
+    }
+    if (controls) controls.autoRotate = false;
     controls?.removeEventListener('change', requestDraw);
+    canvas?.removeEventListener('wheel', onControlsStart);
     controls?.dispose();
     controls = null;
     envTex?.dispose();
@@ -1146,7 +1344,10 @@ function start(stage) {
     if (fullView) {
       controls = new OrbitControls(camera, canvas);
       controls.enableDamping = false;
+      controls.autoRotate = false;
+      controls.autoRotateSpeed = FULL_SPIN_SPEED;
       controls.addEventListener('change', requestDraw);
+      renderer.domElement.addEventListener('wheel', onControlsStart, { passive: true });
     }
   } catch (err) {
     fallback(err);
@@ -1168,6 +1369,13 @@ function start(stage) {
   playBtn?.addEventListener('click', onPlayClick, { once: false });
   playAgainBtn?.addEventListener('click', onPlayAgainClick, { once: false });
   resetBtn?.addEventListener('click', onResetClick);
+  zoomInBtn?.addEventListener('click', onZoomClick);
+  zoomOutBtn?.addEventListener('click', onZoomClick);
+  spinBtn?.addEventListener('click', onSpinClick);
+  panBtn?.addEventListener('click', onPanClick);
+  seeThroughBtn?.addEventListener('click', onSeeThroughClick);
+  keysBtn?.addEventListener('click', onKeysClick);
+  for (const btn of cameraBtns) btn.addEventListener('click', onCameraClick);
   if (fullscreenBtn && canFullscreen) {
     fullscreenBtn.hidden = false;
     fullscreenBtn.addEventListener('click', onFullscreenClick);
@@ -1175,6 +1383,7 @@ function start(stage) {
   }
   for (const btn of saveButtons) btn.addEventListener('click', onSaveClick, { once: false });
   document.addEventListener('click', onDocClick);
+  if (fullView) document.addEventListener('keydown', onFullKeydown);
   const initialStatePromise = (!gapSet && stateUrl) ? refreshState() : Promise.resolve();
 
   const loader = new GLTFLoader();
@@ -1214,14 +1423,14 @@ function start(stage) {
             }
             const rec = {
               kind: 'instanced', inst, mesh: obj, origMaterial: obj.material, origCount: obj.count,
-              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, focusMesh: null, focusMaterial: null,
+              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, seeMesh: null, seeMaterial: null, focusMesh: null, focusMaterial: null,
             };
             obj.userData.bwRec = rec;
             batchRecords.push(rec);
           } else {
             const rec = {
               kind: 'single', inst, mesh: obj, origMaterial: obj.material, origPos: obj.position.clone(),
-              stepEnd, localUp: null, ghostMaterial: null, focusMaterial: null,
+              stepEnd, localUp: null, ghostMaterial: null, seeMaterial: null, focusMaterial: null,
             };
             obj.userData.bwRec = rec;
             batchRecords.push(rec);
@@ -1259,7 +1468,7 @@ function start(stage) {
             child.castShadow = true;
             child.receiveShadow = true;
             looseMeshes.push({
-              mesh: child, origMaterial: child.material, ghostMaterial: null, stepEnd,
+              mesh: child, origMaterial: child.material, ghostMaterial: null, seeMaterial: null, stepEnd,
               origStart: child.geometry.drawRange.start, origCount: child.geometry.drawRange.count,
             });
           }
@@ -1310,6 +1519,7 @@ function start(stage) {
       applyBatchVisuals();
       drawFrame();
       shown = true;
+      if (fullControlsEl) fullControlsEl.hidden = false;
       tabVisible = document.visibilityState !== 'hidden';
       reducedMotion = Boolean(motionQuery && motionQuery.matches);
       if (picture) { picture.hidden = true; picture.style.display = 'none'; }

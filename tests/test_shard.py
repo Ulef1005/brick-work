@@ -12,7 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 COUNT = 3
 
 
-def test_the_deal_is_deterministic_complete_and_balanced():
+def test_the_deal_is_deterministic_complete_and_balanced(monkeypatch):
+    monkeypatch.setattr(xdist_groups, 'CHROME_ON_COST', {'rendered': 120.0})
+    monkeypatch.delenv('BW_NO_CHROME', raising=False)
     units = {f'tests/test_{i}.py': 10 + i for i in range(40)} | {'site-pages': 12, 'demo': 20, 'rendered': 300}
     first = xdist_groups.shard_of(units, COUNT)
     assert first == xdist_groups.shard_of(dict(reversed(list(units.items()))), COUNT)     # the order of collection does not matter
@@ -21,6 +23,16 @@ def test_the_deal_is_deterministic_complete_and_balanced():
     cost = [sum(known.get(k, xdist_groups.COST_PER_TEST * n) for k, n in units.items() if first[k] == shard) for shard in (1, 2, 3)]
     cost[0] += xdist_groups.SHARD_ONE_EXTRA                                              # shard 1 also runs the steps that are not pytest
     assert max(cost) < 1.5 * min(cost), cost
+
+
+def test_the_browser_group_gets_a_shard_to_itself_at_its_real_cost(monkeypatch):
+    monkeypatch.delenv('BW_NO_CHROME', raising=False)
+    # 57 files of 30 s are less than three times the browser group's 600 s, so no file belongs beside it; costed by its test count (9 s) it would get many
+    units = {f'tests/test_{i}.py': 300 for i in range(57)} | {'rendered': 90}
+    placed = xdist_groups.shard_of(units, 4)
+    assert [unit for unit in units if placed[unit] == placed['rendered']] == ['rendered']
+    files = [sum(1 for unit in units if placed[unit] == shard) for shard in (1, 2, 3, 4) if shard != placed['rendered']]
+    assert sum(files) == 57 and max(files) - min(files) <= 2, files     # shard 1 takes two fewer: its other steps are 60 s
 
 
 @pytest.mark.parametrize('text', ['', '3', '0/3', '4/3', 'a/b', '1/2/3'])

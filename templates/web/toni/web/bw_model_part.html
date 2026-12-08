@@ -1,0 +1,25 @@
+<div class="bm-part"{% if part.tied %} data-bm-line="{{ part.item_id }}-{{ part.color_id if part.color_id is not none else 'none' }}" data-instances="{{ part.instances|tojson }}"{% endif %}>
+  <div class="bm-part-header">
+    {% if part.image %}<span class="bm-part-picture"><img {{ bw_picture_attrs(part.image, '88px') }} alt=""></span>{% endif %}
+    <div>
+      <h3 class="bm-part-name">{{ part.name }}</h3>
+      <div class="bm-part-ids">
+        {% if part.tied and part.color_name %}<span class="bm-gap-color"{% if part.rgb %} style="background:#{{ part.rgb }};color:{{ part.ink }}"{% endif %}>{{ part.color_name }}</span>{% endif %}
+        {% if part.tied and part.number_text %}<span class="bm-part-number">Part {{ part.number_text }}</span>{% endif %}
+        {% if not part.tied and part.ldraw_id %}<span class="bm-part-number">LDraw {{ part.ldraw_id }}{% if part.colour_code is not none %} · colour {{ part.colour_code }}{% endif %}</span>{% endif %}
+        {% if part.printed %}<span class="bm-part-printed">printed</span>{% endif %}
+      </div>
+    </div>
+  </div>
+  {% if part.tied %}
+  <dl class="bm-part-rows">
+    {% if part.quantity is not none %}<div><dt>In this set</dt><dd>{{ part.quantity }}</dd></div>{% endif %}
+    {% if part.show_copy and part.quantity is not none %}<div><dt>This copy</dt><dd>{% if part.missing_recorded %}has {{ part.have }} · {{ part.missing }} missing{% else %}not recorded{% endif %}</dd></div>{% endif %}
+    <div><dt>Loose stock</dt><dd>{% for row in part.loose_stock %}<span>{{ row.quantity }}{% if row.storage_name %} · {{ row.storage_name }}{% if row.place_name %}, {{ row.place_name }}{% endif %}{% endif %}</span>{% else %}none{% endfor %}</dd></div>
+    <div><dt>Price</dt><dd>{% if part.price %}{{ toni_money(part.price.price, part.price.currency, fixed=true) }} · used{% if part.price.observed_at %} · {{ toni_short_date(part.price.observed_at) }}{% endif %}{% else %}not priced{% endif %}</dd></div>
+  </dl>
+  <a class="bm-full-btn bm-part-link" href="{{ part.url }}">Open the part’s page</a>
+  {% else %}
+  <p class="bm-part-untied">not on this set's list</p>
+  {% endif %}
+</div>

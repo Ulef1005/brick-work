@@ -23,7 +23,7 @@
 {% else %}
   {% if model_url %}
   <div class="bm-full-layout{% if tab == 'missing' %} has-panel{% endif %}">
-  <div class="bm-full-view" data-bm-full-view>
+  <div class="bm-full-view" data-bm-full-view data-bm-part-url="{{ url_for('web.bw_model_part', item_id=item_id, model=model_id, copy=copy) if copy else url_for('web.bw_model_part', item_id=item_id, model=model_id) }}">
   <div class="bm-stage bm-full-stage" data-model-url="{{ model_url }}" data-bm-view="full"{% if state_url %} data-state-url="{{ state_url }}"{% endif %}{% if gap_lines or unplaced %} data-bm-gaps="{{ gap_positions }}"{% endif %}{% if shown %} data-bm-shown="{{ shown }}"{% endif %}>
     <div class="bm-stage-label" data-bm-stage-label hidden aria-live="polite"></div>
   </div>
@@ -31,6 +31,12 @@
     <button type="button" class="bm-full-btn" data-bm-reset>Reset</button>
     <button type="button" class="bm-full-btn" data-bm-fullscreen hidden>Full screen</button>
   </div>
+  <aside class="bm-part-panel" data-bm-part-panel hidden role="dialog" aria-label="Part details" aria-live="polite">
+    <div class="bm-part-panel-head">
+      <button type="button" class="bm-part-close" data-bm-part-close aria-label="Close">&times;</button>
+    </div>
+    <div class="bm-part-body" data-bm-part-body></div>
+  </aside>
   </div>
   {% if tab == 'missing' %}
   <div class="bm-missing-panel">

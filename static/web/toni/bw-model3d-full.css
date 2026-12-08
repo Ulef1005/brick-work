@@ -201,3 +201,183 @@
     overflow-y: auto;
   }
 }
+
+.bm-part-panel[hidden] {
+  display: none;
+}
+
+.bm-part-panel {
+  padding: 14px;
+  border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  background: var(--bw-tile, var(--tw-tile, #fff));
+  color: var(--bw-text, var(--tw-text, inherit));
+}
+
+.bm-part-panel-head {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+
+.bm-part-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  background: var(--bw-surface, var(--bw-field, var(--tw-field, transparent)));
+  color: inherit;
+  font: 600 18px/1 var(--tw-font, inherit);
+  cursor: pointer;
+}
+
+.bm-part-body {
+  min-width: 0;
+}
+
+@media (min-width: 601px) {
+  .bm-full-view:not(:fullscreen):has(.bm-part-panel:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .bm-full-view:not(:fullscreen):has(.bm-part-panel:not([hidden])) .bm-full-stage {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .bm-full-view:not(:fullscreen):has(.bm-part-panel:not([hidden])) .bm-full-controls {
+    grid-column: 1;
+    grid-row: 2;
+    margin: 0;
+  }
+
+  .bm-full-view:not(:fullscreen) .bm-part-panel {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    width: 300px;
+    max-height: min(72vh, 640px);
+    overflow-y: auto;
+  }
+
+  .bm-full-view:fullscreen .bm-part-panel {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    z-index: 40;
+    width: 300px;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .bm-part-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    max-height: 70vh;
+    overflow-y: auto;
+    border: 0;
+    border-top: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+    border-radius: 12px 12px 0 0;
+    padding: 16px;
+  }
+}
+
+.bm-part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.bm-part-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.bm-part-picture {
+  flex: none;
+  width: 88px;
+  height: 88px;
+  background: var(--bw-tile, var(--tw-tile, #fff));
+}
+
+.bm-part-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.bm-part-name {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.bm-part-ids {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bm-part-number {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+}
+
+.bm-part-printed {
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 12px;
+}
+
+.bm-part-rows {
+  margin: 0;
+}
+
+.bm-part-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+}
+
+.bm-part-rows dt,
+.bm-part-rows dd {
+  margin: 0;
+}
+
+.bm-part-rows dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  font-weight: 600;
+}
+
+.bm-part-link {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.bm-part-untied {
+  margin: 0;
+  font-size: 13px;
+}

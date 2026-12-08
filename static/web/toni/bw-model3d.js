@@ -279,11 +279,17 @@ function start(stage) {
   const resetBtn = fullView ? document.querySelector('[data-bm-reset]') : null;
   const fullscreenBtn = fullView ? document.querySelector('[data-bm-fullscreen]') : null;
   const fullscreenEl = stage.closest('[data-bm-full-view]') || stage;   // with its buttons, so full screen has an exit
+  const fullViewEl = fullView ? stage.closest('[data-bm-full-view]') : null;
+  const partUrlBase = fullViewEl?.dataset.bmPartUrl || '';
+  const partPanelEl = fullViewEl?.querySelector('[data-bm-part-panel]') || null;
+  const partBodyEl = partPanelEl?.querySelector('[data-bm-part-body]') || null;
+  const partCloseBtn = partPanelEl?.querySelector('[data-bm-part-close]') || null;
   const canFullscreen = Boolean(fullView && fullscreenEl.requestFullscreen && (document.fullscreenEnabled ?? true));
   const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let disposed = false, shown = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
+  let tapPointerId = null, tapStartX = 0, tapStartY = 0;
   let azimuth = DEFAULT_CAMERA.azimuth, tabVisible = document.visibilityState !== 'hidden', inView = true;
   let reducedMotion = Boolean(motionQuery && motionQuery.matches);
   let controls = null, viewFitted = false;
@@ -291,10 +297,13 @@ function start(stage) {
   let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1;
   let stateStatus = (!gapSet && stateUrl) ? 'loading' : 'none', viewMode = gapSet ? 'missing' : 'default';
   let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
+  let partLineKey = '', partFetchSeq = 0;
   let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
   let ended = false, saving = false, captureLook = null;
   const missingSet = new Set(), batchRecords = [], looseMeshes = [], edgeLines = [];
   const scratchMatrix = new THREE.Matrix4(), scratchDrop = new THREE.Vector3();
+  const raycaster = fullView ? new THREE.Raycaster() : null;
+  const pointerNdc = fullView ? new THREE.Vector2() : null;
 
   const progressEl = document.createElement('div');
   progressEl.className = 'bm-play-progress';
@@ -312,9 +321,13 @@ function start(stage) {
 
   function classifyInstance(pos) {
     const activeGaps = gapSet || missingSet;
-    if (captureLook === 'whole' || (!gapSet && stateStatus !== 'ready')) return 'solid';
-    if (captureLook === 'copy') return activeGaps.has(pos) ? 'ghost' : 'solid';
-    if (captureLook === 'missing') return activeGaps.has(pos) ? 'solid' : 'ghost';
+    if (captureLook === 'whole') return 'solid';
+    if (captureLook === 'copy') return (!gapSet && stateStatus !== 'ready') || !activeGaps.has(pos) ? 'solid' : 'ghost';
+    if (captureLook === 'missing') return (!gapSet && stateStatus !== 'ready') || activeGaps.has(pos) ? 'solid' : 'ghost';
+    if (!playing && viewMode === 'line' && partLineKey && activeLineKey === partLineKey) {
+      return activeLineInstances.has(pos) ? 'focus' : 'ghost';
+    }
+    if (!gapSet && stateStatus !== 'ready') return 'solid';
     if (playing || viewMode === 'default') return activeGaps.has(pos) ? 'ghost' : 'solid';
     if (viewMode === 'missing') return activeGaps.has(pos) ? 'solid' : 'ghost';
     return (activeGaps.has(pos) && activeLineInstances.has(pos)) ? 'focus' : 'ghost';
@@ -323,6 +336,7 @@ function start(stage) {
   // Rewrites a batch's slots: after this, a slot is no longer the index of `instMap`; `batchRecords[].matrices` keeps that order.
   function writeInstances(targetMesh, matrices, colors, indices, copyColors, dropFrom = Infinity, localUp = null, dropY = 0) {
     targetMesh.count = indices.length;
+    targetMesh.userData.bwSlots = indices;
     const hasDrop = dropY > 0 && localUp !== null;
     if (hasDrop) scratchDrop.copy(localUp).multiplyScalar(dropY);
     for (let k = 0; k < indices.length; k++) {
@@ -356,6 +370,9 @@ function start(stage) {
       clone.renderOrder = renderOrder;
       if (kind === 'focus') clone.onBeforeRender = drawThrough;
       clone.visible = false;
+      clone.userData.bwRec = rec;
+      // a tap tests this sphere; computed lazily it would cover only the slots filled at the first tap
+      if (rec.mesh.boundingSphere) clone.boundingSphere = rec.mesh.boundingSphere.clone();
       rec.mesh.parent?.add(clone);
       rec[meshKey] = clone;
     }
@@ -368,7 +385,8 @@ function start(stage) {
       : captureLook === 'copy' ? 'default'
       : captureLook === 'missing' ? 'missing'
       : viewMode;
-    const ghostLoose = !isPlaying && (Boolean(gapSet) || stateStatus === 'ready') && effectiveMode !== 'default' && effectiveMode !== 'whole';
+    const isPartFocus = !isPlaying && effectiveMode === 'line' && Boolean(partLineKey) && activeLineKey === partLineKey;
+    const ghostLoose = !isPlaying && (Boolean(gapSet) || stateStatus === 'ready' || isPartFocus) && effectiveMode !== 'default' && effectiveMode !== 'whole';
     for (const rec of batchRecords) {
       if (rec.kind === 'instanced') {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
@@ -528,7 +546,9 @@ function start(stage) {
       }
     }
 
-    if (viewMode === 'line' && (gapSet ? !matchedActive : (!ready || !matchedActive))) {
+    if (partLineKey && (viewMode !== 'line' || activeLineKey !== partLineKey)) partLineKey = '';
+    const isPartLine = Boolean(partLineKey) && activeLineKey === partLineKey;
+    if (viewMode === 'line' && !isPartLine && (gapSet ? !matchedActive : (!ready || !matchedActive))) {
       viewMode = gapSet ? 'missing' : 'default';
       activeLineKey = '';
       activeLineInstances.clear();
@@ -871,6 +891,7 @@ function start(stage) {
   }
   function onResetClick() {
     if (disposed || !shown || !fullView) return;
+    closePartPanel();
     if (gapSet) {
       viewMode = 'missing';
       activeLineKey = '';
@@ -924,10 +945,124 @@ function start(stage) {
     pauseTimer = setTimeout(() => { pauseTimer = 0; pauseUntil = 0; syncLoop(); }, 2500);
     syncLoop();
   }
+  function resolvePickedPos(hit) {
+    const rec = hit?.object?.userData?.bwRec;
+    if (!rec) return null;
+    if (rec.kind === 'instanced') {
+      if (!Number.isInteger(hit.instanceId) || hit.instanceId < 0 || hit.instanceId >= hit.object.count) return null;
+      const slots = hit.object.userData.bwSlots;
+      const origIdx = slots ? slots[hit.instanceId] : hit.instanceId;
+      const pos = rec.inst[origIdx];
+      return Number.isInteger(pos) ? pos : null;
+    }
+    const pos = rec.inst[0];
+    return Number.isInteger(pos) ? pos : null;
+  }
+  function closePartPanel() {
+    partFetchSeq++;
+    if (partPanelEl) partPanelEl.hidden = true;
+    if (partBodyEl) partBodyEl.innerHTML = '';
+    const key = partLineKey;
+    partLineKey = '';
+    if (key && viewMode === 'line' && activeLineKey === key) {
+      toggleLineView(key, [], null);
+    }
+  }
+  function onCanvasTap(e) {
+    if (disposed || !shown || !fullView || !raycaster || !camera) return;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    camera.updateMatrixWorld();
+    raycaster.setFromCamera(pointerNdc, camera);
+    const targets = [];
+    for (const rec of batchRecords) {
+      if (rec.kind === 'instanced') {
+        if (rec.mesh.visible && rec.mesh.count > 0) targets.push(rec.mesh);
+        if (rec.ghostMesh?.visible && rec.ghostMesh.count > 0) targets.push(rec.ghostMesh);
+        if (rec.focusMesh?.visible && rec.focusMesh.count > 0) targets.push(rec.focusMesh);
+      } else if (rec.mesh.visible) {
+        targets.push(rec.mesh);
+      }
+    }
+    for (const lm of looseMeshes) {
+      if (lm.mesh.visible && lm.mesh.geometry.drawRange.count > 0) targets.push(lm.mesh);
+    }
+    const hits = raycaster.intersectObjects(targets, false);
+    if (!hits.length) {
+      closePartPanel();
+      return;
+    }
+    const pos = resolvePickedPos(hits[0]);
+    if (pos === null) return;
+    if (!partUrlBase || !partPanelEl || !partBodyEl) return;
+    let reqUrl;
+    try {
+      reqUrl = new URL(partUrlBase, window.location.href);
+    } catch (_) {
+      return;
+    }
+    if (reqUrl.origin !== window.location.origin) return;
+    reqUrl.searchParams.set('inst', String(pos));
+    const seq = ++partFetchSeq;
+    fetch(reqUrl.toString(), { credentials: 'same-origin' })
+      .then(res => {
+        if (!res.ok || res.redirected) throw new Error(`HTTP ${res.status}`);   // a redirect is the login page
+        if (res.url) {
+          const resUrl = new URL(res.url, window.location.href);
+          if (resUrl.origin !== window.location.origin) throw new Error('Cross-origin response');
+        }
+        return res.text();
+      })
+      .then(html => {
+        if (disposed || seq !== partFetchSeq) return;
+        partBodyEl.innerHTML = html;
+        partPanelEl.hidden = false;
+        const partRoot = partBodyEl.querySelector('.bm-part');
+        const key = partRoot?.dataset.bmLine || '';
+        if (key) {
+          const matching = parseInstances(partRoot.dataset.instances);
+          partLineKey = key;
+          if (viewMode !== 'line' || activeLineKey !== key) {
+            toggleLineView(key, matching, null);
+          }
+        } else {
+          const prevKey = partLineKey;
+          partLineKey = '';
+          if (prevKey && viewMode === 'line' && activeLineKey === prevKey) {
+            toggleLineView(prevKey, [], null);
+          }
+        }
+      })
+      .catch(() => { if (!disposed && seq === partFetchSeq) closePartPanel(); });
+  }
+  function onCanvasPointerDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (tapPointerId !== null) { tapPointerId = null; return; }
+    tapPointerId = e.pointerId;
+    tapStartX = e.clientX;
+    tapStartY = e.clientY;
+  }
+  function onCanvasPointerMove(e) {
+    if (e.pointerId !== tapPointerId) return;
+    if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) >= 6) tapPointerId = null;
+  }
+  function onCanvasPointerUp(e) {
+    if (e.pointerId !== tapPointerId) return;
+    const ok = Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) < 6;
+    tapPointerId = null;
+    if (ok) onCanvasTap(e);
+  }
+  function onCanvasPointerCancel(e) {
+    if (e.pointerId === tapPointerId) tapPointerId = null;
+  }
   function onContextLost(e) { e.preventDefault(); fallback(new Error('WebGL context lost')); }
   function fallback(err) {
     if (disposed) return;
     disposed = true;
+    partFetchSeq++;
+    if (partPanelEl) partPanelEl.hidden = true;
     playing = false;
     ended = false;
     saving = false;
@@ -949,6 +1084,7 @@ function start(stage) {
     resetBtn?.removeEventListener('click', onResetClick);
     fullscreenBtn?.removeEventListener('click', onFullscreenClick);
     document.removeEventListener('fullscreenchange', onFullscreenChange);
+    partCloseBtn?.removeEventListener('click', closePartPanel);
     if (fullView && err) {
       for (const b of [resetBtn, fullscreenBtn]) if (b) b.hidden = true;
       stage.textContent = 'The model cannot be shown.';
@@ -956,6 +1092,10 @@ function start(stage) {
     for (const btn of saveButtons) btn.removeEventListener('click', onSaveClick);
     motionQuery?.removeEventListener?.('change', onMotionChange);
     canvas?.removeEventListener('webglcontextlost', onContextLost, false);
+    canvas?.removeEventListener('pointerdown', onCanvasPointerDown);
+    canvas?.removeEventListener('pointermove', onCanvasPointerMove);
+    canvas?.removeEventListener('pointerup', onCanvasPointerUp);
+    canvas?.removeEventListener('pointercancel', onCanvasPointerCancel);
     if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
     if (progressEl.parentNode) progressEl.parentNode.removeChild(progressEl);
     if (picture) { picture.hidden = false; picture.style.display = ''; }
@@ -1072,15 +1212,19 @@ function start(stage) {
               const c = new THREE.Color();
               for (let i = 0; i < obj.count; i++) { obj.getColorAt(i, c); colors.push(c.clone()); }
             }
-            batchRecords.push({
+            const rec = {
               kind: 'instanced', inst, mesh: obj, origMaterial: obj.material, origCount: obj.count,
               stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, focusMesh: null, focusMaterial: null,
-            });
+            };
+            obj.userData.bwRec = rec;
+            batchRecords.push(rec);
           } else {
-            batchRecords.push({
+            const rec = {
               kind: 'single', inst, mesh: obj, origMaterial: obj.material, origPos: obj.position.clone(),
               stepEnd, localUp: null, ghostMaterial: null, focusMaterial: null,
-            });
+            };
+            obj.userData.bwRec = rec;
+            batchRecords.push(rec);
           }
           meshes.push(obj);
         });
@@ -1180,6 +1324,12 @@ function start(stage) {
         canvas.addEventListener('pointermove', onPointerMove);
         canvas.addEventListener('pointerup', onPointerEnd);
         canvas.addEventListener('pointercancel', onPointerEnd);
+      } else {
+        canvas.addEventListener('pointerdown', onCanvasPointerDown);
+        canvas.addEventListener('pointermove', onCanvasPointerMove);
+        canvas.addEventListener('pointerup', onCanvasPointerUp);
+        canvas.addEventListener('pointercancel', onCanvasPointerCancel);
+        partCloseBtn?.addEventListener('click', closePartPanel);
       }
       document.addEventListener('visibilitychange', onVisibility);
       motionQuery?.addEventListener?.('change', onMotionChange);

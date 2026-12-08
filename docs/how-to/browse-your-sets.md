@@ -52,6 +52,8 @@ The set page shows the credit under the model: the author, the licence, the repo
 
 When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs; **Building instructions** says *Not built yet* for now.
 
+Tap a part in the full 3D view to see what it is, where it is kept, its price and a link to its page. A printed part is marked.
+
 The **Missing parts** tab highlights every instance of each missing part in colour against a pale model. Tap a line in the list to focus its pieces and show its missing count on the model. Lines not in the model are listed at the bottom.
 
 For a copy with missing parts, the model shows those pieces pale, in their place. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.

@@ -1,0 +1,100 @@
+.bm-full-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.bm-full-head h1 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.bm-full-tabs {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  margin-bottom: 12px;
+}
+
+.bm-full-tabs a {
+  padding: 10px 0;
+  text-decoration: none;
+  color: var(--bw-text-2, var(--tw-text-2, inherit));
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.bm-full-tabs a.on {
+  color: var(--bw-text, var(--tw-text, inherit));
+  border-bottom: 2px solid var(--bw-accent, var(--tw-accent, currentColor));
+}
+
+.bm-full-stage {
+  height: min(72vh, 640px);
+  width: 100%;
+  position: relative;
+  background: var(--bw-tile, var(--tw-tile, #fff));
+  touch-action: none;
+}
+
+.bm-full-stage canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.bm-picker {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+}
+
+.bm-note,
+.bm-credit {
+  font-size: 13px;
+  color: var(--bw-text-muted, var(--tw-text-muted, var(--bw-text-2, var(--tw-text-2, inherit))));
+}
+
+.bm-full-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.bm-full-btn {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  background: var(--bw-surface, var(--bw-field, var(--tw-field, transparent)));
+  color: inherit;
+  font: 600 14px var(--tw-font, inherit);
+  cursor: pointer;
+}
+
+.bm-full-btn[hidden] {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .bm-full-stage {
+    height: 60vh;
+  }
+}
+
+.bm-full-view:fullscreen {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  background: var(--bw-tile, var(--tw-tile, #fff));
+}
+
+.bm-full-view:fullscreen .bm-full-stage {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}

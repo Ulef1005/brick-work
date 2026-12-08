@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FILM_DURATION_MS, stepLimit, splitShown, stepAt, progressFraction } from './bw-model3d-steps.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
@@ -51,6 +52,39 @@ function parseInstances(raw) {
   } catch (_) {
     return [];
   }
+}
+
+function parseShownPositions(raw) {
+  if (raw == null || raw === '') return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter(Number.isFinite)) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function computeShownBox(batchRecords, shownSet) {
+  const shownBox = new THREE.Box3();
+  const instBox = new THREE.Box3();
+  const worldMat = new THREE.Matrix4();
+  for (const rec of batchRecords) {
+    if (rec.kind === 'instanced') {
+      if (!rec.mesh.geometry.boundingBox) rec.mesh.geometry.computeBoundingBox();
+      const geomBox = rec.mesh.geometry.boundingBox;
+      if (!geomBox || geomBox.isEmpty()) continue;
+      for (let i = 0; i < rec.inst.length && i < rec.matrices.length; i++) {
+        if (!shownSet.has(rec.inst[i])) continue;
+        worldMat.multiplyMatrices(rec.mesh.matrixWorld, rec.matrices[i]);
+        instBox.copy(geomBox).applyMatrix4(worldMat);
+        shownBox.union(instBox);
+      }
+    } else if (rec.inst[0] !== undefined && shownSet.has(rec.inst[0])) {
+      instBox.setFromObject(rec.mesh);
+      shownBox.union(instBox);
+    }
+  }
+  return shownBox;
 }
 
 function setPlayLabel(btn, label) {
@@ -229,6 +263,8 @@ export async function capturePicture({ width, height, look = 'copy', card = null
 function start(stage) {
   const url = stage.dataset.modelUrl;
   if (!url || document.querySelector('canvas[data-bw-model3d]')) return;
+  const fullView = stage.dataset.bmView === 'full';
+  const shownSet = fullView ? parseShownPositions(stage.dataset.bmShown) : null;
   const stateUrl = stage.dataset.stateUrl || '';
   const picture = stage.querySelector(':scope > .bc-hero-picture');
   const rootEl = document.getElementById('bw-collection');
@@ -239,12 +275,17 @@ function start(stage) {
   const stageLabel = stage.querySelector('[data-bm-stage-label]');
   const endCardEl = document.querySelector('[data-bm-endcard]');
   const playAgainBtn = document.querySelector('[data-bm-play-again]');
+  const resetBtn = fullView ? document.querySelector('[data-bm-reset]') : null;
+  const fullscreenBtn = fullView ? document.querySelector('[data-bm-fullscreen]') : null;
+  const fullscreenEl = stage.closest('[data-bm-full-view]') || stage;   // with its buttons, so full screen has an exit
+  const canFullscreen = Boolean(fullView && fullscreenEl.requestFullscreen && (document.fullscreenEnabled ?? true));
   const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let disposed = false, shown = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
   let azimuth = DEFAULT_CAMERA.azimuth, tabVisible = document.visibilityState !== 'hidden', inView = true;
   let reducedMotion = Boolean(motionQuery && motionQuery.matches);
+  let controls = null, viewFitted = false;
   let envTex = null, resizeObs = null, viewObs = null, domObs = null, refreshTimer = 0, fetchSeq = 0;
   let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1;
   let stateStatus = stateUrl ? 'loading' : 'none', viewMode = 'default';
@@ -330,8 +371,15 @@ function start(stage) {
       if (rec.kind === 'instanced') {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
         const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
-        const { solid: solidIdx, ghost: ghostIdx, focus: focusIdx } = splitShown(limit, i =>
+        let { solid: solidIdx, ghost: ghostIdx, focus: focusIdx } = splitShown(limit, i =>
           i < rec.inst.length ? classifyInstance(rec.inst[i]) : (ghostLoose ? 'ghost' : 'solid'));
+        if (shownSet) {
+          // a sub-model alone: the same split, only its own pieces
+          const inSub = i => shownSet.has(rec.inst[i]);
+          solidIdx = solidIdx.filter(inSub);
+          ghostIdx = ghostIdx.filter(inSub);
+          focusIdx = focusIdx.filter(inSub);
+        }
         if (solidIdx.length) {
           writeInstances(rec.mesh, rec.matrices, rec.colors, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           rec.mesh.material = rec.origMaterial;
@@ -363,13 +411,17 @@ function start(stage) {
           rec.mesh.visible = false;
           continue;
         }
+        const pos = rec.inst[0];
+        if (shownSet && (pos === undefined || !shownSet.has(pos))) {
+          rec.mesh.visible = false;
+          continue;
+        }
         rec.mesh.visible = true;
         if (isPlaying && prevLimit === 0 && filmDropY > 0 && rec.localUp) {
           rec.mesh.position.copy(rec.origPos).addScaledVector(rec.localUp, filmDropY);
         } else {
           rec.mesh.position.copy(rec.origPos);
         }
-        const pos = rec.inst[0];
         const role = pos !== undefined ? classifyInstance(pos) : (ghostLoose ? 'ghost' : 'solid');
         rec.mesh.onBeforeRender = noop;
         if (role === 'focus') {
@@ -396,10 +448,16 @@ function start(stage) {
     // Lines and loose triangles wait until the current step's instances have landed.
     const landedStep = (!isPlaying || reducedMotion || filmDropFrac >= 1) ? filmStep : filmStep - 1;
     for (const el of edgeLines) {
-      const count = isPlaying && el.stepEnd ? stepLimit(el.stepEnd, landedStep, el.origCount) : el.origCount;
-      el.geometry.setDrawRange(isPlaying ? 0 : el.origStart, count);
+      const count = shownSet ? 0 : (isPlaying && el.stepEnd ? stepLimit(el.stepEnd, landedStep, el.origCount) : el.origCount);
+      el.geometry.setDrawRange(isPlaying || shownSet ? 0 : el.origStart, count);
     }
     for (const lm of looseMeshes) {
+      if (shownSet) {
+        lm.mesh.visible = false;
+        lm.mesh.geometry.setDrawRange(0, 0);
+        continue;
+      }
+      lm.mesh.visible = true;
       const count = isPlaying && lm.stepEnd ? stepLimit(lm.stepEnd, landedStep, lm.origCount) : lm.origCount;
       lm.mesh.geometry.setDrawRange(isPlaying ? 0 : lm.origStart, count);
       if (ghostLoose) {
@@ -646,11 +704,11 @@ function start(stage) {
   }
 
   const canDraw = () => !disposed && shown && tabVisible && inView;
-  const shouldSpin = () => canDraw() && !reducedMotion && !dragging && performance.now() >= pauseUntil;
+  const shouldSpin = () => !fullView && canDraw() && !reducedMotion && !dragging && performance.now() >= pauseUntil;
 
   function updateCamera(viewWidth = window.innerWidth) {
     if (!camera || !target) return;
-    const distFactor = viewWidth <= 760 ? 0.84 : 0.74;
+    const distFactor = fullView ? 0.9 : (viewWidth <= 760 ? 0.84 : 0.74);
     const d = (radius / Math.sin(THREE.MathUtils.degToRad(DEFAULT_CAMERA.fov * 0.5))) * distFactor;
     const cosEl = Math.cos(DEFAULT_CAMERA.elevation);
     camera.position.set(centre.x + d * cosEl * Math.sin(azimuth), centre.y + d * Math.sin(DEFAULT_CAMERA.elevation), centre.z + d * cosEl * Math.cos(azimuth));
@@ -659,8 +717,22 @@ function start(stage) {
     camera.lookAt(target);
     camera.updateProjectionMatrix();
   }
-  function drawFrame() {
+  function fitFullCamera() {
+    if (!controls || !camera || !target || !centre) return;
+    azimuth = DEFAULT_CAMERA.azimuth;
+    target.copy(centre);
+    controls.target.copy(target);
     updateCamera();
+    controls.update();
+    viewFitted = true;
+  }
+  function drawFrame() {
+    if (fullView && controls) {
+      if (!viewFitted) fitFullCamera();
+      else controls.update();
+    } else {
+      updateCamera();
+    }
     renderer.render(scene, camera);
     needsDraw = false;
   }
@@ -758,8 +830,31 @@ function start(stage) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    if (fullView) camera.updateProjectionMatrix();
     drawFrame();
     syncLoop();
+  }
+  function onResetClick() {
+    if (disposed || !shown || !fullView) return;
+    fitFullCamera();
+    drawFrame();
+  }
+  function onFullscreenClick() {
+    if (disposed || !shown || !fullView) return;
+    if (document.fullscreenElement) {
+      Promise.resolve(document.exitFullscreen?.()).then(() => { if (!disposed && shown) requestDraw(); }, () => {});
+    } else if (fullscreenEl.requestFullscreen) {
+      Promise.resolve(fullscreenEl.requestFullscreen()).then(() => { if (!disposed && shown) requestDraw(); }, () => {});
+    }
+    requestDraw();
+  }
+  function onFullscreenChange() {
+    if (disposed) return;
+    if (fullscreenBtn) {
+      fullscreenBtn.setAttribute('aria-pressed', document.fullscreenElement ? 'true' : 'false');
+      fullscreenBtn.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+    }
+    if (shown) requestDraw();
   }
   function onPointerDown(e) {
     if (dragging || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -808,6 +903,13 @@ function start(stage) {
     missingSwitch?.removeEventListener('click', onMissingClick);
     playBtn?.removeEventListener('click', onPlayClick);
     playAgainBtn?.removeEventListener('click', onPlayAgainClick);
+    resetBtn?.removeEventListener('click', onResetClick);
+    fullscreenBtn?.removeEventListener('click', onFullscreenClick);
+    document.removeEventListener('fullscreenchange', onFullscreenChange);
+    if (fullView && err) {
+      for (const b of [resetBtn, fullscreenBtn]) if (b) b.hidden = true;
+      stage.textContent = 'The model cannot be shown.';
+    }
     for (const btn of saveButtons) btn.removeEventListener('click', onSaveClick);
     motionQuery?.removeEventListener?.('change', onMotionChange);
     canvas?.removeEventListener('webglcontextlost', onContextLost, false);
@@ -822,6 +924,9 @@ function start(stage) {
       disposeMaterialVariant(rec.focusMaterial);
     }
     for (const lm of looseMeshes) disposeMaterialVariant(lm.ghostMaterial);
+    controls?.removeEventListener('change', requestDraw);
+    controls?.dispose();
+    controls = null;
     envTex?.dispose();
     renderer?.dispose();
     Object.assign(viewer, { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() });
@@ -842,7 +947,9 @@ function start(stage) {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     canvas = renderer.domElement;
     canvas.dataset.bwModel3d = '1';
-    canvas.style.cssText = 'display:block;width:100%;height:auto;aspect-ratio:16/11;touch-action:pan-y;background:#fff;';
+    canvas.style.cssText = fullView
+      ? 'display:block;width:100%;height:100%;touch-action:none;background:#fff;'
+      : 'display:block;width:100%;height:auto;aspect-ratio:16/11;touch-action:pan-y;background:#fff;';
     canvas.addEventListener('webglcontextlost', onContextLost, false);
     scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -853,6 +960,11 @@ function start(stage) {
     scene.environmentIntensity = 0.85;
     pmrem.dispose();
     camera = new THREE.PerspectiveCamera(DEFAULT_CAMERA.fov, w / h, 0.1, 1000);
+    if (fullView) {
+      controls = new OrbitControls(camera, canvas);
+      controls.enableDamping = false;
+      controls.addEventListener('change', requestDraw);
+    }
   } catch (err) {
     fallback(err);
     return;
@@ -872,6 +984,12 @@ function start(stage) {
   missingSwitch?.addEventListener('click', onMissingClick, { once: false });
   playBtn?.addEventListener('click', onPlayClick, { once: false });
   playAgainBtn?.addEventListener('click', onPlayAgainClick, { once: false });
+  resetBtn?.addEventListener('click', onResetClick);
+  if (fullscreenBtn && canFullscreen) {
+    fullscreenBtn.hidden = false;
+    fullscreenBtn.addEventListener('click', onFullscreenClick);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+  }
   for (const btn of saveButtons) btn.addEventListener('click', onSaveClick, { once: false });
   document.addEventListener('click', onDocClick);
   const initialStatePromise = stateUrl ? refreshState() : Promise.resolve();
@@ -967,11 +1085,18 @@ function start(stage) {
       }
       const box = new THREE.Box3().setFromObject(root);
       if (box.isEmpty() || ![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite)) throw new Error('No usable model bounds');
-      const center = box.getCenter(new THREE.Vector3());
-      radius = Math.max(box.getBoundingSphere(new THREE.Sphere()).radius, 0.001);
+      let fitBox = box;
+      if (shownSet) {
+        const shownBox = computeShownBox(batchRecords, shownSet);
+        if (!shownBox.isEmpty() && [...shownBox.min.toArray(), ...shownBox.max.toArray()].every(Number.isFinite)) {
+          fitBox = shownBox;
+        }
+      }
+      const center = fitBox.getCenter(new THREE.Vector3());
+      radius = Math.max(fitBox.getBoundingSphere(new THREE.Sphere()).radius, 0.001);
       dropHeight = radius * 0.35;
       centre = center;
-      target = new THREE.Vector3(center.x, center.y - radius * 0.06, center.z);
+      target = fullView ? center.clone() : new THREE.Vector3(center.x, center.y - radius * 0.06, center.z);
 
       const light = new THREE.DirectionalLight(0xffffff, 1.6);
       light.position.set(center.x - radius * 1.2, center.y + radius * 2.4, center.z + radius * 1.4);
@@ -991,7 +1116,7 @@ function start(stage) {
 
       const ground = new THREE.Mesh(new THREE.CircleGeometry(radius * 3, 48), new THREE.ShadowMaterial({ opacity: 0.16 }));
       ground.rotation.x = -Math.PI / 2;
-      ground.position.set(center.x, box.min.y - radius * 0.002, center.z);
+      ground.position.set(center.x, fitBox.min.y - radius * 0.002, center.z);
       ground.receiveShadow = true;
       scene.add(ground);
 
@@ -1007,10 +1132,12 @@ function start(stage) {
       Object.assign(viewer, { stage, canvas, renderer, scene, camera, target, batches, instMap });
       activeCapture = { stage, renderStill };
 
-      canvas.addEventListener('pointerdown', onPointerDown);
-      canvas.addEventListener('pointermove', onPointerMove);
-      canvas.addEventListener('pointerup', onPointerEnd);
-      canvas.addEventListener('pointercancel', onPointerEnd);
+      if (!fullView) {
+        canvas.addEventListener('pointerdown', onPointerDown);
+        canvas.addEventListener('pointermove', onPointerMove);
+        canvas.addEventListener('pointerup', onPointerEnd);
+        canvas.addEventListener('pointercancel', onPointerEnd);
+      }
       document.addEventListener('visibilitychange', onVisibility);
       motionQuery?.addEventListener?.('change', onMotionChange);
       if (window.ResizeObserver) { resizeObs = new ResizeObserver(onResize); resizeObs.observe(stage); }

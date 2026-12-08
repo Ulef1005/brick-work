@@ -1,0 +1,150 @@
+"""Tests for the full 3D view (#1101 slice 5) and related model helpers."""
+from contextlib import closing
+import html
+import re
+
+from brickwork.core import models3d
+from brickwork.core.connect import connect
+from tests.app4 import app4, client, pair, world, coll  # noqa: F401
+from tests.model3d_helpers import add_model
+from tests.web_fixtures import logged_in
+
+_SYNTHETIC_SIDECAR = {
+    'subs': ['main', 'main > tower.ldr', 'main > tower.ldr > roof.ldr', 'main > tower.ldr2'],
+    'inst': [[0, 1, 1, 0, 0], [1, 4, 2, 1, 1], [2, 4, 3, 2, 2], [3, 5, 4, 3, 3]],
+    'parts': ['3001.dat', '3002.dat', '3003.dat', '3004.dat'],
+    'places': [0, 1, 2, 3],
+}
+
+
+def _seed_item(db, name='model3d-full-view-set'):
+    item_id = db.execute("SELECT coalesce(max(id), 999999999) + 1 FROM item WHERE id>=1000000000").fetchone()[0]
+    db.execute(
+        "INSERT INTO item(id,origin,kind,kind_source,name,born_provider,born_namespace,born_key,created_at,updated_at) "
+        "VALUES(?,'local','set','bricklink',?,'bricklink','S',?,'a','a')",
+        (item_id, name, f'{name}-{item_id}'),
+    )
+    return item_id
+
+
+def test_sub_name():
+    assert models3d.sub_name('main > 6085 - Castle.ldr', '6085-1') == 'Castle'
+    assert models3d.sub_name('main > 6085-1 - castle.ldr', '6085-1') == 'Castle'
+    assert models3d.sub_name('main > 6086 - Castle.ldr', '6085-1') == '6086 - Castle'
+    assert models3d.sub_name('main > tower.dat', '6085-1') == 'Tower'
+    assert models3d.sub_name('main > tower.ldr > roof.ldr', '6085-1') == 'Roof'
+
+
+def test_parse_sub():
+    subs = _SYNTHETIC_SIDECAR['subs']
+    assert models3d.parse_sub(None, subs) == 'whole'
+    assert models3d.parse_sub('', subs) == 'whole'
+    assert models3d.parse_sub('whole', subs) == 'whole'
+    assert models3d.parse_sub('main', subs) == 'main'
+    assert models3d.parse_sub('2', subs) == 2
+    assert models3d.parse_sub('4', subs) == 'whole'
+    assert models3d.parse_sub('0', subs) == 'whole'
+    assert models3d.parse_sub('-1', subs) == 'whole'
+    assert models3d.parse_sub('x', subs) == 'whole'
+    assert models3d.parse_sub('1.0', subs) == 'whole'
+
+
+def test_sub_mask_nested_by_whole_segments():
+    assert models3d.sub_mask(_SYNTHETIC_SIDECAR, 1) == [1, 2]
+    assert models3d.sub_mask(_SYNTHETIC_SIDECAR, 'main') == [0]
+    assert models3d.sub_mask(_SYNTHETIC_SIDECAR, 'whole') is None
+
+
+def test_full_view_out_of_range_or_junk_sub_ignored(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
+    auth_client = logged_in(app4)
+
+    for raw_sub in ('9', 'junk', '0'):
+        response = auth_client.get(f'/collection/item/{item_id}/3d?sub={raw_sub}')
+        assert response.status_code == 200
+        assert 'data-bm-shown' not in response.get_data(as_text=True)
+
+    valid = auth_client.get(f'/collection/item/{item_id}/3d?sub=2')
+    assert valid.status_code == 200
+    assert 'data-bm-shown="[2]"' in valid.get_data(as_text=True)
+
+
+def test_full_view_renders_with_ready_model(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
+    response = logged_in(app4).get(f'/collection/item/{item_id}/3d')
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert 'data-model-url=' in body
+    assert 'class="bm-credit"' in body
+    assert 'Model:' in body
+    assert 'LDraw Official Model Repository' in body
+
+
+def test_full_view_redirects_without_ready_model(app4, pair):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+
+    response = logged_in(app4).get(f'/collection/item/{item_id}/3d')
+
+    assert response.status_code == 302
+    location = response.headers['Location']
+    assert f'/collection/item/{item_id}' in location
+    assert not location.endswith('/3d')
+
+
+def test_full_view_tab_links_keep_model_and_sub_and_placeholder_tabs(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        model = add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
+    auth_client = logged_in(app4)
+
+    # Copy table schema is not available in this context, so assert on model= and sub= only.
+    missing_resp = auth_client.get(f'/collection/item/{item_id}/3d?sub=2&tab=missing')
+    missing_body = missing_resp.get_data(as_text=True)
+    assert missing_resp.status_code == 200
+    assert 'Not built yet.' in missing_body
+
+    nav_match = re.search(r'<nav class="bm-full-tabs"[^>]*>(.*?)</nav>', missing_body, re.DOTALL)
+    assert nav_match is not None
+    hrefs = [html.unescape(h) for h in re.findall(r'href="([^"]+)"', nav_match.group(1))]
+    assert len(hrefs) == 3
+    for href in hrefs:
+        assert f'model={model["id"]}' in href
+        assert 'sub=2' in href
+
+    steps_resp = auth_client.get(f'/collection/item/{item_id}/3d?sub=2&tab=steps')
+    assert steps_resp.status_code == 200
+    assert 'Not built yet.' in steps_resp.get_data(as_text=True)
+
+
+def test_set_page_hero_link_and_triangle_cap(app4, pair, tmp_path):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        model = add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    auth_client = logged_in(app4)
+    under_cap = auth_client.get(f'/collection/item/{item_id}')
+    under_body = under_cap.get_data(as_text=True)
+    assert under_cap.status_code == 200
+    assert f'href="/collection/item/{item_id}/3d' in under_body
+
+    with closing(connect(pair)) as db, db:
+        db.execute('UPDATE set_model SET triangles=? WHERE id=?', (models3d.HERO_MAX_TRIANGLES + 1, model['id']))
+
+    over_cap = auth_client.get(f'/collection/item/{item_id}')
+    over_body = over_cap.get_data(as_text=True)
+    assert over_cap.status_code == 200
+    assert 'View in 3D' in over_body
+    assert f'/collection/item/{item_id}/3d' in over_body
+    assert 'data-model-url=' not in over_body

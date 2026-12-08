@@ -187,6 +187,7 @@ def test_model3d_assets_macro_and_set_page_has_no_importmap():
 
     modules_path = ROOT / 'templates/web/toni/brickwork/collection_modules.html'
     detail_path = ROOT / 'templates/web/toni/web/bw_collection_detail.html'
+    full_path = ROOT / 'templates/web/toni/web/bw_model_full.html'
     for html_file in sorted((ROOT / 'templates').rglob('*.html')):
         text = html_file.read_text(encoding='utf-8')
         if html_file == modules_path:
@@ -194,7 +195,7 @@ def test_model3d_assets_macro_and_set_page_has_no_importmap():
             assert 'importmap' not in without_macro
         else:
             assert 'importmap' not in text, f'{html_file} unexpectedly contains importmap'
-            if html_file != detail_path:
+            if html_file not in (detail_path, full_path):
                 assert 'model3d_assets' not in text, f'{html_file} unexpectedly references model3d_assets'
 
 

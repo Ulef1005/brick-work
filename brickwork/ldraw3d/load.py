@@ -639,6 +639,7 @@ class Node:
         "file",
         "step",
         "is_model",
+        "loose",
     )
 
     def __init__(self) -> None:
@@ -653,6 +654,7 @@ class Node:
         self.file: Optional[str] = None
         self.step = 0
         self.is_model = True
+        self.loose: list[Sub] = []
 
 
 def _depth_error(chain: list[str]) -> ValueError:
@@ -705,7 +707,13 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
                 cycle = " > ".join(stack[idx:] + [child_key])
                 raise ValueError(f"sub-model cycle: {cycle}")
             child_parsed = loader.get(sub_ref.name)
-            if child_parsed is None or is_primitive_type(child_parsed.type):
+            if child_parsed is None:
+                continue
+            if is_primitive_type(child_parsed.type):
+                if node.is_model:
+                    if depth + 1 > MAX_DEPTH:
+                        raise _depth_error(stack + [child_key])
+                    node.loose.append(sub_ref)
                 continue
             node.children.append(
                 build(child_parsed, sub_ref.name, sub_ref, node, stack + [child_key], depth + 1)
@@ -729,13 +737,18 @@ def compute_steps(root: Node) -> int:
     return step + 1
 
 
+def _resolve_colour_from(parent: Optional[Node], code: str) -> str:
+    """Walk up `parent` chain to resolve inherited colours 16 and 24."""
+    while code in ("16", "24") and parent is not None and parent.code is not None:
+        code = parent.code
+        parent = parent.parent
+    return code
+
+
 def resolve_colour(node: Node) -> str:
     """Walk up the parent chain to resolve inherited colours 16 and 24."""
     code = node.code if node.code is not None else "16"
-    while code in ("16", "24") and node.parent is not None and node.parent.code is not None:
-        node = node.parent
-        code = node.code
-    return code
+    return _resolve_colour_from(node.parent, code)
 
 
 def colour_to_int(code: str) -> int:
@@ -743,17 +756,24 @@ def colour_to_int(code: str) -> int:
     return int(code, 16) if code.lower().startswith("0x") else int(code)
 
 
-def list_instances(
+def _walk_tree(
     root: Node,
     root_m: np.ndarray,
-) -> tuple[list[str], list[str], list[int], list[tuple[int, int, int, int, int, np.ndarray, bool]]]:
-    """Walk the tree to collect parts, subs, places, and sorted instances."""
+) -> tuple[
+    list[str],
+    list[str],
+    list[int],
+    list[tuple[int, int, int, int, int, np.ndarray, bool]],
+    list[tuple[str, int, int, np.ndarray, bool]],
+]:
+    """Walk the tree to collect parts, subs, places, sorted instances, and loose primitives."""
     parts: list[str] = []
     part_idx: dict[str, int] = {}
     subs: list[str] = ["main"]
     sub_idx: dict[str, int] = {"main": 0}
     places: list[int] = [0]
     raw_insts: list[tuple[int, int, int, int, int, np.ndarray, bool, int]] = []
+    raw_loose: list[tuple[str, int, int, np.ndarray, bool, int]] = []
     root_l = gt_local(root_m)
     nodes = 1
     if nodes > MAX_NODES:
@@ -770,6 +790,19 @@ def list_instances(
         nonlocal nodes
         if depth > MAX_DEPTH:
             raise _depth_error(chain)
+        node_world: Optional[np.ndarray] = None
+        for sub_ref in node.loose:
+            nodes += 1
+            if nodes > MAX_NODES:
+                raise ValueError(f"Model exceeds MAX_NODES cap ({MAX_NODES})")
+            if depth + 1 > MAX_DEPTH:
+                raise _depth_error(chain + [sub_ref.name])
+            if node_world is None:
+                node_world = rowmajor(mw)
+            mat = node_world @ sub_ref.M
+            col = colour_to_int(_resolve_colour_from(node, sub_ref.code))
+            mirrored = bool((m4_det3(mat) < 0) != sub_ref.inverted)
+            raw_loose.append((sub_ref.name, col, node.step, mat, mirrored, len(raw_loose)))
         for child in node.children:
             nodes += 1
             if nodes > MAX_NODES:
@@ -803,7 +836,18 @@ def list_instances(
 
     walk(root, ["main"], 0, 0, root_l)
     raw_insts.sort(key=lambda row: (row[2], row[7]))
+    raw_loose.sort(key=lambda row: (row[2], row[5]))
     inst = [row[:7] for row in raw_insts]
+    loose = [row[:5] for row in raw_loose]
+    return parts, subs, places, inst, loose
+
+
+def list_instances(
+    root: Node,
+    root_m: np.ndarray,
+) -> tuple[list[str], list[str], list[int], list[tuple[int, int, int, int, int, np.ndarray, bool]]]:
+    """Walk the tree to collect parts, subs, places, and sorted instances."""
+    parts, subs, places, inst, _loose = _walk_tree(root, root_m)
     return parts, subs, places, inst
 
 
@@ -822,6 +866,7 @@ class Model:
     max_step: int
     warnings: list[str]
     loader: Optional[Loader] = field(default=None, repr=False, compare=False)
+    loose: list[tuple[str, int, int, np.ndarray, bool]] = field(default_factory=list)
 
 
 def load(model_path: str | Path, library_dir: str | Path) -> Model:
@@ -836,8 +881,11 @@ def load(model_path: str | Path, library_dir: str | Path) -> Model:
     main = loader.set_model_text(text, model_file.name)
     root = build_tree(loader, main)
     compute_steps(root)
-    parts, subs, places, inst = list_instances(root, root_matrix())
-    max_step = max((row[2] for row in inst), default=0)
+    parts, subs, places, inst, loose = _walk_tree(root, root_matrix())
+    max_step = max(
+        max((row[2] for row in inst), default=0),
+        max((row[2] for row in loose), default=0),
+    )
     return Model(
         parts=parts,
         subs=subs,
@@ -846,4 +894,5 @@ def load(model_path: str | Path, library_dir: str | Path) -> Model:
         max_step=max_step,
         warnings=list(loader.warnings),
         loader=loader,
+        loose=loose,
     )

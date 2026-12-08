@@ -167,6 +167,7 @@ def test_model_part_untied_instance(app4, pair, tmp_path, monkeypatch):
     monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(part_id, 4), None, (part_id, 4), None])
     monkeypatch.setattr(models3d, 'untied', lambda db, model_id: {1: 'not_on_list', 3: 'no_mapping'})
     monkeypatch.setattr(collection, 'detail', _mock_detail(set_id, part_id))
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)      # a catalogue with LDraw numbers
 
     auth_client = logged_in(app4)
     unmapped_resp = auth_client.get(f"/collection/item/{set_id}/3d/part?model={model['id']}&inst=1")

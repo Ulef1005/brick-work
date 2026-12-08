@@ -90,6 +90,12 @@ def has_rows(db, schema='catalogue'):
                 or db.execute(f'SELECT 1 FROM {schema}.ldraw_color LIMIT 1').fetchone())
 
 
+def hint_due(db):
+    """Is there a catalogue without LDraw numbers, so that a model's missing parts cannot be tied?"""
+    # the one place for the condition of the catalogue hint (#1430)
+    return db is not None and not has_rows(db) and has_catalogue(db)
+
+
 def cache_stamp(db, schema='catalogue'):
     """Return a cache-key token identifying the newest `{schema}.build` and LDraw mapping build."""
     if schema == 'catalogue' and not has_catalogue(db):

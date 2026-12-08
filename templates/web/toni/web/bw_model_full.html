@@ -77,7 +77,7 @@
     <p class="bm-note">Nothing missing</p>
     {% endif %}
     {% if unplaced %}
-    <h2 class="bm-gap-head">Not in the model: {{ unplaced|length }} {{ 'line' if unplaced|length == 1 else 'lines' }}</h2>
+    <h2 class="bm-gap-head">{{ 'Missing' if catalogue_hint else 'Not in the model' }}: {{ unplaced|length }} {{ 'line' if unplaced|length == 1 else 'lines' }}</h2>
     <ul class="bm-gap-list">
       {% for line in unplaced %}
       <li><div class="bm-gap-row">{{ gap_row(line) }}</div></li>

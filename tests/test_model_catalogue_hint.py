@@ -230,7 +230,7 @@ class _CopyDict(dict):
 
 def _catalogue_url(app):
     with app.test_request_context():
-        return url_for('web.bw_admin', page='catalogues')
+        return url_for('web.bw_admin', page='catalogue')
 
 
 def test_set_page_renders_catalogue_hint(app4, coll, pair, monkeypatch):

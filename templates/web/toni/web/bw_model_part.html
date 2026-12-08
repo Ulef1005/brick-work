@@ -21,7 +21,7 @@
   </dl>
   <a class="bm-full-btn bm-part-link" href="{{ part.url }}">Open the part’s page</a>
   {% else %}
-  <p class="bm-part-untied">not on this set's list</p>
+  {% if not catalogue_hint %}<p class="bm-part-untied">not on this set's list</p>{% endif %}
   {% endif %}
   {% if catalogue_hint %}{{ render_catalogue_hint(read_only) }}{% endif %}
 </div>

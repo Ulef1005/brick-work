@@ -269,7 +269,7 @@ def set_page_model(detail, args):
         url = _display_url(chosen) if under_cap else None
         state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
-        catalogue_hint = db is not None and not ldraw.has_rows(db)
+        catalogue_hint = ldraw.hint_due(db)
 
     credit = _credit_fields(chosen, _detail_attr(detail, 'item_no'))
     progress = _detail_attr(detail, 'progress')
@@ -339,7 +339,7 @@ def bw_model_full_view(item_id):
             gap_lines, unplaced, gap_positions = _missing_parts_data(db, chosen['id'], detail)
         else:
             gap_lines, unplaced, gap_positions = [], [], '[]'
-        catalogue_hint = db is not None and not ldraw.has_rows(db)
+        catalogue_hint = ldraw.hint_due(db)
 
     shown_copy, _ = _shown_copy(detail)
     state_url = url_for('web.bw_model_copy_state', copy_id=shown_copy, model=chosen['id']) if shown_copy else None
@@ -435,7 +435,7 @@ def bw_model_part(item_id):
         info = model_instance.instance(db, collection, item_id, model_id, pos, copy_id=copy)
         if info is None:
             abort(404)
-        catalogue_hint = db is not None and not ldraw.has_rows(db)
+        catalogue_hint = ldraw.hint_due(db)
         if info['tied']:
             part_id = info['item_id']
             color_id = info['colour_id']

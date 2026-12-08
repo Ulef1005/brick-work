@@ -112,6 +112,12 @@ def newest_download(paths):
     return None
 
 
+def has_mappings(data):
+    """True when a download's manifest lists both LDraw mapping files (part_mappings and color_mappings)."""
+    names = {f['name'] for f in data['files']}
+    return all(f'{name}.csv.gz' in names for name in ('part_mappings', 'color_mappings'))
+
+
 def pick_source(paths, src):
     if src:
         src = Path(src)

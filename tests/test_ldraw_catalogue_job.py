@@ -3,11 +3,15 @@
 The Rebrickable download, the build and the reconcile are replaced by fakes of the run's own core calls; the library step runs the real
 `store4.ldraw_library.download` with fake fetchers through the `catalogue_jobs.LDRAW_TEXT` and `LDRAW_FILE` hooks, so nothing goes to the
 network. The page is rendered from its template with plain Jinja."""
+import ast
+from contextlib import closing
+from datetime import date
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import sqlite3
 import time
 import zipfile
 
@@ -15,10 +19,12 @@ import jinja2
 from markupsafe import escape
 import pytest
 
-from brickwork.store4 import cli, ldraw_library
+from brickwork.core import model_convert, model_fetch, omr_source
+from brickwork.store4 import cli, ldraw_library, reconcile_job
 from brickwork.store4 import jobs as fetch_jobs
 from brickwork.store4.cli import Paths
-from brickwork.web import admin_ops, catalogue_jobs, setup_state
+from brickwork.store4.errors import Store4Error
+from brickwork.web import admin_ops, catalogue_jobs, models_setup, setup_state
 from brickwork.web.formatting import short_stamp
 from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401
 
@@ -254,7 +260,7 @@ def test_a_run_is_refused_while_another_runs(paths, running, wanted):
 
 def test_the_kinds_and_steps_name_the_library(paths):
     assert catalogue_jobs.KINDS == {'first': 'First import', 'redownload': 'Re-download', 'rebuild': 'Rebuild', 'reconcile': 'Reconcile',
-                                    'lists': 'Load BrickLink item lists', 'ldraw': 'Download LDraw parts library'}
+                                    'lists': 'Load BrickLink item lists', 'ldraw': 'Download LDraw parts library', 'setup3d': 'Set up 3D models'}
     assert catalogue_jobs.LDRAW_STEP == STEP and catalogue_jobs.STEPS == {
         'first': ('Downloading the Rebrickable files', 'Building the catalogue', 'Setting up your collection'),
         'redownload': ('Downloading the Rebrickable files', 'Building the catalogue', 'Reconciling the collection'),
@@ -317,3 +323,323 @@ def test_an_interrupted_ldraw_job_says_to_run_the_library_download_again(paths):
     state = catalogue_jobs.read(paths)
     assert state['state'] == 'interrupted'
     assert state['error'] == 'Brick Work stopped while this was running. Run Download LDraw parts library again.'
+
+
+# Issue #1447: models_setup.missing and models_setup.show.
+
+def test_missing_lists_catalogue_and_library_when_there_are_no_tables_and_no_library(paths):
+    paths.catalogue.parent.mkdir(parents=True, exist_ok=True)
+    sqlite3.connect(paths.catalogue).close()
+    assert models_setup.missing(paths) == ['catalogue', 'library']
+
+
+def test_missing_lists_catalogue_when_the_tables_are_empty(paths, monkeypatch):
+    paths.catalogue.parent.mkdir(parents=True, exist_ok=True)
+    sqlite3.connect(paths.catalogue).close()
+    _installed(paths)
+    monkeypatch.setattr(models_setup, 'connect', lambda *_, **__: sqlite3.connect(':memory:'))
+    monkeypatch.setattr(models_setup.ldraw, 'has_rows', lambda db: False)
+    assert models_setup.missing(paths) == ['catalogue']
+
+
+def test_missing_is_empty_when_everything_is_there(paths, monkeypatch):
+    paths.catalogue.parent.mkdir(parents=True, exist_ok=True)
+    sqlite3.connect(paths.catalogue).close()
+    _installed(paths)
+    monkeypatch.setattr(models_setup, 'connect', lambda *_, **__: sqlite3.connect(':memory:'))
+    monkeypatch.setattr(models_setup.ldraw, 'has_rows', lambda db: True)
+    assert models_setup.missing(paths) == []
+
+
+def test_missing_without_a_catalogue_file_means_catalogue(paths):
+    assert not paths.catalogue.exists()
+    assert models_setup.missing(paths) == ['catalogue', 'library']
+    assert not paths.catalogue.exists()
+    assert not paths.collection.exists()
+
+
+def test_show_is_false_with_fetching_off_and_true_otherwise(paths, monkeypatch):
+    monkeypatch.setattr(models_setup, 'read_only', lambda: False)
+    monkeypatch.setattr(omr_source, 'adapter', lambda: None)
+    assert models_setup.show(paths) is False
+    monkeypatch.setattr(omr_source, 'adapter', lambda: object())
+    assert models_setup.show(paths) is True
+
+
+def test_show_is_false_when_read_only(paths, monkeypatch):
+    monkeypatch.setattr(omr_source, 'adapter', lambda: object())
+    monkeypatch.setattr(models_setup, 'read_only', lambda: True)
+    assert models_setup.show(paths) is False
+
+
+def _stub_setup3d(monkeypatch, calls, *, missing=(), reconcile_due=False):
+    """Stub setup3d step functions and DB hooks, recording each executed step label in CALLS."""
+    def record(label, result):
+        def fn(*_, **__):
+            calls.append(label)
+            return result
+        return fn
+
+    monkeypatch.setattr(models_setup, 'missing', lambda *_: list(missing))
+    monkeypatch.setattr(reconcile_job, 'reconcile_due', lambda *_: reconcile_due)
+    monkeypatch.setattr(catalogue_jobs, 'connect', lambda *_, **__: sqlite3.connect(':memory:'))
+    monkeypatch.setattr(catalogue_jobs.ldraw, 'has_rows', lambda *_: True)
+    monkeypatch.setattr(catalogue_jobs.admin, 'ensure_collection', lambda *_: None)
+    monkeypatch.setattr(cli, 'app_version', lambda: 'test')
+    monkeypatch.setattr(cli, 'download', record('Downloading the Rebrickable files', dict(downloaded=True, files=12, directory='.')))
+    monkeypatch.setattr(cli, 'build', record('Building the catalogue', dict(counts=dict(items=3, live_items=3, colours=2))))
+    monkeypatch.setattr(catalogue_jobs, '_reconcile', record('Reconciling the collection', dict(changes={})))
+    monkeypatch.setattr(catalogue_jobs, '_ldraw', record(STEP, dict(release=RELEASE, downloaded=True)))
+    monkeypatch.setattr(catalogue_jobs.model_fetch, 'queue_missing', record('Queueing the 3D models', (None, [])))
+    monkeypatch.setattr(catalogue_jobs.model_convert, 'queue_stale', lambda *_: 0)
+
+
+def test_setup3d_runs_only_the_missing_steps_in_order(paths, monkeypatch):
+    calls = []
+    _stub_setup3d(monkeypatch, calls, missing=['library'], reconcile_due=False)
+    state = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert state['plan'] == [STEP, 'Queueing the 3D models']
+    assert calls == state['plan']
+    assert state['state'] == 'done' and state['error'] is None
+
+
+def test_a_failing_step_is_named_and_the_next_start_runs_the_rest(paths, monkeypatch):
+    calls = []
+    _stub_setup3d(monkeypatch, calls, missing=['catalogue', 'library'])
+
+    def broken_ldraw(*_):
+        raise Store4Error('library archive unreadable')
+
+    monkeypatch.setattr(catalogue_jobs, '_ldraw', broken_ldraw)
+    failed = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert failed['state'] == 'failed'
+    assert failed['steps'][failed['step']] == STEP
+    assert 'library archive unreadable' in failed['error']
+    assert calls == ['Downloading the Rebrickable files', 'Building the catalogue', 'Reconciling the collection']
+
+    calls.clear()
+    _stub_setup3d(monkeypatch, calls, missing=['library'])
+    done = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert done['state'] == 'done' and done['error'] is None
+    assert done['plan'] == [STEP, 'Queueing the 3D models']
+    assert calls == done['plan']
+
+
+def test_a_failed_reconcile_is_run_again_by_the_next_start(paths, monkeypatch):
+    paths.collection.parent.mkdir(parents=True, exist_ok=True)
+    paths.collection.touch()
+    paths.catalogue.parent.mkdir(parents=True, exist_ok=True)
+    paths.catalogue.touch()
+    calls = []
+    _stub_setup3d(monkeypatch, calls, missing=[], reconcile_due=True)
+
+    def broken_reconcile(*_):
+        raise Store4Error('reconcile failed')
+
+    monkeypatch.setattr(catalogue_jobs, '_reconcile', broken_reconcile)
+    failed = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert failed['state'] == 'failed'
+    assert failed['steps'][failed['step']] == 'Reconciling the collection'
+    assert 'reconcile failed' in failed['error']
+    assert calls == []
+
+    calls.clear()
+    _stub_setup3d(monkeypatch, calls, missing=[], reconcile_due=True)
+    done = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert done['state'] == 'done' and done['error'] is None
+    assert done['plan'] == ['Reconciling the collection', 'Queueing the 3D models']
+    assert calls == done['plan']
+
+
+def test_a_download_of_today_without_the_mapping_files_is_fetched_again(paths, monkeypatch):
+    today = date.today().isoformat()
+    (paths.downloads / today).mkdir(parents=True, exist_ok=True)
+    calls, checked, forces = [], [], []
+    _stub_setup3d(monkeypatch, calls, missing=['catalogue'])
+    monkeypatch.setattr(cli, 'build', lambda *_, **__: (calls.append('build'), dict(counts=dict(items=3, live_items=3, colours=2)))[1])
+
+    def fake_download(p, *, force=False, **_):
+        forces.append(force)
+        return dict(downloaded=True, files=14, directory=str(paths.downloads / today))
+
+    monkeypatch.setattr(cli, 'download', fake_download)
+    manifest = {'files': [{'name': 'themes.csv.gz'}]}
+
+    def fake_check(directory):
+        checked.append(Path(directory))
+        return manifest
+
+    monkeypatch.setattr(cli, 'check_download', fake_check)
+    state = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert state['state'] == 'done', state['error']
+    assert checked == [paths.downloads / today]
+    assert forces == [True]
+
+    manifest = {'files': [{'name': 'themes.csv.gz'}, {'name': 'part_mappings.csv.gz'}, {'name': 'color_mappings.csv.gz'}]}
+    state = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert state['state'] == 'done', state['error']
+    assert forces == [True, False]
+
+
+def test_a_build_without_numbers_fails_the_job(paths, monkeypatch):
+    calls, builds = [], []
+    _stub_setup3d(monkeypatch, calls, missing=['catalogue'])
+    monkeypatch.setattr(cli, 'check_download', lambda *_: {'files': []})
+    monkeypatch.setattr(cli, 'download', lambda *_, **__: (calls.append('download'), dict(downloaded=True, files=12, directory='.'))[1])
+
+    def fake_build(*args, **kwargs):
+        builds.append((args, kwargs))
+        return dict(counts=dict(items=3, live_items=3, colours=2))
+
+    monkeypatch.setattr(cli, 'build', fake_build)
+    monkeypatch.setattr(catalogue_jobs.ldraw, 'has_rows', lambda *_: False)
+    monkeypatch.setattr(catalogue_jobs.ldraw, 'last_error', lambda *_: None)
+
+    state = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert state['state'] == 'failed' and state['result'] is None
+    assert 'the build has no LDraw numbers' in state['error']
+    assert len(builds) == 1
+    assert 'Queueing the 3D models' not in calls
+
+    monkeypatch.setattr(catalogue_jobs.ldraw, 'last_error', lambda *_: 'no mapping files in the download')
+    state = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert state['state'] == 'failed' and state['result'] is None
+    assert 'no mapping files in the download' in state['error']
+
+
+def test_a_setup3d_start_is_refused_while_another_catalogue_job_or_a_command_line_download_runs(paths, monkeypatch):
+    _running(paths, 'redownload')
+    with pytest.raises(catalogue_jobs.Busy):
+        catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert catalogue_jobs.read(paths)['kind'] == 'redownload'
+    assert catalogue_jobs.read(paths)['state'] == 'running'
+
+    catalogue_jobs._path(paths).unlink()
+    monkeypatch.setattr(catalogue_jobs, 'FETCH', lambda *_: (_ for _ in ()).throw(AssertionError('network')))
+    with cli.download_lock(paths):
+        with pytest.raises(cli.BuildBusy):
+            cli.download(paths)
+        try:
+            state = catalogue_jobs.start(paths, 'setup3d', background=False)
+        except (catalogue_jobs.Busy, cli.BuildBusy):
+            state = None
+    if state is not None:
+        assert state['state'] == 'failed' and state['error'] and str(paths.data) not in state['error']
+    assert (catalogue_jobs.read(paths) or {}).get('state') != 'running'
+
+
+def test_sets_are_queued_once_with_download_and_a_set_known_to_have_no_model_is_not(paths, monkeypatch, tmp_path):
+    db_file = tmp_path / 'models.sqlite'
+    with closing(sqlite3.connect(db_file)) as init_db:
+        init_db.executescript("""
+            CREATE TABLE item (id INTEGER PRIMARY KEY, kind TEXT, merged_into INTEGER);
+            CREATE TABLE set_model (id INTEGER PRIMARY KEY, item_id INTEGER, state TEXT);
+            CREATE TABLE job (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, item_id INTEGER, state TEXT, payload TEXT, updated_at TEXT);
+            CREATE TABLE job_step (job_id INTEGER, name TEXT);
+            INSERT INTO item (id, kind, merged_into) VALUES (1, 'set', NULL), (2, 'set', NULL), (3, 'set', NULL);
+            INSERT INTO set_model (id, item_id, state) VALUES (10, 1, 'found'), (11, 3, 'none');
+        """)
+        init_db.commit()
+
+    live_state = (ast.literal_eval(model_fetch.LIVE_STATES)[0]
+                  if isinstance(model_fetch.LIVE_STATES, str)
+                  else next(iter(model_fetch.LIVE_STATES)))
+
+    class FakePipeline:
+        def __init__(self, db):
+            self.db = db
+
+        def queue_steps(self, item_id, steps, *, via, actor=None, batch=None):
+            cur = self.db.execute(
+                'INSERT INTO job (kind, item_id, state, payload) VALUES (?, ?, ?, ?)',
+                (model_fetch.KIND, item_id, live_state, '{}'),
+            )
+            job_id = cur.lastrowid
+            for step in steps:
+                self.db.execute('INSERT INTO job_step (job_id, name) VALUES (?, ?)', (job_id, step))
+            return job_id
+
+    def open_db(*_, **__):
+        db = sqlite3.connect(db_file)
+        db.row_factory = sqlite3.Row
+        return db
+
+    _library(monkeypatch)
+    monkeypatch.setattr(models_setup, 'missing', lambda *_: ['library'])
+    monkeypatch.setattr(catalogue_jobs, 'connect', open_db)
+    monkeypatch.setattr(model_convert, 'queue_stale', lambda *_: 0)
+    monkeypatch.setattr(omr_source, 'adapter', lambda: object())
+    monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_: {1, 2, 3})
+    monkeypatch.setattr(model_fetch, 'Pipeline', FakePipeline)
+
+    first = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert first['state'] == 'done' and first['error'] is None
+    assert first['result']['setup3d']['models'] == {'queued': 2, 'converted': 0}
+
+    with closing(open_db()) as check_db:
+        rows = check_db.execute('SELECT item_id, payload FROM job ORDER BY item_id').fetchall()
+    assert [(r['item_id'], json.loads(r['payload'])['download']) for r in rows] == [(1, True), (2, True)]
+
+    second = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert second['state'] == 'done' and second['error'] is None
+    assert second['result']['setup3d']['models'] == {'queued': 0, 'converted': 0}
+
+    with closing(open_db()) as check_db:
+        assert check_db.execute('SELECT COUNT(*) FROM job').fetchone()[0] == 2
+
+
+def test_a_model_that_waited_for_the_library_is_converted(paths, monkeypatch):
+    assert ldraw_library.current(paths) is None
+    _library(monkeypatch)
+    monkeypatch.setattr(models_setup, 'missing', lambda *_: ['library'])
+    monkeypatch.setattr(catalogue_jobs, 'connect', lambda *_, **__: sqlite3.connect(':memory:'))
+    monkeypatch.setattr(catalogue_jobs.model_fetch, 'queue_missing', lambda *_, **__: (None, []))
+
+    stale_calls = []
+
+    def fake_queue_stale(db):
+        stale_calls.append(ldraw_library.current(paths))
+        return 1
+
+    monkeypatch.setattr(catalogue_jobs.model_convert, 'queue_stale', fake_queue_stale)
+
+    state = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert state['state'] == 'done' and state['error'] is None
+    assert state['plan'] == [STEP, 'Queueing the 3D models']
+    assert len(stale_calls) == 1 and stale_calls[0]['release'] == RELEASE
+    assert state['result']['setup3d']['models'] == {'queued': 0, 'converted': 1}
+
+
+def test_no_collection_file_means_nothing_is_queued_and_no_error(paths, monkeypatch):
+    assert not paths.collection.exists()
+    _library(monkeypatch)
+    monkeypatch.setattr(models_setup, 'missing', lambda *_: ['library'])
+
+    def open_db(*_, **__):
+        db = sqlite3.connect(':memory:')
+        db.execute('CREATE TABLE set_model (id INTEGER PRIMARY KEY, item_id INTEGER, state TEXT)')
+        return db
+
+    queued = []
+    converted = []
+    monkeypatch.setattr(catalogue_jobs, 'connect', open_db)
+    monkeypatch.setattr(model_fetch.models3d, 'collection_sets', lambda *_: set())
+    monkeypatch.setattr(model_fetch, 'queue', lambda *args, **kwargs: (queued.append((args, kwargs)), [])[1])
+    monkeypatch.setattr(catalogue_jobs.model_convert, 'queue_stale', lambda *_: (converted.append(True), 0)[1])
+
+    state = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert state['state'] == 'done' and state['error'] is None
+    assert not paths.collection.exists()
+    assert queued == [] and converted == [True]
+    assert state['result']['setup3d']['models'] == {'queued': 0, 'converted': 0}
+
+
+def test_the_result_page_works_for_a_run_without_a_build(paths, monkeypatch):
+    catalogue_jobs._write(paths, dict(
+        kind='setup3d', state='done', pid=os.getpid(), started_at='2026-12-08T08:00:00Z', finished_at='2026-12-08T08:01:00Z',
+        plan=['Queueing the 3D models'], step=1, folder=None, error=None,
+        result={'setup3d': {'models': {'queued': 2, 'converted': 1}}},
+    ))
+    state = catalogue_jobs.read(paths)
+    assert catalogue_jobs.result_view(paths, state) == {'setup3d': {'models': {'queued': 2, 'converted': 1}}}
+    data = _page(paths, monkeypatch)

@@ -1599,6 +1599,18 @@ def _add_calls(db, run, before, since):
     return True
 
 
+_FINISHED_JOB_STATES = ('done', 'failed')
+
+
+def _cut_off_writing(db, run):
+    """True while a cut-off record of `run` is still to be written: it holds `cut_off` and its job is open. Without a job row nothing
+    will write it, so a Send again is not held back for good (#1410)."""
+    if not run.get('cut_off') or not run.get('job'):
+        return False
+    row = db.execute('SELECT state FROM job WHERE id=?', (run['job'],)).fetchone()
+    return row is not None and row[0] not in _FINISHED_JOB_STATES
+
+
 def retry_send(db, run_id, *, http=None, also=()):
     """Send again the rows of the run's send stage that did not go through (failed, paused or refused). The send plan keeps what was sent. Under
     the run's lock, so two requests do not send the same row twice: the second finds nothing left to retry. A row whose result is `unknown` (a send a
@@ -1608,6 +1620,8 @@ def retry_send(db, run_id, *, http=None, also=()):
         run = sync.load_plan(db, run_id, 'run')
         if run.get('job') and not run.get('applied'):
             raise errors.ValidationFailed('This run is still running')
+        if _cut_off_writing(db, run):
+            raise errors.ValidationFailed("This run's record is still being written. Try again in a moment")
         send = load_plans(db, run)['send']
         stage = (run.get('stages') or {}).get('send')
         if not send or not stage or not stage.get('results'):

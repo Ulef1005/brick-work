@@ -49,16 +49,6 @@ def alt(c, rest):
     return f'The model {"pale" if rest == "Pale" else "in its part colours"}, the missing pieces {what}' + (', each with a white and an ink outline' if rest == 'In colour' else '')
 
 
-def with_view(fn):
-    def run(phone):
-        was, X.toolbar = X.toolbar, lambda *a, **k: was(*a, **k).replace('<span class="">Front</span><span class="">Side</span>', '')
-        try:
-            return fn(phone)
-        finally:
-            X.toolbar = was
-    return run
-
-
 def miss_btn(on, n=4):
     return f'<span class="btn sec{" x-on" if on else ""}" role="button" aria-pressed="{"true" if on else "false"}">Missing <span class="x-n">{n}</span></span>'
 
@@ -75,7 +65,7 @@ def model_tab(c=None, rest='Pale', open_=False):
         play = f'<span class="btn sec">{ic("play", 16)}Play build</span></div>'; assert got['panel'].count(play) == 1
         panel = got['panel'].replace(play, play[:-6] + miss_btn(c is not None) + '</div>' + (control(c, rest, open_) if c else ''))
         return X.view(phone, 'Model', pic('view-gaps', c, rest) if c else 'view-whole', panel, alt(c, rest) if c else f'3D model of {X.SET}, complete')
-    return with_view(fn)
+    return fn
 
 
 def missing_tab(c, rest, open_=False):
@@ -83,7 +73,7 @@ def missing_tab(c, rest, open_=False):
         panel = X.missing_panel(); assert Y.KEY in panel
         dmg = f'<div class="x-key"><span><i style="background:{X.DOTS}"></i>Damaged</span></div>'
         return X.view(phone, 'Missing parts', pic('view-missing', c, rest), panel.replace(Y.KEY, control(c, rest, open_) + dmg), alt(c, rest) + ', the damaged part with dots', copy=2)
-    return with_view(fn)
+    return fn
 
 
 def setpage(c, rest, open_=False):

@@ -192,7 +192,7 @@ def film(phone):
     save = (f'<div class="x-acts"><span class="btn sec">{ic("play", 16)}Play again</span><span class="btn sec">{ic("down", 16)}Save wide picture</span><span class="btn sec">{ic("down", 16)}Save square picture</span></div>')
     end = stage('end', phone, f'3D model of {SET} with its end card', endcard(small=phone), ratio='1/1.15' if phone else None) + save + CREDIT
     rows = [('Complete copy', '631 of 631 parts · complete'), ('Parts missing', '627 of 631 parts · 4 missing'), ('And one damaged', '626 of 631 parts · 4 missing · 1 damaged'),
-            ('A minifigure missing', '631 of 631 parts · 0 missing · 1 minifigure missing'), ('A minifigure lacks a part', '631 of 631 parts · 0 missing · minifigure parts missing'), ('No copy', '631 parts')]
+            ('A minifigure missing', '631 of 631 parts · 1 minifigure missing'), ('A minifigure lacks a part', '631 of 631 parts · minifigure parts missing'), ('No copy', '631 parts')]
     words = '<div>' + ''.join(f'<div style="display:flex;gap:4px 16px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--tw-divider);font-size:13.5px"><span style="width:170px;color:var(--tw-text-2)">{a}</span><span class="mono" style="font-size:13px">{b}</span></div>' for a, b in rows) + '</div>'
     square = f'<div style="max-width:420px">{stage("end", True, "The saved square picture", endcard(small=True), "1/1")}</div>'
     return sheet(phone, 'The build film', 'Play build runs the model’s steps in 15 seconds in the picture’s place and ends on the end card.',

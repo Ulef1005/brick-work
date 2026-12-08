@@ -1,6 +1,6 @@
-# Not MIT: Rebrickable and LEGO material
+# Not MIT: Rebrickable, LEGO and LDraw material
 
-Everything in this folder is **not** under the MIT licence that covers the rest of this repository. It is third-party material that the public demo and the website pictures use.
+Everything in this folder is **not** under the MIT licence that covers the rest of this repository. It is third-party material that the public demo and the website pictures use: Rebrickable and LEGO material, two 3D models of the LDraw Official Model Repository, and pictures we rendered from LDraw files.
 
 ## Who owns what
 
@@ -8,6 +8,7 @@ Everything in this folder is **not** under the MIT licence that covers the rest 
 |---|---|---|
 | Set, minifigure and part pictures | `rebrickable/images/` | Pictures of LEGO products: the LEGO Group owns the products and, for the catalogue photos, the pictures. Rebrickable hosts them and supplies the part renders. |
 | Set, part, colour and minifigure data (names, numbers, years, part lists) and **element ids** (LEGO's id of one part in one colour, from `elements.csv`) | `rebrickable/sets.json` | [Rebrickable](https://rebrickable.com), from its CSV download. |
+| 3D models of 6085-1 and 21028-1, and our own renders | `models/` | The model authors, under CC BY 2.0 (see the section on `models/` below); the renders are ours. |
 
 LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this project. Rebrickable is a trademark of its owner.
 
@@ -20,8 +21,8 @@ The terms speak of use on websites and apps and do not clearly cover redistribut
 ## What you may and may not do
 
 - You may read and run the demo and the website with these files, as this repository does.
-- You may **not** treat them as MIT-licensed, reuse them in another project under that licence, or include them in a product or a release package.
-- You may **not** use the pictures to train AI models, and you may not download more of them in bulk or by script; Rebrickable's terms forbid both.
+- For `rebrickable/`, you may **not** treat them as MIT-licensed, reuse them in another project under that licence, or include them in a product or a release package.
+- For `rebrickable/`, you may **not** use the pictures to train AI models, and you may not download more of them in bulk or by script; Rebrickable's terms forbid both.
 - If the owner of any of this material asks for it to be removed, it is removed.
 
 ## Where it stays out
@@ -32,6 +33,8 @@ The folder is not part of the Python package, not copied into the Docker image (
 
 Part and set images: Rebrickable. Data: Rebrickable.
 
+3D models: Stefan Frenz and Damien Roux, LDraw Official Model Repository, CC BY 2.0; parts: LDraw.org Parts Library.
+
 ## How it was made
 
 `rebrickable/sets.json` is cut from Rebrickable's CSV download by `scripts/extract_rebrickable.py`. The element ids (#676) are the only column of `elements.csv` it keeps: one id for each part-and-colour line of the seven sets and their figures (the lowest when Rebrickable lists several), 1,459 of the 1,480 lines; no design ids, no element pictures. They are LEGO's own identifiers for a part in a colour, published in Rebrickable's download; this folder's terms above apply to them as to the rest of the data. **Checked on 2026-11-24, and what was not:** the ids come from the 2026-11-11 download, read as a local file; the extraction, the ids-only scope and the 1,459 of 1,480 count were checked in code and tests. Rebrickable's Downloads and Terms pages answered the tooling with 402 and 403 on that day, so the wording of the licence for `elements.csv` was **not read**. [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) records free use with acknowledgement for the dump, and that is all this entry rests on. **Confirmed on 2026-11-25:** the repository owner confirmed that the terms allow keeping the element ids here. Each set picture was fetched once, by hand, from the picture URL named in that download, checked, and resized. Part pictures come from Rebrickable's LDraw render zips on its Downloads page (the render of the assembly 91968c01, the train buffer with its mount, is the one the zip holds for its base part 91968, which has no render of its own). Six more renders (2540 Black, 3004 Medium Blue, 3008 Dark Brown, 30099 Dark Brown, and 32039 and 42135 in Black, the Change variant tutorial's pair) are byte-for-byte members of the per-colour render zips Ulf downloaded from the Downloads page, each opened and checked on 2026-11-16; none carries a logo or box art, and the moulded stud text is part of the geometry. The picture of the minifigure fig-004770 was fetched once, by hand, like the set pictures. The collection built around these sets in the demo (copies, storage, prices, orders) is invented.
@@ -39,3 +42,16 @@ Part and set images: Rebrickable. Data: Rebrickable.
 **Scripted fetch, 2026-11-23 (Ulf's decision, asked in the brick-work-marketing session: "Scripted API download anyway").** This goes against the rule above and against Rebrickable's terms section 5.2 ("You may not automate downloading of any images from the site other than that downloads page"); the repo owner chose it knowingly for the demo (#643), and the wiki-agent did not and could not waive it. `scripts/fetch_demo_pictures.py` fetched, once, one picture for each of the 1,099 part and colour pairs of the seven sets (the figures' printed torsos, heads and hats included) and the 23 minifigure pictures the folder did not hold, through the Rebrickable API (key from the environment at run time, one request per second, 1,122 pictures in all). A contact sheet of a sample of the pictures was opened and checked: part renders and minifigure photos, no logo and no box art. The script is not run again; the list of pictures is fixed by the sets in `sets.json`. If Rebrickable asks for removal, remove `images/parts/` and `images/minifigs/` as listed in `manifest.json` and rebuild the demo.
 
 **Smaller files, 2026-11-30 (Ulf: "id images sizes have to be reduced do it").** The 24 pictures over 200 KB (23 minifigures at 800 px, one part) were re-encoded once on a Mac with `sips`. The minifigures went to 640 px, the largest size the demo asks for (`srcset` 640w), and the part kept its 500 px; all are JPEG quality 75. Nothing was downloaded again. Those 24 went from 9.3 MB to 1.5 MB, the largest is now 183 KB.
+
+**Part pictures of 6085-1 (#1261).** The set has 142 part-and-colour pairs, its figures' parts included. 21 were already here. 98 come from the LDraw part renders that Rebrickable offers for bulk download on its Downloads page (downloaded on 2026-11-11, copied from that file on 2026-12-07); nothing was fetched from Rebrickable by script for this set. The 98 pictures were checked on 2026-12-07: part renders, no box art. Of the other 23 pairs, 20 are our own renders, see `models/` below; three have no picture and show the app's missing-picture tile (the two strings 56823c30 and 56823c75 in black, and 970c03 in colour 4).
+
+## The 3D models and our own renders (`models/`)
+
+This folder holds display files converted from two models of the [LDraw Official Model Repository](https://library.ldraw.org/omr), and pictures we rendered from LDraw files.
+
+| Set | Model by | Licence | Source |
+|---|---|---|---|
+| 6085-1 Black Monarch's Castle | Stefan Frenz | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | [6085-1.mpd](https://library.ldraw.org/media/omr_models/1619/6085-1.mpd) |
+| 21028-1 New York City | Damien Roux | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) | [21028-1.mpd](https://library.ldraw.org/media/omr_models/284/21028-1.mpd) |
+
+The parts in them come from the [LDraw.org Parts Library](https://www.ldraw.org/) by its part authors, under CC BY 2.0 and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the models were converted for Brick Work into display files. The pictures of 6085-1, its 6 figures and 20 of the 23 part-and-colour pairs that the Rebrickable download does not hold in usable quality were rendered by us from the same model and parts library; they are not photos and not Rebrickable's pictures. Three of the 23 have no picture and show the app's missing-picture tile. You may reuse the models and these renders under the Creative Commons licences above, with the credit. The designs of the sets and the prints on the parts are the LEGO Group's. LDraw.org and the authors do not endorse Brick Work.

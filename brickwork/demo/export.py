@@ -51,7 +51,7 @@ HOST_PATH = re.compile(r'/var/folders|/private/var|/private/tmp|/tmp/|/home/[a-z
 NEUTRAL_ROOT = '/srv/brick-work'   # what the pages that print the store and media paths show instead of the build's scratch folder
 ATTRIBUTE = re.compile(r'(\s(?:href|src|action|poster|content|data-[\w-]+)=")([^"]*)(")')
 # Links a visitor may follow (the app's catalogue links); nothing outside is ever loaded (src).
-LINKS_OK = re.compile(r'^https://(github\.com/Ulef1005/brick-work|ulef1005\.github\.io/brick-work/\Z|(www\.)?bricklink\.com/|brickset\.com/|rebrickable\.com/)')
+LINKS_OK = re.compile(r'^https://(github\.com/Ulef1005/brick-work|ulef1005\.github\.io/brick-work/\Z|(www\.)?bricklink\.com/|brickset\.com/|rebrickable\.com/|creativecommons\.org/licenses/by/2\.0/\Z|library\.ldraw\.org/omr/|library\.ldraw\.org/media/omr_models/|www\.ldraw\.org/\Z)')
 
 
 def key_of(url, base):
@@ -121,8 +121,8 @@ def follow_ups(pages):
     return [k for k in keys if k not in pages]
 
 
-def reads(client, base):
-    """The JSON the pages fetch: Prices records and one details reply per record."""
+def reads(client, base, pages=None):
+    """The JSON the pages fetch: Prices records, one details reply per record, and any 3D model copy state."""
     out = {}
     get = lambda key: client.get(key, base_url='http://demo.invalid' + base.rstrip('/'), headers={'Accept': 'application/json'})
     records = get('/planning/prices/records')
@@ -142,6 +142,13 @@ def reads(client, base):
             reply = get('/planning/prices/details?' + urlencode(query))
             if reply.status_code == 200:
                 out[key] = reply.get_data(as_text=True)
+    for page in sorted(pages or ()):
+        for url in re.findall(r'\sdata-state-url="([^"]+)"', pages[page]):
+            key = key_of(url, base)
+            if key and key not in out:
+                reply = get(key)
+                if reply.status_code == 200:
+                    out[key] = reply.get_data(as_text=True)
     return out
 
 
@@ -164,7 +171,7 @@ def render(client, base, data, store):
         more, extra_skipped = crawl(client, base, follow_ups(pages))
         pages.update(more)
         skipped.update(extra_skipped)
-        saved = reads(client, base)
+        saved = reads(client, base, pages)
     return pages, skipped, saved
 
 
@@ -175,6 +182,22 @@ def pictures_of(store):
     root = Path(store).resolve().parent
     with closing(connect(store, read_only=True)) as db:
         return {r[0]: (root / r[1]).read_bytes() for r in db.execute('SELECT id, local_path FROM picture ORDER BY id') if (root / r[1]).is_file()}
+
+
+def models_of(store):
+    """{model id: bytes} of each ready set model's `.glb` file in the media root."""
+    from ..core.connect import connect
+    from ..core.media import media_root
+    with closing(connect(store, read_only=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='set_model'").fetchone():
+            return {}
+        root = Path(media_root(db)).resolve()
+        out = {}
+        for model_id, glb_path in db.execute("SELECT id, glb_path FROM set_model WHERE state = 'ready' AND glb_path IS NOT NULL ORDER BY id"):
+            target = (root / glb_path).resolve()
+            if target.is_relative_to(root) and target.is_file():
+                out[model_id] = target.read_bytes()
+        return out
 
 
 def extension(content):
@@ -190,6 +213,13 @@ def rewrite(text, base, pages, types=None):
         start, value, end = match.groups()
         if value.startswith('/static/'):
             return start + base + value[1:] + end
+        if start.strip().startswith('data-model-url='):
+            parts = urlsplit(html.unescape(value))
+            if not parts.scheme and not parts.netloc:
+                path = '/' + parts.path[len(base):].lstrip('/') if parts.path.startswith(base) else parts.path
+                model = re.match(r'^/models/([0-9]+)\.glb$', path)
+                if model:
+                    return start + base + 'models/' + model[1] + '.glb' + end
         key = key_of(value, base)
         if key is None or key.startswith('/static/') or '/static/' in value:
             return match.group(0)
@@ -271,6 +301,8 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
             pages, skipped, saved = render(client, base, data, store)
             images = pictures_of(store)
             counts['pictures'] = len(images)
+            models = models_of(store)
+            counts['models'] = len(models)
         finally:
             clock.thaw_clock(patched)
             for k, v in saved_env.items():
@@ -285,6 +317,10 @@ def export(out, base='/brick-work/demo/', data=dataset.DATA, rich=True, world='s
     types = {str(identifier): extension(content) for identifier, content in images.items() if extension(content) != 'png'}
     for identifier, content in images.items():
         (out / 'manage' / 'images' / f'{identifier}.{extension(content)}').write_bytes(content)
+    if models:
+        (out / 'models').mkdir(parents=True)
+        for identifier, content in models.items():
+            (out / 'models' / f'{identifier}.glb').write_bytes(content)
     for key, text in pages.items():
         target = out / file_of(key)
         target.parent.mkdir(parents=True, exist_ok=True)

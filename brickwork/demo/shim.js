@@ -79,7 +79,7 @@
     const json = (status, body) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
     if (method !== 'GET' && method !== 'HEAD') { toast(demo.note); return json(403, {message: demo.note}); }
     if (key && demo.gets[key]) return realFetch(base + demo.gets[key]);
-    if (key && !key.startsWith('/static/')) return json(404, {message: 'Not part of the demo'});
+    if (key && !key.startsWith('/static/') && !/^\/models\/[0-9]+\.glb$/.test(key)) return json(404, {message: 'Not part of the demo'});
     return realFetch(input, init);
   };
 

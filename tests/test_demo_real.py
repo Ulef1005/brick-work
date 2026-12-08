@@ -7,7 +7,7 @@ import pytest
 from brickwork.demo import dataset, real
 from tests import rendered
 
-SETS = ['10210-1', '10254-1', '21028-1', '31120-1', '7213-1', '7938-1', '8043-1']
+SETS = ['10210-1', '10254-1', '21028-1', '31120-1', '6085-1', '7213-1', '7938-1', '8043-1']
 
 
 def build(tmp_path, name='w', **options):
@@ -16,13 +16,13 @@ def build(tmp_path, name='w', **options):
     return counts, sqlite3.connect(tmp_path / name / 'x.db'), sqlite3.connect(tmp_path / name / 'catalogue.db')
 
 
-def test_the_world_holds_the_seven_real_sets_and_five_wished_ones(tmp_path):
+def test_the_world_holds_the_eight_real_sets_and_four_wished_ones(tmp_path):
     counts, db, catalogue = build(tmp_path)
     assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok' and not db.execute('PRAGMA foreign_key_check').fetchall()
     keys = {k for (k,) in catalogue.execute("SELECT born_key FROM item WHERE born_namespace='sets'")}
-    assert keys == set(SETS) | {'6382-1', '6985-1', '6085-1', '6270-1', '6542-1'}                 # no invented 99xxx set
+    assert keys == set(SETS) | {'6382-1', '6985-1', '6270-1', '6542-1'}                           # no invented 99xxx set
     owned = {k for (k,) in db.execute("SELECT i.born_key FROM copy c JOIN item i ON i.id = c.item_id WHERE c.archived_at IS NULL")}
-    assert owned == set(SETS) and counts['copy'] == 8 and counts['wish'] >= 14
+    assert owned == set(SETS) and counts['copy'] == 9 and counts['wish'] >= 13
     assert db.execute("SELECT count(*) FROM copy WHERE completeness='incomplete'").fetchone()[0] >= 3
     assert db.execute('SELECT count(*) FROM wishlist').fetchone()[0] >= 3 and db.execute('SELECT count(*) FROM purchase_order').fetchone()[0] >= 3
     assert db.execute('SELECT count(*) FROM lot').fetchone()[0] == 1
@@ -45,16 +45,29 @@ def test_the_part_lists_are_rebrickables_and_deterministic(tmp_path):
 
 def test_each_set_has_its_picture_and_every_picture_has_a_file(tmp_path):
     manifest = real.pictures_manifest()
-    assert {k for k in manifest if k.startswith('sets/')} == {'sets/' + n for n in SETS}
+    models = real.models_manifest()
+    assert {k for k in manifest if k.startswith('sets/')} == {'sets/' + n for n in SETS if n != '6085-1'}
+    assert {k for k in models if k.startswith('sets/')} == {'sets/6085-1'}
     assert {k for k in manifest if not k.startswith('sets/')} >= {'parts/33299a/71', 'parts/62462/25', 'parts/87619/15', 'parts/91968c01/0', 'parts/2527/4', 'parts/3665/71', 'parts/4865b/19', 'parts/48336/14', 'parts/6091/14', 'parts/3633/72', 'parts/3010/72', 'parts/2456/4', 'parts/2465/0', 'parts/3001/0', 'parts/3001/2', 'parts/3002/0', 'parts/3004/0', 'parts/3004/4', 'parts/3005/0', 'parts/3005/4', 'parts/3008/4', 'parts/3009/71', 'parts/2540/0', 'parts/3004/73', 'parts/3008/308', 'parts/30099/308', 'parts/32039/0', 'parts/42135/0', 'minifigs/fig-004770'}
     assert all((real.FOLDER / 'images' / f).is_file() for f in manifest.values())
+    assert all((real.MODELS_FOLDER / 'images' / f).is_file() for f in models.values())
+    entries = real.picture_entries()
+    assert models.keys() == {'sets/6085-1', *(k for k in models if k.startswith(('parts/', 'minifigs/')))} and len(models) == 27 and {'minifigs/fig-006565', 'minifigs/fig-006583', 'minifigs/fig-006584', 'minifigs/fig-006592', 'minifigs/fig-006730', 'minifigs/fig-006737'} <= models.keys() and all(entries[k][0] == real.MODELS_FOLDER / 'images' for k in models) and not (models.keys() & manifest.keys())
     _, db, _ = build(tmp_path)
-    assert db.execute("SELECT count(*) FROM picture WHERE source='rebrickable_images'").fetchone()[0] == db.execute('SELECT count(*) FROM picture').fetchone()[0] == len(manifest) + len(real.COLOURLESS)   # every manifest entry matched an item; the Change variant pair also has a colourless row
+    assert db.execute("SELECT count(*) FROM picture WHERE source='rebrickable_images'").fetchone()[0] == db.execute('SELECT count(*) FROM picture').fetchone()[0] == len(manifest) + len(models) + len(real.COLOURLESS)   # every manifest entry matched an item; the Change variant pair also has a colourless row
     assert db.execute("SELECT name FROM source WHERE id='rebrickable_images'").fetchone()[0] == 'Rebrickable'
     for (path,) in db.execute('SELECT local_path FROM picture'):
         assert (tmp_path / 'w' / path).is_file()
     for (width, height) in db.execute('SELECT width, height FROM picture'):
         assert width and height
+
+
+def test_duplicate_keys_across_manifests_raise(tmp_path):
+    for name in ('a', 'b'):
+        (tmp_path / name / 'images').mkdir(parents=True)
+        (tmp_path / name / 'images' / 'manifest.json').write_text(json.dumps({'sets/6085-1': 'sets/6085-1.png'}))
+    with pytest.raises(ValueError):
+        real.picture_entries(tmp_path / 'a', tmp_path / 'b')
 
 
 def test_without_pictures_the_world_is_the_same(tmp_path):
@@ -80,8 +93,8 @@ def test_the_real_world_exports_with_jpeg_pictures(tmp_path):
     base = '/brick-work/demo/'
     manifest = export.export(tmp_path / 'site', base, world='real')
     out = tmp_path / 'site'
-    pictures = real.pictures_manifest()
-    assert manifest['counts']['pictures'] == len(pictures) + len(real.COLOURLESS) and manifest['counts']['copy'] == 8      # every picture of the folder, plus the 2 colourless rows
+    pictures = real.picture_entries()
+    assert manifest['counts']['pictures'] == len(pictures) + len(real.COLOURLESS) and manifest['counts']['copy'] == 9      # every picture of the folder, plus the 2 colourless rows
     files = {f.stem: f for f in (out / 'manage' / 'images').iterdir()}
     assert len(files) == manifest['counts']['pictures']
     jpegs = {i for i, f in files.items() if f.suffix == '.jpg'}
@@ -142,8 +155,8 @@ def test_the_real_demo_reaches_lot_sorter_build_scout_and_order_missing_parts(tm
 
     def text(path):
         return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', re.sub(r'<(script|style)[^>]*>.*?</\1>', '', (out / path / 'index.html').read_text(), flags=re.S)))
-    assert 'Start scan' in text('workbench/build-scout') and 'of 7 sets' not in text('workbench/build-scout')      # opening starts nothing (#668)
-    assert re.search(r'[1-9] of 7 sets', text('workbench/build-scout/_scan-1')) and 'No set reaches' not in text('workbench/build-scout/_scan-1')
+    assert 'Start scan' in text('workbench/build-scout') and 'of 8 sets' not in text('workbench/build-scout')      # opening starts nothing (#668)
+    assert re.search(r'[1-9] of 8 sets', text('workbench/build-scout/_scan-1')) and 'No set reaches' not in text('workbench/build-scout/_scan-1')
     lots = list((out / 'collection' / 'lots').glob('*/_detect-1/index.html'))
     assert lots and 'candidate sets' in lots[0].read_text() and 'Pull list' in lots[0].read_text()
     assert list(lots[0].parent.parent.glob('pull/*/index.html'))
@@ -180,3 +193,48 @@ def test_the_invented_worlds_keep_an_empty_element_table(tmp_path):
 def test_the_design_frames_worlds_keep_the_lines_without_element_ids():
     from brickwork.demo import frames
     assert real.Layer.element_ids is True and frames.Layer.element_ids is False
+
+
+def test_the_real_world_exports_3d_models_and_copy_state(tmp_path):
+    """The static export copies each ready set model's `.glb` to `models/<id>.glb`, rewrites `data-model-url`, and saves the copy-state GET."""
+    import re
+    from brickwork.demo import export
+    base = '/brick-work/demo/'
+    out = tmp_path / 'site'
+    manifest = export.export(out, base, world='real')
+    assert manifest['counts']['models'] == 2
+    model_pages = []
+    for route, folder in manifest['pages'].items():
+        if route.startswith('/collection/item/'):
+            html_text = (out / folder / 'index.html').read_text(encoding='utf-8')
+            if 'data-model-url=' in html_text:
+                model_pages.append(html_text)
+    assert model_pages
+    castle_pages = [t for t in model_pages if 'Stefan Frenz' in t]
+    assert len(castle_pages) == 1
+    text = castle_pages[0]
+    assert 'CC BY 2.0' in text
+    match = re.search(r'data-model-url="([^"]+)"', text)
+    assert match
+    model_url = match.group(1)
+    assert re.fullmatch(re.escape(base) + r'models/[1-9][0-9]*\.glb', model_url)
+    glb_file = out / model_url.removeprefix(base)
+    assert glb_file.is_file() and glb_file.read_bytes()[:4] == b'glTF'
+    state_match = re.search(r'data-state-url="([^"]+)"', text)
+    assert state_match
+    state_key = export.key_of(state_match.group(1), base)
+    assert state_key in manifest['gets']
+    assert json.loads((out / manifest['gets'][state_key]).read_text(encoding='utf-8'))
+
+
+def test_without_models_folder_the_export_has_no_models(tmp_path, monkeypatch):
+    from brickwork.demo import export
+    monkeypatch.setattr(real, 'MODELS_FOLDER', tmp_path / 'no-models')
+    out = tmp_path / 'site'
+    manifest = export.export(out, '/brick-work/demo/', world='real')
+    assert manifest['counts']['models'] == 0
+    assert not (out / 'models').exists()
+    assert not any('data-model-url' in (out / folder / 'index.html').read_text(encoding='utf-8') for folder in manifest['pages'].values())
+    assert not any(key.startswith('/models/copy-state/') for key in manifest['gets'])
+    _, db, _ = build(tmp_path, 'db')
+    assert db.execute('SELECT count(*) FROM set_model').fetchone()[0] == 0

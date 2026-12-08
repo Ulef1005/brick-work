@@ -37,6 +37,6 @@ main .bw-find .bw-find-actions a.bw-find-upload{background:var(--tw-accent);colo
 @media(max-width:699px){.bw-find .bw-find-no{font-size:16px}.bw-find .bw-find-name{font-size:14px}.bw-find .bw-find-tile-empty{font-size:13px;padding:0;white-space:nowrap}.bw-find .bw-find-row{flex-wrap:wrap;gap:10px 12px}.bw-find .bw-find-tile{width:72px;height:54px;padding:3px}.bw-find .bw-find-info{flex:1 1 0;min-width:0}.bw-find .bw-find-actions{flex:1 1 100%;margin-left:0}}
 .bw-find .bw-find-note{margin:0;font:400 13px/1.45 var(--tw-font);color:var(--tw-text-muted)}
 .bw-find .bw-find-short{display:none}
-.bw-find .bw-find-field select{appearance:none;-webkit-appearance:none}
+.bw-find .bw-find-field select{appearance:none;-webkit-appearance:none;padding-right:30px;background-repeat:no-repeat;background-image:linear-gradient(45deg,transparent 50%,var(--tw-text) 50%),linear-gradient(135deg,var(--tw-text) 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px,5px 5px}
 @media(max-width:699px){.bw-find .bw-find-long{display:none}.bw-find .bw-find-short{display:inline}.bw-find .bw-find-row .bw-find-meta{display:none}}
 @media(max-width:899px){.bw-find{width:auto;max-width:none;margin:-8px -4px 0}}

@@ -26,7 +26,7 @@
 #bw-planning[data-screen=order] .oo-search svg {top:11px}
 #bw-planning[data-screen=order] .oo-select,#bw-planning[data-screen=order] .oo-switch {min-height:0;padding:0;border:0;border-radius:0;background:none;gap:8px;font:400 14px var(--tw-font)}
 #bw-planning[data-screen=order] .oo-select>span {font:500 13px var(--tw-font);color:var(--tw-text-2)}
-#bw-planning[data-screen=order] .oo-select select {width:120px;height:38px;min-height:38px;padding:0 10px;border:1.5px solid var(--tw-text);border-radius:3px;background:var(--tw-surface);font:400 15px var(--tw-font);appearance:none;-webkit-appearance:none}
+#bw-planning[data-screen=order] .oo-select select {width:120px;height:38px;min-height:38px;padding:0 10px;border:1.5px solid var(--tw-text);border-radius:3px;background:var(--tw-surface);font:400 15px var(--tw-font);appearance:none;-webkit-appearance:none;padding-right:30px;background-repeat:no-repeat;background-image:linear-gradient(45deg,transparent 50%,var(--tw-text) 50%),linear-gradient(135deg,var(--tw-text) 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px,5px 5px}
 #bw-planning[data-screen=order] .oo-switch .bk-switch {min-width:40px;min-height:24px}
 #bw-planning[data-screen=order] .oo-switch .bk-track,#bw-planning[data-screen=order] .oo-prefer .bk-track {width:40px;height:24px;border:1.5px solid var(--tw-text);border-radius:12px;background:var(--tw-surface)}
 #bw-planning[data-screen=order] .oo-switch .bk-track::after,#bw-planning[data-screen=order] .oo-prefer .bk-track::after {top:3px;left:3px;width:15px;height:15px;background:var(--tw-text);box-shadow:none}

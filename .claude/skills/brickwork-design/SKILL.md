@@ -58,7 +58,7 @@ These were decided before B′ and are not changed by it.
 
 ## Until a screen is rebuilt
 
-Screens not yet rebuilt to B′ already take B′'s token layer (violet, IBM Plex, radii 3 / 4 / 8) with their layouts unchanged. The record for such a screen is, in this order: its row in `design/screens-b/BUILD-NOTES.md` (tokens only), then the built app with its approved baselines in `design/screens/approval/baselines/` (`design/screens/states.json`) for the layout. A baseline is not a design approval: the frame or the row wins over it. Follow `design/DESIGN-CHECK.md` § Until a screen is rebuilt. Its files:
+Screens not yet rebuilt to B′ already take B′'s token layer (violet, IBM Plex, radii 3 / 4 / 8) with their layouts unchanged. The record for such a screen is, in this order: its row in `design/screens-b/BUILD-NOTES.md` (tokens only), then the built app with its approved baselines in `design/screens/approval/baselines/` (`design/screens/states.json`) for the layout. A baseline is not a design approval: the frame or the row wins over it. Without an approved baseline, the built app alone shows the layout. Follow `design/DESIGN-CHECK.md` § Until a screen is rebuilt. Its files:
 
 | What | Where |
 | --- | --- |

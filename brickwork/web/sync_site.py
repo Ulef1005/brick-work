@@ -853,7 +853,9 @@ def step_result(source, run_id):
     chosen = (run.get('job_form') or {}).get('chosen', {})      # what was ticked for the pull, as step_progress reads it; nothing counts as added when the pull failed or did not run
     late_keys = {m['key'] for m in (pull.get('late_refused') or ()) if isinstance(m, dict) and m.get('key')}
     parts_late_keys = {m['key'] for m in (((stages.get('parts') or {}).get('counts') or {}).get('late') or ()) if isinstance(m, dict) and m.get('key')}
-    loose_skipped = _loose_skipped((plans['parts'] or {}).get('unmatched'), chosen, placed_keys | late_keys | parts_late_keys)
+    parts = plans['parts'] or {}
+    loose = list(parts.get('unmatched') or ()) + list(parts.get('skipped_always') or ())      # asked about and left, or always skipped (#1405)
+    loose_skipped = _loose_skipped(loose, chosen, placed_keys | late_keys | parts_late_keys)
     skipped = [r for r in skipped if r['key'] not in placed_keys and r['key'] not in {l['key'] for l in loose_skipped}]      # a placed or loose-skipped lot is not also a skipped set row
     send = stages.get('send') or {}
     results = {r['key']: r for r in send.get('results', ())}

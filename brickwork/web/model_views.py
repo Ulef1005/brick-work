@@ -1,14 +1,17 @@
 """3D model file view (#1101 slice 1: the 3D model file of a set, fetched by the set page's viewer)."""
 from datetime import datetime
+import json
 from pathlib import Path
 
-from flask import abort, jsonify, request, send_file, url_for
+from flask import abort, jsonify, redirect, request, send_file, url_for
 from flask_login import login_required
+from werkzeug.routing import BuildError
 
 from ..core import endcard, models3d
 from ..core.media import media_root
+from .admin_ops import open_collection
 from .sync_common import _db
-from .views import web_page
+from .views import render_no_store, web_page
 
 _LICENCE_URLS = {
     'CC BY 2.0': 'https://creativecommons.org/licenses/by/2.0/',
@@ -20,6 +23,11 @@ _FLAG_LABELS = (
     ('missing_parts', 'Model has missing parts'),
 )
 _MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
+_FULL_VIEW_TABS = (
+    ('model', 'Model'),
+    ('missing', 'Missing parts'),
+    ('steps', 'Building instructions'),
+)
 
 
 @web_page.get('/models/<int:model_id>.glb')
@@ -164,6 +172,40 @@ def _format_credit(author, licence, converted_date):
     return ' · '.join(parts)
 
 
+def _shown_copy(detail):
+    selected = _detail_attr(detail, 'selected')
+    shown = None
+    completeness = None
+    if selected is not None and _detail_attr(selected, 'entity') == 'copy':
+        if _detail_attr(selected, 'id') is not None:
+            shown = str(_detail_attr(selected, 'id'))
+        completeness = _detail_attr(selected, 'completeness')
+    return shown, completeness
+
+
+def _credit_fields(chosen):
+    author = chosen.get('author')
+    licence = chosen.get('licence')
+    licence_url = _LICENCE_URLS.get(licence)
+    if licence and 'CC0' in licence:                # omr.read_header keeps a CC0 header line as written
+        licence, licence_url = 'CC0', _CC0_URL
+    return {
+        'author': author,
+        'licence': licence,
+        'licence_url': licence_url,
+        'omr_url': chosen.get('omr_url'),
+        'converted_date': _format_converted_date(chosen.get('converted_at')),
+        'flags': _format_flags(chosen.get('flags')),
+    }
+
+
+def _full_view_url(item_id, model_id, copy):
+    try:
+        return url_for('web.bw_model_full_view', item_id=item_id, model=model_id, **({'copy': copy} if copy else {}))
+    except (BuildError, RuntimeError):
+        return None
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S' or _detail_attr(detail, 'wish'):
@@ -175,13 +217,7 @@ def set_page_model(detail, args):
     raw_copy = args.get('copy') if args else None
     copy = str(raw_copy) if raw_copy else None
     # The state is that of the copy the page shows, not of whatever the address names.
-    selected = _detail_attr(detail, 'selected')
-    shown = None
-    completeness = None
-    if selected is not None and _detail_attr(selected, 'entity') == 'copy':
-        if _detail_attr(selected, 'id') is not None:
-            shown = str(_detail_attr(selected, 'id'))
-        completeness = _detail_attr(selected, 'completeness')
+    shown, completeness = _shown_copy(detail)
 
     with _db() as db:
         rows = models3d.for_item(db, item_id)
@@ -199,12 +235,7 @@ def set_page_model(detail, args):
         state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
 
-    author = chosen.get('author')
-    licence = chosen.get('licence')
-    licence_url = _LICENCE_URLS.get(licence)
-    if licence and 'CC0' in licence:                # omr.read_header keeps a CC0 header line as written
-        licence, licence_url = 'CC0', _CC0_URL
-    converted_date = _format_converted_date(chosen.get('converted_at'))
+    credit = _credit_fields(chosen)
     progress = _detail_attr(detail, 'progress')
     figure_progress = _detail_attr(detail, 'figure_progress')
     consists = _detail_attr(detail, 'consists') or []
@@ -217,17 +248,13 @@ def set_page_model(detail, args):
         'state_url': state_url,
         'instances': instances,
         'triangles': triangles if url else None,
-        'author': author,
-        'licence': licence,
-        'licence_url': licence_url,
-        'omr_url': chosen.get('omr_url'),
-        'converted_date': converted_date,
-        'flags': _format_flags(chosen.get('flags')),
+        **credit,
         'copy': copy,
+        'full_url': _full_view_url(item_id, chosen['id'], copy),
         'card': {
             'name': _detail_attr(detail, 'name') or _detail_attr(detail, 'item_no'),
             'count': endcard.count_text(progress, figure_progress, consists, completeness),
-            'credit': _format_credit(author, licence, converted_date),
+            'credit': _format_credit(credit['author'], credit['licence'], credit['converted_date']),
             'set_number': _detail_attr(detail, 'item_no'),
         },
         'models': [
@@ -238,3 +265,84 @@ def set_page_model(detail, args):
             for row in ready_rows
         ],
     }
+
+
+@web_page.get('/collection/item/<int:item_id>/3d')
+@login_required
+def bw_model_full_view(item_id):
+    """The full 3D view of a set's model (#1101 slice 5)."""
+    from ..core import collection
+
+    tab = request.args.get('tab')
+    if tab not in ('model', 'missing', 'steps'):
+        tab = 'model'
+    copy = request.args.get('copy') or None
+
+    with open_collection(read_only=True) as db:
+        try:
+            detail = collection.detail(db, item_id, copy_id=copy)
+        except ValueError:
+            abort(404)
+        if detail.get('item_type') != 'S' or detail.get('wish'):
+            abort(404)
+        rows = models3d.for_item(db, item_id)
+        ready_rows = [r for r in rows if r['state'] == 'ready']
+        if not ready_rows:
+            redirect_args = {k: request.args[k] for k in ('copy', 'model') if k in request.args}
+            return redirect(url_for('web.bw_collection_item', item_id=item_id, **redirect_args))
+        chosen = _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
+        sc = models3d.sidecar(db, chosen['id']) or {}
+
+    shown_copy, _ = _shown_copy(detail)
+    state_url = url_for('web.bw_model_copy_state', copy_id=shown_copy, model=chosen['id']) if shown_copy else None
+    url = _display_url(chosen)
+    subs = sc.get('subs') or ['main']
+    choice = models3d.parse_sub(request.args.get('sub'), subs)
+    shown_positions = models3d.sub_mask(sc, choice)
+    set_no = detail.get('item_no') or ''
+    sub_options = models3d.sub_choices(sc, set_no)
+
+    link_args = {'model': chosen['id']}
+    if copy:
+        link_args['copy'] = copy
+    if choice != 'whole':
+        link_args['sub'] = str(choice)
+    tab_links = [
+        {
+            'label': label,
+            'url': url_for('web.bw_model_full_view', item_id=item_id, tab=value, **link_args),
+            'active': value == tab,
+        }
+        for value, label in _FULL_VIEW_TABS
+    ]
+
+    credit = _credit_fields(chosen)
+    credit['triangles'] = chosen.get('triangles')
+    form_hidden = []
+    if copy:
+        form_hidden.append(('copy', copy))
+    form_hidden.append(('model', str(chosen['id'])))
+    back_args = {k: request.args[k] for k in ('copy', 'model') if k in request.args}
+    back_args['model'] = chosen['id']
+
+    return render_no_store(
+        'web/toni/web/bw_model_full.html',
+        title=detail.get('name') or set_no,
+        set_number=set_no,
+        tab=tab,
+        tab_links=tab_links,
+        not_built=(tab != 'model'),
+        model_url=url,
+        state_url=state_url,
+        shown=json.dumps(shown_positions) if shown_positions is not None else None,
+        sub_options=sub_options,
+        sub_choice=str(choice),
+        model_id=chosen['id'],
+        copy=copy,
+        credit=credit,
+        flags=credit['flags'],
+        form_hidden=form_hidden,
+        item_id=item_id,
+        back_url=url_for('web.bw_collection_item', item_id=item_id, **back_args),
+        form_action=url_for('web.bw_model_full_view', item_id=item_id),
+    )

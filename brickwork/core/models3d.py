@@ -6,6 +6,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import tempfile
 import urllib.parse
 
@@ -830,3 +831,51 @@ def copy_state(db, copy_id, model_id):
         'instances_total': instances_total,
         'instances_before_stuck': instances_before_stuck,
     }
+
+
+def sub_name(path, set_no):
+    """Return a clean display name for a sidecar `subs` entry."""
+    segment = path.split(' > ')[-1].strip()
+    name = re.sub(r'\.(?:ldr|dat)$', '', segment, flags=re.IGNORECASE)
+    base = set_no.split('-')[0] if set_no else ''
+    if base:
+        name = re.sub(rf'^{re.escape(base)}(?:-\d+)?\s*-\s*', '', name)
+    name = name.strip()
+    if not name:
+        return segment
+    return name[:1].upper() + name[1:]
+
+
+def parse_sub(raw, subs):
+    """Parse the `?sub=` query value into `'whole'`, `'main'`, or a 1-based sub-model index."""
+    if raw is None or raw == '' or raw == 'whole':
+        return 'whole'
+    if raw == 'main':
+        return 'main'
+    if isinstance(raw, str) and raw.isascii() and raw.isdigit():
+        idx = int(raw)
+        if 1 <= idx < len(subs or ()):
+            return idx
+    return 'whole'
+
+
+def sub_mask(sc, choice):
+    """Return the `inst` positions shown for `choice`, or `None` for `'whole'`."""
+    if choice == 'whole':
+        return None
+    inst = sc.get('inst') or []
+    if choice == 'main':
+        return [pos for pos, row in enumerate(inst) if row[3] == 0]
+    subs = sc.get('subs') or ['main']
+    if not isinstance(choice, int) or isinstance(choice, bool) or choice < 1 or choice >= len(subs):
+        return []
+    target = subs[choice]
+    prefix = target + ' > '
+    wanted = {i for i, path in enumerate(subs) if path == target or path.startswith(prefix)}
+    return [pos for pos, row in enumerate(inst) if row[3] in wanted]
+
+
+def sub_choices(sc, set_no):
+    """Return the `(index, label)` picker list for a sidecar's sub-models, excluding `main`."""
+    subs = sc.get('subs') or ['main']
+    return [(k, sub_name(path, set_no)) for k, path in enumerate(subs) if k >= 1]

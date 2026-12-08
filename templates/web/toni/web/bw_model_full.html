@@ -1,0 +1,50 @@
+{% extends 'web/toni/base.html' %}
+{% from 'web/toni/brickwork/collection_modules.html' import model3d_assets with context %}
+{% block title %} · 3D model of {{ set_number }}{% endblock %}
+{% block page_assets %}
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-model3d.css') }}">
+<link rel="stylesheet" href="{{ bw_static('web/toni/bw-model3d-full.css') }}">
+{% if model_url %}{{ model3d_assets() }}<script type="module" src="{{ bw_static('web/toni/bw-model3d.js') }}"></script>{% endif %}
+{% endblock %}
+{% block main %}
+<div class="bm-full-head">
+  <a class="bc-detail-back" href="{{ back_url }}">{{ toni_icon("chevron-left") }}<span>Back</span></a>
+  <h1>{{ title }}</h1>
+  <span class="mono">{{ set_number }}</span>
+</div>
+<nav class="bm-full-tabs" aria-label="Views">
+  {% for link in tab_links %}
+  <a class="{% if link.active %}on{% endif %}" href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}>{{ link.label }}</a>
+  {% endfor %}
+</nav>
+{% if not_built %}
+<p class="bm-note">Not built yet.</p>
+{% else %}
+  {% if model_url %}
+  <div class="bm-stage bm-full-stage" data-model-url="{{ model_url }}" data-bm-view="full"{% if state_url %} data-state-url="{{ state_url }}"{% endif %}{% if shown %} data-bm-shown="{{ shown }}"{% endif %}>
+    <div class="bm-stage-label" data-bm-stage-label hidden aria-live="polite"></div>
+  </div>
+  <div class="bm-full-controls">
+    <button type="button" class="bm-full-btn" data-bm-reset>Reset</button>
+    <button type="button" class="bm-full-btn" data-bm-fullscreen hidden>Full screen</button>
+  </div>
+  {% if sub_options %}
+  <form class="bm-picker" method="get" action="{{ form_action }}">
+    {% for n, v in form_hidden|default([]) %}<input type="hidden" name="{{ n }}" value="{{ v }}">{% endfor %}
+    <label for="bm-sub-select">Sub-model</label>
+    <select id="bm-sub-select" name="sub">
+      <option value="whole"{% if sub_choice == 'whole' %} selected{% endif %}>Whole model</option>
+      {% for k, label in sub_options %}
+      <option value="{{ k }}"{% if sub_choice == k|string %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Show</button>
+  </form>
+  {% endif %}
+  <p class="bm-credit">Model: {{ credit.author or 'Unknown' }}{% if credit.licence %} · {% if credit.licence_url %}<a href="{{ credit.licence_url }}" target="_blank" rel="noopener noreferrer">{{ credit.licence }}</a>{% else %}{{ credit.licence }}{% endif %}{% endif %} · {% if credit.omr_url %}<a href="{{ credit.omr_url }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}{% if credit.converted_date %} · converted {{ credit.converted_date }}{% endif %} · parts: <a href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a></p>
+  {% if flags %}<div class="bm-flags">{% for flag in flags %}<span class="bm-flag">{{ flag }}</span>{% endfor %}</div>{% endif %}
+  {% else %}
+  <p class="bm-note">The model cannot be shown.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

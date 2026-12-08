@@ -371,6 +371,8 @@ function start(stage) {
       if (kind === 'focus') clone.onBeforeRender = drawThrough;
       clone.visible = false;
       clone.userData.bwRec = rec;
+      // a tap tests this sphere; computed lazily it would cover only the slots filled at the first tap
+      if (rec.mesh.boundingSphere) clone.boundingSphere = rec.mesh.boundingSphere.clone();
       rec.mesh.parent?.add(clone);
       rec[meshKey] = clone;
     }
@@ -1006,7 +1008,7 @@ function start(stage) {
     const seq = ++partFetchSeq;
     fetch(reqUrl.toString(), { credentials: 'same-origin' })
       .then(res => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok || res.redirected) throw new Error(`HTTP ${res.status}`);   // a redirect is the login page
         if (res.url) {
           const resUrl = new URL(res.url, window.location.href);
           if (resUrl.origin !== window.location.origin) throw new Error('Cross-origin response');
@@ -1033,7 +1035,7 @@ function start(stage) {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => { if (!disposed && seq === partFetchSeq) closePartPanel(); });
   }
   function onCanvasPointerDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -1060,6 +1062,7 @@ function start(stage) {
     if (disposed) return;
     disposed = true;
     partFetchSeq++;
+    if (partPanelEl) partPanelEl.hidden = true;
     playing = false;
     ended = false;
     saving = false;

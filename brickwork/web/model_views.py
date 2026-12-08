@@ -437,7 +437,7 @@ def _tied_part_data(db, collection, collection_prices, set_detail, part_id, colo
     quantity = line.get('quantity') if line else None
     raw_missing = line.get('missing') if (line and shown_copy is not None) else None
     missing_recorded = shown_copy is not None and raw_missing is not None
-    have = (quantity - raw_missing) if (missing_recorded and quantity is not None) else None
+    have = max(0, quantity - raw_missing) if (missing_recorded and quantity is not None) else None
 
     loose_stock = [
         {

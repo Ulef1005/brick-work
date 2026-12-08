@@ -13,6 +13,7 @@ from brickwork.core.media import media_root
 from brickwork.store4 import copies, ldraw
 from brickwork.store4.connect import has_catalogue
 from brickwork.store4.errors import Store4Error
+from .endcard import count_line  # noqa: F401
 
 RECHECK_AFTER = timedelta(days=28)
 HERO_MAX_TRIANGLES = 1_500_000

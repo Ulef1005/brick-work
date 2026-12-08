@@ -45,6 +45,7 @@ The set page shows the credit under the model: the author, the licence, the repo
 
 - With more than one model, a **Model** field lets you choose.
 - The **Play build** button runs the model's build step by step in 15 seconds. **Stop** returns to the whole model.
+- When the build ends, an end card shows the set's name, the part count of the copy you are looking at and the credit. **Play again** runs the build once more; **Save wide picture** and **Save square picture** download the model and its end card as a PNG.
 - A flag names what a model lacks or differs in: **Alternate build**, **Model has missing parts**, **Patterns or stickers missing**.
 - While a model is converting, the page says *3D model is being prepared.*
 - When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing.

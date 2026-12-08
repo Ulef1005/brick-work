@@ -6,6 +6,7 @@ import { FILM_DURATION_MS, stepLimit, splitShown, stepAt, progressFraction } fro
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 export const viewer = { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() };
+let activeCapture = null;
 
 const TURN_SPEED = (Math.PI * 2) / 30;
 const GHOST_COLOUR = 0xe4e5e7;
@@ -67,6 +68,163 @@ function setPlayLabel(btn, label) {
   if (btn.textContent !== label) btn.textContent = label;
 }
 
+function loadLogo(url) {
+  if (!url) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    let settled = false;
+    const done = ok => {
+      if (settled) return;
+      settled = true;
+      resolve(ok ? img : null);
+    };
+    img.onload = () => {
+      if (typeof img.decode === 'function') img.decode().then(() => done(true), () => done(true));
+      else done(true);
+    };
+    img.onerror = () => done(false);
+    img.src = url;
+  });
+}
+
+function wrapText(ctx, text, font, maxWidth) {
+  if (!text) return [];
+  ctx.font = font;
+  const words = text.split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const lines = [];
+  let line = '';
+  const pushBrokenWord = word => {
+    let chunk = '';
+    for (const ch of word) {
+      const next = chunk + ch;
+      if (chunk && ctx.measureText(next).width > maxWidth) {
+        lines.push(chunk);
+        chunk = ch;
+      } else {
+        chunk = next;
+      }
+    }
+    return chunk;
+  };
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      line = candidate;
+    } else {
+      if (line) {
+        lines.push(line);
+        line = '';
+      }
+      line = ctx.measureText(word).width <= maxWidth ? word : pushBrokenWord(word);
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function measureEndCardStrip(ctx, width, card, logoImg) {
+  const scale = width / 1440;
+  const padX = Math.round(18 * scale);
+  const padY = Math.round(14 * scale);
+  const gapX = Math.round(20 * scale);
+  const gapY = Math.round(8 * scale);
+  const countGap = Math.round(4 * scale);
+  const sansFont = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  const monoFont = 'ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace';
+  const nameSize = 20 * scale, nameLineH = 25 * scale;
+  const countSize = 14 * scale, countLineH = 19 * scale;
+  const creditSize = 12.5 * scale, creditLineH = 18 * scale;
+  const nameFont = `600 ${nameSize}px ${sansFont}`;
+  const countFont = `${countSize}px ${monoFont}`;
+  const creditFont = `${creditSize}px ${sansFont}`;
+  const innerW = Math.max(1, width - padX * 2);
+  const logoAspect = (logoImg && logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0)
+    ? (logoImg.naturalWidth / logoImg.naturalHeight) : (137 / 34);
+  const maxLogoW = Math.min(137 * scale, innerW * 0.28);
+  const initialLogoH = Math.min(34 * scale, maxLogoW / logoAspect);
+  const headTextW = logoImg ? Math.max(1, innerW - initialLogoH * logoAspect - gapX) : innerW;
+  const nameLines = wrapText(ctx, card.name ? String(card.name).trim() : '', nameFont, headTextW);
+  const countLines = wrapText(ctx, card.count ? String(card.count).trim() : '', countFont, headTextW);
+  const creditLines = wrapText(ctx, card.credit ? String(card.credit).trim() : '', creditFont, innerW);
+  const headTextH = (nameLines.length * nameLineH)
+    + (nameLines.length && countLines.length ? countGap : 0)
+    + (countLines.length * countLineH);
+  const creditH = creditLines.length * creditLineH;
+  const textBlockH = headTextH + (headTextH && creditH ? gapY : 0) + creditH;
+  const logoH = logoImg ? Math.max(1, Math.min(initialLogoH, Math.max(textBlockH / 3, 18 * scale))) : 0;
+  const logoW = logoH * logoAspect;
+  const headH = Math.max(headTextH, logoH);
+  const contentH = headH + (headH && creditH ? gapY : 0) + creditH;
+  return {
+    padX, padY, gapY, countGap, nameFont, countFont, creditFont,
+    nameLineH, countLineH, creditLineH, nameLines, countLines, creditLines,
+    headTextH, headH, creditH, logoW, logoH, height: Math.max(1, Math.round(padY * 2 + contentH)),
+  };
+}
+
+function drawEndCardStrip(ctx, width, height, layout, logoImg) {
+  const top = height - layout.height;
+  ctx.save();
+  ctx.fillStyle = '#1A1E1E';
+  ctx.fillRect(0, top, width, layout.height);
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  let y = top + layout.padY;
+  let headY = y + (layout.headH - layout.headTextH) / 2;
+  ctx.fillStyle = '#E3E6E2';
+  ctx.font = layout.nameFont;
+  for (const line of layout.nameLines) { ctx.fillText(line, layout.padX, headY); headY += layout.nameLineH; }
+  if (layout.nameLines.length && layout.countLines.length) headY += layout.countGap;
+  ctx.font = layout.countFont;
+  for (const line of layout.countLines) { ctx.fillText(line, layout.padX, headY); headY += layout.countLineH; }
+  if (logoImg && layout.logoW > 0 && layout.logoH > 0) {
+    ctx.drawImage(logoImg, width - layout.padX - layout.logoW, y + (layout.headH - layout.logoH) / 2, layout.logoW, layout.logoH);
+  }
+  y += layout.headH + (layout.headH && layout.creditH ? layout.gapY : 0);
+  ctx.fillStyle = '#BAC1BD';
+  ctx.font = layout.creditFont;
+  for (const line of layout.creditLines) { ctx.fillText(line, layout.padX, y); y += layout.creditLineH; }
+  ctx.restore();
+}
+
+function readEndCardData(section) {
+  const nameEl = section.querySelector('.bm-endcard-name');
+  const countEl = section.querySelector('.bm-endcard-count');
+  const creditEl = section.querySelector('.bm-endcard-credit');
+  const logoEl = section.querySelector('.bm-endcard-logo');
+  return {
+    name: nameEl ? nameEl.textContent.trim() : '',
+    count: countEl ? countEl.textContent.trim() : null,
+    credit: creditEl ? creditEl.textContent.trim() : '',
+    logoUrl: logoEl?.getAttribute('src') ? logoEl.src : null,
+  };
+}
+
+export async function capturePicture({ width, height, look = 'copy', card = null } = {}) {
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
+    throw new Error('Invalid capture dimensions');
+  }
+  if (look !== 'whole' && look !== 'copy' && look !== 'missing') {
+    throw new Error(`Invalid capture look: ${look}`);
+  }
+  if (!activeCapture || !viewer.renderer || !viewer.scene || !viewer.camera) {
+    throw new Error('Model viewer is not ready');
+  }
+  const logoImg = card?.logoUrl ? await loadLogo(card.logoUrl) : null;
+  if (!activeCapture || !viewer.renderer || !viewer.scene || !viewer.camera) {
+    throw new Error('Model viewer was disposed');
+  }
+  const out = activeCapture.renderStill(Math.round(width), Math.round(height), look, card, logoImg);
+  return new Promise((resolve, reject) => {
+    out.toBlob(blob => {
+      if (blob) resolve(blob);
+      else reject(new Error('Failed to encode PNG'));
+    }, 'image/png');
+  });
+}
+
 function start(stage) {
   const url = stage.dataset.modelUrl;
   if (!url || document.querySelector('canvas[data-bw-model3d]')) return;
@@ -78,6 +236,9 @@ function start(stage) {
   const missingSwitch = document.querySelector('[data-bm-missing-switch]');
   const choiceNote = document.querySelector('[data-bm-choice-note]');
   const stageLabel = stage.querySelector('[data-bm-stage-label]');
+  const endCardEl = stage.querySelector('[data-bm-endcard]') || document.querySelector('[data-bm-endcard]');
+  const playAgainBtn = endCardEl?.querySelector('[data-bm-play-again]') || null;
+  const saveButtons = endCardEl ? Array.from(endCardEl.querySelectorAll('[data-bm-save]')) : [];
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let disposed = false, shown = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
@@ -88,6 +249,7 @@ function start(stage) {
   let stateStatus = stateUrl ? 'loading' : 'none', viewMode = 'default';
   let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
   let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
+  let ended = false, saving = false, captureLook = null;
   const missingSet = new Set(), batchRecords = [], looseMeshes = [], edgeLines = [];
   const scratchMatrix = new THREE.Matrix4(), scratchDrop = new THREE.Vector3();
 
@@ -106,7 +268,9 @@ function start(stage) {
   }
 
   function classifyInstance(pos) {
-    if (stateStatus !== 'ready') return 'solid';
+    if (captureLook === 'whole' || stateStatus !== 'ready') return 'solid';
+    if (captureLook === 'copy') return missingSet.has(pos) ? 'ghost' : 'solid';
+    if (captureLook === 'missing') return missingSet.has(pos) ? 'solid' : 'ghost';
     if (playing || viewMode === 'default') return missingSet.has(pos) ? 'ghost' : 'solid';
     if (viewMode === 'missing') return missingSet.has(pos) ? 'solid' : 'ghost';
     return (missingSet.has(pos) && activeLineInstances.has(pos)) ? 'focus' : 'ghost';
@@ -155,13 +319,18 @@ function start(stage) {
   }
 
   function applyBatchVisuals() {
-    const ghostLoose = !playing && stateStatus === 'ready' && viewMode !== 'default';
+    const isPlaying = !captureLook && playing;
+    const effectiveMode = captureLook === 'whole' ? 'whole'
+      : captureLook === 'copy' ? 'default'
+      : captureLook === 'missing' ? 'missing'
+      : viewMode;
+    const ghostLoose = !isPlaying && stateStatus === 'ready' && effectiveMode !== 'default' && effectiveMode !== 'whole';
     for (const rec of batchRecords) {
       if (rec.kind === 'instanced') {
-        const limit = playing && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
-        const prevLimit = playing && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
+        const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
+        const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
         const { solid: solidIdx, ghost: ghostIdx, focus: focusIdx } = splitShown(limit, i =>
-          i < rec.inst.length ? classifyInstance(rec.inst[i]) : (stateStatus === 'ready' && viewMode !== 'default' ? 'ghost' : 'solid'));
+          i < rec.inst.length ? classifyInstance(rec.inst[i]) : (ghostLoose ? 'ghost' : 'solid'));
         if (solidIdx.length) {
           writeInstances(rec.mesh, rec.matrices, rec.colors, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           rec.mesh.material = rec.origMaterial;
@@ -187,20 +356,20 @@ function start(stage) {
           rec.focusMesh.visible = false;
         }
       } else {
-        const limit = playing && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, 1) : 1;
-        const prevLimit = playing && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, 1) : 0) : 1;
+        const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, 1) : 1;
+        const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, 1) : 0) : 1;
         if (limit === 0) {
           rec.mesh.visible = false;
           continue;
         }
         rec.mesh.visible = true;
-        if (playing && prevLimit === 0 && filmDropY > 0 && rec.localUp) {
+        if (isPlaying && prevLimit === 0 && filmDropY > 0 && rec.localUp) {
           rec.mesh.position.copy(rec.origPos).addScaledVector(rec.localUp, filmDropY);
         } else {
           rec.mesh.position.copy(rec.origPos);
         }
         const pos = rec.inst[0];
-        const role = pos !== undefined ? classifyInstance(pos) : (stateStatus === 'ready' && viewMode !== 'default' ? 'ghost' : 'solid');
+        const role = pos !== undefined ? classifyInstance(pos) : (ghostLoose ? 'ghost' : 'solid');
         rec.mesh.onBeforeRender = noop;
         if (role === 'focus') {
           if (!rec.focusMaterial) rec.focusMaterial = cloneMaterialVariant(rec.origMaterial, makeFocusMaterial);
@@ -224,14 +393,14 @@ function start(stage) {
       }
     }
     // Lines and loose triangles wait until the current step's instances have landed.
-    const landedStep = (!playing || reducedMotion || filmDropFrac >= 1) ? filmStep : filmStep - 1;
+    const landedStep = (!isPlaying || reducedMotion || filmDropFrac >= 1) ? filmStep : filmStep - 1;
     for (const el of edgeLines) {
-      const count = playing && el.stepEnd ? stepLimit(el.stepEnd, landedStep, el.origCount) : el.origCount;
-      el.geometry.setDrawRange(playing ? 0 : el.origStart, count);
+      const count = isPlaying && el.stepEnd ? stepLimit(el.stepEnd, landedStep, el.origCount) : el.origCount;
+      el.geometry.setDrawRange(isPlaying ? 0 : el.origStart, count);
     }
     for (const lm of looseMeshes) {
-      const count = playing && lm.stepEnd ? stepLimit(lm.stepEnd, landedStep, lm.origCount) : lm.origCount;
-      lm.mesh.geometry.setDrawRange(playing ? 0 : lm.origStart, count);
+      const count = isPlaying && lm.stepEnd ? stepLimit(lm.stepEnd, landedStep, lm.origCount) : lm.origCount;
+      lm.mesh.geometry.setDrawRange(isPlaying ? 0 : lm.origStart, count);
       if (ghostLoose) {
         if (!lm.ghostMaterial) lm.ghostMaterial = cloneMaterialVariant(lm.origMaterial, makeGhostMaterial);
         lm.mesh.material = lm.ghostMaterial;
@@ -251,8 +420,11 @@ function start(stage) {
     if (rootEl && stateStatus !== 'none') rootEl.dataset.bmState = stateStatus;
     const ready = stateStatus === 'ready' && missingSet.size > 0;
     const modelReady = shown && !disposed;
-    const canPlay = modelReady && totalSteps > 0;
-    const showMissing = !playing && ready;
+    const isEnded = modelReady && ended && Boolean(endCardEl);
+    stage.classList.toggle('bm-stage--ended', isEnded);
+    if (endCardEl) endCardEl.hidden = !isEnded;
+    const canPlay = modelReady && totalSteps > 0 && !isEnded;
+    const showMissing = !playing && !isEnded && ready;
     if (playBtn) {
       playBtn.hidden = !canPlay;
       setPlayLabel(playBtn, playing ? 'Stop' : 'Play build');
@@ -267,7 +439,7 @@ function start(stage) {
       const card = btn.closest('[data-instances]');
       const insts = parseInstances(card?.dataset.instances);
       const hasMissing = ready && insts.some(pos => missingSet.has(pos));
-      btn.hidden = !hasMissing;
+      btn.hidden = !hasMissing || isEnded;
       const key = hasMissing ? `${card.dataset.instances}|${btn.dataset.bmLine || ''}` : '';
       const isActive = hasMissing && viewMode === 'line' && activeLineKey === key;
       if (isActive) {
@@ -287,13 +459,13 @@ function start(stage) {
       activeLineInfo = null;
     }
     if (missingSwitch) missingSwitch.setAttribute('aria-pressed', ready && viewMode !== 'default' ? 'true' : 'false');
-    if (choiceNote) choiceNote.hidden = !(!playing && ready && viewMode !== 'default');
+    if (choiceNote) choiceNote.hidden = !(!playing && !isEnded && ready && viewMode !== 'default');
     if (stageLabel) {
       if (playing && totalSteps > 0) {
         const label = `Step ${filmStep + 1} of ${totalSteps}`;
         if (stageLabel.textContent !== label) stageLabel.textContent = label;
         stageLabel.hidden = false;
-      } else if (!playing && ready && viewMode === 'line' && activeLineInfo) {
+      } else if (!playing && !isEnded && ready && viewMode === 'line' && activeLineInfo) {
         stageLabel.textContent = `${activeLineInfo.name} · ${activeLineInfo.missing} of ${activeLineInfo.quantity} missing`;
         stageLabel.hidden = false;
       } else {
@@ -320,6 +492,7 @@ function start(stage) {
 
   function startFilm() {
     if (disposed || !shown || playing || totalSteps <= 0) return;
+    ended = false;
     playing = true;
     filmElapsedMs = 0;
     progressEl.hidden = false;
@@ -329,9 +502,16 @@ function start(stage) {
     syncLoop();
   }
 
-  function stopFilm({ redraw = true, sync = true } = {}) {
+  function stopFilm({ redraw = true, sync = true, naturalEnd = false } = {}) {
     if (!playing) return;
     playing = false;
+    if (naturalEnd && endCardEl) {
+      ended = true;
+      viewMode = 'default';
+      activeLineKey = '';
+      activeLineInstances.clear();
+      activeLineInfo = null;
+    }
     filmElapsedMs = 0;
     filmStep = totalSteps > 0 ? totalSteps - 1 : 0;
     filmDropFrac = 1;
@@ -348,6 +528,42 @@ function start(stage) {
     if (disposed || !shown) return;
     if (playing) stopFilm();
     else startFilm();
+  }
+
+  function onPlayAgainClick() {
+    if (disposed || !shown) return;
+    ended = false;
+    startFilm();
+  }
+
+  async function onSaveClick(e) {
+    const btn = e.currentTarget;
+    if (saving || disposed || !shown || !endCardEl) return;
+    const variant = btn.dataset.bmSave === 'square' ? 'square' : 'wide';
+    const size = variant === 'square' ? { width: 1080, height: 1080 } : { width: 1920, height: 1080 };
+    const rawSet = (endCardEl.dataset.setNumber || 'model').trim();
+    const safeSet = rawSet.replace(/[^A-Za-z0-9._-]/g, '-') || 'model';
+    const filename = `${safeSet}-build-${variant}.png`;
+    const card = readEndCardData(endCardEl);
+    saving = true;
+    for (const b of saveButtons) b.disabled = true;
+    try {
+      const blob = await capturePicture({ width: size.width, height: size.height, look: 'copy', card });
+      const objUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objUrl;
+      link.download = filename;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+    } catch (err) {
+      console.warn('bw-model3d:', err);
+    } finally {
+      saving = false;
+      for (const b of saveButtons) b.disabled = false;
+    }
   }
 
   function refreshState() {
@@ -404,6 +620,7 @@ function start(stage) {
     const matching = insts.filter(pos => missingSet.has(pos));
     if (!matching.length) return;
     if (playing) stopFilm({ redraw: false, sync: false });
+    ended = false;
     const key = `${card.dataset.instances}|${btn.dataset.bmLine || ''}`;
     if (viewMode === 'line' && activeLineKey === key) {
       viewMode = 'default';
@@ -427,9 +644,9 @@ function start(stage) {
   const canDraw = () => !disposed && shown && tabVisible && inView;
   const shouldSpin = () => canDraw() && !reducedMotion && !dragging && performance.now() >= pauseUntil;
 
-  function updateCamera() {
+  function updateCamera(viewWidth = window.innerWidth) {
     if (!camera || !target) return;
-    const distFactor = window.innerWidth <= 760 ? 0.84 : 0.74;
+    const distFactor = viewWidth <= 760 ? 0.84 : 0.74;
     const d = (radius / Math.sin(THREE.MathUtils.degToRad(DEFAULT_CAMERA.fov * 0.5))) * distFactor;
     const cosEl = Math.cos(DEFAULT_CAMERA.elevation);
     camera.position.set(centre.x + d * cosEl * Math.sin(azimuth), centre.y + d * Math.sin(DEFAULT_CAMERA.elevation), centre.z + d * cosEl * Math.cos(azimuth));
@@ -443,6 +660,47 @@ function start(stage) {
     renderer.render(scene, camera);
     needsDraw = false;
   }
+  function renderStill(width, height, look, card, logoImg) {
+    if (disposed || !shown) throw new Error('Model viewer is not ready');
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    const ctx = out.getContext('2d');
+    if (!ctx) throw new Error('2D canvas context unavailable');
+    const stripLayout = card ? measureEndCardStrip(ctx, width, card, logoImg) : null;
+    const renderHeight = stripLayout ? Math.max(1, height - stripLayout.height) : height;
+    const savedAzimuth = azimuth;
+    const savedAspect = camera.aspect;
+    const savedSize = renderer.getSize(new THREE.Vector2());
+    const savedPixelRatio = renderer.getPixelRatio();
+    const savedClearColor = renderer.getClearColor(new THREE.Color());
+    const savedClearAlpha = renderer.getClearAlpha();
+    try {
+      captureLook = look;
+      azimuth = DEFAULT_CAMERA.azimuth;
+      applyBatchVisuals();
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, renderHeight, false);
+      renderer.setClearColor(0xffffff, 1);
+      camera.aspect = width / renderHeight;
+      updateCamera(width);
+      renderer.render(scene, camera);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(renderer.domElement, 0, 0, width, renderHeight);
+      if (stripLayout) drawEndCardStrip(ctx, width, height, stripLayout, logoImg);
+    } finally {
+      captureLook = null;
+      azimuth = savedAzimuth;
+      camera.aspect = savedAspect;
+      renderer.setPixelRatio(savedPixelRatio);
+      renderer.setSize(savedSize.x, savedSize.y, false);
+      renderer.setClearColor(savedClearColor, savedClearAlpha);
+      applyBatchVisuals();
+      drawFrame();
+    }
+    return out;
+  }
   function tick(ts) {
     rafId = 0;
     if (!canDraw()) return;
@@ -453,7 +711,7 @@ function start(stage) {
       if (playing) {
         filmElapsedMs += dtMs;
         // no syncLoop from here: this tick asks for the next frame itself, a second request would run a second loop
-        if (filmElapsedMs >= FILM_DURATION_MS) { stopFilm({ redraw: false, sync: false }); syncUI(); }
+        if (filmElapsedMs >= FILM_DURATION_MS) { stopFilm({ redraw: false, sync: false, naturalEnd: true }); syncUI(); }
         else updateFilmFrame();
       }
       drawFrame();
@@ -529,6 +787,10 @@ function start(stage) {
     if (disposed) return;
     disposed = true;
     playing = false;
+    ended = false;
+    saving = false;
+    captureLook = null;
+    if (activeCapture?.stage === stage) activeCapture = null;
     if (err) console.warn('bw-model3d:', err);
     if (rafId) cancelAnimationFrame(rafId);
     if (pauseTimer) clearTimeout(pauseTimer);
@@ -539,7 +801,10 @@ function start(stage) {
     domObs?.disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('click', onDocClick);
+    missingSwitch?.removeEventListener('click', onMissingClick);
     playBtn?.removeEventListener('click', onPlayClick);
+    playAgainBtn?.removeEventListener('click', onPlayAgainClick);
+    for (const btn of saveButtons) btn.removeEventListener('click', onSaveClick);
     motionQuery?.removeEventListener?.('change', onMotionChange);
     canvas?.removeEventListener('webglcontextlost', onContextLost, false);
     if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
@@ -589,8 +854,9 @@ function start(stage) {
     return;
   }
 
-  missingSwitch?.addEventListener('click', () => {
+  function onMissingClick() {
     if (playing || stateStatus !== 'ready' || missingSet.size === 0) return;
+    ended = false;
     viewMode = viewMode === 'default' ? 'missing' : 'default';      // a tapped line has the model pale too: the switch is on
     activeLineKey = '';
     activeLineInstances.clear();
@@ -598,8 +864,11 @@ function start(stage) {
     syncUI();
     applyBatchVisuals();
     if (shown) requestDraw();
-  });
-  playBtn?.addEventListener('click', onPlayClick);
+  }
+  missingSwitch?.addEventListener('click', onMissingClick, { once: false });
+  playBtn?.addEventListener('click', onPlayClick, { once: false });
+  playAgainBtn?.addEventListener('click', onPlayAgainClick, { once: false });
+  for (const btn of saveButtons) btn.addEventListener('click', onSaveClick, { once: false });
   document.addEventListener('click', onDocClick);
   const initialStatePromise = stateUrl ? refreshState() : Promise.resolve();
 
@@ -732,6 +1001,7 @@ function start(stage) {
       stage.appendChild(progressEl);
       syncUI();
       Object.assign(viewer, { stage, canvas, renderer, scene, camera, target, batches, instMap });
+      activeCapture = { stage, renderStill };
 
       canvas.addEventListener('pointerdown', onPointerDown);
       canvas.addEventListener('pointermove', onPointerMove);

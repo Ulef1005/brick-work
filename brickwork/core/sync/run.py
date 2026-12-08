@@ -1603,11 +1603,12 @@ _FINISHED_JOB_STATES = ('done', 'failed')
 
 
 def _cut_off_writing(db, run):
-    """True when `run` holds a non-empty `cut_off` marker and its job is not finished (missing job row counts as not finished)."""
+    """True while a cut-off record of `run` is still to be written: it holds `cut_off` and its job is open. Without a job row nothing
+    will write it, so a Send again is not held back for good (#1410)."""
     if not run.get('cut_off') or not run.get('job'):
         return False
     row = db.execute('SELECT state FROM job WHERE id=?', (run['job'],)).fetchone()
-    return row is None or row[0] not in _FINISHED_JOB_STATES
+    return row is not None and row[0] not in _FINISHED_JOB_STATES
 
 
 def retry_send(db, run_id, *, http=None, also=()):

@@ -31,7 +31,7 @@ def test_cut_off_with_unfinished_job_is_refused(db, remote, monkeypatch, state):
     run_id, job_id = _queued_run(db, remote, fail=[None, OSError('cut off')])
     run_job.drain(db)
     run = sync_run.load(db, run_id)[0]
-    run['cut_off'] = {'at': '2026-12-08T00:00:00'}
+    run['cut_off'] = ['send']
     sync._store_plan(db, run)
     db.execute('UPDATE main.job SET state=? WHERE id=?', (state, job_id))
     db.commit()
@@ -47,7 +47,7 @@ def test_cut_off_with_finished_job_is_not_refused(db, remote, state):
     run_id, job_id = _queued_run(db, remote, fail=[None, OSError('cut off')])
     run_job.drain(db)
     run = sync_run.load(db, run_id)[0]
-    run['cut_off'] = {'at': '2026-12-08T00:00:00'}
+    run['cut_off'] = ['send']
     sync._store_plan(db, run)
     db.execute('UPDATE main.job SET state=? WHERE id=?', (state, job_id))
     db.commit()
@@ -60,7 +60,7 @@ def test_cut_off_with_done_job_and_nothing_to_retry_raises_other_error(db, remot
     run_id, _ = _queued_run(db, remote)
     run_job.drain(db)
     run = sync_run.load(db, run_id)[0]
-    run['cut_off'] = {'at': '2026-12-08T00:00:00'}
+    run['cut_off'] = ['send']
     sync._store_plan(db, run)
 
     with pytest.raises(errors.ValidationFailed) as exc:
@@ -78,20 +78,11 @@ def test_no_cut_off_with_unfinished_job_keeps_still_running_refusal(db, remote, 
     assert str(exc.value) == 'This run is still running'
 
 
-def test_cut_off_missing_job_row_refuses_but_missing_job_id_does_not(db, remote, monkeypatch):
+def test_cut_off_without_a_job_row_is_not_refused(db, remote):
     run_id, _ = _queued_run(db, remote, fail=[None, OSError('cut off')])
     run_job.drain(db)
     run = sync_run.load(db, run_id)[0]
-    run['cut_off'] = {'at': '2026-12-08T00:00:00'}
+    run['cut_off'] = ['send']
     run['job'] = 'missing-job-id'
     sync._store_plan(db, run)
-    with monkeypatch.context() as mp:
-        mp.setattr(sync, 'apply_send', lambda *a, **kw: pytest.fail('apply_send must not be called'))
-        with pytest.raises(errors.ValidationFailed) as exc:
-            sync_run.retry_send(db, run_id)
-        assert str(exc.value) == CUT_OFF_MESSAGE
-
-    run.pop('job', None)
-    sync._store_plan(db, run)
-    retried = sync_run.retry_send(db, run_id)
-    assert retried['stages']['send']['status'] == 'done'
+    assert sync_run.retry_send(db, run_id)['stages']['send']['status'] == 'done'

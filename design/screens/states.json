@@ -258,7 +258,7 @@
    "world": "showcase",
    "path": "/collection/lots/9637c558-464c-59a7-a79b-e1b57f4aff0c/pull/11",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "15-Part-lot",
@@ -268,7 +268,7 @@
    "path": "/collection/lots/9637c558-464c-59a7-a79b-e1b57f4aff0c/pull/11/make-copy#bp-confirm",
    "max": 900,
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "16-Module-states",
@@ -879,7 +879,7 @@
    "world": "demo",
    "path": "/planning/order-missing-parts",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "43-Complete-sets",
@@ -891,7 +891,7 @@
     390
    ],
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "43-Complete-sets",
@@ -900,7 +900,7 @@
    "world": "edge-order",
    "path": "/planning/order-missing-parts?step=review&prefer=1",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "43-Complete-sets",
@@ -909,7 +909,7 @@
    "world": "edge-order",
    "path": "/planning/order-missing-parts?step=review&prefer=1&tab=pab",
    "built": true,
-   "approved": true
+   "approved": false
   },
   {
    "screen": "44-Complete-sets",

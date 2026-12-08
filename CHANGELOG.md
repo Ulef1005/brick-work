@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The 3D model opens complete; Missing decides the film and the picture** (#1444). A set's 3D model now opens with every piece in its colour, even when a copy has missing parts; turn **Missing** on to fade the model and highlight what is missing. **Play build** and the saved picture (**Save wide picture**, **Save square picture**) follow **Missing** when the build starts (with **Missing** off, they show the whole model; with **Missing** on or a line shown, missing pieces stay pale), keep that look through **Play again**, and **Missing** stays visible on the end card when the copy has missing parts.
 - **Own photos stand upright and load small** (#1442). A photo taken upright on a phone is now stored the right way up, and the previews in the Photos section of the edit sheet load a small picture instead of the full file. Photos stored sideways before cannot be turned back: add them again.
 
 - **The API and MCP server answer for one tapped 3D instance** (#1109). `GET /api/v2/sets/by-number/{no}/models/{id}/instances/{n}` and the MCP tool `get_model_instance` give what one piece of a set's ready 3D model is: the part and colour it is tied to, how many the set holds, every position of the same part and colour, or for an untied piece its LDraw number, colour code and cause. With `copy` (a copy of this set) they also give the copy's missing and have counts. The web panel uses the same resolver, and its behaviour does not change.

@@ -161,6 +161,52 @@ def _model_placements_map(db, model_id):
     return by_part
 
 
+def _missing_parts_data(db, model_id, detail):
+    placements_map = _model_placements_map(db, model_id)
+    unplaced_causes = {}
+    for item_id, color_id, cause in (models3d.unplaced_lines(db, model_id) or ()):
+        unplaced_causes[(item_id, color_id)] = cause
+
+    gap_lines = []
+    unplaced = []
+    all_positions = set()
+
+    for line in detail.get('consists') or ():
+        if line.get('spare'):
+            continue
+        missing = line.get('missing')
+        if not missing or missing <= 0:
+            continue
+        item_id = line.get('item_id')
+        color_id = line.get('color_id')
+        key = (item_id, None if line.get('minifig_no') else color_id)
+        positions = sorted(int(pos) for pos in placements_map.get(key, ()))
+        if positions:
+            gap_lines.append({
+                'item_id': item_id,
+                'color_id': color_id,
+                'name': line.get('name') or '',
+                'item_no': line.get('item_no') or '',
+                'color_name': line.get('color_name') or line.get('colour_name') or None,
+                'missing': int(missing),
+                'quantity': line.get('quantity'),
+                'positions': positions,
+            })
+            all_positions.update(positions)
+        else:
+            cause = unplaced_causes.get(key)
+            if cause is None and key != (item_id, color_id):
+                cause = unplaced_causes.get((item_id, color_id))
+            unplaced.append({
+                'item_id': item_id,
+                'color_id': color_id,
+                'name': line.get('name') or '',
+                'cause': cause,
+            })
+
+    return gap_lines, unplaced, json.dumps(sorted(all_positions))
+
+
 def _format_credit(author, licence, converted_date):
     parts = [f"Model: {author or 'Unknown'}"]
     if licence:
@@ -273,10 +319,12 @@ def bw_model_full_view(item_id):
     """The full 3D view of a set's model (#1101 slice 5)."""
     from ..core import collection
 
-    tab = request.args.get('tab')
-    if tab not in ('model', 'missing', 'steps'):
-        tab = 'model'
     copy = request.args.get('copy') or None
+    has_copy = bool(copy)
+    missing_tab_offered = has_copy
+    tab = request.args.get('tab')
+    if tab not in ('model', 'missing', 'steps') or (tab == 'missing' and not missing_tab_offered):
+        tab = 'model'
 
     with open_collection(read_only=True) as db:
         try:
@@ -293,6 +341,10 @@ def bw_model_full_view(item_id):
         chosen = _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
         sc = models3d.sidecar(db, chosen['id'])
         sc = sc if isinstance(sc, dict) else {}
+        if tab == 'missing':
+            gap_lines, unplaced, gap_positions = _missing_parts_data(db, chosen['id'], detail)
+        else:
+            gap_lines, unplaced, gap_positions = [], [], '[]'
 
     shown_copy, _ = _shown_copy(detail)
     state_url = url_for('web.bw_model_copy_state', copy_id=shown_copy, model=chosen['id']) if shown_copy else None
@@ -300,6 +352,10 @@ def bw_model_full_view(item_id):
     subs = sc.get('subs') or ['main']
     choice = models3d.parse_sub(request.args.get('sub'), subs) if sc.get('inst') else 'whole'
     shown_positions = models3d.sub_mask(sc, choice)
+    if tab == 'missing':
+        shown = gap_positions if gap_lines else None
+    else:
+        shown = json.dumps(shown_positions) if shown_positions is not None else None
     set_no = detail.get('item_no') or ''
     sub_options = models3d.sub_choices(sc, set_no)
 
@@ -315,6 +371,7 @@ def bw_model_full_view(item_id):
             'active': value == tab,
         }
         for value, label in _FULL_VIEW_TABS
+        if value != 'missing' or missing_tab_offered
     ]
 
     credit = _credit_fields(chosen)
@@ -332,10 +389,15 @@ def bw_model_full_view(item_id):
         set_number=set_no,
         tab=tab,
         tab_links=tab_links,
-        not_built=(tab != 'model'),
+        not_built=(tab == 'steps'),
         model_url=url,
         state_url=state_url,
-        shown=json.dumps(shown_positions) if shown_positions is not None else None,
+        shown=shown,
+        gap_lines=gap_lines,
+        unplaced=unplaced,
+        gap_positions=gap_positions,
+        has_copy=has_copy,
+        missing_tab_offered=missing_tab_offered,
         sub_options=sub_options,
         sub_choice=str(choice),
         model_id=chosen['id'],

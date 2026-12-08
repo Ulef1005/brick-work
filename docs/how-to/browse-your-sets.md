@@ -50,7 +50,9 @@ The set page shows the credit under the model: the author, the licence, the repo
 - While a model is converting, the page says *3D model is being prepared.*
 - When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing.
 
-When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs; the last two say *Not built yet* for now.
+When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs; **Building instructions** says *Not built yet* for now.
+
+The **Missing parts** tab highlights every instance of each missing part in colour against a pale model. Tap a line in the list to focus its pieces and show its missing count on the model. Lines not in the model are listed at the bottom.
 
 For a copy with missing parts, the model shows those pieces pale, in their place. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.
 

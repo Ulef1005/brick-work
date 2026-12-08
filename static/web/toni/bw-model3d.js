@@ -297,7 +297,7 @@ function start(stage) {
   let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1;
   let stateStatus = (!gapSet && stateUrl) ? 'loading' : 'none', viewMode = gapSet ? 'missing' : 'default';
   let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
-  let partLineKey = '', partFetchSeq = 0, bwPlacements = null;
+  let partLineKey = '', partFetchSeq = 0;
   let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
   let ended = false, saving = false, captureLook = null;
   const missingSet = new Set(), batchRecords = [], looseMeshes = [], edgeLines = [];
@@ -943,34 +943,6 @@ function start(stage) {
     pauseTimer = setTimeout(() => { pauseTimer = 0; pauseUntil = 0; syncLoop(); }, 2500);
     syncLoop();
   }
-  function matchingInstancesForKey(key, rec) {
-    for (const row of document.querySelectorAll('[data-bm-gap-line]')) {
-      if (row.dataset.bmLine === key) {
-        const insts = parseInstances(row.dataset.instances);
-        if (insts.length) return insts;
-      }
-    }
-    if (bwPlacements) {
-      const matched = [];
-      for (let pos = 0; pos < bwPlacements.length; pos++) {
-        const entry = bwPlacements[pos];
-        if (!entry || entry[0] == null) continue;
-        const entryKey = `${entry[0]}-${entry[1] != null ? entry[1] : 'none'}`;
-        if (entryKey === key) matched.push(pos);
-      }
-      if (matched.length) return matched;
-    }
-    if (rec && rec.part != null) {
-      const matched = new Set();
-      for (const other of batchRecords) {
-        if (other.part === rec.part && other.colour === rec.colour) {
-          for (const pos of other.inst) if (Number.isFinite(pos)) matched.add(pos);
-        }
-      }
-      if (matched.size) return Array.from(matched);
-    }
-    return rec ? rec.inst.filter(Number.isFinite) : [];
-  }
   function resolvePickedPos(hit) {
     const rec = hit?.object?.userData?.bwRec;
     if (!rec) return null;
@@ -1022,7 +994,6 @@ function start(stage) {
     }
     const pos = resolvePickedPos(hits[0]);
     if (pos === null) return;
-    const rec = hits[0].object.userData.bwRec;
     if (!partUrlBase || !partPanelEl || !partBodyEl) return;
     let reqUrl;
     try {
@@ -1049,7 +1020,7 @@ function start(stage) {
         const partRoot = partBodyEl.querySelector('.bm-part');
         const key = partRoot?.dataset.bmLine || '';
         if (key) {
-          const matching = matchingInstancesForKey(key, rec);
+          const matching = parseInstances(partRoot.dataset.instances);
           partLineKey = key;
           if (viewMode !== 'line' || activeLineKey !== key) {
             toggleLineView(key, matching, null);
@@ -1213,7 +1184,6 @@ function start(stage) {
       const bwBatches = Array.isArray(bw.batches) ? bw.batches : [];
       const bwLines = Array.isArray(bw.lines) ? bw.lines : [];
       const bwLoose = Array.isArray(bw.loose) ? bw.loose : [];
-      bwPlacements = Array.isArray(bw.placements) ? bw.placements : null;
       totalSteps = Number.isInteger(bw.maxStep) && bw.maxStep >= 0 ? bw.maxStep + 1 : 0;
       const instMap = new Map();
       const batches = [];
@@ -1241,7 +1211,6 @@ function start(stage) {
             }
             const rec = {
               kind: 'instanced', inst, mesh: obj, origMaterial: obj.material, origCount: obj.count,
-              part: bwBatches[b]?.part ?? null, colour: bwBatches[b]?.colour ?? bwBatches[b]?.color ?? null,
               stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, focusMesh: null, focusMaterial: null,
             };
             obj.userData.bwRec = rec;
@@ -1249,7 +1218,6 @@ function start(stage) {
           } else {
             const rec = {
               kind: 'single', inst, mesh: obj, origMaterial: obj.material, origPos: obj.position.clone(),
-              part: bwBatches[b]?.part ?? null, colour: bwBatches[b]?.colour ?? bwBatches[b]?.color ?? null,
               stepEnd, localUp: null, ghostMaterial: null, focusMaterial: null,
             };
             obj.userData.bwRec = rec;

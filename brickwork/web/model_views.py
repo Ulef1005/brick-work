@@ -427,13 +427,13 @@ def _find_consists_line(set_detail, part_id, color_id):
     return None
 
 
-def _tied_part_data(db, collection, collection_prices, set_detail, part_id, color_id, printed, *, has_copy):
+def _tied_part_data(db, collection, collection_prices, set_detail, part_id, color_id, printed):
     try:
         part_detail = collection.detail(db, part_id, colour=color_id)
     except ValueError:
         abort(404)
     line = _find_consists_line(set_detail, part_id, color_id)
-    shown_copy = _shown_copy(set_detail)[0] if has_copy else None
+    shown_copy = _shown_copy(set_detail)[0]
     quantity = line.get('quantity') if line else None
     raw_missing = line.get('missing') if (line and shown_copy is not None) else None
     missing_recorded = shown_copy is not None and raw_missing is not None
@@ -562,8 +562,10 @@ def bw_model_part(item_id):
         if entry is not None:
             part = _tied_part_data(
                 db, collection, collection_prices, set_detail,
-                entry[0], entry[1], printed, has_copy=bool(copy),
+                entry[0], entry[1], printed,
             )
+            # every piece of this part and colour, for the highlight
+            part['instances'] = [i for i, other in enumerate(placed) if other and other[:2] == entry[:2]]
         else:
             cause = (models3d.untied(db, model_id) or {}).get(pos)
             part = _untied_part_data(

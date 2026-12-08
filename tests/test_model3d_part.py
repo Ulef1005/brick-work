@@ -110,26 +110,25 @@ def test_model_part_tied_instance(app4, pair, tmp_path, monkeypatch):
     assert 'Brick 2 x 4' in body
     assert 'Red' in body
     assert '3001' in body
-    assert 'In set: 4' in body
+    assert '<dt>In this set</dt><dd>4</dd>' in body
+    assert 'data-instances="[0, 2]"' in body   # every piece of this part and colour
     assert 'Red Drawer' in body
     assert 'Bin A2' in body
     assert 'Other Drawer' not in body
     assert '0.42' in body
-    assert 'EUR' in body
+    assert '€' in body
     assert f'/collection/item/{part_id}' in body
-    assert 'Have:' not in body
-    assert 'Missing:' not in body
+    assert 'This copy' not in body
 
     copy_resp = auth_client.get(f"/collection/item/{set_id}/3d/part?model={model['id']}&inst=0&copy=c1")
     copy_body = copy_resp.get_data(as_text=True)
     assert copy_resp.status_code == 200
-    assert 'Have: 3' in copy_body
-    assert 'Missing: 1' in copy_body
+    assert 'has 3 · 1 missing' in copy_body
 
     monkeypatch.setattr(collection, 'detail', _mock_detail(set_id, part_id, missing=None))
     unrecorded_resp = auth_client.get(f"/collection/item/{set_id}/3d/part?model={model['id']}&inst=0&copy=c1")
     assert unrecorded_resp.status_code == 200
-    assert 'Missing: not recorded' in unrecorded_resp.get_data(as_text=True)
+    assert '<dt>This copy</dt><dd>not recorded</dd>' in unrecorded_resp.get_data(as_text=True)
 
 
 def test_model_part_printed_mark(app4, pair, tmp_path, monkeypatch):

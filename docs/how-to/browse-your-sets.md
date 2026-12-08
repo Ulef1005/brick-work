@@ -44,6 +44,7 @@ A set can have a 3D model from the LDraw Official Model Repository. The model ta
 The set page shows the credit under the model: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
 
 - With more than one model, a **Model** field lets you choose.
+- The **Play build** button runs the model's build step by step in 15 seconds. **Stop** returns to the whole model.
 - A flag names what a model lacks or differs in: **Alternate build**, **Model has missing parts**, **Patterns or stickers missing**.
 - While a model is converting, the page says *3D model is being prepared.*
 - When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing.

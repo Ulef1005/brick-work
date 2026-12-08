@@ -117,6 +117,24 @@
   pointer-events: none;
 }
 
+.bm-play-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  height: 6px;
+  background: var(--bw-divider, var(--tw-divider, #c9cdc8));
+  pointer-events: none;
+}
+
+.bm-play-progress > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--bw-text, var(--tw-text, #1a1e1e));
+}
+
 .bm-controls {
   display: flex;
   flex-direction: column;
@@ -131,11 +149,33 @@
 }
 
 .bm-controls[hidden],
+.bm-play-build[hidden],
+.bm-play-progress[hidden],
 .bm-missing-switch[hidden],
 .bm-choice-note[hidden],
 .bm-stage-label[hidden],
 .bm-show-line[hidden] {
   display: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-play-build {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--bw-text-muted, var(--tw-text-muted, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  background: var(--bw-field, var(--bw-surface, var(--tw-field, transparent)));
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-play-build[aria-pressed="true"] {
+  border-color: var(--tw-text, #1b1f1e);
 }
 
 #bw-collection[data-type]:not(#_):not(#_) .bm-missing-switch {

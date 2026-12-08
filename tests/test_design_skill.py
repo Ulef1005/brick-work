@@ -1,6 +1,6 @@
-"""The brickwork-design skill (.claude/skills/brickwork-design): it points at the P2 layout in `design/` (the export in `design/sources/`,
-the screens, the logo, app icon and icons) in place and keeps no copy of it, so it cannot drift from what the repo holds. Only the kit's
-own documents, found nowhere else, sit beside it in `reference/`. The old flat paths are gone (#159)."""
+"""The brickwork-design skill (.claude/skills/brickwork-design): it points at the files in `design/`
+(the B′ frames, the screen states and baselines, the logo, app icon and icons) in place and keeps no copy of it, so it cannot drift from what the repo holds. Only the kit's
+own documents, found nowhere else, sit beside it in `reference/`. The old flat paths and the earlier export are not named (#159, #743)."""
 import hashlib
 import re
 import subprocess
@@ -34,16 +34,15 @@ def test_the_skill_keeps_no_copy_of_a_file_the_repo_holds():
 
 def test_every_path_the_skill_names_exists():
     named = set(re.findall(r'`((?:design|static|docs|tests|scripts)/[^`<>{}*]+|[A-Z][\w-]*\.md)`', TEXT))
-    assert {'design/sources/tokens-v2.css', 'design/sources/frames.json', 'design/sources/index.html', 'design/screens/',
-            'design/screens/approval/', 'design/sources/test-data/', 'design/sources/assets/data/placeholders/', 'design/logo/',
+    assert {'design/screens-b/', 'design/screens-b/BUILD-NOTES.md', 'design/screens/states.json', 'design/screens/approval/', 'design/sources/test-data/', 'design/sources/assets/data/placeholders/', 'design/logo/',
             'design/app-icon/', 'design/components/icons/', 'static/brickwork/', 'static/fonts/', 'design/DESIGN-CHECK.md'} <= named
     for path in named:
         assert (ROOT / path).exists(), path
     old = ('design/frames', 'design/sections', 'design/approval', 'design/test-data', 'design/assets', 'design/tokens-v2')
     assert not [path for path in re.findall(r'design/[\w./-]+', TEXT) if path.startswith(old)]
     assert '`DESIGN-CHECK.md`' not in TEXT and '`design/frames.json`' not in TEXT
-    for page in re.findall(r'`(design/sources/(?:BW [\w ]+|Brick Work [\w ]+)\.dc\.html)`', TEXT):
-        assert (ROOT / page).is_file(), page
+    gone = ('frames.json', 'sources/index.html', 'tokens-v2.css`', '.dc.html', 'screens/manifest.json')
+    assert not [name for name in gone if name in TEXT.replace('static/web/toni/tokens-v2.css', '')]
     for ref in re.findall(r'`(reference/[^`]+)`', TEXT):
         assert (SKILL / ref).exists(), ref
 

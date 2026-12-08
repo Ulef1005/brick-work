@@ -1,9 +1,10 @@
 """Rules for screens-b states in design/screens/states.json (scripts/design_screens.py)."""
 import json
+from pathlib import Path
 
 
-def _check_screens_b(tmp_path, monkeypatch, folder='17-sync-hub', approved=False, files=(), create=True):
-    """design_screens.state_problems() for a screens-b state and one manifest state, with the frame folder and baselines under tmp_path."""
+def _check_screens_b(tmp_path, monkeypatch, folder='17-sync-hub', approved=False, files=(), create=True, listed=('09-Collection',)):
+    """design_screens.state_problems() for a screens-b state and one SCREEN_NAMES state, with the frame folder and baselines under tmp_path."""
     from scripts import design_screens as ds
     tmp_path.mkdir(parents=True, exist_ok=True)
     screen = 'b' + folder
@@ -22,7 +23,7 @@ def _check_screens_b(tmp_path, monkeypatch, folder='17-sync-hub', approved=False
     monkeypatch.setattr(ds, 'STATES', tmp_path / 'states.json')
     monkeypatch.setattr(ds, 'BASELINES', tmp_path / 'baselines')
     monkeypatch.setattr(ds, 'SCREENS_B', frames)
-    return ds.state_problems({'09-Collection'})
+    return ds.state_problems(set(listed))
 
 
 def test_a_state_of_an_existing_screens_b_frame_is_accepted(tmp_path, monkeypatch):
@@ -31,12 +32,12 @@ def test_a_state_of_an_existing_screens_b_frame_is_accepted(tmp_path, monkeypatc
 
 def test_a_state_of_a_missing_screens_b_frame_is_rejected(tmp_path, monkeypatch):
     found = _check_screens_b(tmp_path / 'missing', monkeypatch, create=False)
-    assert len(found) == 1 and 'manifest' in found[0] and 'screens-b' in found[0] and 'b17-sync-hub' in found[0]
+    assert len(found) == 1 and 'SCREEN_NAMES' in found[0] and 'screens-b' in found[0] and 'b17-sync-hub' in found[0]
 
 
 def test_a_state_of_a_screens_b_component_sheet_is_rejected(tmp_path, monkeypatch):
     found = _check_screens_b(tmp_path / 'sheet', monkeypatch, folder='00-components')
-    assert len(found) == 1 and 'manifest' in found[0] and 'screens-b' in found[0] and 'b00-components' in found[0]
+    assert len(found) == 1 and 'SCREEN_NAMES' in found[0] and 'screens-b' in found[0] and 'b00-components' in found[0]
 
 
 def test_an_approved_screens_b_state_needs_its_baselines(tmp_path, monkeypatch):
@@ -86,3 +87,20 @@ def test_the_b74_state_path_is_the_import_frame_world_id():
     states = json.loads((Path(__file__).resolve().parent.parent / 'design' / 'screens' / 'states.json').read_text(encoding='utf-8'))
     b74 = [s for s in states['states'] if s['screen'] == 'b74-import-choose-file']
     assert [(s['world'], s['path']) for s in b74] == [('frames-import', '/workbench/sync/import/' + frames_import.IDS['74'])]
+
+
+def test_the_real_repo_passes_check():
+    from scripts import design_screens as ds
+    assert ds.check() == 0
+
+
+def test_the_check_script_names_no_old_kit():
+    from scripts import design_screens as ds
+    text = Path(ds.__file__).read_text(encoding='utf-8')
+    for old in ('frames.json', 'manifest.json', '_retired'):
+        assert old not in text
+
+
+def test_a_listed_name_without_any_state_is_reported(tmp_path, monkeypatch):
+    found = _check_screens_b(tmp_path, monkeypatch, listed=('09-Collection', '01-Principles'))
+    assert found == ['states.json lists no state of 01-Principles']

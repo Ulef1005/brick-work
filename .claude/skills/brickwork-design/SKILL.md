@@ -58,21 +58,16 @@ These were decided before B′ and are not changed by it.
 
 ## Until a screen is rebuilt
 
-Screens not yet rebuilt to B′ already take B′'s token layer (violet, IBM Plex, radii 3 / 4 / 8) with their layouts unchanged; the shipped design stays the record of their layouts. Follow `design/DESIGN-CHECK.md` § Until a screen is rebuilt. Its files:
+Screens not yet rebuilt to B′ already take B′'s token layer (violet, IBM Plex, radii 3 / 4 / 8) with their layouts unchanged. The record for such a screen is, in this order: its row in `design/screens-b/BUILD-NOTES.md` (tokens only), then the built app with its approved baselines in `design/screens/approval/baselines/` (`design/screens/states.json`) for the layout. A baseline is not a design approval: the frame or the row wins over it. Without an approved baseline, the built app alone shows the layout. Follow `design/DESIGN-CHECK.md` § Until a screen is rebuilt. Its files:
 
 | What | Where |
 | --- | --- |
-| The design project's export, never hand-edited: pages per nav group, frames view and start page | `design/sources/frames.json`, `design/sources/index.html`, `design/sources/BW Navigator.dc.html` |
-| The export's own token copy | `design/sources/tokens-v2.css` |
-| The v1.3 frames, light and dark at 1440, 1024 and 390, with the generated manifest | `design/screens/` |
 | Captures of the built app for approval | `design/screens/approval/` |
 | Sample content | `design/sources/test-data/` |
 | Missing-image tiles | `design/sources/assets/data/placeholders/` |
 | Patrick Hand (the retired wordmark's face, leaves with U) | `static/fonts/` |
-| The old kit's handoff, build spec, coverage and section index | `reference/` beside this file |
 
 - **Dark in the shipped app:** `tw-dark` on the root. In bottom sheets and side panels `--tw-sheet-bg` equals `--tw-surface` in dark, so set `--tw-surface: var(--tw-surface-2)` on the sheet container so chips and segments stay visible; use `--tw-text-muted`, not `--tw-text-faint`, for any text.
-- **Known v1.3 gaps:** 12j (first run) predates schema 4.0, and no v1.3 frame shows a wish's Max with box (#131, #136); both screens are tokens only in B′ (rows T7 and T6).
 
 ## Docs site
 
@@ -86,7 +81,7 @@ The docs site (Zensical, `mkdocs.yml`) wears the app's tokens (approved by Ulf, 
 
 ## Rules for new work
 
-1. Find the screen: a B′ frame in `design/screens-b/` (its row in `design/screens-b/BUILD-NOTES.md`), or, for a screen not yet rebuilt, its v1.3 frame in `design/screens/`.
+1. Find the screen: a B′ frame in `design/screens-b/` (its row in `design/screens-b/BUILD-NOTES.md`), or, for a screen not yet rebuilt, its row there and its approved baselines (§ Until a screen is rebuilt).
 2. Reuse a component from the sheets before inventing one; a new component goes through a review round.
 3. Use the sample content, not invented data; images match the row's category.
 4. Check light and dark, 390 and 1440, and the narrow widths.

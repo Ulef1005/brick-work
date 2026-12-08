@@ -6,30 +6,23 @@ How to check the built app against the Brick Work design reference. Written for 
 
 | What | Path |
 |---|---|
-| Browse all frames (size and theme switches) | `design/sources/index.html` → `BW Navigator.dc.html`, also on GitHub Pages |
-| Manifest of every section and frame (the design project's export) | `design/sources/frames.json` |
-| Generated manifest: screens, states, sizes, light and dark, with the file names | `design/screens/manifest.json` |
-| PNG of every frame, light and dark | `design/screens/NN-<screen>/NN-<Screen>[-<state>]-<width>-<theme>.png` |
-| Static HTML of v1.3 sections (exact inline values) | `design/screens/NN-<screen>/NN-<Screen>.html` |
-| Source pages (all sections) | `design/sources/BW Guide|Collection|Workbench|Planning|Manage.dc.html` |
-| Tokens | `design/tokens/` (`tokens.css`, `brickwork-tokens.css`); the export's own copy is `design/sources/tokens-v2.css` |
+| The approved B′ frames, light and dark, 1440 and 390 | `design/screens-b/` |
+| What each frame changes; the tokens-only screens and the frame each builds on | `design/screens-b/BUILD-NOTES.md` |
+| Tokens | `design/tokens/` (`tokens.css`, `brickwork-tokens.css`) |
 | Sample data | `design/sources/test-data/` |
 | Logo, app icon, UI icons | `design/logo/`, `design/app-icon/`, `design/components/icons/` |
 | How each screen state is reached in the built app; built and approved flags | `design/screens/states.json` |
-| Baseline captures of the built app, per screen state (candidates until approved) | `design/screens/approval/baselines/<NN-Screen>/<NN-Screen>[-<state>]-<width>-<theme>.png` |
+| Baseline captures of the built app, per screen state (candidates until approved) | `design/screens/approval/baselines/<screen>/<screen>[-<state>]-<width>-<theme>.png` |
 | Older build captures sent for approval on issues (history) | `design/screens/approval/<issue>/` |
-| Handoff, build spec, coverage | `docs/` |
 
-The folders are organised by scripts (`scripts/design_screens.py`, `scripts/brand_assets.py`, `scripts/tokens_base.py`); `design/sources/` is the design project's export and is never hand-edited.
-
-Deep link to any section: `BW Navigator.dc.html#/<Group>/<Sub-area>/<id>?w=1440&t=dark`, or simply `#/12f`. The manifest gives each section's `view` link.
+Scripts keep the folders consistent (`scripts/design_screens.py`, `scripts/brand_assets.py`, `scripts/tokens_base.py`). No longer a reference, and awaiting removal (#743): the export's pages and data files in `design/sources/` (the `*.dc.html` pages, `frames.json` and their companions; the other folders there stay in use), its frames in `design/screens/NN-<screen>/`, and the older approval captures.
 
 ## Checking a screen (Claude)
 
-1. Find the screen in `design/sources/frames.json` (or `design/screens/manifest.json`) by `group` and `sub` (they match the app's rail), or by `title`. Its folder is `design/screens/NN-<screen>/`.
-2. Open the PNGs for the widths you are checking (1440 first, then 1024, 390). Compare against a screenshot of the running app at the same width and theme.
-3. For exact values, read the HTML in the screen folder when present (`static_html` in frames.json; v1.3 sections). Otherwise read the section in its source page (`source`, find `<section id="<id>"`); styles are inline, values in px and `var(--tw-*)` tokens.
-4. Report differences as a list: section id, frame label, what differs, expected value, actual value. Cosmetic gaps under 2 px are not worth reporting.
+1. Find the screen: its B′ frame in `design/screens-b/` and its row in `design/screens-b/BUILD-NOTES.md`. Then check it as in § B′ screens.
+2. A screen without a frame of its own is checked against its row in `BUILD-NOTES.md` (§ Round 5: tokens only), which names the approved frame that gives its tokens and components and says what changes.
+3. For its layout, the record is the built app with its approved baselines (`states.json`, `"approved": true`). A baseline shows what the app looks like; it is not a design approval. Where it disagrees with a B′ frame or a `BUILD-NOTES.md` row, the frame or the row wins and the gap is an issue. For a state without an approved baseline, the built app alone shows the layout.
+4. Report differences as a list: screen, what differs, expected, actual. Cosmetic gaps under 2 px are not worth reporting.
 
 ## The screenshot gate
 
@@ -37,10 +30,10 @@ Deep link to any section: `BW Navigator.dc.html#/<Group>/<Sub-area>/<id>?w=1440&
 
 The gate compares the **built app** with **approved baseline captures** of the built app, per screen state; it never compares with the design frames, which stay the design record (ADR 0022).
 
-- `design/screens/states.json` lists each screen section of the manifest with how to reach it in the built app (a path in the invented demo dataset, clock fixed) and two flags: `built` (the app has this screen) and `approved` (the maintainer approved its baseline captures). Only the maintainer sets `approved`, after reviewing the candidates. A screen that is not built, or whose state is not reached yet, says why.
+- `design/screens/states.json` lists each screen with how to reach it in the built app (a path in the invented demo dataset, clock fixed) and two flags: `built` (the app has this screen) and `approved` (the maintainer approved its baseline captures). Only the maintainer sets `approved`, after reviewing the candidates. A screen that is not built, or whose state is not reached yet, says why.
 - `python scripts/screen_gate.py capture [NN-Screen ...]` (Linux only: it refuses elsewhere, ADR 0022 and #503; on a Mac run the `baselines` workflow) renders every built, not yet approved state at 1440 / 1024 / 390, light and dark, into `design/screens/approval/baselines/` as candidates (review images; committed baselines come from the CI workflow, see below). It uses the pinned Chrome for Testing (`scripts/chrome.py`), the bundled fonts, no animation and a fixed clock.
 - A path-limited commit (`git commit -- <paths>`) skips files git does not track yet: a new baseline or other new file is left out unless it is added first (`git add <file>`, then check `git diff --cached --name-only`, then commit with the paths).
-- `tests/test_screen_gate.py` (in `scripts/check.sh` and CI) renders every state with `approved: true` and compares it with its baseline: a pixel is different when a channel is off by more than 3/255, and a capture fails when more than 0.05 % of its pixels differ or its size changes. On failure it writes the diff image to `build/screen-diffs/`. With no approved state it runs, reports "0 approved states, N candidates pending approval" and passes.
+- `tests/test_screen_gate.py` renders every state with `approved: true` and compares it with its baseline: a pixel is different when a channel is off by more than 3/255, and a capture fails when more than 0.05 % of its pixels differ or its size changes. On failure it writes the diff image to `build/screen-diffs/`. With no approved state it runs, reports "0 approved states, N candidates pending approval" and passes.
 - The gate and the `capture` command render on up to four Chrome processes at once (`BW_GATE_WORKERS=1` for one): a capture does not depend on the session it is rendered in, because the browser starts every capture empty (no cache, stored data or web storage), loads every declared font face and lays the page out again once the fonts are in (#267, ADR 0024). `python scripts/screen_gate.py agree` renders every approved state on one process and on four and compares the two (the `gate-agree` workflow runs it on Linux). `scripts/check.sh` runs the gate as its own step after the parallel tests; `BW_GATE_KEEP=<folder>` keeps the actual captures.
 - The `check.sh` summary prints: approved states checked, how many differ, candidates pending, states not built.
 - A baseline is rendered on one platform; pixels from another operating system's Chrome differ in text anti-aliasing. The gate compares **in CI, on Linux**; a local macOS `compare` is expected to differ slightly and is not authoritative.

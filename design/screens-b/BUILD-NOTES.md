@@ -162,7 +162,7 @@ Generated from the review rounds of commission U (review artifact https://claude
 
 ## Round 5: tokens only (#501)
 
-These screens keep their layout and every shipped control and are rebuilt through the tokens and components, on the approved frames named. Shipped screen folders are those of `../screens/`.
+These screens keep their layout and every shipped control and are rebuilt through the tokens and components, on the approved frames named. The names under Shipped folders are screen names, as in `../screens/states.json` and `../screens/approval/baselines/`, not paths to old frames.
 
 | Row | Group | Screens | Shipped folders | Builds on |
 |---|---|---|---|---|

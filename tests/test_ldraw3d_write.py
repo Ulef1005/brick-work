@@ -425,3 +425,13 @@ def test_loose_triangles_are_counted_in_the_stats(tmp_path: Path, converted: Sim
     out.mkdir()
     without = convert(mpd, LDRAW, out, "noloose", library_release=RELEASE, credit=CREDIT)
     assert converted.stats.triangles == without.triangles + 2
+
+
+def test_loose_references_count_against_the_node_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from brickwork.ldraw3d import load as loading
+    quad = "1 16 0 -90 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat"
+    mpd = tmp_path / "many.mpd"
+    mpd.write_text(MODEL.read_text(encoding="utf-8").replace(quad, "\n".join([quad] * 200)), encoding="utf-8")
+    monkeypatch.setattr(loading, "MAX_NODES", 100)
+    with pytest.raises(ValueError, match="MAX_NODES"):
+        loading.load(mpd, LDRAW)

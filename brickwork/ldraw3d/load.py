@@ -711,8 +711,9 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
                 continue
             if is_primitive_type(child_parsed.type):
                 if node.is_model:
-                    if depth + 1 > MAX_DEPTH:
-                        raise _depth_error(stack + [child_key])
+                    nodes += 1                      # counted here too, so the stored references stay under the cap
+                    if nodes > MAX_NODES:
+                        raise ValueError(f"Model exceeds MAX_NODES cap ({MAX_NODES})")
                     node.loose.append(sub_ref)
                 continue
             node.children.append(
@@ -795,8 +796,6 @@ def _walk_tree(
             nodes += 1
             if nodes > MAX_NODES:
                 raise ValueError(f"Model exceeds MAX_NODES cap ({MAX_NODES})")
-            if depth + 1 > MAX_DEPTH:
-                raise _depth_error(chain + [sub_ref.name])
             if node_world is None:
                 node_world = rowmajor(mw)
             mat = node_world @ sub_ref.M

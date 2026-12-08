@@ -243,6 +243,12 @@ def _usable_stock(db, wanted):
     return found
 
 
+def _match_order(r):
+    """Completing first, then the amount and the set; equal rows by what the reader sees (#1384), the ids only last."""
+    seen = (r.get('name') or '', r.get('item_no') or '', r.get('color_name') or '')
+    return (not r['completes'], -r['suggested'], r['copy']['set_no'], *seen, r['copy_id'], r['source_id'])
+
+
 def matches(db, *, all_gaps=None):
     """Loose stock that could fill gaps: one row per (gap, stock row), completing matches first, then the larger amount."""
     all_gaps = gaps(db) if all_gaps is None else all_gaps
@@ -255,7 +261,7 @@ def matches(db, *, all_gaps=None):
             completes = gap['target'] in ('part', 'figure') and totals[gap['copy_id']] == 1 and gap['copy_id'] in eligible and have >= gap['need']
             result.append(dict(gap, source_id=source['id'], have=have, suggested=min(have, gap['need']), completes=bool(completes),
                                source_note=source['note'], storage=source['storage_id']))
-    return sorted(result, key=lambda r: (not r['completes'], -r['suggested'], r['copy']['set_no'], r['copy_id'], r['source_id']))
+    return sorted(result, key=_match_order)
 
 
 def group_matches(db, rows, all_gaps):

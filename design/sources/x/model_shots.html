@@ -55,7 +55,7 @@ key.shadow.mapSize.set(4096, 4096); key.shadow.bias = -0.0004; key.shadow.radius
 const paints = {}, paint = c => paints[c] ??= new THREE.MeshStandardMaterial({ color: new THREE.Color(c), roughness: 0.45 });
 let made = [];
 // cfg: w, h (device px), az, el, dist, step (from 0), sub (index list or null), state {position: kind}, rest: kind, lines: opacity
-// kinds: solid (own colour), pale, ghost, glass (nearly clear), mark (own colour + ink outline), damaged (white with ink dots + ink outline), gap (ghost + ink outline), chosen (own colour + violet outline), through (mark, drawn over whatever stands in front of it), hatch, whole, none, '#rrggbb' (a piece of another colour in its place: that colour + violet outline, drawn over whatever stands in front of it)
+// kinds: solid (own colour), pale, ghost, glass (nearly clear), mark (own colour + ink outline), damaged (white with ink dots + ink outline), gap (ghost + ink outline), chosen (own colour + violet outline), through (mark, drawn over whatever stands in front of it), hatch, whole, none, 'solid:#rrggbb' and so on (#1440), '#rrggbb' (a piece of another colour in its place: that colour + violet outline, drawn over whatever stands in front of it)
 // apart (0 to 1) with sections [[sub index, ...], ...]: the largest section stays, the others move away from its centre by up to 0.6 of the model's radius, none below the ground (#1263); at then gives the point above each section, for its label
 window.shoot = cfg => {
   made.forEach(m => m.parent.remove(m)); made = [];
@@ -80,11 +80,12 @@ window.shoot = cfg => {
     });
     for (const [k, js] of Object.entries(by)) {
       if (k === 'none') continue;
-      const add = (geo, mat, shadow) => { const g = new THREE.InstancedMesh(geo, mat, js.length); if (k === 'through' || k[0] === '#') g.layers.set(1); js.forEach((j, n) => { m.getMatrixAt(j, t); const o = off[bw.inst[bw.batches[i].inst[j]][3]];
+      const [base, shown] = k.split(':');   // 'solid:#rrggbb', 'mark:#rrggbb', 'through:#rrggbb': that kind in a chosen colour (#1440)
+      const add = (geo, mat, shadow) => { const g = new THREE.InstancedMesh(geo, mat, js.length); if (base === 'through' || k[0] === '#') g.layers.set(1); js.forEach((j, n) => { m.getMatrixAt(j, t); const o = off[bw.inst[bw.batches[i].inst[j]][3]];
           if (o) t.premultiply(w.copy(m.matrixWorld).invert().multiply(new THREE.Matrix4().makeTranslation(o)).multiply(m.matrixWorld)); g.setMatrixAt(n, t); });
         g.frustumCulled = false; g.castShadow = g.receiveShadow = shadow; g.matrix.copy(m.matrix); g.matrixAutoUpdate = false; m.parent.add(g); made.push(g); g.updateMatrixWorld(true); g.computeBoundingBox(); if (cfg.sub) bb.union(g.boundingBox.clone().applyMatrix4(g.matrixWorld)); };
-      add(m.geometry, { solid: m.material, pale, ghost, glass, mark: m.material, damaged: dots, hatch, whole, gap: ghost, chosen: m.material, through: m.material }[k] ?? paint(k), k !== 'ghost' && k !== 'gap' && k !== 'glass');
-      const o = { mark: INK, gap: INK, damaged: INK, chosen: VIOLET, through: INK }[k] ?? (k[0] === '#' ? VIOLET : null); if (o) add(hull(m.geometry), o, false);
+      add(m.geometry, { solid: m.material, pale, ghost, glass, mark: m.material, damaged: dots, hatch, whole, gap: ghost, chosen: m.material, through: m.material }[k] ?? paint(shown ?? k), k !== 'ghost' && k !== 'gap' && k !== 'glass');
+      const o = { mark: INK, gap: INK, damaged: INK, chosen: VIOLET, through: INK }[base] ?? (k[0] === '#' ? VIOLET : null); if (o) add(hull(m.geometry), o, false);
     }
   }
   lines.forEach((l, i) => { if (!l) return; l.visible = !cfg.sub && !cfg.apart; l.material.transparent = true; l.material.opacity = cfg.lines ?? 0.55; l.geometry.setDrawRange(0, bw.lines[i].stepEnd[step]); });

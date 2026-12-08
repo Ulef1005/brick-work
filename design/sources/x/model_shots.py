@@ -73,6 +73,18 @@ for tag, (w, h), (vw, vh) in (('d', D, V), ('p', P, VP)):
     }
 SHOTS |= {'view-need-step-d': dict(w=V[0], h=V[1], dist=.74, step=STUCK, newStep=True, state=put('gap', [i for i in NEEDED if BW['inst'][i][2] == STUCK]), **MISS)}
 
+# the colour the missing pieces are shown in (x5_frames.py: #1440); LIGHT: a copy that lacks light grey pieces
+SHOWN = {'orange': '#DA4E08', 'blue': '#0B5FC0', 'pink': '#B00D6B'}
+LIGHT = pieces('3004', 7)[-3:] + pieces('3021', 7)[-1:] + pieces('3005', 7)[-3:] + pieces('2339', 7)[-1:]
+for tag, (w, h), (vw, vh) in (('d', D, V), ('p', P, VP)):
+    b, v = (dict(w=x, h=y, dist=.74 if tag == 'd' else .84) for x, y in ((w, h), (vw, vh)))
+    SHOTS |= {f'hero-missing-orange-{tag}': dict(b, state=put('solid:' + SHOWN['orange'], GAPS), **MISS),
+              f'view-missing-orange-{tag}': dict(v, state=put('mark:' + SHOWN['orange'], BRICK, ARCH, FLAG) | put('damaged', PANEL), **MISS)}
+    if tag == 'd':
+        SHOTS |= {'hero-light-d': dict(b, state=put('solid', LIGHT), **MISS), 'view-missing-line-orange-d': dict(v, state=put('through:' + SHOWN['orange'], ARCH), at=ARCH, **MISS)}
+        SHOTS |= {f'hero-light-{n}-d': dict(b, state=put('solid:' + c, LIGHT), **MISS) for n, c in SHOWN.items()}
+        SHOTS |= {f'view-missing-{n}-d': dict(v, state=put('mark:' + SHOWN[n], BRICK, ARCH, FLAG) | put('damaged', PANEL), **MISS) for n in ('blue', 'pink')}
+
 
 class Files(http.server.SimpleHTTPRequestHandler):
     extensions_map = {'.js': 'text/javascript', '.html': 'text/html', '': 'application/octet-stream'}

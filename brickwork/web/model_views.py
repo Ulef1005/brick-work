@@ -225,7 +225,7 @@ def set_page_model(detail, args):
         'flags': _format_flags(chosen.get('flags')),
         'copy': copy,
         'card': {
-            'name': _detail_attr(detail, 'name'),
+            'name': _detail_attr(detail, 'name') or _detail_attr(detail, 'item_no'),
             'count': endcard.count_text(progress, figure_progress, consists, completeness),
             'credit': _format_credit(author, licence, converted_date),
             'set_number': _detail_attr(detail, 'item_no'),

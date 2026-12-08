@@ -8,7 +8,7 @@ def count_text(progress, figure_progress, consists, completeness):
     total = progress['total'] or 0
     missing = progress['missing_pieces'] or 0
     damaged = progress['damaged_pieces'] or 0
-    present = total - missing - damaged
+    present = max(0, total - missing - damaged)
 
     fig_total = (figure_progress['total'] or 0) if figure_progress else 0
     fig_present = (figure_progress['present'] or 0) if figure_progress else 0

@@ -84,6 +84,7 @@ function loadLogo(url) {
       else done(true);
     };
     img.onerror = () => done(false);
+    setTimeout(() => done(false), 5000);
     img.src = url;
   });
 }
@@ -557,9 +558,12 @@ function start(stage) {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+      setTimeout(() => URL.revokeObjectURL(objUrl), 60000);   // iOS asks before it reads the blob
     } catch (err) {
       console.warn('bw-model3d:', err);
+      const label = btn.textContent;
+      btn.textContent = 'Saving failed';
+      setTimeout(() => { btn.textContent = label; }, 4000);
     } finally {
       saving = false;
       for (const b of saveButtons) b.disabled = false;

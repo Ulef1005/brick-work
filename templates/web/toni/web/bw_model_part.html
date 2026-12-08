@@ -1,0 +1,73 @@
+<div class="bm-part"{% if part.tied %} data-bm-line="{{ part.item_id }}-{{ part.color_id if part.color_id is not none else 'none' }}"{% endif %}>
+  {% if part.image %}
+  <div class="bm-part-picture">
+    {% if bw_picture_attrs is defined %}
+    <img {{ bw_picture_attrs(part.image) }} alt="{{ part.name or '' }}">
+    {% elif part.image is mapping %}
+    <img src="{{ part.image.get('url') or part.image.get('src') or '' }}" alt="{{ part.name or '' }}">
+    {% else %}
+    <img src="{{ part.image }}" alt="{{ part.name or '' }}">
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="bm-part-header">
+    <h3 class="bm-part-name">{{ part.name }}</h3>
+    {% if part.printed %}
+    <span class="bm-part-printed">printed</span>
+    {% endif %}
+  </div>
+
+  {% if part.tied %}
+    {% if part.color_name %}
+    <div class="bm-part-colour">
+      {% if part.rgb %}
+      <span class="bm-part-swatch" style="background-color: #{{ part.rgb }};"></span>
+      {% endif %}
+      <span>{{ part.color_name }}</span>
+    </div>
+    {% endif %}
+    {% if part.number_text %}
+    <div class="bm-part-number">{{ part.number_text }}</div>
+    {% endif %}
+    {% if part.quantity is not none %}
+    <div class="bm-part-count">In set: {{ part.quantity }}</div>
+      {% if part.show_copy %}
+        {% if part.missing_recorded %}
+        <div class="bm-part-have">Have: {{ part.have }}</div>
+        <div class="bm-part-missing">Missing: {{ part.missing }}</div>
+        {% else %}
+        <div class="bm-part-missing">Missing: not recorded</div>
+        {% endif %}
+      {% endif %}
+    {% endif %}
+    {% if part.loose_stock %}
+    <div class="bm-part-stock">
+      <h4>Loose stock</h4>
+      <ul class="bm-part-stock-list">
+        {% for row in part.loose_stock %}
+        <li class="bm-part-stock-item">
+          <span class="bm-part-stock-qty">{{ row.quantity }}</span>
+          {% if row.storage_name %}<span class="bm-part-stock-storage">{{ row.storage_name }}</span>{% endif %}
+          {% if row.place_name %}<span class="bm-part-stock-place">{{ row.place_name }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    {% if part.price %}
+    <div class="bm-part-price">{% if part.price.currency %}{{ part.price.currency }} {% endif %}{{ part.price.price }}</div>
+    {% endif %}
+    {% if part.url %}
+    <a class="bm-part-link" href="{{ part.url }}">{% if toni_icon is defined %}{{ toni_icon('arrow-right') }}{% endif %}Part details</a>
+    {% endif %}
+  {% else %}
+    {% if part.ldraw_id %}
+    <div class="bm-part-number">{{ part.ldraw_id }}</div>
+    {% endif %}
+    {% if part.colour_code is not none %}
+    <div class="bm-part-colour">LDraw colour {{ part.colour_code }}</div>
+    {% endif %}
+    <p class="bm-part-untied">not on this set's list</p>
+  {% endif %}
+</div>

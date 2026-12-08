@@ -58,9 +58,10 @@ Tap a part in the full 3D view to see what it is, where it is kept, its price an
 
 The **Missing parts** tab highlights every instance of each missing part in colour against a pale model. Tap a line in the list to focus its pieces and show its missing count on the model. Lines not in the model are listed at the bottom.
 
-For a copy with missing parts, the model shows those pieces pale, in their place. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.
+The model opens complete, even when a copy has missing parts. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.
 
 - **Missing** turns the model pale and shows the missing pieces in their colour. Pieces behind others stay hidden.
+- **Play build** and the saved picture follow **Missing**. With **Missing** off, they show the whole model; with **Missing** on or a line shown, missing pieces stay pale.
 - **Show in the model** on a missing line shows only that line's missing pieces, through whatever stands in front. Tap it again to go back.
 - A line whose part is not in the model has no such link.
 

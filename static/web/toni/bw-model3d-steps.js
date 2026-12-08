@@ -54,3 +54,58 @@ export function progressFraction(elapsedMs, durationMs = FILM_DURATION_MS) {
   const rawElapsed = Number.isFinite(elapsedMs) ? elapsedMs : 0;
   return Math.max(0, Math.min(1, rawElapsed / durationMs));
 }
+
+/**
+ * Choose the film look ('copy' or 'whole') from the copy's state and view mode when playback starts.
+ */
+export function chooseFilmLook({ stateReady = false, viewMode = 'default' } = {}) {
+  return stateReady && viewMode && viewMode !== 'default' ? 'copy' : 'whole';
+}
+
+/**
+ * Resolve the active visual look as `{ missing, rest }`, keeping how missing pieces
+ * look ('solid' | 'ghost' | 'line' | 'focus') separate from the rest ('solid' | 'ghost' | 'focus').
+ */
+export function resolveLook({
+  captureLook = null,
+  playing = false,
+  ended = false,
+  filmLook = 'whole',
+  partFocus = false,
+  viewMode = 'default',
+} = {}) {
+  if (captureLook) {
+    if (captureLook === 'copy') return { missing: 'ghost', rest: 'solid' };
+    if (captureLook === 'missing') return { missing: 'solid', rest: 'ghost' };
+    return { missing: 'solid', rest: 'solid' };
+  }
+  if (playing || ended) {
+    return filmLook === 'copy'
+      ? { missing: 'ghost', rest: 'solid' }
+      : { missing: 'solid', rest: 'solid' };
+  }
+  if (partFocus) return { missing: 'focus', rest: 'focus' };
+  if (viewMode === 'missing') return { missing: 'solid', rest: 'ghost' };
+  if (viewMode === 'line') return { missing: 'line', rest: 'ghost' };
+  return { missing: 'solid', rest: 'solid' };
+}
+
+/**
+ * Return the role ('solid', 'ghost', or 'focus') of a piece for its resolved look.
+ */
+export function pieceRole(pieceLook, { stateReady = false, inLine = false } = {}) {
+  if (pieceLook === 'focus') return inLine ? 'focus' : 'ghost';
+  if (!stateReady || pieceLook === 'solid') return 'solid';
+  if (pieceLook === 'ghost') return 'ghost';
+  if (pieceLook === 'line') return inLine ? 'focus' : 'ghost';
+  return 'solid';
+}
+
+/**
+ * Return whether untagged or loose geometry is drawn as a ghost for the rest look.
+ */
+export function isLooseGhost(restLook, stateReady = false) {
+  if (restLook === 'focus') return true;
+  if (!stateReady) return false;
+  return restLook === 'ghost';
+}

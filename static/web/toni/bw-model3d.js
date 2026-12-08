@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FILM_DURATION_MS, stepLimit, splitShown, stepAt, progressFraction } from './bw-model3d-steps.js';
+import { FILM_DURATION_MS, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost } from './bw-model3d-steps.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -249,7 +249,7 @@ function readEndCardData(section) {
   };
 }
 
-export async function capturePicture({ width, height, look = 'copy', card = null } = {}) {
+export async function capturePicture({ width, height, look = 'whole', card = null } = {}) {
   if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
     throw new Error('Invalid capture dimensions');
   }
@@ -320,7 +320,7 @@ function start(stage) {
   let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
   let partLineKey = '', partFetchSeq = 0;
   let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
-  let ended = false, saving = false, captureLook = null;
+  let ended = false, saving = false, captureLook = null, filmLook = null;
   const missingSet = new Set(), batchRecords = [], looseMeshes = [], edgeLines = [];
   const scratchMatrix = new THREE.Matrix4(), scratchDrop = new THREE.Vector3();
   const raycaster = fullView ? new THREE.Raycaster() : null;
@@ -340,18 +340,24 @@ function start(stage) {
     return p1.sub(p0);
   }
 
-  function classifyInstance(pos) {
+  function currentLook() {
+    return resolveLook({
+      captureLook,
+      playing,
+      ended,
+      filmLook,
+      partFocus: viewMode === 'line' && Boolean(partLineKey) && activeLineKey === partLineKey,
+      viewMode,
+    });
+  }
+
+  function classifyInstance(pos, look = currentLook()) {
     const activeGaps = gapSet || missingSet;
-    if (captureLook === 'whole') return 'solid';
-    if (captureLook === 'copy') return (!gapSet && stateStatus !== 'ready') || !activeGaps.has(pos) ? 'solid' : 'ghost';
-    if (captureLook === 'missing') return (!gapSet && stateStatus !== 'ready') || activeGaps.has(pos) ? 'solid' : 'ghost';
-    if (!playing && viewMode === 'line' && partLineKey && activeLineKey === partLineKey) {
-      return activeLineInstances.has(pos) ? 'focus' : 'ghost';
-    }
-    if (!gapSet && stateStatus !== 'ready') return 'solid';
-    if (playing || viewMode === 'default') return activeGaps.has(pos) ? 'ghost' : 'solid';
-    if (viewMode === 'missing') return activeGaps.has(pos) ? 'solid' : 'ghost';
-    return (activeGaps.has(pos) && activeLineInstances.has(pos)) ? 'focus' : 'ghost';
+    const isMissing = activeGaps.has(pos);
+    return pieceRole(isMissing ? look.missing : look.rest, {
+      stateReady: Boolean(gapSet) || stateStatus === 'ready',
+      inLine: activeLineInstances.has(pos),
+    });
   }
 
   // Rewrites a batch's slots: after this, a slot is no longer the index of `instMap`; `batchRecords[].matrices` keeps that order.
@@ -402,12 +408,8 @@ function start(stage) {
 
   function applyBatchVisuals() {
     const isPlaying = !captureLook && playing;
-    const effectiveMode = captureLook === 'whole' ? 'whole'
-      : captureLook === 'copy' ? 'default'
-      : captureLook === 'missing' ? 'missing'
-      : viewMode;
-    const isPartFocus = !isPlaying && effectiveMode === 'line' && Boolean(partLineKey) && activeLineKey === partLineKey;
-    const ghostLoose = !isPlaying && (Boolean(gapSet) || stateStatus === 'ready' || isPartFocus) && effectiveMode !== 'default' && effectiveMode !== 'whole';
+    const look = currentLook();
+    const ghostLoose = isLooseGhost(look.rest, Boolean(gapSet) || stateStatus === 'ready');
     let seeAll = false;
     if (seeThroughOn && activeLineInstances.size === 0) {
       let hasGhost = false;
@@ -416,14 +418,14 @@ function start(stage) {
           const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
           for (let i = 0; i < limit; i++) {
             if (shownSet && !shownSet.has(rec.inst[i])) continue;
-            const role = i < rec.inst.length ? classifyInstance(rec.inst[i]) : (ghostLoose ? 'ghost' : 'solid');
+            const role = i < rec.inst.length ? classifyInstance(rec.inst[i], look) : (ghostLoose ? 'ghost' : 'solid');
             if (role === 'ghost') { hasGhost = true; break; }
           }
         } else {
           const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, 1) : 1;
           const pos = rec.inst[0];
           if (limit > 0 && (!shownSet || (pos !== undefined && shownSet.has(pos)))) {
-            const role = pos !== undefined ? classifyInstance(pos) : (ghostLoose ? 'ghost' : 'solid');
+            const role = pos !== undefined ? classifyInstance(pos, look) : (ghostLoose ? 'ghost' : 'solid');
             if (role === 'ghost') hasGhost = true;
           }
         }
@@ -436,7 +438,7 @@ function start(stage) {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
         const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
         let { solid: solidIdx, ghost: ghostIdx, focus: focusIdx } = splitShown(limit, i =>
-          i < rec.inst.length ? classifyInstance(rec.inst[i]) : (ghostLoose ? 'ghost' : 'solid'));
+          i < rec.inst.length ? classifyInstance(rec.inst[i], look) : (ghostLoose ? 'ghost' : 'solid'));
         if (shownSet) {
           // a sub-model alone: the same split, only its own pieces
           const inSub = i => shownSet.has(rec.inst[i]);
@@ -505,7 +507,7 @@ function start(stage) {
         } else {
           rec.mesh.position.copy(rec.origPos);
         }
-        const role = pos !== undefined ? classifyInstance(pos) : (ghostLoose ? 'ghost' : 'solid');
+        const role = pos !== undefined ? classifyInstance(pos, look) : (ghostLoose ? 'ghost' : 'solid');
         rec.mesh.onBeforeRender = noop;
         if (seeThroughOn && (role === 'ghost' || seeAll)) {
           if (!rec.seeMaterial) rec.seeMaterial = cloneMaterialVariant(rec.origMaterial, makeSeeThroughMaterial);
@@ -578,7 +580,7 @@ function start(stage) {
     if (endCardEl) endCardEl.hidden = !isEnded;
     for (const b of [playAgainBtn, ...saveButtons]) if (b) b.hidden = !isEnded;
     const canPlay = modelReady && totalSteps > 0 && !isEnded;
-    const showMissing = !playing && !isEnded && ready;
+    const showMissing = modelReady && !playing && ready;
     if (playBtn) {
       playBtn.hidden = !canPlay;
       setPlayLabel(playBtn, playing ? 'Stop' : 'Play build');
@@ -664,8 +666,11 @@ function start(stage) {
     applyBatchVisuals();
   }
 
-  function startFilm() {
+  function startFilm({ keepLook = false } = {}) {
     if (disposed || !shown || playing || totalSteps <= 0) return;
+    if (!keepLook || !filmLook) {
+      filmLook = chooseFilmLook({ stateReady: Boolean(gapSet) || stateStatus === 'ready', viewMode });
+    }
     ended = false;
     playing = true;
     filmElapsedMs = 0;
@@ -681,10 +686,6 @@ function start(stage) {
     playing = false;
     if (naturalEnd && endCardEl) {
       ended = true;
-      viewMode = 'default';
-      activeLineKey = '';
-      activeLineInstances.clear();
-      activeLineInfo = null;
     }
     filmElapsedMs = 0;
     filmStep = totalSteps > 0 ? totalSteps - 1 : 0;
@@ -707,7 +708,7 @@ function start(stage) {
   function onPlayAgainClick() {
     if (disposed || !shown) return;
     ended = false;
-    startFilm();
+    startFilm({ keepLook: true });
   }
 
   async function onSaveClick(e) {
@@ -722,7 +723,7 @@ function start(stage) {
     saving = true;
     for (const b of saveButtons) b.disabled = true;
     try {
-      const blob = await capturePicture({ width: size.width, height: size.height, look: 'copy', card });
+      const blob = await capturePicture({ width: size.width, height: size.height, look: filmLook || 'whole', card });
       const objUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = objUrl;
@@ -1254,6 +1255,7 @@ function start(stage) {
     spinOn = false;
     seeThroughOn = false;
     captureLook = null;
+    filmLook = null;
     if (activeCapture?.stage === stage) activeCapture = null;
     if (err) console.warn('bw-model3d:', err);
     if (rafId) cancelAnimationFrame(rafId);

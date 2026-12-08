@@ -5,7 +5,7 @@ goes to the file named by BW_GATE_SUMMARY (scripts/check.sh prints it). Invented
 
 The baselines are rendered on Linux (ADR 0022), so only a Linux run decides. Elsewhere (a local macOS gate) the comparison still runs and its
 differences are printed as advisory, because font rendering differs by a few per cent on every page; `BW_GATE_STRICT=1` makes them fail anyway.
-A screens-b frame is named by a `b`-prefixed state, keeps its baselines in the same approval/baselines folder, and need not have a state in the manifest's "lists no state" check."""
+A screens-b frame is named by a `b`-prefixed state, keeps its baselines in the same approval/baselines folder, and need not have a state in the "lists no state" check."""
 import json
 import os
 import tempfile

@@ -52,3 +52,7 @@ Left for later: the first approval (the maintainer's, through a review artifact)
 ## State after #268
 
 The gate has three worlds. `demo` is the dataset of the approved baselines and is never extended. `showcase` (the exported demo's invented collection) and `extras` (the showcase plus `brickwork/demo/gate_extras.py`) hold the data the later states need: orders, a lot, copies, staged checks, an instruction, boxes and a dollar wish. 39 more states are built as candidates (the maintainer approves them); a page another state already shows is recorded with `covered_by`, and the price watch (45) and the barcode scanner (57) are not in the app, so they stay unbuilt with that reason.
+
+## Update, 2026-12-08 (#743)
+
+`design/screens/states.json` and the baselines are checked against the screen names listed in `scripts/design_screens.py`. The export in `design/sources/` and its frames in `design/screens/NN-<screen>/` are no longer read; their removal is a separate change.

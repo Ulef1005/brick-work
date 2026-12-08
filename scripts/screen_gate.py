@@ -7,8 +7,8 @@
                                                           the diffs of the failures; print the gate summary; exit 1 on any difference
     python3 scripts/screen_gate.py summary                the summary only (no rendering)
 
-The states are listed in design/screens/states.json (hand-kept; the maintainer sets `approved`, nobody else). A state is a screen section of
-design/screens/manifest.json, or a design/screens-b frame for a `b`-screen (scripts/design_screens.py), reached in the built app by a path in an invented fixture world, at 1440 / 1024 / 390, light and dark. The
+The states are listed in design/screens/states.json (hand-kept; the maintainer sets `approved`, nobody else). A state is one of the screen names in
+SCREEN_NAMES (scripts/design_screens.py), or a design/screens-b frame for a `b`-screen (scripts/design_screens.py), reached in the built app by a path in an invented fixture world, at 1440 / 1024 / 390, light and dark. The
 baselines are captures of the BUILT APP, never the design frames, which stay the design record. The app runs on invented data only
 (brickwork/demo/dataset.py on design/sources/test-data/; never anything under data/), with the clock fixed, animations off and the bundled
 fonts, rendered by the pinned Chrome for Testing (scripts/chrome.py). Run it from the app's venv (it imports the app)."""
@@ -29,7 +29,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from brickwork.demo.clock import FIXED_NOW, FrozenDatetime, freeze_clock, thaw_clock  # noqa: E402,F401  (the demo dataset's own "now")
 STATES = ROOT / 'design' / 'screens' / 'states.json'
-MANIFEST = ROOT / 'design' / 'screens' / 'manifest.json'
 BASELINES = ROOT / 'design' / 'screens' / 'approval' / 'baselines'
 DIFFS = ROOT / 'build' / 'screen-diffs'
 WIDTHS = (1440, 1024, 390)

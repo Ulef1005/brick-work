@@ -327,15 +327,6 @@ function start(stage) {
   function startFilm() {
     if (disposed || !shown || playing || totalSteps <= 0) return;
     playing = true;
-    // Freeze the directional shadow map at the whole model so steps and drops do not shift it.
-    filmStep = totalSteps - 1;
-    filmDropFrac = 1;
-    filmDropY = 0;
-    applyBatchVisuals();
-    renderer.shadowMap.autoUpdate = true;
-    renderer.shadowMap.needsUpdate = true;
-    renderer.render(scene, camera);
-    renderer.shadowMap.autoUpdate = false;
     filmElapsedMs = 0;
     progressEl.hidden = false;
     updateFilmFrame();
@@ -353,10 +344,6 @@ function start(stage) {
     filmDropY = 0;
     progressEl.hidden = true;
     progressFill.style.width = '0%';
-    if (renderer) {
-      renderer.shadowMap.autoUpdate = true;
-      renderer.shadowMap.needsUpdate = true;
-    }
     if (sync) syncUI();
     applyBatchVisuals();
     if (redraw && shown) requestDraw();

@@ -471,7 +471,7 @@ def test_slice2_rules_3_and_4_split_groups_and_place_cache_round_trip(ties_env, 
     assert placed[11:13] == [(split_whole_id, c1, 'with')] * 2
 
     data = json.loads(_place_file(db, model_id).read_text(encoding='utf-8'))
-    assert models3d.TIES_VERSION == 3 and data['key'][0] == 3
+    assert data['key'][0] == models3d.TIES_VERSION
     monkeypatch.setattr(ldraw, 'Resolver', lambda *a, **kw: (_ for _ in ()).throw(AssertionError('Resolver called on cache hit')))
     cached = models3d.placements(db, model_id)
     assert cached == placed
@@ -930,3 +930,46 @@ def test_slice3_printed_head_and_figure_tied_split_part_not_used_in_set_pair(tie
     untied = models3d.untied(db, model['id'])
     assert placed[0] is None and untied[0] == 'not_on_list'
     assert placed[1:11] == [(ties_env['fig_id'], None, 0)] * 10
+
+
+def _real_parts(ties_env, tmp_path, names):
+    """An LDraw folder and a mapping that hold these real part numbers, each drawn as the fixture's box."""
+    library = tmp_path / 'ldraw'
+    shutil.copytree(FIXTURES_ROOT / 'model3d_ties' / 'ldraw', library)
+    for name in names:
+        shutil.copyfile(library / 'parts' / 'bwt-box.dat', library / 'parts' / f'{name}.dat')
+    with closing(_writable(ties_env['pair'])) as cat:
+        items = {name: _ensure_part(cat, ties_env['box_id'], name) for name in names}
+        for name in names:
+            cat.execute('DELETE FROM catalogue.ldraw_part WHERE ldraw_id=?', (name,))
+            cat.execute('INSERT INTO catalogue.ldraw_part(ldraw_id, item_id, is_import, is_export, build_id) VALUES(?, ?, 1, 1, 1)', (name, items[name]))
+    return library, items
+
+
+def test_slice5_current_ldraw_ids_of_hips_and_legs_belong_to_the_figure(ties_env, monkeypatch, tmp_path):
+    db = ties_env['db']
+    names = ('973', '3815b', '3816b', '3817b')
+    library, _ = _real_parts(ties_env, tmp_path, names)
+    with closing(_writable(ties_env['pair'])) as cat:
+        torso, legs = (_ensure_part(cat, ties_env['box_id'], key) for key in ('973c01', '970c01'))
+        _set_inventory_lines(cat, ties_env['fig_inv_id'], [(torso, ties_env['c4'], 0, 1), (legs, ties_env['c2'], 0, 1)])
+    _patch_figures(monkeypatch, ties_env['pair'], [(ties_env['fig_id'], ties_env['fig_inv_id'], 1)])
+    mpd = '0 FILE model.ldr\n1 1 0 0 0 1 0 0 0 1 0 0 0 1 fig.ldr\n0 FILE fig.ldr\n' + ''.join(
+        f'1 4 0 {-24 * i} 0 1 0 0 0 1 0 0 0 1 {name}.dat\n' for i, name in enumerate(names))
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path, ldraw_dir=library)
+    db.commit()
+
+    assert models3d.placements(db, model['id']) == [(ties_env['fig_id'], None, 0)] * 4
+
+
+@pytest.mark.parametrize('in_model, on_list', [('30499', '3684'), ('3660a', '3660')])
+def test_slice5_a_part_listed_under_its_other_number_ties_to_that_line(ties_env, tmp_path, in_model, on_list):
+    db, colour = ties_env['db'], ties_env['c1']
+    library, items = _real_parts(ties_env, tmp_path, (in_model, on_list))
+    with closing(_writable(ties_env['pair'])) as cat:
+        _set_inventory_lines(cat, ties_env['inv_id'], [(items[on_list], colour, 0, 2)])
+    mpd = f'0 FILE model.ldr\n' + f'1 1 0 0 0 1 0 0 0 1 0 0 0 1 {in_model}.dat\n' * 2
+    model = add_converted_ties_model(db, ties_env['set_id'], mpd, tmp_path, ldraw_dir=library)
+    db.commit()
+
+    assert models3d.placements(db, model['id']) == [(items[on_list], colour)] * 2

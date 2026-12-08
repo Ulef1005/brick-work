@@ -15,13 +15,12 @@ def _family_for_key(born_key, families):
 
 
 def _member_match(norm_id, fam):
-    """Return the matched family member key for a normalised LDraw id (itself or with a print suffix)."""
-    members = fam['members']
-    if norm_id in members:
-        return norm_id
+    """Return the matched family member key for a normalised LDraw id (itself, an alias, or with a print suffix)."""
     match = ldraw.PRINT_SUFFIX.fullmatch(norm_id)
-    if match and match.group(1) in members:
-        return match.group(1)
+    for candidate in (norm_id, match.group(1) if match else None):
+        member = fam.get('aliases', {}).get(candidate, candidate)
+        if member in fam['members']:
+            return member
     return None
 
 

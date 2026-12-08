@@ -17,10 +17,13 @@ from brickwork.store4.errors import Store4Error
 RECHECK_AFTER = timedelta(days=28)
 HERO_MAX_TRIANGLES = 1_500_000
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
-TIES_VERSION = 3
+TIES_VERSION = 4
 GROUPS = [
     {'members': {'2429': 1, '2430': 1}, 'whole': '73983'},
     {'members': {'736': 1}, 'whole': '736c02'},
+    # one part under two numbers, found by the check on real sets (#1100): the model's id, the set list's id
+    {'members': {'30499': 1}, 'whole': '3684'},
+    {'members': {'3660a': 1}, 'whole': '3660'},
 ]
 FAMILIES = [
     {
@@ -34,6 +37,7 @@ FAMILIES = [
         'main': '3815',
         'anchor': False,
         'members': {'3815': 1, '3816': 1, '3817': 1},
+        'aliases': {'3815b': '3815', '3816b': '3816', '3817b': '3817'},  # LDraw's current ids for hips and legs
     },
 ]
 logger = logging.getLogger(__name__)

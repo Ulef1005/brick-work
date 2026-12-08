@@ -181,7 +181,7 @@ T8 Statistics: the chart colour is decided (ink bars, violet only where a bar me
 
 ## Commission N, round 1 (#517)
 
-The Sync hub and the Rebrickable page in B′ (review artifact https://claude.ai/artifact/1sWRRsfiYxkEgHXxKxrsUn, version 4), built by `../sources/n/n_frames.py`. The shipped screen is Tools & Admin · Collection sync (`../screens/56-Collection-sync`); every frame below is new, built on the approved round 0 wireframes (`../mockups/`).
+The Sync hub and the Rebrickable page in B′ (review artifact https://claude.ai/artifact/1sWRRsfiYxkEgHXxKxrsUn, version 4), built by `../sources/n/n_frames.py`. The shipped screen is Tools & Admin · Collection sync (screen name `56-Collection-sync`); every frame below is new, built on the approved round 0 wireframes (`../mockups/`).
 
 ### N1-01 Workbench · Sync, the hub (`17-sync-hub`, #518)
 

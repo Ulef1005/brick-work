@@ -38,7 +38,7 @@ for tag, (w, h), (vw, vh) in (('d', D, V), ('p', P, VP)):
         f'view-missing-line-{tag}': dict(v, state=put('through', ARCH), at=ARCH, **MISS),
         f'view-step-{tag}': dict(v, step=30, newStep=True, state=put('gap', ARCH[-1:]), **MISS),
         f'view-through-{tag}': dict(v, state=put('mark', BRICK, ARCH, FLAG) | put('damaged', PANEL), rest='glass', lines=.12),
-        f'view-front-{tag}': dict(v, az=1.5708, el=.12), f'view-side-{tag}': dict(v, az=0, el=.12), f'view-top-{tag}': dict(v, az=1.5708, el=1.5),
+        f'view-top-{tag}': dict(v, az=1.5708, el=1.5),
         f'view-part-{tag}': dict(v, state=put('chosen', PANEL), at=PANEL, **MISS),
     }
     # the frames after D3 (x2_frames.py): one kind only, the last complete step, sections by status, one part at its steps

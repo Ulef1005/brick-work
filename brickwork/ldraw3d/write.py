@@ -29,14 +29,16 @@ from .mesh import (
     MeshGroup,
     _collect_parts,
     _GeometryCache,
+    _merge_material_chunks,
     _resolve_edge_colour,
     edges,
     first_occurrence_unique,
+    loose_meshes,
     meshes,
 )
 from .meshopt import encode_filter_oct
 
-CONVERTER_VERSION = 1
+CONVERTER_VERSION = 2
 """Bumped on any change of the written files; the golden test compares them byte for byte."""
 
 POSITION_BITS = 14
@@ -434,6 +436,7 @@ def build(
         raise ValueError("model has no part instances")
     part_meshes = meshes(model, library_dir)
     edge_groups = edges(model, library_dir)
+    loose_groups = loose_meshes(model, library_dir)
     raw_edges = _raw_edge_counts(model, library_dir)
     if model.loader is not None:
         lib = model.loader.lib
@@ -549,6 +552,41 @@ def build(
         dups = max(0, raw_edges.get(edge_colour, kept) - kept)
         bw_lines.append({"cond": False, "dups": dups, "stepEnd": prefix_ends(end_at, max_step)})
 
+    bw_loose: list[dict[str, Any]] = []
+    for li, (colour, step_chunks) in enumerate(loose_groups.items()):
+        end_at = {}
+        cum = 0
+        for step, g in step_chunks:
+            cum += int(g.indices.size)
+            end_at[step] = cum
+        merged = _merge_material_chunks([(g.positions, g.normals, g.indices) for _, g in step_chunks])
+        off, scale = node_transform([merged.positions])
+        qp = quantize_positions(merged.positions, off, scale)
+        on = encode_oct8(quantize_int16(merged.normals.astype(np.float64), NORMAL_BITS))
+        idx_flat = merged.indices.reshape(-1)
+        triangles += idx_flat.size // 3
+        idt, idc = _index_type(len(merged.positions))
+        ai = gw.add("idx_tri", idx_flat.astype(idt), "SCALAR", idc, False)
+        ap = gw.add("pos", _pos4(qp), "VEC3", SHORT, True, qp.min(axis=0).tolist(), qp.max(axis=0).tolist())
+        an = gw.add("nor", on, "VEC3", BYTE, True)
+        gl_meshes.append(
+            {
+                "name": f"loose-{li}",
+                "primitives": [
+                    {"attributes": {"POSITION": ap, "NORMAL": an}, "mode": 4, "material": mats.face(colour), "indices": ai}
+                ],
+            }
+        )
+        nodes.append(
+            {
+                "name": f"loose-{li}",
+                "translation": [float(x) for x in off],
+                "scale": [scale, scale, scale],
+                "mesh": len(gl_meshes) - 1,
+            }
+        )
+        bw_loose.append({"colour": int(colour), "stepEnd": prefix_ends(end_at, max_step)})
+
     if not nodes:
         raise ValueError("model has nothing to draw")
     bw: dict[str, Any] = {
@@ -559,6 +597,7 @@ def build(
         "inst": [[int(r[0]), int(r[1]), int(r[2]), int(r[3]), int(r[4])] for r in model.inst],
         "batches": bw_batches,
         "lines": bw_lines,
+        "loose": bw_loose,
         "credit": credit,
         "source_sha256": source_sha256,
     }

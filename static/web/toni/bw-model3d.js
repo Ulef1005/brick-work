@@ -191,6 +191,10 @@ function start(stage) {
           child.receiveShadow = false;
         });
       });
+      root.traverse(obj => {
+        if (!obj.name || !obj.name.startsWith('loose-')) return;        // primitives placed directly in a model
+        obj.traverse(child => { if (child.isMesh) { child.frustumCulled = false; child.castShadow = true; child.receiveShadow = true; } });
+      });
       scene.add(root);
       const box = new THREE.Box3().setFromObject(root);
       if (box.isEmpty() || ![...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite)) throw new Error('No usable model bounds');

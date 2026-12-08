@@ -76,6 +76,10 @@ def _edge_nodes(js: dict) -> list[dict]:
     return [n for n in js["nodes"] if n["name"].startswith("edge-")]
 
 
+def _loose_nodes(js: dict) -> list[dict]:
+    return [n for n in js["nodes"] if n["name"].startswith("loose-")]
+
+
 def _volume(positions: list[np.ndarray]) -> tuple[np.ndarray, float]:
     allpos = np.concatenate(positions).astype(np.float64)
     lo = allpos.min(axis=0)
@@ -101,7 +105,7 @@ def test_fixture_converts_to_five_batches_one_mirrored_rule_1(converted: SimpleN
     st = converted.stats
     assert isinstance(st, Stats)
     assert (st.instances, st.batches, st.max_step) == (8, 5, 3)
-    assert st.converter_version == CONVERTER_VERSION == 1
+    assert st.converter_version == CONVERTER_VERSION == 2
     assert isinstance(st.warnings, list)
     assert sorted(os.listdir(converted.out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     bw = converted.bw
@@ -115,14 +119,15 @@ def test_fixture_converts_to_five_batches_one_mirrored_rule_1(converted: SimpleN
         prims = js["meshes"][node["mesh"]]["primitives"]
         triangles += sum(js["accessors"][p["indices"]]["count"] // 3 for p in prims) * len(b["inst"])
     assert len(_batch_nodes(js)) == 5
-    assert st.triangles == triangles > 0
+    loose = sum(js["accessors"][js["meshes"][n["mesh"]]["primitives"][0]["indices"]]["count"] // 3 for n in _loose_nodes(js))
+    assert st.triangles == triangles + loose > loose > 0
 
 
 def test_extras_bw_equals_sidecar_rule_2(converted: SimpleNamespace) -> None:
     assert converted.bw == converted.side
     assert converted.side_text == json.dumps(converted.side, separators=(",", ":"), sort_keys=True) + "\n"
     assert list(converted.side) == sorted(
-        ["parts", "subs", "places", "maxStep", "inst", "batches", "lines", "credit", "source_sha256"]
+        ["parts", "subs", "places", "maxStep", "inst", "batches", "lines", "loose", "credit", "source_sha256"]
     )
 
 
@@ -348,3 +353,85 @@ def test_cli_prints_stats_and_exits_1_on_failure(tmp_path: Path, capsys: pytest.
     captured = capsys.readouterr()
     assert captured.out == "" and "missing.mpd" in captured.err
     assert os.listdir(failed) == []
+
+
+def test_fixture_loose_quad_baked_at_step_0(converted: SimpleNamespace) -> None:
+    loose_nodes = _loose_nodes(converted.js)
+    assert len(loose_nodes) == 1
+    node = loose_nodes[0]
+    assert node["name"] == "loose-0"
+    assert "extensions" not in node
+    assert converted.bw["loose"] == [{"colour": 16, "stepEnd": [6, 6, 6, 6]}]
+    assert converted.side["loose"] == converted.bw["loose"]
+    prim = converted.js["meshes"][node["mesh"]]["primitives"][0]
+    assert prim["mode"] == 4
+    assert converted.js["materials"][prim["material"]]["extras"]["code"] == "16"
+    idx = converted.glb.acc(prim["indices"]).astype(np.int64)
+    assert len(idx) == 6
+    scale = node["scale"][0]
+    pos = converted.glb.acc(prim["attributes"]["POSITION"])
+    want_verts = np.array([[-0.25, 4.5, 0.25], [0.25, 4.5, 0.25], [0.25, 4.5, -0.25], [-0.25, 4.5, -0.25]])
+    want_world = want_verts[[0, 1, 2, 0, 2, 3]]
+    want_local = (want_world - np.array(node["translation"])) / scale
+    matched = _match_triangles(idx, pos, want_local)
+    assert np.abs(pos[matched] * scale + np.array(node["translation"]) - want_world).max() <= POS_TOL * scale + 1e-5
+    nor = converted.glb.acc(prim["attributes"]["NORMAL"]).astype(np.float64)[matched]
+    nor /= np.linalg.norm(nor, axis=1)[:, None]
+    assert np.einsum("ij,ij->i", nor, np.tile([0.0, 1.0, 0.0], (6, 1))).min() >= 0.999
+
+
+def test_loose_quad_in_submodel_placed_twice(tmp_path: Path) -> None:
+    mpd_text = MODEL.read_text(encoding="utf-8")
+    mpd_text = mpd_text.replace(
+        "1 16 0 -90 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+        "1 2 -60 -60 0 1 0 0 0 1 0 0 0 1 tower.ldr",
+    )
+    mpd_text = mpd_text.rstrip("\n") + "\n1 16 0 -60 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat\n"
+    mpd = tmp_path / "sub.mpd"
+    mpd.write_text(mpd_text, encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    convert(mpd, LDRAW, out, "sub", library_release=RELEASE, credit=CREDIT)
+    res = _read(out, "sub")
+    loose_nodes = _loose_nodes(res.js)
+    assert len(loose_nodes) == 1
+    assert res.bw["loose"] == [{"colour": 2, "stepEnd": [6, 6, 6, 12, 12]}]
+    assert res.bw["loose"][0]["stepEnd"][0] == 6 and res.bw["loose"][0]["stepEnd"][3] == 12
+    prim = res.js["meshes"][loose_nodes[0]["mesh"]]["primitives"][0]
+    assert res.js["materials"][prim["material"]]["extras"]["code"] == "2"
+    assert len(res.glb.acc(prim["indices"])) == 12
+
+
+def test_model_without_loose_primitives_has_empty_loose(tmp_path: Path, converted: SimpleNamespace) -> None:
+    lines = [ln for ln in MODEL.read_text(encoding="utf-8").splitlines() if "bwt-quad.dat" not in ln]
+    mpd = tmp_path / "noloose.mpd"
+    mpd.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    convert(mpd, LDRAW, out, "noloose", library_release=RELEASE, credit=CREDIT)
+    res = _read(out, "noloose")
+    assert res.bw["loose"] == []
+    assert res.side["loose"] == []
+    assert _loose_nodes(res.js) == []
+    for key in ("parts", "subs", "places", "inst"):
+        assert res.bw[key] == converted.bw[key]
+
+
+def test_loose_triangles_are_counted_in_the_stats(tmp_path: Path, converted: SimpleNamespace) -> None:
+    lines = [ln for ln in MODEL.read_text(encoding="utf-8").splitlines() if "bwt-quad.dat" not in ln]
+    mpd = tmp_path / "noloose.mpd"
+    mpd.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    without = convert(mpd, LDRAW, out, "noloose", library_release=RELEASE, credit=CREDIT)
+    assert converted.stats.triangles == without.triangles + 2
+
+
+def test_loose_references_count_against_the_node_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from brickwork.ldraw3d import load as loading
+    quad = "1 16 0 -90 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat"
+    mpd = tmp_path / "many.mpd"
+    mpd.write_text(MODEL.read_text(encoding="utf-8").replace(quad, "\n".join([quad] * 200)), encoding="utf-8")
+    monkeypatch.setattr(loading, "MAX_NODES", 100)
+    with pytest.raises(ValueError, match="MAX_NODES"):
+        loading.load(mpd, LDRAW)

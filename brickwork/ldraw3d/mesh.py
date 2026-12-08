@@ -837,6 +837,23 @@ def _merge_warnings(model: Model, cache: _GeometryCache) -> None:
             seen.add(w)
 
 
+def _transform_mesh_verts(
+    pos_w: np.ndarray,
+    nor_w: np.ndarray,
+    mat: np.ndarray,
+    invert_normals: bool,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Transform welded positions and normals by a 4x4 affine matrix."""
+    pos_t = _apply_matrix(mat, pos_w.astype(np.float64)).astype(np.float32)
+    nm = np.linalg.inv(mat[:3, :3]).T
+    nn = nor_w.astype(np.float64) @ nm.T
+    ln = np.linalg.norm(nn, axis=1)
+    nn = nn / np.where(ln == 0.0, 1.0, ln)[:, None]
+    if invert_normals:
+        nn = -nn
+    return pos_t, nn.astype(np.float32)
+
+
 def meshes(
     model: Model,
     library_dir: Optional[str | Path] = None,
@@ -870,14 +887,7 @@ def meshes(
                     continue
                 pos_w, nor_w, fgroups = weld_mesh(m)
                 if not np.array_equal(rel, eye4):
-                    pos_t = _apply_matrix(rel, pos_w.astype(np.float64)).astype(np.float32)
-                    nm = np.linalg.inv(rel[:3, :3]).T
-                    nn = nor_w.astype(np.float64) @ nm.T
-                    ln = np.linalg.norm(nn, axis=1)
-                    nn = nn / np.where(ln == 0.0, 1.0, ln)[:, None]
-                    if rel_inverted:
-                        nn = -nn
-                    nor_t = nn.astype(np.float32)
+                    pos_t, nor_t = _transform_mesh_verts(pos_w, nor_w, rel, rel_inverted)
                 else:
                     pos_t = pos_w
                     nor_t = (-nor_w) if rel_inverted else nor_w
@@ -898,6 +908,38 @@ def meshes(
     finally:
         _merge_warnings(model, cache)
     return out
+
+
+def loose_meshes(
+    model: Model,
+    library_dir: Optional[str | Path] = None,
+) -> dict[int, list[tuple[int, MeshGroup]]]:
+    """Bake loose primitive placements in world space grouped by colour and ordered by step."""
+    if not model.loose:
+        return {}
+    cache = _GeometryCache(library_dir, loader=model.loader)
+    by_col_step: dict[int, dict[int, list[tuple[np.ndarray, np.ndarray, np.ndarray]]]] = {}
+    try:
+        for prim_name, colour, step, matrix, mirrored in sorted(model.loose, key=lambda row: row[2]):
+            m = cache.mesh(prim_name)
+            if m.pos is None:
+                continue
+            pos_w, nor_w, fgroups = weld_mesh(m)
+            invert_normals = mirrored != (m4_det3(matrix) < 0)
+            pos_t, nor_t = _transform_mesh_verts(pos_w, nor_w, matrix, invert_normals)
+            for raw_code, raw_idx in fgroups:
+                mat_col = _resolve_face_colour(raw_code, "16", colour)
+                idx = raw_idx.copy()
+                if mirrored:
+                    idx = idx.reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
+                pos_c, nor_c, idx_c = _compact_group(pos_t, nor_t, idx)
+                by_col_step.setdefault(mat_col, {}).setdefault(step, []).append((pos_c, nor_c, idx_c))
+    finally:
+        _merge_warnings(model, cache)
+    return {
+        col: [(step, _merge_material_chunks(chunks)) for step, chunks in by_step.items()]
+        for col, by_step in by_col_step.items()
+    }
 
 
 def edges(

@@ -396,7 +396,10 @@ def bw_admin_write(page):
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
             batch, jobs = admin_ops.tools_write('models_download', batch=request.form['batch'])
-            if not jobs:
+            from ..core import omr_source
+            if not jobs and omr_source.adapter() is None:
+                flash('No 3D model source is set up, so nothing was queued', 'warning')
+            elif not jobs:
                 flash('No models to download', 'info')
             else:
                 flash(f"Downloading the models of {len(jobs)} {'set' if len(jobs) == 1 else 'sets'}", 'info')

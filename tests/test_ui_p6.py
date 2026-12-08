@@ -49,7 +49,7 @@ def test_p6_hub_tiles_link_to_every_page(client, world):
 def test_493_hub_is_built_to_frame_01(client, world):
     soup = soup_of(client, '/manage/tools')
     assert soup.select_one('.bw-hub-head .bw-hub-kicker').get_text() == 'Manage'      # #493: the page names its place above the heading
-    assert [c.get_text() for c in soup.select('.bw-refresh-cell .bw-refresh-label')] == ['Prices', 'Pictures']
+    assert [c.get_text() for c in soup.select('.bw-refresh-cell .bw-refresh-label')] == ['Prices', 'Pictures', '3D models']
     tape = soup.select_one('.bw-hub-top a.bw-hub-card .bw-hub-eyebrow')
     assert tape.select_one('.bw-hub-signal').get_text().endswith('done')          # the progress sits on the tape, not in the card body
     assert soup.select_one('.bw-refresh-fig .bw-refresh-num') is not None and soup.select_one('.bw-refresh-fig .bw-refresh-line') is not None

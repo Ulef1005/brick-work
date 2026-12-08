@@ -83,7 +83,7 @@ def check_sets(db, *, via, actor=None):
 
 
 def download_found(db, batch, *, via, actor=None):
-    """Queue one batch of `omr` downloads for every set of `batch` that has a `found` model; with `batch` None, for every collection set."""
+    """Queue one batch of `omr` downloads for every collection set of `batch` that has a `found` model; with `batch` None, for every collection set."""
     from .pipeline import BATCH_SQL, KIND
 
     with transaction(db):

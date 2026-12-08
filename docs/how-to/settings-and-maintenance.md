@@ -26,7 +26,7 @@ The page is for things you do. Choices you make once are under **Settings**. Fro
 
 The button checks every set in the collection that has no model, including sets whose last answer was "no model" (they are checked again at once). The lookups run as one batch on the **Jobs** page, one request at a time. The card then shows how many models were found for how many sets.
 
-**Download N models** downloads the models found in that batch. When no models are found, the card says "No new models found". If no 3D model source is set up, the button queues nothing and says so.
+**Download N models** downloads the models found in that batch. The card says "No new models found" when there are none. If no 3D model source is set up, the button queues nothing and says so.
 
 Models are kept on the server under the media folder, and the sets page shows the model when one is ready.
 

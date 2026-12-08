@@ -283,3 +283,19 @@ def test_download_found_without_a_batch_takes_every_collection_set(coll, db, tmp
     monkeypatch.setattr(model_fetch, 'queue', lambda db, ids, **kw: seen.append((ids, kw['download'])) or [])
     model_fetch.download_found(db, None, via='api')
     assert seen == [([held[0]], True)]
+
+
+def test_download_found_leaves_out_a_set_no_longer_held(coll, db, monkeypatch):
+    coll.add_copy('1000-1')
+    held = coll.item('sets', '1000-1')
+    gone = coll.item('sets', '2070-1')                                   # looked up in the batch, but no copy of it any more
+    batch = pipeline.new_batch('models-check')
+    with transaction(db):
+        for item_id in (held, gone):
+            pipeline.Pipeline(db).queue_steps(item_id, ['omr'], via='app', batch=batch)
+            add_model(db, item_id, state='found')
+    seen = []
+    monkeypatch.setattr(model_fetch, 'queue', lambda db, ids, **kw: seen.append(ids) or [])
+    model_fetch.download_found(db, batch, via='app')
+    assert seen == [[held]]
+    assert models3d.batch_summary(db, batch) == {'models': 1, 'sets': 1}

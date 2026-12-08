@@ -473,3 +473,9 @@
   margin: 0;
   font-size: 13px;
 }
+
+@media (max-width: 600px) {
+  .bm-full-view:has(.bm-part-panel:not([hidden])) .bm-full-controls {
+    display: none;
+  }
+}

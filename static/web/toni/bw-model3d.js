@@ -846,6 +846,7 @@ function start(stage) {
     camera.position.set(centre.x + d * cosEl * Math.sin(azimuth), centre.y + d * Math.sin(elevation), centre.z + d * cosEl * Math.cos(azimuth));
     camera.near = d / 50;
     camera.far = d * 4;
+    if (fullView && controls) controls.maxDistance = d * 2.5;   // zoomed further out, the model leaves the far plane
     camera.lookAt(target);
     camera.updateProjectionMatrix();
   }
@@ -1078,7 +1079,7 @@ function start(stage) {
     t: onSeeThroughClick,
   } : null;
   function onFullKeydown(event) {
-    if (!shown || disposed || event.defaultPrevented) return;
+    if (!shown || disposed || event.defaultPrevented || event.repeat || typeof event.key !== 'string') return;
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
     const key = event.key.toLowerCase();
@@ -1224,14 +1225,14 @@ function start(stage) {
   }
   function onCanvasPointerDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (tapPointerId !== null) { tapPointerId = null; return; }
+    if (tapPointerId !== null) { tapPointerId = null; onControlsStart(); return; }   // a second finger
     tapPointerId = e.pointerId;
     tapStartX = e.clientX;
     tapStartY = e.clientY;
   }
   function onCanvasPointerMove(e) {
     if (e.pointerId !== tapPointerId) return;
-    if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) >= 6) tapPointerId = null;
+    if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) >= 6) { tapPointerId = null; onControlsStart(); }
   }
   function onCanvasPointerUp(e) {
     if (e.pointerId !== tapPointerId) return;
@@ -1308,7 +1309,7 @@ function start(stage) {
     }
     if (controls) controls.autoRotate = false;
     controls?.removeEventListener('change', requestDraw);
-    controls?.removeEventListener('start', onControlsStart);
+    canvas?.removeEventListener('wheel', onControlsStart);
     controls?.dispose();
     controls = null;
     envTex?.dispose();
@@ -1350,7 +1351,7 @@ function start(stage) {
       controls.autoRotate = false;
       controls.autoRotateSpeed = FULL_SPIN_SPEED;
       controls.addEventListener('change', requestDraw);
-      controls.addEventListener('start', onControlsStart);
+      renderer.domElement.addEventListener('wheel', onControlsStart, { passive: true });
     }
   } catch (err) {
     fallback(err);

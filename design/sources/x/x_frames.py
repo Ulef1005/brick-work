@@ -210,7 +210,7 @@ def vtabs(on, phone, copy=True):
 
 def toolbar(phone, on='Angled', through=False):
     ib = lambda i, l: f'<span class="x-ib" role="button" aria-label="{l}">{ic(i, 20)}</span>'
-    seg = '<div class="seg x-seg" role="radiogroup" aria-label="View from">' + ''.join(f'<span class="{"on" if n == on else ""}">{n}</span>' for n in ('Front', 'Side', 'Top', 'Angled')) + '</div>'
+    seg = '<div class="seg x-seg" role="radiogroup" aria-label="View from">' + ''.join(f'<span class="{"on" if n == on else ""}">{n}</span>' for n in ('Top', 'Angled')) + '</div>'
     tog = lambda i, l, o=False: f'<span class="btn sec{" x-on" if o else ""}" role="button" aria-pressed="{"true" if o else "false"}">{ic(i, 16)}{l}</span>'
     togs = tog('spin', 'Spin') + tog('pan', 'Pan') + tog('eye', 'See through', through)
     if phone:
@@ -312,11 +312,11 @@ def v_states(phone):
     blank = lambda inner: f'<div class="x-stage" style="aspect-ratio:1040/740;background:var(--tw-surface);flex-direction:column;gap:10px;padding:20px;text-align:center">{inner}</div>'
     step = ('<div style="display:flex;flex-direction:column">' + ''.join(prow(s, f'{s[4]} ×') for s in STEP[:3]) + '</div>')
     keys = '<div>' + ''.join(f'<div style="display:flex;gap:12px;align-items:center;padding:6px 0;border-bottom:1px solid var(--tw-divider);font-size:14px"><span style="flex:1">{a}</span><span style="display:flex;gap:4px">' + ''.join(f'<span class="x-kb">{k}</span>' for k in ks.split()) + '</span></div>'
-                             for a, ks in (('Turn', '← → ↑ ↓'), ('Move', 'Shift ← → ↑ ↓'), ('Zoom', '+ −'), ('Front, side, top, angled', '1 2 3 4'), ('Reset', '0'), ('Spin', 'S'), ('See through', 'X'), ('Full screen', 'F'))) + '</div>'
+                             for a, ks in (('Turn', '← → ↑ ↓'), ('Move', 'Shift ← → ↑ ↓'), ('Zoom', '+ −'), ('Top, angled', '1 2'), ('Reset', '0'), ('Spin', 'S'), ('See through', 'X'), ('Full screen', 'F'))) + '</div>'
     cells = [
         ('One sub-model picked', v('view-sub', 'The drawbridge alone') + '<div class="input" style="justify-content:space-between">Drawbridge' + ic('sel', 18) + '</div>' + CREDIT, 'It stands alone, on every tab, until another is picked.'),
         ('See through, on the Missing parts tab', v('view-through', 'The model nearly clear; the marked pieces inside it show') + '<div class="x-tools">' + f'<span class="btn sec x-on" role="button" aria-pressed="true">{ic("eye", 16)}See through</span></div>' + CREDIT, 'What is not marked turns nearly clear, so hidden pieces show. It works on every tab.'),
-        ('Front', v('view-front', 'The model from the front') + CREDIT, ''), ('Side', v('view-side', 'The model from the side') + CREDIT, ''), ('Top', v('view-top', 'The model from above') + CREDIT, 'Angled is the view it opens with.'),
+        ('Top', v('view-top', 'The model from above') + CREDIT, 'Angled is the view it opens with.'),
         ('Keys, on the desktop', keys, 'The Keys button or ? opens this list.'),
         ('Nothing missing', v('view', f'3D model of {SET}').replace('view-d', 'hero-whole-d') + '<div style="font:600 15px var(--tw-font)">Nothing missing</div>' + CREDIT, 'The Missing parts tab of a complete copy. Without a copy the tab is not offered.'),
         ('Building instructions without a copy', step, 'Parts and counts only, no have or missing.'),
@@ -361,7 +361,7 @@ FRAMES = [('97-set-3d-hero', 'Collection', 'Sets', setpage, (1520, 2215), 1), ('
           ('99-set-3d-states', 'Collection', 'Sets', states, (1750, 3530), 1), ('100-build-film', 'Collection', 'Sets', film, (1290, 2300), 1),
           ('101-3d-view', 'Collection', 'Sets', v_model, (1000, 1300), 0), ('102-3d-missing-parts', 'Collection', 'Sets', v_missing, (1000, 1225), 0),
           ('103-3d-missing-line', 'Collection', 'Sets', v_missing_line, (1000, 1225), 0), ('104-3d-part', 'Collection', 'Sets', v_part, (1000, 844), 0),
-          ('105-3d-building-instructions', 'Collection', 'Sets', v_steps, (1090, 1570), 0), ('106-3d-view-states', 'Collection', 'Sets', v_states, (2100, 4500), 1),
+          ('105-3d-building-instructions', 'Collection', 'Sets', v_steps, (1090, 1570), 0), ('106-3d-view-states', 'Collection', 'Sets', v_states, (1790, 3790), 1),
           ('107-check-3d-models', 'Manage', 'Tools & Admin', tools, (1280, 1390), 1), ('108-jobs-3d-models', 'Manage', 'Tools & Admin', jobs, (1000, 1110), 1)]
 
 

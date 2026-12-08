@@ -4,8 +4,7 @@
     python3 x5_frames.py check [out]     rebuild in memory and compare, as b_frames.py does
     python3 x5_frames.py narrow [out]    light at 320 and 375: nothing may run past the right edge
 
-Built on x4_frames.py (the picture row, #1437) and x_frames.py. The model pictures come from model_shots.py. Front and Side are left out of the view's
-toolbar, as in the built app.
+Built on x4_frames.py (the picture row, #1437) and x_frames.py. The model pictures come from model_shots.py.
 """
 import importlib.util, pathlib, sys
 
@@ -60,11 +59,7 @@ def tab(c, open_):
     def fn(phone):
         panel = X.missing_panel(); assert KEY in panel
         dmg = f'<div class="x-key"><span><i style="background:{X.DOTS}"></i>Damaged</span></div>'
-        was, X.toolbar = X.toolbar, lambda *a, **k: was(*a, **k).replace('<span class="">Front</span><span class="">Side</span>', '')
-        try:
-            return X.view(phone, 'Missing parts', name('view-missing', c), panel.replace(KEY, control(c, open_) + dmg), 'The model pale; every piece of the missing parts marked, the damaged part with dots', copy=2)
-        finally:
-            X.toolbar = was
+        return X.view(phone, 'Missing parts', name('view-missing', c), panel.replace(KEY, control(c, open_) + dmg), 'The model pale; every piece of the missing parts marked, the damaged part with dots', copy=2)
     return fn
 
 

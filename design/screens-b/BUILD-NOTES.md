@@ -530,9 +530,9 @@ Review artifact https://claude.ai/artifact/XzymnsKstFcFrEoEmbS5hd, version 7. Fr
 - **Set page (`97` to `99`, #1101):** the model takes the set picture's place, for the selected copy. The controls and the credit sit under the picture, never on it. Play build is an outline button; Check parts stays the page's violet one. No zoom here. With Missing on and no line tapped, pieces behind others stay hidden; tapping a line draws its pieces through the model.
 - **Copy head (#1340):** missing and damaged are counted apart: "4 parts missing · 1 damaged", and under the bar "626/631 · 4 missing · 1 damaged". The copies on `12-set-detail` and `97` have no damaged part, so their words stay.
 - **Build film (`100`, #1259):** the end card is a dark strip under the model. A damaged part is not counted as present, as on the set page. The count line (settled with marketing 2026-12-07): "627 of 631 parts · 4 missing", plus " · 1 damaged" when there is any; a copy checked complete: "631 of 631 parts · complete"; a copy without a recorded gap that is not checked to the end, or is sealed: "631 parts".
-- **Full view (`101` to `106`):** the controls sit under the model on all three tabs: zoom, Front, Side, Top, Angled, Reset, Spin (off until pressed), Pan (dragging moves the model), See through (what is not marked turns nearly clear) and Keys. On the phone: no zoom buttons and no Keys; the controls are hidden while the part sheet is open.
-- **Front and Side are not built** (Ulf, 2026-12-08: "Leave both out"): frames `101` to `106` still show them; model files do not agree on which way they face. The keys are 1 Top, 2 Angled.
-- **Views are per model:** Front, Side and Top depend on how a file faces (#1168 slice 7). The angles in `model_shots.py` fit 6085-1 only.
+- **Full view (`101` to `106`):** the controls sit under the model on all three tabs: zoom, Top, Angled, Reset, Spin (off until pressed), Pan (dragging moves the model), See through (what is not marked turns nearly clear) and Keys. On the phone: no zoom buttons and no Keys; the controls are hidden while the part sheet is open.
+- **No Front and Side** (Ulf, 2026-12-08: "Leave both out"): model files do not agree on which way they face. The keys are 1 Top, 2 Angled. Taken out of `101` to `106`, `111` to `115`, `121` to `123`, `126` and `128` on 2026-12-08; nothing else on them changed, except that `106` is shorter.
+- **Views are per model:** Top depends on how a file faces (#1168 slice 7). The angles in `model_shots.py` fit 6085-1 only.
 - **Sub-models (#1101):** the picker starts with Whole model and has no Main model entry; the choice holds across the tabs. A sub-model shown alone has no edge lines, because the lines are grouped by step.
 - **Missing parts (`102`, `103`, #1102):** every piece of a part and colour with a gap is marked: missing in its own colour, damaged in white with ink dots. The Missing / Damaged / Both switch of #1108 is in `111`.
 - **Building instructions (`105`, #1104):** every line says have or missing and where the part is stored. Layers appear only for a file without steps.
@@ -584,7 +584,7 @@ Review artifact https://claude.ai/artifact/5o2HRr9EGva58zsWHigFWB, version 1, fo
 - **Chosen:** a 3 px violet frame and a tick. The choices are one radio group: the arrow keys change the colour at once. The button's name for screen readers says the chosen colour.
 - **What takes the colour (`140`):** the Missing view, the Missing parts tab and a single tapped line. Damaged parts keep their white with dots. With Missing off, the pieces are pale as before.
 - **Remembered:** for each set, in the browser; another set starts with Part colour (#1440).
-- **Front and Side** are left out of the toolbar in `138` and `139`, as built.
+- **Front and Side** are not in the toolbar, as in the other frames of the full view.
 
 ## Missing in the full view, and the rest of the model in colour (#1449, approved 2026-12-08, "approved")
 

@@ -139,9 +139,9 @@ def _drop_cut_off(run, name):
         run.pop('cut_off', None)
 
 
-def _flush_cut_off(db, job, run, plans, *, count=True):
+def _flush_cut_off(db, job, run, plans, *, count=False):
     """Record each pending cut-off sync-log entry once, removing it from `run['cut_off']` after each success. Returns the first error if any.
-    `count=False` is the second try inside one pass: it does not use up one of CUT_OFF_TRIES (#1410)."""
+    Only `_fail_unexpected`, which ends every failed pass, passes `count=True`: one failed pass uses one of CUT_OFF_TRIES (#1410)."""
     first_err = None
     for name in list(run.get('cut_off') or ()):
         try:
@@ -166,10 +166,11 @@ def _flush_cut_off(db, job, run, plans, *, count=True):
     return first_err
 
 
-def _flush_cut_off_steps(db, job, run, plans, names):
-    """Flush pending cut-off entries and set each stage's `job_step` as done or interrupted."""
+def _flush_cut_off_steps(db, job, run, plans, names, *, retry_later=False):
+    """Flush pending cut-off entries and set each stage's `job_step` as done or interrupted. With `retry_later` (an entry left by an earlier
+    pass) a failure does not stop the stages still to run: `_settle_done` tries again (#1410)."""
     err = _flush_cut_off(db, job, run, plans)
-    if err is not None:
+    if err is not None and not retry_later:
         raise err
     with transaction(db):
         for name in names:
@@ -365,6 +366,10 @@ def _finish_stopped(db, job, run, plans, form_data, start_idx):
 
 
 def _settle_done(db, job, run, *, error=None):
+    if run.get('cut_off'):      # a record an earlier pass could not write: the job does not close as done without it (#1410)
+        err = _flush_cut_off(db, job, run, None)
+        if err is not None:
+            raise err
     events = sync_run.pull_events(run)
     t = now()
     stamp = jobs._stamp(t)
@@ -440,7 +445,7 @@ def _run_one(db, job, http):
     prog['now'] = None
     _refresh_plans(db, run)
     if run.get('cut_off'):
-        _flush_cut_off_steps(db, job, run, plans, list(run['cut_off']))
+        _flush_cut_off_steps(db, job, run, plans, list(run['cut_off']), retry_later=True)
 
     if not run['stages']:        # the first pass only: a resume would write the Keep choices of an older preview over newer ones
         if _stop_requested(db, job_id):      # stopped before it started: nothing is done, not even the Keep choices
@@ -606,7 +611,7 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
             run['job_failed'] = True
         sync._store_plan(db, run)             # the run first: a failing audit below must not leave it stuck as running
         stored = True
-        _flush_cut_off(db, job, run, plans, count=False)      # the pass that failed has counted its try
+        _flush_cut_off(db, job, run, plans, count=True)
         if not closed and not run.get('cut_off'):      # one transaction: a failing event write leaves the job open, and the takeover of an applied run writes the event
             with transaction(db):
                 _close_unexpected(db, job_id, run, failed=failed)

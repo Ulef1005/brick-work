@@ -75,8 +75,9 @@ def test_failing_cut_off_closes_job_after_five_tries(three_sends, monkeypatch):
     monkeypatch.setattr(run_job, '_record_cut_off', always_fail)
     with db_of(pair) as db:
         job_id = run_job.queue(db, run_id, form_for(db, run_id))
-        run_job.drain(db)        # the pass that breaks: its record is tried, not counted
-        for tries in range(1, 5):
+        run_job.drain(db)        # the pass that breaks is try 1
+        assert sync_run.load(db, run_id)[0].get('cut_off_tries') == {'send': 1}
+        for tries in range(2, 5):
             assert db.execute('SELECT state, error FROM job WHERE id=?', (job_id,)).fetchone()[1] is None
             db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))
             db.commit()
@@ -118,7 +119,7 @@ def test_failing_cut_off_before_fifth_try_stays_open_and_fifth_in_applied_closes
             assert state not in ('done', 'failed') and error is None
             db.execute("UPDATE job SET state='queued' WHERE id=?", (job_id,))
             db.commit()
-        run_job.drain(db)        # try 5 closes in _run_one's applied branch
+        run_job.drain(db)        # try 5 closes the job
         run = sync_run.load(db, run_id)[0]
         assert not run.get('cut_off')
         assert run.get('cut_off_lost') is True
@@ -134,3 +135,29 @@ def test_failing_cut_off_before_fifth_try_stays_open_and_fifth_in_applied_closes
         state, error = db.execute('SELECT state, error FROM job WHERE id=?', (job_id,)).fetchone()
         assert state == 'failed'
         assert error == 'A record of this run could not be written to the sync log'
+
+
+def test_record_failing_on_resume_does_not_skip_the_stages_still_to_run(three_sends, monkeypatch):
+    """A record left by an earlier pass fails once: the send still runs, and the record is written before the job closes."""
+    pair, run_id, keys = three_sends
+    real, calls = run_job._record_cut_off, []
+
+    def fail_once(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError('database is locked')
+        return real(*args)
+
+    monkeypatch.setattr(run_job, '_record_cut_off', fail_once)
+    with db_of(pair) as db:
+        job_id = run_job.queue(db, run_id, form_for(db, run_id))
+        run = sync_run.load(db, run_id)[0]
+        run['stages'] = {'parts': {'status': 'failed'}}
+        run['cut_off'] = ['parts']
+        sync._store_plan(db, run)
+
+        run_job.drain(db)
+        run = sync_run.load(db, run_id)[0]
+        assert run['stages']['send']['status'] == 'done'
+        assert not run.get('cut_off') and len(calls) == 2
+        assert db.execute('SELECT state FROM job WHERE id=?', (job_id,)).fetchone()[0] == 'done'

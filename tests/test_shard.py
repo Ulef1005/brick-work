@@ -12,7 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 COUNT = 3
 
 
-def test_the_deal_is_deterministic_complete_and_balanced():
+def test_the_deal_is_deterministic_complete_and_balanced(monkeypatch):
+    monkeypatch.setattr(xdist_groups, 'CHROME_ON_COST', {'rendered': 120.0})
+    monkeypatch.delenv('BW_NO_CHROME', raising=False)
     units = {f'tests/test_{i}.py': 10 + i for i in range(40)} | {'site-pages': 12, 'demo': 20, 'rendered': 300}
     first = xdist_groups.shard_of(units, COUNT)
     assert first == xdist_groups.shard_of(dict(reversed(list(units.items()))), COUNT)     # the order of collection does not matter
@@ -21,6 +23,17 @@ def test_the_deal_is_deterministic_complete_and_balanced():
     cost = [sum(known.get(k, xdist_groups.COST_PER_TEST * n) for k, n in units.items() if first[k] == shard) for shard in (1, 2, 3)]
     cost[0] += xdist_groups.SHARD_ONE_EXTRA                                              # shard 1 also runs the steps that are not pytest
     assert max(cost) < 1.5 * min(cost), cost
+
+
+def test_four_shards_stay_even_with_the_browser_group_at_its_measured_time(monkeypatch):
+    monkeypatch.delenv('BW_NO_CHROME', raising=False)
+    # about the real suite: 3,600 s of other tests beside the browser group. The 600 s are written out here: a cost in xdist_groups that is far off,
+    # or ignored, deals the files as if the group took another time and the shard that holds it ends up much longer or shorter than the rest
+    units = {f'tests/test_{i}.py': 300 for i in range(120)} | {'rendered': 90}
+    placed = xdist_groups.shard_of(units, 4)
+    seconds = [sum(600 if unit == 'rendered' else 30 for unit in units if placed[unit] == shard) for shard in (1, 2, 3, 4)]
+    seconds[0] += xdist_groups.SHARD_ONE_EXTRA
+    assert max(seconds) < 1.1 * min(seconds), seconds
 
 
 @pytest.mark.parametrize('text', ['', '3', '0/3', '4/3', 'a/b', '1/2/3'])

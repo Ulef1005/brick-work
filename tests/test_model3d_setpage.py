@@ -147,6 +147,7 @@ def setpage_env(tmp_path, monkeypatch):
         yield db
 
     monkeypatch.setattr(model_views, '_db', _open_db)
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
     monkeypatch.setattr(model3d_helpers, 'media_root', lambda _db: tmp_path)
     app = _make_render_app()
     csrf_counter = iter(range(1, 100))

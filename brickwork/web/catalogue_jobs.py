@@ -141,8 +141,6 @@ def start(paths, kind, *, folder=None, background=True, operation_key=None):
                         plan.append('Reconciling the collection')
             if 'library' in need:
                 plan.append(LDRAW_STEP)
-            if not plan:
-                raise Store4Error('nothing is missing for the 3D models')
             plan.append('Queueing the 3D models')
         boot_id, start_ticks = fetch_jobs.owner_identity()
         state = dict(kind=kind, state='running', pid=os.getpid(), boot_id=boot_id, start_ticks=start_ticks, started_at=_now(), finished_at=None, step=0, folder=folder, error=None, result=None)

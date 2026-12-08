@@ -337,8 +337,7 @@ def test_missing_lists_catalogue_when_the_tables_are_empty(paths, monkeypatch):
     paths.catalogue.parent.mkdir(parents=True, exist_ok=True)
     sqlite3.connect(paths.catalogue).close()
     _installed(paths)
-    monkeypatch.setattr(models_setup, 'connect', lambda *_, **__: sqlite3.connect(':memory:'))
-    monkeypatch.setattr(models_setup.ldraw, 'has_rows', lambda db: False)
+    monkeypatch.setattr(models_setup.ldraw, 'has_rows', lambda db, schema='catalogue': False)
     assert models_setup.missing(paths) == ['catalogue']
 
 
@@ -346,8 +345,7 @@ def test_missing_is_empty_when_everything_is_there(paths, monkeypatch):
     paths.catalogue.parent.mkdir(parents=True, exist_ok=True)
     sqlite3.connect(paths.catalogue).close()
     _installed(paths)
-    monkeypatch.setattr(models_setup, 'connect', lambda *_, **__: sqlite3.connect(':memory:'))
-    monkeypatch.setattr(models_setup.ldraw, 'has_rows', lambda db: True)
+    monkeypatch.setattr(models_setup.ldraw, 'has_rows', lambda db, schema='catalogue': True)
     assert models_setup.missing(paths) == []
 
 
@@ -643,3 +641,12 @@ def test_the_result_page_works_for_a_run_without_a_build(paths, monkeypatch):
     state = catalogue_jobs.read(paths)
     assert catalogue_jobs.result_view(paths, state) == {'setup3d': {'models': {'queued': 2, 'converted': 1}}}
     data = _page(paths, monkeypatch)
+
+
+def test_with_nothing_missing_a_run_still_queues_the_models(paths, monkeypatch):
+    """A run that failed or was killed while queueing leaves nothing missing; the next one must still queue."""
+    monkeypatch.setattr(models_setup, 'missing', lambda _paths: [])
+    state = catalogue_jobs.start(paths, 'setup3d', background=False)
+    assert state['state'] == 'done', state['error']
+    assert state['plan'][-1] == 'Queueing the 3D models'
+    assert 'Downloading the Rebrickable files' not in state['plan']

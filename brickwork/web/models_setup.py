@@ -7,8 +7,6 @@ import sqlite3
 from ..api.transport import read_only
 from ..core import omr_source
 from ..store4 import ldraw, ldraw_library
-from ..store4.connect import connect
-from ..store4.errors import Store4Error
 
 
 def missing(paths):
@@ -17,11 +15,11 @@ def missing(paths):
     if not paths.catalogue.is_file():
         need.append('catalogue')
     else:
-        try:
-            with closing(connect(paths.collection, paths.catalogue, read_only=True)) as db:
-                if not ldraw.has_rows(db):
+        try:                                             # the catalogue alone: a missing or old collection says nothing about it
+            with closing(sqlite3.connect(f'{paths.catalogue.resolve().as_uri()}?mode=ro', uri=True)) as db:
+                if not ldraw.has_rows(db, 'main'):
                     need.append('catalogue')
-        except (sqlite3.Error, OSError, Store4Error):
+        except (sqlite3.Error, OSError):
             need.append('catalogue')
     if ldraw_library.current(paths) is None:
         need.append('library')

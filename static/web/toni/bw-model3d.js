@@ -265,7 +265,7 @@ function start(stage) {
   if (!url || document.querySelector('canvas[data-bw-model3d]')) return;
   const fullView = stage.dataset.bmView === 'full';
   const gapSet = fullView ? parseShownPositions(stage.dataset.bmGaps) : null;
-  const shownSet = (fullView && !gapSet) ? parseShownPositions(stage.dataset.bmShown) : null;
+  const shownSet = fullView ? parseShownPositions(stage.dataset.bmShown) : null;   // a sub-model alone, on every tab
   const stateUrl = stage.dataset.stateUrl || '';
   const picture = stage.querySelector(':scope > .bc-hero-picture');
   const rootEl = document.getElementById('bw-collection');

@@ -101,7 +101,8 @@ def test_missing_tab_carries_all_instance_positions(app4, pair, tmp_path, monkey
     assert resp.status_code == 200
     assert "data-instances='[0, 2, 4]'" in body
     assert "data-instances='[3, 5]'" in body
-    assert 'data-bm-shown="[0, 2, 3, 4, 5]"' in body
+    assert 'data-bm-gaps="[0, 2, 3, 4, 5]"' in body
+    assert 'data-bm-shown' not in body
 
 
 def test_missing_tab_unplaced_lines_listed_separately(app4, pair, tmp_path, monkeypatch):
@@ -126,9 +127,9 @@ def test_missing_tab_unplaced_lines_listed_separately(app4, pair, tmp_path, monk
     assert 'data-bm-line="201-1"' not in body
     assert 'data-bm-line="202-2"' not in body
     assert 'Not in the model: 2 lines' in body
-    assert 'Sticker Sheet (other)' in body
+    assert 'Sticker Sheet' in body
+    assert 'The model uses another part' in body
     assert 'Mystery Part' in body
-    assert 'Mystery Part (' not in body
 
 
 def test_missing_tab_complete_copy_shows_nothing_missing_and_whole_model(app4, pair, tmp_path, monkeypatch):
@@ -150,7 +151,8 @@ def test_missing_tab_complete_copy_shows_nothing_missing_and_whole_model(app4, p
     assert resp.status_code == 200
     assert 'Nothing missing' in body
     assert 'bm-gap-line' not in body
-    assert 'data-bm-shown' not in body
+    assert 'data-bm-gaps' not in body
+    assert 'data-bm-shown="[2]"' in body   # the chosen sub-model carries to this tab
     assert 'Not in the model' not in body
 
 

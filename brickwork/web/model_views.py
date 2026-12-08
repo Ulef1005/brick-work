@@ -161,6 +161,13 @@ def _model_placements_map(db, model_id):
     return by_part
 
 
+_UNPLACED_WORDS = {'other': 'The model uses another part', 'figure': 'The figure is not in the model'}
+
+
+def _gap_row(line):
+    return {key: line.get(key) for key in ('item_id', 'color_id', 'name', 'number_text', 'color_name', 'rgb', 'ink', 'image', 'missing', 'quantity')}
+
+
 def _missing_parts_data(db, model_id, detail):
     placements_map = _model_placements_map(db, model_id)
     unplaced_causes = {}
@@ -182,27 +189,13 @@ def _missing_parts_data(db, model_id, detail):
         key = (item_id, None if line.get('minifig_no') else color_id)
         positions = sorted(int(pos) for pos in placements_map.get(key, ()))
         if positions:
-            gap_lines.append({
-                'item_id': item_id,
-                'color_id': color_id,
-                'name': line.get('name') or '',
-                'item_no': line.get('item_no') or '',
-                'color_name': line.get('color_name') or line.get('colour_name') or None,
-                'missing': int(missing),
-                'quantity': line.get('quantity'),
-                'positions': positions,
-            })
+            gap_lines.append(dict(_gap_row(line), positions=positions))
             all_positions.update(positions)
         else:
             cause = unplaced_causes.get(key)
             if cause is None and key != (item_id, color_id):
                 cause = unplaced_causes.get((item_id, color_id))
-            unplaced.append({
-                'item_id': item_id,
-                'color_id': color_id,
-                'name': line.get('name') or '',
-                'cause': cause,
-            })
+            unplaced.append(dict(_gap_row(line), cause=_UNPLACED_WORDS.get(cause)))
 
     return gap_lines, unplaced, json.dumps(sorted(all_positions))
 
@@ -320,10 +313,8 @@ def bw_model_full_view(item_id):
     from ..core import collection
 
     copy = request.args.get('copy') or None
-    has_copy = bool(copy)
-    missing_tab_offered = has_copy
     tab = request.args.get('tab')
-    if tab not in ('model', 'missing', 'steps') or (tab == 'missing' and not missing_tab_offered):
+    if tab not in ('model', 'missing', 'steps'):
         tab = 'model'
 
     with open_collection(read_only=True) as db:
@@ -341,6 +332,10 @@ def bw_model_full_view(item_id):
         chosen = _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
         sc = models3d.sidecar(db, chosen['id'])
         sc = sc if isinstance(sc, dict) else {}
+        # the copy the page shows decides, with or without ?copy= in the address
+        missing_tab_offered = _shown_copy(detail)[0] is not None
+        if tab == 'missing' and not missing_tab_offered:
+            tab = 'model'
         if tab == 'missing':
             gap_lines, unplaced, gap_positions = _missing_parts_data(db, chosen['id'], detail)
         else:
@@ -352,10 +347,7 @@ def bw_model_full_view(item_id):
     subs = sc.get('subs') or ['main']
     choice = models3d.parse_sub(request.args.get('sub'), subs) if sc.get('inst') else 'whole'
     shown_positions = models3d.sub_mask(sc, choice)
-    if tab == 'missing':
-        shown = gap_positions if gap_lines else None
-    else:
-        shown = json.dumps(shown_positions) if shown_positions is not None else None
+    shown = json.dumps(shown_positions) if shown_positions is not None else None
     set_no = detail.get('item_no') or ''
     sub_options = models3d.sub_choices(sc, set_no)
 
@@ -396,8 +388,6 @@ def bw_model_full_view(item_id):
         gap_lines=gap_lines,
         unplaced=unplaced,
         gap_positions=gap_positions,
-        has_copy=has_copy,
-        missing_tab_offered=missing_tab_offered,
         sub_options=sub_options,
         sub_choice=str(choice),
         model_id=chosen['id'],

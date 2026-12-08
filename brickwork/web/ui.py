@@ -230,7 +230,8 @@ def _collection_current(view_args):
 
 
 _NAV_DYNAMIC = {'web.bw_admin': _admin_current, 'web.bw_planning': _planning_current,
-                'web.bw_collection': _collection_current, 'web.bw_collection_item': _collection_current}
+                'web.bw_collection': _collection_current, 'web.bw_collection_item': _collection_current,
+                'web.bw_model_full_view': _collection_current}
 
 
 def _current(endpoint, view_args):

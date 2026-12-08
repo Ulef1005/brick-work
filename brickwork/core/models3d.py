@@ -852,7 +852,7 @@ def parse_sub(raw, subs):
         return 'whole'
     if raw == 'main':
         return 'main'
-    if isinstance(raw, str) and raw.isascii() and raw.isdigit():
+    if isinstance(raw, str) and len(raw) <= 6 and raw.isascii() and raw.isdigit():
         idx = int(raw)
         if 1 <= idx < len(subs or ()):
             return idx

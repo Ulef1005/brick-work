@@ -277,7 +277,8 @@ function start(stage) {
   const playAgainBtn = document.querySelector('[data-bm-play-again]');
   const resetBtn = fullView ? document.querySelector('[data-bm-reset]') : null;
   const fullscreenBtn = fullView ? document.querySelector('[data-bm-fullscreen]') : null;
-  const canFullscreen = Boolean(fullView && stage.requestFullscreen && (document.fullscreenEnabled ?? true));
+  const fullscreenEl = stage.closest('[data-bm-full-view]') || stage;   // with its buttons, so full screen has an exit
+  const canFullscreen = Boolean(fullView && fullscreenEl.requestFullscreen && (document.fullscreenEnabled ?? true));
   const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let disposed = false, shown = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
@@ -370,17 +371,14 @@ function start(stage) {
       if (rec.kind === 'instanced') {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
         const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
-        let solidIdx, ghostIdx, focusIdx;
+        let { solid: solidIdx, ghost: ghostIdx, focus: focusIdx } = splitShown(limit, i =>
+          i < rec.inst.length ? classifyInstance(rec.inst[i]) : (ghostLoose ? 'ghost' : 'solid'));
         if (shownSet) {
-          solidIdx = [];
-          ghostIdx = [];
-          focusIdx = [];
-          for (let i = 0; i < limit && i < rec.inst.length; i++) {
-            if (shownSet.has(rec.inst[i])) solidIdx.push(i);
-          }
-        } else {
-          ({ solid: solidIdx, ghost: ghostIdx, focus: focusIdx } = splitShown(limit, i =>
-            i < rec.inst.length ? classifyInstance(rec.inst[i]) : (ghostLoose ? 'ghost' : 'solid')));
+          // a sub-model alone: the same split, only its own pieces
+          const inSub = i => shownSet.has(rec.inst[i]);
+          solidIdx = solidIdx.filter(inSub);
+          ghostIdx = ghostIdx.filter(inSub);
+          focusIdx = focusIdx.filter(inSub);
         }
         if (solidIdx.length) {
           writeInstances(rec.mesh, rec.matrices, rec.colors, solidIdx, true, prevLimit, rec.localUp, filmDropY);
@@ -710,7 +708,7 @@ function start(stage) {
 
   function updateCamera(viewWidth = window.innerWidth) {
     if (!camera || !target) return;
-    const distFactor = viewWidth <= 760 ? 0.84 : 0.74;
+    const distFactor = fullView ? 0.9 : (viewWidth <= 760 ? 0.84 : 0.74);
     const d = (radius / Math.sin(THREE.MathUtils.degToRad(DEFAULT_CAMERA.fov * 0.5))) * distFactor;
     const cosEl = Math.cos(DEFAULT_CAMERA.elevation);
     camera.position.set(centre.x + d * cosEl * Math.sin(azimuth), centre.y + d * Math.sin(DEFAULT_CAMERA.elevation), centre.z + d * cosEl * Math.cos(azimuth));
@@ -845,14 +843,17 @@ function start(stage) {
     if (disposed || !shown || !fullView) return;
     if (document.fullscreenElement) {
       Promise.resolve(document.exitFullscreen?.()).then(() => { if (!disposed && shown) requestDraw(); }, () => {});
-    } else if (stage.requestFullscreen) {
-      Promise.resolve(stage.requestFullscreen()).then(() => { if (!disposed && shown) requestDraw(); }, () => {});
+    } else if (fullscreenEl.requestFullscreen) {
+      Promise.resolve(fullscreenEl.requestFullscreen()).then(() => { if (!disposed && shown) requestDraw(); }, () => {});
     }
     requestDraw();
   }
   function onFullscreenChange() {
     if (disposed) return;
-    if (fullscreenBtn) fullscreenBtn.setAttribute('aria-pressed', document.fullscreenElement ? 'true' : 'false');
+    if (fullscreenBtn) {
+      fullscreenBtn.setAttribute('aria-pressed', document.fullscreenElement ? 'true' : 'false');
+      fullscreenBtn.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+    }
     if (shown) requestDraw();
   }
   function onPointerDown(e) {
@@ -905,6 +906,10 @@ function start(stage) {
     resetBtn?.removeEventListener('click', onResetClick);
     fullscreenBtn?.removeEventListener('click', onFullscreenClick);
     document.removeEventListener('fullscreenchange', onFullscreenChange);
+    if (fullView && err) {
+      for (const b of [resetBtn, fullscreenBtn]) if (b) b.hidden = true;
+      stage.textContent = 'The model cannot be shown.';
+    }
     for (const btn of saveButtons) btn.removeEventListener('click', onSaveClick);
     motionQuery?.removeEventListener?.('change', onMotionChange);
     canvas?.removeEventListener('webglcontextlost', onContextLost, false);
@@ -942,7 +947,9 @@ function start(stage) {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     canvas = renderer.domElement;
     canvas.dataset.bwModel3d = '1';
-    canvas.style.cssText = 'display:block;width:100%;height:auto;aspect-ratio:16/11;touch-action:pan-y;background:#fff;';
+    canvas.style.cssText = fullView
+      ? 'display:block;width:100%;height:100%;touch-action:none;background:#fff;'
+      : 'display:block;width:100%;height:auto;aspect-ratio:16/11;touch-action:pan-y;background:#fff;';
     canvas.addEventListener('webglcontextlost', onContextLost, false);
     scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);

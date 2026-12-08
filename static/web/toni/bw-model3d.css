@@ -422,3 +422,7 @@
   .bm-endcard { padding: 12px 14px; }
   .bm-endcard-head { column-gap: 12px; }
 }
+
+.bm-open-3d {
+  margin: 12px 0 0;
+}

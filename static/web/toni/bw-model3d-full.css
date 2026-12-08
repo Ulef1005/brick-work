@@ -80,12 +80,21 @@
   display: none;
 }
 
-.bm-open-3d {
-  margin: 12px 0 0;
-}
-
 @media (max-width: 600px) {
   .bm-full-stage {
     height: 60vh;
   }
+}
+
+.bm-full-view:fullscreen {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  background: var(--bw-tile, var(--tw-tile, #fff));
+}
+
+.bm-full-view:fullscreen .bm-full-stage {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
 }

@@ -291,13 +291,14 @@ def bw_model_full_view(item_id):
             redirect_args = {k: request.args[k] for k in ('copy', 'model') if k in request.args}
             return redirect(url_for('web.bw_collection_item', item_id=item_id, **redirect_args))
         chosen = _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
-        sc = models3d.sidecar(db, chosen['id']) or {}
+        sc = models3d.sidecar(db, chosen['id'])
+        sc = sc if isinstance(sc, dict) else {}
 
     shown_copy, _ = _shown_copy(detail)
     state_url = url_for('web.bw_model_copy_state', copy_id=shown_copy, model=chosen['id']) if shown_copy else None
     url = _display_url(chosen)
     subs = sc.get('subs') or ['main']
-    choice = models3d.parse_sub(request.args.get('sub'), subs)
+    choice = models3d.parse_sub(request.args.get('sub'), subs) if sc.get('inst') else 'whole'
     shown_positions = models3d.sub_mask(sc, choice)
     set_no = detail.get('item_no') or ''
     sub_options = models3d.sub_choices(sc, set_no)

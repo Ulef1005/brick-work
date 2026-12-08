@@ -2,12 +2,12 @@
 
 ## Design reference
 The app must follow the design in `design/`. Before building or changing a screen, and when asked to check compliance, follow `design/DESIGN-CHECK.md`:
-- find the screen in `design/sources/frames.json`,
-- compare against its PNGs in `design/screens/` (light and dark, 1440 / 1024 / 390),
-- take exact values from the HTML in its screen folder (`design/screens/NN-<screen>/`) or the section in its `design/sources/BW *.dc.html` page,
+- find the screen's approved frame in `design/screens-b/` and its row in `design/screens-b/BUILD-NOTES.md`,
+- compare against the frame (light and dark, 1440 and 390) and take exact values from its HTML,
+- for a screen without a frame of its own, take the row first, then the built app with its approved baselines in `design/screens/approval/baselines/`,
 - use tokens from `design/tokens/`, never new colours.
 
-`design/sources/` is the design project's export; `design/` is organised per P2 by scripts; never hand-edit `sources/` or generated files. Report design gaps instead.
+Never hand-edit approved frames or generated files in `design/`. Report design gaps instead.
 
 ## LESSONS (read before you code; add a line when a task teaches one)
 Each line cost a review round or a red run once. Newest at the bottom of its group.

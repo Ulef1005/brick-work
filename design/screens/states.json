@@ -1,5 +1,5 @@
 {
- "about": "How each screen state of design/screens/manifest.json or a `b`-prefixed frame of design/screens-b/ is reached in the built app, and whether it is built and approved. Hand-kept; checked by scripts/design_screens.py check. Candidates are made by scripts/screen_gate.py capture; approved is set to true only by the maintainer, after reviewing the candidates (ADR 0022).",
+ "about": "How each screen state of a screen named in scripts/design_screens.py or a `b`-prefixed frame of design/screens-b/ is reached in the built app, and whether it is built and approved. Hand-kept; checked by scripts/design_screens.py check. Candidates are made by scripts/screen_gate.py capture; approved is set to true only by the maintainer, after reviewing the candidates (ADR 0022).",
  "sizes": [
   1440,
   1024,

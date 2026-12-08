@@ -55,4 +55,4 @@ The gate has three worlds. `demo` is the dataset of the approved baselines and i
 
 ## Update, 2026-12-08 (#743)
 
-`design/screens/states.json` and the baselines are checked against the screen names listed in `scripts/design_screens.py`. The export in `design/sources/` and its frames in `design/screens/NN-<screen>/` are no longer read; their removal is a separate change.
+`design/screens/states.json` and the baselines are checked against the screen names listed in `scripts/design_screens.py`. The export in `design/sources/` and its frames in `design/screens/NN-<screen>/` are no longer read. They were removed the same day, with the older approval captures; git history keeps them.

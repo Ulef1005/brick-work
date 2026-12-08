@@ -13,9 +13,8 @@ How to check the built app against the Brick Work design reference. Written for 
 | Logo, app icon, UI icons | `design/logo/`, `design/app-icon/`, `design/components/icons/` |
 | How each screen state is reached in the built app; built and approved flags | `design/screens/states.json` |
 | Baseline captures of the built app, per screen state (candidates until approved) | `design/screens/approval/baselines/<screen>/<screen>[-<state>]-<width>-<theme>.png` |
-| Older build captures sent for approval on issues (history) | `design/screens/approval/<issue>/` |
 
-Scripts keep the folders consistent (`scripts/design_screens.py`, `scripts/brand_assets.py`, `scripts/tokens_base.py`). No longer a reference, and awaiting removal (#743): the export's pages and data files in `design/sources/` (the `*.dc.html` pages, `frames.json` and their companions; the other folders there stay in use), its frames in `design/screens/NN-<screen>/`, and the older approval captures.
+Scripts keep the folders consistent (`scripts/design_screens.py`, `scripts/brand_assets.py`, `scripts/tokens_base.py`). The earlier design export, its frames and the older approval captures were removed on 2026-12-08 (#743); git history keeps them.
 
 ## Checking a screen (Claude)
 

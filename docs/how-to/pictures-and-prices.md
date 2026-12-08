@@ -55,7 +55,7 @@ Change the order under **Where pictures come from** in **Manage → Tools & Admi
 
 The **Photos** section of the edit sheet shows one row per photo of a set or a loose item. Each row has a small picture, a caption, the date you added it and a **×**.
 
-- **Add.** Press **Add photo** and choose a file. The photo appears as a row with a dashed outline and the note **New · added on Save**. Type an optional caption. Its **×** drops the choice.
+- **Add.** Press **Add photo** and choose a file. The photo appears as a row with a dashed outline and the note **New · added on Save**. Type an optional caption. Its **×** drops the choice. A photo taken upright on a phone is stored upright.
 - **Change a caption.** Type in the caption field of a saved photo.
 - **Remove.** Press the **×** of a saved photo. The row dims and the photo goes when you press **Save**. Press the **×** again to keep it. Removing a photo does not delete the file.
 - **Save.** The one **Save** at the bottom of the sheet stores your changes to the details, the captions and the removals, and adds the new photo. Nothing in the Photos section saves on its own.

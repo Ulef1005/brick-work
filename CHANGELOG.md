@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Own photos stand upright and load small** (#1442). A photo taken upright on a phone is now stored the right way up, and small previews of your own photos load a small picture instead of the full file. Photos stored sideways before cannot be turned back: add them again.
+
 - **The API and MCP server answer for one tapped 3D instance** (#1109). `GET /api/v2/sets/by-number/{no}/models/{id}/instances/{n}` and the MCP tool `get_model_instance` give what one piece of a set's ready 3D model is: the part and colour it is tied to, how many the set holds, every position of the same part and colour, or for an untied piece its LDraw number, colour code and cause. With `copy` (a copy of this set) they also give the copy's missing and have counts. The web panel uses the same resolver, and its behaviour does not change.
 
 - **A sync run that finished always has its log entry** (#1304). When the entry could not be written right after a run was marked applied (a locked database, a stopped process), the run now gets it when its job is closed, so the sync log lists the run and the run still answers "already ran" after its file expires.

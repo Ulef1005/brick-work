@@ -1777,7 +1777,7 @@ def decoded_photo(content):
     mode through `part_inventory.keep_photo`, #1280), reuse it. Refuses a file over 15 MB, one that is not a readable image and one over
     30 M pixels, each before it is decoded into memory."""
     from io import BytesIO
-    from PIL import Image, UnidentifiedImageError
+    from PIL import Image, ImageOps, UnidentifiedImageError
     if not content or len(content) > 15 * 1024 * 1024:
         raise ValueError('Choose a photo up to 15 MB')
     try:
@@ -1790,7 +1790,8 @@ def decoded_photo(content):
         raise ValueError('Choose a smaller photo')
     try:
         image.load()
-    except (OSError, ValueError, Image.DecompressionBombError):
+        image = ImageOps.exif_transpose(image)                           # a phone's upright photo is stored lying down with a note (#1442)
+    except Exception:                                                    # a damaged file or note can raise more than OSError
         raise ValueError('Choose a readable photo') from None
     return image
 

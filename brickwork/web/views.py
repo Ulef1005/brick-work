@@ -789,10 +789,7 @@ def bw_image(image_id):
         from ..core import thumbnails
         if width not in {str(w) for w in thumbnails.WIDTHS}:
             abort(400)
-        if own:                                                         # the original of an own photo is what is shown, at any width
-            width = None
-    if width is not None:
-        target, mimetype = thumbnails.lookup(root, int(image_id), int(width), target)
+        target, mimetype = thumbnails.lookup(root, image_id, int(width), target)
     response = send_file(target, mimetype=mimetype, max_age=86400)
     response.cache_control.public = None
     response.cache_control.private = True

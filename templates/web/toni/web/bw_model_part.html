@@ -1,3 +1,4 @@
+{% from 'web/toni/brickwork/catalogue_hint.html' import catalogue_hint as render_catalogue_hint with context %}
 <div class="bm-part"{% if part.tied %} data-bm-line="{{ part.item_id }}-{{ part.color_id if part.color_id is not none else 'none' }}" data-instances="{{ part.instances|tojson }}"{% endif %}>
   <div class="bm-part-header">
     {% if part.image %}<span class="bm-part-picture"><img {{ bw_picture_attrs(part.image, '88px') }} alt=""></span>{% endif %}
@@ -22,4 +23,5 @@
   {% else %}
   <p class="bm-part-untied">not on this set's list</p>
   {% endif %}
+  {% if catalogue_hint %}{{ render_catalogue_hint(read_only) }}{% endif %}
 </div>

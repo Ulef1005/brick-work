@@ -58,6 +58,8 @@ Tap a part in the full 3D view to see what it is, where it is kept, its price an
 
 The **Missing parts** tab highlights every instance of each missing part in colour against a pale model. Tap a line in the list to focus its pieces and show its missing count on the model. Lines not in the model are listed at the bottom.
 
+If your catalogue is older than the 3D feature, Brick Work shows a hint and you must download the catalogue again.
+
 The model opens complete, even when a copy has missing parts. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.
 
 - **Missing** turns the model pale and shows the missing pieces in their colour. Pieces behind others stay hidden.

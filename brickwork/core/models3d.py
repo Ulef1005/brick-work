@@ -533,7 +533,7 @@ def _resolve_placements(db, model_id):
     cache_path = _models_dir(db) / f'{model_id}.place.json'
     key = None
     if inv['key'] is not None:
-        key = [TIES_VERSION, row['converted_at'], inv['key']]
+        key = [TIES_VERSION, row['converted_at'], inv['key'], ldraw.cache_stamp(db)]
         cached = _read_place_cache(cache_path, key, len(inst))
         if cached is not None:
             return cached

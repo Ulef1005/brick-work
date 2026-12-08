@@ -109,6 +109,7 @@ def test_set_page_model_card(monkeypatch):
         yield object()
 
     monkeypatch.setattr(model_views, '_db', _fake_db)
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
     monkeypatch.setattr(models3d, 'for_item', lambda _db, _item_id: [ready_row])
     monkeypatch.setattr(models3d, 'main', lambda _db, _item_id: ready_row)
     monkeypatch.setattr(models3d, 'placements', lambda _db, _model_id: None)
@@ -252,6 +253,7 @@ def test_set_page_model_card_count(monkeypatch, selected, progress, expected_cou
         yield object()
 
     monkeypatch.setattr(model_views, '_db', _fake_db)
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
     monkeypatch.setattr(models3d, 'for_item', lambda _db, _item_id: [ready_row])
     monkeypatch.setattr(models3d, 'main', lambda _db, _item_id: ready_row)
     monkeypatch.setattr(models3d, 'placements', lambda _db, _model_id: None)

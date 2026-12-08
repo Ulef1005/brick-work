@@ -16,6 +16,8 @@ KIND = 'sync_run'
 STAGES = ('pull', 'parts', 'fields', 'send', 'lost_out')
 VALID_VIA = ('app', 'cli', 'api', 'import', 'migration')
 INTERRUPTED_MESSAGE = sync_run.INTERRUPTED_MESSAGE
+CUT_OFF_TRIES = 5
+CUT_OFF_LOST_MESSAGE = 'A record of this run could not be written to the sync log'
 LOG = logging.getLogger(__name__)
 
 _STAGE_NOW = {
@@ -131,6 +133,12 @@ def _record_cut_off(db, job, run, plans, name):
         audit(db, 'sync:' + run.get('source', sync_run.SOURCE), 'send', None, record, via=job['via'], actor=job['actor'])
 
 
+def _drop_cut_off(run, name):
+    run['cut_off'] = [n for n in run['cut_off'] if n != name]
+    if not run['cut_off']:
+        run.pop('cut_off', None)
+
+
 def _flush_cut_off(db, job, run, plans):
     """Record each pending cut-off sync-log entry once, removing it from `run['cut_off']` after each success. Returns the first error if any."""
     first_err = None
@@ -138,17 +146,42 @@ def _flush_cut_off(db, job, run, plans):
         try:
             _record_cut_off(db, job, run, plans, name)
         except Exception as exc:
-            first_err = first_err or exc
-            LOG.warning('sync_run job %s: cut-off record %s failed: %s', job['id'], name, type(exc).__name__)
+            tries = run.setdefault('cut_off_tries', {})
+            tries[name] = tries.get(name, 0) + 1
+            if tries[name] >= CUT_OFF_TRIES:
+                _drop_cut_off(run, name)
+                run['cut_off_lost'] = True
+                LOG.warning('sync_run job %s: cut-off record %s lost', job['id'], name)
+            else:
+                first_err = first_err or exc
+                LOG.warning('sync_run job %s: cut-off record %s failed: %s', job['id'], name, type(exc).__name__)
+            sync._store_plan(db, run)
         else:
-            run['cut_off'] = [n for n in run['cut_off'] if n != name]
-            if not run['cut_off']:
-                run.pop('cut_off', None)
+            _drop_cut_off(run, name)
             sync._store_plan(db, run)
         if run['stages'].get(name, {}).get('status') == 'done':      # every result was saved before the error
             with transaction(db):
                 db.execute("UPDATE job_step SET state='done', count=total, error=NULL, error_code=NULL WHERE job_id=? AND name=?", (job['id'], name))
     return first_err
+
+
+def _flush_cut_off_steps(db, job, run, plans, names):
+    """Flush pending cut-off entries and set each stage's `job_step` as done or interrupted."""
+    err = _flush_cut_off(db, job, run, plans)
+    if err is not None:
+        raise err
+    with transaction(db):
+        for name in names:
+            if (run['stages'].get(name) or {}).get('status') == 'done':
+                _set_step(db, job['id'], name, 'done')
+                db.execute('UPDATE job_step SET count=total WHERE job_id=? AND name=?', (job['id'], name))
+            else:
+                _set_step(db, job['id'], name, 'failed', error=INTERRUPTED_MESSAGE)
+
+
+def _mark_cut_off_lost(db, job_id):
+    """Set the job error when a cut-off sync-log entry was dropped (inside the caller's transaction)."""
+    db.execute('UPDATE job SET error=?, updated_at=? WHERE id=?', (CUT_OFF_LOST_MESSAGE, jobs._stamp(now()), job_id))
 
 
 def _has_plan(run, plans, name):
@@ -345,6 +378,8 @@ def _settle_done(db, job, run, *, error=None):
         sync_run.audit_run(db, run, events, job['via'], job['actor'])
         db.execute("UPDATE job SET state='done', error=?, error_code=NULL, retry_at=NULL, updated_at=? WHERE id=?",
                    (error, stamp, job['id']))
+        if run.get('cut_off_lost'):
+            _mark_cut_off_lost(db, job['id'])
         _release(db, job['id'])
 
 
@@ -394,6 +429,8 @@ def _run_one(db, job, http):
             else:
                 db.execute("UPDATE job SET state='done', updated_at=? WHERE id=?", (jobs._stamp(now()), job_id))
                 _release(db, job_id)
+            if run.get('cut_off_lost'):
+                _mark_cut_off_lost(db, job_id)
         return
     run['applying'] = now().isoformat()
     prog = run.setdefault('job_progress', {})
@@ -401,6 +438,8 @@ def _run_one(db, job, http):
     prog.setdefault('calls', [])
     prog['now'] = None
     _refresh_plans(db, run)
+    if run.get('cut_off'):
+        _flush_cut_off_steps(db, job, run, plans, list(run['cut_off']))
 
     if not run['stages']:        # the first pass only: a resume would write the Keep choices of an older preview over newer ones
         if _stop_requested(db, job_id):      # stopped before it started: nothing is done, not even the Keep choices
@@ -415,16 +454,7 @@ def _run_one(db, job, http):
             run['stages'][name] = _interrupted(db, run, plans, form_data, name)
             run['cut_off'] = list(dict.fromkeys([*(run.get('cut_off') or ()), name]))      # stored before the record, so a failing one is written later (#892)
             _refresh_plans(db, run)
-            finished = run['stages'][name].get('status') == 'done'
-            err = _flush_cut_off(db, job, run, plans)
-            if err is not None:
-                raise err
-            with transaction(db):
-                if finished:
-                    _set_step(db, job_id, name, 'done')
-                    db.execute('UPDATE job_step SET count=total WHERE job_id=? AND name=?', (job_id, name))
-                else:
-                    _set_step(db, job_id, name, 'failed', error=INTERRUPTED_MESSAGE)
+            _flush_cut_off_steps(db, job, run, plans, [name])
             continue
         if not _has_plan(run, plans, name):
             if name == 'lost_out':
@@ -544,6 +574,8 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
     if (settled and not run.get('cut_off')) or not began:      # a run that had begun (or still has cut-off entries) is closed below, together with its audit event (#1321)
         with transaction(db):
             _close_unexpected(db, job_id, run, failed=failed)
+            if run and run.get('cut_off_lost'):
+                _mark_cut_off_lost(db, job_id)
             if settled:      # in the same transaction as the close: a failing event write rolls the close back and the job stays takeover-able (#1304)
                 _ensure_run_event(db, job, run)
         closed = True
@@ -577,6 +609,8 @@ def _fail_unexpected(db, job_id, *, write_failed=False):
         if not closed and not run.get('cut_off'):      # one transaction: a failing event write leaves the job open, and the takeover of an applied run writes the event
             with transaction(db):
                 _close_unexpected(db, job_id, run, failed=failed)
+                if run.get('cut_off_lost'):
+                    _mark_cut_off_lost(db, job_id)
                 _ensure_run_event(db, job, run)
     except Exception as exc:
         LOG.warning('sync_run job %s: the failed run could not be stored: %s', job_id, type(exc).__name__)

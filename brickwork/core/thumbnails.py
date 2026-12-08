@@ -31,6 +31,12 @@ def format_for_thumbs():
     return ('WEBP', 'webp', 'image/webp') if features.check('webp') else ('JPEG', 'jpg', 'image/jpeg')
 
 
+def _stem(image_id):
+    """File-name stem: plain digits for a picture id, 'own-' plus hex for an own photo."""
+    text = str(image_id)
+    return text if text.isascii() and text.isdigit() else f'own-{text}'
+
+
 def thumbnail_path(root, image_id, width, original):
     """Cache path for this original at this width."""
     if width not in WIDTHS:
@@ -38,7 +44,7 @@ def thumbnail_path(root, image_id, width, original):
     stat = original.stat()
     _, extension, _ = format_for_thumbs()
     folder = Path(root) / 'data/thumbs'
-    return folder / f'{int(image_id)}-{width}-{stat.st_mtime_ns}-{stat.st_size}.{extension}'
+    return folder / f'{_stem(image_id)}-{width}-{stat.st_mtime_ns}-{stat.st_size}.{extension}'
 
 
 def _render(original, width):
@@ -92,7 +98,7 @@ def get(root, image_id, width, original):
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
-    for stale in target.parent.glob(f'{int(image_id)}-{width}-*'):
+    for stale in target.parent.glob(f'{_stem(image_id)}-{width}-*'):
         if stale != target and not stale.name.startswith('.'):
             stale.unlink(missing_ok=True)
     return target, format_for_thumbs()[2]

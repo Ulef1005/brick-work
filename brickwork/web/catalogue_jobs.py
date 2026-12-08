@@ -4,9 +4,9 @@ One job at a time per data folder, run on a thread of the web process through th
 (`cli.download`, `builder.build`, `cli.do_rebuild`, `cli.do_import_bricklink`, `cli.activate_and_reconcile`). The job's state is one small JSON
 file beside the collection (`catalogue-job.json`), so any worker of the app can show it and a restart cannot leave a running job showing
 forever: a state whose process is gone reads as interrupted. The builds hold their own file locks, so a second job from the command line
-is refused by the core, not by this file."""
+is refused by the core, not by this file. `setup3d` runs the planned subset of catalogue, LDraw library and 3D model-queue steps."""
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import fcntl
 import json
 import logging
@@ -15,15 +15,16 @@ from pathlib import Path
 import itertools
 import threading
 
-from ..core import admin
-from ..store4 import cli, ldraw_library, status
+from . import models_setup
+from ..core import admin, model_convert, model_fetch
+from ..store4 import cli, ldraw, ldraw_library, reconcile_job, status
 from ..store4 import jobs as fetch_jobs
 from ..store4.connect import connect
 from ..store4.errors import Store4Error, public_text
 
 FILE = 'catalogue-job.json'
 KINDS = {'first': 'First import', 'redownload': 'Re-download', 'rebuild': 'Rebuild', 'reconcile': 'Reconcile', 'lists': 'Load BrickLink item lists',
-         'ldraw': 'Download LDraw parts library'}
+         'ldraw': 'Download LDraw parts library', 'setup3d': 'Set up 3D models'}
 LDRAW_STEP = 'Downloading the LDraw parts library'        # the last step of First import and Re-download (read() adds it), the only one of kind ldraw
 STEPS = {'first': ('Downloading the Rebrickable files', 'Building the catalogue', 'Setting up your collection'),
          'redownload': ('Downloading the Rebrickable files', 'Building the catalogue', 'Reconciling the collection'),
@@ -69,11 +70,16 @@ def read(paths):
     if not isinstance(state, dict) or state.get('kind') not in KINDS:
         return None
     if state.get('state') == 'running' and not _alive(state):
-        tail = 'Run Download LDraw parts library again.' if state['kind'] == 'ldraw' else 'Nothing was half written: the old catalogue is still in place.'
+        tails = {'ldraw': 'Run Download LDraw parts library again.',
+                 'setup3d': 'Nothing was half written. Run Set up 3D models again.'}
+        tail = tails.get(state['kind'], 'Nothing was half written: the old catalogue is still in place.')
         state = dict(state, state='interrupted', error=f'Brick Work stopped while this was running. {tail}')
     state['label'] = KINDS[state['kind']]
-    # First import and Re-download end with the library step; a state written before it existed (no `ldraw_step`) keeps its own steps
-    state['steps'] = list(STEPS[state['kind']]) + ([LDRAW_STEP] if state.get('ldraw_step') else [])
+    if state['kind'] == 'setup3d':
+        state['steps'] = list(state.get('plan') or [])
+    else:
+        # First import and Re-download end with the library step; a state written before it existed (no `ldraw_step`) keeps its own steps
+        state['steps'] = list(STEPS[state['kind']]) + ([LDRAW_STEP] if state.get('ldraw_step') else [])
     return state
 
 
@@ -123,10 +129,25 @@ def start(paths, kind, *, folder=None, background=True, operation_key=None):
             if not paths.catalogue.exists():
                 raise Store4Error('build the catalogue first: the lists are added to it')
             directory = paths.lists / folder
+        plan = None
+        if kind == 'setup3d':
+            need = models_setup.missing(paths)
+            plan = []
+            if 'catalogue' in need:
+                plan.extend(['Downloading the Rebrickable files', 'Building the catalogue', 'Reconciling the collection'])
+            elif paths.collection.exists() and paths.catalogue.exists():
+                with closing(connect(paths.collection, paths.catalogue, read_only=True)) as db:
+                    if reconcile_job.reconcile_due(db):
+                        plan.append('Reconciling the collection')
+            if 'library' in need:
+                plan.append(LDRAW_STEP)
+            plan.append('Queueing the 3D models')
         boot_id, start_ticks = fetch_jobs.owner_identity()
         state = dict(kind=kind, state='running', pid=os.getpid(), boot_id=boot_id, start_ticks=start_ticks, started_at=_now(), finished_at=None, step=0, folder=folder, error=None, result=None)
         if kind in ('first', 'redownload'):
             state['ldraw_step'] = True                       # the library is their last, optional step
+        if plan is not None:
+            state['plan'] = plan
         _write(paths, state)
     if not background:
         return _run(paths, state, directory, operation_key)
@@ -169,6 +190,8 @@ def _run(paths, state, directory, operation_key=None):
             result['lists'] = dict(counts={k: v for k, v in out['counts'].items() if isinstance(v, (int, str))}, files=[f['name'] for f in out['files']])
             _step(paths, state, 1)
             result['reconcile'] = _reconcile(paths, operation_key)
+        elif kind == 'setup3d':
+            result['setup3d'] = _setup3d(paths, state, operation_key)
         else:
             admin.ensure_collection(paths.collection)
             result['reconcile'] = _reconcile(paths, operation_key)
@@ -210,6 +233,56 @@ def _build(built):
 def _reconcile(paths, operation_key=None):
     activated, reconciled = cli.activate_and_reconcile(paths, operation_key)
     return cli.summary(reconciled)
+
+
+def _setup3d_catalogue(paths, state, operation_key, i, plan, out):
+    """Download Rebrickable files (forcing mappings if missing today), build, reconcile and check LDraw rows."""
+    today = date.today().isoformat()
+    try:
+        manifest = cli.check_download(paths.downloads / today)
+        force = not cli.has_mappings(manifest)
+    except cli.DownloadError:
+        force = False
+    got = cli.download(paths, force=force, fetch=FETCH or cli.http_fetch, say=lambda *_: None)
+    out['download'] = dict(downloaded=got['downloaded'], files=got['files'])
+    _step(paths, state, i + 1)
+    if i + 1 < len(plan) and plan[i + 1] == 'Building the catalogue':
+        i += 1
+    admin.ensure_collection(paths.collection)
+    built = cli.build(Path(got['directory']), paths.catalogue, collection=paths.collection_if_any(), app_version=cli.app_version(),
+                      mappings_dir=cli.MAPPINGS_DIR, local_dir=paths.local_dir())
+    out['build'] = _build(built)
+    _step(paths, state, i + 1)
+    if i + 1 < len(plan) and plan[i + 1] == 'Reconciling the collection':
+        i += 1
+    out['reconcile'] = _reconcile(paths, operation_key)
+    with closing(connect(paths.collection, paths.catalogue)) as db:
+        if not ldraw.has_rows(db):
+            raise Store4Error(ldraw.last_error(db) or 'the build has no LDraw numbers')
+    return i
+
+
+def _setup3d(paths, state, operation_key):
+    """Run the planned `setup3d` steps in order, updating progress after each finished step."""
+    plan = state.get('plan') or []
+    out = {}
+    i = 0
+    while i < len(plan):
+        label = plan[i]
+        if label == 'Downloading the Rebrickable files':
+            i = _setup3d_catalogue(paths, state, operation_key, i, plan, out)
+        elif label == 'Reconciling the collection':
+            out['reconcile'] = _reconcile(paths, operation_key)
+        elif label == LDRAW_STEP:
+            out['ldraw'] = _ldraw(paths)
+        elif label == 'Queueing the 3D models':
+            with closing(connect(paths.collection, paths.catalogue)) as db:
+                _, jobs = model_fetch.queue_missing(db, via='app')
+                converted = model_convert.queue_stale(db)
+            out['models'] = dict(queued=len(jobs), converted=converted)
+        _step(paths, state, i + 1)
+        i += 1
+    return out
 
 
 def result_view(paths, state):

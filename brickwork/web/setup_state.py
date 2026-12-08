@@ -86,4 +86,4 @@ def first_run(can_edit):
                 finished=all(state in ('done', 'skipped') for state in states.values()),
                 keyed=keyed, loaded=loaded, file=not loaded and catalogue_file(), can_edit=can_edit,
                 today=bool(found and found[0].name == date.today().isoformat()),
-                job=job if job and not loaded and (job['state'] == 'running' or job['state'] in ('failed', 'interrupted') and job['kind'] != 'ldraw') else None)
+                job=job if job and not loaded and (job['state'] == 'running' or job['state'] in ('failed', 'interrupted') and job['kind'] not in ('ldraw', 'setup3d')) else None)

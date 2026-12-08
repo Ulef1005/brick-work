@@ -100,6 +100,18 @@ def download_found(db, batch, *, via, actor=None):
     return new, jobs
 
 
+def queue_missing(db, *, via, actor=None):
+    """Queue one batch of `omr` downloads for every collection set with no model row or a `found` row."""
+    with transaction(db):
+        batch = pipeline.new_batch('models-setup')
+        sets = models3d.collection_sets(db)
+        with_row = {row[0] for row in db.execute('SELECT DISTINCT item_id FROM set_model')}
+        found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
+        ids = sorted(s for s in sets if s not in with_row or s in found)
+        jobs = queue(db, ids, download=True, batch=batch, via=via, actor=actor) if ids else []
+    return batch, jobs
+
+
 def run(db, job):
     """The `omr` step of `job` (the claimed job's snapshot): `(state, message, code, retry_at)` for `Pipeline._step` to record.
 

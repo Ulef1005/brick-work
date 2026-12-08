@@ -109,11 +109,36 @@ def test_full_view_tab_links_keep_model_and_sub_and_placeholder_tabs(app4, pair,
     monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
     auth_client = logged_in(app4)
 
-    # Copy table schema is not available in this context, so assert on model= and sub= only.
-    missing_resp = auth_client.get(f'/collection/item/{item_id}/3d?sub=2&tab=missing')
+    fallback_resp = auth_client.get(f'/collection/item/{item_id}/3d?sub=2&tab=missing')
+    fallback_body = fallback_resp.get_data(as_text=True)
+    assert fallback_resp.status_code == 200
+    assert 'Not built yet.' not in fallback_body
+    assert 'data-bm-shown="[2]"' in fallback_body
+
+    fallback_nav = re.search(r'<nav class="bm-full-tabs"[^>]*>(.*?)</nav>', fallback_body, re.DOTALL)
+    assert fallback_nav is not None
+    fallback_hrefs = [html.unescape(h) for h in re.findall(r'href="([^"]+)"', fallback_nav.group(1))]
+    assert len(fallback_hrefs) == 2
+    for href in fallback_hrefs:
+        assert f'model={model["id"]}' in href
+        assert 'sub=2' in href
+
+    monkeypatch.setattr(
+        'brickwork.core.collection.detail',
+        lambda db, req_item_id, copy_id=None: {
+            'item_id': req_item_id,
+            'item_type': 'S',
+            'wish': False,
+            'item_no': '1000-1',
+            'name': 'model3d-full-view-set',
+            'selected': {'entity': 'copy', 'id': copy_id, 'completeness': None} if copy_id else None,
+            'consists': [],
+        },
+    )
+    missing_resp = auth_client.get(f'/collection/item/{item_id}/3d?sub=2&tab=missing&copy=c1')
     missing_body = missing_resp.get_data(as_text=True)
     assert missing_resp.status_code == 200
-    assert 'Not built yet.' in missing_body
+    assert 'Not built yet.' not in missing_body
 
     nav_match = re.search(r'<nav class="bm-full-tabs"[^>]*>(.*?)</nav>', missing_body, re.DOTALL)
     assert nav_match is not None
@@ -122,6 +147,7 @@ def test_full_view_tab_links_keep_model_and_sub_and_placeholder_tabs(app4, pair,
     for href in hrefs:
         assert f'model={model["id"]}' in href
         assert 'sub=2' in href
+        assert 'copy=c1' in href
 
     steps_resp = auth_client.get(f'/collection/item/{item_id}/3d?sub=2&tab=steps')
     assert steps_resp.status_code == 200

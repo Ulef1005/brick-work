@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="{{ bw_static('web/toni/bw-model3d-full.css') }}">
 {% if model_url and not not_built %}{{ model3d_assets() }}<script type="module" src="{{ bw_static('web/toni/bw-model3d.js') }}"></script>{% endif %}
 {% endblock %}
+{% macro gap_row(line) %}<span class="bm-gap-pic">{% if line.image %}<img {{ bw_picture_attrs(line.image, '56px') }} alt="">{% endif %}</span><span class="bm-gap-text"><span class="bm-gap-name">{{ line.name }}</span><span class="bm-gap-meta">{% if line.color_name %}<span class="bm-gap-color"{% if line.rgb %} style="background:#{{ line.rgb }};color:{{ line.ink }}"{% endif %}>{{ line.color_name }}</span>{% endif %}{% if line.number_text %}<span class="mono">{{ line.number_text }}</span>{% endif %}</span>{% if line.cause %}<span class="bm-gap-cause">{{ line.cause }}</span>{% endif %}</span><span class="bm-gap-count mono">{% if line.quantity is none %}{{ line.missing }} missing{% else %}{{ line.missing }} of {{ line.quantity }} missing{% endif %}</span>{% endmacro %}
 {% block main %}
 <div class="bm-full-head">
   <a class="bc-detail-back" href="{{ back_url }}">{{ toni_icon("chevron-left") }}<span>Back</span></a>
@@ -21,14 +22,39 @@
 <p class="bm-note">Not built yet.</p>
 {% else %}
   {% if model_url %}
+  <div class="bm-full-layout{% if tab == 'missing' %} has-panel{% endif %}">
   <div class="bm-full-view" data-bm-full-view>
-  <div class="bm-stage bm-full-stage" data-model-url="{{ model_url }}" data-bm-view="full"{% if state_url %} data-state-url="{{ state_url }}"{% endif %}{% if shown %} data-bm-shown="{{ shown }}"{% endif %}>
+  <div class="bm-stage bm-full-stage" data-model-url="{{ model_url }}" data-bm-view="full"{% if state_url %} data-state-url="{{ state_url }}"{% endif %}{% if gap_lines or unplaced %} data-bm-gaps="{{ gap_positions }}"{% endif %}{% if shown %} data-bm-shown="{{ shown }}"{% endif %}>
     <div class="bm-stage-label" data-bm-stage-label hidden aria-live="polite"></div>
   </div>
   <div class="bm-full-controls">
     <button type="button" class="bm-full-btn" data-bm-reset>Reset</button>
     <button type="button" class="bm-full-btn" data-bm-fullscreen hidden>Full screen</button>
   </div>
+  </div>
+  {% if tab == 'missing' %}
+  <div class="bm-missing-panel">
+    {% if gap_lines %}
+    <p class="bm-note">Every piece of a part and colour with a gap is marked. Brick Work knows how many are missing, not which ones.</p>
+    <h2 class="bm-gap-head">Missing · {{ gap_lines|length }} {{ 'line' if gap_lines|length == 1 else 'lines' }}</h2>
+    <ul class="bm-gap-list">
+      {% for line in gap_lines %}
+      <li><button type="button" class="bm-gap-line" data-bm-gap-line aria-pressed="false" data-instances='{{ line.positions|tojson }}' data-bm-line="{{ line.item_id }}-{{ line.color_id if line.color_id is not none else 'none' }}">{{ gap_row(line) }}</button></li>
+      {% endfor %}
+    </ul>
+    {% elif not unplaced %}
+    <p class="bm-note">Nothing missing</p>
+    {% endif %}
+    {% if unplaced %}
+    <h2 class="bm-gap-head">Not in the model: {{ unplaced|length }} {{ 'line' if unplaced|length == 1 else 'lines' }}</h2>
+    <ul class="bm-gap-list">
+      {% for line in unplaced %}
+      <li><div class="bm-gap-row">{{ gap_row(line) }}</div></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endif %}
   </div>
   {% if sub_options %}
   <form class="bm-picker" method="get" action="{{ form_action }}">

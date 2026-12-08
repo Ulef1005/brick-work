@@ -264,7 +264,8 @@ function start(stage) {
   const url = stage.dataset.modelUrl;
   if (!url || document.querySelector('canvas[data-bw-model3d]')) return;
   const fullView = stage.dataset.bmView === 'full';
-  const shownSet = fullView ? parseShownPositions(stage.dataset.bmShown) : null;
+  const gapSet = fullView ? parseShownPositions(stage.dataset.bmGaps) : null;
+  const shownSet = fullView ? parseShownPositions(stage.dataset.bmShown) : null;   // a sub-model alone, on every tab
   const stateUrl = stage.dataset.stateUrl || '';
   const picture = stage.querySelector(':scope > .bc-hero-picture');
   const rootEl = document.getElementById('bw-collection');
@@ -288,7 +289,7 @@ function start(stage) {
   let controls = null, viewFitted = false;
   let envTex = null, resizeObs = null, viewObs = null, domObs = null, refreshTimer = 0, fetchSeq = 0;
   let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1;
-  let stateStatus = stateUrl ? 'loading' : 'none', viewMode = 'default';
+  let stateStatus = (!gapSet && stateUrl) ? 'loading' : 'none', viewMode = gapSet ? 'missing' : 'default';
   let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
   let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
   let ended = false, saving = false, captureLook = null;
@@ -310,12 +311,13 @@ function start(stage) {
   }
 
   function classifyInstance(pos) {
-    if (captureLook === 'whole' || stateStatus !== 'ready') return 'solid';
-    if (captureLook === 'copy') return missingSet.has(pos) ? 'ghost' : 'solid';
-    if (captureLook === 'missing') return missingSet.has(pos) ? 'solid' : 'ghost';
-    if (playing || viewMode === 'default') return missingSet.has(pos) ? 'ghost' : 'solid';
-    if (viewMode === 'missing') return missingSet.has(pos) ? 'solid' : 'ghost';
-    return (missingSet.has(pos) && activeLineInstances.has(pos)) ? 'focus' : 'ghost';
+    const activeGaps = gapSet || missingSet;
+    if (captureLook === 'whole' || (!gapSet && stateStatus !== 'ready')) return 'solid';
+    if (captureLook === 'copy') return activeGaps.has(pos) ? 'ghost' : 'solid';
+    if (captureLook === 'missing') return activeGaps.has(pos) ? 'solid' : 'ghost';
+    if (playing || viewMode === 'default') return activeGaps.has(pos) ? 'ghost' : 'solid';
+    if (viewMode === 'missing') return activeGaps.has(pos) ? 'solid' : 'ghost';
+    return (activeGaps.has(pos) && activeLineInstances.has(pos)) ? 'focus' : 'ghost';
   }
 
   // Rewrites a batch's slots: after this, a slot is no longer the index of `instMap`; `batchRecords[].matrices` keeps that order.
@@ -366,7 +368,7 @@ function start(stage) {
       : captureLook === 'copy' ? 'default'
       : captureLook === 'missing' ? 'missing'
       : viewMode;
-    const ghostLoose = !isPlaying && stateStatus === 'ready' && effectiveMode !== 'default' && effectiveMode !== 'whole';
+    const ghostLoose = !isPlaying && (Boolean(gapSet) || stateStatus === 'ready') && effectiveMode !== 'default' && effectiveMode !== 'whole';
     for (const rec of batchRecords) {
       if (rec.kind === 'instanced') {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
@@ -494,25 +496,40 @@ function start(stage) {
     if (controlsEl) controlsEl.hidden = !(canPlay || isEnded || (modelReady && showMissing));
 
     let matchedActive = false;
-    for (const btn of document.querySelectorAll('[data-bm-show-line]')) {
-      const card = btn.closest('[data-instances]');
-      const insts = parseInstances(card?.dataset.instances);
-      const hasMissing = ready && insts.some(pos => missingSet.has(pos));
-      btn.hidden = !hasMissing || isEnded;
-      const key = hasMissing ? `${card.dataset.instances}|${btn.dataset.bmLine || ''}` : '';
-      const isActive = hasMissing && viewMode === 'line' && activeLineKey === key;
-      if (isActive) {
-        matchedActive = true;
-        activeLineInstances = new Set(insts.filter(pos => missingSet.has(pos)));
+    if (gapSet) {
+      for (const row of document.querySelectorAll('[data-bm-gap-line]')) {
+        const insts = parseInstances(row.dataset.instances);
+        const hasGaps = insts.some(pos => gapSet.has(pos));
+        const key = hasGaps ? `${row.dataset.instances}|${row.dataset.bmLine || ''}` : '';
+        const isActive = hasGaps && viewMode === 'line' && activeLineKey === key;
+        if (isActive) {
+          matchedActive = true;
+          activeLineInstances = new Set(insts.filter(pos => gapSet.has(pos)));
+        }
+        row.classList.toggle('bm-line-active', isActive);
+        row.setAttribute('aria-pressed', isActive ? 'true' : 'false');
       }
-      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-      const words = isActive ? 'Shown in the model' : 'Show in the model';
-      if (btn.textContent !== words) btn.textContent = words;       // the DOM observer below would answer a rewrite with another
-      card?.classList.toggle('bm-line-active', isActive);
+    } else {
+      for (const btn of document.querySelectorAll('[data-bm-show-line]')) {
+        const card = btn.closest('[data-instances]');
+        const insts = parseInstances(card?.dataset.instances);
+        const hasMissing = ready && insts.some(pos => missingSet.has(pos));
+        btn.hidden = !hasMissing || isEnded;
+        const key = hasMissing ? `${card.dataset.instances}|${btn.dataset.bmLine || ''}` : '';
+        const isActive = hasMissing && viewMode === 'line' && activeLineKey === key;
+        if (isActive) {
+          matchedActive = true;
+          activeLineInstances = new Set(insts.filter(pos => missingSet.has(pos)));
+        }
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        const words = isActive ? 'Shown in the model' : 'Show in the model';
+        if (btn.textContent !== words) btn.textContent = words;       // the DOM observer below would answer a rewrite with another
+        card?.classList.toggle('bm-line-active', isActive);
+      }
     }
 
-    if (viewMode === 'line' && (!ready || !matchedActive)) {
-      viewMode = 'default';
+    if (viewMode === 'line' && (gapSet ? !matchedActive : (!ready || !matchedActive))) {
+      viewMode = gapSet ? 'missing' : 'default';
       activeLineKey = '';
       activeLineInstances.clear();
       activeLineInfo = null;
@@ -524,7 +541,10 @@ function start(stage) {
         const label = `Step ${filmStep + 1} of ${totalSteps}`;
         if (stageLabel.textContent !== label) stageLabel.textContent = label;
         stageLabel.hidden = false;
-      } else if (!playing && !isEnded && ready && viewMode === 'line' && activeLineInfo) {
+      } else if (!playing && !isEnded && gapSet && viewMode === 'line' && activeLineInfo?.label) {
+        if (stageLabel.textContent !== activeLineInfo.label) stageLabel.textContent = activeLineInfo.label;
+        stageLabel.hidden = false;
+      } else if (!playing && !isEnded && !gapSet && ready && viewMode === 'line' && activeLineInfo) {
         stageLabel.textContent = `${activeLineInfo.name} · ${activeLineInfo.missing} of ${activeLineInfo.quantity} missing`;
         stageLabel.hidden = false;
       } else {
@@ -629,7 +649,7 @@ function start(stage) {
   }
 
   function refreshState() {
-    if (!stateUrl || disposed) return Promise.resolve();
+    if (!stateUrl || gapSet || disposed) return Promise.resolve();
     const seq = ++fetchSeq;
     return fetch(stateUrl, { cache: 'no-store' })
       .then(res => {
@@ -669,12 +689,41 @@ function start(stage) {
   }
 
   function scheduleRefresh() {
-    if (!stateUrl || disposed) return;
+    if (!stateUrl || gapSet || disposed) return;
     if (refreshTimer) clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => { refreshTimer = 0; refreshState(); }, 150);
   }
 
+  function toggleLineView(key, matching, info) {
+    if (viewMode === 'line' && activeLineKey === key) {
+      viewMode = gapSet ? 'missing' : 'default';
+      activeLineKey = '';
+      activeLineInstances.clear();
+      activeLineInfo = null;
+    } else {
+      viewMode = 'line';
+      activeLineKey = key;
+      activeLineInstances = new Set(matching);
+      activeLineInfo = info;
+      stage.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'nearest' });
+    }
+    syncUI();
+    applyBatchVisuals();
+    if (shown) requestDraw();
+  }
+
   function onDocClick(e) {
+    if (gapSet) {
+      const row = e.target.closest?.('[data-bm-gap-line]');
+      if (!row) return;
+      const insts = parseInstances(row.dataset.instances);
+      const matching = insts.filter(pos => gapSet.has(pos));
+      if (!matching.length) return;
+      const key = `${row.dataset.instances}|${row.dataset.bmLine || ''}`;
+      const countEl = row.querySelector('.bm-gap-count');
+      toggleLineView(key, matching, { label: countEl ? countEl.textContent.trim() : '' });
+      return;
+    }
     const btn = e.target.closest?.('[data-bm-show-line]');
     if (!btn || stateStatus !== 'ready' || missingSet.size === 0) return;
     const card = btn.closest('[data-instances]');
@@ -684,23 +733,9 @@ function start(stage) {
     if (playing) stopFilm({ redraw: false, sync: false });
     ended = false;
     const key = `${card.dataset.instances}|${btn.dataset.bmLine || ''}`;
-    if (viewMode === 'line' && activeLineKey === key) {
-      viewMode = 'default';
-      activeLineKey = '';
-      activeLineInstances.clear();
-      activeLineInfo = null;
-    } else {
-      let info = null;
-      try { info = JSON.parse(btn.dataset.bmLine || 'null'); } catch (_) {}
-      viewMode = 'line';
-      activeLineKey = key;
-      activeLineInstances = new Set(matching);
-      activeLineInfo = info || { name: 'Part', missing: matching.length, quantity: insts.length };
-      stage.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'nearest' });
-    }
-    syncUI();
-    applyBatchVisuals();
-    if (shown) requestDraw();
+    let info = null;
+    try { info = JSON.parse(btn.dataset.bmLine || 'null'); } catch (_) {}
+    toggleLineView(key, matching, info || { name: 'Part', missing: matching.length, quantity: insts.length });
   }
 
   const canDraw = () => !disposed && shown && tabVisible && inView;
@@ -836,6 +871,14 @@ function start(stage) {
   }
   function onResetClick() {
     if (disposed || !shown || !fullView) return;
+    if (gapSet) {
+      viewMode = 'missing';
+      activeLineKey = '';
+      activeLineInstances.clear();
+      activeLineInfo = null;
+      syncUI();
+      applyBatchVisuals();
+    }
     fitFullCamera();
     drawFrame();
   }
@@ -916,8 +959,8 @@ function start(stage) {
     if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
     if (progressEl.parentNode) progressEl.parentNode.removeChild(progressEl);
     if (picture) { picture.hidden = false; picture.style.display = ''; }
-    stateStatus = stateUrl ? 'failed' : 'none';
-    viewMode = 'default';
+    stateStatus = (!gapSet && stateUrl) ? 'failed' : 'none';
+    viewMode = gapSet ? 'missing' : 'default';
     syncUI();
     for (const rec of batchRecords) {
       disposeMaterialVariant(rec.ghostMaterial);
@@ -992,7 +1035,7 @@ function start(stage) {
   }
   for (const btn of saveButtons) btn.addEventListener('click', onSaveClick, { once: false });
   document.addEventListener('click', onDocClick);
-  const initialStatePromise = stateUrl ? refreshState() : Promise.resolve();
+  const initialStatePromise = (!gapSet && stateUrl) ? refreshState() : Promise.resolve();
 
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
@@ -1148,7 +1191,7 @@ function start(stage) {
         });
         viewObs.observe(canvas);
       }
-      if (stateUrl && rootEl && window.MutationObserver) {
+      if (!gapSet && stateUrl && rootEl && window.MutationObserver) {
         domObs = new MutationObserver(mutations => {
           let shouldSync = false, shouldRefetch = false;
           for (const m of mutations) {

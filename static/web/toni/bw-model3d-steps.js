@@ -16,19 +16,12 @@ export function stepLimit(stepEnd, s, maxCount = Infinity) {
 }
 
 /**
- * Partition a batch's instances shown through step `s` into `solid` and `ghost` instance IDs.
+ * Split a batch's first `limit` slots (those placed so far) by `roleOf(slot)`: 'solid', 'ghost' or 'focus'.
  */
-export function stepCounts(inst, stepEnd, s, isMissing) {
-  const count = Array.isArray(inst) ? stepLimit(stepEnd, s, inst.length) : 0;
-  const shown = Array.isArray(inst) ? inst.slice(0, count) : [];
-  const checkMissing = typeof isMissing === 'function' ? isMissing : pos => Boolean(isMissing?.has?.(pos));
-  const solid = [];
-  const ghost = [];
-  for (const pos of shown) {
-    if (checkMissing(pos)) ghost.push(pos);
-    else solid.push(pos);
-  }
-  return { solid, ghost };
+export function splitShown(limit, roleOf) {
+  const split = { solid: [], ghost: [], focus: [] };
+  for (let slot = 0; slot < limit; slot++) split[roleOf(slot)].push(slot);
+  return split;
 }
 
 /**

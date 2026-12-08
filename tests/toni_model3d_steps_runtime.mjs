@@ -7,7 +7,7 @@ import {
   FILM_DURATION_MS,
   DROP_DURATION_MS,
   stepLimit,
-  stepCounts,
+  splitShown,
   stepAt,
   progressFraction,
 } from '../static/web/toni/bw-model3d-steps.js';
@@ -21,11 +21,14 @@ const missing = new Set(fixture.inst.map((_, i) => i).filter(i => i % 3 === 0));
 
 for (const batch of fixture.batches) {
   for (let s = 0; s < totalSteps; s++) {
-    const { solid, ghost } = stepCounts(batch.inst, batch.stepEnd, s, pos => missing.has(pos));
+    // as the viewer does it: the slots placed up to this step, split by the copy's state
+    const limit = stepLimit(batch.stepEnd, s, batch.inst.length);
+    const { solid, ghost, focus } = splitShown(limit, slot => (missing.has(batch.inst[slot]) ? 'ghost' : 'solid'));
     const shown = batch.inst.slice(0, batch.stepEnd[s]);
     assert.equal(solid.length + ghost.length, batch.stepEnd[s]);
-    assert.deepEqual(ghost, shown.filter(pos => missing.has(pos)));
-    assert.deepEqual(solid, shown.filter(pos => !missing.has(pos)));
+    assert.deepEqual(ghost.map(slot => batch.inst[slot]), shown.filter(pos => missing.has(pos)));
+    assert.deepEqual(solid.map(slot => batch.inst[slot]), shown.filter(pos => !missing.has(pos)));
+    assert.equal(focus.length, 0);
   }
 }
 

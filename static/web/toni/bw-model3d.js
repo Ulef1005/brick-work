@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { FILM_DURATION_MS, stepLimit, stepAt, progressFraction } from './bw-model3d-steps.js';
+import { FILM_DURATION_MS, stepLimit, splitShown, stepAt, progressFraction } from './bw-model3d-steps.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 export const viewer = { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() };
@@ -158,16 +158,10 @@ function start(stage) {
     const ghostLoose = !playing && stateStatus === 'ready' && viewMode !== 'default';
     for (const rec of batchRecords) {
       if (rec.kind === 'instanced') {
-        const solidIdx = [], ghostIdx = [], focusIdx = [];
         const limit = playing && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
         const prevLimit = playing && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
-        for (let i = 0; i < rec.origCount; i++) {
-          if (i >= limit) break;
-          const role = i < rec.inst.length ? classifyInstance(rec.inst[i]) : (stateStatus === 'ready' && viewMode !== 'default' ? 'ghost' : 'solid');
-          if (role === 'focus') focusIdx.push(i);
-          else if (role === 'ghost') ghostIdx.push(i);
-          else solidIdx.push(i);
-        }
+        const { solid: solidIdx, ghost: ghostIdx, focus: focusIdx } = splitShown(limit, i =>
+          i < rec.inst.length ? classifyInstance(rec.inst[i]) : (stateStatus === 'ready' && viewMode !== 'default' ? 'ghost' : 'solid'));
         if (solidIdx.length) {
           writeInstances(rec.mesh, rec.matrices, rec.colors, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           rec.mesh.material = rec.origMaterial;
@@ -458,7 +452,8 @@ function start(stage) {
       if (dtMs && shouldSpin()) azimuth += (dtMs / 1000) * TURN_SPEED;
       if (playing) {
         filmElapsedMs += dtMs;
-        if (filmElapsedMs >= FILM_DURATION_MS) stopFilm({ redraw: false });
+        // no syncLoop from here: this tick asks for the next frame itself, a second request would run a second loop
+        if (filmElapsedMs >= FILM_DURATION_MS) { stopFilm({ redraw: false, sync: false }); syncUI(); }
         else updateFilmFrame();
       }
       drawFrame();

@@ -90,6 +90,7 @@ def test_own_photo_thumbnail_is_generated_and_served(app4, world, coll, pair, mo
     first = client.get(f'/manage/images/{photo_id}?w=320')
     assert first.status_code == 200
     assert first.data == original.read_bytes()
+    assert first.cache_control.max_age == 0          # the full photo must not stay cached under the preview's address
     assert len(jobs) == 1
 
     jobs[0]()
@@ -130,3 +131,19 @@ def test_own_photo_bad_width_and_without_width(app4, world, coll, pair):
     full = client.get(f'/manage/images/{photo_id}')
     assert full.status_code == 200
     assert full.data == original.read_bytes()
+
+
+def test_a_photo_with_a_damaged_orientation_note_is_still_stored(monkeypatch):
+    from io import BytesIO
+
+    from PIL import Image, ImageOps
+
+    from brickwork.core import collection
+
+    def broken(image):
+        raise SyntaxError('damaged note')
+
+    monkeypatch.setattr(ImageOps, 'exif_transpose', broken)
+    content = BytesIO()
+    Image.new('RGB', (20, 10), 'red').save(content, 'JPEG')
+    assert collection.decoded_photo(content.getvalue()).size == (20, 10)

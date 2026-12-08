@@ -1790,10 +1790,12 @@ def decoded_photo(content):
         raise ValueError('Choose a smaller photo')
     try:
         image.load()
-        image = ImageOps.exif_transpose(image)                           # a phone's upright photo is stored lying down with a note (#1442)
-    except Exception:                                                    # a damaged file or note can raise more than OSError
+    except (OSError, ValueError, Image.DecompressionBombError):
         raise ValueError('Choose a readable photo') from None
-    return image
+    try:
+        return ImageOps.exif_transpose(image)                            # a phone's upright photo is stored lying down with a note (#1442)
+    except Exception:                                                    # a damaged note: the pixels are good, keep them as they are
+        return image
 
 
 def photo(db, root, entity, identifier, content, caption):

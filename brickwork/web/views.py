@@ -789,8 +789,9 @@ def bw_image(image_id):
         from ..core import thumbnails
         if width not in {str(w) for w in thumbnails.WIDTHS}:
             abort(400)
-        target, mimetype = thumbnails.lookup(root, image_id, int(width), target)
-    response = send_file(target, mimetype=mimetype, max_age=86400)
+        target, mimetype = thumbnails.lookup(root, image_id if own else int(image_id), int(width), target)
+    waiting = own and width is not None and mimetype is None            # no preview yet: the browser must ask again, not keep the full photo
+    response = send_file(target, mimetype=mimetype, max_age=0 if waiting else 86400)
     response.cache_control.public = None
     response.cache_control.private = True
     return response

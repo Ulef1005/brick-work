@@ -10,4 +10,21 @@ description: Seven questions about used LEGO® sets, bulk lots, missing parts an
 <a href="{up}questions/missing-parts-used-set/"><span><b>Which parts is my used LEGO® set missing?</b></span><span>Missing parts of a used set</span></a><a href="{up}questions/used-set-worth/"><span><b>What is my incomplete LEGO® set worth?</b></span><span>Value of a used set</span></a><a href="{up}questions/sets-in-a-bulk-lot/"><span><b>Which LEGO® sets could my bulk lot be from?</b></span><span>Sets in a bulk lot</span></a><a href="{up}questions/buy-missing-parts/"><span><b>Missing LEGO® parts: Pick a Brick or BrickLink?</b></span><span>Buying missing parts</span></a><a href="{up}questions/store-and-label-parts/"><span><b>How should I store and label loose LEGO® parts?</b></span><span>Storage and labels</span></a><a href="{up}questions/build-from-loose-parts/"><span><b>Which LEGO® sets can my loose parts build?</b></span><span>Build from loose parts</span></a><a href="{up}questions/track-your-collection/"><span><b>How do I keep my LEGO® collection in one list?</b></span><span>One collection list</span></a>
 </div>
 </div></div>
+<div class="sec"><div class="inner">
+<div class="head"><span class="label">Questions</span><h2 id="about-brick-work">Questions about Brick Work</h2></div>
+<div class="prose">
+<h3>Is Brick Work free?</h3><p>Yes, all of it. I built Brick Work for my own collection and don't want to earn money with it. The code is open source (MIT licence), so you can also change it and share it.</p>
+<h3>Do I need a server or a NAS?</h3><p>No. It runs on a Windows PC or a Mac with <a href="{up}docs/how-to/install-docker-desktop/">Docker Desktop</a>, which takes about 15 minutes to set up. A NAS or small home server is handy if you want it available all the time.</p>
+<h3>Does it work on my phone?</h3><p>Yes, in the phone's browser, while the computer it runs on is switched on and reachable, usually over your home network. If you set up HTTPS, you can also install it on your home screen. It is not in the app stores.</p>
+<h3>Where is my collection stored?</h3><p>In one folder on your own computer or server, which you back up yourself. Brick Work has no telemetry. It contacts other services for things like the catalogue, pictures, prices and sync, and it sends a photo to Brickognize only when you ask it to identify a part.</p>
+<!--gate brickowl on-->
+<h3>Can I bring my collection from Rebrickable, Brickset or BrickLink?</h3><p>Yes. Owned and wanted sets <a href="{up}workflows/sync/">sync with Rebrickable, Brickset and Brick Owl</a>, with a preview before every run. From BrickLink you can <a href="{up}coming-from/bricklink/">import inventory and wanted-list files</a>, and bring in orders and prices with your own API key.</p>
+<!--gate brickowl off-->
+<h3>Can I bring my collection from Rebrickable, Brickset or BrickLink?</h3><p>Yes. Owned and wanted sets <a href="{up}workflows/sync/">sync with Rebrickable and Brickset</a>, with a preview before every run. From BrickLink you can <a href="{up}coming-from/bricklink/">import inventory and wanted-list files</a>, and bring in orders and prices with your own API key.</p>
+<!--/gate brickowl-->
+<h3>How is it different from Rebrickable or Brickset?</h3><p>They are websites with large catalogues and collection lists. Brick Work runs at your home and helps with the bricks on your table: check a used set part by part, find its missing parts in your own boxes and order the rest. You can use them together.</p>
+<h3>Can it identify a part from a photo?</h3><p>Yes. <a href="{up}workflows/part-spotter/">Part Spotter</a> sends your photo to Brickognize, an outside service, and shows you the suggestions to confirm. It works best with one part at a time, not with a photo of a whole pile.</p>
+<h3>Is Brick Work available in German?</h3><p>Not yet. The app is in English. German is planned, but has no date.</p>
+</div>
+</div></div>
 </div>

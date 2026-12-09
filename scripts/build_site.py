@@ -678,7 +678,7 @@ def add_docs_seo(out):
 
 def add_top_bar(out):
     """The site's top bar and the Cloudflare counter (ANALYTICS) on every page of /docs/ and /demo/ (#363), so a visitor can get back to the site and the visit is counted. The demo's static/ folder holds the app's
-    asset templates (the offline page, head snippets), not pages a visitor opens, and keeps none; a redirect stub keeps none either. A page without <head> and <body> fails the build."""
+    asset templates (the offline page, head snippets), not pages a visitor opens, and keeps none; a redirect stub gets no bar, and only the demo's entry /demo/ gets the counter (#1352). A page without <head> and <body> fails the build."""
     from scripts import site_nav
     base, repo = site_base(), repository()
     for area, extra in (('docs', site_nav.DOCS_OFFSETS), ('demo', site_nav.DEMO_OFFSETS)):
@@ -687,6 +687,11 @@ def add_top_bar(out):
                 continue
             text = file.read_text()
             if 'http-equiv="refresh"' in text and '<body' not in text:   # a redirect stub (the demo's /demo/) shows nothing a bar could sit on
+                if file == out / 'demo' / 'index.html' and ANALYTICS not in text:   # but the demo's entry counts the visit, so the outside referrer is not lost on the way in (#1352)
+                    counted = text.replace('<meta http-equiv="refresh"', ANALYTICS + '<meta http-equiv="refresh"', 1)
+                    if counted == text:
+                        raise SystemExit(f'{file}: no <meta http-equiv="refresh" to put the counter before (#1352)')
+                    file.write_text(counted)
                 continue
             text = site_nav.inject(text, base, repo, extra)
             file.write_text(text if ANALYTICS in text else text.replace('</head>', ANALYTICS + '</head>', 1))

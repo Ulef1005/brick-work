@@ -859,10 +859,31 @@ def test_the_counter_is_on_every_page_clarity_on_the_site_pages_only_and_the_pri
         text = file.read_text()
         assert 'clarity.ms' not in text and 'googletagmanager' not in text, file
         shown = '<header class="bw-topbar" data-bw-topbar>' in text     # a redirect stub and the demo's static/ templates are not pages: no bar, no counter
-        assert text.count(tag) == (1 if shown else 0), file
+        entry = file == site / 'demo' / 'index.html'     # except /demo/, the entry posts link to: it counts the visit before it forwards (#1352)
+        assert text.count(tag) == (1 if shown or entry else 0), file
+        assert not entry or text.index(tag) < text.index('http-equiv="refresh"'), file
         assert not shown or text.index(tag) < text.index('</head>'), file
     privacy = (site / 'privacy/index.html').read_text()
     assert 'Cloudflare Web Analytics' in privacy and 'Microsoft Clarity' in privacy and '_clck' in privacy and 'Google' not in privacy and 'hosted here' not in privacy     # the picture line waits for the Rebrickable pictures (#332)
+
+
+def test_the_questions_hub_answers_the_eight_questions_about_brick_work(site, tmp_path, monkeypatch):
+    """#1369: a section below the question pages with eight short answers, in the page's HTML (no FAQPage markup), linking to pages that exist.
+    Checked in the fixture's build (every flag off) and with the brickowl flag on, as the release ships it."""
+    import scripts.build_site as build_site
+    monkeypatch.setattr(build_site, 'SYNC_SHIPPED', {**build_site.SYNC_SHIPPED, 'brickowl': True})
+    build_site.build_pages(tmp_path / 'owl')
+    for owl, hub in ((False, (site / 'questions/index.html').read_text()), (True, (tmp_path / 'owl/questions/index.html').read_text())):
+        section = hub.split('<h2 id="about-brick-work">Questions about Brick Work</h2>', 1)[1].split('</div></div>', 1)[0]
+        assert re.findall(r'<h3>([^<]+)</h3>', section) == [
+            'Is Brick Work free?', 'Do I need a server or a NAS?', 'Does it work on my phone?', 'Where is my collection stored?',
+            'Can I bring my collection from Rebrickable, Brickset or BrickLink?', 'How is it different from Rebrickable or Brickset?',
+            'Can it identify a part from a photo?', 'Is Brick Work available in German?'], owl
+        assert ('sync with Rebrickable, Brickset and Brick Owl</a>' in section) is owl and '<!--' not in section and 'FAQPage' not in hub, owl
+        links = re.findall(r'<a href="([^"]+)"', section)
+        assert len(links) == 4, owl
+        for link in links:
+            assert (site / 'questions' / link / 'index.html').resolve().is_file(), link
 
 
 def test_every_site_page_offers_the_releases_feed_once(site):

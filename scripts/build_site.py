@@ -687,8 +687,11 @@ def add_top_bar(out):
                 continue
             text = file.read_text()
             if 'http-equiv="refresh"' in text and '<body' not in text:   # a redirect stub (the demo's /demo/) shows nothing a bar could sit on
-                if area == 'demo' and ANALYTICS not in text:   # but it counts the visit, so the outside referrer is not lost on the way to the demo (#1352)
-                    file.write_text(text.replace('<meta http-equiv="refresh"', ANALYTICS + '<meta http-equiv="refresh"', 1))
+                if file == out / 'demo' / 'index.html' and ANALYTICS not in text:   # but the demo's entry counts the visit, so the outside referrer is not lost on the way in (#1352)
+                    counted = text.replace('<meta http-equiv="refresh"', ANALYTICS + '<meta http-equiv="refresh"', 1)
+                    if counted == text:
+                        raise SystemExit(f'{file}: no <meta http-equiv="refresh" to put the counter before (#1352)')
+                    file.write_text(counted)
                 continue
             text = site_nav.inject(text, base, repo, extra)
             file.write_text(text if ANALYTICS in text else text.replace('</head>', ANALYTICS + '</head>', 1))

@@ -5,13 +5,13 @@ verified: 1.2
 
 # Take the demo tour
 
-Do this before you install anything. [The demo](https://brick-work.app/demo/) is the real app on invented data: seven real sets, loose parts, a flea-market bag and a few orders. Nothing you press is saved. It takes about five minutes.
+Do this before you install anything. [The demo](https://brick-work.app/demo/) is the real app on invented data: eight real sets, loose parts, a flea-market bag and a few orders. Nothing you press is saved. It takes about five minutes.
 
 On the demo's Sets page the line under the top bar links the four screens this tour visits: Set Inspector, Build Scout, Lot Sorter and Order missing parts.
 
 ## 1. Look at the collection
 
-1. Open [the Sets list](https://brick-work.app/demo/collection/sets/). The headline says how many of the seven sets are incomplete ("3 of 7 sets incomplete"), and each set shows its picture, its storage and how much is missing.
+1. Open [the Sets list](https://brick-work.app/demo/collection/sets/). The headline says how many of the eight sets are incomplete ("4 of 8 sets incomplete"), and each set shows its picture, its storage and how much is missing.
 2. Open a set. Its page lists the parts, what is missing and what the copy is worth.
 
 ## 2. Check a set

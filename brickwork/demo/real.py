@@ -1,14 +1,15 @@
-"""The real-sets demo world: seven real sets with their real part lists and pictures, a collection of invented copies around them (#332).
+"""The real-sets demo world: eight real sets with their real part lists and pictures, a collection of invented copies around them (#332).
 
 A layer over `dataset`, like `showcase`, and separate from it: the screen gate's worlds and the showcase's fingerprints do not move, because nothing
-here touches them. The world is the seven sets and nothing else that is a set: their numbers, names, years, themes, part lists, minifigures and
+here touches them. The world is the eight sets and nothing else that is a set: their numbers, names, years, themes, part lists, minifigures and
 part lists of the figures are Rebrickable's (`not-mit/rebrickable/sets.json`, cut by `scripts/extract_rebrickable.py`), and five more real sets are
 wished with name, year and part count only. Copies, check state, storage, shops, prices, loose stock, wishes and orders are invented, with a fixed
 seed (nothing here reads the clock or the system's randomness).
 
 Pictures are the ones in `not-mit/rebrickable/images/` (`manifest.json` maps a catalogue key such as `sets/31120-1` or `parts/3001/4` to a file).
 Every item that has none shows the app's own missing-picture tile. The folder is not MIT: see `not-mit/NOTICE.md`. A build without the folder, or
-without its manifest, has no pictures and is otherwise the same.
+without its manifest, has no pictures and is otherwise the same. The two converted 3D models of not-mit/models/ (6085-1, 21028-1) are attached as
+set_model rows, with their files under data/models/.
 """
 import itertools
 import json
@@ -17,13 +18,20 @@ import shutil
 import struct
 from pathlib import Path
 
-from ..core import items, stock
+from ..core import items, models3d, stock
 from ..core.transaction import transaction
 from . import clock, dataset, showcase
 from .showcase import line, mark, seeded_uuids, uid
 
 FOLDER = Path(__file__).resolve().parents[2] / 'not-mit' / 'rebrickable'
+MODELS_FOLDER = Path(__file__).resolve().parents[2] / 'not-mit' / 'models'
+MODELS = {
+    '6085-1': dict(title="Black Monarch's Castle", author='Stefan Frenz', licence='CC BY 2.0', omr_file='6085-1.mpd', omr_url='https://library.ldraw.org/media/omr_models/1619/6085-1.mpd'),
+    '21028-1': dict(title='New York City', author='Damien Roux', licence='CC BY 2.0', omr_file='21028-1.mpd', omr_url='https://library.ldraw.org/media/omr_models/284/21028-1.mpd'),
+}
 SOURCE = 'rebrickable_images'
+OWN_SOURCE = 'ldraw_renders'          # our renders of the LDraw models are not Rebrickable's pictures
+CASTLE = '6085-1'                      # a copy in the exported demo only; a wish in the worlds that pin seven sets
 SEED = 20261113
 
 # number: (what the owner did with the copy, storage, purchase place, purchase date, owner, tags)
@@ -35,6 +43,7 @@ COPIES = {
     '7213-1': ('gaps', 'Shelf B', 'Sample Bricks Store', '2023-08-09', 'Sam', ['Retired']),
     '10254-1': ('sealed', 'Box 5', 'Gift', '2024-12-24', 'Shared', ['Gift']),
     '21028-1': ('unchecked', 'Study shelf', 'Demo Brick Outlet', '2025-03-30', 'Alex', ['Display']),
+    '6085-1': ('gaps', 'Display case', 'Corner Toy Shop', '2025-01-18', 'Alex', ['Castle', 'Display']),
 }
 SECOND_COPY = {'7213-1': ('built', 'Study shelf')}
 STATUS = {'complete': ['built'], 'gaps': ['built', 'needs-check'], 'progress': ['in-pieces', 'needs-check'], 'unchecked': ['in-pieces'], 'sealed': ['sealed']}
@@ -43,7 +52,7 @@ CHECKED_SETS = ('7938-1', '10210-1', '7213-1')        # the copies the loose sto
 COLOURLESS = {('32039', '0'), ('42135', '0')}
 # Build Scout: sets whose parts sit loose in a drawer, with the share of their pieces the loose stock covers (the screen lists sets from 60 %)
 SCOUT_STOCK = {'10254-1': 0.72, '21028-1': 0.8, '8043-1': 0.66}   # none of the three the finishing stock works on, so the Matchmaker's numbers stay as they were
-FINISHING = {'7938-1': 1.0, '10210-1': 1.0, '7213-1': 0.5}
+FINISHING = {'7938-1': 1.0, '10210-1': 1.0, '7213-1': 0.5, '6085-1': 0.5}
 STICKER_SETS = ('7938-1', '8043-1', '7213-1')          # the sets that hold a sticker sheet (a part of the category Stickers)
 LOT = uid('lot', 'flea-market-bag')
 LOT_NAME = 'Flea market bag'
@@ -51,7 +60,8 @@ LOT_COUNTS = (16, 9, 5)                                # unique part lines taken
 LOT_SHARED = 3
 PULL_TICKS = 6
 # Wished sets: list, set number, condition, maximum price
-WISHES = [('wl-birthday', '6382-1', 'any', 79.0), ('wl-birthday', '6985-1', 'new', 249.0), ('wl-castle', '6085-1', 'used', 95.0),
+WISHES = [('wl-birthday', '6382-1', 'any', 79.0), ('wl-birthday', '6985-1', 'new', 249.0),
+          ('wl-castle', '6085-1', 'used', 95.0),
           ('wl-castle', '6270-1', 'any', 120.0), ('default', '6542-1', 'used', 140.0)]
 
 # The running checks the exported demo and the pictures show: copy id: (share of the steps answered, keep the missing counts)
@@ -72,6 +82,21 @@ def pictures_manifest(folder=FOLDER):
     return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
 
 
+def models_manifest(folder=MODELS_FOLDER):
+    return pictures_manifest(folder)
+
+
+def picture_entries(folder=FOLDER, models_folder=MODELS_FOLDER):
+    rebrickable = pictures_manifest(folder)
+    own = models_manifest(models_folder)
+    overlap = rebrickable.keys() & own.keys()
+    if overlap:
+        raise ValueError(f'duplicate picture keys across manifests: {sorted(overlap)}')
+    entries = {k: (Path(folder) / 'images', v) for k, v in rebrickable.items()}
+    entries.update({k: (Path(models_folder) / 'images', v) for k, v in own.items()})
+    return entries
+
+
 class Layer(showcase.Layer):
     """The seven sets as copies in the shape of the design test data's sets.json, their inventories with check state, and the fill step.
 
@@ -85,6 +110,10 @@ class Layer(showcase.Layer):
         self.folder, self.pictures, self.demo = Path(folder), pictures, demo
         rng = self.rng = random.Random(SEED)
         data = snapshot(self.folder)
+        if not demo:
+            wished = list(data['wished'])
+            wished[2:2] = [e for e in data['sets'] if e['set'] == CASTLE]
+            data = dict(data, sets=[e for e in data['sets'] if e['set'] != CASTLE], wished=wished)
         self.sets, self.catalogue, self.inventories, self.figures = [], [], {}, []
         for index, entry in enumerate(data['sets']):
             number, state = entry['set'], COPIES[entry['set']][0]
@@ -94,6 +123,18 @@ class Layer(showcase.Layer):
             checked, missing, damaged = mark(counted, rng, state)
             for rows in figure_lines.values():
                 mark([r for r in rows if not r['spare']], rng, 'complete' if state in ('complete', 'gaps') else state)
+            if number == '6085-1':
+                for row in counted + [r for rows in figure_lines.values() for r in rows]:
+                    row['missing'] = 0
+                    row['damaged'] = 0
+                for row in counted:
+                    row['checked'] = row['quantity']
+                visible = [r for r in counted if not r.get('figure') and r.get('category') != 'Stickers']
+                for row in rng.sample(visible, 4):
+                    row['missing'] = 1
+                    row['checked'] = row['quantity'] - 1
+                checked = sum(1 for r in counted if r['checked'] > 0 and r['checked'] == r['quantity'] - r['missing'])
+                missing, damaged = 4, 0
             if self.demo and state == 'complete':   # Complete is about parts and damage is its own fact (#638), but a demo set that reads Complete and damaged looks like a contradiction (product, 2026-11-23)
                 for row in counted + [r for rows in figure_lines.values() for r in rows]:
                     row['damaged'] = 0
@@ -154,6 +195,8 @@ class Layer(showcase.Layer):
                 self.flea_market(db)
                 if self.pictures:
                     self.illustrate(db)
+                    if self.demo and MODELS_FOLDER.is_dir():
+                        self.models(db)
                 if self.demo:
                     self.clear_picture_queue(db)
         finally:
@@ -170,6 +213,8 @@ class Layer(showcase.Layer):
         """Loose parts that finish two of the incomplete copies (the Matchmaker offers them as complete-able) and half-finish a third."""
         with transaction(db):
             for number, share in FINISHING.items():
+                if number not in self.inventories:
+                    continue
                 rows = [r for r in self.inventories[number]['parts'] if r['missing'] or r['damaged']]
                 for row in rows[:max(1, round(len(rows) * share))]:
                     stock.add_loose(db, item_id=dataset.item_by(db, 'parts', row['part']), color_id=dataset.colour_by(db, row['color']['id']),
@@ -213,7 +258,7 @@ class Layer(showcase.Layer):
         with transaction(db):
             for key, name, order in lists:
                 db.execute("INSERT OR IGNORE INTO wishlist(id,name,sort,created_at) VALUES(?,?,?,?)", (key, name, order, dataset.STAMP))
-            for index, (key, number, condition, maximum) in enumerate(WISHES):
+            for index, (key, number, condition, maximum) in enumerate(w for w in WISHES if w[1] not in self.inventories):
                 item = items.ensure(db, dataset.item_by(db, 'sets', number))
                 db.execute('''INSERT INTO wish(id, wishlist_id, kind, item_id, color_id, quantity, condition, max_price, max_price_currency, added_at, updated_at)
                               VALUES(?, ?, 'set', ?, NULL, 1, ?, ?, 'EUR', ?, ?)''', ('wish-' + dataset.slug(number), key, item, condition, f'{maximum:.2f}', dataset.STAMP, dataset.STAMP))
@@ -284,24 +329,54 @@ class Layer(showcase.Layer):
         """The pictures of not-mit/rebrickable/images/, stored the way the app stores any picture: a file under data/images/ in the media folder and a
         `picture` row, source "Rebrickable". An item without one keeps the missing-picture tile."""
         from ..core.media import media_root
-        manifest = pictures_manifest(self.folder)
-        images = self.folder / 'images'
+        entries = picture_entries(self.folder)
+        if not self.demo:
+            entries = {k: v for k, v in entries.items() if v[0] == self.folder / 'images'}
         folder = media_root(db) / 'data' / 'images'
         folder.mkdir(parents=True, exist_ok=True)
         with transaction(db):
             db.execute("INSERT OR IGNORE INTO source(id, name, kind, enabled) VALUES(?, 'Rebrickable', 'file', 1)", (SOURCE,))
+            if self.demo:
+                db.execute("INSERT OR IGNORE INTO source(id, name, kind, enabled) VALUES(?, 'LDraw renders', 'file', 1)", (OWN_SOURCE,))
             for row in showcase.picture_targets(db):
-                file = manifest.get(showcase.picture_key(row))
-                if file is None:
+                entry = entries.get(showcase.picture_key(row))
+                if entry is None:
                     continue
+                images, file = entry
+                own = images != self.folder / 'images'
+                source = OWN_SOURCE if own else SOURCE
                 name = file.replace('/', '-')
                 shutil.copyfile(images / file, folder / name)
                 width, height = size_of(images / file)
                 db.execute('INSERT OR IGNORE INTO picture(item_id, color_id, source, kind, local_path, url, width, height, fetched_at) VALUES(?, ?, ?, ?, ?, NULL, ?, ?, ?)',
-                           (row['item_id'], row['color_id'], SOURCE, 'photo' if row['kind'] == 'part' else 'render', 'data/images/' + name, width, height, dataset.STAMP))
+                           (row['item_id'], row['color_id'], source, 'photo' if row['kind'] == 'part' and not own else 'render', 'data/images/' + name, width, height, dataset.STAMP))
                 if (row['born_key'], row['colour_key']) in COLOURLESS:
                     db.execute('INSERT INTO picture(item_id, color_id, source, kind, local_path, url, width, height, fetched_at) VALUES(?, NULL, ?, ?, ?, NULL, ?, ?, ?)',
-                               (row['item_id'], SOURCE, 'render', 'data/images/' + name, width, height, dataset.STAMP))
+                               (row['item_id'], source, 'render', 'data/images/' + name, width, height, dataset.STAMP))
+
+    def models(self, db):
+        """Attach the converted 3D models from not-mit/models/ as ready set_model rows and copy their display files under data/models/."""
+        if not MODELS_FOLDER.is_dir():
+            return
+        from ..core.media import media_root
+        targets = {r['born_key']: r['item_id'] for r in showcase.picture_targets(db) if r['kind'] == 'set'}
+        triangles = {'6085-1': 487362, '21028-1': 171761}
+        folder = media_root(db) / 'data' / 'models'
+        folder.mkdir(parents=True, exist_ok=True)
+        with transaction(db):
+            for number, info in MODELS.items():
+                item_id = targets.get(number)
+                if item_id is None:
+                    continue
+                rows = models3d.put_lookup(db, item_id, {
+                    'models': [{'omr_file': info['omr_file'], 'url': info['omr_url'], 'title': info['title'], 'flags': []}],
+                })
+                model_id = next(r['id'] for r in rows if r['omr_file'] == info['omr_file'])
+                models3d.set_pending(db, model_id, source_path=f'data/models/{model_id}.bw.json', author=info['author'], licence=info['licence'])
+                models3d.set_ready(db, model_id, glb_path=f'data/models/{model_id}.glb', triangles=triangles[number],
+                                   converter_version=2, library_version='2026-11')
+                for suffix in ('.glb', '.glb.gz', '.bw.json'):
+                    shutil.copyfile(MODELS_FOLDER / f'{number}{suffix}', folder / f'{model_id}{suffix}')
 
 
 def size_of(path):

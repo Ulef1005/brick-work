@@ -241,7 +241,7 @@ def test_model_tab_panel_with_copy_and_missing(app4, pair, tmp_path, monkeypatch
     body = response.get_data(as_text=True)
 
     assert response.status_code == 200
-    assert 'data-bm-play' in body
+    assert re.search(r'data-bm-play(?![-\w])', body)
     assert 'data-bm-missing-switch' in body
     assert 'data-bm-endcard' in body
     assert '<dt>Pieces in the model</dt>' in body
@@ -264,7 +264,7 @@ def test_model_tab_panel_without_copy(app4, pair, tmp_path, monkeypatch):
     body = response.get_data(as_text=True)
 
     assert response.status_code == 200
-    assert 'data-bm-play' in body
+    assert re.search(r'data-bm-play(?![-\w])', body)
     assert 'data-bm-endcard' in body
     assert 'data-bm-missing-switch' not in body
 
@@ -288,7 +288,7 @@ def test_model_tab_panel_without_sub_models_and_steps(app4, pair, tmp_path, monk
     assert '<dt>Steps</dt>' not in body
     assert '<dt>Sub-models</dt>' not in body
     assert 'class="bm-picker"' not in body
-    assert 'data-bm-play' in body
+    assert re.search(r'data-bm-play(?![-\w])', body)
     assert 'data-bm-endcard' in body
 
 
@@ -311,3 +311,11 @@ def test_model_tab_show_keeps_copy_model_and_tab(app4, pair, tmp_path, monkeypat
     assert 'name="copy" value="c1"' in body
     assert 'name="tab" value="model"' in body
     assert f'name="model" value="{model["id"]}"' in body
+
+
+def test_full_view_counts_survive_a_malformed_sidecar():
+    from brickwork.web.model_views import _full_view_counts
+    assert _full_view_counts({'inst': [[1, 4, 0, 0, 0], [2, 4, 2, 0, 0]], 'subs': ['main', 'a']}) == {'pieces': 2, 'steps': 3, 'subs': 1}
+    assert _full_view_counts({'inst': [[1, 4, 0, 0, 0]]})['steps'] == 1, 'one step still counts'
+    broken = _full_view_counts({'inst': [None, [3001, 4], [1, 4, None, 0, 0]]})
+    assert broken['steps'] is None

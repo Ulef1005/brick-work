@@ -307,10 +307,11 @@ def set_page_model(detail, args):
 
 def _full_view_counts(sc):
     """The numbers of the Model tab panel: pieces, steps and sub-models; a count that is zero is None and not shown."""
-    inst = sc.get('inst') or []
+    inst = [row for row in (sc.get('inst') or []) if isinstance(row, (list, tuple)) and len(row) > 2]
+    steps = [row[2] for row in inst if isinstance(row[2], int) and not isinstance(row[2], bool)]
     return {
         'pieces': len(inst) or None,
-        'steps': max((row[2] for row in inst), default=0) or None,   # inst rows are [part, colour, step, sub, ...]
+        'steps': (max(steps) + 1) if steps else None,                # inst rows are [part, colour, step, sub, ...], steps count from 0
         'subs': len(sc.get('subs') or ['main']) - 1 or None,           # the picker lists every sub-model except main
     }
 

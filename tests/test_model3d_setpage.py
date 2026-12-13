@@ -570,3 +570,8 @@ def test_a_cc0_header_line_links_cc0(monkeypatch):
     monkeypatch.setattr(model_views.models3d, 'main', lambda db, item_id: row)
     page = model_views.set_page_model({'item_type': 'S', 'item_id': 1}, {})
     assert (page['licence'], page['licence_url']) == ('CC0', 'https://creativecommons.org/publicdomain/zero/1.0/')
+
+
+def test_colour_choice_styles_load_on_the_set_page():
+    css = (Path(__file__).resolve().parent.parent / 'static/web/toni/bw-model3d.css').read_text()
+    assert '.bm-colour-choice .c-opts' in css, 'the set page loads bw-model3d.css, not the full-view sheet'

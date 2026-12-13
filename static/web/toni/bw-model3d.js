@@ -678,16 +678,6 @@ function start(stage) {
       playBtn.classList.toggle('bm-playing', playing);
     }
     if (missingSwitch) missingSwitch.hidden = !showMissing;
-    if (colourChoiceEl) {
-      const colourOff = fullView ? (!gapSet && !ready) : (!ready || viewMode === 'default');
-      const hideColour = !modelReady || playing || isEnded || colourOff;
-      colourChoiceEl.hidden = hideColour;
-      if (hideColour && colourOptionsEl && !colourOptionsEl.hidden) {
-        colourOptionsEl.hidden = true;
-        colourToggleBtn?.setAttribute('aria-expanded', 'false');
-      }
-    }
-    syncColourUI();
     if (controlsEl && !fullView) controlsEl.hidden = !(canPlay || isEnded || (modelReady && showMissing));
 
     let matchedActive = false;
@@ -733,6 +723,16 @@ function start(stage) {
     }
     if (missingSwitch) missingSwitch.setAttribute('aria-pressed', ready && viewMode !== 'default' ? 'true' : 'false');
     if (choiceNote) choiceNote.hidden = !(!playing && !isEnded && ready && viewMode !== 'default');
+    if (colourChoiceEl) {
+      const colourOff = fullView ? (!gapSet && !ready) : (!ready || viewMode === 'default');
+      const hideColour = !modelReady || playing || isEnded || colourOff;
+      colourChoiceEl.hidden = hideColour;
+      if (hideColour && colourOptionsEl && !colourOptionsEl.hidden) {
+        colourOptionsEl.hidden = true;
+        colourToggleBtn?.setAttribute('aria-expanded', 'false');
+      }
+    }
+    syncColourUI();
     if (stageLabel) {
       if (suspended) {
         stageLabel.hidden = true;

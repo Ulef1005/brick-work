@@ -355,6 +355,7 @@ def test_picture_row_large_model_has_no_3d_entry_and_keeps_view_in_3d(setpage_en
     assert 'bw-model3d.js' not in html
     assert 'data-bm-entry="model"' not in html
     assert 'Model: ' in html
+    assert '</div><p class="bm-open-3d">' in html, 'the link sits outside the picture group, so a chosen photo keeps it'
 
 
 def test_picture_row_ready_model_with_viewer_gets_the_row_with_3d_first(setpage_env):

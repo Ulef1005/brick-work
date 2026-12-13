@@ -133,7 +133,10 @@
         current = entries.findIndex((e) => e.getAttribute('aria-checked') === 'true');
         if (current < 0) current = 0;
       }
-      if (hadFocus && entries[current] && row && !row.hidden) entries[current].focus();
+      if (hadFocus) {
+        if (entries[current] && row && !row.hidden) entries[current].focus();
+        else picture?.querySelector('button')?.focus();
+      }
       update();
     });
 

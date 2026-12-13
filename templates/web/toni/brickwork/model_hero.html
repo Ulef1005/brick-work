@@ -5,6 +5,7 @@
 {% macro model_hero_right(detail, s, model3d, is_set_copy) -%}
 {%- set viewer = model3d is not none and model3d.url -%}
 {%- set is_set = detail.item_type=='S' and not detail.wish -%}
+{#- Keep in step with has_photos in bw_collection_detail.html: the stage renders photo panes exactly when that page variable is true, and the page then loads bw-hero-media.js. -#}
 {%- set photos = (detail.photos|default([], true)|selectattr('url')|list) if (is_set and not viewer) else [] -%}
 {%- set has_pic = detail.image -%}
 {%- set media = 'picture' if has_pic else 'photo' -%}
@@ -15,7 +16,7 @@
 {%- for p in photos -%}
 {%- set chosen = (media=='photo' and loop.first) -%}
 {%- set label = p.caption or ('Photo ' ~ loop.index ~ ' of ' ~ photos|length) -%}
-<figure class="bm-photo" data-bm-pane="photo" data-bm-index="{{ loop.index0 }}" data-bm-state="{{ 'loading' if chosen else 'idle' }}"{% if not chosen %} hidden{% endif %}><button type="button" class="bm-photo-open" data-bw-lightbox="{{ p.url }}" data-caption="{{ label }}" aria-label="View photo {{ loop.index }}{% if p.caption %}: {{ p.caption }}{% endif %}"><img class="bm-photo-img" {% if chosen %}src="{{ p.url }}"{% else %}data-src="{{ p.url }}"{% endif %} alt="{{ label }}" loading="eager" decoding="async"></button><span class="bm-photo-status" data-bm-photo-status role="status"{% if not chosen %} hidden{% endif %}>Loading photo…</span><p class="bm-photo-error" data-bm-photo-error role="alert" hidden>This photo could not be loaded.</p></figure>
+<figure class="bm-photo" data-bm-pane="photo" data-bm-index="{{ loop.index0 }}" data-bm-state="{{ 'loading' if chosen else 'idle' }}"{% if not chosen %} hidden{% endif %}><button type="button" class="bm-photo-open" data-bw-lightbox="{{ p.url }}" data-caption="{{ label }}" aria-label="View photo {{ loop.index }}{% if p.caption %}: {{ p.caption }}{% endif %}"><img class="bm-photo-img" {% if chosen %}src="{{ p.url }}"{% else %}data-src="{{ p.url }}"{% endif %} alt="{{ label }}" loading="eager" decoding="async"></button><span class="bm-photo-status" data-bm-photo-status role="status" hidden>Loading photo…</span><p class="bm-photo-error" data-bm-photo-error role="alert" hidden>This photo could not be loaded.</p></figure>
 {%- endfor -%}
 <div class="bm-stage-label" data-bm-stage-label hidden aria-live="polite"></div></div>
 {%- if show_row -%}
@@ -25,7 +26,7 @@
 {%- endif -%}
 {%- for p in photos -%}
 {%- set chosen = (media=='photo' and loop.first) -%}
-<button type="button" role="radio" class="bm-t" data-bm-entry="photo" data-bm-index="{{ loop.index0 }}" data-bm-text="{{ p.caption or '' }}" data-bm-meta="{{ ('· photo ' ~ loop.index ~ ' of ' ~ photos|length) if p.caption else ('Photo ' ~ loop.index ~ ' of ' ~ photos|length) }}" aria-checked="{{ 'true' if chosen else 'false' }}" tabindex="{{ '0' if chosen else '-1' }}" aria-label="Photo {{ loop.index }}{% if p.caption %}: {{ p.caption }}{% endif %}"><span class="bm-t-box"><img src="{{ p.url }}" alt="" loading="lazy" decoding="async"></span></button>
+<button type="button" role="radio" class="bm-t" data-bm-entry="photo" data-bm-index="{{ loop.index0 }}" data-bm-text="{{ p.caption or '' }}" data-bm-meta="{{ ('· photo ' ~ loop.index ~ ' of ' ~ photos|length) if p.caption else ('Photo ' ~ loop.index ~ ' of ' ~ photos|length) }}" aria-checked="{{ 'true' if chosen else 'false' }}" tabindex="{{ '0' if chosen else '-1' }}" aria-label="Photo {{ loop.index }}{% if p.caption %}: {{ p.caption }}{% endif %}"><span class="bm-t-box"><img src="{{ p.url }}?w=320" alt="" loading="lazy" decoding="async"></span></button>
 {%- endfor -%}
 </div><button type="button" class="bm-row-go" data-bm-row-next aria-label="Show later pictures" tabindex="-1" hidden>{{ toni_icon('chevron-right') }}</button></div>
 {%- endif -%}

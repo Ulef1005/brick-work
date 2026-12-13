@@ -218,4 +218,14 @@ function run(options, mutate) {
   assert.equal(over.prev.disabled, false);
 }
 
+// 6. Two next clicks in a row move the strip by two pages (no smooth scroll to leave a stale scrollLeft).
+{
+  const over = run({}, (h) => { h.strip.scrollWidth = 800; h.strip.clientWidth = 200; });
+  over.next.fire('click');
+  over.next.fire('click');
+  assert.equal(over.strip.scrollLeft, 320);
+  over.prev.fire('click');
+  assert.equal(over.strip.scrollLeft, 160);
+}
+
 console.log('toni_bw_hero_media: ok');

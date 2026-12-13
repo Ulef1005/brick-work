@@ -15,6 +15,7 @@ import pytest
 from brickwork.web import model_views
 from brickwork.web.ui import bw_static
 from tests import model3d_helpers
+from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401 (fixtures)
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES_DIR = ROOT / 'templates'
@@ -383,7 +384,7 @@ def test_picture_row_one_entry_gives_no_row(setpage_env):
     only_photo = render(_set_detail(126, image=None, photos=[_photo(1, 'Front')]))
     assert _entries(only_photo) == []
     assert 'data-bm-strip' not in only_photo
-    assert 'bw-hero-media.js' not in only_photo
+    assert 'bw-hero-media.js' in only_photo   # photo panes need the script even without a row
     assert 'bm-hero' in only_photo
     assert 'data-bw-lightbox="/photos/1.jpg"' in only_photo
     only_picture = render(_set_detail(127, image=5))
@@ -427,6 +428,50 @@ def test_hero_media_script_and_stylesheet_contract():
     assert "'bm-media'" in js and 'bmMedia' in js
     css = (ROOT / 'static/web/toni/bw-model3d.css').read_text(encoding='utf-8')
     assert '@media (pointer: coarse)' in css
+    assert 'scroll-behavior: smooth' not in css   # smooth scrolling made two quick arrow clicks read a stale scrollLeft
+
+
+def test_one_photo_no_picture_has_no_stuck_loading_text(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(140, image=None, photos=[_photo(1)]))
+    assert 'data-bm-media="photo"' in html
+    assert 'data-bm-strip' not in html and _entries(html) == []
+    assert re.search(r'<script src="[^"]*bw-hero-media\.js[^"]*" defer></script>', html)
+    pane = re.search(r'<figure class="bm-photo".*?</figure>', html, re.DOTALL).group(0)
+    assert 'data-bm-state="loading"' in pane   # only for the script to act on
+    status = re.search(r'<span class="bm-photo-status"[^>]*>', pane).group(0)
+    assert re.search(r'\bhidden\b', status), status   # no visible "Loading photo…" without the script
+
+
+def test_strip_preview_requests_the_resized_variant(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(141, image=5, photos=[_photo(1), _photo(2)]))
+    strip = re.search(r'data-bm-strip.*?data-bm-row-next', html, re.DOTALL).group(0)
+    assert '<img src="/photos/1.jpg?w=320"' in strip
+    pane = re.search(r'<figure class="bm-photo".*?</figure>', html, re.DOTALL).group(0)
+    assert 'data-src="/photos/1.jpg"' in pane and '?w=320' not in pane
+
+
+def test_real_route_shows_only_the_selected_copys_photo(app4, client, coll, world):
+    """Through the real Flask route: two copies of one set, one photo each; `?copy=<id>` shows only that copy's photo."""
+    from io import BytesIO
+    from PIL import Image
+
+    def png():
+        out = BytesIO()
+        Image.new('RGB', (4, 3), 'white').save(out, 'PNG')
+        return out.getvalue()
+
+    token = csrf(client)
+    for copy in (world.copy_a, world.copy_b):
+        r = client.post('/collection/save/photo', data={'csrf_token': token, 'entity': 'copy', 'identifier': copy, 'caption': '', 'photo': (BytesIO(png()), 'p.png')})
+        assert r.status_code == 200, r.json
+    ids = {row['copy_id']: row['id'] for row in coll.db.execute('SELECT id, copy_id FROM photo')}
+    url_a, url_b = f'/manage/images/{ids[world.copy_a]}', f'/manage/images/{ids[world.copy_b]}'
+    page_a = client.get(f'/collection/item/{world.keep}?copy={world.copy_a}').text
+    page_b = client.get(f'/collection/item/{world.keep}?copy={world.copy_b}').text
+    assert url_a in page_a and url_b not in page_a
+    assert url_b in page_b and url_a not in page_b
 
 
 def test_a_cc0_header_line_links_cc0(monkeypatch):

@@ -541,7 +541,6 @@
   overflow-y: hidden;
   scrollbar-width: none;
   overscroll-behavior-x: contain;
-  scroll-behavior: smooth;
 }
 
 .bm-strip::-webkit-scrollbar {

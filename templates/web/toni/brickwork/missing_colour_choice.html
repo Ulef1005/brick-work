@@ -1,4 +1,4 @@
-{% macro missing_colour_choice(colour='part') %}
+{% macro missing_colour_choice(colour='part', hidden=false) %}
 {% set colours = [
   ('part', 'Part colour', 'conic-gradient(#05131D 0 25%,#C91A09 0 50%,#9BA19D 0 75%,#F2CD37 0)'),
   ('orange', 'Orange', '#DA4E08'),
@@ -11,7 +11,7 @@
     {% set ns.chosen = (cid, cname, cbg) %}
   {% endif %}
 {% endfor %}
-<div class="bm-colour-choice c-box" data-bm-colour-choice>
+<div class="bm-colour-choice c-box" data-bm-colour-choice{% if hidden %} hidden{% endif %}>
   <div class="c-head"><span>Missing shown in</span><button type="button" class="c-btn" data-bm-colour-toggle aria-expanded="false" aria-controls="bm-colour-options-list" aria-label="Missing pieces shown in: {{ ns.chosen[1] }}"><i class="c-sw" style="background:{{ ns.chosen[2] }}" aria-hidden="true"></i>{{ ns.chosen[1] }}<svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button></div>
   <div class="c-opts" id="bm-colour-options-list" role="radiogroup" aria-label="Colour of the missing pieces" data-bm-colour-options hidden>
     {% for cid, cname, cbg in colours %}

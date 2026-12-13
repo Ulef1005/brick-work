@@ -1,4 +1,5 @@
 """Tests for the set page's 3D model hero (`model_views.set_page_model` and `bw_collection_detail.html`)."""
+from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -409,6 +410,40 @@ def test_ready_model_with_photos_but_no_picture_has_3d_and_photo_entries(setpage
     assert _entries(html) == ['3d', 'photo']
     assert re.search(r'data-bm-entry="photo"[^>]*aria-checked="false" tabindex="-1"', html)
     assert 'data-bm-media="3d"' in html
+
+
+def _with_progress(detail, missing):
+    detail.progress = defaultdict(int, missing=missing)
+    return detail
+
+
+def test_missing_colour_choice_sits_in_the_model_group_hidden_with_the_switch(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 150, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_with_progress(_set_detail(150, image=5), 3))
+    assert html.count('data-bm-colour-choice') == 1
+    assert 'data-bm-missing-switch' in html
+    assert '<div class="bm-colour-choice c-box" data-bm-colour-choice hidden>' in html
+    block = re.search(r'<section class="bm-block" data-bm-block="3d" aria-label="In the 3D model">.*?</section>', html, re.DOTALL).group(0)
+    group = block[block.index('data-bm-group="model"'):]
+    assert group.index('data-bm-missing-switch') < group.index('data-bm-colour-choice') < group.index('class="bm-credit"')
+    assert 'data-bm-set-id="150"' in re.search(r'<div class="bm-stage[^>]*>', html).group(0)
+
+
+def test_missing_colour_choice_absent_without_gaps(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 151, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_with_progress(_set_detail(151, image=5), 0))
+    assert 'data-bm-colour-choice' not in html
+    complete = _with_progress(_set_detail(151, image=5), 3)
+    complete.selected.completeness = 'complete'
+    assert 'data-bm-colour-choice' not in render(complete)
+
+
+def test_missing_colour_choice_absent_for_a_model_that_cannot_show(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 152, state='pending', tmp_path=tmp_path)
+    assert 'data-bm-colour-choice' not in render(_with_progress(_set_detail(152, image=5), 3))
 
 
 def test_viewer_page_has_no_visible_loading_photo_text(setpage_env):

@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FILM_DURATION_MS, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost } from './bw-model3d-steps.js';
+import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost } from './bw-model3d-steps.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -36,6 +36,18 @@ function makeFocusMaterial(mat) {
   f.transparent = true;       // sorts it after the ghosts (renderOrder), so nothing is drawn over it
   f.needsUpdate = true;
   return f;
+}
+
+function makeMarkedMaterial(hex) {
+  return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.75, metalness: 0 });
+}
+
+function safeLocalStorage() {
+  try {
+    return window.localStorage;
+  } catch (_) {
+    return null;
+  }
 }
 
 function cloneMaterialVariant(orig, transform) {
@@ -304,6 +316,11 @@ function start(stage) {
   const partPanelEl = fullViewEl?.querySelector('[data-bm-part-panel]') || null;
   const partBodyEl = partPanelEl?.querySelector('[data-bm-part-body]') || null;
   const partCloseBtn = partPanelEl?.querySelector('[data-bm-part-close]') || null;
+  const setId = fullViewEl?.dataset.bmSetId || '';
+  const colourChoiceEl = (fullViewEl || document).querySelector('[data-bm-colour-choice]');
+  const colourToggleBtn = colourChoiceEl?.querySelector('[data-bm-colour-toggle]') || null;
+  const colourOptionsEl = colourChoiceEl?.querySelector('[data-bm-colour-options]') || null;
+  const colourOptionBtns = colourChoiceEl ? Array.from(colourChoiceEl.querySelectorAll('[data-bm-colour-option]')) : [];
   const canFullscreen = Boolean(fullView && fullscreenEl.requestFullscreen && (document.fullscreenEnabled ?? true));
   const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -321,6 +338,8 @@ function start(stage) {
   let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
   let ended = false, saving = false, captureLook = null, filmLook = null;
   let suspended = stage.dataset.bmMedia === 'picture' || stage.dataset.bmMedia === 'photo';
+  let missingColour = readMissingChoice(safeLocalStorage(), setId);
+  const markedMaterials = new Map();
   const missingSet = new Set(), batchRecords = [], looseMeshes = [], edgeLines = [];
   const scratchMatrix = new THREE.Matrix4(), scratchDrop = new THREE.Vector3();
   const raycaster = fullView ? new THREE.Raycaster() : null;
@@ -340,6 +359,15 @@ function start(stage) {
     return p1.sub(p0);
   }
 
+  function getMarkedMaterial(colourId) {
+    if (markedMaterials.has(colourId)) return markedMaterials.get(colourId);
+    const entry = MISSING_COLOURS.find(c => c.id === colourId);
+    if (!entry?.hex) return null;
+    const mat = makeMarkedMaterial(entry.hex);
+    markedMaterials.set(colourId, mat);
+    return mat;
+  }
+
   function currentLook() {
     return resolveLook({
       captureLook,
@@ -348,16 +376,21 @@ function start(stage) {
       filmLook,
       partFocus: viewMode === 'line' && Boolean(partLineKey) && activeLineKey === partLineKey,
       viewMode,
+      colour: missingColour.colour,
     });
   }
 
   function classifyInstance(pos, look = currentLook()) {
     const activeGaps = gapSet || missingSet;
     const isMissing = activeGaps.has(pos);
-    return pieceRole(isMissing ? look.missing : look.rest, {
+    const role = pieceRole(isMissing ? look.missing : look.rest, {
       stateReady: Boolean(gapSet) || stateStatus === 'ready',
       inLine: activeLineInstances.has(pos),
     });
+    if (role === 'focus' && viewMode === 'line' && isMissing && missingColour.colour !== 'part') {
+      return 'marked';
+    }
+    return role;
   }
 
   // Rewrites a batch's slots: after this, a slot is no longer the index of `instMap`; `batchRecords[].matrices` keeps that order.
@@ -409,6 +442,7 @@ function start(stage) {
   function applyBatchVisuals() {
     const isPlaying = !captureLook && playing;
     const look = currentLook();
+    const markedMat = getMarkedMaterial(missingColour.colour);
     const ghostLoose = isLooseGhost(look.rest, Boolean(gapSet) || stateStatus === 'ready');
     let seeAll = false;
     if (seeThroughOn && activeLineInstances.size === 0) {
@@ -437,7 +471,7 @@ function start(stage) {
       if (rec.kind === 'instanced') {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
         const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
-        let { solid: solidIdx, ghost: ghostIdx, focus: focusIdx } = splitShown(limit, i =>
+        let { solid: solidIdx, ghost: ghostIdx, focus: focusIdx, marked: markedIdx } = splitShown(limit, i =>
           i < rec.inst.length ? classifyInstance(rec.inst[i], look) : (ghostLoose ? 'ghost' : 'solid'));
         if (shownSet) {
           // a sub-model alone: the same split, only its own pieces
@@ -445,6 +479,7 @@ function start(stage) {
           solidIdx = solidIdx.filter(inSub);
           ghostIdx = ghostIdx.filter(inSub);
           focusIdx = focusIdx.filter(inSub);
+          markedIdx = markedIdx.filter(inSub);
         }
         let seeIdx = [];
         if (seeThroughOn) {
@@ -489,6 +524,23 @@ function start(stage) {
         } else if (rec.focusMesh) {
           rec.focusMesh.visible = false;
         }
+        if (markedIdx.length && markedMat) {
+          const lineMarked = !captureLook && viewMode === 'line';
+          const mm = ensureCloneMesh(rec, 'marked', () => markedMat, lineMarked ? 2 : 0);
+          if (rec.markedColour !== missingColour.colour) {
+            rec.markedColour = missingColour.colour;
+            rec.markedMaterial = Array.isArray(rec.origMaterial) ? rec.origMaterial.map(() => markedMat) : markedMat;
+            mm.material = rec.markedMaterial;
+          }
+          mm.castShadow = !lineMarked;
+          mm.receiveShadow = !lineMarked;
+          mm.renderOrder = lineMarked ? 2 : 0;
+          mm.onBeforeRender = lineMarked ? drawThrough : noop;
+          writeInstances(mm, rec.matrices, rec.colors, markedIdx, false, prevLimit, rec.localUp, filmDropY);
+          mm.visible = true;
+        } else if (rec.markedMesh) {
+          rec.markedMesh.visible = false;
+        }
       } else {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, 1) : 1;
         const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, 1) : 0) : 1;
@@ -509,7 +561,18 @@ function start(stage) {
         }
         const role = pos !== undefined ? classifyInstance(pos, look) : (ghostLoose ? 'ghost' : 'solid');
         rec.mesh.onBeforeRender = noop;
-        if (seeThroughOn && (role === 'ghost' || seeAll)) {
+        if (role === 'marked' && markedMat) {
+          const lineMarked = !captureLook && viewMode === 'line';
+          if (rec.markedColour !== missingColour.colour) {
+            rec.markedColour = missingColour.colour;
+            rec.markedMaterial = Array.isArray(rec.origMaterial) ? rec.origMaterial.map(() => markedMat) : markedMat;
+          }
+          rec.mesh.material = rec.markedMaterial;
+          rec.mesh.castShadow = !lineMarked;
+          rec.mesh.receiveShadow = !lineMarked;
+          rec.mesh.renderOrder = lineMarked ? 2 : 0;
+          if (lineMarked) rec.mesh.onBeforeRender = drawThrough;
+        } else if (seeThroughOn && (role === 'ghost' || seeAll)) {
           if (!rec.seeMaterial) rec.seeMaterial = cloneMaterialVariant(rec.origMaterial, makeSeeThroughMaterial);
           rec.mesh.material = rec.seeMaterial;
           rec.mesh.castShadow = false;
@@ -572,6 +635,27 @@ function start(stage) {
     }
   }
 
+  function syncColourUI() {
+    for (const btn of colourOptionBtns) {
+      const on = btn.dataset.bmColour === missingColour.colour;
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      btn.classList.toggle('on', on);
+    }
+    if (colourToggleBtn) {
+      const entry = MISSING_COLOURS.find(c => c.id === missingColour.colour) || MISSING_COLOURS[0];
+      colourToggleBtn.setAttribute('aria-label', `Missing pieces shown in: ${entry.name}`);
+    }
+  }
+
+  function setMissingColour(colourId) {
+    if (disposed) return;
+    missingColour = normaliseMissingChoice(colourId);
+    writeMissingChoice(safeLocalStorage(), setId, missingColour);
+    applyBatchVisuals();
+    syncUI();
+    requestDraw();
+  }
+
   function syncUI() {
     if (rootEl && stateStatus !== 'none') rootEl.dataset.bmState = stateStatus;
     const ready = stateStatus === 'ready' && missingSet.size > 0;
@@ -589,6 +673,15 @@ function start(stage) {
       playBtn.classList.toggle('bm-playing', playing);
     }
     if (missingSwitch) missingSwitch.hidden = !showMissing;
+    if (colourChoiceEl) {
+      const hideColour = !modelReady || playing || isEnded || (!gapSet && !ready);
+      colourChoiceEl.hidden = hideColour;
+      if (hideColour && colourOptionsEl && !colourOptionsEl.hidden) {
+        colourOptionsEl.hidden = true;
+        colourToggleBtn?.setAttribute('aria-expanded', 'false');
+      }
+    }
+    syncColourUI();
     if (controlsEl && !fullView) controlsEl.hidden = !(canPlay || isEnded || (modelReady && showMissing));
 
     let matchedActive = false;
@@ -813,6 +906,22 @@ function start(stage) {
   }
 
   function onDocClick(e) {
+    if (disposed) return;
+    const colourToggle = e.target.closest?.('[data-bm-colour-toggle]');
+    if (colourToggle && (!colourChoiceEl || colourChoiceEl.contains(colourToggle))) {
+      if (colourOptionsEl) {
+        const open = colourOptionsEl.hidden;
+        colourOptionsEl.hidden = !open;
+        colourToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      return;
+    }
+    const colourOpt = e.target.closest?.('[data-bm-colour-option]');
+    if (colourOpt && (!colourChoiceEl || colourChoiceEl.contains(colourOpt))) {
+      const colourId = colourOpt.dataset.bmColour;
+      if (colourId) setMissingColour(colourId);
+      return;
+    }
     if (gapSet) {
       const row = e.target.closest?.('[data-bm-gap-line]');
       if (!row) return;
@@ -1088,6 +1197,28 @@ function start(stage) {
     if (!shown || disposed || event.defaultPrevented || event.repeat || typeof event.key !== 'string') return;
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+    const radioGroup = colourChoiceEl?.matches('[role="radiogroup"]')
+      ? colourChoiceEl
+      : colourChoiceEl?.querySelector('[role="radiogroup"]');
+    if (radioGroup && colourOptionBtns.length > 0 && (radioGroup.contains(event.target) || radioGroup.contains(document.activeElement))) {
+      const isNext = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+      const isPrev = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+      if (isNext || isPrev) {
+        const focused = event.target.closest?.('[data-bm-colour-option]') || document.activeElement?.closest?.('[data-bm-colour-option]');
+        let idx = focused ? colourOptionBtns.indexOf(focused) : -1;
+        if (idx < 0) idx = colourOptionBtns.findIndex(b => b.dataset.bmColour === missingColour.colour);
+        if (idx < 0) idx = 0;
+        const delta = isNext ? 1 : -1;
+        const nextBtn = colourOptionBtns[(idx + delta + colourOptionBtns.length) % colourOptionBtns.length];
+        const nextColour = nextBtn?.dataset.bmColour;
+        if (nextColour) {
+          event.preventDefault();
+          setMissingColour(nextColour);
+          nextBtn.focus();
+        }
+        return;
+      }
+    }
     const key = event.key.toLowerCase();
     const action = fullKeyActions && Object.hasOwn(fullKeyActions, key) ? fullKeyActions[key] : null;
     if (!action) return;
@@ -1174,6 +1305,7 @@ function start(stage) {
         if (rec.ghostMesh?.visible && rec.ghostMesh.count > 0) targets.push(rec.ghostMesh);
         if (rec.seeMesh?.visible && rec.seeMesh.count > 0) targets.push(rec.seeMesh);
         if (rec.focusMesh?.visible && rec.focusMesh.count > 0) targets.push(rec.focusMesh);
+        if (rec.markedMesh?.visible && rec.markedMesh.count > 0) targets.push(rec.markedMesh);
       } else if (rec.mesh.visible) {
         targets.push(rec.mesh);
       }
@@ -1310,6 +1442,8 @@ function start(stage) {
       disposeMaterialVariant(rec.seeMaterial);
       disposeMaterialVariant(rec.focusMaterial);
     }
+    for (const mat of markedMaterials.values()) disposeMaterialVariant(mat);
+    markedMaterials.clear();
     for (const lm of looseMeshes) {
       disposeMaterialVariant(lm.ghostMaterial);
       disposeMaterialVariant(lm.seeMaterial);
@@ -1418,6 +1552,7 @@ function start(stage) {
   document.addEventListener('click', onDocClick);
   stage.addEventListener('bm-media', onMediaChange);
   if (fullView) document.addEventListener('keydown', onFullKeydown);
+  syncColourUI();
   const initialStatePromise = (!gapSet && stateUrl) ? refreshState() : Promise.resolve();
 
   const loader = new GLTFLoader();
@@ -1457,14 +1592,14 @@ function start(stage) {
             }
             const rec = {
               kind: 'instanced', inst, mesh: obj, origMaterial: obj.material, origCount: obj.count,
-              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, seeMesh: null, seeMaterial: null, focusMesh: null, focusMaterial: null,
+              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, seeMesh: null, seeMaterial: null, focusMesh: null, focusMaterial: null, markedMesh: null, markedMaterial: null, markedColour: '',
             };
             obj.userData.bwRec = rec;
             batchRecords.push(rec);
           } else {
             const rec = {
               kind: 'single', inst, mesh: obj, origMaterial: obj.material, origPos: obj.position.clone(),
-              stepEnd, localUp: null, ghostMaterial: null, seeMaterial: null, focusMaterial: null,
+              stepEnd, localUp: null, ghostMaterial: null, seeMaterial: null, focusMaterial: null, markedMaterial: null, markedColour: '',
             };
             obj.userData.bwRec = rec;
             batchRecords.push(rec);

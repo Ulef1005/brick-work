@@ -1,5 +1,13 @@
 export const FILM_DURATION_MS = 15000;
 export const DROP_DURATION_MS = 250;
+export const MISSING_COLOURS = [
+  { id: 'part', name: 'Part colour', hex: null },
+  { id: 'orange', name: 'Orange', hex: '#DA4E08' },
+  { id: 'blue', name: 'Blue', hex: '#0B5FC0' },
+  { id: 'pink', name: 'Pink', hex: '#B00D6B' },
+];
+export const MISSING_COLOUR_DEFAULT = { colour: 'part', rest: 'pale' };
+export const MISSING_COLOUR_STORAGE_KEY = 'bw-missing-colour';
 
 /**
  * Return the clamped item or index count visible through step `s` from a `stepEnd` table.
@@ -16,10 +24,10 @@ export function stepLimit(stepEnd, s, maxCount = Infinity) {
 }
 
 /**
- * Split a batch's first `limit` slots (those placed so far) by `roleOf(slot)`: 'solid', 'ghost' or 'focus'.
+ * Split a batch's first `limit` slots (those placed so far) by `roleOf(slot)`: 'solid', 'ghost', 'focus' or 'marked'.
  */
 export function splitShown(limit, roleOf) {
-  const split = { solid: [], ghost: [], focus: [] };
+  const split = { solid: [], ghost: [], focus: [], marked: [] };
   for (let slot = 0; slot < limit; slot++) split[roleOf(slot)].push(slot);
   return split;
 }
@@ -64,7 +72,7 @@ export function chooseFilmLook({ stateReady = false, viewMode = 'default' } = {}
 
 /**
  * Resolve the active visual look as `{ missing, rest }`, keeping how missing pieces
- * look ('solid' | 'ghost' | 'line' | 'focus') separate from the rest ('solid' | 'ghost' | 'focus').
+ * look ('solid' | 'ghost' | 'line' | 'focus' | 'marked') separate from the rest ('solid' | 'ghost' | 'focus').
  */
 export function resolveLook({
   captureLook = null,
@@ -73,10 +81,12 @@ export function resolveLook({
   filmLook = 'whole',
   partFocus = false,
   viewMode = 'default',
+  colour = 'part',
 } = {}) {
+  const missingLook = colour && colour !== 'part' ? 'marked' : 'solid';
   if (captureLook) {
     if (captureLook === 'copy') return { missing: 'ghost', rest: 'solid' };
-    if (captureLook === 'missing') return { missing: 'solid', rest: 'ghost' };
+    if (captureLook === 'missing') return { missing: missingLook, rest: 'ghost' };
     return { missing: 'solid', rest: 'solid' };
   }
   if (playing || ended) {
@@ -85,18 +95,19 @@ export function resolveLook({
       : { missing: 'solid', rest: 'solid' };
   }
   if (partFocus) return { missing: 'focus', rest: 'focus' };
-  if (viewMode === 'missing') return { missing: 'solid', rest: 'ghost' };
+  if (viewMode === 'missing') return { missing: missingLook, rest: 'ghost' };
   if (viewMode === 'line') return { missing: 'line', rest: 'ghost' };
   return { missing: 'solid', rest: 'solid' };
 }
 
 /**
- * Return the role ('solid', 'ghost', or 'focus') of a piece for its resolved look.
+ * Return the role ('solid', 'ghost', 'focus', or 'marked') of a piece for its resolved look.
  */
 export function pieceRole(pieceLook, { stateReady = false, inLine = false } = {}) {
   if (pieceLook === 'focus') return inLine ? 'focus' : 'ghost';
   if (!stateReady || pieceLook === 'solid') return 'solid';
   if (pieceLook === 'ghost') return 'ghost';
+  if (pieceLook === 'marked') return 'marked';
   if (pieceLook === 'line') return inLine ? 'focus' : 'ghost';
   return 'solid';
 }
@@ -108,4 +119,67 @@ export function isLooseGhost(restLook, stateReady = false) {
   if (restLook === 'focus') return true;
   if (!stateReady) return false;
   return restLook === 'ghost';
+}
+
+const MISSING_COLOUR_IDS = new Set(MISSING_COLOURS.map(c => c.id));
+
+/**
+ * Normalise a stored or selected missing-piece choice into `{ colour, rest }`.
+ */
+export function normaliseMissingChoice(raw) {
+  if (typeof raw === 'string' && MISSING_COLOUR_IDS.has(raw)) {
+    return { colour: raw, rest: MISSING_COLOUR_DEFAULT.rest };
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && typeof raw.colour === 'string' && MISSING_COLOUR_IDS.has(raw.colour)) {
+    return { colour: raw.colour, rest: MISSING_COLOUR_DEFAULT.rest };
+  }
+  return { colour: MISSING_COLOUR_DEFAULT.colour, rest: MISSING_COLOUR_DEFAULT.rest };
+}
+
+function parseMissingMap(raw) {
+  if (typeof raw !== 'string' || !raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Read the saved missing-piece colour choice for `setId` from `storage`.
+ */
+export function readMissingChoice(storage, setId) {
+  if (!storage || typeof storage.getItem !== 'function') {
+    return { ...MISSING_COLOUR_DEFAULT };
+  }
+  let raw;
+  try {
+    raw = storage.getItem(MISSING_COLOUR_STORAGE_KEY);
+  } catch {
+    return { ...MISSING_COLOUR_DEFAULT };
+  }
+  const map = parseMissingMap(raw);
+  const key = String(setId);
+  const entry = Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+  return normaliseMissingChoice(entry);
+}
+
+/**
+ * Save the normalised missing-piece colour choice for `setId` into `storage`.
+ */
+export function writeMissingChoice(storage, setId, choice) {
+  if (!storage || typeof storage.setItem !== 'function') return false;
+  try {
+    const raw = typeof storage.getItem === 'function'
+      ? storage.getItem(MISSING_COLOUR_STORAGE_KEY)
+      : null;
+    const map = parseMissingMap(raw);
+    const next = { ...map, [String(setId)]: normaliseMissingChoice(choice) };
+    storage.setItem(MISSING_COLOUR_STORAGE_KEY, JSON.stringify(next));
+    return true;
+  } catch {
+    return false;
+  }
 }

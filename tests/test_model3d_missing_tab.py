@@ -201,3 +201,68 @@ def test_missing_tab_never_lists_spare_lines(app4, pair, tmp_path, monkeypatch):
     assert 'Spare Placed' not in body
     assert 'Spare Unplaced' not in body
     assert 'Not in the model' not in body
+
+
+def test_missing_tab_renders_colour_choice_before_note(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    _stub_detail(monkeypatch, [
+        {'item_id': 101, 'color_id': 4, 'name': 'Brick 2x4', 'item_no': '3001', 'color_name': 'Red', 'missing': 2, 'quantity': 5, 'spare': False, 'minifig_no': None},
+        {'item_id': 102, 'color_id': 1, 'name': 'Plate 1x2', 'item_no': '3023', 'color_name': 'Blue', 'missing': 0, 'quantity': 4, 'spare': False, 'minifig_no': None},
+        {'item_id': 103, 'color_id': 2, 'name': 'Tile 1x1', 'item_no': '3070', 'color_name': 'Green', 'missing': None, 'quantity': 3, 'spare': False, 'minifig_no': None},
+        {'item_id': 104, 'color_id': None, 'name': 'Hero Fig', 'item_no': 'fig-1', 'missing': 1, 'quantity': 1, 'spare': False, 'minifig_no': 'fig-1'},
+    ])
+    monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(101, 4), (102, 1), (104, None, 0)])
+    monkeypatch.setattr(models3d, 'unplaced_lines', lambda db, model_id: [])
+
+    resp = logged_in(app4).get(f'/collection/item/{item_id}/3d?tab=missing&copy=c1')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    assert body.count('data-bm-colour-choice') == 1
+    assert len(re.findall(r'data-bm-colour-option\b', body)) == 4
+    assert re.findall(r'data-bm-colour="([^"]+)"', body) == ['part', 'orange', 'blue', 'pink']
+    assert body.count('role="radio"') == 4
+    assert 'aria-label="Colour of the missing pieces"' in body
+    assert 'Missing shown in' in body
+
+    panel_start = body.index('class="bm-missing-panel"')
+    panel_html = body[panel_start:]
+    assert panel_html.index('data-bm-colour-choice') < panel_html.index('class="bm-note"')
+
+
+def test_missing_tab_hides_colour_choice_without_gap_lines(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    _stub_detail(monkeypatch, [
+        {'item_id': 101, 'color_id': 4, 'name': 'Brick 2x4', 'item_no': '3001', 'missing': 0, 'quantity': 2, 'spare': False, 'minifig_no': None},
+        {'item_id': 102, 'color_id': 1, 'name': 'Plate 1x2', 'item_no': '3023', 'missing': None, 'quantity': 1, 'spare': False, 'minifig_no': None},
+    ])
+    monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(101, 4), (102, 1)])
+    monkeypatch.setattr(models3d, 'unplaced_lines', lambda db, model_id: [])
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
+
+    resp = logged_in(app4).get(f'/collection/item/{item_id}/3d?tab=missing&copy=c1')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    assert 'Nothing missing' in body
+    assert 'data-bm-colour-choice' not in body
+
+
+def test_full_view_carries_set_id_attribute(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    resp = logged_in(app4).get(f'/collection/item/{item_id}/3d')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    match = re.search(r'<div[^>]*class="bm-full-view"[^>]*>', body)
+    assert match is not None
+    assert f'data-bm-set-id="{item_id}"' in match.group(0)

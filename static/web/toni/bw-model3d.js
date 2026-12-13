@@ -1322,7 +1322,10 @@ function start(stage) {
     envTex?.dispose();
     renderer?.dispose();
     Object.assign(viewer, { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() });
-    if (!fullView) stage.dispatchEvent(new CustomEvent('bm-model-failed', { bubbles: true }));
+    if (!fullView) {
+      if (!stage.dataset.bmMedia) stage.querySelector(':scope > .bc-hero-picture')?.removeAttribute('hidden');
+      stage.dispatchEvent(new CustomEvent('bm-model-failed', { bubbles: true }));
+    }
   }
 
   try {
@@ -1555,6 +1558,10 @@ function start(stage) {
       reducedMotion = Boolean(motionQuery && motionQuery.matches);
       stage.appendChild(canvas);
       stage.appendChild(progressEl);
+      if (!fullView) {
+        if (stage.dataset.bmMedia) stage.dispatchEvent(new CustomEvent('bm-model-ready', { bubbles: true }));
+        else stage.querySelector(':scope > .bc-hero-picture')?.setAttribute('hidden', '');
+      }
       syncUI();
       Object.assign(viewer, { stage, canvas, renderer, scene, camera, target, batches, instMap });
       activeCapture = { stage, renderStill };

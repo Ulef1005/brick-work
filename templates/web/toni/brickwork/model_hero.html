@@ -21,7 +21,7 @@
 {%- set needs_script = is_set and (photos|length>0 or (viewer and entries>=2)) -%}
 {%- set grp = photos|length>0 and model3d is not none and not viewer -%}
 <div class="bm-hero-right"><div class="bm-stage{% if needs_script %} bm-media{% endif %}"{% if needs_script %} data-bm-media="{{ media }}"{% endif %}{% if viewer %} data-model-url="{{ model3d.url }}"{% if model3d.triangles is not none %} data-model-triangles="{{ model3d.triangles }}"{% endif %}{% if model3d.state_url %} data-state-url="{{ model3d.state_url }}"{% endif %}{% endif %}>
-{%- if has_pic or not photos %}{{ picture(detail,true,hidden=(true if viewer else false)) }}{% endif -%}
+{%- if has_pic or not photos %}{{ picture(detail,true) }}{% endif -%}
 {%- for p in photos -%}
 {%- set chosen = (media=='photo' and loop.first) -%}
 {%- set label = p.caption or ('Photo ' ~ loop.index ~ ' of ' ~ photos|length) -%}

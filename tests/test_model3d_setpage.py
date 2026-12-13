@@ -365,7 +365,7 @@ def test_picture_row_ready_model_with_viewer_gets_the_row_with_3d_first(setpage_
     assert _entries(html) == ['3d', 'picture', 'photo', 'photo']
     assert re.search(r'data-bm-entry="3d"[^>]*aria-checked="true" tabindex="0"', html)
     assert html.count('aria-checked="true"') == 1
-    assert re.search(r'<div[^>]*class="bc-picture"[^>]*\bhidden\b', html)
+    assert not re.search(r'<div[^>]*class="bc-picture"[^>]*\bhidden\b', html), 'the picture shows while the model loads'
     assert 'data-bm-media="3d"' in html
     assert re.search(r'<script src="[^"]*bw-hero-media\.js[^"]*" defer></script>', html)
     assert 'bw-model3d.js' in html

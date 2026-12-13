@@ -39,13 +39,13 @@ When no copy has a storage, the label and the index do not appear and the sets s
 
 ## Pictures of a set
 
-When the set page has two or more pictures, a row of small previews sits under the large picture. At least one of them must be a photo of the copy you are looking at. The pictures are the set picture, if the set has one, and the photos. The row holds one preview for each of them. Choose a preview to show it large; the page does not reload. The chosen preview has a thick frame and a bar under it. A photo shows whole, with its caption, or *Photo 2 of 3* when it has none. Tap the large picture to open the full view.
+When the set page has two or more pictures, a row of small previews sits under the large picture. The pictures are the 3D model, if the set has one that shows in the page, and the set picture, if it has one. The photos of the copy you are looking at come after them. The row holds one preview for each of them, the 3D model first. Choose a preview to show it large; the page does not reload. The chosen preview has a thick frame and a bar under it. A photo shows whole, with its caption, or *Photo 2 of 3* when it has none. Tap the large picture to open the full view.
 
 The row is one stop for the Tab key. Use the left and right arrow keys to choose the next or previous picture; Home and End go to the first and the last. When there are more previews than fit, the row scrolls sideways, and on a computer an arrow button at each end moves it. A photo that cannot be loaded says so in its place, and its preview stays. Only the photos of the copy you chose are shown. A set with a ready 3D model that shows in the page gets the row too, with 3D first; it opens on the model. Choosing the set picture or a photo stops the model, and choosing 3D shows it again without loading the file a second time. A model too large to show in the page, which has **View in 3D** instead, gets the row when the copy has a photo.
 
 ## 3D model
 
-A set can have a 3D model from the LDraw Official Model Repository. The model takes the place of the set picture and turns by itself. Drag sideways to turn it; it stops while you touch it. If it cannot load, the picture stays.
+A set can have a 3D model from the LDraw Official Model Repository. The model takes the place of the set picture and turns by itself. Drag sideways to turn it; it stops while you touch it. The picture shows while the model loads. If the model cannot load, the picture stays and the 3D preview goes.
 
 The set page shows the credit under the model: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
 

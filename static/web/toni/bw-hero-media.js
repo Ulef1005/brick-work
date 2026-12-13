@@ -106,10 +106,17 @@
       if (idx >= 0 && idx !== current) choose(idx, false);
     });
 
+    // The picture shows while the model loads; once the model is ready the chosen entry decides.
+    stage.addEventListener('bm-model-ready', () => {
+      const entry = entries[current];
+      if (picture && entry && entry.dataset.bmEntry === '3d') picture.hidden = true;
+    });
+
     stage.addEventListener('bm-model-failed', () => {
       const failedIdx = entries.findIndex((e) => e.dataset.bmEntry === '3d');
       if (failedIdx < 0) return;
       const wasChosen = failedIdx === current;
+      const hadFocus = entries[failedIdx] === document.activeElement;
       entries[failedIdx].remove();
       entries = strip ? Array.from(strip.querySelectorAll('[data-bm-entry]')) : [];
       if (modelGroup) modelGroup.hidden = true;
@@ -126,6 +133,8 @@
         current = entries.findIndex((e) => e.getAttribute('aria-checked') === 'true');
         if (current < 0) current = 0;
       }
+      if (hadFocus && entries[current] && row && !row.hidden) entries[current].focus();
+      update();
     });
 
     // Arrow buttons: only when the row does not fit (touch hides them in CSS).

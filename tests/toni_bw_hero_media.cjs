@@ -273,9 +273,10 @@ function run(options, mutate) {
   assert.equal(h.photoGroup.hidden, true);
   assert.equal(h.picture.hidden, true);
   assert.deepEqual(h.panes.map((p) => p.hidden), [true, true]);
-  const countAfter = h.stage.dispatched.length;
+  const mediaCount = () => h.stage.dispatched.filter((e) => e.type === 'bm-media').length;
+  const countAfter = mediaCount();
   h.stage.dispatchEvent({ type: 'bm-media-request' });
-  assert.equal(h.stage.dispatched.length, countAfter + 1, 'requesting 3d when already chosen fires no bm-media');
+  assert.equal(mediaCount(), countAfter, 'requesting 3d when already chosen fires no bm-media');
 }
 
 // 8. bm-model-failed removes the 3d entry, picks the picture, and hides the row when one entry is left.
@@ -301,6 +302,18 @@ function run(options, mutate) {
   mP1.fire('click');
   assert.equal(multi.stage.dataset.bmMedia, 'photo');
   assert.equal(multi.panes[0].hidden, false);
+}
+
+// 9. bm-model-ready hides the picture only while 3D is the chosen entry (the picture shows while the model loads).
+{
+  const h = run({ with3d: true, withPicture: true, photos: 1 });
+  h.picture.hidden = false;
+  h.stage.dispatchEvent({ type: 'bm-model-ready' });
+  assert.equal(h.picture.hidden, true);
+  const other = run({ with3d: true, withPicture: true, photos: 1 });
+  other.entries[1].dispatchEvent({ type: 'click' });
+  other.stage.dispatchEvent({ type: 'bm-model-ready' });
+  assert.equal(other.picture.hidden, false, 'a chosen picture stays visible');
 }
 
 console.log('toni_bw_hero_media: ok');

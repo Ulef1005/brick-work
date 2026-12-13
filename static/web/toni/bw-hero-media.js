@@ -6,9 +6,11 @@
   function setup(stage) {
     const root = stage.closest('.bm-hero-right') || stage.parentElement || document;
     const strip = root.querySelector('[data-bm-strip]');
-    const entries = strip ? Array.from(strip.querySelectorAll('[data-bm-entry]')) : [];
+    let entries = strip ? Array.from(strip.querySelectorAll('[data-bm-entry]')) : [];
+    const row = strip ? strip.closest('.bm-row') : root.querySelector('.bm-row');
     const picture = stage.querySelector('.bc-hero-picture');
     const panes = Array.from(stage.querySelectorAll('[data-bm-pane="photo"]'));
+    const modelGroup = root.querySelector('[data-bm-group="model"]');
     const pictureGroup = root.querySelector('[data-bm-group="picture"]');
     const photoGroup = root.querySelector('[data-bm-group="photo"]');
     const captionText = root.querySelector('[data-bm-caption-text]');
@@ -59,7 +61,8 @@
         e.setAttribute('aria-checked', k === i ? 'true' : 'false');
         e.setAttribute('tabindex', k === i ? '0' : '-1');
       });
-      const media = entry.dataset.bmEntry === 'photo' ? 'photo' : 'picture';
+      const kind = entry.dataset.bmEntry;
+      const media = kind === '3d' ? '3d' : kind === 'photo' ? 'photo' : 'picture';
       const index = entry.dataset.bmIndex;
       stage.dataset.bmMedia = media;
       if (picture) picture.hidden = media !== 'picture';
@@ -68,7 +71,8 @@
         pane.hidden = !show;
         if (show) begin(pane);
       }
-      if (hasPictureEntry && pictureGroup) pictureGroup.hidden = media !== 'picture';
+      if (modelGroup) modelGroup.hidden = media !== '3d';
+      if (pictureGroup && (hasPictureEntry || media === '3d')) pictureGroup.hidden = media !== 'picture';
       if (photoGroup) photoGroup.hidden = media !== 'photo';
       if (media === 'photo') {
         if (captionText) captionText.textContent = entry.dataset.bmText || '';
@@ -78,9 +82,14 @@
       if (changed) stage.dispatchEvent(new CustomEvent('bm-media', { bubbles: true, detail: { media, index: index === undefined ? null : Number(index) } }));
     }
 
-    entries.forEach((entry, i) => {
-      entry.addEventListener('click', () => choose(i, false));
+    for (const entry of entries) {
+      entry.addEventListener('click', () => {
+        const i = entries.indexOf(entry);
+        if (i >= 0) choose(i, false);
+      });
       entry.addEventListener('keydown', (ev) => {
+        const i = entries.indexOf(entry);
+        if (i < 0) return;
         let to = null;
         if (ev.key === 'ArrowRight') to = Math.min(i + 1, entries.length - 1);
         else if (ev.key === 'ArrowLeft') to = Math.max(i - 1, 0);
@@ -90,6 +99,45 @@
         ev.preventDefault();
         choose(to, true);
       });
+    }
+
+    stage.addEventListener('bm-media-request', () => {
+      const idx = entries.findIndex((e) => e.dataset.bmEntry === '3d');
+      if (idx >= 0 && idx !== current) choose(idx, false);
+    });
+
+    // The picture shows while the model loads; once the model is ready the chosen entry decides.
+    stage.addEventListener('bm-model-ready', () => {
+      const entry = entries[current];
+      if (picture && entry && entry.dataset.bmEntry === '3d') picture.hidden = true;
+    });
+
+    stage.addEventListener('bm-model-failed', () => {
+      const failedIdx = entries.findIndex((e) => e.dataset.bmEntry === '3d');
+      if (failedIdx < 0) return;
+      const wasChosen = failedIdx === current;
+      const hadFocus = entries[failedIdx] === document.activeElement;
+      entries[failedIdx].remove();
+      entries = strip ? Array.from(strip.querySelectorAll('[data-bm-entry]')) : [];
+      if (modelGroup) modelGroup.hidden = true;
+      if (row && entries.length < 2) row.hidden = true;
+      if (wasChosen) {
+        current = -1;
+        if (entries.length > 0) {
+          choose(0, false);
+        } else {
+          if (picture) picture.hidden = false;
+          stage.dataset.bmMedia = 'picture';
+        }
+      } else {
+        current = entries.findIndex((e) => e.getAttribute('aria-checked') === 'true');
+        if (current < 0) current = 0;
+      }
+      if (hadFocus) {
+        if (entries[current] && row && !row.hidden) entries[current].focus();
+        else picture?.querySelector('button')?.focus();
+      }
+      update();
     });
 
     // Arrow buttons: only when the row does not fit (touch hides them in CSS).

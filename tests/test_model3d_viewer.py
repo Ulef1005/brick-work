@@ -53,3 +53,21 @@ def test_three_addon_imports_vendored():
     for spec in imports:
         rel = spec.removeprefix("three/addons/")
         assert (jsm_root / rel).is_file(), f"missing vendored addon: {spec}"
+
+
+def test_viewer_media_contract_text():
+    js_text = (ROOT / "static" / "web" / "toni" / "bw-model3d.js").read_text(encoding="utf-8")
+    assert "bm-media-request" in js_text
+    assert "bm-model-failed" in js_text
+    assert "'bm-media'" in js_text
+    # The viewer does not own the set picture any more; the row script does.
+    assert "picture.hidden" not in js_text
+    assert "picture.style" not in js_text
+    # The model file is loaded once, however often the viewer is suspended and resumed.
+    assert js_text.count("loader.load(") == 1
+
+
+def test_hero_media_script_media_contract_text():
+    js_text = (ROOT / "static" / "web" / "toni" / "bw-hero-media.js").read_text(encoding="utf-8")
+    assert "bm-media-request" in js_text
+    assert "bm-model-failed" in js_text

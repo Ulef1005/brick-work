@@ -644,3 +644,16 @@
     aspect-ratio: 5 / 4;
   }
 }
+
+/* A model next to a picture or photos: the canvas fills the media stage instead of keeping its own 16/11 (#1437 slice 2). */
+#bw-collection[data-type]:not(#_):not(#_) .bm-stage.bm-media > canvas[data-bw-model3d] {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  aspect-ratio: auto !important;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-block:has(> .bm-group[hidden]) {
+  display: none;
+}

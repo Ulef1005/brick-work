@@ -52,7 +52,7 @@ def _collection_modules_stub():
     )
     assert match is not None
     noop_macros = [
-        '{% macro picture(detail, hero=false) %}<div class="bc-picture"><img src="/pic.png" alt=""></div>{% endmacro %}',
+        '{% macro picture(detail, hero=false, hidden=false) %}<div class="bc-picture"{% if hidden %} hidden{% endif %}><img src="/pic.png" alt=""></div>{% endmacro %}',
         '{% macro identity(detail, heading=false) %}<span class="mono">{{ detail.number_text }}</span>{% endmacro %}',
         '{% macro status(value) %}<span class="bc-status">{{ value }}</span>{% endmacro %}',
         '{% macro copy_head(detail) %}<div class="bc-copy-head"></div>{% endmacro %}',
@@ -301,7 +301,7 @@ def test_picker_change_handler_navigates():
 
 
 def _entries(html):
-    return re.findall(r'data-bm-entry="(picture|photo)"', html)
+    return re.findall(r'data-bm-entry="(3d|picture|photo)"', html)
 
 
 def test_picture_row_no_model_two_photos_has_three_entries(setpage_env):
@@ -355,17 +355,70 @@ def test_picture_row_large_model_has_no_3d_entry_and_keeps_view_in_3d(setpage_en
     assert 'bw-model3d.js' not in html
     assert 'data-bm-entry="model"' not in html
     assert 'Model: ' in html
+    assert '</div><p class="bm-open-3d">' in html, 'the link sits outside the picture group, so a chosen photo keeps it'
 
 
-def test_picture_row_ready_model_with_viewer_keeps_todays_hero(setpage_env):
+def test_picture_row_ready_model_with_viewer_gets_the_row_with_3d_first(setpage_env):
     db, tmp_path, render = setpage_env
     model3d_helpers.add_model(db, 124, state='ready', tmp_path=tmp_path, triangles=42000)
     html = render(_set_detail(124, image=5, photos=[_photo(1), _photo(2)]))
     assert 'data-model-url=' in html
+    assert _entries(html) == ['3d', 'picture', 'photo', 'photo']
+    assert re.search(r'data-bm-entry="3d"[^>]*aria-checked="true" tabindex="0"', html)
+    assert html.count('aria-checked="true"') == 1
+    assert not re.search(r'<div[^>]*class="bc-picture"[^>]*\bhidden\b', html), 'the picture shows while the model loads'
+    assert 'data-bm-media="3d"' in html
+    assert re.search(r'<script src="[^"]*bw-hero-media\.js[^"]*" defer></script>', html)
+    assert 'bw-model3d.js' in html
+    group = re.search(r'<div class="bm-group" data-bm-group="model"[^>]*>', html).group(0)
+    assert not re.search(r'\bhidden\b', group), group
+    block = re.search(r'<section class="bm-block" data-bm-block="3d" aria-label="In the 3D model">.*?</section>', html, re.DOTALL).group(0)
+    assert 'data-bm-group="model"' in block
+    assert 'data-bm-controls' in block
+    assert 'Open 3D view' in block
+    assert 'Model: ' in block
+    assert len(re.findall(r'<figure class="bm-photo"[^>]*\bhidden\b', html)) == 2
+
+
+def test_ready_model_without_photos_or_picture_has_no_row(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 142, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(142, image=None))
     assert _entries(html) == []
-    assert 'data-bm-media' not in html
+    assert 'data-bm-strip' not in html
     assert 'bw-hero-media.js' not in html
-    assert 'bm-photo' not in html
+    assert 'data-model-url=' in html
+    assert 'data-bm-block="3d"' in html
+
+
+def test_ready_model_with_picture_and_no_photos_gets_a_two_entry_row(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 143, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(143, image=5))
+    assert _entries(html) == ['3d', 'picture']
+    assert re.search(r'data-bm-entry="3d"[^>]*aria-checked="true"', html)
+    assert re.search(r'data-bm-entry="picture"[^>]*aria-checked="false" tabindex="-1"', html)
+    assert 'data-bm-media="3d"' in html
+    assert re.search(r'<script src="[^"]*bw-hero-media\.js[^"]*" defer></script>', html)
+
+
+def test_ready_model_with_photos_but_no_picture_has_3d_and_photo_entries(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 144, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(144, image=None, photos=[_photo(1)]))
+    assert _entries(html) == ['3d', 'photo']
+    assert re.search(r'data-bm-entry="photo"[^>]*aria-checked="false" tabindex="-1"', html)
+    assert 'data-bm-media="3d"' in html
+
+
+def test_viewer_page_has_no_visible_loading_photo_text(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 145, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(145, image=5, photos=[_photo(1), _photo(2)]))
+    statuses = re.findall(r'<span class="bm-photo-status"[^>]*>', html)
+    assert len(statuses) == 2
+    assert all(re.search(r'\bhidden\b', s) for s in statuses), statuses
+    assert all('data-src=' in pane for pane in re.findall(r'<figure class="bm-photo".*?</figure>', html, re.DOTALL))
 
 
 def test_picture_row_without_catalogue_picture_has_no_picture_entry(setpage_env):

@@ -62,7 +62,7 @@ Under the model in the full view are zoom, **Top**, **Angled**, **Reset**, **Spi
 
 Tap a part in the full 3D view to see what it is, where it is kept, its price and a link to its page. A printed part is marked.
 
-The **Missing parts** tab highlights every instance of each missing part in colour against a pale model. Tap a line in the list to focus its pieces and show its missing count on the model. Lines not in the model are listed at the bottom.
+The **Missing parts** tab highlights every instance of each missing part in colour against a pale model. Tap a line in the list to focus its pieces and show its missing count on the model. **Missing shown in** lets you choose the colour the missing pieces are shown in (**Part colour**, **Orange**, **Blue** or **Pink**). The choice is kept for each set in this browser; another set starts with **Part colour**. Lines not in the model are listed at the bottom.
 
 If your catalogue is older than the 3D feature, Brick Work shows a hint and you must download the catalogue again.
 

@@ -39,7 +39,7 @@ function makeFocusMaterial(mat) {
 }
 
 function makeMarkedMaterial(hex) {
-  return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.75, metalness: 0 });
+  return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 }
 
 function safeLocalStorage() {
@@ -318,7 +318,7 @@ function start(stage) {
   const partBodyEl = partPanelEl?.querySelector('[data-bm-part-body]') || null;
   const partCloseBtn = partPanelEl?.querySelector('[data-bm-part-close]') || null;
   const setId = fullViewEl?.dataset.bmSetId || '';
-  const colourChoiceEl = (fullViewEl || document).querySelector('[data-bm-colour-choice]');
+  const colourChoiceEl = fullView ? document.querySelector('[data-bm-colour-choice]') : null;   // the Missing panel sits beside .bm-full-view, not in it
   const colourToggleBtn = colourChoiceEl?.querySelector('[data-bm-colour-toggle]') || null;
   const colourOptionsEl = colourChoiceEl?.querySelector('[data-bm-colour-options]') || null;
   const colourOptionBtns = colourChoiceEl ? Array.from(colourChoiceEl.querySelectorAll('[data-bm-colour-option]')) : [];
@@ -644,6 +644,11 @@ function start(stage) {
     if (colourToggleBtn) {
       const entry = MISSING_COLOURS.find(c => c.id === missingColour.colour) || MISSING_COLOURS[0];
       colourToggleBtn.setAttribute('aria-label', `Missing pieces shown in: ${entry.name}`);
+      const sw = colourToggleBtn.querySelector('.c-sw');
+      const chosenSw = colourOptionBtns.find((b) => b.dataset.bmColour === entry.id)?.querySelector('.c-sw');
+      if (sw && chosenSw) sw.style.background = chosenSw.style.background;
+      const label = Array.from(colourToggleBtn.childNodes).find((n) => n.nodeType === 3 && n.textContent.trim());
+      if (label) label.textContent = entry.name;
     }
   }
 

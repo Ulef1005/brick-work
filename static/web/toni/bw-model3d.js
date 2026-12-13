@@ -279,7 +279,6 @@ function start(stage) {
   const gapSet = fullView ? parseShownPositions(stage.dataset.bmGaps) : null;
   const shownSet = fullView ? parseShownPositions(stage.dataset.bmShown) : null;   // a sub-model alone, on every tab
   const stateUrl = stage.dataset.stateUrl || '';
-  const picture = stage.querySelector(':scope > .bc-hero-picture');
   const rootEl = document.getElementById('bw-collection');
   const controlsEl = document.querySelector('[data-bm-controls]');
   const playBtn = document.querySelector('[data-bm-play]');
@@ -321,6 +320,7 @@ function start(stage) {
   let partLineKey = '', partFetchSeq = 0;
   let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
   let ended = false, saving = false, captureLook = null, filmLook = null;
+  let suspended = stage.dataset.bmMedia === 'picture' || stage.dataset.bmMedia === 'photo';
   const missingSet = new Set(), batchRecords = [], looseMeshes = [], edgeLines = [];
   const scratchMatrix = new THREE.Matrix4(), scratchDrop = new THREE.Vector3();
   const raycaster = fullView ? new THREE.Raycaster() : null;
@@ -575,7 +575,8 @@ function start(stage) {
   function syncUI() {
     if (rootEl && stateStatus !== 'none') rootEl.dataset.bmState = stateStatus;
     const ready = stateStatus === 'ready' && missingSet.size > 0;
-    const modelReady = shown && !disposed;
+    const modelReady = shown && !disposed && !suspended;
+    if (canvas) canvas.hidden = suspended;
     const isEnded = modelReady && ended && Boolean(endCardEl);
     if (endCardEl) endCardEl.hidden = !isEnded;
     for (const b of [playAgainBtn, ...saveButtons]) if (b) b.hidden = !isEnded;
@@ -634,7 +635,10 @@ function start(stage) {
     if (missingSwitch) missingSwitch.setAttribute('aria-pressed', ready && viewMode !== 'default' ? 'true' : 'false');
     if (choiceNote) choiceNote.hidden = !(!playing && !isEnded && ready && viewMode !== 'default');
     if (stageLabel) {
-      if (playing && totalSteps > 0) {
+      if (suspended) {
+        stageLabel.hidden = true;
+        stageLabel.textContent = '';
+      } else if (playing && totalSteps > 0) {
         const label = `Step ${filmStep + 1} of ${totalSteps}`;
         if (stageLabel.textContent !== label) stageLabel.textContent = label;
         stageLabel.hidden = false;
@@ -667,7 +671,7 @@ function start(stage) {
   }
 
   function startFilm({ keepLook = false } = {}) {
-    if (disposed || !shown || playing || totalSteps <= 0) return;
+    if (disposed || !shown || suspended || playing || totalSteps <= 0) return;
     if (!keepLook || !filmLook) {
       filmLook = chooseFilmLook({ stateReady: Boolean(gapSet) || stateStatus === 'ready', viewMode });
     }
@@ -790,8 +794,8 @@ function start(stage) {
     refreshTimer = setTimeout(() => { refreshTimer = 0; refreshState(); }, 150);
   }
 
-  function toggleLineView(key, matching, info) {
-    if (viewMode === 'line' && activeLineKey === key) {
+  function toggleLineView(key, matching, info, forceOn = false) {
+    if (!forceOn && viewMode === 'line' && activeLineKey === key) {
       viewMode = gapSet ? 'missing' : 'default';
       activeLineKey = '';
       activeLineInstances.clear();
@@ -828,13 +832,15 @@ function start(stage) {
     if (!matching.length) return;
     if (playing) stopFilm({ redraw: false, sync: false });
     ended = false;
+    const wasSuspended = suspended;
+    if (wasSuspended) stage.dispatchEvent(new CustomEvent('bm-media-request', { bubbles: true }));
     const key = `${card.dataset.instances}|${btn.dataset.bmLine || ''}`;
     let info = null;
     try { info = JSON.parse(btn.dataset.bmLine || 'null'); } catch (_) {}
-    toggleLineView(key, matching, info || { name: 'Part', missing: matching.length, quantity: insts.length });
+    toggleLineView(key, matching, info || { name: 'Part', missing: matching.length, quantity: insts.length }, wasSuspended);
   }
 
-  const canDraw = () => !disposed && shown && tabVisible && inView;
+  const canDraw = () => !disposed && shown && tabVisible && inView && !suspended;
   const shouldSpin = () => canDraw() && (fullView ? spinOn : (!reducedMotion && !dragging && performance.now() >= pauseUntil));
 
   function updateCamera(viewWidth = window.innerWidth) {
@@ -970,7 +976,7 @@ function start(stage) {
     syncLoop();
   }
   function onResize() {
-    if (!shown || disposed) return;
+    if (!shown || disposed || suspended) return;
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1267,6 +1273,7 @@ function start(stage) {
     domObs?.disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('click', onDocClick);
+    stage.removeEventListener('bm-media', onMediaChange);
     missingSwitch?.removeEventListener('click', onMissingClick);
     playBtn?.removeEventListener('click', onPlayClick);
     playAgainBtn?.removeEventListener('click', onPlayAgainClick);
@@ -1295,7 +1302,6 @@ function start(stage) {
     canvas?.removeEventListener('pointercancel', onCanvasPointerCancel);
     if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
     if (progressEl.parentNode) progressEl.parentNode.removeChild(progressEl);
-    if (picture) { picture.hidden = false; picture.style.display = ''; }
     stateStatus = (!gapSet && stateUrl) ? 'failed' : 'none';
     viewMode = gapSet ? 'missing' : 'default';
     syncUI();
@@ -1316,12 +1322,13 @@ function start(stage) {
     envTex?.dispose();
     renderer?.dispose();
     Object.assign(viewer, { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() });
+    if (!fullView) stage.dispatchEvent(new CustomEvent('bm-model-failed', { bubbles: true }));
   }
 
   try {
     if (!window.WebGLRenderingContext) throw new Error('WebGL unavailable');
-    const w = stage.clientWidth || picture?.clientWidth || 320;
-    const h = stage.clientHeight || picture?.clientHeight || Math.round((w * 11) / 16);
+    const w = stage.clientWidth || 320;
+    const h = stage.clientHeight || Math.round((w * 11) / 16);
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
@@ -1359,8 +1366,26 @@ function start(stage) {
     return;
   }
 
+  function setSuspended(next) {
+    if (disposed || next === suspended) return;
+    suspended = next;
+    if (suspended) {
+      stopFilm({ redraw: false, sync: false });
+      ended = false;
+      syncUI();
+      syncLoop();
+    } else {
+      onResize();
+      syncUI();
+      syncLoop();
+    }
+  }
+  function onMediaChange(e) {
+    if (disposed) return;
+    setSuspended(e.detail?.media !== '3d');
+  }
   function onMissingClick() {
-    if (playing || stateStatus !== 'ready' || missingSet.size === 0) return;
+    if (suspended || playing || stateStatus !== 'ready' || missingSet.size === 0) return;
     ended = false;
     viewMode = viewMode === 'default' ? 'missing' : 'default';      // a tapped line has the model pale too: the switch is on
     activeLineKey = '';
@@ -1388,6 +1413,7 @@ function start(stage) {
   }
   for (const btn of saveButtons) btn.addEventListener('click', onSaveClick, { once: false });
   document.addEventListener('click', onDocClick);
+  stage.addEventListener('bm-media', onMediaChange);
   if (fullView) document.addEventListener('keydown', onFullKeydown);
   const initialStatePromise = (!gapSet && stateUrl) ? refreshState() : Promise.resolve();
 
@@ -1527,7 +1553,6 @@ function start(stage) {
       if (fullControlsEl) fullControlsEl.hidden = false;
       tabVisible = document.visibilityState !== 'hidden';
       reducedMotion = Boolean(motionQuery && motionQuery.matches);
-      if (picture) { picture.hidden = true; picture.style.display = 'none'; }
       stage.appendChild(canvas);
       stage.appendChild(progressEl);
       syncUI();

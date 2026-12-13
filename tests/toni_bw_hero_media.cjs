@@ -18,6 +18,11 @@ class Node {
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; }
   append(...nodes) { for (const n of nodes) { n.parentElement = this; this.children.push(n); } return this; }
+  remove() {
+    if (!this.parentElement) return;
+    this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+    this.parentElement = null;
+  }
   closest(sel) { return this.cls === sel.slice(1) ? this : this.parentElement && this.parentElement.closest ? this.parentElement.closest(sel) : null; }
   all() { return this.children.flatMap((n) => [n, ...n.all()]); }
   matches(sel) {
@@ -31,7 +36,11 @@ class Node {
   querySelectorAll(sel) { return this.all().filter((n) => n.matches(sel)); }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   focus() { this.focused = true; doc.activeElement = this; }
-  dispatchEvent(ev) { this.dispatched.push(ev); return true; }
+  dispatchEvent(ev) {
+    this.dispatched.push(ev);
+    for (const fn of this.events[ev.type] || []) fn(ev);
+    return true;
+  }
   fire(name, extra = {}) {
     const ev = { type: name, target: this, preventDefault() { this.prevented = true; }, ...extra };
     for (const fn of this.events[name] || []) fn(ev);
@@ -40,18 +49,19 @@ class Node {
 }
 const camel = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 
-function build({ withPicture = true, photos = 2 } = {}) {
+function build({ with3d = false, withPicture = true, photos = 2 } = {}) {
   const root = new Node({ cls: 'bm-hero-right' });
   const stage = new Node({ cls: 'bm-stage' });
-  stage.dataset.bmMedia = withPicture ? 'picture' : 'photo';
-  const picture = new Node({ cls: 'bc-hero-picture' });
+  const media = with3d ? '3d' : (withPicture ? 'picture' : 'photo');
+  stage.dataset.bmMedia = media;
+  const picture = new Node({ cls: 'bc-hero-picture', hidden: media !== 'picture' });
   if (withPicture) stage.append(picture);
   const panes = [];
   for (let i = 0; i < photos; i++) {
     const pane = new Node({ dataset: { bmPane: 'photo', bmIndex: String(i) } });
     const img = new Node({ tag: 'img', complete: false, naturalWidth: 0 });
     img.dataset.src = `/photo/${i}.jpg`;
-    const chosen = !withPicture && i === 0;
+    const chosen = media === 'photo' && i === 0;
     if (chosen) img.setAttribute('src', `/photo/${i}.jpg`); // the server renders the chosen photo with a src
     const status = new Node({ dataset: { bmPhotoStatus: '' }, hidden: !chosen });
     const error = new Node({ dataset: { bmPhotoError: '' }, hidden: true, textContent: 'This photo could not be loaded.' });
@@ -72,17 +82,20 @@ function build({ withPicture = true, photos = 2 } = {}) {
     strip.append(e);
     entries.push(e);
   };
-  if (withPicture) add({ bmEntry: 'picture' }, true);
+  if (with3d) add({ bmEntry: '3d' }, true);
+  if (withPicture) add({ bmEntry: 'picture' }, !with3d);
   for (let i = 0; i < photos; i++) {
-    add({ bmEntry: 'photo', bmIndex: String(i), bmText: i === 0 ? 'Front' : '', bmMeta: i === 0 ? `· photo 1 of ${photos}` : `Photo ${i + 1} of ${photos}` }, !withPicture && i === 0);
+    add({ bmEntry: 'photo', bmIndex: String(i), bmText: i === 0 ? 'Front' : '', bmMeta: i === 0 ? `· photo 1 of ${photos}` : `Photo ${i + 1} of ${photos}` }, media === 'photo' && i === 0);
   }
-  const pictureGroup = new Node({ dataset: { bmGroup: 'picture' }, hidden: false });
-  const photoGroup = new Node({ dataset: { bmGroup: 'photo' }, hidden: withPicture });
+  const modelGroup = new Node({ dataset: { bmGroup: 'model' }, hidden: !with3d });
+  const pictureGroup = new Node({ dataset: { bmGroup: 'picture' }, hidden: with3d });
+  const photoGroup = new Node({ dataset: { bmGroup: 'photo' }, hidden: media !== 'photo' });
   const captionText = new Node({ dataset: { bmCaptionText: '' } });
   const captionN = new Node({ dataset: { bmCaptionN: '' } });
   photoGroup.append(captionText, captionN);
-  root.append(stage, new Node().append(prev, strip, next), pictureGroup, photoGroup);
-  return { root, stage, picture, panes, strip, prev, next, entries, pictureGroup, photoGroup, captionText, captionN };
+  const row = new Node({ cls: 'bm-row' }).append(prev, strip, next);
+  root.append(stage, row, modelGroup, pictureGroup, photoGroup);
+  return { root, stage, row, picture, panes, strip, prev, next, entries, modelGroup, pictureGroup, photoGroup, captionText, captionN };
 }
 
 let doc, current;
@@ -94,7 +107,7 @@ function run(options, mutate) {
   const context = {
     document: doc,
     window: { addEventListener() {} },
-    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
+    CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
   };
   vm.runInNewContext(fs.readFileSync('static/web/toni/bw-hero-media.js', 'utf8'), context);
   return current;
@@ -226,6 +239,68 @@ function run(options, mutate) {
   assert.equal(over.strip.scrollLeft, 320);
   over.prev.fire('click');
   assert.equal(over.strip.scrollLeft, 160);
+}
+
+// 7. Stage with a 3d entry: choosing 3d sets data-bm-media '3d' and shows the model group; bm-media-request chooses 3d.
+{
+  const h = run({ with3d: true, withPicture: true, photos: 2 });
+  const [e3d, pic, p1] = h.entries;
+  assert.equal(h.stage.dataset.bmMedia, '3d');
+  assert.equal(e3d.getAttribute('aria-checked'), 'true');
+  assert.equal(h.modelGroup.hidden, false);
+  assert.equal(h.pictureGroup.hidden, true);
+  assert.equal(h.photoGroup.hidden, true);
+  assert.equal(h.picture.hidden, true);
+  assert.deepEqual(h.panes.map((p) => p.hidden), [true, true]);
+
+  pic.fire('click');
+  assert.equal(h.stage.dataset.bmMedia, 'picture');
+  assert.equal(h.modelGroup.hidden, true);
+  assert.equal(h.pictureGroup.hidden, false);
+  assert.equal(h.picture.hidden, false);
+
+  p1.fire('click');
+  assert.equal(h.stage.dataset.bmMedia, 'photo');
+  assert.equal(h.modelGroup.hidden, true);
+  assert.equal(h.photoGroup.hidden, false);
+  assert.equal(h.panes[0].hidden, false);
+
+  h.stage.dispatchEvent({ type: 'bm-media-request' });
+  assert.equal(h.stage.dataset.bmMedia, '3d');
+  assert.equal(e3d.getAttribute('aria-checked'), 'true');
+  assert.equal(h.modelGroup.hidden, false);
+  assert.equal(h.pictureGroup.hidden, true);
+  assert.equal(h.photoGroup.hidden, true);
+  assert.equal(h.picture.hidden, true);
+  assert.deepEqual(h.panes.map((p) => p.hidden), [true, true]);
+  const countAfter = h.stage.dispatched.length;
+  h.stage.dispatchEvent({ type: 'bm-media-request' });
+  assert.equal(h.stage.dispatched.length, countAfter + 1, 'requesting 3d when already chosen fires no bm-media');
+}
+
+// 8. bm-model-failed removes the 3d entry, picks the picture, and hides the row when one entry is left.
+{
+  const single = run({ with3d: true, withPicture: true, photos: 0 });
+  const [, pic] = single.entries;
+  single.stage.dispatchEvent({ type: 'bm-model-failed' });
+  assert.equal(single.strip.querySelectorAll('[data-bm-entry]').length, 1);
+  assert.equal(pic.getAttribute('aria-checked'), 'true');
+  assert.equal(single.stage.dataset.bmMedia, 'picture');
+  assert.equal(single.picture.hidden, false);
+  assert.equal(single.pictureGroup.hidden, false);
+  assert.equal(single.modelGroup.hidden, true);
+  assert.equal(single.row.hidden, true, 'row hides when fewer than two entries remain');
+
+  const multi = run({ with3d: true, withPicture: true, photos: 2 });
+  const [, mPic, mP1] = multi.entries;
+  multi.stage.dispatchEvent({ type: 'bm-model-failed' });
+  assert.equal(multi.strip.querySelectorAll('[data-bm-entry]').length, 3);
+  assert.equal(multi.row.hidden, false);
+  assert.equal(mPic.getAttribute('aria-checked'), 'true');
+  assert.equal(multi.stage.dataset.bmMedia, 'picture');
+  mP1.fire('click');
+  assert.equal(multi.stage.dataset.bmMedia, 'photo');
+  assert.equal(multi.panes[0].hidden, false);
 }
 
 console.log('toni_bw_hero_media: ok');

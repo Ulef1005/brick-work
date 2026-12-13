@@ -69,6 +69,7 @@ If your catalogue is older than the 3D feature, Brick Work shows a hint and you 
 The model opens complete, even when a copy has missing parts. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.
 
 - **Missing** turns the model pale and shows the missing pieces in their colour. Pieces behind others stay hidden.
+- On the set page, **Missing shown in** sits under the model's buttons while **Missing** is on, and remembers its colour for the set.
 - **Play build** and the saved picture follow **Missing**. With **Missing** off, they show the whole model; with **Missing** on or a line shown, missing pieces stay pale.
 - **Show in the model** on a missing line shows only that line's missing pieces, through whatever stands in front. Tap it again to go back.
 - A line whose part is not in the model has no such link.

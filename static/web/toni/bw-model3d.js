@@ -316,8 +316,8 @@ function start(stage) {
   const partPanelEl = fullViewEl?.querySelector('[data-bm-part-panel]') || null;
   const partBodyEl = partPanelEl?.querySelector('[data-bm-part-body]') || null;
   const partCloseBtn = partPanelEl?.querySelector('[data-bm-part-close]') || null;
-  const setId = fullViewEl?.dataset.bmSetId || '';
-  const colourChoiceEl = fullView ? document.querySelector('[data-bm-colour-choice]') : null;   // the Missing panel sits beside .bm-full-view, not in it
+  const setId = fullViewEl?.dataset.bmSetId || stage.dataset.bmSetId || '';
+  const colourChoiceEl = document.querySelector('[data-bm-colour-choice]');   // the full view's Missing panel sits beside .bm-full-view and the set page's line sits in the model group
   const colourToggleBtn = colourChoiceEl?.querySelector('[data-bm-colour-toggle]') || null;
   const colourOptionsEl = colourChoiceEl?.querySelector('[data-bm-colour-options]') || null;
   const colourOptionBtns = colourChoiceEl ? Array.from(colourChoiceEl.querySelectorAll('[data-bm-colour-option]')) : [];
@@ -678,15 +678,6 @@ function start(stage) {
       playBtn.classList.toggle('bm-playing', playing);
     }
     if (missingSwitch) missingSwitch.hidden = !showMissing;
-    if (colourChoiceEl) {
-      const hideColour = !modelReady || playing || isEnded || (!gapSet && !ready);
-      colourChoiceEl.hidden = hideColour;
-      if (hideColour && colourOptionsEl && !colourOptionsEl.hidden) {
-        colourOptionsEl.hidden = true;
-        colourToggleBtn?.setAttribute('aria-expanded', 'false');
-      }
-    }
-    syncColourUI();
     if (controlsEl && !fullView) controlsEl.hidden = !(canPlay || isEnded || (modelReady && showMissing));
 
     let matchedActive = false;
@@ -732,6 +723,16 @@ function start(stage) {
     }
     if (missingSwitch) missingSwitch.setAttribute('aria-pressed', ready && viewMode !== 'default' ? 'true' : 'false');
     if (choiceNote) choiceNote.hidden = !(!playing && !isEnded && ready && viewMode !== 'default');
+    if (colourChoiceEl) {
+      const colourOff = fullView ? (!gapSet && !ready) : (!ready || viewMode === 'default');
+      const hideColour = !modelReady || playing || isEnded || colourOff;
+      colourChoiceEl.hidden = hideColour;
+      if (hideColour && colourOptionsEl && !colourOptionsEl.hidden) {
+        colourOptionsEl.hidden = true;
+        colourToggleBtn?.setAttribute('aria-expanded', 'false');
+      }
+    }
+    syncColourUI();
     if (stageLabel) {
       if (suspended) {
         stageLabel.hidden = true;

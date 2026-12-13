@@ -305,6 +305,17 @@ def set_page_model(detail, args):
     }
 
 
+def _full_view_counts(sc):
+    """The numbers of the Model tab panel: pieces, steps and sub-models; a count that is zero is None and not shown."""
+    inst = [row for row in (sc.get('inst') or []) if isinstance(row, (list, tuple)) and len(row) > 2]
+    steps = [row[2] for row in inst if isinstance(row[2], int) and not isinstance(row[2], bool)]
+    return {
+        'pieces': len(inst) or None,
+        'steps': (max(steps) + 1) if steps else None,                # inst rows are [part, colour, step, sub, ...], steps count from 0
+        'subs': len(sc.get('subs') or ['main']) - 1 or None,           # the picker lists every sub-model except main
+    }
+
+
 @web_page.get('/collection/item/<int:item_id>/3d')
 @login_required
 def bw_model_full_view(item_id):
@@ -341,8 +352,11 @@ def bw_model_full_view(item_id):
             gap_lines, unplaced, gap_positions = [], [], '[]'
         catalogue_hint = ldraw.hint_due(db)
 
-    shown_copy, _ = _shown_copy(detail)
+    shown_copy, completeness = _shown_copy(detail)
     state_url = url_for('web.bw_model_copy_state', copy_id=shown_copy, model=chosen['id']) if shown_copy else None
+    progress = detail.get('progress')
+    show_missing = bool(state_url) and bool(progress and progress.get('missing')) and completeness != 'complete'
+    missing_count = progress['missing'] if show_missing else None
     url = _display_url(chosen)
     subs = sc.get('subs') or ['main']
     choice = models3d.parse_sub(request.args.get('sub'), subs) if sc.get('inst') else 'whole'
@@ -368,6 +382,12 @@ def bw_model_full_view(item_id):
 
     credit = _credit_fields(chosen, set_no)
     credit['triangles'] = chosen.get('triangles')
+    card = {
+        'name': detail.get('name') or set_no,
+        'count': endcard.count_text(progress, detail.get('figure_progress'), detail.get('consists') or [], completeness),
+        'credit': _format_credit(credit['author'], credit['licence'], credit['converted_date']),
+        'set_number': set_no,
+    }
     form_hidden = []
     if copy:
         form_hidden.append(('copy', copy))
@@ -401,6 +421,10 @@ def bw_model_full_view(item_id):
         form_action=url_for('web.bw_model_full_view', item_id=item_id),
         catalogue_hint=catalogue_hint,
         read_only=_is_read_only(),
+        show_missing=show_missing,
+        missing_count=missing_count,
+        counts=_full_view_counts(sc),
+        card=card,
     )
 
 

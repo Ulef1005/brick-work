@@ -2,6 +2,7 @@
 {% from 'web/toni/brickwork/collection_modules.html' import model3d_assets with context %}
 {% from 'web/toni/brickwork/catalogue_hint.html' import catalogue_hint as render_catalogue_hint with context %}
 {% from 'web/toni/brickwork/missing_colour_choice.html' import missing_colour_choice with context %}
+{% from 'web/toni/brickwork/model_endcard.html' import endcard with context %}
 {% block title %} · 3D model of {{ set_number }}{% endblock %}
 {% block page_assets %}
 <link rel="stylesheet" href="{{ bw_static('web/toni/bw-model3d.css') }}">
@@ -9,6 +10,22 @@
 {% if model_url and not not_built %}{{ model3d_assets() }}<script type="module" src="{{ bw_static('web/toni/bw-model3d.js') }}"></script>{% endif %}
 {% endblock %}
 {% macro gap_row(line) %}<span class="bm-gap-pic">{% if line.image %}<img {{ bw_picture_attrs(line.image, '56px') }} alt="">{% endif %}</span><span class="bm-gap-text"><span class="bm-gap-name">{{ line.name }}</span><span class="bm-gap-meta">{% if line.color_name %}<span class="bm-gap-color"{% if line.rgb %} style="background:#{{ line.rgb }};color:{{ line.ink }}"{% endif %}>{{ line.color_name }}</span>{% endif %}{% if line.number_text %}<span class="mono">{{ line.number_text }}</span>{% endif %}</span>{% if line.cause %}<span class="bm-gap-cause">{{ line.cause }}</span>{% endif %}</span><span class="bm-gap-count mono">{% if line.quantity is none %}{{ line.missing }} missing{% else %}{{ line.missing }} of {{ line.quantity }} missing{% endif %}</span>{% endmacro %}
+{% macro sub_picker() %}
+  {% if sub_options %}
+  <form class="bm-picker" method="get" action="{{ form_action }}">
+    {% for n, v in form_hidden|default([]) %}<input type="hidden" name="{{ n }}" value="{{ v }}">{% endfor %}
+    <label for="bm-sub-select">Sub-model</label>
+    <select id="bm-sub-select" name="sub">
+      <option value="whole"{% if sub_choice == 'whole' %} selected{% endif %}>Whole model</option>
+      {% if sub_choice == 'main' %}<option value="main" selected>Main model</option>{% endif %}
+      {% for k, label in sub_options %}
+      <option value="{{ k }}"{% if sub_choice == k|string %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Show</button>
+  </form>
+  {% endif %}
+{% endmacro %}
 {% block main %}
 <div class="bm-full-head">
   <a class="bc-detail-back" href="{{ back_url }}">{{ toni_icon("chevron-left") }}<span>Back</span></a>
@@ -24,11 +41,12 @@
 <p class="bm-note">Not built yet.</p>
 {% else %}
   {% if model_url %}
-  <div class="bm-full-layout{% if tab == 'missing' %} has-panel{% endif %}">
+  <div class="bm-full-layout{% if tab in ('missing', 'model') %} has-panel{% endif %}">
   <div class="bm-full-view" data-bm-full-view data-bm-set-id="{{ item_id }}" data-bm-part-url="{{ url_for('web.bw_model_part', item_id=item_id, model=model_id, copy=copy) if copy else url_for('web.bw_model_part', item_id=item_id, model=model_id) }}">
   <div class="bm-stage bm-full-stage" data-model-url="{{ model_url }}" data-bm-view="full"{% if state_url %} data-state-url="{{ state_url }}"{% endif %}{% if gap_lines or unplaced %} data-bm-gaps="{{ gap_positions }}"{% endif %}{% if shown %} data-bm-shown="{{ shown }}"{% endif %}>
     <div class="bm-stage-label" data-bm-stage-label hidden aria-live="polite"></div>
   </div>
+  {% if tab == 'model' %}{{ endcard(card) }}{% endif %}
   <div class="bm-full-controls" data-bm-controls hidden>
     <button type="button" class="bm-full-btn" data-bm-zoom="in" aria-label="Zoom in">+</button>
     <button type="button" class="bm-full-btn" data-bm-zoom="out" aria-label="Zoom out">−</button>
@@ -89,22 +107,24 @@
     </ul>
     {% endif %}
   </div>
+  {% elif tab == 'model' %}
+  <div class="bm-model-panel">
+    <div class="bm-model-actions">
+      <button type="button" class="bm-play-build" data-bm-play hidden>Play build</button>
+      {% if show_missing %}<button type="button" class="bm-missing-switch" data-bm-missing-switch aria-pressed="false" hidden><span class="bm-switch-dot" aria-hidden="true"></span><span data-bm-missing-label>Missing {{ missing_count }}</span></button>{% endif %}
+    </div>
+    {% if counts.pieces or counts.steps or counts.subs %}
+    <dl class="bm-model-counts">
+      {% if counts.pieces %}<dt>Pieces in the model</dt><dd class="mono">{{ counts.pieces }}</dd>{% endif %}
+      {% if counts.steps %}<dt>Steps</dt><dd class="mono">{{ counts.steps }}</dd>{% endif %}
+      {% if counts.subs %}<dt>Sub-models</dt><dd class="mono">{{ counts.subs }}</dd>{% endif %}
+    </dl>
+    {% endif %}
+    {{ sub_picker() }}
+  </div>
   {% endif %}
   </div>
-  {% if sub_options %}
-  <form class="bm-picker" method="get" action="{{ form_action }}">
-    {% for n, v in form_hidden|default([]) %}<input type="hidden" name="{{ n }}" value="{{ v }}">{% endfor %}
-    <label for="bm-sub-select">Sub-model</label>
-    <select id="bm-sub-select" name="sub">
-      <option value="whole"{% if sub_choice == 'whole' %} selected{% endif %}>Whole model</option>
-      {% if sub_choice == 'main' %}<option value="main" selected>Main model</option>{% endif %}
-      {% for k, label in sub_options %}
-      <option value="{{ k }}"{% if sub_choice == k|string %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-    <button type="submit">Show</button>
-  </form>
-  {% endif %}
+  {% if tab != 'model' %}{{ sub_picker() }}{% endif %}
   <p class="bm-credit">Model: {{ credit.author or 'Unknown' }}{% if credit.licence %} · {% if credit.licence_url %}<a href="{{ credit.licence_url }}" target="_blank" rel="noopener noreferrer">{{ credit.licence }}</a>{% else %}{{ credit.licence }}{% endif %}{% endif %} · {% if credit.omr_page %}<a href="{{ credit.omr_page }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}{% if credit.converted_date %} · converted {{ credit.converted_date }}{% endif %} · parts: <a href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a></p>
   {% if flags %}<div class="bm-flags">{% for flag in flags %}<span class="bm-flag">{{ flag }}</span>{% endfor %}</div>{% endif %}
   {% else %}

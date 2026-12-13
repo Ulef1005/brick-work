@@ -39,9 +39,9 @@ When no copy has a storage, the label and the index do not appear and the sets s
 
 ## Pictures of a set
 
-When the set page has two or more pictures, a row of small previews sits under the large picture. At least one of them must be a photo of the copy you are looking at. The pictures are the set picture, if the set has one, and the photos. The row holds **Set picture** and one preview for each photo. Choose a preview to show it large; the page does not reload. The chosen preview has a thick frame and a bar under it. A photo shows whole, with its caption, or *Photo 2 of 3* when it has none. Tap the large picture to open the full view.
+When the set page has two or more pictures, a row of small previews sits under the large picture. At least one of them must be a photo of the copy you are looking at. The pictures are the set picture, if the set has one, and the photos. The row holds one preview for each of them. Choose a preview to show it large; the page does not reload. The chosen preview has a thick frame and a bar under it. A photo shows whole, with its caption, or *Photo 2 of 3* when it has none. Tap the large picture to open the full view.
 
-The row is one stop for the Tab key. Use the left and right arrow keys to choose the next or previous picture; Home and End go to the first and the last. When there are more previews than fit, the row scrolls sideways, and on a computer an arrow button at each end moves it. A photo that cannot be loaded says so in its place, and its preview stays. Only the photos of the copy you chose are shown. A set with a ready 3D model that shows in the page keeps the model as before, without the row. A model too large to show in the page, which has **View in 3D** instead, gets the row.
+The row is one stop for the Tab key. Use the left and right arrow keys to choose the next or previous picture; Home and End go to the first and the last. When there are more previews than fit, the row scrolls sideways, and on a computer an arrow button at each end moves it. A photo that cannot be loaded says so in its place, and its preview stays. Only the photos of the copy you chose are shown. A set with a ready 3D model that shows in the page keeps the model as before, without the row. A model too large to show in the page, which has **View in 3D** instead, gets the row when the copy has a photo.
 
 ## 3D model
 

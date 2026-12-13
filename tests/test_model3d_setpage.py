@@ -15,6 +15,7 @@ import pytest
 from brickwork.web import model_views
 from brickwork.web.ui import bw_static
 from tests import model3d_helpers
+from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401 (fixtures)
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES_DIR = ROOT / 'templates'
@@ -104,10 +105,16 @@ def _make_render_app():
     return app
 
 
-def _set_detail(item_id=101, *, wish=False, item_type='S'):
+def _photo(n, caption=''):
+    return {'id': n, 'index': n - 1, 'url': f'/photos/{n}.jpg', 'caption': caption, 'created_at': '2026-12-01'}
+
+
+def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=None, copy_id=7):
     return SimpleNamespace(
         item_id=item_id,
         item_type=item_type,
+        image=image,
+        photos=photos if photos is not None else [],
         name="Black Monarch's Castle",
         number_text='6085-1',
         item_no='6085-1',
@@ -117,7 +124,7 @@ def _set_detail(item_id=101, *, wish=False, item_type='S'):
         external_links=[('BrickLink', 'https://example.invalid/bl')],
         selected=SimpleNamespace(
             entity='copy',
-            id=7,
+            id=copy_id,
             label='Copy 1',
             completeness='incomplete',
             condition='used',
@@ -149,6 +156,7 @@ def setpage_env(tmp_path, monkeypatch):
     monkeypatch.setattr(model_views, '_db', _open_db)
     monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
     monkeypatch.setattr(model3d_helpers, 'media_root', lambda _db: tmp_path)
+    monkeypatch.setattr(model_views, '_full_view_url', lambda item_id, model_id, copy: f'/collection/item/{item_id}/model/{model_id}/full')
     app = _make_render_app()
     csrf_counter = iter(range(1, 100))
 
@@ -290,6 +298,180 @@ def test_picker_change_handler_navigates():
     assert 'data-bm-model-select' in js
     assert 'location.assign(' in js
     assert re.search(r"addEventListener\('change'[^\n]*data-bm-model-select[^\n]*location\.assign\(", js)
+
+
+def _entries(html):
+    return re.findall(r'data-bm-entry="(picture|photo)"', html)
+
+
+def test_picture_row_no_model_two_photos_has_three_entries(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 120, state='none', tmp_path=tmp_path)
+    html = render(_set_detail(120, image=5, photos=[_photo(1, 'Front'), _photo(2)]))
+    assert _entries(html) == ['picture', 'photo', 'photo']
+    assert 'data-bm-media="picture"' in html
+    assert 'data-bm-strip' in html and 'role="radiogroup"' in html
+    assert 'bm-hero' in html
+    assert 'bw-model3d.css' in html
+    assert 'bw-hero-media.js' in html
+    assert 'bw-model3d.js' not in html
+    assert 'data-model-url' not in html
+    assert html.count('aria-checked="true"') == 1
+    assert re.search(r'data-bm-entry="picture"[^>]*aria-checked="true"', html)
+    assert len(re.findall(r'<figure class="bm-photo"[^>]*\bhidden\b', html)) == 2
+    assert 'data-bm-group="photo" hidden' in html
+    assert 'No 3D model of this set yet' in html
+    assert 'data-bw-lightbox="/photos/1.jpg"' in html
+    assert 'data-bm-index="1"' in html and 'Photo 2 of 2' in html
+
+
+def test_picture_row_no_photos_keeps_the_small_picture(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(121, image=5))
+    assert _entries(html) == []
+    assert 'data-bm-media' not in html
+    assert 'bm-hero' not in html
+    assert 'bw-model3d.css' not in html
+    assert 'bw-hero-media.js' not in html
+    assert 'class="bc-picture"' in html
+
+
+def test_picture_row_never_checked_with_photos_is_the_large_layout(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(122, image=5, photos=[_photo(1)]))
+    assert 'bm-hero' in html
+    assert 'bw-model3d.css' in html
+    assert _entries(html) == ['picture', 'photo']
+    assert 'bw-model3d.js' not in html
+
+
+def test_picture_row_large_model_has_no_3d_entry_and_keeps_view_in_3d(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 123, state='ready', tmp_path=tmp_path, triangles=1_500_001)
+    html = render(_set_detail(123, image=5, photos=[_photo(1), _photo(2)]))
+    assert _entries(html) == ['picture', 'photo', 'photo']
+    assert 'View in 3D' in html
+    assert 'data-model-url' not in html
+    assert 'bw-model3d.js' not in html
+    assert 'data-bm-entry="model"' not in html
+    assert 'Model: ' in html
+
+
+def test_picture_row_ready_model_with_viewer_keeps_todays_hero(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 124, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(124, image=5, photos=[_photo(1), _photo(2)]))
+    assert 'data-model-url=' in html
+    assert _entries(html) == []
+    assert 'data-bm-media' not in html
+    assert 'bw-hero-media.js' not in html
+    assert 'bm-photo' not in html
+
+
+def test_picture_row_without_catalogue_picture_has_no_picture_entry(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(125, image=None, photos=[_photo(1), _photo(2)]))
+    assert _entries(html) == ['photo', 'photo']
+    assert 'data-bm-media="photo"' in html
+    assert re.search(r'data-bm-entry="photo" data-bm-index="0"[^>]*aria-checked="true"', html)
+    assert 'class="bc-picture"' not in html
+    assert len(re.findall(r'<figure class="bm-photo"[^>]*\bhidden\b', html)) == 1
+    assert 'data-bm-state="loading"' in html
+
+
+def test_picture_row_one_entry_gives_no_row(setpage_env):
+    db, tmp_path, render = setpage_env
+    only_photo = render(_set_detail(126, image=None, photos=[_photo(1, 'Front')]))
+    assert _entries(only_photo) == []
+    assert 'data-bm-strip' not in only_photo
+    assert 'bw-hero-media.js' in only_photo   # photo panes need the script even without a row
+    assert 'bm-hero' in only_photo
+    assert 'data-bw-lightbox="/photos/1.jpg"' in only_photo
+    only_picture = render(_set_detail(127, image=5))
+    assert 'data-bm-strip' not in only_picture
+    assert 'bm-hero' not in only_picture
+
+
+def test_picture_row_photo_without_url_is_not_an_entry(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(128, image=5, photos=[_photo(1), {'id': 2, 'url': '', 'caption': 'x'}]))
+    assert _entries(html) == ['picture', 'photo']
+
+
+def test_picture_row_wish_and_other_item_types_get_no_row(setpage_env):
+    db, tmp_path, render = setpage_env
+    photos = [_photo(1), _photo(2)]
+    wish = render(_set_detail(129, wish=True, image=5, photos=photos))
+    assert _entries(wish) == []
+    assert 'data-bm-media' not in wish
+    assert 'bm-hero' not in wish
+    figure = render(_set_detail(130, item_type='M', image=5, photos=photos))
+    assert _entries(figure) == []
+    assert 'data-bm-media' not in figure
+    assert 'bm-hero' not in figure
+
+
+def test_picture_row_shows_only_the_selected_copys_photos(setpage_env):
+    db, tmp_path, render = setpage_env
+    copy_photos = {7: [_photo(1, 'Copy one front'), _photo(2)], 8: [_photo(3, 'Copy two only')]}
+    html_one = render(_set_detail(131, image=5, photos=copy_photos[7], copy_id=7), query='?copy=7')
+    html_two = render(_set_detail(131, image=5, photos=copy_photos[8], copy_id=8), query='?copy=8')
+    assert 'data-bw-lightbox="/photos/1.jpg"' in html_one and 'data-bw-lightbox="/photos/2.jpg"' in html_one
+    assert '/photos/3.jpg' not in html_one
+    assert 'data-bw-lightbox="/photos/3.jpg"' in html_two
+    assert '/photos/1.jpg' not in html_two and '/photos/2.jpg' not in html_two
+    assert _entries(html_two) == ['picture', 'photo']
+
+
+def test_hero_media_script_and_stylesheet_contract():
+    js = (ROOT / 'static/web/toni/bw-hero-media.js').read_text(encoding='utf-8')
+    assert "'bm-media'" in js and 'bmMedia' in js
+    css = (ROOT / 'static/web/toni/bw-model3d.css').read_text(encoding='utf-8')
+    assert '@media (pointer: coarse)' in css
+    assert 'scroll-behavior: smooth' not in css   # smooth scrolling made two quick arrow clicks read a stale scrollLeft
+
+
+def test_one_photo_no_picture_has_no_stuck_loading_text(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(140, image=None, photos=[_photo(1)]))
+    assert 'data-bm-media="photo"' in html
+    assert 'data-bm-strip' not in html and _entries(html) == []
+    assert re.search(r'<script src="[^"]*bw-hero-media\.js[^"]*" defer></script>', html)
+    pane = re.search(r'<figure class="bm-photo".*?</figure>', html, re.DOTALL).group(0)
+    assert 'data-bm-state="loading"' in pane   # only for the script to act on
+    status = re.search(r'<span class="bm-photo-status"[^>]*>', pane).group(0)
+    assert re.search(r'\bhidden\b', status), status   # no visible "Loading photo…" without the script
+
+
+def test_strip_preview_requests_the_resized_variant(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(141, image=5, photos=[_photo(1), _photo(2)]))
+    strip = re.search(r'data-bm-strip.*?data-bm-row-next', html, re.DOTALL).group(0)
+    assert '<img src="/photos/1.jpg?w=320"' in strip
+    pane = re.search(r'<figure class="bm-photo".*?</figure>', html, re.DOTALL).group(0)
+    assert 'data-src="/photos/1.jpg"' in pane and '?w=320' not in pane
+
+
+def test_real_route_shows_only_the_selected_copys_photo(app4, client, coll, world):
+    """Through the real Flask route: two copies of one set, one photo each; `?copy=<id>` shows only that copy's photo."""
+    from io import BytesIO
+    from PIL import Image
+
+    def png():
+        out = BytesIO()
+        Image.new('RGB', (4, 3), 'white').save(out, 'PNG')
+        return out.getvalue()
+
+    token = csrf(client)
+    for copy in (world.copy_a, world.copy_b):
+        r = client.post('/collection/save/photo', data={'csrf_token': token, 'entity': 'copy', 'identifier': copy, 'caption': '', 'photo': (BytesIO(png()), 'p.png')})
+        assert r.status_code == 200, r.json
+    ids = {row['copy_id']: row['id'] for row in coll.db.execute('SELECT id, copy_id FROM photo')}
+    url_a, url_b = f'/manage/images/{ids[world.copy_a]}', f'/manage/images/{ids[world.copy_b]}'
+    page_a = client.get(f'/collection/item/{world.keep}?copy={world.copy_a}').text
+    page_b = client.get(f'/collection/item/{world.keep}?copy={world.copy_b}').text
+    assert url_a in page_a and url_b not in page_a
+    assert url_b in page_b and url_a not in page_b
 
 
 def test_a_cc0_header_line_links_cc0(monkeypatch):

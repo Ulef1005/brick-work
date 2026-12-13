@@ -428,3 +428,219 @@
 .bm-open-3d {
   margin: 12px 0 0;
 }
+
+/* Set page picture row (#1437 slice 1): the stage has the frame's shape, the panes fill it. */
+.bm-stage > [hidden],
+.bm-group[hidden],
+.bm-row-go[hidden],
+.bm-photo-status[hidden],
+.bm-photo-error[hidden] {
+  display: none !important;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-stage.bm-media {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-stage.bm-media > .bc-hero-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-stage.bm-media > .bm-photo {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-stage .bm-photo-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: zoom-in;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-stage .bm-photo-open img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+}
+
+.bm-photo[data-bm-state="error"] img {
+  visibility: hidden;
+}
+
+.bm-photo-status,
+.bm-photo-error {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--tw-text-2, inherit);
+  pointer-events: none;
+}
+
+.bm-photo-error {
+  background: var(--tw-tile, #fff);
+  color: var(--tw-text, inherit);
+  font-weight: 600;
+}
+
+.bm-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bw-space-3, 12px);
+  min-width: 0;
+}
+
+.bm-cap {
+  margin: 0;
+  font: 500 14px/20px var(--tw-font, inherit);
+}
+
+.bm-cap [data-bm-caption-n] {
+  font: 400 12.5px var(--tw-mono, monospace);
+  color: var(--tw-text-2, inherit);
+}
+
+.bm-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.bm-strip {
+  display: flex;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 4px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.bm-strip::-webkit-scrollbar {
+  display: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-t {
+  position: relative;
+  flex: none;
+  width: 56px;
+  height: 66px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bm-t-box {
+  width: 56px;
+  height: 56px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--tw-text-muted, #59615f);
+  border-radius: 3px;
+  background: var(--tw-tile, #fff);
+  color: var(--tw-tile-ink, #59615f);
+  font: 500 11px/13px var(--tw-font, inherit);
+  text-align: center;
+}
+
+.bm-t-box img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+}
+
+.bm-t[aria-checked="true"] .bm-t-box {
+  border: 3px solid var(--tw-accent, #7334cf);
+}
+
+.bm-t[aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  background: var(--tw-accent, #7334cf);
+}
+
+.bm-t:focus-visible {
+  outline: none;
+}
+
+.bm-t:focus-visible .bm-t-box {
+  outline: 2px solid var(--tw-focus-color, var(--tw-text, #1a1e1e));
+  outline-offset: 2px;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-row-go {
+  flex: none;
+  width: 44px;
+  height: 56px;
+  min-height: 0;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--tw-text, #1a1e1e);
+  border-radius: 3px;
+  background: var(--tw-bg, #edeeeb);
+  color: var(--tw-text, #1a1e1e);
+  cursor: pointer;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-row-go:disabled {
+  border-color: var(--tw-divider, #c9cdc8);
+  color: var(--tw-text-muted, #59615f);
+  cursor: default;
+}
+
+@media (pointer: coarse) {
+  .bm-row-go {
+    display: none !important;
+  }
+}
+
+@media (max-width: 760px) {
+  #bw-collection[data-type]:not(#_):not(#_) .bm-stage.bm-media {
+    aspect-ratio: 5 / 4;
+  }
+}

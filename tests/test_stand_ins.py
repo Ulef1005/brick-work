@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from brickwork.core import own_export, own_import, stand_ins, workbench
+from brickwork.core import checker, own_export, own_import, stand_ins, workbench
 from brickwork.core.connect import connect as open_collection
 from brickwork.core.errors import StaleMatch
 from brickwork.store4 import merge as moves
@@ -230,3 +230,52 @@ def test_rule_7_give_back_returns_pieces_to_loose_stock(coll, world):
     assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_before + 2
     assert line_id not in stand_ins.for_copy(db, world.copy_a)
     assert stand_ins.count(db, world.copy_a) == 0
+
+
+def test_rule_8_one_undo_restores_all(coll, world):
+    """Rule 8: undoing a found event that gave back a surplus stand-in restores missing, the stand-in row, and stock."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=2)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    loose_sql = (
+        "SELECT COALESCE(SUM(quantity), 0) FROM main.stock "
+        "WHERE kind='part' AND item_id=? AND color_id=? AND condition='used' AND archived_at IS NULL"
+    )
+    loose_before = db.execute(loose_sql, (world.brick, world.white)).fetchone()[0]
+    stand_in_event = workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
+    rows_after_take = [
+        tuple(r) for r in db.execute(
+            'SELECT id, item_id, color_id, quantity FROM main.copy_part_substitute WHERE copy_part_id=?',
+            (line_id,),
+        )
+    ]
+    assert len(rows_after_take) == 1
+    stand_in_id, item_id, color_id, qty = rows_after_take[0]
+    assert (item_id, color_id, qty) == (world.brick, world.white, 1)
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_before - 1
+    found_event = workbench.found(db, world.brick, world.red, 'set', {str(line_id): 2}, 2)
+    assert found_event != stand_in_event
+    assert db.execute('SELECT id FROM main.copy_part_substitute WHERE copy_part_id=?', (line_id,)).fetchall() == []
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 0
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_before
+    workbench.undo(db, found_event)
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 2
+    assert [
+        tuple(r) for r in db.execute(
+            'SELECT id, item_id, color_id, quantity FROM main.copy_part_substitute WHERE copy_part_id=?',
+            (line_id,),
+        )
+    ] == [(stand_in_id, world.brick, world.white, 1)]
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_before - 1
+
+
+def test_rule_8b_part_check_keeps_stand_ins(coll, world):
+    """Rule 8b: this test only proves that the checker leaves stand-ins alone; it does not exercise the surplus give-back, which rule 8 covers."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=2)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
+    checker.save_missing(db, world.copy_a, [{'id': line_id, 'missing': 2}])
+    assert stand_ins.for_copy(db, world.copy_a) == {
+        line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 1}],
+    }

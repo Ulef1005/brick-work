@@ -16,6 +16,8 @@ from tests.model3d_helpers import add_model
 GUARD = 'set_model.item_id: unmerged item of the right kind needed'
 MODEL_LINES = ('\n OR EXISTS(SELECT 1 FROM set_model WHERE item_id=old.id)',
                "\n OR EXISTS(SELECT 1 FROM set_model AS t WHERE t.item_id=old.id AND new.kind != 'set')")
+SUBSTITUTE_LINES = ('\n OR EXISTS(SELECT 1 FROM copy_part_substitute WHERE item_id=old.id)',
+                    "\n OR EXISTS(SELECT 1 FROM copy_part_substitute AS t WHERE t.item_id=old.id AND new.kind != 'part')")
 
 
 def model(coll, item, state='found', **fields):
@@ -150,12 +152,14 @@ def test_an_upgraded_database_has_the_triggers_of_a_fresh_one(tmp_path):
         guards = dict(db.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name IN ('item_merge_guard', 'item_kind_guard')").fetchall())
         assert sorted(guards) == ['item_kind_guard', 'item_merge_guard'] and all('set_model' in text for text in guards.values())
         for name, text in guards.items():                               # the two guards as a 4.9 file has them
-            for line in MODEL_LINES:
+            for line in MODEL_LINES + SUBSTITUTE_LINES:
                 text = text.replace(line, '')
             assert 'set_model' not in text
+            assert 'copy_part_substitute' not in text
             db.execute(f'DROP TRIGGER {name}')
             db.execute(text)
         db.execute('DROP TABLE set_model')
+        db.execute('DROP TABLE copy_part_substitute')
         db.execute("INSERT INTO meta(key, value) VALUES('schema_version', '4.9')")
         db.commit()
     assert triggers(old) != triggers(fresh)

@@ -1295,8 +1295,9 @@ def search(db, query, limit=20):
 LINK_TABLES = {'copy_flag': 'copy_id', 'stock_flag': 'stock_id', 'wish_flag': 'wish_id'}      # a flag link has no id: its owner column keys it
 ENTITY_FLAGS = {'copy': 'copy_flag', 'stock': 'stock_flag', 'wish': 'wish_flag'}
 RECEIPT_TABLES = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo', 'copy_part', 'copy_figure',
-                  'stock_part', *LINK_TABLES}                  # the last four are what Take and Give change (M.8e)
-INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part'}
+                  'stock_part', 'copy_part_substitute', *LINK_TABLES}                  # the last four are what Take and Give change (M.8e)
+                                                               # copy_part_substitute: the stand-ins of a part line (#1508)
+INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part', 'copy_part_substitute'}
 RESTORABLE = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo'}
 FIELDS = {
     'copy': {'condition', 'storage_id', 'place_id', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'completeness',

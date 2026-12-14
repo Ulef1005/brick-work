@@ -17,7 +17,7 @@ from ..store4 import ldraw
 from . import catalogue_jobs, models_setup
 from .admin_ops import open_collection, store4_paths
 from .sync_common import _db
-from .views import bw_add_token, render_no_store, web_page
+from .views import bw_add_csrf, bw_add_token, render_no_store, web_page
 
 _LICENCE_URLS = {
     'CC BY 2.0': 'https://creativecommons.org/licenses/by/2.0/',
@@ -72,6 +72,46 @@ def bw_model_file(model_id):
     response.vary.add('Accept-Encoding')
 
     digits = _converted_digits(row)
+    response.set_etag(digits)
+    response.headers['Cache-Control'] = 'private, max-age=31536000, immutable'
+    return response
+
+
+@web_page.post('/models/<int:model_id>/still')
+@login_required
+def bw_model_still_save(model_id):
+    """Store a client-rendered 1024x1024 PNG still for a ready 3D model."""
+    if model_id > 2**63 - 1:
+        abort(404)
+    if _is_read_only():
+        abort(403)
+    bw_add_csrf({'csrf_token': request.headers.get('X-CSRF-Token', '')})
+    body = request.get_data(cache=False)
+    try:
+        with _db() as db:
+            models3d.store_still(db, model_id, body)
+    except models3d.StillRefused as err:
+        abort(err.status, err.message)
+    return ('', 204)
+
+
+@web_page.get('/models/<int:model_id>/still.png')
+@login_required
+def bw_model_still(model_id):
+    """Serve a ready set's 3D model still PNG."""
+    if model_id > 2**63 - 1:
+        abort(404)
+
+    with _db() as db:
+        path = models3d.still_path(db, model_id)
+        if path is None:
+            abort(404)
+        row = models3d.get(db, model_id)
+        if row is None:
+            abort(404)
+        digits = models3d.converted_digits(row)
+
+    response = send_file(path, mimetype='image/png', conditional=False)
     response.set_etag(digits)
     response.headers['Cache-Control'] = 'private, max-age=31536000, immutable'
     return response

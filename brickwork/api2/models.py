@@ -29,7 +29,13 @@ def _display_url(row):
     return f"/models/{row['id']}.glb?v={digits}"
 
 
-def _model_entry(row):
+def _still_url(db, row):
+    if models3d.still_path(db, row['id']) is None:
+        return None
+    return f"/models/{row['id']}/still.png?v={models3d.converted_digits(row)}"
+
+
+def _model_entry(row, still_url):
     return {
         'id': row['id'],
         'title': row['title'],
@@ -41,6 +47,7 @@ def _model_entry(row):
         'triangles': row['triangles'],
         'converted_at': row['converted_at'],
         'display_url': _display_url(row),
+        'still_url': still_url,
     }
 
 
@@ -53,7 +60,7 @@ def get_sets_by_number_by_no_models(no):
         rows = models3d.for_item(db, set_item['id'])
         none_row = next((row for row in rows if row['state'] == 'none'), None)
         checked = str(none_row['fetched_at'])[:10] if none_row and none_row['fetched_at'] else None
-        models = [_model_entry(row) for row in rows if row['state'] != 'none']
+        models = [_model_entry(row, _still_url(db, row)) for row in rows if row['state'] != 'none']
         return jsonify(data=_json_safe({
             'models': models,
             'checked': checked,

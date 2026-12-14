@@ -762,7 +762,7 @@ function start(stage) {
     if (missingSwitch) missingSwitch.setAttribute('aria-pressed', ready && viewMode !== 'default' ? 'true' : 'false');
     if (choiceNote) choiceNote.hidden = !(!playing && !isEnded && ready && viewMode !== 'default');
     if (colourChoiceEl) {
-      const colourOff = fullView ? (!gapSet && !ready) : (!ready || viewMode === 'default');
+      const colourOff = gapSet ? false : (!ready || viewMode === 'default');     // the Missing parts tab always shows it; the set page and the Model tab only while Missing is on
       const hideColour = !modelReady || playing || isEnded || colourOff;
       colourChoiceEl.hidden = hideColour;
       if (hideColour && colourOptionsEl && !colourOptionsEl.hidden) {

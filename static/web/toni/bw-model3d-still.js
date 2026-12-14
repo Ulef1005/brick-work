@@ -38,7 +38,7 @@ export async function postStill({ blob, url, token, fetchFn = globalThis.fetch }
     if (response.status === 204 || response.status === 409) {
       return true;
     }
-    return Boolean(response.ok);
+    return false;
   } catch {
     return false;
   }

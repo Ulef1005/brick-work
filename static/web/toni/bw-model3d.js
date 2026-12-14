@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook, standInLook } from './bw-model3d-steps.js';
 import { sectionTints, parseSections } from './bw-model3d-sections.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
+import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -284,6 +285,350 @@ export async function capturePicture({ width, height, look = 'whole', card = nul
       else reject(new Error('Failed to encode PNG'));
     }, 'image/png');
   });
+}
+
+const SHARE_FAIL_RESET_MS = 4000;
+const SHARE_SAVE_REVOKE_MS = 60000;
+// the share card must answer within this time, or the button is released
+const SHARE_FETCH_TIMEOUT_MS = 20000;
+const SHARE_MIN_OVERFLOW_ROWS = 2;
+const SHARE_SANS_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const SHARE_NAME_SIZE = 18;
+const SHARE_TEXT_SIZE = 15;
+const SHARE_TEXT_GAP = 4;
+const SHARE_PIC_TEXT_GAP = 12;
+const SHARE_PLACEHOLDER_SIZE = 11;
+const SHARE_MORE_SIZE = 16;
+
+let sharing = false;
+let shareDialog = null;
+let shareDialogUrls = [];
+
+function showTemporaryError(btn) {
+  if (btn.dataset.bmOrigLabel === undefined) {
+    btn.dataset.bmOrigLabel = btn.textContent;
+  }
+  const orig = btn.dataset.bmOrigLabel;
+  btn.textContent = 'Saving failed';
+  clearTimeout(Number(btn.dataset.bmFailTimer || 0));
+  btn.dataset.bmFailTimer = String(setTimeout(() => {
+    btn.textContent = orig;
+    delete btn.dataset.bmOrigLabel;
+    delete btn.dataset.bmFailTimer;
+  }, SHARE_FAIL_RESET_MS));
+}
+
+function truncateText(ctx, text, font, maxWidth) {
+  if (!text) return '';
+  ctx.font = font;
+  const str = String(text);
+  if (ctx.measureText(str).width <= maxWidth) return str;
+  const ellipsis = '\u2026';
+  let end = str.length;
+  while (end > 0 && ctx.measureText(`${str.slice(0, end)}${ellipsis}`).width > maxWidth) {
+    end--;
+  }
+  return end > 0 ? `${str.slice(0, end)}${ellipsis}` : '';
+}
+
+function drawContainedImage(ctx, img, x, y, w, h) {
+  if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return false;
+  const scale = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+  const drawW = img.naturalWidth * scale;
+  const drawH = img.naturalHeight * scale;
+  ctx.drawImage(img, x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH);
+  return true;
+}
+
+function loadBlobImage(blob) {
+  const objUrl = URL.createObjectURL(blob);
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      reject(new Error('Failed to decode model image'));
+    };
+    img.src = objUrl;
+  });
+}
+
+function formatShareCredit(credit) {
+  if (!credit) return '';
+  const parts = [credit.author, credit.licence, credit.source].filter(Boolean);
+  return parts.length ? `Model: ${parts.join(' . ')}` : '';
+}
+
+function canShareFile(file) {
+  try {
+    return Boolean(typeof navigator !== 'undefined' && navigator.canShare && navigator.share && navigator.canShare({ files: [file] }));
+  } catch (_) {
+    return false;
+  }
+}
+
+async function drawShareCardBlob(format, data, setImage, dataLogo) {
+  const canvas = document.createElement('canvas');
+  canvas.width = format.width;
+  canvas.height = format.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas context unavailable');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, format.width, format.height);
+
+  const logoEl = document.querySelector('.bm-endcard-logo');
+  const logoUrl = dataLogo || (logoEl?.getAttribute('src') ? logoEl.src : null);
+  const card = {
+    name: data.title || '',
+    count: [data.number, data.line].filter(Boolean).join(' . '),
+    credit: formatShareCredit(data.credit),
+    logoUrl,
+  };
+  const logoImg = await loadLogo(logoUrl);
+  const stripLayout = measureEndCardStrip(ctx, format.width, card, logoImg);
+  const lines = shareCardLines(data.lines);
+  const layout = shareCardLayout(format.width, format.height, lines.length, stripLayout.height);
+
+  if (activeCapture) {
+    const modelBlob = await capturePicture({ width: layout.model.w, height: layout.model.h, look: 'missing', card: null });
+    const modelImg = await loadBlobImage(modelBlob);
+    ctx.drawImage(modelImg, layout.model.x, layout.model.y, layout.model.w, layout.model.h);
+  } else if (setImage) {
+    const setImg = await loadLogo(setImage);
+    drawContainedImage(ctx, setImg, layout.model.x, layout.model.y, layout.model.w, layout.model.h);
+  }
+
+  // Draw all lines when everything fits and data.more is 0; otherwise reserve slot rowsFit - 1 for the overflow count (or skip lines if fewer than 2 slots fit).
+  const fitsAll = lines.length <= layout.rowsFit && !(data.more > 0);
+  const drawn = fitsAll
+    ? lines.length
+    : (layout.rowsFit < SHARE_MIN_OVERFLOW_ROWS ? 0 : Math.min(lines.length, layout.rowsFit - 1));
+  const hidden = (data.more || 0) + (lines.length - drawn);
+  const visibleLines = lines.slice(0, drawn);
+
+  const lineImgs = await Promise.all(visibleLines.map(line => loadLogo(line.pictureUrl)));
+
+  const scale = format.width / SHARE_CARD_WIDTH;
+  const nameSize = SHARE_NAME_SIZE * scale;
+  const textSize = SHARE_TEXT_SIZE * scale;
+  const textGap = SHARE_TEXT_GAP * scale;
+  const picTextGap = SHARE_PIC_TEXT_GAP * scale;
+  const nameFont = `600 ${nameSize}px ${SHARE_SANS_FONT}`;
+  const textFont = `${textSize}px ${SHARE_SANS_FONT}`;
+  const placeholderFont = `600 ${SHARE_PLACEHOLDER_SIZE * scale}px ${SHARE_SANS_FONT}`;
+  const moreFont = `500 ${SHARE_MORE_SIZE * scale}px ${SHARE_SANS_FONT}`;
+  const picSize = layout.row.pictureSize;
+  const textBlockH = nameSize + textGap + textSize;
+
+  for (let i = 0; i < visibleLines.length; i++) {
+    const line = visibleLines[i];
+    const col = layout.columns[i % layout.columns.length];
+    const r = Math.floor(i / layout.columns.length);
+    const rowY = layout.band.y + BAND_PADDING + r * layout.row.h;
+    const picX = col.x;
+    const picY = rowY + Math.round((layout.row.h - picSize) / 2);
+    if (!drawContainedImage(ctx, lineImgs[i], picX, picY, picSize, picSize)) {
+      ctx.fillStyle = '#D9DDDA';
+      ctx.fillRect(picX, picY, picSize, picSize);
+      ctx.fillStyle = '#5A625E';
+      ctx.font = placeholderFont;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Part', picX + picSize / 2, picY + picSize / 2);
+    }
+    const textX = picX + picSize + picTextGap;
+    const textMaxW = Math.max(1, col.x + col.w - textX);
+    const textY = rowY + Math.round((layout.row.h - textBlockH) / 2);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#1A1E1E';
+    ctx.font = nameFont;
+    ctx.fillText(truncateText(ctx, line.name, nameFont, textMaxW), textX, textY);
+    if (line.text) {
+      ctx.fillStyle = '#5A625E';
+      ctx.font = textFont;
+      ctx.fillText(truncateText(ctx, line.text, textFont, textMaxW), textX, textY + nameSize + textGap);
+    }
+  }
+
+  const moreText = shareCardMoreText(hidden);
+  if (moreText) {
+    const fullRow = layout.rowsFit < SHARE_MIN_OVERFLOW_ROWS;
+    const slotIdx = Math.max(0, layout.rowsFit - 1);
+    const slotCol = fullRow ? null : layout.columns[slotIdx % layout.columns.length];
+    const slotR = fullRow ? 0 : Math.floor(slotIdx / layout.columns.length);
+    const slotX = slotCol ? slotCol.x : BAND_PADDING;
+    const slotW = slotCol ? slotCol.w : Math.max(1, layout.band.w - BAND_PADDING * 2);
+    const slotY = layout.band.y + BAND_PADDING + slotR * layout.row.h;
+    ctx.fillStyle = '#5A625E';
+    ctx.font = moreFont;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(truncateText(ctx, moreText, moreFont, slotW), slotX, slotY + layout.row.h / 2);
+  }
+
+  drawEndCardStrip(ctx, format.width, format.height, stripLayout, logoImg);
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (blob) resolve(blob);
+      else reject(new Error('Failed to encode PNG'));
+    }, 'image/png');
+  });
+}
+
+function clearShareDialogPictures(picturesEl) {
+  for (const url of shareDialogUrls) URL.revokeObjectURL(url);
+  shareDialogUrls = [];
+  picturesEl.replaceChildren();
+}
+
+function ensureShareDialog() {
+  if (shareDialog) return shareDialog;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'bm-share-dialog';
+  dialog.setAttribute('aria-labelledby', 'bm-share-dialog-title');
+
+  const title = document.createElement('h2');
+  title.id = 'bm-share-dialog-title';
+  title.className = 'bm-share-dialog-title';
+  title.textContent = 'Share picture';
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'bm-share-dialog-close';
+  closeBtn.textContent = 'Close';
+  closeBtn.setAttribute('aria-label', 'Close');
+  closeBtn.addEventListener('click', () => {
+    if (typeof dialog.close === 'function') dialog.close();
+    else {
+      dialog.open = false;
+      dialog.dispatchEvent(new Event('close'));
+    }
+  });
+
+  const pictures = document.createElement('div');
+  pictures.className = 'bm-share-dialog-pictures';
+
+  const note = document.createElement('p');
+  note.className = 'bm-share-dialog-note';
+  note.textContent = 'The picture shows the set and what is missing. No copy name, storage place, price or note is on it.';
+
+  dialog.append(title, closeBtn, pictures, note);
+  dialog.addEventListener('close', () => clearShareDialogPictures(pictures));
+  document.body.appendChild(dialog);
+  shareDialog = dialog;
+  return dialog;
+}
+
+function openShareDialog(data, cards) {
+  const dialog = ensureShareDialog();
+  const pictures = dialog.querySelector('.bm-share-dialog-pictures');
+  clearShareDialogPictures(pictures);
+
+  let built = false;
+  try {
+    for (const { format, blob } of cards) {
+      const objUrl = URL.createObjectURL(blob);
+      shareDialogUrls.push(objUrl);
+
+      const figure = document.createElement('figure');
+      figure.className = 'bm-share-dialog-figure';
+
+      const img = document.createElement('img');
+      img.src = objUrl;
+      img.alt = `Share picture, ${format.key}`;
+
+      const fileName = shareCardFileName(data.number, format.key);
+      const file = new File([blob], fileName, { type: 'image/png' });
+      const canShare = canShareFile(file);
+
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'bm-share-dialog-button';
+      actionBtn.textContent = canShare ? format.shareLabel : format.saveLabel;
+      actionBtn.addEventListener('click', async () => {
+        try {
+          if (canShare) {
+            try {
+              await navigator.share({ files: [file] });
+            } catch (err) {
+              if (err?.name === 'AbortError') return;
+              throw err;
+            }
+          } else {
+            const saveUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = saveUrl;
+            link.download = fileName;
+            link.style.display = 'none';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(saveUrl), SHARE_SAVE_REVOKE_MS);
+          }
+        } catch (err) {
+          console.warn('bw-model3d:', err);
+          showTemporaryError(actionBtn);
+        }
+      });
+
+      figure.append(img, actionBtn);
+      pictures.appendChild(figure);
+    }
+    built = true;
+  } finally {
+    if (!built) clearShareDialogPictures(pictures);
+  }
+
+  if (typeof dialog.showModal === 'function') {
+    if (!dialog.open) dialog.showModal();
+  } else {
+    dialog.open = true;
+    const onEscape = e => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      dialog.open = false;
+      dialog.dispatchEvent(new Event('close'));
+    };
+    document.addEventListener('keydown', onEscape);
+    dialog.addEventListener('close', () => document.removeEventListener('keydown', onEscape), { once: true });
+  }
+}
+
+async function onShareClick(btn) {
+  if (sharing) return;
+  sharing = true;
+  btn.disabled = true;
+  let timer = null;
+  try {
+    const url = btn.dataset.shareCard;
+    if (!url) throw new Error('Missing share card URL');
+    const controller = new AbortController();
+    timer = setTimeout(() => controller.abort(), SHARE_FETCH_TIMEOUT_MS);
+    const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = await res.json();
+    const data = payload?.data;
+    if (!data) throw new Error('Invalid share card payload');
+    const cards = [];
+    for (const format of shareCardFormats()) {
+      const blob = await drawShareCardBlob(format, data, btn.dataset.setImage || null, btn.dataset.logoUrl || null);
+      cards.push({ format, blob });
+    }
+    openShareDialog(data, cards);
+  } catch (err) {
+    console.warn('bw-model3d:', err);
+    showTemporaryError(btn);
+  } finally {
+    clearTimeout(timer);
+    sharing = false;
+    btn.disabled = false;
+  }
 }
 
 function start(stage) {
@@ -2045,5 +2390,11 @@ function init() {
   if (document.readyState === 'complete') start(stage);
   else window.addEventListener('load', () => start(stage), { once: true });
 }
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest?.('[data-bm-share]');
+  if (!btn || sharing) return;
+  onShareClick(btn);
+});
 
 init();

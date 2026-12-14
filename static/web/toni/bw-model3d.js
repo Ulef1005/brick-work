@@ -530,53 +530,59 @@ function openShareDialog(data, cards) {
   const pictures = dialog.querySelector('.bm-share-dialog-pictures');
   clearShareDialogPictures(pictures);
 
-  for (const { format, blob } of cards) {
-    const objUrl = URL.createObjectURL(blob);
-    shareDialogUrls.push(objUrl);
+  let built = false;
+  try {
+    for (const { format, blob } of cards) {
+      const objUrl = URL.createObjectURL(blob);
+      shareDialogUrls.push(objUrl);
 
-    const figure = document.createElement('figure');
-    figure.className = 'bm-share-dialog-figure';
+      const figure = document.createElement('figure');
+      figure.className = 'bm-share-dialog-figure';
 
-    const img = document.createElement('img');
-    img.src = objUrl;
-    img.alt = `Share picture, ${format.key}`;
+      const img = document.createElement('img');
+      img.src = objUrl;
+      img.alt = `Share picture, ${format.key}`;
 
-    const fileName = shareCardFileName(data.number, format.key);
-    const file = new File([blob], fileName, { type: 'image/png' });
-    const canShare = canShareFile(file);
+      const fileName = shareCardFileName(data.number, format.key);
+      const file = new File([blob], fileName, { type: 'image/png' });
+      const canShare = canShareFile(file);
 
-    const actionBtn = document.createElement('button');
-    actionBtn.type = 'button';
-    actionBtn.className = 'bm-share-dialog-button';
-    actionBtn.textContent = canShare ? format.shareLabel : format.saveLabel;
-    actionBtn.addEventListener('click', async () => {
-      try {
-        if (canShare) {
-          try {
-            await navigator.share({ files: [file] });
-          } catch (err) {
-            if (err?.name === 'AbortError') return;
-            throw err;
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'bm-share-dialog-button';
+      actionBtn.textContent = canShare ? format.shareLabel : format.saveLabel;
+      actionBtn.addEventListener('click', async () => {
+        try {
+          if (canShare) {
+            try {
+              await navigator.share({ files: [file] });
+            } catch (err) {
+              if (err?.name === 'AbortError') return;
+              throw err;
+            }
+          } else {
+            const saveUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = saveUrl;
+            link.download = fileName;
+            link.style.display = 'none';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(saveUrl), SHARE_SAVE_REVOKE_MS);
           }
-        } else {
-          const saveUrl = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.href = saveUrl;
-          link.download = fileName;
-          link.style.display = 'none';
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          setTimeout(() => URL.revokeObjectURL(saveUrl), SHARE_SAVE_REVOKE_MS);
+        } catch (err) {
+          console.warn('bw-model3d:', err);
+          showTemporaryError(actionBtn);
         }
-      } catch (err) {
-        console.warn('bw-model3d:', err);
-        showTemporaryError(actionBtn);
-      }
-    });
+      });
 
-    figure.append(img, actionBtn);
-    pictures.appendChild(figure);
+      figure.append(img, actionBtn);
+      pictures.appendChild(figure);
+    }
+    built = true;
+  } finally {
+    if (!built) clearShareDialogPictures(pictures);
   }
 
   if (typeof dialog.showModal === 'function') {

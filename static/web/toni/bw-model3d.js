@@ -7,6 +7,7 @@ import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingC
 import { sectionTints, parseSections } from './bw-model3d-sections.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
+import { canShareFile, shareOrDownload } from './bw-model3d-save.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -288,7 +289,6 @@ export async function capturePicture({ width, height, look = 'whole', card = nul
 }
 
 const SHARE_FAIL_RESET_MS = 4000;
-const SHARE_SAVE_REVOKE_MS = 60000;
 // the share card must answer within this time, or the button is released
 const SHARE_FETCH_TIMEOUT_MS = 20000;
 const SHARE_MIN_OVERFLOW_ROWS = 2;
@@ -360,14 +360,6 @@ function formatShareCredit(credit) {
   if (!credit) return '';
   const parts = [credit.author, credit.licence, credit.source].filter(Boolean);
   return parts.length ? `Model: ${parts.join(' . ')}` : '';
-}
-
-function canShareFile(file) {
-  try {
-    return Boolean(typeof navigator !== 'undefined' && navigator.canShare && navigator.share && navigator.canShare({ files: [file] }));
-  } catch (_) {
-    return false;
-  }
 }
 
 async function drawShareCardBlob(format, data, setImage, dataLogo) {
@@ -545,7 +537,7 @@ function openShareDialog(data, cards) {
 
       const fileName = shareCardFileName(data.number, format.key);
       const file = new File([blob], fileName, { type: 'image/png' });
-      const canShare = canShareFile(file);
+      const canShare = canShareFile(navigator, file);
 
       const actionBtn = document.createElement('button');
       actionBtn.type = 'button';
@@ -553,24 +545,7 @@ function openShareDialog(data, cards) {
       actionBtn.textContent = canShare ? format.shareLabel : format.saveLabel;
       actionBtn.addEventListener('click', async () => {
         try {
-          if (canShare) {
-            try {
-              await navigator.share({ files: [file] });
-            } catch (err) {
-              if (err?.name === 'AbortError') return;
-              throw err;
-            }
-          } else {
-            const saveUrl = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = saveUrl;
-            link.download = fileName;
-            link.style.display = 'none';
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            setTimeout(() => URL.revokeObjectURL(saveUrl), SHARE_SAVE_REVOKE_MS);
-          }
+          await shareOrDownload({ blob, filename: fileName, nav: navigator, doc: document, urlApi: URL });
         } catch (err) {
           console.warn('bw-model3d:', err);
           showTemporaryError(actionBtn);
@@ -1275,15 +1250,7 @@ function start(stage) {
     for (const b of saveButtons) b.disabled = true;
     try {
       const blob = await capturePicture({ width: size.width, height: size.height, look: filmLook || 'whole', card });
-      const objUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = objUrl;
-      link.download = filename;
-      link.style.display = 'none';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(objUrl), 60000);   // iOS asks before it reads the blob
+      await shareOrDownload({ blob, filename, nav: navigator, doc: document, urlApi: URL });
     } catch (err) {
       console.warn('bw-model3d:', err);
       const label = btn.textContent;

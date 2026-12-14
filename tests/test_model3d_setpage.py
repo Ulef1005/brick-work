@@ -148,6 +148,7 @@ def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=No
 def setpage_env(tmp_path, monkeypatch):
     db = sqlite3.connect(':memory:')
     db.execute(_CREATE_SET_MODEL_SQL)
+    db.execute('CREATE TABLE copy (id TEXT PRIMARY KEY, item_id INTEGER, archived_at TEXT)')
     db.commit()
 
     @contextmanager
@@ -158,6 +159,7 @@ def setpage_env(tmp_path, monkeypatch):
     monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
     monkeypatch.setattr(model3d_helpers, 'media_root', lambda _db: tmp_path)
     monkeypatch.setattr(model_views, '_full_view_url', lambda item_id, model_id, copy: f'/collection/item/{item_id}/model/{model_id}/full')
+    monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
     app = _make_render_app()
     csrf_counter = iter(range(1, 100))
 
@@ -566,10 +568,16 @@ def test_real_route_shows_only_the_selected_copys_photo(app4, client, coll, worl
 def test_a_cc0_header_line_links_cc0(monkeypatch):
     from brickwork.web import model_views
     row = {'id': 1, 'state': 'ready', 'licence': 'Marked with CC0 1.0 : see CAreadme.txt', 'triangles': 10, 'converted_at': None, 'flags': []}
-    monkeypatch.setattr(model_views, '_db', lambda: contextlib.nullcontext(None))
+    db = sqlite3.connect(':memory:')
+    db.execute('CREATE TABLE copy (id TEXT PRIMARY KEY, item_id INTEGER, archived_at TEXT)')
+    monkeypatch.setattr(model_views, '_db', lambda: contextlib.nullcontext(db))
     monkeypatch.setattr(model_views.models3d, 'for_item', lambda db, item_id: [row])
     monkeypatch.setattr(model_views.models3d, 'main', lambda db, item_id: row)
-    page = model_views.set_page_model({'item_type': 'S', 'item_id': 1}, {})
+    monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
+    try:
+        page = model_views.set_page_model({'item_type': 'S', 'item_id': 1}, {})
+    finally:
+        db.close()
     assert (page['licence'], page['licence_url']) == ('CC0', 'https://creativecommons.org/publicdomain/zero/1.0/')
 
 

@@ -105,6 +105,31 @@ def bw_model_copy_state(copy_id):
     return response
 
 
+@web_page.get('/models/buildable/<int:item_id>')
+@login_required
+def bw_model_buildable_state(item_id):
+    """A ready model's state against all loose stock, for the 3D viewer (#1486): the buildable read."""
+    raw_model = request.args.get('model')
+    try:
+        model_id = int(str(raw_model).strip())
+    except (TypeError, ValueError):
+        abort(404)
+    if model_id <= 0 or model_id > 2**63 - 1:
+        abort(404)
+
+    with _db() as db:
+        row = models3d.get(db, model_id)
+        if row is None or row['state'] != 'ready' or row['item_id'] != item_id:
+            abort(404)
+        state = models3d.buildable(db, model_id)
+
+    if state is None:
+        abort(404)
+    response = jsonify(state)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 def _converted_digits(row):
     stamp = '' if row['converted_at'] is None else str(row['converted_at'])
     return ''.join(ch for ch in stamp if ch.isdigit())
@@ -291,6 +316,17 @@ def set_page_model(detail, args):
         state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
         catalogue_hint = ldraw.hint_due(db)
+        build = None
+        if url is not None:
+            live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
+            b = None if live is not None else models3d.buildable(db, chosen['id'])
+            if b is not None:
+                build = {
+                    'percent': b['percent'],
+                    'missing_lines': b['missing_lines'],
+                    'export_url': b['export_url'],
+                    'state_url': url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id']),
+                }
 
     credit = _credit_fields(chosen, _detail_attr(detail, 'item_no'))
     progress = _detail_attr(detail, 'progress')
@@ -304,6 +340,7 @@ def set_page_model(detail, args):
         'url': url,
         'state_url': state_url,
         'instances': instances,
+        'build': build,
         'triangles': triangles if url else None,
         'catalogue_hint': catalogue_hint,
         'setup3d': None if url else _setup3d_state(store4_paths()),     # only a model that cannot be shown can wait on setup

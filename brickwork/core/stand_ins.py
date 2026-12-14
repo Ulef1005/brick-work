@@ -13,10 +13,10 @@ def surplus(missing, stand_ins):
 
 
 def for_copy(db, copy_id):
-    """`{copy_part_id: [{item_id, color_id, quantity}, ...]}` for live part lines of `copy_id`, ordered by stand-in row id."""
+    """`{copy_part_id: [{id, item_id, color_id, quantity}, ...]}` for live part lines of `copy_id`, ordered by stand-in row id; rows carry `id`, the stand-in row id."""
     by_line = defaultdict(list)
     for r in db.execute(
-        '''SELECT s.copy_part_id,s.item_id,s.color_id,s.quantity FROM main.copy_part_substitute s
+        '''SELECT s.id,s.copy_part_id,s.item_id,s.color_id,s.quantity FROM main.copy_part_substitute s
            JOIN main.copy_part p ON p.id=s.copy_part_id WHERE p.copy_id=? AND p.retired_at IS NULL ORDER BY s.id''',
         (copy_id,),
     ):

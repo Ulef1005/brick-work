@@ -1,7 +1,9 @@
 """#1107 slice 1: the status per section."""
 import json
 
-from brickwork.core import collection, models3d
+import pytest
+
+from brickwork.core import collection, models3d, stand_ins
 from tests.api2 import call, stored_token, v2, validate  # noqa: F401
 from tests.api2 import app4, coll, pair, world  # noqa: F401
 from tests.model3d_helpers import FIXTURE_DIR, add_model
@@ -17,6 +19,11 @@ FIXTURE_PLACED = [
     (1001, 4),
     (1003, 1),
 ]
+
+
+@pytest.fixture(autouse=True)
+def _no_stand_ins(monkeypatch):
+    monkeypatch.setattr(stand_ins, 'for_copy', lambda _db, _copy_id: {})
 
 
 def _load_fixture():

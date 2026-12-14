@@ -12,6 +12,11 @@ from brickwork.core.errors import StaleMatch
 from brickwork.store4 import merge as moves
 from brickwork.store4.connect import HERE, SCHEMA_VERSION, connect
 from brickwork.store4.errors import MergeRefused
+
+
+def _plain(lines):
+    """The stand-in rows of `for_copy` without their row ids (the ids only order the rows)."""
+    return {line: [{k: v for k, v in row.items() if k != 'id'} for row in rows] for line, rows in lines.items()}
 from tests.app4 import app4, client, coll, csrf, make_pair, pair, read, table_digest, world  # noqa: F401  (the fixtures)
 from tests.test_own_import import _edit_jsonl, _repack
 
@@ -176,7 +181,7 @@ def test_rule_3_take_keeps_missing_and_completeness(coll, world):
     assert missing_before == 2
     workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
     assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (white_stock,)).fetchone()[0] == 1
-    assert stand_ins.for_copy(db, world.copy_a) == {
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
         line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 1}],
     }
     assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == missing_before
@@ -190,7 +195,7 @@ def test_rule_4_second_take_adds_to_row_or_adds_row(coll, world):
     white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
     workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
     workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
-    assert stand_ins.for_copy(db, world.copy_a) == {
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
         line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 2}],
     }
     other_row = db.execute(
@@ -200,12 +205,14 @@ def test_rule_4_second_take_adds_to_row_or_adds_row(coll, world):
     third_colour = other_row[0] if other_row else coll.colour('0')
     third_stock = coll.add_stock('part', world.brick, colour=third_colour, quantity=1, condition='used')
     workbench.take_substitute(db, world.copy_a, line_id, third_stock, 1)
-    assert stand_ins.for_copy(db, world.copy_a) == {
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
         line_id: [
             {'item_id': world.brick, 'color_id': world.white, 'quantity': 2},
             {'item_id': world.brick, 'color_id': third_colour, 'quantity': 1},
         ],
     }
+    rows = stand_ins.for_copy(db, world.copy_a)[line_id]
+    assert all(isinstance(row['id'], int) for row in rows) and rows[0]['id'] < rows[1]['id']     # the ids order the rows for the model state (#1509)
     assert stand_ins.count(db, world.copy_a) == 3
 
 
@@ -245,7 +252,7 @@ def test_rule_7_give_back_returns_pieces_to_loose_stock(coll, world):
     loose_before = db.execute(loose_sql, (world.brick, world.white)).fetchone()[0]
     workbench.give_back_substitute(db, world.copy_a, line_id, world.brick, world.white, 1)
     assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_before + 1
-    assert stand_ins.for_copy(db, world.copy_a) == {
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
         line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 1}],
     }
     workbench.give_back_substitute(db, world.copy_a, line_id, world.brick, world.white, 1)
@@ -298,6 +305,6 @@ def test_rule_8b_part_check_keeps_stand_ins(coll, world):
     white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
     workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
     checker.save_missing(db, world.copy_a, [{'id': line_id, 'missing': 2}])
-    assert stand_ins.for_copy(db, world.copy_a) == {
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
         line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 1}],
     }

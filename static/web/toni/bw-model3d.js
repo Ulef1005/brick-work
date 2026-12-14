@@ -521,7 +521,8 @@ function start(stage) {
           let tinted = rec.colors;
           if (sectionsOn && sectionsData && rec.mesh.instanceColor) {
             const tints = sectionTints(sectionsData, rec.inst);
-            tinted = rec.inst.map((_, i) => tints[i] != null ? new THREE.Color(tints[i]) : rec.colors?.[i]);
+            tinted = rec.colors ? Array.prototype.slice.call(rec.colors) : [];
+            rec.inst.forEach((_, i) => { if (tints[i] != null) tinted[i] = new THREE.Color(tints[i]); });
           }
           writeInstances(rec.mesh, rec.matrices, tinted, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           rec.mesh.material = rec.origMaterial;

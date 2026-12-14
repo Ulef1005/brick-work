@@ -556,7 +556,7 @@ def bw_model_full_view(item_id):
     back_args['model'] = chosen['id']
     raw_sections = secs['sections'] if secs and secs.get('sections') else []
     has_sections = bool(raw_sections)
-    section_args = {'model': chosen['id'], **({'copy': copy} if copy else {})}
+    section_args = {'model': chosen['id'], **({'copy': copy} if copy else {}), **({'build': 'stock'} if build_on else {})}
     sections_whole_url = url_for('web.bw_model_full_view', item_id=item_id, **section_args)
     sections_list = [
         {

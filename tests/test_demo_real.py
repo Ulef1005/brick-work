@@ -206,7 +206,7 @@ def test_the_real_world_exports_3d_models_and_copy_state(tmp_path):
     assert manifest['counts']['models'] == 2
     model_pages = []
     for route, folder in manifest['pages'].items():
-        if route.startswith('/collection/item/'):
+        if route.startswith('/collection/item/') and '/3d' not in route:
             html_text = (out / folder / 'index.html').read_text(encoding='utf-8')
             if 'data-model-url=' in html_text:
                 model_pages.append(html_text)
@@ -351,7 +351,7 @@ def test_the_exported_demo_enables_missing_parts_3d_switch(tmp_path):
     from brickwork.demo import export
     out = tmp_path / 'site'
     manifest = export.export(out, '/brick-work/demo/', world='real')
-    castle_pages = [t for r, f in manifest['pages'].items() if r.startswith('/collection/item/') and 'Stefan Frenz' in (t := (out / f / 'index.html').read_text(encoding='utf-8'))]
+    castle_pages = [t for r, f in manifest['pages'].items() if r.startswith('/collection/item/') and '/3d' not in r and 'Stefan Frenz' in (t := (out / f / 'index.html').read_text(encoding='utf-8'))]
     assert len(castle_pages) == 1
     assert 'data-bm-missing-switch' in castle_pages[0]
     assert 'Missing parts cannot be shown in 3D yet' not in castle_pages[0]

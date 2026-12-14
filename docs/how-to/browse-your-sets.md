@@ -53,23 +53,27 @@ The set page shows the credit under the model: the author, the licence, the repo
 - The **Play build** button runs the model's build step by step in 15 seconds. **Stop** returns to the whole model.
 - When the build ends, an end card shows the set's name, the part count of the copy you are looking at and the credit. **Play again** runs the build once more; **Save wide picture** and **Save square picture** download the model and its end card as a PNG.
 - A flag names what a model lacks or differs in: **Alternate build**, **Model has missing parts**, **Patterns or stickers missing**.
-- While a model is converting, the page says *3D model is being prepared.*
+- While a model is converting, the page says *This 3D model is still being converted.*
 - When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing.
 
 When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs; **Building instructions** says *Not built yet* for now.
 
-Under the model in the full view are zoom, **Top**, **Angled**, **Reset**, **Spin**, **Pan**, **See through** and **Keys**. **Spin** turns the model by itself, **Pan** lets a drag move it, and **See through** makes unmarked pieces faint. On a computer, 1 to 4 choose views, 0 resets, + and − zoom, S spins, P pans, T sees through; **Keys** lists them; phones hide zoom and **Keys**. The **Model** tab has a panel beside the model with **Play build**, the number of pieces, steps and sub-models, and the sub-model picker. The **Missing** switch is there when the copy you are looking at has missing pieces; the build ends with the same end card as on the set page.
+`Can I build it?` appears on the set page of a set you have no copy of, when the set has a model. Switch it on to see what your loose stock can build. The model then marks only the pieces you still need. The page gives the share you can build, and the missing parts can go to a wanted list. The same switch is in the full view, where the **Missing parts** tab lists every line.
+
+Under the model in the full view are zoom, **Top**, **Angled**, **Reset**, **Spin**, **Pan**, **See through** and **Keys**. **Spin** turns the model by itself, **Pan** lets a drag move it, and **See through** makes unmarked pieces faint. On a computer, 1 to 4 choose views, 0 resets, + and − zoom, S spins, P pans, T sees through; **Keys** lists them; phones hide zoom and **Keys**. The **Model** tab has a panel beside the model with **Play build**, the number of pieces, steps and sub-models, and the sub-model picker. The **Missing** switch is there when the copy you are looking at has missing pieces. While **Missing** is on, **Missing shown in** and **Rest of the model** appear below it. The build ends with the same end card as on the set page.
 
 Tap a part in the full 3D view to see what it is, where it is kept, its price and a link to its page. A printed part is marked.
 
-The **Missing parts** tab highlights every instance of each missing part in colour against a pale model. Tap a line in the list to focus its pieces and show its missing count on the model. **Missing shown in** lets you choose the colour the missing pieces are shown in (**Part colour**, **Orange**, **Blue** or **Pink**). The choice is kept for each set in this browser; another set starts with **Part colour**. Lines not in the model are listed at the bottom.
+The **Missing parts** tab highlights every instance of each missing part in colour against a pale model by default. Tap a line in the list to focus its pieces and show its missing count on the model. **Missing shown in** lets you choose the colour the missing pieces are shown in (**Part colour**, **Orange**, **Blue** or **Pink**). **Rest of the model** switches the other pieces between **Pale** and **In colour** (where **Part colour** is named **Pale**). Both choices are kept for each set in this browser; another set starts with **Part colour** and **Pale**. Lines not in the model are listed at the bottom.
 
 If your catalogue is older than the 3D feature, Brick Work shows a hint and you must download the catalogue again.
 
 The model opens complete, even when a copy has missing parts. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.
 
-- **Missing** turns the model pale and shows the missing pieces in their colour. Pieces behind others stay hidden.
-- On the set page, **Missing shown in** sits under the model's buttons while **Missing** is on, and remembers its colour for the set.
+- **Missing** turns the rest of the model pale by default and shows the missing pieces in their colour. Pieces behind others stay hidden.
+- On the set page, **Missing shown in** and **Rest of the model** sit under the model's buttons while **Missing** is on.
+- **Rest of the model** has two choices: **Pale** (the default: the pieces you have are pale) and **In colour** (the pieces you have keep their colour). With **In colour**, the missing pieces stay in the colour you chose, and with **Part colour** (named **Pale**) they are shown pale. The choice is kept per set in this browser with the colour. On the **Missing parts** tab both choices are there and there is no **Missing** switch.
+- With **In colour**, each missing piece you can see has a dark line and a white line around it. Pieces hidden behind others get no line.
 - **Play build** and the saved picture follow **Missing**. With **Missing** off, they show the whole model; with **Missing** on or a line shown, missing pieces stay pale.
 - **Show in the model** on a missing line shows only that line's missing pieces, through whatever stands in front. Tap it again to go back.
 - A line whose part is not in the model has no such link.

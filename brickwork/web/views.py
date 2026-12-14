@@ -482,13 +482,19 @@ def bw_admin_write(page):
 
 def catalogue_write(page, action):
     """POST of the catalogue lifecycle pages: start a job (Re-download, Rebuild, Reconcile, load the BrickLink lists)."""
-    from . import admin_ops, catalogue_jobs
+    from . import admin_ops, catalogue_jobs, models_setup
     from ..store4.errors import Store4Error
     if not bw_collection_editable():
         abort(403, 'Changes are switched off on this instance')
-    kind = {'redownload': 'redownload', 'rebuild': 'rebuild', 'reconcile': 'reconcile', 'load_lists': 'lists', 'ldraw': 'ldraw'}.get(action)
+    kind = {'redownload': 'redownload', 'rebuild': 'rebuild', 'reconcile': 'reconcile', 'load_lists': 'lists', 'ldraw': 'ldraw', 'setup3d': 'setup3d'}.get(action)
     if kind is None or (kind == 'lists') != (page == 'catalogue-lists') or page in ('catalogue-mappings', 'migration'):
         abort(400)
+    if kind == 'setup3d':
+        paths = admin_ops.store4_paths()
+        last = catalogue_jobs.read(paths)
+        retry = bool(last and last.get('kind') == 'setup3d' and last.get('state') in ('failed', 'interrupted'))   # a stopped setup can be run again
+        if not (models_setup.show(paths) or (retry and models_setup.can_fetch())):
+            abort(409, 'Nothing to set up, or model fetching is switched off')
     try:
         catalogue_jobs.start(admin_ops.store4_paths(), kind, folder=request.form.get('folder') or None)
     except Store4Error as exc:

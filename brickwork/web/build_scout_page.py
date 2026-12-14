@@ -8,7 +8,9 @@ which the Scan button and the filter form send and every link of a scanned page 
 a set or a page (`SCAN_KEYS`)."""
 from urllib.parse import urlencode
 
-from ..core import build_scout, collection
+from flask import url_for
+
+from ..core import build_scout, collection, models3d
 
 PAGE = 25
 SHOWN_LINES = 2                 # missing lines a set's panel shows before "Show all"
@@ -88,6 +90,13 @@ def _lines(db, lines):
     return [{**s, **l} for l, s in zip(lines, shown)]
 
 
+def _see_3d(db, set_item_id):
+    """The full view with the switch on, for a set with a ready 3D model; `None` otherwise (#1110 slice 2, rule 6)."""
+    if any(row['state'] == 'ready' for row in models3d.for_item(db, set_item_id)):
+        return url_for('web.bw_model_full_view', item_id=set_item_id, build='stock')
+    return None
+
+
 def detail(db, params, set_item_id):
     """The panel of one set: its numbers, missing lines (with words), swaps and cost, or `None` when it is no candidate."""
     try:
@@ -105,6 +114,7 @@ def detail(db, params, set_item_id):
     shown['swaps'] = dict(swaps, items=pairs)
     shown['hidden_lines'] = max(0, len(shown['gaps']) - SHOWN_LINES)
     shown['gap_lines_total'] = found['missing_lines']
+    shown['see_3d'] = _see_3d(db, set_item_id)
     return shown
 
 

@@ -107,7 +107,7 @@ def test_set_sections_render_counts_and_no_script_fallback(coll, client, read, g
     assert len(module.select('[data-bc-row]')) == len(detail['consists'])
     assert sections[0].select_one('.bc-status.complete').get_text() == 'Complete'
     pending = detail['part_groups'][1]
-    assert sections[1].select_one('.bc-status.incomplete').get_text() == f"Missing {pending['missing']} · {pending['todo']} to check"
+    assert sections[1].select_one('[data-bc-edit-only] .bc-status.incomplete').get_text() == f"Missing {pending['missing']} · {pending['todo']} to check"
     assert f"{pending['checked']} of {len(pending['rows'])} checked" in sections[1].get_text()
     assert f"{plural(len(pending['rows']), 'row')} · {plural(pending['pieces'], 'piece')}" in sections[1].get_text()
     assert module.select_one('[data-bc-sections=expand]') and module.select_one('[data-bc-sections=collapse]')
@@ -158,7 +158,7 @@ def test_section_status_variants(coll, client, grouped_copy, checked, missing, e
     coll.db.commit()
     page = BeautifulSoup(client.get(f"/collection/item/{coll.item('sets', '1000-1')}?copy={grouped_copy}").data, 'html.parser')
     section = page.select_one('[data-bc-part-section=Bricks]')
-    assert section.select_one('.bc-status.' + status).get_text() == expected
+    assert section.select_one('[data-bc-edit-only] .bc-status.' + status).get_text() == expected   # the full-count header; the view-mode one is hidden without script
     assert section['data-bc-default-open'] == opened
     assert section.select_one('[data-bc-view-only]').has_attr('hidden')   # without script the full counts show; the script swaps in the view-mode header
     assert not section.select_one('[data-bc-edit-only]').has_attr('hidden')

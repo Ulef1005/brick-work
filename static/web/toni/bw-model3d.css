@@ -771,3 +771,39 @@
 .bm-colour-choice .ic {
   flex: none;
 }
+
+.bm-rest-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-width: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.bm-rest-choice legend {
+  padding: 0;
+  font-size: 14px;
+  color: var(--bw-text-2, var(--tw-text-2, inherit));
+}
+
+.bm-rest-choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.bm-rest-choice input[type="radio"] {
+  margin: 0;
+  accent-color: currentColor;
+}
+
+.bm-rest-choice input[type="radio"]:focus-visible {
+  outline: 2px solid var(--bw-accent, var(--tw-accent, currentColor));
+  outline-offset: 2px;
+}

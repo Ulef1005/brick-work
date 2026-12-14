@@ -42,9 +42,9 @@ class _FakeModels3d:
 def _make_db():
     db = sqlite3.connect(':memory:')
     db.row_factory = sqlite3.Row
-    db.execute('CREATE TABLE copy(id TEXT PRIMARY KEY, archived_at TEXT)')
-    db.execute("INSERT INTO copy(id, archived_at) VALUES('c1', NULL)")
-    db.execute("INSERT INTO copy(id, archived_at) VALUES('c_arch', '2026-01-01T00:00:00Z')")
+    db.execute('CREATE TABLE copy(id TEXT PRIMARY KEY, item_id INTEGER, archived_at TEXT)')
+    db.execute("INSERT INTO copy(id, item_id, archived_at) VALUES('c1', 10, NULL)")
+    db.execute("INSERT INTO copy(id, item_id, archived_at) VALUES('c_arch', 10, '2026-01-01T00:00:00Z')")
     return db
 
 

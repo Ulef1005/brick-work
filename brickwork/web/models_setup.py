@@ -29,3 +29,8 @@ def missing(paths):
 def show(paths):
     """True when setup still needs something, model fetching is on, and the instance is writable."""
     return bool(missing(paths)) and omr_source.adapter() is not None and not read_only()
+
+
+def can_fetch():
+    """True when model fetching is on and the instance is writable (what a retry after a failed setup needs)."""
+    return omr_source.adapter() is not None and not read_only()

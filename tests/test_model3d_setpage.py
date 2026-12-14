@@ -148,6 +148,7 @@ def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=No
 def setpage_env(tmp_path, monkeypatch):
     db = sqlite3.connect(':memory:')
     db.execute(_CREATE_SET_MODEL_SQL)
+    db.execute('CREATE TABLE copy (id TEXT PRIMARY KEY, item_id INTEGER, archived_at TEXT)')
     db.commit()
 
     @contextmanager
@@ -155,9 +156,10 @@ def setpage_env(tmp_path, monkeypatch):
         yield db
 
     monkeypatch.setattr(model_views, '_db', _open_db)
-    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db, *args: True)
     monkeypatch.setattr(model3d_helpers, 'media_root', lambda _db: tmp_path)
     monkeypatch.setattr(model_views, '_full_view_url', lambda item_id, model_id, copy: f'/collection/item/{item_id}/model/{model_id}/full')
+    monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
     app = _make_render_app()
     csrf_counter = iter(range(1, 100))
 
@@ -217,11 +219,12 @@ def test_none_state_shows_invitation_without_viewer_assets(setpage_env):
     assert 'importmap' not in html
 
 
-def test_pending_state_shows_preparing_note_without_viewer_assets(setpage_env):
+def test_pending_state_shows_preparing_note_without_viewer_assets(setpage_env, monkeypatch):
     db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: [])
     model3d_helpers.add_model(db, 103, state='pending', tmp_path=tmp_path)
     html = render(_set_detail(103))
-    assert '3D model is being prepared.' in html
+    assert 'This 3D model is still being converted.' in html
     assert 'bw-model3d.js' not in html
     assert 'importmap' not in html
 
@@ -565,13 +568,134 @@ def test_real_route_shows_only_the_selected_copys_photo(app4, client, coll, worl
 def test_a_cc0_header_line_links_cc0(monkeypatch):
     from brickwork.web import model_views
     row = {'id': 1, 'state': 'ready', 'licence': 'Marked with CC0 1.0 : see CAreadme.txt', 'triangles': 10, 'converted_at': None, 'flags': []}
-    monkeypatch.setattr(model_views, '_db', lambda: contextlib.nullcontext(None))
+    db = sqlite3.connect(':memory:')
+    db.execute('CREATE TABLE copy (id TEXT PRIMARY KEY, item_id INTEGER, archived_at TEXT)')
+    monkeypatch.setattr(model_views, '_db', lambda: contextlib.nullcontext(db))
     monkeypatch.setattr(model_views.models3d, 'for_item', lambda db, item_id: [row])
     monkeypatch.setattr(model_views.models3d, 'main', lambda db, item_id: row)
-    page = model_views.set_page_model({'item_type': 'S', 'item_id': 1}, {})
+    monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
+    try:
+        page = model_views.set_page_model({'item_type': 'S', 'item_id': 1}, {})
+    finally:
+        db.close()
     assert (page['licence'], page['licence_url']) == ('CC0', 'https://creativecommons.org/publicdomain/zero/1.0/')
 
 
 def test_colour_choice_styles_load_on_the_set_page():
     css = (Path(__file__).resolve().parent.parent / 'static/web/toni/bw-model3d.css').read_text()
     assert '.bm-colour-choice .c-opts' in css, 'the set page loads bw-model3d.css, not the full-view sheet'
+
+
+def test_pending_model_when_setup_missing_and_can_start(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: ['library'])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: True)
+    monkeypatch.setattr('brickwork.web.catalogue_jobs.read', lambda _paths: None)
+    model3d_helpers.add_model(db, 160, state='pending', tmp_path=tmp_path)
+    detail = _set_detail(160)
+    state = model_views.set_page_model(detail, {})
+    assert state['setup3d']['can_start'] is True
+    assert 'Some 3D models are not set up on this server yet.' in render(detail)
+
+
+def test_pending_model_when_setup_running(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: ['library'])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: True)
+    monkeypatch.setattr(
+        'brickwork.web.catalogue_jobs.read',
+        lambda _paths: {'kind': 'setup3d', 'state': 'running', 'steps': ['Downloading the LDraw parts library'], 'step': 0},
+    )
+    model3d_helpers.add_model(db, 161, state='pending', tmp_path=tmp_path)
+    html = render(_set_detail(161))
+    assert '3D models are being set up.' in html
+
+
+def test_pending_model_when_setup_failed(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    steps = ['Downloading the LDraw parts library', 'Building the catalogue']
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: ['catalogue', 'library'])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: True)
+    monkeypatch.setattr(
+        'brickwork.web.catalogue_jobs.read',
+        lambda _paths: {'kind': 'setup3d', 'state': 'failed', 'steps': steps, 'step': 1},
+    )
+    model3d_helpers.add_model(db, 162, state='pending', tmp_path=tmp_path)
+    detail = _set_detail(162)
+    state = model_views.set_page_model(detail, {})
+    assert state['setup3d']['failed_step'] == 'Building the catalogue'
+    assert 'Setting up 3D models stopped at: Building the catalogue.' in render(detail)
+
+
+def _with_build(monkeypatch, build):
+    real = model_views.set_page_model
+
+    def wrapped(detail, args):
+        page = real(detail, args)
+        if page is not None:
+            page['build'] = build
+        return page
+
+    monkeypatch.setattr(model_views, 'set_page_model', wrapped)
+
+
+def _build(percent=82, missing_lines=114, export_url='/workbench/build-scout/170/export?x=1&y=2', state_url='/models/build-state/170'):
+    return {'percent': percent, 'missing_lines': missing_lines, 'export_url': export_url, 'state_url': state_url}
+
+
+def test_build_switch_and_sentence_render_for_a_ready_model(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build())
+    model3d_helpers.add_model(db, 170, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(170, image=5, copy_id=None))
+    assert 'Can I build it?' in html
+    assert 'I can build 82 % of this from my loose parts' in html
+    assert 'Send missing to a wanted list' in html
+    assert 'href="/workbench/build-scout/170/export?x=1&amp;y=2"' in html
+    assert 'href="/workbench/build-scout/170"' in html
+    assert 'Open in Build Scout' in html
+
+
+def test_build_switch_absent_when_build_is_none(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, None)
+    model3d_helpers.add_model(db, 171, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(171, image=5))
+    assert 'Can I build it?' not in html
+    assert 'data-bm-build-switch' not in html
+
+
+def test_build_complete_has_no_export_link(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build(percent=100, missing_lines=0, export_url=None))
+    model3d_helpers.add_model(db, 172, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(172, image=5, copy_id=None))
+    assert 'I can build all of this from my loose parts' in html
+    assert 'Send missing to a wanted list' not in html
+    assert 'href="/workbench/build-scout/172"' in html
+
+
+def test_build_switch_carries_the_state_url_and_stage_keeps_its_attributes(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build(state_url='/models/build-state/173'))
+    row = model3d_helpers.add_model(db, 173, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(173, image=5, copy_id=None))
+    stage = re.search(r'<div class="bm-stage[^>]*>', html).group(0)
+    assert f'data-model-url="/models/{row["id"]}.glb?v=' in stage
+    assert 'data-model-triangles="42000"' in stage
+    switch = re.search(r'<button[^>]*data-bm-build-switch[^>]*>', html).group(0)
+    assert 'data-build-state-url="/models/build-state/173"' in switch
+    assert 'aria-pressed="false"' in switch
+    assert 'data-bm-build-note hidden' in html
+
+
+def test_pending_model_when_nothing_missing(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: [])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: False)
+    monkeypatch.setattr('brickwork.web.catalogue_jobs.read', lambda _paths: None)
+    model3d_helpers.add_model(db, 163, state='pending', tmp_path=tmp_path)
+    detail = _set_detail(163)
+    state = model_views.set_page_model(detail, {})
+    assert state['setup3d'] is None
+    assert 'This 3D model is still being converted.' in render(detail)

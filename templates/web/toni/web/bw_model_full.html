@@ -31,6 +31,7 @@
   <a class="bc-detail-back" href="{{ back_url }}">{{ toni_icon("chevron-left") }}<span>Back</span></a>
   <h1>{{ title }}</h1>
   <span class="mono">{{ set_number }}</span>
+  {% if not copy %}<a class="bm-missing-switch" data-bm-build-switch role="switch" aria-checked="{{ 'true' if build_on else 'false' }}" aria-pressed="{{ 'true' if build_on else 'false' }}" href="{{ build_url }}"><span class="bm-switch-dot" aria-hidden="true"></span><span>Can I build it?</span></a>{% endif %}
 </div>
 <nav class="bm-full-tabs" aria-label="Views">
   {% for link in tab_links %}
@@ -82,13 +83,13 @@
   {% if tab == 'missing' %}
   <div class="bm-missing-panel">
     {% if gap_lines %}
-    {{ missing_colour_choice('part') }}
+    {{ missing_colour_choice('part', rest='pale') }}
     {% endif %}
     {% if catalogue_hint %}
     {{ render_catalogue_hint(read_only) }}
     {% endif %}
     {% if gap_lines %}
-    <p class="bm-note">Every piece of a part and colour with a gap is marked. Brick Work knows how many are missing, not which ones.</p>
+    <p class="bm-note">{% if build_on %}Only the pieces you still need are marked.{% else %}Every piece of a part and colour with a gap is marked.{% endif %} Brick Work knows how many are missing, not which ones.</p>
     <h2 class="bm-gap-head">Missing · {{ gap_lines|length }} {{ 'line' if gap_lines|length == 1 else 'lines' }}</h2>
     <ul class="bm-gap-list">
       {% for line in gap_lines %}
@@ -113,6 +114,7 @@
       <button type="button" class="bm-play-build" data-bm-play hidden>Play build</button>
       {% if show_missing %}<button type="button" class="bm-missing-switch" data-bm-missing-switch aria-pressed="false" hidden><span class="bm-switch-dot" aria-hidden="true"></span><span data-bm-missing-label>Missing {{ missing_count }}</span></button>{% endif %}
     </div>
+    {% if show_missing %}{{ missing_colour_choice('part', hidden=true, rest='pale') }}{% endif %}
     {% if counts.pieces or counts.steps or counts.subs %}
     <dl class="bm-model-counts">
       {% if counts.pieces %}<dt>Pieces in the model</dt><dd class="mono">{{ counts.pieces }}</dd>{% endif %}

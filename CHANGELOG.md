@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The API and MCP server take and give back stand-in pieces** (#1508, #1103 slice 1). A copy's missing piece can be covered by loose pieces of the same part in another colour. `GET /api/v2/copies/{id}/parts/{part_id}/alternatives` lists that loose stock, `POST /api/v2/copies/{id}/parts/{part_id}/stand-ins` takes pieces for a line, and `POST /api/v2/copies/{id}/parts/{part_id}/stand-ins/give-back` returns them; the copy's completeness gives `stood_in`, the pieces its stand-ins cover. A stand-in never changes the missing count. The MCP tools are get_part_alternatives, take_stand_in and give_back_stand_in.
+
 - **The API and MCP server answer how much of a set a ready 3D model builds from the loose stock** (#1485, #1110 slice 1). `GET /api/v2/sets/by-number/{no}/models/{id}/buildable` and the MCP tool `get_model_buildable` give the model's missing and damaged positions and Build Scout's numbers for the set, with the link to its missing list. A model that is not ready, or a set Build Scout cannot compare, is not found.
 
 - **The API and MCP server answer the status of each section of a set's 3D model** (#1506, #1107 slice 1). `GET /api/v2/sets/by-number/{no}/models/{id}/sections` and the MCP tool `get_model_sections` list the sub-models the main model places directly, each with its instances, tied count and name; with `copy` (a copy of this set) they also give the copy's missing and damaged counts, a status and a label such as "Tower: 1 missing". A model that is not ready, or a copy of another set, is not found.

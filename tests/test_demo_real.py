@@ -248,3 +248,65 @@ def test_the_worlds_that_pin_seven_sets_keep_the_castle_as_a_wish(tmp_path):
     assert db.execute("SELECT count(*) FROM wish w JOIN item i ON i.id = w.item_id WHERE i.born_key='6085-1'").fetchone()[0] == 1
     assert db.execute('SELECT count(*) FROM set_model').fetchone()[0] == 0
     assert db.execute("SELECT count(*) FROM picture WHERE source<>'rebrickable_images'").fetchone()[0] == 0
+
+
+def _load_extract_script():
+    import importlib.util
+    path = real.FOLDER.parents[1] / 'scripts' / 'extract_ldraw_mappings.py'
+    spec = importlib.util.spec_from_file_location('extract_ldraw_mappings', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _ldraw_count(catalogue, table):
+    if not catalogue.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
+        return 0
+    return catalogue.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
+
+
+def test_ldraw_mapping_extract_holds_only_needed_catalogue_rows():
+    extract = _load_extract_script()
+    needed_parts = extract.needed_part_ids(real.MODELS_FOLDER)
+    needed_colours = extract.needed_colour_codes(real.MODELS_FOLDER)
+    data = real.snapshot()
+    rows = [r for s in data['sets'] for r in s['parts_list'] + [x for ls in s['minifigure_parts'].values() for x in ls]]
+    cat_parts = {r['part'] for r in rows}
+    cat_colours = {str(r['color']['id']) for r in rows}
+    mapped = real.mappings()
+    part_rows, color_rows = mapped['part_mappings'], mapped['color_mappings']
+    assert part_rows and color_rows
+    assert all(r[1] == 'LD' and r[2] in needed_parts and r[0] in cat_parts for r in part_rows)
+    assert len({(r[0], r[2]) for r in part_rows}) == len(part_rows)
+    assert all(r[1] == 'LD' and int(r[2]) in needed_colours and r[0] in cat_colours for r in color_rows)
+    assert {int(r[2]) for r in color_rows} == needed_colours
+
+
+def test_demo_world_carries_ldraw_mappings(tmp_path):
+    mapped = real.mappings()
+    _, _, catalogue = build(tmp_path, demo=True)
+    assert catalogue.execute('SELECT count(*) FROM ldraw_part').fetchone()[0] == len(mapped['part_mappings'])
+    assert catalogue.execute('SELECT count(*) FROM ldraw_color').fetchone()[0] == len(mapped['color_mappings'])
+
+
+def test_worlds_without_mappings_or_non_demo_have_no_ldraw_rows(tmp_path):
+    import shutil
+    _, demo_db, demo_cat = build(tmp_path, 'demo', demo=True)
+    without = tmp_path / 'rebrickable'
+    shutil.copytree(real.FOLDER, without, ignore=shutil.ignore_patterns('*_mappings.csv'))
+    _, no_map_db, no_map_cat = build(tmp_path, 'no-map', folder=without, demo=True)
+    assert _ldraw_count(no_map_cat, 'ldraw_part') == 0 and _ldraw_count(no_map_cat, 'ldraw_color') == 0
+    assert no_map_cat.execute('SELECT count(*) FROM item').fetchone()[0] == demo_cat.execute('SELECT count(*) FROM item').fetchone()[0]
+    assert no_map_db.execute('SELECT count(*) FROM picture').fetchone()[0] == demo_db.execute('SELECT count(*) FROM picture').fetchone()[0]
+    _, _, non_demo_cat = build(tmp_path, 'non-demo')
+    assert _ldraw_count(non_demo_cat, 'ldraw_part') == 0 and _ldraw_count(non_demo_cat, 'ldraw_color') == 0
+
+
+def test_the_exported_demo_enables_missing_parts_3d_switch(tmp_path):
+    from brickwork.demo import export
+    out = tmp_path / 'site'
+    manifest = export.export(out, '/brick-work/demo/', world='real')
+    castle_pages = [t for r, f in manifest['pages'].items() if r.startswith('/collection/item/') and 'Stefan Frenz' in (t := (out / f / 'index.html').read_text(encoding='utf-8'))]
+    assert len(castle_pages) == 1
+    assert 'data-bm-missing-switch' in castle_pages[0]
+    assert 'Missing parts cannot be shown in 3D yet' not in castle_pages[0]

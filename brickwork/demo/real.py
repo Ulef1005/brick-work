@@ -9,8 +9,10 @@ seed (nothing here reads the clock or the system's randomness).
 Pictures are the ones in `not-mit/rebrickable/images/` (`manifest.json` maps a catalogue key such as `sets/31120-1` or `parts/3001/4` to a file).
 Every item that has none shows the app's own missing-picture tile. The folder is not MIT: see `not-mit/NOTICE.md`. A build without the folder, or
 without its manifest, has no pictures and is otherwise the same. The two converted 3D models of not-mit/models/ (6085-1, 21028-1) are attached as
-set_model rows, with their files under data/models/.
+set_model rows, with their files under data/models/. When `demo` is true, `part_mappings.csv` and `color_mappings.csv` in `not-mit/rebrickable/`
+supply the LDraw mappings for the two models' parts and colours.
 """
+import csv
 import itertools
 import json
 import random
@@ -97,6 +99,20 @@ def picture_entries(folder=FOLDER, models_folder=MODELS_FOLDER):
     return entries
 
 
+def mappings(folder=FOLDER):
+    folder = Path(folder)
+    paths = {name: folder / f'{name}.csv' for name in ('part_mappings', 'color_mappings')}
+    if not all(p.is_file() for p in paths.values()):
+        return {}
+    result = {}
+    for name, path in paths.items():
+        with path.open(encoding='utf-8', newline='') as f:
+            reader = csv.reader(f)
+            next(reader, None)
+            result[name] = list(reader)
+    return result
+
+
 class Layer(showcase.Layer):
     """The seven sets as copies in the shape of the design test data's sets.json, their inventories with check state, and the fill step.
 
@@ -108,6 +124,7 @@ class Layer(showcase.Layer):
         # `demo`: the exported public demo only. The screen gate's frames worlds and the site's pictures build on this layer and pin its numbers, so the demo's own
         # touches (Build Scout stock, no damage on Complete copies, no queued picture job) stay out of them.
         self.folder, self.pictures, self.demo = Path(folder), pictures, demo
+        self.mappings = mappings(self.folder) if demo else {}
         rng = self.rng = random.Random(SEED)
         data = snapshot(self.folder)
         if not demo:

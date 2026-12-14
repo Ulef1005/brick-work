@@ -121,6 +121,7 @@ def test_set_page_model_card(monkeypatch):
     monkeypatch.setattr(models3d, 'main', lambda _db, _item_id: ready_row)
     monkeypatch.setattr(models3d, 'placements', lambda _db, _model_id: None)
     monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
+    monkeypatch.setattr(model_views.models3d, 'sections', lambda db, model_id, copy_id=None: None)
 
     detail = SimpleNamespace(
         item_id=101,
@@ -262,6 +263,7 @@ def test_set_page_model_card_count(monkeypatch, selected, progress, expected_cou
     monkeypatch.setattr(models3d, 'main', lambda _db, _item_id: ready_row)
     monkeypatch.setattr(models3d, 'placements', lambda _db, _model_id: None)
     monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
+    monkeypatch.setattr(model_views.models3d, 'sections', lambda db, model_id, copy_id=None: None)
 
     detail = SimpleNamespace(
         item_id=101,

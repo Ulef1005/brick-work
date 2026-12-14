@@ -574,6 +574,7 @@ def test_a_cc0_header_line_links_cc0(monkeypatch):
     monkeypatch.setattr(model_views.models3d, 'for_item', lambda db, item_id: [row])
     monkeypatch.setattr(model_views.models3d, 'main', lambda db, item_id: row)
     monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
+    monkeypatch.setattr(model_views.models3d, 'sections', lambda db, model_id, copy_id=None: None)
     try:
         page = model_views.set_page_model({'item_type': 'S', 'item_id': 1}, {})
     finally:
@@ -699,3 +700,100 @@ def test_pending_model_when_nothing_missing(setpage_env, monkeypatch):
     state = model_views.set_page_model(detail, {})
     assert state['setup3d'] is None
     assert 'This 3D model is still being converted.' in render(detail)
+
+
+def test_sections_sentence_examples():
+    two = [
+        {'sub': 1, 'status': 'missing', 'missing': 3, 'damaged': 0, 'label': 'Tower: 3 missing'},
+        {'sub': 2, 'status': 'missing', 'missing': 1, 'damaged': 0, 'label': 'Gate: 1 missing'},
+    ]
+    assert model_views._sections_sentence(two) == 'Tower: 3 missing. Gate: 1 missing.'
+
+    five = [
+        {'sub': 1, 'status': 'damaged', 'missing': 0, 'damaged': 1, 'label': 'Wall: 1 damaged'},
+        {'sub': 2, 'status': 'missing', 'missing': 2, 'damaged': 0, 'label': 'Gate: 2 missing'},
+        {'sub': 3, 'status': 'missing', 'missing': 3, 'damaged': 0, 'label': 'Tower: 3 missing'},
+        {'sub': 4, 'status': 'damaged', 'missing': 0, 'damaged': 2, 'label': 'Bridge: 2 damaged'},
+        {'sub': 5, 'status': 'damaged', 'missing': 0, 'damaged': 1, 'label': 'Keep: 1 damaged'},
+    ]
+    assert model_views._sections_sentence(five) == (
+        'Tower: 3 missing. Gate: 2 missing. Wall: 1 damaged. And 2 more incomplete.'
+    )
+
+    one = [{'sub': 1, 'status': 'missing', 'missing': 1, 'damaged': 0, 'label': 'Tower: 1 missing'}]
+    assert model_views._sections_sentence(one) == 'Tower: 1 missing.'
+
+
+def test_sections_sentence_complete_no_copy_and_untied():
+    assert model_views._sections_sentence([]) is None
+    assert model_views._sections_sentence([
+        {'sub': 1, 'status': 'complete', 'missing': 0, 'damaged': 0, 'label': 'Tower: complete'},
+    ]) is None
+    assert model_views._sections_sentence([
+        {'sub': 1, 'status': 'complete', 'label': 'Tower'},
+        {'sub': 2, 'status': 'untied', 'label': 'Gate'},
+    ]) is None
+    assert model_views._sections_sentence([
+        {'sub': 1, 'status': 'untied', 'missing': 0, 'damaged': 0, 'label': "Gate: not on the set's list"},
+        {'sub': 2, 'status': 'complete', 'missing': 0, 'damaged': 0, 'label': 'Wall: complete'},
+        {'sub': 3, 'status': 'missing', 'missing': 1, 'damaged': 0, 'label': 'Tower: 1 missing'},
+    ]) == 'Tower: 1 missing.'
+
+
+def test_sections_set_page_none_when_empty_or_missing(setpage_env, monkeypatch):
+    db, tmp_path, _ = setpage_env
+    model3d_helpers.add_model(db, 180, state='ready', tmp_path=tmp_path, triangles=42000)
+    app = _make_render_app()
+    detail = _set_detail(180)
+
+    monkeypatch.setattr(
+        model_views.models3d,
+        'sections',
+        lambda _db, model_id, copy_id=None: {'model_id': model_id, 'copy_id': copy_id, 'sections': [], 'section_of': [None]},
+    )
+    with app.test_request_context('/collection/item/180'):
+        assert model_views.set_page_model(detail, {})['sections'] is None
+
+    monkeypatch.setattr(model_views.models3d, 'sections', lambda _db, model_id, copy_id=None: None)
+    with app.test_request_context('/collection/item/180'):
+        assert model_views.set_page_model(detail, {})['sections'] is None
+
+
+def test_sections_set_page_with_copy_and_without_copy(setpage_env, monkeypatch):
+    db, tmp_path, _ = setpage_env
+    model3d_helpers.add_model(db, 181, state='ready', tmp_path=tmp_path, triangles=42000)
+    app = _make_render_app()
+    seen_copies = []
+
+    def fake_sections(_db, model_id, copy_id=None):
+        seen_copies.append(copy_id)
+        if copy_id is None:
+            return {
+                'model_id': model_id,
+                'copy_id': None,
+                'sections': [
+                    {'sub': 1, 'status': 'complete', 'label': 'Tower'},
+                    {'sub': 2, 'status': 'untied', 'label': 'Gate'},
+                ],
+                'section_of': [None, 0, 1],
+            }
+        return {
+            'model_id': model_id,
+            'copy_id': copy_id,
+            'sections': [
+                {'sub': 1, 'status': 'missing', 'missing': 3, 'damaged': 0, 'label': 'Tower: 3 missing'},
+                {'sub': 2, 'status': 'missing', 'missing': 1, 'damaged': 0, 'label': 'Gate: 1 missing'},
+                {'sub': 3, 'status': 'complete', 'missing': 0, 'damaged': 0, 'label': 'Wall: complete'},
+            ],
+            'section_of': [None, 0, 1, 2],
+        }
+
+    monkeypatch.setattr(model_views.models3d, 'sections', fake_sections)
+    with app.test_request_context('/collection/item/181?copy=7'):
+        page_with_copy = model_views.set_page_model(_set_detail(181, copy_id='7'), {'copy': '7'})
+    assert page_with_copy['sections'] == {'sentence': 'Tower: 3 missing. Gate: 1 missing.'}
+
+    with app.test_request_context('/collection/item/181'):
+        page_no_copy = model_views.set_page_model(_set_detail(181, copy_id=None), {})
+    assert page_no_copy['sections'] == {'sentence': None}
+    assert seen_copies == ['7', None]

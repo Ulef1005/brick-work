@@ -48,7 +48,7 @@
     install.className = 'bw-demo-install'; install.href = base.replace(/demo\/$/, 'install/'); install.textContent = 'Install it in 15 minutes';
     bar.append(install);
     const fine = document.createElement('small');
-    fine.append('Set pictures: Rebrickable, and our own renders of the LDraw models of the two 3D sets (CC BY 2.0, credit on each set) · LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this site · ');
+    fine.append('Set pictures: Rebrickable, and our own renders from the LDraw model of 6085-1 · the two 3D models are credited on their set pages (CC BY 2.0) · LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this site · ');
     const link = document.createElement('a');
     link.href = 'https://github.com/Ulef1005/brick-work'; link.textContent = 'Brick Work on GitHub';
     fine.append(link);

@@ -388,4 +388,4 @@ def test_castle_prices_fit_together_in_demo_world(tmp_path):
 
 def test_demo_shim_names_both_picture_sources():
     text = (real.FOLDER.parents[1] / 'brickwork' / 'demo' / 'shim.js').read_text(encoding='utf-8')
-    assert 'our own renders of the LDraw models' in text and 'Set pictures: Rebrickable' in text
+    assert 'our own renders from the LDraw model of 6085-1' in text and 'Set pictures: Rebrickable' in text

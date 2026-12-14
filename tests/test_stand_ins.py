@@ -1,14 +1,18 @@
 """Schema and upgrade tests for copy_part_substitute (#1508)."""
 from contextlib import closing
+import json
 import re
 import sqlite3
 
 import pytest
 
+from brickwork.core import own_export, own_import
+from brickwork.core.connect import connect as open_collection
 from brickwork.store4 import merge as moves
 from brickwork.store4.connect import HERE, SCHEMA_VERSION, connect
 from brickwork.store4.errors import MergeRefused
-from tests.app4 import app4, client, coll, csrf, pair, read, table_digest, world  # noqa: F401  (the fixtures)
+from tests.app4 import app4, client, coll, csrf, make_pair, pair, read, table_digest, world  # noqa: F401  (the fixtures)
+from tests.test_own_import import _edit_jsonl, _repack
 
 
 def test_49_upgrade_adds_copy_part_substitute_matching_fresh_schema(tmp_path):
@@ -73,3 +77,43 @@ def test_merge_moves_stand_ins_with_their_item(coll, world):
     with pytest.raises(MergeRefused, match=f'copy {world.copy_a} has a stand-in for both items in one colour on one line'):
         moves.merge(db, local, brick, via='cli')
     assert table_digest(db) == before and not db.in_transaction
+
+
+def _fresh_import(tmp_path, name, content):
+    """Import `content` into a new empty collection with the usual catalogue; returns (applied counts, the stand-in rows)."""
+    directory = tmp_path / name
+    directory.mkdir()
+    with closing(open_collection(make_pair(directory, rich=True))) as db:
+        planned = own_import.plan(db, content)
+        applied = own_import.apply(db, planned['id'], queue=False)
+        rows = [dict(r) for r in db.execute(
+            'SELECT sc.born_key AS stand_in, lc.born_key AS line, s.quantity, s.item_id = cp.item_id AS same_item '
+            'FROM main.copy_part_substitute s JOIN main.copy_part cp ON cp.id=s.copy_part_id '
+            'JOIN main.color sc ON sc.id=s.color_id JOIN main.color lc ON lc.id=cp.color_id')]
+    return applied['counts'], rows
+
+
+def test_own_round_trip_keeps_stand_ins(coll, world, tmp_path):
+    line = coll.db.execute(
+        'SELECT id, color_id FROM main.copy_part WHERE copy_id=? AND missing>=1 AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL ORDER BY id LIMIT 1',
+        (world.copy_a,)).fetchone()
+    assert line is not None
+    stand_in = world.white if line['color_id'] != world.white else world.red
+    coll.sql('INSERT INTO copy_part_substitute(copy_part_id,item_id,color_id,quantity) VALUES(?,(SELECT item_id FROM copy_part WHERE id=?),?,1)',
+             (line['id'], line['id'], stand_in))
+    content = own_export.build(coll.db)['content']
+    counts, rows = _fresh_import(tmp_path, 'kept', content)
+    assert counts['lines_unmatched'] == 0
+    assert len(rows) == 1 and rows[0]['quantity'] == 1 and rows[0]['same_item'] == 1 and rows[0]['stand_in'] != rows[0]['line']
+
+    def own_colour(name, data):
+        if name != 'data/copy.jsonl':
+            return data
+        def edit(rows):
+            for row in rows:
+                for part in row['lines']['parts']:
+                    if part['substitutes']:
+                        part['substitutes'] = [{'item': part['item'], 'color': part['color'], 'quantity': 1}]
+        return _edit_jsonl(data, edit)
+    counts, rows = _fresh_import(tmp_path, 'own', _repack(content, mutate=own_colour))
+    assert counts['lines_unmatched'] == 1 and rows == []

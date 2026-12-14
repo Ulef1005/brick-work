@@ -1684,7 +1684,8 @@ function start(stage) {
       disposeMaterialVariant(rec.ghostMaterial);
       disposeMaterialVariant(rec.seeMaterial);
       disposeMaterialVariant(rec.focusMaterial);
-      if (rec.stoodMaterial && rec.stoodMaterial !== rec.origMaterial) disposeMaterialVariant(rec.stoodMaterial);
+      // the stood mesh of a batch shares the model's own materials; only the single-mesh path made clones
+      if (rec.stoodMaterial && !rec.stoodMesh) disposeMaterialVariant(rec.stoodMaterial);
     }
     for (const mat of markedMaterials.values()) disposeMaterialVariant(mat);
     markedMaterials.clear();

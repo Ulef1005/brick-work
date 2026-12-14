@@ -1295,8 +1295,9 @@ def search(db, query, limit=20):
 LINK_TABLES = {'copy_flag': 'copy_id', 'stock_flag': 'stock_id', 'wish_flag': 'wish_id'}      # a flag link has no id: its owner column keys it
 ENTITY_FLAGS = {'copy': 'copy_flag', 'stock': 'stock_flag', 'wish': 'wish_flag'}
 RECEIPT_TABLES = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo', 'copy_part', 'copy_figure',
-                  'stock_part', *LINK_TABLES}                  # the last four are what Take and Give change (M.8e)
-INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part'}
+                  'stock_part', 'copy_part_substitute', *LINK_TABLES}                  # the last four are what Take and Give change (M.8e)
+                                                               # copy_part_substitute: the stand-ins of a part line (#1508)
+INTEGER_IDS = {'instruction_file', 'copy_part', 'copy_figure', 'stock_part', 'copy_part_substitute'}
 RESTORABLE = {'copy', 'stock', 'wish', 'lot', 'wishlist', 'flag', 'storage', 'place', 'instruction_file', 'photo'}
 FIELDS = {
     'copy': {'condition', 'storage_id', 'place_id', 'purchase_date', 'purchase_price', 'purchase_currency', 'note', 'completeness',
@@ -1723,6 +1724,9 @@ def _put_back(db, pairs, stamp):
                 db.executemany(f'INSERT INTO main.{table}({column}, flag_id) VALUES(?, ?)', [(r[column], r['flag_id']) for r in old['rows']])
         elif not old['rows']:                                           # created by the request: archived, never deleted
             names = columns(db, table)
+            if table == 'copy_part_substitute':                         # a stand-in has no archived state (ADR 0051): Undo of its creation deletes it
+                db.executemany(f'DELETE FROM main.{table} WHERE id=?', [(r['id'],) for r in new['rows']])
+                continue
             if 'archived_at' not in names:
                 raise ValueError('Unsupported created record')
             sets = 'archived_at=?' + (', updated_at=?' if 'updated_at' in names else '')
@@ -1732,7 +1736,10 @@ def _put_back(db, pairs, stamp):
             for r in map(lambda row: as_current(table, row, db), old['rows']):
                 if table == 'wish':
                     wish_collision(db, table, r)
-                db.execute(f'UPDATE main.{table} SET ' + ','.join(f'{c}=?' for c in names) + ' WHERE id=?', (*[r[c] for c in names], r['id']))
+                if table != 'copy_part_substitute' or db.execute(f'SELECT 1 FROM main.{table} WHERE id=?', (r['id'],)).fetchone():   # only a stand-in can have been deleted
+                    db.execute(f'UPDATE main.{table} SET ' + ','.join(f'{c}=?' for c in names) + ' WHERE id=?', (*[r[c] for c in names], r['id']))
+                else:
+                    db.execute(f'INSERT INTO main.{table}(id, ' + ','.join(names) + ') VALUES(?, ' + ','.join('?' for _ in names) + ')', (r['id'], *[r[c] for c in names]))
 
 
 for _field in ('save', 'archive', 'restore', 'photo', 'caption', 'remove_photo'):

@@ -304,6 +304,25 @@ def patch_copies_by_id_figures_by_item_id(db, body, id, item_id):
     return Done(figure_body(bodies(db, items=[item]).item(item), row), event)
 
 
+@route('/copies/<id>/parts/<part_id>/stand-ins', 'POST')
+@write
+def post_copies_by_id_parts_by_part_id_stand_ins(db, body, id, part_id):
+    live_row(db, 'copy', id, 'copy')
+    line = line_of(db, id, part_id)
+    event = workbench.take_substitute(db, id, line['id'], body['stock_id'], body['quantity'])
+    return Done(receipt(event, f'Took {body["quantity"]}'), event)
+
+
+@route('/copies/<id>/parts/<part_id>/stand-ins/give-back', 'POST')
+@write
+def post_copies_by_id_parts_by_part_id_stand_ins_give_back(db, body, id, part_id):
+    live_row(db, 'copy', id, 'copy')
+    line = line_of(db, id, part_id)
+    item_id, color_id = identified(db, body['item'], body['color'])
+    event = workbench.give_back_substitute(db, id, line['id'], item_id, color_id, body['quantity'])
+    return Done(receipt(event, f'Gave back {body["quantity"]}'), event)
+
+
 # ---------- photos ----------
 
 @route('/copies/<id>/photos', 'POST')

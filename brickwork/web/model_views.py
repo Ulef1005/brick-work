@@ -280,7 +280,7 @@ def _build_gap_data(db, model_id, item_id, buildable, *, detail=None):
             'item_id': part_id,
             'color_id': color_id,
             'missing': gap['missing'],
-            'quantity': gap['quantity'],
+            'quantity': gap.get('quantity'),
         })
         _append_gap_entry(placements_map, unplaced_causes, gap_lines, unplaced, row, (part_id, color_id))
 
@@ -458,6 +458,8 @@ def bw_model_full_view(item_id):
         chosen = _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
         sc = models3d.sidecar(db, chosen['id'])
         sc = sc if isinstance(sc, dict) else {}
+        if _shown_copy(detail)[0] is not None:
+            build_on = False        # a set with a live copy shows that copy's state, with or without ?copy=
         buildable = models3d.buildable(db, chosen['id']) if build_on else None
         if buildable is None:
             build_on = False

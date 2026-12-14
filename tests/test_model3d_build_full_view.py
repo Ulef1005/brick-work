@@ -96,6 +96,20 @@ def test_r5_copy_wins_over_build_stock(ties_env, app4, pair, monkeypatch):
     assert all('build=stock' not in h and f'copy={copy_id}' in h for h in hrefs)
 
 
+def test_r5a_live_copy_wins_without_copy_argument(ties_env, app4, pair, monkeypatch):
+    set_id = ties_env['set_id']
+    ties_env['coll'].add_stock('part', ties_env['box_id'], colour=ties_env['c4'], quantity=1)
+    with closing(connect(pair)) as copy_db:
+        build_scout.build_set(copy_db, set_id)
+    render_calls = _spy_render(monkeypatch)
+
+    resp = logged_in(app4).get(f'/collection/item/{set_id}/3d?build=stock')
+
+    assert resp.status_code == 200
+    assert render_calls[-1]['build_on'] is False
+    assert '/models/buildable/' not in resp.get_data(as_text=True)
+
+
 def test_r5b_missing_buildable_falls_back_to_model_tab(ties_env, app4, monkeypatch):
     set_id = ties_env['set_id']
     monkeypatch.setattr(models3d, 'buildable', lambda db, mid: None)

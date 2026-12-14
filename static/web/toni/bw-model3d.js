@@ -1699,6 +1699,7 @@ function start(stage) {
   }
   function setBuild(on) {
     buildOn = on;
+    ended = false;
     buildSwitch.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (buildNote) buildNote.hidden = !on;
     stateUrl = on ? buildSwitch.dataset.buildStateUrl || '' : stage.dataset.stateUrl || '';

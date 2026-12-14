@@ -931,3 +931,127 @@ def sub_choices(sc, set_no):
     """Return the `(index, label)` picker list for a sidecar's sub-models, excluding `main`."""
     subs = sc.get('subs') or ['main']
     return [(k, sub_name(path, set_no)) for k, path in enumerate(subs) if k >= 1]
+
+
+def _sub_section_map(subs):
+    """Map each `subs` index to `0` (`main`) or its top-level two-segment section index."""
+    top_sections = [
+        (k, path) for k, path in enumerate(subs)
+        if k >= 1 and len(path.split(' > ')) == 2
+    ]
+    top_by_path = {path: k for k, path in top_sections}
+    sub_to_top = {}
+    for k, path in enumerate(subs):
+        if k == 0:
+            sub_to_top[0] = 0
+            continue
+        parts = path.split(' > ')
+        if len(parts) >= 2:
+            top_idx = top_by_path.get(' > '.join(parts[:2]))
+            if top_idx is not None:
+                sub_to_top[k] = top_idx
+    return top_sections, sub_to_top
+
+
+def _section_entry(sub, name, counts, with_copy):
+    """Build one section summary dict from tallied piece counts."""
+    tied = counts['tied']
+    entry = {
+        'sub': sub,
+        'name': name,
+        'instances': counts['instances'],
+        'tied': tied,
+    }
+    if not with_copy:
+        entry['status'] = 'untied' if tied == 0 else 'complete'
+        entry['label'] = name
+        return entry
+    missing = counts['missing']
+    damaged = counts['damaged']
+    if tied == 0:
+        status, label = 'untied', f"{name}: not on the set's list"
+    elif missing > 0:
+        status, label = 'missing', f'{name}: {missing} missing'
+    elif damaged > 0:
+        status, label = 'damaged', f'{name}: {damaged} damaged'
+    else:
+        status, label = 'complete', f'{name}: complete'
+    entry['missing'] = missing
+    entry['damaged'] = damaged
+    entry['status'] = status
+    entry['label'] = label
+    return entry
+
+
+def sections(db, model_id, copy_id=None):
+    """Return per-section status for a `ready` model (and optional copy), or `None`."""
+    from brickwork.core import collection
+
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return None
+    sc = sidecar(db, model_id)
+    if sc is None:
+        return None
+    inst = sc.get('inst') or []
+    placed = placements(db, model_id)
+    if placed is None or len(placed) != len(inst):
+        return None
+    state = None
+    if copy_id is not None:
+        state = copy_state(db, copy_id, model_id)
+        if state is None:
+            return None
+
+    subs = sc.get('subs') or ['main']
+    top_sections, sub_to_top = _sub_section_map(subs)
+    if not top_sections:
+        return {
+            'model_id': model_id,
+            'copy_id': copy_id,
+            'sections': [],
+            'section_of': [None] * len(subs),
+        }
+
+    missing_set = set(state['missing']) if state is not None else set()
+    damaged_set = set(state['damaged']) if state is not None else set()
+    counts = defaultdict(lambda: {'instances': 0, 'tied': 0, 'missing': 0, 'damaged': 0})
+    for pos, inst_row in enumerate(inst):
+        entry = placed[pos]
+        if entry is not None and len(entry) == 3 and entry[2] == 'with':
+            continue
+        top_idx = sub_to_top.get(inst_row[3])
+        if top_idx is None:
+            continue
+        bucket = counts[top_idx]
+        bucket['instances'] += 1
+        if entry is not None:
+            bucket['tied'] += 1
+        if pos in missing_set:
+            bucket['missing'] += 1
+        if pos in damaged_set:
+            bucket['damaged'] += 1
+
+    with_copy = state is not None
+    try:
+        detail = collection.detail(db, row['item_id'])
+    except ValueError:
+        return None     # the set is gone: not found, as for the other model reads
+    set_no = (detail.get('item_no') or '') if detail else ''
+    section_list = []
+    listed_pos = {}
+    if counts[0]['instances'] > 0:
+        listed_pos[0] = len(section_list)
+        section_list.append(_section_entry('main', 'Main model', counts[0], with_copy))
+    for k, path in top_sections:
+        if counts[k]['instances'] > 0:
+            listed_pos[k] = len(section_list)
+            section_list.append(_section_entry(k, sub_name(path, set_no), counts[k], with_copy))
+
+    section_of = [listed_pos.get(sub_to_top.get(k)) for k in range(len(subs))]
+    return {
+        'model_id': model_id,
+        'copy_id': copy_id,
+        'sections': section_list,
+        'section_of': section_of,
+    }

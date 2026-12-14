@@ -156,7 +156,7 @@ def setpage_env(tmp_path, monkeypatch):
         yield db
 
     monkeypatch.setattr(model_views, '_db', _open_db)
-    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db, *args: True)
     monkeypatch.setattr(model3d_helpers, 'media_root', lambda _db: tmp_path)
     monkeypatch.setattr(model_views, '_full_view_url', lambda item_id, model_id, copy: f'/collection/item/{item_id}/model/{model_id}/full')
     monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)

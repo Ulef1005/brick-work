@@ -621,7 +621,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 80, M.11c 73, M.11d 64 (226 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 81, M.11c 73, M.11d 64 (227 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -661,7 +661,7 @@ Operations by piece: M.11a 9, M.11b 80, M.11c 73, M.11d 64 (226 in all). The two
 | `POST /api/v2/copies/{id}/photos` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_photos` |
 | `PUT /api/v2/copies/{id}/pin` | M.11c | `brickwork.api2.write_collection.put_copies_by_id_pin` |
 | `POST /api/v2/copies/{id}/restore` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_restore` |
-| `GET /api/v2/copies/{id}/share-card` | #1260 | `brickwork.api2.copies.get_copies_by_id_share_card` |
+| `GET /api/v2/copies/{id}/share-card` | M.11b | `brickwork.api2.copies.get_copies_by_id_share_card` |
 | `POST /api/v2/copies/{id}/take` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_take` |
 | `GET /api/v2/database/check` | M.11d | `brickwork.api2.system.get_database_check` |
 | `GET /api/v2/database/export` | M.11d | `brickwork.api2.system.get_database_export` |

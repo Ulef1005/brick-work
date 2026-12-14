@@ -1421,6 +1421,114 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-piece: M.11b
+  /copies/{id}/share-card:
+    get:
+      operationId: get_copies_by_id_share_card
+      x-mcp-tool: get_copy_share_card
+      summary: The words and lines of the share picture of a copy, with the set's name and number, the count line, up to 12 lines with missing or
+        damaged parts and the model's credit. Nothing personal is in it.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    type: object
+                    required:
+                    - title
+                    - number
+                    - line
+                    - lines
+                    - more
+                    - credit
+                    - app
+                    properties:
+                      title:
+                        type:
+                        - string
+                        - 'null'
+                      number:
+                        type:
+                        - string
+                        - 'null'
+                      line:
+                        type:
+                        - string
+                        - 'null'
+                      lines:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                          - picture_url
+                          - name
+                          - colour
+                          - number
+                          - missing
+                          - damaged
+                          properties:
+                            picture_url:
+                              type:
+                              - string
+                              - 'null'
+                            name:
+                              type:
+                              - string
+                              - 'null'
+                            colour:
+                              type:
+                              - string
+                              - 'null'
+                            number:
+                              type:
+                              - string
+                              - 'null'
+                            missing:
+                              type: integer
+                            damaged:
+                              type: integer
+                      more:
+                        type: integer
+                      credit:
+                        type:
+                        - object
+                        - 'null'
+                        properties:
+                          author:
+                            type:
+                            - string
+                            - 'null'
+                          licence:
+                            type:
+                            - string
+                            - 'null'
+                          source:
+                            type: string
+                          parts:
+                            type: string
+                      app:
+                        type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
   /copies/{id}/completeness:
     get:
       operationId: get_copies_by_id_completeness

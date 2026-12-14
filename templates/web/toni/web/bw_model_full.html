@@ -82,7 +82,7 @@
   {% if tab == 'missing' %}
   <div class="bm-missing-panel">
     {% if gap_lines %}
-    {{ missing_colour_choice('part') }}
+    {{ missing_colour_choice('part', rest='pale') }}
     {% endif %}
     {% if catalogue_hint %}
     {{ render_catalogue_hint(read_only) }}
@@ -113,6 +113,7 @@
       <button type="button" class="bm-play-build" data-bm-play hidden>Play build</button>
       {% if show_missing %}<button type="button" class="bm-missing-switch" data-bm-missing-switch aria-pressed="false" hidden><span class="bm-switch-dot" aria-hidden="true"></span><span data-bm-missing-label>Missing {{ missing_count }}</span></button>{% endif %}
     </div>
+    {% if show_missing %}{{ missing_colour_choice('part', rest='pale') }}{% endif %}
     {% if counts.pieces or counts.steps or counts.subs %}
     <dl class="bm-model-counts">
       {% if counts.pieces %}<dt>Pieces in the model</dt><dd class="mono">{{ counts.pieces }}</dd>{% endif %}

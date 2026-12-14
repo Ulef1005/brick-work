@@ -1,6 +1,7 @@
-{% macro missing_colour_choice(colour='part', hidden=false) %}
+{% macro missing_colour_choice(colour='part', hidden=false, rest='pale') %}
+{% set part_name = 'Pale' if rest == 'colour' else 'Part colour' %}
 {% set colours = [
-  ('part', 'Part colour', 'conic-gradient(#05131D 0 25%,#C91A09 0 50%,#9BA19D 0 75%,#F2CD37 0)'),
+  ('part', part_name, 'conic-gradient(#05131D 0 25%,#C91A09 0 50%,#9BA19D 0 75%,#F2CD37 0)'),
   ('orange', 'Orange', '#DA4E08'),
   ('blue', 'Blue', '#0B5FC0'),
   ('pink', 'Pink', '#B00D6B'),
@@ -19,5 +20,10 @@
     <button type="button" class="c-o{% if is_on %} on{% endif %}" role="radio" aria-checked="{{ 'true' if is_on else 'false' }}" data-bm-colour-option data-bm-colour="{{ cid }}"><i class="c-sw" style="background:{{ cbg }}" aria-hidden="true"></i>{{ cname }}<svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
     {% endfor %}
   </div>
+  <fieldset class="bm-rest-choice" data-bm-rest-choice>
+    <legend>Rest of the model</legend>
+    <label><input type="radio" name="bm-rest" value="pale" data-bm-rest{% if rest != 'colour' %} checked{% endif %}> Pale</label>
+    <label><input type="radio" name="bm-rest" value="colour" data-bm-rest{% if rest == 'colour' %} checked{% endif %}> In colour</label>
+  </fieldset>
 </div>
 {% endmacro %}

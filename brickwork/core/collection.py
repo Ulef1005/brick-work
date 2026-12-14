@@ -1724,6 +1724,9 @@ def _put_back(db, pairs, stamp):
                 db.executemany(f'INSERT INTO main.{table}({column}, flag_id) VALUES(?, ?)', [(r[column], r['flag_id']) for r in old['rows']])
         elif not old['rows']:                                           # created by the request: archived, never deleted
             names = columns(db, table)
+            if table == 'copy_part_substitute':                         # a stand-in has no archived state (ADR 0051): Undo of its creation deletes it
+                db.executemany(f'DELETE FROM main.{table} WHERE id=?', [(r['id'],) for r in new['rows']])
+                continue
             if 'archived_at' not in names:
                 raise ValueError('Unsupported created record')
             sets = 'archived_at=?' + (', updated_at=?' if 'updated_at' in names else '')

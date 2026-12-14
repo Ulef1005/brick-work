@@ -5,7 +5,7 @@ from pathlib import Path
 import sqlite3
 from types import SimpleNamespace
 
-from flask import Blueprint, Flask, url_for
+from flask import Blueprint, Flask
 from flask_login import LoginManager
 
 from brickwork.core import collection, models3d
@@ -25,6 +25,7 @@ def _writable(pair):
 def _make_app():
     app = Flask(__name__)
     app.config['LOGIN_DISABLED'] = True
+    app.secret_key = 'synthetic-session'
     LoginManager(app)
     web_bp = Blueprint('web', __name__)
     web_bp.add_url_rule('/models/copy-state/<copy_id>', 'bw_model_copy_state', lambda copy_id: '')
@@ -138,7 +139,7 @@ def test_bw_model_full_view_and_part_catalogue_hint_and_read_only(coll, pair, mo
     )
 
     app = _make_app()
-    monkeypatch.setattr(model_views, 'read_only', lambda: False)
+    _setup_state(monkeypatch, writable=True)
     with app.test_request_context(f'/collection/item/{set_id}/3d'):
         model_views.bw_model_full_view(set_id)
     assert captured[-1][1]['catalogue_hint'] is True
@@ -149,7 +150,7 @@ def test_bw_model_full_view_and_part_catalogue_hint_and_read_only(coll, pair, mo
     assert captured[-1][1]['catalogue_hint'] is True
     assert captured[-1][1]['read_only'] is False
 
-    monkeypatch.setattr(model_views, 'read_only', lambda: True)
+    _setup_state(monkeypatch, writable=False)
     with app.test_request_context(f'/collection/item/{set_id}/3d'):
         model_views.bw_model_full_view(set_id)
     assert captured[-1][1]['read_only'] is True
@@ -158,7 +159,7 @@ def test_bw_model_full_view_and_part_catalogue_hint_and_read_only(coll, pair, mo
         model_views.bw_model_part(set_id)
     assert captured[-1][1]['read_only'] is True
 
-    _add_ldraw_mapping(coll, pair)
+    _mapping_added(monkeypatch, coll, pair)
     with app.test_request_context(f'/collection/item/{set_id}/3d'):
         model_views.bw_model_full_view(set_id)
     assert captured[-1][1]['catalogue_hint'] is False
@@ -220,8 +221,8 @@ def test_placements_cache_invalidated_on_new_catalogue_ldraw_build(coll, pair):
     assert new_key != old_key
 
 
-_HINT_PREFIX = 'Missing parts cannot be shown in 3D yet: your catalogue is older than this feature.'
-_HINT_ACTION = 'Download the catalogue again.'
+_HINT_PREFIX = 'Missing parts cannot be shown in 3D yet: your catalogue has no LDraw part numbers.'
+_READ_ONLY_SENTENCE = 'This installation is read-only, so it cannot be set up here.'
 
 
 class _CopyDict(dict):
@@ -229,9 +230,16 @@ class _CopyDict(dict):
         return None
 
 
-def _catalogue_url(app):
-    with app.test_request_context():
-        return url_for('web.bw_admin', page='catalogue')
+def _setup_state(monkeypatch, *, writable):
+    """The library state is real in these tests, so pin it: only the catalogue is missing."""
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: ['catalogue'])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: writable)
+    monkeypatch.setattr(model_views, 'read_only', lambda: not writable)
+
+
+def _mapping_added(monkeypatch, coll, pair):
+    _add_ldraw_mapping(coll, pair)
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: [])
 
 
 def test_set_page_renders_catalogue_hint(app4, coll, pair, monkeypatch):
@@ -289,9 +297,8 @@ def test_set_page_renders_catalogue_hint(app4, coll, pair, monkeypatch):
     if hasattr(web_views, 'detail'):
         monkeypatch.setattr(web_views, 'detail', _detail)
     client = logged_in(app4)
-    cat_url = _catalogue_url(app4)
 
-    monkeypatch.setattr(model_views, 'read_only', lambda: False)
+    _setup_state(monkeypatch, writable=True)
     no_copy_body = client.get(f'/collection/item/{set_id}').get_data(as_text=True)
     assert _HINT_PREFIX not in no_copy_body
 
@@ -299,15 +306,16 @@ def test_set_page_renders_catalogue_hint(app4, coll, pair, monkeypatch):
     assert copy_resp.status_code == 200
     copy_body = copy_resp.get_data(as_text=True)
     assert _HINT_PREFIX in copy_body
-    assert f'<a href="{cat_url}">{_HINT_ACTION}</a>' in copy_body
+    assert 'data-setup3d-start' in copy_body
+    assert 'name="action" value="setup3d"' in copy_body
 
-    monkeypatch.setattr(model_views, 'read_only', lambda: True)
+    _setup_state(monkeypatch, writable=False)
     ro_body = client.get(f'/collection/item/{set_id}?copy=c1').get_data(as_text=True)
-    assert f'{_HINT_PREFIX} {_HINT_ACTION}' in ro_body
     assert _HINT_PREFIX in ro_body
-    assert f'<a href="{cat_url}">{_HINT_ACTION}</a>' not in ro_body
+    assert _READ_ONLY_SENTENCE in ro_body
+    assert 'data-setup3d-start' not in ro_body
 
-    _add_ldraw_mapping(coll, pair)
+    _mapping_added(monkeypatch, coll, pair)
     with_ldraw_body = client.get(f'/collection/item/{set_id}?copy=c1').get_data(as_text=True)
     assert _HINT_PREFIX not in with_ldraw_body
 
@@ -337,22 +345,22 @@ def test_missing_tab_renders_catalogue_hint_and_hides_nothing_missing(app4, coll
     monkeypatch.setattr(models3d, 'unplaced_lines', lambda _db, _model_id: [])
 
     client = logged_in(app4)
-    cat_url = _catalogue_url(app4)
 
-    monkeypatch.setattr(model_views, 'read_only', lambda: False)
+    _setup_state(monkeypatch, writable=True)
     body = client.get(f'/collection/item/{set_id}/3d?tab=missing&copy=c1').get_data(as_text=True)
     assert _HINT_PREFIX in body
-    assert f'<a href="{cat_url}">{_HINT_ACTION}</a>' in body
+    assert 'data-setup3d-start' in body
+    assert 'name="action" value="setup3d"' in body
     assert 'Nothing missing' not in body
 
-    monkeypatch.setattr(model_views, 'read_only', lambda: True)
+    _setup_state(monkeypatch, writable=False)
     ro_body = client.get(f'/collection/item/{set_id}/3d?tab=missing&copy=c1').get_data(as_text=True)
-    assert f'{_HINT_PREFIX} {_HINT_ACTION}' in ro_body
     assert _HINT_PREFIX in ro_body
-    assert f'<a href="{cat_url}">{_HINT_ACTION}</a>' not in ro_body
+    assert _READ_ONLY_SENTENCE in ro_body
+    assert 'data-setup3d-start' not in ro_body
     assert 'Nothing missing' not in ro_body
 
-    _add_ldraw_mapping(coll, pair)
+    _mapping_added(monkeypatch, coll, pair)
     with_ldraw_body = client.get(f'/collection/item/{set_id}/3d?tab=missing&copy=c1').get_data(as_text=True)
     assert _HINT_PREFIX not in with_ldraw_body
     assert 'Nothing missing' in with_ldraw_body
@@ -381,11 +389,11 @@ def test_part_panel_renders_catalogue_hint(app4, coll, pair, monkeypatch):
     )
 
     client = logged_in(app4)
-    cat_url = _catalogue_url(app4)
     url = f'/collection/item/{set_id}/3d/part?model={model["id"]}&inst=0'
 
-    monkeypatch.setattr(model_views, 'read_only', lambda: False)
+    _setup_state(monkeypatch, writable=True)
     body = client.get(url).get_data(as_text=True)
     assert _HINT_PREFIX in body
-    assert f'<a href="{cat_url}">{_HINT_ACTION}</a>' in body
+    assert 'data-setup3d-start' in body
+    assert 'name="action" value="setup3d"' in body
 

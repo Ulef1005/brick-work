@@ -86,7 +86,7 @@
     {{ missing_colour_choice('part', rest='pale') }}
     {% endif %}
     {% if catalogue_hint %}
-    {{ render_catalogue_hint(read_only) }}
+    {{ render_catalogue_hint(setup3d) }}
     {% endif %}
     {% if gap_lines %}
     <p class="bm-note">{% if build_on %}Only the pieces you still need are marked.{% else %}Every piece of a part and colour with a gap is marked.{% endif %} Brick Work knows how many are missing, not which ones.</p>

@@ -8,6 +8,9 @@ from ..api.transport import read_only
 from ..core import omr_source
 from ..store4 import ldraw, ldraw_library
 
+SIZE_CATALOGUE = 'about 17 MB'
+SIZE_LIBRARY = 'about 140 MB'
+
 
 def missing(paths):
     """Return which of 'catalogue' and 'library' are missing locally, in that order."""

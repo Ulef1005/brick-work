@@ -451,15 +451,24 @@ def _catalogues_page(db):
     return dict(sources=sources, catalogue=catalogue_card(db), freshness=settings['freshness'], priority=settings['priority'])
 
 
+def _models_setup3d():
+    """The 3D model setup state for Tools & Admin, or None when nothing is missing or model fetching is off."""
+    from .model_views import setup3d_state
+    try:
+        state = setup3d_state(store4_paths())
+    except OSError:                                                     # an unreadable library folder must not take the admin page down
+        return None
+    return None if state is None or state['fetching_off'] else state
+
+
 def _hub_page(db):
     from ..core import admin, models3d, pictures
-    from ..store4 import ldraw
     # #460: the hub leads with the two refreshes, so it also reads what the picture dialog adds up and whether prices have a key.
     state = pictures.state(db)
     return dict(stale=len({r['item_id'] for r in admin.stale_prices(db)}), jobs=admin.count_jobs(db), unresolved=admin.count_unresolved(db),
                 instructions=db.execute('SELECT count(*) FROM instruction_file WHERE archived_at IS NULL').fetchone()[0],
                 missing=sum(row['missing'] for row in state['summary']), pictures={**state, 'matrix': pictures.matrix(db)},
-                models_missing=len(models3d.unchecked_sets(db)), models_catalogue_hint=ldraw.hint_due(db), price_key=bricklink_list_switch(db)['key'])
+                models_missing=len(models3d.unchecked_sets(db)), models_setup3d=_models_setup3d(), price_key=bricklink_list_switch(db)['key'])
 
 
 def catalogue_build_rows(db):

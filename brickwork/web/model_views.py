@@ -10,14 +10,14 @@ from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import endcard, model_instance, models3d
+from ..core import endcard, model_instance, models3d, omr_source
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
 from ..store4 import ldraw
 from . import catalogue_jobs, models_setup
 from .admin_ops import open_collection, store4_paths
 from .sync_common import _db
-from .views import render_no_store, web_page
+from .views import bw_add_token, render_no_store, web_page
 
 _LICENCE_URLS = {
     'CC BY 2.0': 'https://creativecommons.org/licenses/by/2.0/',
@@ -322,7 +322,7 @@ def _full_view_url(item_id, model_id, copy):
         return None
 
 
-def _setup3d_state(paths):
+def setup3d_state(paths):
     """What the set page says about setting up 3D models: None when nothing is missing, else what is missing and the setup job's state."""
     need = models_setup.missing(paths)
     job = catalogue_jobs.read(paths)
@@ -334,12 +334,31 @@ def _setup3d_state(paths):
         return None
     steps = (job or {}).get('steps') or []
     index = (job or {}).get('step')
-    failed_step = steps[index] if state == 'failed' and isinstance(index, int) and 0 <= index < len(steps) else None
+    step_name = steps[index] if isinstance(index, int) and 0 <= index < len(steps) else None
+    step = step_name if state == 'running' else None
+    failed_step = step_name if state == 'failed' else None
+    ro = _is_read_only()
     try:
         can_start = models_setup.show(paths) or (state == 'failed' and models_setup.can_fetch())
+        fetching_off = omr_source.adapter() is None and not ro
     except RuntimeError:
-        can_start = False
-    return {'missing': need, 'can_start': can_start, 'running': state == 'running', 'failed': state == 'failed', 'failed_step': failed_step}
+        can_start, fetching_off = False, False
+    sizes = []
+    if 'catalogue' in need:
+        sizes.append(f'the Rebrickable files ({models_setup.SIZE_CATALOGUE})')
+    if 'library' in need:
+        sizes.append(f'the parts library ({models_setup.SIZE_LIBRARY})')
+    return {
+        'missing': need,
+        'can_start': can_start,
+        'running': state == 'running',
+        'step': step,
+        'failed': state == 'failed',
+        'failed_step': failed_step,
+        'read_only': ro,
+        'fetching_off': fetching_off,
+        'sizes': sizes,
+    }
 
 
 def _sections_sentence(sections):
@@ -374,7 +393,7 @@ def set_page_model(detail, args):
         ready_rows = [row for row in rows if row['state'] == 'ready']
         if not ready_rows:
             if any(row['state'] == 'pending' for row in rows):
-                return {'state': 'pending', 'url': None, 'setup3d': _setup3d_state(store4_paths())}
+                return {'state': 'pending', 'url': None, 'setup3d': setup3d_state(store4_paths())}
             if any(row['state'] == 'none' for row in rows):
                 return {'state': 'none', 'url': None}
             return None
@@ -415,7 +434,7 @@ def set_page_model(detail, args):
         'build': build,
         'triangles': triangles if url else None,
         'catalogue_hint': catalogue_hint,
-        'setup3d': None if url else _setup3d_state(store4_paths()),     # only a model that cannot be shown can wait on setup
+        'setup3d': setup3d_state(store4_paths()) if (not url or catalogue_hint) else None,
         'read_only': _is_read_only(),
         **credit,
         'copy': copy,
@@ -611,7 +630,9 @@ def bw_model_full_view(item_id):
         back_url=url_for('web.bw_collection_item', item_id=item_id, **back_args),
         form_action=url_for('web.bw_model_full_view', item_id=item_id),
         catalogue_hint=catalogue_hint,
+        setup3d=setup3d_state(store4_paths()) if catalogue_hint else None,
         read_only=_is_read_only(),
+        csrf_token=bw_add_token(),
         show_missing=show_missing,
         missing_count=missing_count,
         counts=_full_view_counts(sc),
@@ -728,5 +749,7 @@ def bw_model_part(item_id):
         pos=pos,
         part=part,
         catalogue_hint=catalogue_hint,
+        setup3d=setup3d_state(store4_paths()) if catalogue_hint else None,
         read_only=_is_read_only(),
+        csrf_token=bw_add_token(),
     )

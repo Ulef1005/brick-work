@@ -19,7 +19,7 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   for(const width of [390,1024,1440]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
    await call('Page.navigate',{url:'file://'+path.join(dir,file)});
-   for(let i=0;i<100;i++){if(await evaluate("document.readyState==='complete'"))break;await delay(20);}
+   for(let i=0;i<100;i++){if(await evaluate(`document.readyState==='complete' && location.href.endsWith('${file}')`))break;await delay(20);}
    const rows=await evaluate(`(()=>{
     return [...document.querySelectorAll('#bw-add .bw-add-segments.bw-add-continuous')].map((c,i)=>{
      const cs=getComputedStyle(c);

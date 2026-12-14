@@ -25,6 +25,7 @@
 #bw-add:not(#_):not(#_) .bw-add-segments:not(.bw-add-continuous) span {min-height:34px;padding:0 10px;border:1.5px solid var(--tw-text-muted);border-radius:3px;background:transparent;outline:0;color:var(--tw-text);font:500 13px var(--tw-font)}
 #bw-add:not(#_):not(#_) .bw-add-segments:not(.bw-add-continuous) input:checked+span {border-color:var(--tw-accent);background:var(--tw-accent-soft);color:var(--tw-accent-text);outline:0}
 #bw-add:not(#_):not(#_) .bw-add-segments input:focus-visible+span {outline:2px solid var(--tw-focus-color);outline-offset:2px}
+#bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous input:focus-visible+span {outline-offset:-4px}   /* the ink segment clips at its border: the ring sits inside the span */
 
 /* Fields (R3-01 .input) */
 #bw-add:not(#_):not(#_) .bw-add-search-field {height:44px;border:1px solid var(--tw-text-muted);border-radius:var(--tw-r-1);background:var(--tw-field)}

@@ -712,7 +712,7 @@ def _unused_take_gaps(quantity, used, missing, damaged):
     return missing - left, left, max(0, damaged - max(0, rest - missing))
 
 
-def state_for_gaps(db, model_id, gaps, figure_gaps):
+def state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=None):
     """Map part and whole-figure gaps onto a `ready` model's `inst` positions, or `None`."""
     row = get(db, model_id)
     if row is None or row['state'] != 'ready':
@@ -744,6 +744,8 @@ def state_for_gaps(db, model_id, gaps, figure_gaps):
     missing_placed = 0
     damaged_placed = 0
     missing_not_placed = 0
+    stood_set = set()
+    substituted = []
 
     alternate = 'alternate' in (row.get('flags') or [])
     for item_id, counts in figure_gaps.items():
@@ -785,6 +787,17 @@ def state_for_gaps(db, model_id, gaps, figure_gaps):
         missing_set.update(line_missing)
         damaged_set.update(line_damaged)
 
+        left = sorted(line_missing)
+        for srow in (stood_in or {}).get((item_id, color_id), ()):
+            if not left:
+                break
+            taken, left = left[:srow['quantity']], left[srow['quantity']:]
+            if taken:
+                substituted.append({'item_id': srow['item_id'], 'color_id': srow['color_id'], 'at': taken})
+                stood_set.update(taken)
+
+        # Known gap: a with-position follows its first part's missing state and is never stood in itself,
+        # so it stays in `missing` and counts as stuck even when the first part is stood in.
         with_positions = with_pools.get((item_id, color_id), [])
         if with_positions:
             pair_firsts = _pair_first_positions(pool, inst, parts)
@@ -799,14 +812,16 @@ def state_for_gaps(db, model_id, gaps, figure_gaps):
     missing_positions = sorted(missing_set)
     damaged_positions = sorted(damaged_set)
     instances_total = len(inst)
-    if missing_positions:
-        first_stuck_step = min(inst[pos][2] for pos in missing_positions)
+    stuck_positions = [pos for pos in missing_positions if pos not in stood_set]
+    substituted.sort(key=lambda entry: entry['at'][0])
+    if stuck_positions:
+        first_stuck_step = min(inst[pos][2] for pos in stuck_positions)
         instances_before_stuck = sum(1 for entry in inst if entry[2] < first_stuck_step)
     else:
         first_stuck_step = None
         instances_before_stuck = instances_total
 
-    return {
+    result = {
         'model_id': row['id'],
         'copy_id': None,
         'missing': missing_positions,
@@ -818,11 +833,15 @@ def state_for_gaps(db, model_id, gaps, figure_gaps):
         'instances_total': instances_total,
         'instances_before_stuck': instances_before_stuck,
     }
+    # The closed api2 contract does not list `substituted` yet, so the key appears only when a stand-in is used.
+    if substituted:
+        result['substituted'] = substituted
+    return result
 
 
 def copy_state(db, copy_id, model_id):
     """Return a copy's missing/damaged state mapped onto a `ready` model's `inst` positions, or `None`."""
-    from brickwork.core import collection
+    from brickwork.core import collection, stand_ins
 
     if not isinstance(copy_id, str) or not copy_id:
         return None
@@ -834,6 +853,8 @@ def copy_state(db, copy_id, model_id):
         return None
     consists = collection.detail(db, copy['item_id'], copy_id=copy_id)['consists']
 
+    by_line = stand_ins.for_copy(db, copy_id)
+    stood_in = defaultdict(list)
     gaps = {}
     figure_gaps = {}
     for line in consists:
@@ -841,6 +862,8 @@ def copy_state(db, copy_id, model_id):
             continue
         item_id = line['item_id']
         color_id = line.get('color_id')
+        if color_id is not None:
+            stood_in[(item_id, color_id)].extend(by_line.get(line.get('id'), []))
         missing = max(0, line.get('missing') or 0)
         damaged = max(0, line.get('damaged') or 0)
         quantity = line.get('quantity') or 0
@@ -850,7 +873,9 @@ def copy_state(db, copy_id, model_id):
         prev['damaged'] += damaged
         prev['quantity'] += quantity
 
-    result = state_for_gaps(db, model_id, gaps, figure_gaps)
+    for rows in stood_in.values():
+        rows.sort(key=lambda r: r['id'])
+    result = state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=stood_in)
     if result is None:
         return None
     result['copy_id'] = copy_id

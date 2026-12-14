@@ -7,7 +7,7 @@ from flask import Flask
 import pytest
 
 from brickwork import api2
-from brickwork.core import collection, models3d
+from brickwork.core import collection, models3d, stand_ins
 from brickwork.store4 import copies
 from tests.app4 import coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model, add_ties_mapping
@@ -26,6 +26,11 @@ FIXTURE_FAMILIES = [
         'members': {'bwt-fig-hips': 1, 'bwt-fig-leg': 2},
     },
 ]
+
+
+@pytest.fixture(autouse=True)
+def _no_stand_ins(monkeypatch):
+    monkeypatch.setattr(stand_ins, 'for_copy', lambda _db, _copy_id: {})
 
 
 def _writable(pair):
@@ -518,4 +523,87 @@ def test_rule_15_a_main_model_keeps_the_gaps(monkeypatch):
 def test_rule_16_an_alternate_takes_missing_before_damaged(monkeypatch):
     state = _line_of_ten(monkeypatch, 8, missing=1, damaged=3)
     assert (state['missing'], state['damaged'], state['missing_not_placed']) == ([], [6, 7], 1)
+
+
+def _pool_of_four(monkeypatch, *, missing, damaged=0, line_id=501):
+    """The pool of rule 03: 100/1 at positions 3, 5, 9, 12 (steps 0, 1, 2, 3)."""
+    sc = {'parts': ['3001.dat', '3002.dat'], 'inst': [[1, 2, i // 4, 0, 0] for i in range(14)]}
+    for pos in (3, 5, 9, 12):
+        sc['inst'][pos][0] = 0
+    placed = [(200, 2)] * 14
+    for pos in (3, 5, 9, 12):
+        placed[pos] = (100, 1)
+    consists = [
+        {'id': line_id, 'item_id': 100, 'color_id': 1, 'quantity': 4, 'missing': missing, 'damaged': damaged, 'spare': False},
+        {'id': 502, 'item_id': 200, 'color_id': 2, 'quantity': 10, 'missing': 0, 'damaged': 0, 'spare': False},
+    ]
+    _mock_sidecar_state(monkeypatch, sc=sc, placed=placed, consists=consists)
+    return sc
+
+
+def _stand_in(monkeypatch, by_line):
+    monkeypatch.setattr(stand_ins, 'for_copy', lambda _db, _copy_id: by_line)
+
+
+def test_stand_in_covers_the_earliest_missing_position(monkeypatch):
+    _pool_of_four(monkeypatch, missing=2)
+    # colour 4 is red
+    _stand_in(monkeypatch, {501: [{'id': 1, 'item_id': 300, 'color_id': 4, 'quantity': 1}]})
+    state = models3d.copy_state(None, 'c1', 1)
+    assert state['missing'] == [9, 12]
+    assert state['damaged'] == []
+    assert state['substituted'] == [{'item_id': 300, 'color_id': 4, 'at': [9]}]
+
+
+def test_stand_in_moves_the_first_stuck_step(monkeypatch):
+    sc = _pool_of_four(monkeypatch, missing=2)
+    _stand_in(monkeypatch, {501: [{'id': 1, 'item_id': 300, 'color_id': 4, 'quantity': 1}]})
+    state = models3d.copy_state(None, 'c1', 1)
+    assert state['first_stuck_step'] == sc['inst'][12][2]
+    assert state['instances_before_stuck'] == sum(1 for e in sc['inst'] if e[2] < sc['inst'][12][2])
+
+    _stand_in(monkeypatch, {501: [{'id': 1, 'item_id': 300, 'color_id': 4, 'quantity': 2}]})
+    state = models3d.copy_state(None, 'c1', 1)
+    assert state['missing'] == [9, 12]
+    assert state['first_stuck_step'] is None
+    assert state['instances_before_stuck'] == state['instances_total']
+    assert state['substituted'] == [{'item_id': 300, 'color_id': 4, 'at': [9, 12]}]
+
+
+def test_no_stand_ins_gives_the_plain_result(monkeypatch):
+    # `substituted` is left out when nothing is stood in (the closed api2 contract does not list it yet)
+    _pool_of_four(monkeypatch, missing=1, damaged=1)
+    state = models3d.copy_state(None, 'c1', 1)
+    assert state == {
+        'model_id': 1,
+        'copy_id': 'c1',
+        'missing': [12],
+        'damaged': [9],
+        'first_stuck_step': 3,
+        'missing_placed': 1,
+        'damaged_placed': 1,
+        'missing_not_placed': 0,
+        'instances_total': 14,
+        'instances_before_stuck': 12,
+    }
+
+
+def test_stand_ins_of_merged_lines_count_together_in_row_order(monkeypatch):
+    sc = {'parts': ['3001.dat'], 'inst': [[0, 1, step, 0, 0] for step in range(4)]}
+    consists = [
+        {'id': 501, 'item_id': 100, 'color_id': 1, 'quantity': 2, 'missing': 1, 'damaged': 0, 'spare': False},
+        {'id': 502, 'item_id': 100, 'color_id': 1, 'quantity': 2, 'missing': 2, 'damaged': 0, 'spare': False},
+    ]
+    _mock_sidecar_state(monkeypatch, sc=sc, placed=[(100, 1)] * 4, consists=consists)
+    _stand_in(monkeypatch, {
+        502: [{'id': 5, 'item_id': 300, 'color_id': 4, 'quantity': 1}],
+        501: [{'id': 2, 'item_id': 301, 'color_id': 4, 'quantity': 1}],
+    })
+    state = models3d.copy_state(None, 'c1', 1)
+    assert state['missing'] == [1, 2, 3]
+    assert state['substituted'] == [
+        {'item_id': 301, 'color_id': 4, 'at': [1]},
+        {'item_id': 300, 'color_id': 4, 'at': [2]},
+    ]
+    assert state['first_stuck_step'] == 3
 

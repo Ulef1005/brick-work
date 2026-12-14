@@ -861,8 +861,10 @@ def buildable(db, model_id):
     """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers for the set (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when nothing is missing. `None` when the model is not ready or the set is not one Build Scout can compare."""
     from brickwork.core import build_scout
 
+    from ..store4.connect import has_catalogue
+
     row = get(db, model_id)
-    if row is None or row['state'] != 'ready':
+    if row is None or row['state'] != 'ready' or not has_catalogue(db):     # no catalogue: Build Scout has nothing to compare with
         return None
     try:
         gaps, figure_gaps = build_scout.set_gaps(db, row['item_id'])

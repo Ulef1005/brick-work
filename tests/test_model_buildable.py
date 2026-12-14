@@ -238,3 +238,11 @@ def test_rule_08_alternate_figure_line_gap(ties_env, monkeypatch):
 
     state = models3d.buildable(db, model_id)
     assert state['missing'] == [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+
+
+
+def test_no_catalogue_means_not_found(ties_env, monkeypatch):
+    import brickwork.store4.connect as connect
+    assert models3d.buildable(ties_env['db'], ties_env['model_id']) is not None
+    monkeypatch.setattr(connect, 'has_catalogue', lambda db: False)
+    assert models3d.buildable(ties_env['db'], ties_env['model_id']) is None

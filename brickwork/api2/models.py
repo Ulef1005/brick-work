@@ -96,7 +96,11 @@ def get_sets_by_number_by_no_models_by_id_buildable(no, id):
 
 @route('/sets/by-number/<no>/models/<id>/sections')
 def get_sets_by_number_by_no_models_by_id_sections(no, id):
-    provider, kind = items.numbered('set')
+    unknown = set(request.args) - {'provider', 'color', 'copy'}
+    if unknown:
+        raise errors.UnknownFilter('Unknown filter: ' + ', '.join(sorted(unknown)))
+    provider = request.args.get('provider', items.DEFAULT_PROVIDER)
+    kind = 'set'
     db = database()
     with items.snapshot(db):
         set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']

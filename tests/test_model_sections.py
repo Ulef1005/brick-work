@@ -201,7 +201,7 @@ def test_unusable_returns_none(monkeypatch):
 
 
 def test_api_sections_equals_function(v2, coll, world, monkeypatch):
-    """Rule 9: the API read answers the same as models3d.sections (no copy; `?copy=` answered 400 here, so it is not covered)."""
+    """Rule 9: the API read answers the same as models3d.sections (no copy; the `?copy=` cases follow)."""
     model = add_model(coll.db, world.keep, state='ready')
     coll.db.commit()
     model_id = model['id']
@@ -214,7 +214,7 @@ def test_api_sections_equals_function(v2, coll, world, monkeypatch):
 
 
 def test_api_sections_not_found(v2, coll, world):
-    """Rule 9: a model of another set and a model not ready answer 404 (the copy-of-another-set case is left out: `?copy=` answered 400 here)."""
+    """Rule 9: a model of another set and a model not ready answer 404."""
     other_id = _seed_item(coll.db, name='sections-other-set')
     other_model = add_model(coll.db, other_id, state='ready')
     pending_model = add_model(coll.db, world.keep, state='pending')
@@ -228,3 +228,32 @@ def test_api_sections_not_found(v2, coll, world):
         response = call(v2, path)
         assert response.status_code == 404, path
         assert response.json['code'] == 'not_found', path
+
+
+def test_api_sections_copy_argument(v2, coll, world, monkeypatch):
+    """Rule 9: ?copy= reaches sections(); a copy of another set, an archived copy and an unknown copy answer 404."""
+    from brickwork.core import collection
+    model = add_model(coll.db, world.keep, state='ready')
+    coll.db.commit()
+    model_id = model['id']
+    other_id = _seed_item(coll.db, name='sections-copy-other-set')
+    copies = {
+        'c1': {'id': 'c1', 'item_id': world.keep, 'archived_at': None},
+        'c2': {'id': 'c2', 'item_id': other_id, 'archived_at': None},
+        'c3': {'id': 'c3', 'item_id': world.keep, 'archived_at': '2026-12-01'},
+    }
+    monkeypatch.setattr(collection, 'instance', lambda db, entity, item_id: copies.get(item_id) if entity == 'copy' else None)
+    seen = []
+
+    def fake_sections(db, mid, copy_id=None):
+        seen.append(copy_id)
+        return {'model_id': mid, 'copy_id': copy_id, 'sections': [], 'section_of': []}
+
+    monkeypatch.setattr(models3d, 'sections', fake_sections)
+    ok = call(v2, f"/sets/by-number/1000-1/models/{model_id}/sections?copy=c1")
+    assert ok.status_code == 200
+    assert seen == ['c1']
+    for copy in ('c2', 'c3', 'c999'):
+        response = call(v2, f"/sets/by-number/1000-1/models/{model_id}/sections?copy={copy}")
+        assert response.status_code == 404, copy
+        assert response.json['code'] == 'not_found', copy

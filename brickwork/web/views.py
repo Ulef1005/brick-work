@@ -1793,6 +1793,8 @@ def bw_collection(kind):
         if brickwork_path().is_file():                                 # no file yet: the first-run page, as with no catalogue
             with _database(read_only=True) as db:
                 rows = collection.listing(db, kind)
+                from .model_views import attach_stills
+                attach_stills(db, rows)
                 choices = collection.options(db)
     except NoCatalogue:
         pass                                                           # first run: the page says how to get a catalogue
@@ -1881,6 +1883,8 @@ def bw_collection_item(item_id):
             detail['value'] = valuation_views.detail_module(db, detail.get('selected')) if sold_here else None
             from ..core import selling
             detail['sell'] = selling.module(db, detail.get('selected')) if sold_here else None
+            from .model_views import attach_stills
+            attach_stills(db, [detail])
     except ValueError as exc:
         abort(404, str(exc))
     return bw_collection_detail_response(detail, choices, collection.TYPES.get(letter, 'Collection'))

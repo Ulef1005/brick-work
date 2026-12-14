@@ -329,6 +329,16 @@ def _build_gap_data(db, model_id, item_id, buildable, *, detail=None):
     return gap_lines, unplaced, json.dumps(sorted(int(pos) for pos in (buildable.get('missing') or ())))
 
 
+def attach_stills(db, rows):
+    """Set `row['still']` for each set row (item_type 'S') that has neither an own photo nor a catalogue picture (`image`); one `models3d.stills` call for the page."""
+    bare = [row for row in rows if row.get('item_type') == 'S' and not row.get('image') and not row.get('still')]
+    if bare:
+        found = models3d.stills(db, [row['item_id'] for row in bare])
+        for row in bare:
+            row['still'] = found.get(row['item_id'])
+    return rows
+
+
 def _format_credit(author, licence, converted_date):
     parts = [f"Model: {author or 'Unknown'}"]
     if licence:

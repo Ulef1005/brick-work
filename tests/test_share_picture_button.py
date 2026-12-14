@@ -1,5 +1,6 @@
 """Tests for the Share picture button on the set page hero (#1476 slice 2a)."""
 import re
+from pathlib import Path
 
 from brickwork.web import model_views
 from tests.app4 import app4, client, pair, world, coll  # noqa: F401
@@ -60,3 +61,9 @@ def test_set_without_model_has_button_and_share_card_answers_without_credit(monk
     url = re.search(r'data-share-card="([^"]+)"', buttons[0]).group(1)
     assert url == '/api/v2/copies/c1/share-card'
     # the read at that URL answers credit null for a set without a model: tests/test_share_card.py::test_credit_for_no_model_and_ready_model
+
+
+def test_share_button_styles_apply_in_full_view():
+    css = (Path(__file__).resolve().parents[1] / 'static/web/toni/bw-model3d.css').read_text(encoding='utf-8')
+    assert '.bm-full-layout .bm-share-btn' in css
+    assert '#bw-collection[data-type]:not(#_):not(#_) .bm-share-btn' in css

@@ -301,6 +301,7 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 | `GET /minifigures/by-number/{no}` | Find the item for a minifigure number; the same item body as /items/{id} (decision 2). Default provider bricklink; provider=rebrickable for Rebrickable numbers. Several items answer 409 ambiguous with the candidates, none 404. | read | M.11a | **NEW** |
 | `GET /parts/by-number/{no}` | Find the item for a part number; the same item body as /items/{id} (decision 2). Default provider bricklink; provider=rebrickable for Rebrickable numbers. Several items answer 409 ambiguous with the candidates, none 404. | read | M.11a | **NEW** |
 | `GET /sets/by-number/{no}` | Find the item for a set number; the same item body as /items/{id} (decision 2). A set number is the same at both providers. Several items answer 409 ambiguous with the candidates, none 404. | read | M.11a | **NEW** |
+| `GET /sets/by-number/{no}/share-card` | The share card of a set for "Can I build it?" from the loose stock. It holds the title and number, the line ("I can build 82 % of this from my loose parts"), up to 12 missing parts and figures with their pictures, the model credit and the app name. It holds no personal field. A set Build Scout cannot compare answers 404. MCP tool `get_set_share_card` (#1477). | read | M.11b | **NEW** |
 | `GET /sets/by-number/{no}/models` | The 3D models of a set, with whether it was checked and has none; MCP tool `get_set_models` (#1101 slice 1). | read | M.11b | **NEW** |
 | `GET /sets/by-number/{no}/models/{id}/match` | Match report of a ready model for this set (instances, tied, untied counts, share_pieces, share_lines, unplaced, flags; #1100 slice 4). Answers 404 for a model of another set or one that is not ready. The share is never a quality score of the model. | read | M.11b | **NEW** |
 | `GET /sets/by-number/{no}/models/{id}/instances/{n}` | What one piece of a ready model is: part, colour, count in the set and every position of that part and colour. An untied piece gives its LDraw number and cause. With `copy`, adds that copy's missing and have counts. MCP tool `get_model_instance` (#1109). | read | M.11b | **NEW** |
@@ -621,7 +622,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 81, M.11c 73, M.11d 64 (227 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 82, M.11c 73, M.11d 64 (228 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -792,6 +793,7 @@ Operations by piece: M.11a 9, M.11b 81, M.11c 73, M.11d 64 (227 in all). The two
 | `GET /api/v2/sets/by-number/{no}/models/{id}/instances/{n}` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_instances_by_n` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/match` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_match` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/sections` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_sections` |
+| `GET /api/v2/sets/by-number/{no}/share-card` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_share_card` |
 | `GET /api/v2/settings` | M.11c | `brickwork.api2.write_money.get_settings` |
 | `PATCH /api/v2/settings` | M.11c | `brickwork.api2.write_money.patch_settings` |
 | `GET /api/v2/sources` | M.11d | `brickwork.api2.sources.get_sources` |

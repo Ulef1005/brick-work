@@ -95,7 +95,7 @@ def for_buildable(db, set_item_id):
         return None
 
     item_id = detail['set_item_id']
-    if detail['missing_parts'] == 0:
+    if detail['missing_parts'] == 0 and detail['missing_figures'] <= 0:     # a missing figure is a gap too (percent counts it)
         line = 'I can build all of this from my loose parts'
         lines = []
         more = 0

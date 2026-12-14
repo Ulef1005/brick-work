@@ -71,6 +71,7 @@ The model opens complete, even when a copy has missing parts. Which pieces are s
 - **Missing** turns the rest of the model pale by default and shows the missing pieces in their colour. Pieces behind others stay hidden.
 - On the set page, **Missing shown in** and **Rest of the model** sit under the model's buttons while **Missing** is on.
 - **Rest of the model** has two choices: **Pale** (the default: the pieces you have are pale) and **In colour** (the pieces you have keep their colour). With **In colour**, the missing pieces stay in the colour you chose, and with **Part colour** (named **Pale**) they are shown pale. The choice is kept per set in this browser with the colour. On the **Missing parts** tab both choices are there and there is no **Missing** switch.
+- With **In colour**, each missing piece you can see has a dark line and a white line around it. Pieces hidden behind others get no line.
 - **Play build** and the saved picture follow **Missing**. With **Missing** off, they show the whole model; with **Missing** on or a line shown, missing pieces stay pale.
 - **Show in the model** on a missing line shows only that line's missing pieces, through whatever stands in front. Tap it again to go back.
 - A line whose part is not in the model has no such link.

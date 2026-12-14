@@ -120,6 +120,28 @@ def test_own_round_trip_keeps_stand_ins(coll, world, tmp_path):
     assert counts['lines_unmatched'] == 1 and rows == []
 
 
+def test_import_never_writes_more_stand_ins_than_the_line_misses(coll, world, tmp_path):
+    line = coll.db.execute(
+        'SELECT id, color_id FROM main.copy_part WHERE copy_id=? AND missing>=1 AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL ORDER BY id LIMIT 1',
+        (world.copy_a,)).fetchone()
+    stand_in = world.white if line['color_id'] != world.white else world.red
+    coll.sql('INSERT INTO copy_part_substitute(copy_part_id,item_id,color_id,quantity) VALUES(?,(SELECT item_id FROM copy_part WHERE id=?),?,1)',
+             (line['id'], line['id'], stand_in))
+    content = own_export.build(coll.db)['content']
+
+    def too_many(name, data):
+        if name != 'data/copy.jsonl':
+            return data
+        def edit(rows):
+            for row in rows:
+                for part in row['lines']['parts']:
+                    for substitute in part['substitutes']:
+                        substitute['quantity'] = 9999
+        return _edit_jsonl(data, edit)
+    counts, rows = _fresh_import(tmp_path, 'many', _repack(content, mutate=too_many))
+    assert counts['lines_unmatched'] == 1 and rows == []
+
+
 def _brick_line(coll, world, *, missing=None):
     """Return the live copy_part id for 3001 red on copy_a, optionally updating its missing count."""
     line_id = coll.db.execute(

@@ -9738,7 +9738,7 @@ components:
       type: object
       properties:
         stock_id:
-          type: integer
+          type: string
         item:
           $ref: '#/components/schemas/Item'
         color:
@@ -9748,7 +9748,7 @@ components:
           description: Pieces in this loose stock row.
         storage_id:
           type:
-          - integer
+          - string
           - 'null'
     StandInTake:
       type: object

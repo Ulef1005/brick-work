@@ -878,6 +878,7 @@ def _write_stand_ins(db, copy_id, mark, subs, find_item, find_color):
     if line_id is None:
         return len(subs)
     unmatched = 0
+    held = db.execute('SELECT COALESCE(SUM(quantity), 0) FROM main.copy_part_substitute WHERE copy_part_id=?', (line_id,)).fetchone()[0]
     for sub in subs:
         usable = _usable_stand_in(sub, mark['part'], mark['colour'], find_item, find_color)
         if usable is None:
@@ -886,6 +887,11 @@ def _write_stand_ins(db, copy_id, mark, subs, find_item, find_color):
         item_id, color_id, quantity = usable
         row = db.execute('SELECT id, quantity FROM main.copy_part_substitute WHERE copy_part_id=? AND item_id=? AND color_id=?',
                          (line_id, item_id, color_id)).fetchone()
+        after = held - (row['quantity'] if row else 0) + quantity
+        if after > mark['missing']:                                     # stand-ins never exceed the line's missing count, whatever the file says
+            unmatched += 1
+            continue
+        held = after
         if row is None:
             db.execute('INSERT INTO main.copy_part_substitute(copy_part_id, item_id, color_id, quantity) VALUES(?, ?, ?, ?)',
                        (line_id, item_id, color_id, quantity))

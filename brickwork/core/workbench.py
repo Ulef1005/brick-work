@@ -435,7 +435,7 @@ class Tracker:
         for table, seen in self.before.items():
             key = self.key(table)
             now_rows = {r[key]: r for r in self.snapshot(table, list(seen))}
-            changed = [i for i, old in seen.items() if old is not None and now_rows.get(i) != old]
+            changed = [i for i, old in seen.items() if old is not None and i in now_rows and now_rows[i] != old]
             if changed:
                 after = self.snapshot(table, changed)
                 entries.append((table, [seen[r[key]] for r in after], after))
@@ -690,7 +690,7 @@ def alternatives(db, copy_part_id):
     line = db.execute('SELECT item_id,color_id FROM main.copy_part WHERE id=?', (copy_part_id,)).fetchone()
     if not line:
         return []
-    rows = db.execute("SELECT * FROM main.stock WHERE kind='part' AND archived_at IS NULL AND quantity>0 AND item_id=? AND color_id IS NOT ?",
+    rows = db.execute("SELECT * FROM main.stock WHERE kind='part' AND archived_at IS NULL AND quantity>0 AND item_id=? AND color_id IS NOT NULL AND color_id IS NOT ?",
                       (line['item_id'], line['color_id'])).fetchall()
     result = []
     for row in rows:

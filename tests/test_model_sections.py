@@ -2,7 +2,10 @@
 import json
 
 from brickwork.core import collection, models3d
-from tests.model3d_helpers import FIXTURE_DIR
+from tests.api2 import call, stored_token, v2, validate  # noqa: F401
+from tests.api2 import app4, coll, pair, world  # noqa: F401
+from tests.model3d_helpers import FIXTURE_DIR, add_model
+from tests.test_model3d_full_view import _seed_item
 
 FIXTURE_PLACED = [
     (1001, 4),
@@ -195,3 +198,33 @@ def test_unusable_returns_none(monkeypatch):
 
     _mock_model(monkeypatch, placed=FIXTURE_PLACED[:-1])
     assert models3d.sections(None, 1) is None
+
+
+def test_api_sections_equals_function(v2, coll, world, monkeypatch):
+    """Rule 9: the API read answers the same as models3d.sections (no copy; `?copy=` answered 400 here, so it is not covered)."""
+    model = add_model(coll.db, world.keep, state='ready')
+    coll.db.commit()
+    model_id = model['id']
+    _mock_model(monkeypatch, model_id=model_id, item_id=world.keep)
+    expected = models3d.sections(coll.db, model_id)
+    assert expected is not None
+    response = call(v2, f"/sets/by-number/1000-1/models/{model_id}/sections")
+    assert response.status_code == 200
+    assert response.json['data'] == json.loads(json.dumps(expected))
+
+
+def test_api_sections_not_found(v2, coll, world):
+    """Rule 9: a model of another set and a model not ready answer 404 (the copy-of-another-set case is left out: `?copy=` answered 400 here)."""
+    other_id = _seed_item(coll.db, name='sections-other-set')
+    other_model = add_model(coll.db, other_id, state='ready')
+    pending_model = add_model(coll.db, world.keep, state='pending')
+    coll.db.commit()
+
+    paths = [
+        f"/sets/by-number/1000-1/models/{other_model['id']}/sections",
+        f"/sets/by-number/1000-1/models/{pending_model['id']}/sections",
+    ]
+    for path in paths:
+        response = call(v2, path)
+        assert response.status_code == 404, path
+        assert response.json['code'] == 'not_found', path

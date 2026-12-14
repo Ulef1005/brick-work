@@ -454,7 +454,10 @@ def _catalogues_page(db):
 def _models_setup3d():
     """The 3D model setup state for Tools & Admin, or None when nothing is missing or model fetching is off."""
     from .model_views import setup3d_state
-    state = setup3d_state(store4_paths())
+    try:
+        state = setup3d_state(store4_paths())
+    except OSError:                                                     # an unreadable library folder must not take the admin page down
+        return None
     return None if state is None or state['fetching_off'] else state
 
 

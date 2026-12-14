@@ -337,11 +337,12 @@ def setup3d_state(paths):
     step_name = steps[index] if isinstance(index, int) and 0 <= index < len(steps) else None
     step = step_name if state == 'running' else None
     failed_step = step_name if state == 'failed' else None
+    ro = _is_read_only()
     try:
         can_start = models_setup.show(paths) or (state == 'failed' and models_setup.can_fetch())
+        fetching_off = omr_source.adapter() is None and not ro
     except RuntimeError:
-        can_start = False
-    ro = _is_read_only()
+        can_start, fetching_off = False, False
     sizes = []
     if 'catalogue' in need:
         sizes.append(f'the Rebrickable files ({models_setup.SIZE_CATALOGUE})')
@@ -355,7 +356,7 @@ def setup3d_state(paths):
         'failed': state == 'failed',
         'failed_step': failed_step,
         'read_only': ro,
-        'fetching_off': omr_source.adapter() is None and not ro,
+        'fetching_off': fetching_off,
         'sizes': sizes,
     }
 

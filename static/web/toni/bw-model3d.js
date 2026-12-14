@@ -2117,6 +2117,7 @@ function start(stage) {
     ended = false;
     buildSwitch.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (buildNote) buildNote.hidden = !on;
+    for (const shareBtn of document.querySelectorAll('[data-bm-build-share]')) shareBtn.hidden = !on;
     stateUrl = on ? buildSwitch.dataset.buildStateUrl || '' : stage.dataset.stateUrl || '';
     fetchSeq++;
     missingSet.clear();

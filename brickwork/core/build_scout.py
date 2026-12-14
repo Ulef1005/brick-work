@@ -420,16 +420,29 @@ def set_detail(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=Fa
                 **set_detail_in(db, chosen, item, position, pile))
 
 
+def set_gaps(db, set_item_id, *, lots=(), storages=(), loose=False, damaged=False):
+    """The gaps of one set for the chosen stock, every line (not cut to MAX_LINES): `(gaps, figure_gaps)` in the shapes of models3d.state_for_gaps: gaps `{(item_id, colour_id): {'missing': n, 'damaged': 0, 'quantity': need}}` for each part line with a gap, figure_gaps `{figure_item_id: {'missing': n, 'damaged': 0, 'quantity': need}}` for each whole-figure line with a gap. `ValueError` for a set that is no candidate."""
+    chosen = scout_for(db)
+    rows = stock_rows(db, lots=lots, storages=storages, loose=loose, damaged=damaged)
+    pile = pile_of(rows)
+    item = int(set_item_id)
+    position = _position(chosen, item, NO_PART_LIST_TO_COMPARE)
+    part_gaps = {set_scoring.unkey(key): {'missing': gap, 'damaged': 0, 'quantity': need}
+                 for key, need, _, gap in missing_lines(chosen, position, pile)}
+    figure_gaps = {set_scoring.unkey(key)[0]: {'missing': gap, 'damaged': 0, 'quantity': need}
+                   for key, need, _, gap in figure_lines_missing(chosen, item, pile)}
+    return part_gaps, figure_gaps
+
+
 def missing_export(db, set_item_id, **sources):
     """The BrickLink wanted-list XML of a set's missing parts and figures for the chosen stock, by the exporter the copies use (`gaps.export_lines`):
     `dict(xml, lines, skipped)`."""
-    chosen = scout_for(db)
-    pile = pile_of(stock_rows(db, **sources))
-    position = _position(chosen, int(set_item_id), NO_PART_LIST_TO_COMPARE)
+    part_gaps, figure_gaps = set_gaps(db, int(set_item_id), **sources)     # single place, use it rather than writing a copy
     total = defaultdict(int)
-    for key, _, _, gap in missing_lines(chosen, position, pile) + figure_lines_missing(chosen, int(set_item_id), pile):
-        item, colour = set_scoring.unkey(key)
-        total[item, colour, 'N'] += gap
+    for (item, colour), entry in part_gaps.items():
+        total[item, colour, 'N'] += entry['missing']
+    for item, entry in figure_gaps.items():
+        total[item, None, 'N'] += entry['missing']
     if not total:
         raise ValueError('Nothing is missing of this set')
     return gaps.export_lines(db, total)

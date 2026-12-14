@@ -1,0 +1,235 @@
+"""#1485, #1110 slice 1: `models3d.buildable` and `build_scout.set_gaps`."""
+from contextlib import closing
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from brickwork.core import build_scout, models3d
+from tests.app4 import coll, pair  # noqa: F401
+from tests.model3d_helpers import add_model
+from tests.test_model_state import FIXTURE_FAMILIES, _set_inventory_lines, _writable, ties_env  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def _clear_scout_cache():
+    build_scout._SCOUTS.clear()
+    yield
+    build_scout._SCOUTS.clear()
+
+
+def _ensure_main_colours(db, template_id, colour_ids):
+    main_cols = [
+        row[1]
+        for row in db.execute('PRAGMA main.table_xinfo("color")').fetchall()
+        if row[6] == 0
+    ]
+    cat_cols = [
+        row[1]
+        for row in db.execute('PRAGMA catalogue.table_xinfo("color")').fetchall()
+        if row[6] == 0
+    ]
+    tmpl_row = db.execute(f'SELECT {", ".join(main_cols)} FROM main.color WHERE id=?', (template_id,)).fetchone()
+    tmpl = dict(zip(main_cols, tmpl_row))
+    for cid in colour_ids:
+        if db.execute('SELECT 1 FROM main.color WHERE id=?', (cid,)).fetchone() is not None:
+            continue
+        cat_row = db.execute(f'SELECT {", ".join(cat_cols)} FROM catalogue.color WHERE id=?', (cid,)).fetchone()
+        cat_data = dict(zip(cat_cols, cat_row))
+        data = {**tmpl, **{k: v for k, v in cat_data.items() if k in tmpl}}
+        placeholders = ', '.join('?' for _ in main_cols)
+        db.execute(
+            f'INSERT INTO main.color({", ".join(main_cols)}) VALUES({placeholders})',
+            tuple(data[c] for c in main_cols),
+        )
+
+
+def _stock_other_lines(ties_env, *, skip=()):
+    _ensure_main_colours(ties_env['db'], ties_env['c4'], (ties_env['c1'], ties_env['c2']))
+    coll_obj = ties_env['coll']
+    for item_id, color_id, _spare, qty in ties_env['base_lines']:
+        if (item_id, color_id) not in skip:
+            coll_obj.add_stock('part', item_id, colour=color_id, quantity=qty)
+    if ties_env['fig_id'] not in skip:
+        coll_obj.add_stock('minifigure', ties_env['fig_id'], quantity=5)
+
+
+def _patch_alternate(monkeypatch, model_id):
+    real_get = models3d.get
+
+    def fake_get(db, mid):
+        row = real_get(db, mid)
+        if row is not None and mid == model_id:
+            return {**row, 'flags': ['alternate']}
+        return row
+
+    monkeypatch.setattr(models3d, 'get', fake_get)
+
+
+def test_rule_01_no_loose_stock_every_tied_instance_missing(ties_env):
+    db, set_id, model_id = ties_env['db'], ties_env['set_id'], ties_env['model_id']
+    placed = models3d.placements(db, model_id)
+    tied = [pos for pos, entry in enumerate(placed) if entry is not None]
+    state = models3d.buildable(db, model_id)
+    assert state['model_id'] == model_id
+    assert state['copy_id'] is None
+    assert state['missing'] == tied
+    assert len(state['missing']) == len(tied)
+    assert state['damaged'] == []
+    assert state['first_stuck_step'] == 0
+    assert state['missing_placed'] == len(state['missing'])
+    assert state['export_url'] == f'/workbench/build-scout/{set_id}/missing.xml'
+
+
+def test_rule_02_full_loose_stock_nothing_missing(ties_env):
+    db, set_id, model_id = ties_env['db'], ties_env['set_id'], ties_env['model_id']
+    _stock_other_lines(ties_env)
+    state = models3d.buildable(db, model_id)
+    detail = build_scout.set_detail(db, set_id)
+    assert state['missing'] == []
+    assert state['damaged'] == []
+    assert state['first_stuck_step'] is None
+    assert state['instances_before_stuck'] == state['instances_total'] == 41
+    assert state['export_url'] is None
+    assert state['percent'] == detail['percent'] == 100
+
+
+def test_rule_03_one_box_c4_in_stock_leaves_last_two_missing(ties_env):
+    db, set_id, model_id = ties_env['db'], ties_env['set_id'], ties_env['model_id']
+    ties_env['coll'].add_stock('part', ties_env['box_id'], colour=ties_env['c4'], quantity=1)
+    _stock_other_lines(ties_env, skip={(ties_env['box_id'], ties_env['c4'])})
+    state = models3d.buildable(db, model_id)
+    assert state['missing'] == [1, 2]
+    assert 0 not in state['missing']
+    assert state['missing_placed'] == 2
+    assert state['missing_not_placed'] == 0
+    assert state['first_stuck_step'] == 0
+    assert state['instances_before_stuck'] == 0
+    assert state['export_url'] == f'/workbench/build-scout/{set_id}/missing.xml'
+
+
+def test_rule_04_percent_set_gaps_cap_and_missing_export(ties_env):
+    db, set_id, model_id = ties_env['db'], ties_env['set_id'], ties_env['model_id']
+    _ensure_main_colours(db, ties_env['c4'], (ties_env['c1'], ties_env['c2']))
+    short_lines = {
+        (ties_env['box_id'], ties_env['c4']),
+        (ties_env['box_id'], ties_env['c2']),
+        (ties_env['wedge_id'], ties_env['c1']),
+    }
+    short_sids = {
+        (item_id, color_id): ties_env['coll'].add_stock('part', item_id, colour=color_id, quantity=1)
+        for item_id, color_id in short_lines
+    }
+    _stock_other_lines(ties_env, skip=short_lines)
+
+    state = models3d.buildable(db, model_id)
+    detail = build_scout.set_detail(db, set_id)
+    chosen = build_scout.scout_for(db)
+    pile = build_scout.pile_of(build_scout.stock_rows(db))
+    capped = build_scout.set_detail_in(db, chosen, set_id, chosen.parts.position[set_id], pile, lines_shown=2)
+    part_gaps, figure_gaps = build_scout.set_gaps(db, set_id)
+    export = build_scout.missing_export(db, set_id)
+    root = ET.fromstring(export['xml'])
+    xml_items = [
+        (el.findtext('ITEMID'), int(el.findtext('MINQTY')))
+        for el in root.findall('ITEM')
+    ]
+
+    assert state['percent'] == detail['percent']
+    assert len(capped['gaps']) == 2
+    assert len(part_gaps) == 3
+    assert figure_gaps == {}
+    assert export['xml'].startswith(b'<?xml') and b'<INVENTORY>' in export['xml']
+    assert ('3001', part_gaps[(ties_env['box_id'], ties_env['c4'])]['missing']) in xml_items
+    assert [qty for _, qty in xml_items] == [line['quantity'] for line in export['lines']]
+    assert (
+        sum(line['quantity'] for line in export['lines'])
+        + sum(s['quantity'] for s in export['skipped'] if isinstance(s, dict))
+        == sum(entry['missing'] for entry in part_gaps.values())
+    )
+
+    for item_id, color_id, _spare, qty in ties_env['base_lines']:
+        if (item_id, color_id) in short_sids:
+            ties_env['coll'].sql('UPDATE stock SET quantity=? WHERE id=?', (qty, short_sids[(item_id, color_id)]))
+    with pytest.raises(ValueError, match='Nothing is missing of this set'):
+        build_scout.missing_export(db, set_id)
+
+
+def test_rule_06_no_part_list_and_pending_model_return_none(ties_env):
+    db, set_id = ties_env['db'], ties_env['set_id']
+    other_set = ties_env['coll'].local('set', 'Other Set')
+    other_model = add_model(db, other_set, state='ready', fixture='model3d_ties')
+    pending = add_model(db, set_id, state='pending', fixture='model3d_ties', position=1)
+    assert models3d.buildable(db, other_model['id']) is None
+    assert models3d.buildable(db, pending['id']) is None
+    assert models3d.buildable(db, 99999) is None
+
+
+@pytest.mark.skip(reason='buildable API endpoint is a later part, not written yet')
+def test_rule_07_api_equals_buildable():
+    pass
+
+
+def test_rule_08_alternate_unused_pieces_take_gaps_first(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    updated_lines = [
+        (item_id, color_id, spare, 5 if (item_id, color_id) == (ties_env['box_id'], ties_env['c4']) else qty)
+        for item_id, color_id, spare, qty in ties_env['base_lines']
+    ]
+    with closing(_writable(ties_env['pair'])) as cat:
+        _set_inventory_lines(cat, ties_env['inv_id'], updated_lines)
+    build_scout._SCOUTS.clear()
+    _patch_alternate(monkeypatch, model_id)
+    _stock_other_lines(ties_env, skip={(ties_env['box_id'], ties_env['c4'])})
+    ties_env['coll'].add_stock('part', ties_env['box_id'], colour=ties_env['c4'], quantity=2)
+
+    state = models3d.buildable(db, model_id)
+    assert state['missing'] == [2]
+    assert state['missing_placed'] == 1
+    assert state['missing_not_placed'] == 2
+    assert state['first_stuck_step'] == 0
+    assert state['instances_before_stuck'] == 0
+
+
+def test_rule_08_alternate_figure_line_gap(ties_env, monkeypatch):
+    db, set_id, model_id = ties_env['db'], ties_env['set_id'], ties_env['model_id']
+    fp = ties_env['fig_parts']
+    with closing(_writable(ties_env['pair'])) as cat:
+        _set_inventory_lines(
+            cat,
+            ties_env['fig_inv_id'],
+            [
+                (fp['bwt-fig-torso'], ties_env['c4'], 0, 1),
+                (fp['bwt-fig-hips'], ties_env['c2'], 0, 1),
+                (fp['bwt-fig-head'], ties_env['c1'], 0, 1),
+            ],
+        )
+        inv_tables = [
+            row[0]
+            for row in cat.execute(
+                "SELECT name FROM catalogue.sqlite_master WHERE type='table' AND name LIKE 'inventory_%'"
+            ).fetchall()
+        ]
+        fig_table = next(t for t in inv_tables if 'fig' in t)
+        cols = [
+            row[1]
+            for row in cat.execute(f'PRAGMA catalogue.table_xinfo("{fig_table}")').fetchall()
+            if row[6] == 0 and row[1] != 'id'
+        ]
+        inv_col = next(col for col in cols if 'inventory' in col)
+        qty_col = next(col for col in cols if 'quant' in col)
+        fig_col = next(
+            (col for col in cols if col in ('item_id', 'figure_id', 'minifig_id', 'fig_id')),
+            next(col for col in cols if col not in (inv_col, qty_col)),
+        )
+        cat.execute(f'DELETE FROM catalogue.{fig_table} WHERE {inv_col}=?', (ties_env['inv_id'],))
+        cat.execute(
+            f'INSERT INTO catalogue.{fig_table}({inv_col}, {fig_col}, {qty_col}) VALUES(?, ?, ?)',
+            (ties_env['inv_id'], ties_env['fig_id'], 2),
+        )
+    build_scout._SCOUTS.clear()
+    monkeypatch.setattr(models3d, 'FAMILIES', FIXTURE_FAMILIES)
+    _patch_alternate(monkeypatch, model_id)
+    _stock_other_lines(ties_env, skip={ties_env['fig_id']})
+
+    state = models3d.buildable(db, model_id)
+    assert state['missing'] == [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]

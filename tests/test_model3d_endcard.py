@@ -1,5 +1,6 @@
 """Tests for the 3D model end-card count and set-page card payload (#1259)."""
 from contextlib import contextmanager
+import sqlite3
 from types import SimpleNamespace
 
 from flask import Flask
@@ -83,6 +84,16 @@ def test_count_line_none_db_returns_none():
     assert endcard.count_line(object(), '') is None
 
 
+@contextmanager
+def _empty_copy_db():
+    conn = sqlite3.connect(':memory:')
+    conn.execute('CREATE TABLE copy (id TEXT PRIMARY KEY, item_id INTEGER, archived_at TEXT)')
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
 def test_set_page_model_card(monkeypatch):
     ready_row = {
         'id': 1,
@@ -104,15 +115,12 @@ def test_set_page_model_card(monkeypatch):
         'converted_at': '2026-01-12',
     }
 
-    @contextmanager
-    def _fake_db():
-        yield object()
-
-    monkeypatch.setattr(model_views, '_db', _fake_db)
+    monkeypatch.setattr(model_views, '_db', _empty_copy_db)
     monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
     monkeypatch.setattr(models3d, 'for_item', lambda _db, _item_id: [ready_row])
     monkeypatch.setattr(models3d, 'main', lambda _db, _item_id: ready_row)
     monkeypatch.setattr(models3d, 'placements', lambda _db, _model_id: None)
+    monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
 
     detail = SimpleNamespace(
         item_id=101,
@@ -248,15 +256,12 @@ def test_set_page_model_card_count(monkeypatch, selected, progress, expected_cou
         'converted_at': '2026-01-12',
     }
 
-    @contextmanager
-    def _fake_db():
-        yield object()
-
-    monkeypatch.setattr(model_views, '_db', _fake_db)
+    monkeypatch.setattr(model_views, '_db', _empty_copy_db)
     monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
     monkeypatch.setattr(models3d, 'for_item', lambda _db, _item_id: [ready_row])
     monkeypatch.setattr(models3d, 'main', lambda _db, _item_id: ready_row)
     monkeypatch.setattr(models3d, 'placements', lambda _db, _model_id: None)
+    monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
 
     detail = SimpleNamespace(
         item_id=101,

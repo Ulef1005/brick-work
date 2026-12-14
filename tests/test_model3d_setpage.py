@@ -90,6 +90,7 @@ def _make_render_app():
     }
     app = Flask(__name__, static_folder=str(ROOT / 'static'), static_url_path='/static')
     app.jinja_loader = ChoiceLoader([DictLoader(overrides), FileSystemLoader(str(TEMPLATES_DIR))])
+    app.add_url_rule('/image/<image_id>', endpoint='web.bw_image', view_func=lambda image_id: '')   # the Share picture button names the set picture
     app.jinja_env.globals.update(
         bw_static=bw_static,
         toni_icon=lambda name: Markup(f'<svg data-icon="{name}"></svg>'),

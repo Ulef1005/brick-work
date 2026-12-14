@@ -147,6 +147,12 @@ class Layer(showcase.Layer):
                 for row in counted:
                     row['checked'] = row['quantity']
                 visible = [r for r in counted if not r.get('figure') and r.get('category') != 'Stickers']
+                if self.mappings:
+                    mapped_parts = {r[0] for r in self.mappings['part_mappings']}
+                    mapped_colours = {r[0] for r in self.mappings['color_mappings']}
+                    narrowed = [r for r in visible if r['part'] in mapped_parts and str(r['color']['id']) in mapped_colours]
+                    if len(narrowed) >= 4:
+                        visible = narrowed
                 for row in rng.sample(visible, 4):
                     row['missing'] = 1
                     row['checked'] = row['quantity'] - 1
@@ -261,6 +267,28 @@ class Layer(showcase.Layer):
                 copy = next(c for c in self.sets if c['set'] == number and c['summary'])
                 db.execute('INSERT OR IGNORE INTO copy_flag(copy_id, flag_id) VALUES(?, ?)', (copy['id'], flag))
                 db.execute("UPDATE copy SET completeness='incomplete', completeness_source='derived' WHERE id=?", (copy['id'],))
+
+    def prices(self, db):
+        super().prices(db)
+        if not self.demo:
+            return
+        copy = next(c for c in self.sets if c['set'] == CASTLE)
+        target = round(copy['purchase_price'] * 1.35, 2)
+        item = dataset.item_by(db, 'sets', CASTLE)
+        with transaction(db):
+            for condition, goal in (('used', target), ('new', round(target * 1.3, 2))):
+                rows = db.execute(
+                    'SELECT rowid, price, min, max FROM price_observation WHERE item_id=? AND condition=? AND observed_at < ? ORDER BY observed_at',
+                    (item, condition, dataset.STAMP),
+                ).fetchall()
+                if not rows:
+                    continue
+                factor = goal / float(rows[-1][1])
+                for rowid, price, low, high in rows:
+                    db.execute(
+                        'UPDATE price_observation SET price=?, min=?, max=? WHERE rowid=?',
+                        ('%.2f' % (float(price) * factor), None if low is None else '%.2f' % (float(low) * factor), None if high is None else '%.2f' % (float(high) * factor), rowid),
+                    )
 
     def missing_figures(self, db):
         """A figure missing from two of the incomplete copies."""

@@ -355,3 +355,37 @@ def test_the_exported_demo_enables_missing_parts_3d_switch(tmp_path):
     assert len(castle_pages) == 1
     assert 'data-bm-missing-switch' in castle_pages[0]
     assert 'Missing parts cannot be shown in 3D yet' not in castle_pages[0]
+
+
+def test_castle_missing_parts_map_in_ldraw_extract(tmp_path):
+    from brickwork.demo import showcase
+    _, db, _ = build(tmp_path, demo=True)
+    copy_id = db.execute("SELECT c.id FROM copy c JOIN item i ON i.id = c.item_id WHERE i.born_namespace='sets' AND i.born_key='6085-1' AND c.archived_at IS NULL").fetchone()[0]
+    missing = db.execute('SELECT item_id, color_id FROM copy_part WHERE copy_id=? AND missing > 0 AND retired_at IS NULL', (copy_id,)).fetchall()
+    assert len(missing) == 4
+    db.row_factory = sqlite3.Row
+    targets = {(r['item_id'], r['color_id']): (r['born_key'], r['colour_key']) for r in showcase.picture_targets(db)}
+    mapped = real.mappings()
+    mapped_parts = {r[0] for r in mapped['part_mappings']}
+    mapped_colours = {r[0] for r in mapped['color_mappings']}
+    for item_id, color_id in missing:
+        part, colour = targets[(item_id, color_id)]
+        assert part in mapped_parts and colour in mapped_colours
+
+
+def test_castle_prices_fit_together_in_demo_world(tmp_path):
+    _, db, _ = build(tmp_path, demo=True)
+    item_id, purchase_price = db.execute(
+        "SELECT i.id, c.purchase_price FROM copy c JOIN item i ON i.id = c.item_id WHERE i.born_namespace='sets' AND i.born_key='6085-1' AND c.archived_at IS NULL"
+    ).fetchone()
+    used = [float(p) for (p,) in db.execute("SELECT price FROM price_observation WHERE item_id=? AND condition='used' ORDER BY observed_at", (item_id,))]
+    new = [float(p) for (p,) in db.execute("SELECT price FROM price_observation WHERE item_id=? AND condition='new' ORDER BY observed_at", (item_id,))]
+    assert len(used) >= 2 and new
+    assert all(abs(b - a) / a <= 0.10 for a, b in zip(used, used[1:]))
+    assert used[-1] == round(float(purchase_price) * 1.35, 2)
+    assert new[-1] > used[-1]
+
+
+def test_demo_shim_names_both_picture_sources():
+    text = (real.FOLDER.parents[1] / 'brickwork' / 'demo' / 'shim.js').read_text(encoding='utf-8')
+    assert 'our own renders of the LDraw models' in text and 'Set pictures: Rebrickable' in text

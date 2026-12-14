@@ -18,7 +18,7 @@ What a merge decides where two rows meet (the rules of 3.6; each is also in `doc
   model is left, and then only the survivor's. No file under `data/models/` is touched (files follow the row's id), so unmerge finds them.
 - **the loser's own number is kept**: a BrickLink- or Rebrickable-born loser leaves an `inferred` link of its born key on the survivor
   when the survivor holds none, so the number still finds the item.
-- **refused**: a copy, a loose figure or a fetched list that holds lines for both items (`copy_figure`, `copy_part`, `stock_part`,
+- **refused**: a copy, a loose figure or a fetched list that holds lines for both items (`copy_figure`, `copy_part`, `copy_part_substitute`, `stock_part`,
   `fetched_inventory_part`, `fetched_inventory_figure`): the lines carry counts, checks and references that no rule can add up
   silently. The message names the copy; fix it by hand first.
 
@@ -35,7 +35,7 @@ from .errors import MergeRefused, NotInCatalogue, Store4Error
 from .jobs import ACTIVE
 from .rowlog import RowLog
 
-MOVES = (('copy', 'item_id'), ('copy_figure', 'item_id'), ('copy_part', 'item_id'), ('stock_part', 'item_id'),
+MOVES = (('copy', 'item_id'), ('copy_figure', 'item_id'), ('copy_part', 'item_id'), ('copy_part_substitute', 'item_id'), ('stock_part', 'item_id'),
          ('fetched_inventory_part', 'item_id'), ('fetched_inventory_figure', 'item_id'), ('allocation', 'item_id'),
          ('identification_action', 'item_id'), ('instruction_file', 'item_id'), ('instruction_search', 'item_id'), ('job', 'item_id'), ('order_line', 'item_id'),
          ('order_line', 'sticker_set_item_id'), ('photo', 'item_id'), ('price_observation', 'item_id'), ('stock_transfer', 'item_id'))
@@ -149,6 +149,9 @@ def _refuse_double_lines(db, loser, survivor, tables=None):
         ('copy_part', '''SELECT a.copy_id FROM main.copy_part a JOIN main.copy_part b ON b.copy_id=a.copy_id AND b.figure_key=a.figure_key
                          AND b.color_id=a.color_id AND b.is_spare=a.is_spare WHERE a.item_id=? AND b.item_id=?''',
          'copy {} holds a part line for both items in one colour'),
+        ('copy_part_substitute', '''SELECT p.copy_id FROM main.copy_part_substitute a JOIN main.copy_part_substitute b ON b.copy_part_id=a.copy_part_id AND b.color_id=a.color_id
+                                    JOIN main.copy_part p ON p.id=a.copy_part_id WHERE a.item_id=? AND b.item_id=?''',
+         'copy {} has a stand-in for both items in one colour on one line'),
         ('stock_part', 'SELECT a.stock_id FROM main.stock_part a JOIN main.stock_part b ON b.stock_id=a.stock_id AND b.color_id=a.color_id AND b.is_spare=a.is_spare WHERE a.item_id=? AND b.item_id=?',
          'loose figure {} holds a part line for both items in one colour'),
         ('fetched_inventory_part', '''SELECT a.fetched_inventory_id FROM main.fetched_inventory_part a JOIN main.fetched_inventory_part b
@@ -484,6 +487,8 @@ def _plan_copies_to_stock(db, log, item_id, new_kind):
                               ('stock_transfer', 'copy_id'), ('identification_action', 'copy_id')):
             if _children(db, table, column, cid):
                 raise MergeRefused(f'copy {cid} has {table.replace("_", " ")} rows · a copy with lines cannot become loose stock')
+        if db.execute('SELECT 1 FROM main.copy_part_substitute s JOIN main.copy_part p ON p.id=s.copy_part_id WHERE p.copy_id=? AND p.retired_at IS NULL LIMIT 1', (cid,)).fetchone():
+            raise MergeRefused(f'copy {cid} has stand-ins on its lines · take them back first')
         if copy['pending_job_id'] is not None or copy['inventory_pending'] is not None:
             raise MergeRefused(f'copy {cid} waits for a part list · cancel that first')
         held = _held_by_copy_only(copy)

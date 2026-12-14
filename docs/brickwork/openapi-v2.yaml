@@ -1681,6 +1681,103 @@ paths:
           $ref: '#/components/responses/Problem'
       x-v1: patch_copies_by_id_parts_by_part_id
       x-piece: M.11c
+  /copies/{id}/parts/{part_id}/alternatives:
+    get:
+      operationId: get_copies_by_id_parts_by_part_id_alternatives
+      x-mcp-tool: get_part_alternatives
+      summary: Loose stock that could stand in for a missing part of the copy (other colours of the same part).
+      tags:
+      - Copy parts
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      - $ref: '#/components/parameters/Path_part_id_int'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListOfStandInAlternative'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
+  /copies/{id}/parts/{part_id}/stand-ins:
+    post:
+      operationId: post_copies_by_id_parts_by_part_id_stand_ins
+      x-mcp-tool: take_stand_in
+      summary: Take N pieces of a loose stock row into the copy as stand-ins for the missing part; one Undo reverses it.
+      tags:
+      - Copy parts
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      - $ref: '#/components/parameters/Path_part_id_int'
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StandInTake'
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenReceipt'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /copies/{id}/parts/{part_id}/stand-ins/give-back:
+    post:
+      operationId: post_copies_by_id_parts_by_part_id_stand_ins_give_back
+      x-mcp-tool: give_back_stand_in
+      summary: Give N stand-in pieces of one colour back to loose stock; one Undo reverses it.
+      tags:
+      - Copy parts
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      - $ref: '#/components/parameters/Path_part_id_int'
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StandInGiveBack'
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenReceipt'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
   /copies/{id}/parts/bulk:
     post:
       operationId: post_copies_by_id_parts_bulk
@@ -7454,6 +7551,223 @@ paths:
           $ref: '#/components/responses/Problem'
       x-mcp-tool: get_model_instance
       x-piece: M.11b
+  /sets/by-number/{no}/models/{id}/buildable:
+    get:
+      operationId: get_sets_by_number_by_no_models_by_id_buildable
+      summary: 'How much of a set a ready 3D model could build from all the loose stock (no source chosen): the model''s missing and damaged
+        positions, Build Scout''s numbers for the set and the link to its missing list (null when nothing is missing). Not
+        found for a model of another set, one that is not ready or a set Build Scout cannot compare.'
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - name: 'no'
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+        description: The set number.
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: The model.
+      - $ref: '#/components/parameters/Q_color'
+      responses:
+        '200':
+          description: The model's state against the loose stock.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    type: object
+                    required:
+                    - model_id
+                    - copy_id
+                    - missing
+                    - damaged
+                    - first_stuck_step
+                    - missing_placed
+                    - damaged_placed
+                    - missing_not_placed
+                    - instances_total
+                    - instances_before_stuck
+                    - percent
+                    - parts_available
+                    - parts_total
+                    - missing_parts
+                    - missing_lines
+                    - export_url
+                    properties:
+                      model_id:
+                        type: integer
+                      copy_id:
+                        type: 'null'
+                      missing:
+                        type: array
+                        items:
+                          type: integer
+                      damaged:
+                        type: array
+                        items:
+                          type: integer
+                      first_stuck_step:
+                        type:
+                        - integer
+                        - 'null'
+                      missing_placed:
+                        type: integer
+                      damaged_placed:
+                        type: integer
+                      missing_not_placed:
+                        type: integer
+                      instances_total:
+                        type: integer
+                      instances_before_stuck:
+                        type: integer
+                      percent:
+                        type: number
+                      parts_available:
+                        type: integer
+                      parts_total:
+                        type: integer
+                      missing_parts:
+                        type: integer
+                      missing_lines:
+                        type: integer
+                      export_url:
+                        type:
+                        - string
+                        - 'null'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Ambiguous'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-mcp-tool: get_model_buildable
+      x-piece: M.11b
+  /sets/by-number/{no}/models/{id}/sections:
+    get:
+      operationId: get_sets_by_number_by_no_models_by_id_sections
+      summary: 'The sections of a set''s ready 3D model: each sub-model the main model places directly, with its instances and how many are
+        tied. With copy, the copy''s missing and damaged counts and a status (untied, missing, damaged or complete) with a label. The
+        main model is listed as Main model when it has instances. Not found for a model of another set, one that is not ready or a copy
+        of another set.'
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - name: 'no'
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 64
+        description: The set number.
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: The model.
+      - name: copy
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 64
+        description: A copy of this set.
+      - $ref: '#/components/parameters/Q_color'
+      responses:
+        '200':
+          description: The sections of the model.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    type: object
+                    required:
+                    - model_id
+                    - copy_id
+                    - sections
+                    - section_of
+                    properties:
+                      model_id:
+                        type: integer
+                      copy_id:
+                        type:
+                        - string
+                        - 'null'
+                      sections:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                          - sub
+                          - name
+                          - instances
+                          - tied
+                          - status
+                          - label
+                          properties:
+                            sub:
+                              description: The index of the sub-model in the model's sub list, or main for Main model.
+                              type:
+                              - integer
+                              - string
+                            name:
+                              type: string
+                            instances:
+                              type: integer
+                            tied:
+                              type: integer
+                            missing:
+                              type: integer
+                            damaged:
+                              type: integer
+                            status:
+                              type: string
+                              enum:
+                              - untied
+                              - missing
+                              - damaged
+                              - complete
+                            label:
+                              type: string
+                      section_of:
+                        type: array
+                        description: For each sub-model index, the position in sections of the section it counts to, or null.
+                        items:
+                          type:
+                          - integer
+                          - 'null'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Ambiguous'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-mcp-tool: get_model_sections
+      x-piece: M.11b
   /parts/by-number/{no}:
     get:
       operationId: get_parts_by_number_by_no
@@ -9302,6 +9616,9 @@ components:
           type: integer
         missing_figures:
           type: integer
+        stood_in:
+          type: integer
+          description: Pieces of the copy covered by stand-ins (other colours taken from loose stock).
       required:
       - stored
     CheckState:
@@ -9408,6 +9725,62 @@ components:
           type: integer
         completes:
           type: boolean
+    ListOfStandInAlternative:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/StandInAlternative'
+    StandInAlternative:
+      type: object
+      properties:
+        stock_id:
+          type: string
+        item:
+          $ref: '#/components/schemas/Item'
+        color:
+          $ref: '#/components/schemas/Color'
+        have:
+          type: integer
+          description: Pieces in this loose stock row.
+        storage_id:
+          type:
+          - string
+          - 'null'
+    StandInTake:
+      type: object
+      properties:
+        stock_id:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+          description: Stand-ins may not exceed the missing count of the line (damaged pieces take no stand-in).
+      required:
+      - stock_id
+      - quantity
+      additionalProperties: false
+    StandInGiveBack:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/ItemKey'
+        color:
+          type:
+          - integer
+          - 'null'
+          description: The colour of the stand-ins, in the provider space of the item key, as in POST /copies/{id}/take.
+        quantity:
+          type: integer
+          minimum: 1
+      required:
+      - item
+      - color
+      - quantity
+      additionalProperties: false
     Take:
       type: object
       description: A part (P) needs its colour; a whole minifigure (M) has none (omit color_id or send null).

@@ -154,7 +154,7 @@ As v1: `Authorization: Bearer <token>`; `read` < `write` < `admin`; `BW_API_TOKE
 ### 2.10 Reads (M.11b) and writes (M.11c)
 <!-- vale Google.Headings = YES -->
 
-What the 60 read operations (M.11b) and the 67 write operations (M.11c, further down) do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
+What the 61 read operations (M.11b) and the 69 write operations (M.11c, further down) do beyond v1, and where the first contract text changed when they were built. Each is also in `openapi-v2.yaml`.
 
 * **The query is the contract's.** A query name an operation does not declare is `400 unknown_filter`, a name given twice is `400 bad_request` unless the contract declares it an array (`copy_id` on the exports). `limit`, `direction`, `cursor` and `sort` are accepted where the operation lists them.
 * **Filters on an item or colour** take the provider space of decision 4. `number` (with `provider`, `bricklink` by default, `rebrickable`) finds the live items that number stands for in any kind, or in `kind`. `color` is read in the same `provider` space, and `provider=brickwork` is for `color` only (a Brick Work id is not a number: `number` with it is `422`). A filter that names nothing is an empty list; a colour that does not exist is `422`.
@@ -175,6 +175,7 @@ What the 60 read operations (M.11b) and the 67 write operations (M.11c, further 
 * **Idempotency** is stored as a `bw_api` event `op:<key>` in the transaction of the write, per token, for 30 days. A failed write leaves no record, so the same key can be sent again. The record is hidden from `/events` (no values). A preview stores nothing. The wishlist writes require the key as well (the contract says so; section 2.7 lists them since M.11c).
 * **`If-Match`** is checked in the write's transaction, after the `404` and before `409 archived`. A restore of a record that is not archived is `409`; every write to an archived record is `409 archived`.
 * **Marks of a copy's lines** (`PATCH /copies/{id}/parts/{part_id}`, `POST .../parts/bulk`, `PATCH .../figures/{item_id}`, `PUT .../checked`) are one `part_check` event of the shape a check answer writes. Undo is refused (`409 undo_blocked`) when the lines changed after it, so marks are undone in the order they were made. Each count is bounded 0 to the line's quantity on its own. A figure's own parts are `parts/{part_id}` too and never change the set's derived completeness; a whole missing figure does. `parts/bulk` names the set's non-spare lines by item and colour: `mode=set` replaces `missing`, `mode=add` adds to it (over the quantity is `422`, nothing written). A line that is not there, or a number that names no item or several, is listed under `skipped` with its `field` (`items[n]`) and `code` (`not_found`, `unidentified`, `ambiguous`). `dry_run` reports the same without writing. `PATCH /stock/{id}/parts` takes `spare` as 0 or 1 (null is 0); its event is a `collection` receipt over the loose figure's parts. Its answer lists every live part of the figure in one body, however many there are; `GET /stock/{id}/parts` pages (50 by default, then `next_cursor`), so past 50 parts the two shapes differ (#1212).
+* **Stand-ins on a copy's line** (#1508). `GET /copies/{id}/parts/{part_id}/alternatives` lists the loose stock of the same part in other colours that could cover a missing piece (`stock_id`, `item`, `color`, `have`, `storage_id`). `POST .../stand-ins` takes `{stock_id, quantity}` from that stock for the line (refused when held plus quantity is more than the line's missing count), and `POST .../stand-ins/give-back` takes `{item, color, quantity}` back into loose stock. Each is one receipt; its Undo (`POST /events/{id}/undo`) restores the row, the stock, and the gap. Stand-ins cover missing pieces only, never damaged ones, and never change `missing`; `completeness.stood_in` counts the pieces they cover.
 * **`POST /copies/{id}/check`** takes the checker's `operation` id from the Idempotency-Key (a random one without it) and answers the full `CheckState`, as `GET` does. A repeated operation answers from the checker's own receipt, which is then the event.
 * **Take, Give, Found, booklets** answer a `Receipt` (`event_id`, `message`); Take of a whole minifigure with a colour is `422`; a stock or gap that changed is `409 stale_match`.
 * **Storages:** `DELETE` of a storage that holds things, or that other storages sit in, is `409 conflict` unless `move_to_unstored=true` (it never moves storages); the id `unstored` is the target of `POST /storages/unstored/contents`. **Flags:** the app's own status flags (`system`) are `409` to rename or archive. An archived place or flag keeps its references; restoring brings them back.
@@ -204,7 +205,7 @@ What the 60 read operations (M.11b) and the 67 write operations (M.11c, further 
 * **Tokens, exchange rates, database.** A token's secret is in the answer of its creation only. The replay record keeps it out: a replay of the creation answers `secret: null`, so a lost answer means revoking the token and creating another. `bootstrap` is reserved and cannot be revoked. A rate is a decimal string per EUR; `PUT` with `null` removes a hand-entered one and the ECB feed keeps hand-entered rates. `GET /database/check` adds `catalogue_integrity_check` when a catalogue is attached. `GET /database/export` is a snapshot of the collection without the stored source keys and refuses (`409`) if a known secret would remain in it; it writes nothing.
 * **v1** answers `410 Gone` and names v2 on every path but `GET /health`; its modules and route table are gone.
 
-**The MCP (M.11e).** The MCP server reads `openapi-v2.yaml` and calls `/api/v2`; its 65 tools are the operations that carry `x-mcp-tool`: the 61 tools of v1 keep their names (decision 7) and `get_set_by_number`, `get_part_by_number`, `get_minifigure_by_number` and `lookup_item` are new. Its 8 resources are `x-mcp.resources`. How a client uses it is in [mcp.md](mcp.md).
+**The MCP (M.11e).** The MCP server reads `openapi-v2.yaml` and calls `/api/v2`; its 68 tools are the operations that carry `x-mcp-tool`: the 61 tools of v1 keep their names (decision 7) and `get_set_by_number`, `get_part_by_number`, `get_minifigure_by_number` and `lookup_item` are new. The stand-in tools get_part_alternatives, take_stand_in and give_back_stand_in are new too. Its 8 resources are `x-mcp.resources`. How a client uses it is in [mcp.md](mcp.md).
 
 * **A tool takes numbers, never a Brick Work item id.** The contract marks the item-id path parameters `x-mcp-item: true` (`/items/{id}` for `get_item`, `import_item`, `get_prices`, `record_price` and `refresh_price`; `item_id` in `/copies/{id}/figures/{item_id}` for `set_figure_missing`) and the `ItemKey` schema `x-mcp-item: key`. A tool with a marked path parameter takes `provider` (`bricklink` by default, or `rebrickable`), `kind` and `no` instead, and the adapter calls `GET /lookup?provider=&kind=&key=` before the call and puts the id into the path. A tool whose body names an item (`add_copies`, `add_stock`, `add_wish`, `take_for_gap`) takes `item` as `{provider, kind, key}` and has no `id` member. The rule is read from the contract, not listed in the adapter.
 * **A lookup that fails is the tool's error, unchanged:** `404 not_found`, or `409 ambiguous` with the `candidates`. Nothing is written then.
@@ -619,7 +620,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 77, M.11c 71, M.11d 64 (221 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 80, M.11c 73, M.11d 64 (226 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -653,6 +654,9 @@ Operations by piece: M.11a 9, M.11b 77, M.11c 71, M.11d 64 (221 in all). The two
 | `GET /api/v2/copies/{id}/parts` | M.11b | `brickwork.api2.copies.get_copies_by_id_parts` |
 | `POST /api/v2/copies/{id}/parts/bulk` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_parts_bulk` |
 | `PATCH /api/v2/copies/{id}/parts/{part_id}` | M.11c | `brickwork.api2.write_collection.patch_copies_by_id_parts_by_part_id` |
+| `GET /api/v2/copies/{id}/parts/{part_id}/alternatives` | M.11b | `brickwork.api2.copies.get_copies_by_id_parts_by_part_id_alternatives` |
+| `POST /api/v2/copies/{id}/parts/{part_id}/stand-ins` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_parts_by_part_id_stand_ins` |
+| `POST /api/v2/copies/{id}/parts/{part_id}/stand-ins/give-back` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_parts_by_part_id_stand_ins_give_back` |
 | `POST /api/v2/copies/{id}/photos` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_photos` |
 | `PUT /api/v2/copies/{id}/pin` | M.11c | `brickwork.api2.write_collection.put_copies_by_id_pin` |
 | `POST /api/v2/copies/{id}/restore` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_restore` |
@@ -782,8 +786,10 @@ Operations by piece: M.11a 9, M.11b 77, M.11c 71, M.11d 64 (221 in all). The two
 | `GET /api/v2/prices/stale` | M.11b | `brickwork.api2.prices.get_prices_stale` |
 | `GET /api/v2/sets/by-number/{no}` | M.11a | `brickwork.api2.items.get_sets_by_number_by_no` |
 | `GET /api/v2/sets/by-number/{no}/models` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models` |
+| `GET /api/v2/sets/by-number/{no}/models/{id}/buildable` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_buildable` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/instances/{n}` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_instances_by_n` |
 | `GET /api/v2/sets/by-number/{no}/models/{id}/match` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_match` |
+| `GET /api/v2/sets/by-number/{no}/models/{id}/sections` | M.11b | `brickwork.api2.models.get_sets_by_number_by_no_models_by_id_sections` |
 | `GET /api/v2/settings` | M.11c | `brickwork.api2.write_money.get_settings` |
 | `PATCH /api/v2/settings` | M.11c | `brickwork.api2.write_money.patch_settings` |
 | `GET /api/v2/sources` | M.11d | `brickwork.api2.sources.get_sources` |

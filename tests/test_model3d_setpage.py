@@ -1,4 +1,5 @@
 """Tests for the set page's 3D model hero (`model_views.set_page_model` and `bw_collection_detail.html`)."""
+from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +16,7 @@ import pytest
 from brickwork.web import model_views
 from brickwork.web.ui import bw_static
 from tests import model3d_helpers
+from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401 (fixtures)
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES_DIR = ROOT / 'templates'
@@ -51,7 +53,7 @@ def _collection_modules_stub():
     )
     assert match is not None
     noop_macros = [
-        '{% macro picture(detail, hero=false) %}<div class="bc-picture"><img src="/pic.png" alt=""></div>{% endmacro %}',
+        '{% macro picture(detail, hero=false, hidden=false) %}<div class="bc-picture"{% if hidden %} hidden{% endif %}><img src="/pic.png" alt=""></div>{% endmacro %}',
         '{% macro identity(detail, heading=false) %}<span class="mono">{{ detail.number_text }}</span>{% endmacro %}',
         '{% macro status(value) %}<span class="bc-status">{{ value }}</span>{% endmacro %}',
         '{% macro copy_head(detail) %}<div class="bc-copy-head"></div>{% endmacro %}',
@@ -104,10 +106,16 @@ def _make_render_app():
     return app
 
 
-def _set_detail(item_id=101, *, wish=False, item_type='S'):
+def _photo(n, caption=''):
+    return {'id': n, 'index': n - 1, 'url': f'/photos/{n}.jpg', 'caption': caption, 'created_at': '2026-12-01'}
+
+
+def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=None, copy_id=7):
     return SimpleNamespace(
         item_id=item_id,
         item_type=item_type,
+        image=image,
+        photos=photos if photos is not None else [],
         name="Black Monarch's Castle",
         number_text='6085-1',
         item_no='6085-1',
@@ -117,7 +125,7 @@ def _set_detail(item_id=101, *, wish=False, item_type='S'):
         external_links=[('BrickLink', 'https://example.invalid/bl')],
         selected=SimpleNamespace(
             entity='copy',
-            id=7,
+            id=copy_id,
             label='Copy 1',
             completeness='incomplete',
             condition='used',
@@ -140,6 +148,7 @@ def _set_detail(item_id=101, *, wish=False, item_type='S'):
 def setpage_env(tmp_path, monkeypatch):
     db = sqlite3.connect(':memory:')
     db.execute(_CREATE_SET_MODEL_SQL)
+    db.execute('CREATE TABLE copy (id TEXT PRIMARY KEY, item_id INTEGER, archived_at TEXT)')
     db.commit()
 
     @contextmanager
@@ -147,8 +156,10 @@ def setpage_env(tmp_path, monkeypatch):
         yield db
 
     monkeypatch.setattr(model_views, '_db', _open_db)
-    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db: True)
+    monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db, *args: True)
     monkeypatch.setattr(model3d_helpers, 'media_root', lambda _db: tmp_path)
+    monkeypatch.setattr(model_views, '_full_view_url', lambda item_id, model_id, copy: f'/collection/item/{item_id}/model/{model_id}/full')
+    monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
     app = _make_render_app()
     csrf_counter = iter(range(1, 100))
 
@@ -208,11 +219,12 @@ def test_none_state_shows_invitation_without_viewer_assets(setpage_env):
     assert 'importmap' not in html
 
 
-def test_pending_state_shows_preparing_note_without_viewer_assets(setpage_env):
+def test_pending_state_shows_preparing_note_without_viewer_assets(setpage_env, monkeypatch):
     db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: [])
     model3d_helpers.add_model(db, 103, state='pending', tmp_path=tmp_path)
     html = render(_set_detail(103))
-    assert '3D model is being prepared.' in html
+    assert 'This 3D model is still being converted.' in html
     assert 'bw-model3d.js' not in html
     assert 'importmap' not in html
 
@@ -292,11 +304,496 @@ def test_picker_change_handler_navigates():
     assert re.search(r"addEventListener\('change'[^\n]*data-bm-model-select[^\n]*location\.assign\(", js)
 
 
+def _entries(html):
+    return re.findall(r'data-bm-entry="(3d|picture|photo)"', html)
+
+
+def test_picture_row_no_model_two_photos_has_three_entries(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 120, state='none', tmp_path=tmp_path)
+    html = render(_set_detail(120, image=5, photos=[_photo(1, 'Front'), _photo(2)]))
+    assert _entries(html) == ['picture', 'photo', 'photo']
+    assert 'data-bm-media="picture"' in html
+    assert 'data-bm-strip' in html and 'role="radiogroup"' in html
+    assert 'bm-hero' in html
+    assert 'bw-model3d.css' in html
+    assert 'bw-hero-media.js' in html
+    assert 'bw-model3d.js' not in html
+    assert 'data-model-url' not in html
+    assert html.count('aria-checked="true"') == 1
+    assert re.search(r'data-bm-entry="picture"[^>]*aria-checked="true"', html)
+    assert len(re.findall(r'<figure class="bm-photo"[^>]*\bhidden\b', html)) == 2
+    assert 'data-bm-group="photo" hidden' in html
+    assert 'No 3D model of this set yet' in html
+    assert 'data-bw-lightbox="/photos/1.jpg"' in html
+    assert 'data-bm-index="1"' in html and 'Photo 2 of 2' in html
+
+
+def test_picture_row_no_photos_keeps_the_small_picture(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(121, image=5))
+    assert _entries(html) == []
+    assert 'data-bm-media' not in html
+    assert 'bm-hero' not in html
+    assert 'bw-model3d.css' not in html
+    assert 'bw-hero-media.js' not in html
+    assert 'class="bc-picture"' in html
+
+
+def test_picture_row_never_checked_with_photos_is_the_large_layout(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(122, image=5, photos=[_photo(1)]))
+    assert 'bm-hero' in html
+    assert 'bw-model3d.css' in html
+    assert _entries(html) == ['picture', 'photo']
+    assert 'bw-model3d.js' not in html
+
+
+def test_picture_row_large_model_has_no_3d_entry_and_keeps_view_in_3d(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 123, state='ready', tmp_path=tmp_path, triangles=1_500_001)
+    html = render(_set_detail(123, image=5, photos=[_photo(1), _photo(2)]))
+    assert _entries(html) == ['picture', 'photo', 'photo']
+    assert 'View in 3D' in html
+    assert 'data-model-url' not in html
+    assert 'bw-model3d.js' not in html
+    assert 'data-bm-entry="model"' not in html
+    assert 'Model: ' in html
+    assert '</div><p class="bm-open-3d">' in html, 'the link sits outside the picture group, so a chosen photo keeps it'
+
+
+def test_picture_row_ready_model_with_viewer_gets_the_row_with_3d_first(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 124, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(124, image=5, photos=[_photo(1), _photo(2)]))
+    assert 'data-model-url=' in html
+    assert _entries(html) == ['3d', 'picture', 'photo', 'photo']
+    assert re.search(r'data-bm-entry="3d"[^>]*aria-checked="true" tabindex="0"', html)
+    assert html.count('aria-checked="true"') == 1
+    assert not re.search(r'<div[^>]*class="bc-picture"[^>]*\bhidden\b', html), 'the picture shows while the model loads'
+    assert 'data-bm-media="3d"' in html
+    assert re.search(r'<script src="[^"]*bw-hero-media\.js[^"]*" defer></script>', html)
+    assert 'bw-model3d.js' in html
+    group = re.search(r'<div class="bm-group" data-bm-group="model"[^>]*>', html).group(0)
+    assert not re.search(r'\bhidden\b', group), group
+    block = re.search(r'<section class="bm-block" data-bm-block="3d" aria-label="In the 3D model">.*?</section>', html, re.DOTALL).group(0)
+    assert 'data-bm-group="model"' in block
+    assert 'data-bm-controls' in block
+    assert 'Open 3D view' in block
+    assert 'Model: ' in block
+    assert len(re.findall(r'<figure class="bm-photo"[^>]*\bhidden\b', html)) == 2
+
+
+def test_ready_model_without_photos_or_picture_has_no_row(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 142, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(142, image=None))
+    assert _entries(html) == []
+    assert 'data-bm-strip' not in html
+    assert 'bw-hero-media.js' not in html
+    assert 'data-model-url=' in html
+    assert 'data-bm-block="3d"' in html
+
+
+def test_ready_model_with_picture_and_no_photos_gets_a_two_entry_row(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 143, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(143, image=5))
+    assert _entries(html) == ['3d', 'picture']
+    assert re.search(r'data-bm-entry="3d"[^>]*aria-checked="true"', html)
+    assert re.search(r'data-bm-entry="picture"[^>]*aria-checked="false" tabindex="-1"', html)
+    assert 'data-bm-media="3d"' in html
+    assert re.search(r'<script src="[^"]*bw-hero-media\.js[^"]*" defer></script>', html)
+
+
+def test_ready_model_with_photos_but_no_picture_has_3d_and_photo_entries(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 144, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(144, image=None, photos=[_photo(1)]))
+    assert _entries(html) == ['3d', 'photo']
+    assert re.search(r'data-bm-entry="photo"[^>]*aria-checked="false" tabindex="-1"', html)
+    assert 'data-bm-media="3d"' in html
+
+
+def _with_progress(detail, missing):
+    detail.progress = defaultdict(int, missing=missing)
+    return detail
+
+
+def test_missing_colour_choice_sits_in_the_model_group_hidden_with_the_switch(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 150, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_with_progress(_set_detail(150, image=5), 3))
+    assert html.count('data-bm-colour-choice') == 1
+    assert 'data-bm-missing-switch' in html
+    assert '<div class="bm-colour-choice c-box" data-bm-colour-choice hidden>' in html
+    block = re.search(r'<section class="bm-block" data-bm-block="3d" aria-label="In the 3D model">.*?</section>', html, re.DOTALL).group(0)
+    group = block[block.index('data-bm-group="model"'):]
+    assert group.index('data-bm-missing-switch') < group.index('data-bm-colour-choice') < group.index('class="bm-credit"')
+    assert 'data-bm-set-id="150"' in re.search(r'<div class="bm-stage[^>]*>', html).group(0)
+
+
+def test_missing_colour_choice_absent_without_gaps(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 151, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_with_progress(_set_detail(151, image=5), 0))
+    assert 'data-bm-colour-choice' not in html
+    complete = _with_progress(_set_detail(151, image=5), 3)
+    complete.selected.completeness = 'complete'
+    assert 'data-bm-colour-choice' not in render(complete)
+
+
+def test_missing_colour_choice_absent_for_a_model_that_cannot_show(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 152, state='pending', tmp_path=tmp_path)
+    assert 'data-bm-colour-choice' not in render(_with_progress(_set_detail(152, image=5), 3))
+
+
+def test_viewer_page_has_no_visible_loading_photo_text(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 145, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(145, image=5, photos=[_photo(1), _photo(2)]))
+    statuses = re.findall(r'<span class="bm-photo-status"[^>]*>', html)
+    assert len(statuses) == 2
+    assert all(re.search(r'\bhidden\b', s) for s in statuses), statuses
+    assert all('data-src=' in pane for pane in re.findall(r'<figure class="bm-photo".*?</figure>', html, re.DOTALL))
+
+
+def test_picture_row_without_catalogue_picture_has_no_picture_entry(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(125, image=None, photos=[_photo(1), _photo(2)]))
+    assert _entries(html) == ['photo', 'photo']
+    assert 'data-bm-media="photo"' in html
+    assert re.search(r'data-bm-entry="photo" data-bm-index="0"[^>]*aria-checked="true"', html)
+    assert 'class="bc-picture"' not in html
+    assert len(re.findall(r'<figure class="bm-photo"[^>]*\bhidden\b', html)) == 1
+    assert 'data-bm-state="loading"' in html
+
+
+def test_picture_row_one_entry_gives_no_row(setpage_env):
+    db, tmp_path, render = setpage_env
+    only_photo = render(_set_detail(126, image=None, photos=[_photo(1, 'Front')]))
+    assert _entries(only_photo) == []
+    assert 'data-bm-strip' not in only_photo
+    assert 'bw-hero-media.js' in only_photo   # photo panes need the script even without a row
+    assert 'bm-hero' in only_photo
+    assert 'data-bw-lightbox="/photos/1.jpg"' in only_photo
+    only_picture = render(_set_detail(127, image=5))
+    assert 'data-bm-strip' not in only_picture
+    assert 'bm-hero' not in only_picture
+
+
+def test_picture_row_photo_without_url_is_not_an_entry(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(128, image=5, photos=[_photo(1), {'id': 2, 'url': '', 'caption': 'x'}]))
+    assert _entries(html) == ['picture', 'photo']
+
+
+def test_picture_row_wish_and_other_item_types_get_no_row(setpage_env):
+    db, tmp_path, render = setpage_env
+    photos = [_photo(1), _photo(2)]
+    wish = render(_set_detail(129, wish=True, image=5, photos=photos))
+    assert _entries(wish) == []
+    assert 'data-bm-media' not in wish
+    assert 'bm-hero' not in wish
+    figure = render(_set_detail(130, item_type='M', image=5, photos=photos))
+    assert _entries(figure) == []
+    assert 'data-bm-media' not in figure
+    assert 'bm-hero' not in figure
+
+
+def test_picture_row_shows_only_the_selected_copys_photos(setpage_env):
+    db, tmp_path, render = setpage_env
+    copy_photos = {7: [_photo(1, 'Copy one front'), _photo(2)], 8: [_photo(3, 'Copy two only')]}
+    html_one = render(_set_detail(131, image=5, photos=copy_photos[7], copy_id=7), query='?copy=7')
+    html_two = render(_set_detail(131, image=5, photos=copy_photos[8], copy_id=8), query='?copy=8')
+    assert 'data-bw-lightbox="/photos/1.jpg"' in html_one and 'data-bw-lightbox="/photos/2.jpg"' in html_one
+    assert '/photos/3.jpg' not in html_one
+    assert 'data-bw-lightbox="/photos/3.jpg"' in html_two
+    assert '/photos/1.jpg' not in html_two and '/photos/2.jpg' not in html_two
+    assert _entries(html_two) == ['picture', 'photo']
+
+
+def test_hero_media_script_and_stylesheet_contract():
+    js = (ROOT / 'static/web/toni/bw-hero-media.js').read_text(encoding='utf-8')
+    assert "'bm-media'" in js and 'bmMedia' in js
+    css = (ROOT / 'static/web/toni/bw-model3d.css').read_text(encoding='utf-8')
+    assert '@media (pointer: coarse)' in css
+    assert 'scroll-behavior: smooth' not in css   # smooth scrolling made two quick arrow clicks read a stale scrollLeft
+
+
+def test_one_photo_no_picture_has_no_stuck_loading_text(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(140, image=None, photos=[_photo(1)]))
+    assert 'data-bm-media="photo"' in html
+    assert 'data-bm-strip' not in html and _entries(html) == []
+    assert re.search(r'<script src="[^"]*bw-hero-media\.js[^"]*" defer></script>', html)
+    pane = re.search(r'<figure class="bm-photo".*?</figure>', html, re.DOTALL).group(0)
+    assert 'data-bm-state="loading"' in pane   # only for the script to act on
+    status = re.search(r'<span class="bm-photo-status"[^>]*>', pane).group(0)
+    assert re.search(r'\bhidden\b', status), status   # no visible "Loading photo…" without the script
+
+
+def test_strip_preview_requests_the_resized_variant(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(141, image=5, photos=[_photo(1), _photo(2)]))
+    strip = re.search(r'data-bm-strip.*?data-bm-row-next', html, re.DOTALL).group(0)
+    assert '<img src="/photos/1.jpg?w=320"' in strip
+    pane = re.search(r'<figure class="bm-photo".*?</figure>', html, re.DOTALL).group(0)
+    assert 'data-src="/photos/1.jpg"' in pane and '?w=320' not in pane
+
+
+def test_real_route_shows_only_the_selected_copys_photo(app4, client, coll, world):
+    """Through the real Flask route: two copies of one set, one photo each; `?copy=<id>` shows only that copy's photo."""
+    from io import BytesIO
+    from PIL import Image
+
+    def png():
+        out = BytesIO()
+        Image.new('RGB', (4, 3), 'white').save(out, 'PNG')
+        return out.getvalue()
+
+    token = csrf(client)
+    for copy in (world.copy_a, world.copy_b):
+        r = client.post('/collection/save/photo', data={'csrf_token': token, 'entity': 'copy', 'identifier': copy, 'caption': '', 'photo': (BytesIO(png()), 'p.png')})
+        assert r.status_code == 200, r.json
+    ids = {row['copy_id']: row['id'] for row in coll.db.execute('SELECT id, copy_id FROM photo')}
+    url_a, url_b = f'/manage/images/{ids[world.copy_a]}', f'/manage/images/{ids[world.copy_b]}'
+    page_a = client.get(f'/collection/item/{world.keep}?copy={world.copy_a}').text
+    page_b = client.get(f'/collection/item/{world.keep}?copy={world.copy_b}').text
+    assert url_a in page_a and url_b not in page_a
+    assert url_b in page_b and url_a not in page_b
+
+
 def test_a_cc0_header_line_links_cc0(monkeypatch):
     from brickwork.web import model_views
     row = {'id': 1, 'state': 'ready', 'licence': 'Marked with CC0 1.0 : see CAreadme.txt', 'triangles': 10, 'converted_at': None, 'flags': []}
-    monkeypatch.setattr(model_views, '_db', lambda: contextlib.nullcontext(None))
+    db = sqlite3.connect(':memory:')
+    db.execute('CREATE TABLE copy (id TEXT PRIMARY KEY, item_id INTEGER, archived_at TEXT)')
+    monkeypatch.setattr(model_views, '_db', lambda: contextlib.nullcontext(db))
     monkeypatch.setattr(model_views.models3d, 'for_item', lambda db, item_id: [row])
     monkeypatch.setattr(model_views.models3d, 'main', lambda db, item_id: row)
-    page = model_views.set_page_model({'item_type': 'S', 'item_id': 1}, {})
+    monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
+    monkeypatch.setattr(model_views.models3d, 'sections', lambda db, model_id, copy_id=None: None)
+    try:
+        page = model_views.set_page_model({'item_type': 'S', 'item_id': 1}, {})
+    finally:
+        db.close()
     assert (page['licence'], page['licence_url']) == ('CC0', 'https://creativecommons.org/publicdomain/zero/1.0/')
+
+
+def test_colour_choice_styles_load_on_the_set_page():
+    css = (Path(__file__).resolve().parent.parent / 'static/web/toni/bw-model3d.css').read_text()
+    assert '.bm-colour-choice .c-opts' in css, 'the set page loads bw-model3d.css, not the full-view sheet'
+
+
+def test_pending_model_when_setup_missing_and_can_start(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: ['library'])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: True)
+    monkeypatch.setattr('brickwork.web.catalogue_jobs.read', lambda _paths: None)
+    model3d_helpers.add_model(db, 160, state='pending', tmp_path=tmp_path)
+    detail = _set_detail(160)
+    state = model_views.set_page_model(detail, {})
+    assert state['setup3d']['can_start'] is True
+    assert 'Some 3D models are not set up on this server yet.' in render(detail)
+
+
+def test_pending_model_when_setup_running(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: ['library'])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: True)
+    monkeypatch.setattr(
+        'brickwork.web.catalogue_jobs.read',
+        lambda _paths: {'kind': 'setup3d', 'state': 'running', 'steps': ['Downloading the LDraw parts library'], 'step': 0},
+    )
+    model3d_helpers.add_model(db, 161, state='pending', tmp_path=tmp_path)
+    html = render(_set_detail(161))
+    assert '3D models are being set up.' in html
+
+
+def test_pending_model_when_setup_failed(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    steps = ['Downloading the LDraw parts library', 'Building the catalogue']
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: ['catalogue', 'library'])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: True)
+    monkeypatch.setattr(
+        'brickwork.web.catalogue_jobs.read',
+        lambda _paths: {'kind': 'setup3d', 'state': 'failed', 'steps': steps, 'step': 1},
+    )
+    model3d_helpers.add_model(db, 162, state='pending', tmp_path=tmp_path)
+    detail = _set_detail(162)
+    state = model_views.set_page_model(detail, {})
+    assert state['setup3d']['failed_step'] == 'Building the catalogue'
+    assert 'Setting up 3D models stopped at: Building the catalogue.' in render(detail)
+
+
+def _with_build(monkeypatch, build):
+    real = model_views.set_page_model
+
+    def wrapped(detail, args):
+        page = real(detail, args)
+        if page is not None:
+            page['build'] = build
+        return page
+
+    monkeypatch.setattr(model_views, 'set_page_model', wrapped)
+
+
+def _build(percent=82, missing_lines=114, export_url='/workbench/build-scout/170/export?x=1&y=2', state_url='/models/build-state/170'):
+    return {'percent': percent, 'missing_lines': missing_lines, 'export_url': export_url, 'state_url': state_url}
+
+
+def test_build_switch_and_sentence_render_for_a_ready_model(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build())
+    model3d_helpers.add_model(db, 170, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(170, image=5, copy_id=None))
+    assert 'Can I build it?' in html
+    assert 'I can build 82 % of this from my loose parts' in html
+    assert 'Send missing to a wanted list' in html
+    assert 'href="/workbench/build-scout/170/export?x=1&amp;y=2"' in html
+    assert 'href="/workbench/build-scout/170"' in html
+    assert 'Open in Build Scout' in html
+
+
+def test_build_switch_absent_when_build_is_none(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, None)
+    model3d_helpers.add_model(db, 171, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(171, image=5))
+    assert 'Can I build it?' not in html
+    assert 'data-bm-build-switch' not in html
+
+
+def test_build_complete_has_no_export_link(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build(percent=100, missing_lines=0, export_url=None))
+    model3d_helpers.add_model(db, 172, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(172, image=5, copy_id=None))
+    assert 'I can build all of this from my loose parts' in html
+    assert 'Send missing to a wanted list' not in html
+    assert 'href="/workbench/build-scout/172"' in html
+
+
+def test_build_switch_carries_the_state_url_and_stage_keeps_its_attributes(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build(state_url='/models/build-state/173'))
+    row = model3d_helpers.add_model(db, 173, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(173, image=5, copy_id=None))
+    stage = re.search(r'<div class="bm-stage[^>]*>', html).group(0)
+    assert f'data-model-url="/models/{row["id"]}.glb?v=' in stage
+    assert 'data-model-triangles="42000"' in stage
+    switch = re.search(r'<button[^>]*data-bm-build-switch[^>]*>', html).group(0)
+    assert 'data-build-state-url="/models/build-state/173"' in switch
+    assert 'aria-pressed="false"' in switch
+    assert 'data-bm-build-note hidden' in html
+
+
+def test_pending_model_when_nothing_missing(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: [])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: False)
+    monkeypatch.setattr('brickwork.web.catalogue_jobs.read', lambda _paths: None)
+    model3d_helpers.add_model(db, 163, state='pending', tmp_path=tmp_path)
+    detail = _set_detail(163)
+    state = model_views.set_page_model(detail, {})
+    assert state['setup3d'] is None
+    assert 'This 3D model is still being converted.' in render(detail)
+
+
+def test_sections_sentence_examples():
+    two = [
+        {'sub': 1, 'status': 'missing', 'missing': 3, 'damaged': 0, 'label': 'Tower: 3 missing'},
+        {'sub': 2, 'status': 'missing', 'missing': 1, 'damaged': 0, 'label': 'Gate: 1 missing'},
+    ]
+    assert model_views._sections_sentence(two) == 'Tower: 3 missing. Gate: 1 missing.'
+
+    five = [
+        {'sub': 1, 'status': 'damaged', 'missing': 0, 'damaged': 1, 'label': 'Wall: 1 damaged'},
+        {'sub': 2, 'status': 'missing', 'missing': 2, 'damaged': 0, 'label': 'Gate: 2 missing'},
+        {'sub': 3, 'status': 'missing', 'missing': 3, 'damaged': 0, 'label': 'Tower: 3 missing'},
+        {'sub': 4, 'status': 'damaged', 'missing': 0, 'damaged': 2, 'label': 'Bridge: 2 damaged'},
+        {'sub': 5, 'status': 'damaged', 'missing': 0, 'damaged': 1, 'label': 'Keep: 1 damaged'},
+    ]
+    assert model_views._sections_sentence(five) == (
+        'Tower: 3 missing. Gate: 2 missing. Wall: 1 damaged. And 2 more incomplete.'
+    )
+
+    one = [{'sub': 1, 'status': 'missing', 'missing': 1, 'damaged': 0, 'label': 'Tower: 1 missing'}]
+    assert model_views._sections_sentence(one) == 'Tower: 1 missing.'
+
+
+def test_sections_sentence_complete_no_copy_and_untied():
+    assert model_views._sections_sentence([]) is None
+    assert model_views._sections_sentence([
+        {'sub': 1, 'status': 'complete', 'missing': 0, 'damaged': 0, 'label': 'Tower: complete'},
+    ]) is None
+    assert model_views._sections_sentence([
+        {'sub': 1, 'status': 'complete', 'label': 'Tower'},
+        {'sub': 2, 'status': 'untied', 'label': 'Gate'},
+    ]) is None
+    assert model_views._sections_sentence([
+        {'sub': 1, 'status': 'untied', 'missing': 0, 'damaged': 0, 'label': "Gate: not on the set's list"},
+        {'sub': 2, 'status': 'complete', 'missing': 0, 'damaged': 0, 'label': 'Wall: complete'},
+        {'sub': 3, 'status': 'missing', 'missing': 1, 'damaged': 0, 'label': 'Tower: 1 missing'},
+    ]) == 'Tower: 1 missing.'
+
+
+def test_sections_set_page_none_when_empty_or_missing(setpage_env, monkeypatch):
+    db, tmp_path, _ = setpage_env
+    model3d_helpers.add_model(db, 180, state='ready', tmp_path=tmp_path, triangles=42000)
+    app = _make_render_app()
+    detail = _set_detail(180)
+
+    monkeypatch.setattr(
+        model_views.models3d,
+        'sections',
+        lambda _db, model_id, copy_id=None: {'model_id': model_id, 'copy_id': copy_id, 'sections': [], 'section_of': [None]},
+    )
+    with app.test_request_context('/collection/item/180'):
+        assert model_views.set_page_model(detail, {})['sections'] is None
+
+    monkeypatch.setattr(model_views.models3d, 'sections', lambda _db, model_id, copy_id=None: None)
+    with app.test_request_context('/collection/item/180'):
+        assert model_views.set_page_model(detail, {})['sections'] is None
+
+
+def test_sections_set_page_with_copy_and_without_copy(setpage_env, monkeypatch):
+    db, tmp_path, _ = setpage_env
+    model3d_helpers.add_model(db, 181, state='ready', tmp_path=tmp_path, triangles=42000)
+    app = _make_render_app()
+    seen_copies = []
+
+    def fake_sections(_db, model_id, copy_id=None):
+        seen_copies.append(copy_id)
+        if copy_id is None:
+            return {
+                'model_id': model_id,
+                'copy_id': None,
+                'sections': [
+                    {'sub': 1, 'status': 'complete', 'label': 'Tower'},
+                    {'sub': 2, 'status': 'untied', 'label': 'Gate'},
+                ],
+                'section_of': [None, 0, 1],
+            }
+        return {
+            'model_id': model_id,
+            'copy_id': copy_id,
+            'sections': [
+                {'sub': 1, 'status': 'missing', 'missing': 3, 'damaged': 0, 'label': 'Tower: 3 missing'},
+                {'sub': 2, 'status': 'missing', 'missing': 1, 'damaged': 0, 'label': 'Gate: 1 missing'},
+                {'sub': 3, 'status': 'complete', 'missing': 0, 'damaged': 0, 'label': 'Wall: complete'},
+            ],
+            'section_of': [None, 0, 1, 2],
+        }
+
+    monkeypatch.setattr(model_views.models3d, 'sections', fake_sections)
+    with app.test_request_context('/collection/item/181?copy=7'):
+        page_with_copy = model_views.set_page_model(_set_detail(181, copy_id='7'), {'copy': '7'})
+    assert page_with_copy['sections'] == {'sentence': 'Tower: 3 missing. Gate: 1 missing.'}
+
+    with app.test_request_context('/collection/item/181'):
+        page_no_copy = model_views.set_page_model(_set_detail(181, copy_id=None), {})
+    assert page_no_copy['sections'] == {'sentence': None}
+    assert seen_copies == ['7', None]

@@ -78,6 +78,48 @@ def get_sets_by_number_by_no_models_by_id_match(no, id):
         return jsonify(data=_json_safe(report))
 
 
+@route('/sets/by-number/<no>/models/<id>/buildable')
+def get_sets_by_number_by_no_models_by_id_buildable(no, id):
+    provider, kind = items.numbered('set')
+    db = database()
+    with items.snapshot(db):
+        set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
+        model_id = _model_id(id)
+        row = models3d.get(db, model_id)
+        if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
+            raise errors.NotFound('No such model')
+        state = models3d.buildable(db, model_id)
+        if state is None:
+            raise errors.NotFound('No such model')
+        return jsonify(data=_json_safe(state))
+
+
+@route('/sets/by-number/<no>/models/<id>/sections')
+def get_sets_by_number_by_no_models_by_id_sections(no, id):
+    unknown = set(request.args) - {'provider', 'color', 'copy'}
+    if unknown:
+        raise errors.UnknownFilter('Unknown filter: ' + ', '.join(sorted(unknown)))
+    provider = request.args.get('provider', items.DEFAULT_PROVIDER)
+    kind = 'set'
+    db = database()
+    with items.snapshot(db):
+        set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
+        model_id = _model_id(id)
+        row = models3d.get(db, model_id)
+        if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
+            raise errors.NotFound('No such model')
+        copy_id = None
+        if request.args.get('copy'):
+            copy_row = collection.instance(db, 'copy', text_id(request.args['copy'], 'model'))
+            if copy_row is None or copy_row['item_id'] != set_item['id'] or copy_row['archived_at']:
+                raise errors.NotFound('No such model')
+            copy_id = str(copy_row['id'])
+        result = models3d.sections(db, model_id, copy_id=copy_id)
+        if result is None:
+            raise errors.NotFound('No such model')
+        return jsonify(data=_json_safe(result))
+
+
 @route('/sets/by-number/<no>/models/<id>/instances/<n>')
 def get_sets_by_number_by_no_models_by_id_instances_by_n(no, id, n):
     unknown = set(request.args) - {'provider', 'color', 'copy'}

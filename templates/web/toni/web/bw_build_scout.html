@@ -26,6 +26,7 @@
 {% if p.swaps.quantity %}<p class="bs-swaps"><b>Swaps, not in the %:</b> {{ p.swaps.quantity }} piece{{ '' if p.swaps.quantity == 1 else 's' }} would fit in another {{ 'colour' if p.swaps['items']|selectattr('kind','equalto','colour')|list else 'mould' }}{% if p.swaps['items']|selectattr('kind','equalto','colour')|list and p.swaps['items']|selectattr('kind','equalto','mould')|list %} or mould{% endif %}{% set shown = p.swaps['items']|selectattr('kind','equalto','colour')|list %}{% if shown %} ({{ shown[0].have.color_name }} for {{ shown[0].wanted.color_name }}){% endif %}.</p>{% endif %}
 {% if p.cost and (p.cost.amount or p.cost.unpriced_lines) %}<p class="mono bs-panel-cost">{{ cost_text(p.cost) }}</p>{% endif %}
 {% set usable = p.parts_available + p.figures_available %}
+{% if p.see_3d %}<p class="bs-3d"><a class="btn sec sm" href="{{ p.see_3d }}">See in 3D</a></p>{% endif %}
 <div class="bs-actions" data-bs-actions>
 {% if not read_only %}<button type="button" class="btn bs-build" data-bs-build {% if p.nested or not usable %}disabled{% endif %}>Build it · make a copy</button>{% endif %}
 <div class="bs-secondary">{% if not read_only %}<button type="button" class="btn sec sm" data-bs-wish>Add to wishlist</button>{% endif %}{% if p.missing_parts or p.missing_figures %}<a class="btn sec sm" href="{{ url_for('web.bw_build_scout_xml', item_id=p.set_item_id) }}{% set q = query(src) %}{% if q %}?{{ q }}{% endif %}" download>Missing parts · XML</a>{% endif %}</div>

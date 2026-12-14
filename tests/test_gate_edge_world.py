@@ -87,10 +87,12 @@ def digest(name):
 # the build's counts, which the collection's `catalogue_build` copies, gain an `ldraw` entry; compared table by table with main, only those three
 # tables differ in each of the three worlds.
 # Refreshed for #1099 (06.12.): the collection database gains the empty table `set_model`; compared table by table with the branch's base commit, only that table and the schema version row in `meta` differ in each of the three worlds.
+# Refreshed for #1508 (14.12.): the collection database gains the empty table `copy_part_substitute` (stand-ins); with that table left out of
+# the fingerprint the digests are the ones above, so the new table is the only difference in each of the three worlds.
 BEFORE = {
-    'demo': '6b8cd2491e9d3b6c704be789ec7463843da13573ffb24b5fb43f8aae767f5401',
-    'showcase': '98c69abda9de74f06d785a999a259c2243bd56cb5cfc13ecf2d177cb078e5e58',
-    'extras': '49e5cd2059690bc23d9a8d4b33f6051c0819c845891a0cd756ad41a9ed1ec00f',
+    'demo': '274e2d7e0ed3fa90d7905f73f991347fbb3ae08bd4177a8d57be00229a0a6eb6',
+    'showcase': '70569d2397b16372765116af43256cd2aebeb58ad2adc48301526bf60fb5687f',
+    'extras': 'a952b504b2546809b9596b31b3ee3df8588a28d7b561006954324241d004770f',
 }
 
 

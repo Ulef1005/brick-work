@@ -301,3 +301,53 @@ def test_parent_loop_breaks_only_cycle_row_not_descendant(coll, world, read):
     assert by_id[c]['parent_id'] == a
     assert sum(1 for row_id in (a, b, c) if by_id[row_id]['parent_id'] is None) == 1
     assert all(order[r['parent_id']] < order[r['id']] for r in storages if r['parent_id'] is not None)
+
+
+def test_export_nests_stand_ins(coll, world, read):
+    lines = coll.db.execute(
+        '''SELECT cp.id, cp.item_id, cp.color_id, cp.is_spare
+           FROM main.copy_part cp
+           WHERE cp.copy_id=? AND cp.retired_at IS NULL AND cp.copy_figure_id IS NULL
+           ORDER BY cp.id''',
+        (world.copy_a,),
+    ).fetchall()
+    distinct, seen = [], set()
+    for row in lines:
+        key = (row['item_id'], row['color_id'], row['is_spare'])
+        if key not in seen:
+            seen.add(key)
+            distinct.append(row)
+    assert len(distinct) >= 2
+    line_a, line_b = distinct[0], distinct[1]
+    color_b = coll.db.execute(
+        'SELECT id, name, born_provider, born_key FROM main.color WHERE id!=? ORDER BY id LIMIT 1',
+        (line_a['color_id'],),
+    ).fetchone()
+    assert color_b is not None
+    coll.sql(
+        'INSERT INTO copy_part_substitute (copy_part_id, item_id, color_id, quantity) VALUES (?, ?, ?, ?)',
+        (line_a['id'], line_a['item_id'], color_b['id'], 1),
+    )
+    def item_ref(item_id):
+        r = coll.db.execute(
+            'SELECT origin, kind, name, born_provider, born_namespace, born_key FROM main.item WHERE id=?',
+            (item_id,),
+        ).fetchone()
+        return {
+            'provider': r['born_provider'], 'namespace': r['born_namespace'], 'key': r['born_key'],
+            'local': r['origin'] == 'local', 'kind': r['kind'], 'name': r['name'],
+        }
+    def color_ref(color_id):
+        r = coll.db.execute('SELECT name, born_provider, born_key FROM main.color WHERE id=?', (color_id,)).fetchone()
+        return {'provider': r['born_provider'], 'key': r['born_key'], 'name': r['name']}
+    with read() as db:
+        built = own_export.build(db, sections=['collection'])
+    with _open(built['content']) as zf:
+        copies = {r['id']: r for r in _jsonl(zf, 'data/copy.jsonl')}
+    parts = copies[world.copy_a]['lines']['parts']
+    part_a = next(p for p in parts if p['figure'] is None and p['item'] == item_ref(line_a['item_id']) and p['color'] == color_ref(line_a['color_id']) and p['spare'] == bool(line_a['is_spare']))
+    part_b = next(p for p in parts if p['figure'] is None and p['item'] == item_ref(line_b['item_id']) and p['color'] == color_ref(line_b['color_id']) and p['spare'] == bool(line_b['is_spare']))
+    assert set(part_a['item']) == ITEM_REF_KEYS
+    assert part_a['substitutes'] == [{'item': part_a['item'], 'color': color_ref(color_b['id']), 'quantity': 1}]
+    assert set(part_a['substitutes'][0]['color']) == COLOR_REF_KEYS
+    assert part_b['substitutes'] == []

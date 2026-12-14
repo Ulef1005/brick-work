@@ -76,7 +76,7 @@ The docs site (Zensical, `mkdocs.yml`) wears the app's tokens (approved by Ulf, 
 - **The theme is generated.** `docs/assets/brickwork-docs.css` comes from `static/web/toni/tokens-v2.css` through `scripts/docs_theme.py`. Never edit the CSS by hand: change a token in `design/tokens/brickwork-tokens.css`, run `python3 scripts/tokens_base.py build`, then `python3 scripts/docs_theme.py build`. The `docs-theme` step of `scripts/check.sh` fails when the committed files drift.
 - **No colours of its own.** `.tw-light` and `.tw-dark` become Zensical's `default` and `slate`, and every `--md-*` variable is a `var(--tw-*)` (`tests/test_docs_theme.py`).
 - The accent goes on links, the active tab and the selected page; admonitions take the status treatment of the tokens; no shadows.
-- **Fonts** are copied by `docs_theme.py build` into `docs/assets/fonts/` with their licences. The docs and the demo make no external requests (the marketing pages load only the three analytics scripts of the privacy page), so a docs page loads no font, script or image from another host.
+- **Fonts** are copied by `docs_theme.py build` into `docs/assets/fonts/` with their licences. Every page of the website, the docs and the demo included, loads the Cloudflare counter, which the site build adds; the marketing pages also load Microsoft Clarity (both named on the privacy page). Beyond that a docs or demo page loads no font, script or image from another host.
 - Every docs page needs an entry in `mkdocs.yml`'s `nav:` (`scripts/check_nav.py`).
 
 ## Rules for new work

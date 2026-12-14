@@ -3,7 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FILM_DURATION_MS, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost } from './bw-model3d-steps.js';
+import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook } from './bw-model3d-steps.js';
+import { sectionTints, parseSections } from './bw-model3d-sections.js';
+import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -36,6 +38,18 @@ function makeFocusMaterial(mat) {
   f.transparent = true;       // sorts it after the ghosts (renderOrder), so nothing is drawn over it
   f.needsUpdate = true;
   return f;
+}
+
+function makeMarkedMaterial(hex) {
+  return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+}
+
+function safeLocalStorage() {
+  try {
+    return window.localStorage;
+  } catch (_) {
+    return null;
+  }
 }
 
 function cloneMaterialVariant(orig, transform) {
@@ -278,13 +292,17 @@ function start(stage) {
   const fullView = stage.dataset.bmView === 'full';
   const gapSet = fullView ? parseShownPositions(stage.dataset.bmGaps) : null;
   const shownSet = fullView ? parseShownPositions(stage.dataset.bmShown) : null;   // a sub-model alone, on every tab
-  const stateUrl = stage.dataset.stateUrl || '';
-  const picture = stage.querySelector(':scope > .bc-hero-picture');
+  let stateUrl = stage.dataset.stateUrl || '';
   const rootEl = document.getElementById('bw-collection');
   const controlsEl = document.querySelector('[data-bm-controls]');
   const playBtn = document.querySelector('[data-bm-play]');
   const missingSwitch = document.querySelector('[data-bm-missing-switch]');
+  const sectionsSwitch = document.querySelector('[data-bm-sections-switch]');
+  const sectionsData = fullView ? parseSections(stage.dataset.sections) : null;
+  let sectionsOn = false;
   const choiceNote = document.querySelector('[data-bm-choice-note]');
+  const buildSwitch = fullView ? null : document.querySelector('[data-bm-build-switch]');
+  const buildNote = document.querySelector('[data-bm-build-note]');
   const stageLabel = stage.querySelector('[data-bm-stage-label]');
   const endCardEl = document.querySelector('[data-bm-endcard]');
   const playAgainBtn = document.querySelector('[data-bm-play-again]');
@@ -305,6 +323,12 @@ function start(stage) {
   const partPanelEl = fullViewEl?.querySelector('[data-bm-part-panel]') || null;
   const partBodyEl = partPanelEl?.querySelector('[data-bm-part-body]') || null;
   const partCloseBtn = partPanelEl?.querySelector('[data-bm-part-close]') || null;
+  const setId = fullViewEl?.dataset.bmSetId || stage.dataset.bmSetId || '';
+  const colourChoiceEl = document.querySelector('[data-bm-colour-choice]');   // the full view's Missing panel sits beside .bm-full-view and the set page's line sits in the model group
+  const colourToggleBtn = colourChoiceEl?.querySelector('[data-bm-colour-toggle]') || null;
+  const colourOptionsEl = colourChoiceEl?.querySelector('[data-bm-colour-options]') || null;
+  const colourOptionBtns = colourChoiceEl ? Array.from(colourChoiceEl.querySelectorAll('[data-bm-colour-option]')) : [];
+  const restRadios = colourChoiceEl ? Array.from(colourChoiceEl.querySelectorAll('[data-bm-rest]')) : [];
   const canFullscreen = Boolean(fullView && fullscreenEl.requestFullscreen && (document.fullscreenEnabled ?? true));
   const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -316,11 +340,16 @@ function start(stage) {
   let controls = null, viewFitted = false, inTick = false, spinOn = false, panOn = false, seeThroughOn = false;
   let envTex = null, resizeObs = null, viewObs = null, domObs = null, refreshTimer = 0, fetchSeq = 0;
   let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1;
+  let outlineMeshes = [], outlineThrough = [], outlineGpu = null;
   let stateStatus = (!gapSet && stateUrl) ? 'loading' : 'none', viewMode = gapSet ? 'missing' : 'default';
   let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
+  let buildOn = false;
   let partLineKey = '', partFetchSeq = 0;
   let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
   let ended = false, saving = false, captureLook = null, filmLook = null;
+  let suspended = stage.dataset.bmMedia === 'picture' || stage.dataset.bmMedia === 'photo';
+  let missingColour = readMissingChoice(safeLocalStorage(), setId);
+  const markedMaterials = new Map();
   const missingSet = new Set(), batchRecords = [], looseMeshes = [], edgeLines = [];
   const scratchMatrix = new THREE.Matrix4(), scratchDrop = new THREE.Vector3();
   const raycaster = fullView ? new THREE.Raycaster() : null;
@@ -340,24 +369,49 @@ function start(stage) {
     return p1.sub(p0);
   }
 
+  function getMarkedMaterial(colourId) {
+    if (markedMaterials.has(colourId)) return markedMaterials.get(colourId);
+    const entry = MISSING_COLOURS.find(c => c.id === colourId);
+    if (!entry) return null;
+    const hex = colourId === 'part' ? GHOST_COLOUR : entry.hex;
+    if (!hex) return null;
+    const mat = makeMarkedMaterial(hex);
+    markedMaterials.set(colourId, mat);
+    return mat;
+  }
+
   function currentLook() {
-    return resolveLook({
+    const look = resolveLook({
       captureLook,
       playing,
       ended,
       filmLook,
       partFocus: viewMode === 'line' && Boolean(partLineKey) && activeLineKey === partLineKey,
       viewMode,
+      colour: missingColour.colour,
     });
+    if (look.rest === 'ghost' && look.missing !== 'line' && look.missing !== 'focus') {
+      return { ...look, missingOn: true };
+    }
+    return look;
   }
 
   function classifyInstance(pos, look = currentLook()) {
     const activeGaps = gapSet || missingSet;
     const isMissing = activeGaps.has(pos);
-    return pieceRole(isMissing ? look.missing : look.rest, {
+    if (look.missingOn) {
+      if (!(Boolean(gapSet) || stateStatus === 'ready')) return 'solid';
+      const r = missingPieceLook({ missing: true, rest: missingColour.rest, colour: missingColour.colour, seeThrough: seeThroughOn, marked: isMissing }).role;
+      return r === 'see' ? 'ghost' : r;
+    }
+    const role = pieceRole(isMissing ? look.missing : look.rest, {
       stateReady: Boolean(gapSet) || stateStatus === 'ready',
       inLine: activeLineInstances.has(pos),
     });
+    if (role === 'focus' && viewMode === 'line' && isMissing && missingColour.colour !== 'part') {
+      return 'marked';
+    }
+    return role;
   }
 
   // Rewrites a batch's slots: after this, a slot is no longer the index of `instMap`; `batchRecords[].matrices` keeps that order.
@@ -407,11 +461,15 @@ function start(stage) {
   }
 
   function applyBatchVisuals() {
+    outlineMeshes = []; outlineThrough = [];
+    const outlineFlag = missingPieceLook({ missing: true, rest: missingColour.rest, colour: missingColour.colour, seeThrough: seeThroughOn, marked: true }).outline;
     const isPlaying = !captureLook && playing;
     const look = currentLook();
-    const ghostLoose = isLooseGhost(look.rest, Boolean(gapSet) || stateStatus === 'ready');
+    const markedMat = getMarkedMaterial(missingColour.colour);
+    const restRole = look.missingOn ? missingPieceLook({ missing: true, rest: missingColour.rest, colour: missingColour.colour, seeThrough: seeThroughOn, marked: false }).role : null;
+    const ghostLoose = look.missingOn ? (restRole === 'ghost' || restRole === 'see') : isLooseGhost(look.rest, Boolean(gapSet) || stateStatus === 'ready');
     let seeAll = false;
-    if (seeThroughOn && activeLineInstances.size === 0) {
+    if (seeThroughOn && activeLineInstances.size === 0 && !look.missingOn) {
       let hasGhost = false;
       for (const rec of batchRecords) {
         if (rec.kind === 'instanced') {
@@ -437,7 +495,7 @@ function start(stage) {
       if (rec.kind === 'instanced') {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
         const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
-        let { solid: solidIdx, ghost: ghostIdx, focus: focusIdx } = splitShown(limit, i =>
+        let { solid: solidIdx, ghost: ghostIdx, focus: focusIdx, marked: markedIdx } = splitShown(limit, i =>
           i < rec.inst.length ? classifyInstance(rec.inst[i], look) : (ghostLoose ? 'ghost' : 'solid'));
         if (shownSet) {
           // a sub-model alone: the same split, only its own pieces
@@ -445,6 +503,7 @@ function start(stage) {
           solidIdx = solidIdx.filter(inSub);
           ghostIdx = ghostIdx.filter(inSub);
           focusIdx = focusIdx.filter(inSub);
+          markedIdx = markedIdx.filter(inSub);
         }
         let seeIdx = [];
         if (seeThroughOn) {
@@ -459,7 +518,13 @@ function start(stage) {
           }
         }
         if (solidIdx.length) {
-          writeInstances(rec.mesh, rec.matrices, rec.colors, solidIdx, true, prevLimit, rec.localUp, filmDropY);
+          let tinted = rec.colors;
+          if (sectionsOn && sectionsData && rec.mesh.instanceColor) {
+            const tints = sectionTints(sectionsData, rec.inst);
+            tinted = rec.colors ? Array.prototype.slice.call(rec.colors) : [];
+            rec.inst.forEach((_, i) => { if (tints[i] != null) tinted[i] = new THREE.Color(tints[i]); });
+          }
+          writeInstances(rec.mesh, rec.matrices, tinted, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           rec.mesh.material = rec.origMaterial;
           rec.mesh.castShadow = true;
           rec.mesh.receiveShadow = true;
@@ -489,6 +554,25 @@ function start(stage) {
         } else if (rec.focusMesh) {
           rec.focusMesh.visible = false;
         }
+        if (markedIdx.length && markedMat) {
+          const lineMarked = !captureLook && viewMode === 'line';
+          const mm = ensureCloneMesh(rec, 'marked', () => markedMat, lineMarked ? 2 : 0);
+          if (rec.markedColour !== missingColour.colour) {
+            rec.markedColour = missingColour.colour;
+            rec.markedMaterial = Array.isArray(rec.origMaterial) ? rec.origMaterial.map(() => markedMat) : markedMat;
+            mm.material = rec.markedMaterial;
+          }
+          mm.castShadow = !lineMarked;
+          mm.receiveShadow = !lineMarked;
+          mm.renderOrder = lineMarked ? 2 : 0;
+          mm.onBeforeRender = lineMarked ? drawThrough : noop;
+          writeInstances(mm, rec.matrices, rec.colors, markedIdx, false, prevLimit, rec.localUp, filmDropY);
+          mm.visible = true;
+          const o = outlinePiece({ role: 'marked', outline: outlineFlag, tapped: lineMarked });
+          if (o.outlined) (o.depthTest ? outlineMeshes : outlineThrough).push(mm);
+        } else if (rec.markedMesh) {
+          rec.markedMesh.visible = false;
+        }
       } else {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, 1) : 1;
         const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, 1) : 0) : 1;
@@ -509,7 +593,20 @@ function start(stage) {
         }
         const role = pos !== undefined ? classifyInstance(pos, look) : (ghostLoose ? 'ghost' : 'solid');
         rec.mesh.onBeforeRender = noop;
-        if (seeThroughOn && (role === 'ghost' || seeAll)) {
+        if (role === 'marked' && markedMat) {
+          const lineMarked = !captureLook && viewMode === 'line';
+          if (rec.markedColour !== missingColour.colour) {
+            rec.markedColour = missingColour.colour;
+            rec.markedMaterial = Array.isArray(rec.origMaterial) ? rec.origMaterial.map(() => markedMat) : markedMat;
+          }
+          rec.mesh.material = rec.markedMaterial;
+          rec.mesh.castShadow = !lineMarked;
+          rec.mesh.receiveShadow = !lineMarked;
+          rec.mesh.renderOrder = lineMarked ? 2 : 0;
+          if (lineMarked) rec.mesh.onBeforeRender = drawThrough;
+          const o = outlinePiece({ role: 'marked', outline: outlineFlag, tapped: lineMarked });
+          if (o.outlined) (o.depthTest ? outlineMeshes : outlineThrough).push(rec.mesh);
+        } else if (seeThroughOn && (role === 'ghost' || seeAll)) {
           if (!rec.seeMaterial) rec.seeMaterial = cloneMaterialVariant(rec.origMaterial, makeSeeThroughMaterial);
           rec.mesh.material = rec.seeMaterial;
           rec.mesh.castShadow = false;
@@ -572,10 +669,62 @@ function start(stage) {
     }
   }
 
+  function missingColourName(entry) {
+    return entry.id === 'part' && missingColour.rest === 'colour' ? 'Pale' : entry.name;
+  }
+
+  function setSwatchButtonLabel(btn, name) {
+    const label = Array.from(btn.childNodes).find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (label) label.textContent = name;
+  }
+
+  function syncColourUI() {
+    for (const btn of colourOptionBtns) {
+      const id = btn.dataset.bmColour;
+      const on = id === missingColour.colour;
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      btn.classList.toggle('on', on);
+      if (id === 'part') {
+        const entry = MISSING_COLOURS.find(c => c.id === 'part') || MISSING_COLOURS[0];
+        setSwatchButtonLabel(btn, missingColourName(entry));
+      }
+    }
+    for (const radio of restRadios) {
+      radio.checked = missingColour.rest === radio.value;
+    }
+    if (colourToggleBtn) {
+      const entry = MISSING_COLOURS.find(c => c.id === missingColour.colour) || MISSING_COLOURS[0];
+      const name = missingColourName(entry);
+      colourToggleBtn.setAttribute('aria-label', `Missing pieces shown in: ${name}`);
+      const sw = colourToggleBtn.querySelector('.c-sw');
+      const chosenSw = colourOptionBtns.find((b) => b.dataset.bmColour === entry.id)?.querySelector('.c-sw');
+      if (sw && chosenSw) sw.style.background = chosenSw.style.background;
+      setSwatchButtonLabel(colourToggleBtn, name);
+    }
+  }
+
+  function setMissingChoice(patch) {
+    if (disposed) return;
+    missingColour = normaliseMissingChoice({ ...missingColour, ...patch });
+    writeMissingChoice(safeLocalStorage(), setId, missingColour);
+    applyBatchVisuals();
+    syncUI();
+    requestDraw();
+  }
+
+  function setMissingColour(colourId) {
+    setMissingChoice({ colour: colourId });
+  }
+
+  function setMissingRest(restId) {
+    setMissingChoice({ rest: restId });
+  }
+
   function syncUI() {
     if (rootEl && stateStatus !== 'none') rootEl.dataset.bmState = stateStatus;
     const ready = stateStatus === 'ready' && missingSet.size > 0;
-    const modelReady = shown && !disposed;
+    const modelReady = shown && !disposed && !suspended;
+    if (canvas) canvas.hidden = suspended;
     const isEnded = modelReady && ended && Boolean(endCardEl);
     if (endCardEl) endCardEl.hidden = !isEnded;
     for (const b of [playAgainBtn, ...saveButtons]) if (b) b.hidden = !isEnded;
@@ -633,8 +782,21 @@ function start(stage) {
     }
     if (missingSwitch) missingSwitch.setAttribute('aria-pressed', ready && viewMode !== 'default' ? 'true' : 'false');
     if (choiceNote) choiceNote.hidden = !(!playing && !isEnded && ready && viewMode !== 'default');
+    if (colourChoiceEl) {
+      const colourOff = gapSet ? false : (!ready || viewMode === 'default');     // the Missing parts tab always shows it; the set page and the Model tab only while Missing is on
+      const hideColour = !modelReady || playing || isEnded || colourOff;
+      colourChoiceEl.hidden = hideColour;
+      if (hideColour && colourOptionsEl && !colourOptionsEl.hidden) {
+        colourOptionsEl.hidden = true;
+        colourToggleBtn?.setAttribute('aria-expanded', 'false');
+      }
+    }
+    syncColourUI();
     if (stageLabel) {
-      if (playing && totalSteps > 0) {
+      if (suspended) {
+        stageLabel.hidden = true;
+        stageLabel.textContent = '';
+      } else if (playing && totalSteps > 0) {
         const label = `Step ${filmStep + 1} of ${totalSteps}`;
         if (stageLabel.textContent !== label) stageLabel.textContent = label;
         stageLabel.hidden = false;
@@ -667,7 +829,7 @@ function start(stage) {
   }
 
   function startFilm({ keepLook = false } = {}) {
-    if (disposed || !shown || playing || totalSteps <= 0) return;
+    if (disposed || !shown || suspended || playing || totalSteps <= 0) return;
     if (!keepLook || !filmLook) {
       filmLook = chooseFilmLook({ stateReady: Boolean(gapSet) || stateStatus === 'ready', viewMode });
     }
@@ -790,8 +952,8 @@ function start(stage) {
     refreshTimer = setTimeout(() => { refreshTimer = 0; refreshState(); }, 150);
   }
 
-  function toggleLineView(key, matching, info) {
-    if (viewMode === 'line' && activeLineKey === key) {
+  function toggleLineView(key, matching, info, forceOn = false) {
+    if (!forceOn && viewMode === 'line' && activeLineKey === key) {
       viewMode = gapSet ? 'missing' : 'default';
       activeLineKey = '';
       activeLineInstances.clear();
@@ -809,6 +971,22 @@ function start(stage) {
   }
 
   function onDocClick(e) {
+    if (disposed) return;
+    const colourToggle = e.target.closest?.('[data-bm-colour-toggle]');
+    if (colourToggle && (!colourChoiceEl || colourChoiceEl.contains(colourToggle))) {
+      if (colourOptionsEl) {
+        const open = colourOptionsEl.hidden;
+        colourOptionsEl.hidden = !open;
+        colourToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      return;
+    }
+    const colourOpt = e.target.closest?.('[data-bm-colour-option]');
+    if (colourOpt && (!colourChoiceEl || colourChoiceEl.contains(colourOpt))) {
+      const colourId = colourOpt.dataset.bmColour;
+      if (colourId) setMissingColour(colourId);
+      return;
+    }
     if (gapSet) {
       const row = e.target.closest?.('[data-bm-gap-line]');
       if (!row) return;
@@ -828,13 +1006,15 @@ function start(stage) {
     if (!matching.length) return;
     if (playing) stopFilm({ redraw: false, sync: false });
     ended = false;
+    const wasSuspended = suspended;
+    if (wasSuspended) stage.dispatchEvent(new CustomEvent('bm-media-request', { bubbles: true }));
     const key = `${card.dataset.instances}|${btn.dataset.bmLine || ''}`;
     let info = null;
     try { info = JSON.parse(btn.dataset.bmLine || 'null'); } catch (_) {}
-    toggleLineView(key, matching, info || { name: 'Part', missing: matching.length, quantity: insts.length });
+    toggleLineView(key, matching, info || { name: 'Part', missing: matching.length, quantity: insts.length }, wasSuspended);
   }
 
-  const canDraw = () => !disposed && shown && tabVisible && inView;
+  const canDraw = () => !disposed && shown && tabVisible && inView && !suspended;
   const shouldSpin = () => canDraw() && (fullView ? spinOn : (!reducedMotion && !dragging && performance.now() >= pauseUntil));
 
   function updateCamera(viewWidth = window.innerWidth) {
@@ -871,7 +1051,124 @@ function start(stage) {
       updateCamera();
     }
     renderer.render(scene, camera);
+    renderOutline(renderer.getPixelRatio(), window.innerWidth);
     needsDraw = false;
+  }
+  let outlineBroken = false;     // one failed pass switches the outline off; the picture itself never depends on it
+  function renderOutline(pixelRatio, windowWidth) {
+    if (outlineBroken) return;
+    try { renderOutlinePasses(pixelRatio, windowWidth); } catch (error) { outlineBroken = true; console.error('Outline off:', error); }
+  }
+  function renderOutlinePasses(pixelRatio, windowWidth) {
+    if ((outlineMeshes.length === 0 && outlineThrough.length === 0) || !renderer || !scene || !camera) return;
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (size.x <= 0 || size.y <= 0) return;
+    if (!outlineGpu) {
+      const composite = new THREE.ShaderMaterial({
+        uniforms: {
+          tMask: { value: null },
+          res: { value: new THREE.Vector2() },
+          ink: { value: 0 },
+          white: { value: 0 },
+          dark: { value: new THREE.Color(0x1A1E1E).convertLinearToSRGB() },     // the shader writes the canvas value as it is
+        },
+        depthTest: false,
+        depthWrite: false,
+        vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
+        fragmentShader: [
+          'uniform sampler2D tMask;',
+          'uniform vec2 res;',
+          'uniform float ink;',
+          'uniform float white;',
+          'uniform vec3 dark;',
+          'void main(){',
+          '  vec2 uv = gl_FragCoord.xy / res;',
+          '  if (texture2D(tMask, uv).r > 0.5) discard;',
+          '  float hit = 0.;',
+          '  for (int a = 0; a < 16; a++) {',
+          '    vec2 dir = vec2(cos(float(a) * 0.39269908), sin(float(a) * 0.39269908));',
+          '    for (int r = 1; r <= 16; r++) {',
+          '      float d = float(r);',
+          '      if (d > white) break;',
+          '      if (texture2D(tMask, uv + dir * d / res).r > 0.5) {',
+          '        if (d <= ink) hit = 2.; else hit = max(hit, 1.);',
+          '        break;',
+          '      }',
+          '    }',
+          '  }',
+          '  if (hit == 0.) discard;',
+          '  gl_FragColor = hit > 1.5 ? vec4(dark, 1.) : vec4(1., 1., 1., 1.);',
+          '}',
+        ].join('\n'),
+      });
+      const quadScene = new THREE.Scene();
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), composite);
+      quadScene.add(quad);
+      outlineGpu = {
+        target: new THREE.WebGLRenderTarget(size.x, size.y, { depthBuffer: true }),
+        depthMat: new THREE.MeshDepthMaterial(),
+        maskMat: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+        throughMat: new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, depthWrite: false }),
+        composite,
+        quadScene,
+        quadCamera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1),
+        quad,
+      };
+    } else if (outlineGpu.target.width !== size.x || outlineGpu.target.height !== size.y) {
+      outlineGpu.target.setSize(size.x, size.y);
+    }
+    const prevTarget = renderer.getRenderTarget();
+    const prevAuto = renderer.autoClear;
+    const prevClear = renderer.getClearColor(new THREE.Color());
+    const prevAlpha = renderer.getClearAlpha();
+    const prevShadow = renderer.shadowMap.autoUpdate;
+    const prevOverride = scene.overrideMaterial;
+    const prevVisible = new Map();
+    scene.traverse(o => { if (o.isMesh || o.isLine || o.isPoints) prevVisible.set(o, o.visible); });     // edge lines stay out of every pass
+    try {
+      renderer.shadowMap.autoUpdate = false;
+      renderer.autoClear = false;
+      renderer.setClearColor(0x000000, 0);
+      for (const [o, flag] of prevVisible) o.visible = o.isMesh && flag && o.renderOrder === 0;
+      scene.overrideMaterial = outlineGpu.depthMat;
+      renderer.setRenderTarget(outlineGpu.target);
+      renderer.clear(true, true, false);
+      renderer.render(scene, camera);
+      for (const o of prevVisible.keys()) o.visible = outlineMeshes.includes(o);
+      scene.overrideMaterial = outlineGpu.maskMat;
+      renderer.clear(true, false, false);
+      renderer.render(scene, camera);
+      for (const o of prevVisible.keys()) o.visible = outlineThrough.includes(o);
+      scene.overrideMaterial = outlineGpu.throughMat;
+      renderer.render(scene, camera);
+      const { ink, white } = outlineWidths({ pixelRatio, windowWidth });
+      outlineGpu.composite.uniforms.tMask.value = outlineGpu.target.texture;
+      outlineGpu.composite.uniforms.res.value.set(size.x, size.y);
+      outlineGpu.composite.uniforms.ink.value = ink;
+      outlineGpu.composite.uniforms.white.value = white;
+      renderer.setRenderTarget(null);
+      renderer.render(outlineGpu.quadScene, outlineGpu.quadCamera);
+    } finally {
+      for (const [o, flag] of prevVisible) o.visible = flag;
+      scene.overrideMaterial = prevOverride;
+      renderer.setRenderTarget(prevTarget || null);
+      renderer.autoClear = prevAuto;
+      renderer.setClearColor(prevClear, prevAlpha);
+      renderer.shadowMap.autoUpdate = prevShadow;
+    }
+  }
+  function disposeOutline() {
+    if (outlineGpu) {
+      outlineGpu.target.dispose();
+      outlineGpu.depthMat.dispose();
+      outlineGpu.maskMat.dispose();
+      outlineGpu.throughMat.dispose();
+      outlineGpu.composite.dispose();
+      outlineGpu.quad.geometry.dispose();
+      outlineGpu = null;
+    }
+    outlineMeshes = [];
+    outlineThrough = [];
   }
   function renderStill(width, height, look, card, logoImg) {
     if (disposed || !shown) throw new Error('Model viewer is not ready');
@@ -898,6 +1195,7 @@ function start(stage) {
       camera.aspect = width / renderHeight;
       updateCamera(width);
       renderer.render(scene, camera);
+      renderOutline(1, width);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, width, height);
       ctx.drawImage(renderer.domElement, 0, 0, width, renderHeight);
@@ -970,7 +1268,7 @@ function start(stage) {
     syncLoop();
   }
   function onResize() {
-    if (!shown || disposed) return;
+    if (!shown || disposed || suspended) return;
     const w = stage.clientWidth, h = stage.clientHeight;
     if (!w || !h) return;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1082,6 +1380,28 @@ function start(stage) {
     if (!shown || disposed || event.defaultPrevented || event.repeat || typeof event.key !== 'string') return;
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+    const radioGroup = colourChoiceEl?.matches('[role="radiogroup"]')
+      ? colourChoiceEl
+      : colourChoiceEl?.querySelector('[role="radiogroup"]');
+    if (radioGroup && colourOptionBtns.length > 0 && (radioGroup.contains(event.target) || radioGroup.contains(document.activeElement))) {
+      const isNext = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+      const isPrev = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+      if (isNext || isPrev) {
+        const focused = event.target.closest?.('[data-bm-colour-option]') || document.activeElement?.closest?.('[data-bm-colour-option]');
+        let idx = focused ? colourOptionBtns.indexOf(focused) : -1;
+        if (idx < 0) idx = colourOptionBtns.findIndex(b => b.dataset.bmColour === missingColour.colour);
+        if (idx < 0) idx = 0;
+        const delta = isNext ? 1 : -1;
+        const nextBtn = colourOptionBtns[(idx + delta + colourOptionBtns.length) % colourOptionBtns.length];
+        const nextColour = nextBtn?.dataset.bmColour;
+        if (nextColour) {
+          event.preventDefault();
+          setMissingColour(nextColour);
+          nextBtn.focus();
+        }
+        return;
+      }
+    }
     const key = event.key.toLowerCase();
     const action = fullKeyActions && Object.hasOwn(fullKeyActions, key) ? fullKeyActions[key] : null;
     if (!action) return;
@@ -1168,6 +1488,7 @@ function start(stage) {
         if (rec.ghostMesh?.visible && rec.ghostMesh.count > 0) targets.push(rec.ghostMesh);
         if (rec.seeMesh?.visible && rec.seeMesh.count > 0) targets.push(rec.seeMesh);
         if (rec.focusMesh?.visible && rec.focusMesh.count > 0) targets.push(rec.focusMesh);
+        if (rec.markedMesh?.visible && rec.markedMesh.count > 0) targets.push(rec.markedMesh);
       } else if (rec.mesh.visible) {
         targets.push(rec.mesh);
       }
@@ -1267,7 +1588,11 @@ function start(stage) {
     domObs?.disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('click', onDocClick);
+    for (const radio of restRadios) radio.removeEventListener('change', onRestChange);
+    stage.removeEventListener('bm-media', onMediaChange);
     missingSwitch?.removeEventListener('click', onMissingClick);
+    sectionsSwitch?.removeEventListener('click', onSectionsClick);
+    buildSwitch?.removeEventListener('click', onBuildClick);
     playBtn?.removeEventListener('click', onPlayClick);
     playAgainBtn?.removeEventListener('click', onPlayAgainClick);
     resetBtn?.removeEventListener('click', onResetClick);
@@ -1295,7 +1620,6 @@ function start(stage) {
     canvas?.removeEventListener('pointercancel', onCanvasPointerCancel);
     if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas);
     if (progressEl.parentNode) progressEl.parentNode.removeChild(progressEl);
-    if (picture) { picture.hidden = false; picture.style.display = ''; }
     stateStatus = (!gapSet && stateUrl) ? 'failed' : 'none';
     viewMode = gapSet ? 'missing' : 'default';
     syncUI();
@@ -1304,6 +1628,8 @@ function start(stage) {
       disposeMaterialVariant(rec.seeMaterial);
       disposeMaterialVariant(rec.focusMaterial);
     }
+    for (const mat of markedMaterials.values()) disposeMaterialVariant(mat);
+    markedMaterials.clear();
     for (const lm of looseMeshes) {
       disposeMaterialVariant(lm.ghostMaterial);
       disposeMaterialVariant(lm.seeMaterial);
@@ -1314,14 +1640,19 @@ function start(stage) {
     controls?.dispose();
     controls = null;
     envTex?.dispose();
+    disposeOutline();
     renderer?.dispose();
     Object.assign(viewer, { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() });
+    if (!fullView) {
+      if (!stage.dataset.bmMedia) stage.querySelector(':scope > .bc-hero-picture')?.removeAttribute('hidden');
+      stage.dispatchEvent(new CustomEvent('bm-model-failed', { bubbles: true }));
+    }
   }
 
   try {
     if (!window.WebGLRenderingContext) throw new Error('WebGL unavailable');
-    const w = stage.clientWidth || picture?.clientWidth || 320;
-    const h = stage.clientHeight || picture?.clientHeight || Math.round((w * 11) / 16);
+    const w = stage.clientWidth || 320;
+    const h = stage.clientHeight || Math.round((w * 11) / 16);
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
@@ -1359,8 +1690,55 @@ function start(stage) {
     return;
   }
 
+  function setSuspended(next) {
+    if (disposed || next === suspended) return;
+    suspended = next;
+    if (suspended) {
+      stopFilm({ redraw: false, sync: false });
+      ended = false;
+      syncUI();
+      syncLoop();
+    } else {
+      onResize();
+      syncUI();
+      syncLoop();
+    }
+  }
+  function onMediaChange(e) {
+    if (disposed) return;
+    setSuspended(e.detail?.media !== '3d');
+  }
+  function setBuild(on) {
+    buildOn = on;
+    ended = false;
+    buildSwitch.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (buildNote) buildNote.hidden = !on;
+    stateUrl = on ? buildSwitch.dataset.buildStateUrl || '' : stage.dataset.stateUrl || '';
+    fetchSeq++;
+    missingSet.clear();
+    viewMode = 'default';
+    activeLineKey = '';
+    activeLineInstances.clear();
+    activeLineInfo = null;
+    stateStatus = stateUrl ? 'loading' : 'none';
+    syncUI();
+    applyBatchVisuals();
+    if (shown) requestDraw();
+    return refreshState().then(() => {
+      if (disposed || buildOn !== on || !on || stateStatus !== 'ready') return;
+      viewMode = 'missing';
+      syncUI();
+      applyBatchVisuals();
+      if (shown) requestDraw();
+    });
+  }
+  function onBuildClick() {
+    if (suspended || playing) return;
+    setBuild(!buildOn);
+  }
   function onMissingClick() {
-    if (playing || stateStatus !== 'ready' || missingSet.size === 0) return;
+    if (buildOn) { setBuild(false).then(onMissingClick); return; }
+    if (suspended || playing || stateStatus !== 'ready' || missingSet.size === 0) return;
     ended = false;
     viewMode = viewMode === 'default' ? 'missing' : 'default';      // a tapped line has the model pale too: the switch is on
     activeLineKey = '';
@@ -1370,7 +1748,21 @@ function start(stage) {
     applyBatchVisuals();
     if (shown) requestDraw();
   }
+  function onSectionsClick() {
+    if (!sectionsData || !sectionsSwitch) return;
+    sectionsOn = !sectionsOn;
+    sectionsSwitch.setAttribute('aria-checked', sectionsOn ? 'true' : 'false');
+    sectionsSwitch.setAttribute('aria-pressed', sectionsOn ? 'true' : 'false');
+    applyBatchVisuals();
+    if (shown) requestDraw();
+  }
+  function onRestChange(e) {
+    const restId = e.currentTarget?.value;
+    if (restId) setMissingRest(restId);
+  }
   missingSwitch?.addEventListener('click', onMissingClick, { once: false });
+  sectionsSwitch?.addEventListener('click', onSectionsClick);
+  buildSwitch?.addEventListener('click', onBuildClick);
   playBtn?.addEventListener('click', onPlayClick, { once: false });
   playAgainBtn?.addEventListener('click', onPlayAgainClick, { once: false });
   resetBtn?.addEventListener('click', onResetClick);
@@ -1388,7 +1780,10 @@ function start(stage) {
   }
   for (const btn of saveButtons) btn.addEventListener('click', onSaveClick, { once: false });
   document.addEventListener('click', onDocClick);
+  for (const radio of restRadios) radio.addEventListener('change', onRestChange);
+  stage.addEventListener('bm-media', onMediaChange);
   if (fullView) document.addEventListener('keydown', onFullKeydown);
+  syncColourUI();
   const initialStatePromise = (!gapSet && stateUrl) ? refreshState() : Promise.resolve();
 
   const loader = new GLTFLoader();
@@ -1428,14 +1823,14 @@ function start(stage) {
             }
             const rec = {
               kind: 'instanced', inst, mesh: obj, origMaterial: obj.material, origCount: obj.count,
-              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, seeMesh: null, seeMaterial: null, focusMesh: null, focusMaterial: null,
+              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, seeMesh: null, seeMaterial: null, focusMesh: null, focusMaterial: null, markedMesh: null, markedMaterial: null, markedColour: '',
             };
             obj.userData.bwRec = rec;
             batchRecords.push(rec);
           } else {
             const rec = {
               kind: 'single', inst, mesh: obj, origMaterial: obj.material, origPos: obj.position.clone(),
-              stepEnd, localUp: null, ghostMaterial: null, seeMaterial: null, focusMaterial: null,
+              stepEnd, localUp: null, ghostMaterial: null, seeMaterial: null, focusMaterial: null, markedMaterial: null, markedColour: '',
             };
             obj.userData.bwRec = rec;
             batchRecords.push(rec);
@@ -1527,9 +1922,12 @@ function start(stage) {
       if (fullControlsEl) fullControlsEl.hidden = false;
       tabVisible = document.visibilityState !== 'hidden';
       reducedMotion = Boolean(motionQuery && motionQuery.matches);
-      if (picture) { picture.hidden = true; picture.style.display = 'none'; }
       stage.appendChild(canvas);
       stage.appendChild(progressEl);
+      if (!fullView) {
+        if (stage.dataset.bmMedia) stage.dispatchEvent(new CustomEvent('bm-model-ready', { bubbles: true }));
+        else stage.querySelector(':scope > .bc-hero-picture')?.setAttribute('hidden', '');
+      }
       syncUI();
       Object.assign(viewer, { stage, canvas, renderer, scene, camera, target, batches, instMap });
       activeCapture = { stage, renderStill };

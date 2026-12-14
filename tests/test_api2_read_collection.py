@@ -163,7 +163,7 @@ def test_unrecorded_states_read_as_null(v2, coll, world):
 # --- completeness and the check
 def test_completeness_says_stored_derived_checked_and_counts(v2, coll, world):
     assert data(call(v2, f'/copies/{world.copy_a}/completeness')) == {
-        'stored': 'incomplete', 'completeness_source': 'manual', 'derived': None, 'checked': True, 'checked_by': None, 'missing': 1, 'damaged': 0, 'missing_figures': 0}
+        'stored': 'incomplete', 'completeness_source': 'manual', 'derived': None, 'checked': True, 'checked_by': None, 'missing': 1, 'damaged': 0, 'missing_figures': 0, 'stood_in': 0}
     coll.sql("UPDATE copy SET completeness_source='derived' WHERE id=?", (world.copy_a,))
     assert data(call(v2, f'/copies/{world.copy_a}/completeness'))['derived'] == 'incomplete'
     coll.mark(world.copy_a, '3001', '4', missing=0)

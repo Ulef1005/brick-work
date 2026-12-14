@@ -14,7 +14,8 @@ from ..core import endcard, model_instance, models3d
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
 from ..store4 import ldraw
-from .admin_ops import open_collection
+from . import catalogue_jobs, models_setup
+from .admin_ops import open_collection, store4_paths
 from .sync_common import _db
 from .views import render_no_store, web_page
 
@@ -104,6 +105,31 @@ def bw_model_copy_state(copy_id):
     return response
 
 
+@web_page.get('/models/buildable/<int:item_id>')
+@login_required
+def bw_model_buildable_state(item_id):
+    """A ready model's state against all loose stock, for the 3D viewer (#1486): the buildable read."""
+    raw_model = request.args.get('model')
+    try:
+        model_id = int(str(raw_model).strip())
+    except (TypeError, ValueError):
+        abort(404)
+    if model_id <= 0 or model_id > 2**63 - 1:
+        abort(404)
+
+    with _db() as db:
+        row = models3d.get(db, model_id)
+        if row is None or row['state'] != 'ready' or row['item_id'] != item_id:
+            abort(404)
+        state = models3d.buildable(db, model_id)
+
+    if state is None:
+        abort(404)
+    response = jsonify(state)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 def _converted_digits(row):
     stamp = '' if row['converted_at'] is None else str(row['converted_at'])
     return ''.join(ch for ch in stamp if ch.isdigit())
@@ -174,11 +200,28 @@ def _gap_row(line):
     return {key: line.get(key) for key in ('item_id', 'color_id', 'name', 'number_text', 'color_name', 'rgb', 'ink', 'image', 'missing', 'quantity')}
 
 
-def _missing_parts_data(db, model_id, detail):
+def _placements_and_causes(db, model_id):
     placements_map = _model_placements_map(db, model_id)
     unplaced_causes = {}
     for item_id, color_id, cause in (models3d.unplaced_lines(db, model_id) or ()):
         unplaced_causes[(item_id, color_id)] = cause
+    return placements_map, unplaced_causes
+
+
+def _append_gap_entry(placements_map, unplaced_causes, gap_lines, unplaced, row_data, key, raw_key=None):
+    positions = sorted(int(pos) for pos in placements_map.get(key, ()))
+    if positions:
+        gap_lines.append(dict(row_data, positions=positions))
+        return positions
+    cause = unplaced_causes.get(key)
+    if cause is None and raw_key is not None and key != raw_key:
+        cause = unplaced_causes.get(raw_key)
+    unplaced.append(dict(row_data, cause=_UNPLACED_WORDS.get(cause)))
+    return ()
+
+
+def _missing_parts_data(db, model_id, detail):
+    placements_map, unplaced_causes = _placements_and_causes(db, model_id)
 
     gap_lines = []
     unplaced = []
@@ -193,17 +236,55 @@ def _missing_parts_data(db, model_id, detail):
         item_id = line.get('item_id')
         color_id = line.get('color_id')
         key = (item_id, None if line.get('minifig_no') else color_id)
-        positions = sorted(int(pos) for pos in placements_map.get(key, ()))
-        if positions:
-            gap_lines.append(dict(_gap_row(line), positions=positions))
-            all_positions.update(positions)
-        else:
-            cause = unplaced_causes.get(key)
-            if cause is None and key != (item_id, color_id):
-                cause = unplaced_causes.get((item_id, color_id))
-            unplaced.append(dict(_gap_row(line), cause=_UNPLACED_WORDS.get(cause)))
+        positions = _append_gap_entry(
+            placements_map, unplaced_causes, gap_lines, unplaced, _gap_row(line), key, (item_id, color_id),
+        )
+        all_positions.update(positions)
 
     return gap_lines, unplaced, json.dumps(sorted(all_positions))
+
+
+def _build_gap_data(db, model_id, item_id, buildable, *, detail=None):
+    from ..core import build_scout, collection
+
+    gaps, figure_gaps = build_scout.set_gaps(db, item_id)
+    placements_map, unplaced_causes = _placements_and_causes(db, model_id)
+    if detail is None:
+        try:
+            detail = collection.detail(db, item_id)
+        except ValueError:
+            detail = {}
+    consists_by_key = {}
+    for line in detail.get('consists') or ():
+        key = (line.get('item_id'), line.get('color_id'))
+        if key not in consists_by_key or not line.get('spare'):
+            consists_by_key[key] = line
+
+    def _line_info(part_id, color_id):
+        info = consists_by_key.get((part_id, color_id))
+        if info is not None:
+            return info
+        try:
+            return collection.detail(db, part_id, colour=color_id)
+        except ValueError:
+            return {}
+
+    gap_lines = []
+    unplaced = []
+    entries = list(gaps.items()) + [((fig_id, None), gap) for fig_id, gap in figure_gaps.items()]
+    for (part_id, color_id), gap in entries:
+        if not gap or not gap.get('missing') or gap['missing'] <= 0:
+            continue
+        row = _gap_row({
+            **_line_info(part_id, color_id),
+            'item_id': part_id,
+            'color_id': color_id,
+            'missing': gap['missing'],
+            'quantity': gap.get('quantity'),
+        })
+        _append_gap_entry(placements_map, unplaced_causes, gap_lines, unplaced, row, (part_id, color_id))
+
+    return gap_lines, unplaced, json.dumps(sorted(int(pos) for pos in (buildable.get('missing') or ())))
 
 
 def _format_credit(author, licence, converted_date):
@@ -241,6 +322,40 @@ def _full_view_url(item_id, model_id, copy):
         return None
 
 
+def _setup3d_state(paths):
+    """What the set page says about setting up 3D models: None when nothing is missing, else what is missing and the setup job's state."""
+    need = models_setup.missing(paths)
+    job = catalogue_jobs.read(paths)
+    job = job if job and job.get('kind') == 'setup3d' else None
+    state = job.get('state') if job else None
+    if state == 'interrupted':
+        state = 'failed'                                   # a killed job is a failed one: its step is named and the button comes back
+    if not need and state not in ('running', 'failed'):
+        return None
+    steps = (job or {}).get('steps') or []
+    index = (job or {}).get('step')
+    failed_step = steps[index] if state == 'failed' and isinstance(index, int) and 0 <= index < len(steps) else None
+    try:
+        can_start = models_setup.show(paths) or (state == 'failed' and models_setup.can_fetch())
+    except RuntimeError:
+        can_start = False
+    return {'missing': need, 'can_start': can_start, 'running': state == 'running', 'failed': state == 'failed', 'failed_step': failed_step}
+
+
+def _sections_sentence(sections):
+    """Return the set page's summary sentence for incomplete sections, or `None`."""
+    if not sections:
+        return None
+    incomplete = [s for s in sections if s.get('status') in ('missing', 'damaged')]
+    if not incomplete:
+        return None
+    incomplete.sort(key=lambda s: -(s.get('missing') or 0))
+    text = ' '.join(f"{s['label']}." for s in incomplete[:3])
+    if len(incomplete) > 3:
+        text += f' And {len(incomplete) - 3} more incomplete.'
+    return text
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S' or _detail_attr(detail, 'wish'):
@@ -259,7 +374,7 @@ def set_page_model(detail, args):
         ready_rows = [row for row in rows if row['state'] == 'ready']
         if not ready_rows:
             if any(row['state'] == 'pending' for row in rows):
-                return {'state': 'pending', 'url': None}
+                return {'state': 'pending', 'url': None, 'setup3d': _setup3d_state(store4_paths())}
             if any(row['state'] == 'none' for row in rows):
                 return {'state': 'none', 'url': None}
             return None
@@ -270,11 +385,25 @@ def set_page_model(detail, args):
         state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
         catalogue_hint = ldraw.hint_due(db)
+        build = None
+        secs = None
+        if url is not None:
+            secs = models3d.sections(db, chosen['id'], copy_id=shown)
+            live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
+            b = None if live is not None else models3d.buildable(db, chosen['id'])
+            if b is not None:
+                build = {
+                    'percent': b['percent'],
+                    'missing_lines': b['missing_lines'],
+                    'export_url': b['export_url'],
+                    'state_url': url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id']),
+                }
 
     credit = _credit_fields(chosen, _detail_attr(detail, 'item_no'))
     progress = _detail_attr(detail, 'progress')
     figure_progress = _detail_attr(detail, 'figure_progress')
     consists = _detail_attr(detail, 'consists') or []
+    sections = {'sentence': _sections_sentence(secs['sections']) if shown else None} if secs and secs.get('sections') else None
 
     return {
         'state': 'ready',
@@ -283,12 +412,15 @@ def set_page_model(detail, args):
         'url': url,
         'state_url': state_url,
         'instances': instances,
+        'build': build,
         'triangles': triangles if url else None,
         'catalogue_hint': catalogue_hint,
+        'setup3d': None if url else _setup3d_state(store4_paths()),     # only a model that cannot be shown can wait on setup
         'read_only': _is_read_only(),
         **credit,
         'copy': copy,
         'full_url': _full_view_url(item_id, chosen['id'], copy),
+        'sections': sections,
         'card': {
             'name': _detail_attr(detail, 'name') or _detail_attr(detail, 'item_no'),
             'count': endcard.count_text(progress, figure_progress, consists, completeness),
@@ -305,6 +437,17 @@ def set_page_model(detail, args):
     }
 
 
+def _full_view_counts(sc):
+    """The numbers of the Model tab panel: pieces, steps and sub-models; a count that is zero is None and not shown."""
+    inst = [row for row in (sc.get('inst') or []) if isinstance(row, (list, tuple)) and len(row) > 2]
+    steps = [row[2] for row in inst if isinstance(row[2], int) and not isinstance(row[2], bool)]
+    return {
+        'pieces': len(inst) or None,
+        'steps': (max(steps) + 1) if steps else None,                # inst rows are [part, colour, step, sub, ...], steps count from 0
+        'subs': len(sc.get('subs') or ['main']) - 1 or None,           # the picker lists every sub-model except main
+    }
+
+
 @web_page.get('/collection/item/<int:item_id>/3d')
 @login_required
 def bw_model_full_view(item_id):
@@ -312,6 +455,8 @@ def bw_model_full_view(item_id):
     from ..core import collection
 
     copy = request.args.get('copy') or None
+    build = request.args.get('build')
+    build_on = build == 'stock' and not copy
     tab = request.args.get('tab')
     if tab not in ('model', 'missing', 'steps'):
         tab = 'model'
@@ -331,18 +476,35 @@ def bw_model_full_view(item_id):
         chosen = _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
         sc = models3d.sidecar(db, chosen['id'])
         sc = sc if isinstance(sc, dict) else {}
+        secs = models3d.sections(db, chosen['id'], copy_id=_shown_copy(detail)[0])
+        if _shown_copy(detail)[0] is not None:
+            build_on = False        # a set with a live copy shows that copy's state, with or without ?copy=
+        buildable = models3d.buildable(db, chosen['id']) if build_on else None
+        if buildable is None:
+            build_on = False
         # the copy the page shows decides, with or without ?copy= in the address
-        missing_tab_offered = _shown_copy(detail)[0] is not None
+        missing_tab_offered = _shown_copy(detail)[0] is not None or build_on
         if tab == 'missing' and not missing_tab_offered:
             tab = 'model'
         if tab == 'missing':
-            gap_lines, unplaced, gap_positions = _missing_parts_data(db, chosen['id'], detail)
+            if build_on:
+                gap_lines, unplaced, gap_positions = _build_gap_data(db, chosen['id'], item_id, buildable, detail=detail)
+            else:
+                gap_lines, unplaced, gap_positions = _missing_parts_data(db, chosen['id'], detail)
         else:
             gap_lines, unplaced, gap_positions = [], [], '[]'
         catalogue_hint = ldraw.hint_due(db)
 
-    shown_copy, _ = _shown_copy(detail)
-    state_url = url_for('web.bw_model_copy_state', copy_id=shown_copy, model=chosen['id']) if shown_copy else None
+    shown_copy, completeness = _shown_copy(detail)
+    progress = detail.get('progress')
+    if build_on:
+        state_url = url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id'])
+        show_missing = True
+        missing_count = buildable['missing_parts']
+    else:
+        state_url = url_for('web.bw_model_copy_state', copy_id=shown_copy, model=chosen['id']) if shown_copy else None
+        show_missing = bool(state_url) and bool(progress and progress.get('missing')) and completeness != 'complete'
+        missing_count = progress['missing'] if show_missing else None
     url = _display_url(chosen)
     subs = sc.get('subs') or ['main']
     choice = models3d.parse_sub(request.args.get('sub'), subs) if sc.get('inst') else 'whole'
@@ -351,11 +513,20 @@ def bw_model_full_view(item_id):
     set_no = detail.get('item_no') or ''
     sub_options = models3d.sub_choices(sc, set_no)
 
-    link_args = {'model': chosen['id']}
+    link_args_without_build = {'model': chosen['id']}
     if copy:
-        link_args['copy'] = copy
+        link_args_without_build['copy'] = copy
     if choice != 'whole':
-        link_args['sub'] = str(choice)
+        link_args_without_build['sub'] = str(choice)
+    link_args = dict(link_args_without_build)
+    if build_on:
+        link_args['build'] = 'stock'
+    build_url = url_for(
+        'web.bw_model_full_view',
+        item_id=item_id,
+        tab=tab,
+        **{**link_args_without_build, **({} if build_on else {'build': 'stock'})},
+    )
     tab_links = [
         {
             'label': label,
@@ -368,13 +539,51 @@ def bw_model_full_view(item_id):
 
     credit = _credit_fields(chosen, set_no)
     credit['triangles'] = chosen.get('triangles')
+    card = {
+        'name': detail.get('name') or set_no,
+        'count': endcard.count_text(progress, detail.get('figure_progress'), detail.get('consists') or [], completeness),
+        'credit': _format_credit(credit['author'], credit['licence'], credit['converted_date']),
+        'set_number': set_no,
+    }
     form_hidden = []
     if copy:
         form_hidden.append(('copy', copy))
+    if build_on:
+        form_hidden.append(('build', 'stock'))
     form_hidden.append(('model', str(chosen['id'])))
     form_hidden.append(('tab', tab))   # choosing a sub-model stays on the tab
     back_args = {k: request.args[k] for k in ('copy', 'model') if k in request.args}
     back_args['model'] = chosen['id']
+    raw_sections = secs['sections'] if secs and secs.get('sections') else []
+    has_sections = bool(raw_sections)
+    section_args = {'model': chosen['id'], **({'copy': copy} if copy else {}), **({'build': 'stock'} if build_on else {})}
+    sections_whole_url = url_for('web.bw_model_full_view', item_id=item_id, **section_args)
+    sections_list = [
+        {
+            'label': s['label'],
+            'status': s['status'],
+            'current': str(choice) == str(s['sub']),
+            'url': url_for('web.bw_model_full_view', item_id=item_id, **section_args, sub=str(s['sub'])),
+        }
+        for s in raw_sections
+    ]
+    # The viewer indexes section_of by piece position.
+    section_of = (
+        [
+            secs['section_of'][row[3]] if 0 <= row[3] < len(secs['section_of']) else None
+            for _, row in enumerate(sc.get('inst') or [])
+        ]
+        if has_sections
+        else []
+    )
+    sections_data = (
+        json.dumps({
+            'sections': [{'sub': s['sub'], 'status': s['status'], 'label': s['label']} for s in raw_sections],
+            'section_of': section_of,
+        })
+        if has_sections
+        else None
+    )
 
     return render_no_store(
         'web/toni/web/bw_model_full.html',
@@ -393,6 +602,8 @@ def bw_model_full_view(item_id):
         sub_choice=str(choice),
         model_id=chosen['id'],
         copy=copy,
+        build_on=build_on,
+        build_url=build_url,
         credit=credit,
         flags=credit['flags'],
         form_hidden=form_hidden,
@@ -401,6 +612,14 @@ def bw_model_full_view(item_id):
         form_action=url_for('web.bw_model_full_view', item_id=item_id),
         catalogue_hint=catalogue_hint,
         read_only=_is_read_only(),
+        show_missing=show_missing,
+        missing_count=missing_count,
+        counts=_full_view_counts(sc),
+        card=card,
+        sections_list=sections_list,
+        sections_whole_url=sections_whole_url,
+        sections_data=sections_data,
+        has_sections=has_sections,
     )
 
 

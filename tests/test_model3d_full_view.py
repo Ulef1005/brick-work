@@ -211,3 +211,111 @@ def test_set_page_hero_link_and_triangle_cap(app4, pair, tmp_path):
     assert 'View in 3D' in over_body
     assert f'/collection/item/{item_id}/3d' in over_body
     assert 'data-model-url=' not in over_body
+
+
+def _stub_detail(progress=None):
+    return lambda db, req_item_id, copy_id=None: {
+        'item_id': req_item_id,
+        'item_type': 'S',
+        'wish': False,
+        'item_no': '1000-1',
+        'name': 'model3d-full-view-set',
+        'selected': {'entity': 'copy', 'id': copy_id, 'completeness': None} if copy_id else None,
+        'consists': [],
+        'progress': progress,
+        'figure_progress': None,
+    }
+
+
+def test_model_tab_panel_with_copy_and_missing(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        model = add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
+    monkeypatch.setattr(
+        'brickwork.core.collection.detail',
+        _stub_detail({'total': 5, 'missing': 2, 'missing_pieces': 2, 'damaged_pieces': 0}),
+    )
+    response = logged_in(app4).get(f'/collection/item/{item_id}/3d?copy=c1')
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert re.search(r'data-bm-play(?![-\w])', body)
+    assert 'data-bm-missing-switch' in body
+    assert 'data-bm-endcard' in body
+    assert '<dt>Pieces in the model</dt>' in body
+    assert '<dt>Steps</dt>' in body
+    assert '<dt>Sub-models</dt>' in body
+    assert 'class="bm-model-panel"' in body
+    assert 'name="copy" value="c1"' in body
+    assert 'name="tab" value="model"' in body
+    assert f'name="model" value="{model["id"]}"' in body
+
+
+def test_model_tab_panel_without_copy(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
+    monkeypatch.setattr('brickwork.core.collection.detail', _stub_detail())
+    response = logged_in(app4).get(f'/collection/item/{item_id}/3d')
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert re.search(r'data-bm-play(?![-\w])', body)
+    assert 'data-bm-endcard' in body
+    assert 'data-bm-missing-switch' not in body
+
+
+def test_model_tab_panel_without_sub_models_and_steps(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    monkeypatch.setattr(
+        models3d,
+        'sidecar',
+        lambda db, model_id: {'subs': ['main'], 'inst': [], 'parts': [], 'places': []},
+    )
+    monkeypatch.setattr('brickwork.core.collection.detail', _stub_detail())
+    response = logged_in(app4).get(f'/collection/item/{item_id}/3d')
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert '<dt>Pieces in the model</dt>' not in body
+    assert '<dt>Steps</dt>' not in body
+    assert '<dt>Sub-models</dt>' not in body
+    assert 'class="bm-picker"' not in body
+    assert re.search(r'data-bm-play(?![-\w])', body)
+    assert 'data-bm-endcard' in body
+
+
+def test_model_tab_show_keeps_copy_model_and_tab(app4, pair, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        model = add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    monkeypatch.setattr(models3d, 'sidecar', lambda db, model_id: _SYNTHETIC_SIDECAR)
+    monkeypatch.setattr(
+        'brickwork.core.collection.detail',
+        _stub_detail({'total': 5, 'missing': 2, 'missing_pieces': 2, 'damaged_pieces': 0}),
+    )
+    response = logged_in(app4).get(f'/collection/item/{item_id}/3d?copy=c1&sub=2')
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert 'data-bm-shown="[2]"' in body
+    assert body.index('class="bm-model-panel"') < body.index('class="bm-picker"')
+    assert 'name="copy" value="c1"' in body
+    assert 'name="tab" value="model"' in body
+    assert f'name="model" value="{model["id"]}"' in body
+
+
+def test_full_view_counts_survive_a_malformed_sidecar():
+    from brickwork.web.model_views import _full_view_counts
+    assert _full_view_counts({'inst': [[1, 4, 0, 0, 0], [2, 4, 2, 0, 0]], 'subs': ['main', 'a']}) == {'pieces': 2, 'steps': 3, 'subs': 1}
+    assert _full_view_counts({'inst': [[1, 4, 0, 0, 0]]})['steps'] == 1, 'one step still counts'
+    broken = _full_view_counts({'inst': [None, [3001, 4], [1, 4, None, 0, 0]]})
+    assert broken['steps'] is None

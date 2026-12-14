@@ -323,6 +323,27 @@ def _line_lists(lines):
     return figures, parts, unmatched
 
 
+def _stand_in_list(part):
+    """`(stand_ins, unmatched)` of a part line: its `substitutes` as given, or empty and counted as one unmatched line when it is not a list.
+    A missing key is an empty list (old exports have none)."""
+    subs = part.get('substitutes') or []
+    if not isinstance(subs, (list, tuple)):
+        return [], 1
+    return subs, 0
+
+
+def _usable_stand_in(sub, line_item, line_color, find_item, find_color):
+    """`(item_id, color_id, quantity)` of a stand-in the import may write for a line, or None: the line's item, another colour, a whole quantity above 0."""
+    if not isinstance(sub, dict):
+        return None
+    item_id, color_id, quantity = find_item(sub.get('item')), find_color(sub.get('color')), sub.get('quantity')
+    if item_id is None or color_id is None or item_id != line_item or color_id == line_color:
+        return None
+    if type(quantity) is not int or not 0 < quantity < 2**63:
+        return None
+    return item_id, color_id, quantity
+
+
 def _count_unmatched_lines(table, row, find_item, find_color):
     unmatched = 0
     if table == 'copy':
@@ -338,8 +359,13 @@ def _count_unmatched_lines(table, row, find_item, find_color):
                 unmatched += 1
                 continue
             bad_fig = part.get('figure') is not None and find_item(part.get('figure')) is None
-            if find_item(part.get('item')) is None or find_color(part.get('color')) is None or bad_fig:
-                unmatched += 1
+            line_item, line_color = find_item(part.get('item')), find_color(part.get('color'))
+            subs, bad = _stand_in_list(part)
+            unmatched += bad
+            if line_item is None or line_color is None or bad_fig:
+                unmatched += 1 + len(subs)
+                continue
+            unmatched += sum(1 for sub in subs if _usable_stand_in(sub, line_item, line_color, find_item, find_color) is None)
     elif table == 'stock':
         lines = row.get('lines')
         if not isinstance(lines, list):
@@ -838,6 +864,42 @@ def _write_plain_tables(db, new_rows, receipt, stamp, via, actor):
     return wishlist_map, extra_skipped
 
 
+def _matched_line_id(db, copy_id, mark):
+    """The copy_part row `shared.mark_lines` put the mark on (the same match), or None."""
+    scope = 'AND copy_figure_id IS NULL' if mark['figure'] is None else 'AND copy_figure_id=(SELECT id FROM main.copy_figure WHERE copy_id=? AND item_id=? AND retired_at IS NULL)'
+    args = (copy_id, mark['part'], mark['colour'], mark['spare']) + (() if mark['figure'] is None else (copy_id, mark['figure']))
+    row = db.execute(f'SELECT id FROM main.copy_part WHERE copy_id=? AND item_id=? AND color_id=? AND is_spare=? AND retired_at IS NULL {scope}', args).fetchone()
+    return None if row is None else row['id']
+
+
+def _write_stand_ins(db, copy_id, mark, subs, find_item, find_color):
+    """Write a matched line's stand-ins (insert, or set the quantity of the row of that key); returns how many were unmatched. An unchanged one is not written."""
+    line_id = _matched_line_id(db, copy_id, mark)
+    if line_id is None:
+        return len(subs)
+    unmatched = 0
+    held = db.execute('SELECT COALESCE(SUM(quantity), 0) FROM main.copy_part_substitute WHERE copy_part_id=?', (line_id,)).fetchone()[0]
+    for sub in subs:
+        usable = _usable_stand_in(sub, mark['part'], mark['colour'], find_item, find_color)
+        if usable is None:
+            unmatched += 1
+            continue
+        item_id, color_id, quantity = usable
+        row = db.execute('SELECT id, quantity FROM main.copy_part_substitute WHERE copy_part_id=? AND item_id=? AND color_id=?',
+                         (line_id, item_id, color_id)).fetchone()
+        after = held - (row['quantity'] if row else 0) + quantity
+        if after > mark['missing']:                                     # stand-ins never exceed the line's missing count, whatever the file says
+            unmatched += 1
+            continue
+        held = after
+        if row is None:
+            db.execute('INSERT INTO main.copy_part_substitute(copy_part_id, item_id, color_id, quantity) VALUES(?, ?, ?, ?)',
+                       (line_id, item_id, color_id, quantity))
+        elif row['quantity'] != quantity:
+            db.execute('UPDATE main.copy_part_substitute SET quantity=? WHERE id=?', (quantity, row['id']))
+    return unmatched
+
+
 def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
     """Apply figure and part marks from the file to a newly created copy."""
     if not isinstance(lines, dict):
@@ -858,16 +920,19 @@ def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
         missing = min(max(int(fig.get('missing') or 0), 0), row['quantity'])
         db.execute('UPDATE main.copy_figure SET missing=? WHERE id=?', (missing, row['id']))
     marks = []
+    stand_ins = []
     for part in parts:
         if not isinstance(part, dict):
             unmatched += 1
             continue
+        subs, bad = _stand_in_list(part)
+        unmatched += bad
         part_id = find_item(part.get('item'))
         color_id = find_color(part.get('color'))
         fig_ref = part.get('figure')
         fig_id = find_item(fig_ref) if fig_ref is not None else None
         if part_id is None or color_id is None or (fig_ref is not None and fig_id is None):
-            unmatched += 1
+            unmatched += 1 + len(subs)
             continue
         marks.append(dict(
             part=part_id, colour=color_id, spare=int(bool(part.get('spare'))), figure=fig_id,
@@ -875,7 +940,15 @@ def _apply_copy_marks(db, copy_id, lines, find_item, find_color):
             damaged=max(int(part.get('damaged') or 0), 0),
             checked=int(bool(part.get('checked'))),
         ))
-    unmatched += len(shared.mark_lines(db, 'copy_part', copy_id, marks))
+        stand_ins.append((marks[-1], subs))
+    lost = shared.mark_lines(db, 'copy_part', copy_id, marks)
+    unmatched += len(lost)
+    lost_ids = {id(mark) for mark in lost}
+    for mark, subs in stand_ins:
+        if id(mark) in lost_ids:
+            unmatched += len(subs)
+        else:
+            unmatched += _write_stand_ins(db, copy_id, mark, subs, find_item, find_color)
     return unmatched
 
 

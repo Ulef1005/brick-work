@@ -37,9 +37,15 @@ When no copy has a storage, the label and the index do not appear and the sets s
 
 **Drawers** shows the sets as tiles under their labels. **Ledger** shows the same sets as one row each. Your choice stays while the tab is open. The other lists under **Collection** (Minifigures, Parts, Instructions, Boxes) have the same switch: **Drawers** for tiles, **Ledger** for rows.
 
+## Pictures of a set
+
+When the set page has two or more pictures, a row of small previews sits under the large picture. The pictures are the 3D model, if the set has one that shows in the page, and the set picture, if it has one. The photos of the copy you are looking at come after them. The row holds one preview for each of them, the 3D model first. Choose a preview to show it large; the page does not reload. The chosen preview has a thick frame and a bar under it. A photo shows whole, with its caption, or *Photo 2 of 3* when it has none. Tap the large picture to open the full view.
+
+The row is one stop for the Tab key. Use the left and right arrow keys to choose the next or previous picture; Home and End go to the first and the last. When there are more previews than fit, the row scrolls sideways, and on a computer an arrow button at each end moves it. A photo that cannot be loaded says so in its place, and its preview stays. Only the photos of the copy you chose are shown. A set with a ready 3D model that shows in the page gets the row too, with 3D first; it opens on the model. Choosing the set picture or a photo stops the model, and choosing 3D shows it again without loading the file a second time. A model too large to show in the page, which has **View in 3D** instead, gets the row when it has two or more pictures. Its **View in 3D** link stays whichever picture is chosen.
+
 ## 3D model
 
-A set can have a 3D model from the LDraw Official Model Repository. The model takes the place of the set picture and turns by itself. Drag sideways to turn it; it stops while you touch it. If it cannot load, the picture stays.
+A set can have a 3D model from the LDraw Official Model Repository. The model takes the place of the set picture and turns by itself. Drag sideways to turn it; it stops while you touch it. The set picture, if there is one, shows while the model loads. If the model cannot load, the picture stays and the 3D preview goes.
 
 The set page shows the credit under the model: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
 
@@ -47,22 +53,29 @@ The set page shows the credit under the model: the author, the licence, the repo
 - The **Play build** button runs the model's build step by step in 15 seconds. **Stop** returns to the whole model.
 - When the build ends, an end card shows the set's name, the part count of the copy you are looking at and the credit. **Play again** runs the build once more; **Save wide picture** and **Save square picture** download the model and its end card as a PNG.
 - A flag names what a model lacks or differs in: **Alternate build**, **Model has missing parts**, **Patterns or stickers missing**.
-- While a model is converting, the page says *3D model is being prepared.*
+- While a model is converting, the page says *This 3D model is still being converted.*
 - When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing.
 
 When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs; **Building instructions** says *Not built yet* for now.
 
-Under the model in the full view are zoom, **Top**, **Angled**, **Reset**, **Spin**, **Pan**, **See through** and **Keys**. **Spin** turns the model by itself, **Pan** lets a drag move it, and **See through** makes unmarked pieces faint. On a computer, 1 to 4 choose views, 0 resets, + and − zoom, S spins, P pans, T sees through; **Keys** lists them; phones hide zoom and **Keys**.
+`Can I build it?` appears on the set page of a set you have no copy of, when the set has a model. Switch it on to see what your loose stock can build. The model then marks only the pieces you still need. The page gives the share you can build, and the missing parts can go to a wanted list. The same switch is in the full view, where the **Missing parts** tab lists every line.
+
+Under the model in the full view are zoom, **Top**, **Angled**, **Reset**, **Spin**, **Pan**, **See through** and **Keys**. **Spin** turns the model by itself, **Pan** lets a drag move it, and **See through** makes unmarked pieces faint. On a computer, 1 to 4 choose views, 0 resets, + and − zoom, S spins, P pans, T sees through; **Keys** lists them; phones hide zoom and **Keys**. The **Model** tab has a panel beside the model with **Play build**, the number of pieces, steps and sub-models, and the sub-model picker. The **Missing** switch is there when the copy you are looking at has missing pieces. While **Missing** is on, **Missing shown in** and **Rest of the model** appear below it. The build ends with the same end card as on the set page.
+
+The **Model** tab also has a **Sections** list. It starts with **Whole model**, then one row for each section of the set. Choose a row to show that section alone; the copy and model you chose stay. **Colour by section** tints each section by its state: complete ones in purple, missing ones in near black, damaged ones in grey, and untied ones in pale grey. It starts off. On the set page, the **In the 3D model** block has a **Sections** row when the model has sections. It names the incomplete sections of the copy you look at.
 
 Tap a part in the full 3D view to see what it is, where it is kept, its price and a link to its page. A printed part is marked.
 
-The **Missing parts** tab highlights every instance of each missing part in colour against a pale model. Tap a line in the list to focus its pieces and show its missing count on the model. Lines not in the model are listed at the bottom.
+The **Missing parts** tab highlights every instance of each missing part in colour against a pale model by default. Tap a line in the list to focus its pieces and show its missing count on the model. **Missing shown in** lets you choose the colour the missing pieces are shown in (**Part colour**, **Orange**, **Blue** or **Pink**). **Rest of the model** switches the other pieces between **Pale** and **In colour** (where **Part colour** is named **Pale**). Both choices are kept for each set in this browser; another set starts with **Part colour** and **Pale**. Lines not in the model are listed at the bottom.
 
 If your catalogue is older than the 3D feature, Brick Work shows a hint and you must download the catalogue again.
 
 The model opens complete, even when a copy has missing parts. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.
 
-- **Missing** turns the model pale and shows the missing pieces in their colour. Pieces behind others stay hidden.
+- **Missing** turns the rest of the model pale by default and shows the missing pieces in their colour. Pieces behind others stay hidden.
+- On the set page, **Missing shown in** and **Rest of the model** sit under the model's buttons while **Missing** is on.
+- **Rest of the model** has two choices: **Pale** (the default: the pieces you have are pale) and **In colour** (the pieces you have keep their colour). With **In colour**, the missing pieces stay in the colour you chose, and with **Part colour** (named **Pale**) they are shown pale. The choice is kept per set in this browser with the colour. On the **Missing parts** tab both choices are there and there is no **Missing** switch.
+- With **In colour**, each missing piece you can see has a dark line and a white line around it. Pieces hidden behind others get no line.
 - **Play build** and the saved picture follow **Missing**. With **Missing** off, they show the whole model; with **Missing** on or a line shown, missing pieces stay pale.
 - **Show in the model** on a missing line shows only that line's missing pieces, through whatever stands in front. Tap it again to go back.
 - A line whose part is not in the model has no such link.

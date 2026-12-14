@@ -1,0 +1,85 @@
+"""#1493 (slice 1 of #1406): the group header status of a set copy's "Consists of" never says Complete over a gap. Invented data, no network."""
+from bs4 import BeautifulSoup
+
+from tests.app4 import STAMP, app4, client, coll, pair, read  # noqa: F401  (fixtures)
+
+
+def item_page(client, item, **query):
+    url = f'/collection/item/{item}' + ('?' + '&'.join(f'{k}={v}' for k, v in query.items()) if query else '')
+    response = client.get(url)
+    assert response.status_code == 200, response.get_data(as_text=True)[:600]
+    return BeautifulSoup(response.data, 'html.parser')
+
+
+def clear_lines(coll, copy_id):
+    coll.db.execute('DELETE FROM copy_part WHERE copy_id=?', (copy_id,))
+    coll.db.execute('DELETE FROM copy_figure WHERE copy_id=?', (copy_id,))
+    coll.db.commit()
+
+
+def add_line(coll, copy_id, item, colour, quantity, *, missing=0, damaged=0, checked=1, figure=None):
+    coll.db.execute('INSERT INTO copy_part(copy_id,copy_figure_id,item_id,color_id,is_spare,quantity,missing,damaged,checked) VALUES(?,?,?,?,?,?,?,?,?)',
+                    (copy_id, figure, item, colour, 0, quantity, missing, damaged, checked))
+    coll.db.commit()
+
+
+def add_figure(coll, copy_id, item):
+    coll.db.execute("INSERT INTO copy_figure(copy_id,item_id,inventory_source,inventory_digest,quantity,missing,updated_at) VALUES(?,?,'none','none',1,0,?)",
+                    (copy_id, item, STAMP))
+    coll.db.commit()
+    return coll.db.execute('SELECT id FROM copy_figure WHERE copy_id=? AND item_id=?', (copy_id, item)).fetchone()[0]
+
+
+def parts(coll, count):
+    from brickwork.store4 import fetched
+    made = [fetched.create_local_item(coll.db, kind='part', born_provider='bricklink', born_namespace='P', born_key=f'g1493-{n}',
+                                      name=f'Group part {n}', kind_source='bricklink') for n in range(count)]
+    coll.db.commit()
+    return made
+
+
+def group_status(soup):
+    groups = soup.select('.bc-part-group')
+    assert len(groups) == 1
+    return groups[0].select_one('.bc-group-view .bc-status')
+
+
+def test_group_with_missing_and_damaged_lines_shows_the_gap(coll, client):
+    keep = coll.item('sets', '1000-1')
+    cid = coll.add_copy('1000-1')
+    clear_lines(coll, cid)
+    red = coll.colour('4')
+    first, second = parts(coll, 2)
+    add_line(coll, cid, first, red, 2, missing=1)
+    add_line(coll, cid, second, red, 2, damaged=1)
+    status = group_status(item_page(client, keep, copy=cid))
+    assert status.get_text(strip=True) == '1 missing · 1 damaged'
+    assert 'incomplete' in status['class']
+
+
+def test_group_with_a_figure_gap_is_not_complete(coll, client):
+    """Figures are in no named group (collection._part_groups gives them none): the gap shows on the figure card, and the
+    figure never makes a part group's header Complete or incomplete."""
+    keep = coll.item('sets', '1000-1')
+    cid = coll.add_copy('1000-1')
+    clear_lines(coll, cid)
+    red = coll.colour('4')
+    (line,) = parts(coll, 1)
+    add_line(coll, cid, line, red, 1)
+    add_line(coll, cid, coll.item('parts', '3001'), red, 1, missing=1, figure=add_figure(coll, cid, coll.local('minifigure', 'Group figure', born_key='g1493-fig')))
+    soup = item_page(client, keep, copy=cid)
+    figure = soup.select_one('article.bc-figure-row .bc-figure-status')
+    assert figure.get_text(strip=True) == '1 part missing'
+    assert not soup.select('.bc-part-group article.bc-figure-row')
+
+
+def test_complete_group_still_says_complete(coll, client):
+    keep = coll.item('sets', '1000-1')
+    cid = coll.add_copy('1000-1')
+    clear_lines(coll, cid)
+    first, second = parts(coll, 2)
+    add_line(coll, cid, first, coll.colour('4'), 2)
+    add_line(coll, cid, second, coll.colour('4'), 1)
+    status = group_status(item_page(client, keep, copy=cid))
+    assert status.get_text(strip=True) == 'Complete'
+    assert 'complete' in status['class']

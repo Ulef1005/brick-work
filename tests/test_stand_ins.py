@@ -1,0 +1,303 @@
+"""Schema and upgrade tests for copy_part_substitute (#1508)."""
+from contextlib import closing
+import json
+import re
+import sqlite3
+
+import pytest
+
+from brickwork.core import checker, own_export, own_import, stand_ins, workbench
+from brickwork.core.connect import connect as open_collection
+from brickwork.core.errors import StaleMatch
+from brickwork.store4 import merge as moves
+from brickwork.store4.connect import HERE, SCHEMA_VERSION, connect
+from brickwork.store4.errors import MergeRefused
+from tests.app4 import app4, client, coll, csrf, make_pair, pair, read, table_digest, world  # noqa: F401  (the fixtures)
+from tests.test_own_import import _edit_jsonl, _repack
+
+
+def test_49_upgrade_adds_copy_part_substitute_matching_fresh_schema(tmp_path):
+    """Upgrading from the released 4.9 schema adds copy_part_substitute matching a fresh database."""
+    old = tmp_path / 'v49.db'
+    sql_49 = re.sub(r'-- 3D set models[^\n]*\n.*\Z', '', (HERE / 'brickwork.sql').read_text(), flags=re.S)
+    with closing(sqlite3.connect(old)) as db:
+        db.executescript(sql_49)
+        db.executemany('INSERT INTO meta(key,value) VALUES(?,?)',
+                       [('schema_version', '4.9'), ('install_id', 'x'), ('created_at', 'y')])
+        db.commit()
+
+    with closing(connect(old, tmp_path / 'catalogue.db')) as upgraded, \
+            closing(connect(tmp_path / 'fresh.db', tmp_path / 'catalogue.db')) as fresh:
+        assert upgraded.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == SCHEMA_VERSION
+        cols = [r[1] for r in upgraded.execute('PRAGMA main.table_xinfo(copy_part_substitute)')]
+        assert cols == ['id', 'copy_part_id', 'item_id', 'color_id', 'quantity']
+
+        names = (
+            'copy_part_substitute',
+            'copy_part_substitute_item',
+            'copy_part_substitute_color',
+            'copy_part_substitute_item_guard_insert',
+            'copy_part_substitute_item_guard_update',
+            'item_merge_guard',
+            'item_kind_guard',
+        )
+        placeholders = ','.join('?' for _ in names)
+        query = f'SELECT type, name, sql FROM sqlite_master WHERE name IN ({placeholders}) ORDER BY type, name'
+        up_rows = upgraded.execute(query, names).fetchall()
+        fresh_rows = fresh.execute(query, names).fetchall()
+        assert [tuple(r) for r in up_rows] == [tuple(r) for r in fresh_rows]
+        assert {(r[0], r[1]) for r in up_rows} == {
+            ('table', 'copy_part_substitute'),
+            ('index', 'copy_part_substitute_item'),
+            ('index', 'copy_part_substitute_color'),
+            ('trigger', 'copy_part_substitute_item_guard_insert'),
+            ('trigger', 'copy_part_substitute_item_guard_update'),
+            ('trigger', 'item_merge_guard'),
+            ('trigger', 'item_kind_guard'),
+        }
+
+
+def test_merge_moves_stand_ins_with_their_item(coll, world):
+    db = coll.db
+    local, brick = world.local_part, world.brick
+    # a line of the loser in white (the survivor's line on this copy is red), with one stand-in of the loser in red
+    coll.sql("INSERT INTO copy_part(copy_id,item_id,color_id,quantity) VALUES(?,?,?,1)", (world.copy_a, local, world.white))
+    line = db.execute('SELECT id FROM main.copy_part WHERE copy_id=? AND item_id=? AND color_id=?', (world.copy_a, local, world.white)).fetchone()[0]
+    coll.sql("INSERT INTO copy_part_substitute(copy_part_id,item_id,color_id,quantity) VALUES(?,?,?,1)", (line, local, world.red))
+    result = moves.merge(db, local, brick, via='cli')
+    rows = [tuple(r) for r in db.execute('SELECT copy_part_id, item_id, color_id FROM main.copy_part_substitute')]
+    assert rows == [(line, brick, world.red)]
+    moves.unmerge(db, result['merge_id'], via='cli')
+    assert [tuple(r) for r in db.execute('SELECT copy_part_id, item_id, color_id FROM main.copy_part_substitute')] == [(line, local, world.red)]
+
+    # both items stand in on one line in one colour: refused by name, nothing changed (the guards are dropped only to set this state up)
+    coll.sql("DROP TRIGGER copy_part_substitute_item_guard_insert")
+    coll.sql("DROP TRIGGER copy_part_substitute_item_guard_update")
+    coll.sql("INSERT INTO copy_part_substitute(copy_part_id,item_id,color_id,quantity) VALUES(?,?,?,1)", (line, brick, world.red))
+    before = table_digest(db)
+    with pytest.raises(MergeRefused, match=f'copy {world.copy_a} has a stand-in for both items in one colour on one line'):
+        moves.merge(db, local, brick, via='cli')
+    assert table_digest(db) == before and not db.in_transaction
+
+
+def _fresh_import(tmp_path, name, content):
+    """Import `content` into a new empty collection with the usual catalogue; returns (applied counts, the stand-in rows)."""
+    directory = tmp_path / name
+    directory.mkdir()
+    with closing(open_collection(make_pair(directory, rich=True))) as db:
+        planned = own_import.plan(db, content)
+        applied = own_import.apply(db, planned['id'], queue=False)
+        rows = [dict(r) for r in db.execute(
+            'SELECT sc.born_key AS stand_in, lc.born_key AS line, s.quantity, s.item_id = cp.item_id AS same_item '
+            'FROM main.copy_part_substitute s JOIN main.copy_part cp ON cp.id=s.copy_part_id '
+            'JOIN main.color sc ON sc.id=s.color_id JOIN main.color lc ON lc.id=cp.color_id')]
+    return applied['counts'], rows
+
+
+def test_own_round_trip_keeps_stand_ins(coll, world, tmp_path):
+    line = coll.db.execute(
+        'SELECT id, color_id FROM main.copy_part WHERE copy_id=? AND missing>=1 AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL ORDER BY id LIMIT 1',
+        (world.copy_a,)).fetchone()
+    assert line is not None
+    stand_in = world.white if line['color_id'] != world.white else world.red
+    coll.sql('INSERT INTO copy_part_substitute(copy_part_id,item_id,color_id,quantity) VALUES(?,(SELECT item_id FROM copy_part WHERE id=?),?,1)',
+             (line['id'], line['id'], stand_in))
+    content = own_export.build(coll.db)['content']
+    counts, rows = _fresh_import(tmp_path, 'kept', content)
+    assert counts['lines_unmatched'] == 0
+    assert len(rows) == 1 and rows[0]['quantity'] == 1 and rows[0]['same_item'] == 1 and rows[0]['stand_in'] != rows[0]['line']
+
+    def own_colour(name, data):
+        if name != 'data/copy.jsonl':
+            return data
+        def edit(rows):
+            for row in rows:
+                for part in row['lines']['parts']:
+                    if part['substitutes']:
+                        part['substitutes'] = [{'item': part['item'], 'color': part['color'], 'quantity': 1}]
+        return _edit_jsonl(data, edit)
+    counts, rows = _fresh_import(tmp_path, 'own', _repack(content, mutate=own_colour))
+    assert counts['lines_unmatched'] == 1 and rows == []
+
+
+def test_import_never_writes_more_stand_ins_than_the_line_misses(coll, world, tmp_path):
+    line = coll.db.execute(
+        'SELECT id, color_id FROM main.copy_part WHERE copy_id=? AND missing>=1 AND is_spare=0 AND copy_figure_id IS NULL AND retired_at IS NULL ORDER BY id LIMIT 1',
+        (world.copy_a,)).fetchone()
+    stand_in = world.white if line['color_id'] != world.white else world.red
+    coll.sql('INSERT INTO copy_part_substitute(copy_part_id,item_id,color_id,quantity) VALUES(?,(SELECT item_id FROM copy_part WHERE id=?),?,1)',
+             (line['id'], line['id'], stand_in))
+    content = own_export.build(coll.db)['content']
+
+    def too_many(name, data):
+        if name != 'data/copy.jsonl':
+            return data
+        def edit(rows):
+            for row in rows:
+                for part in row['lines']['parts']:
+                    for substitute in part['substitutes']:
+                        substitute['quantity'] = 9999
+        return _edit_jsonl(data, edit)
+    counts, rows = _fresh_import(tmp_path, 'many', _repack(content, mutate=too_many))
+    assert counts['lines_unmatched'] == 1 and rows == []
+
+
+def _brick_line(coll, world, *, missing=None):
+    """Return the live copy_part id for 3001 red on copy_a, optionally updating its missing count."""
+    line_id = coll.db.execute(
+        'SELECT id FROM main.copy_part WHERE copy_id=? AND item_id=? AND color_id=? '
+        'AND copy_figure_id IS NULL AND is_spare=0 AND retired_at IS NULL',
+        (world.copy_a, world.brick, world.red),
+    ).fetchone()[0]
+    if missing is not None:
+        coll.sql('UPDATE main.copy_part SET missing=? WHERE id=?', (missing, line_id))
+    return line_id
+
+
+def test_rule_2_alternatives_list_other_colours_only(coll, world):
+    """Rule 2: alternatives lists usable loose stock of the same part in other colours only."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    alts = workbench.alternatives(db, line_id)
+    assert [(r['stock_id'], r['item_id'], r['color_id'], r['have']) for r in alts] == [
+        (white_stock, world.brick, world.white, 2)
+    ]
+    assert {world.stock_brick, world.stock_brick_new}.isdisjoint({r['stock_id'] for r in alts})
+
+
+def test_rule_3_take_keeps_missing_and_completeness(coll, world):
+    """Rule 3: taking a stand-in leaves the line's missing count and derived completeness unchanged."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=2)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    derived_before = workbench.collection_derived(db, world.copy_a)
+    missing_before = db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0]
+    assert missing_before == 2
+    workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (white_stock,)).fetchone()[0] == 1
+    assert stand_ins.for_copy(db, world.copy_a) == {
+        line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 1}],
+    }
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == missing_before
+    assert workbench.collection_derived(db, world.copy_a) == derived_before
+
+
+def test_rule_4_second_take_adds_to_row_or_adds_row(coll, world):
+    """Rule 4: a second take in the same colour adds to its row; another colour adds a second row."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=3)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
+    workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
+    assert stand_ins.for_copy(db, world.copy_a) == {
+        line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 2}],
+    }
+    other_row = db.execute(
+        "SELECT id FROM main.color WHERE id NOT IN (?, ?) AND COALESCE(born_key, '') NOT IN ('-1', '9999') ORDER BY id LIMIT 1",
+        (world.red, world.white),
+    ).fetchone()
+    third_colour = other_row[0] if other_row else coll.colour('0')
+    third_stock = coll.add_stock('part', world.brick, colour=third_colour, quantity=1, condition='used')
+    workbench.take_substitute(db, world.copy_a, line_id, third_stock, 1)
+    assert stand_ins.for_copy(db, world.copy_a) == {
+        line_id: [
+            {'item_id': world.brick, 'color_id': world.white, 'quantity': 2},
+            {'item_id': world.brick, 'color_id': third_colour, 'quantity': 1},
+        ],
+    }
+    assert stand_ins.count(db, world.copy_a) == 3
+
+
+def test_rule_5_take_beyond_missing_is_refused(coll, world):
+    """Rule 5: taking more stand-ins than the line's missing count raises StaleMatch and changes nothing."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    before = table_digest(db)
+    with pytest.raises(StaleMatch):
+        workbench.take_substitute(db, world.copy_a, line_id, white_stock, 2)
+    assert table_digest(db) == before and not db.in_transaction
+
+
+def test_rule_6_undo_restores_stock_and_removes_row(coll, world):
+    """Rule 6: undoing a take restores the loose stock quantity and removes the stand-in row."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    event_id = workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
+    workbench.undo(db, event_id)
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (white_stock,)).fetchone()[0] == 2
+    assert line_id not in stand_ins.for_copy(db, world.copy_a)
+    assert stand_ins.count(db, world.copy_a) == 0
+
+
+def test_rule_7_give_back_returns_pieces_to_loose_stock(coll, world):
+    """Rule 7: giving back stand-ins returns pieces to loose stock and removes the row when empty."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=2)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    workbench.take_substitute(db, world.copy_a, line_id, white_stock, 2)
+    loose_sql = (
+        "SELECT COALESCE(SUM(quantity), 0) FROM main.stock "
+        "WHERE kind='part' AND item_id=? AND color_id=? AND condition='used' AND archived_at IS NULL"
+    )
+    loose_before = db.execute(loose_sql, (world.brick, world.white)).fetchone()[0]
+    workbench.give_back_substitute(db, world.copy_a, line_id, world.brick, world.white, 1)
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_before + 1
+    assert stand_ins.for_copy(db, world.copy_a) == {
+        line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 1}],
+    }
+    workbench.give_back_substitute(db, world.copy_a, line_id, world.brick, world.white, 1)
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_before + 2
+    assert line_id not in stand_ins.for_copy(db, world.copy_a)
+    assert stand_ins.count(db, world.copy_a) == 0
+
+
+def test_rule_8_one_undo_restores_all(coll, world):
+    """Rule 8: undoing a found event that gave back a surplus stand-in restores missing, the stand-in row, and stock."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=2)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    loose_sql = (
+        "SELECT COALESCE(SUM(quantity), 0) FROM main.stock "
+        "WHERE kind='part' AND item_id=? AND color_id=? AND condition='used' AND archived_at IS NULL"
+    )
+    loose_before = db.execute(loose_sql, (world.brick, world.white)).fetchone()[0]
+    stand_in_event = workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
+    rows_after_take = [
+        tuple(r) for r in db.execute(
+            'SELECT id, item_id, color_id, quantity FROM main.copy_part_substitute WHERE copy_part_id=?',
+            (line_id,),
+        )
+    ]
+    assert len(rows_after_take) == 1
+    stand_in_id, item_id, color_id, qty = rows_after_take[0]
+    assert (item_id, color_id, qty) == (world.brick, world.white, 1)
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_before - 1
+    found_event = workbench.found(db, world.brick, world.red, 'set', {str(line_id): 2}, 2)
+    assert found_event != stand_in_event
+    assert db.execute('SELECT id FROM main.copy_part_substitute WHERE copy_part_id=?', (line_id,)).fetchall() == []
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 0
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_before
+    workbench.undo(db, found_event)
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 2
+    assert [
+        tuple(r) for r in db.execute(
+            'SELECT id, item_id, color_id, quantity FROM main.copy_part_substitute WHERE copy_part_id=?',
+            (line_id,),
+        )
+    ] == [(stand_in_id, world.brick, world.white, 1)]
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_before - 1
+
+
+def test_rule_8b_part_check_keeps_stand_ins(coll, world):
+    """Rule 8b: this test only proves that the checker leaves stand-ins alone; it does not exercise the surplus give-back, which rule 8 covers."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=2)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    workbench.take_substitute(db, world.copy_a, line_id, white_stock, 1)
+    checker.save_missing(db, world.copy_a, [{'id': line_id, 'missing': 2}])
+    assert stand_ins.for_copy(db, world.copy_a) == {
+        line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 1}],
+    }

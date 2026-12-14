@@ -712,17 +712,10 @@ def _unused_take_gaps(quantity, used, missing, damaged):
     return missing - left, left, max(0, damaged - max(0, rest - missing))
 
 
-def copy_state(db, copy_id, model_id):
-    """Return a copy's missing/damaged state mapped onto a `ready` model's `inst` positions, or `None`."""
-    from brickwork.core import collection
-
-    if not isinstance(copy_id, str) or not copy_id:
-        return None
-    copy = collection.instance(db, 'copy', copy_id)
-    if copy is None:
-        return None
+def state_for_gaps(db, model_id, gaps, figure_gaps):
+    """Map part and whole-figure gaps onto a `ready` model's `inst` positions, or `None`."""
     row = get(db, model_id)
-    if row is None or row['state'] != 'ready' or row['item_id'] != copy['item_id']:
+    if row is None or row['state'] != 'ready':
         return None
     sc = sidecar(db, model_id)
     if sc is None:
@@ -732,17 +725,6 @@ def copy_state(db, copy_id, model_id):
     parts = sc.get('parts', [])
     if placed is None or len(placed) != len(inst):      # converted again between the two reads
         return None
-    consists = collection.detail(db, copy['item_id'], copy_id=copy_id)['consists']
-
-    lines = {}
-    for line in consists:
-        if line.get('spare'):
-            continue
-        key = (line['item_id'], line.get('color_id'))
-        missing = max(0, line.get('missing') or 0)
-        damaged = max(0, line.get('damaged') or 0)
-        prev_m, prev_d, prev_q = lines.get(key, (0, 0, 0))
-        lines[key] = (prev_m + missing, prev_d + damaged, prev_q + (line.get('quantity') or 0))
 
     part_pools = defaultdict(list)
     with_pools = defaultdict(list)
@@ -764,25 +746,30 @@ def copy_state(db, copy_id, model_id):
     missing_not_placed = 0
 
     alternate = 'alternate' in (row.get('flags') or [])
-    for (item_id, color_id), (missing, damaged, quantity) in lines.items():
-        if color_id is None:
-            by_n = fig_pools.get(item_id, {})
-            ns = sorted(by_n)
-            total = len(ns)
-            if alternate:
-                unused, missing, damaged = _unused_take_gaps(quantity, total, missing, damaged)
-                missing_not_placed += unused
-            missing_n = min(missing, total)
-            damaged_n = min(damaged, total - missing_n)
-            missing_placed += missing_n
-            damaged_placed += damaged_n
-            missing_not_placed += missing - missing_n
-            for n in ns[total - missing_n:]:
-                missing_set.update(by_n[n])
-            for n in ns[total - missing_n - damaged_n:total - missing_n]:
-                damaged_set.update(by_n[n])
-            continue
+    for item_id, counts in figure_gaps.items():
+        missing = counts.get('missing', 0)
+        damaged = counts.get('damaged', 0)
+        quantity = counts.get('quantity', 0)
+        by_n = fig_pools.get(item_id, {})
+        ns = sorted(by_n)
+        total = len(ns)
+        if alternate:
+            unused, missing, damaged = _unused_take_gaps(quantity, total, missing, damaged)
+            missing_not_placed += unused
+        missing_n = min(missing, total)
+        damaged_n = min(damaged, total - missing_n)
+        missing_placed += missing_n
+        damaged_placed += damaged_n
+        missing_not_placed += missing - missing_n
+        for n in ns[total - missing_n:]:
+            missing_set.update(by_n[n])
+        for n in ns[total - missing_n - damaged_n:total - missing_n]:
+            damaged_set.update(by_n[n])
 
+    for (item_id, color_id), counts in gaps.items():
+        missing = counts.get('missing', 0)
+        damaged = counts.get('damaged', 0)
+        quantity = counts.get('quantity', 0)
         pool = part_pools.get((item_id, color_id), [])
         total = len(pool)
         if alternate:
@@ -821,7 +808,7 @@ def copy_state(db, copy_id, model_id):
 
     return {
         'model_id': row['id'],
-        'copy_id': copy_id,
+        'copy_id': None,
         'missing': missing_positions,
         'damaged': damaged_positions,
         'first_stuck_step': first_stuck_step,
@@ -831,6 +818,71 @@ def copy_state(db, copy_id, model_id):
         'instances_total': instances_total,
         'instances_before_stuck': instances_before_stuck,
     }
+
+
+def copy_state(db, copy_id, model_id):
+    """Return a copy's missing/damaged state mapped onto a `ready` model's `inst` positions, or `None`."""
+    from brickwork.core import collection
+
+    if not isinstance(copy_id, str) or not copy_id:
+        return None
+    copy = collection.instance(db, 'copy', copy_id)
+    if copy is None:
+        return None
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready' or row['item_id'] != copy['item_id']:
+        return None
+    consists = collection.detail(db, copy['item_id'], copy_id=copy_id)['consists']
+
+    gaps = {}
+    figure_gaps = {}
+    for line in consists:
+        if line.get('spare'):
+            continue
+        item_id = line['item_id']
+        color_id = line.get('color_id')
+        missing = max(0, line.get('missing') or 0)
+        damaged = max(0, line.get('damaged') or 0)
+        quantity = line.get('quantity') or 0
+        target, key = (figure_gaps, item_id) if color_id is None else (gaps, (item_id, color_id))
+        prev = target.setdefault(key, {'missing': 0, 'damaged': 0, 'quantity': 0})
+        prev['missing'] += missing
+        prev['damaged'] += damaged
+        prev['quantity'] += quantity
+
+    result = state_for_gaps(db, model_id, gaps, figure_gaps)
+    if result is None:
+        return None
+    result['copy_id'] = copy_id
+    return result
+
+
+def buildable(db, model_id):
+    """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers for the set (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when nothing is missing. `None` when the model is not ready or the set is not one Build Scout can compare."""
+    from brickwork.core import build_scout
+
+    from ..store4.connect import has_catalogue
+
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready' or not has_catalogue(db):     # no catalogue: Build Scout has nothing to compare with
+        return None
+    try:
+        gaps, figure_gaps = build_scout.set_gaps(db, row['item_id'])
+        numbers = build_scout.set_detail(db, row['item_id'])
+    except ValueError:
+        return None
+    result = state_for_gaps(db, model_id, gaps, figure_gaps)
+    if result is None:
+        return None
+    result.update(
+        percent=numbers['percent'],
+        parts_available=numbers['parts_available'],
+        parts_total=numbers['parts_total'],
+        missing_parts=numbers['missing_parts'],
+        missing_lines=numbers['missing_lines'],
+        export_url=f"/workbench/build-scout/{row['item_id']}/missing.xml" if gaps or figure_gaps else None,
+    )
+    return result
 
 
 def sub_name(path, set_no):
@@ -879,3 +931,127 @@ def sub_choices(sc, set_no):
     """Return the `(index, label)` picker list for a sidecar's sub-models, excluding `main`."""
     subs = sc.get('subs') or ['main']
     return [(k, sub_name(path, set_no)) for k, path in enumerate(subs) if k >= 1]
+
+
+def _sub_section_map(subs):
+    """Map each `subs` index to `0` (`main`) or its top-level two-segment section index."""
+    top_sections = [
+        (k, path) for k, path in enumerate(subs)
+        if k >= 1 and len(path.split(' > ')) == 2
+    ]
+    top_by_path = {path: k for k, path in top_sections}
+    sub_to_top = {}
+    for k, path in enumerate(subs):
+        if k == 0:
+            sub_to_top[0] = 0
+            continue
+        parts = path.split(' > ')
+        if len(parts) >= 2:
+            top_idx = top_by_path.get(' > '.join(parts[:2]))
+            if top_idx is not None:
+                sub_to_top[k] = top_idx
+    return top_sections, sub_to_top
+
+
+def _section_entry(sub, name, counts, with_copy):
+    """Build one section summary dict from tallied piece counts."""
+    tied = counts['tied']
+    entry = {
+        'sub': sub,
+        'name': name,
+        'instances': counts['instances'],
+        'tied': tied,
+    }
+    if not with_copy:
+        entry['status'] = 'untied' if tied == 0 else 'complete'
+        entry['label'] = name
+        return entry
+    missing = counts['missing']
+    damaged = counts['damaged']
+    if tied == 0:
+        status, label = 'untied', f"{name}: not on the set's list"
+    elif missing > 0:
+        status, label = 'missing', f'{name}: {missing} missing'
+    elif damaged > 0:
+        status, label = 'damaged', f'{name}: {damaged} damaged'
+    else:
+        status, label = 'complete', f'{name}: complete'
+    entry['missing'] = missing
+    entry['damaged'] = damaged
+    entry['status'] = status
+    entry['label'] = label
+    return entry
+
+
+def sections(db, model_id, copy_id=None):
+    """Return per-section status for a `ready` model (and optional copy), or `None`."""
+    from brickwork.core import collection
+
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return None
+    sc = sidecar(db, model_id)
+    if sc is None:
+        return None
+    inst = sc.get('inst') or []
+    placed = placements(db, model_id)
+    if placed is None or len(placed) != len(inst):
+        return None
+    state = None
+    if copy_id is not None:
+        state = copy_state(db, copy_id, model_id)
+        if state is None:
+            return None
+
+    subs = sc.get('subs') or ['main']
+    top_sections, sub_to_top = _sub_section_map(subs)
+    if not top_sections:
+        return {
+            'model_id': model_id,
+            'copy_id': copy_id,
+            'sections': [],
+            'section_of': [None] * len(subs),
+        }
+
+    missing_set = set(state['missing']) if state is not None else set()
+    damaged_set = set(state['damaged']) if state is not None else set()
+    counts = defaultdict(lambda: {'instances': 0, 'tied': 0, 'missing': 0, 'damaged': 0})
+    for pos, inst_row in enumerate(inst):
+        entry = placed[pos]
+        if entry is not None and len(entry) == 3 and entry[2] == 'with':
+            continue
+        top_idx = sub_to_top.get(inst_row[3])
+        if top_idx is None:
+            continue
+        bucket = counts[top_idx]
+        bucket['instances'] += 1
+        if entry is not None:
+            bucket['tied'] += 1
+        if pos in missing_set:
+            bucket['missing'] += 1
+        if pos in damaged_set:
+            bucket['damaged'] += 1
+
+    with_copy = state is not None
+    try:
+        detail = collection.detail(db, row['item_id'])
+    except ValueError:
+        return None     # the set is gone: not found, as for the other model reads
+    set_no = (detail.get('item_no') or '') if detail else ''
+    section_list = []
+    listed_pos = {}
+    if counts[0]['instances'] > 0:
+        listed_pos[0] = len(section_list)
+        section_list.append(_section_entry('main', 'Main model', counts[0], with_copy))
+    for k, path in top_sections:
+        if counts[k]['instances'] > 0:
+            listed_pos[k] = len(section_list)
+            section_list.append(_section_entry(k, sub_name(path, set_no), counts[k], with_copy))
+
+    section_of = [listed_pos.get(sub_to_top.get(k)) for k in range(len(subs))]
+    return {
+        'model_id': model_id,
+        'copy_id': copy_id,
+        'sections': section_list,
+        'section_of': section_of,
+    }

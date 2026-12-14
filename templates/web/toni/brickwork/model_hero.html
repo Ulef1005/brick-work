@@ -1,0 +1,59 @@
+{% from 'web/toni/brickwork/collection_modules.html' import picture with context %}
+{% from 'web/toni/brickwork/model_endcard.html' import endcard with context %}
+{% from 'web/toni/brickwork/catalogue_hint.html' import catalogue_hint as render_catalogue_hint with context %}
+{% from 'web/toni/brickwork/missing_colour_choice.html' import missing_colour_choice with context %}
+{#- model3d can be none (never checked): the picture row still works for a set with photos (#1437 slice 1). A ready model with a viewer gets the row too, with 3D first (#1437 slice 2). -#}
+{% macro model_block(media) -%}
+<section class="bm-block" data-bm-block="3d" aria-label="In the 3D model">{{ caller() }}</section>
+{%- endmacro %}
+{% macro model_info(detail, s, model3d, is_set_copy, link=true) -%}
+{%- if is_set_copy and model3d.catalogue_hint %}{{ render_catalogue_hint(model3d.read_only) }}{% endif %}{% if model3d.models|length>1 %}<div class="bm-picker"><label for="bm-model-select">Model</label><select id="bm-model-select" data-bm-model-select autocomplete="off">{% for m in model3d.models %}<option value="{{ url_for('web.bw_collection_item',item_id=detail.item_id,model=m.id,**({'copy':model3d['copy']} if model3d['copy'] else {})) }}"{% if m.id==model3d.id %} selected{% endif %}>{{ m.title or ('Model ' ~ m.id) }}</option>{% endfor %}</select></div>{% endif %}{% if model3d.flags %}<div class="bm-flags">{% for flag in model3d.flags %}<span class="bm-flag">{{ flag }}</span>{% endfor %}</div>{% endif %}<p class="bm-credit">Model: {{ model3d.author or 'Unknown' }}{% if model3d.licence %} · {% if model3d.licence_url %}<a href="{{ model3d.licence_url }}" target="_blank" rel="noopener noreferrer">{{ model3d.licence }}</a>{% else %}{{ model3d.licence }}{% endif %}{% endif %} · {% if model3d.omr_page %}<a href="{{ model3d.omr_page }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}{% if model3d.converted_date %} · converted {{ model3d.converted_date }}{% endif %} · parts: <a href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a></p>{% if link and model3d.full_url %}<p class="bm-open-3d"><a class="bm-ext-btn" href="{{ model3d.full_url }}">{{ 'Open 3D view' if model3d.url else 'View in 3D' }}</a></p>{% endif %}{% if model3d.sections and model3d.full_url %}<a class="bm-section-row" href="{{ model3d.full_url }}"><span class="bm-section-row-t">Sections</span>{% if model3d.sections.sentence %}<span class="bm-section-row-s">{{ model3d.sections.sentence }}</span>{% endif %}{{ toni_icon('chevron-right') }}</a>{% endif %}
+{%- endmacro %}
+{% macro model_hero_right(detail, s, model3d, is_set_copy) -%}
+{%- set viewer = model3d is not none and model3d.url -%}
+{%- set is_set = detail.item_type=='S' and not detail.wish -%}
+{#- Keep in step with has_photos in bw_collection_detail.html: the stage is a media stage (bm-media, data-bm-media) exactly when needs_script is true, and the page then loads bw-hero-media.js. -#}
+{%- set photos = (detail.photos|default([], true)|selectattr('url')|list) if is_set else [] -%}
+{%- set has_pic = detail.image -%}
+{%- set media = '3d' if viewer else ('picture' if has_pic else 'photo') -%}
+{%- set entries = (1 if viewer else 0) + (1 if has_pic else 0) + photos|length -%}
+{%- set show_row = is_set and entries>=2 -%}
+{#- A lone model (no picture, no photos) has nothing to switch to, so it needs no script. -#}
+{%- set needs_script = is_set and (photos|length>0 or (viewer and entries>=2)) -%}
+{%- set grp = photos|length>0 and model3d is not none and not viewer -%}
+<div class="bm-hero-right"><div class="bm-stage{% if needs_script %} bm-media{% endif %}"{% if needs_script %} data-bm-media="{{ media }}"{% endif %}{% if viewer %} data-model-url="{{ model3d.url }}" data-bm-set-id="{{ detail.item_id }}"{% if model3d.triangles is not none %} data-model-triangles="{{ model3d.triangles }}"{% endif %}{% if model3d.state_url %} data-state-url="{{ model3d.state_url }}"{% endif %}{% endif %}>
+{%- if has_pic or not photos %}{{ picture(detail,true,hidden=(true if (viewer and not has_pic) else false)) }}{% endif -%}
+{%- for p in photos -%}
+{%- set chosen = (media=='photo' and loop.first) -%}
+{%- set label = p.caption or ('Photo ' ~ loop.index ~ ' of ' ~ photos|length) -%}
+<figure class="bm-photo" data-bm-pane="photo" data-bm-index="{{ loop.index0 }}" data-bm-state="{{ 'loading' if chosen else 'idle' }}"{% if not chosen %} hidden{% endif %}><button type="button" class="bm-photo-open" data-bw-lightbox="{{ p.url }}" data-caption="{{ label }}" aria-label="View photo {{ loop.index }}{% if p.caption %}: {{ p.caption }}{% endif %}"><img class="bm-photo-img" {% if chosen %}src="{{ p.url }}"{% else %}data-src="{{ p.url }}"{% endif %} alt="{{ label }}" loading="eager" decoding="async"></button><span class="bm-photo-status" data-bm-photo-status role="status" hidden>Loading photo…</span><p class="bm-photo-error" data-bm-photo-error role="alert" hidden>This photo could not be loaded.</p></figure>
+{%- endfor -%}
+<div class="bm-stage-label" data-bm-stage-label hidden aria-live="polite"></div></div>
+{%- if show_row -%}
+<div class="bm-row"><button type="button" class="bm-row-go" data-bm-row-prev aria-label="Show earlier pictures" tabindex="-1" hidden>{{ toni_icon('chevron-left') }}</button><div class="bm-strip" data-bm-strip role="radiogroup" aria-label="Picture">
+{%- if viewer -%}
+<button type="button" role="radio" class="bm-t" data-bm-entry="3d" aria-checked="{{ 'true' if media=='3d' else 'false' }}" tabindex="{{ '0' if media=='3d' else '-1' }}" aria-label="3D model"><span class="bm-t-box"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7z"/><path d="M3.5 7 12 11.5 20.5 7M12 11.5v10"/></svg>3D</span></button>
+{%- endif -%}
+{%- if has_pic -%}
+<button type="button" role="radio" class="bm-t" data-bm-entry="picture" aria-checked="{{ 'true' if media=='picture' else 'false' }}" tabindex="{{ '0' if media=='picture' else '-1' }}" aria-label="Set picture"><span class="bm-t-box">Set picture</span></button>
+{%- endif -%}
+{%- for p in photos -%}
+{%- set chosen = (media=='photo' and loop.first) -%}
+<button type="button" role="radio" class="bm-t" data-bm-entry="photo" data-bm-index="{{ loop.index0 }}" data-bm-text="{{ p.caption or '' }}" data-bm-meta="{{ ('· photo ' ~ loop.index ~ ' of ' ~ photos|length) if p.caption else ('Photo ' ~ loop.index ~ ' of ' ~ photos|length) }}" aria-checked="{{ 'true' if chosen else 'false' }}" tabindex="{{ '0' if chosen else '-1' }}" aria-label="Photo {{ loop.index }}{% if p.caption %}: {{ p.caption }}{% endif %}"><span class="bm-t-box"><img src="{{ p.url }}?w=320" alt="" loading="lazy" decoding="async"></span></button>
+{%- endfor -%}
+</div><button type="button" class="bm-row-go" data-bm-row-next aria-label="Show later pictures" tabindex="-1" hidden>{{ toni_icon('chevron-right') }}</button></div>
+{%- endif -%}
+{%- if model3d is not none -%}
+{{ endcard(model3d.card) }}{% if grp %}<div class="bm-group" data-bm-group="picture"{% if media!='picture' and has_pic %} hidden{% endif %}>{% endif %}
+{%- if model3d.state=='ready' -%}
+{%- if model3d.url -%}{% call model_block(media) %}<div class="bm-group" data-bm-group="model"{% if media!='3d' %} hidden{% endif %}><div class="bm-controls" data-bm-controls hidden><div class="bm-controls-row"><button type="button" class="bm-play-build" data-bm-play hidden>Play build</button>{% if model3d.card %}<button type="button" class="bm-play-build" data-bm-play-again hidden>Play again</button><button type="button" class="bm-play-build" data-bm-save="wide" hidden>Save wide picture</button><button type="button" class="bm-play-build" data-bm-save="square" hidden>Save square picture</button>{% endif %}{% if model3d.state_url and detail.progress and detail.progress.missing and (not s or s.completeness!='complete') %}<button type="button" class="bm-missing-switch" data-bm-missing-switch aria-pressed="false"><span class="bm-switch-dot" aria-hidden="true"></span><span data-bm-missing-label>Missing {{ detail.progress.missing }}</span></button>{% endif %}</div>{% if model3d.state_url and detail.progress and detail.progress.missing and (not s or s.completeness!='complete') %}<p class="bm-choice-note" data-bm-choice-note hidden>Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.</p>{% endif %}</div>{% if model3d.state_url and detail.progress and detail.progress.missing and (not s or s.completeness!='complete') %}{{ missing_colour_choice('part', hidden=true, rest='pale') }}{% endif %}{% if model3d.build and model3d.url %}<div class="bm-build"><button type="button" class="bm-missing-switch" data-bm-build-switch aria-pressed="false" data-build-state-url="{{ model3d.build.state_url }}"><span class="bm-switch-dot" aria-hidden="true"></span><span>Can I build it?</span></button>{% if model3d.build.missing_lines %}<p class="bm-build-note" data-bm-build-note hidden>I can build {{ model3d.build.percent }} % of this from my loose parts</p>{% if model3d.build.export_url %}<a href="{{ model3d.build.export_url }}">Send missing to a wanted list</a>{% endif %}{% else %}<p class="bm-build-note" data-bm-build-note hidden>I can build all of this from my loose parts</p>{% endif %}<a href="/workbench/build-scout/{{ detail.item_id }}">Open in Build Scout</a></div>{% endif %}{{ model_info(detail, s, model3d, is_set_copy) }}</div>{% endcall %}{%- else -%}{{ model_info(detail, s, model3d, is_set_copy, link=not grp) }}{%- endif -%}
+{%- elif model3d.state=='pending' -%}<p class="bm-note">{% set s3 = model3d.setup3d %}{% if s3 is defined and s3 is not none and s3.running %}3D models are being set up. This model shows when its download is done.{% elif s3 is defined and s3 is not none and s3.failed_step %}Setting up 3D models stopped at: {{ s3.failed_step }}. It is not finished.{% elif s3 is defined and s3 is not none and not s3.failed and s3.missing %}Some 3D models are not set up on this server yet.{% else %}This 3D model is still being converted.{% endif %}</p>
+{%- elif model3d.state=='none' -%}<div class="bm-empty"><h2 class="bm-empty-title">No 3D model of this set yet</h2><p class="bm-note">Models come from the LDraw Official Model Repository, where anyone can contribute one.</p><div class="bm-empty-actions"><a class="bm-ext-btn" href="https://library.ldraw.org/omr/sets" target="_blank" rel="noopener noreferrer">Model repository{{ toni_icon('external-link') }}</a><a class="bm-ext-btn" href="https://forums.ldraw.org/thread-29719.html" target="_blank" rel="noopener noreferrer">How to contribute{{ toni_icon('external-link') }}</a></div></div>
+{%- endif -%}
+{%- if grp %}</div>{% if model3d.state=='ready' and not model3d.url and model3d.full_url %}<p class="bm-open-3d"><a class="bm-ext-btn" href="{{ model3d.full_url }}">View in 3D</a></p>{% endif %}{% endif -%}
+{%- endif -%}
+{%- if photos -%}
+<div class="bm-group bm-photo-cap" data-bm-group="photo"{% if media!='photo' %} hidden{% endif %}><p class="bm-cap"><span data-bm-caption-text>{{ photos[0].caption or '' }}</span> <span data-bm-caption-n>{{ ('· photo 1 of ' ~ photos|length) if photos[0].caption else ('Photo 1 of ' ~ photos|length) }}</span></p></div>
+{%- endif -%}
+</div>
+{%- endmacro %}

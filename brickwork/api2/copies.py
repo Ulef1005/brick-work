@@ -4,7 +4,7 @@ A copy is a row of `copy` (design 5); its lines are `copy_part` and `copy_figure
 left it) is no line (design 4.4). Gaps and matches are the Workbench's (`core/workbench.py`), restricted to the copy."""
 from collections import defaultdict
 
-from ..core import checker, collection, completeness, errors, models3d, stand_ins, workbench
+from ..core import checker, collection, completeness, errors, models3d, share_card, stand_ins, workbench
 from ..store4 import origins
 from . import route
 from .read import (also, arguments, bodies, etag as etag_of, identity_filter, integer_id, key_text, narrow, page, reading, record, respond, text_id, used_prices)
@@ -87,6 +87,14 @@ def get_copies_by_id_model_state(db, id):
     if state is None:
         raise errors.NotFound('No such model')
     return respond(state)
+
+
+@route('/copies/<id>/share-card')
+@reading
+def get_copies_by_id_share_card(db, id):
+    arguments()
+    row = require_live(db, id)
+    return respond(share_card.for_copy(db, row['id']))
 
 
 def check_state(db, copy_id):

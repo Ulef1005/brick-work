@@ -442,6 +442,9 @@ class Tracker:
             made = [i for i, old in seen.items() if old is None and i in now_rows]
             if made:
                 entries.append((table, [], self.snapshot(table, made)))
+            removed = [i for i, old in seen.items() if old is not None and i not in now_rows]
+            if removed:
+                entries.append((table, [seen[i] for i in removed], []))
         for table, owners in self.links.items():
             for owner, old in owners.items():
                 new = collection.links(self.db, table, owner)

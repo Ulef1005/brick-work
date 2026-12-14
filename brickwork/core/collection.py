@@ -1736,7 +1736,10 @@ def _put_back(db, pairs, stamp):
             for r in map(lambda row: as_current(table, row, db), old['rows']):
                 if table == 'wish':
                     wish_collision(db, table, r)
-                db.execute(f'UPDATE main.{table} SET ' + ','.join(f'{c}=?' for c in names) + ' WHERE id=?', (*[r[c] for c in names], r['id']))
+                if db.execute(f'SELECT 1 FROM main.{table} WHERE id=?', (r['id'],)).fetchone():
+                    db.execute(f'UPDATE main.{table} SET ' + ','.join(f'{c}=?' for c in names) + ' WHERE id=?', (*[r[c] for c in names], r['id']))
+                else:
+                    db.execute(f'INSERT INTO main.{table}(id, ' + ','.join(names) + ') VALUES(?, ' + ','.join('?' for _ in names) + ')', (r['id'], *[r[c] for c in names]))
 
 
 for _field in ('save', 'archive', 'restore', 'photo', 'caption', 'remove_photo'):

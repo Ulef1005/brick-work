@@ -11,7 +11,7 @@
 {%- endmacro %}
 {% macro share_button(detail, s) -%}
 {%- if s and s.entity=='copy' and detail.progress and detail.progress.missing and s.completeness!='complete' -%}
-<div class="bm-share"><button type="button" class="bm-share-btn" data-bm-share data-share-card="/api/v2/copies/{{ s.id }}/share-card"{% if detail.image %} data-set-image="{{ url_for('web.bw_image',image_id=detail.image) }}"{% endif %}>Share picture</button></div>
+<div class="bm-share"><button type="button" class="bm-share-btn" data-bm-share data-share-card="/api/v2/copies/{{ s.id }}/share-card" data-logo-url="{{ bw_static('brickwork/lockup-horizontal-dark.svg') }}"{% if detail.image %} data-set-image="{{ url_for('web.bw_image',image_id=detail.image) }}"{% endif %}>Share picture</button></div>
 {%- endif -%}
 {%- endmacro %}
 {% macro model_hero_right(detail, s, model3d, is_set_copy) -%}

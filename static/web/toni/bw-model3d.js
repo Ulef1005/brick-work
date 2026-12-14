@@ -368,7 +368,7 @@ function canShareFile(file) {
   }
 }
 
-async function drawShareCardBlob(format, data, setImage) {
+async function drawShareCardBlob(format, data, setImage, dataLogo) {
   const canvas = document.createElement('canvas');
   canvas.width = format.width;
   canvas.height = format.height;
@@ -379,7 +379,7 @@ async function drawShareCardBlob(format, data, setImage) {
   ctx.fillRect(0, 0, format.width, format.height);
 
   const logoEl = document.querySelector('.bm-endcard-logo');
-  const logoUrl = logoEl?.getAttribute('src') ? logoEl.src : null;
+  const logoUrl = dataLogo || (logoEl?.getAttribute('src') ? logoEl.src : null);
   const card = {
     name: data.title || '',
     count: [data.number, data.line].filter(Boolean).join(' . '),
@@ -596,7 +596,7 @@ async function onShareClick(btn) {
     if (!data) throw new Error('Invalid share card payload');
     const cards = [];
     for (const format of shareCardFormats()) {
-      const blob = await drawShareCardBlob(format, data, btn.dataset.setImage || null);
+      const blob = await drawShareCardBlob(format, data, btn.dataset.setImage || null, btn.dataset.logoUrl || null);
       cards.push({ format, blob });
     }
     openShareDialog(data, cards);

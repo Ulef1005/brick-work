@@ -33,6 +33,7 @@ def test_copy_with_gaps_has_share_button_with_share_card_url(monkeypatch):
     assert len(buttons) == 1
     assert 'data-share-card="/api/v2/copies/c1/share-card"' in buttons[0]
     assert 'class="bm-share-btn"' in buttons[0]
+    assert 'data-logo-url="' in buttons[0] and 'lockup-horizontal-dark.svg' in buttons[0]
     assert 'Share picture</button>' in body
 
 

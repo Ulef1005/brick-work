@@ -166,8 +166,21 @@ def _copy_rows(db, items, colors, secrets):
         ref = items[r['item_id']]
         fig_items[r['id']] = ref
         figures.setdefault(r['copy_id'], []).append({'item': ref, 'quantity': r['quantity'], 'missing': r['missing']})
+    substitutes = {}
+    for r in db.execute('''SELECT cps.copy_part_id, cps.item_id, cps.color_id, cps.quantity
+                           FROM main.copy_part_substitute cps
+                           JOIN main.copy_part cp ON cp.id=cps.copy_part_id
+                           JOIN main.copy c ON c.id=cp.copy_id
+                           LEFT JOIN main.copy_figure cf ON cf.id=cp.copy_figure_id
+                           WHERE c.archived_at IS NULL AND cp.retired_at IS NULL
+                             AND (cp.copy_figure_id IS NULL OR cf.retired_at IS NULL)'''):
+        substitutes.setdefault(r['copy_part_id'], []).append({
+            'item': items[r['item_id']], 'color': colors[r['color_id']], 'quantity': r['quantity'],
+        })
+    for group in substitutes.values():
+        group.sort(key=lambda r: (_item_key(r['item']), _color_key(r['color'])))
     parts = {}
-    for r in db.execute('''SELECT cp.copy_id, cp.copy_figure_id, cp.item_id, cp.color_id,
+    for r in db.execute('''SELECT cp.id, cp.copy_id, cp.copy_figure_id, cp.item_id, cp.color_id,
                                   cp.is_spare, cp.quantity, cp.missing, cp.damaged, cp.checked
                            FROM main.copy_part cp
                            JOIN main.copy c ON c.id=cp.copy_id
@@ -179,6 +192,7 @@ def _copy_rows(db, items, colors, secrets):
             'figure': fig_items[r['copy_figure_id']] if r['copy_figure_id'] is not None else None,
             'quantity': r['quantity'], 'missing': r['missing'], 'damaged': r['damaged'],
             'checked': bool(r['checked']), 'spare': bool(r['is_spare']),
+            'substitutes': substitutes.get(r['id'], []),
         })
     for group in figures.values():
         group.sort(key=lambda r: _item_key(r['item']))

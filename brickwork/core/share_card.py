@@ -79,3 +79,64 @@ def for_copy(db, copy_id):
         'credit': _credit(db, item_id),
         'app': 'Brick Work',
     }
+
+
+def for_buildable(db, set_item_id):
+    """Return the buildability share card payload dict for a set from loose stock, or `None`."""
+    if db is None or set_item_id is None or isinstance(set_item_id, bool):
+        return None
+    if isinstance(set_item_id, str) and not set_item_id.strip():
+        return None
+    from brickwork.core import build_scout, collection
+
+    try:
+        detail = build_scout.set_detail(db, set_item_id, loose=True)
+    except (TypeError, ValueError):
+        return None
+
+    item_id = detail['set_item_id']
+    if detail['missing_parts'] == 0 and detail['missing_figures'] <= 0:     # a missing figure is a gap too (percent counts it)
+        line = 'I can build all of this from my loose parts'
+        lines = []
+        more = 0
+    else:
+        whole = min(99, int(detail['percent'] + 0.5))                 # half up as the page rounds; 100 is only for a complete set
+        line = f"I can build {whole} % of this from my loose parts"
+        part_gaps, figure_gaps = build_scout.set_gaps(db, item_id, loose=True)
+        gaps = [
+            {
+                'item_id': gap_item_id,
+                'color_id': color_id,
+                'missing': entry['missing'],
+                'damaged': entry['damaged'],
+            }
+            for (gap_item_id, color_id), entry in part_gaps.items()
+        ] + [
+            {
+                'item_id': fig_item_id,
+                'color_id': None,
+                'missing': entry['missing'],
+                'damaged': entry['damaged'],
+            }
+            for fig_item_id, entry in figure_gaps.items()
+        ]
+        gaps.sort(key=lambda row: (-row['missing'], -row['damaged'], row['item_id']))
+        capped = gaps[:_LINE_LIMIT]
+        more = max(0, len(gaps) - _LINE_LIMIT)
+        decorated = (
+            [{**s, **row} for row, s in zip(capped, collection.decorate(db, capped))]
+            if capped
+            else []
+        )
+        lines = [_line_entry(row) for row in decorated]
+
+    named = collection.decorate(db, [dict(item_id=item_id, color_id=None)])
+    return {
+        'title': named[0].get('name'),
+        'number': named[0].get('item_no') or None,
+        'line': line,
+        'lines': lines,
+        'more': more,
+        'credit': _credit(db, item_id),
+        'app': 'Brick Work',
+    }

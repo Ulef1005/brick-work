@@ -7,7 +7,7 @@ from flask import Flask
 import pytest
 
 from brickwork import api2
-from brickwork.core import share_card
+from brickwork.core import build_scout, share_card
 from brickwork.web.views import web_page
 from tests.app4 import app4, coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model
@@ -224,3 +224,113 @@ def test_the_api_answer_equals_the_function(coll, api2_client):
 
 def test_an_unknown_copy_has_no_card_and_the_api_says_not_found(coll, api2_client):
     assert api2_client.get('/api/v2/copies/no-such-copy/share-card').status_code == 404
+
+
+def test_buildable_partial_cover_lists_gaps_and_percent(coll, pair, app4):
+    _setup_set_parts(coll, pair, '1000-2', [('3001', 3), ('3023', 2), ('sc-part-3', 2)])
+    build_scout._SCOUTS.clear()
+    red = coll.colour('4')
+    coll.add_stock('part', coll.item('parts', '3001'), colour=red, quantity=1)
+    coll.add_stock('part', coll.item('parts', 'sc-part-3'), colour=red, quantity=2)
+    set_id = coll.item('sets', '1000-2')
+
+    with app4.test_request_context():
+        card = share_card.for_buildable(coll.db, set_id)
+
+    assert card['line'] == 'I can build 43 % of this from my loose parts'
+    assert sorted(entry['missing'] for entry in card['lines']) == [2, 2]
+    assert {entry['number']: entry['missing'] for entry in card['lines']}['3001'] == 2
+    assert {entry['number'] for entry in card['lines']} == {'3001', '3023'}
+    assert card['more'] == 0
+    assert card['number'] == '1000-2'
+    assert card['title']
+    assert card['app'] == 'Brick Work'
+    assert card['credit'] is None
+
+
+def test_buildable_complete_has_no_gap_lines(coll, pair, app4):
+    _setup_set_parts(coll, pair, '1000-2', [('3001', 3), ('3023', 2), ('sc-part-3', 2)])
+    build_scout._SCOUTS.clear()
+    red = coll.colour('4')
+    coll.add_stock('part', coll.item('parts', '3001'), colour=red, quantity=3)
+    coll.add_stock('part', coll.item('parts', '3023'), colour=red, quantity=2)
+    coll.add_stock('part', coll.item('parts', 'sc-part-3'), colour=red, quantity=2)
+    set_id = coll.item('sets', '1000-2')
+
+    with app4.test_request_context():
+        card = share_card.for_buildable(coll.db, set_id)
+
+    assert card['line'] == 'I can build all of this from my loose parts'
+    assert card['lines'] == []
+    assert card['more'] == 0
+
+
+def test_buildable_returns_none_when_set_has_no_part_list(coll, pair, app4):
+    set_id = coll.item('sets', '1000-2')
+    with closing(_writable(pair)) as cat:
+        cat.execute('UPDATE catalogue.inventory SET is_latest=0 WHERE item_id=?', (set_id,))
+    build_scout._SCOUTS.clear()
+
+    with pytest.raises(ValueError):
+        build_scout._position(build_scout.scout_for(coll.db), set_id, build_scout.NO_PART_LIST_TO_COMPARE)
+    with app4.test_request_context():
+        assert share_card.for_buildable(coll.db, set_id) is None
+
+
+def test_buildable_privacy_omits_stock_details(coll, pair, app4):
+    _setup_set_parts(coll, pair, '1000-2', [('3001', 3), ('3023', 2), ('sc-part-3', 2)])
+    build_scout._SCOUTS.clear()
+    set_id = coll.item('sets', '1000-2')
+    red = coll.colour('4')
+    storage_id = coll.storage('Secret Attic Shelf', type='Shelf')
+    lot_id = coll.lot('Secret Lot Name', storage_id=storage_id, note='Secret Lot Note')
+    stock_id = coll.add_stock(
+        'part',
+        coll.item('parts', '3001'),
+        colour=red,
+        quantity=1,
+        storage=storage_id,
+        lot=lot_id,
+        price='987.65',
+        currency='CHF',
+        note='Private note secret',
+    )
+    loose_id = coll.add_stock('part', coll.item('parts', '3023'), colour=red, quantity=1)
+
+    with app4.test_request_context():
+        card = share_card.for_buildable(coll.db, set_id)
+
+    dumped = json.dumps(card)
+    for secret in (
+        'Secret Attic Shelf',
+        'Secret Lot Name',
+        'Secret Lot Note',
+        'Private note secret',
+        '987.65',
+        'CHF',
+        stock_id,
+        loose_id,
+    ):
+        assert secret not in dumped
+    assert set(card) == {'title', 'number', 'line', 'lines', 'more', 'credit', 'app'}
+
+
+def test_the_set_api_answer_equals_the_function(coll, pair, api2_client):
+    _setup_set_parts(coll, pair, '1000-2', [('3001', 3), ('3023', 2), ('sc-part-3', 2)])
+    build_scout._SCOUTS.clear()
+    coll.add_stock('part', coll.item('parts', '3001'), colour=coll.colour('4'), quantity=1)
+
+    resp = api2_client.get('/api/v2/sets/by-number/1000-2/share-card')
+    assert resp.status_code == 200
+    with api2_client.application.test_request_context():
+        expected = share_card.for_buildable(coll.db, coll.item('sets', '1000-2'))
+    assert resp.get_json() == {'data': expected}
+
+
+def test_a_set_build_scout_cannot_compare_is_not_found_on_the_api(coll, pair, api2_client):
+    set_id = coll.item('sets', '1000-2')
+    with closing(_writable(pair)) as cat:
+        cat.execute('UPDATE catalogue.inventory SET is_latest=0 WHERE item_id=?', (set_id,))
+    build_scout._SCOUTS.clear()
+    resp = api2_client.get('/api/v2/sets/by-number/1000-2/share-card')
+    assert resp.status_code == 404

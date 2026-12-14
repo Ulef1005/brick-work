@@ -50,7 +50,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 94
+    assert len(READS) + len(WRITES) == 95
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -257,7 +257,7 @@ def read_arguments(w, pair):
         'get_order': {'id': 99999}, 'list_events': {}, 'list_jobs': {}, 'get_sources': {}, 'get_sync_status': rebrickable, 'get_settings': {},
         'get_statistics': {}, 'get_set_by_number': {'no': '1000-1'}, 'get_set_models': {'no': '1000-1'}, 'get_model_match': {'no': '1000-1', 'id': 99999}, 'get_model_instance': {'no': '1000-1', 'id': 99999, 'n': 0}, 'get_model_sections': {'no': '1000-1', 'id': 99999}, 'get_part_alternatives': {'id': w.copy_a, 'part_id': 1}, 'get_model_buildable': {'no': '1000-1', 'id': 99999}, 'get_copy_model_state': {'id': w.copy_a, 'model': 99999}, 'get_part_by_number': {'no': '3001'},
         'get_minifigure_by_number': {'no': 'syn-fig-0004'}, 'lookup_item': {'kind': 'set', 'key': '1000-1'},
-        'get_copy_share_card': {'id': w.copy_a}}
+        'get_copy_share_card': {'id': w.copy_a}, 'get_set_share_card': {'no': '1000-1'}}
 
 
 def test_every_read_tool_has_a_round_trip_case(world, pair):

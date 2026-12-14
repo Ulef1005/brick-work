@@ -695,6 +695,17 @@ def test_build_switch_carries_the_state_url_and_stage_keeps_its_attributes(setpa
     assert 'data-bm-build-note hidden' in html
 
 
+def test_build_card_share_button_sits_beside_the_sentence_and_names_the_set_read(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build(state_url='/models/build-state/174'))
+    model3d_helpers.add_model(db, 174, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(174, image=5, copy_id=None))
+    button = re.search(r'<button[^>]*data-bm-build-share[^>]*>', html).group(0)
+    assert 'data-share-card="/api/v2/sets/by-number/6085-1/share-card"' in button
+    assert ' hidden' in button
+    assert html.index('data-bm-build-note') < html.index('data-bm-build-share')
+
+
 def test_pending_model_when_nothing_missing(setpage_env, monkeypatch):
     db, tmp_path, render = setpage_env
     monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: [])

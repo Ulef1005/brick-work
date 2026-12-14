@@ -4,7 +4,7 @@ A copy is a row of `copy` (design 5); its lines are `copy_part` and `copy_figure
 left it) is no line (design 4.4). Gaps and matches are the Workbench's (`core/workbench.py`), restricted to the copy."""
 from collections import defaultdict
 
-from ..core import checker, collection, completeness, errors, models3d, workbench
+from ..core import checker, collection, completeness, errors, models3d, stand_ins, workbench
 from ..store4 import origins
 from . import route
 from .read import (also, arguments, bodies, etag as etag_of, identity_filter, integer_id, key_text, narrow, page, reading, record, respond, text_id, used_prices)
@@ -67,7 +67,8 @@ def get_copies_by_id(db, id):
 def completeness_body(db, row):
     """`Completeness` of a copy row: what is stored, what the lines derive, whether the set is checked and what is missing."""
     return {'stored': row['completeness'], 'completeness_source': row['completeness_source'], 'derived': completeness.derived_state(db, row['id']),
-            'checked': checker.checked(db, row['id']), 'checked_by': row['checked_by'], 'missing': row['missing'], 'damaged': row['damaged'], 'missing_figures': row['missing_figures']}
+            'checked': checker.checked(db, row['id']), 'checked_by': row['checked_by'], 'missing': row['missing'], 'damaged': row['damaged'],
+            'missing_figures': row['missing_figures'], 'stood_in': stand_ins.count(db, row['id'])}
 
 
 @route('/copies/<id>/completeness')
@@ -165,6 +166,21 @@ def get_copies_by_id_figures(db, id):
         records.append(record(r['id'], (body['rebrickable'] or {}).get('key') or '', also=also(body), name=r['name'], quantity=r['quantity'], missing=r['missing'],
                               _body=figure_body(body, r)))
     return page(records, args, default_sort='index')
+
+
+@route('/copies/<id>/parts/<part_id>/alternatives')
+@reading
+def get_copies_by_id_parts_by_part_id_alternatives(db, id, part_id):
+    """Loose stock items that could stand in for a missing copy part."""
+    arguments()
+    copy_row(db, id)
+    line = db.execute(LINES + ' AND p.id=?', (id, integer_id(part_id, 'part'))).fetchone()
+    if line is None:
+        raise errors.NotFound('No such line in this copy')
+    rows = workbench.alternatives(db, line['id'])
+    book = bodies(db, items=[r['item_id'] for r in rows], colors=[r['color_id'] for r in rows])
+    return respond([{'stock_id': r['stock_id'], 'item': book.item(r['item_id']), 'color': book.color(r['color_id']),
+                     'have': r['have'], 'storage_id': r['storage_id']} for r in rows])
 
 
 # ---------- gaps and matches ----------

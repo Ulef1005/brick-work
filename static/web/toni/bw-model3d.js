@@ -291,12 +291,14 @@ function start(stage) {
   const fullView = stage.dataset.bmView === 'full';
   const gapSet = fullView ? parseShownPositions(stage.dataset.bmGaps) : null;
   const shownSet = fullView ? parseShownPositions(stage.dataset.bmShown) : null;   // a sub-model alone, on every tab
-  const stateUrl = stage.dataset.stateUrl || '';
+  let stateUrl = stage.dataset.stateUrl || '';
   const rootEl = document.getElementById('bw-collection');
   const controlsEl = document.querySelector('[data-bm-controls]');
   const playBtn = document.querySelector('[data-bm-play]');
   const missingSwitch = document.querySelector('[data-bm-missing-switch]');
   const choiceNote = document.querySelector('[data-bm-choice-note]');
+  const buildSwitch = fullView ? null : document.querySelector('[data-bm-build-switch]');
+  const buildNote = document.querySelector('[data-bm-build-note]');
   const stageLabel = stage.querySelector('[data-bm-stage-label]');
   const endCardEl = document.querySelector('[data-bm-endcard]');
   const playAgainBtn = document.querySelector('[data-bm-play-again]');
@@ -337,6 +339,7 @@ function start(stage) {
   let outlineMeshes = [], outlineThrough = [], outlineGpu = null;
   let stateStatus = (!gapSet && stateUrl) ? 'loading' : 'none', viewMode = gapSet ? 'missing' : 'default';
   let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
+  let buildOn = false;
   let partLineKey = '', partFetchSeq = 0;
   let totalSteps = 0, playing = false, filmElapsedMs = 0, filmStep = 0, filmDropFrac = 1, filmDropY = 0, dropHeight = 0;
   let ended = false, saving = false, captureLook = null, filmLook = null;
@@ -1578,6 +1581,7 @@ function start(stage) {
     for (const radio of restRadios) radio.removeEventListener('change', onRestChange);
     stage.removeEventListener('bm-media', onMediaChange);
     missingSwitch?.removeEventListener('click', onMissingClick);
+    buildSwitch?.removeEventListener('click', onBuildClick);
     playBtn?.removeEventListener('click', onPlayClick);
     playAgainBtn?.removeEventListener('click', onPlayAgainClick);
     resetBtn?.removeEventListener('click', onResetClick);
@@ -1693,7 +1697,36 @@ function start(stage) {
     if (disposed) return;
     setSuspended(e.detail?.media !== '3d');
   }
+  function setBuild(on) {
+    buildOn = on;
+    ended = false;
+    buildSwitch.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (buildNote) buildNote.hidden = !on;
+    stateUrl = on ? buildSwitch.dataset.buildStateUrl || '' : stage.dataset.stateUrl || '';
+    fetchSeq++;
+    missingSet.clear();
+    viewMode = 'default';
+    activeLineKey = '';
+    activeLineInstances.clear();
+    activeLineInfo = null;
+    stateStatus = stateUrl ? 'loading' : 'none';
+    syncUI();
+    applyBatchVisuals();
+    if (shown) requestDraw();
+    return refreshState().then(() => {
+      if (disposed || buildOn !== on || !on || stateStatus !== 'ready') return;
+      viewMode = 'missing';
+      syncUI();
+      applyBatchVisuals();
+      if (shown) requestDraw();
+    });
+  }
+  function onBuildClick() {
+    if (suspended || playing) return;
+    setBuild(!buildOn);
+  }
   function onMissingClick() {
+    if (buildOn) { setBuild(false).then(onMissingClick); return; }
     if (suspended || playing || stateStatus !== 'ready' || missingSet.size === 0) return;
     ended = false;
     viewMode = viewMode === 'default' ? 'missing' : 'default';      // a tapped line has the model pale too: the switch is on
@@ -1709,6 +1742,7 @@ function start(stage) {
     if (restId) setMissingRest(restId);
   }
   missingSwitch?.addEventListener('click', onMissingClick, { once: false });
+  buildSwitch?.addEventListener('click', onBuildClick);
   playBtn?.addEventListener('click', onPlayClick, { once: false });
   playAgainBtn?.addEventListener('click', onPlayAgainClick, { once: false });
   resetBtn?.addEventListener('click', onResetClick);

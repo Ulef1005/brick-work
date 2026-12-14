@@ -429,6 +429,55 @@
   margin: 12px 0 0;
 }
 
+.bm-section-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  min-height: 56px;
+  padding: 10px 0;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--bw-divider, var(--tw-divider, #C9CDC8));
+  color: var(--bw-text, var(--tw-text, #1A1E1E));
+  text-decoration: none;
+}
+
+.bm-section-row:hover .bm-section-row-t {
+  color: var(--bw-accent, var(--tw-accent, #7334CF));
+}
+
+.bm-section-row:focus-visible {
+  outline: 2px solid var(--bw-accent, var(--tw-accent, #7334CF));
+  outline-offset: 2px;
+}
+
+.bm-section-row-t {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.bm-section-row-s {
+  grid-column: 1;
+  grid-row: 2;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--bw-text-muted, var(--tw-text-muted, var(--bw-text-2, var(--tw-text-2, #59615F))));
+}
+
+.bm-section-row svg {
+  grid-column: 2;
+  grid-row: 1;
+  flex: none;
+  color: var(--bw-text-muted, var(--tw-text-muted, #59615F));
+}
+
+.bm-section-row:has(.bm-section-row-s) svg {
+  grid-row: 1 / span 2;
+}
+
 /* Set page picture row (#1437 slice 1): the stage has the frame's shape, the panes fill it. */
 .bm-stage > [hidden],
 .bm-group[hidden],

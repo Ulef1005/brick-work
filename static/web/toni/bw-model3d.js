@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook } from './bw-model3d-steps.js';
+import { sectionTints, parseSections } from './bw-model3d-sections.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
@@ -296,6 +297,9 @@ function start(stage) {
   const controlsEl = document.querySelector('[data-bm-controls]');
   const playBtn = document.querySelector('[data-bm-play]');
   const missingSwitch = document.querySelector('[data-bm-missing-switch]');
+  const sectionsSwitch = document.querySelector('[data-bm-sections-switch]');
+  const sectionsData = fullView ? parseSections(stage.dataset.sections) : null;
+  let sectionsOn = false;
   const choiceNote = document.querySelector('[data-bm-choice-note]');
   const buildSwitch = fullView ? null : document.querySelector('[data-bm-build-switch]');
   const buildNote = document.querySelector('[data-bm-build-note]');
@@ -514,7 +518,13 @@ function start(stage) {
           }
         }
         if (solidIdx.length) {
-          writeInstances(rec.mesh, rec.matrices, rec.colors, solidIdx, true, prevLimit, rec.localUp, filmDropY);
+          let tinted = rec.colors;
+          if (sectionsOn && sectionsData && rec.mesh.instanceColor) {
+            const tints = sectionTints(sectionsData, rec.inst);
+            tinted = rec.colors ? Array.prototype.slice.call(rec.colors) : [];
+            rec.inst.forEach((_, i) => { if (tints[i] != null) tinted[i] = new THREE.Color(tints[i]); });
+          }
+          writeInstances(rec.mesh, rec.matrices, tinted, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           rec.mesh.material = rec.origMaterial;
           rec.mesh.castShadow = true;
           rec.mesh.receiveShadow = true;
@@ -1581,6 +1591,7 @@ function start(stage) {
     for (const radio of restRadios) radio.removeEventListener('change', onRestChange);
     stage.removeEventListener('bm-media', onMediaChange);
     missingSwitch?.removeEventListener('click', onMissingClick);
+    sectionsSwitch?.removeEventListener('click', onSectionsClick);
     buildSwitch?.removeEventListener('click', onBuildClick);
     playBtn?.removeEventListener('click', onPlayClick);
     playAgainBtn?.removeEventListener('click', onPlayAgainClick);
@@ -1737,11 +1748,20 @@ function start(stage) {
     applyBatchVisuals();
     if (shown) requestDraw();
   }
+  function onSectionsClick() {
+    if (!sectionsData || !sectionsSwitch) return;
+    sectionsOn = !sectionsOn;
+    sectionsSwitch.setAttribute('aria-checked', sectionsOn ? 'true' : 'false');
+    sectionsSwitch.setAttribute('aria-pressed', sectionsOn ? 'true' : 'false');
+    applyBatchVisuals();
+    if (shown) requestDraw();
+  }
   function onRestChange(e) {
     const restId = e.currentTarget?.value;
     if (restId) setMissingRest(restId);
   }
   missingSwitch?.addEventListener('click', onMissingClick, { once: false });
+  sectionsSwitch?.addEventListener('click', onSectionsClick);
   buildSwitch?.addEventListener('click', onBuildClick);
   playBtn?.addEventListener('click', onPlayClick, { once: false });
   playAgainBtn?.addEventListener('click', onPlayAgainClick, { once: false });

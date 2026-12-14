@@ -342,6 +342,20 @@ def _setup3d_state(paths):
     return {'missing': need, 'can_start': can_start, 'running': state == 'running', 'failed': state == 'failed', 'failed_step': failed_step}
 
 
+def _sections_sentence(sections):
+    """Return the set page's summary sentence for incomplete sections, or `None`."""
+    if not sections:
+        return None
+    incomplete = [s for s in sections if s.get('status') in ('missing', 'damaged')]
+    if not incomplete:
+        return None
+    incomplete.sort(key=lambda s: -(s.get('missing') or 0))
+    text = ' '.join(f"{s['label']}." for s in incomplete[:3])
+    if len(incomplete) > 3:
+        text += f' And {len(incomplete) - 3} more incomplete.'
+    return text
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S' or _detail_attr(detail, 'wish'):
@@ -372,7 +386,9 @@ def set_page_model(detail, args):
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
         catalogue_hint = ldraw.hint_due(db)
         build = None
+        secs = None
         if url is not None:
+            secs = models3d.sections(db, chosen['id'], copy_id=shown)
             live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
             b = None if live is not None else models3d.buildable(db, chosen['id'])
             if b is not None:
@@ -387,6 +403,7 @@ def set_page_model(detail, args):
     progress = _detail_attr(detail, 'progress')
     figure_progress = _detail_attr(detail, 'figure_progress')
     consists = _detail_attr(detail, 'consists') or []
+    sections = {'sentence': _sections_sentence(secs['sections']) if shown else None} if secs and secs.get('sections') else None
 
     return {
         'state': 'ready',
@@ -403,6 +420,7 @@ def set_page_model(detail, args):
         **credit,
         'copy': copy,
         'full_url': _full_view_url(item_id, chosen['id'], copy),
+        'sections': sections,
         'card': {
             'name': _detail_attr(detail, 'name') or _detail_attr(detail, 'item_no'),
             'count': endcard.count_text(progress, figure_progress, consists, completeness),
@@ -458,6 +476,7 @@ def bw_model_full_view(item_id):
         chosen = _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
         sc = models3d.sidecar(db, chosen['id'])
         sc = sc if isinstance(sc, dict) else {}
+        secs = models3d.sections(db, chosen['id'], copy_id=_shown_copy(detail)[0])
         if _shown_copy(detail)[0] is not None:
             build_on = False        # a set with a live copy shows that copy's state, with or without ?copy=
         buildable = models3d.buildable(db, chosen['id']) if build_on else None
@@ -535,6 +554,36 @@ def bw_model_full_view(item_id):
     form_hidden.append(('tab', tab))   # choosing a sub-model stays on the tab
     back_args = {k: request.args[k] for k in ('copy', 'model') if k in request.args}
     back_args['model'] = chosen['id']
+    raw_sections = secs['sections'] if secs and secs.get('sections') else []
+    has_sections = bool(raw_sections)
+    section_args = {'model': chosen['id'], **({'copy': copy} if copy else {}), **({'build': 'stock'} if build_on else {})}
+    sections_whole_url = url_for('web.bw_model_full_view', item_id=item_id, **section_args)
+    sections_list = [
+        {
+            'label': s['label'],
+            'status': s['status'],
+            'current': str(choice) == str(s['sub']),
+            'url': url_for('web.bw_model_full_view', item_id=item_id, **section_args, sub=str(s['sub'])),
+        }
+        for s in raw_sections
+    ]
+    # The viewer indexes section_of by piece position.
+    section_of = (
+        [
+            secs['section_of'][row[3]] if 0 <= row[3] < len(secs['section_of']) else None
+            for _, row in enumerate(sc.get('inst') or [])
+        ]
+        if has_sections
+        else []
+    )
+    sections_data = (
+        json.dumps({
+            'sections': [{'sub': s['sub'], 'status': s['status'], 'label': s['label']} for s in raw_sections],
+            'section_of': section_of,
+        })
+        if has_sections
+        else None
+    )
 
     return render_no_store(
         'web/toni/web/bw_model_full.html',
@@ -567,6 +616,10 @@ def bw_model_full_view(item_id):
         missing_count=missing_count,
         counts=_full_view_counts(sc),
         card=card,
+        sections_list=sections_list,
+        sections_whole_url=sections_whole_url,
+        sections_data=sections_data,
+        has_sections=has_sections,
     )
 
 

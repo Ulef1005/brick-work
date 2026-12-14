@@ -38,6 +38,9 @@ class _FakeModels3d:
     def copy_state(self, db, copy_id, model_id):
         return self._copy_states.get((str(copy_id), model_id))
 
+    def sections(self, db, model_id, copy_id=None):
+        return None
+
 
 def _make_db():
     db = sqlite3.connect(':memory:')

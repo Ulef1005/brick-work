@@ -1033,7 +1033,10 @@ def sections(db, model_id, copy_id=None):
             bucket['damaged'] += 1
 
     with_copy = state is not None
-    detail = collection.detail(db, row['item_id'])
+    try:
+        detail = collection.detail(db, row['item_id'])
+    except ValueError:
+        return None     # the set is gone: not found, as for the other model reads
     set_no = (detail.get('item_no') or '') if detail else ''
     section_list = []
     listed_pos = {}

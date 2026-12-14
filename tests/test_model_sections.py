@@ -199,6 +199,14 @@ def test_unusable_returns_none(monkeypatch):
     _mock_model(monkeypatch, placed=FIXTURE_PLACED[:-1])
     assert models3d.sections(None, 1) is None
 
+    _mock_model(monkeypatch)
+
+    def gone(_db, _item_id, **_kwargs):
+        raise ValueError('Item is unavailable')
+
+    monkeypatch.setattr(collection, 'detail', gone)
+    assert models3d.sections(None, 1) is None
+
 
 def test_api_sections_equals_function(v2, coll, world, monkeypatch):
     """Rule 9: the API read answers the same as models3d.sections (no copy; the `?copy=` cases follow)."""

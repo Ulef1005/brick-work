@@ -135,3 +135,43 @@ def test_build_gap_data_positions_equal_sorted_buildable_missing(ties_env):
     assert 1 in parsed_positions and 2 in parsed_positions
     for key in ('item_id', 'color_id', 'name', 'number_text', 'color_name', 'rgb', 'ink', 'image', 'missing', 'quantity'):
         assert key in box_row
+
+
+def test_switch_on_when_build_stock(ties_env, app4):
+    set_id = ties_env['set_id']
+    resp = logged_in(app4).get(f'/collection/item/{set_id}/3d?tab=missing&build=stock')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    switch = re.search(r'<a[^>]*data-bm-build-switch[^>]*>', body)
+    assert switch is not None
+    assert 'aria-checked="true"' in switch.group(0)
+    assert 'Only the pieces you still need are marked' in body
+
+
+def test_switch_off_without_build_param(ties_env, app4):
+    set_id = ties_env['set_id']
+    resp = logged_in(app4).get(f'/collection/item/{set_id}/3d')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    switch = re.search(r'<a[^>]*data-bm-build-switch[^>]*>', body)
+    assert switch is not None
+    tag = switch.group(0)
+    assert 'aria-checked="false"' in tag
+    href = re.search(r'href="([^"]+)"', tag)
+    assert href is not None
+    assert 'build=stock' in html.unescape(href.group(1))
+
+
+def test_switch_hidden_for_copy(ties_env, app4, pair):
+    set_id = ties_env['set_id']
+    ties_env['coll'].add_stock('part', ties_env['box_id'], colour=ties_env['c4'], quantity=1)
+    with closing(connect(pair)) as copy_db:
+        copy_id = build_scout.build_set(copy_db, set_id)['copy_id']
+
+    resp = logged_in(app4).get(f'/collection/item/{set_id}/3d?copy={copy_id}')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    assert 'data-bm-build-switch' not in body

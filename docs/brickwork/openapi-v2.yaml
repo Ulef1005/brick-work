@@ -1681,6 +1681,103 @@ paths:
           $ref: '#/components/responses/Problem'
       x-v1: patch_copies_by_id_parts_by_part_id
       x-piece: M.11c
+  /copies/{id}/parts/{part_id}/alternatives:
+    get:
+      operationId: get_copies_by_id_parts_by_part_id_alternatives
+      x-mcp-tool: get_part_alternatives
+      summary: Loose stock that could stand in for a missing part of the copy (other colours of the same part).
+      tags:
+      - Copy parts
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      - $ref: '#/components/parameters/Path_part_id_int'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListOfStandInAlternative'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
+  /copies/{id}/parts/{part_id}/stand-ins:
+    post:
+      operationId: post_copies_by_id_parts_by_part_id_stand_ins
+      x-mcp-tool: take_stand_in
+      summary: Take N pieces of a loose stock row into the copy as stand-ins for the missing part; one Undo reverses it.
+      tags:
+      - Copy parts
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      - $ref: '#/components/parameters/Path_part_id_int'
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StandInTake'
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenReceipt'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
+  /copies/{id}/parts/{part_id}/stand-ins/give-back:
+    post:
+      operationId: post_copies_by_id_parts_by_part_id_stand_ins_give_back
+      x-mcp-tool: give_back_stand_in
+      summary: Give N stand-in pieces of one colour back to loose stock; one Undo reverses it.
+      tags:
+      - Copy parts
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      - $ref: '#/components/parameters/Path_part_id_int'
+      - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StandInGiveBack'
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WrittenReceipt'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
   /copies/{id}/parts/bulk:
     post:
       operationId: post_copies_by_id_parts_bulk
@@ -9519,6 +9616,9 @@ components:
           type: integer
         missing_figures:
           type: integer
+        stood_in:
+          type: integer
+          description: Pieces of the copy covered by stand-ins (other colours taken from loose stock).
       required:
       - stored
     CheckState:
@@ -9625,6 +9725,62 @@ components:
           type: integer
         completes:
           type: boolean
+    ListOfStandInAlternative:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/StandInAlternative'
+    StandInAlternative:
+      type: object
+      properties:
+        stock_id:
+          type: integer
+        item:
+          $ref: '#/components/schemas/Item'
+        color:
+          $ref: '#/components/schemas/Color'
+        have:
+          type: integer
+          description: Pieces in this loose stock row.
+        storage_id:
+          type:
+          - integer
+          - 'null'
+    StandInTake:
+      type: object
+      properties:
+        stock_id:
+          type: integer
+        quantity:
+          type: integer
+          minimum: 1
+          description: Stand-ins may not exceed the missing count of the line (damaged pieces take no stand-in).
+      required:
+      - stock_id
+      - quantity
+      additionalProperties: false
+    StandInGiveBack:
+      type: object
+      properties:
+        item:
+          $ref: '#/components/schemas/ItemKey'
+        color:
+          type:
+          - integer
+          - 'null'
+          description: The colour of the stand-ins, in the provider space of the item key, as in POST /copies/{id}/take.
+        quantity:
+          type: integer
+          minimum: 1
+      required:
+      - item
+      - color
+      - quantity
+      additionalProperties: false
     Take:
       type: object
       description: A part (P) needs its colour; a whole minifigure (M) has none (omit color_id or send null).

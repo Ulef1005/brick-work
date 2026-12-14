@@ -318,6 +318,42 @@
       "undo_nullable": false
     },
     {
+      "endpoint": "post_copies_by_id_parts_by_part_id_stand_ins",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/copies/{id}/parts/{part_id}/stand-ins",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": {
+        "$ref": "#/components/schemas/StandInTake"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
+      "endpoint": "post_copies_by_id_parts_by_part_id_stand_ins_give_back",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/copies/{id}/parts/{part_id}/stand-ins/give-back",
+      "piece": "M.11c",
+      "query": [],
+      "required": true,
+      "schema": {
+        "$ref": "#/components/schemas/StandInGiveBack"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
       "endpoint": "post_copies_by_id_parts_bulk",
       "event_nullable": true,
       "if_match": false,
@@ -3745,6 +3781,49 @@
       },
       "required": [
         "enabled"
+      ],
+      "type": "object"
+    },
+    "StandInGiveBack": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "description": "The colour of the stand-ins, in the provider space of the item key, as in POST /copies/{id}/take.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "item": {
+          "$ref": "#/components/schemas/ItemKey"
+        },
+        "quantity": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item",
+        "color",
+        "quantity"
+      ],
+      "type": "object"
+    },
+    "StandInTake": {
+      "additionalProperties": false,
+      "properties": {
+        "quantity": {
+          "description": "Stand-ins may not exceed the missing count of the line (damaged pieces take no stand-in).",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "stock_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stock_id",
+        "quantity"
       ],
       "type": "object"
     },

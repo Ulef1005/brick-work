@@ -627,6 +627,68 @@ def test_pending_model_when_setup_failed(setpage_env, monkeypatch):
     assert 'Setting up 3D models stopped at: Building the catalogue.' in render(detail)
 
 
+def _with_build(monkeypatch, build):
+    real = model_views.set_page_model
+
+    def wrapped(detail, args):
+        page = real(detail, args)
+        if page is not None:
+            page['build'] = build
+        return page
+
+    monkeypatch.setattr(model_views, 'set_page_model', wrapped)
+
+
+def _build(percent=82, missing_lines=114, export_url='/workbench/build-scout/170/export?x=1&y=2', state_url='/models/build-state/170'):
+    return {'percent': percent, 'missing_lines': missing_lines, 'export_url': export_url, 'state_url': state_url}
+
+
+def test_build_switch_and_sentence_render_for_a_ready_model(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build())
+    model3d_helpers.add_model(db, 170, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(170, image=5, copy_id=None))
+    assert 'Can I build it?' in html
+    assert 'I can build 82 % of this from my loose parts' in html
+    assert 'Send missing to a wanted list' in html
+    assert 'href="/workbench/build-scout/170/export?x=1&amp;y=2"' in html
+    assert 'href="/workbench/build-scout/170"' in html
+    assert 'Open in Build Scout' in html
+
+
+def test_build_switch_absent_when_build_is_none(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, None)
+    model3d_helpers.add_model(db, 171, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(171, image=5))
+    assert 'Can I build it?' not in html
+    assert 'data-bm-build-switch' not in html
+
+
+def test_build_complete_has_no_export_link(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build(percent=100, missing_lines=0, export_url=None))
+    model3d_helpers.add_model(db, 172, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(172, image=5, copy_id=None))
+    assert 'I can build all of this from my loose parts' in html
+    assert 'Send missing to a wanted list' not in html
+    assert 'href="/workbench/build-scout/172"' in html
+
+
+def test_build_switch_carries_the_state_url_and_stage_keeps_its_attributes(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build(state_url='/models/build-state/173'))
+    row = model3d_helpers.add_model(db, 173, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(173, image=5, copy_id=None))
+    stage = re.search(r'<div class="bm-stage[^>]*>', html).group(0)
+    assert f'data-model-url="/models/{row["id"]}.glb?v=' in stage
+    assert 'data-model-triangles="42000"' in stage
+    switch = re.search(r'<button[^>]*data-bm-build-switch[^>]*>', html).group(0)
+    assert 'data-build-state-url="/models/build-state/173"' in switch
+    assert 'aria-pressed="false"' in switch
+    assert 'data-bm-build-note hidden' in html
+
+
 def test_pending_model_when_nothing_missing(setpage_env, monkeypatch):
     db, tmp_path, render = setpage_env
     monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: [])

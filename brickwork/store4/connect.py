@@ -68,6 +68,20 @@ UPGRADES = {
         " BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END",
         "CREATE TRIGGER set_model_item_guard_update BEFORE UPDATE OF item_id ON set_model WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set')\n"
         " BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END",
+        # #1508: copy_part_substitute (stand-ins) joins the guards; 4.10 is unreleased, so it changes inside this step
+        """CREATE TABLE copy_part_substitute(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ copy_part_id INTEGER NOT NULL REFERENCES copy_part(id),
+ item_id INTEGER NOT NULL REFERENCES item(id),
+ color_id INTEGER NOT NULL REFERENCES color(id),
+ quantity INTEGER NOT NULL CHECK(quantity>0),
+ UNIQUE(copy_part_id, item_id, color_id)) STRICT""",
+        'CREATE INDEX copy_part_substitute_item ON copy_part_substitute(item_id, color_id)',
+        'CREATE INDEX copy_part_substitute_color ON copy_part_substitute(color_id)',
+        "CREATE TRIGGER copy_part_substitute_item_guard_insert BEFORE INSERT ON copy_part_substitute WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'part')\n"
+        " BEGIN SELECT RAISE(ABORT,'copy_part_substitute.item_id: unmerged item of the right kind needed'); END",
+        "CREATE TRIGGER copy_part_substitute_item_guard_update BEFORE UPDATE OF item_id ON copy_part_substitute WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'part')\n"
+        " BEGIN SELECT RAISE(ABORT,'copy_part_substitute.item_id: unmerged item of the right kind needed'); END",
         # #1336: set_model joins the merge and kind guards; 4.10 is unreleased, so both change inside it, with the text of brickwork.sql
         'DROP TRIGGER IF EXISTS item_merge_guard',
         """CREATE TRIGGER item_merge_guard BEFORE UPDATE OF merged_into ON item WHEN new.merged_into IS NOT NULL AND (
@@ -77,6 +91,7 @@ UPGRADES = {
  OR EXISTS(SELECT 1 FROM copy WHERE item_id=old.id)
  OR EXISTS(SELECT 1 FROM copy_figure WHERE item_id=old.id)
  OR EXISTS(SELECT 1 FROM copy_part WHERE item_id=old.id)
+ OR EXISTS(SELECT 1 FROM copy_part_substitute WHERE item_id=old.id)
  OR EXISTS(SELECT 1 FROM stock WHERE item_id=old.id)
  OR EXISTS(SELECT 1 FROM stock_part WHERE item_id=old.id)
  OR EXISTS(SELECT 1 FROM wish WHERE item_id=old.id)
@@ -106,6 +121,7 @@ UPGRADES = {
  EXISTS(SELECT 1 FROM copy AS t WHERE t.item_id=old.id AND new.kind != 'set')
  OR EXISTS(SELECT 1 FROM copy_figure AS t WHERE t.item_id=old.id AND new.kind != 'minifigure')
  OR EXISTS(SELECT 1 FROM copy_part AS t WHERE t.item_id=old.id AND new.kind != 'part')
+ OR EXISTS(SELECT 1 FROM copy_part_substitute AS t WHERE t.item_id=old.id AND new.kind != 'part')
  OR EXISTS(SELECT 1 FROM stock AS t WHERE t.item_id=old.id AND new.kind != t.kind)
  OR EXISTS(SELECT 1 FROM stock_part AS t WHERE t.item_id=old.id AND new.kind != 'part')
  OR EXISTS(SELECT 1 FROM wish AS t WHERE t.item_id=old.id AND new.kind != t.kind)

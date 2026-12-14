@@ -30,6 +30,8 @@ The button checks every set in the collection that has no model, including sets 
 
 Models are kept on the server under the media folder, and the sets page shows the model when one is ready.
 
+**Set up 3D models.** The 3D models need the LDraw parts library (about 140 MB), and tying the missing parts of a model to your set needs a catalogue with LDraw part numbers (the Rebrickable files, about 17 MB). When one of them is missing, the **3D models** block says which and shows **Set up 3D models**. The button fetches only what is missing, builds the catalogue, brings your collection up to date and queues the downloads and conversions of your sets' models. The **Catalogue** page shows its progress and you can leave it. While it runs the block says so and has no button. If it stops, the block names the step it stopped at and **Try again** is back. The same hint stands on the set page of a set whose model waits for the setup, and in the 3D view where missing parts cannot be tied. On a read-only instance the hint is text only, without the button. With model fetching switched off (`BW_OMR_FETCH=0`) Tools & Admin shows no hint, and the set page and 3D view show text only.
+
 ## Settings
 
 **Tools & Admin → Settings** holds the preferences that are yours to choose, in four sections. Each row shows its title and its current value on one line, so most visits need no row opened. Select a row to open it in place and change it. Only one row is open at a time. A link such as `Settings#pictures` opens the row it names, and the four section rows on **Tools & Admin** open the page at their section.

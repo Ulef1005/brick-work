@@ -102,6 +102,7 @@ def _make_render_app():
     web_bp.add_url_rule('/collection/wishes', 'bw_collection_wishes', lambda: '')
     web_bp.add_url_rule('/collection/item/<int:item_id>', 'bw_collection_item', lambda item_id: '')
     web_bp.add_url_rule('/collection/write/<action>', 'bw_collection_write', lambda action: '')
+    web_bp.add_url_rule('/manage/<page>', 'bw_admin_write', lambda page: '', methods=['POST'])
     app.register_blueprint(web_bp)
     return app
 
@@ -596,7 +597,10 @@ def test_pending_model_when_setup_missing_and_can_start(setpage_env, monkeypatch
     detail = _set_detail(160)
     state = model_views.set_page_model(detail, {})
     assert state['setup3d']['can_start'] is True
-    assert 'Some 3D models are not set up on this server yet.' in render(detail)
+    html = render(detail)
+    assert '3D models cannot be shown yet: the LDraw parts library is not on this server.' in html
+    assert 'data-setup3d-start' in html
+    assert 'Set up 3D models' in html
 
 
 def test_pending_model_when_setup_running(setpage_env, monkeypatch):
@@ -700,6 +704,90 @@ def test_pending_model_when_nothing_missing(setpage_env, monkeypatch):
     state = model_views.set_page_model(detail, {})
     assert state['setup3d'] is None
     assert 'This 3D model is still being converted.' in render(detail)
+
+
+_LIBRARY_TEXT = '3D models cannot be shown yet: the LDraw parts library is not on this server.'
+_CATALOGUE_TEXT = 'Missing parts cannot be shown in 3D yet: your catalogue has no LDraw part numbers.'
+
+
+def _setup3d_env(monkeypatch, *, missing=('catalogue',), writable=True, job=None, read_only=False):
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: list(missing))
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: writable)
+    monkeypatch.setattr('brickwork.web.models_setup.can_fetch', lambda: writable)
+    monkeypatch.setattr('brickwork.web.catalogue_jobs.read', lambda _paths: job)
+    monkeypatch.setattr(model_views, 'read_only', lambda: read_only)
+    monkeypatch.setattr('brickwork.store4.ldraw.hint_due', lambda db: True)
+
+
+def _ready_hint_html(setpage_env, item_id):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, item_id, state='ready', tmp_path=tmp_path, triangles=42000)
+    return render(_set_detail(item_id, image=5), query='?copy=7')
+
+
+def test_ready_model_catalogue_hint_has_the_start_button(setpage_env, monkeypatch):
+    _setup3d_env(monkeypatch)
+    html = _ready_hint_html(setpage_env, 190)
+    assert 'data-setup3d="missing"' in html
+    assert _CATALOGUE_TEXT in html
+    assert 'data-setup3d-start' in html
+    assert 'name="action" value="setup3d"' in html
+    assert 'action="/manage/catalogue"' in html
+
+
+def test_ready_model_catalogue_hint_read_only_has_no_button(setpage_env, monkeypatch):
+    _setup3d_env(monkeypatch, writable=False, read_only=True)
+    html = _ready_hint_html(setpage_env, 191)
+    assert _CATALOGUE_TEXT in html
+    assert 'This installation is read-only, so it cannot be set up here.' in html
+    assert 'data-setup3d-start' not in html
+
+
+def test_ready_model_with_nothing_missing_has_no_setup3d(setpage_env, monkeypatch):
+    _setup3d_env(monkeypatch, missing=())
+    html = _ready_hint_html(setpage_env, 192)
+    assert 'bm-setup3d' not in html
+
+
+def test_set_without_model_and_something_missing_stays_quiet(setpage_env, monkeypatch):
+    _setup3d_env(monkeypatch)
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(193), query='?copy=7')
+    assert 'bm-setup3d' not in html
+
+
+def test_pending_model_running_has_no_button(setpage_env, monkeypatch):
+    job = {'kind': 'setup3d', 'state': 'running', 'steps': ['Downloading the LDraw parts library'], 'step': 0}
+    _setup3d_env(monkeypatch, missing=('library',), job=job)
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 194, state='pending', tmp_path=tmp_path)
+    html = render(_set_detail(194))
+    assert 'data-setup3d="running"' in html
+    assert '3D models are being set up. Now: Downloading the LDraw parts library.' in html
+    assert 'data-setup3d-start' not in html
+
+
+def test_pending_model_failed_names_the_step_and_offers_try_again(setpage_env, monkeypatch):
+    job = {'kind': 'setup3d', 'state': 'failed', 'steps': ['Downloading', 'Building the catalogue'], 'step': 1}
+    _setup3d_env(monkeypatch, missing=('catalogue',), job=job)
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 195, state='pending', tmp_path=tmp_path)
+    html = render(_set_detail(195))
+    assert 'data-setup3d="failed"' in html
+    assert 'Setting up 3D models stopped at: Building the catalogue. It is not finished.' in html
+    assert 'data-setup3d-start' in html
+    assert 'Try again' in html
+
+
+def test_pending_model_fetching_switched_off_has_no_button(setpage_env, monkeypatch):
+    _setup3d_env(monkeypatch, missing=('library',), writable=False)
+    monkeypatch.setattr('brickwork.web.model_views.omr_source.adapter', lambda: None)
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 196, state='pending', tmp_path=tmp_path)
+    html = render(_set_detail(196))
+    assert _LIBRARY_TEXT in html
+    assert 'Fetching 3D models is switched off on this server.' in html
+    assert 'data-setup3d-start' not in html
 
 
 def test_sections_sentence_examples():

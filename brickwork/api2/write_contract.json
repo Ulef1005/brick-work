@@ -3818,7 +3818,7 @@
           "type": "integer"
         },
         "stock_id": {
-          "type": "integer"
+          "type": "string"
         }
       },
       "required": [

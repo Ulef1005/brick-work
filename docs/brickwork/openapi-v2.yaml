@@ -9754,7 +9754,7 @@ components:
       type: object
       properties:
         stock_id:
-          type: integer
+          type: string
         quantity:
           type: integer
           minimum: 1

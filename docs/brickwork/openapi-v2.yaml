@@ -1395,6 +1395,23 @@ paths:
                         type: integer
                       instances_before_stuck:
                         type: integer
+                      substituted:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                          - item_id
+                          - color_id
+                          - at
+                          properties:
+                            item_id:
+                              type: integer
+                            color_id:
+                              type: integer
+                            at:
+                              type: array
+                              items:
+                                type: integer
         '404':
           $ref: '#/components/responses/NotFound'
         '409':

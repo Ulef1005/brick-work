@@ -217,11 +217,12 @@ def test_none_state_shows_invitation_without_viewer_assets(setpage_env):
     assert 'importmap' not in html
 
 
-def test_pending_state_shows_preparing_note_without_viewer_assets(setpage_env):
+def test_pending_state_shows_preparing_note_without_viewer_assets(setpage_env, monkeypatch):
     db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: [])
     model3d_helpers.add_model(db, 103, state='pending', tmp_path=tmp_path)
     html = render(_set_detail(103))
-    assert '3D model is being prepared.' in html
+    assert 'This 3D model is still being converted.' in html
     assert 'bw-model3d.js' not in html
     assert 'importmap' not in html
 
@@ -575,3 +576,56 @@ def test_a_cc0_header_line_links_cc0(monkeypatch):
 def test_colour_choice_styles_load_on_the_set_page():
     css = (Path(__file__).resolve().parent.parent / 'static/web/toni/bw-model3d.css').read_text()
     assert '.bm-colour-choice .c-opts' in css, 'the set page loads bw-model3d.css, not the full-view sheet'
+
+
+def test_pending_model_when_setup_missing_and_can_start(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: ['library'])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: True)
+    monkeypatch.setattr('brickwork.web.catalogue_jobs.read', lambda _paths: None)
+    model3d_helpers.add_model(db, 160, state='pending', tmp_path=tmp_path)
+    detail = _set_detail(160)
+    state = model_views.set_page_model(detail, {})
+    assert state['setup3d']['can_start'] is True
+    assert 'Some 3D models are not set up on this server yet.' in render(detail)
+
+
+def test_pending_model_when_setup_running(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: ['library'])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: True)
+    monkeypatch.setattr(
+        'brickwork.web.catalogue_jobs.read',
+        lambda _paths: {'kind': 'setup3d', 'state': 'running', 'steps': ['Downloading the LDraw parts library'], 'step': 0},
+    )
+    model3d_helpers.add_model(db, 161, state='pending', tmp_path=tmp_path)
+    html = render(_set_detail(161))
+    assert '3D models are being set up.' in html
+
+
+def test_pending_model_when_setup_failed(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    steps = ['Downloading the LDraw parts library', 'Building the catalogue']
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: ['catalogue', 'library'])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: True)
+    monkeypatch.setattr(
+        'brickwork.web.catalogue_jobs.read',
+        lambda _paths: {'kind': 'setup3d', 'state': 'failed', 'steps': steps, 'step': 1},
+    )
+    model3d_helpers.add_model(db, 162, state='pending', tmp_path=tmp_path)
+    detail = _set_detail(162)
+    state = model_views.set_page_model(detail, {})
+    assert state['setup3d']['failed_step'] == 'Building the catalogue'
+    assert 'Setting up 3D models stopped at: Building the catalogue.' in render(detail)
+
+
+def test_pending_model_when_nothing_missing(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    monkeypatch.setattr('brickwork.web.models_setup.missing', lambda _paths: [])
+    monkeypatch.setattr('brickwork.web.models_setup.show', lambda _paths: False)
+    monkeypatch.setattr('brickwork.web.catalogue_jobs.read', lambda _paths: None)
+    model3d_helpers.add_model(db, 163, state='pending', tmp_path=tmp_path)
+    detail = _set_detail(163)
+    state = model_views.set_page_model(detail, {})
+    assert state['setup3d'] is None
+    assert 'This 3D model is still being converted.' in render(detail)

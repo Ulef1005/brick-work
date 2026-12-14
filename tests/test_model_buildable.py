@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from brickwork.core import build_scout, models3d
+from tests.api2 import app4, call, v2, validate  # noqa: F401
 from tests.app4 import coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model
 from tests.test_model_state import FIXTURE_FAMILIES, _set_inventory_lines, _writable, ties_env  # noqa: F401
@@ -164,9 +165,13 @@ def test_rule_06_no_part_list_and_pending_model_return_none(ties_env):
     assert models3d.buildable(db, 99999) is None
 
 
-@pytest.mark.skip(reason='buildable API endpoint is a later part, not written yet')
-def test_rule_07_api_equals_buildable():
-    pass
+def test_rule_07_api_equals_buildable(ties_env, v2):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    state = models3d.buildable(db, model_id)
+    assert state is not None
+    response = call(v2, f'/sets/by-number/1000-1/models/{model_id}/buildable')
+    validate(response, 'get_sets_by_number_by_no_models_by_id_buildable')
+    assert response.json['data'] == state
 
 
 def test_rule_08_alternate_unused_pieces_take_gaps_first(ties_env, monkeypatch):

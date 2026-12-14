@@ -269,6 +269,30 @@ def test_instance_404_cases(v2, coll, world, monkeypatch):
     assert bad_filter.json['code'] == 'unknown_filter'
 
 
+def test_buildable_ready_model_equals_core_state(v2, coll, world):
+    model = add_model(coll.db, world.keep, state='ready')
+    coll.db.commit()
+    state = models3d.buildable(coll.db, model['id'])
+    assert state is not None
+    response = call(v2, f"/sets/by-number/1000-1/models/{model['id']}/buildable")
+    validate(response, 'get_sets_by_number_by_no_models_by_id_buildable')
+    assert response.json['data'] == state
+
+
+def test_buildable_unknown_model_is_not_found(v2, world):
+    response = call(v2, '/sets/by-number/1000-1/models/99999/buildable')
+    assert response.status_code == 404
+    assert response.json['code'] == 'not_found'
+
+
+def test_buildable_pending_model_is_not_found(v2, coll, world):
+    model = add_model(coll.db, world.keep, state='pending')
+    coll.db.commit()
+    response = call(v2, f"/sets/by-number/1000-1/models/{model['id']}/buildable")
+    assert response.status_code == 404
+    assert response.json['code'] == 'not_found'
+
+
 def test_instance_requires_read_token(v2, coll, pair, world, monkeypatch):
     model, _, _ = _setup_instance_model(coll, world, monkeypatch)
     path = f"/sets/by-number/1000-1/models/{model['id']}/instances/0"

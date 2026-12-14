@@ -120,9 +120,16 @@ def test_sections_view_sub_selection_and_copy_links(ties_env, app4, pair, monkey
         assert qs['copy'] == [copy_id]
 
 
-def test_sections_view_stage_data_sections_attribute(ties_env, app4, monkeypatch):
-    set_id = ties_env['set_id']
+def test_sections_view_stage_data_sections_attribute(ties_env, app4, pair, monkeypatch):
+    set_id, model_id = ties_env['set_id'], ties_env['model_id']
     monkeypatch.setattr(models3d, 'sections', _fake_sections)
+    with closing(connect(pair)) as db:
+        inst = models3d.sidecar(db, model_id)['inst']
+    sub_section = _fake_sections(None, model_id)['section_of']
+    expected_section_of = [
+        sub_section[row[3]] if 0 <= row[3] < len(sub_section) else None
+        for row in inst
+    ]
 
     resp = logged_in(app4).get(f'/collection/item/{set_id}/3d')
     body = resp.get_data(as_text=True)
@@ -139,7 +146,7 @@ def test_sections_view_stage_data_sections_attribute(ties_env, app4, monkeypatch
             {'sub': 3, 'status': 'damaged', 'label': 'Gate: 1 damaged'},
             {'sub': 4, 'status': 'untied', 'label': 'Bridge: not on the set\'s list'},
         ],
-        'section_of': [None, 0, 1, 2, 3],
+        'section_of': expected_section_of,
     }
 
 

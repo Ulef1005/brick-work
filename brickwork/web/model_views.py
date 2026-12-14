@@ -567,10 +567,19 @@ def bw_model_full_view(item_id):
         }
         for s in raw_sections
     ]
+    # The viewer indexes section_of by piece position.
+    section_of = (
+        [
+            secs['section_of'][row[3]] if 0 <= row[3] < len(secs['section_of']) else None
+            for _, row in enumerate(sc.get('inst') or [])
+        ]
+        if has_sections
+        else []
+    )
     sections_data = (
         json.dumps({
             'sections': [{'sub': s['sub'], 'status': s['status'], 'label': s['label']} for s in raw_sections],
-            'section_of': secs['section_of'],
+            'section_of': section_of,
         })
         if has_sections
         else None

@@ -323,6 +323,7 @@ Scope `none` means no token. Every path is relative to `/api/v2`. The **v1** col
 | `GET /copies/{id}/check` | Part-check session state for this copy. | read | M.11b | same |
 | `POST /copies/{id}/check` | Apply one part-check action (start, answer, found_one, skip, select, back, next, spares, recheck, finish, undo; `start` takes `scope` `all` or `missing`). | write | M.11c | same |
 | `PUT /copies/{id}/checked` | Set or clear the "Set is checked" flag and recompute derived completeness. | write | M.11c | same |
+| `GET /copies/{id}/share-card` | The share card of a copy. It holds the set's title and number, the part-count line, the model credit, and the app name. It lists up to 12 missing or damaged parts with their pictures. It holds no personal field. MCP tool `get_copy_share_card` (#1475). | read | M.11b | **NEW** |
 | `GET /copies/{id}/model-state` | Missing and damaged instances of a ready 3D model for a copy (`model` names it); MCP tool `get_copy_model_state` (#1259 slice 1). `substituted` lists the missing instances a stand-in covers (#1509). Each entry is `{item_id, color_id, at, rgb}`: the stand-in's part and colour, the positions it stands in for, and the colour's 6-digit hex (no `#`). `rgb` is `null` when the colour has no 6-digit hex. A stood-in position stays in `missing`; `first_stuck_step` and `instances_before_stuck` ignore it, so a stand-in lets the build go on. | read | M.11b | **NEW** |
 | `GET /copies/{id}/completeness` | Stored and derived completeness, checked flag, and missing and damaged counts. | read | M.11b | same |
 | `PUT /copies/{id}/flags` | Replace the copy flags. | write | M.11c | same |
@@ -620,7 +621,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 80, M.11c 73, M.11d 64 (226 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 81, M.11c 73, M.11d 64 (227 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -660,6 +661,7 @@ Operations by piece: M.11a 9, M.11b 80, M.11c 73, M.11d 64 (226 in all). The two
 | `POST /api/v2/copies/{id}/photos` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_photos` |
 | `PUT /api/v2/copies/{id}/pin` | M.11c | `brickwork.api2.write_collection.put_copies_by_id_pin` |
 | `POST /api/v2/copies/{id}/restore` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_restore` |
+| `GET /api/v2/copies/{id}/share-card` | M.11b | `brickwork.api2.copies.get_copies_by_id_share_card` |
 | `POST /api/v2/copies/{id}/take` | M.11c | `brickwork.api2.write_collection.post_copies_by_id_take` |
 | `GET /api/v2/database/check` | M.11d | `brickwork.api2.system.get_database_check` |
 | `GET /api/v2/database/export` | M.11d | `brickwork.api2.system.get_database_export` |

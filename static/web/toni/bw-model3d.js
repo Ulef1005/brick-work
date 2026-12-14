@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost } from './bw-model3d-steps.js';
+import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook } from './bw-model3d-steps.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -362,14 +362,16 @@ function start(stage) {
   function getMarkedMaterial(colourId) {
     if (markedMaterials.has(colourId)) return markedMaterials.get(colourId);
     const entry = MISSING_COLOURS.find(c => c.id === colourId);
-    if (!entry?.hex) return null;
-    const mat = makeMarkedMaterial(entry.hex);
+    if (!entry) return null;
+    const hex = colourId === 'part' ? GHOST_COLOUR : entry.hex;
+    if (!hex) return null;
+    const mat = makeMarkedMaterial(hex);
     markedMaterials.set(colourId, mat);
     return mat;
   }
 
   function currentLook() {
-    return resolveLook({
+    const look = resolveLook({
       captureLook,
       playing,
       ended,
@@ -378,11 +380,20 @@ function start(stage) {
       viewMode,
       colour: missingColour.colour,
     });
+    if (look.rest === 'ghost' && look.missing !== 'line' && look.missing !== 'focus') {
+      return { ...look, missingOn: true };
+    }
+    return look;
   }
 
   function classifyInstance(pos, look = currentLook()) {
     const activeGaps = gapSet || missingSet;
     const isMissing = activeGaps.has(pos);
+    if (look.missingOn) {
+      if (!(Boolean(gapSet) || stateStatus === 'ready')) return 'solid';
+      const r = missingPieceLook({ missing: true, rest: missingColour.rest, colour: missingColour.colour, seeThrough: seeThroughOn, marked: isMissing }).role;
+      return r === 'see' ? 'ghost' : r;
+    }
     const role = pieceRole(isMissing ? look.missing : look.rest, {
       stateReady: Boolean(gapSet) || stateStatus === 'ready',
       inLine: activeLineInstances.has(pos),
@@ -443,9 +454,10 @@ function start(stage) {
     const isPlaying = !captureLook && playing;
     const look = currentLook();
     const markedMat = getMarkedMaterial(missingColour.colour);
-    const ghostLoose = isLooseGhost(look.rest, Boolean(gapSet) || stateStatus === 'ready');
+    const restRole = look.missingOn ? missingPieceLook({ missing: true, rest: missingColour.rest, colour: missingColour.colour, seeThrough: seeThroughOn, marked: false }).role : null;
+    const ghostLoose = look.missingOn ? (restRole === 'ghost' || restRole === 'see') : isLooseGhost(look.rest, Boolean(gapSet) || stateStatus === 'ready');
     let seeAll = false;
-    if (seeThroughOn && activeLineInstances.size === 0) {
+    if (seeThroughOn && activeLineInstances.size === 0 && !look.missingOn) {
       let hasGhost = false;
       for (const rec of batchRecords) {
         if (rec.kind === 'instanced') {

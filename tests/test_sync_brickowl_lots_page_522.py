@@ -62,7 +62,8 @@ def test_the_choose_page_has_the_loose_tick_on_by_default_and_saves_it(client, r
     page = soup(client.get(BASE + '/choose'))
     box = page.select_one('input[name=loose]')
     assert box is not None and box.has_attr('checked')
-    assert 'Everything else comes in as loose stock' in text(page)
+    assert 'Parts, minifigures and minibuilds come in as loose stock' in text(page)
+    assert 'Everything else' not in text(page)
     choose(client, csrf, loose_posted='1')      # the box left out of the post: unticked
     assert link_of(pair)['loose'] is False
     assert not soup(client.get(BASE + '/choose')).select_one('input[name=loose]').has_attr('checked')

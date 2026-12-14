@@ -9,6 +9,11 @@
 {% macro model_info(detail, s, model3d, is_set_copy, link=true) -%}
 {%- if is_set_copy and model3d.catalogue_hint %}{{ render_catalogue_hint(model3d.setup3d) }}{% endif %}{% if model3d.models|length>1 %}<div class="bm-picker"><label for="bm-model-select">Model</label><select id="bm-model-select" data-bm-model-select autocomplete="off">{% for m in model3d.models %}<option value="{{ url_for('web.bw_collection_item',item_id=detail.item_id,model=m.id,**({'copy':model3d['copy']} if model3d['copy'] else {})) }}"{% if m.id==model3d.id %} selected{% endif %}>{{ m.title or ('Model ' ~ m.id) }}</option>{% endfor %}</select></div>{% endif %}{% if model3d.flags %}<div class="bm-flags">{% for flag in model3d.flags %}<span class="bm-flag">{{ flag }}</span>{% endfor %}</div>{% endif %}<p class="bm-credit">Model: {{ model3d.author or 'Unknown' }}{% if model3d.licence %} · {% if model3d.licence_url %}<a href="{{ model3d.licence_url }}" target="_blank" rel="noopener noreferrer">{{ model3d.licence }}</a>{% else %}{{ model3d.licence }}{% endif %}{% endif %} · {% if model3d.omr_page %}<a href="{{ model3d.omr_page }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}{% if model3d.converted_date %} · converted {{ model3d.converted_date }}{% endif %} · parts: <a href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a></p>{% if link and model3d.full_url %}<p class="bm-open-3d"><a class="bm-ext-btn" href="{{ model3d.full_url }}">{{ 'Open 3D view' if model3d.url else 'View in 3D' }}</a></p>{% endif %}{% if model3d.sections and model3d.full_url %}<a class="bm-section-row" href="{{ model3d.full_url }}"><span class="bm-section-row-t">Sections</span>{% if model3d.sections.sentence %}<span class="bm-section-row-s">{{ model3d.sections.sentence }}</span>{% endif %}{{ toni_icon('chevron-right') }}</a>{% endif %}
 {%- endmacro %}
+{% macro share_button(detail, s) -%}
+{%- if s and s.entity=='copy' and detail.progress and detail.progress.missing and s.completeness!='complete' -%}
+<div class="bm-share"><button type="button" class="bm-share-btn" data-bm-share data-share-card="/api/v2/copies/{{ s.id }}/share-card"{% if detail.image %} data-set-image="{{ url_for('web.bw_image',image_id=detail.image) }}"{% endif %}>Share picture</button></div>
+{%- endif -%}
+{%- endmacro %}
 {% macro model_hero_right(detail, s, model3d, is_set_copy) -%}
 {%- set viewer = model3d is not none and model3d.url -%}
 {%- set is_set = detail.item_type=='S' and not detail.wish -%}
@@ -29,6 +34,7 @@
 <figure class="bm-photo" data-bm-pane="photo" data-bm-index="{{ loop.index0 }}" data-bm-state="{{ 'loading' if chosen else 'idle' }}"{% if not chosen %} hidden{% endif %}><button type="button" class="bm-photo-open" data-bw-lightbox="{{ p.url }}" data-caption="{{ label }}" aria-label="View photo {{ loop.index }}{% if p.caption %}: {{ p.caption }}{% endif %}"><img class="bm-photo-img" {% if chosen %}src="{{ p.url }}"{% else %}data-src="{{ p.url }}"{% endif %} alt="{{ label }}" loading="eager" decoding="async"></button><span class="bm-photo-status" data-bm-photo-status role="status" hidden>Loading photo…</span><p class="bm-photo-error" data-bm-photo-error role="alert" hidden>This photo could not be loaded.</p></figure>
 {%- endfor -%}
 <div class="bm-stage-label" data-bm-stage-label hidden aria-live="polite"></div></div>
+{{ share_button(detail, s) }}
 {%- if show_row -%}
 <div class="bm-row"><button type="button" class="bm-row-go" data-bm-row-prev aria-label="Show earlier pictures" tabindex="-1" hidden>{{ toni_icon('chevron-left') }}</button><div class="bm-strip" data-bm-strip role="radiogroup" aria-label="Picture">
 {%- if viewer -%}

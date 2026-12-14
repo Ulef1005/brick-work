@@ -113,6 +113,7 @@
     <div class="bm-model-actions">
       <button type="button" class="bm-play-build" data-bm-play hidden>Play build</button>
       {% if show_missing %}<button type="button" class="bm-missing-switch" data-bm-missing-switch aria-pressed="false" hidden><span class="bm-switch-dot" aria-hidden="true"></span><span data-bm-missing-label>Missing {{ missing_count }}</span></button>{% endif %}
+      {% if copy and show_missing %}<button type="button" class="bm-share-btn" data-bm-share data-share-card="/api/v2/copies/{{ copy }}/share-card">Share picture</button>{% endif %}
     </div>
     {% if show_missing %}{{ missing_colour_choice('part', hidden=true, rest='pale') }}{% endif %}
     {% if counts.pieces or counts.steps or counts.subs %}

@@ -712,6 +712,24 @@ def _unused_take_gaps(quantity, used, missing, damaged):
     return missing - left, left, max(0, damaged - max(0, rest - missing))
 
 
+_HEX_RGB_RE = re.compile(r'[a-fA-F0-9]{6}')
+
+
+def _stand_in_rgbs(db, color_ids):
+    """Return `{color_id: rgb}` for valid 6-hex `main.color.rgb` values in one query."""
+    if db is None or not color_ids:
+        return {}
+    rows = db.execute(
+        'SELECT id, rgb FROM main.color WHERE id IN (SELECT value FROM json_each(?))',
+        (json.dumps(sorted(color_ids)),),
+    ).fetchall()
+    return {
+        row[0]: row[1]
+        for row in rows
+        if isinstance(row[1], str) and _HEX_RGB_RE.fullmatch(row[1])
+    }
+
+
 def state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=None):
     """Map part and whole-figure gaps onto a `ready` model's `inst` positions, or `None`."""
     row = get(db, model_id)
@@ -814,6 +832,10 @@ def state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=None):
     instances_total = len(inst)
     stuck_positions = [pos for pos in missing_positions if pos not in stood_set]
     substituted.sort(key=lambda entry: entry['at'][0])
+    if substituted:
+        rgbs = _stand_in_rgbs(db, {entry['color_id'] for entry in substituted if entry['color_id'] is not None})
+        for entry in substituted:
+            entry['rgb'] = rgbs.get(entry['color_id'])
     if stuck_positions:
         first_stuck_step = min(inst[pos][2] for pos in stuck_positions)
         instances_before_stuck = sum(1 for entry in inst if entry[2] < first_stuck_step)

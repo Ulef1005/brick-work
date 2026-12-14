@@ -141,6 +141,18 @@ export function missingPieceLook({ missing = false, rest = 'pale', colour = 'par
     : { role: 'solid', colour: 'part', outline: false };
 }
 
+/**
+ * Return `{ role, colour, outline }` for a piece under the "stood in" look-table row (issue #1510).
+ * Valid 6-digit hex `rgb` yields `'#' + rgb.toLowerCase()`; otherwise falls back to `'part'` (solid in its own colour).
+ */
+export function standInLook({ rest = 'pale', rgb = null } = {}) {
+  const { outline } = missingPieceLook({ missing: true, rest, marked: true });
+  const colour = typeof rgb === 'string' && /^[0-9a-fA-F]{6}$/.test(rgb)
+    ? '#' + rgb.toLowerCase()
+    : 'part';
+  return { role: 'solid', colour, outline };
+}
+
 const MISSING_COLOUR_IDS = new Set(MISSING_COLOURS.map(c => c.id));
 const MISSING_REST_IDS = new Set(MISSING_RESTS);
 

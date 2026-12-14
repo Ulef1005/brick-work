@@ -4,7 +4,12 @@ from pathlib import Path
 
 from brickwork.web import model_views
 from tests.app4 import app4, client, pair, world, coll  # noqa: F401
-from tests.test_model_hero_state import _db_ctx, _FakeModels3d, _hero, _make_db, _render_detail, _set_detail
+from tests.test_model_hero_state import _db_ctx, _FakeModels3d as _BaseFakeModels3d, _hero, _make_db, _render_detail, _set_detail
+
+
+class _FakeModels3d(_BaseFakeModels3d):
+    def still_path(self, db, model_id):
+        return None
 
 
 def _copy_sel(completeness):

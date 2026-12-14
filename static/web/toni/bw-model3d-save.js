@@ -6,10 +6,10 @@
  * Return true only when `nav` can share `file` via Web Share.
  */
 export function canShareFile(nav, file) {
-  if (!nav || typeof nav.canShare !== 'function' || typeof nav.share !== 'function') {
-    return false;
-  }
   try {
+    if (!nav || typeof nav.canShare !== 'function' || typeof nav.share !== 'function') {
+      return false;
+    }
     return Boolean(nav.canShare({ files: [file] }));
   } catch {
     return false;
@@ -37,17 +37,21 @@ export async function shareOrDownload({
       if (err?.name === 'AbortError') {
         return 'cancelled';
       }
-      throw err;
+      // Any other share failure (iOS drops the tap's activation after a slow capture: NotAllowedError)
+      // falls back to the download, so Save always saves.
     }
   }
   const url = urlApi.createObjectURL(blob);
-  const link = doc.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.style.display = 'none';
-  doc.body.appendChild(link);
-  link.click();
-  link.remove();
   setTimeout(() => urlApi.revokeObjectURL(url), revokeMs); // iOS asks before it reads the blob
+  const link = doc.createElement('a');
+  try {
+    link.href = url;
+    link.download = filename;
+    link.style.display = 'none';
+    doc.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+  }
   return 'downloaded';
 }

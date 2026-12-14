@@ -142,18 +142,17 @@ assert.equal(canShareFile(null, sampleFile), false);
   };
   const doc = makeDocStub();
   const urlApi = makeUrlStub();
-  await assert.rejects(
-    () => shareOrDownload({
-      blob,
-      filename: '6085-1-missing-square.png',
-      nav,
-      doc,
-      urlApi,
-    }),
-    (err) => err === boom,
-  );
-  assert.equal(urlApi.createCalls.length, 0);
-  assert.equal(doc.created.length, 0);
+  const result = await shareOrDownload({
+    blob,
+    filename: '6085-1-missing-square.png',
+    nav,
+    doc,
+    urlApi,
+    revokeMs: 1,
+  });
+  assert.equal(result, 'downloaded');   // a share failure other than a cancel falls back to the download
+  assert.equal(urlApi.createCalls.length, 1);
+  assert.equal(doc.created.length, 1);
 }
 
 {

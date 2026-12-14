@@ -489,8 +489,10 @@ function ensureShareDialog() {
   if (shareDialog) return shareDialog;
   const dialog = document.createElement('dialog');
   dialog.className = 'bm-share-dialog';
+  dialog.setAttribute('aria-labelledby', 'bm-share-dialog-title');
 
   const title = document.createElement('h2');
+  title.id = 'bm-share-dialog-title';
   title.className = 'bm-share-dialog-title';
   title.textContent = 'Share picture';
 
@@ -579,6 +581,14 @@ function openShareDialog(data, cards) {
     if (!dialog.open) dialog.showModal();
   } else {
     dialog.open = true;
+    const onEscape = e => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      dialog.open = false;
+      dialog.dispatchEvent(new Event('close'));
+    };
+    document.addEventListener('keydown', onEscape);
+    dialog.addEventListener('close', () => document.removeEventListener('keydown', onEscape), { once: true });
   }
 }
 

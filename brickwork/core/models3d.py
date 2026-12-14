@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import threading
 import urllib.parse
 
 from PIL import Image, PngImagePlugin
@@ -1106,6 +1107,7 @@ def sections(db, model_id, copy_id=None):
 
 
 _STILL_MAX_BYTES = 3 * 1024 * 1024
+_STILL_LOCK = threading.Lock()                          # first post wins: the check and the write are one step per process
 _STILL_SIZE = (1024, 1024)
 _STILL_KEY = 'bw-key'
 
@@ -1231,12 +1233,16 @@ def store_still(db, model_id, body):
     png_bytes = buf.getvalue()
 
     models_dir.mkdir(parents=True, exist_ok=True)
-    target = _still_file_path(models_dir, model_id)
+    target = _still_file_path(models_dir, row['id'])
     fd, tmp_name = tempfile.mkstemp(prefix=f'.{target.name}.', suffix='.tmp', dir=models_dir)
     try:
         with os.fdopen(fd, 'wb') as handle:
             handle.write(png_bytes)
-        os.replace(tmp_name, target)
+        os.chmod(tmp_name, 0o644)                      # as the other media files, not mkstemp's 0600
+        with _STILL_LOCK:
+            if _current_still_path(row, models_dir) is not None:
+                raise StillRefused(409, f'set_model {model_id} already has a current still')
+            os.replace(tmp_name, target)
     except BaseException:
         try:
             os.unlink(tmp_name)

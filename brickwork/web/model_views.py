@@ -86,6 +86,8 @@ def bw_model_still_save(model_id):
     if _is_read_only():
         abort(403)
     bw_add_csrf({'csrf_token': request.headers.get('X-CSRF-Token', '')})
+    if request.content_length is not None and request.content_length > models3d._STILL_MAX_BYTES:
+        abort(400, 'still exceeds 3 MB limit')
     body = request.get_data(cache=False)
     try:
         with _db() as db:

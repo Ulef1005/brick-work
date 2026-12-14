@@ -321,6 +321,7 @@ function start(stage) {
   const colourToggleBtn = colourChoiceEl?.querySelector('[data-bm-colour-toggle]') || null;
   const colourOptionsEl = colourChoiceEl?.querySelector('[data-bm-colour-options]') || null;
   const colourOptionBtns = colourChoiceEl ? Array.from(colourChoiceEl.querySelectorAll('[data-bm-colour-option]')) : [];
+  const restRadios = colourChoiceEl ? Array.from(colourChoiceEl.querySelectorAll('[data-bm-rest]')) : [];
   const canFullscreen = Boolean(fullView && fullscreenEl.requestFullscreen && (document.fullscreenEnabled ?? true));
   const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -647,30 +648,55 @@ function start(stage) {
     }
   }
 
+  function missingColourName(entry) {
+    return entry.id === 'part' && missingColour.rest === 'colour' ? 'Pale' : entry.name;
+  }
+
+  function setSwatchButtonLabel(btn, name) {
+    const label = Array.from(btn.childNodes).find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (label) label.textContent = name;
+  }
+
   function syncColourUI() {
     for (const btn of colourOptionBtns) {
-      const on = btn.dataset.bmColour === missingColour.colour;
+      const id = btn.dataset.bmColour;
+      const on = id === missingColour.colour;
       btn.setAttribute('aria-checked', on ? 'true' : 'false');
       btn.classList.toggle('on', on);
+      if (id === 'part') {
+        const entry = MISSING_COLOURS.find(c => c.id === 'part') || MISSING_COLOURS[0];
+        setSwatchButtonLabel(btn, missingColourName(entry));
+      }
+    }
+    for (const radio of restRadios) {
+      radio.checked = missingColour.rest === radio.value;
     }
     if (colourToggleBtn) {
       const entry = MISSING_COLOURS.find(c => c.id === missingColour.colour) || MISSING_COLOURS[0];
-      colourToggleBtn.setAttribute('aria-label', `Missing pieces shown in: ${entry.name}`);
+      const name = missingColourName(entry);
+      colourToggleBtn.setAttribute('aria-label', `Missing pieces shown in: ${name}`);
       const sw = colourToggleBtn.querySelector('.c-sw');
       const chosenSw = colourOptionBtns.find((b) => b.dataset.bmColour === entry.id)?.querySelector('.c-sw');
       if (sw && chosenSw) sw.style.background = chosenSw.style.background;
-      const label = Array.from(colourToggleBtn.childNodes).find((n) => n.nodeType === 3 && n.textContent.trim());
-      if (label) label.textContent = entry.name;
+      setSwatchButtonLabel(colourToggleBtn, name);
     }
   }
 
-  function setMissingColour(colourId) {
+  function setMissingChoice(patch) {
     if (disposed) return;
-    missingColour = normaliseMissingChoice(colourId);
+    missingColour = normaliseMissingChoice({ ...missingColour, ...patch });
     writeMissingChoice(safeLocalStorage(), setId, missingColour);
     applyBatchVisuals();
     syncUI();
     requestDraw();
+  }
+
+  function setMissingColour(colourId) {
+    setMissingChoice({ colour: colourId });
+  }
+
+  function setMissingRest(restId) {
+    setMissingChoice({ rest: restId });
   }
 
   function syncUI() {
@@ -1423,6 +1449,7 @@ function start(stage) {
     domObs?.disconnect();
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('click', onDocClick);
+    for (const radio of restRadios) radio.removeEventListener('change', onRestChange);
     stage.removeEventListener('bm-media', onMediaChange);
     missingSwitch?.removeEventListener('click', onMissingClick);
     playBtn?.removeEventListener('click', onPlayClick);
@@ -1550,6 +1577,10 @@ function start(stage) {
     applyBatchVisuals();
     if (shown) requestDraw();
   }
+  function onRestChange(e) {
+    const restId = e.currentTarget?.value;
+    if (restId) setMissingRest(restId);
+  }
   missingSwitch?.addEventListener('click', onMissingClick, { once: false });
   playBtn?.addEventListener('click', onPlayClick, { once: false });
   playAgainBtn?.addEventListener('click', onPlayAgainClick, { once: false });
@@ -1568,6 +1599,7 @@ function start(stage) {
   }
   for (const btn of saveButtons) btn.addEventListener('click', onSaveClick, { once: false });
   document.addEventListener('click', onDocClick);
+  for (const radio of restRadios) radio.addEventListener('change', onRestChange);
   stage.addEventListener('bm-media', onMediaChange);
   if (fullView) document.addEventListener('keydown', onFullKeydown);
   syncColourUI();

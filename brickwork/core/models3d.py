@@ -857,6 +857,32 @@ def copy_state(db, copy_id, model_id):
     return result
 
 
+def buildable(db, model_id):
+    """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers for the set (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when nothing is missing. `None` when the model is not ready or the set is not one Build Scout can compare."""
+    from brickwork.core import build_scout
+
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return None
+    try:
+        gaps, figure_gaps = build_scout.set_gaps(db, row['item_id'])
+        numbers = build_scout.set_detail(db, row['item_id'])
+    except ValueError:
+        return None
+    result = state_for_gaps(db, model_id, gaps, figure_gaps)
+    if result is None:
+        return None
+    result.update(
+        percent=numbers['percent'],
+        parts_available=numbers['parts_available'],
+        parts_total=numbers['parts_total'],
+        missing_parts=numbers['missing_parts'],
+        missing_lines=numbers['missing_lines'],
+        export_url=f"/workbench/build-scout/{row['item_id']}/missing.xml" if gaps or figure_gaps else None,
+    )
+    return result
+
+
 def sub_name(path, set_no):
     """Return a clean display name for a sidecar `subs` entry."""
     segment = path.split(' > ')[-1].strip()

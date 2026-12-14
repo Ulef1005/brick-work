@@ -443,6 +443,15 @@ def set_page_model(detail, args):
         triangles = chosen.get('triangles')
         under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
         url = _display_url(chosen) if under_cap else None
+        still_post_url = None
+        main_row = models3d.main(db, item_id)
+        if main_row is not None and main_row['id'] == chosen['id'] and url is not None and not _is_read_only():
+            try:
+                candidate = url_for('web.bw_model_still_save', model_id=chosen['id'])
+            except (BuildError, RuntimeError):
+                candidate = None
+            if candidate is not None and models3d.still_path(db, chosen['id']) is None:
+                still_post_url = candidate
         state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
         catalogue_hint = ldraw.hint_due(db)
@@ -471,6 +480,7 @@ def set_page_model(detail, args):
         'id': chosen['id'],
         'title': chosen.get('title'),
         'url': url,
+        'still_post_url': still_post_url,
         'state_url': state_url,
         'instances': instances,
         'build': build,

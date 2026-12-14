@@ -7928,8 +7928,6 @@ paths:
   /sets/by-number/{no}/models/{id}/places:
     get:
       operationId: get_sets_by_number_by_no_models_by_id_places
-      x-mcp-tool: get_part_places
-      x-piece: M.11b
       summary: 'Where a part, or every piece of a minifigure line, sits in a set''s ready 3D model: the instance positions, the first
         building step and the count. A part the model does not hold answers a count of 0. A part needs its colour; a minifigure takes
         none. Not found for a model of another set or one that is not ready.'
@@ -8004,6 +8002,16 @@ paths:
                         - 'null'
                       count:
                         type: integer
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Ambiguous'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-mcp-tool: get_part_places
+      x-piece: M.11b
   /sets/by-number/{no}/models/{id}/sections:
     get:
       operationId: get_sets_by_number_by_no_models_by_id_sections

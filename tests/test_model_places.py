@@ -351,3 +351,13 @@ def test_api_7d_unknown_query_name_is_unknown_filter(ties_env, v2):
     response = call(v2, _places_url(ties_env['model_id'], f"?provider=rebrickable&part=3001&color=4&bogus=1"))
     assert response.status_code == 400
     assert response.json['code'] == 'unknown_filter'
+
+
+def test_api_7e_minifigure_line_needs_no_colour_and_refuses_one(ties_env, v2):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    ok = call(v2, _places_url(model_id, '?provider=rebrickable&part=fig-000004'))
+    assert ok.status_code == 200, ok.json
+    assert ok.json['data']['color_name'] is None
+    assert ok.json['data']['count'] == models3d.part_places(db, model_id, ties_env['fig_id'])['count']
+    refused = call(v2, _places_url(model_id, '?provider=rebrickable&part=fig-000004&color=4'))
+    assert refused.status_code == 422

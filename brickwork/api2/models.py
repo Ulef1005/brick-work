@@ -157,6 +157,8 @@ def get_sets_by_number_by_no_models_by_id_places(no, id):
         row = models3d.get(db, model_id)
         if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
             raise errors.NotFound('No such model')
+        if models3d.sidecar(db, model_id) is None:       # a ready row whose file is missing or cut off is not a model that lacks the part
+            raise errors.NotFound('No such model')
         if has_color:
             try:
                 found = items.resolve(db, provider, 'part', part, color).get_json()['data']
@@ -173,6 +175,8 @@ def get_sets_by_number_by_no_models_by_id_places(no, id):
                 items.resolve(db, provider, 'part', part, None)
             except errors.NotFound:
                 pass
+            except errors.Ambiguous:                 # a number shared by several parts is still a part
+                raise errors.ValidationFailed('A part needs a color') from None
             else:
                 raise errors.ValidationFailed('A part needs a color')
             try:

@@ -2,7 +2,7 @@
 
 A layer over `dataset`, like `showcase`, and separate from it: the screen gate's worlds and the showcase's fingerprints do not move, because nothing
 here touches them. The world is the eight sets and nothing else that is a set: their numbers, names, years, themes, part lists, minifigures and
-part lists of the figures are Rebrickable's (`not-mit/rebrickable/sets.json`, cut by `scripts/extract_rebrickable.py`), and five more real sets are
+part lists of the figures are Rebrickable's (`not-mit/rebrickable/sets.json`, cut by `scripts/extract_rebrickable.py`), and four more real sets are
 wished with name, year and part count only. Copies, check state, storage, shops, prices, loose stock, wishes and orders are invented, with a fixed
 seed (nothing here reads the clock or the system's randomness).
 
@@ -273,6 +273,8 @@ class Layer(showcase.Layer):
         if not self.demo:
             return
         copy = next(c for c in self.sets if c['set'] == CASTLE)
+        if not copy.get('purchase_price'):
+            return
         target = round(copy['purchase_price'] * 1.35, 2)
         item = dataset.item_by(db, 'sets', CASTLE)
         with transaction(db):
@@ -411,8 +413,8 @@ class Layer(showcase.Layer):
         with transaction(db):
             for number, info in MODELS.items():
                 item_id = targets.get(number)
-                if item_id is None:
-                    continue
+                if item_id is None or not all((MODELS_FOLDER / f'{number}{suffix}').is_file() for suffix in ('.glb', '.glb.gz', '.bw.json')):
+                    continue                                            # a partly present folder (a model without its files) has no model, never a failed build
                 rows = models3d.put_lookup(db, item_id, {
                     'models': [{'omr_file': info['omr_file'], 'url': info['omr_url'], 'title': info['title'], 'flags': []}],
                 })

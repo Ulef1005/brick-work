@@ -14,7 +14,8 @@ from ..core import endcard, model_instance, models3d
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
 from ..store4 import ldraw
-from .admin_ops import open_collection
+from . import catalogue_jobs, models_setup
+from .admin_ops import open_collection, store4_paths
 from .sync_common import _db
 from .views import render_no_store, web_page
 
@@ -241,6 +242,26 @@ def _full_view_url(item_id, model_id, copy):
         return None
 
 
+def _setup3d_state(paths):
+    """What the set page says about setting up 3D models: None when nothing is missing, else what is missing and the setup job's state."""
+    need = models_setup.missing(paths)
+    job = catalogue_jobs.read(paths)
+    job = job if job and job.get('kind') == 'setup3d' else None
+    state = job.get('state') if job else None
+    if state == 'interrupted':
+        state = 'failed'                                   # a killed job is a failed one: its step is named and the button comes back
+    if not need and state not in ('running', 'failed'):
+        return None
+    steps = (job or {}).get('steps') or []
+    index = (job or {}).get('step')
+    failed_step = steps[index] if state == 'failed' and isinstance(index, int) and 0 <= index < len(steps) else None
+    try:
+        can_start = models_setup.show(paths) or (state == 'failed' and models_setup.can_fetch())
+    except RuntimeError:
+        can_start = False
+    return {'missing': need, 'can_start': can_start, 'running': state == 'running', 'failed': state == 'failed', 'failed_step': failed_step}
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S' or _detail_attr(detail, 'wish'):
@@ -259,7 +280,7 @@ def set_page_model(detail, args):
         ready_rows = [row for row in rows if row['state'] == 'ready']
         if not ready_rows:
             if any(row['state'] == 'pending' for row in rows):
-                return {'state': 'pending', 'url': None}
+                return {'state': 'pending', 'url': None, 'setup3d': _setup3d_state(store4_paths())}
             if any(row['state'] == 'none' for row in rows):
                 return {'state': 'none', 'url': None}
             return None
@@ -285,6 +306,7 @@ def set_page_model(detail, args):
         'instances': instances,
         'triangles': triangles if url else None,
         'catalogue_hint': catalogue_hint,
+        'setup3d': None if url else _setup3d_state(store4_paths()),     # only a model that cannot be shown can wait on setup
         'read_only': _is_read_only(),
         **credit,
         'copy': copy,

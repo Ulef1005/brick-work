@@ -53,7 +53,7 @@ The set page shows the credit under the model: the author, the licence, the repo
 - The **Play build** button runs the model's build step by step in 15 seconds. **Stop** returns to the whole model.
 - When the build ends, an end card shows the set's name, the part count of the copy you are looking at and the credit. **Play again** runs the build once more; **Save wide picture** and **Save square picture** download the model and its end card as a PNG.
 - A flag names what a model lacks or differs in: **Alternate build**, **Model has missing parts**, **Patterns or stickers missing**.
-- While a model is converting, the page says *3D model is being prepared.*
+- While a model is converting, the page says *This 3D model is still being converted.*
 - When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing.
 
 When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs; **Building instructions** says *Not built yet* for now.

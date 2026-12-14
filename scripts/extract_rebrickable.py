@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cut the demo's seven real sets out of Rebrickable's CSV download into `not-mit/rebrickable/sets.json` (#332).
+"""Cut the demo's eight real sets out of Rebrickable's CSV download into `not-mit/rebrickable/sets.json` (#332).
 
     python3 -I scripts/extract_rebrickable.py <rebrickable_DataModel.zip> [<out folder>]
 
@@ -23,9 +23,9 @@ import sys
 import zipfile
 from pathlib import Path
 
-SETS = ['31120-1', '7938-1', '8043-1', '10210-1', '7213-1', '10254-1', '21028-1']
+SETS = ['31120-1', '7938-1', '8043-1', '10210-1', '7213-1', '10254-1', '21028-1', '6085-1']
 # Wished sets: name, year, theme and part count only (no part list, no picture): the vintage sets whose pictures are box scans with the LEGO logo
-WISHED = ['6382-1', '6985-1', '6085-1', '6270-1', '6542-1']
+WISHED = ['6382-1', '6985-1', '6270-1', '6542-1']
 PRINTED = re.compile(r'\bprint\b|pr\d{3,}$|pat\d+$', re.I)
 
 

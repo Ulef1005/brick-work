@@ -48,7 +48,7 @@
     install.className = 'bw-demo-install'; install.href = base.replace(/demo\/$/, 'install/'); install.textContent = 'Install it in 15 minutes';
     bar.append(install);
     const fine = document.createElement('small');
-    fine.append('Set pictures: Rebrickable · LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this site · ');
+    fine.append('Set pictures: Rebrickable, and our own renders from the LDraw model of 6085-1 · the two 3D models are credited on their set pages (CC BY 2.0) · LEGO® is a trademark of the LEGO Group of companies, which does not sponsor, authorize or endorse this site · ');
     const link = document.createElement('a');
     link.href = 'https://github.com/Ulef1005/brick-work'; link.textContent = 'Brick Work on GitHub';
     fine.append(link);
@@ -79,7 +79,7 @@
     const json = (status, body) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
     if (method !== 'GET' && method !== 'HEAD') { toast(demo.note); return json(403, {message: demo.note}); }
     if (key && demo.gets[key]) return realFetch(base + demo.gets[key]);
-    if (key && !key.startsWith('/static/')) return json(404, {message: 'Not part of the demo'});
+    if (key && !key.startsWith('/static/') && !/^\/models\/[0-9]+\.glb$/.test(key)) return json(404, {message: 'Not part of the demo'});
     return realFetch(input, init);
   };
 

@@ -21,7 +21,7 @@ from ..core.sources import base
 from ..core.transaction import transaction
 from ..store4 import builder, identity
 from ..store4.activate import activate
-from ..store4.dump import HEADERS
+from ..store4.dump import HEADERS, OPTIONAL_HEADERS
 
 DATA = Path(__file__).resolve().parents[2] / 'design' / 'sources' / 'test-data'
 STAMP = '2026-10-12T08:00:00.000Z'
@@ -115,11 +115,16 @@ def write_dump(directory, data=DATA, layer=None):
         'sets': sorted(shown.values()),
         'themes': sorted(themes.values()),
     }
-    for name, header in HEADERS.items():
+    def write_csv_gz(name, header, rows):
         with gzip.open(directory / f'{name}.csv.gz', 'wt', encoding='utf-8', newline='') as out:
             writer = csv.writer(out, lineterminator='\n')
             writer.writerow(header.split(','))
-            writer.writerows(files[name])
+            writer.writerows(rows)
+
+    for name, header in HEADERS.items():
+        write_csv_gz(name, header, files[name])
+    for name, rows in (getattr(layer, 'mappings', None) or {}).items():
+        write_csv_gz(name, OPTIONAL_HEADERS[name], rows)
     return inventories
 
 

@@ -23996,6 +23996,2539 @@
    ],
    "minifigures": [],
    "minifigure_parts": {}
+  },
+  {
+   "set": "6085-1",
+   "name": "Black Monarch's Castle",
+   "year": 1988,
+   "theme_id": 188,
+   "theme_path": "Castle / Black Knights",
+   "parts": 688,
+   "image_url": "https://cdn.rebrickable.com/media/sets/6085-1.jpg",
+   "parts_list": [
+    {
+     "figure": null,
+     "part": "2335pr0009",
+     "name": "Flag 2 x 2 Square with Red Square and Yellow / Blue Dragon Print",
+     "category": "Flags, Banners and Signs",
+     "color": {
+      "id": 1,
+      "name": "Blue",
+      "rgb": "#0055BF",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": null,
+     "print": true
+    },
+    {
+     "figure": null,
+     "part": "2339",
+     "name": "Brick Arch 1 x 5 x 4 [Continuous Bow]",
+     "category": "Bricks Curved",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "233902",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2339",
+     "name": "Brick Arch 1 x 5 x 4 [Continuous Bow]",
+     "category": "Bricks Curved",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "233926",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2345",
+     "name": "Panel 3 x 3 x 6 Corner Wall",
+     "category": "Panels",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 9,
+     "spare": false,
+     "element": "234526",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2345pr0003",
+     "name": "Panel 3 x 3 x 6 Corner Wall with Light Grey Stones Print",
+     "category": "Panels",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": null,
+     "print": true
+    },
+    {
+     "figure": null,
+     "part": "2357",
+     "name": "Brick 2 x 2 Corner",
+     "category": "Bricks",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 6,
+     "spare": false,
+     "element": "235702",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2357",
+     "name": "Brick 2 x 2 Corner",
+     "category": "Bricks",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 18,
+     "spare": false,
+     "element": "235726",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2419",
+     "name": "Wedge Plate 3 x 6 Cut Corners",
+     "category": "Plates Wedged",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 8,
+     "spare": false,
+     "element": "241902",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2420",
+     "name": "Plate 2 x 2 Corner",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "242002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2449",
+     "name": "Brick Sloped Inverted 75° 2 x 1 x 3",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "244902",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2450",
+     "name": "Wedge Plate 3 x 3 Cut Corner",
+     "category": "Plates Wedged",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "245002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2453a",
+     "name": "Brick 1 x 1 x 5 with Blocked Open or Hollow Stud",
+     "category": "Bricks",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 3,
+     "spare": false,
+     "element": "245326",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2454a",
+     "name": "Brick 1 x 2 x 5 with Blocked Open Studs and Bottom Stud Holder with Asymmetric Ridges",
+     "category": "Bricks",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "245402",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2462",
+     "name": "Brick Wedged 3 x 3 Facet",
+     "category": "Bricks Wedged",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "246226",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2489",
+     "name": "Barrel 2 x 2 x 2",
+     "category": "Containers",
+     "color": {
+      "id": 6,
+      "name": "Brown",
+      "rgb": "#583927",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "248925",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "2490pr0008",
+     "name": "Animal / Creature Accessory, Horse Barding with Blue Dragons (Blue on Red) Print",
+     "category": "Animal / Creature Accessories",
+     "color": {
+      "id": 4,
+      "name": "Red",
+      "rgb": "#C91A09",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": null,
+     "print": true
+    },
+    {
+     "figure": null,
+     "part": "2490pr0013",
+     "name": "Animal / Creature Accessory, Horse Barding with Black Dragons (Black on Blue) Print",
+     "category": "Animal / Creature Accessories",
+     "color": {
+      "id": 1,
+      "name": "Blue",
+      "rgb": "#0055BF",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": null,
+     "print": true
+    },
+    {
+     "figure": null,
+     "part": "3002",
+     "name": "Brick 2 x 3",
+     "category": "Bricks",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "300202",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3003",
+     "name": "Brick 2 x 2",
+     "category": "Bricks",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 5,
+     "spare": false,
+     "element": "300302",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3004",
+     "name": "Brick 1 x 2",
+     "category": "Bricks",
+     "color": {
+      "id": 6,
+      "name": "Brown",
+      "rgb": "#583927",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "300425",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3004",
+     "name": "Brick 1 x 2",
+     "category": "Bricks",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 33,
+     "spare": false,
+     "element": "300402",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3004",
+     "name": "Brick 1 x 2",
+     "category": "Bricks",
+     "color": {
+      "id": 15,
+      "name": "White",
+      "rgb": "#FFFFFF",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "300401",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3004",
+     "name": "Brick 1 x 2",
+     "category": "Bricks",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 70,
+     "spare": false,
+     "element": "300426",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3005",
+     "name": "Brick 1 x 1",
+     "category": "Bricks",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 39,
+     "spare": false,
+     "element": "300526",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3005",
+     "name": "Brick 1 x 1",
+     "category": "Bricks",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 24,
+     "spare": false,
+     "element": "300502",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3008",
+     "name": "Brick 1 x 8",
+     "category": "Bricks",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 3,
+     "spare": false,
+     "element": "300826",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3009",
+     "name": "Brick 1 x 6",
+     "category": "Bricks",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "300926",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3009",
+     "name": "Brick 1 x 6",
+     "category": "Bricks",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "300902",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3010",
+     "name": "Brick 1 x 4",
+     "category": "Bricks",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 15,
+     "spare": false,
+     "element": "301026",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3010",
+     "name": "Brick 1 x 4",
+     "category": "Bricks",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "301002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3020",
+     "name": "Plate 2 x 4",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "302002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3020",
+     "name": "Plate 2 x 4",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "302026",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3021",
+     "name": "Plate 2 x 3",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 9,
+     "spare": false,
+     "element": "302102",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3022",
+     "name": "Plate 2 x 2",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 3,
+     "spare": false,
+     "element": "302202",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3023",
+     "name": "Plate 1 x 2",
+     "category": "Plates",
+     "color": {
+      "id": 15,
+      "name": "White",
+      "rgb": "#FFFFFF",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "302301",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3023",
+     "name": "Plate 1 x 2",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 8,
+     "spare": false,
+     "element": "302302",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3023",
+     "name": "Plate 1 x 2",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 6,
+     "spare": false,
+     "element": "302326",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3023",
+     "name": "Plate 1 x 2",
+     "category": "Plates",
+     "color": {
+      "id": 6,
+      "name": "Brown",
+      "rgb": "#583927",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "302325",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3024",
+     "name": "Plate 1 x 1",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 9,
+     "spare": false,
+     "element": "302426",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3024",
+     "name": "Plate 1 x 1",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 6,
+     "spare": false,
+     "element": "302402",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3029",
+     "name": "Plate 4 x 12",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "302926",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3034",
+     "name": "Plate 2 x 8",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "303426",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3034",
+     "name": "Plate 2 x 8",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "303402",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3035",
+     "name": "Plate 4 x 8",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 3,
+     "spare": false,
+     "element": "303502",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3036",
+     "name": "Plate 6 x 8",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "303626",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3039",
+     "name": "Brick Sloped 45° 2 x 2",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "303926",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3040b",
+     "name": "Brick Sloped 45° 2 x 1 with Bottom Pin",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "304002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3040b",
+     "name": "Brick Sloped 45° 2 x 1 with Bottom Pin",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "304026",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3063b",
+     "name": "Brick Round Corner 2 x 2 Macaroni with Stud Notch",
+     "category": "Bricks Round and Cones",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 12,
+     "spare": false,
+     "element": "306326",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3176",
+     "name": "Plate Special 3 x 2 with Rounded End, Hole",
+     "category": "Plates Special",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "317602",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3176",
+     "name": "Plate Special 3 x 2 with Rounded End, Hole",
+     "category": "Plates Special",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "317626",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3460",
+     "name": "Plate 1 x 8",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "346026",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3460",
+     "name": "Plate 1 x 8",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 5,
+     "spare": false,
+     "element": "346002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3622",
+     "name": "Brick 1 x 3",
+     "category": "Bricks",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 16,
+     "spare": false,
+     "element": "362226",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3623",
+     "name": "Plate 1 x 3",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 6,
+     "spare": false,
+     "element": "362326",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3659",
+     "name": "Brick Arch 1 x 4",
+     "category": "Bricks Curved",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "365926",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3660",
+     "name": "Brick Sloped Inverted 45° 2 x 2 [Ovoid Bottom Pin, Bar-sized Stud Holes]",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 15,
+     "spare": false,
+     "element": "366002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3660",
+     "name": "Brick Sloped Inverted 45° 2 x 2 [Ovoid Bottom Pin, Bar-sized Stud Holes]",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 8,
+     "spare": false,
+     "element": "366026",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3665",
+     "name": "Brick Sloped Inverted 45° 2 x 1",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 19,
+     "spare": false,
+     "element": "366502",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3665",
+     "name": "Brick Sloped Inverted 45° 2 x 1",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 6,
+     "spare": false,
+     "element": "366526",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3666",
+     "name": "Plate 1 x 6",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 3,
+     "spare": false,
+     "element": "366602",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3666",
+     "name": "Plate 1 x 6",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "366626",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3673",
+     "name": "Technic Pin without Friction Ridges Lengthwise",
+     "category": "Technic Pins",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "367302",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3676",
+     "name": "Brick Sloped Inverted 45° 2 x 2 Double Convex",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 12,
+     "spare": false,
+     "element": "367602",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3684",
+     "name": "Brick Sloped 75° 2 x 2 x 3 [Hollow Studs]",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 6,
+     "spare": false,
+     "element": "368426",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3684",
+     "name": "Brick Sloped 75° 2 x 2 x 3 [Hollow Studs]",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 10,
+     "spare": false,
+     "element": "368402",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3700",
+     "name": "Technic Brick 1 x 2 [1 Pin Hole]",
+     "category": "Technic Bricks",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 5,
+     "spare": false,
+     "element": "370002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3700",
+     "name": "Technic Brick 1 x 2 [1 Pin Hole]",
+     "category": "Technic Bricks",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "370026",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3710",
+     "name": "Plate 1 x 4",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 5,
+     "spare": false,
+     "element": "371002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3747a",
+     "name": "Brick Sloped Inverted 33° 3 x 2, No Connections between Studs, Ovoid Bottom Pin",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "4109695",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3749",
+     "name": "Technic Axle Pin without Friction Ridges Lengthwise",
+     "category": "Technic Pins",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "374902",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3794a",
+     "name": "Plate Special 1 x 2 with 1 Stud without Groove (Jumper)",
+     "category": "Plates Special",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 3,
+     "spare": false,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3830",
+     "name": "Hinge Brick 1 x 4 [Upper]",
+     "category": "Hinges, Arms and Turntables",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 3,
+     "spare": false,
+     "element": "383026",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3830",
+     "name": "Hinge Brick 1 x 4 [Upper]",
+     "category": "Hinges, Arms and Turntables",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "383002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3831",
+     "name": "Hinge Brick 1 x 4 [Lower]",
+     "category": "Hinges, Arms and Turntables",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 3,
+     "spare": false,
+     "element": "383126",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3831",
+     "name": "Hinge Brick 1 x 4 [Lower]",
+     "category": "Hinges, Arms and Turntables",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "383102",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3846pr0024",
+     "name": "Shield Triangular with Blue Dragon Print",
+     "category": "Minifig Shields, Weapons, & Tools",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 10,
+     "spare": false,
+     "element": null,
+     "print": true
+    },
+    {
+     "figure": null,
+     "part": "3847a",
+     "name": "Weapon Sword / Shortsword [Shiny Solid Smooth ABS]",
+     "category": "Minifig Shields, Weapons, & Tools",
+     "color": {
+      "id": 8,
+      "name": "Dark Gray",
+      "rgb": "#6D6E5C",
+      "transparent": false
+     },
+     "quantity": 7,
+     "spare": false,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3848",
+     "name": "Weapon Halberd / Axe",
+     "category": "Minifig Shields, Weapons, & Tools",
+     "color": {
+      "id": 6,
+      "name": "Brown",
+      "rgb": "#583927",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "384825",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3849",
+     "name": "Weapon Lance",
+     "category": "Minifig Shields, Weapons, & Tools",
+     "color": {
+      "id": 8,
+      "name": "Dark Gray",
+      "rgb": "#6D6E5C",
+      "transparent": false
+     },
+     "quantity": 6,
+     "spare": false,
+     "element": "384927",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3849",
+     "name": "Weapon Lance",
+     "category": "Minifig Shields, Weapons, & Tools",
+     "color": {
+      "id": 6,
+      "name": "Brown",
+      "rgb": "#583927",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "384925",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3857",
+     "name": "Baseplate 16 x 32",
+     "category": "Baseplates",
+     "color": {
+      "id": 2,
+      "name": "Green",
+      "rgb": "#237841",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "274828",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3867",
+     "name": "Baseplate 16 x 16",
+     "category": "Baseplates",
+     "color": {
+      "id": 2,
+      "name": "Green",
+      "rgb": "#237841",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "609828",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3935",
+     "name": "Wedge Plate 4 x 4 Wing Right",
+     "category": "Plates Wedged",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "393526",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3936",
+     "name": "Wedge Plate 4 x 4 Wing Left",
+     "category": "Plates Wedged",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "393626",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3937",
+     "name": "Hinge Brick 1 x 2 Base",
+     "category": "Hinges, Arms and Turntables",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "393726",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3938",
+     "name": "Hinge Brick 1 x 2 Top Plate Thin",
+     "category": "Hinges, Arms and Turntables",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "393826",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3957a",
+     "name": "Antenna 1 x 4 with Rounded Top",
+     "category": "Bars, Ladders and Fences",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 3,
+     "spare": false,
+     "element": "395702",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "3959",
+     "name": "Weapon Gun / Torch (Space) [with Grooves]",
+     "category": "Minifig Shields, Weapons, & Tools",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "395902",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4070",
+     "name": "Brick Special 1 x 1 with Headlight",
+     "category": "Bricks Special",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "407002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4070",
+     "name": "Brick Special 1 x 1 with Headlight",
+     "category": "Bricks Special",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 8,
+     "spare": false,
+     "element": "407026",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4071",
+     "name": "Door Frame 2 x 6 x 7",
+     "category": "Windows and Doors",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "407126",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4081b",
+     "name": "Plate Special 1 x 1 with Clip Light, Bar Hole [Thick Ring]",
+     "category": "Plates Special",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "408126",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4085b",
+     "name": "Plate Special 1 x 1 with Clip Vertical [Thin U Clip]",
+     "category": "Plates Special",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4085b",
+     "name": "Plate Special 1 x 1 with Clip Vertical [Thin U Clip]",
+     "category": "Plates Special",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4185",
+     "name": "Technic Wedge Belt Wheel [aka Pulley]",
+     "category": "Wheels and Tyres",
+     "color": {
+      "id": 6,
+      "name": "Brown",
+      "rgb": "#583927",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "418525",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4265a",
+     "name": "Technic Bush 1/2 Toothed Type I [+ Opening]",
+     "category": "Technic Bushes",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "426502",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4282",
+     "name": "Plate 2 x 16",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "428226",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4444",
+     "name": "Panel 2 x 5 x 6 Wall with Arched Window",
+     "category": "Panels",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 13,
+     "spare": false,
+     "element": "444426",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4444pr0004",
+     "name": "Panel 2 x 5 x 6 Wall with Window Stones Light Gray Print",
+     "category": "Panels",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": null,
+     "print": true
+    },
+    {
+     "figure": null,
+     "part": "4444pr0005",
+     "name": "Panel 2 x 5 x 6 Wall with Scattered Stones Light Gray Print",
+     "category": "Panels",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": null,
+     "print": true
+    },
+    {
+     "figure": null,
+     "part": "4460a",
+     "name": "Brick Sloped 75° 2 x 1 x 3 with Open Stud",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "446002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4460a",
+     "name": "Brick Sloped 75° 2 x 1 x 3 with Open Stud",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4477",
+     "name": "Plate 1 x 10",
+     "category": "Plates",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 5,
+     "spare": false,
+     "element": "447702",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4477",
+     "name": "Plate 1 x 10",
+     "category": "Plates",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 10,
+     "spare": false,
+     "element": "447726",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4490",
+     "name": "Brick Arch 1 x 3",
+     "category": "Bricks Curved",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "449026",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4490",
+     "name": "Brick Arch 1 x 3",
+     "category": "Bricks Curved",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": "449002",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4491a",
+     "name": "Animal / Creature Accessory, Saddle [One Clip]",
+     "category": "Animal / Creature Accessories",
+     "color": {
+      "id": 1,
+      "name": "Blue",
+      "rgb": "#0055BF",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4491a",
+     "name": "Animal / Creature Accessory, Saddle [One Clip]",
+     "category": "Animal / Creature Accessories",
+     "color": {
+      "id": 4,
+      "name": "Red",
+      "rgb": "#C91A09",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4493c01pr0002",
+     "name": "Animal, Horse, Movable Head, Black Eyes Circled with White, Brown Bridle Print",
+     "category": "Animals / Creatures",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "73392",
+     "print": true
+    },
+    {
+     "figure": null,
+     "part": "4493c01pr0003",
+     "name": "Animal, Horse, Movable Head, Black Eyes, Red Bridle Print [Complete Assembly]",
+     "category": "Animals / Creatures",
+     "color": {
+      "id": 6,
+      "name": "Brown",
+      "rgb": "#583927",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": false,
+     "element": null,
+     "print": true
+    },
+    {
+     "figure": null,
+     "part": "4493c01pr0011",
+     "name": "Animal, Horse, Movable Head, Black Eyes, White Pupils, Brown Bridle Print",
+     "category": "Animals / Creatures",
+     "color": {
+      "id": 15,
+      "name": "White",
+      "rgb": "#FFFFFF",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "73408",
+     "print": true
+    },
+    {
+     "figure": null,
+     "part": "4495a",
+     "name": "Flag 4 x 1 Wavy [First Wave Left]",
+     "category": "Flags, Banners and Signs",
+     "color": {
+      "id": 1,
+      "name": "Blue",
+      "rgb": "#0055BF",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4495a",
+     "name": "Flag 4 x 1 Wavy [First Wave Left]",
+     "category": "Flags, Banners and Signs",
+     "color": {
+      "id": 4,
+      "name": "Red",
+      "rgb": "#C91A09",
+      "transparent": false
+     },
+     "quantity": 6,
+     "spare": false,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4497",
+     "name": "Weapon Pike / Spear Round End",
+     "category": "Minifig Shields, Weapons, & Tools",
+     "color": {
+      "id": 6,
+      "name": "Brown",
+      "rgb": "#583927",
+      "transparent": false
+     },
+     "quantity": 3,
+     "spare": false,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4499",
+     "name": "Weapon Bow and Arrow [Large]",
+     "category": "Minifig Shields, Weapons, & Tools",
+     "color": {
+      "id": 6,
+      "name": "Brown",
+      "rgb": "#583927",
+      "transparent": false
+     },
+     "quantity": 4,
+     "spare": false,
+     "element": "449925",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4611",
+     "name": "Door 1 x 6 x 7 Barred",
+     "category": "Windows and Doors",
+     "color": {
+      "id": 8,
+      "name": "Dark Gray",
+      "rgb": "#6D6E5C",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "461127",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "4871",
+     "name": "Brick Sloped Inverted 45° 4 x 2 Double with 2 x 2 Recessed",
+     "category": "Bricks Sloped",
+     "color": {
+      "id": 7,
+      "name": "Light Gray",
+      "rgb": "#9BA19D",
+      "transparent": false
+     },
+     "quantity": 5,
+     "spare": false,
+     "element": "487102",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "56823c30",
+     "name": "String Cord Thin (0.5mm) 30cm",
+     "category": "String, Bands and Reels",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "9069",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "56823c75",
+     "name": "String Cord Thin (0.5mm) 75cm",
+     "category": "String, Bands and Reels",
+     "color": {
+      "id": 0,
+      "name": "Black",
+      "rgb": "#05131D",
+      "transparent": false
+     },
+     "quantity": 1,
+     "spare": false,
+     "element": "7909",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "87693",
+     "name": "Headwear Accessory Plume / Feather Small with Pin",
+     "category": "Minifig Headwear Accessories",
+     "color": {
+      "id": 14,
+      "name": "Yellow",
+      "rgb": "#F2CD37",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": true,
+     "element": null,
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "87693",
+     "name": "Headwear Accessory Plume / Feather Small with Pin",
+     "category": "Minifig Headwear Accessories",
+     "color": {
+      "id": 4,
+      "name": "Red",
+      "rgb": "#C91A09",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": true,
+     "element": "4569119",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "87694",
+     "name": "Headwear Accessory Plume / Feather Large with Pin",
+     "category": "Minifig Headwear Accessories",
+     "color": {
+      "id": 4,
+      "name": "Red",
+      "rgb": "#C91A09",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": true,
+     "element": "450221",
+     "print": false
+    },
+    {
+     "figure": null,
+     "part": "87694",
+     "name": "Headwear Accessory Plume / Feather Large with Pin",
+     "category": "Minifig Headwear Accessories",
+     "color": {
+      "id": 14,
+      "name": "Yellow",
+      "rgb": "#F2CD37",
+      "transparent": false
+     },
+     "quantity": 2,
+     "spare": true,
+     "element": "450224",
+     "print": false
+    }
+   ],
+   "minifigures": [
+    {
+     "figure": "fig-006565",
+     "name": "Knight (Breastplate on Red) - Blue Legs, Yellow Plume",
+     "quantity": 1,
+     "parts": 5,
+     "image_url": "https://cdn.rebrickable.com/media/sets/fig-006565.jpg"
+    },
+    {
+     "figure": "fig-006583",
+     "name": "Knight (Breastplate on Blue) - Red Legs, Red Plume",
+     "quantity": 1,
+     "parts": 5,
+     "image_url": "https://cdn.rebrickable.com/media/sets/fig-006583.jpg"
+    },
+    {
+     "figure": "fig-006584",
+     "name": "Knight (Breastplate on Blue) - Blue Legs, Dark Gray Helmet, Yellow Plume",
+     "quantity": 1,
+     "parts": 5,
+     "image_url": "https://cdn.rebrickable.com/media/sets/fig-006584.jpg"
+    },
+    {
+     "figure": "fig-006592",
+     "name": "Knight (Breastplate on Black) - Black Legs, Black Helmet, Red Plume",
+     "quantity": 1,
+     "parts": 6,
+     "image_url": "https://cdn.rebrickable.com/media/sets/fig-006592.jpg"
+    },
+    {
+     "figure": "fig-006730",
+     "name": "Knight (Scale Mail on Red) - Red Arms, Blue Legs, Black Neck-Protector",
+     "quantity": 4,
+     "parts": 4,
+     "image_url": "https://cdn.rebrickable.com/media/sets/fig-006730.jpg"
+    },
+    {
+     "figure": "fig-006737",
+     "name": "Archer (Scale Mail on Blue) - Black Arms, Red Legs",
+     "quantity": 4,
+     "parts": 5,
+     "image_url": "https://cdn.rebrickable.com/media/sets/fig-006737.jpg"
+    }
+   ],
+   "minifigure_parts": {
+    "fig-006565": [
+     {
+      "figure": "fig-006565",
+      "part": "3626apr0001",
+      "name": "Minifig Head Standard Grin Print [Solid Stud]",
+      "category": "Minifig Heads",
+      "color": {
+       "id": 14,
+       "name": "Yellow",
+       "rgb": "#F2CD37",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     },
+     {
+      "figure": "fig-006565",
+      "part": "4503",
+      "name": "Helmet with Fixed Grill and Plume Hole (Castle)",
+      "category": "Minifig Headwear",
+      "color": {
+       "id": 8,
+       "name": "Dark Gray",
+       "rgb": "#6D6E5C",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "450327",
+      "print": false
+     },
+     {
+      "figure": "fig-006565",
+      "part": "87692",
+      "name": "Headwear Accessory Plume / Feather Triple",
+      "category": "Minifig Headwear Accessories",
+      "color": {
+       "id": 14,
+       "name": "Yellow",
+       "rgb": "#F2CD37",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": false
+     },
+     {
+      "figure": "fig-006565",
+      "part": "970c28",
+      "name": "Hips and Blue Legs",
+      "category": "Minifig Lower Body",
+      "color": {
+       "id": 0,
+       "name": "Black",
+       "rgb": "#05131D",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "73418",
+      "print": false
+     },
+     {
+      "figure": "fig-006565",
+      "part": "973c28h01pr0040",
+      "name": "Torso, Armor, Breastplate Print, Blue Arms, Yellow Hands",
+      "category": "Minifig Upper Body",
+      "color": {
+       "id": 4,
+       "name": "Red",
+       "rgb": "#C91A09",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     }
+    ],
+    "fig-006583": [
+     {
+      "figure": "fig-006583",
+      "part": "3626apr0001",
+      "name": "Minifig Head Standard Grin Print [Solid Stud]",
+      "category": "Minifig Heads",
+      "color": {
+       "id": 14,
+       "name": "Yellow",
+       "rgb": "#F2CD37",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     },
+     {
+      "figure": "fig-006583",
+      "part": "4503",
+      "name": "Helmet with Fixed Grill and Plume Hole (Castle)",
+      "category": "Minifig Headwear",
+      "color": {
+       "id": 8,
+       "name": "Dark Gray",
+       "rgb": "#6D6E5C",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "450327",
+      "print": false
+     },
+     {
+      "figure": "fig-006583",
+      "part": "87692",
+      "name": "Headwear Accessory Plume / Feather Triple",
+      "category": "Minifig Headwear Accessories",
+      "color": {
+       "id": 4,
+       "name": "Red",
+       "rgb": "#C91A09",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": false
+     },
+     {
+      "figure": "fig-006583",
+      "part": "970c22",
+      "name": "Hips and Red Legs",
+      "category": "Minifig Lower Body",
+      "color": {
+       "id": 0,
+       "name": "Black",
+       "rgb": "#05131D",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "9442",
+      "print": false
+     },
+     {
+      "figure": "fig-006583",
+      "part": "973c03h01pr0040",
+      "name": "Torso, Armor, Breastplate Print, Black Arms, Yellow Hands",
+      "category": "Minifig Upper Body",
+      "color": {
+       "id": 1,
+       "name": "Blue",
+       "rgb": "#0055BF",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "4163357",
+      "print": true
+     }
+    ],
+    "fig-006584": [
+     {
+      "figure": "fig-006584",
+      "part": "3626apr0001",
+      "name": "Minifig Head Standard Grin Print [Solid Stud]",
+      "category": "Minifig Heads",
+      "color": {
+       "id": 14,
+       "name": "Yellow",
+       "rgb": "#F2CD37",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     },
+     {
+      "figure": "fig-006584",
+      "part": "4503",
+      "name": "Helmet with Fixed Grill and Plume Hole (Castle)",
+      "category": "Minifig Headwear",
+      "color": {
+       "id": 8,
+       "name": "Dark Gray",
+       "rgb": "#6D6E5C",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "450327",
+      "print": false
+     },
+     {
+      "figure": "fig-006584",
+      "part": "87692",
+      "name": "Headwear Accessory Plume / Feather Triple",
+      "category": "Minifig Headwear Accessories",
+      "color": {
+       "id": 14,
+       "name": "Yellow",
+       "rgb": "#F2CD37",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": false
+     },
+     {
+      "figure": "fig-006584",
+      "part": "970c28",
+      "name": "Hips and Blue Legs",
+      "category": "Minifig Lower Body",
+      "color": {
+       "id": 0,
+       "name": "Black",
+       "rgb": "#05131D",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "73418",
+      "print": false
+     },
+     {
+      "figure": "fig-006584",
+      "part": "973c22h01pr0040",
+      "name": "Torso, Armor Breastplate Print, Red Arms, Yellow Hands",
+      "category": "Minifig Upper Body",
+      "color": {
+       "id": 1,
+       "name": "Blue",
+       "rgb": "#0055BF",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     }
+    ],
+    "fig-006592": [
+     {
+      "figure": "fig-006592",
+      "part": "3626apr0001",
+      "name": "Minifig Head Standard Grin Print [Solid Stud]",
+      "category": "Minifig Heads",
+      "color": {
+       "id": 14,
+       "name": "Yellow",
+       "rgb": "#F2CD37",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     },
+     {
+      "figure": "fig-006592",
+      "part": "4503",
+      "name": "Helmet with Fixed Grill and Plume Hole (Castle)",
+      "category": "Minifig Headwear",
+      "color": {
+       "id": 0,
+       "name": "Black",
+       "rgb": "#05131D",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "450326",
+      "print": false
+     },
+     {
+      "figure": "fig-006592",
+      "part": "4524",
+      "name": "Minifig Neckwear Cape [Plastic]",
+      "category": "Minifig Neckwear",
+      "color": {
+       "id": 4,
+       "name": "Red",
+       "rgb": "#C91A09",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "452421",
+      "print": false
+     },
+     {
+      "figure": "fig-006592",
+      "part": "87692",
+      "name": "Headwear Accessory Plume / Feather Triple",
+      "category": "Minifig Headwear Accessories",
+      "color": {
+       "id": 4,
+       "name": "Red",
+       "rgb": "#C91A09",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": false
+     },
+     {
+      "figure": "fig-006592",
+      "part": "970c03",
+      "name": "Hips and Black Legs",
+      "category": "Minifig Lower Body",
+      "color": {
+       "id": 4,
+       "name": "Red",
+       "rgb": "#C91A09",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "9444",
+      "print": false
+     },
+     {
+      "figure": "fig-006592",
+      "part": "973c03h01pr0040",
+      "name": "Torso, Armor, Breastplate Print, Black Arms, Yellow Hands",
+      "category": "Minifig Upper Body",
+      "color": {
+       "id": 0,
+       "name": "Black",
+       "rgb": "#05131D",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     }
+    ],
+    "fig-006730": [
+     {
+      "figure": "fig-006730",
+      "part": "3626apr0001",
+      "name": "Minifig Head Standard Grin Print [Solid Stud]",
+      "category": "Minifig Heads",
+      "color": {
+       "id": 14,
+       "name": "Yellow",
+       "rgb": "#F2CD37",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     },
+     {
+      "figure": "fig-006730",
+      "part": "3844",
+      "name": "Helmet Castle with Neck Protector",
+      "category": "Minifig Headwear",
+      "color": {
+       "id": 0,
+       "name": "Black",
+       "rgb": "#05131D",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "384426",
+      "print": false
+     },
+     {
+      "figure": "fig-006730",
+      "part": "970c28",
+      "name": "Hips and Blue Legs",
+      "category": "Minifig Lower Body",
+      "color": {
+       "id": 0,
+       "name": "Black",
+       "rgb": "#05131D",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "73418",
+      "print": false
+     },
+     {
+      "figure": "fig-006730",
+      "part": "973c22h01pr0041",
+      "name": "Torso, Armor Scale Mail Print, Red Arms, Yellow Hands",
+      "category": "Minifig Upper Body",
+      "color": {
+       "id": 4,
+       "name": "Red",
+       "rgb": "#C91A09",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     }
+    ],
+    "fig-006737": [
+     {
+      "figure": "fig-006737",
+      "part": "3626apr0001",
+      "name": "Minifig Head Standard Grin Print [Solid Stud]",
+      "category": "Minifig Heads",
+      "color": {
+       "id": 14,
+       "name": "Yellow",
+       "rgb": "#F2CD37",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     },
+     {
+      "figure": "fig-006737",
+      "part": "3896",
+      "name": "Helmet Castle with Chin Guard",
+      "category": "Minifig Headwear",
+      "color": {
+       "id": 8,
+       "name": "Dark Gray",
+       "rgb": "#6D6E5C",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "389627",
+      "print": false
+     },
+     {
+      "figure": "fig-006737",
+      "part": "4498",
+      "name": "Minifig Neckwear Weapon Arrow Quiver",
+      "category": "Minifig Neckwear",
+      "color": {
+       "id": 6,
+       "name": "Brown",
+       "rgb": "#583927",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "449825",
+      "print": false
+     },
+     {
+      "figure": "fig-006737",
+      "part": "970c22",
+      "name": "Hips and Red Legs",
+      "category": "Minifig Lower Body",
+      "color": {
+       "id": 0,
+       "name": "Black",
+       "rgb": "#05131D",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": "9442",
+      "print": false
+     },
+     {
+      "figure": "fig-006737",
+      "part": "973c03h01pr0041",
+      "name": "Torso, Scale Mail Print, Black Arms, Yellow Hands",
+      "category": "Minifig Upper Body",
+      "color": {
+       "id": 1,
+       "name": "Blue",
+       "rgb": "#0055BF",
+       "transparent": false
+      },
+      "quantity": 1,
+      "spare": false,
+      "element": null,
+      "print": true
+     }
+    ]
+   }
   }
  ],
  "wished": [
@@ -24014,14 +26547,6 @@
    "theme_id": 130,
    "theme_path": "Space / Classic Space",
    "parts": 413
-  },
-  {
-   "set": "6085-1",
-   "name": "Black Monarch's Castle",
-   "year": 1988,
-   "theme_id": 188,
-   "theme_path": "Castle / Black Knights",
-   "parts": 688
   },
   {
    "set": "6270-1",

@@ -12,6 +12,6 @@
 {%- if state != 'running' and not setup.can_start -%}
 {% if setup.read_only %} This installation is read-only, so it cannot be set up here.{% elif setup.fetching_off %} Fetching 3D models is switched off on this server.{% endif %}
 {%- endif -%}
-</p>{% if state != 'running' and setup.can_start %}<form method="post" action="{{ url_for('web.bw_admin_write', page='catalogue') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="setup3d"><button type="submit" class="bm-ext-btn" data-setup3d-start>{{ 'Try again' if state == 'failed' else 'Set up 3D models' }}</button></form>{% endif %}</div>
+</p>{% if state != 'running' and setup.can_start %}<form method="post" style="margin-top: 0.625rem" action="{{ url_for('web.bw_admin_write', page='catalogue') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="action" value="setup3d"><button type="submit" class="bm-ext-btn" data-setup3d-start>{{ 'Try again' if state == 'failed' else 'Set up 3D models' }}</button></form>{% endif %}</div>
 {%- endif -%}
 {%- endmacro %}

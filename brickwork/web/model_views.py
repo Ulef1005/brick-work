@@ -347,7 +347,7 @@ def setup3d_state(paths):
     if 'catalogue' in need:
         sizes.append(f'the Rebrickable files ({models_setup.SIZE_CATALOGUE})')
     if 'library' in need:
-        sizes.append(f'the LDraw parts library ({models_setup.SIZE_LIBRARY})')
+        sizes.append(f'the parts library ({models_setup.SIZE_LIBRARY})')
     return {
         'missing': need,
         'can_start': can_start,

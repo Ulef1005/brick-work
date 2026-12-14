@@ -332,3 +332,5 @@ def test_a_set_build_scout_cannot_compare_is_not_found_on_the_api(coll, pair, ap
     with closing(_writable(pair)) as cat:
         cat.execute('UPDATE catalogue.inventory SET is_latest=0 WHERE item_id=?', (set_id,))
     build_scout._SCOUTS.clear()
+    resp = api2_client.get('/api/v2/sets/by-number/1000-2/share-card')
+    assert resp.status_code == 404

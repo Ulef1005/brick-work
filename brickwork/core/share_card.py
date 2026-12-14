@@ -100,7 +100,8 @@ def for_buildable(db, set_item_id):
         lines = []
         more = 0
     else:
-        line = f"I can build {round(detail['percent'])} % of this from my loose parts"
+        whole = min(99, int(detail['percent'] + 0.5))                 # half up as the page rounds; 100 is only for a complete set
+        line = f"I can build {whole} % of this from my loose parts"
         part_gaps, figure_gaps = build_scout.set_gaps(db, item_id, loose=True)
         gaps = [
             {

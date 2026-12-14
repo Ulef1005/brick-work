@@ -41,6 +41,9 @@ class _FakeModels3d:
     def sections(self, db, model_id, copy_id=None):
         return None
 
+    def still_path(self, db, model_id):
+        return None
+
 
 def _make_db():
     db = sqlite3.connect(':memory:')

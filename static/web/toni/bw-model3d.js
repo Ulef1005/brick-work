@@ -8,6 +8,7 @@ import { sectionTints, parseSections } from './bw-model3d-sections.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
 import { canShareFile, shareOrDownload } from './bw-model3d-save.js';
+import { stillPlan, postStill, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -652,7 +653,7 @@ function start(stage) {
   const canFullscreen = Boolean(fullView && fullscreenEl.requestFullscreen && (document.fullscreenEnabled ?? true));
   const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  let disposed = false, shown = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
+  let disposed = false, shown = false, stillTried = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
   let tapPointerId = null, tapStartX = 0, tapStartY = 0;
   let azimuth = DEFAULT_CAMERA.azimuth, elevation = DEFAULT_CAMERA.elevation, tabVisible = document.visibilityState !== 'hidden', inView = true;
@@ -1626,6 +1627,24 @@ function start(stage) {
     }
   }
   function requestDraw() { needsDraw = true; syncLoop(); }
+  function scheduleStill() {
+    const plan = stillPlan({
+      stillUrl: stage.dataset.stillUrl,
+      firstFrameDrawn: shown,
+      idleSupported: typeof window.requestIdleCallback === 'function',
+      disposed,
+    });
+    if (!plan.run || stillTried) return;
+    stillTried = true;
+    const go = async () => {
+      if (disposed || !tabVisible) return;
+      const blob = await capturePicture({ width: 1024, height: 1024, look: 'whole', card: null }).catch(() => null);
+      if (disposed) return;
+      await postStill({ blob, url: stage.dataset.stillUrl, token: stage.dataset.stillToken, fetchFn: (u, o) => fetch(u, o) });
+    };
+    if (plan.wait === 'idle') window.requestIdleCallback(go);
+    else setTimeout(go, STILL_IDLE_FALLBACK_MS);
+  }
   function onVisibility() { tabVisible = document.visibilityState !== 'hidden'; syncLoop(); }
   function onMotionChange(e) {
     reducedMotion = e.matches;
@@ -2292,6 +2311,7 @@ function start(stage) {
       applyBatchVisuals();
       drawFrame();
       shown = true;
+      scheduleStill();
       if (fullControlsEl) fullControlsEl.hidden = false;
       tabVisible = document.visibilityState !== 'hidden';
       reducedMotion = Boolean(motionQuery && motionQuery.matches);

@@ -7581,6 +7581,10 @@ paths:
                               type:
                               - string
                               - 'null'
+                            still_url:
+                              type:
+                              - string
+                              - 'null'
                       checked:
                         type:
                         - string

@@ -89,7 +89,7 @@ def test_models_ordered_by_position_with_expected_fields(v2, coll, world):
 
     expected_keys = {
         'id', 'title', 'flags', 'author', 'licence', 'omr_url',
-        'state', 'triangles', 'converted_at', 'display_url',
+        'state', 'triangles', 'converted_at', 'display_url', 'still_url',
     }
     for item in body['models']:
         assert set(item) == expected_keys

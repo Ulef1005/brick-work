@@ -598,6 +598,45 @@ def untied(db, model_id):
     return untied_map
 
 
+def part_places(db, model_id, item_id, color_id=None):
+    """Return `{'positions': [...], 'first_step': ..., 'count': ...}` for a part or figure in a `ready` model."""
+    placed = placements(db, model_id)
+    if placed is None:
+        return {'positions': [], 'first_step': None, 'count': 0}
+    sc = sidecar(db, model_id)
+    if sc is None:
+        return {'positions': [], 'first_step': None, 'count': 0}
+    inst = sc.get('inst', [])
+    if len(placed) != len(inst):
+        return {'positions': [], 'first_step': None, 'count': 0}
+    if color_id is not None:
+        positions = [
+            pos for pos, entry in enumerate(placed)
+            if entry is not None and entry[0] == item_id and entry[1] == color_id
+            and (len(entry) == 2 or (len(entry) == 3 and entry[2] == 'with'))
+        ]
+    else:
+        positions = [
+            pos for pos, entry in enumerate(placed)
+            if entry is not None and len(entry) == 3 and entry[0] == item_id
+            and entry[1] is None and isinstance(entry[2], int) and not isinstance(entry[2], bool)
+        ]
+    first_step = min(inst[pos][2] for pos in positions) if positions else None
+    return {'positions': positions, 'first_step': first_step, 'count': len(positions)}
+
+
+def ready_items(db, item_ids):
+    """Return the subset of `item_ids` that have at least one `ready` row in `set_model`."""
+    ids = list(dict.fromkeys(item_ids))
+    if not ids:
+        return set()
+    rows = db.execute(
+        "SELECT DISTINCT item_id FROM set_model WHERE item_id IN (SELECT value FROM json_each(?)) AND state='ready'",
+        (json.dumps(ids),),
+    ).fetchall()
+    return {row[0] for row in rows}
+
+
 _UNTIED_CAUSES = ('no_mapping', 'not_on_list', 'colour', 'figure', 'subpart')
 
 

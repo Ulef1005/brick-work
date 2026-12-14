@@ -17,8 +17,9 @@
 
 /* A choice of one (How, Where): the ink segment, the chosen part filled ink */
 #bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous {gap:0;padding:0;border:1.5px solid var(--tw-text);border-radius:3px;overflow:hidden;background:none}
+#bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous label {display:flex;min-height:0}
 #bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous label+label span {border-left:1.5px solid var(--tw-text)}
-#bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous span {height:38px;min-height:38px;padding:0 14px;border-radius:0;background:transparent;outline:0;color:var(--tw-text);font:600 12px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase}
+#bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous span {flex:1;min-height:38px;padding:0 14px;border-radius:0;background:transparent;outline:0;color:var(--tw-text);font:600 12px var(--tw-font-label);letter-spacing:.08em;text-transform:uppercase}
 #bw-add:not(#_):not(#_) .bw-add-segments.bw-add-continuous input:checked+span {background:var(--tw-text);color:var(--tw-bg);outline:0}
 /* What: small outlined choices, the chosen one violet soft (R3-01's sheet) */
 #bw-add:not(#_):not(#_) .bw-add-segments:not(.bw-add-continuous) span {min-height:34px;padding:0 10px;border:1.5px solid var(--tw-text-muted);border-radius:3px;background:transparent;outline:0;color:var(--tw-text);font:500 13px var(--tw-font)}

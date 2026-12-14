@@ -20,23 +20,28 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
    await call('Page.navigate',{url:'file://'+path.join(dir,file)});
    for(let i=0;i<100;i++){if(await evaluate(`document.readyState==='complete' && location.href.endsWith('${file}')`))break;await delay(20);}
+   // Every segment in turn (a checked one is what the user sees): its bottom is the container's inner bottom and it lies inside the viewport.
    const rows=await evaluate(`(()=>{
-    return [...document.querySelectorAll('#bw-add .bw-add-segments.bw-add-continuous')].map((c,i)=>{
+    const out=[];
+    [...document.querySelectorAll('#bw-add .bw-add-segments.bw-add-continuous')].forEach((c,i)=>{
      const cs=getComputedStyle(c);
      const innerBottom=c.getBoundingClientRect().bottom-parseFloat(cs.borderBottomWidth)-parseFloat(cs.paddingBottom);
-     const checked=c.querySelector('input:checked + span');
-     const checkedBottom=checked?checked.getBoundingClientRect().bottom:null;
      const legend=c.closest('fieldset')?.querySelector('legend')?.textContent.trim();
      const group=legend||(['How','Where'][i]||'group-'+i);
-     return {group,innerBottom,checkedBottom};
+     [...c.querySelectorAll('input')].forEach(input=>{
+      input.checked=true;
+      const span=input.nextElementSibling,r=span.getBoundingClientRect();
+      out.push({group,segment:span.textContent.trim(),innerBottom,checkedBottom:r.bottom,right:r.right,viewport:innerWidth});
+     });
     });
+    return out;
    })()`);
-   if(rows.length!==2)failures.push(`width=${width} theme=${theme}: expected 2 containers, got ${rows.length}`);
+   if(rows.length<7)failures.push(`width=${width} theme=${theme}: expected the 4 How and 3 Where segments, got ${rows.length}`);
    for(const row of rows){
-    const diff=row.checkedBottom===null?NaN:row.checkedBottom-row.innerBottom;
-    const ok=Number.isFinite(row.innerBottom)&&Number.isFinite(row.checkedBottom)&&Math.abs(diff)<=0.5;
-    console.log(`width=${width} theme=${theme} group=${row.group} innerBottom=${Number.isFinite(row.innerBottom)?row.innerBottom.toFixed(2):'NaN'} checkedBottom=${Number.isFinite(row.checkedBottom)?row.checkedBottom.toFixed(2):'null'} diff=${Number.isFinite(diff)?diff.toFixed(2):'NaN'}`);
-    if(!ok)failures.push(`width=${width} theme=${theme} group=${row.group} diff=${Number.isFinite(diff)?diff.toFixed(2):'NaN'}`);
+    const diff=row.checkedBottom-row.innerBottom;
+    const ok=Number.isFinite(diff)&&Math.abs(diff)<=0.5&&row.right<=row.viewport+0.5;
+    console.log(`width=${width} theme=${theme} group=${row.group} segment=${row.segment} diff=${Number.isFinite(diff)?diff.toFixed(2):'NaN'} right=${row.right.toFixed(1)}/${row.viewport}`);
+    if(!ok)failures.push(`width=${width} theme=${theme} group=${row.group} segment=${row.segment} diff=${Number.isFinite(diff)?diff.toFixed(2):'NaN'} right=${row.right.toFixed(1)}/${row.viewport}`);
    }
   }
  }

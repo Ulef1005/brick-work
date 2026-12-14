@@ -51,8 +51,9 @@ def for_copy(db, copy_id):
     if copy is None or copy['archived_at'] is not None:
         return None
     item_id = copy['item_id']
-    detail = collection.detail(db, item_id, copy_id=copy_id)
-    if detail is None:
+    try:
+        detail = collection.detail(db, item_id, copy_id=copy_id)
+    except ValueError:                                                  # the set or the copy is not readable (another kind, no store)
         return None
 
     gaps = [
@@ -71,7 +72,7 @@ def for_copy(db, copy_id):
 
     return {
         'title': detail.get('name'),
-        'number': detail.get('number_text'),
+        'number': detail.get('item_no') or None,
         'line': endcard.count_line(db, copy_id),
         'lines': [_line_entry(row) for row in gaps[:_LINE_LIMIT]],
         'more': max(0, len(gaps) - _LINE_LIMIT),

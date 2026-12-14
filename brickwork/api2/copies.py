@@ -94,7 +94,10 @@ def get_copies_by_id_model_state(db, id):
 def get_copies_by_id_share_card(db, id):
     arguments()
     row = require_live(db, id)
-    return respond(share_card.for_copy(db, row['id']))
+    card = share_card.for_copy(db, row['id'])
+    if card is None:
+        raise errors.NotFound('No such share card')
+    return respond(card)
 
 
 def check_state(db, copy_id):

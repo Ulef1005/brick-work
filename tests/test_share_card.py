@@ -89,6 +89,7 @@ def test_missing_parts_sorted_most_missing_first(coll, pair, app4):
     assert [entry['missing'] for entry in card['lines']] == [2, 1, 1]
     assert card['more'] == 0
     assert card['app'] == 'Brick Work'
+    assert card['number'] == '1000-2'                                   # the set's number, never its label text
 
 
 def test_more_counts_lines_beyond_twelve(coll, pair, app4):
@@ -219,3 +220,7 @@ def test_the_api_answer_equals_the_function(coll, api2_client):
     with api2_client.application.test_request_context():
         expected = share_card.for_copy(coll.db, copy_id)
     assert resp.get_json() == {'data': expected}
+
+
+def test_an_unknown_copy_has_no_card_and_the_api_says_not_found(coll, api2_client):
+    assert api2_client.get('/api/v2/copies/no-such-copy/share-card').status_code == 404

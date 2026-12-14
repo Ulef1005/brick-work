@@ -1041,7 +1041,12 @@ function start(stage) {
     renderOutline(renderer.getPixelRatio(), window.innerWidth);
     needsDraw = false;
   }
+  let outlineBroken = false;     // one failed pass switches the outline off; the picture itself never depends on it
   function renderOutline(pixelRatio, windowWidth) {
+    if (outlineBroken) return;
+    try { renderOutlinePasses(pixelRatio, windowWidth); } catch (error) { outlineBroken = true; console.error('Outline off:', error); }
+  }
+  function renderOutlinePasses(pixelRatio, windowWidth) {
     if ((outlineMeshes.length === 0 && outlineThrough.length === 0) || !renderer || !scene || !camera) return;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     if (size.x <= 0 || size.y <= 0) return;
@@ -1052,7 +1057,7 @@ function start(stage) {
           res: { value: new THREE.Vector2() },
           ink: { value: 0 },
           white: { value: 0 },
-          dark: { value: new THREE.Color(0x1A1E1E) },
+          dark: { value: new THREE.Color(0x1A1E1E).convertLinearToSRGB() },     // the shader writes the canvas value as it is
         },
         depthTest: false,
         depthWrite: false,
@@ -1106,12 +1111,12 @@ function start(stage) {
     const prevShadow = renderer.shadowMap.autoUpdate;
     const prevOverride = scene.overrideMaterial;
     const prevVisible = new Map();
-    scene.traverse(o => { if (o.isMesh) prevVisible.set(o, o.visible); });
+    scene.traverse(o => { if (o.isMesh || o.isLine || o.isPoints) prevVisible.set(o, o.visible); });     // edge lines stay out of every pass
     try {
       renderer.shadowMap.autoUpdate = false;
       renderer.autoClear = false;
       renderer.setClearColor(0x000000, 0);
-      for (const [o, flag] of prevVisible) o.visible = flag && o.renderOrder === 0;
+      for (const [o, flag] of prevVisible) o.visible = o.isMesh && flag && o.renderOrder === 0;
       scene.overrideMaterial = outlineGpu.depthMat;
       renderer.setRenderTarget(outlineGpu.target);
       renderer.clear(true, true, false);

@@ -1,0 +1,133 @@
+"""#1500 slice 1: `models3d.steps()`."""
+from brickwork.core import models3d
+from tests.app4 import coll, pair  # noqa: F401
+from tests.model3d_helpers import add_model
+from tests.test_model_state import ties_env, _setup_figures, _mock_copy, _base_consists  # noqa: F401
+
+
+def _inst(ties_env):
+    return models3d.sidecar(ties_env['db'], ties_env['model_id'])['inst']
+
+
+def _copy_with_missing(ties_env, monkeypatch, missing_line=None, missing=2):
+    """Mock copy c1; return (line, positions of the line in inst order) for the first plain line with at least 2 instances."""
+    db, model_id = ties_env['db'], ties_env['model_id']
+    fig_b_id = _setup_figures(ties_env, monkeypatch)
+    placed = models3d.placements(db, model_id)
+    consists = _base_consists(ties_env, fig_b_id)
+    chosen = None
+    for line in consists:
+        if line['color_id'] is None or line['spare']:
+            continue
+        key = (line['item_id'], line['color_id'])
+        positions = [pos for pos, entry in enumerate(placed) if entry is not None and len(entry) == 2 and entry == key]
+        with_positions = [pos for pos, entry in enumerate(placed) if entry is not None and len(entry) == 3 and entry[2] == 'with' and entry[:2] == key]
+        if len(positions) >= 2 and not with_positions:
+            chosen = (line, positions)
+            break
+    assert chosen is not None
+    chosen[0]['missing'] = missing
+    _mock_copy(monkeypatch, 'c1', ties_env['set_id'], consists)
+    return chosen
+
+
+def test_steps_counts_add_up(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    _setup_figures(ties_env, monkeypatch)
+    inst = _inst(ties_env)
+    result = models3d.steps(db, model_id)
+    total = sum(p['count'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
+    assert total == len(inst)
+    whole = models3d.steps(db, model_id, sub='whole')
+    assert sum(p['count'] for s in whole['steps'] for p in s['parts']) + sum(s['untied'] for s in whole['steps']) == len(inst)
+    assert [s['step'] for s in result['steps']] == sorted({row[2] for row in inst})
+
+
+def test_steps_copy_missing_two_of_a_part(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    line, positions = _copy_with_missing(ties_env, monkeypatch)
+    inst = _inst(ties_env)
+    state = models3d.copy_state(db, 'c1', model_id)
+    assert state['missing'] == positions[-2:]
+    result = models3d.steps(db, model_id, 'c1')
+    key = (line['item_id'], line['color_id'])
+    rows = [(s['step'], p) for s in result['steps'] for p in s['parts'] if (p['item_id'], p['color_id']) == key]
+    assert sum(p['missing'] for _, p in rows) == 2
+    assert all(p['have'] == p['count'] - p['missing'] for _, p in rows)
+    missing_steps = sorted(step for step, p in rows for _ in range(p['missing']))
+    expected = sorted(inst[pos][2] for pos in positions[-2:])
+    assert missing_steps == expected
+    other_steps = [step for step, p in rows if p['missing'] == 0]
+    for step in other_steps:
+        assert step <= min(expected)
+
+
+def test_steps_first_stuck_step_matches_copy_state(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    _copy_with_missing(ties_env, monkeypatch)
+    state = models3d.copy_state(db, 'c1', model_id)
+    assert state['first_stuck_step'] is not None
+    result = models3d.steps(db, model_id, 'c1')
+    first = min(s['step'] for s in result['steps'] if any(p['missing'] > 0 for p in s['parts']))
+    assert first == state['first_stuck_step']
+    assert result['first_stuck_step'] == state['first_stuck_step']
+    assert result['copy_id'] == 'c1'
+
+
+def test_steps_without_copy_has_no_have_missing_storage(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    _setup_figures(ties_env, monkeypatch)
+    result = models3d.steps(db, model_id)
+    assert result['kind'] == 'steps'
+    assert result['model_id'] == model_id
+    assert result['copy_id'] is None
+    assert result['first_stuck_step'] is None
+    for s in result['steps']:
+        for p in s['parts']:
+            assert set(p) == {'item_id', 'color_id', 'count'}
+
+
+def test_steps_sub_semantics(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    _setup_figures(ties_env, monkeypatch)
+    sc = models3d.sidecar(db, model_id)
+    inst, subs = sc['inst'], sc['subs']
+    count = lambda result: sum(p['count'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
+    for k in range(1, len(subs)):
+        wanted = {i for i, path in enumerate(subs) if path == subs[k] or path.startswith(subs[k] + ' > ')}
+        kept = [row for row in inst if row[3] in wanted]
+        if not kept:
+            continue
+        result = models3d.steps(db, model_id, sub=k)
+        nums = [s['step'] for s in result['steps']]
+        assert nums == list(range(nums[0], nums[-1] + 1))
+        assert count(result) == len(kept)
+        assert models3d.steps(db, model_id, sub=str(k)) == result
+        low, high = nums[0], nums[-1]
+        assert not any(row[3] == 0 and low < row[2] < high for row in inst)
+        assert all(0 not in s['subs'] for s in result['steps'])
+    main = models3d.steps(db, model_id, sub='main')
+    assert count(main) == sum(1 for row in inst if row[3] == 0)
+    whole = models3d.steps(db, model_id, sub='whole')
+    assert models3d.steps(db, model_id) == whole
+    for bad in (len(subs), 99, -1, 0, 'x', '99', True):
+        assert models3d.steps(db, model_id, sub=bad) == whole
+
+
+def test_steps_inst_order_is_non_decreasing_in_step(ties_env):
+    inst = _inst(ties_env)
+    for pos in range(len(inst) - 1):
+        assert inst[pos][2] <= inst[pos + 1][2]
+
+
+def test_steps_not_found_cases(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    pending = add_model(db, ties_env['set_id'], state='pending', fixture='model3d_ties', position=1)
+    other_set = ties_env['coll'].local('set', 'Other Set')
+    other_model = add_model(db, other_set, state='ready', fixture='model3d_ties')
+    db.commit()
+    _mock_copy(monkeypatch, 'c1', ties_env['set_id'], _base_consists(ties_env))
+    assert models3d.steps(db, pending['id']) is None
+    assert models3d.steps(db, 99999) is None
+    assert models3d.steps(db, other_model['id'], 'c1') is None
+    assert models3d.steps(db, model_id, 'missing-copy') is None

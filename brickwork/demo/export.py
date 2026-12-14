@@ -32,6 +32,7 @@ SEEDS = ['/collection/sets', '/collection/M', '/collection/P', '/collection/G', 
 FOLLOW = [re.compile(p) for p in (
     r'^/collection/(sets|M|P|G|B|C|purchase-places)$',
     r'^/collection/item/[1-9][0-9]*(\?colour=[0-9]+)?$',
+    r'^/collection/item/[1-9][0-9]*/3d\?(copy=[0-9a-f-]{36}&)?model=[1-9][0-9]*(&tab=(model|missing))?$',   # the full 3D view: Model and Missing tabs of one model (#1261)
     r'^/collection/wishes/wish-[A-Za-z0-9._%-]+$',
     r'^/workbench/check-parts(/[0-9a-f-]{36}(\?run=1)?)?$',
     r'^/workbench/(part-picker|part-to-inventory|match|what-is-this)$',

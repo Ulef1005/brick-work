@@ -228,6 +228,51 @@ def test_the_real_world_exports_3d_models_and_copy_state(tmp_path):
     assert json.loads((out / manifest['gets'][state_key]).read_text(encoding='utf-8'))
 
 
+def test_the_real_world_exports_the_full_3d_view_of_both_models(tmp_path):
+    import re
+    from urllib.parse import parse_qs, urlsplit
+    from brickwork.demo import export
+    base = '/brick-work/demo/'
+    out = tmp_path / 'site'
+    manifest = export.export(out, base, world='real')
+    view_routes = []
+    for route in manifest['pages']:
+        if route.startswith('/collection/item/') and '/3d' in route:
+            params = parse_qs(urlsplit(route).query)
+            if 'model' in params and params.get('tab', [None])[0] in ('model', 'missing'):
+                view_routes.append((route, params['model'][0], params['tab'][0]))
+    assert len(view_routes) >= 4
+    assert {(model_id, tab) for _, model_id, tab in view_routes} >= {('1', 'model'), ('1', 'missing'), ('2', 'model'), ('2', 'missing')}
+    for route, _, _ in view_routes:
+        text = (out / manifest['pages'][route] / 'index.html').read_text(encoding='utf-8')
+        match = re.search(r'data-model-url="([^"]+)"', text)
+        assert match, route
+        model_url = match.group(1)
+        assert re.fullmatch(re.escape(base) + r'models/[1-9][0-9]*\.glb', model_url), (route, model_url)
+        assert (out / model_url.removeprefix(base)).is_file(), (route, model_url)
+        state_match = re.search(r'data-state-url="([^"]+)"', text)
+        assert state_match, route
+        state_key = export.key_of(state_match.group(1), base)
+        assert state_key in manifest['gets'], (route, state_key)
+        assert json.loads((out / manifest['gets'][state_key]).read_text(encoding='utf-8')), (route, state_key)
+    for page in sorted(out.rglob('*.html')):
+        assert not re.search(r'(?:src|data-model-url|data-state-url)="https?://', page.read_text(encoding='utf-8')), page
+
+
+def test_each_exported_display_file_stays_under_the_size_limits(tmp_path):
+    import gzip
+    from brickwork.demo import export
+    base = '/brick-work/demo/'
+    out = tmp_path / 'site'
+    export.export(out, base, world='real')
+    files = sorted((out / 'models').glob('*.glb'))
+    assert len(files) == 2
+    for glb_file in files:
+        data = glb_file.read_bytes()
+        assert len(data) <= 3_000_000, glb_file
+        assert len(gzip.compress(data)) <= 1_000_000, glb_file
+
+
 def test_without_models_folder_the_export_has_no_models(tmp_path, monkeypatch):
     from brickwork.demo import export
     monkeypatch.setattr(real, 'MODELS_FOLDER', tmp_path / 'no-models')

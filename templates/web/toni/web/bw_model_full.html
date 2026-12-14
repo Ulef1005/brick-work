@@ -44,7 +44,7 @@
   {% if model_url %}
   <div class="bm-full-layout{% if tab in ('missing', 'model') %} has-panel{% endif %}">
   <div class="bm-full-view" data-bm-full-view data-bm-set-id="{{ item_id }}" data-bm-part-url="{{ url_for('web.bw_model_part', item_id=item_id, model=model_id, copy=copy) if copy else url_for('web.bw_model_part', item_id=item_id, model=model_id) }}">
-  <div class="bm-stage bm-full-stage" data-model-url="{{ model_url }}" data-bm-view="full"{% if state_url %} data-state-url="{{ state_url }}"{% endif %}{% if gap_lines or unplaced %} data-bm-gaps="{{ gap_positions }}"{% endif %}{% if shown %} data-bm-shown="{{ shown }}"{% endif %}>
+  <div class="bm-stage bm-full-stage" data-model-url="{{ model_url }}" data-bm-view="full"{% if state_url %} data-state-url="{{ state_url }}"{% endif %}{% if gap_lines or unplaced %} data-bm-gaps="{{ gap_positions }}"{% endif %}{% if shown %} data-bm-shown="{{ shown }}"{% endif %}{% if sections_data %} data-sections="{{ sections_data }}"{% endif %}>
     <div class="bm-stage-label" data-bm-stage-label hidden aria-live="polite"></div>
   </div>
   {% if tab == 'model' %}{{ endcard(card) }}{% endif %}
@@ -121,6 +121,20 @@
       {% if counts.steps %}<dt>Steps</dt><dd class="mono">{{ counts.steps }}</dd>{% endif %}
       {% if counts.subs %}<dt>Sub-models</dt><dd class="mono">{{ counts.subs }}</dd>{% endif %}
     </dl>
+    {% endif %}
+    {% if has_sections %}
+    <div class="bm-sections">
+      <h2 class="bm-sections-head">Sections</h2>
+      <button type="button" class="bm-missing-switch" data-bm-sections-switch role="switch" aria-checked="false" aria-pressed="false"><span class="bm-switch-dot" aria-hidden="true"></span><span>Colour by section</span></button>
+      <ul class="bm-section-list">
+        <li><a class="bm-section{% if sub_choice == 'whole' %} on{% endif %}" href="{{ sections_whole_url }}"{% if sub_choice == 'whole' %} aria-current="true"{% endif %}>Whole model</a></li>
+        {% for row in sections_list %}
+        <li><a class="bm-section{% if row.current %} on{% endif %}" href="{{ row.url }}"{% if row.current %} aria-current="true"{% endif %}><span class="bm-section-swatch" data-status="{{ row.status }}" aria-hidden="true"></span><span>{{ row.label }}</span></a></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% else %}
+    <p class="bm-note">This model has no sections.</p>
     {% endif %}
     {{ sub_picker() }}
   </div>

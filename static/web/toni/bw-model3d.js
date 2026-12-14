@@ -369,8 +369,6 @@ function canShareFile(file) {
 }
 
 async function drawShareCardBlob(format, data, setImage) {
-  const lines = shareCardLines(data.lines);
-  const layout = shareCardLayout(format.width, format.height, lines.length);
   const canvas = document.createElement('canvas');
   canvas.width = format.width;
   canvas.height = format.height;
@@ -379,6 +377,19 @@ async function drawShareCardBlob(format, data, setImage) {
 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, format.width, format.height);
+
+  const logoEl = document.querySelector('.bm-endcard-logo');
+  const logoUrl = logoEl?.getAttribute('src') ? logoEl.src : null;
+  const card = {
+    name: data.title || '',
+    count: [data.number, data.line].filter(Boolean).join(' . '),
+    credit: formatShareCredit(data.credit),
+    logoUrl,
+  };
+  const logoImg = await loadLogo(logoUrl);
+  const stripLayout = measureEndCardStrip(ctx, format.width, card, logoImg);
+  const lines = shareCardLines(data.lines);
+  const layout = shareCardLayout(format.width, format.height, lines.length, stripLayout.height);
 
   if (activeCapture) {
     const modelBlob = await capturePicture({ width: layout.model.w, height: layout.model.h, look: 'missing', card: null });
@@ -397,12 +408,7 @@ async function drawShareCardBlob(format, data, setImage) {
   const hidden = (data.more || 0) + (lines.length - drawn);
   const visibleLines = lines.slice(0, drawn);
 
-  const logoEl = document.querySelector('.bm-endcard-logo');
-  const logoUrl = logoEl?.getAttribute('src') ? logoEl.src : null;
-  const [lineImgs, logoImg] = await Promise.all([
-    Promise.all(visibleLines.map(line => loadLogo(line.pictureUrl))),
-    loadLogo(logoUrl),
-  ]);
+  const lineImgs = await Promise.all(visibleLines.map(line => loadLogo(line.pictureUrl)));
 
   const scale = format.width / SHARE_CARD_WIDTH;
   const nameSize = SHARE_NAME_SIZE * scale;
@@ -463,13 +469,6 @@ async function drawShareCardBlob(format, data, setImage) {
     ctx.fillText(truncateText(ctx, moreText, moreFont, slotW), slotX, slotY + layout.row.h / 2);
   }
 
-  const card = {
-    name: data.title || '',
-    count: [data.number, data.line].filter(Boolean).join(' . '),
-    credit: formatShareCredit(data.credit),
-    logoUrl,
-  };
-  const stripLayout = measureEndCardStrip(ctx, format.width, card, logoImg);
   drawEndCardStrip(ctx, format.width, format.height, stripLayout, logoImg);
 
   return new Promise((resolve, reject) => {

@@ -103,4 +103,20 @@ for (const [width, height, lineCount] of [[1080, 1080, 6], [1080, 1350, 14]]) {
 const tiny = shareCardLayout(100, 0, 5);
 assert.ok(tiny.band.h >= 0);
 
+const measured = shareCardLayout(1080, 1080, 4, 200);
+assert.equal(measured.strip.h, 200);
+assert.equal(measured.strip.y, 880);
+assert.equal(measured.band.y + measured.band.h, 880);
+assert.equal(measured.model.h + measured.band.h + 200, 1080);
+assert.equal(Number.isInteger(measured.rowsFit), true);
+assert.ok(measured.rowsFit >= 0);
+
+const tallStrip = shareCardLayout(1080, 1350, 4, 900);
+assert.equal(tallStrip.strip.y, 450);
+assert.equal(tallStrip.band.h, 0);
+assert.ok(tallStrip.band.h >= 0);
+
+const defaultStrip = shareCardLayout(1080, 1080, 4);
+assert.equal(defaultStrip.strip.h, Math.round(1080 * 0.15));
+
 console.log('model3d share runtime ok');

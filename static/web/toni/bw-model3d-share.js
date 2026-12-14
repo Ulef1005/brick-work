@@ -79,17 +79,21 @@ export function shareCardMoreText(more) {
 /**
  * Compute integer pixel geometry for a share card of `width` x `height`.
  *
+ * The strip height is the measured `stripHeight` when given, or the fixed
+ * `STRIP_HEIGHT_RATIO` of `height` otherwise.
  * The white band fills the exact vertical space between the model area and the
  * bottom strip (`band.h = height - model.h - strip.h`) so the card always fits.
  * `rowsFit` reports how many two-column lines fit inside the padded band, so
  * the caller draws at most `min(rowsFit, lineCount)` entries and appends the
  * overflow text when `lineCount` exceeds `rowsFit`.
  */
-export function shareCardLayout(width, height, lineCount = 0) {
+export function shareCardLayout(width, height, lineCount = 0, stripHeight = null) {
   const w = Math.max(0, Math.round(Number(width) || 0));
   const h = Math.max(0, Math.round(Number(height) || 0));
   const modelRatio = h > w ? MODEL_HEIGHT_RATIO_PORTRAIT : MODEL_HEIGHT_RATIO_SQUARE;
-  const stripH = Math.min(h, Math.round(h * STRIP_HEIGHT_RATIO));
+  const stripH = Number.isFinite(stripHeight)
+    ? Math.min(h, Math.max(0, Math.round(stripHeight)))
+    : Math.min(h, Math.round(h * STRIP_HEIGHT_RATIO));
   const modelH = Math.min(h - stripH, Math.round(h * modelRatio));
   const bandH = Math.max(0, h - modelH - stripH);
 

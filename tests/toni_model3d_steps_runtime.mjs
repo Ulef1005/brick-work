@@ -7,6 +7,7 @@ import {
   FILM_DURATION_MS,
   DROP_DURATION_MS,
   MISSING_COLOURS,
+  MISSING_RESTS,
   MISSING_COLOUR_DEFAULT,
   MISSING_COLOUR_STORAGE_KEY,
   stepLimit,
@@ -17,6 +18,7 @@ import {
   resolveLook,
   pieceRole,
   isLooseGhost,
+  missingPieceLook,
   normaliseMissingChoice,
   readMissingChoice,
   writeMissingChoice,
@@ -126,11 +128,15 @@ assert.deepEqual(MISSING_COLOURS, [
   { id: 'blue', name: 'Blue', hex: '#0B5FC0' },
   { id: 'pink', name: 'Pink', hex: '#B00D6B' },
 ]);
+assert.deepEqual(MISSING_RESTS, ['pale', 'colour']);
 assert.deepEqual(MISSING_COLOUR_DEFAULT, { colour: 'part', rest: 'pale' });
 assert.equal(MISSING_COLOUR_STORAGE_KEY, 'bw-missing-colour');
 
 assert.deepEqual(normaliseMissingChoice('blue'), { colour: 'blue', rest: 'pale' });
 assert.deepEqual(normaliseMissingChoice({ colour: 'pink' }), { colour: 'pink', rest: 'pale' });
+assert.deepEqual(normaliseMissingChoice({ colour: 'blue', rest: 'colour' }), { colour: 'blue', rest: 'colour' });
+assert.deepEqual(normaliseMissingChoice({ colour: 'blue', rest: 'green' }), { colour: 'blue', rest: 'pale' });
+assert.deepEqual(normaliseMissingChoice({ colour: 'green', rest: 'colour' }), { colour: 'part', rest: 'colour' });
 for (const bad of ['green', null, undefined, 5, [], { colour: 'green' }]) {
   assert.deepEqual(normaliseMissingChoice(bad), { colour: 'part', rest: 'pale' });
 }
@@ -173,5 +179,54 @@ assert.equal(writeMissingChoice(throwingStorage, 1001, 'blue'), false);
 
 assert.deepEqual(readMissingChoice(undefined, 1001), { colour: 'part', rest: 'pale' });
 assert.equal(writeMissingChoice(undefined, 1001, 'blue'), false);
+
+const storedRest = makeFakeStorage({
+  [MISSING_COLOUR_STORAGE_KEY]: JSON.stringify({ 1001: { colour: 'pink', rest: 'colour' } }),
+});
+assert.deepEqual(readMissingChoice(storedRest, 1001), { colour: 'pink', rest: 'colour' });
+assert.equal(writeMissingChoice(storedRest, 1002, { colour: 'blue', rest: 'colour' }), true);
+assert.deepEqual(readMissingChoice(storedRest, 1002), { colour: 'blue', rest: 'colour' });
+
+assert.deepEqual(missingPieceLook(), { role: 'solid', colour: 'part', outline: false });
+const colourIds = MISSING_COLOURS.map(c => c.id);
+assert.deepEqual(colourIds, ['part', 'orange', 'blue', 'pink']);
+const missingLookTable = {
+  pale: {
+    presentSolid: { role: 'ghost', colour: 'part', outline: false },
+    presentSee: { role: 'see', colour: 'part', outline: false },
+    markedColour: c => ({ role: 'marked', colour: c, outline: false }),
+    markedPart: { role: 'solid', colour: 'part', outline: false },
+  },
+  colour: {
+    presentSolid: { role: 'solid', colour: 'part', outline: false },
+    presentSee: { role: 'see', colour: 'part', outline: false },
+    markedColour: c => ({ role: 'marked', colour: c, outline: true }),
+    markedPart: { role: 'marked', colour: 'part', outline: true },
+  },
+};
+for (const missingOn of [false, true]) {
+  for (const rest of MISSING_RESTS) {
+    for (const colour of colourIds) {
+      for (const seeThrough of [false, true]) {
+        for (const marked of [false, true]) {
+          const actual = missingPieceLook({ missing: missingOn, rest, colour, seeThrough, marked });
+          const row = missingLookTable[rest];
+          const expected = !missingOn
+            ? { role: 'solid', colour: 'part', outline: false }
+            : !marked
+              ? (seeThrough ? row.presentSee : row.presentSolid)
+              : (colour === 'part' ? row.markedPart : row.markedColour(colour));
+          const label = `missing=${missingOn} rest=${rest} colour=${colour} seeThrough=${seeThrough} marked=${marked}`;
+          assert.deepEqual(actual, expected, label);
+          assert.equal(typeof actual.outline, 'boolean', `${label} outline boolean`);
+          assert.equal(actual.outline, missingOn && marked && rest === 'colour', `${label} outline condition`);
+          if (marked || !missingOn) {
+            assert.notEqual(actual.role, 'see', `${label} never see`);
+          }
+        }
+      }
+    }
+  }
+}
 
 console.log('model3d steps runtime ok');

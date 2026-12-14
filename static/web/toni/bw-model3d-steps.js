@@ -6,6 +6,7 @@ export const MISSING_COLOURS = [
   { id: 'blue', name: 'Blue', hex: '#0B5FC0' },
   { id: 'pink', name: 'Pink', hex: '#B00D6B' },
 ];
+export const MISSING_RESTS = ['pale', 'colour'];
 export const MISSING_COLOUR_DEFAULT = { colour: 'part', rest: 'pale' };
 export const MISSING_COLOUR_STORAGE_KEY = 'bw-missing-colour';
 
@@ -121,7 +122,27 @@ export function isLooseGhost(restLook, stateReady = false) {
   return restLook === 'ghost';
 }
 
+/**
+ * Return `{ role, colour, outline }` for a piece under the Missing look table (issue #1449 slice 2).
+ */
+export function missingPieceLook({ missing = false, rest = 'pale', colour = 'part', seeThrough = false, marked = false } = {}) {
+  if (!missing) return { role: 'solid', colour: 'part', outline: false };
+  const restInColour = rest === 'colour';
+  if (!marked) {
+    return {
+      role: seeThrough ? 'see' : (restInColour ? 'solid' : 'ghost'),
+      colour: 'part',
+      outline: false,
+    };
+  }
+  if (colour && colour !== 'part') return { role: 'marked', colour, outline: restInColour };
+  return restInColour
+    ? { role: 'marked', colour: 'part', outline: true }
+    : { role: 'solid', colour: 'part', outline: false };
+}
+
 const MISSING_COLOUR_IDS = new Set(MISSING_COLOURS.map(c => c.id));
+const MISSING_REST_IDS = new Set(MISSING_RESTS);
 
 /**
  * Normalise a stored or selected missing-piece choice into `{ colour, rest }`.
@@ -130,8 +151,14 @@ export function normaliseMissingChoice(raw) {
   if (typeof raw === 'string' && MISSING_COLOUR_IDS.has(raw)) {
     return { colour: raw, rest: MISSING_COLOUR_DEFAULT.rest };
   }
-  if (raw && typeof raw === 'object' && !Array.isArray(raw) && typeof raw.colour === 'string' && MISSING_COLOUR_IDS.has(raw.colour)) {
-    return { colour: raw.colour, rest: MISSING_COLOUR_DEFAULT.rest };
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const colour = typeof raw.colour === 'string' && MISSING_COLOUR_IDS.has(raw.colour)
+      ? raw.colour
+      : MISSING_COLOUR_DEFAULT.colour;
+    const rest = typeof raw.rest === 'string' && MISSING_REST_IDS.has(raw.rest)
+      ? raw.rest
+      : MISSING_COLOUR_DEFAULT.rest;
+    return { colour, rest };
   }
   return { colour: MISSING_COLOUR_DEFAULT.colour, rest: MISSING_COLOUR_DEFAULT.rest };
 }

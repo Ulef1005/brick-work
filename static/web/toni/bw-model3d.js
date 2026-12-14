@@ -289,6 +289,8 @@ export async function capturePicture({ width, height, look = 'whole', card = nul
 
 const SHARE_FAIL_RESET_MS = 4000;
 const SHARE_SAVE_REVOKE_MS = 60000;
+// the share card must answer within this time, or the button is released
+const SHARE_FETCH_TIMEOUT_MS = 20000;
 const SHARE_MIN_OVERFLOW_ROWS = 2;
 const SHARE_SANS_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 const SHARE_NAME_SIZE = 18;
@@ -596,10 +598,13 @@ async function onShareClick(btn) {
   if (sharing) return;
   sharing = true;
   btn.disabled = true;
+  let timer = null;
   try {
     const url = btn.dataset.shareCard;
     if (!url) throw new Error('Missing share card URL');
-    const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+    const controller = new AbortController();
+    timer = setTimeout(() => controller.abort(), SHARE_FETCH_TIMEOUT_MS);
+    const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const payload = await res.json();
     const data = payload?.data;
@@ -614,6 +619,7 @@ async function onShareClick(btn) {
     console.warn('bw-model3d:', err);
     showTemporaryError(btn);
   } finally {
+    clearTimeout(timer);
     sharing = false;
     btn.disabled = false;
   }

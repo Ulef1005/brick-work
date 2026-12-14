@@ -2,13 +2,17 @@
 from collections import defaultdict
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
+import io
 import json
 import logging
 import os
 from pathlib import Path
 import re
 import tempfile
+import threading
 import urllib.parse
+
+from PIL import Image, PngImagePlugin
 
 from brickwork.core.media import media_root
 from brickwork.store4 import copies, ldraw
@@ -1100,3 +1104,149 @@ def sections(db, model_id, copy_id=None):
         'sections': section_list,
         'section_of': section_of,
     }
+
+
+_STILL_MAX_BYTES = 3 * 1024 * 1024
+_STILL_LOCK = threading.Lock()                          # first post wins: the check and the write are one step per process
+_STILL_SIZE = (1024, 1024)
+_STILL_KEY = 'bw-key'
+
+
+class StillRefused(Exception):
+    """Raised when a model still upload is rejected."""
+
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def converted_digits(row):
+    """Return the digits of `row['converted_at']`, or `''` when `None`."""
+    value = row['converted_at']
+    if value is None:
+        return ''
+    return ''.join(ch for ch in str(value) if ch.isdigit())
+
+
+def _still_file_path(models_dir, model_id):
+    path = models_dir / f'{model_id}.still.png'
+    return path if path.is_absolute() else path.absolute()
+
+
+def _current_still_path(row, models_dir):
+    if row is None or row['state'] != 'ready':
+        return None
+    digits = converted_digits(row)
+    if not digits:
+        return None
+    path = _still_file_path(models_dir, row['id'])
+    if not path.is_file():
+        return None
+    try:
+        with Image.open(path) as img:
+            if img.format != 'PNG' or img.info.get(_STILL_KEY) != digits:
+                return None
+    except Exception:
+        return None
+    return path
+
+
+def _still_credit(row):
+    author = (row['author'] or '').strip() or 'Unknown'
+    raw_licence = (row['licence'] or '').strip()
+    if not raw_licence:
+        return f'3D model by {author}, converted from the LDraw Official Model Repository; parts LDraw.org'
+    licence = 'CC0' if 'CC0' in raw_licence else raw_licence
+    return f'3D model by {author}, {licence}, converted from the LDraw Official Model Repository; parts LDraw.org'
+
+
+def still_path(db, model_id):
+    """Return the absolute path of a `ready` model's current still PNG, or `None`."""
+    return _current_still_path(get(db, model_id), _models_dir(db))
+
+
+def stills(db, item_ids):
+    """Return `{item_id: {'url': ..., 'credit': ...}}` for each item whose main `ready` model has a current still."""
+    ids = list(dict.fromkeys(item_ids))
+    if not ids:
+        return {}
+    rows = db.execute(
+        f"{_SELECT} WHERE item_id IN (SELECT value FROM json_each(?)) AND state='ready' ORDER BY item_id, position, id",
+        (json.dumps(ids),),
+    ).fetchall()
+    if not rows:
+        return {}
+    first_by_item = {}
+    for raw in rows:
+        row = _row_to_dict(raw)
+        item_id = row['item_id']
+        if item_id not in first_by_item:
+            first_by_item[item_id] = row
+    models_dir = _models_dir(db)
+    result = {}
+    for item_id, row in first_by_item.items():
+        if _current_still_path(row, models_dir) is None:
+            continue
+        digits = converted_digits(row)
+        result[item_id] = {
+            'url': f"/models/{row['id']}/still.png?v={digits}",
+            'credit': _still_credit(row),
+        }
+    return result
+
+
+def store_still(db, model_id, body):
+    """Validate and store a 1024x1024 still PNG for a `ready` model, returning the path written."""
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        raise StillRefused(404, f'set_model {model_id} is not ready')
+    digits = converted_digits(row)
+    if not digits:
+        raise StillRefused(404, f'set_model {model_id} has no conversion timestamp')
+    if not isinstance(body, (bytes, bytearray, memoryview)):
+        raise StillRefused(400, 'still body must be bytes')
+    if len(body) > _STILL_MAX_BYTES:
+        raise StillRefused(400, 'still exceeds 3 MB limit')
+
+    models_dir = _models_dir(db)
+    try:
+        with Image.open(io.BytesIO(body)) as img:
+            if img.format != 'PNG':
+                raise StillRefused(400, 'still must be a PNG')
+            if img.size != _STILL_SIZE:
+                raise StillRefused(400, 'still must be 1024x1024')
+            if _current_still_path(row, models_dir) is not None:
+                raise StillRefused(409, f'set_model {model_id} already has a current still')
+            img.load()
+            clean = img if img.mode in ('RGB', 'RGBA') else img.convert('RGBA')
+            rebuilt = Image.frombytes(clean.mode, clean.size, clean.tobytes())
+    except StillRefused:
+        raise
+    except Exception as exc:
+        raise StillRefused(400, 'still is not a valid PNG') from exc
+
+    info = PngImagePlugin.PngInfo()
+    info.add_text(_STILL_KEY, digits)
+    buf = io.BytesIO()
+    rebuilt.save(buf, format='PNG', pnginfo=info)
+    png_bytes = buf.getvalue()
+
+    models_dir.mkdir(parents=True, exist_ok=True)
+    target = _still_file_path(models_dir, row['id'])
+    fd, tmp_name = tempfile.mkstemp(prefix=f'.{target.name}.', suffix='.tmp', dir=models_dir)
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            handle.write(png_bytes)
+        os.chmod(tmp_name, 0o644)                      # as the other media files, not mkstemp's 0600
+        with _STILL_LOCK:
+            if _current_still_path(row, models_dir) is not None:
+                raise StillRefused(409, f'set_model {model_id} already has a current still')
+            os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    return target

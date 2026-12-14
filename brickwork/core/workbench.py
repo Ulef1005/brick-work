@@ -19,6 +19,7 @@ from collections import Counter, defaultdict
 import json
 
 from . import add, collection, items, pictures, part_groups
+from . import stand_ins
 from . import stock as stock_module
 from . import undo as undoing
 from .errors import StaleMatch
@@ -471,12 +472,28 @@ def collection_derived(db, copy_id):
     return derived_state(db, copy_id)
 
 
+def _give_back_surplus(db, tracker, copy_part_id):
+    """Return stand-ins above a copy part line's missing count to loose stock."""
+    rows = [dict(r) for r in db.execute('SELECT * FROM main.copy_part_substitute WHERE copy_part_id=? ORDER BY id DESC', (copy_part_id,))]
+    if not rows:
+        return
+    line = db.execute('SELECT missing FROM main.copy_part WHERE id=?', (copy_part_id,)).fetchone()
+    left = stand_ins.surplus(line['missing'] if line else 0, rows)
+    for row in rows:
+        if left <= 0:
+            break
+        k = min(row['quantity'], left)
+        _remove_stand_in(db, tracker, row, k)
+        left -= k
+
+
 def reduce_gap(db, tracker, gap, amount, *, update_completeness=True):
     """Lower a gap by `amount` (a part's missing first, then its damaged; a figure's missing and its parts'; a flag set)."""
     target = gap['target']
     if target == 'part':
         tracker.touch('copy_part', gap['target_id'])
         db.execute('UPDATE main.copy_part SET missing=max(0,missing-?),damaged=max(0,damaged-max(0,?-missing)) WHERE id=?', (amount, amount, gap['target_id']))
+        _give_back_surplus(db, tracker, gap['target_id'])
     elif target == 'stock-part':
         tracker.touch('stock_part', gap['target_id'])
         db.execute('UPDATE main.stock_part SET missing=missing-? WHERE id=?', (amount, gap['target_id']))
@@ -856,7 +873,7 @@ def _undo_receipt(db, event, via, actor):
     return collection._undo_collection(db, event, via, actor)
 
 
-for _field in ('transfer', 'found', 'booklets'):
+for _field in ('transfer', 'found', 'booklets', 'give_back'):
     undoing.register(ENTITY, _field, _undo_receipt)
 
 

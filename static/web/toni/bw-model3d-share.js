@@ -59,7 +59,11 @@ export function shareCardLines(lines) {
     const line = raw || {};
     const name = line.name || line.number || 'Part';
     const missing = line.missing ?? 0;
-    const text = [line.colour, line.number, `${missing} missing`].filter(Boolean).join(' . ');
+    const damaged = line.damaged ?? 0;
+    const parts = [line.colour, line.number];
+    if (missing > 0) parts.push(`${missing} missing`);
+    if (damaged > 0) parts.push(`${damaged} damaged`);
+    const text = parts.filter(Boolean).join(' . ');
     const pictureUrl = line.picture_url || null;
     return { name, text, pictureUrl };
   });

@@ -34,10 +34,29 @@ const lines = shareCardLines([
 assert.deepEqual(lines, [
   { name: 'Brick 2 x 4', text: 'Red . 3001 . 2 missing', pictureUrl: 'https://example.test/a.png' },
   { name: 'Plate 1 x 2', text: '3023 . 1 missing', pictureUrl: null },
-  { name: '3005', text: '3005 . 4 missing', pictureUrl: null },
+  { name: '3005', text: '3005 . 4 missing . 1 damaged', pictureUrl: null },
   { name: 'Part', text: '3 missing', pictureUrl: null },
 ]);
 assert.deepEqual(shareCardLines(null), []);
+
+const countLines = shareCardLines([
+  { name: 'Brick 2 x 4', colour: 'Black', number: '3001', missing: 4, damaged: 1 },
+  { name: 'Brick 2 x 4', colour: 'Black', number: '3001', missing: 0, damaged: 2 },
+  { name: 'Brick 2 x 4', colour: 'Black', number: '3001', missing: 3, damaged: 0 },
+  { name: 'Brick 2 x 4', colour: 'Black', number: '3001', missing: 0, damaged: 0 },
+]);
+assert.equal(countLines[0].text, 'Black . 3001 . 4 missing . 1 damaged');
+assert.equal(countLines[1].text, 'Black . 3001 . 2 damaged');
+assert.ok(countLines[1].text.endsWith('2 damaged'));
+assert.ok(!countLines[1].text.includes('missing'));
+assert.equal(countLines[2].text, 'Black . 3001 . 3 missing');
+assert.ok(!countLines[2].text.includes('damaged'));
+assert.ok(!countLines[2].text.includes('0 damaged'));
+assert.equal(countLines[3].text, 'Black . 3001');
+for (const entry of [...lines, ...countLines]) {
+  assert.ok(!entry.text.includes('0 missing'));
+  assert.ok(!entry.text.includes('0 damaged'));
+}
 
 assert.equal(shareCardMoreText(0), null);
 assert.equal(shareCardMoreText(-1), null);

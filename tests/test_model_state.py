@@ -277,6 +277,7 @@ def test_rule_01_nothing_missing_all_had(ties_env, monkeypatch):
         'missing_not_placed': 0,
         'instances_total': 41,
         'instances_before_stuck': 41,
+        'substituted': [],
     }
 
 
@@ -571,7 +572,7 @@ def test_stand_in_moves_the_first_stuck_step(monkeypatch):
 
 
 def test_no_stand_ins_gives_the_plain_result(monkeypatch):
-    # `substituted` is left out when nothing is stood in (the closed api2 contract does not list it yet)
+    # `substituted` is always there, an empty list when nothing is stood in
     _pool_of_four(monkeypatch, missing=1, damaged=1)
     state = models3d.copy_state(None, 'c1', 1)
     assert state == {
@@ -585,6 +586,7 @@ def test_no_stand_ins_gives_the_plain_result(monkeypatch):
         'missing_not_placed': 0,
         'instances_total': 14,
         'instances_before_stuck': 12,
+        'substituted': [],
     }
 
 

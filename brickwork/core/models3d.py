@@ -832,10 +832,8 @@ def state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=None):
         'missing_not_placed': missing_not_placed,
         'instances_total': instances_total,
         'instances_before_stuck': instances_before_stuck,
+        'substituted': substituted,
     }
-    # The closed api2 contract does not list `substituted` yet, so the key appears only when a stand-in is used.
-    if substituted:
-        result['substituted'] = substituted
     return result
 
 

@@ -1,7 +1,7 @@
 """3D set model reads (#1100 slice 4)."""
 from flask import jsonify, request
 
-from ..core import collection, errors, model_instance, models3d
+from ..core import collection, errors, model_instance, models3d, share_card
 from . import database, items, route
 from .read import bodies, integer_id, text_id
 
@@ -59,6 +59,18 @@ def get_sets_by_number_by_no_models(no):
             'checked': checked,
             'no_model': none_row is not None,
         }))
+
+
+@route('/sets/by-number/<no>/share-card')
+def get_sets_by_number_by_no_share_card(no):
+    provider, kind = items.numbered('set')
+    db = database()
+    with items.snapshot(db):
+        set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
+        card = share_card.for_buildable(db, set_item['id'])
+        if card is None:
+            raise errors.NotFound('No such share card')
+        return jsonify(data=_json_safe(card))
 
 
 @route('/sets/by-number/<no>/models/<id>/match')

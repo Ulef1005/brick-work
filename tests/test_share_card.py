@@ -313,3 +313,22 @@ def test_buildable_privacy_omits_stock_details(coll, pair, app4):
     ):
         assert secret not in dumped
     assert set(card) == {'title', 'number', 'line', 'lines', 'more', 'credit', 'app'}
+
+
+def test_the_set_api_answer_equals_the_function(coll, pair, api2_client):
+    _setup_set_parts(coll, pair, '1000-2', [('3001', 3), ('3023', 2), ('sc-part-3', 2)])
+    build_scout._SCOUTS.clear()
+    coll.add_stock('part', coll.item('parts', '3001'), colour=coll.colour('4'), quantity=1)
+
+    resp = api2_client.get('/api/v2/sets/by-number/1000-2/share-card')
+    assert resp.status_code == 200
+    with api2_client.application.test_request_context():
+        expected = share_card.for_buildable(coll.db, coll.item('sets', '1000-2'))
+    assert resp.get_json() == {'data': expected}
+
+
+def test_a_set_build_scout_cannot_compare_is_not_found_on_the_api(coll, pair, api2_client):
+    set_id = coll.item('sets', '1000-2')
+    with closing(_writable(pair)) as cat:
+        cat.execute('UPDATE catalogue.inventory SET is_latest=0 WHERE item_id=?', (set_id,))
+    build_scout._SCOUTS.clear()

@@ -19,6 +19,7 @@ import {
   pieceRole,
   isLooseGhost,
   missingPieceLook,
+  standInLook,
   normaliseMissingChoice,
   readMissingChoice,
   writeMissingChoice,
@@ -228,5 +229,14 @@ for (const missingOn of [false, true]) {
     }
   }
 }
+
+assert.deepEqual(standInLook(), { role: 'solid', colour: 'part', outline: false });
+assert.deepEqual(standInLook({ rest: 'colour', rgb: 'C0FFEE' }), { role: 'solid', colour: '#c0ffee', outline: true });
+assert.deepEqual(standInLook({ rest: 'pale', rgb: 'C0FFEE' }), { role: 'solid', colour: '#c0ffee', outline: false });
+assert.deepEqual(standInLook({ rest: 'ghost', rgb: null }), { role: 'solid', colour: 'part', outline: false });
+assert.deepEqual(standInLook({ rgb: 'xyz' }), { role: 'solid', colour: 'part', outline: false });
+assert.deepEqual(standInLook({ rest: 'colour', rgb: 'xyz' }), { role: 'solid', colour: 'part', outline: true });
+assert.deepEqual(standInLook({ rgb: '' }), { role: 'solid', colour: 'part', outline: false });
+assert.deepEqual(standInLook({ rgb: '#C0FFEE' }), { role: 'solid', colour: 'part', outline: false });
 
 console.log('model3d steps runtime ok');

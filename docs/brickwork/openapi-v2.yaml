@@ -1403,6 +1403,7 @@ paths:
                           - item_id
                           - color_id
                           - at
+                          - rgb
                           properties:
                             item_id:
                               type: integer
@@ -1412,6 +1413,10 @@ paths:
                               type: array
                               items:
                                 type: integer
+                            rgb:
+                              type:
+                              - string
+                              - 'null'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -7767,6 +7772,7 @@ paths:
                           - item_id
                           - color_id
                           - at
+                          - rgb
                           properties:
                             item_id:
                               type: integer
@@ -7776,6 +7782,10 @@ paths:
                               type: array
                               items:
                                 type: integer
+                            rgb:
+                              type:
+                              - string
+                              - 'null'
                       percent:
                         type: number
                       parts_available:

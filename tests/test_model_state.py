@@ -546,29 +546,38 @@ def _stand_in(monkeypatch, by_line):
     monkeypatch.setattr(stand_ins, 'for_copy', lambda _db, _copy_id: by_line)
 
 
+def _colour_db(colours):
+    db = sqlite3.connect(':memory:')
+    db.execute('CREATE TABLE color(id INTEGER PRIMARY KEY, rgb TEXT)')
+    db.executemany('INSERT INTO color(id, rgb) VALUES(?, ?)', colours.items())
+    return db
+
+
 def test_stand_in_covers_the_earliest_missing_position(monkeypatch):
     _pool_of_four(monkeypatch, missing=2)
     # colour 4 is red
     _stand_in(monkeypatch, {501: [{'id': 1, 'item_id': 300, 'color_id': 4, 'quantity': 1}]})
-    state = models3d.copy_state(None, 'c1', 1)
+    with closing(_colour_db({4: 'C91A09'})) as db:
+        state = models3d.copy_state(db, 'c1', 1)
     assert state['missing'] == [9, 12]
     assert state['damaged'] == []
-    assert state['substituted'] == [{'item_id': 300, 'color_id': 4, 'at': [9]}]
+    assert state['substituted'] == [{'item_id': 300, 'color_id': 4, 'at': [9], 'rgb': 'C91A09'}]
 
 
 def test_stand_in_moves_the_first_stuck_step(monkeypatch):
     sc = _pool_of_four(monkeypatch, missing=2)
     _stand_in(monkeypatch, {501: [{'id': 1, 'item_id': 300, 'color_id': 4, 'quantity': 1}]})
-    state = models3d.copy_state(None, 'c1', 1)
-    assert state['first_stuck_step'] == sc['inst'][12][2]
-    assert state['instances_before_stuck'] == sum(1 for e in sc['inst'] if e[2] < sc['inst'][12][2])
+    with closing(_colour_db({4: 'C91A09'})) as db:
+        state = models3d.copy_state(db, 'c1', 1)
+        assert state['first_stuck_step'] == sc['inst'][12][2]
+        assert state['instances_before_stuck'] == sum(1 for e in sc['inst'] if e[2] < sc['inst'][12][2])
 
-    _stand_in(monkeypatch, {501: [{'id': 1, 'item_id': 300, 'color_id': 4, 'quantity': 2}]})
-    state = models3d.copy_state(None, 'c1', 1)
+        _stand_in(monkeypatch, {501: [{'id': 1, 'item_id': 300, 'color_id': 4, 'quantity': 2}]})
+        state = models3d.copy_state(db, 'c1', 1)
     assert state['missing'] == [9, 12]
     assert state['first_stuck_step'] is None
     assert state['instances_before_stuck'] == state['instances_total']
-    assert state['substituted'] == [{'item_id': 300, 'color_id': 4, 'at': [9, 12]}]
+    assert state['substituted'] == [{'item_id': 300, 'color_id': 4, 'at': [9, 12], 'rgb': 'C91A09'}]
 
 
 def test_no_stand_ins_gives_the_plain_result(monkeypatch):
@@ -590,6 +599,14 @@ def test_no_stand_ins_gives_the_plain_result(monkeypatch):
     }
 
 
+def test_stand_in_colour_without_rgb_gives_none(monkeypatch):
+    _pool_of_four(monkeypatch, missing=1)
+    _stand_in(monkeypatch, {501: [{'id': 1, 'item_id': 300, 'color_id': 99, 'quantity': 1}]})
+    with closing(_colour_db({99: None})) as db:
+        state = models3d.copy_state(db, 'c1', 1)
+    assert state['substituted'] == [{'item_id': 300, 'color_id': 99, 'at': [12], 'rgb': None}]
+
+
 def test_stand_ins_of_merged_lines_count_together_in_row_order(monkeypatch):
     sc = {'parts': ['3001.dat'], 'inst': [[0, 1, step, 0, 0] for step in range(4)]}
     consists = [
@@ -601,11 +618,12 @@ def test_stand_ins_of_merged_lines_count_together_in_row_order(monkeypatch):
         502: [{'id': 5, 'item_id': 300, 'color_id': 4, 'quantity': 1}],
         501: [{'id': 2, 'item_id': 301, 'color_id': 4, 'quantity': 1}],
     })
-    state = models3d.copy_state(None, 'c1', 1)
+    with closing(_colour_db({4: 'C91A09'})) as db:
+        state = models3d.copy_state(db, 'c1', 1)
     assert state['missing'] == [1, 2, 3]
     assert state['substituted'] == [
-        {'item_id': 301, 'color_id': 4, 'at': [1]},
-        {'item_id': 300, 'color_id': 4, 'at': [2]},
+        {'item_id': 301, 'color_id': 4, 'at': [1], 'rgb': 'C91A09'},
+        {'item_id': 300, 'color_id': 4, 'at': [2], 'rgb': 'C91A09'},
     ]
     assert state['first_stuck_step'] == 3
 

@@ -64,3 +64,16 @@ def test_setup3d_busy(app4, client, pair, world, monkeypatch):
     page = client.get('/manage/catalogue', follow_redirects=True)
     assert page.status_code == 200
     assert 'a catalogue job is running' in page.get_data(as_text=True)
+
+
+def test_setup3d_runs_again_after_a_stopped_job_even_with_nothing_missing(app4, client, pair, world, monkeypatch):
+    token = csrf(client)
+    calls = []
+    monkeypatch.setattr(models_setup, 'show', lambda paths: False)
+    monkeypatch.setattr(models_setup, 'can_fetch', lambda: True)
+    monkeypatch.setattr(catalogue_jobs, 'read', lambda paths: {'kind': 'setup3d', 'state': 'interrupted'})
+    monkeypatch.setattr(catalogue_jobs, 'start', lambda paths, kind, **_: calls.append(kind))
+    r = client.post('/manage/catalogue', data={'csrf_token': token, 'action': 'setup3d'})
+    assert r.status_code == 302 and calls == ['setup3d']
+    monkeypatch.setattr(models_setup, 'can_fetch', lambda: False)
+    assert client.post('/manage/catalogue', data={'csrf_token': token, 'action': 'setup3d'}).status_code == 409

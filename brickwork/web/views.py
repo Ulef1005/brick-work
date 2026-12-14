@@ -489,8 +489,12 @@ def catalogue_write(page, action):
     kind = {'redownload': 'redownload', 'rebuild': 'rebuild', 'reconcile': 'reconcile', 'load_lists': 'lists', 'ldraw': 'ldraw', 'setup3d': 'setup3d'}.get(action)
     if kind is None or (kind == 'lists') != (page == 'catalogue-lists') or page in ('catalogue-mappings', 'migration'):
         abort(400)
-    if kind == 'setup3d' and not models_setup.show(admin_ops.store4_paths()):
-        abort(409, 'Nothing to set up, or model fetching is switched off')
+    if kind == 'setup3d':
+        paths = admin_ops.store4_paths()
+        last = catalogue_jobs.read(paths)
+        retry = bool(last and last.get('kind') == 'setup3d' and last.get('state') in ('failed', 'interrupted'))   # a stopped setup can be run again
+        if not (models_setup.show(paths) or (retry and models_setup.can_fetch())):
+            abort(409, 'Nothing to set up, or model fetching is switched off')
     try:
         catalogue_jobs.start(admin_ops.store4_paths(), kind, folder=request.form.get('folder') or None)
     except Store4Error as exc:

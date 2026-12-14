@@ -665,6 +665,83 @@ def take_for_gap(db, copy_id, item_id, color_id, quantity_wanted):
         return _finish_transfer(db, tracker, moved, 'transfer', item_id=item_id, color_id=color_id, quantity=amount, target=target)
 
 
+def alternatives(db, copy_part_id):
+    """Usable loose stock of the same part in other colours for one copy part line."""
+    line = db.execute('SELECT item_id,color_id FROM main.copy_part WHERE id=?', (copy_part_id,)).fetchone()
+    if not line:
+        return []
+    rows = db.execute("SELECT * FROM main.stock WHERE kind='part' AND archived_at IS NULL AND quantity>0 AND item_id=? AND color_id IS NOT ?",
+                      (line['item_id'], line['color_id'])).fetchall()
+    result = []
+    for row in rows:
+        have = available(db, row)
+        if have > 0:
+            result.append(dict(stock_id=row['id'], item_id=row['item_id'], color_id=row['color_id'], have=have, storage_id=row['storage_id']))
+    return sorted(result, key=lambda r: (-r['have'], r['stock_id']))
+
+
+def _remove_stand_in(db, tracker, row, amount):
+    """Give back `amount` of one stand-in row into loose stock."""
+    tracker.touch('copy_part_substitute', row['id'])
+    if amount == row['quantity']:
+        db.execute('DELETE FROM main.copy_part_substitute WHERE id=?', (row['id'],))
+    else:
+        db.execute('UPDATE main.copy_part_substitute SET quantity=quantity-? WHERE id=?', (amount, row['id']))
+    change = stock_module.add_loose(db, item_id=row['item_id'], color_id=row['color_id'], quantity=amount, condition='used', record=False)
+    _note_added(tracker, change)
+    return change
+
+
+def take_substitute(db, copy_id, copy_part_id, stock_id, amount):
+    """Move `amount` of an alternative-colour loose part into a copy part's stand-ins without changing `missing`."""
+    amount = add.quantity(amount)
+    with transaction(db):
+        line = db.execute('SELECT * FROM main.copy_part WHERE id=? AND copy_id=? AND retired_at IS NULL AND is_spare=0 AND copy_figure_id IS NULL',
+                          (copy_part_id, copy_id)).fetchone()
+        if not line:
+            raise StaleMatch('Missing count changed · review the part again')
+        source = db.execute("SELECT * FROM main.stock WHERE id=? AND archived_at IS NULL AND quantity>0 AND kind='part'", (stock_id,)).fetchone()
+        if not source or source['item_id'] != line['item_id'] or source['color_id'] == line['color_id'] or amount > available(db, source):
+            raise StaleMatch('Stock or missing count changed · review matches again')
+        held = db.execute('SELECT COALESCE(SUM(quantity),0) FROM main.copy_part_substitute WHERE copy_part_id=?', (copy_part_id,)).fetchone()[0]
+        if held + amount > (line['missing'] or 0):
+            raise StaleMatch('Missing count changed · review the part again')
+        tracker = Tracker(db)
+        tracker.touch('stock', source['id'])
+        snapshot = json.dumps(tracker.before['stock'][source['id']], sort_keys=True)
+        db.execute('UPDATE main.stock SET quantity=quantity-?,updated_at=? WHERE id=?', (amount, stamp(), source['id']))
+        existing = db.execute('SELECT id FROM main.copy_part_substitute WHERE copy_part_id=? AND item_id=? AND color_id IS ?',
+                              (copy_part_id, source['item_id'], source['color_id'])).fetchone()
+        if existing:
+            tracker.touch('copy_part_substitute', existing['id'])
+            db.execute('UPDATE main.copy_part_substitute SET quantity=quantity+? WHERE id=?', (amount, existing['id']))
+        else:
+            created_id = db.execute('INSERT INTO main.copy_part_substitute(copy_part_id,item_id,color_id,quantity) VALUES(?,?,?,?)',
+                                    (copy_part_id, source['item_id'], source['color_id'], amount)).lastrowid
+            tracker.created('copy_part_substitute', created_id)
+        moved = dict(kind='part', stock_id=source['id'], copy_id=copy_id, copy_part_id=line['id'], copy_figure_id=None, stock_part_id=None,
+                     item_id=source['item_id'], color_id=source['color_id'], quantity=amount, source_snapshot=snapshot)
+        return _finish_transfer(db, tracker, [moved], 'transfer', item_id=source['item_id'], color_id=source['color_id'], quantity=amount, target='stand-in')
+
+
+def give_back_substitute(db, copy_id, copy_part_id, item_id, color_id, amount):
+    """Return `amount` of a copy part's stand-in to loose stock."""
+    amount = add.quantity(amount)
+    with transaction(db):
+        line = db.execute('SELECT id FROM main.copy_part WHERE id=? AND copy_id=? AND retired_at IS NULL AND is_spare=0 AND copy_figure_id IS NULL',
+                          (copy_part_id, copy_id)).fetchone()
+        if not line:
+            raise StaleMatch('Missing count changed · review the part again')
+        row = db.execute('SELECT * FROM main.copy_part_substitute WHERE copy_part_id=? AND item_id=? AND color_id IS ?',
+                         (copy_part_id, item_id, color_id)).fetchone()
+        if not row or row['quantity'] < amount:
+            raise StaleMatch('Stand-in count changed · review the part again')
+        tracker = Tracker(db)
+        _remove_stand_in(db, tracker, row, amount)
+        tracker.context(copy_id=copy_id, item_id=item_id, color_id=color_id, quantity=amount)
+        return tracker.write('give_back')
+
+
 def found(db, item_id, color_id, destination, assignments, amount):
     """The picker's "Found it": lower the chosen copies' gaps of a part, add it to loose stock, or only record the find."""
     amount = add.quantity(amount)

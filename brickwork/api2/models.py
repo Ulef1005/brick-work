@@ -139,6 +139,58 @@ def get_sets_by_number_by_no_models_by_id_sections(no, id):
         return jsonify(data=_json_safe(result))
 
 
+@route('/sets/by-number/<no>/models/<id>/places')
+def get_sets_by_number_by_no_models_by_id_places(no, id):
+    unknown = set(request.args) - {'provider', 'part', 'color'}
+    if unknown:
+        raise errors.UnknownFilter('Unknown filter: ' + ', '.join(sorted(unknown)))
+    provider = request.args.get('provider', items.DEFAULT_PROVIDER)
+    part = request.args.get('part')
+    color = request.args.get('color')
+    if not part:
+        raise errors.ValidationFailed('part is required')
+    has_color = color not in (None, '')
+    db = database()
+    with items.snapshot(db):
+        set_item = items.resolve(db, provider, 'set', no, None).get_json()['data']
+        model_id = _model_id(id)
+        row = models3d.get(db, model_id)
+        if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
+            raise errors.NotFound('No such model')
+        if has_color:
+            try:
+                found = items.resolve(db, provider, 'part', part, color).get_json()['data']
+            except errors.NotFound:
+                try:
+                    items.resolve(db, provider, 'minifigure', part, None)
+                except errors.NotFound:
+                    raise errors.NotFound(f'No part {part} at {provider}') from None
+                raise errors.ValidationFailed('A minifigure has no color') from None
+            color_id = found['color']['id']
+            color_name = found['color']['name']
+        else:
+            try:
+                items.resolve(db, provider, 'part', part, None)
+            except errors.NotFound:
+                pass
+            else:
+                raise errors.ValidationFailed('A part needs a color')
+            try:
+                found = items.resolve(db, provider, 'minifigure', part, None).get_json()['data']
+            except errors.NotFound:
+                raise errors.NotFound(f'No minifigure {part} at {provider}') from None
+            color_id = None
+            color_name = None
+        result = models3d.part_places(db, model_id, found['id'], color_id)
+        return jsonify(data=_json_safe({
+            'part_number': part,
+            'color_name': color_name,
+            'positions': result['positions'],
+            'first_step': result['first_step'],
+            'count': result['count'],
+        }))
+
+
 @route('/sets/by-number/<no>/models/<id>/instances/<n>')
 def get_sets_by_number_by_no_models_by_id_instances_by_n(no, id, n):
     unknown = set(request.args) - {'provider', 'color', 'copy'}

@@ -10,6 +10,7 @@ import pytest
 from brickwork.core import models3d
 from brickwork.core.media import media_root
 from brickwork.store4 import copies
+from tests.api2 import app4, call, v2  # noqa: F401
 from tests.app4 import coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model, add_ties_mapping
 
@@ -309,3 +310,44 @@ def test_rule_6_ready_items_filters_by_ready_state_and_handles_empty(ties_env, t
 
     assert models3d.ready_items(db, [set_id, pending_set, failed_set, unlisted_set]) == {set_id}
     assert models3d.ready_items(db, []) == set()
+
+
+def _places_url(model_id, query, no='1000-1'):
+    return f'/sets/by-number/{no}/models/{model_id}/places{query}'
+
+
+# needs the openapi contract (docs/brickwork/openapi-v2.yaml), #1481
+def test_api_7a_route_equals_core_part_places(ties_env, v2):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    response = call(v2, _places_url(model_id, f"?provider=rebrickable&part=3001&color=4"))
+    assert response.status_code == 200, response.json
+    expected = models3d.part_places(db, model_id, ties_env['box_id'], ties_env['c4'])
+    data = response.json['data']
+    assert data['part_number'] == '3001'
+    assert data['color_name'] is not None
+    assert {key: data[key] for key in ('positions', 'first_step', 'count')} == expected
+
+
+# needs the openapi contract (docs/brickwork/openapi-v2.yaml), #1481
+def test_api_7b_part_without_color_is_400(ties_env, v2):
+    response = call(v2, _places_url(ties_env['model_id'], '?part=3001'))
+    assert response.status_code == 422                                       # the API's validation answer
+    assert response.json['code'] == 'validation_failed'
+    assert call(v2, _places_url(ties_env['model_id'], '')).status_code == 422
+
+
+# needs the openapi contract (docs/brickwork/openapi-v2.yaml), #1481
+def test_api_7c_other_set_or_not_ready_model_is_404(ties_env, v2, tmp_path):
+    db = ties_env['db']
+    pending = add_model(db, ties_env['set_id'], state='pending', fixture='model3d_ties', tmp_path=tmp_path)
+    db.commit()
+    assert call(v2, _places_url(pending['id'], f"?provider=rebrickable&part=3001&color=4")).status_code == 404
+    assert call(v2, _places_url(ties_env['model_id'], f"?provider=rebrickable&part=3001&color=4", no='1000-2')).status_code == 404
+    assert call(v2, _places_url(999999, f"?provider=rebrickable&part=3001&color=4")).status_code == 404
+
+
+# needs the openapi contract (docs/brickwork/openapi-v2.yaml), #1481
+def test_api_7d_unknown_query_name_is_unknown_filter(ties_env, v2):
+    response = call(v2, _places_url(ties_env['model_id'], f"?provider=rebrickable&part=3001&color=4&bogus=1"))
+    assert response.status_code == 400
+    assert response.json['code'] == 'unknown_filter'

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The steps tab marks where a set you do not own gets stuck** (#1561). With the build switch on, the step where your loose parts first run out is marked, with its parts and no counts of what you have.
+
 - **A set on the wishlist gets the 3D hero and "Can I build it?"** (#1526). A wish set opens with the same picture row, 3D entry and build switch as a set you do not own. A wish set you also own as a live copy keeps no switch.
 
 - **A BrickLink Studio file gives its parts list** (#1496, #1112 slice 2b). `POST /models/parts-list` and `model_parts.read` take an open Studio `.io` file: Brick Work reads the model inside it. A locked file is refused with a message to save it again in a current Studio or export it as LDraw; no password is tried.

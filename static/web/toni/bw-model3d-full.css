@@ -285,7 +285,8 @@
   }
 
   .bm-full-layout.has-panel .bm-missing-panel,
-  .bm-full-layout.has-panel .bm-model-panel {
+  .bm-full-layout.has-panel .bm-model-panel,
+  .bm-full-layout.has-panel .bm-steps-panel {
     max-height: min(72vh, 640px);
     overflow-y: auto;
   }
@@ -612,4 +613,188 @@
   .bm-full-view:has(.bm-part-panel:not([hidden])) .bm-full-controls {
     display: none;
   }
+}
+
+.bm-steps-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bm-steps-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bm-steps-nav {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  background: var(--bw-surface, var(--bw-field, var(--tw-field, transparent)));
+  color: var(--bw-text, var(--tw-text, inherit));
+  font: 600 14px var(--tw-font, inherit);
+  text-decoration: none;
+}
+
+.bm-steps-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.bm-steps-form input[type="number"] {
+  width: 5ch;
+  height: 34px;
+  padding: 0 6px;
+  border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  background: var(--bw-surface, var(--bw-field, var(--tw-field, transparent)));
+  color: inherit;
+  font: inherit;
+}
+
+.bm-steps-form button {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  background: var(--bw-surface, var(--bw-field, var(--tw-field, transparent)));
+  color: inherit;
+  font: 600 14px var(--tw-font, inherit);
+  cursor: pointer;
+}
+
+.bm-steps-strip {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bm-steps-strip [data-bm-strip-cell] {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 16px;
+  border-radius: 2px;
+  box-sizing: border-box;
+}
+
+.bm-steps-strip [data-bm-strip-cell][data-state="built"],
+.bm-steps-swatch[data-state="built"] {
+  background: var(--bw-text-muted, var(--tw-text-muted, var(--bw-text-2, var(--tw-text-2, currentColor))));
+}
+
+.bm-steps-strip [data-bm-strip-cell][data-state="this"],
+.bm-steps-swatch[data-state="this"] {
+  background: var(--bw-accent, var(--tw-accent, currentColor));
+}
+
+.bm-steps-strip [data-bm-strip-cell][data-state="missing"],
+.bm-steps-swatch[data-state="missing"] {
+  background: repeating-linear-gradient(45deg, var(--bw-text, var(--tw-text, currentColor)) 0 1.5px, transparent 1.5px 4px);
+  border: 1px solid var(--bw-text, var(--tw-text, currentColor));
+}
+
+.bm-steps-strip [data-bm-strip-cell][data-state="todo"],
+.bm-steps-swatch[data-state="todo"] {
+  border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  background: transparent;
+}
+
+.bm-steps-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--bw-text-2, var(--tw-text-2, inherit));
+}
+
+.bm-steps-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bm-steps-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  box-sizing: border-box;
+}
+
+.bm-steps-callout {
+  padding: 12px 14px;
+  border: 1.5px solid var(--bw-text, var(--tw-text, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  font-size: 14px;
+}
+
+.bm-steps-callout p {
+  margin: 0 0 6px;
+}
+
+.bm-steps-callout p:last-child {
+  margin-bottom: 0;
+}
+
+.bm-steps-callout-title {
+  font-weight: 600;
+}
+
+.bm-steps-lacks-head {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.bm-steps-lacks-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.bm-steps-lacks-list li {
+  padding: 2px 0;
+}
+
+.bm-steps-row {
+  min-height: 60px;
+}
+
+.bm-steps-count {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  text-align: right;
+  font-size: 13px;
+}
+
+.bm-steps-have {
+  color: var(--bw-text-2, var(--tw-text-2, inherit));
+}
+
+.bm-steps-missing {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--bw-text, var(--tw-text, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  background: repeating-linear-gradient(45deg, var(--bw-divider, var(--tw-divider, currentColor)) 0 1.5px, transparent 1.5px 4px);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }

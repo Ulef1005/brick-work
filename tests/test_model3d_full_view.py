@@ -1,5 +1,6 @@
 """Tests for the full 3D view (#1101 slice 5) and related model helpers."""
 from contextlib import closing
+from copy import deepcopy
 import html
 import re
 
@@ -7,7 +8,9 @@ from brickwork.core import models3d
 from brickwork.core.connect import connect
 from tests.app4 import app4, client, pair, world, coll  # noqa: F401
 from tests.model3d_helpers import add_model
-from tests.test_model3d_sections_view import _fake_sections, ties_env  # noqa: F401
+from tests.test_model3d_sections_view import _fake_sections  # noqa: F401
+from tests.test_model_state import _setup_figures, ties_env  # noqa: F401
+from tests.test_model_steps_tab import _with_missing_copy
 from tests.web_fixtures import logged_in
 
 _SYNTHETIC_SIDECAR = {
@@ -395,3 +398,120 @@ def test_apart_slider_implies_sections_data(ties_env, app4, monkeypatch):
     main_body = main_resp.get_data(as_text=True)
     assert main_resp.status_code == 200
     assert 'data-bm-apart' not in main_body
+
+
+def _force_stuck(monkeypatch, stuck_idx):
+    """Make `models3d.steps` report the copy stuck at the entry `stuck_idx` (None: a complete copy), and nothing else missing."""
+    real_steps = models3d.steps
+
+    def fake(db, model_id, copy_id=None, sub=None, with_positions=False):
+        result = deepcopy(real_steps(db, model_id, copy_id=copy_id, sub=sub, with_positions=with_positions))
+        if result is None or copy_id is None:
+            return result
+        for entry in result['steps']:
+            for part in entry['parts']:
+                part['missing'], part['have'] = 0, part['count']
+        if stuck_idx is None or stuck_idx >= len(result['steps']):
+            result['first_stuck_step'] = None
+            return result
+        entry = result['steps'][stuck_idx]
+        entry['parts'][0]['missing'] = 1
+        entry['parts'][0]['have'] = entry['parts'][0]['count'] - 1
+        result['first_stuck_step'] = entry['step']
+        return result
+
+    monkeypatch.setattr(models3d, 'steps', fake)
+
+
+def _panels(body):
+    """Return `{step index: panel html}` for every step panel of the Building instructions tab."""
+    found = {}
+    for match in re.finditer(r'<section data-bm-step-panel data-bm-step-index="(\d+)".*?</section>', body, re.DOTALL):
+        found[int(match.group(1))] = match.group(0)
+    return found
+
+
+def test_build_until_stuck_link_sentence_and_step_numbers(ties_env, app4, monkeypatch):
+    db, model_id, set_id = ties_env['db'], ties_env['model_id'], ties_env['set_id']
+    _with_missing_copy(ties_env, monkeypatch, missing=1)
+    n_steps = len(models3d.steps(db, model_id, copy_id='c1')['steps'])
+    assert n_steps >= 2
+    stuck_idx = 1
+    _force_stuck(monkeypatch, stuck_idx)
+    last = stuck_idx                      # the stuck entry is step stuck_idx + 1; the last complete step is stuck_idx
+    pieces = [
+        sum(p['count'] for p in e['parts']) + e['untied']
+        for e in models3d.steps(db, model_id, copy_id='c1')['steps']
+    ]
+
+    body = logged_in(app4).get(f'/collection/item/{set_id}/3d?tab=steps&copy=c1').get_data(as_text=True)
+    text = html.unescape(body)
+
+    sentence = f"Step {last} of {n_steps}, {sum(pieces[:stuck_idx])} of the model's {sum(pieces)} pieces."
+    assert sentence in text
+    link = re.search(r'<a class="bm-steps-stuck-btn" href="([^"]+)" data-bm-build-until-stuck>Build until stuck</a>', body)
+    assert link is not None
+    href = html.unescape(link.group(1))
+    assert 'tab=steps' in href
+    assert f'step={last}' in href
+    assert f'STEP {last + 1} LACKS' in text      # the 0-based stuck entry is step N + 1 in the head, N in the link and sentence
+
+
+def test_build_until_stuck_button_is_not_in_the_panel_with_the_callout(ties_env, app4, monkeypatch):
+    db, model_id, set_id = ties_env['db'], ties_env['model_id'], ties_env['set_id']
+    _with_missing_copy(ties_env, monkeypatch, missing=1)
+    n_steps = len(models3d.steps(db, model_id, copy_id='c1')['steps'])
+    assert n_steps >= 2
+    _force_stuck(monkeypatch, 1)
+
+    body = logged_in(app4).get(f'/collection/item/{set_id}/3d?tab=steps&copy=c1').get_data(as_text=True)
+    panels = _panels(body)
+
+    assert len(panels) == n_steps
+    assert 'You can build up to here.' in panels[0]
+    assert 'data-bm-build-until-stuck' not in panels[0]
+    assert 'data-bm-build-until-stuck' in panels[1]
+
+
+def test_copy_stuck_in_step_1_has_no_button_but_the_sentence_and_lines(ties_env, app4, monkeypatch):
+    db, model_id, set_id = ties_env['db'], ties_env['model_id'], ties_env['set_id']
+    _, real_detail = _with_missing_copy(ties_env, monkeypatch, missing=1)
+    first_part = models3d.steps(db, model_id, copy_id='c1')['steps'][0]['parts'][0]
+    name = real_detail(db, first_part['item_id'], colour=first_part['color_id'])['name']
+    _force_stuck(monkeypatch, 0)
+
+    body = logged_in(app4).get(f'/collection/item/{set_id}/3d?tab=steps&copy=c1').get_data(as_text=True)
+    text = html.unescape(body)
+
+    assert 'Build until stuck' not in body
+    assert 'data-bm-build-until-stuck' not in body
+    assert 'Step 1 already lacks parts.' in text
+    assert 'bm-steps-stuck-first' in body
+    assert name in text
+
+
+def test_no_build_until_stuck_for_a_complete_copy(ties_env, app4, monkeypatch):
+    set_id = ties_env['set_id']
+    _with_missing_copy(ties_env, monkeypatch, missing=1)
+    _force_stuck(monkeypatch, None)
+    body = logged_in(app4).get(f'/collection/item/{set_id}/3d?tab=steps&copy=c1').get_data(as_text=True)
+    assert 'Build until stuck' not in body
+    assert 'already lacks parts' not in body
+    assert 'You can build up to here.' not in body
+
+
+def test_no_build_until_stuck_without_a_copy(ties_env, app4, monkeypatch):
+    _setup_figures(ties_env, monkeypatch)
+    body = logged_in(app4).get(f'/collection/item/{ties_env["set_id"]}/3d?tab=steps').get_data(as_text=True)
+    assert 'Build until stuck' not in body
+    assert 'already lacks parts' not in body
+
+
+def test_no_build_until_stuck_without_steps(ties_env, app4, monkeypatch):
+    set_id = ties_env['set_id']
+    _with_missing_copy(ties_env, monkeypatch, missing=1)
+    monkeypatch.setattr(models3d, 'steps', lambda *a, **kw: None)
+    body = logged_in(app4).get(f'/collection/item/{set_id}/3d?tab=steps&copy=c1').get_data(as_text=True)
+    assert 'This model has no building steps.' in body
+    assert 'Build until stuck' not in body
+    assert 'already lacks parts' not in body

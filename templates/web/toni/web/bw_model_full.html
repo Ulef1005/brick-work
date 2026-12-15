@@ -169,8 +169,21 @@
       <li><span class="bm-steps-swatch" data-state="this" aria-hidden="true"></span><span>This step</span></li>
       {% if steps_data.has_copy %}<li><span class="bm-steps-swatch" data-state="missing" aria-hidden="true"></span><span>Parts missing</span></li>{% endif %}
     </ul>
+    {% if steps_data.stuck and not steps_data.stuck.button and steps_data.stuck.number == 1 and steps_data.stuck.lacking %}
+    <div class="bm-steps-stuck bm-steps-stuck-first">
+      <p class="bm-steps-lacks-head bm-steps-stuck-sentence">Step 1 already lacks parts.</p>
+      <ul class="bm-steps-lacks-list">
+        {% for line in steps_data.stuck.lacking %}
+        <li>{{ line.name }}{% if line.color_name %} ({{ line.color_name }}){% endif %} · {{ line.missing }} missing</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
     {% for step in steps_data.steps %}
     <section data-bm-step-panel data-bm-step-index="{{ loop.index0 }}"{% if loop.index0 != steps_data.current_index %} hidden{% endif %}>
+      {% if steps_data.stuck and steps_data.stuck.button and not (step.callout and step.callout.kind == 'before_stuck') %}
+      <div class="bm-steps-stuck"><a class="bm-steps-stuck-btn" href="{{ steps_data.stuck.url }}" data-bm-build-until-stuck>Build until stuck</a><p class="bm-steps-stuck-note">{{ steps_data.stuck.sentence }}</p></div>
+      {% endif %}
       {% if step.callout %}
     <div class="bm-steps-callout">
       <p class="bm-steps-callout-title">{{ step.callout.title }}</p>

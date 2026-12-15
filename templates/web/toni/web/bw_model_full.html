@@ -201,7 +201,10 @@
       {% if steps_data.stuck and steps_data.stuck.button and not (step.callout and step.callout.kind == 'before_stuck') %}
       <div class="bm-steps-stuck"><a class="bm-steps-stuck-btn" href="{{ steps_data.stuck.url }}" data-bm-build-until-stuck>Build until stuck</a><p class="bm-steps-stuck-note">{{ steps_data.stuck.sentence }}</p></div>
       {% endif %}
-      {% if step.callout %}
+      {% set is_stock_stuck = step.callout and step.callout.kind == 'stock_stuck' %}
+      {% if is_stock_stuck %}
+    <div class="bm-steps-callout"><p><b>{{ step.callout.title }}</b>{% if step.callout.body %} {{ step.callout.body }}{% endif %}</p></div>
+      {% elif step.callout %}
     <div class="bm-steps-callout">
       <p class="bm-steps-callout-title">{{ step.callout.title }}</p>
       <p>{{ step.callout.body }}</p>
@@ -215,10 +218,12 @@
       {% endif %}
     </div>
     {% endif %}
+      {% if not is_stock_stuck %}
       <h2 class="bm-gap-head">This step · {{ step.line_count }} {{ 'line' if step.line_count == 1 else 'lines' }} · {{ step.piece_count }} {{ 'piece' if step.piece_count == 1 else 'pieces' }}</h2>
+      {% endif %}
       <ul class="bm-gap-list">
         {% for line in step.lines %}
-        <li>{% if line.untied %}<div class="bm-gap-row bm-steps-row"><span class="bm-gap-text"><span class="bm-gap-name">{{ line.name }}</span></span></div>{% else %}<div class="bm-gap-row bm-steps-row">{{ gap_row(line, show_count=False) }}<span class="bm-steps-count">{% if steps_data.has_copy %}<span class="mono">{{ line.count }} ×</span>{% if line.missing > 0 %}<span class="bm-steps-missing">{{ line.missing }} MISSING</span>{% else %}<span class="bm-steps-have">{{ line.have }} have</span>{% endif %}{% else %}<span class="mono">× {{ line.count }}</span>{% endif %}</span></div>{% endif %}</li>
+        <li>{% if line.untied %}<div class="bm-gap-row bm-steps-row"><span class="bm-gap-text"><span class="bm-gap-name">{{ line.name }}</span></span></div>{% else %}<div class="bm-gap-row bm-steps-row">{{ gap_row(line, show_count=False) }}<span class="bm-steps-count">{% if steps_data.has_copy %}<span class="mono">{{ line.count }} ×</span>{% if line.missing > 0 %}<span class="bm-steps-missing">{{ line.missing }} MISSING</span>{% else %}<span class="bm-steps-have">{{ line.have }} have</span>{% endif %}{% elif is_stock_stuck %}<span class="mono">{{ line.count }} ×</span>{% else %}<span class="mono">× {{ line.count }}</span>{% endif %}</span></div>{% endif %}</li>
         {% endfor %}
       </ul>
     </section>

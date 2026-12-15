@@ -1389,10 +1389,10 @@ def _part_key(entry):
 LAYER_HEIGHT = 24  # a brick is 24 LDraw units high
 
 
-def steps(db, model_id, copy_id=None, sub=None, with_positions=False):
+def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=None):
     """Return the build steps of a `ready` model (parts per step, and with a copy what is missing), or `None`.
 
-    A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'`. When `with_positions` is true, each step entry also includes a sorted `positions` list of the kept instance indices in that step.
+    A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'`. When `with_positions` is true, each step entry also includes a sorted `positions` list of the kept instance indices in that step. A `state` dict (as `buildable` or `copy_state` returns) stands in for the copy lookup, so the loose-parts state of a set without a copy gets the same missing counts and first stuck step.
     """
     row = get(db, model_id)
     if row is None or row['state'] != 'ready':
@@ -1405,7 +1405,6 @@ def steps(db, model_id, copy_id=None, sub=None, with_positions=False):
     placed = placements(db, model_id)
     if placed is None or len(placed) != len(inst):
         return None
-    state = None
     if copy_id is not None:
         state = copy_state(db, copy_id, model_id)
         if state is None:

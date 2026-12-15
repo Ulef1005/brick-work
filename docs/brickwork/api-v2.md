@@ -537,9 +537,9 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 | `GET /jobs/{id}` | One job. | read | M.11d | same |
 | `POST /jobs/{id}/resume` | Resume an interrupted or budget-waiting job; a failed job needs retry. | write | M.11d | same |
 | `POST /jobs/{id}/retry` | Retry failed steps (all, or one step). | write | M.11d | same |
-| `POST /models/parts-list` | The parts list of an LDraw model (`.ldr` or `.mpd`, UTF-8 text in the body, at most 5 MB), one line per part and colour, resolved to the catalogue. Query `name` is the file name. Nothing is stored. MCP tool `read_model_parts_list` (#1494). | write | M.11c | new |
+| `POST /models/parts-list` | The parts list of an LDraw model (`.ldr` or `.mpd`, UTF-8 text in the body, at most 5 MB) or of an open BrickLink Studio file (`.io`, raw bytes in the body, at most 5 MB), one line per part and colour, resolved to the catalogue. Query `name` is the file name. Nothing is stored. MCP tool `read_model_parts_list` (#1494, #1496), text only. | write | M.11c | new |
 
-`POST /models/parts-list` takes the LDraw file as the body (UTF-8 text only, up to 5 MB) and the `name` query parameter. It answers with lines carrying `item_id`, `color_id`, `quantity`, `ldraw_part`, `ldraw_colour`, and `status` (`matched`, `inferred`, or `unmatched`). The answer also includes warnings for missing LDraw files and the counts. Nothing is stored.
+`POST /models/parts-list` takes the LDraw file as the body (UTF-8 text only, up to 5 MB) and the `name` query parameter. A name ending in `.io` sends a BrickLink Studio file instead, as raw bytes up to 5 MB. The model is read from the root of the file's ZIP archive, in the first of `model.ldr`, `modelv2.ldr`, `modelv1.ldr` or `model v1.ldr` that it holds. A locked file is refused, and nothing is tried to unlock it: save it again in a current Studio or export it as LDraw. It answers with lines carrying `item_id`, `color_id`, `quantity`, `ldraw_part`, `ldraw_colour`, and `status` (`matched`, `inferred`, or `unmatched`). The answer also includes warnings for missing LDraw files and the counts. Nothing is stored.
 
 #### Sources
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A BrickLink Studio file gives its parts list** (#1496, #1112 slice 2b). `POST /models/parts-list` and `model_parts.read` take an open Studio `.io` file: Brick Work reads the model inside it. A locked file is refused with a message to save it again in a current Studio or export it as LDraw; no password is tried.
+
 - **Damaged parts show in the 3D model with their own marking** (#1484, #1108 slice 2). In the Missing parts tab a damaged part is drawn white with ink dots, so it stands apart from a missing part by shape as well as colour. The list isolates a damaged line's pieces when tapped, and tapping a damaged piece in the picture selects its line.
 
 - **Alternate models of a set, checked against a copy** (#1471, #1346 slice 1). `GET /copies/{id}/other-models` and the MCP tool `get_copy_other_models` list the set's other official models with the copy's result for each: every part there, parts missing, or not certain.

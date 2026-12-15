@@ -5854,7 +5854,7 @@ paths:
     post:
       operationId: post_models_parts_list
       x-mcp-tool: read_model_parts_list
-      summary: The parts list of an LDraw model (.ldr or .mpd, UTF-8 text, at most 5 MB) resolved to the catalogue. Nothing is stored.
+      summary: The parts list of an LDraw model (.ldr or .mpd, UTF-8 text, at most 5 MB, or .io, a Studio file that is not locked) resolved to the catalogue. Nothing is stored.
       tags:
       - Items
       security:
@@ -5867,13 +5867,19 @@ paths:
         schema:
           type: string
           maxLength: 255
-        description: The file name, ending in .ldr or .mpd.
+        description: The file name, ending in .ldr or .mpd, or .io, a Studio file that is not locked.
       requestBody:
         required: true
         content:
           text/plain:
             schema:
               $ref: '#/components/schemas/ModelText'
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+              maxLength: 5242880
+              description: A BrickLink Studio .io file (a ZIP) as raw bytes, at most 5 MB. Sent with a name ending in .io.
       responses:
         '200':
           description: OK. One line per LDraw part and colour, with the warnings and the counts of matched, inferred and unmatched lines.

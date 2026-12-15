@@ -220,3 +220,37 @@ def test_long_file_name_is_read_and_many_warnings_are_capped(world):
     assert len(result['warnings']) == model_parts.MAX_WARNINGS + 1
     assert result['warnings'][-1].endswith('more warnings not shown')
     assert [line['ldraw_part'] for line in result['lines']] == ['bwt-box.dat']
+
+
+def _set_flag_bit(data: bytes) -> bytes:
+    patched = bytearray(data)
+    for sig, offset in ((b'PK\x03\x04', 6), (b'PK\x01\x02', 8)):
+        pos = patched.find(sig)
+        while pos != -1:
+            patched[pos + offset] |= 0x01
+            pos = patched.find(sig, pos + 4)
+    return bytes(patched)
+
+
+def test_io_name_reads_through_model_parts(world):
+    text = FIXTURE_MPD.read_text(encoding='utf-8')
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as zf:
+        zf.writestr('model.ldr', text)
+    assert model_parts.read(world.db, buffer.getvalue(), 'fixture.io') == model_parts.read(
+        world.db, text, 'fixture.ldr'
+    )
+
+
+def test_io_name_with_text_refused(world):
+    with pytest.raises(ValueError) as exc_info:
+        model_parts.read(world.db, 'text', 'fixture.io')
+    assert str(exc_info.value) == 'Studio file must be sent as bytes (text is only for .ldr or .mpd)'
+
+
+def test_io_locked_refused_through_model_parts(world):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as zf:
+        zf.writestr('model.ldr', '1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n')
+    with pytest.raises(ValueError) as exc_info:
+        model_parts.read(world.db, _set_flag_bit(buffer.getvalue()), 'fixture.io')

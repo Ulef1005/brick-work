@@ -270,12 +270,16 @@ def get_sets_by_number_by_no_models_by_id_instances_by_n(no, id, n):
 
 @route('/models/parts-list', 'POST')
 def post_models_parts_list():
-    """Extract and resolve the parts list of an uploaded LDraw model (#1494)."""
+    """Extract and resolve the parts list of an uploaded LDraw model or Studio .io file (#1494, #1496)."""
     name = request.args.get('name', '')
-    try:
-        text = request.get_data().decode('utf-8')
-    except UnicodeDecodeError:
-        raise ValueError('Model file must be valid UTF-8 text') from None
+    data = request.get_data()
+    if name.lower().endswith('.io'):
+        payload = data
+    else:
+        try:
+            payload = data.decode('utf-8')
+        except UnicodeDecodeError:
+            raise ValueError('Model file must be valid UTF-8 text') from None
     db = database()
     with items.snapshot(db):
-        return jsonify(data=model_parts.read(db, text, name))
+        return jsonify(data=model_parts.read(db, payload, name))

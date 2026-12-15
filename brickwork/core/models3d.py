@@ -1172,10 +1172,10 @@ def _part_key(entry):
 LAYER_HEIGHT = 24  # a brick is 24 LDraw units high
 
 
-def steps(db, model_id, copy_id=None, sub=None):
+def steps(db, model_id, copy_id=None, sub=None, with_positions=False):
     """Return the build steps of a `ready` model (parts per step, and with a copy what is missing), or `None`.
 
-    A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'`.
+    A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'`. When `with_positions` is true, each step entry also includes a sorted `positions` list of the kept instance indices in that step.
     """
     row = get(db, model_id)
     if row is None or row['state'] != 'ready':
@@ -1245,7 +1245,10 @@ def steps(db, model_id, copy_id=None, sub=None):
                 part['missing'] = missing_counts[(item_id, color_id)]
                 part['have'] = count - part['missing']
             parts_list.append(part)
-        step_list.append({'step': step, 'subs': step_subs, 'parts': parts_list, 'untied': untied_count})
+        entry = {'step': step, 'subs': step_subs, 'parts': parts_list, 'untied': untied_count}
+        if with_positions:
+            entry['positions'] = sorted(positions)
+        step_list.append(entry)
 
     if state is None:
         first_stuck_step = None

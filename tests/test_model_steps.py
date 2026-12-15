@@ -221,3 +221,55 @@ def test_converter_two_sidecar_without_heights_is_one_step(ties_env):
     assert [s['step'] for s in result['steps']] == [0]
     total = sum(p['count'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
     assert total == len(inst)
+
+
+def _assert_step_positions(result, expected_positions):
+    all_positions = []
+    for s in result['steps']:
+        positions = s['positions']
+        assert positions == sorted(positions)
+        assert len(positions) == sum(p['count'] for p in s['parts']) + s['untied']
+        all_positions.extend(positions)
+    assert len(all_positions) == len(set(all_positions))
+    assert sorted(all_positions) == sorted(expected_positions)
+    total = sum(p['count'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
+    assert len(all_positions) == total
+
+
+def test_steps_positions_cover_kept_positions_once(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    _setup_figures(ties_env, monkeypatch)
+    inst = _inst(ties_env)
+    subs = models3d.sidecar(db, model_id)['subs']
+
+    default = models3d.steps(db, model_id, with_positions=True)
+    _assert_step_positions(default, range(len(inst)))
+    baseline = models3d.steps(db, model_id)
+    assert [{k: v for k, v in s.items() if k != 'positions'} for s in default['steps']] == baseline['steps']
+
+    whole = models3d.steps(db, model_id, sub='whole', with_positions=True)
+    _assert_step_positions(whole, range(len(inst)))
+    assert whole == default
+
+    main = models3d.steps(db, model_id, sub='main', with_positions=True)
+    _assert_step_positions(main, [pos for pos, row in enumerate(inst) if row[3] == 0])
+
+    for k in range(1, len(subs)):
+        wanted = {i for i, path in enumerate(subs) if path == subs[k] or path.startswith(subs[k] + ' > ')}
+        kept = [pos for pos, row in enumerate(inst) if row[3] in wanted]
+        if not kept:
+            continue
+        _assert_step_positions(models3d.steps(db, model_id, sub=k, with_positions=True), kept)
+
+
+def test_steps_without_positions_has_no_positions_key(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    _setup_figures(ties_env, monkeypatch)
+    for result in (
+        models3d.steps(db, model_id),
+        models3d.steps(db, model_id, sub='main'),
+        models3d.steps(db, model_id, with_positions=False),
+    ):
+        assert result['steps']
+        for s in result['steps']:
+            assert 'positions' not in s

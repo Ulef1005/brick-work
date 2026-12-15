@@ -57,7 +57,7 @@ The set page lists the other official models of the set under **Other models of 
 - A flag names what a model lacks or differs in: **Alternate build**, **Model has missing parts**, **Patterns or stickers missing**.
 - While a model is converting, the page says *This 3D model is still being converted.*
 - When the model waits for the 3D set-up, the set page says what is missing and has **Set up 3D models**. The catalogue has no LDraw part numbers or the LDraw parts library is not on the server yet. While the set-up runs it says so, and if it stops it names the step and has **Try again**. The 3D view says the same where missing parts cannot be shown because the catalogue has no LDraw part numbers. On a read-only instance the hint has no button.
-- When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing.
+- When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing. For an official set from 2020 on, the page adds that the LEGO Builder app may have 3D instructions, with a link to LEGO's page about the app. Brick Work does not know which sets the app covers.
 
 When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs; **Building instructions** says *Not built yet* for now.
 

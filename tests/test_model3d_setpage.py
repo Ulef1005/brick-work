@@ -112,7 +112,7 @@ def _photo(n, caption=''):
     return {'id': n, 'index': n - 1, 'url': f'/photos/{n}.jpg', 'caption': caption, 'created_at': '2026-12-01'}
 
 
-def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=None, copy_id=7, progress=None):
+def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=None, copy_id=7, progress=None, year=1988, item_no='6085-1'):
     return SimpleNamespace(
         progress=progress,
         item_id=item_id,
@@ -121,7 +121,7 @@ def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=No
         photos=photos if photos is not None else [],
         name="Black Monarch's Castle",
         number_text='6085-1',
-        item_no='6085-1',
+        item_no=item_no,
         wish=wish,
         unidentified=False,
         colour_choices=None,
@@ -143,7 +143,7 @@ def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=No
         used_in=None,
         theme='Castle',
         category=None,
-        year=1988,
+        year=year,
     )
 
 
@@ -208,6 +208,40 @@ def test_ready_model_hero_assets_and_credit(setpage_env):
     assert 'converted 3 Dec 2026' in html
     assert 'parts: <a href="https://www.ldraw.org/" target="_blank" rel="noopener noreferrer">LDraw.org</a>' in html
     assert '<select' not in html
+
+
+BUILDER_SENTENCE = 'may have 3D instructions for this set.'
+BUILDER_LINK = 'href="https://www.lego.com/en-us/builder-app" target="_blank" rel="noopener noreferrer">LEGO Builder app</a>'
+
+
+def test_no_model_for_a_set_from_2020_points_to_the_builder_app(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 180, state='none', tmp_path=tmp_path)
+    html = render(_set_detail(180, year=2020, item_no='76999-1'))
+    assert BUILDER_SENTENCE in html
+    assert BUILDER_LINK in html
+    assert 'has 3D instructions' not in html
+
+
+def test_no_model_older_unyeared_or_unofficial_set_has_no_builder_hint(setpage_env):
+    db, tmp_path, render = setpage_env
+    for item_id, year, number in ((181, 2019, '76999-1'), (182, None, '76999-1'), (183, 2024, 'COMCON034-1'), (184, 2024, None)):
+        model3d_helpers.add_model(db, item_id, state='none', tmp_path=tmp_path)
+        html = render(_set_detail(item_id, year=year, item_no=number))
+        assert 'No 3D model of this set yet' in html
+        assert BUILDER_SENTENCE not in html
+        assert 'builder-app' not in html
+
+
+def test_builder_hint_only_in_the_no_model_state(setpage_env):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 185, state='ready', tmp_path=tmp_path)
+    model3d_helpers.add_model(db, 186, state='pending', tmp_path=tmp_path)
+    model3d_helpers.add_model(db, 187, state='failed', tmp_path=tmp_path)
+    for item_id in (185, 186, 187, 188):                      # 188: never checked, no model row
+        html = render(_set_detail(item_id, year=2024, item_no='76999-1'))
+        assert BUILDER_SENTENCE not in html
+        assert 'builder-app' not in html
 
 
 def test_none_state_shows_invitation_without_viewer_assets(setpage_env):

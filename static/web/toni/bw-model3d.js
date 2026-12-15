@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook, standInLook, damagedPieceLook, previewStandInData } from './bw-model3d-steps.js';
+import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook, standInLook, damagedPieceLook, previewStandInData, effectiveStandIn } from './bw-model3d-steps.js';
 import { sectionTints, parseSections } from './bw-model3d-sections.js';
 import { APART_LABEL_T, apartOffsets, placeLabels } from './bw-model3d-apart.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
@@ -703,7 +703,7 @@ function start(stage) {
   let missingColour = readMissingChoice(safeLocalStorage(), setId);
   const markedMaterials = new Map();
   let damagedMaterial = null;
-  const missingSet = new Set(), standInMap = new Map(), batchRecords = [], looseMeshes = [], edgeLines = [];
+  const missingSet = new Set(), standInMap = new Map(), previewMap = new Map(), batchRecords = [], looseMeshes = [], edgeLines = [];
   const scratchMatrix = new THREE.Matrix4(), scratchDrop = new THREE.Vector3();
   const raycaster = fullView ? new THREE.Raycaster() : null;
   const pointerNdc = fullView ? new THREE.Vector2() : null;
@@ -754,12 +754,16 @@ function start(stage) {
     return look;
   }
 
+  // the stand-in of a position: a real stand-in, or while the missing view is shown a previewed missing piece (#1560 slice 3)
+  function standInFor(pos) {
+    return effectiveStandIn(standInMap, viewMode === 'missing' && missingSet.has(pos) ? previewMap : null, pos);
+  }
   function classifyInstance(pos, look = currentLook()) {
     if (holdFocus) {
       const held = holdRole(pos, { focus: holdFocus, built: holdBuilt, highlight: holdHighlight });
       if (held) return held;
     }
-    if (standInMap.has(pos)) return 'solid';
+    if (standInFor(pos)) return 'solid';
     // damaged pieces: only in the gap view, never in a 'whole' picture, and in line view only the tapped line stays marked (the rest follows the rest rules)
     if (gapSet && damagedSet.size > 0 && captureLook !== 'whole'
         && !(viewMode === 'line' && activeLineInstances.size > 0 && !activeLineInstances.has(pos))
@@ -890,8 +894,8 @@ function start(stage) {
         const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
         let { solid: solidIdx, ghost: ghostIdx, focus: focusIdx, marked: markedIdx, damaged: damagedIdx = [] } = splitShown(limit, i =>
           i < rec.inst.length ? classifyInstance(rec.inst[i], look) : (ghostLoose ? 'ghost' : 'solid'));
-        let standIdx = solidIdx.filter(i => standInMap.has(rec.inst[i]));
-        solidIdx = solidIdx.filter(i => !standInMap.has(rec.inst[i]));
+        let standIdx = solidIdx.filter(i => standInFor(rec.inst[i]));
+        solidIdx = solidIdx.filter(i => !standInFor(rec.inst[i]));
         if (sub) {
           // a sub-model alone: the same split, only its own pieces
           const inSub = i => sub.has(rec.inst[i]);
@@ -935,7 +939,7 @@ function start(stage) {
           const standColors = rec.colors ? rec.colors.slice() : [];
           let hasStandColor = Boolean(rec.colors) || Boolean(sm.instanceColor);
           for (const i of standIdx) {
-            const c = standInLook({ rest: missingColour.rest, rgb: standInMap.get(rec.inst[i]) }).colour;
+            const c = standInLook({ rest: missingColour.rest, rgb: standInFor(rec.inst[i]).rgb }).colour;
             if (c !== 'part') {
               standColors[i] = new THREE.Color(c);
               hasStandColor = true;
@@ -1025,8 +1029,8 @@ function start(stage) {
         }
         const role = pos !== undefined ? classifyInstance(pos, look) : (ghostLoose ? 'ghost' : 'solid');
         rec.mesh.onBeforeRender = noop;
-        if (pos !== undefined && standInMap.has(pos)) {
-          const { colour } = standInLook({ rest: missingColour.rest, rgb: standInMap.get(pos) });
+        if (pos !== undefined && standInFor(pos)) {
+          const { colour } = standInLook({ rest: missingColour.rest, rgb: standInFor(pos).rgb });
           if (colour !== 'part') {
             if (!rec.stoodMaterial) rec.stoodMaterial = cloneMaterialVariant(rec.origMaterial, m => m.clone());
             const mats = Array.isArray(rec.stoodMaterial) ? rec.stoodMaterial : [rec.stoodMaterial];
@@ -1367,6 +1371,7 @@ function start(stage) {
         if (!data || !Array.isArray(data.missing)) throw new Error('Invalid state payload');
         missingSet.clear();
         standInMap.clear();
+        previewMap.clear();
         for (const pos of data.missing) {
           if (Number.isFinite(pos)) missingSet.add(pos);
         }
@@ -1382,6 +1387,7 @@ function start(stage) {
         stateStatus = missingSet.size > 0 ? 'ready' : 'empty';
         if (stateStatus !== 'ready') {
           standInMap.clear();
+          previewMap.clear();
           viewMode = 'default';
           activeLineKey = '';
           activeLineInstances.clear();
@@ -1395,6 +1401,7 @@ function start(stage) {
         if (disposed || seq !== fetchSeq) return;
         missingSet.clear();
         standInMap.clear();
+        previewMap.clear();
         stateStatus = 'failed';
         viewMode = 'default';
         activeLineKey = '';
@@ -2216,6 +2223,7 @@ function start(stage) {
     fetchSeq++;
     missingSet.clear();
     standInMap.clear();
+    previewMap.clear();
     viewMode = 'default';
     activeLineKey = '';
     activeLineInstances.clear();
@@ -2398,11 +2406,19 @@ function start(stage) {
       if (toggle.getAttribute('aria-pressed') === 'true') {
         toggle.setAttribute('aria-pressed', 'false');
         previewStage?.removeAttribute('data-bm-preview');
+        previewMap.clear();
+        applyBatchVisuals();
+        if (shown) requestDraw();
         return;
       }
       for (const other of previewToggles) other.setAttribute('aria-pressed', 'false');
       toggle.setAttribute('aria-pressed', 'true');
-      previewStage?.setAttribute('data-bm-preview', JSON.stringify(previewStandInData(row.dataset.bmPreviewAlt)));
+      const preview = previewStandInData(row.dataset.bmPreviewAlt);
+      previewStage?.setAttribute('data-bm-preview', JSON.stringify(preview));
+      previewMap.clear();
+      for (const pos of preview.positions) previewMap.set(pos, preview.rgb);
+      applyBatchVisuals();
+      if (shown) requestDraw();
     });
   }
   missingSwitch?.addEventListener('click', onMissingClick, { once: false });

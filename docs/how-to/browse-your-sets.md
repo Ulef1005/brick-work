@@ -71,6 +71,8 @@ The **Missing parts** tab highlights every instance of each missing part in colo
 
 The **Building instructions** tab steps through the model one building step at a time. **Next** and **Back**, the arrow keys and Page Up and Page Down move between steps, and you can type a step number or choose a cell in the strip. The model shows what is built so far pale and the pieces of this step in their colour. The list names the parts of the step and how many you need. With a copy, each line says how many you have. A step with missing pieces is hatched in the strip. A box names the first step you cannot build and says how far you can build. A model whose file has no step markers is cut into layers by height instead. Where the list would show where a part is kept, it does not yet.
 
+The `part` query parameter of the 3D view, `part=<item_id>:<colour_id>` (or `part=<item_id>` for a figure), opens **Building instructions** at the step that needs the part. The view highlights the places of the part and offers **Show all**.
+
 If your catalogue is older than the 3D feature, Brick Work shows a hint and you must download the catalogue again.
 
 The model opens complete, even when a copy has missing parts. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.

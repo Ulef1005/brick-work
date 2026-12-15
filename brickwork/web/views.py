@@ -1270,9 +1270,9 @@ def bw_matcher():
 
 
 def bw_workbench_page(mode):
-    from ..core import workbench
+    from ..core import models3d, workbench
     rows, copies, history, selected, error = [], [], [], request.args.getlist('copy'), None
-    match_groups = []
+    match_groups, ready_sets = [], set()
     ranking = request.args.getlist('rank') if request.args.get('ranked') else list(workbench.PICKER_DEFAULT)
     rank_keys = []
     try:
@@ -1291,12 +1291,14 @@ def bw_workbench_page(mode):
                     row['places'] = places.get((row['item_id'], row['color_id']), [])
             if mode == 'matcher':
                 match_groups = workbench.group_matches(db, rows, all_gaps)
+                set_ids = sorted({g['copy']['item_id'] for g in match_groups if g['copy'].get('item_type') == 'S'})
+                ready_sets = set(models3d.ready_items(db, set_ids)) if set_ids else set()      # one call for the page: the sets that have a ready model
             history = workbench.history(db)
     except (ValueError, sqlite3.Error, OSError):
         error = 'Brick Work database is not available. Check BW_DB_PATH and try again.'
     start = min(max(request.args.get('part', 1, type=int) - 1, 0), max(len(rows) - 1, 0)) if mode == 'picker' else 0   # ?part=7 puts the run on its 7th part (a reload, a link)
     return render_no_store('web/toni/web/bw_workbench.html', mode=mode, start=start,
-        rows=rows, ranking=ranking, rank_keys=rank_keys, picking=request.args.get('pick') == '1', match_groups=match_groups, copies=copies,
+        rows=rows, ranking=ranking, rank_keys=rank_keys, picking=request.args.get('pick') == '1', match_groups=match_groups, ready_sets=ready_sets, copies=copies,
         selected=selected, history=history, error=error, csrf_token=bw_add_token())
 
 
@@ -1887,7 +1889,7 @@ def bw_collection_item(item_id):
             attach_stills(db, [detail])
     except ValueError as exc:
         abort(404, str(exc))
-    return bw_collection_detail_response(detail, choices, collection.TYPES.get(letter, 'Collection'))
+    return bw_collection_detail_response(detail, choices, collection.TYPES.get(letter, 'Collection'), colour)
 
 
 def identity_notice(db, text):
@@ -2040,13 +2042,36 @@ def bw_collection_item_by_number(kind, number):
     return redirect(url_for('web.bw_collection_item', item_id=item_id, **args), 301)
 
 
-def bw_collection_detail_response(detail, choices, title):
+def _used_set(row):
+    """The item id of the set a used-in row belongs to."""
+    return row.get('set_id') or row['item_id']
+
+
+def _show_in_set(detail, colour):
+    """`(part string, ready set ids)` for the used-in rows of a part or figure page: one `ready_items` call, only when there are rows."""
+    from ..core import models3d
+    used = detail.get('used_in') or []
+    if detail.get('item_type') == 'M':
+        part = str(detail['item_id'])
+    elif detail.get('item_type') == 'P' and colour is not None:
+        part = f"{detail['item_id']}:{colour}"
+    else:
+        return None, set()
+    if not used:
+        return part, set()
+    set_ids = sorted({_used_set(r) for r in used})
+    with _database(read_only=True) as db:
+        return part, set(models3d.ready_items(db, set_ids))
+
+
+def bw_collection_detail_response(detail, choices, title, colour=None):
     from .model_views import set_page_model                                # lazy: model_views imports this module
     for photo in detail.get('photos', ()):                                 # an own photo is served by the image route, by its text id
         photo['url'] = url_for('web.bw_image', image_id=photo['id'])
+    part_string, ready_sets = _show_in_set(detail, colour)
     return render_no_store('web/toni/web/bw_collection_detail.html',
         title=title, detail=detail, choices=choices, csrf_token=bw_add_token(), can_edit=bw_collection_editable(),
-        model3d=set_page_model(detail, request.args))
+        model3d=set_page_model(detail, request.args), part_string=part_string, ready_sets=ready_sets)
 
 
 @web_page.get('/collection/wishes')
@@ -2078,7 +2103,7 @@ def bw_collection_wish(identifier):
             detail = collection.detail(db, wish['item_id'], colour=wish['color_id'], wish_id=identifier)
         except ValueError as exc: abort(404, str(exc))
         choices = collection.options(db, include_wishlists=True)
-    return bw_collection_detail_response(detail, choices, 'Wishlist')
+    return bw_collection_detail_response(detail, choices, 'Wishlist', wish['color_id'])
 
 
 def bw_lot_page(identifier, stock_id=None):

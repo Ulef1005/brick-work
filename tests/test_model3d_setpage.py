@@ -112,8 +112,9 @@ def _photo(n, caption=''):
     return {'id': n, 'index': n - 1, 'url': f'/photos/{n}.jpg', 'caption': caption, 'created_at': '2026-12-01'}
 
 
-def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=None, copy_id=7):
+def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=None, copy_id=7, progress=None):
     return SimpleNamespace(
+        progress=progress,
         item_id=item_id,
         item_type=item_type,
         image=image,
@@ -825,7 +826,7 @@ def test_stuck_row_sentence_equals_the_building_instructions_callout(setpage_env
     model3d_helpers.add_model(db, 200, state='ready', tmp_path=tmp_path, triangles=42000)
     result = _stuck_steps(1)
     monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: result)
-    page_html = render(_set_detail(200, image=5, copy_id='7'), query='?copy=7')
+    page_html = render(_set_detail(200, image=5, copy_id='7', progress={"missing": 2, "total": 10, "missing_pieces": 2, "damaged_pieces": 0}), query='?copy=7')
     row = _row_html(page_html)
     assert row is not None
     sentence = "Step 1 of 3, 4 of the model's 10 pieces."
@@ -848,7 +849,7 @@ def test_stuck_row_for_a_copy_stuck_in_step_1_opens_step_1(setpage_env, monkeypa
     db, tmp_path, render = setpage_env
     model3d_helpers.add_model(db, 201, state='ready', tmp_path=tmp_path, triangles=42000)
     monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: _stuck_steps(0))
-    row = _row_html(render(_set_detail(201, image=5, copy_id='7'), query='?copy=7'))
+    row = _row_html(render(_set_detail(201, image=5, copy_id='7', progress={"missing": 2, "total": 10, "missing_pieces": 2, "damaged_pieces": 0}), query='?copy=7'))
     assert row is not None
     assert 'Step 1 already lacks parts.' in row.group(2)
     assert 'tab=steps' in row.group(1) and 'step=1' in row.group(1)
@@ -968,3 +969,16 @@ def test_sections_set_page_with_copy_and_without_copy(setpage_env, monkeypatch):
         page_no_copy = model_views.set_page_model(_set_detail(181, copy_id=None), {})
     assert page_no_copy['sections'] == {'sentence': None}
     assert seen_copies == ['7', None]
+
+
+def test_a_sub_model_view_offers_no_build_until_stuck():
+    """A sub-model's steps are a filtered list, so its step 1 is not the model's: the button and the step-1 block stay out."""
+    view_app = Flask(__name__)
+    view_bp = Blueprint('web', __name__)
+    view_bp.add_url_rule('/collection/item/<int:item_id>/3d', 'bw_model_full_view', lambda item_id: '')
+    view_app.register_blueprint(view_bp)
+    with view_app.test_request_context('/'):
+        data = model_views._build_steps_view_data(
+            _stuck_steps(0), {}, has_copy=True, raw_step=None, item_id=200, link_args={}, form_hidden=[], choice='2',
+        )
+    assert data['stuck'] is None

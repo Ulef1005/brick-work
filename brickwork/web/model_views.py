@@ -440,7 +440,7 @@ def _stuck_summary(steps_result):
         return None
 
     def pieces(entry):
-        return sum(part['count'] for part in entry.get('parts') or ()) + (entry.get('untied') or 0)
+        return sum(part.get('count') or 0 for part in entry.get('parts') or ()) + (entry.get('untied') or 0)
 
     number = stuck_idx + 1
     last = number - 1 or None
@@ -501,7 +501,8 @@ def set_page_model(detail, args):
         stuck = None
         if url is not None:
             secs = models3d.sections(db, chosen['id'], copy_id=shown)
-            if shown:
+            progress_now = _detail_attr(detail, 'progress')
+            if shown and progress_now and _detail_attr(progress_now, 'missing'):      # a copy with nothing missing is never stuck: skip the steps read
                 stuck = _stuck_summary(models3d.steps(db, chosen['id'], copy_id=shown))
             live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
             b = None if live is not None else models3d.buildable(db, chosen['id'])
@@ -764,7 +765,7 @@ def _build_steps_view_data(
     show_all_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **link_args, step=step_num) if part_param is not None else None
 
     stuck_data = None
-    if stuck is not None and stuck_idx is not None:
+    if stuck is not None and stuck_idx is not None and choice == 'whole':        # a sub-model's steps are a filtered list: its step 1 is not the model's
         stuck_data = {
             **stuck,
             'lacking': stuck_lacking,

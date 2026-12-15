@@ -88,7 +88,7 @@
     {% endif %}
     {% if any_lines %}
     <p class="bm-note">{% if build_on %}Only the pieces you still need are marked.{% else %}Every piece of a part and colour with a gap is marked.{% endif %} Brick Work knows how many are missing, not which ones.</p>
-    {% elif not catalogue_hint %}
+    {% elif not catalogue_hint and not stand_in_lines %}
     <p class="bm-note">{{ 'Nothing damaged' if show == 'damaged' else 'Nothing missing' }}</p>
     {% endif %}
     {% if show_switch %}

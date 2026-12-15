@@ -327,6 +327,8 @@ def test_missing_tab_shows_stand_ins_no_longer_needed_when_missing_is_zero(app4,
     assert line_name in body
     assert '0 missing' in body
     assert 'bm-gap-line' not in body
+    assert 'Nothing missing' not in body          # review of #1560: the tab does not say both
+    assert 'None missing' not in body
 
 
 def test_missing_tab_without_stand_ins_renders_as_before(app4, pair, coll, world, tmp_path, monkeypatch):

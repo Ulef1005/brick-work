@@ -296,7 +296,7 @@ def _missing_parts_data(db, model_id, detail):
                 placements_map, unplaced_causes, missing_lines, unplaced, row, key, (item_id, color_id),
             )
             missing_positions.update(positions)
-        if stand_ins.surplus(missing, stands) > 0:
+        if missing is not None and stand_ins.surplus(missing, stands) > 0:      # an unrecorded missing count is not 'no longer needed'
             row = _gap_row(line, 'missing')
             row['copy_part_id'] = copy_part_id
             stand_in_lines.append(row)

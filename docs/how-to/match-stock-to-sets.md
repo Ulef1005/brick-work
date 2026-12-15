@@ -25,6 +25,8 @@ The page opens with a heading that gives the answer, such as **3 copies can be a
 5. Find the physical item and check it. Set **Transfer count** if you want to move fewer than suggested.
 6. Select **Give N** or **Take N**. Both move the items: the loose stock goes down by that count and so does the copy's missing count. The page reloads with the new numbers.
 
+A gap line whose set has a 3D model has a **Show in the set** link that opens the set's 3D view at the step where the part goes.
+
 Every move appears under **Recent saves**, with an **Undo** on each line.
 
 ## How matching works

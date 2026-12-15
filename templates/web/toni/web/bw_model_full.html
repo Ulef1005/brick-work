@@ -41,7 +41,7 @@
   {% if model_url %}
   <div class="bm-full-layout{% if tab in ('missing', 'model') or (tab == 'steps' and steps_data) %} has-panel{% endif %}">
   <div class="bm-full-view" data-bm-full-view data-bm-set-id="{{ item_id }}" data-bm-part-url="{{ url_for('web.bw_model_part', item_id=item_id, model=model_id, copy=copy) if copy else url_for('web.bw_model_part', item_id=item_id, model=model_id) }}">
-  <div class="bm-stage bm-full-stage" data-model-url="{{ model_url }}" data-bm-view="full"{% if state_url %} data-state-url="{{ state_url }}"{% endif %}{% if gap_lines or unplaced %} data-bm-gaps="{{ gap_positions }}"{% endif %}{% if shown %} data-bm-shown="{{ shown }}"{% endif %}{% if sections_data %} data-sections="{{ sections_data }}"{% endif %}{% if steps_data %} data-bm-steps='{{ steps_data.steps_json|tojson }}' data-bm-step-current="{{ steps_data.current_index }}"{% endif %}>
+  <div class="bm-stage bm-full-stage" data-model-url="{{ model_url }}" data-bm-view="full"{% if state_url %} data-state-url="{{ state_url }}"{% endif %}{% if gap_lines or unplaced %} data-bm-gaps="{{ gap_positions }}"{% endif %}{% if shown %} data-bm-shown="{{ shown }}"{% endif %}{% if sections_data %} data-sections="{{ sections_data }}"{% endif %}{% if steps_data %} data-bm-steps='{{ steps_data.steps_json|tojson }}' data-bm-step-current="{{ steps_data.current_index }}"{% endif %}{% if highlight %} data-highlight='{{ highlight|tojson }}'{% endif %}>
     <div class="bm-stage-label" data-bm-stage-label hidden aria-live="polite"></div>
   </div>
   {% if tab == 'model' %}{{ endcard(card) }}{% endif %}
@@ -139,6 +139,7 @@
   </div>
   {% elif tab == 'steps' and steps_data %}
   <aside class="bm-steps-panel">
+    {% if part_not_in_model %}<p class="bm-note">This part is not in the model.</p>{% endif %}
     <div class="bm-steps-controls">
       {% if steps_data.prev_url %}<a class="bm-steps-nav" data-bm-step-prev href="{{ steps_data.prev_url }}">Back</a>{% endif %}
       <form class="bm-steps-form" method="get" action="{{ form_action }}">
@@ -149,6 +150,7 @@
         <button type="submit">Go</button>
       </form>
       {% if steps_data.next_url %}<a class="bm-steps-nav" data-bm-step-next href="{{ steps_data.next_url }}">Next</a>{% endif %}
+      {% if steps_data.show_all_url %}<a class="bm-steps-nav" data-bm-show-all href="{{ steps_data.show_all_url }}">Show all</a>{% endif %}
     </div>
     <ul class="bm-steps-strip">
       {% for cell in steps_data.strip %}

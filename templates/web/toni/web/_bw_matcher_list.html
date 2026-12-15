@@ -4,6 +4,8 @@
 <p class="bw-match-explanation">Matches · {{ group.rows|length }} · Give or take</p>
 {% for row in group.rows %}<div class="bw-match-action"><div class="bp-match-action-pic tile">{{ picture(row) }}</div><div class="bw-identity">{{ identity(row) }}</div>
 <div><p class="mono">Needs {{ row.need }} · have {{ row.have }}</p>
+{% if ready_sets is defined and group['copy'].item_type == 'S' and group['copy'].item_id in ready_sets and row.target in ('part', 'figure') %}<a class="btn sec sm bw-show-in-set" href="{{ url_for('web.bw_model_full_view', item_id=group['copy'].item_id, copy=group['copy'].id, part=(row.item_id ~ ':' ~ row.color_id) if row.color_id is not none else row.item_id|string) }}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>Show in the set</a>
+{% endif %}
 {% if row.completes %}<span class="tag">Completes checked copy</span>{% endif %}
 {% if row.source_note %}<p>{{ row.source_note }}</p>
 {% endif %}

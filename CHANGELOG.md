@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The set page names the stand-ins in the parts list** (#1560). A part line with stand-ins now says how many of its missing parts they cover.
 - **Preview a stand-in in the 3D model** (#1560 slice 3). Each offered alternative has a Preview button that marks the places a stand-in would take. The marks are drawn in the viewer while the missing view is shown.
 
 - **Take a stand-in from the Missing parts tab** (#1560 slice 2). A missing line lists the loose parts that can stand in for it. Take one, or give one back.

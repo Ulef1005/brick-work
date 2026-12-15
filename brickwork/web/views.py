@@ -2068,9 +2068,11 @@ def _set_stand_in_counts(detail):
     """Each part line of the shown copy with missing > 0 gets `stand_in_count`, its covered stand-ins: one query for the page."""
     from ..core import stand_ins
     from ..core.model_instance import _shown_copy
+    lines = [l for l in detail.get('consists') or () if l.get('missing') and not l.get('spare') and not l.get('minifig_no') and l.get('id') is not None]
+    if not lines:
+        return
     copy_id = _shown_copy(detail)[0]
-    lines = [l for l in detail.get('consists') or () if l.get('missing') and not l.get('minifig_no') and l.get('id') is not None]
-    if copy_id is None or not lines:
+    if copy_id is None:
         return
     with _database(read_only=True) as db:
         by_line = stand_ins.for_copy(db, copy_id)

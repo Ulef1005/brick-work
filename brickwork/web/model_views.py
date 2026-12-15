@@ -383,6 +383,18 @@ def _full_view_url(item_id, model_id, copy, **extra):
         return None
 
 
+def _other_model_view(entry, item_id, copy, set_number):
+    line, notes = models3d.other_model_text(entry)
+    return {
+        'id': entry['model_id'],
+        'title': entry.get('title'),
+        'url': _full_view_url(item_id, entry['model_id'], copy),
+        'line': line,
+        'notes': notes,
+        **_credit_fields(entry, set_number),
+    }
+
+
 def setup3d_state(paths):
     """What the set page says about setting up 3D models: None when nothing is missing, else what is missing and the setup job's state."""
     need = models_setup.missing(paths)
@@ -504,6 +516,7 @@ def set_page_model(detail, args):
                 still_post_url = candidate
         state_url = url_for('web.bw_model_copy_state', copy_id=shown, model=chosen['id']) if url and shown else None
         instances = _model_placements_map(db, chosen['id']) if state_url else {}
+        others = models3d.other_models(db, item_id, copy_id=shown, shown=chosen['id']) if any('alternate' in (row.get('flags') or []) for row in ready_rows) else []
         catalogue_hint = ldraw.hint_due(db)
         build = None
         secs = None
@@ -563,6 +576,7 @@ def set_page_model(detail, args):
             }
             for row in ready_rows
         ],
+        'other_models': [_other_model_view(entry, item_id, copy, _detail_attr(detail, 'item_no')) for entry in others],
     }
 
 

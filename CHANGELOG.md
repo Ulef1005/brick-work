@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The set page lists the set's other official models** (#1472, #1346 slice 2). Under the copy's 3D model, a list **Other models of this set** shows two models with the copy's result for each, and **+ N more models** opens the rest. Each model opens in the full 3D view.
+
 - **Damaged parts show in the 3D model with their own marking** (#1484, #1108 slice 2). In the Missing parts tab a damaged part is drawn white with ink dots, so it stands apart from a missing part by shape as well as colour. The list isolates a damaged line's pieces when tapped, and tapping a damaged piece in the picture selects its line.
 
 - **Alternate models of a set, checked against a copy** (#1471, #1346 slice 1). `GET /copies/{id}/other-models` and the MCP tool `get_copy_other_models` list the set's other official models with the copy's result for each: every part there, parts missing, or not certain.

@@ -5,7 +5,7 @@
 -- =====================================================================
 
 CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) STRICT;
--- keys: schema_version='4.11' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.11 before the stand-ins table (#1508); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
+-- keys: schema_version='4.11' (4.0 before #131, 4.1 before #167/#155, 4.2 before #31, 4.3 before #25, 4.5 before the instruction thumbnails, 4.6 before copy.checked_by (#489), 4.7 before added_via and synced_from (#551), 4.8 before copy.rating and wish.priority (#690), 4.9 before set_model (#1099), 4.10 before the stand-ins table (#1508); connect() upgrades an older file in place); install_id; catalogue_id (bound at the first build; connect()
 -- refuses a catalogue whose catalogue_id differs); catalogue_item_high_water and
 -- catalogue_color_high_water (copied at every activation: a rebuild from scratch mints above
 -- them); migrated_from (3.3 file name, sha256, migration report digest) after the migration.

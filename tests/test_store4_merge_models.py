@@ -142,7 +142,7 @@ def triggers(path):
 
 
 def test_an_upgraded_database_has_the_triggers_of_a_fresh_one(tmp_path):
-    """The 4.9 to 4.10 and 4.10 to 4.11 steps recreate the two guards with the text of `brickwork.sql`, so both files end alike."""
+    """The 4.10 to 4.11 step recreates the two guards with the text of `brickwork.sql` (the 4.9 to 4.10 step has none of the stand-in lines), so both files end alike."""
     ddl = (Path(moves.__file__).parent / 'brickwork.sql').read_text()
     fresh, old = tmp_path / 'fresh.db', tmp_path / 'old.db'
     for path in (fresh, old):

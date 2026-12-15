@@ -68,7 +68,7 @@ UPGRADES = {
         " BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END",
         "CREATE TRIGGER set_model_item_guard_update BEFORE UPDATE OF item_id ON set_model WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set')\n"
         " BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END",
-        # #1336: set_model joins the merge and kind guards; 4.10 is unreleased, so both change inside it, with the text of brickwork.sql
+        # #1336: set_model joins the merge and kind guards; 4.10 is unreleased, so both change inside it (the stand-in lines come with the 4.10 to 4.11 step)
         'DROP TRIGGER IF EXISTS item_merge_guard',
         """CREATE TRIGGER item_merge_guard BEFORE UPDATE OF merged_into ON item WHEN new.merged_into IS NOT NULL AND (
  (old.origin='catalogue' AND old.catalogue_retired_at IS NULL)

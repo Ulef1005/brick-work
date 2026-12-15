@@ -26,5 +26,5 @@ A copy's part line can be short of pieces, and the same part in another colour o
 ## Consequences
 
 - An upgrade from schema 4.9 adds `copy_part_substitute`, its indexes and item guards, and recreates `item_merge_guard` and `item_kind_guard`.
-- The table comes with the 4.10 to 4.11 step (#1547); a 4.10 file made between #1530 and #1547 had no table, and that step creates it (#1547).
+- The table comes with the 4.10 to 4.11 step (#1547); a 4.10 file made before #1530 (a development file) has no table, and that step creates it.
 - **Rollback:** no released file holds a row, so a later step may drop the table.

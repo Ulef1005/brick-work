@@ -336,9 +336,9 @@ def set_ready(db, model_id, *, glb_path, triangles, converter_version, library_v
 
 
 def set_failed(db, model_id, *, converter_version, library_version):
-    """Move a model from `pending` or `failed` to `failed`, recording converter and library versions."""
+    """Move a model from `pending`, `found` or `failed` to `failed`, recording converter and library versions."""
     _need_transaction(db, 'set_failed')
-    _require_row(db, model_id, ('pending', 'failed'), 'failed')
+    _require_row(db, model_id, ('pending', 'found', 'failed'), 'failed')
     db.execute(
         "UPDATE set_model SET state='failed', converter_version=?, library_version=? WHERE id=?",
         (converter_version, library_version, model_id),

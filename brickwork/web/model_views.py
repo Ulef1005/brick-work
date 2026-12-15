@@ -265,10 +265,15 @@ def _append_gap_entry(placements_map, unplaced_causes, gap_lines, unplaced, row_
 
 
 def _missing_parts_data(db, model_id, detail):
+    from ..core import stand_ins
+
     placements_map, unplaced_causes = _placements_and_causes(db, model_id)
+    copy_id = _shown_copy(detail)[0]
+    stand_ins_by_line = stand_ins.for_copy(db, copy_id) if copy_id is not None else {}
 
     missing_lines = []
     damaged_lines = []
+    stand_in_lines = []
     unplaced = []
     missing_positions = set()
     damaged_positions = set()
@@ -278,13 +283,23 @@ def _missing_parts_data(db, model_id, detail):
             continue
         item_id = line.get('item_id')
         color_id = line.get('color_id')
-        key = (item_id, None if line.get('minifig_no') else color_id)
+        is_figure = bool(line.get('minifig_no'))
+        key = (item_id, None if is_figure else color_id)
+        copy_part_id = None if is_figure else line.get('id')
+        stands = stand_ins_by_line.get(copy_part_id, []) if copy_part_id is not None else []
         missing = line.get('missing')
         if missing and missing > 0:
+            row = _gap_row(line, 'missing')
+            row['copy_part_id'] = copy_part_id
+            row['stand_in_count'] = stand_ins.covered(missing, stands)
             positions = _append_gap_entry(
-                placements_map, unplaced_causes, missing_lines, unplaced, _gap_row(line, 'missing'), key, (item_id, color_id),
+                placements_map, unplaced_causes, missing_lines, unplaced, row, key, (item_id, color_id),
             )
             missing_positions.update(positions)
+        if stand_ins.surplus(missing, stands) > 0:
+            row = _gap_row(line, 'missing')
+            row['copy_part_id'] = copy_part_id
+            stand_in_lines.append(row)
         damaged = line.get('damaged')
         if damaged and damaged > 0:
             positions = _append_gap_entry(
@@ -292,7 +307,7 @@ def _missing_parts_data(db, model_id, detail):
             )
             damaged_positions.update(positions)
 
-    return missing_lines, damaged_lines, unplaced, json.dumps(sorted(missing_positions)), json.dumps(sorted(damaged_positions))
+    return missing_lines, damaged_lines, unplaced, json.dumps(sorted(missing_positions)), json.dumps(sorted(damaged_positions)), stand_in_lines
 
 
 def _build_gap_data(db, model_id, item_id, buildable, *, detail=None):
@@ -883,8 +898,9 @@ def bw_model_full_view(item_id):
             if build_on:
                 gap_lines, unplaced, gap_positions = _build_gap_data(db, chosen['id'], item_id, buildable, detail=detail)
                 damaged_lines, damaged_positions = [], '[]'
+                stand_in_lines = []
             else:
-                gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions = _missing_parts_data(db, chosen['id'], detail)
+                gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions, stand_in_lines = _missing_parts_data(db, chosen['id'], detail)
             has_missing_kind = bool(gap_lines) or any(row.get('kind') == 'missing' for row in unplaced)
             has_damaged_kind = bool(damaged_lines) or any(row.get('kind') == 'damaged' for row in unplaced)
             show_switch = has_missing_kind and has_damaged_kind
@@ -896,13 +912,14 @@ def bw_model_full_view(item_id):
                 unplaced = [row for row in unplaced if row.get('kind') == 'missing']
             elif show == 'damaged':
                 gap_lines, gap_positions = [], '[]'
+                stand_in_lines = []
                 unplaced = [row for row in unplaced if row.get('kind') == 'damaged']
             shown_copy_id = _shown_copy(detail)[0]
             label = collection.copy_labels(db, [shown_copy_id]).get(shown_copy_id) if shown_copy_id is not None else None
             label_parts = label.split() if label else ()
             copy_no = label_parts[-1] if label_parts and label_parts[-1].isdigit() else None
         else:
-            gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions = [], [], [], '[]', '[]'
+            gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions, stand_in_lines = [], [], [], '[]', '[]', []
             show_switch = False
             missing_lines_any = False
             copy_no = None
@@ -1069,6 +1086,7 @@ def bw_model_full_view(item_id):
         shown=shown,
         gap_lines=gap_lines,
         damaged_lines=damaged_lines,
+        stand_in_lines=stand_in_lines,
         unplaced=unplaced,
         gap_positions=gap_positions,
         damaged_positions=damaged_positions,

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The Missing parts tab shows the stand-ins you took** (#1560 slice 1). A missing line says how many of its pieces a stand-in covers, and a group lists the stand-ins no longer needed. The take and give-back buttons come later.
+
 - **Set Inspector: the groundwork for By section** (#1463 slices 1 and 2). The 3D model's placed pieces are counted per section, and a copy's required parts can be split over those sections, with a "Not in the model" group. No screen shows this yet.
 
 - **A set without a model points to the LEGO Builder app** (#1366). For an official set from 2020 on, the no-model note adds that the LEGO Builder app may have 3D instructions, with a link to LEGO's page about the app. Brick Work reads nothing from the app.

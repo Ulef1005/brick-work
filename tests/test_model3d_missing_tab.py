@@ -3,7 +3,7 @@ from contextlib import closing
 import html
 import re
 
-from brickwork.core import models3d
+from brickwork.core import checker, models3d, workbench
 from brickwork.core.connect import connect
 from tests.app4 import app4, client, pair, world, coll  # noqa: F401
 from tests.model3d_helpers import add_model
@@ -268,3 +268,79 @@ def test_full_view_carries_set_id_attribute(app4, pair, tmp_path, monkeypatch):
     match = re.search(r'<div[^>]*class="bm-full-view"[^>]*>', body)
     assert match is not None
     assert f'data-bm-set-id="{item_id}"' in match.group(0)
+
+
+def _brick_line(coll, world, *, missing=None):
+    line_id = coll.db.execute(
+        'SELECT id FROM main.copy_part WHERE copy_id=? AND item_id=? AND color_id=? '
+        'AND copy_figure_id IS NULL AND is_spare=0 AND retired_at IS NULL',
+        (world.copy_a, world.brick, world.red),
+    ).fetchone()[0]
+    if missing is not None:
+        coll.sql('UPDATE main.copy_part SET missing=? WHERE id=?', (missing, line_id))
+    return line_id
+
+
+def test_missing_tab_shows_stand_in_count_on_missing_row(app4, pair, coll, world, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        add_model(db, world.keep, state='ready', tmp_path=tmp_path)
+
+    line_id = _brick_line(coll, world, missing=2)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    workbench.take_substitute(coll.db, world.copy_a, line_id, white_stock, 1)
+    coll.db.commit()
+    monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(world.brick, world.red)])
+    monkeypatch.setattr(models3d, 'unplaced_lines', lambda db, model_id: [])
+
+    resp = logged_in(app4).get(f'/collection/item/{world.keep}/3d?tab=missing&copy={world.copy_a}')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    assert '2 of 4 missing, 1 of them a stand-in' in body
+    assert 'Stand-ins no longer needed' not in body
+
+    workbench.take_substitute(coll.db, world.copy_a, line_id, white_stock, 1)
+    coll.db.commit()
+    body = logged_in(app4).get(f'/collection/item/{world.keep}/3d?tab=missing&copy={world.copy_a}').get_data(as_text=True)
+    assert '2 of 4 missing, 2 of them stand-ins' in body
+    assert 'Stand-ins no longer needed' not in body
+
+
+def test_missing_tab_shows_stand_ins_no_longer_needed_when_missing_is_zero(app4, pair, coll, world, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        add_model(db, world.keep, state='ready', tmp_path=tmp_path)
+
+    line_id = _brick_line(coll, world, missing=2)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    workbench.take_substitute(coll.db, world.copy_a, line_id, white_stock, 1)
+    checker.save_missing(coll.db, world.copy_a, [{'id': line_id, 'missing': 0}])
+    coll.db.commit()
+    line_name = coll.db.execute('SELECT name FROM main.item WHERE id=?', (world.brick,)).fetchone()[0]
+    monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(world.brick, world.red)])
+    monkeypatch.setattr(models3d, 'unplaced_lines', lambda db, model_id: [])
+
+    resp = logged_in(app4).get(f'/collection/item/{world.keep}/3d?tab=missing&copy={world.copy_a}')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    assert 'Stand-ins no longer needed · 1 line' in body
+    assert line_name in body
+    assert '0 missing' in body
+    assert 'bm-gap-line' not in body
+
+
+def test_missing_tab_without_stand_ins_renders_as_before(app4, pair, coll, world, tmp_path, monkeypatch):
+    with closing(connect(pair)) as db, db:
+        add_model(db, world.keep, state='ready', tmp_path=tmp_path)
+
+    _brick_line(coll, world, missing=2)
+    monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(world.brick, world.red)])
+    monkeypatch.setattr(models3d, 'unplaced_lines', lambda db, model_id: [])
+
+    resp = logged_in(app4).get(f'/collection/item/{world.keep}/3d?tab=missing&copy={world.copy_a}')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    assert 'Stand-ins no longer needed' not in body
+    assert 'stand-in' not in body
+    assert '2 of 4 missing' in body

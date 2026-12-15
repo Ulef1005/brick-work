@@ -25,11 +25,15 @@ export function stepLimit(stepEnd, s, maxCount = Infinity) {
 }
 
 /**
- * Split a batch's first `limit` slots (those placed so far) by `roleOf(slot)`: 'solid', 'ghost', 'focus' or 'marked'.
+ * Split a batch's first `limit` slots (those placed so far) by `roleOf(slot)`: 'solid', 'ghost', 'focus', 'marked', or an extra bucket such as 'damaged' that exists only when used.
  */
 export function splitShown(limit, roleOf) {
   const split = { solid: [], ghost: [], focus: [], marked: [] };
-  for (let slot = 0; slot < limit; slot++) split[roleOf(slot)].push(slot);
+  for (let slot = 0; slot < limit; slot++) {
+    const r = roleOf(slot);
+    split[r] = split[r] || [];
+    split[r].push(slot);
+  }
   return split;
 }
 
@@ -151,6 +155,19 @@ export function standInLook({ rest = 'pale', rgb = null } = {}) {
     ? '#' + rgb.toLowerCase()
     : 'part';
   return { role: 'solid', colour, outline };
+}
+
+/**
+ * Return `{ role, colour, outline }` for a piece under the Damaged look table (issue #1484).
+ * Role table:
+ * - missing = true (a marked missing piece, damaged or not) -> missingPieceLook({ missing: true, rest, colour, seeThrough, marked: true }) (missing wins)
+ * - missing = false, damaged = true (a marked damaged piece) -> { role: 'damaged', colour: 'part', outline: false } (solid, always visible)
+ * - missing = false, damaged = false (an ordinary rest piece, also a damaged piece that is not marked because the kind is hidden) -> missingPieceLook({ missing: true, rest, colour, seeThrough, marked: false })
+ */
+export function damagedPieceLook({ missing = false, damaged = false, rest = 'pale', colour = 'part', seeThrough = false } = {}) {
+  if (missing) return missingPieceLook({ missing: true, rest, colour, seeThrough, marked: true });
+  if (damaged) return { role: 'damaged', colour: 'part', outline: false };
+  return missingPieceLook({ missing: true, rest, colour, seeThrough, marked: false });
 }
 
 const MISSING_COLOUR_IDS = new Set(MISSING_COLOURS.map(c => c.id));

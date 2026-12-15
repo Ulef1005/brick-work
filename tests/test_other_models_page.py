@@ -170,3 +170,36 @@ def test_list_stands_after_the_3d_block_with_a_viewer(page_env):
     block = re.search(r'<section class="bm-block" data-bm-block="3d".*?</section>', html, re.DOTALL).group(0)
     assert HEADING not in block
     assert html.count(HEADING) == 1
+
+
+def test_no_link_sits_inside_another_link(page_env):
+    """The credit links stand beside the row link, never inside it: nested anchors split the row in a browser (review of #1472)."""
+    from html.parser import HTMLParser
+
+    _alternates(page_env, 3)
+    html = page_env['page']()
+    depth, nested = 0, 0
+
+    class Probe(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            nonlocal depth, nested
+            if tag == 'a':
+                nested += depth
+                depth += 1
+
+        def handle_endtag(self, tag):
+            nonlocal depth
+            if tag == 'a' and depth:
+                depth -= 1
+
+    Probe().feed(html[html.index(HEADING):])
+    assert nested == 0
+
+
+def test_the_main_model_is_not_listed_when_an_alternate_is_shown(page_env):
+    ids = _alternates(page_env, 2)
+    detail = _set_detail(item_id=page_env['set_id'], copy_id=None)
+    html = page_env['render'](detail, f'?model={ids[0]}')
+    section = html[html.index(HEADING):] if HEADING in html else ''
+    assert section.count('bm-section-row"') + section.count('bm-section-row ') >= 1
+    assert f'model/{ids[0]}' not in section                    # the model in the picture is not offered again

@@ -13,16 +13,19 @@
 {%- if model3d and model3d.other_models -%}
 {%- set others = model3d.other_models -%}
 {%- macro other_row(e) -%}
-<span class="bm-section-row-t">{{ e.title or ('Model ' ~ e.id) }}</span>{% if e.line is not none %}<span class="bm-section-row-s">{{ e.line }}</span>{% endif %}{% for note in e.notes %}<span class="bm-section-row-s">{{ note }}</span>{% endfor %}<span class="bm-credit">Model: {{ e.author or 'Unknown' }}{% if e.licence %} · {% if e.licence_url %}<a href="{{ e.licence_url }}" target="_blank" rel="noopener noreferrer">{{ e.licence }}</a>{% else %}{{ e.licence }}{% endif %}{% endif %} · {% if e.omr_page %}<a href="{{ e.omr_page }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}</span>{{ toni_icon('chevron-right') }}
+<span class="bm-section-row-t">{{ e.title or ('Model ' ~ e.id) }}</span>{% if e.line is not none %}<span class="bm-section-row-s">{{ e.line }}</span>{% endif %}{% for note in e.notes %}<span class="bm-section-row-s">{{ note }}</span>{% endfor %}{% if e.url %}{{ toni_icon('chevron-right') }}{% endif %}
+{%- endmacro -%}
+{%- macro other_credit(e) -%}
+<span class="bm-credit">Model: {{ e.author or 'Unknown' }}{% if e.licence %} · {% if e.licence_url %}<a href="{{ e.licence_url }}" target="_blank" rel="noopener noreferrer">{{ e.licence }}</a>{% else %}{{ e.licence }}{% endif %}{% endif %} · {% if e.omr_page %}<a href="{{ e.omr_page }}" target="_blank" rel="noopener noreferrer">LDraw Official Model Repository</a>{% else %}LDraw Official Model Repository{% endif %}</span>
 {%- endmacro -%}
 <section class="bm-others" aria-labelledby="bm-others-title"><h3 class="bm-others-title" id="bm-others-title">Other models of this set</h3>
 {%- for e in others[:2] -%}
-{%- if e.url -%}<a class="bm-section-row" href="{{ e.url }}">{{ other_row(e) }}</a>{%- else -%}<div class="bm-section-row">{{ other_row(e) }}</div>{%- endif -%}
+<div class="bm-other">{%- if e.url -%}<a class="bm-section-row" href="{{ e.url }}">{{ other_row(e) }}</a>{%- else -%}<div class="bm-section-row">{{ other_row(e) }}</div>{%- endif -%}{{ other_credit(e) }}</div>
 {%- endfor -%}
 {%- if others|length>2 -%}
 <details class="bm-others-more"><summary>+ {{ others|length-2 }} more {{ 'model' if others|length==3 else 'models' }}</summary>
 {%- for e in others[2:] -%}
-{%- if e.url -%}<a class="bm-section-row" href="{{ e.url }}">{{ other_row(e) }}</a>{%- else -%}<div class="bm-section-row">{{ other_row(e) }}</div>{%- endif -%}
+<div class="bm-other">{%- if e.url -%}<a class="bm-section-row" href="{{ e.url }}">{{ other_row(e) }}</a>{%- else -%}<div class="bm-section-row">{{ other_row(e) }}</div>{%- endif -%}{{ other_credit(e) }}</div>
 {%- endfor -%}
 </details>
 {%- endif -%}

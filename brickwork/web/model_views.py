@@ -305,6 +305,13 @@ def _stand_in_offer(db, copy_part_id, room, colours=None):
     return offer
 
 
+def _stand_rows(stands, colours):
+    return [
+        {'id': s['id'], 'item_id': s['item_id'], 'color_id': s['color_id'], 'quantity': s['quantity'], 'colour': colours.get(s['color_id'], '')}
+        for s in stands
+    ]
+
+
 def _missing_parts_data(db, model_id, detail):
     from ..core import stand_ins
 
@@ -337,16 +344,7 @@ def _missing_parts_data(db, model_id, detail):
             row['offer'] = None
             row['offer_note'] = ''
             if copy_part_id is not None:
-                row['stands'] = [
-                    {
-                        'id': s['id'],
-                        'item_id': s['item_id'],
-                        'color_id': s['color_id'],
-                        'quantity': s['quantity'],
-                        'colour': colours.get(s['color_id'], ''),
-                    }
-                    for s in stands
-                ]
+                row['stands'] = _stand_rows(stands, colours)
                 row['held'] = sum(s['quantity'] for s in stands)
                 row['room'] = missing - row['held']
                 row['offer_url'] = (
@@ -361,6 +359,8 @@ def _missing_parts_data(db, model_id, detail):
         if missing is not None and stand_ins.surplus(missing, stands) > 0:      # an unrecorded missing count is not 'no longer needed'
             row = _gap_row(line, 'missing')
             row['copy_part_id'] = copy_part_id
+            row['stands'] = _stand_rows(stands, colours)           # a stand-in no longer needed can be given back from its group
+            row['held'] = sum(s['quantity'] for s in stands)
             stand_in_lines.append(row)
         damaged = line.get('damaged')
         if damaged and damaged > 0:
@@ -1242,7 +1242,7 @@ def bw_model_stand_in(item_id, action):
         abort(400)
     part = _parse_plain_int(request.form.get('part'))
     amount = _parse_plain_int(request.form.get('amount'))
-    if part is None or amount is None:
+    if part is None or amount is None or part > _SQLITE_MAX or amount < 1 or amount > _SQLITE_MAX:
         abort(400)
     model = request.form.get('model') or None
 
@@ -1254,12 +1254,12 @@ def bw_model_stand_in(item_id, action):
         item = _parse_plain_int(request.form.get('item'))
         color_raw = request.form.get('color')
         color = None if color_raw in (None, '', 'none') else _parse_plain_int(color_raw)
-        if item is None or (color_raw not in (None, '', 'none') and color is None):
+        if item is None or item > _SQLITE_MAX or (color_raw not in (None, '', 'none') and (color is None or color > _SQLITE_MAX)):
             abort(400)
 
     with open_collection() as db:
-        if db.execute('SELECT 1 FROM copy WHERE id=? AND archived_at IS NULL', (copy,)).fetchone() is None:
-            abort(404)
+        if db.execute('SELECT 1 FROM copy WHERE id=? AND item_id=? AND archived_at IS NULL', (copy, item_id)).fetchone() is None:
+            abort(404)                                         # the copy must be a copy of the set the address names
         if action == 'take':
             row = db.execute('SELECT color_id FROM main.stock WHERE id=?', (stock,)).fetchone()
             colour = _colour_name(db, row[0] if row is not None else None)
@@ -1283,6 +1283,7 @@ def bw_model_stand_in(item_id, action):
     return redirect(url_for('web.bw_model_full_view', item_id=item_id, copy=copy, tab='missing', **({'model': model} if model else {})))
 
 
+_SQLITE_MAX = 2**63 - 1
 _PLAIN_INT_RE = re.compile(r'^\d+$', re.ASCII)
 _HEX_COLOUR_RE = re.compile(r'^#?[0-9a-fA-F]{3,8}$')
 

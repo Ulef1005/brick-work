@@ -2,7 +2,7 @@
 from contextlib import closing
 import re
 
-from brickwork.core import models3d, stand_ins, workbench
+from brickwork.core import checker, models3d, stand_ins, workbench
 from brickwork.core.connect import connect
 from tests.app4 import app4, client, coll, pair, world  # noqa: F401
 from tests.model3d_helpers import add_model
@@ -214,3 +214,48 @@ def test_offer_note_when_every_gap_has_a_stand_in(app4, pair, coll, world, tmp_p
     body = client.get(f'/collection/item/{world.keep}/3d?tab=missing&copy={world.copy_a}&stand_in={line_id}').get_data(as_text=True)
     assert 'Give one back to try another. The copy stays incomplete until the exact parts are there.' in body
     assert 'Take 1' not in body
+
+
+def test_a_copy_of_another_set_is_refused(app4, pair, coll, world, tmp_path, monkeypatch):
+    """The copy must be a copy of the set the address names (review of #1560)."""
+    _setup_model(pair, tmp_path, world, monkeypatch)
+    line_id = _brick_line(coll, world, missing=2)
+    stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    client = logged_in(app4)
+    token = _csrf(client, world, line_id=line_id)
+    other_item = world.keep + 1000
+    resp = client.post(
+        f'/collection/item/{other_item}/3d/stand-in/take',
+        data={'csrf_token': token, 'copy': world.copy_a, 'part': line_id, 'stock': stock, 'amount': 1},
+    )
+    assert resp.status_code == 404
+    with closing(connect(pair)) as db:
+        assert db.execute('SELECT count(*) FROM main.copy_part_substitute WHERE copy_part_id=?', (line_id,)).fetchone()[0] == 0
+
+
+def test_zero_and_oversize_numbers_are_refused_not_a_500(app4, pair, coll, world, tmp_path, monkeypatch):
+    _setup_model(pair, tmp_path, world, monkeypatch)
+    line_id = _brick_line(coll, world, missing=2)
+    stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    client = logged_in(app4)
+    token = _csrf(client, world, line_id=line_id)
+    base = {'csrf_token': token, 'copy': world.copy_a, 'part': line_id, 'stock': stock, 'amount': 1}
+    for change in ({'amount': 0}, {'amount': 10 ** 25}, {'part': 10 ** 25}):
+        resp = client.post(f'/collection/item/{world.keep}/3d/stand-in/take', data={**base, **change})
+        assert resp.status_code == 400
+    back = {'csrf_token': token, 'copy': world.copy_a, 'part': line_id, 'item': world.brick, 'color': world.white, 'amount': 1}
+    for change in ({'color': 10 ** 25}, {'item': 10 ** 25}, {'amount': 0}):
+        resp = client.post(f'/collection/item/{world.keep}/3d/stand-in/give-back', data={**back, **change})
+        assert resp.status_code == 400
+
+
+def test_a_stand_in_no_longer_needed_has_a_give_back_control(app4, pair, coll, world, tmp_path, monkeypatch):
+    _setup_model(pair, tmp_path, world, monkeypatch)
+    line_id = _brick_line(coll, world, missing=2)
+    stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    workbench.take_substitute(coll.db, world.copy_a, line_id, stock, 1)
+    checker.save_missing(coll.db, world.copy_a, [{'id': line_id, 'missing': 0}])
+    coll.db.commit()
+    body = logged_in(app4).get(f'/collection/item/{world.keep}/3d?tab=missing&copy={world.copy_a}').get_data(as_text=True)
+    assert 'Stand-ins no longer needed' in body
+    assert 'Give back 1' in body

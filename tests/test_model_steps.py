@@ -1,5 +1,6 @@
 """#1500 slice 1: `models3d.steps()`."""
 from brickwork.core import models3d
+from tests.api2 import app4, call, v2  # noqa: F401
 from tests.app4 import coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model
 from tests.test_model_state import ties_env, _setup_figures, _mock_copy, _base_consists  # noqa: F401
@@ -131,3 +132,39 @@ def test_steps_not_found_cases(ties_env, monkeypatch):
     assert models3d.steps(db, 99999) is None
     assert models3d.steps(db, other_model['id'], 'c1') is None
     assert models3d.steps(db, model_id, 'missing-copy') is None
+
+
+def _steps_url(model_id, query='', no='1000-1'):
+    return f'/sets/by-number/{no}/models/{model_id}/steps{query}'
+
+
+# needs the openapi contract (docs/brickwork/openapi-v2.yaml), #1500
+def test_steps_api_equals_core(ties_env, v2, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    _copy_with_missing(ties_env, monkeypatch)
+    for copy_id in (None, 'c1'):
+        for sub in (None, 'main', '1'):
+            query = []
+            if copy_id:
+                query.append(f'copy={copy_id}')
+            if sub:
+                query.append(f'sub={sub}')
+            response = call(v2, _steps_url(model_id, '?' + '&'.join(query) if query else ''))
+            assert response.status_code == 200, response.json
+            assert response.json['data'] == models3d.steps(db, model_id, copy_id=copy_id, sub=sub)
+
+
+# needs the openapi contract (docs/brickwork/openapi-v2.yaml), #1500
+def test_steps_api_bad_sub_is_422(ties_env, v2):
+    for bad in ('x', '0', '-1'):
+        response = call(v2, _steps_url(ties_env['model_id'], f'?sub={bad}'))
+        assert response.status_code == 422, bad
+        assert response.json['code'] == 'validation_failed'
+
+
+# needs the openapi contract (docs/brickwork/openapi-v2.yaml), #1500
+def test_steps_api_unknown_filter_and_unknown_model(ties_env, v2):
+    response = call(v2, _steps_url(ties_env['model_id'], '?bogus=1'))
+    assert response.status_code == 400
+    assert response.json['code'] == 'unknown_filter'
+    assert call(v2, _steps_url(999999)).status_code == 404

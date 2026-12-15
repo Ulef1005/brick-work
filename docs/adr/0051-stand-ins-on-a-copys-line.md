@@ -10,7 +10,7 @@ A copy's part line can be short of pieces, and the same part in another colour o
 
 ## Decision
 
-- **One table `copy_part_substitute`.** Kept in `brickwork.db` (schema 4.10) with `id INTEGER PRIMARY KEY AUTOINCREMENT`, `copy_part_id INTEGER NOT NULL REFERENCES copy_part(id)`, `item_id INTEGER NOT NULL REFERENCES item(id)`, `color_id INTEGER NOT NULL REFERENCES color(id)`, `quantity INTEGER NOT NULL CHECK(quantity>0)`, and `UNIQUE(copy_part_id, item_id, color_id)`. A row reaching quantity `0` is deleted, never kept at `0`.
+- **One table `copy_part_substitute`.** Kept in `brickwork.db` (schema 4.11) with `id INTEGER PRIMARY KEY AUTOINCREMENT`, `copy_part_id INTEGER NOT NULL REFERENCES copy_part(id)`, `item_id INTEGER NOT NULL REFERENCES item(id)`, `color_id INTEGER NOT NULL REFERENCES color(id)`, `quantity INTEGER NOT NULL CHECK(quantity>0)`, and `UNIQUE(copy_part_id, item_id, color_id)`. A row reaching quantity `0` is deleted, never kept at `0`.
 - **Coverage of `missing` only.** Stand-ins cover `missing` only, never `damaged`. For every reader, `covered = min(missing, sum of the line's stand-in quantities)` and `surplus = sum - missing`.
 - **`copy_part.missing` stays unchanged.** A stand-in does not alter `copy_part.missing`, so completeness, the Matchmaker, orders, and the missing lists are unchanged, and the exact part is still offered. The copy stays incomplete while only stand-ins fill its gaps, and its value is unchanged.
 - **Take, give back, and `reduce_gap`.** Take writes a `stock_transfer` row of kind `part` (as a fill of that line in another colour; `copy_part_substitute` is the record of the stand-in). Give back uses `stock.add_loose` and writes no `stock_transfer` row. When a gap drops below the stand-ins (Take, Found, or an order allocation), the surplus stand-ins return to loose stock in the same receipt (`reduce_gap`).
@@ -26,5 +26,5 @@ A copy's part line can be short of pieces, and the same part in another colour o
 ## Consequences
 
 - An upgrade from schema 4.9 adds `copy_part_substitute`, its indexes and item guards, and recreates `item_merge_guard` and `item_kind_guard`.
-- A 4.10 file made before this step (an unreleased development file) does not get the table, so such a file is rebuilt from a 4.9 file or an export (precedent: #1336).
+- The table comes with the 4.10 to 4.11 step (#1547); a 4.10 file made before #1530 (a development file) has no table, and that step creates it.
 - **Rollback:** no released file holds a row, so a later step may drop the table.

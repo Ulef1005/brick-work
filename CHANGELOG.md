@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- **The Missing parts tab shows the stand-ins you took** (#1560 slice 1). A missing line says how many of its pieces a stand-in covers, and a group lists the stand-ins no longer needed. The take and give-back buttons come later.
+- **Take a stand-in from the Missing parts tab** (#1560 slice 2). A missing line lists the loose parts that can stand in for it. Take one, or give one back.
+
+- **The Missing parts tab shows the stand-ins you took** (#1560 slice 1). A missing line says how many of its pieces a stand-in covers, and a group lists the stand-ins no longer needed.
 
 - **The steps tab marks where a set you do not own gets stuck** (#1561). With the build switch on, the step where your loose parts first run out is marked, with its parts and no counts of what you have.
 

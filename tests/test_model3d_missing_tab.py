@@ -344,5 +344,6 @@ def test_missing_tab_without_stand_ins_renders_as_before(app4, pair, coll, world
 
     assert resp.status_code == 200
     assert 'Stand-ins no longer needed' not in body
-    assert 'stand-in' not in body
+    assert 'Stand-ins' not in body
+    assert 'bm-stands' not in body
     assert '2 of 4 missing' in body

@@ -5,18 +5,19 @@ from pathlib import Path
 import re
 from urllib.parse import quote
 
-from flask import abort, jsonify, redirect, request, send_file, url_for
+from flask import abort, flash, get_flashed_messages, jsonify, redirect, request, send_file, url_for
 from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import endcard, model_instance, models3d, omr_source
+from ..core import endcard, model_instance, models3d, omr_source, workbench
+from ..core.errors import StaleMatch
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
 from ..store4 import ldraw
 from . import catalogue_jobs, models_setup
 from .admin_ops import open_collection, store4_paths
-from .sync_common import _db
+from .sync_common import _db, _guard
 from .views import bw_add_csrf, bw_add_token, render_no_store, web_page
 
 _LICENCE_URLS = {
@@ -264,12 +265,60 @@ def _append_gap_entry(placements_map, unplaced_causes, gap_lines, unplaced, row_
     return ()
 
 
+def _colour_names(db):
+    return {r[0]: r[1] for r in db.execute('SELECT id, name FROM main.color')}
+
+
+def _colour_name(db, color_id):
+    if color_id is None:
+        return ''
+    row = db.execute('SELECT name FROM main.color WHERE id=?', (color_id,)).fetchone()
+    return row[0] if row and row[0] else ''
+
+
+def _stand_in_offer(db, copy_part_id, room, colours=None):
+    alts = workbench.alternatives(db, copy_part_id)
+    if not alts:
+        return []
+    colours = colours if colours is not None else _colour_names(db)
+    item_ids = tuple({alt['item_id'] for alt in alts})
+    ip = ','.join('?' for _ in item_ids)
+    items = {r[0]: r[1] or '' for r in db.execute(f'SELECT id, name FROM main.item WHERE id IN ({ip})', item_ids)}
+    storage_ids = tuple({alt['storage_id'] for alt in alts if alt['storage_id'] is not None})
+    storages = {}
+    if storage_ids:
+        sp = ','.join('?' for _ in storage_ids)
+        storages = {r[0]: r[1] for r in db.execute(f'SELECT id, name FROM main.storage WHERE id IN ({sp})', storage_ids)}
+    offer = []
+    for alt in alts:
+        if min(alt['have'], room) < 1:
+            continue
+        storage_id = alt['storage_id']
+        place = storages.get(storage_id) if storage_id is not None else None
+        offer.append({
+            'stock_id': alt['stock_id'],
+            'name': items.get(alt['item_id'], ''),
+            'colour': colours.get(alt['color_id'], ''),
+            'have': alt['have'],
+            'place': place or 'no storage place',
+        })
+    return offer
+
+
+def _stand_rows(stands, colours):
+    return [
+        {'id': s['id'], 'item_id': s['item_id'], 'color_id': s['color_id'], 'quantity': s['quantity'], 'colour': colours.get(s['color_id'], '')}
+        for s in stands
+    ]
+
+
 def _missing_parts_data(db, model_id, detail):
     from ..core import stand_ins
 
     placements_map, unplaced_causes = _placements_and_causes(db, model_id)
     copy_id = _shown_copy(detail)[0]
     stand_ins_by_line = stand_ins.for_copy(db, copy_id) if copy_id is not None else {}
+    colours = _colour_names(db)
 
     missing_lines = []
     damaged_lines = []
@@ -292,6 +341,17 @@ def _missing_parts_data(db, model_id, detail):
             row = _gap_row(line, 'missing')
             row['copy_part_id'] = copy_part_id
             row['stand_in_count'] = stand_ins.covered(missing, stands)
+            row['offer'] = None
+            row['offer_note'] = ''
+            if copy_part_id is not None:
+                row['stands'] = _stand_rows(stands, colours)
+                row['held'] = sum(s['quantity'] for s in stands)
+                row['room'] = missing - row['held']
+                row['offer_url'] = (
+                    _full_view_url(detail.get('item_id'), model_id, copy_id, tab='missing', stand_in=copy_part_id)
+                    if copy_id is not None and not _is_read_only()
+                    else None
+                )
             positions = _append_gap_entry(
                 placements_map, unplaced_causes, missing_lines, unplaced, row, key, (item_id, color_id),
             )
@@ -299,6 +359,8 @@ def _missing_parts_data(db, model_id, detail):
         if missing is not None and stand_ins.surplus(missing, stands) > 0:      # an unrecorded missing count is not 'no longer needed'
             row = _gap_row(line, 'missing')
             row['copy_part_id'] = copy_part_id
+            row['stands'] = _stand_rows(stands, colours)           # a stand-in no longer needed can be given back from its group
+            row['held'] = sum(s['quantity'] for s in stands)
             stand_in_lines.append(row)
         damaged = line.get('damaged')
         if damaged and damaged > 0:
@@ -915,8 +977,19 @@ def bw_model_full_view(item_id):
                 gap_lines, unplaced, gap_positions = _build_gap_data(db, chosen['id'], item_id, buildable, detail=detail)
                 damaged_lines, damaged_positions = [], '[]'
                 stand_in_lines = []
+                stand_in_messages = []
             else:
                 gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions, stand_in_lines = _missing_parts_data(db, chosen['id'], detail)
+                stand_in_open = _parse_plain_int(request.args.get('stand_in'))
+                if stand_in_open is not None and not _is_read_only() and _shown_copy(detail)[0] is not None:
+                    open_row = next((r for r in gap_lines if r.get('copy_part_id') == stand_in_open), None)
+                    if open_row is not None:
+                        if open_row['room'] <= 0:
+                            open_row['offer'] = []
+                            open_row['offer_note'] = 'Give one back to try another. The copy stays incomplete until the exact parts are there.'
+                        else:
+                            open_row['offer'] = _stand_in_offer(db, stand_in_open, open_row['room'])
+                stand_in_messages = get_flashed_messages(category_filter=['bw-stand-in'])
             has_missing_kind = bool(gap_lines) or any(row.get('kind') == 'missing' for row in unplaced)
             has_damaged_kind = bool(damaged_lines) or any(row.get('kind') == 'damaged' for row in unplaced)
             show_switch = has_missing_kind and has_damaged_kind
@@ -936,6 +1009,7 @@ def bw_model_full_view(item_id):
             copy_no = label_parts[-1] if label_parts and label_parts[-1].isdigit() else None
         else:
             gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions, stand_in_lines = [], [], [], '[]', '[]', []
+            stand_in_messages = []
             show_switch = False
             missing_lines_any = False
             copy_no = None
@@ -1111,6 +1185,7 @@ def bw_model_full_view(item_id):
         gap_lines=gap_lines,
         damaged_lines=damaged_lines,
         stand_in_lines=stand_in_lines,
+        stand_in_messages=stand_in_messages,
         unplaced=unplaced,
         gap_positions=gap_positions,
         damaged_positions=damaged_positions,
@@ -1123,6 +1198,7 @@ def bw_model_full_view(item_id):
         sub_choice=str(choice),
         model_id=chosen['id'],
         copy=copy,
+        shown_copy=shown_copy,
         build_on=build_on,
         build_url=build_url,
         credit=credit,
@@ -1149,6 +1225,65 @@ def bw_model_full_view(item_id):
     )
 
 
+def _stand_in_flash(amount, colour, verb):
+    lead = f'{amount} {colour}' if colour else str(amount)
+    return f'{lead} {verb}'
+
+
+@web_page.post('/collection/item/<int:item_id>/3d/stand-in/<action>')
+@login_required
+def bw_model_stand_in(item_id, action):
+    """The Missing parts tab's writes: take a loose part as a stand-in, or give a stand-in back (#1560 slice 2)."""
+    if action not in ('take', 'give-back'):
+        abort(404)
+    _guard()
+    copy = request.form.get('copy') or ''
+    if not copy:
+        abort(400)
+    part = _parse_plain_int(request.form.get('part'))
+    amount = _parse_plain_int(request.form.get('amount'))
+    if part is None or amount is None or part > _SQLITE_MAX or amount < 1 or amount > _SQLITE_MAX:
+        abort(400)
+    model = request.form.get('model') or None
+
+    if action == 'take':
+        stock = request.form.get('stock') or ''
+        if not stock:
+            abort(400)
+    else:
+        item = _parse_plain_int(request.form.get('item'))
+        color_raw = request.form.get('color')
+        color = None if color_raw in (None, '', 'none') else _parse_plain_int(color_raw)
+        if item is None or item > _SQLITE_MAX or (color_raw not in (None, '', 'none') and (color is None or color > _SQLITE_MAX)):
+            abort(400)
+
+    with open_collection() as db:
+        if db.execute('SELECT 1 FROM copy WHERE id=? AND item_id=? AND archived_at IS NULL', (copy, item_id)).fetchone() is None:
+            abort(404)                                         # the copy must be a copy of the set the address names
+        if action == 'take':
+            row = db.execute('SELECT color_id FROM main.stock WHERE id=?', (stock,)).fetchone()
+            colour = _colour_name(db, row[0] if row is not None else None)
+            try:
+                workbench.take_substitute(db, copy, part, stock, amount)
+                flash(_stand_in_flash(amount, colour, 'taken as a stand-in'), 'bw-stand-in')
+            except StaleMatch:
+                flash('That part is no longer in loose stock. Nothing was moved.', 'bw-stand-in')
+            except ValueError as exc:
+                flash(str(exc), 'bw-stand-in')
+        else:
+            colour = _colour_name(db, color)
+            try:
+                workbench.give_back_substitute(db, copy, part, item, color, amount)
+                flash(_stand_in_flash(amount, colour, 'is back in loose stock, without a storage place'), 'bw-stand-in')
+            except StaleMatch as exc:
+                flash(str(exc), 'bw-stand-in')
+            except ValueError as exc:
+                flash(str(exc), 'bw-stand-in')
+
+    return redirect(url_for('web.bw_model_full_view', item_id=item_id, copy=copy, tab='missing', **({'model': model} if model else {})))
+
+
+_SQLITE_MAX = 2**63 - 1
 _PLAIN_INT_RE = re.compile(r'^\d+$', re.ASCII)
 _HEX_COLOUR_RE = re.compile(r'^#?[0-9a-fA-F]{3,8}$')
 

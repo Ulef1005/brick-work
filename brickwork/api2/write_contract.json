@@ -1331,6 +1331,26 @@
       "undo_nullable": true
     },
     {
+      "endpoint": "post_models_parts_list",
+      "event_nullable": false,
+      "if_match": false,
+      "method": "POST",
+      "multipart": false,
+      "path": "/models/parts-list",
+      "piece": "M.11c",
+      "query": [
+        "name"
+      ],
+      "required": false,
+      "schema": {
+        "$ref": "#/components/schemas/ModelText"
+      },
+      "statuses": [
+        200
+      ],
+      "undo_nullable": false
+    },
+    {
       "endpoint": "patch_sources_by_source",
       "event_nullable": false,
       "if_match": false,
@@ -3209,6 +3229,11 @@
         }
       },
       "type": "object"
+    },
+    "ModelText": {
+      "description": "An LDraw model as UTF-8 text.",
+      "maxLength": 5242880,
+      "type": "string"
     },
     "NameInput": {
       "properties": {

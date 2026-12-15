@@ -536,6 +536,9 @@ The find tool follows the item convention: provider, kind and key, resolved thro
 | `GET /jobs/{id}` | One job. | read | M.11d | same |
 | `POST /jobs/{id}/resume` | Resume an interrupted or budget-waiting job; a failed job needs retry. | write | M.11d | same |
 | `POST /jobs/{id}/retry` | Retry failed steps (all, or one step). | write | M.11d | same |
+| `POST /models/parts-list` | The parts list of an LDraw model (`.ldr` or `.mpd`, UTF-8 text in the body, at most 5 MB), one line per part and colour, resolved to the catalogue. Query `name` is the file name. Nothing is stored. MCP tool `read_model_parts_list` (#1494). | write | M.11c | new |
+
+`POST /models/parts-list` takes the LDraw file as the body (UTF-8 text only, up to 5 MB) and the `name` query parameter. It answers with lines carrying `item_id`, `color_id`, `quantity`, `ldraw_part`, `ldraw_colour`, and `status` (`matched`, `inferred`, or `unmatched`). The answer also includes warnings for missing LDraw files and the counts. Nothing is stored.
 
 #### Sources
 
@@ -622,7 +625,7 @@ The `?` item type and the `item_type`, `item_no` and `color_id` members are gone
 | **M.11d** | Orders, jobs, sources and keys, sync, imports, identifications, tokens, administration; the dead v1 callers removed | 57 |
 | **M.11e** | The MCP regenerated from this file, the v2 parity test, and the API and MCP docs. **Done** (2026-10-28) | none |
 
-Operations by piece: M.11a 9, M.11b 84, M.11c 73, M.11d 64 (230 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
+Operations by piece: M.11a 9, M.11b 84, M.11c 74, M.11d 64 (231 in all). The two tables below are generated from the contract and the routes by `scripts/check_api_contract.py --write`, and that check (run by `scripts/check.sh`) fails when the contract, the routes, or these tables disagree. A piece lands by adding itself to `brickwork.api2.DONE`.
 
 ### Implemented
 
@@ -758,6 +761,7 @@ Operations by piece: M.11a 9, M.11b 84, M.11c 73, M.11d 64 (230 in all). The two
 | `GET /api/v2/minifigures` | M.11b | `brickwork.api2.loose.get_minifigures` |
 | `GET /api/v2/minifigures/by-number/{no}` | M.11a | `brickwork.api2.items.get_minifigures_by_number_by_no` |
 | `GET /api/v2/minifigures/{id}` | M.11b | `brickwork.api2.item_views.get_minifigures_by_id` |
+| `POST /api/v2/models/parts-list` | M.11c | `brickwork.api2.models.post_models_parts_list` |
 | `GET /api/v2/openapi.yaml` | M.11a | `brickwork.api2.get_openapi_yaml` |
 | `GET /api/v2/orders` | M.11d | `brickwork.api2.orders.get_orders` |
 | `POST /api/v2/orders/documents` | M.11d | `brickwork.api2.orders.post_orders_documents` |

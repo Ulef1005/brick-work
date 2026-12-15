@@ -38,7 +38,7 @@ from .mesh import (
 )
 from .meshopt import encode_filter_oct
 
-CONVERTER_VERSION = 2
+CONVERTER_VERSION = 3
 """Bumped on any change of the written files; the golden test compares them byte for byte."""
 
 POSITION_BITS = 14
@@ -594,7 +594,10 @@ def build(
         "subs": list(model.subs),
         "places": [int(p) for p in model.places],
         "maxStep": int(max_step),
-        "inst": [[int(r[0]), int(r[1]), int(r[2]), int(r[3]), int(r[4])] for r in model.inst],
+        "inst": [
+            [int(r[0]), int(r[1]), int(r[2]), int(r[3]), int(r[4]), int(round(-float(r[5][1, 3])))]
+            for r in model.inst
+        ],
         "batches": bw_batches,
         "lines": bw_lines,
         "loose": bw_loose,

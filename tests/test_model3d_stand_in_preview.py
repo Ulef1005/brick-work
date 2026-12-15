@@ -113,8 +113,8 @@ def test_offer_carries_the_preview_data(app4, pair, coll, world, tmp_path, monke
     line_id = _brick_line(coll, world, missing=2)
     coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
     model_id = _model_id(coll, world)
-    expected = models3d.stand_in_preview(coll.db, world.copy_a, model_id, line_id, world.brick, world.white, 2)
-    assert len(expected) == 2
+    expected = models3d.stand_in_preview(coll.db, world.copy_a, model_id, line_id, world.brick, world.white, 1)
+    assert len(expected) == 1
 
     body = logged_in(app4).get(
         f'/collection/item/{world.keep}/3d?tab=missing&copy={world.copy_a}&stand_in={line_id}',
@@ -123,7 +123,7 @@ def test_offer_carries_the_preview_data(app4, pair, coll, world, tmp_path, monke
     assert 'data-bm-preview-toggle' in body
     data = _preview_attr(body)
     assert data['positions'] == expected
-    assert data['count'] == 2
+    assert data['count'] == 1
 
 
 def test_no_preview_without_an_alternative(app4, pair, coll, world, tmp_path, monkeypatch):

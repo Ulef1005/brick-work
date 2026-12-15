@@ -2389,7 +2389,7 @@ function start(stage) {
     if (restId) setMissingRest(restId);
   }
   const previewToggles = Array.from(document.querySelectorAll('[data-bm-preview-toggle]'));
-  const previewStage = document.querySelector('[data-bm-full-view]');
+  const previewStage = document.querySelector('.bm-full-stage');
   previewStage?.removeAttribute('data-bm-preview');
   for (const toggle of previewToggles) {
     toggle.addEventListener('click', () => {

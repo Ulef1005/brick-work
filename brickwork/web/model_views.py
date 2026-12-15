@@ -291,7 +291,7 @@ def _stand_in_offer(db, copy_part_id, room, colours=None, copy_id=None, model_id
         storages = {r[0]: r[1] for r in db.execute(f'SELECT id, name FROM main.storage WHERE id IN ({sp})', storage_ids)}
     offer = []
     for alt in alts:
-        count = min(alt['have'], room)
+        count = 1 if min(alt['have'], room) >= 1 else 0        # the Take button takes one piece, so the preview shows one
         if count < 1:
             continue
         storage_id = alt['storage_id']

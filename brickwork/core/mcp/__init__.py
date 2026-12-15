@@ -79,6 +79,12 @@ class Adapter:
                     'description': 'The item, by number: provider (bricklink unless named), kind and key.'}
         return {k: self.without_ids(v) for k, v in schema.items()}
 
+    @staticmethod
+    def text_body(op):
+        """True when the request body is a `text/plain` string."""
+        schema = op.get('requestBody', {}).get('content', {}).get('text/plain', {}).get('schema')
+        return bool(schema) and schema.get('type') == 'string'
+
     def schema(self, op):
         properties, required = {}, []
         item = self.item_parameter(op)
@@ -106,6 +112,9 @@ class Adapter:
             else:
                 properties.update(body.get('properties', {}))
                 required.extend(body.get('required', []))
+        if self.text_body(op):
+            properties['text'] = {'type': 'string', 'maxLength': 5 * 1024 * 1024, 'description': "The file's text, at most 5 MB."}
+            required.append('text')
         if op.get('x-mcp-tool'):
             # A supplied key survives retries across tool calls; otherwise generate one.
             if any(p['name'] == 'Idempotency-Key' for p in op.get('parameters', [])):
@@ -152,14 +161,16 @@ class Adapter:
             if p['in'] == 'query' and p['name'] in arguments:
                 value = arguments[p['name']]
                 query[p['name']] = str(value).lower() if isinstance(value, bool) else value
-        if 'requestBody' in op:
+        text = arguments['text'] if self.text_body(op) else None
+        if text is None and 'requestBody' in op:
             excluded = path_names | set(query) | {'if_match', 'idempotency_key'} | (set(ITEM_FIELDS) if item else set())
             body = arguments.get('fields', {k: v for k, v in arguments.items() if k not in excluded})
         if method != 'GET':
             headers['Idempotency-Key'] = arguments.get('idempotency_key') or str(uuid4())
         if 'if_match' in arguments:
             headers['If-Match'] = arguments['if_match']
-        return self.result(*self.client.request(method, path, query=query, body=body, headers=headers), write=method != 'GET')
+        extra = {'text': text} if text is not None else {}
+        return self.result(*self.client.request(method, path, query=query, body=body, headers=headers, **extra), write=method != 'GET')
 
     @staticmethod
     def result(status, value, write=False):

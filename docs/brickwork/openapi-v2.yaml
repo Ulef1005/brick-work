@@ -5733,6 +5733,42 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-piece: M.11d
+  /models/parts-list:
+    post:
+      operationId: post_models_parts_list
+      x-mcp-tool: read_model_parts_list
+      summary: The parts list of an LDraw model (.ldr or .mpd, UTF-8 text, at most 5 MB) resolved to the catalogue. Nothing is stored.
+      tags:
+      - Items
+      security:
+      - bearerAuth:
+        - write
+      parameters:
+      - name: name
+        in: query
+        required: true
+        schema:
+          type: string
+          maxLength: 255
+        description: The file name, ending in .ldr or .mpd.
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              $ref: '#/components/schemas/ModelText'
+      responses:
+        '200':
+          description: OK. One line per LDraw part and colour, with the warnings and the counts of matched, inferred and unmatched lines.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelPartsList'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11c
   /sources:
     get:
       operationId: get_sources
@@ -9220,6 +9256,73 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    ModelText:
+      type: string
+      maxLength: 5242880
+      description: An LDraw model as UTF-8 text.
+    ModelPartsList:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          $ref: '#/components/schemas/ModelPartsAnswer'
+    ModelPartsAnswer:
+      type: object
+      required:
+      - lines
+      - warnings
+      - counts
+      properties:
+        lines:
+          type: array
+          items:
+            type: object
+            required:
+            - item_id
+            - color_id
+            - quantity
+            - ldraw_part
+            - ldraw_colour
+            - status
+            properties:
+              item_id:
+                type:
+                - integer
+                - 'null'
+              color_id:
+                type:
+                - integer
+                - 'null'
+              quantity:
+                type: integer
+              ldraw_part:
+                type: string
+              ldraw_colour:
+                type: integer
+              status:
+                type: string
+                enum:
+                - matched
+                - inferred
+                - unmatched
+        warnings:
+          type: array
+          items:
+            type: string
+        counts:
+          type: object
+          required:
+          - matched
+          - inferred
+          - unmatched
+          properties:
+            matched:
+              type: integer
+            inferred:
+              type: integer
+            unmatched:
+              type: integer
     RowSource:
       type: object
       description: Where the row came from (#551, read only). Added via never changes; Last synced from lists each site and list a sync matched the row to, newest first.

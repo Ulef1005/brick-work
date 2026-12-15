@@ -13,6 +13,7 @@ MB = 1024 * 1024
 FRAMING = MB  # multipart boundaries and form fields around the file
 JSON_LIMIT = 4 * MB  # every non-multipart body: JSON, forms, pasted order text
 IDENTIFICATION_LIMIT = 8 * MB + FRAMING  # API and browser photo identification
+PARTS_LIST_LIMIT = 5 * MB + FRAMING  # 5 MB LDraw model body plus framing
 
 
 def upload_limit():
@@ -31,9 +32,11 @@ UPLOADS = (
 
 
 def body_limit():
+    path = request.path.rstrip('/')
+    if request.method == 'POST' and path.endswith('/models/parts-list'):
+        return PARTS_LIST_LIMIT
     if request.mimetype != 'multipart/form-data':
         return JSON_LIMIT
-    path = request.path.rstrip('/')
     for match, megabytes in UPLOADS:
         if match(path):
             return megabytes * MB + FRAMING

@@ -689,6 +689,7 @@ def _build_steps_view_data(
     form_hidden,
     choice,
     part_param=None,
+    stock=False,
 ):
     raw_steps = steps_result.get('steps') if steps_result else None
     if not raw_steps:
@@ -741,6 +742,12 @@ def _build_steps_view_data(
             'missing_any': missing_any if has_copy else False,
         })
 
+    # The first shown step with a part the loose stock lacks: read from the shown (filtered) steps, so a sub-model view marks its own step.
+    stock_idx = (
+        next((i for i, e in enumerate(raw_steps) if any((p.get('missing') or 0) > 0 for p in e.get('parts') or ())), None)
+        if stock and not has_copy
+        else None
+    )
     step_num = None
     if raw_step is not None:
         try:
@@ -750,6 +757,8 @@ def _build_steps_view_data(
     if step_num is None:
         if has_copy:
             step_num = next((e['number'] for e in step_entries if e['missing_any']), 1)
+        elif stock_idx is not None:
+            step_num = step_entries[stock_idx]['number']
         else:
             step_num = 1
     else:
@@ -800,6 +809,13 @@ def _build_steps_view_data(
                 'lacks_head': f"STEP {stuck_entry['number']} LACKS · {len(stuck_lacking)} {'LINE' if len(stuck_lacking) == 1 else 'LINES'}",
                 'lacking': stuck_lacking,
             }
+        if stock_idx is not None and idx == stock_idx:
+            callout = {
+                'kind': 'stock_stuck',
+                'title': f"First missing part, here at step {entry['number']}.",
+            }
+            if entry['number'] > 1:
+                callout['body'] = f"Up to step {entry['number'] - 1} your loose parts are enough."
         entry['callout'] = callout
 
     step_form_hidden = list(form_hidden)
@@ -924,7 +940,14 @@ def bw_model_full_view(item_id):
             missing_lines_any = False
             copy_no = None
         steps_result = (
-            models3d.steps(db, chosen['id'], copy_id=_shown_copy(detail)[0], sub=choice, with_positions=True)
+            models3d.steps(
+                db,
+                chosen['id'],
+                copy_id=_shown_copy(detail)[0],
+                sub=choice,
+                with_positions=True,
+                **({'state': buildable} if build_on else {}),
+            )
             if tab == 'steps'
             else None
         )
@@ -1033,6 +1056,7 @@ def bw_model_full_view(item_id):
             form_hidden=form_hidden,
             choice=choice,
             part_param=part_param,
+            stock=build_on,
         )
         if tab == 'steps' and steps_result
         else None

@@ -221,6 +221,57 @@ def rows(db, copy_id, images=True, tokens=None, decorate=True, figure=None):
     return result
 
 
+def _copy_item_id(db, copy_id):
+    row = db.execute('SELECT item_id FROM main.copy WHERE id=?', (copy_id,)).fetchone()
+    return row[0] if row else None
+
+
+def section_rows(db, copy_id, model_id):
+    """Group a copy's live checker rows by 3D model section, or None when the model has no sub-models or is not the copy's set's.
+
+    A line used in several sections is one row per section with that section's `quantity`; its `missing`, `damaged` and `checked` stay the
+    line's own (slice 3 gives each section its own answer, #1463)."""
+    from . import models3d
+    model = models3d.get(db, model_id)
+    if model is None or model['item_id'] != _copy_item_id(db, copy_id):
+        return None                                      # a model of another set never splits this copy
+    sections = models3d.section_counts(db, model_id)
+    if not sections:
+        return None                                      # no sections, or nothing of the model could be tied: no split is made up
+    pools = [dict(s['lines']) for s in sections]
+    buckets = [[] for _ in sections]
+    not_in_model, figures, spares = [], [], []
+    for r in rows(db, copy_id, images=False):
+        kind = r['kind']
+        if kind == 'figure':
+            figures.append(dict(r))
+        elif kind == 'spare':
+            spares.append(dict(r))
+        elif kind == 'part':
+            key = (r['item_id'], r['color_id'])
+            q = r['quantity'] or 0
+            remaining = q
+            for pool, bucket in zip(pools, buckets):
+                if remaining == 0:
+                    break
+                take = min(remaining, pool.get(key, 0))
+                if take > 0:
+                    pool[key] -= take
+                    remaining -= take
+                    bucket.append(dict(r, quantity=take))
+            # Model counts above inventory are cut (unused in the pool); remaining or zero-quantity lines appear in Not in the model.
+            if remaining > 0 or q == 0:
+                not_in_model.append(dict(r, quantity=remaining))
+    groups = [{'section': s['section'], 'rows': b} for s, b in zip(sections, buckets) if b]
+    if not_in_model:
+        groups.append({'section': None, 'label': 'Not in the model', 'rows': not_in_model})
+    if figures:
+        groups.append({'section': None, 'label': 'Figures', 'rows': figures})
+    if spares:
+        groups.append({'section': None, 'label': 'Spares', 'rows': spares})
+    return groups
+
+
 def _describe(c, decorated, ordinal, set_checked):
     """Single place for the copy header fields of a set (label, name, set number, picture, flag), use it rather than writing a copy."""
     c['label'] = 'Set ' + str(ordinal)

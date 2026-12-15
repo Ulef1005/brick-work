@@ -52,7 +52,7 @@ HOST_PATH = re.compile(r'/var/folders|/private/var|/private/tmp|/tmp/|/home/[a-z
 NEUTRAL_ROOT = '/srv/brick-work'   # what the pages that print the store and media paths show instead of the build's scratch folder
 ATTRIBUTE = re.compile(r'(\s(?:href|src|action|poster|content|data-[\w-]+)=")([^"]*)(")')
 # Links a visitor may follow (the app's catalogue links); nothing outside is ever loaded (src).
-LINKS_OK = re.compile(r'^https://(github\.com/Ulef1005/brick-work|ulef1005\.github\.io/brick-work/\Z|(www\.)?bricklink\.com/|brickset\.com/|rebrickable\.com/|creativecommons\.org/licenses/by/2\.0/\Z|library\.ldraw\.org/omr/|library\.ldraw\.org/media/omr_models/|www\.ldraw\.org/\Z)')
+LINKS_OK = re.compile(r'^https://(github\.com/Ulef1005/brick-work|ulef1005\.github\.io/brick-work/\Z|(www\.)?bricklink\.com/|brickset\.com/|rebrickable\.com/|creativecommons\.org/licenses/by/2\.0/\Z|library\.ldraw\.org/omr/|library\.ldraw\.org/media/omr_models/|www\.ldraw\.org/\Z|www\.lego\.com/en-us/builder-app\Z)')
 
 
 def key_of(url, base):

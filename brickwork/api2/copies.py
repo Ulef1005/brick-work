@@ -78,6 +78,19 @@ def get_copies_by_id_completeness(db, id):
     return respond(completeness_body(db, copy_row(db, id)))
 
 
+@route('/copies/<id>/other-models')
+@reading
+def get_copies_by_id_other_models(db, id):
+    arguments()
+    row = require_live(db, id)
+    entries = []
+    main = models3d.main(db, row['item_id'])
+    for entry in models3d.other_models(db, row['item_id'], copy_id=row['id'], shown=main['id'] if main else None):
+        line, notes = models3d.other_model_text(entry)
+        entries.append(dict(entry, line=line, notes=notes))
+    return respond({'models': entries})
+
+
 @route('/copies/<id>/model-state')
 @reading
 def get_copies_by_id_model_state(db, id):

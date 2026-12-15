@@ -362,6 +362,27 @@
   box-sizing: border-box;
 }
 
+.bm-apart {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  font: 500 14px var(--bw-font, inherit);
+}
+
+.bm-apart-end {
+  color: var(--bw-text-muted, var(--tw-text-muted, #59615F));
+}
+
+.bm-apart-range {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--bw-accent, var(--tw-accent, #7334CF));
+}
+
 .bm-section-list {
   margin: 0;
   padding: 0;

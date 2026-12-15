@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { previewStandInData, standInLook } from '../static/web/toni/bw-model3d-steps.js';
+import { previewStandInData, standInLook, effectiveStandIn } from '../static/web/toni/bw-model3d-steps.js';
 
 // JSON string and object both work.
 assert.deepEqual(
@@ -34,5 +34,18 @@ assert.deepEqual(previewStandInData(null), { positions: [], rgb: null });
 const { rgb } = previewStandInData('{"positions": [1], "rgb": "1A2b3C"}');
 assert.deepEqual(standInLook({ rgb }), { role: 'solid', colour: '#1a2b3c', outline: false });
 assert.deepEqual(standInLook({ rgb: previewStandInData({ positions: [1] }).rgb }), standInLook({ rgb: null }));
+
+const real = new Map([[3, 'ff0000'], [4, null]]);
+const preview = new Map([[3, '00ff00'], [5, '0000ff']]);
+// a real stand-in is unchanged, and wins over a preview of the same position
+assert.deepEqual(effectiveStandIn(real, preview, 3), { rgb: 'ff0000' });
+assert.deepEqual(effectiveStandIn(real, preview, 4), { rgb: null });
+// a preview wins for a position without a real stand-in
+assert.deepEqual(effectiveStandIn(real, preview, 5), { rgb: '0000ff' });
+assert.deepEqual(effectiveStandIn(new Map(), preview, 5), { rgb: '0000ff' });
+// a cleared or missing preview returns nothing
+assert.equal(effectiveStandIn(real, new Map(), 5), null);
+assert.equal(effectiveStandIn(real, null, 9), null);
+assert.equal(effectiveStandIn(new Map(), undefined, 5), null);
 
 console.log('model3d preview runtime ok');

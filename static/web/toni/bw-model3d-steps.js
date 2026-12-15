@@ -179,6 +179,16 @@ export function previewStandInData(raw) {
 }
 
 /**
+ * The stand-in of a position for drawing (#1560 slice 3): `{ rgb }` for a real stand-in (rgb may be null, the piece's own colour),
+ * else `{ rgb }` for a previewed position, else null. A real stand-in always wins over a preview.
+ */
+export function effectiveStandIn(standInMap, previewMap, pos) {
+  if (standInMap && standInMap.has(pos)) return { rgb: standInMap.get(pos) };
+  if (previewMap && previewMap.has(pos)) return { rgb: previewMap.get(pos) };
+  return null;
+}
+
+/**
  * Return `{ role, colour, outline }` for a piece under the Damaged look table (issue #1484).
  * Role table:
  * - missing = true (a marked missing piece, damaged or not) -> missingPieceLook({ missing: true, rest, colour, seeThrough, marked: true }) (missing wins)

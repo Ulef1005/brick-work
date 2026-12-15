@@ -1,5 +1,7 @@
 """POST /api/v2/models/parts-list (#1494): parts list equivalence with model_parts.read and 422 refusals."""
+import io
 from pathlib import Path
+import zipfile
 
 import pytest
 
@@ -46,7 +48,7 @@ def test_parts_list_refuses_bad_extension_and_nul_byte(v2, coll, monkeypatch):
     _patch_library(monkeypatch)
     text = (FIXTURES / 'fixture.mpd').read_text(encoding='utf-8')
 
-    bad_name = write(v2, '/models/parts-list?name=fixture.io', 'post', data=text, content_type='text/plain')
+    bad_name = write(v2, '/models/parts-list?name=fixture.txt', 'post', data=text, content_type='text/plain')
     assert bad_name.status_code == 422
     assert bad_name.mimetype == 'application/problem+json'
     assert bad_name.json['code'] == 'validation_failed'
@@ -57,3 +59,35 @@ def test_parts_list_refuses_bad_extension_and_nul_byte(v2, coll, monkeypatch):
     assert nul_body.mimetype == 'application/problem+json'
     assert nul_body.json['code'] == 'validation_failed'
     assert 'NUL' in nul_body.json['detail']
+
+
+def _studio_io_bytes(text):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr('model.ldr', text)
+    return buf.getvalue()
+
+
+def test_studio_io_upload_matches_model_parts_read(v2, app4, coll, monkeypatch):
+    _patch_library(monkeypatch)
+    zip_bytes = _studio_io_bytes((FIXTURES / 'fixture.mpd').read_text(encoding='utf-8'))
+    response = write(v2, '/models/parts-list?name=fixture.io', 'post', data=zip_bytes, content_type='application/octet-stream')
+    assert response.status_code == 200, response.get_data(as_text=True)
+    validate(response, 'post_models_parts_list')
+    with app4.test_request_context('/api/v2/models/parts-list', method='POST'):
+        expected = model_parts.read(database(), zip_bytes, 'fixture.io')
+    assert response.json['data'] == expected
+
+
+def test_locked_studio_upload_refused(v2, coll, monkeypatch):
+    _patch_library(monkeypatch)
+    raw = bytearray(_studio_io_bytes('0 test\n'))
+    local = raw.index(b'PK\x03\x04')
+    central = raw.rindex(b'PK\x01\x02')
+    raw[local + 6] |= 0x1
+    raw[central + 8] |= 0x1
+    response = write(v2, '/models/parts-list?name=fixture.io', 'post', data=bytes(raw), content_type='application/octet-stream')
+    assert response.status_code == 422
+    assert response.mimetype == 'application/problem+json'
+    assert response.json['code'] == 'validation_failed'
+    assert 'This file is locked. Save it again in a current Studio or export it as LDraw.' in response.json['detail']

@@ -1308,6 +1308,58 @@ def sections(db, model_id, copy_id=None):
     }
 
 
+def section_counts(db, model_id):
+    """Return placed piece counts per section for a `ready` model with sub-models, or `None`."""
+    from brickwork.core import collection
+
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return None
+    sc = sidecar(db, model_id)
+    if sc is None:
+        return None
+    inst = sc.get('inst') or []
+    placed = placements(db, model_id)
+    if placed is None or len(placed) != len(inst):
+        return None
+    subs = sc.get('subs') or ['main']
+    top_sections, sub_to_top = _sub_section_map(subs)
+    if not top_sections:
+        return None
+
+    counts = {}
+    for pos, inst_row in enumerate(inst):
+        entry = placed[pos]
+        if entry is None or (len(entry) == 3 and entry[2] == 'with'):
+            continue
+        top_idx = sub_to_top.get(inst_row[3])
+        if top_idx is None:
+            continue
+        key = (entry[0], entry[1])
+        section_lines = counts.setdefault(top_idx, {})
+        section_lines[key] = section_lines.get(key, 0) + 1
+
+    try:
+        detail = collection.detail(db, row['item_id'])
+    except ValueError:
+        return None
+    set_no = (detail.get('item_no') or '') if detail else ''
+    result = []
+    if counts.get(0):
+        result.append({
+            'section': {'sub': 'main', 'name': 'Main model', 'label': 'Main model'},
+            'lines': counts[0],
+        })
+    for k, path in top_sections:
+        if counts.get(k):
+            name = sub_name(path, set_no)
+            result.append({
+                'section': {'sub': k, 'name': name, 'label': name},
+                'lines': counts[k],
+            })
+    return result
+
+
 def _steps_choice(sub, subs):
     """Normalise a `sub` argument (str, int or `None`) to `'whole'`, `'main'`, or a sub index."""
     if sub is None or sub == '' or sub == 'whole':

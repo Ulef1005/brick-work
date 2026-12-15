@@ -407,3 +407,29 @@ def test_take_from_a_part_without_relationship_is_refused(coll, world):
     assert table_digest(db) == before and not db.in_transaction
     assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (plate_stock,)).fetchone()[0] == 2
     assert line_id not in stand_ins.for_copy(db, world.copy_a)
+
+
+def test_import_accepts_a_stand_in_of_an_alternate_part_only(pair, coll, world):
+    """#1511: the own import writes a stand-in whose part is an alternate or mould variant of the line's, and refuses an unrelated one."""
+    db = coll.db
+    _add_relationship(pair, 'M', world.plate, world.brick)
+    sub = {'quantity': 1}
+    refs = {'plate': world.plate, 'brick': world.brick, 'white': world.white, 'red': world.red}
+    find_item = lambda ref: refs[ref]
+    find_color = lambda ref: refs[ref]
+    usable = lambda item, colour: own_import._usable_stand_in(dict(sub, item=item, color=colour), world.brick, world.red, find_item, find_color, db)
+    assert usable('plate', 'white') == (world.plate, world.white, 1)
+    assert usable('plate', 'red') == (world.plate, world.red, 1)
+    assert usable('brick', 'white') == (world.brick, world.white, 1)
+    assert usable('brick', 'red') is None
+    assert own_import._usable_stand_in(dict(sub, item='plate', color='white'), world.brick, world.red, find_item, find_color) is None
+
+
+def test_alternates_of_reads_m_over_a_and_needs_a_catalogue(pair, coll, world):
+    """#1511: a pair with both an A and an M row reads as M, whichever row comes first; without a catalogue the answer is empty."""
+    _add_relationship(pair, 'A', world.plate, world.brick)
+    _add_relationship(pair, 'M', world.brick, world.plate)
+    assert set_scoring.alternates_of(coll.db, world.brick) == {world.plate: 'M'}
+    assert set_scoring.alternates_of(coll.db, world.plate) == {world.brick: 'M'}
+    with closing(sqlite3.connect(':memory:')) as bare:
+        assert set_scoring.alternates_of(bare, world.brick) == {}

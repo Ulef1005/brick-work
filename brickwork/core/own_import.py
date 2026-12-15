@@ -332,19 +332,26 @@ def _stand_in_list(part):
     return subs, 0
 
 
-def _usable_stand_in(sub, line_item, line_color, find_item, find_color):
-    """`(item_id, color_id, quantity)` of a stand-in the import may write for a line, or None: the line's item, another colour, a whole quantity above 0."""
+def _usable_stand_in(sub, line_item, line_color, find_item, find_color, db=None):
+    """`(item_id, color_id, quantity)` of a stand-in the import may write for a line, or None: the line's item in another colour, or an alternate or mould variant of it (#1511), a whole quantity above 0."""
     if not isinstance(sub, dict):
         return None
     item_id, color_id, quantity = find_item(sub.get('item')), find_color(sub.get('color')), sub.get('quantity')
-    if item_id is None or color_id is None or item_id != line_item or color_id == line_color:
+    if item_id is None or color_id is None:
         return None
+    if item_id == line_item:
+        if color_id == line_color:
+            return None
+    else:
+        from .set_scoring import alternates_of
+        if db is None or not has_catalogue(db) or item_id not in alternates_of(db, line_item):
+            return None
     if type(quantity) is not int or not 0 < quantity < 2**63:
         return None
     return item_id, color_id, quantity
 
 
-def _count_unmatched_lines(table, row, find_item, find_color):
+def _count_unmatched_lines(table, row, find_item, find_color, db=None):
     unmatched = 0
     if table == 'copy':
         lines = row.get('lines')
@@ -365,7 +372,7 @@ def _count_unmatched_lines(table, row, find_item, find_color):
             if line_item is None or line_color is None or bad_fig:
                 unmatched += 1 + len(subs)
                 continue
-            unmatched += sum(1 for sub in subs if _usable_stand_in(sub, line_item, line_color, find_item, find_color) is None)
+            unmatched += sum(1 for sub in subs if _usable_stand_in(sub, line_item, line_color, find_item, find_color, db) is None)
     elif table == 'stock':
         lines = row.get('lines')
         if not isinstance(lines, list):
@@ -720,7 +727,7 @@ def _classify(db, parsed_tables, chosen, in_file=None):
             planned_new[table].add(row_id)
             t_new.append({'row': row, 'item_id': item_id, 'color_id': color_id})
             if table in ('copy', 'stock'):
-                t_counts['lines_unmatched'] += _count_unmatched_lines(table, row, find_item, find_color)
+                t_counts['lines_unmatched'] += _count_unmatched_lines(table, row, find_item, find_color, db)
         counts[table] = t_counts
         rows_out[table] = t_rows
         new_rows[table] = t_new
@@ -880,7 +887,7 @@ def _write_stand_ins(db, copy_id, mark, subs, find_item, find_color):
     unmatched = 0
     held = db.execute('SELECT COALESCE(SUM(quantity), 0) FROM main.copy_part_substitute WHERE copy_part_id=?', (line_id,)).fetchone()[0]
     for sub in subs:
-        usable = _usable_stand_in(sub, mark['part'], mark['colour'], find_item, find_color)
+        usable = _usable_stand_in(sub, mark['part'], mark['colour'], find_item, find_color, db)
         if usable is None:
             unmatched += 1
             continue

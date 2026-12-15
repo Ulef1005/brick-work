@@ -727,10 +727,10 @@ def _build_steps_view_data(
             'missing_any': missing_any if has_copy else False,
         })
 
-    stock_stuck_step = steps_result.get('first_stuck_step') if stock and not has_copy else None
+    # The first shown step with a part the loose stock lacks: read from the shown (filtered) steps, so a sub-model view marks its own step.
     stock_idx = (
-        next((i for i, e in enumerate(step_entries) if e['step'] == stock_stuck_step), None)
-        if stock_stuck_step is not None
+        next((i for i, e in enumerate(raw_steps) if any((p.get('missing') or 0) > 0 for p in e.get('parts') or ())), None)
+        if stock and not has_copy
         else None
     )
     step_num = None

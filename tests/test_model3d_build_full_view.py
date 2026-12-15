@@ -245,7 +245,8 @@ def test_stock_marker_at_step_one_has_no_up_to_sentence(ties_env, app4, monkeypa
     def first_step_stuck(*args, **kwargs):
         result = real_steps(*args, **kwargs)
         if result is not None and result['steps']:
-            result['first_stuck_step'] = result['steps'][0]['step']
+            for part in result['steps'][0]['parts']:
+                part['missing'] = max(part.get('missing') or 0, 1)           # a part of the first step is lacking
         return result
 
     monkeypatch.setattr(models3d, 'steps', first_step_stuck)
@@ -309,3 +310,4 @@ def test_switch_hidden_for_copy(ties_env, app4, pair):
 
     assert resp.status_code == 200
     assert 'data-bm-build-switch' not in body
+

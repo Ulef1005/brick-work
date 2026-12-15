@@ -80,6 +80,7 @@
   </div>
   {% if tab == 'missing' %}
   <div class="bm-missing-panel">
+    {% for message in stand_in_messages %}<p class="bm-note" role="status">{{ message }}</p>{% endfor %}
     {% if any_lines %}
     {{ missing_colour_choice('part', rest='pale') }}
     {% endif %}
@@ -101,7 +102,53 @@
     <h2 class="bm-gap-head">{{ 'Missing in ' ~ ('copy ' ~ copy_no if copy_no else 'this copy') if both_groups else 'Missing' }} · {{ gap_lines|length }} {{ 'line' if gap_lines|length == 1 else 'lines' }}</h2>
     <ul class="bm-gap-list">
       {% for line in gap_lines %}
-      <li><button type="button" class="bm-gap-line" data-bm-gap-line data-bm-kind="missing" aria-pressed="false" data-instances='{{ line.positions|tojson }}' data-bm-line="{{ line.item_id }}-{{ line.color_id if line.color_id is not none else 'none' }}">{{ gap_row(line) }}</button></li>
+      <li><button type="button" class="bm-gap-line" data-bm-gap-line data-bm-kind="missing" aria-pressed="false" data-instances='{{ line.positions|tojson }}' data-bm-line="{{ line.item_id }}-{{ line.color_id if line.color_id is not none else 'none' }}">{{ gap_row(line) }}</button>
+        {% if line.stands %}
+        <div class="bm-stands">
+          <span class="bm-gap-meta">Stand-ins · {{ line.held }}</span>
+          {% for s in line.stands %}
+          <div class="bm-gap-row">
+            <span class="bm-gap-text"><span class="bm-gap-meta">{{ s.colour }}</span><span class="bm-gap-meta">{{ s.quantity }} taken from loose stock</span></span>
+            {% if not read_only %}
+            <form method="post" action="{{ url_for('web.bw_model_stand_in', item_id=item_id, action='give-back') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="copy" value="{{ copy or shown_copy or '' }}">
+              {% if model_id %}<input type="hidden" name="model" value="{{ model_id }}">{% endif %}
+              <input type="hidden" name="part" value="{{ line.copy_part_id }}">
+              <input type="hidden" name="item" value="{{ s.item_id }}">
+              <input type="hidden" name="color" value="{{ s.color_id if s.color_id is not none else 'none' }}">
+              <input type="hidden" name="amount" value="1">
+              <button type="submit" class="bm-full-btn">Give back 1</button>
+            </form>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% if line.offer_url and not read_only and line.offer is defined and line.offer is none %}<a class="bm-full-btn" href="{{ line.offer_url }}">Use a stand-in</a>{% endif %}
+        {% if line.offer is defined and line.offer is not none %}
+        <div class="bm-stands">
+          <span class="bm-gap-meta">Alternatives in loose stock · {{ line.offer|length }} {{ 'colour' if line.offer|length == 1 else 'colours' }}</span>
+          {% if line.offer_note %}<p class="bm-note">{{ line.offer_note }}</p>{% endif %}
+          {% for alt in line.offer %}
+          <div class="bm-gap-row">
+            <span class="bm-gap-text"><span class="bm-gap-name">{{ alt.name }}</span><span class="bm-gap-meta">{{ alt.colour }}</span><span class="bm-gap-meta">{{ alt.have }} in loose stock · {{ alt.place }}</span></span>
+            {% if not read_only %}
+            <form method="post" action="{{ url_for('web.bw_model_stand_in', item_id=item_id, action='take') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="copy" value="{{ copy or shown_copy or '' }}">
+              {% if model_id %}<input type="hidden" name="model" value="{{ model_id }}">{% endif %}
+              <input type="hidden" name="part" value="{{ line.copy_part_id }}">
+              <input type="hidden" name="stock" value="{{ alt.stock_id }}">
+              <input type="hidden" name="amount" value="1">
+              <button type="submit" class="bm-full-btn">Take 1</button>
+            </form>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </li>
       {% endfor %}
     </ul>
     {% endif %}

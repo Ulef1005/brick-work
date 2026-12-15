@@ -1169,8 +1169,14 @@ def _part_key(entry):
     return (entry[0], entry[1])
 
 
+LAYER_HEIGHT = 24  # a brick is 24 LDraw units high
+
+
 def steps(db, model_id, copy_id=None, sub=None):
-    """Return the build steps of a `ready` model (parts per step, and with a copy what is missing), or `None`."""
+    """Return the build steps of a `ready` model (parts per step, and with a copy what is missing), or `None`.
+
+    A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'`.
+    """
     row = get(db, model_id)
     if row is None or row['state'] != 'ready':
         return None
@@ -1187,6 +1193,9 @@ def steps(db, model_id, copy_id=None, sub=None):
         state = copy_state(db, copy_id, model_id)
         if state is None:
             return None
+    stepless = bool(inst) and all(r[2] == 0 for r in inst)
+    layered = stepless and all(len(r) > 5 and type(r[5]) is int for r in inst)
+    kind = 'layers' if layered else 'steps'
 
     choice = _steps_choice(sub, subs)
     if choice == 'whole':
@@ -1205,8 +1214,14 @@ def steps(db, model_id, copy_id=None, sub=None):
         missing_set = set(state['missing']) - stood
 
     by_step = defaultdict(list)
-    for pos in kept:
-        by_step[inst[pos][2]].append(pos)
+    if kind == 'layers':
+        if kept:
+            min_height = min(row[5] for row in inst)  # the whole model's bottom: layer numbers do not move with `sub`
+            for pos in kept:
+                by_step[(inst[pos][5] - min_height) // LAYER_HEIGHT].append(pos)
+    else:
+        for pos in kept:
+            by_step[inst[pos][2]].append(pos)
 
     step_list = []
     for step in sorted(by_step):
@@ -1232,12 +1247,20 @@ def steps(db, model_id, copy_id=None, sub=None):
             parts_list.append(part)
         step_list.append({'step': step, 'subs': step_subs, 'parts': parts_list, 'untied': untied_count})
 
+    if state is None:
+        first_stuck_step = None
+    elif kind == 'layers':
+        stuck_layers = [(inst[pos][5] - min(row[5] for row in inst)) // LAYER_HEIGHT for pos in missing_set]
+        first_stuck_step = min(stuck_layers) if stuck_layers else None
+    else:
+        first_stuck_step = state['first_stuck_step']
+
     return {
-        'kind': 'steps',
+        'kind': kind,
         'model_id': row['id'],
         'copy_id': copy_id,
         'steps': step_list,
-        'first_stuck_step': state['first_stuck_step'] if state is not None else None,
+        'first_stuck_step': first_stuck_step,
     }
 
 

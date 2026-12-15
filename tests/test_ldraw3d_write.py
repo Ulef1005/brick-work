@@ -105,7 +105,7 @@ def test_fixture_converts_to_five_batches_one_mirrored_rule_1(converted: SimpleN
     st = converted.stats
     assert isinstance(st, Stats)
     assert (st.instances, st.batches, st.max_step) == (8, 5, 3)
-    assert st.converter_version == CONVERTER_VERSION == 2
+    assert st.converter_version == CONVERTER_VERSION == 3
     assert isinstance(st.warnings, list)
     assert sorted(os.listdir(converted.out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     bw = converted.bw
@@ -320,7 +320,7 @@ def test_table_credit_and_hash_rule_10(converted: SimpleNamespace, slice4: Simpl
         assert table["places"] == [0, 1] == model.places
         assert table["maxStep"] == 3
         assert [row[2] for row in table["inst"]] == [0, 0, 0, 1, 2, 2, 3, 3]
-        assert table["inst"] == [
+        assert [row[:5] for row in table["inst"]] == [
             [0, 4, 0, 0, 0],
             [0, 4, 0, 0, 0],
             [0, 2, 0, 1, 1],
@@ -330,12 +330,21 @@ def test_table_credit_and_hash_rule_10(converted: SimpleNamespace, slice4: Simpl
             [0, 4, 3, 0, 0],
             [2, 1, 3, 0, 0],
         ]
-        assert table["inst"] == [list(row[:5]) for row in model.inst]
+        assert [row[:5] for row in table["inst"]] == [list(row[:5]) for row in model.inst]
         assert table["credit"] == {**CREDIT, "library_release": RELEASE}
         assert table["source_sha256"] == hashlib.sha256(MODEL.read_bytes()).hexdigest()
     copyright_text = converted.js["asset"]["copyright"]
     for value in (*CREDIT.values(), RELEASE):
         assert value in copyright_text
+
+
+def test_sidecar_rows_carry_the_instance_height(converted: SimpleNamespace, slice4: SimpleNamespace) -> None:
+    model = slice4.model
+    for table in (converted.bw, converted.side):
+        assert all(len(row) == 6 for row in table["inst"])
+        assert all(isinstance(row[5], int) and not isinstance(row[5], bool) for row in table["inst"])
+        # upward LDraw units (the root transform scales by 0.05 and flips Y): literal, not the code's formula
+        assert [row[5] for row in table["inst"]] == [0, 30, 0, 30, 0, 0, 60, 60]
 
 
 def test_cli_prints_stats_and_exits_1_on_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str], converted: SimpleNamespace) -> None:

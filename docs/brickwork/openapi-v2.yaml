@@ -8015,7 +8015,7 @@ paths:
   /sets/by-number/{no}/models/{id}/steps:
     get:
       operationId: get_sets_by_number_by_no_models_by_id_steps
-      summary: 'The build steps of a set''s ready 3D model, one entry per step with the parts it places (item, colour, count) and the
+      summary: 'The build steps of a set''s ready 3D model, one entry per step (for a file without step markers, one per layer of one brick height, kind layers) with the parts it places (item, colour, count) and the
         sub-models that place an instance in it. With copy, each part also says how many of its instances in the step the copy has and
         how many it misses, and first_stuck_step names the first step that needs a missing part. Not found for a model of another set,
         one that is not ready or a copy of another set.'
@@ -8077,6 +8077,7 @@ paths:
                         type: string
                         enum:
                         - steps
+                        - layers
                       model_id:
                         type: integer
                       copy_id:

@@ -156,7 +156,8 @@ def test_a_downloaded_file_is_not_fetched_again(db, monkeypatch):
     assert [row['state'] for row in models3d.for_item(db, item)] == ['pending']
 
 
-def test_a_model_file_404_leaves_its_row_found_and_the_step_done(db, monkeypatch):
+def test_a_model_file_404_marks_its_row_failed_and_the_step_done(coll, db, monkeypatch):
+    coll.add_copy(NUMBER)
     _adapter(monkeypatch, {PAGE: TWO, MAIN: MODEL, ALT: omr.OmrHttpStatus(404)})
     item = _set(db)
     [job] = _queue(db, [item])
@@ -164,8 +165,18 @@ def test_a_model_file_404_leaves_its_row_found_and_the_step_done(db, monkeypatch
     assert (status['state'], step['state'], step['error_code']) == ('done', 'done', None)
     assert '1 of 2' in step['error'] and 'not available' in step['error']
     rows = models3d.for_item(db, item)
-    assert [(row['omr_file'], row['state']) for row in rows] == [('10294-1.mpd', 'pending'), ('10294-1-alt.mpd', 'found')]
+    assert [(row['omr_file'], row['state']) for row in rows] == [('10294-1.mpd', 'pending'), ('10294-1-alt.mpd', 'failed')]
+    assert rows[1]['source_path'] is None
     assert sorted(path.name for path in _models_folder(db).iterdir()) == [f"{rows[0]['id']}.mpd"]
+
+    coll.add_copy('1000-2')
+    only_failed = _set(db, '1000-2')
+    _adapter(monkeypatch, {'https://library.ldraw.org/omr/set/1000-2': ONE, MAIN: omr.OmrHttpStatus(404)})
+    [only_job] = _queue(db, [only_failed])
+    assert _run(db, only_job)[1]['state'] == 'done'
+    [failed_row] = models3d.for_item(db, only_failed)
+    assert (failed_row['state'], failed_row['source_path']) == ('failed', None)
+    assert model_fetch.download_found(db, None, via='test')[1] == []
 
 
 def test_another_status_on_a_model_file_is_a_network_error(db, monkeypatch):

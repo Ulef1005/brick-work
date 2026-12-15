@@ -15,6 +15,7 @@ from pathlib import Path
 import time
 from urllib.parse import urlsplit
 
+from ..ldraw3d import CONVERTER_VERSION
 from ..store4 import omr
 from ..store4.connect import now
 from . import model_convert, models3d, omr_source, pipeline
@@ -117,8 +118,8 @@ def run(db, job):
 
     The set number is the item's `born_key`; `omr.lookup` answers and `models3d.put_lookup` records it. With `download` in the payload,
     every `found` model's file is fetched and the row set `pending` (a `pending` or `ready` row whose file is here is not fetched again,
-    a `failed` row is left alone). A 404 on a model file leaves that row `found` and the step still ends done, saying how many files were
-    not available."""
+    a `failed` row is left alone). A 404 on a `found` model file moves that row to `failed` (no source file), and the step still ends done,
+    saying how many files were not available."""
     source = omr_source.adapter()
     if source is None:
         return 'done', NO_SOURCE, None, None
@@ -188,6 +189,9 @@ def _download_all(db, source, item_id, *, batch=None):
         except omr.OmrHttpStatus as error:
             if error.status == 404:
                 missing += 1
+                if row['state'] == 'found':
+                    with transaction(db):
+                        models3d.set_failed(db, row['id'], converter_version=str(CONVERTER_VERSION), library_version=None)
             elif first_error is None:                       # any other status is a network error
                 first_error = error
         except NETWORK_ERRORS + (ValueError, omr.OmrError) as error:

@@ -297,6 +297,27 @@ def test_startup_requeues_stale_versions_only(db, pair):
     assert len(_convert_jobs(db, failed_old_lib['id'])) == 1
 
 
+def test_queue_stale_skips_failed_without_source_path(db, pair):
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        no_source = add_model(
+            db, item_id, state='failed', position=0, source_path=None,
+            converter_version='0', library_version='2024-01',
+        )
+    assert model_convert.queue_stale(db) == 0
+    assert _convert_jobs(db, no_source['id']) == []
+
+    with transaction(db):
+        with_source = add_model(
+            db, item_id, state='failed', position=1, fixture='model3d',
+            converter_version='0', library_version='2024-01',
+        )
+    assert model_convert.queue_stale(db) == 1
+    assert _convert_jobs(db, no_source['id']) == []
+    assert len(_convert_jobs(db, with_source['id'])) == 1
+
+
 def test_retry_route_requeues_failed_convert_job(db, pair, v2):
     _install_library(pair)
     item_id = _set(db)

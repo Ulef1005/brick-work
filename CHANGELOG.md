@@ -4,6 +4,10 @@
 
 - **Alternate models of a set, checked against a copy** (#1471, #1346 slice 1). `GET /copies/{id}/other-models` and the MCP tool `get_copy_other_models` list the set's other official models with the copy's result for each: every part there, parts missing, or not certain.
 
+- **The Missing parts tab lists damaged parts apart from missing ones** (#1483, #1108 slice 1). A copy with damaged parts gets its own **Damaged** group, with the count "1 of 9 damaged", and a **Missing**, **Damaged** and **Both** switch when the copy has both kinds; **Both** opens first. The marking of damaged parts in the picture comes next.
+
+- **The 3D model's sections can be pulled apart** (#1263). On the full view's **Model** tab, an **Apart** slider moves the sections of a model with sections away from each other, from **Together** to **Apart**. From half way each section shows its name. The slider is not there for one section or a sub-model.
+
 - **A set with missing parts shows how far it builds** (#1106). Such a copy gets a **Build until stuck** link in the Building instructions tab and on the set page, opening the model at the last step its parts can build, with "Step N of M, X of the model's Y pieces." When stuck in step 1, the tab names the parts step 1 lacks instead.
 
 - **A 3D model file the OMR no longer serves is not offered again** (#1099, slice R1). A model file that answers 404 on download is marked failed and is no longer counted as found in the Jobs card; conversion does not retry it.

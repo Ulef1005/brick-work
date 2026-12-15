@@ -238,8 +238,10 @@ def _model_placements_map(db, model_id):
 _UNPLACED_WORDS = {'other': 'The model uses another part', 'figure': 'The figure is not in the model'}
 
 
-def _gap_row(line):
-    return {key: line.get(key) for key in ('item_id', 'color_id', 'name', 'number_text', 'color_name', 'rgb', 'ink', 'image', 'missing', 'quantity')}
+def _gap_row(line, kind='missing'):
+    row = {key: line.get(key) for key in ('item_id', 'color_id', 'name', 'number_text', 'color_name', 'rgb', 'ink', 'image', 'missing', 'damaged', 'quantity')}
+    row['kind'] = kind
+    return row
 
 
 def _placements_and_causes(db, model_id):
@@ -265,25 +267,32 @@ def _append_gap_entry(placements_map, unplaced_causes, gap_lines, unplaced, row_
 def _missing_parts_data(db, model_id, detail):
     placements_map, unplaced_causes = _placements_and_causes(db, model_id)
 
-    gap_lines = []
+    missing_lines = []
+    damaged_lines = []
     unplaced = []
-    all_positions = set()
+    missing_positions = set()
+    damaged_positions = set()
 
     for line in detail.get('consists') or ():
         if line.get('spare'):
             continue
-        missing = line.get('missing')
-        if not missing or missing <= 0:
-            continue
         item_id = line.get('item_id')
         color_id = line.get('color_id')
         key = (item_id, None if line.get('minifig_no') else color_id)
-        positions = _append_gap_entry(
-            placements_map, unplaced_causes, gap_lines, unplaced, _gap_row(line), key, (item_id, color_id),
-        )
-        all_positions.update(positions)
+        missing = line.get('missing')
+        if missing and missing > 0:
+            positions = _append_gap_entry(
+                placements_map, unplaced_causes, missing_lines, unplaced, _gap_row(line, 'missing'), key, (item_id, color_id),
+            )
+            missing_positions.update(positions)
+        damaged = line.get('damaged')
+        if damaged and damaged > 0:
+            positions = _append_gap_entry(
+                placements_map, unplaced_causes, damaged_lines, unplaced, _gap_row(line, 'damaged'), key, (item_id, color_id),
+            )
+            damaged_positions.update(positions)
 
-    return gap_lines, unplaced, json.dumps(sorted(all_positions))
+    return missing_lines, damaged_lines, unplaced, json.dumps(sorted(missing_positions)), json.dumps(sorted(damaged_positions))
 
 
 def _build_gap_data(db, model_id, item_id, buildable, *, detail=None):
@@ -808,6 +817,9 @@ def bw_model_full_view(item_id):
     tab = request.args.get('tab')
     if tab not in ('model', 'missing', 'steps'):
         tab = 'model'
+    show = request.args.get('show')
+    if show not in ('missing', 'damaged', 'both'):
+        show = 'both'
     raw_part = request.args.get('part')
     parsed_part = _parse_part_param(raw_part)
     part_param = raw_part if parsed_part is not None else None
@@ -844,10 +856,30 @@ def bw_model_full_view(item_id):
         if tab == 'missing':
             if build_on:
                 gap_lines, unplaced, gap_positions = _build_gap_data(db, chosen['id'], item_id, buildable, detail=detail)
+                damaged_lines, damaged_positions = [], '[]'
             else:
-                gap_lines, unplaced, gap_positions = _missing_parts_data(db, chosen['id'], detail)
+                gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions = _missing_parts_data(db, chosen['id'], detail)
+            has_missing_kind = bool(gap_lines) or any(row.get('kind') == 'missing' for row in unplaced)
+            has_damaged_kind = bool(damaged_lines) or any(row.get('kind') == 'damaged' for row in unplaced)
+            show_switch = has_missing_kind and has_damaged_kind
+            if not show_switch:
+                show = 'both'        # one kind only: nothing to choose, a stale ?show= must not hide it
+            missing_lines_any = bool(gap_lines)
+            if show == 'missing':
+                damaged_lines, damaged_positions = [], '[]'
+                unplaced = [row for row in unplaced if row.get('kind') == 'missing']
+            elif show == 'damaged':
+                gap_lines, gap_positions = [], '[]'
+                unplaced = [row for row in unplaced if row.get('kind') == 'damaged']
+            shown_copy_id = _shown_copy(detail)[0]
+            label = collection.copy_labels(db, [shown_copy_id]).get(shown_copy_id) if shown_copy_id is not None else None
+            label_parts = label.split() if label else ()
+            copy_no = label_parts[-1] if label_parts and label_parts[-1].isdigit() else None
         else:
-            gap_lines, unplaced, gap_positions = [], [], '[]'
+            gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions = [], [], [], '[]', '[]'
+            show_switch = False
+            missing_lines_any = False
+            copy_no = None
         steps_result = (
             models3d.steps(db, chosen['id'], copy_id=_shown_copy(detail)[0], sub=choice, with_positions=True)
             if tab == 'steps'
@@ -884,6 +916,8 @@ def bw_model_full_view(item_id):
         link_args_without_build['copy'] = copy
     if choice != 'whole':
         link_args_without_build['sub'] = str(choice)
+    if show != 'both':
+        link_args_without_build['show'] = show
     link_args = dict(link_args_without_build)
     if build_on:
         link_args['build'] = 'stock'
@@ -902,6 +936,20 @@ def bw_model_full_view(item_id):
         for value, label in _FULL_VIEW_TABS
         if value != 'missing' or missing_tab_offered
     ]
+    switch_base = {k: v for k, v in link_args.items() if k != 'show'}
+    show_links = (
+        [
+            {
+                'label': label,
+                'value': value,
+                'url': url_for('web.bw_model_full_view', item_id=item_id, tab='missing', **switch_base, show=value),
+                'active': value == show,
+            }
+            for value, label in (('missing', 'Missing'), ('damaged', 'Damaged'), ('both', 'Both'))
+        ]
+        if show_switch
+        else []
+    )
 
     credit = _credit_fields(chosen, set_no)
     credit['triangles'] = chosen.get('triangles')
@@ -916,6 +964,8 @@ def bw_model_full_view(item_id):
         form_hidden.append(('copy', copy))
     if build_on:
         form_hidden.append(('build', 'stock'))
+    if show != 'both':
+        form_hidden.append(('show', show))
     form_hidden.append(('model', str(chosen['id'])))
     form_hidden.append(('tab', tab))   # choosing a sub-model stays on the tab
     if part_param is not None:
@@ -948,7 +998,12 @@ def bw_model_full_view(item_id):
     back_args['model'] = chosen['id']
     raw_sections = secs['sections'] if secs and secs.get('sections') else []
     has_sections = bool(raw_sections)
-    section_args = {'model': chosen['id'], **({'copy': copy} if copy else {}), **({'build': 'stock'} if build_on else {})}
+    section_args = {
+        'model': chosen['id'],
+        **({'copy': copy} if copy else {}),
+        **({'build': 'stock'} if build_on else {}),
+        **({'show': show} if show != 'both' else {}),
+    }
     sections_whole_url = url_for('web.bw_model_full_view', item_id=item_id, **section_args)
     sections_list = [
         {
@@ -987,8 +1042,15 @@ def bw_model_full_view(item_id):
         state_url=state_url,
         shown=shown,
         gap_lines=gap_lines,
+        damaged_lines=damaged_lines,
         unplaced=unplaced,
         gap_positions=gap_positions,
+        damaged_positions=damaged_positions,
+        show=show,
+        missing_lines_any=missing_lines_any,
+        show_switch=show_switch,
+        show_links=show_links,
+        copy_no=copy_no,
         sub_options=sub_options,
         sub_choice=str(choice),
         model_id=chosen['id'],

@@ -89,10 +89,12 @@ def digest(name):
 # Refreshed for #1099 (06.12.): the collection database gains the empty table `set_model`; compared table by table with the branch's base commit, only that table and the schema version row in `meta` differ in each of the three worlds.
 # Refreshed for #1508 (14.12.): the collection database gains the empty table `copy_part_substitute` (stand-ins); with that table left out of
 # the fingerprint the digests are the ones above, so the new table is the only difference in each of the three worlds.
+# Refreshed for schema 4.11 (#1547): the stand-ins table moved to its own step; compared table by table with main, only the schema version row in
+# `meta` differs in each of the three worlds.
 BEFORE = {
-    'demo': '274e2d7e0ed3fa90d7905f73f991347fbb3ae08bd4177a8d57be00229a0a6eb6',
-    'showcase': '70569d2397b16372765116af43256cd2aebeb58ad2adc48301526bf60fb5687f',
-    'extras': 'a952b504b2546809b9596b31b3ee3df8588a28d7b561006954324241d004770f',
+    'demo': '03d1250b7c055714239b91464f97625846db049de7891eab817148c47a8ba29d',
+    'showcase': 'dd12d1ab9014c9670d071db823ff223483f02aa796e528158d1f5c7c952ee82d',
+    'extras': '10a4ffd36bacc93e11ffe2c792dd8324505951f3327399069bd73efef710fa97',
 }
 
 

@@ -112,8 +112,9 @@ def _photo(n, caption=''):
     return {'id': n, 'index': n - 1, 'url': f'/photos/{n}.jpg', 'caption': caption, 'created_at': '2026-12-01'}
 
 
-def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=None, copy_id=7):
+def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=None, copy_id=7, progress=None):
     return SimpleNamespace(
+        progress=progress,
         item_id=item_id,
         item_type=item_type,
         image=image,
@@ -160,7 +161,7 @@ def setpage_env(tmp_path, monkeypatch):
     monkeypatch.setattr(model_views, '_db', _open_db)
     monkeypatch.setattr('brickwork.store4.ldraw.has_rows', lambda db, *args: True)
     monkeypatch.setattr(model3d_helpers, 'media_root', lambda _db: tmp_path)
-    monkeypatch.setattr(model_views, '_full_view_url', lambda item_id, model_id, copy: f'/collection/item/{item_id}/model/{model_id}/full')
+    monkeypatch.setattr(model_views, '_full_view_url', lambda item_id, model_id, copy, **extra: f'/collection/item/{item_id}/model/{model_id}/full' + ('?' + '&'.join(f'{k}={v}' for k, v in extra.items()) if extra else ''))
     monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: None)
     app = _make_render_app()
     csrf_counter = iter(range(1, 100))
@@ -802,6 +803,77 @@ def test_pending_model_fetching_switched_off_has_no_button(setpage_env, monkeypa
     assert 'data-setup3d-start' not in html
 
 
+def _stuck_steps(stuck_step):
+    return {
+        'kind': 'steps',
+        'model_id': 1,
+        'copy_id': '7',
+        'steps': [
+            {'step': 0, 'subs': [], 'parts': [{'item_id': 1, 'color_id': 1, 'count': 3, 'missing': 0, 'have': 3}], 'untied': 1},
+            {'step': 1, 'subs': [], 'parts': [{'item_id': 2, 'color_id': 1, 'count': 2, 'missing': 1, 'have': 1}], 'untied': 0},
+            {'step': 2, 'subs': [], 'parts': [{'item_id': 3, 'color_id': 1, 'count': 4, 'missing': 0, 'have': 4}], 'untied': 0},
+        ],
+        'first_stuck_step': stuck_step,
+    }
+
+
+def _row_html(html):
+    return re.search(r'<a class="bm-section-row" href="([^"]*)"><span class="bm-section-row-t">Build until stuck</span>(.*?)</a>', html, re.DOTALL)
+
+
+def test_stuck_row_sentence_equals_the_building_instructions_callout(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 200, state='ready', tmp_path=tmp_path, triangles=42000)
+    result = _stuck_steps(1)
+    monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: result)
+    page_html = render(_set_detail(200, image=5, copy_id='7', progress={"missing": 2, "total": 10, "missing_pieces": 2, "damaged_pieces": 0}), query='?copy=7')
+    row = _row_html(page_html)
+    assert row is not None
+    sentence = "Step 1 of 3, 4 of the model's 10 pieces."
+    assert sentence in row.group(2).replace('&#39;', "'")
+    assert 'tab=steps' in row.group(1) and 'step=1' in row.group(1)
+
+    view_app = Flask(__name__)
+    view_bp = Blueprint('web', __name__)
+    view_bp.add_url_rule('/collection/item/<int:item_id>/3d', 'bw_model_full_view', lambda item_id: '')
+    view_app.register_blueprint(view_bp)
+    with view_app.test_request_context('/'):
+        data = model_views._build_steps_view_data(
+            result, {}, has_copy=True, raw_step=None, item_id=200, link_args={}, form_hidden=[], choice='whole',
+        )
+    callouts = [e['callout'] for e in data['steps'] if e['callout'] and e['callout']['kind'] == 'before_stuck']
+    assert [c['body'] for c in callouts] == [sentence]
+
+
+def test_stuck_row_for_a_copy_stuck_in_step_1_opens_step_1(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 201, state='ready', tmp_path=tmp_path, triangles=42000)
+    monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: _stuck_steps(0))
+    row = _row_html(render(_set_detail(201, image=5, copy_id='7', progress={"missing": 2, "total": 10, "missing_pieces": 2, "damaged_pieces": 0}), query='?copy=7'))
+    assert row is not None
+    assert 'Step 1 already lacks parts.' in row.group(2)
+    assert 'tab=steps' in row.group(1) and 'step=1' in row.group(1)
+
+
+def test_no_stuck_row_without_a_stuck_step_a_copy_or_steps(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 202, state='ready', tmp_path=tmp_path, triangles=42000)
+    monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: _stuck_steps(None))
+    assert _row_html(render(_set_detail(202, image=5, copy_id='7'), query='?copy=7')) is None
+    monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: _stuck_steps(1))
+    assert _row_html(render(_set_detail(202, image=5, copy_id=None))) is None
+    monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: None)
+    assert _row_html(render(_set_detail(202, image=5, copy_id='7'), query='?copy=7')) is None
+
+
+def test_stuck_summary_numbers():
+    summary = model_views._stuck_summary(_stuck_steps(2))
+    assert (summary['number'], summary['last'], summary['total'], summary['built'], summary['total_pieces']) == (3, 2, 3, 6, 10)
+    assert summary['sentence'] == "Step 2 of 3, 6 of the model's 10 pieces."
+    assert model_views._stuck_summary(_stuck_steps(99)) is None
+    assert model_views._stuck_summary(None) is None
+
+
 def test_sections_sentence_examples():
     two = [
         {'sub': 1, 'status': 'missing', 'missing': 3, 'damaged': 0, 'label': 'Tower: 3 missing'},
@@ -897,3 +969,16 @@ def test_sections_set_page_with_copy_and_without_copy(setpage_env, monkeypatch):
         page_no_copy = model_views.set_page_model(_set_detail(181, copy_id=None), {})
     assert page_no_copy['sections'] == {'sentence': None}
     assert seen_copies == ['7', None]
+
+
+def test_a_sub_model_view_offers_no_build_until_stuck():
+    """A sub-model's steps are a filtered list, so its step 1 is not the model's: the button and the step-1 block stay out."""
+    view_app = Flask(__name__)
+    view_bp = Blueprint('web', __name__)
+    view_bp.add_url_rule('/collection/item/<int:item_id>/3d', 'bw_model_full_view', lambda item_id: '')
+    view_app.register_blueprint(view_bp)
+    with view_app.test_request_context('/'):
+        data = model_views._build_steps_view_data(
+            _stuck_steps(0), {}, has_copy=True, raw_step=None, item_id=200, link_args={}, form_hidden=[], choice='2',
+        )
+    assert data['stuck'] is None

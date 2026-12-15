@@ -276,7 +276,7 @@ def _colour_name(db, color_id):
     return row[0] if row and row[0] else ''
 
 
-def _stand_in_offer(db, copy_part_id, room, colours=None):
+def _stand_in_offer(db, copy_part_id, room, colours=None, copy_id=None, model_id=None):
     alts = workbench.alternatives(db, copy_part_id)
     if not alts:
         return []
@@ -291,16 +291,27 @@ def _stand_in_offer(db, copy_part_id, room, colours=None):
         storages = {r[0]: r[1] for r in db.execute(f'SELECT id, name FROM main.storage WHERE id IN ({sp})', storage_ids)}
     offer = []
     for alt in alts:
-        if min(alt['have'], room) < 1:
+        count = 1 if min(alt['have'], room) >= 1 else 0        # the Take button takes one piece, so the preview shows one
+        if count < 1:
             continue
         storage_id = alt['storage_id']
         place = storages.get(storage_id) if storage_id is not None else None
+        positions = []
+        if copy_id is not None and model_id is not None:
+            positions = models3d.stand_in_preview(db, copy_id, model_id, copy_part_id, alt['item_id'], alt['color_id'], count)
         offer.append({
             'stock_id': alt['stock_id'],
             'name': items.get(alt['item_id'], ''),
             'colour': colours.get(alt['color_id'], ''),
             'have': alt['have'],
             'place': place or 'no storage place',
+            'item_id': alt['item_id'],
+            'color_id': alt['color_id'],
+            'preview': {
+                'count': count,
+                'positions': positions,
+                'rgb': models3d._stand_in_rgbs(db, {alt['color_id']}).get(alt['color_id']),
+            },
         })
     return offer
 
@@ -981,14 +992,17 @@ def bw_model_full_view(item_id):
             else:
                 gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions, stand_in_lines = _missing_parts_data(db, chosen['id'], detail)
                 stand_in_open = _parse_plain_int(request.args.get('stand_in'))
-                if stand_in_open is not None and not _is_read_only() and _shown_copy(detail)[0] is not None:
+                offer_copy_id = _shown_copy(detail)[0]
+                if stand_in_open is not None and not _is_read_only() and offer_copy_id is not None:
                     open_row = next((r for r in gap_lines if r.get('copy_part_id') == stand_in_open), None)
                     if open_row is not None:
                         if open_row['room'] <= 0:
                             open_row['offer'] = []
                             open_row['offer_note'] = 'Give one back to try another. The copy stays incomplete until the exact parts are there.'
                         else:
-                            open_row['offer'] = _stand_in_offer(db, stand_in_open, open_row['room'])
+                            open_row['offer'] = _stand_in_offer(
+                                db, stand_in_open, open_row['room'], copy_id=offer_copy_id, model_id=chosen['id'],
+                            )
                 stand_in_messages = get_flashed_messages(category_filter=['bw-stand-in'])
             has_missing_kind = bool(gap_lines) or any(row.get('kind') == 'missing' for row in unplaced)
             has_damaged_kind = bool(damaged_lines) or any(row.get('kind') == 'damaged' for row in unplaced)

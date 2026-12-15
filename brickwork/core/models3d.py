@@ -773,6 +773,18 @@ def _stand_in_rgbs(db, color_ids):
     }
 
 
+def _take_stand_ins(left, rows):
+    """Walk a line's stand-in `rows` in order over its sorted missing positions `left`; return `(row, taken)` pairs."""
+    pairs = []
+    for srow in rows:
+        if not left:
+            break
+        taken, left = left[:srow['quantity']], left[srow['quantity']:]
+        if taken:
+            pairs.append((srow, taken))
+    return pairs
+
+
 def state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=None):
     """Map part and whole-figure gaps onto a `ready` model's `inst` positions, or `None`."""
     row = get(db, model_id)
@@ -848,14 +860,9 @@ def state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=None):
         missing_set.update(line_missing)
         damaged_set.update(line_damaged)
 
-        left = sorted(line_missing)
-        for srow in (stood_in or {}).get((item_id, color_id), ()):
-            if not left:
-                break
-            taken, left = left[:srow['quantity']], left[srow['quantity']:]
-            if taken:
-                substituted.append({'item_id': srow['item_id'], 'color_id': srow['color_id'], 'at': taken})
-                stood_set.update(taken)
+        for srow, taken in _take_stand_ins(sorted(line_missing), (stood_in or {}).get((item_id, color_id), ())):
+            substituted.append({'item_id': srow['item_id'], 'color_id': srow['color_id'], 'at': taken})
+            stood_set.update(taken)
 
         # Known gap: a with-position follows its first part's missing state and is never stood in itself,
         # so it stays in `missing` and counts as stuck even when the first part is stood in.
@@ -943,6 +950,51 @@ def copy_state(db, copy_id, model_id):
         return None
     result['copy_id'] = copy_id
     return result
+
+
+def stand_in_preview(db, copy_id, model_id, copy_part_id, item_id, color_id, amount):
+    """Return the sorted model positions a stand-in of `amount` pieces of (item_id, color_id) would occupy on one copy line, or `[]`."""
+    from brickwork.core import collection, stand_ins
+
+    if not isinstance(copy_id, str) or not copy_id or not isinstance(amount, int) or amount < 1:
+        return []
+    copy = collection.instance(db, 'copy', copy_id)
+    if copy is None:
+        return []
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready' or row['item_id'] != copy['item_id']:
+        return []
+    line = next(
+        (entry for entry in collection.detail(db, copy['item_id'], copy_id=copy_id)['consists'] if entry.get('id') == copy_part_id),
+        None,
+    )
+    if line is None or line.get('spare') or line.get('color_id') is None:
+        return []
+    line_key = (line['item_id'], line['color_id'])
+    gap = {
+        'missing': max(0, line.get('missing') or 0),
+        'damaged': max(0, line.get('damaged') or 0),
+        'quantity': line.get('quantity') or 0,
+    }
+    rows = [dict(r) for r in sorted(stand_ins.for_copy(db, copy_id).get(copy_part_id, []), key=lambda r: r['id'])]
+    for srow in rows:
+        if srow['item_id'] == item_id and srow['color_id'] == color_id:
+            srow['quantity'] += amount
+            break
+    else:
+        rows.append({
+            'id': max((r['id'] for r in rows), default=-1) + 1,
+            'item_id': item_id,
+            'color_id': color_id,
+            'quantity': amount,
+        })
+    result = state_for_gaps(db, model_id, {line_key: gap}, {}, stood_in={line_key: rows})
+    if result is None:
+        return []
+    for entry in result['substituted']:
+        if entry['item_id'] == item_id and entry['color_id'] == color_id:
+            return entry['at']
+    return []
 
 
 def _entry_kind(entry):

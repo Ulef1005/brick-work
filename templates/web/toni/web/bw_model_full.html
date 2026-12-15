@@ -134,9 +134,10 @@
           <span class="bm-gap-meta">Alternatives in loose stock · {{ line.offer|length }} {{ 'colour' if line.offer|length == 1 else 'colours' }}</span>
           {% if line.offer_note %}<p class="bm-note">{{ line.offer_note }}</p>{% endif %}
           {% for alt in line.offer %}
-          <div class="bm-gap-row">
+          <div class="bm-gap-row" data-bm-preview-alt='{{ alt.preview|tojson }}'>
             <span class="bm-gap-text"><span class="bm-gap-name">{{ alt.name }}</span><span class="bm-gap-meta">{{ alt.colour }}</span><span class="bm-gap-meta">{{ alt.have }} in loose stock · {{ alt.place }}</span></span>
             {% if not read_only %}
+            {% if alt.preview.positions %}<button type="button" class="bm-full-btn" data-bm-preview-toggle aria-pressed="false">Preview</button>{% endif %}
             <form method="post" action="{{ url_for('web.bw_model_stand_in', item_id=item_id, action='take') }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="copy" value="{{ copy or shown_copy or '' }}">

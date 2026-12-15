@@ -158,6 +158,27 @@ export function standInLook({ rest = 'pale', rgb = null } = {}) {
 }
 
 /**
+ * Parse an offered alternative's preview data (a JSON string or an object) into `{ positions, rgb }`.
+ * `positions` keeps only finite integers; `rgb` is kept only as six hex digits. Never throws.
+ */
+export function previewStandInData(raw) {
+  let data = raw;
+  if (typeof raw === 'string') {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      data = null;
+    }
+  }
+  if (!data || typeof data !== 'object') return { positions: [], rgb: null };
+  const positions = Array.isArray(data.positions)
+    ? data.positions.filter(p => Number.isInteger(p))
+    : [];
+  const rgb = typeof data.rgb === 'string' && /^[0-9a-fA-F]{6}$/.test(data.rgb) ? data.rgb : null;
+  return { positions, rgb };
+}
+
+/**
  * Return `{ role, colour, outline }` for a piece under the Damaged look table (issue #1484).
  * Role table:
  * - missing = true (a marked missing piece, damaged or not) -> missingPieceLook({ missing: true, rest, colour, seeThrough, marked: true }) (missing wins)

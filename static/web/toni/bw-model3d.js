@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook, standInLook, damagedPieceLook } from './bw-model3d-steps.js';
+import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook, standInLook, damagedPieceLook, previewStandInData } from './bw-model3d-steps.js';
 import { sectionTints, parseSections } from './bw-model3d-sections.js';
 import { APART_LABEL_T, apartOffsets, placeLabels } from './bw-model3d-apart.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
@@ -2387,6 +2387,23 @@ function start(stage) {
   function onRestChange(e) {
     const restId = e.currentTarget?.value;
     if (restId) setMissingRest(restId);
+  }
+  const previewToggles = Array.from(document.querySelectorAll('[data-bm-preview-toggle]'));
+  const previewStage = document.querySelector('.bm-full-stage');
+  previewStage?.removeAttribute('data-bm-preview');
+  for (const toggle of previewToggles) {
+    toggle.addEventListener('click', () => {
+      const row = toggle.closest('[data-bm-preview-alt]');
+      if (!row) return;
+      if (toggle.getAttribute('aria-pressed') === 'true') {
+        toggle.setAttribute('aria-pressed', 'false');
+        previewStage?.removeAttribute('data-bm-preview');
+        return;
+      }
+      for (const other of previewToggles) other.setAttribute('aria-pressed', 'false');
+      toggle.setAttribute('aria-pressed', 'true');
+      previewStage?.setAttribute('data-bm-preview', JSON.stringify(previewStandInData(row.dataset.bmPreviewAlt)));
+    });
   }
   missingSwitch?.addEventListener('click', onMissingClick, { once: false });
   sectionsSwitch?.addEventListener('click', onSectionsClick);

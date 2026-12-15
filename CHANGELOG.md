@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Preview a stand-in in the 3D model** (#1560 slice 3). Each offered alternative has a Preview button that marks the places a stand-in would take. The marks are not drawn in the viewer yet.
+
 - **Take a stand-in from the Missing parts tab** (#1560 slice 2). A missing line lists the loose parts that can stand in for it. Take one, or give one back.
 
 - **The Missing parts tab shows the stand-ins you took** (#1560 slice 1). A missing line says how many of its pieces a stand-in covers, and a group lists the stand-ins no longer needed.

@@ -367,9 +367,9 @@ def _credit_fields(chosen, set_number):
     }
 
 
-def _full_view_url(item_id, model_id, copy):
+def _full_view_url(item_id, model_id, copy, **extra):
     try:
-        return url_for('web.bw_model_full_view', item_id=item_id, model=model_id, **({'copy': copy} if copy else {}))
+        return url_for('web.bw_model_full_view', item_id=item_id, model=model_id, **({'copy': copy} if copy else {}), **extra)
     except (BuildError, RuntimeError):
         return None
 
@@ -427,6 +427,37 @@ def _sections_sentence(sections):
     return text
 
 
+def _stuck_summary(steps_result):
+    """How far a copy can build, from the raw steps: `None` when nothing is stuck, else the numbers and the sentence."""
+    if not steps_result:
+        return None
+    first_stuck_step = steps_result.get('first_stuck_step')
+    raw_steps = steps_result.get('steps') or []
+    if first_stuck_step is None:
+        return None
+    stuck_idx = next((i for i, entry in enumerate(raw_steps) if entry.get('step') == first_stuck_step), None)
+    if stuck_idx is None:
+        return None
+
+    def pieces(entry):
+        return sum(part['count'] for part in entry.get('parts') or ()) + (entry.get('untied') or 0)
+
+    number = stuck_idx + 1
+    last = number - 1 or None
+    total = len(raw_steps)
+    built = sum(pieces(entry) for entry in raw_steps[:stuck_idx])
+    total_pieces = sum(pieces(entry) for entry in raw_steps)
+    sentence = "Step 1 already lacks parts." if last is None else f"Step {last} of {total}, {built} of the model's {total_pieces} pieces."
+    return {
+        'number': number,
+        'last': last,
+        'total': total,
+        'built': built,
+        'total_pieces': total_pieces,
+        'sentence': sentence,
+    }
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S' or _detail_attr(detail, 'wish'):
@@ -467,8 +498,11 @@ def set_page_model(detail, args):
         catalogue_hint = ldraw.hint_due(db)
         build = None
         secs = None
+        stuck = None
         if url is not None:
             secs = models3d.sections(db, chosen['id'], copy_id=shown)
+            if shown:
+                stuck = _stuck_summary(models3d.steps(db, chosen['id'], copy_id=shown))
             live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
             b = None if live is not None else models3d.buildable(db, chosen['id'])
             if b is not None:
@@ -502,6 +536,10 @@ def set_page_model(detail, args):
         'copy': copy,
         'full_url': _full_view_url(item_id, chosen['id'], copy),
         'sections': sections,
+        'stuck': {
+            'sentence': stuck['sentence'],
+            'url': _full_view_url(item_id, chosen['id'], copy, tab='steps', step=stuck['last'] or 1),
+        } if stuck is not None and shown else None,
         'card': {
             'name': _detail_attr(detail, 'name') or _detail_attr(detail, 'item_no'),
             'count': endcard.count_text(progress, figure_progress, consists, completeness),
@@ -691,10 +729,8 @@ def _build_steps_view_data(
         stuck_lacking = [line for line in step_entries[stuck_idx]['lines'] if not line['untied'] and (line.get('missing') or 0) > 0]
         if not stuck_lacking:
             stuck_idx = None        # the stuck step of the whole model has nothing missing in the part shown (a sub-model view)
-    total_pieces = sum(e['piece_count'] for e in step_entries)
-    built_pieces = 0
+    stuck = _stuck_summary(steps_result) if has_copy else None      # the helper's numbers win over the view's own (a sub-model view filters the steps)
     for idx, entry in enumerate(step_entries):
-        built_pieces += entry['piece_count']
         callout = None
         if has_copy and entry['missing_any'] and idx == first_missing_idx:
             first_lack = next(line for line in entry['lines'] if not line['untied'] and (line.get('missing') or 0) > 0)
@@ -704,12 +740,12 @@ def _build_steps_view_data(
                 'title': f"First missing part, here at step {entry['number']}.",
                 'body': f"This copy has {first_lack['have']} of the {first_lack['count']} {part_name} this step needs.",
             }
-        elif stuck_idx is not None and idx == stuck_idx - 1:
+        elif stuck is not None and stuck_idx is not None and idx == stuck_idx - 1:
             stuck_entry = step_entries[stuck_idx]
             callout = {
                 'kind': 'before_stuck',
                 'title': 'You can build up to here.',
-                'body': f"Step {entry['number']} of {total_steps}, {built_pieces} of the model's {total_pieces} pieces.",
+                'body': stuck['sentence'],
                 'lacks_head': f"STEP {stuck_entry['number']} LACKS · {len(stuck_lacking)} {'LINE' if len(stuck_lacking) == 1 else 'LINES'}",
                 'lacking': stuck_lacking,
             }
@@ -727,8 +763,22 @@ def _build_steps_view_data(
     next_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **step_link_args, step=step_num + 1) if step_num < total_steps else None
     show_all_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **link_args, step=step_num) if part_param is not None else None
 
+    stuck_data = None
+    if stuck is not None and stuck_idx is not None:
+        stuck_data = {
+            **stuck,
+            'lacking': stuck_lacking,
+            'button': stuck['last'] is not None,
+            'url': (
+                url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **step_link_args, step=stuck['last'])
+                if stuck['last'] is not None
+                else None
+            ),
+        }
+
     return {
         'has_copy': has_copy,
+        'stuck': stuck_data,
         'total': total_steps,
         'current_number': step_num,
         'current_index': current_idx,

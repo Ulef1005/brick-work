@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A set with missing parts shows how far it builds** (#1106). Such a copy gets a **Build until stuck** link in the Building instructions tab and on the set page, opening the model at the last step its parts can build, with "Step N of M, X of the model's Y pieces." When stuck in step 1, the tab names the parts step 1 lacks instead.
+
 - **Stand-ins can be an alternate part or a mould variant** (#1511, #1103 slice 4). `GET /api/v2/copies/{id}/parts/{part_id}/alternatives` lists the same part in other colours first, then loose pieces of parts that Rebrickable relates to the missing one as an alternate or a mould variant. Each row has a `relation` of `colour`, `alternate`, or `mould`. A stand-in can be taken from any of them, and the own export and import keep it.
 
 - **The API and MCP server take and give back stand-in pieces** (#1508, #1103 slice 1). A copy's missing piece can be covered by loose pieces of the same part in another colour. `GET /api/v2/copies/{id}/parts/{part_id}/alternatives` lists that loose stock, `POST /api/v2/copies/{id}/parts/{part_id}/stand-ins` takes pieces for a line, and `POST /api/v2/copies/{id}/parts/{part_id}/stand-ins/give-back` returns them; the copy's completeness gives `stood_in`, the pieces its stand-ins cover. A stand-in never changes the missing count. The MCP tools are get_part_alternatives, take_stand_in and give_back_stand_in.

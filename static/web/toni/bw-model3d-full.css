@@ -642,6 +642,48 @@
   text-decoration: none;
 }
 
+.bm-steps-stuck {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.bm-steps-stuck-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--bw-divider, var(--tw-divider, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  background: var(--bw-surface, var(--bw-field, var(--tw-field, transparent)));
+  color: var(--bw-text, var(--tw-text, inherit));
+  font: 600 14px var(--tw-font, inherit);
+  text-decoration: none;
+}
+
+.bm-steps-stuck-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--bw-text-2, var(--tw-text-2, inherit));
+}
+
+.bm-steps-stuck-first {
+  align-items: stretch;
+  padding: 12px 14px;
+  border: 1.5px solid var(--bw-text, var(--tw-text, currentColor));
+  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
+  margin: 0;
+}
+
+.bm-steps-stuck-first .bm-steps-lacks-head {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: normal;
+}
+
 .bm-steps-form {
   display: flex;
   align-items: center;

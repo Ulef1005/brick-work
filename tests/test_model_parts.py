@@ -211,3 +211,12 @@ def test_missing_library_raises_before_reading_or_parsing(world, monkeypatch):
     with pytest.raises(ValueError) as exc_info:
         model_parts.read(world.db, b'\xff\x00\xfe', 'fixture.io')
     assert str(exc_info.value) == 'The LDraw parts library is not downloaded'
+
+
+def test_long_file_name_is_read_and_many_warnings_are_capped(world):
+    text = '1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'
+    text += ''.join(f'1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-missing-{n}.dat\n' for n in range(300))
+    result = model_parts.read(world.db, text, 'ä' * 120 + '.ldr')
+    assert len(result['warnings']) == model_parts.MAX_WARNINGS + 1
+    assert result['warnings'][-1].endswith('more warnings not shown')
+    assert [line['ldraw_part'] for line in result['lines']] == ['bwt-box.dat']

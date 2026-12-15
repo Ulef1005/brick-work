@@ -8,6 +8,7 @@ from ..store4 import ldraw, ldraw_library
 from ..store4.cli import Paths
 
 MAX_MODEL_BYTES = 5 * 1024 * 1024
+MAX_WARNINGS = 100   # a 5 MB file of bad lines would otherwise answer with millions of warnings
 ALLOWED_EXTENSIONS = ('.ldr', '.mpd')
 
 
@@ -39,7 +40,7 @@ def read(db, text, name) -> dict:
         raise ValueError('Model file exceeds the 5 MB size limit')
 
     with tempfile.TemporaryDirectory() as tmp_dir:
-        model_path = Path(tmp_dir) / filename
+        model_path = Path(tmp_dir) / ('upload' + filename[filename.rfind('.'):].lower())   # a fixed name: the upload's own can be too long for the file system
         model_path.write_bytes(encoded)
         raw_lines, warnings = parts_list(model_path, library_dir)
 
@@ -65,4 +66,6 @@ def read(db, text, name) -> dict:
             'status': status,
         })
 
+    if len(warnings) > MAX_WARNINGS:
+        warnings = warnings[:MAX_WARNINGS] + [f'{len(warnings) - MAX_WARNINGS} more warnings not shown']
     return {'lines': lines, 'warnings': warnings, 'counts': counts}

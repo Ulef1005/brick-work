@@ -113,7 +113,7 @@ class Adapter:
                 properties.update(body.get('properties', {}))
                 required.extend(body.get('required', []))
         if self.text_body(op):
-            properties['text'] = {'type': 'string', 'description': "The file's text."}
+            properties['text'] = {'type': 'string', 'maxLength': 5 * 1024 * 1024, 'description': "The file's text, at most 5 MB."}
             required.append('text')
         if op.get('x-mcp-tool'):
             # A supplied key survives retries across tool calls; otherwise generate one.

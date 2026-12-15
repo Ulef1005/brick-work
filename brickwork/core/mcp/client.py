@@ -31,7 +31,10 @@ class HTTPClient:
             head = {'Authorization': 'Bearer ' + self.token, 'X-Brickwork-Channel': 'mcp', **(headers or {})}
             if text is not None:
                 head['Content-Type'] = 'text/plain; charset=utf-8'
-                payload = {'data': text.encode('utf-8')}
+                try:
+                    payload = {'data': text.encode('utf-8')}
+                except UnicodeEncodeError:
+                    return 422, {'code': 'validation_failed', 'status': 422, 'detail': 'The text is not valid UTF-8 (a lone surrogate).'}
             else:
                 payload = {'json': body}
             response = requests.request(method, self.base_url + path, params=query,

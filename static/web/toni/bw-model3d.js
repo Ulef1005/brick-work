@@ -2461,6 +2461,12 @@ function initStepsTab(stage) {
   function syncNav() {
     syncNavLink('data-bm-step-prev', current > 0, 'Back', current - 1, form || null);
     syncNavLink('data-bm-step-next', current < total - 1, 'Next', current + 1, form ? form.nextSibling : null);
+    const showAll = controls?.querySelector('[data-bm-show-all]');
+    if (showAll) {
+      const target = new URL(showAll.href, location.href);
+      target.searchParams.set('step', String(current + 1));
+      showAll.href = target.pathname + target.search;
+    }
   }
 
   function render() {

@@ -180,7 +180,7 @@ def test_show_in_set_garbage_part_ignored(ties_env, app4, monkeypatch):
     set_id = ties_env['set_id']
     client = logged_in(app4)
 
-    for bad in ('abc', '1:2:3', '', '0', '0:1', '-1:2'):
+    for bad in ('abc', '1:2:3', '', '0', '0:1', '-1:2', '9' * 5000, '1:' + '9' * 40):
         resp = client.get(f'/collection/item/{set_id}/3d?part={bad}')
         body = resp.get_data(as_text=True)
         assert resp.status_code == 200

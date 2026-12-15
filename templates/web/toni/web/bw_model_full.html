@@ -150,7 +150,7 @@
         <button type="submit">Go</button>
       </form>
       {% if steps_data.next_url %}<a class="bm-steps-nav" data-bm-step-next href="{{ steps_data.next_url }}">Next</a>{% endif %}
-      {% if steps_data.show_all_url %}<a class="bm-steps-nav" href="{{ steps_data.show_all_url }}">Show all</a>{% endif %}
+      {% if steps_data.show_all_url %}<a class="bm-steps-nav" data-bm-show-all href="{{ steps_data.show_all_url }}">Show all</a>{% endif %}
     </div>
     <ul class="bm-steps-strip">
       {% for cell in steps_data.strip %}

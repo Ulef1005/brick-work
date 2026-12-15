@@ -543,7 +543,7 @@ def _steps_part_info_map(db, collection, steps_result):
     return info_cache
 
 
-_PART_PARAM_RE = re.compile(r'\A(\d+)(?::(\d+))?\Z', re.ASCII)
+_PART_PARAM_RE = re.compile(r'\A(\d{1,18})(?::(\d{1,18}))?\Z', re.ASCII)
 
 
 def _parse_part_param(raw):
@@ -584,7 +584,7 @@ def _part_opening_step(part_places_res, part_copy_state, steps_result, sc):
                 return found
     first_step = part_places_res['first_step']
     inst = sc.get('inst') or []
-    target_set = {pos for pos in positions if 0 <= pos < len(inst) and inst[pos][2] == first_step}
+    target_set = {pos for pos in positions if 0 <= pos < len(inst) and isinstance(inst[pos], (list, tuple)) and len(inst[pos]) > 2 and inst[pos][2] == first_step}
     found = _first_matching_step(step_list, target_set)
     return found if found is not None else 1
 
@@ -718,8 +718,6 @@ def _build_steps_view_data(
     step_form_hidden = list(form_hidden)
     if choice != 'whole':
         step_form_hidden.append(('sub', str(choice)))
-    if part_param is not None:
-        step_form_hidden.append(('part', part_param))
 
     step_link_args = dict(link_args)
     if part_param is not None:
@@ -869,6 +867,8 @@ def bw_model_full_view(item_id):
         form_hidden.append(('build', 'stock'))
     form_hidden.append(('model', str(chosen['id'])))
     form_hidden.append(('tab', tab))   # choosing a sub-model stays on the tab
+    if part_param is not None:
+        form_hidden.append(('part', part_param))   # ... and keeps the part
     raw_step = request.args.get('step')
     if parsed_part is not None and not raw_step:
         raw_step = str(_part_opening_step(part_places_res, part_copy_state, steps_result, sc))

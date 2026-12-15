@@ -142,7 +142,7 @@ def triggers(path):
 
 
 def test_an_upgraded_database_has_the_triggers_of_a_fresh_one(tmp_path):
-    """4.10 is unreleased: its step recreates the two guards with the text of `brickwork.sql`, so both files end alike."""
+    """The 4.9 to 4.10 and 4.10 to 4.11 steps recreate the two guards with the text of `brickwork.sql`, so both files end alike."""
     ddl = (Path(moves.__file__).parent / 'brickwork.sql').read_text()
     fresh, old = tmp_path / 'fresh.db', tmp_path / 'old.db'
     for path in (fresh, old):
@@ -163,7 +163,7 @@ def test_an_upgraded_database_has_the_triggers_of_a_fresh_one(tmp_path):
         db.execute("INSERT INTO meta(key, value) VALUES('schema_version', '4.9')")
         db.commit()
     assert triggers(old) != triggers(fresh)
-    assert upgrade(old) == '4.10'
+    assert upgrade(old) == '4.11'
     assert triggers(old) == triggers(fresh)
 
 

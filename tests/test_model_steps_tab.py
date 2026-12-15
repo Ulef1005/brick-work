@@ -207,3 +207,26 @@ def test_model_and_missing_tabs_omit_steps_attributes(ties_env, app4, monkeypatc
         assert 'data-bm-steps' not in body
         assert 'data-bm-step-current' not in body
         assert 'bm-steps-panel' not in body
+
+
+def test_steps_tab_markup_for_the_stepper_js(ties_env, app4, monkeypatch):
+    _with_missing_copy(ties_env, monkeypatch, missing=1)
+    set_id = ties_env['set_id']
+
+    resp = logged_in(app4).get(f'/collection/item/{set_id}/3d?tab=steps&copy=c1')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    for needle in (
+        'data-bm-steps=',
+        'data-bm-step-current=',
+        'data-bm-view="full"',
+        'class="bm-steps-panel"',
+        'class="bm-steps-controls"',
+        'class="bm-steps-form"',
+        'id="bm-step-input"',
+        'data-bm-step-panel',
+        'data-bm-strip-cell',
+        'data-bm-step-index="0"',
+    ):
+        assert needle in body

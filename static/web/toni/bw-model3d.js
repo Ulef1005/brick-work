@@ -9,6 +9,7 @@ import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
 import { canShareFile, shareOrDownload } from './bw-model3d-save.js';
 import { stillPlan, postStill, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
+import { clampIndex, stripStates, holdSets, stepFromKey } from './bw-model3d-stepper.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -18,6 +19,8 @@ const FULL_VIEW_DIRECTIONS = {
 };
 export const viewer = { stage: null, canvas: null, renderer: null, scene: null, camera: null, target: null, batches: [], instMap: new Map() };
 let activeCapture = null;
+let stepHold = null;          // the steps tab's hold ({ built, focus }) or null; kept until a viewer is shown
+let setViewerStepHold = null; // the running viewer's setStepHold, set in start()
 
 const TURN_SPEED = (Math.PI * 2) / 30;
 const FULL_SPIN_SPEED = 0.6;
@@ -654,6 +657,7 @@ function start(stage) {
   const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let disposed = false, shown = false, stillTried = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
+  let holdBuilt = null, holdFocus = null;   // Sets of positions while a steps hold is set, else null
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
   let tapPointerId = null, tapStartX = 0, tapStartY = 0;
   let azimuth = DEFAULT_CAMERA.azimuth, elevation = DEFAULT_CAMERA.elevation, tabVisible = document.visibilityState !== 'hidden', inView = true;
@@ -718,6 +722,10 @@ function start(stage) {
   }
 
   function classifyInstance(pos, look = currentLook()) {
+    if (holdFocus) {
+      if (holdFocus.has(pos)) return 'solid';
+      if (holdBuilt.has(pos)) return 'ghost';
+    }
     if (standInMap.has(pos)) return 'solid';
     const activeGaps = gapSet || missingSet;
     const isMissing = activeGaps.has(pos);
@@ -734,6 +742,26 @@ function start(stage) {
       return 'marked';
     }
     return role;
+  }
+
+  function activeShown() {
+    // what is drawn: the hold (focus and built) while a steps hold is set, else the sub-model's own set
+    if (!holdFocus) return shownSet;
+    const hold = new Set([...holdFocus, ...holdBuilt]);
+    if (!shownSet) return hold;
+    return new Set([...hold].filter(pos => shownSet.has(pos)));
+  }
+
+  function setStepHold(builtPositions, focusPositions) {
+    if (disposed) return;
+    if (builtPositions == null || focusPositions == null) {
+      holdBuilt = null;
+      holdFocus = null;
+    } else {
+      holdBuilt = new Set(builtPositions);
+      holdFocus = new Set(focusPositions);
+    }
+    if (shown) { applyBatchVisuals(); requestDraw(); }
   }
 
   // Rewrites a batch's slots: after this, a slot is no longer the index of `instMap`; `batchRecords[].matrices` keeps that order.
@@ -784,28 +812,30 @@ function start(stage) {
 
   function applyBatchVisuals() {
     outlineMeshes = []; outlineThrough = [];
-    const outlineFlag = missingPieceLook({ missing: true, rest: missingColour.rest, colour: missingColour.colour, seeThrough: seeThroughOn, marked: true }).outline;
+    const sub = activeShown();
+    const seeOn = seeThroughOn && !holdFocus;   // the hold draws its own pale look: no see-through conversion while it is set
+    const outlineFlag = missingPieceLook({ missing: true, rest: missingColour.rest, colour: missingColour.colour, seeThrough: seeOn, marked: true }).outline;
     const standOutline = standInLook({ rest: missingColour.rest }).outline;
     const isPlaying = !captureLook && playing;
     const look = currentLook();
     const markedMat = getMarkedMaterial(missingColour.colour);
-    const restRole = look.missingOn ? missingPieceLook({ missing: true, rest: missingColour.rest, colour: missingColour.colour, seeThrough: seeThroughOn, marked: false }).role : null;
+    const restRole = look.missingOn ? missingPieceLook({ missing: true, rest: missingColour.rest, colour: missingColour.colour, seeThrough: seeOn, marked: false }).role : null;
     const ghostLoose = look.missingOn ? (restRole === 'ghost' || restRole === 'see') : isLooseGhost(look.rest, Boolean(gapSet) || stateStatus === 'ready');
     let seeAll = false;
-    if (seeThroughOn && activeLineInstances.size === 0 && !look.missingOn) {
+    if (seeOn && activeLineInstances.size === 0 && !look.missingOn) {
       let hasGhost = false;
       for (const rec of batchRecords) {
         if (rec.kind === 'instanced') {
           const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
           for (let i = 0; i < limit; i++) {
-            if (shownSet && !shownSet.has(rec.inst[i])) continue;
+            if (sub && !sub.has(rec.inst[i])) continue;
             const role = i < rec.inst.length ? classifyInstance(rec.inst[i], look) : (ghostLoose ? 'ghost' : 'solid');
             if (role === 'ghost') { hasGhost = true; break; }
           }
         } else {
           const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, 1) : 1;
           const pos = rec.inst[0];
-          if (limit > 0 && (!shownSet || (pos !== undefined && shownSet.has(pos)))) {
+          if (limit > 0 && (!sub || (pos !== undefined && sub.has(pos)))) {
             const role = pos !== undefined ? classifyInstance(pos, look) : (ghostLoose ? 'ghost' : 'solid');
             if (role === 'ghost') hasGhost = true;
           }
@@ -822,9 +852,9 @@ function start(stage) {
           i < rec.inst.length ? classifyInstance(rec.inst[i], look) : (ghostLoose ? 'ghost' : 'solid'));
         let standIdx = solidIdx.filter(i => standInMap.has(rec.inst[i]));
         solidIdx = solidIdx.filter(i => !standInMap.has(rec.inst[i]));
-        if (shownSet) {
+        if (sub) {
           // a sub-model alone: the same split, only its own pieces
-          const inSub = i => shownSet.has(rec.inst[i]);
+          const inSub = i => sub.has(rec.inst[i]);
           solidIdx = solidIdx.filter(inSub);
           standIdx = standIdx.filter(inSub);
           ghostIdx = ghostIdx.filter(inSub);
@@ -832,7 +862,7 @@ function start(stage) {
           markedIdx = markedIdx.filter(inSub);
         }
         let seeIdx = [];
-        if (seeThroughOn) {
+        if (seeOn) {
           if (seeAll) {
             seeIdx = solidIdx.concat(ghostIdx, focusIdx);
             solidIdx = [];
@@ -930,7 +960,7 @@ function start(stage) {
           continue;
         }
         const pos = rec.inst[0];
-        if (shownSet && (pos === undefined || !shownSet.has(pos))) {
+        if (sub && (pos === undefined || !sub.has(pos))) {
           rec.mesh.visible = false;
           continue;
         }
@@ -971,7 +1001,7 @@ function start(stage) {
           if (lineMarked) rec.mesh.onBeforeRender = drawThrough;
           const o = outlinePiece({ role: 'marked', outline: outlineFlag, tapped: lineMarked });
           if (o.outlined) (o.depthTest ? outlineMeshes : outlineThrough).push(rec.mesh);
-        } else if (seeThroughOn && (role === 'ghost' || seeAll)) {
+        } else if (seeOn && (role === 'ghost' || seeAll)) {
           if (!rec.seeMaterial) rec.seeMaterial = cloneMaterialVariant(rec.origMaterial, makeSeeThroughMaterial);
           rec.mesh.material = rec.seeMaterial;
           rec.mesh.castShadow = false;
@@ -1001,11 +1031,11 @@ function start(stage) {
     // Lines and loose triangles wait until the current step's instances have landed.
     const landedStep = (!isPlaying || reducedMotion || filmDropFrac >= 1) ? filmStep : filmStep - 1;
     for (const el of edgeLines) {
-      const count = shownSet ? 0 : (isPlaying && el.stepEnd ? stepLimit(el.stepEnd, landedStep, el.origCount) : el.origCount);
-      el.geometry.setDrawRange(isPlaying || shownSet ? 0 : el.origStart, count);
+      const count = sub ? 0 : (isPlaying && el.stepEnd ? stepLimit(el.stepEnd, landedStep, el.origCount) : el.origCount);
+      el.geometry.setDrawRange(isPlaying || sub ? 0 : el.origStart, count);
     }
     for (const lm of looseMeshes) {
-      if (shownSet) {
+      if (sub) {
         lm.mesh.visible = false;
         lm.mesh.geometry.setDrawRange(0, 0);
         continue;
@@ -1013,7 +1043,7 @@ function start(stage) {
       lm.mesh.visible = true;
       const count = isPlaying && lm.stepEnd ? stepLimit(lm.stepEnd, landedStep, lm.origCount) : lm.origCount;
       lm.mesh.geometry.setDrawRange(isPlaying ? 0 : lm.origStart, count);
-      if (seeThroughOn && (ghostLoose || seeAll)) {
+      if (seeOn && (ghostLoose || seeAll)) {
         if (!lm.seeMaterial) lm.seeMaterial = cloneMaterialVariant(lm.origMaterial, makeSeeThroughMaterial);
         lm.mesh.material = lm.seeMaterial;
         lm.mesh.castShadow = false;
@@ -1748,9 +1778,6 @@ function start(stage) {
     setViewButtons('angled');
     drawFrame();
   }
-  function isEditableTarget(el) {
-    return Boolean(el && ((el.tagName && /^(INPUT|TEXTAREA|SELECT)$/i.test(el.tagName)) || el.isContentEditable));
-  }
   const fullKeyActions = fullView ? {
     '+': () => zoomBy('in'),
     '=': () => zoomBy('in'),
@@ -2308,6 +2335,8 @@ function start(stage) {
       ground.receiveShadow = true;
       scene.add(ground);
 
+      setViewerStepHold = setStepHold;
+      if (stepHold) setStepHold(stepHold.built, stepHold.focus);
       applyBatchVisuals();
       drawFrame();
       shown = true;
@@ -2372,9 +2401,134 @@ function start(stage) {
   }, undefined, err => fallback(err));
 }
 
+function isEditableTarget(el) {
+  return Boolean(el && ((el.tagName && /^(INPUT|TEXTAREA|SELECT)$/i.test(el.tagName)) || el.isContentEditable));
+}
+
+function initStepsTab(stage) {
+  const rawSteps = stage.dataset.bmSteps;
+  if (!rawSteps) return;
+  let steps;
+  try {
+    steps = JSON.parse(rawSteps);
+  } catch (_) {
+    return;
+  }
+  if (!Array.isArray(steps) || steps.length === 0) return;
+  const panel = document.querySelector('.bm-steps-panel');
+  if (!panel) return;
+
+  const total = steps.length;
+  const controls = panel.querySelector('.bm-steps-controls');
+  const form = panel.querySelector('.bm-steps-form');
+  const input = form?.querySelector('input[name="step"]') || null;
+  const sectionEls = Array.from(panel.querySelectorAll('[data-bm-step-panel]'));
+  const cellEls = Array.from(panel.querySelectorAll('[data-bm-strip-cell]'));
+  let current = clampIndex(Number(stage.dataset.bmStepCurrent), total);
+
+  function stepUrl(index) {
+    const u = new URL(window.location.href);
+    u.searchParams.set('step', String(index + 1));
+    return u.pathname + u.search + u.hash;
+  }
+
+  function applyStepHold(hold) {
+    stepHold = hold;
+    setViewerStepHold?.(hold.built, hold.focus);
+  }
+
+  function syncNavLink(attr, wanted, label, targetIndex, insertRef) {
+    if (!controls) return;
+    let link = controls.querySelector(`[${attr}]`);
+    if (wanted) {
+      if (!link) {
+        link = document.createElement('a');
+        link.className = 'bm-steps-nav';
+        link.setAttribute(attr, '');
+        link.textContent = label;
+        controls.insertBefore(link, insertRef);
+      }
+      link.href = stepUrl(targetIndex);
+    } else if (link) {
+      link.remove();
+    }
+  }
+
+  function syncNav() {
+    syncNavLink('data-bm-step-prev', current > 0, 'Back', current - 1, form || null);
+    syncNavLink('data-bm-step-next', current < total - 1, 'Next', current + 1, form ? form.nextSibling : null);
+  }
+
+  function render() {
+    stage.dataset.bmStepCurrent = String(current);
+    for (const el of sectionEls) {
+      const idx = el.dataset.bmStepIndex;
+      el.hidden = idx == null || idx === '' || Number(idx) !== current;
+    }
+    const states = stripStates(steps, current);
+    for (let i = 0; i < cellEls.length; i++) {
+      const cell = cellEls[i];
+      if (states[i] !== undefined) cell.dataset.state = states[i];
+      if (i === current) cell.setAttribute('aria-current', 'step');
+      else cell.removeAttribute('aria-current');
+    }
+    if (input) input.value = String(current + 1);
+    syncNav();
+    applyStepHold(holdSets(steps, current));
+  }
+
+  function go(index) {
+    current = clampIndex(index, total);
+    render();
+    history.replaceState(history.state, '', stepUrl(current));
+  }
+
+  panel.addEventListener('click', e => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const prev = e.target.closest?.('[data-bm-step-prev]');
+    if (prev && panel.contains(prev)) {
+      e.preventDefault();
+      go(current - 1);
+      return;
+    }
+    const next = e.target.closest?.('[data-bm-step-next]');
+    if (next && panel.contains(next)) {
+      e.preventDefault();
+      go(current + 1);
+      return;
+    }
+    const cell = e.target.closest?.('[data-bm-strip-cell]');
+    if (cell && panel.contains(cell)) {
+      const idx = cellEls.indexOf(cell);
+      if (idx >= 0) {
+        e.preventDefault();
+        go(idx);
+      }
+    }
+  });
+
+  form?.addEventListener('submit', e => {
+    e.preventDefault();
+    if (!input) return;
+    go(clampIndex(Number(input.value) - 1, total));
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || typeof event.key !== 'string') return;
+    if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+    const delta = stepFromKey(event.key);
+    if (delta === 0) return;
+    event.preventDefault();
+    go(current + delta);
+  });
+
+  render();
+}
+
 function init() {
   const stage = document.querySelector('.bm-stage[data-model-url]');
   if (!stage) return;
+  initStepsTab(stage);
   if (document.readyState === 'complete') start(stage);
   else window.addEventListener('load', () => start(stage), { once: true });
 }

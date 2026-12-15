@@ -1,4 +1,6 @@
 """#1500 slice 1: `models3d.steps()`."""
+import json
+
 from brickwork.core import models3d
 from tests.api2 import app4, call, v2  # noqa: F401
 from tests.app4 import coll, pair  # noqa: F401
@@ -168,3 +170,54 @@ def test_steps_api_unknown_filter_and_unknown_model(ties_env, v2):
     assert response.status_code == 400
     assert response.json['code'] == 'unknown_filter'
     assert call(v2, _steps_url(999999)).status_code == 404
+
+
+def _rewrite_stepless(db, model_id, *, with_heights):
+    sc = models3d.sidecar(db, model_id)
+    sc['inst'] = [
+        [*row[:2], 0, *row[3:5], 8 * (pos % 12)] if with_heights else [*row[:2], 0, *row[3:5]]
+        for pos, row in enumerate(sc['inst'])
+    ]
+    path = models3d._models_dir(db) / f'{model_id}.bw.json'
+    path.write_text(json.dumps(sc), encoding='utf-8')
+    return sc
+
+
+def test_layers_model_without_steps_is_cut_by_height(ties_env):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    sc = _rewrite_stepless(db, model_id, with_heights=True)
+    inst = sc['inst']
+    result = models3d.steps(db, model_id)
+    assert result['kind'] == 'layers'
+    layers = [s['step'] for s in result['steps']]
+    assert layers == [0, 1, 2, 3]
+    assert layers == sorted(layers)
+    for s in result['steps']:
+        layer_count = sum(p['count'] for p in s['parts']) + s['untied']
+        expected = sum(1 for row in inst if (row[5] - 0) // 24 == s['step'])
+        assert layer_count == expected
+    total = sum(sum(p['count'] for p in s['parts']) + s['untied'] for s in result['steps'])
+    assert total == len(inst)
+
+
+def test_layers_with_copy_first_stuck_is_first_layer_with_missing(ties_env, monkeypatch):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    _rewrite_stepless(db, model_id, with_heights=True)
+    _copy_with_missing(ties_env, monkeypatch)
+    result = models3d.steps(db, model_id, 'c1')
+    assert result['kind'] == 'layers'
+    assert result['copy_id'] == 'c1'
+    assert result['first_stuck_step'] == min(
+        s['step'] for s in result['steps'] if any(p['missing'] > 0 for p in s['parts'])
+    )
+
+
+def test_converter_two_sidecar_without_heights_is_one_step(ties_env):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    sc = _rewrite_stepless(db, model_id, with_heights=False)
+    inst = sc['inst']
+    result = models3d.steps(db, model_id)
+    assert result['kind'] == 'steps'
+    assert [s['step'] for s in result['steps']] == [0]
+    total = sum(p['count'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
+    assert total == len(inst)

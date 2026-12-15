@@ -53,7 +53,7 @@ function makeMarkedMaterial(hex) {
 
 // 12 LDraw units dot period in object space.
 function makeDamagedMaterial() {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   mat.customProgramCacheKey = () => 'bw-damaged-dots';
   mat.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
@@ -760,7 +760,10 @@ function start(stage) {
       if (held) return held;
     }
     if (standInMap.has(pos)) return 'solid';
-    if (gapSet && damagedPieceLook({ missing: gapSet.has(pos), damaged: damagedSet.has(pos) }).role === 'damaged') return 'damaged';
+    // damaged pieces: only in the gap view, never in a 'whole' picture, and in line view only the tapped line stays marked (the rest follows the rest rules)
+    if (gapSet && damagedSet.size > 0 && captureLook !== 'whole'
+        && !(viewMode === 'line' && activeLineInstances.size > 0 && !activeLineInstances.has(pos))
+        && damagedPieceLook({ missing: gapSet.has(pos), damaged: damagedSet.has(pos) }).role === 'damaged') return 'damaged';
     const activeGaps = gapSet || missingSet;
     const isMissing = activeGaps.has(pos);
     if (look.missingOn) {
@@ -999,8 +1002,6 @@ function start(stage) {
           dm.onBeforeRender = lineMarked ? drawThrough : noop;
           writeInstances(dm, rec.shownMatrices, rec.colors, damagedIdx, false, prevLimit, rec.localUp, filmDropY);
           dm.visible = true;
-          const o = outlinePiece({ role: 'marked', outline: outlineFlag, tapped: lineMarked });
-          if (o.outlined) (o.depthTest ? outlineMeshes : outlineThrough).push(dm);
         } else if (rec.damagedMesh) {
           rec.damagedMesh.visible = false;
         }
@@ -1061,8 +1062,6 @@ function start(stage) {
           rec.mesh.receiveShadow = !lineMarked;
           rec.mesh.renderOrder = lineMarked ? 2 : 0;
           if (lineMarked) rec.mesh.onBeforeRender = drawThrough;
-          const o = outlinePiece({ role: 'marked', outline: outlineFlag, tapped: lineMarked });
-          if (o.outlined) (o.depthTest ? outlineMeshes : outlineThrough).push(rec.mesh);
         } else if (seeOn && (role === 'ghost' || seeAll)) {
           if (!rec.seeMaterial) rec.seeMaterial = cloneMaterialVariant(rec.origMaterial, makeSeeThroughMaterial);
           rec.mesh.material = rec.seeMaterial;
@@ -1992,7 +1991,6 @@ function start(stage) {
           return;
         }
       }
-      return;
     }
     if (!partUrlBase || !partPanelEl || !partBodyEl) return;
     let reqUrl;

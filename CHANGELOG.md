@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Set Inspector: the groundwork for By section** (#1463 slices 1 and 2). The 3D model's placed pieces are counted per section, and a copy's required parts can be split over those sections, with a "Not in the model" group. No screen shows this yet.
+
 - **A set without a model points to the LEGO Builder app** (#1366). For an official set from 2020 on, the no-model note adds that the LEGO Builder app may have 3D instructions, with a link to LEGO's page about the app. Brick Work reads nothing from the app.
 
 - **A set on the wishlist gets the 3D hero and "Can I build it?"** (#1526). A wish set opens with the same picture row, 3D entry and build switch as a set you do not own. A wish set you also own as a live copy keeps no switch.

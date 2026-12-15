@@ -1587,6 +1587,7 @@ paths:
                               type: integer
                             title:
                               type: string
+                              nullable: true
                             author:
                               type: string
                               nullable: true

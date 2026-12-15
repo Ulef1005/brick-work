@@ -286,10 +286,12 @@ def test_16_the_api_answer_is_the_core_entries_plus_their_text(v2, full, coll):
     copy = full.copy_a
     set_id = coll.db.execute('SELECT item_id FROM copy WHERE id=?', (copy,)).fetchone()[0]
     coll.sql('UPDATE copy SET checked_by=? WHERE id=?', ('rebrickable', copy))
+    add_model(coll.db, set_id, state='ready', fixture='model3d_ties', position=0)                 # the main model: never listed
     add_model(coll.db, set_id, state='ready', fixture='model3d_ties', flags=['alternate'], position=1)
     coll.db.commit()
     expected = []
-    for entry in models3d.other_models(coll.db, set_id, copy_id=copy):
+    shown = models3d.main(coll.db, set_id)['id']
+    for entry in models3d.other_models(coll.db, set_id, copy_id=copy, shown=shown):
         line, notes = models3d.other_model_text(entry)
         expected.append(dict(entry, line=line, notes=notes))
     response = call(v2, f'/copies/{copy}/other-models')
@@ -347,3 +349,27 @@ def test_18_the_text_of_each_result():
         '1 part missing, not certain',
         ["2 pieces could not be matched to the set's part list."],
     )
+
+
+def test_a_sidecar_of_the_wrong_shape_is_left_out_not_a_500(ties_env):
+    """A JSON-valid sidecar that is not the expected shape drops that row; the others stay listed (review of #1471)."""
+    db, set_id = ties_env['db'], ties_env['set_id']
+    good = _alternate(ties_env, [BOX4] * 4, position=1)
+    bad = _alternate(ties_env, [BOX4] * 4, position=2)
+    models_dir = Path(media_root(db)) / 'data' / 'models'
+    (models_dir / f'{bad}.bw.json').write_text('[]', encoding='utf-8')
+    (models_dir / f'{bad}.place.json').unlink(missing_ok=True)
+    assert [e['model_id'] for e in models3d.other_models(db, set_id)] == [good]
+
+
+def test_the_api_never_lists_the_main_model(v2, full, coll):
+    """The lowest-position ready row is the main model even when it carries the flag: the route leaves it out (review of #1471)."""
+    copy = full.copy_a
+    set_id = coll.db.execute('SELECT item_id FROM copy WHERE id=?', (copy,)).fetchone()[0]
+    coll.db.execute('UPDATE set_model SET position=position+1 WHERE item_id=?', (set_id,))
+    only = add_model(coll.db, set_id, state='ready', fixture='model3d_ties', flags=['alternate'], position=0)
+    coll.db.commit()
+    assert models3d.main(coll.db, set_id)['id'] == only['id']
+    response = call(v2, f'/copies/{copy}/other-models')
+    assert response.status_code == 200
+    assert response.json['data'] == {'models': []}

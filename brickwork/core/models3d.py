@@ -1027,7 +1027,10 @@ def other_models(db, item_id, *, copy_id=None, shown=None):
     for row in for_item(db, item_id):
         if row['state'] != 'ready' or 'alternate' not in row['flags'] or row['id'] == shown:
             continue
-        placed = placements(db, row['id'])
+        try:
+            placed = placements(db, row['id'])
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            placed = None            # a sidecar of the wrong shape is left out, never a 500
         if placed is None:
             continue
         flags = list(row['flags'])
@@ -1048,7 +1051,10 @@ def other_models(db, item_id, *, copy_id=None, shown=None):
             'file_lacks_parts': 'missing_parts' in flags,
             'copy_checked': None,
         }
-        counts = _alternate_counts(db, item_id, copy_id, row['id'], placed) if copy_id is not None else None
+        try:
+            counts = _alternate_counts(db, item_id, copy_id, row['id'], placed) if copy_id is not None else None
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            continue
         if counts is not None:
             entry.update(counts)
             gap = any(entry[key] for key in ('missing', 'damaged', 'missing_figures', 'figure_parts_missing', 'figure_parts_damaged'))

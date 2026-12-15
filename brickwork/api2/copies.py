@@ -84,7 +84,8 @@ def get_copies_by_id_other_models(db, id):
     arguments()
     row = require_live(db, id)
     entries = []
-    for entry in models3d.other_models(db, row['item_id'], copy_id=row['id']):
+    main = models3d.main(db, row['item_id'])
+    for entry in models3d.other_models(db, row['item_id'], copy_id=row['id'], shown=main['id'] if main else None):
         line, notes = models3d.other_model_text(entry)
         entries.append(dict(entry, line=line, notes=notes))
     return respond({'models': entries})

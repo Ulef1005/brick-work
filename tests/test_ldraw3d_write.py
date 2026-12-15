@@ -343,7 +343,8 @@ def test_sidecar_rows_carry_the_instance_height(converted: SimpleNamespace, slic
     for table in (converted.bw, converted.side):
         assert all(len(row) == 6 for row in table["inst"])
         assert all(isinstance(row[5], int) and not isinstance(row[5], bool) for row in table["inst"])
-        assert [row[5] for row in table["inst"]] == [int(round(-float(r[5][1, 3]))) for r in model.inst]
+        # upward LDraw units (the root transform scales by 0.05 and flips Y): literal, not the code's formula
+        assert [row[5] for row in table["inst"]] == [0, 30, 0, 30, 0, 0, 60, 60]
 
 
 def test_cli_prints_stats_and_exits_1_on_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str], converted: SimpleNamespace) -> None:

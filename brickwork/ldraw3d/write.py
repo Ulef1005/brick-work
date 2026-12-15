@@ -595,7 +595,7 @@ def build(
         "places": [int(p) for p in model.places],
         "maxStep": int(max_step),
         "inst": [
-            [int(r[0]), int(r[1]), int(r[2]), int(r[3]), int(r[4]), int(round(-float(r[5][1, 3])))]
+            [int(r[0]), int(r[1]), int(r[2]), int(r[3]), int(r[4]), int(round(float(r[5][1, 3]) * 20))]
             for r in model.inst
         ],
         "batches": bw_batches,

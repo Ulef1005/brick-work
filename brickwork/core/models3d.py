@@ -1194,7 +1194,7 @@ def steps(db, model_id, copy_id=None, sub=None):
         if state is None:
             return None
     stepless = bool(inst) and all(r[2] == 0 for r in inst)
-    layered = stepless and all(len(r) > 5 for r in inst)
+    layered = stepless and all(len(r) > 5 and type(r[5]) is int for r in inst)
     kind = 'layers' if layered else 'steps'
 
     choice = _steps_choice(sub, subs)
@@ -1216,7 +1216,7 @@ def steps(db, model_id, copy_id=None, sub=None):
     by_step = defaultdict(list)
     if kind == 'layers':
         if kept:
-            min_height = min(inst[pos][5] for pos in kept)
+            min_height = min(row[5] for row in inst)  # the whole model's bottom: layer numbers do not move with `sub`
             for pos in kept:
                 by_step[(inst[pos][5] - min_height) // LAYER_HEIGHT].append(pos)
     else:
@@ -1250,10 +1250,8 @@ def steps(db, model_id, copy_id=None, sub=None):
     if state is None:
         first_stuck_step = None
     elif kind == 'layers':
-        first_stuck_step = next(
-            (s['step'] for s in step_list if any(p['missing'] > 0 for p in s['parts'])),
-            None,
-        )
+        stuck_layers = [(inst[pos][5] - min(row[5] for row in inst)) // LAYER_HEIGHT for pos in missing_set]
+        first_stuck_step = min(stuck_layers) if stuck_layers else None
     else:
         first_stuck_step = state['first_stuck_step']
 

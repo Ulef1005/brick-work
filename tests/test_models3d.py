@@ -321,6 +321,7 @@ def test_rule9_state_transitions_and_refusals(tmp_path):
     with closing(_open_db(tmp_path)) as db:
         none_row = add_model(db, 1000000002, state='none')
         found_row = add_model(db, 1000000001, state='found', omr_file='a.mpd')
+        found_missing = add_model(db, 1000000001, state='found', omr_file='missing.mpd')
         ready_row = add_model(db, 1000000001, state='ready', omr_file='ready.mpd')
         db.commit()
 
@@ -332,9 +333,14 @@ def test_rule9_state_transitions_and_refusals(tmp_path):
             with pytest.raises(ValueError):
                 models3d.set_ready(db, found_row['id'], glb_path='data/models/x.glb', triangles=10, converter_version='1', library_version='1')
             with pytest.raises(ValueError):
-                models3d.set_failed(db, found_row['id'], converter_version='1', library_version='1')
-            with pytest.raises(ValueError):
                 models3d.set_failed(db, ready_row['id'], converter_version='1', library_version='1')
+            failed_found = models3d.set_failed(db, found_missing['id'], converter_version='1', library_version=None)
+            assert (
+                failed_found['state'],
+                failed_found['converter_version'],
+                failed_found['library_version'],
+                failed_found['source_path'],
+            ) == ('failed', '1', None, None)
 
             pending = models3d.set_pending(db, found_row['id'], source_path=f"data/models/{found_row['id']}.mpd", author='Auth', licence='CC-BY-4.0')
             assert pending['state'] == 'pending' and pending['author'] == 'Auth'

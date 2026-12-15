@@ -66,15 +66,17 @@ def queue_stale(db):
     release = library['release'] if library is not None else None
     root = Path(media_root(db))
     rows = db.execute(
-        "SELECT id, state, glb_path, converter_version, library_version "
+        "SELECT id, state, glb_path, source_path, converter_version, library_version "
         "FROM set_model WHERE state IN ('pending', 'ready', 'failed') ORDER BY id"
     ).fetchall()
     stale_ids = []
-    for model_id, state, glb_path, converter_version, library_version in rows:
+    for model_id, state, glb_path, source_path, converter_version, library_version in rows:
         if state == 'pending':
             stale_ids.append(model_id)
         elif state == 'ready' and (not glb_path or not (root / glb_path).is_file()):
             stale_ids.append(model_id)
+        elif state == 'failed' and not source_path:     # a failed row with no file (a 404 on download) has nothing to convert
+            continue
         elif release is not None and not _versions_current(converter_version, library_version, release):
             stale_ids.append(model_id)
     if not stale_ids:

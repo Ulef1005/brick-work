@@ -2064,8 +2064,23 @@ def _show_in_set(detail, colour):
         return part, set(models3d.ready_items(db, set_ids))
 
 
+def _set_stand_in_counts(detail):
+    """Each part line of the shown copy with missing > 0 gets `stand_in_count`, its covered stand-ins: one query for the page."""
+    from ..core import stand_ins
+    from ..core.model_instance import _shown_copy
+    copy_id = _shown_copy(detail)[0]
+    lines = [l for l in detail.get('consists') or () if l.get('missing') and not l.get('minifig_no') and l.get('id') is not None]
+    if copy_id is None or not lines:
+        return
+    with _database(read_only=True) as db:
+        by_line = stand_ins.for_copy(db, copy_id)
+    for line in lines:
+        line['stand_in_count'] = stand_ins.covered(line['missing'], by_line.get(line['id'], []))
+
+
 def bw_collection_detail_response(detail, choices, title, colour=None):
     from .model_views import set_page_model                                # lazy: model_views imports this module
+    _set_stand_in_counts(detail)
     for photo in detail.get('photos', ()):                                 # an own photo is served by the image route, by its text id
         photo['url'] = url_for('web.bw_image', image_id=photo['id'])
     part_string, ready_sets = _show_in_set(detail, colour)

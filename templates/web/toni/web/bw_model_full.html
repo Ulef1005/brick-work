@@ -1,5 +1,5 @@
 {% extends 'web/toni/base.html' %}
-{% from 'web/toni/brickwork/collection_modules.html' import model3d_assets with context %}
+{% from 'web/toni/brickwork/collection_modules.html' import model3d_assets, stand_in_words with context %}
 {% from 'web/toni/brickwork/catalogue_hint.html' import catalogue_hint as render_catalogue_hint with context %}
 {% from 'web/toni/brickwork/missing_colour_choice.html' import missing_colour_choice with context %}
 {% from 'web/toni/brickwork/model_endcard.html' import endcard with context %}
@@ -33,7 +33,7 @@
         </div>
         {% endif %}
 {% endmacro %}
-{% macro gap_row(line, show_count=True) %}<span class="bm-gap-pic">{% if line.image %}<img {{ bw_picture_attrs(line.image, '56px') }} alt="">{% endif %}</span><span class="bm-gap-text"><span class="bm-gap-name">{{ line.name }}</span><span class="bm-gap-meta">{% if line.color_name %}<span class="bm-gap-color"{% if line.rgb %} style="background:#{{ line.rgb }};color:{{ line.ink }}"{% endif %}>{{ line.color_name }}</span>{% endif %}{% if line.number_text %}<span class="mono">{{ line.number_text }}</span>{% endif %}</span>{% if line.cause %}<span class="bm-gap-cause">{{ line.cause }}</span>{% endif %}</span>{% if show_count %}<span class="bm-gap-count mono">{% if line.kind == 'damaged' %}{% if line.quantity is none %}{{ line.damaged }} damaged{% else %}{{ line.damaged }} of {{ line.quantity }} damaged{% endif %}{% elif line.quantity is none %}{{ line.missing }} missing{% else %}{{ line.missing }} of {{ line.quantity }} missing{% endif %}{% if line.kind == 'missing' and line.stand_in_count %}, {{ line.stand_in_count }} of them {{ 'a stand-in' if line.stand_in_count == 1 else 'stand-ins' }}{% endif %}</span>{% endif %}{% endmacro %}
+{% macro gap_row(line, show_count=True) %}<span class="bm-gap-pic">{% if line.image %}<img {{ bw_picture_attrs(line.image, '56px') }} alt="">{% endif %}</span><span class="bm-gap-text"><span class="bm-gap-name">{{ line.name }}</span><span class="bm-gap-meta">{% if line.color_name %}<span class="bm-gap-color"{% if line.rgb %} style="background:#{{ line.rgb }};color:{{ line.ink }}"{% endif %}>{{ line.color_name }}</span>{% endif %}{% if line.number_text %}<span class="mono">{{ line.number_text }}</span>{% endif %}</span>{% if line.cause %}<span class="bm-gap-cause">{{ line.cause }}</span>{% endif %}</span>{% if show_count %}<span class="bm-gap-count mono">{% if line.kind == 'damaged' %}{% if line.quantity is none %}{{ line.damaged }} damaged{% else %}{{ line.damaged }} of {{ line.quantity }} damaged{% endif %}{% elif line.quantity is none %}{{ line.missing }} missing{% else %}{{ line.missing }} of {{ line.quantity }} missing{% endif %}{% if line.kind == 'missing' and line.stand_in_count %}, {{ stand_in_words(line.stand_in_count) }}{% endif %}</span>{% endif %}{% endmacro %}
 {% macro sub_picker() %}
   {% if sub_options %}
   <form class="bm-picker" method="get" action="{{ form_action }}">

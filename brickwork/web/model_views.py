@@ -529,6 +529,169 @@ def _full_view_counts(sc):
     }
 
 
+def _steps_part_info_map(db, collection, steps_result):
+    info_cache = {}
+    for entry in steps_result.get('steps') or ():
+        for part in entry.get('parts') or ():
+            key = (part.get('item_id'), part.get('color_id'))
+            if key in info_cache:
+                continue
+            try:
+                info_cache[key] = collection.detail(db, key[0], colour=key[1])
+            except ValueError:
+                info_cache[key] = {}
+    return info_cache
+
+
+def _build_steps_view_data(
+    steps_result,
+    part_info_map,
+    *,
+    has_copy,
+    raw_step,
+    item_id,
+    link_args,
+    form_hidden,
+    choice,
+):
+    raw_steps = steps_result.get('steps') if steps_result else None
+    if not raw_steps:
+        return None
+
+    total_steps = len(raw_steps)
+    step_entries = []
+    for idx, entry in enumerate(raw_steps):
+        lines = []
+        missing_any = False
+        piece_count = 0
+        for part in entry.get('parts') or ():
+            key = (part.get('item_id'), part.get('color_id'))
+            info = part_info_map.get(key, {})
+            count = part['count']
+            piece_count += count
+            row = _gap_row({
+                **info,
+                'item_id': key[0],
+                'color_id': key[1],
+                'missing': part.get('missing', 0) if has_copy else None,
+                'quantity': count,
+            })
+            if row.get('name') is None:
+                row['name'] = ''
+            row['count'] = count
+            row['untied'] = False
+            if has_copy:
+                row['have'] = part['have']
+                row['missing'] = part['missing']
+                if part['missing'] > 0:
+                    missing_any = True
+            lines.append(row)
+        untied = entry.get('untied') or 0
+        if untied > 0:
+            piece_count += untied
+            lines.append({
+                'name': f"{untied} {'piece' if untied == 1 else 'pieces'} not on this set's list",
+                'image': None,
+                'untied': True,
+            })
+        step_entries.append({
+            'number': idx + 1,
+            'step': entry['step'],
+            'positions': list(entry.get('positions') or ()),
+            'untied': untied,
+            'lines': lines,
+            'line_count': len(lines),
+            'piece_count': piece_count,
+            'missing_any': missing_any if has_copy else False,
+        })
+
+    step_num = None
+    if raw_step is not None:
+        try:
+            step_num = int(str(raw_step).strip())
+        except ValueError:
+            step_num = None
+    if step_num is None:
+        if has_copy:
+            step_num = next((e['number'] for e in step_entries if e['missing_any']), 1)
+        else:
+            step_num = 1
+    else:
+        step_num = max(1, min(total_steps, step_num))
+    current_idx = step_num - 1
+
+    strip = []
+    for idx, entry in enumerate(step_entries):
+        if idx == current_idx:
+            state = 'this'
+        elif has_copy and entry['missing_any']:
+            state = 'missing'
+        elif idx < current_idx:
+            state = 'built'
+        else:
+            state = 'todo'
+        strip.append({'number': entry['number'], 'state': state})
+
+    first_missing_idx = next((i for i, e in enumerate(step_entries) if e['missing_any']), None) if has_copy else None
+    first_stuck_step = steps_result.get('first_stuck_step') if has_copy else None
+    stuck_idx = (
+        next((i for i, e in enumerate(step_entries) if e['step'] == first_stuck_step), None)
+        if first_stuck_step is not None
+        else None
+    )
+    stuck_lacking = []
+    if stuck_idx is not None:
+        stuck_lacking = [line for line in step_entries[stuck_idx]['lines'] if not line['untied'] and (line.get('missing') or 0) > 0]
+        if not stuck_lacking:
+            stuck_idx = None        # the stuck step of the whole model has nothing missing in the part shown (a sub-model view)
+    total_pieces = sum(e['piece_count'] for e in step_entries)
+    built_pieces = 0
+    for idx, entry in enumerate(step_entries):
+        built_pieces += entry['piece_count']
+        callout = None
+        if has_copy and entry['missing_any'] and idx == first_missing_idx:
+            first_lack = next(line for line in entry['lines'] if not line['untied'] and (line.get('missing') or 0) > 0)
+            part_name = first_lack['name'] or 'part'
+            callout = {
+                'kind': 'first_missing',
+                'title': f"First missing part, here at step {entry['number']}.",
+                'body': f"This copy has {first_lack['have']} of the {first_lack['count']} {part_name} this step needs.",
+            }
+        elif stuck_idx is not None and idx == stuck_idx - 1:
+            stuck_entry = step_entries[stuck_idx]
+            callout = {
+                'kind': 'before_stuck',
+                'title': 'You can build up to here.',
+                'body': f"Step {entry['number']} of {total_steps}, {built_pieces} of the model's {total_pieces} pieces.",
+                'lacks_head': f"STEP {stuck_entry['number']} LACKS · {len(stuck_lacking)} {'LINE' if len(stuck_lacking) == 1 else 'LINES'}",
+                'lacking': stuck_lacking,
+            }
+        entry['callout'] = callout
+
+    step_form_hidden = list(form_hidden)
+    if choice != 'whole':
+        step_form_hidden.append(('sub', str(choice)))
+
+    prev_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **link_args, step=step_num - 1) if step_num > 1 else None
+    next_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **link_args, step=step_num + 1) if step_num < total_steps else None
+
+    return {
+        'has_copy': has_copy,
+        'total': total_steps,
+        'current_number': step_num,
+        'current_index': current_idx,
+        'steps': step_entries,
+        'strip': strip,
+        'prev_url': prev_url,
+        'next_url': next_url,
+        'form_hidden': step_form_hidden,
+        'steps_json': [
+            {'step': entry['step'], 'positions': entry['positions'], 'missing': entry['missing_any']}
+            for entry in step_entries
+        ],
+    }
+
+
 @web_page.get('/collection/item/<int:item_id>/3d')
 @login_required
 def bw_model_full_view(item_id):
@@ -557,6 +720,8 @@ def bw_model_full_view(item_id):
         chosen = _pick_ready_model(db, item_id, ready_rows, request.args.get('model'))
         sc = models3d.sidecar(db, chosen['id'])
         sc = sc if isinstance(sc, dict) else {}
+        subs = sc.get('subs') or ['main']
+        choice = models3d.parse_sub(request.args.get('sub'), subs) if sc.get('inst') else 'whole'
         secs = models3d.sections(db, chosen['id'], copy_id=_shown_copy(detail)[0])
         if _shown_copy(detail)[0] is not None:
             build_on = False        # a set with a live copy shows that copy's state, with or without ?copy=
@@ -574,6 +739,12 @@ def bw_model_full_view(item_id):
                 gap_lines, unplaced, gap_positions = _missing_parts_data(db, chosen['id'], detail)
         else:
             gap_lines, unplaced, gap_positions = [], [], '[]'
+        steps_result = (
+            models3d.steps(db, chosen['id'], copy_id=_shown_copy(detail)[0], sub=choice, with_positions=True)
+            if tab == 'steps'
+            else None
+        )
+        steps_part_info = _steps_part_info_map(db, collection, steps_result) if steps_result and steps_result.get('steps') else {}
         catalogue_hint = ldraw.hint_due(db)
 
     shown_copy, completeness = _shown_copy(detail)
@@ -587,8 +758,6 @@ def bw_model_full_view(item_id):
         show_missing = bool(state_url) and bool(progress and progress.get('missing')) and completeness != 'complete'
         missing_count = progress['missing'] if show_missing else None
     url = _display_url(chosen)
-    subs = sc.get('subs') or ['main']
-    choice = models3d.parse_sub(request.args.get('sub'), subs) if sc.get('inst') else 'whole'
     shown_positions = models3d.sub_mask(sc, choice)
     shown = json.dumps(shown_positions) if shown_positions is not None else None
     set_no = detail.get('item_no') or ''
@@ -633,6 +802,20 @@ def bw_model_full_view(item_id):
         form_hidden.append(('build', 'stock'))
     form_hidden.append(('model', str(chosen['id'])))
     form_hidden.append(('tab', tab))   # choosing a sub-model stays on the tab
+    steps_data = (
+        _build_steps_view_data(
+            steps_result,
+            steps_part_info,
+            has_copy=shown_copy is not None,
+            raw_step=request.args.get('step'),
+            item_id=item_id,
+            link_args=link_args,
+            form_hidden=form_hidden,
+            choice=choice,
+        )
+        if tab == 'steps' and steps_result
+        else None
+    )
     back_args = {k: request.args[k] for k in ('copy', 'model') if k in request.args}
     back_args['model'] = chosen['id']
     raw_sections = secs['sections'] if secs and secs.get('sections') else []
@@ -672,7 +855,6 @@ def bw_model_full_view(item_id):
         set_number=set_no,
         tab=tab,
         tab_links=tab_links,
-        not_built=(tab == 'steps'),
         model_url=url,
         state_url=state_url,
         shown=shown,
@@ -703,6 +885,7 @@ def bw_model_full_view(item_id):
         sections_whole_url=sections_whole_url,
         sections_data=sections_data,
         has_sections=has_sections,
+        steps_data=steps_data,
     )
 
 

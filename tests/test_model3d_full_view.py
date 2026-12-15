@@ -151,7 +151,7 @@ def test_full_view_tab_links_keep_model_and_sub_and_placeholder_tabs(app4, pair,
 
     steps_resp = auth_client.get(f'/collection/item/{item_id}/3d?sub=2&tab=steps')
     assert steps_resp.status_code == 200
-    assert 'Not built yet.' in steps_resp.get_data(as_text=True)
+    assert 'bm-steps-' in steps_resp.get_data(as_text=True)
 
 
 def test_full_view_control_row_on_every_tab(app4, pair, tmp_path, monkeypatch):
@@ -187,8 +187,8 @@ def test_full_view_control_row_on_every_tab(app4, pair, tmp_path, monkeypatch):
     steps_resp = auth_client.get(f'/collection/item/{item_id}/3d?tab=steps')
     steps_body = steps_resp.get_data(as_text=True)
     assert steps_resp.status_code == 200
-    assert 'Not built yet.' in steps_body
-    assert 'data-bm-controls' not in steps_body
+    assert 'bm-steps-' in steps_body
+    assert 'data-bm-controls' in steps_body
 
 
 def test_set_page_hero_link_and_triangle_cap(app4, pair, tmp_path):

@@ -1534,6 +1534,122 @@ paths:
         default:
           $ref: '#/components/responses/Problem'
       x-piece: M.11b
+  /copies/{id}/other-models:
+    get:
+      operationId: get_copies_by_id_other_models
+      x-mcp-tool: get_copy_other_models
+      summary: The set's other official models (its ready alternates, not the main model) with the copy's result for each, such as every part
+        there, or the parts missing. Empty for a set without alternates. Not found for an unknown copy.
+      tags:
+      - Copies
+      security:
+      - bearerAuth:
+        - read
+      parameters:
+      - $ref: '#/components/parameters/Path_id'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data:
+                    type: object
+                    required:
+                    - models
+                    properties:
+                      models:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                          - model_id
+                          - title
+                          - author
+                          - licence
+                          - omr_url
+                          - flags
+                          - result
+                          - missing
+                          - damaged
+                          - missing_figures
+                          - figure_parts_missing
+                          - figure_parts_damaged
+                          - not_matched
+                          - file_lacks_parts
+                          - copy_checked
+                          properties:
+                            model_id:
+                              type: integer
+                            title:
+                              type: string
+                            author:
+                              type: string
+                              nullable: true
+                            licence:
+                              type: string
+                              nullable: true
+                            omr_url:
+                              type: string
+                            flags:
+                              type: array
+                              items:
+                                type: string
+                            result:
+                              type: string
+                              nullable: true
+                              enum:
+                              - complete
+                              - none_found
+                              - uncertain
+                              - missing
+                              - missing_uncertain
+                              - null
+                            missing:
+                              type: integer
+                              nullable: true
+                            damaged:
+                              type: integer
+                              nullable: true
+                            missing_figures:
+                              type: integer
+                              nullable: true
+                            figure_parts_missing:
+                              type: boolean
+                              nullable: true
+                            figure_parts_damaged:
+                              type: boolean
+                              nullable: true
+                            not_matched:
+                              type: integer
+                              nullable: true
+                            file_lacks_parts:
+                              type: boolean
+                            copy_checked:
+                              type: boolean
+                              nullable: true
+                            line:
+                              type: string
+                              nullable: true
+                              description: The result's words, from other_model_text; null without a copy.
+                            notes:
+                              type: array
+                              items:
+                                type: string
+                              description: The notes under the line, in order; empty without a copy.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-piece: M.11b
   /copies/{id}/completeness:
     get:
       operationId: get_copies_by_id_completeness

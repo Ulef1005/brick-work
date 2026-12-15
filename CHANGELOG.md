@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Alternate models of a set, checked against a copy** (#1471, #1346 slice 1). `GET /copies/{id}/other-models` and the MCP tool `get_copy_other_models` list the set's other official models with the copy's result for each: every part there, parts missing, or not certain.
+
 - **A set with missing parts shows how far it builds** (#1106). Such a copy gets a **Build until stuck** link in the Building instructions tab and on the set page, opening the model at the last step its parts can build, with "Step N of M, X of the model's Y pieces." When stuck in step 1, the tab names the parts step 1 lacks instead.
 
 - **A 3D model file the OMR no longer serves is not offered again** (#1099, slice R1). A model file that answers 404 on download is marked failed and is no longer counted as found in the Jobs card; conversion does not retry it.

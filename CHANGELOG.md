@@ -4,6 +4,8 @@
 
 - **A set on the wishlist gets the 3D hero and "Can I build it?"** (#1526). A wish set opens with the same picture row, 3D entry and build switch as a set you do not own. A wish set you also own as a live copy keeps no switch.
 
+- **A BrickLink Studio file gives its parts list** (#1496, #1112 slice 2b). `POST /models/parts-list` and `model_parts.read` take an open Studio `.io` file: Brick Work reads the model inside it. A locked file is refused with a message to save it again in a current Studio or export it as LDraw; no password is tried.
+
 - **The set page lists the set's other official models** (#1472, #1346 slice 2). Under the copy's 3D model, a list **Other models of this set** shows two models with the copy's result for each, and **+ N more models** opens the rest. Each model opens in the full 3D view.
 
 - **Damaged parts show in the 3D model with their own marking** (#1484, #1108 slice 2). In the Missing parts tab a damaged part is drawn white with ink dots, so it stands apart from a missing part by shape as well as colour. The list isolates a damaged line's pieces when tapped, and tapping a damaged piece in the picture selects its line.

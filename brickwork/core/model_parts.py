@@ -1,15 +1,16 @@
-"""Read an uploaded LDraw model into a resolved parts list (#1494)."""
+"""Read an uploaded LDraw model into a resolved parts list (#1494, #1496)."""
 
 from pathlib import Path
 import tempfile
 
+from . import io_file
 from ..ldraw3d.parts import parts_list
 from ..store4 import ldraw, ldraw_library
 from ..store4.cli import Paths
 
 MAX_MODEL_BYTES = 5 * 1024 * 1024
 MAX_WARNINGS = 100   # a 5 MB file of bad lines would otherwise answer with millions of warnings
-ALLOWED_EXTENSIONS = ('.ldr', '.mpd')
+ALLOWED_EXTENSIONS = ('.ldr', '.mpd', '.io')
 
 
 def read(db, text, name) -> dict:
@@ -21,10 +22,18 @@ def read(db, text, name) -> dict:
     library_dir = library['dir']
 
     if not isinstance(name, str) or not name.lower().endswith(ALLOWED_EXTENSIONS):
-        raise ValueError('Model file must end in .ldr or .mpd')
+        raise ValueError('Model file must end in .ldr, .mpd or .io')
     filename = Path(name).name
     if not filename or '\x00' in filename or not filename.lower().endswith(ALLOWED_EXTENSIONS):
-        raise ValueError('Model file must end in .ldr or .mpd')
+        raise ValueError('Model file must end in .ldr, .mpd or .io')
+
+    if filename.lower().endswith('.io'):
+        if not isinstance(text, bytes):
+            raise ValueError('Studio file must be sent as bytes (text is only for .ldr or .mpd)')
+        if len(text) > MAX_MODEL_BYTES:
+            raise ValueError('Model file exceeds the 5 MB size limit')
+        text = io_file.model_text(text)
+        filename = filename[:-3] + '.ldr'
 
     if isinstance(text, bytes):
         try:

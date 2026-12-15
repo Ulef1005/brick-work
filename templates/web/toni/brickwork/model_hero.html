@@ -39,7 +39,7 @@
 {%- endmacro %}
 {% macro model_hero_right(detail, s, model3d, is_set_copy) -%}
 {%- set viewer = model3d is not none and model3d.url -%}
-{%- set is_set = detail.item_type=='S' and not detail.wish -%}
+{%- set is_set = detail.item_type=='S' -%}
 {#- Keep in step with has_photos in bw_collection_detail.html: the stage is a media stage (bm-media, data-bm-media) exactly when needs_script is true, and the page then loads bw-hero-media.js. -#}
 {%- set photos = (detail.photos|default([], true)|selectattr('url')|list) if is_set else [] -%}
 {%- set has_pic = detail.image -%}

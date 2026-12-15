@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook, standInLook } from './bw-model3d-steps.js';
 import { sectionTints, parseSections } from './bw-model3d-sections.js';
+import { apartOffsets, placeLabels } from './bw-model3d-apart.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
 import { canShareFile, shareOrDownload } from './bw-model3d-save.js';
@@ -624,6 +625,11 @@ function start(stage) {
   const sectionsSwitch = document.querySelector('[data-bm-sections-switch]');
   const sectionsData = fullView ? parseSections(stage.dataset.sections) : null;
   let sectionsOn = false;
+  const apartRange = fullView ? document.querySelector('[data-bm-apart]') : null;
+  let apartT = 0;
+  let apartGroups = [];
+  let apartLabels = new Map();
+  if (apartRange) apartRange.value = '0';
   const choiceNote = document.querySelector('[data-bm-choice-note]');
   const buildSwitch = fullView ? null : document.querySelector('[data-bm-build-switch]');
   const buildNote = document.querySelector('[data-bm-build-note]');
@@ -883,7 +889,7 @@ function start(stage) {
             tinted = rec.colors ? Array.prototype.slice.call(rec.colors) : [];
             rec.inst.forEach((_, i) => { if (tints[i] != null) tinted[i] = new THREE.Color(tints[i]); });
           }
-          writeInstances(rec.mesh, rec.matrices, tinted, solidIdx, true, prevLimit, rec.localUp, filmDropY);
+          writeInstances(rec.mesh, rec.shownMatrices, tinted, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           rec.mesh.material = rec.origMaterial;
           rec.mesh.castShadow = true;
           rec.mesh.receiveShadow = true;
@@ -905,7 +911,7 @@ function start(stage) {
               standColors[i] = new THREE.Color(0xffffff);
             }
           }
-          writeInstances(sm, rec.matrices, standColors, standIdx, hasStandColor, prevLimit, rec.localUp, filmDropY);
+          writeInstances(sm, rec.shownMatrices, standColors, standIdx, hasStandColor, prevLimit, rec.localUp, filmDropY);
           sm.castShadow = true;
           sm.receiveShadow = true;
           sm.visible = true;
@@ -917,21 +923,21 @@ function start(stage) {
         }
         if (ghostIdx.length) {
           const gm = ensureCloneMesh(rec, 'ghost', makeGhostMaterial, 1);
-          writeInstances(gm, rec.matrices, rec.colors, ghostIdx, false, prevLimit, rec.localUp, filmDropY);
+          writeInstances(gm, rec.shownMatrices, rec.colors, ghostIdx, false, prevLimit, rec.localUp, filmDropY);
           gm.visible = true;
         } else if (rec.ghostMesh) {
           rec.ghostMesh.visible = false;
         }
         if (seeIdx.length) {
           const sm = ensureCloneMesh(rec, 'see', makeSeeThroughMaterial, 1);
-          writeInstances(sm, rec.matrices, rec.colors, seeIdx, false, prevLimit, rec.localUp, filmDropY);
+          writeInstances(sm, rec.shownMatrices, rec.colors, seeIdx, false, prevLimit, rec.localUp, filmDropY);
           sm.visible = true;
         } else if (rec.seeMesh) {
           rec.seeMesh.visible = false;
         }
         if (focusIdx.length) {
           const fm = ensureCloneMesh(rec, 'focus', makeFocusMaterial, 2);
-          writeInstances(fm, rec.matrices, rec.colors, focusIdx, true, prevLimit, rec.localUp, filmDropY);
+          writeInstances(fm, rec.shownMatrices, rec.colors, focusIdx, true, prevLimit, rec.localUp, filmDropY);
           fm.visible = true;
         } else if (rec.focusMesh) {
           rec.focusMesh.visible = false;
@@ -948,7 +954,7 @@ function start(stage) {
           mm.receiveShadow = !lineMarked;
           mm.renderOrder = lineMarked ? 2 : 0;
           mm.onBeforeRender = lineMarked ? drawThrough : noop;
-          writeInstances(mm, rec.matrices, rec.colors, markedIdx, false, prevLimit, rec.localUp, filmDropY);
+          writeInstances(mm, rec.shownMatrices, rec.colors, markedIdx, false, prevLimit, rec.localUp, filmDropY);
           mm.visible = true;
           const o = outlinePiece({ role: 'marked', outline: outlineFlag, tapped: lineMarked });
           if (o.outlined) (o.depthTest ? outlineMeshes : outlineThrough).push(mm);
@@ -1454,6 +1460,7 @@ function start(stage) {
     }
     renderer.render(scene, camera);
     renderOutline(renderer.getPixelRatio(), window.innerWidth);
+    if (apartGroups.length) updateApartLabels();
     needsDraw = false;
   }
   let outlineBroken = false;     // one failed pass switches the outline off; the picture itself never depends on it
@@ -2010,6 +2017,9 @@ function start(stage) {
     stage.removeEventListener('bm-media', onMediaChange);
     missingSwitch?.removeEventListener('click', onMissingClick);
     sectionsSwitch?.removeEventListener('click', onSectionsClick);
+    apartRange?.removeEventListener('input', onApartInput);
+    apartLabels.forEach(el => el.remove());
+    apartLabels.clear();
     buildSwitch?.removeEventListener('click', onBuildClick);
     playBtn?.removeEventListener('click', onPlayClick);
     playAgainBtn?.removeEventListener('click', onPlayAgainClick);
@@ -2178,6 +2188,114 @@ function start(stage) {
     applyBatchVisuals();
     if (shown) requestDraw();
   }
+  function getApartLabel(pos) {
+    let el = apartLabels.get(pos);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'bm-apart-label';
+      el.textContent = sectionsData.sections[pos].label || '';
+      el.hidden = true;
+      el.style.cssText = 'position:absolute;transform:translate(-50%,-100%);pointer-events:none;';
+      stage.appendChild(el);
+      apartLabels.set(pos, el);
+    }
+    return el;
+  }
+  function updateApartLabels() {
+    if (!apartGroups.length || !camera) return;
+    const width = stage.clientWidth;
+    const height = stage.clientHeight;
+    if (!width || !height) return;
+    const candidates = [];
+    const proj = new THREE.Vector3();
+    for (const g of apartGroups) {
+      const el = getApartLabel(g.pos);
+      const [ox, oy, oz] = g.offset;
+      proj.set((g.min[0] + g.max[0]) / 2 + ox, (g.min[1] + g.max[1]) / 2 + oy, (g.min[2] + g.max[2]) / 2 + oz).project(camera);
+      if (!Number.isFinite(proj.x) || !Number.isFinite(proj.y) || !Number.isFinite(proj.z) || proj.z > 1) {
+        el.hidden = true;
+        continue;
+      }
+      const x = ((proj.x + 1) / 2) * width;
+      const y = ((1 - proj.y) / 2) * height;
+      el.style.visibility = 'hidden';
+      el.hidden = false;
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      candidates.push({
+        id: g.pos,
+        el,
+        x,
+        y,
+        label: { id: g.pos, x, y: y - h / 2, w, h, gap: sectionsData.sections[g.pos]?.status !== 'complete' },
+      });
+    }
+    const shownIds = new Set(placeLabels({ labels: candidates.map(c => c.label), t: apartT }));
+    for (const c of candidates) {
+      if (shownIds.has(c.id)) {
+        c.el.style.left = `${c.x}px`;
+        c.el.style.top = `${c.y}px`;
+        c.el.style.visibility = '';
+        c.el.hidden = false;
+      } else {
+        c.el.hidden = true;
+        c.el.style.visibility = '';
+      }
+    }
+  }
+  function applyApart() {
+    if (!apartGroups.length) return;
+    const offsets = apartOffsets({
+      sections: apartGroups.map(g => ({ count: g.count, min: g.min, max: g.max })),
+      radius,
+      groundY: apartGroups[0].groundY,
+      t: apartT,
+    });
+    const offsetByPos = new Map();
+    let anyNonZero = false;
+    for (let k = 0; k < apartGroups.length; k++) {
+      const o = offsets[k] || [0, 0, 0];
+      apartGroups[k].offset = o;
+      offsetByPos.set(apartGroups[k].pos, o);
+      if (o[0] !== 0 || o[1] !== 0 || o[2] !== 0) anyNonZero = true;
+    }
+    if (apartT === 0 || !anyNonZero) {
+      for (const rec of batchRecords) {
+        if (rec.kind === 'instanced') rec.shownMatrices = rec.matrices;
+      }
+    } else {
+      const p0 = new THREE.Vector3();
+      const p1 = new THREE.Vector3();
+      for (const rec of batchRecords) {
+        if (rec.kind !== 'instanced') continue;
+        const localByPos = new Map();
+        rec.shownMatrices = rec.matrices.map((m, i) => {
+          const pos = i < rec.inst.length ? sectionsData.section_of[rec.inst[i]] : null;
+          const o = offsetByPos.get(pos);
+          if (!o || (o[0] === 0 && o[1] === 0 && o[2] === 0)) return m;
+          let local = localByPos.get(pos);
+          if (!local) {
+            p0.set(0, 0, 0).applyMatrix4(rec.apartLocal);
+            p1.set(o[0], o[1], o[2]).applyMatrix4(rec.apartLocal);
+            local = p1.clone().sub(p0);
+            localByPos.set(pos, local);
+          }
+          const d = m.clone();
+          d.elements[12] += local.x;
+          d.elements[13] += local.y;
+          d.elements[14] += local.z;
+          return d;
+        });
+      }
+    }
+    updateApartLabels();
+    applyBatchVisuals();
+  }
+  function onApartInput() {
+    apartT = Number(apartRange.value) || 0;
+    applyApart();
+    if (shown) requestDraw();
+  }
   function onRestChange(e) {
     const restId = e.currentTarget?.value;
     if (restId) setMissingRest(restId);
@@ -2315,6 +2433,33 @@ function start(stage) {
       dropHeight = radius * 0.35;
       centre = center;
       target = fullView ? center.clone() : new THREE.Vector3(center.x, center.y - radius * 0.06, center.z);
+      for (const rec of batchRecords) {
+        if (rec.kind === 'instanced') rec.shownMatrices = rec.matrices;
+      }
+      if (apartRange && sectionsData && sectionsData.sections.length > 0) {
+        const secBoxes = sectionsData.sections.map(() => ({ count: 0, box: new THREE.Box3() }));
+        const instBox = new THREE.Box3();
+        const worldMat = new THREE.Matrix4();
+        for (const rec of batchRecords) {
+          // Single records do not move.
+          if (rec.kind !== 'instanced') continue;
+          rec.apartLocal = rec.mesh.matrixWorld.clone().invert();
+          if (!rec.mesh.geometry.boundingBox) rec.mesh.geometry.computeBoundingBox();
+          const geomBox = rec.mesh.geometry.boundingBox;
+          if (!geomBox || geomBox.isEmpty()) continue;
+          for (let i = 0; i < rec.inst.length && i < rec.matrices.length; i++) {
+            const pos = sectionsData.section_of[rec.inst[i]];
+            if (!Number.isInteger(pos) || pos < 0 || pos >= secBoxes.length) continue;
+            worldMat.multiplyMatrices(rec.mesh.matrixWorld, rec.matrices[i]);
+            instBox.copy(geomBox).applyMatrix4(worldMat);
+            secBoxes[pos].box.union(instBox);
+            secBoxes[pos].count++;
+          }
+        }
+        apartGroups = secBoxes
+          .map((s, pos) => (s.count > 0 ? { pos, count: s.count, min: s.box.min.toArray(), max: s.box.max.toArray(), offset: [0, 0, 0], groundY: fitBox.min.y } : null))
+          .filter(Boolean);
+      }
 
       const light = new THREE.DirectionalLight(0xffffff, 1.6);
       light.position.set(center.x - radius * 1.2, center.y + radius * 2.4, center.z + radius * 1.4);
@@ -2368,6 +2513,7 @@ function start(stage) {
         canvas.addEventListener('pointerup', onCanvasPointerUp);
         canvas.addEventListener('pointercancel', onCanvasPointerCancel);
         partCloseBtn?.addEventListener('click', closePartPanel);
+        if (apartGroups.length) apartRange?.addEventListener('input', onApartInput);
       }
       document.addEventListener('visibilitychange', onVisibility);
       motionQuery?.addEventListener?.('change', onMotionChange);

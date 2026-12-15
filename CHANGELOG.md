@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The 3D model's sections can be pulled apart** (#1263). On the full view's **Model** tab, an **Apart** slider moves the sections of a model with sections away from each other, from **Together** to **Apart**. From half way each section shows its name. The slider is not there for one section or a sub-model.
+
 - **A 3D model file the OMR no longer serves is not offered again** (#1099, slice R1). A model file that answers 404 on download is marked failed and is no longer counted as found in the Jobs card; conversion does not retry it.
 
 - **Stand-ins can be an alternate part or a mould variant** (#1511, #1103 slice 4). `GET /api/v2/copies/{id}/parts/{part_id}/alternatives` lists the same part in other colours first, then loose pieces of parts that Rebrickable relates to the missing one as an alternate or a mould variant. Each row has a `relation` of `colour`, `alternate`, or `mould`. A stand-in can be taken from any of them, and the own export and import keep it.

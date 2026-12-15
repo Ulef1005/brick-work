@@ -122,6 +122,13 @@
     </dl>
     {% endif %}
     {% if has_sections %}
+    {% if sub_choice == 'whole' %}
+    <div class="bm-apart">
+      <span class="bm-apart-end" aria-hidden="true">Together</span>
+      <input type="range" class="bm-apart-range" min="0" max="1" step="0.01" value="0" data-bm-apart aria-label="Pull the model apart">
+      <span class="bm-apart-end" aria-hidden="true">Apart</span>
+    </div>
+    {% endif %}
     <div class="bm-sections">
       <h2 class="bm-sections-head">Sections</h2>
       <button type="button" class="bm-missing-switch" data-bm-sections-switch role="switch" aria-checked="false" aria-pressed="false"><span class="bm-switch-dot" aria-hidden="true"></span><span>Colour by section</span></button>

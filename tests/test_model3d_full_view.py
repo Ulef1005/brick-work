@@ -7,6 +7,7 @@ from brickwork.core import models3d
 from brickwork.core.connect import connect
 from tests.app4 import app4, client, pair, world, coll  # noqa: F401
 from tests.model3d_helpers import add_model
+from tests.test_model3d_sections_view import _fake_sections, ties_env  # noqa: F401
 from tests.web_fixtures import logged_in
 
 _SYNTHETIC_SIDECAR = {
@@ -319,3 +320,78 @@ def test_full_view_counts_survive_a_malformed_sidecar():
     assert _full_view_counts({'inst': [[1, 4, 0, 0, 0]]})['steps'] == 1, 'one step still counts'
     broken = _full_view_counts({'inst': [None, [3001, 4], [1, 4, None, 0, 0]]})
     assert broken['steps'] is None
+
+
+def _parse_sub_with_main(raw, _subs):
+    if raw == 'main':
+        return 'main'
+    if raw and raw.isdigit():
+        return int(raw)
+    return 'whole'
+
+
+def test_apart_slider_on_model_with_sections(ties_env, app4, monkeypatch):
+    set_id = ties_env['set_id']
+    monkeypatch.setattr(models3d, 'sections', _fake_sections)
+
+    resp = logged_in(app4).get(f'/collection/item/{set_id}/3d')
+    body = resp.get_data(as_text=True)
+
+    assert resp.status_code == 200
+    slider = re.search(r'<input\b[^>]*\bdata-bm-apart(?![-\w])[^>]*>', body)
+    assert slider is not None
+    tag = slider.group(0)
+    assert 'type="range"' in tag
+    assert 'min="0"' in tag
+    assert 'max="1"' in tag
+    assert 'step="0.01"' in tag
+    assert 'aria-label="Pull the model apart"' in tag
+
+
+def test_apart_slider_absent_without_sections(ties_env, app4, monkeypatch):
+    set_id = ties_env['set_id']
+    for value in (None, {'model_id': ties_env['model_id'], 'copy_id': None, 'sections': [], 'section_of': [None]}):
+        monkeypatch.setattr(models3d, 'sections', lambda _db, _mid, copy_id=None, val=value: val)
+        resp = logged_in(app4).get(f'/collection/item/{set_id}/3d')
+        assert resp.status_code == 200
+        assert 'data-bm-apart' not in resp.get_data(as_text=True)
+
+
+def test_apart_slider_sub_choice(ties_env, app4, monkeypatch):
+    set_id = ties_env['set_id']
+    monkeypatch.setattr(models3d, 'sections', _fake_sections)
+    monkeypatch.setattr(models3d, 'parse_sub', _parse_sub_with_main)
+    monkeypatch.setattr(models3d, 'sub_mask', lambda _sc, _choice: None)
+    auth_client = logged_in(app4)
+
+    for query in ('', '?sub=whole'):
+        resp = auth_client.get(f'/collection/item/{set_id}/3d{query}')
+        assert resp.status_code == 200
+        assert re.search(r'\bdata-bm-apart(?![-\w])', resp.get_data(as_text=True)) is not None
+
+    for query in ('?sub=main', '?sub=1'):
+        resp = auth_client.get(f'/collection/item/{set_id}/3d{query}')
+        assert resp.status_code == 200
+        assert 'data-bm-apart' not in resp.get_data(as_text=True)
+
+
+def test_apart_slider_implies_sections_data(ties_env, app4, monkeypatch):
+    set_id = ties_env['set_id']
+    monkeypatch.setattr(models3d, 'sections', _fake_sections)
+    monkeypatch.setattr(models3d, 'parse_sub', _parse_sub_with_main)
+    monkeypatch.setattr(models3d, 'sub_mask', lambda _sc, _choice: None)
+    auth_client = logged_in(app4)
+
+    for query in ('', '?sub=whole'):
+        resp = auth_client.get(f'/collection/item/{set_id}/3d{query}')
+        body = resp.get_data(as_text=True)
+        assert resp.status_code == 200
+        assert re.search(r'\bdata-bm-apart(?![-\w])', body) is not None
+        stage = re.search(r'<div\b[^>]*\bdata-bm-view="full"[^>]*>', body)
+        assert stage is not None
+        assert re.search(r'\bdata-sections=', stage.group(0)) is not None
+
+    main_resp = auth_client.get(f'/collection/item/{set_id}/3d?sub=main')
+    main_body = main_resp.get_data(as_text=True)
+    assert main_resp.status_code == 200
+    assert 'data-bm-apart' not in main_body

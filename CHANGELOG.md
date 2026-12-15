@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Damaged parts show in the 3D model with their own marking** (#1484, #1108 slice 2). In the Missing parts tab a damaged part is drawn white with ink dots, so it stands apart from a missing part by shape as well as colour. The list isolates a damaged line's pieces when tapped, and tapping a damaged piece in the picture selects its line.
+
 - **Alternate models of a set, checked against a copy** (#1471, #1346 slice 1). `GET /copies/{id}/other-models` and the MCP tool `get_copy_other_models` list the set's other official models with the copy's result for each: every part there, parts missing, or not certain.
 
 - **The Missing parts tab lists damaged parts apart from missing ones** (#1483, #1108 slice 1). A copy with damaged parts gets its own **Damaged** group, with the count "1 of 9 damaged", and a **Missing**, **Damaged** and **Both** switch when the copy has both kinds; **Both** opens first. The marking of damaged parts in the picture comes next.

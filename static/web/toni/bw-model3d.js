@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook, standInLook } from './bw-model3d-steps.js';
+import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook, standInLook, damagedPieceLook } from './bw-model3d-steps.js';
 import { sectionTints, parseSections } from './bw-model3d-sections.js';
 import { APART_LABEL_T, apartOffsets, placeLabels } from './bw-model3d-apart.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
@@ -49,6 +49,24 @@ function makeFocusMaterial(mat) {
 
 function makeMarkedMaterial(hex) {
   return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+}
+
+// 12 LDraw units dot period in object space.
+function makeDamagedMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  mat.customProgramCacheKey = () => 'bw-damaged-dots';
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBwDamagedPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBwDamagedPos = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBwDamagedPos;')
+      .replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\nvec3 q = fract(vBwDamagedPos / 12.0) - 0.5;\nfloat ink = 1.0 - step(0.2, length(q));\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1), ink);',
+      );
+  };
+  return mat;
 }
 
 function safeLocalStorage() {
@@ -616,6 +634,8 @@ function start(stage) {
   if (!url || document.querySelector('canvas[data-bw-model3d]')) return;
   const fullView = stage.dataset.bmView === 'full';
   const gapSet = fullView ? parseShownPositions(stage.dataset.bmGaps) : null;
+  const damagedSet = gapSet ? (parseShownPositions(stage.dataset.bmDamaged) || new Set()) : new Set();
+  const gapOrDamaged = gapSet ? new Set([...gapSet, ...damagedSet]) : null;
   const shownSet = fullView ? parseShownPositions(stage.dataset.bmShown) : null;   // a sub-model alone, on every tab
   let stateUrl = stage.dataset.stateUrl || '';
   const rootEl = document.getElementById('bw-collection');
@@ -682,6 +702,7 @@ function start(stage) {
   let suspended = stage.dataset.bmMedia === 'picture' || stage.dataset.bmMedia === 'photo';
   let missingColour = readMissingChoice(safeLocalStorage(), setId);
   const markedMaterials = new Map();
+  let damagedMaterial = null;
   const missingSet = new Set(), standInMap = new Map(), batchRecords = [], looseMeshes = [], edgeLines = [];
   const scratchMatrix = new THREE.Matrix4(), scratchDrop = new THREE.Vector3();
   const raycaster = fullView ? new THREE.Raycaster() : null;
@@ -712,6 +733,11 @@ function start(stage) {
     return mat;
   }
 
+  function getDamagedMaterial() {
+    if (!damagedMaterial) damagedMaterial = makeDamagedMaterial();
+    return damagedMaterial;
+  }
+
   function currentLook() {
     const look = resolveLook({
       captureLook,
@@ -734,6 +760,10 @@ function start(stage) {
       if (held) return held;
     }
     if (standInMap.has(pos)) return 'solid';
+    // damaged pieces: only in the gap view, never in a 'whole' picture, and in line view only the tapped line stays marked (the rest follows the rest rules)
+    if (gapSet && damagedSet.size > 0 && captureLook !== 'whole'
+        && !(viewMode === 'line' && activeLineInstances.size > 0 && !activeLineInstances.has(pos))
+        && damagedPieceLook({ missing: gapSet.has(pos), damaged: damagedSet.has(pos) }).role === 'damaged') return 'damaged';
     const activeGaps = gapSet || missingSet;
     const isMissing = activeGaps.has(pos);
     if (look.missingOn) {
@@ -828,6 +858,7 @@ function start(stage) {
     const isPlaying = !captureLook && playing;
     const look = currentLook();
     const markedMat = getMarkedMaterial(missingColour.colour);
+    const damagedMat = gapSet && damagedSet.size > 0 ? getDamagedMaterial() : null;
     const restRole = look.missingOn ? missingPieceLook({ missing: true, rest: missingColour.rest, colour: missingColour.colour, seeThrough: seeOn, marked: false }).role : null;
     const ghostLoose = look.missingOn ? (restRole === 'ghost' || restRole === 'see') : isLooseGhost(look.rest, Boolean(gapSet) || stateStatus === 'ready');
     let seeAll = false;
@@ -857,7 +888,7 @@ function start(stage) {
       if (rec.kind === 'instanced') {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, rec.origCount) : rec.origCount;
         const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, rec.origCount) : 0) : rec.origCount;
-        let { solid: solidIdx, ghost: ghostIdx, focus: focusIdx, marked: markedIdx } = splitShown(limit, i =>
+        let { solid: solidIdx, ghost: ghostIdx, focus: focusIdx, marked: markedIdx, damaged: damagedIdx = [] } = splitShown(limit, i =>
           i < rec.inst.length ? classifyInstance(rec.inst[i], look) : (ghostLoose ? 'ghost' : 'solid'));
         let standIdx = solidIdx.filter(i => standInMap.has(rec.inst[i]));
         solidIdx = solidIdx.filter(i => !standInMap.has(rec.inst[i]));
@@ -869,6 +900,7 @@ function start(stage) {
           ghostIdx = ghostIdx.filter(inSub);
           focusIdx = focusIdx.filter(inSub);
           markedIdx = markedIdx.filter(inSub);
+          damagedIdx = damagedIdx.filter(inSub);
         }
         let seeIdx = [];
         if (seeOn) {
@@ -961,6 +993,18 @@ function start(stage) {
         } else if (rec.markedMesh) {
           rec.markedMesh.visible = false;
         }
+        if (damagedIdx.length && damagedMat) {
+          const lineMarked = !captureLook && viewMode === 'line';
+          const dm = ensureCloneMesh(rec, 'damaged', () => damagedMat, lineMarked ? 2 : 0);
+          dm.castShadow = !lineMarked;
+          dm.receiveShadow = !lineMarked;
+          dm.renderOrder = lineMarked ? 2 : 0;
+          dm.onBeforeRender = lineMarked ? drawThrough : noop;
+          writeInstances(dm, rec.shownMatrices, rec.colors, damagedIdx, false, prevLimit, rec.localUp, filmDropY);
+          dm.visible = true;
+        } else if (rec.damagedMesh) {
+          rec.damagedMesh.visible = false;
+        }
       } else {
         const limit = isPlaying && rec.stepEnd ? stepLimit(rec.stepEnd, filmStep, 1) : 1;
         const prevLimit = isPlaying && rec.stepEnd ? (filmStep > 0 ? stepLimit(rec.stepEnd, filmStep - 1, 1) : 0) : 1;
@@ -1010,6 +1054,14 @@ function start(stage) {
           if (lineMarked) rec.mesh.onBeforeRender = drawThrough;
           const o = outlinePiece({ role: 'marked', outline: outlineFlag, tapped: lineMarked });
           if (o.outlined) (o.depthTest ? outlineMeshes : outlineThrough).push(rec.mesh);
+        } else if (role === 'damaged' && damagedMat) {
+          const lineMarked = !captureLook && viewMode === 'line';
+          if (!rec.damagedMaterial) rec.damagedMaterial = cloneMaterialVariant(rec.origMaterial, () => damagedMat);
+          rec.mesh.material = rec.damagedMaterial;
+          rec.mesh.castShadow = !lineMarked;
+          rec.mesh.receiveShadow = !lineMarked;
+          rec.mesh.renderOrder = lineMarked ? 2 : 0;
+          if (lineMarked) rec.mesh.onBeforeRender = drawThrough;
         } else if (seeOn && (role === 'ghost' || seeAll)) {
           if (!rec.seeMaterial) rec.seeMaterial = cloneMaterialVariant(rec.origMaterial, makeSeeThroughMaterial);
           rec.mesh.material = rec.seeMaterial;
@@ -1147,12 +1199,12 @@ function start(stage) {
     if (gapSet) {
       for (const row of document.querySelectorAll('[data-bm-gap-line]')) {
         const insts = parseInstances(row.dataset.instances);
-        const hasGaps = insts.some(pos => gapSet.has(pos));
+        const hasGaps = insts.some(pos => gapOrDamaged.has(pos));
         const key = hasGaps ? `${row.dataset.instances}|${row.dataset.bmLine || ''}` : '';
         const isActive = hasGaps && viewMode === 'line' && activeLineKey === key;
         if (isActive) {
           matchedActive = true;
-          activeLineInstances = new Set(insts.filter(pos => gapSet.has(pos)));
+          activeLineInstances = new Set(insts.filter(pos => gapOrDamaged.has(pos)));
         }
         row.classList.toggle('bm-line-active', isActive);
         row.setAttribute('aria-pressed', isActive ? 'true' : 'false');
@@ -1378,6 +1430,14 @@ function start(stage) {
     if (shown) requestDraw();
   }
 
+  function toggleGapRow(row, insts = parseInstances(row.dataset.instances)) {
+    const matching = insts.filter(pos => gapOrDamaged.has(pos));
+    if (!matching.length) return;
+    const key = `${row.dataset.instances}|${row.dataset.bmLine || ''}`;
+    const countEl = row.querySelector('.bm-gap-count');
+    toggleLineView(key, matching, { label: countEl ? countEl.textContent.trim() : '' });
+  }
+
   function onDocClick(e) {
     if (disposed) return;
     const colourToggle = e.target.closest?.('[data-bm-colour-toggle]');
@@ -1397,13 +1457,7 @@ function start(stage) {
     }
     if (gapSet) {
       const row = e.target.closest?.('[data-bm-gap-line]');
-      if (!row) return;
-      const insts = parseInstances(row.dataset.instances);
-      const matching = insts.filter(pos => gapSet.has(pos));
-      if (!matching.length) return;
-      const key = `${row.dataset.instances}|${row.dataset.bmLine || ''}`;
-      const countEl = row.querySelector('.bm-gap-count');
-      toggleLineView(key, matching, { label: countEl ? countEl.textContent.trim() : '' });
+      if (row) toggleGapRow(row);
       return;
     }
     const btn = e.target.closest?.('[data-bm-show-line]');
@@ -1913,6 +1967,7 @@ function start(stage) {
         if (rec.seeMesh?.visible && rec.seeMesh.count > 0) targets.push(rec.seeMesh);
         if (rec.focusMesh?.visible && rec.focusMesh.count > 0) targets.push(rec.focusMesh);
         if (rec.markedMesh?.visible && rec.markedMesh.count > 0) targets.push(rec.markedMesh);
+        if (rec.damagedMesh?.visible && rec.damagedMesh.count > 0) targets.push(rec.damagedMesh);
         if (rec.stoodMesh?.visible && rec.stoodMesh.count > 0) targets.push(rec.stoodMesh);
       } else if (rec.mesh.visible) {
         targets.push(rec.mesh);
@@ -1928,6 +1983,15 @@ function start(stage) {
     }
     const pos = resolvePickedPos(hits[0]);
     if (pos === null) return;
+    if (gapSet && damagedSet.has(pos) && !gapSet.has(pos)) {
+      for (const row of document.querySelectorAll('[data-bm-gap-line][data-bm-kind="damaged"]')) {
+        const insts = parseInstances(row.dataset.instances);
+        if (insts.includes(pos)) {
+          toggleGapRow(row, insts);
+          return;
+        }
+      }
+    }
     if (!partUrlBase || !partPanelEl || !partBodyEl) return;
     let reqUrl;
     try {
@@ -2060,6 +2124,10 @@ function start(stage) {
     }
     for (const mat of markedMaterials.values()) disposeMaterialVariant(mat);
     markedMaterials.clear();
+    if (damagedMaterial) {
+      disposeMaterialVariant(damagedMaterial);
+      damagedMaterial = null;
+    }
     for (const lm of looseMeshes) {
       disposeMaterialVariant(lm.ghostMaterial);
       disposeMaterialVariant(lm.seeMaterial);
@@ -2383,14 +2451,14 @@ function start(stage) {
             }
             const rec = {
               kind: 'instanced', inst, mesh: obj, origMaterial: obj.material, origCount: obj.count,
-              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, seeMesh: null, seeMaterial: null, focusMesh: null, focusMaterial: null, markedMesh: null, markedMaterial: null, markedColour: '', stoodMesh: null, stoodMaterial: null,
+              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, seeMesh: null, seeMaterial: null, focusMesh: null, focusMaterial: null, markedMesh: null, markedMaterial: null, markedColour: '', damagedMesh: null, damagedMaterial: null, stoodMesh: null, stoodMaterial: null,
             };
             obj.userData.bwRec = rec;
             batchRecords.push(rec);
           } else {
             const rec = {
               kind: 'single', inst, mesh: obj, origMaterial: obj.material, origPos: obj.position.clone(),
-              stepEnd, localUp: null, ghostMaterial: null, seeMaterial: null, focusMaterial: null, markedMaterial: null, markedColour: '', stoodMaterial: null,
+              stepEnd, localUp: null, ghostMaterial: null, seeMaterial: null, focusMaterial: null, markedMaterial: null, markedColour: '', damagedMaterial: null, stoodMaterial: null,
             };
             obj.userData.bwRec = rec;
             batchRecords.push(rec);

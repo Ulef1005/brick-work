@@ -1,0 +1,68 @@
+"""Read an uploaded LDraw model into a resolved parts list (#1494)."""
+
+from pathlib import Path
+import tempfile
+
+from ..ldraw3d.parts import parts_list
+from ..store4 import ldraw, ldraw_library
+from ..store4.cli import Paths
+
+MAX_MODEL_BYTES = 5 * 1024 * 1024
+ALLOWED_EXTENSIONS = ('.ldr', '.mpd')
+
+
+def read(db, text, name) -> dict:
+    """Validate an uploaded LDraw model, extract its parts list, and resolve items and colours."""
+    db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
+    library = ldraw_library.current(Paths(db_file.parent))
+    if library is None:
+        raise ValueError('The LDraw parts library is not downloaded')
+    library_dir = library['dir']
+
+    if not isinstance(name, str) or not name.lower().endswith(ALLOWED_EXTENSIONS):
+        raise ValueError('Model file must end in .ldr or .mpd')
+    filename = Path(name).name
+    if not filename or '\x00' in filename or not filename.lower().endswith(ALLOWED_EXTENSIONS):
+        raise ValueError('Model file must end in .ldr or .mpd')
+
+    if isinstance(text, bytes):
+        try:
+            text = text.decode('utf-8')
+        except UnicodeDecodeError:
+            raise ValueError('Model file must be valid UTF-8 text') from None
+    elif not isinstance(text, str):
+        raise ValueError('Model text must be a string or UTF-8 bytes')
+    if '\x00' in text:
+        raise ValueError('Model file must not contain NUL bytes')
+    encoded = text.encode('utf-8')
+    if len(encoded) > MAX_MODEL_BYTES:
+        raise ValueError('Model file exceeds the 5 MB size limit')
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        model_path = Path(tmp_dir) / filename
+        model_path.write_bytes(encoded)
+        raw_lines, warnings = parts_list(model_path, library_dir)
+
+    resolver = ldraw.Resolver(db)
+    lines = []
+    counts = {'matched': 0, 'inferred': 0, 'unmatched': 0}
+    for line in raw_lines:
+        resolved = resolver.resolve(line['part'], line['colour'])
+        status = resolved.status
+        if status == 'unmatched':
+            item_id = None
+            color_id = None
+        else:
+            item_id = resolved.item_id
+            color_id = resolved.color_id
+        counts[status] += 1
+        lines.append({
+            'item_id': item_id,
+            'color_id': color_id,
+            'quantity': line['quantity'],
+            'ldraw_part': line['part'],
+            'ldraw_colour': line['colour'],
+            'status': status,
+        })
+
+    return {'lines': lines, 'warnings': warnings, 'counts': counts}

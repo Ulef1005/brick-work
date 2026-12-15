@@ -184,3 +184,20 @@ def test_damaged_list_unplaced_damaged_line(app4, pair, tmp_path, monkeypatch):
     assert 'Not in the model: 1 line' in body
     assert '1 of 1 damaged' in body
     assert 'data-bm-gap-line' not in body
+
+
+def test_a_stale_show_does_not_hide_a_single_kind_list(app4, pair, tmp_path, monkeypatch):
+    """A copy with one kind only has no switch, so ?show= of the other kind must not empty the list (review of #1483)."""
+    with closing(connect(pair)) as db, db:
+        item_id = _seed_item(db)
+        add_model(db, item_id, state='ready', tmp_path=tmp_path)
+
+    _stub_detail(monkeypatch, [
+        {'item_id': 101, 'color_id': 4, 'name': 'Brick 2x4', 'item_no': '3001', 'missing': 2, 'damaged': 0, 'quantity': 5, 'spare': False, 'minifig_no': None},
+    ])
+    monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(101, 4)])
+    monkeypatch.setattr(models3d, 'unplaced_lines', lambda db, model_id: [])
+    body = logged_in(app4).get(f'/collection/item/{item_id}/3d?tab=missing&copy=c1&show=damaged').get_data(as_text=True)
+    assert len(re.findall(r'class="bm-gap-line"', body)) == 1
+    assert 'Nothing damaged' not in body
+    assert 'show=damaged' not in body

@@ -859,7 +859,12 @@ def bw_model_full_view(item_id):
                 damaged_lines, damaged_positions = [], '[]'
             else:
                 gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions = _missing_parts_data(db, chosen['id'], detail)
-            show_switch = bool(gap_lines) and bool(damaged_lines)
+            has_missing_kind = bool(gap_lines) or any(row.get('kind') == 'missing' for row in unplaced)
+            has_damaged_kind = bool(damaged_lines) or any(row.get('kind') == 'damaged' for row in unplaced)
+            show_switch = has_missing_kind and has_damaged_kind
+            if not show_switch:
+                show = 'both'        # one kind only: nothing to choose, a stale ?show= must not hide it
+            missing_lines_any = bool(gap_lines)
             if show == 'missing':
                 damaged_lines, damaged_positions = [], '[]'
                 unplaced = [row for row in unplaced if row.get('kind') == 'missing']
@@ -869,10 +874,11 @@ def bw_model_full_view(item_id):
             shown_copy_id = _shown_copy(detail)[0]
             label = collection.copy_labels(db, [shown_copy_id]).get(shown_copy_id) if shown_copy_id is not None else None
             label_parts = label.split() if label else ()
-            copy_no = label_parts[-1] if label_parts else None
+            copy_no = label_parts[-1] if label_parts and label_parts[-1].isdigit() else None
         else:
             gap_lines, damaged_lines, unplaced, gap_positions, damaged_positions = [], [], [], '[]', '[]'
             show_switch = False
+            missing_lines_any = False
             copy_no = None
         steps_result = (
             models3d.steps(db, chosen['id'], copy_id=_shown_copy(detail)[0], sub=choice, with_positions=True)
@@ -1041,6 +1047,7 @@ def bw_model_full_view(item_id):
         gap_positions=gap_positions,
         damaged_positions=damaged_positions,
         show=show,
+        missing_lines_any=missing_lines_any,
         show_switch=show_switch,
         show_links=show_links,
         copy_no=copy_no,

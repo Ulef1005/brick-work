@@ -113,7 +113,7 @@
       {% endfor %}
     </ul>
     {% endif %}
-    {% if copy and gap_lines %}<button type="button" class="bm-share-btn" data-bm-share data-share-card="/api/v2/copies/{{ copy }}/share-card" data-logo-url="{{ bw_static('brickwork/lockup-horizontal-dark.svg') }}">Share picture</button>{% endif %}
+    {% if copy and missing_lines_any %}<button type="button" class="bm-share-btn" data-bm-share data-share-card="/api/v2/copies/{{ copy }}/share-card" data-logo-url="{{ bw_static('brickwork/lockup-horizontal-dark.svg') }}">Share picture</button>{% endif %}
     {% if unplaced %}
     <h2 class="bm-gap-head">{{ 'Missing' if catalogue_hint else 'Not in the model' }}: {{ unplaced|length }} {{ 'line' if unplaced|length == 1 else 'lines' }}</h2>
     <ul class="bm-gap-list">

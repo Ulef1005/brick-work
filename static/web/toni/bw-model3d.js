@@ -9,7 +9,7 @@ import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
 import { canShareFile, shareOrDownload } from './bw-model3d-save.js';
 import { stillPlan, postStill, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
-import { clampIndex, stripStates, holdSets, stepFromKey } from './bw-model3d-stepper.js';
+import { clampIndex, stripStates, holdSets, stepFromKey, holdRole, highlightPositions } from './bw-model3d-stepper.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -658,6 +658,7 @@ function start(stage) {
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let disposed = false, shown = false, stillTried = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
   let holdBuilt = null, holdFocus = null;   // Sets of positions while a steps hold is set, else null
+  let holdHighlight = null;
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
   let tapPointerId = null, tapStartX = 0, tapStartY = 0;
   let azimuth = DEFAULT_CAMERA.azimuth, elevation = DEFAULT_CAMERA.elevation, tabVisible = document.visibilityState !== 'hidden', inView = true;
@@ -723,8 +724,8 @@ function start(stage) {
 
   function classifyInstance(pos, look = currentLook()) {
     if (holdFocus) {
-      if (holdFocus.has(pos)) return 'solid';
-      if (holdBuilt.has(pos)) return 'ghost';
+      const held = holdRole(pos, { focus: holdFocus, built: holdBuilt, highlight: holdHighlight });
+      if (held) return held;
     }
     if (standInMap.has(pos)) return 'solid';
     const activeGaps = gapSet || missingSet;
@@ -752,14 +753,16 @@ function start(stage) {
     return new Set([...hold].filter(pos => shownSet.has(pos)));
   }
 
-  function setStepHold(builtPositions, focusPositions) {
+  function setStepHold(builtPositions, focusPositions, highlightList) {
     if (disposed) return;
     if (builtPositions == null || focusPositions == null) {
       holdBuilt = null;
       holdFocus = null;
+      holdHighlight = null;
     } else {
       holdBuilt = new Set(builtPositions);
       holdFocus = new Set(focusPositions);
+      holdHighlight = highlightList == null ? null : new Set(highlightList);
     }
     if (shown) { applyBatchVisuals(); requestDraw(); }
   }
@@ -2336,7 +2339,7 @@ function start(stage) {
       scene.add(ground);
 
       setViewerStepHold = setStepHold;
-      if (stepHold) setStepHold(stepHold.built, stepHold.focus);
+      if (stepHold) setStepHold(stepHold.built, stepHold.focus, stepHold.highlight);
       applyBatchVisuals();
       drawFrame();
       shown = true;
@@ -2425,6 +2428,7 @@ function initStepsTab(stage) {
   const sectionEls = Array.from(panel.querySelectorAll('[data-bm-step-panel]'));
   const cellEls = Array.from(panel.querySelectorAll('[data-bm-strip-cell]'));
   let current = clampIndex(Number(stage.dataset.bmStepCurrent), total);
+  const highlight = highlightPositions(stage.dataset.highlight);
 
   function stepUrl(index) {
     const u = new URL(window.location.href);
@@ -2434,7 +2438,7 @@ function initStepsTab(stage) {
 
   function applyStepHold(hold) {
     stepHold = hold;
-    setViewerStepHold?.(hold.built, hold.focus);
+    setViewerStepHold?.(hold.built, hold.focus, hold.highlight);
   }
 
   function syncNavLink(attr, wanted, label, targetIndex, insertRef) {
@@ -2474,7 +2478,7 @@ function initStepsTab(stage) {
     }
     if (input) input.value = String(current + 1);
     syncNav();
-    applyStepHold(holdSets(steps, current));
+    applyStepHold({ ...holdSets(steps, current), highlight });
   }
 
   function go(index) {

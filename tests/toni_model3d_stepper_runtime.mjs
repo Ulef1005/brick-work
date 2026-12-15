@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 
 import {
   clampIndex,
+  highlightPositions,
+  holdRole,
   holdSets,
   stepFromKey,
   stripStates,
@@ -57,5 +59,46 @@ assert.equal(stepFromKey(' '), 0);
 assert.equal(stepFromKey('Enter'), 0);
 assert.equal(stepFromKey('Home'), 0);
 assert.equal(stepFromKey('a'), 0);
+
+const focusSet = new Set([1, 2]);
+const builtSet = new Set([2, 3, 4]);
+
+assert.equal(holdRole(1, { focus: focusSet, built: builtSet }), 'solid');
+assert.equal(holdRole(2, { focus: focusSet, built: builtSet }), 'solid');
+assert.equal(holdRole(3, { focus: focusSet, built: builtSet }), 'ghost');
+assert.equal(holdRole(9, { focus: focusSet, built: builtSet }), null);
+assert.equal(holdRole(1, { focus: focusSet, built: builtSet, highlight: undefined }), 'solid');
+assert.equal(holdRole(3, { focus: focusSet, built: builtSet, highlight: undefined }), 'ghost');
+assert.equal(holdRole(1, { focus: focusSet, built: builtSet, highlight: null }), 'solid');
+assert.equal(holdRole(3, { focus: focusSet, built: builtSet, highlight: null }), 'ghost');
+assert.equal(holdRole(9, { focus: focusSet, built: builtSet, highlight: null }), null);
+
+const hlSet = new Set([1, 4, 9]);
+assert.equal(holdRole(1, { focus: focusSet, built: builtSet, highlight: hlSet }), 'solid');
+assert.equal(holdRole(4, { focus: focusSet, built: builtSet, highlight: hlSet }), 'solid');
+assert.equal(holdRole(2, { focus: focusSet, built: builtSet, highlight: hlSet }), 'ghost');
+assert.equal(holdRole(3, { focus: focusSet, built: builtSet, highlight: hlSet }), 'ghost');
+assert.equal(holdRole(9, { focus: focusSet, built: builtSet, highlight: hlSet }), null);
+
+const emptyHl = new Set();
+assert.equal(holdRole(1, { focus: focusSet, built: builtSet, highlight: emptyHl }), 'ghost');
+assert.equal(holdRole(3, { focus: focusSet, built: builtSet, highlight: emptyHl }), 'ghost');
+assert.equal(holdRole(9, { focus: focusSet, built: builtSet, highlight: emptyHl }), null);
+
+assert.equal(holdRole(1, { built: builtSet }), null);
+assert.equal(holdRole(3, { built: builtSet }), 'ghost');
+assert.equal(holdRole(1, { focus: focusSet }), 'solid');
+assert.equal(holdRole(3, { focus: focusSet, built: [3] }), null);
+assert.equal(holdRole(1, {}), null);
+
+assert.deepEqual(highlightPositions('[1,2,2]'), [1, 2, 2]);
+assert.deepEqual(highlightPositions('[]'), []);
+assert.equal(highlightPositions(null), null);
+assert.equal(highlightPositions(undefined), null);
+assert.equal(highlightPositions(''), null);
+assert.equal(highlightPositions('x'), null);
+assert.equal(highlightPositions('{}'), null);
+assert.equal(highlightPositions('[1,"a"]'), null);
+assert.equal(highlightPositions('[1.5]'), null);
 
 console.log('model3d stepper runtime ok');

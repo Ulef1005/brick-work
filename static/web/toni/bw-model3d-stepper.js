@@ -77,3 +77,37 @@ export function stepFromKey(key) {
   }
   return 0;
 }
+
+/**
+ * Return the steps-hold role ('solid' or 'ghost') for `pos`, or `null` when not in the hold.
+ */
+export function holdRole(pos, options) {
+  const { focus, built, highlight } = options || {};
+  const inFocus = focus instanceof Set && focus.has(pos);
+  const inBuilt = built instanceof Set && built.has(pos);
+  if (!inFocus && !inBuilt) {
+    return null;
+  }
+  if (highlight instanceof Set) {
+    return highlight.has(pos) ? 'solid' : 'ghost';
+  }
+  return inFocus ? 'solid' : 'ghost';
+}
+
+/**
+ * Parse a JSON array of finite integers from a dataset string, or return `null`.
+ */
+export function highlightPositions(raw) {
+  if (typeof raw !== 'string' || raw === '') {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every(Number.isInteger)) {
+      return null;
+    }
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}

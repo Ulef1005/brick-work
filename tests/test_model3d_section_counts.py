@@ -109,3 +109,11 @@ def test_with_placement_excluded(monkeypatch):
             'lines': {(1001, 2): 1},
         },
     ]
+
+
+def test_figure_components_and_wrong_shaped_entries_are_not_counted(monkeypatch):
+    sc = {'subs': ['main', 'main > 1000-1 - tower.ldr'], 'inst': _inst(0, 1, 1, 0)}
+    placed = [(1001, 4), (5001, None, 2), [1001], 'x']          # a figure component, a cut cache entry, junk
+    _mock_model(monkeypatch, sc=sc, placed=placed)
+    result = models3d.section_counts(None, 1)
+    assert result == [{'section': {'sub': 'main', 'name': 'Main model', 'label': 'Main model'}, 'lines': {(1001, 4): 1}}]

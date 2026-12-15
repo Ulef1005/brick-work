@@ -221,12 +221,23 @@ def rows(db, copy_id, images=True, tokens=None, decorate=True, figure=None):
     return result
 
 
+def _copy_item_id(db, copy_id):
+    row = db.execute('SELECT item_id FROM main.copy WHERE id=?', (copy_id,)).fetchone()
+    return row[0] if row else None
+
+
 def section_rows(db, copy_id, model_id):
-    """Group a copy's live checker rows by 3D model section, or None when the model has no sub-models."""
+    """Group a copy's live checker rows by 3D model section, or None when the model has no sub-models or is not the copy's set's.
+
+    A line used in several sections is one row per section with that section's `quantity`; its `missing`, `damaged` and `checked` stay the
+    line's own (slice 3 gives each section its own answer, #1463)."""
     from . import models3d
+    model = models3d.get(db, model_id)
+    if model is None or model['item_id'] != _copy_item_id(db, copy_id):
+        return None                                      # a model of another set never splits this copy
     sections = models3d.section_counts(db, model_id)
-    if sections is None:
-        return None
+    if not sections:
+        return None                                      # no sections, or nothing of the model could be tied: no split is made up
     pools = [dict(s['lines']) for s in sections]
     buckets = [[] for _ in sections]
     not_in_model, figures, spares = [], [], []

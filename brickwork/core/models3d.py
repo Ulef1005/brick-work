@@ -1330,8 +1330,10 @@ def section_counts(db, model_id):
     counts = {}
     for pos, inst_row in enumerate(inst):
         entry = placed[pos]
-        if entry is None or (len(entry) == 3 and entry[2] == 'with'):
-            continue
+        if not isinstance(entry, (list, tuple)) or len(entry) < 2 or (len(entry) == 3 and entry[2] == 'with'):
+            continue                                     # untied, 'with', or a wrong-shaped cache entry
+        if entry[1] is None:
+            continue                                     # a figure component: the check lists whole figures, not their parts
         top_idx = sub_to_top.get(inst_row[3])
         if top_idx is None:
             continue

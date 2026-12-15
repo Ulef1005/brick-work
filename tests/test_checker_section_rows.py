@@ -20,13 +20,15 @@ def _sec(sub, name, lines):
     return {'section': {'sub': sub, 'name': name, 'label': name}, 'lines': lines}
 
 
-def _mock(monkeypatch, *, rows_list, sections, copy_id='c1', model_id=1):
+def _mock(monkeypatch, *, rows_list, sections, copy_id='c1', model_id=1, owner_item=77):
     def fake_rows(_db, cid, images=True, **_kw):
         assert cid == copy_id
         assert images is False
         return rows_list
 
     monkeypatch.setattr(checker, 'rows', fake_rows)
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'item_id': 77} if mid == model_id else None)
+    monkeypatch.setattr(checker, '_copy_item_id', lambda _db, cid: owner_item)
     monkeypatch.setattr(
         models3d, 'section_counts',
         lambda _db, mid: sections if mid == model_id else None,
@@ -134,4 +136,14 @@ def test_model_above_inventory_is_cut_without_not_in_model(monkeypatch):
 
 def test_returns_none_when_section_counts_returns_none(monkeypatch):
     _mock(monkeypatch, rows_list=[_part('p:1', 1001, 4, 1)], sections=None)
+    assert checker.section_rows(None, 'c1', 1) is None
+
+
+def test_a_model_of_another_set_never_splits_the_copy(monkeypatch):
+    _mock(monkeypatch, rows_list=[_part('p:1', 1001, 4, 3)], sections=[_sec('main', 'Main model', {(1001, 4): 3})], owner_item=99)
+    assert checker.section_rows(None, 'c1', 1) is None
+
+
+def test_a_model_with_nothing_tied_gives_no_split(monkeypatch):
+    _mock(monkeypatch, rows_list=[_part('p:1', 1001, 4, 3)], sections=[])
     assert checker.section_rows(None, 'c1', 1) is None

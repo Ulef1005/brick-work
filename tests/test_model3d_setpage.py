@@ -492,13 +492,13 @@ def test_picture_row_photo_without_url_is_not_an_entry(setpage_env):
     assert _entries(html) == ['picture', 'photo']
 
 
-def test_picture_row_wish_and_other_item_types_get_no_row(setpage_env):
+def test_picture_row_wish_gets_the_row_and_other_item_types_get_none(setpage_env):
     db, tmp_path, render = setpage_env
     photos = [_photo(1), _photo(2)]
-    wish = render(_set_detail(129, wish=True, image=5, photos=photos))
-    assert _entries(wish) == []
-    assert 'data-bm-media' not in wish
-    assert 'bm-hero' not in wish
+    wish = render(_set_detail(129, wish=True, image=5, photos=photos))      # a wish set gets the picture row like any set (#1526)
+    assert _entries(wish) == ['picture', 'photo', 'photo']
+    assert 'data-bm-media' in wish
+    assert 'bm-hero' in wish
     figure = render(_set_detail(130, item_type='M', image=5, photos=photos))
     assert _entries(figure) == []
     assert 'data-bm-media' not in figure
@@ -661,6 +661,23 @@ def test_build_switch_and_sentence_render_for_a_ready_model(setpage_env, monkeyp
     assert 'href="/workbench/build-scout/170/export?x=1&amp;y=2"' in html
     assert 'href="/workbench/build-scout/170"' in html
     assert 'Open in Build Scout' in html
+
+
+def test_wish_set_with_a_ready_model_gets_the_hero_and_the_switch(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _with_build(monkeypatch, _build())
+    model3d_helpers.add_model(db, 171, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(171, wish=True, image=5, copy_id=None))        # #1526: a wish set is a set the user does not own
+    assert 'bm-hero' in html
+    assert 'data-bm-strip' in html
+    assert 'data-bm-build-switch' in html or 'Can I build it?' in html
+
+
+def test_wish_set_without_a_model_has_no_hero(setpage_env):
+    db, tmp_path, render = setpage_env
+    html = render(_set_detail(172, wish=True, image=5, copy_id=None))
+    assert 'bm-hero' not in html
+    assert 'data-bm-build-switch' not in html
 
 
 def test_build_switch_absent_when_build_is_none(setpage_env, monkeypatch):

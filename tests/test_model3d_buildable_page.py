@@ -92,5 +92,12 @@ def test_route_returns_buildable(app4, ties_env):
             _route(app4, item_id, query)
 
 
-def test_wish_set_gets_no_build(app4, ties_env):
-    assert _page(app4, ties_env['set_id'], wish=True) is None
+def test_wish_set_gets_the_hero_and_build(app4, ties_env):
+    page = _page(app4, ties_env['set_id'], wish=True)           # #1526: a wish set is a set the user does not own
+    assert page['state'] == 'ready'
+    assert isinstance(page['build'], dict)
+
+
+def test_wish_set_that_is_also_owned_gets_no_build(app4, ties_env):
+    _add_copy(ties_env['db'], 'live-copy-wish', ties_env['set_id'])
+    assert _page(app4, ties_env['set_id'], wish=True)['build'] is None

@@ -481,7 +481,7 @@ def _stuck_summary(steps_result):
 
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
-    if not detail or _detail_attr(detail, 'item_type') != 'S' or _detail_attr(detail, 'wish'):
+    if not detail or _detail_attr(detail, 'item_type') != 'S':
         return None
     item_id = _detail_attr(detail, 'item_id')
     if item_id is None:

@@ -1,7 +1,7 @@
 """3D set model reads (#1100 slice 4)."""
 from flask import jsonify, request
 
-from ..core import collection, errors, model_instance, models3d, share_card
+from ..core import collection, errors, model_instance, model_parts, models3d, share_card
 from . import database, items, route
 from .read import bodies, integer_id, text_id
 
@@ -266,3 +266,16 @@ def get_sets_by_number_by_no_models_by_id_instances_by_n(no, id, n):
             'have': info['have'] if copy_id is not None else None,
         }
         return jsonify(data=_json_safe(body))
+
+
+@route('/models/parts-list', 'POST')
+def post_models_parts_list():
+    """Extract and resolve the parts list of an uploaded LDraw model (#1494)."""
+    name = request.args.get('name', '')
+    try:
+        text = request.get_data().decode('utf-8')
+    except UnicodeDecodeError:
+        raise ValueError('Model file must be valid UTF-8 text') from None
+    db = database()
+    with items.snapshot(db):
+        return jsonify(data=model_parts.read(db, text, name))

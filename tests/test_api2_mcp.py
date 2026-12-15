@@ -50,7 +50,7 @@ def test_the_tool_surface_is_generated_from_the_v2_contract():
     marked = {op['x-mcp-tool']: (method.upper(), path) for path, methods in CONTRACT['paths'].items()
               for method, op in methods.items() if isinstance(op, dict) and 'x-mcp-tool' in op}
     assert {n: (m, p) for n, (m, p, _) in DEFINITIONS.items()} == marked
-    assert len(READS) + len(WRITES) == 97
+    assert len(READS) + len(WRITES) == 98
     for name, (method, path, op) in DEFINITIONS.items():
         assert op['security'] == [{'bearerAuth': ['read' if method == 'GET' else 'write']}], name   # admin work is never a tool
         assert op['summary'], name
@@ -314,6 +314,7 @@ def write_arguments(w, pair, v2):
         'confirm_sticker': {'id': w.bag, 'stock_id': w.stock_brick, 'set_item_id': 1, 'sheet_item_id': 2}, 'clear_sticker': {'id': w.bag, 'stock_id': w.stock_brick},
         'make_copy_from_lot': {'id': w.bag, 'kind': 'set', 'no': '1000-1'},
         'undo_event': {'id': 1}, 'retry_job': {'id': 99999},
+        'read_model_parts_list': {'name': 'fixture.mpd', 'text': '0 FILE fixture.ldr\n1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n'},
     }
 
 
@@ -321,7 +322,8 @@ def write_arguments(w, pair, v2):
 # a problem with its own code, never a gate, a placeholder or a crash. The writes are tested for real in tests/test_api2_write_*.py.
 API_REFUSALS = {'download_instructions': 'validation_failed', 'plan_sync_pull': 'source_not_configured', 'plan_sync_send': 'source_not_configured', 'apply_sync_pull': 'validation_failed',
                 'plan_sync_rebrickable_parts': 'validation_failed', 'apply_sync_rebrickable_parts': 'validation_failed',
-                'retry_job': 'not_found', 'undo_event': 'not_undoable', 'confirm_sticker': 'conflict', 'give_back_stand_in': 'stale_match', 'take_stand_in': 'stale_match'}
+                'retry_job': 'not_found', 'undo_event': 'not_undoable', 'confirm_sticker': 'conflict', 'give_back_stand_in': 'stale_match', 'take_stand_in': 'stale_match',
+                'read_model_parts_list': 'validation_failed'}   # the test world has no LDraw parts library
 
 
 def test_every_write_tool_has_a_round_trip_case(world, pair, v2):

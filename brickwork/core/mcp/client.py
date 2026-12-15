@@ -7,11 +7,15 @@ class InProcessClient:
         # The caller's address, so the token back-off counts each MCP client on its own (#59).
         self.app, self.token, self.remote_addr = app, token, remote_addr
 
-    def request(self, method, path, *, query=None, body=None, headers=None):
+    def request(self, method, path, *, query=None, body=None, headers=None, text=None):
         with self.app.test_client() as client:
             extra = {'environ_base': {'REMOTE_ADDR': self.remote_addr}} if self.remote_addr else {}
+            if text is not None:
+                extra.update(data=text, content_type='text/plain; charset=utf-8')
+            else:
+                extra.update(json=body)
             response = client.open('/api/v2' + path, method=method,
-                query_string=query, json=body, **extra,
+                query_string=query, **extra,
                 headers={'Authorization': 'Bearer ' + self.token, 'X-Brickwork-Channel': 'mcp', **(headers or {})})
             return response.status_code, response.get_json(silent=True) if response.is_json else response.get_data(as_text=True)
 
@@ -22,11 +26,16 @@ class HTTPClient:
     def __init__(self, base_url, token):
         self.base_url, self.token = base_url.rstrip('/'), token
 
-    def request(self, method, path, *, query=None, body=None, headers=None):
+    def request(self, method, path, *, query=None, body=None, headers=None, text=None):
         try:
+            head = {'Authorization': 'Bearer ' + self.token, 'X-Brickwork-Channel': 'mcp', **(headers or {})}
+            if text is not None:
+                head['Content-Type'] = 'text/plain; charset=utf-8'
+                payload = {'data': text.encode('utf-8')}
+            else:
+                payload = {'json': body}
             response = requests.request(method, self.base_url + path, params=query,
-                json=body, headers={'Authorization': 'Bearer ' + self.token, 'X-Brickwork-Channel': 'mcp', **(headers or {})},
-                timeout=30, allow_redirects=False)
+                headers=head, timeout=30, allow_redirects=False, **payload)
             try:
                 value = response.json()
             except ValueError:

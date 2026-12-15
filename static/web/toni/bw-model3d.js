@@ -754,9 +754,9 @@ function start(stage) {
     return look;
   }
 
-  // the stand-in of a position: a real stand-in, or while the missing view is shown a previewed missing piece (#1560 slice 3)
+  // the stand-in of a position: a real stand-in, or a previewed missing piece while the missing view is shown, not during the film or in a saved picture; the preview lives until its toggle is pressed again (#1560)
   function standInFor(pos) {
-    return effectiveStandIn(standInMap, viewMode === 'missing' && missingSet.has(pos) ? previewMap : null, pos);
+    return effectiveStandIn(standInMap, viewMode === 'missing' && !playing && !ended && !captureLook && missingSet.has(pos) ? previewMap : null, pos);
   }
   function classifyInstance(pos, look = currentLook()) {
     if (holdFocus) {
@@ -1371,7 +1371,6 @@ function start(stage) {
         if (!data || !Array.isArray(data.missing)) throw new Error('Invalid state payload');
         missingSet.clear();
         standInMap.clear();
-        previewMap.clear();
         for (const pos of data.missing) {
           if (Number.isFinite(pos)) missingSet.add(pos);
         }
@@ -1387,7 +1386,6 @@ function start(stage) {
         stateStatus = missingSet.size > 0 ? 'ready' : 'empty';
         if (stateStatus !== 'ready') {
           standInMap.clear();
-          previewMap.clear();
           viewMode = 'default';
           activeLineKey = '';
           activeLineInstances.clear();
@@ -1401,7 +1399,6 @@ function start(stage) {
         if (disposed || seq !== fetchSeq) return;
         missingSet.clear();
         standInMap.clear();
-        previewMap.clear();
         stateStatus = 'failed';
         viewMode = 'default';
         activeLineKey = '';
@@ -2223,7 +2220,6 @@ function start(stage) {
     fetchSeq++;
     missingSet.clear();
     standInMap.clear();
-    previewMap.clear();
     viewMode = 'default';
     activeLineKey = '';
     activeLineInstances.clear();

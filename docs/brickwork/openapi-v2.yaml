@@ -1815,7 +1815,7 @@ paths:
     get:
       operationId: get_copies_by_id_parts_by_part_id_alternatives
       x-mcp-tool: get_part_alternatives
-      summary: Loose stock that could stand in for a missing part of the copy (other colours of the same part).
+      summary: Loose stock that could stand in for a missing part of the copy (other colours of the same part first, then alternate and mould parts).
       tags:
       - Copy parts
       security:
@@ -10329,6 +10329,13 @@ components:
         have:
           type: integer
           description: Pieces in this loose stock row.
+        relation:
+          type: string
+          enum:
+          - colour
+          - alternate
+          - mould
+          description: colour for the same part in another colour (listed first); alternate or mould for an alternate or mould part of the line's part (rel A or M), in its own colour.
         storage_id:
           type:
           - string

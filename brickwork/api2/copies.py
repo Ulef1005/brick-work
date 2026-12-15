@@ -182,7 +182,7 @@ def get_copies_by_id_figures(db, id):
 @route('/copies/<id>/parts/<part_id>/alternatives')
 @reading
 def get_copies_by_id_parts_by_part_id_alternatives(db, id, part_id):
-    """Loose stock items that could stand in for a missing copy part."""
+    """Loose stock that could stand in for a missing copy part: other colours of the part first, then alternate and mould parts."""
     arguments()
     copy_row(db, id)
     line = db.execute(LINES + ' AND p.id=?', (id, integer_id(part_id, 'part'))).fetchone()
@@ -191,7 +191,7 @@ def get_copies_by_id_parts_by_part_id_alternatives(db, id, part_id):
     rows = workbench.alternatives(db, line['id'])
     book = bodies(db, items=[r['item_id'] for r in rows], colors=[r['color_id'] for r in rows])
     return respond([{'stock_id': r['stock_id'], 'item': book.item(r['item_id']), 'color': book.color(r['color_id']),
-                     'have': r['have'], 'storage_id': r['storage_id']} for r in rows])
+                     'have': r['have'], 'relation': r['relation'], 'storage_id': r['storage_id']} for r in rows])
 
 
 # ---------- gaps and matches ----------

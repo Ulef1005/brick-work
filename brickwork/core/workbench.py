@@ -19,6 +19,7 @@ from collections import Counter, defaultdict
 import json
 
 from . import add, collection, items, pictures, part_groups
+from . import set_scoring
 from . import stand_ins
 from . import stock as stock_module
 from . import undo as undoing
@@ -686,18 +687,30 @@ def take_for_gap(db, copy_id, item_id, color_id, quantity_wanted):
 
 
 def alternatives(db, copy_part_id):
-    """Usable loose stock of the same part in other colours for one copy part line."""
+    """Usable loose stock of the same part in other colours, then alternate or mould parts, for one copy part line."""
     line = db.execute('SELECT item_id,color_id FROM main.copy_part WHERE id=?', (copy_part_id,)).fetchone()
     if not line:
         return []
+
+    def collect(rows, relation_for):
+        found = []
+        for row in rows:
+            have = available(db, row)
+            if have > 0:
+                found.append(dict(stock_id=row['id'], item_id=row['item_id'], color_id=row['color_id'], have=have,
+                                  storage_id=row['storage_id'], relation=relation_for(row)))
+        return sorted(found, key=lambda r: (-r['have'], r['stock_id']))
+
     rows = db.execute("SELECT * FROM main.stock WHERE kind='part' AND archived_at IS NULL AND quantity>0 AND item_id=? AND color_id IS NOT NULL AND color_id IS NOT ?",
                       (line['item_id'], line['color_id'])).fetchall()
-    result = []
-    for row in rows:
-        have = available(db, row)
-        if have > 0:
-            result.append(dict(stock_id=row['id'], item_id=row['item_id'], color_id=row['color_id'], have=have, storage_id=row['storage_id']))
-    return sorted(result, key=lambda r: (-r['have'], r['stock_id']))
+    result = collect(rows, lambda _: 'colour')
+    rel = set_scoring.alternates_of(db, line['item_id'])
+    if not rel:
+        return result
+    placeholders = ','.join('?' * len(rel))
+    alt_rows = db.execute(f"SELECT * FROM main.stock WHERE kind='part' AND archived_at IS NULL AND quantity>0 AND color_id IS NOT NULL AND item_id IN ({placeholders})",
+                          tuple(rel)).fetchall()
+    return result + collect(alt_rows, lambda row: 'alternate' if rel[row['item_id']] == 'A' else 'mould')
 
 
 def _remove_stand_in(db, tracker, row, amount):
@@ -713,15 +726,21 @@ def _remove_stand_in(db, tracker, row, amount):
 
 
 def take_substitute(db, copy_id, copy_part_id, stock_id, amount):
-    """Move `amount` of an alternative-colour loose part into a copy part's stand-ins without changing `missing`."""
+    """Move `amount` of a loose part (another colour, alternate, or mould) into a copy part's stand-ins without changing `missing`."""
     amount = add.quantity(amount)
     with transaction(db):
         line = db.execute('SELECT * FROM main.copy_part WHERE id=? AND copy_id=? AND retired_at IS NULL AND is_spare=0 AND copy_figure_id IS NULL',
                           (copy_part_id, copy_id)).fetchone()
         if not line:
             raise StaleMatch('Missing count changed · review the part again')
-        source = db.execute("SELECT * FROM main.stock WHERE id=? AND archived_at IS NULL AND quantity>0 AND kind='part'", (stock_id,)).fetchone()
-        if not source or source['item_id'] != line['item_id'] or source['color_id'] == line['color_id'] or amount > available(db, source):
+        source = db.execute("SELECT * FROM main.stock WHERE id=? AND archived_at IS NULL AND quantity>0 AND kind='part' AND color_id IS NOT NULL", (stock_id,)).fetchone()
+        if not source or amount > available(db, source):
+            raise StaleMatch('Stock or missing count changed · review matches again')
+        if source['item_id'] == line['item_id']:
+            valid = source['color_id'] != line['color_id']
+        else:
+            valid = source['item_id'] in set_scoring.alternates_of(db, line['item_id'])
+        if not valid:
             raise StaleMatch('Stock or missing count changed · review matches again')
         held = db.execute('SELECT COALESCE(SUM(quantity),0) FROM main.copy_part_substitute WHERE copy_part_id=?', (copy_part_id,)).fetchone()[0]
         if held + amount > (line['missing'] or 0):

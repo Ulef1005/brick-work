@@ -479,6 +479,18 @@ def _stuck_summary(steps_result):
     }
 
 
+BUILDER_APP_FIRST_YEAR = 2020           # product's call, 15.12.; the hand check of about ten sets follows the build (#1366)
+BUILDER_APP_URL = 'https://www.lego.com/en-us/builder-app'
+
+
+def _builder_app_hint(detail):
+    """True when the no-model invitation also says the LEGO Builder app may have 3D instructions: an official set (a purely numeric set
+    number, the rule that gives it a LEGO instructions page, `instruction_links`) released in `BUILDER_APP_FIRST_YEAR` or later. A link only."""
+    number = re.fullmatch(r'([0-9]+)(?:-[0-9]+)?', _detail_attr(detail, 'item_no') or '')
+    year = _detail_attr(detail, 'year')
+    return bool(number) and isinstance(year, int) and not isinstance(year, bool) and year >= BUILDER_APP_FIRST_YEAR
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S':
@@ -499,7 +511,7 @@ def set_page_model(detail, args):
             if any(row['state'] == 'pending' for row in rows):
                 return {'state': 'pending', 'url': None, 'setup3d': setup3d_state(store4_paths())}
             if any(row['state'] == 'none' for row in rows):
-                return {'state': 'none', 'url': None}
+                return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail)}
             return None
         chosen = _pick_ready_model(db, item_id, ready_rows, args.get('model') if args else None)
         triangles = chosen.get('triangles')

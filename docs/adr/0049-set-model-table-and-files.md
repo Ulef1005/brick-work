@@ -33,4 +33,4 @@ A model is an alternate build by its `alternate` flag, not by its position.
 
 ## Amendment of 2026-12-15
 
-`failed` now also means a model file that answered 404 on download (no `source_path`); `queue_stale` does not queue such rows (#1099 slice R1).
+`failed` now also means a model file that answered 404 on download: no `source_path`, a `converter_version`, and no `library_version`. `queue_stale` does not queue such rows, and no step looks at them again: a later lookup does not restore them (#1099 slice R1, reversible).

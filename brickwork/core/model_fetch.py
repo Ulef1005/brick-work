@@ -191,7 +191,9 @@ def _download_all(db, source, item_id, *, batch=None):
                 missing += 1
                 if row['state'] == 'found':
                     with transaction(db):
-                        models3d.set_failed(db, row['id'], converter_version=str(CONVERTER_VERSION), library_version=None)
+                        current = models3d.get(db, row['id'])
+                        if current is not None and current['state'] == 'found':     # the row may have moved while the file was asked for
+                            models3d.set_failed(db, row['id'], converter_version=str(CONVERTER_VERSION), library_version=None)
             elif first_error is None:                       # any other status is a network error
                 first_error = error
         except NETWORK_ERRORS + (ValueError, omr.OmrError) as error:

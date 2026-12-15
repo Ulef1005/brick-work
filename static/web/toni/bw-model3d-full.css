@@ -673,7 +673,8 @@
 
 .bm-steps-strip {
   display: flex;
-  gap: 2px;
+  gap: 1px;
+  overflow-x: auto;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -681,7 +682,7 @@
 
 .bm-steps-strip [data-bm-strip-cell] {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: 3px;
   height: 16px;
   border-radius: 2px;
   box-sizing: border-box;

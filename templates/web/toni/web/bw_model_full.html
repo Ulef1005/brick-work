@@ -160,22 +160,22 @@
       <li><span class="bm-steps-swatch" data-state="this" aria-hidden="true"></span><span>This step</span></li>
       {% if steps_data.has_copy %}<li><span class="bm-steps-swatch" data-state="missing" aria-hidden="true"></span><span>Parts missing</span></li>{% endif %}
     </ul>
-    {% if steps_data.callout %}
+    {% for step in steps_data.steps %}
+    <section data-bm-step-panel data-bm-step-index="{{ loop.index0 }}"{% if loop.index0 != steps_data.current_index %} hidden{% endif %}>
+      {% if step.callout %}
     <div class="bm-steps-callout">
-      <p class="bm-steps-callout-title">{{ steps_data.callout.title }}</p>
-      <p>{{ steps_data.callout.body }}</p>
-      {% if steps_data.callout.lacking %}
-      <p class="bm-steps-lacks-head">{{ steps_data.callout.lacks_head }}</p>
+      <p class="bm-steps-callout-title">{{ step.callout.title }}</p>
+      <p>{{ step.callout.body }}</p>
+      {% if step.callout.lacking %}
+      <p class="bm-steps-lacks-head">{{ step.callout.lacks_head }}</p>
       <ul class="bm-steps-lacks-list">
-        {% for line in steps_data.callout.lacking %}
+        {% for line in step.callout.lacking %}
         <li>{{ line.name }}{% if line.color_name %} ({{ line.color_name }}){% endif %} · {{ line.missing }} missing</li>
         {% endfor %}
       </ul>
       {% endif %}
     </div>
     {% endif %}
-    {% for step in steps_data.steps %}
-    <section data-bm-step-panel data-bm-step-index="{{ loop.index0 }}"{% if loop.index0 != steps_data.current_index %} hidden{% endif %}>
       <h2 class="bm-gap-head">This step · {{ step.line_count }} {{ 'line' if step.line_count == 1 else 'lines' }} · {{ step.piece_count }} {{ 'piece' if step.piece_count == 1 else 'pieces' }}</h2>
       <ul class="bm-gap-list">
         {% for line in step.lines %}

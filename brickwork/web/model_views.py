@@ -632,36 +632,41 @@ def _build_steps_view_data(
             state = 'todo'
         strip.append({'number': entry['number'], 'state': state})
 
-    callout = None
-    if has_copy:
-        current_entry = step_entries[current_idx]
-        first_missing_idx = next((i for i, e in enumerate(step_entries) if e['missing_any']), None)
-        first_stuck_step = steps_result.get('first_stuck_step')
-        stuck_idx = (
-            next((i for i, e in enumerate(step_entries) if e['step'] == first_stuck_step), None)
-            if first_stuck_step is not None
-            else None
-        )
-        if current_entry['missing_any'] and current_idx == first_missing_idx:
-            first_lack = next(line for line in current_entry['lines'] if not line['untied'] and (line.get('missing') or 0) > 0)
+    first_missing_idx = next((i for i, e in enumerate(step_entries) if e['missing_any']), None) if has_copy else None
+    first_stuck_step = steps_result.get('first_stuck_step') if has_copy else None
+    stuck_idx = (
+        next((i for i, e in enumerate(step_entries) if e['step'] == first_stuck_step), None)
+        if first_stuck_step is not None
+        else None
+    )
+    stuck_lacking = []
+    if stuck_idx is not None:
+        stuck_lacking = [line for line in step_entries[stuck_idx]['lines'] if not line['untied'] and (line.get('missing') or 0) > 0]
+        if not stuck_lacking:
+            stuck_idx = None        # the stuck step of the whole model has nothing missing in the part shown (a sub-model view)
+    total_pieces = sum(e['piece_count'] for e in step_entries)
+    built_pieces = 0
+    for idx, entry in enumerate(step_entries):
+        built_pieces += entry['piece_count']
+        callout = None
+        if has_copy and entry['missing_any'] and idx == first_missing_idx:
+            first_lack = next(line for line in entry['lines'] if not line['untied'] and (line.get('missing') or 0) > 0)
             part_name = first_lack['name'] or 'part'
             callout = {
                 'kind': 'first_missing',
-                'title': f"First missing part, here at step {current_entry['number']}.",
+                'title': f"First missing part, here at step {entry['number']}.",
                 'body': f"This copy has {first_lack['have']} of the {first_lack['count']} {part_name} this step needs.",
             }
-        elif stuck_idx is not None and current_idx == stuck_idx - 1:
+        elif stuck_idx is not None and idx == stuck_idx - 1:
             stuck_entry = step_entries[stuck_idx]
-            lacking = [line for line in stuck_entry['lines'] if not line['untied'] and (line.get('missing') or 0) > 0]
-            built_pieces = sum(e['piece_count'] for e in step_entries[:current_idx + 1])
-            total_pieces = sum(e['piece_count'] for e in step_entries)
             callout = {
                 'kind': 'before_stuck',
                 'title': 'You can build up to here.',
-                'body': f"Step {current_entry['number']} of {total_steps}, {built_pieces} of the model's {total_pieces} pieces.",
-                'lacks_head': f"STEP {stuck_entry['number']} LACKS · {len(lacking)} {'LINE' if len(lacking) == 1 else 'LINES'}",
-                'lacking': lacking,
+                'body': f"Step {entry['number']} of {total_steps}, {built_pieces} of the model's {total_pieces} pieces.",
+                'lacks_head': f"STEP {stuck_entry['number']} LACKS · {len(stuck_lacking)} {'LINE' if len(stuck_lacking) == 1 else 'LINES'}",
+                'lacking': stuck_lacking,
             }
+        entry['callout'] = callout
 
     step_form_hidden = list(form_hidden)
     if choice != 'whole':
@@ -677,7 +682,6 @@ def _build_steps_view_data(
         'current_index': current_idx,
         'steps': step_entries,
         'strip': strip,
-        'callout': callout,
         'prev_url': prev_url,
         'next_url': next_url,
         'form_hidden': step_form_hidden,

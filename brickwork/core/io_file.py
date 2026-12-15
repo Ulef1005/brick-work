@@ -2,9 +2,11 @@
 
 import io
 import zipfile
+import zlib
 
 MAX_MODEL_BYTES = 5 * 1024 * 1024   # the same limit model_parts uses
 MAX_ENTRIES = 1000
+LOCKED = 'This file is locked. Save it again in a current Studio or export it as LDraw.'
 MODEL_NAMES = ('model.ldr', 'modelv2.ldr', 'modelv1.ldr', 'model v1.ldr')
 
 
@@ -16,10 +18,10 @@ def model_text(data: bytes) -> str:
         raise ValueError('This file is not a BrickLink Studio file.') from None
     with zf:
         infos = zf.infolist()
+        if any(info.flag_bits & 0x1 for info in infos):
+            raise ValueError(LOCKED)
         if len(infos) > MAX_ENTRIES:
             raise ValueError('This Studio file has too many entries to read.')
-        if any(info.flag_bits & 0x1 for info in infos):
-            raise ValueError('This file is locked. Save it again in a current Studio or export it as LDraw.')
 
         chosen = None
         for wanted in MODEL_NAMES:
@@ -39,7 +41,9 @@ def model_text(data: bytes) -> str:
         try:
             with zf.open(chosen) as handle:
                 raw = handle.read(MAX_MODEL_BYTES + 1)
-        except Exception:
+        except RuntimeError:
+            raise ValueError(LOCKED) from None        # zipfile: the entry is encrypted (only its local header said so); nothing is tried to unlock it
+        except (zipfile.BadZipFile, NotImplementedError, EOFError, zlib.error):
             raise ValueError('This file is not a BrickLink Studio file.') from None
     if len(raw) > MAX_MODEL_BYTES:
         raise ValueError('Model file exceeds the 5 MB size limit')

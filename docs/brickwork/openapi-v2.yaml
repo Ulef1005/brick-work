@@ -5854,7 +5854,7 @@ paths:
     post:
       operationId: post_models_parts_list
       x-mcp-tool: read_model_parts_list
-      summary: The parts list of an LDraw model (.ldr or .mpd, UTF-8 text, at most 5 MB, or .io, a Studio file that is not locked) resolved to the catalogue. Nothing is stored.
+      summary: The parts list of an LDraw model (.ldr or .mpd, UTF-8 text, at most 5 MB, or .io, a Studio file that is not locked) resolved to the catalogue. The MCP tool takes text only, so .io is for the REST call. Nothing is stored.
       tags:
       - Items
       security:

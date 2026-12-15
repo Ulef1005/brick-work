@@ -254,3 +254,4 @@ def test_io_locked_refused_through_model_parts(world):
         zf.writestr('model.ldr', '1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n')
     with pytest.raises(ValueError) as exc_info:
         model_parts.read(world.db, _set_flag_bit(buffer.getvalue()), 'fixture.io')
+    assert str(exc_info.value) == 'This file is locked. Save it again in a current Studio or export it as LDraw.'

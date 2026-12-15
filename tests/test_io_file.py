@@ -101,3 +101,11 @@ def test_invalid_utf8_refused():
 def test_model_v1_with_space_name():
     assert model_text(_zip_bytes({'model v1.ldr': SAMPLE_LDR})) == SAMPLE_LDR
     assert model_text(_zip_bytes({'MODEL.LDR': SAMPLE_LDR})) == SAMPLE_LDR
+
+
+def test_locked_with_too_many_entries_still_says_locked():
+    entries = {f'part{n}.dat': '0\n' for n in range(1005)}
+    entries['model.ldr'] = SAMPLE_LDR
+    with pytest.raises(ValueError) as exc:
+        model_text(_set_flag_bit(_zip_bytes(entries)))
+    assert str(exc.value).startswith('This file is locked.')

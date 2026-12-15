@@ -54,6 +54,21 @@ SWAPS_SHOWN = 20
 _SHIFT = 32                     # a line key is `item << 32 | colour` (colour 0: a figure or any line without a colour)
 
 
+def alternates_of(db, item_id):
+    """Return `{other_item_id: rel_type}` for `A` and `M` catalogue relationships involving `item_id`."""
+    placeholders = ','.join('?' * len(ALTERNATE_TYPES))
+    rows = db.execute(
+        f'SELECT rel_type,child_item_id,parent_item_id FROM catalogue.part_relationship WHERE rel_type IN ({placeholders}) AND (child_item_id=? OR parent_item_id=?)',
+        (*ALTERNATE_TYPES, item_id, item_id),
+    ).fetchall()
+    result = {}
+    for rel_type, child, parent in rows:
+        other = parent if child == item_id else child
+        if other != item_id:
+            result[other] = rel_type
+    return result
+
+
 def key_of(item_id, colour_id):
     return (int(item_id) << _SHIFT) | int(colour_id or 0)
 

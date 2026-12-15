@@ -139,6 +139,36 @@ def get_sets_by_number_by_no_models_by_id_sections(no, id):
         return jsonify(data=_json_safe(result))
 
 
+@route('/sets/by-number/<no>/models/<id>/steps')
+def get_sets_by_number_by_no_models_by_id_steps(no, id):
+    unknown = set(request.args) - {'provider', 'color', 'copy', 'sub'}
+    if unknown:
+        raise errors.UnknownFilter('Unknown filter: ' + ', '.join(sorted(unknown)))
+    provider = request.args.get('provider', items.DEFAULT_PROVIDER)
+    kind = 'set'
+    sub = request.args.get('sub')
+    if sub not in (None, '', 'whole', 'main'):
+        if not (sub.isascii() and sub.isdigit() and len(sub) <= 6 and int(sub) >= 1):
+            raise errors.ValidationFailed('sub must be whole, main or a sub-model number')
+    db = database()
+    with items.snapshot(db):
+        set_item = items.resolve(db, provider, kind, no, request.args.get('color')).get_json()['data']
+        model_id = _model_id(id)
+        row = models3d.get(db, model_id)
+        if row is None or row['item_id'] != set_item['id'] or row['state'] != 'ready':
+            raise errors.NotFound('No such model')
+        copy_id = None
+        if request.args.get('copy'):
+            copy_row = collection.instance(db, 'copy', text_id(request.args['copy'], 'model'))
+            if copy_row is None or copy_row['item_id'] != set_item['id'] or copy_row['archived_at']:
+                raise errors.NotFound('No such model')
+            copy_id = str(copy_row['id'])
+        result = models3d.steps(db, model_id, copy_id=copy_id, sub=sub)
+        if result is None:
+            raise errors.NotFound('No such model')
+        return jsonify(data=_json_safe(result))
+
+
 @route('/sets/by-number/<no>/models/<id>/places')
 def get_sets_by_number_by_no_models_by_id_places(no, id):
     unknown = set(request.args) - {'provider', 'part', 'color'}

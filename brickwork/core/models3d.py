@@ -1145,6 +1145,102 @@ def sections(db, model_id, copy_id=None):
     }
 
 
+def _steps_choice(sub, subs):
+    """Normalise a `sub` argument (str, int or `None`) to `'whole'`, `'main'`, or a sub index."""
+    if sub is None or sub == '' or sub == 'whole':
+        return 'whole'
+    if sub == 'main':
+        return 'main'
+    if isinstance(sub, bool):
+        return 'whole'
+    if isinstance(sub, str) and len(sub) <= 6 and sub.isascii() and sub.isdigit():
+        sub = int(sub)
+    if isinstance(sub, int) and 1 <= sub < len(subs):
+        return sub
+    return 'whole'
+
+
+def _part_key(entry):
+    """The `(item_id, color_id)` line a placements entry counts under, or `None` for an untied instance."""
+    if entry is None:
+        return None
+    if len(entry) == 3 and entry[2] != 'with':
+        return (entry[0], None)
+    return (entry[0], entry[1])
+
+
+def steps(db, model_id, copy_id=None, sub=None):
+    """Return the build steps of a `ready` model (parts per step, and with a copy what is missing), or `None`."""
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return None
+    sc = sidecar(db, model_id)
+    if sc is None:
+        return None
+    inst = sc.get('inst') or []
+    subs = sc.get('subs') or ['main']
+    placed = placements(db, model_id)
+    if placed is None or len(placed) != len(inst):
+        return None
+    state = None
+    if copy_id is not None:
+        state = copy_state(db, copy_id, model_id)
+        if state is None:
+            return None
+
+    choice = _steps_choice(sub, subs)
+    if choice == 'whole':
+        kept = list(range(len(inst)))
+    elif choice == 'main':
+        kept = [pos for pos in range(len(inst)) if inst[pos][3] == 0]
+    else:
+        target = subs[choice]
+        prefix = target + ' > '
+        wanted = {i for i, path in enumerate(subs) if path == target or path.startswith(prefix)}
+        kept = [pos for pos in range(len(inst)) if inst[pos][3] in wanted]
+
+    missing_set = set()
+    if state is not None:
+        stood = {pos for entry in state['substituted'] for pos in entry['at']}
+        missing_set = set(state['missing']) - stood
+
+    by_step = defaultdict(list)
+    for pos in kept:
+        by_step[inst[pos][2]].append(pos)
+
+    step_list = []
+    for step in sorted(by_step):
+        positions = by_step[step]
+        step_subs = sorted({inst[pos][3] for pos in positions} - {0})
+        counts = {}
+        missing_counts = defaultdict(int)
+        untied_count = 0
+        for pos in positions:
+            key = _part_key(placed[pos])
+            if key is None:
+                untied_count += 1
+                continue
+            counts[key] = counts.get(key, 0) + 1
+            if pos in missing_set:
+                missing_counts[key] += 1
+        parts_list = []
+        for (item_id, color_id), count in counts.items():
+            part = {'item_id': item_id, 'color_id': color_id, 'count': count}
+            if state is not None:
+                part['missing'] = missing_counts[(item_id, color_id)]
+                part['have'] = count - part['missing']
+            parts_list.append(part)
+        step_list.append({'step': step, 'subs': step_subs, 'parts': parts_list, 'untied': untied_count})
+
+    return {
+        'kind': 'steps',
+        'model_id': row['id'],
+        'copy_id': copy_id,
+        'steps': step_list,
+        'first_stuck_step': state['first_stuck_step'] if state is not None else None,
+    }
+
+
 _STILL_MAX_BYTES = 3 * 1024 * 1024
 _STILL_LOCK = threading.Lock()                          # first post wins: the check and the write are one step per process
 _STILL_SIZE = (1024, 1024)

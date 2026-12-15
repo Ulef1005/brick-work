@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from brickwork.core import checker, own_export, own_import, stand_ins, workbench
+from brickwork.core import checker, own_export, own_import, set_scoring, stand_ins, workbench
 from brickwork.core.connect import connect as open_collection
 from brickwork.core.errors import StaleMatch
 from brickwork.store4 import merge as moves
@@ -308,3 +308,128 @@ def test_rule_8b_part_check_keeps_stand_ins(coll, world):
     assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
         line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 1}],
     }
+
+
+def _add_relationship(pair, rel_type, child_item_id, parent_item_id):
+    """Insert one catalogue part_relationship row into the test's catalogue file."""
+    with closing(sqlite3.connect(pair.parent / 'catalogue.db')) as cat:
+        cat.execute('INSERT INTO part_relationship(rel_type, child_item_id, parent_item_id) VALUES(?,?,?)',
+                    (rel_type, child_item_id, parent_item_id))
+        cat.commit()
+
+
+@pytest.mark.parametrize('child_is_plate', [True, False])
+def test_alternate_relationship_lists_the_other_part_both_directions(pair, coll, world, child_is_plate):
+    """Alternate ('A') relationships list the other part regardless of parent/child direction."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    if child_is_plate:
+        _add_relationship(pair, 'A', world.plate, world.brick)
+    else:
+        _add_relationship(pair, 'A', world.brick, world.plate)
+    plate_stock = coll.add_stock('part', world.plate, colour=world.white, quantity=2, condition='used')
+    assert set_scoring.alternates_of(db, world.brick) == {world.plate: 'A'}
+    by_stock = {r['stock_id']: r for r in workbench.alternatives(db, line_id)}
+    assert plate_stock in by_stock
+    row = by_stock[plate_stock]
+    assert (row['relation'], row['item_id'], row['color_id'], row['have']) == ('alternate', world.plate, world.white, 2)
+
+
+def test_mould_relationship_is_listed_as_mould(pair, coll, world):
+    """Mould ('M') relationships are returned with relation 'mould'."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    _add_relationship(pair, 'M', world.plate, world.brick)
+    plate_stock = coll.add_stock('part', world.plate, colour=world.white, quantity=2, condition='used')
+    assert set_scoring.alternates_of(db, world.brick) == {world.plate: 'M'}
+    by_stock = {r['stock_id']: r for r in workbench.alternatives(db, line_id)}
+    assert (by_stock[plate_stock]['relation'], by_stock[plate_stock]['item_id'],
+            by_stock[plate_stock]['color_id'], by_stock[plate_stock]['have']) == ('mould', world.plate, world.white, 2)
+
+
+def test_print_relationship_is_not_listed(pair, coll, world):
+    """Print ('P') relationships are ignored by alternates_of and alternatives."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    _add_relationship(pair, 'P', world.plate, world.brick)
+    coll.add_stock('part', world.plate, colour=world.white, quantity=2, condition='used')
+    assert set_scoring.alternates_of(db, world.brick) == {}
+    assert workbench.alternatives(db, line_id) == []
+
+
+def test_colour_alternatives_come_first(pair, coll, world):
+    """Colour alternatives appear before alternate/mould parts, each group sorted by (-have, stock_id)."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    _add_relationship(pair, 'A', world.plate, world.brick)
+    white_brick = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
+    plate_stock = coll.add_stock('part', world.plate, colour=world.white, quantity=5, condition='used')
+    alts = workbench.alternatives(db, line_id)
+    assert [(r['stock_id'], r['relation'], r['item_id'], r['color_id'], r['have']) for r in alts] == [
+        (white_brick, 'colour', world.brick, world.white, 2),
+        (plate_stock, 'alternate', world.plate, world.white, 5),
+        (world.stock_plate, 'alternate', world.plate, world.white, 2),
+    ]
+
+
+def test_take_stand_in_from_an_alternate_part(pair, coll, world):
+    """Taking and giving back a stand-in from an alternate part updates stock and copy_part_substitute cleanly."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    _add_relationship(pair, 'A', world.plate, world.brick)
+    plate_stock = coll.add_stock('part', world.plate, colour=world.white, quantity=2, condition='used')
+    loose_sql = (
+        "SELECT COALESCE(SUM(quantity), 0) FROM main.stock "
+        "WHERE kind='part' AND item_id=? AND color_id=? AND condition='used' AND archived_at IS NULL"
+    )
+    loose_before = db.execute(loose_sql, (world.plate, world.white)).fetchone()[0]
+    missing_before = db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0]
+    workbench.take_substitute(db, world.copy_a, line_id, plate_stock, 1)
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (plate_stock,)).fetchone()[0] == 1
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
+        line_id: [{'item_id': world.plate, 'color_id': world.white, 'quantity': 1}],
+    }
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == missing_before
+    workbench.give_back_substitute(db, world.copy_a, line_id, world.plate, world.white, 1)
+    assert line_id not in stand_ins.for_copy(db, world.copy_a)
+    assert stand_ins.count(db, world.copy_a) == 0
+    assert db.execute(loose_sql, (world.plate, world.white)).fetchone()[0] == loose_before
+
+
+def test_take_from_a_part_without_relationship_is_refused(coll, world):
+    """Taking a stand-in from a part with no A/M relationship raises StaleMatch and changes nothing."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    plate_stock = coll.add_stock('part', world.plate, colour=world.white, quantity=2, condition='used')
+    before = table_digest(db)
+    with pytest.raises(StaleMatch):
+        workbench.take_substitute(db, world.copy_a, line_id, plate_stock, 1)
+    assert table_digest(db) == before and not db.in_transaction
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (plate_stock,)).fetchone()[0] == 2
+    assert line_id not in stand_ins.for_copy(db, world.copy_a)
+
+
+def test_import_accepts_a_stand_in_of_an_alternate_part_only(pair, coll, world):
+    """#1511: the own import writes a stand-in whose part is an alternate or mould variant of the line's, and refuses an unrelated one."""
+    db = coll.db
+    _add_relationship(pair, 'M', world.plate, world.brick)
+    sub = {'quantity': 1}
+    refs = {'plate': world.plate, 'brick': world.brick, 'white': world.white, 'red': world.red}
+    find_item = lambda ref: refs[ref]
+    find_color = lambda ref: refs[ref]
+    usable = lambda item, colour: own_import._usable_stand_in(dict(sub, item=item, color=colour), world.brick, world.red, find_item, find_color, db)
+    assert usable('plate', 'white') == (world.plate, world.white, 1)
+    assert usable('plate', 'red') == (world.plate, world.red, 1)
+    assert usable('brick', 'white') == (world.brick, world.white, 1)
+    assert usable('brick', 'red') is None
+    assert own_import._usable_stand_in(dict(sub, item='plate', color='white'), world.brick, world.red, find_item, find_color) is None
+
+
+def test_alternates_of_reads_m_over_a_and_needs_a_catalogue(pair, coll, world):
+    """#1511: a pair with both an A and an M row reads as M, whichever row comes first; without a catalogue the answer is empty."""
+    _add_relationship(pair, 'A', world.plate, world.brick)
+    _add_relationship(pair, 'M', world.brick, world.plate)
+    assert set_scoring.alternates_of(coll.db, world.brick) == {world.plate: 'M'}
+    assert set_scoring.alternates_of(coll.db, world.plate) == {world.brick: 'M'}
+    with closing(sqlite3.connect(':memory:')) as bare:
+        assert set_scoring.alternates_of(bare, world.brick) == {}

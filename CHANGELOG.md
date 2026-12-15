@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Stand-ins can be an alternate part or a mould variant** (#1511, #1103 slice 4). `GET /api/v2/copies/{id}/parts/{part_id}/alternatives` lists the same part in other colours first, then loose pieces of parts that Rebrickable relates to the missing one as an alternate or a mould variant. Each row has a `relation` of `colour`, `alternate`, or `mould`. A stand-in can be taken from any of them, and the own export and import keep it.
+
 - **The API and MCP server take and give back stand-in pieces** (#1508, #1103 slice 1). A copy's missing piece can be covered by loose pieces of the same part in another colour. `GET /api/v2/copies/{id}/parts/{part_id}/alternatives` lists that loose stock, `POST /api/v2/copies/{id}/parts/{part_id}/stand-ins` takes pieces for a line, and `POST /api/v2/copies/{id}/parts/{part_id}/stand-ins/give-back` returns them; the copy's completeness gives `stood_in`, the pieces its stand-ins cover. A stand-in never changes the missing count. The MCP tools are get_part_alternatives, take_stand_in and give_back_stand_in.
 
 - **The API and MCP server answer how much of a set a ready 3D model builds from the loose stock** (#1485, #1110 slice 1). `GET /api/v2/sets/by-number/{no}/models/{id}/buildable` and the MCP tool `get_model_buildable` give the model's missing and damaged positions and Build Scout's numbers for the set, with the link to its missing list. A model that is not ready, or a set Build Scout cannot compare, is not found.

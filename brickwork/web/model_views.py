@@ -543,6 +543,52 @@ def _steps_part_info_map(db, collection, steps_result):
     return info_cache
 
 
+_PART_PARAM_RE = re.compile(r'\A(\d+)(?::(\d+))?\Z', re.ASCII)
+
+
+def _parse_part_param(raw):
+    if not isinstance(raw, str) or not raw:
+        return None
+    match = _PART_PARAM_RE.match(raw)
+    if not match:
+        return None
+    item_id = int(match.group(1))
+    if item_id <= 0:
+        return None
+    color_id = int(match.group(2)) if match.group(2) is not None else None
+    return item_id, color_id
+
+
+def _first_matching_step(step_list, target_set):
+    for idx, entry in enumerate(step_list):
+        if any(pos in target_set for pos in (entry.get('positions') or ())):
+            return idx + 1
+    return None
+
+
+def _part_opening_step(part_places_res, part_copy_state, steps_result, sc):
+    if not part_places_res or part_places_res['count'] == 0:
+        return 1
+    step_list = steps_result.get('steps') if steps_result else None
+    if not step_list:
+        return 1
+    positions = part_places_res['positions']
+    pos_set = set(positions)
+    if isinstance(part_copy_state, dict):
+        target = sorted(pos for pos in (part_copy_state.get('missing') or ()) if pos in pos_set)
+        if not target:
+            target = sorted(pos for pos in (part_copy_state.get('damaged') or ()) if pos in pos_set)
+        if target:
+            found = _first_matching_step(step_list, set(target))
+            if found is not None:
+                return found
+    first_step = part_places_res['first_step']
+    inst = sc.get('inst') or []
+    target_set = {pos for pos in positions if 0 <= pos < len(inst) and inst[pos][2] == first_step}
+    found = _first_matching_step(step_list, target_set)
+    return found if found is not None else 1
+
+
 def _build_steps_view_data(
     steps_result,
     part_info_map,
@@ -553,6 +599,7 @@ def _build_steps_view_data(
     link_args,
     form_hidden,
     choice,
+    part_param=None,
 ):
     raw_steps = steps_result.get('steps') if steps_result else None
     if not raw_steps:
@@ -671,9 +718,16 @@ def _build_steps_view_data(
     step_form_hidden = list(form_hidden)
     if choice != 'whole':
         step_form_hidden.append(('sub', str(choice)))
+    if part_param is not None:
+        step_form_hidden.append(('part', part_param))
 
-    prev_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **link_args, step=step_num - 1) if step_num > 1 else None
-    next_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **link_args, step=step_num + 1) if step_num < total_steps else None
+    step_link_args = dict(link_args)
+    if part_param is not None:
+        step_link_args['part'] = part_param
+
+    prev_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **step_link_args, step=step_num - 1) if step_num > 1 else None
+    next_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **step_link_args, step=step_num + 1) if step_num < total_steps else None
+    show_all_url = url_for('web.bw_model_full_view', item_id=item_id, tab='steps', **link_args, step=step_num) if part_param is not None else None
 
     return {
         'has_copy': has_copy,
@@ -684,6 +738,7 @@ def _build_steps_view_data(
         'strip': strip,
         'prev_url': prev_url,
         'next_url': next_url,
+        'show_all_url': show_all_url,
         'form_hidden': step_form_hidden,
         'steps_json': [
             {'step': entry['step'], 'positions': entry['positions'], 'missing': entry['missing_any']}
@@ -704,6 +759,11 @@ def bw_model_full_view(item_id):
     tab = request.args.get('tab')
     if tab not in ('model', 'missing', 'steps'):
         tab = 'model'
+    raw_part = request.args.get('part')
+    parsed_part = _parse_part_param(raw_part)
+    part_param = raw_part if parsed_part is not None else None
+    if parsed_part is not None:
+        tab = 'steps'
 
     with open_collection(read_only=True) as db:
         try:
@@ -745,6 +805,13 @@ def bw_model_full_view(item_id):
             else None
         )
         steps_part_info = _steps_part_info_map(db, collection, steps_result) if steps_result and steps_result.get('steps') else {}
+        part_places_res = None
+        part_copy_state = None
+        if parsed_part is not None:
+            part_places_res = models3d.part_places(db, chosen['id'], *parsed_part)
+            shown_copy_id = _shown_copy(detail)[0]
+            if shown_copy_id is not None and part_places_res['count'] > 0:
+                part_copy_state = models3d.copy_state(db, shown_copy_id, chosen['id'])
         catalogue_hint = ldraw.hint_due(db)
 
     shown_copy, completeness = _shown_copy(detail)
@@ -802,16 +869,26 @@ def bw_model_full_view(item_id):
         form_hidden.append(('build', 'stock'))
     form_hidden.append(('model', str(chosen['id'])))
     form_hidden.append(('tab', tab))   # choosing a sub-model stays on the tab
+    raw_step = request.args.get('step')
+    if parsed_part is not None and not raw_step:
+        raw_step = str(_part_opening_step(part_places_res, part_copy_state, steps_result, sc))
+    highlight = (
+        part_places_res['positions']
+        if parsed_part is not None and part_places_res and part_places_res['count'] > 0
+        else None
+    )
+    part_not_in_model = parsed_part is not None and (not part_places_res or part_places_res['count'] == 0)
     steps_data = (
         _build_steps_view_data(
             steps_result,
             steps_part_info,
             has_copy=shown_copy is not None,
-            raw_step=request.args.get('step'),
+            raw_step=raw_step,
             item_id=item_id,
             link_args=link_args,
             form_hidden=form_hidden,
             choice=choice,
+            part_param=part_param,
         )
         if tab == 'steps' and steps_result
         else None
@@ -886,6 +963,8 @@ def bw_model_full_view(item_id):
         sections_data=sections_data,
         has_sections=has_sections,
         steps_data=steps_data,
+        highlight=highlight,
+        part_not_in_model=part_not_in_model,
     )
 
 

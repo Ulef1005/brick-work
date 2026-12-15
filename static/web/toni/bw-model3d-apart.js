@@ -96,7 +96,9 @@ export function placeLabels({ labels, t } = {}) {
       !Number.isFinite(x) ||
       !Number.isFinite(y) ||
       !Number.isFinite(w) ||
-      !Number.isFinite(h)
+      !Number.isFinite(h) ||
+      w <= 0 ||
+      h <= 0
     ) {
       continue;
     }

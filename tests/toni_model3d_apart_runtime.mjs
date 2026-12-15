@@ -172,4 +172,10 @@ assert.deepEqual(apartOffsets({ sections: [], radius: 10, groundY: 0, t: 1 }), [
   }
 }
 
+// a label with no size covers nothing and is dropped, never displacing a real one
+assert.deepEqual(
+  placeLabels({ labels: [{ id: 'z', x: 10, y: 10, w: 0, h: 0, gap: true }, { id: 'r', x: 10, y: 10, w: 40, h: 12, gap: false }], t: 1 }),
+  ['r'],
+);
+
 console.log('model3d apart runtime ok');

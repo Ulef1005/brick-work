@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook, standInLook } from './bw-model3d-steps.js';
 import { sectionTints, parseSections } from './bw-model3d-sections.js';
-import { apartOffsets, placeLabels } from './bw-model3d-apart.js';
+import { APART_LABEL_T, apartOffsets, placeLabels } from './bw-model3d-apart.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
 import { canShareFile, shareOrDownload } from './bw-model3d-save.js';
@@ -2193,7 +2193,7 @@ function start(stage) {
     if (!el) {
       el = document.createElement('div');
       el.className = 'bm-apart-label';
-      el.textContent = sectionsData.sections[pos].label || '';
+      el.textContent = sectionsData.sections[pos]?.label || '';
       el.hidden = true;
       el.style.cssText = 'position:absolute;transform:translate(-50%,-100%);pointer-events:none;';
       stage.appendChild(el);
@@ -2203,6 +2203,10 @@ function start(stage) {
   }
   function updateApartLabels() {
     if (!apartGroups.length || !camera) return;
+    if (apartT < APART_LABEL_T) {      // no label shows below the threshold: skip the projecting and measuring
+      for (const el of apartLabels.values()) if (!el.hidden) el.hidden = true;
+      return;
+    }
     const width = stage.clientWidth;
     const height = stage.clientHeight;
     if (!width || !height) return;
@@ -2243,6 +2247,17 @@ function start(stage) {
       }
     }
   }
+  // a tap tests each mesh's bounding sphere first: grow it by the largest move so a moved section stays tappable
+  function growApartSpheres(rec, extra) {
+    const meshes = [rec.mesh];
+    rec.mesh.parent?.children.forEach((c) => { if (c !== rec.mesh && c.userData?.bwRec === rec) meshes.push(c); });
+    for (const mesh of meshes) {
+      const sphere = mesh.boundingSphere;
+      if (!sphere) continue;
+      if (sphere.bwBaseRadius === undefined) sphere.bwBaseRadius = sphere.radius;
+      sphere.radius = sphere.bwBaseRadius + extra;
+    }
+  }
   function applyApart() {
     if (!apartGroups.length) return;
     const offsets = apartOffsets({
@@ -2261,7 +2276,9 @@ function start(stage) {
     }
     if (apartT === 0 || !anyNonZero) {
       for (const rec of batchRecords) {
-        if (rec.kind === 'instanced') rec.shownMatrices = rec.matrices;
+        if (rec.kind !== 'instanced') continue;
+        rec.shownMatrices = rec.matrices;
+        growApartSpheres(rec, 0);
       }
     } else {
       const p0 = new THREE.Vector3();
@@ -2269,6 +2286,7 @@ function start(stage) {
       for (const rec of batchRecords) {
         if (rec.kind !== 'instanced') continue;
         const localByPos = new Map();
+        let extra = 0;
         rec.shownMatrices = rec.matrices.map((m, i) => {
           const pos = i < rec.inst.length ? sectionsData.section_of[rec.inst[i]] : null;
           const o = offsetByPos.get(pos);
@@ -2279,6 +2297,7 @@ function start(stage) {
             p1.set(o[0], o[1], o[2]).applyMatrix4(rec.apartLocal);
             local = p1.clone().sub(p0);
             localByPos.set(pos, local);
+            extra = Math.max(extra, local.length());
           }
           const d = m.clone();
           d.elements[12] += local.x;
@@ -2286,6 +2305,7 @@ function start(stage) {
           d.elements[14] += local.z;
           return d;
         });
+        growApartSpheres(rec, extra);
       }
     }
     updateApartLabels();
@@ -2513,7 +2533,11 @@ function start(stage) {
         canvas.addEventListener('pointerup', onCanvasPointerUp);
         canvas.addEventListener('pointercancel', onCanvasPointerCancel);
         partCloseBtn?.addEventListener('click', closePartPanel);
-        if (apartGroups.length) apartRange?.addEventListener('input', onApartInput);
+        apartRange?.addEventListener('input', onApartInput);
+        if (apartGroups.length && Number(apartRange?.value)) {      // the slider was moved while the model loaded
+          apartT = Number(apartRange.value) || 0;
+          applyApart();
+        }
       }
       document.addEventListener('visibilitychange', onVisibility);
       motionQuery?.addEventListener?.('change', onMotionChange);

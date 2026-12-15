@@ -49,6 +49,8 @@ A set can have a 3D model from the LDraw Official Model Repository. The model ta
 
 The set page shows the credit under the model: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
 
+The set page lists the other official models of the set under **Other models of this set**, after the 3D model or the copy's buttons. Each entry gives the result for the copy you are looking at, such as **Every part is there** or **2 parts missing**. Choose an entry to open that model in the full 3D view.
+
 - With more than one model, a **Model** field lets you choose.
 - The **Play build** button runs the model's build step by step in 15 seconds. **Stop** returns to the whole model.
 - When the build ends, an end card shows the set's name, the part count of the copy you are looking at and the credit. **Play again** runs the build once more; **Save wide picture** and **Save square picture** download the model and its end card as a PNG.

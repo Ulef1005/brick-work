@@ -945,6 +945,169 @@ def copy_state(db, copy_id, model_id):
     return result
 
 
+def _entry_kind(entry):
+    """What a `placements` entry is: `'part'`, `'with'` (the second half of a split pair), `'figure'`, or `None` (untied)."""
+    if entry is None:
+        return None
+    if len(entry) == 2:
+        return 'part'
+    if len(entry) == 3 and entry[2] == 'with':
+        return 'with'
+    if len(entry) == 3 and entry[1] is None and isinstance(entry[2], int) and not isinstance(entry[2], bool):
+        return 'figure'
+    return None
+
+
+def _alternate_counts(db, item_id, copy_id, model_id, placed):
+    """The counts of one alternate model for one copy (see `other_models`), or `None` when `copy_state` has none."""
+    from brickwork.core import collection
+
+    state = copy_state(db, copy_id, model_id)
+    if state is None:
+        return None
+    size = len(placed)
+    missing = sum(1 for pos in state['missing'] if pos < size and _entry_kind(placed[pos]) == 'part')
+    damaged = sum(1 for pos in state['damaged'] if pos < size and _entry_kind(placed[pos]) == 'part')
+    missing_figures = len({
+        (placed[pos][0], placed[pos][2]) for pos in state['missing'] if pos < size and _entry_kind(placed[pos]) == 'figure'
+    })
+    used_parts = defaultdict(int)
+    figure_numbers = defaultdict(set)
+    for entry in placed:
+        kind = _entry_kind(entry)
+        if kind == 'part':
+            used_parts[(entry[0], entry[1])] += 1
+        elif kind == 'figure':
+            figure_numbers[entry[0]].add(entry[2])
+
+    have_parts = defaultdict(int)
+    have_figures = defaultdict(int)
+    figure_parts_missing = False
+    figure_parts_damaged = False
+    for line in collection.detail(db, item_id, copy_id=copy_id)['consists']:
+        if line.get('spare'):
+            continue
+        if line.get('color_id') is None:
+            have_figures[line['item_id']] += line.get('quantity') or 0
+            if line['item_id'] in figure_numbers:
+                figure_parts_missing = figure_parts_missing or (line.get('parts_missing') or 0) > 0
+                figure_parts_damaged = figure_parts_damaged or (line.get('parts_damaged') or 0) > 0
+        else:
+            have_parts[(line['item_id'], line['color_id'])] += line.get('quantity') or 0
+
+    report = match_report(db, model_id)
+    not_matched = sum(report['untied'].values()) if report is not None else 0
+    not_matched += sum(max(0, count - have_parts.get(key, 0)) for key, count in used_parts.items())
+    not_matched += sum(max(0, len(numbers) - have_figures.get(figure, 0)) for figure, numbers in figure_numbers.items())
+
+    stored = db.execute('SELECT completeness FROM main.copy WHERE id=?', (copy_id,)).fetchone()
+    copy_checked = bool(copies.is_checked(db, copy_id) or (stored is not None and stored[0] == 'complete'))
+    return {
+        'missing': missing,
+        'damaged': damaged,
+        'missing_figures': missing_figures,
+        'figure_parts_missing': figure_parts_missing,
+        'figure_parts_damaged': figure_parts_damaged,
+        'not_matched': not_matched,
+        'copy_checked': copy_checked,
+    }
+
+
+def other_models(db, item_id, *, copy_id=None, shown=None):
+    """Return the set's alternate models (`ready` rows flagged `alternate`, not `shown`) in `position` order, each as a dict.
+
+    The keys are `model_id`, `title`, `author`, `licence`, `omr_url`, `flags`, `result`, `missing`, `damaged`, `missing_figures`,
+    `figure_parts_missing`, `figure_parts_damaged`, `not_matched`, `file_lacks_parts` and `copy_checked`. A row whose placements cannot be
+    read is left out. Without `copy_id` (or when `copy_state` has nothing for the copy and this model) `result` and the counts are
+    `None`. `result` is `'missing'`, `'missing_uncertain'`, `'uncertain'`, `'none_found'` or `'complete'`: a gap (a part, a damaged
+    part, a figure, or a figure's part that the model needs) comes first, then pieces that could not be matched, then a model file that
+    lacks parts or a copy not checked to the end. `missing` and `damaged` count plain part instances only (a split pair counts once).
+    """
+    entries = []
+    for row in for_item(db, item_id):
+        if row['state'] != 'ready' or 'alternate' not in row['flags'] or row['id'] == shown:
+            continue
+        try:
+            placed = placements(db, row['id'])
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            placed = None            # a sidecar of the wrong shape is left out, never a 500
+        if placed is None:
+            continue
+        flags = list(row['flags'])
+        entry = {
+            'model_id': row['id'],
+            'title': row['title'],
+            'author': row['author'],
+            'licence': row['licence'],
+            'omr_url': row['omr_url'],
+            'flags': flags,
+            'result': None,
+            'missing': None,
+            'damaged': None,
+            'missing_figures': None,
+            'figure_parts_missing': None,
+            'figure_parts_damaged': None,
+            'not_matched': None,
+            'file_lacks_parts': 'missing_parts' in flags,
+            'copy_checked': None,
+        }
+        try:
+            counts = _alternate_counts(db, item_id, copy_id, row['id'], placed) if copy_id is not None else None
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            continue
+        if counts is not None:
+            entry.update(counts)
+            gap = any(entry[key] for key in ('missing', 'damaged', 'missing_figures', 'figure_parts_missing', 'figure_parts_damaged'))
+            if gap:
+                entry['result'] = 'missing_uncertain' if entry['not_matched'] > 0 else 'missing'
+            elif entry['not_matched'] > 0:
+                entry['result'] = 'uncertain'
+            elif entry['file_lacks_parts'] or not entry['copy_checked']:
+                entry['result'] = 'none_found'
+            else:
+                entry['result'] = 'complete'
+        entries.append(entry)
+    return entries
+
+
+def other_model_text(entry):
+    """Return `(line, notes)` for an `other_models` entry: the one line to show and the notes under it; `(None, [])` without a result."""
+    result = entry['result']
+    if result is None:
+        return None, []
+    gap = any(entry[key] for key in ('missing', 'damaged', 'missing_figures', 'figure_parts_missing', 'figure_parts_damaged'))
+    if result == 'complete':
+        line = 'Every part is there'
+    elif result == 'none_found':
+        line = 'No missing parts found'
+    elif result == 'uncertain':
+        line = 'Not certain'
+    else:
+        words = []
+        if entry['missing']:
+            words.append(f"{entry['missing']} {'part' if entry['missing'] == 1 else 'parts'} missing")
+        if entry['damaged']:
+            words.append(f"{entry['damaged']} damaged")
+        if entry['missing_figures']:
+            words.append(f"{entry['missing_figures']} {'minifigure' if entry['missing_figures'] == 1 else 'minifigures'} missing")
+        if entry['figure_parts_missing']:
+            words.append('minifigure parts missing')
+        if entry['figure_parts_damaged']:
+            words.append('minifigure parts damaged')
+        line = ' · '.join(words)
+        if result == 'missing_uncertain':
+            line += ', not certain'
+    notes = []
+    if entry['not_matched'] and entry['not_matched'] > 0:
+        count = entry['not_matched']
+        notes.append(f"{count} {'piece' if count == 1 else 'pieces'} could not be matched to the set's part list.")
+    if entry['file_lacks_parts']:
+        notes.append('The model file itself lacks parts.')
+    if not gap and not entry['copy_checked']:
+        notes.append('This copy is not checked to the end.')
+    return line, notes
+
+
 def buildable(db, model_id):
     """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers for the set (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when nothing is missing. `None` when the model is not ready or the set is not one Build Scout can compare."""
     from brickwork.core import build_scout

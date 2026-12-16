@@ -251,12 +251,12 @@ def logo_data(tmp_path, monkeypatch, providers):
 def test_provider_logo_names():
     assert build_test_site.provider_logo('Anthropic') == 'anthropic'
     assert build_test_site.provider_logo('Moonshot AI') == 'moonshotai'
-    assert build_test_site.provider_logo('x-ai') == 'xai'
+    assert build_test_site.provider_logo('x-ai') is None   # no xAI logo: the one found had no known source
     assert build_test_site.provider_logo('Alibaba') == 'qwen'
     assert build_test_site.provider_logo('Mistral AI') == 'mistral'
     assert build_test_site.provider_logo('Nobody') is None
     assert build_test_site.logo('Nobody', '') == ''
-    assert build_test_site.logo('OpenAI', '../') == '<img class="bt-logo" src="../logos/openai.svg" alt="" width="16" height="16">'
+    assert build_test_site.logo('OpenAI', '../') == '<img class="bt-logo mono" src="../logos/openai.svg" alt="" width="16" height="16">'
 
 
 def test_a_known_provider_gets_its_logo_everywhere(tmp_path, monkeypatch):
@@ -274,11 +274,11 @@ def test_a_known_provider_gets_its_logo_everywhere(tmp_path, monkeypatch):
     main = (out / 'build-test' / 'index.html').read_text()
     page = (out / 'build-test' / ranked[0]['slug'] / 'index.html').read_text()
     gallery = (out / 'build-test' / 'all' / 'index.html').read_text()
-    small = '<img class="bt-logo" src="logos/anthropic.svg" alt="" width="16" height="16">'
+    small = '<img class="bt-logo mono" src="logos/anthropic.svg" alt="" width="16" height="16">'
     assert f'<a href="../build-test/{ranked[0]["slug"]}/">{small}{top}</a>' in main      # the table: the logo inside the link
     assert f'<a href="{ranked[0]["slug"]}/">{small}{top}</a>' in main                    # a picture row's caption
-    far = '<img class="bt-logo" src="../logos/anthropic.svg" alt="" width="16" height="16">'
-    assert f'<h1 class="display page"><img class="bt-logo big" src="../logos/anthropic.svg" alt="" width="16" height="16">{top}' in page
+    far = '<img class="bt-logo mono" src="../logos/anthropic.svg" alt="" width="16" height="16">'
+    assert f'<h1 class="display page"><img class="bt-logo big mono" src="../logos/anthropic.svg" alt="" width="16" height="16">{top}' in page
     assert f'<a href="../../build-test/{ranked[0]["slug"]}/">{far}{top}</a>' in page     # the excerpt
     assert f'<b>{far}{top}</b>' in gallery
     assert (out / 'build-test' / 'logos' / 'anthropic.svg').is_file()
@@ -299,7 +299,7 @@ def test_only_the_used_logos_are_copied(tmp_path, monkeypatch):
     data = logo_data(tmp_path, monkeypatch, {})
     builds, runs = load(data)
     models = sorted({r['model_name'] for r in runs})
-    providers = {models[0]: 'OpenAI', models[-1]: 'x-ai'}
+    providers = {models[0]: 'OpenAI', models[-1]: 'Mistral AI'}
     for file in (data / 'runs').glob('*.json'):
         run_data = json.loads(file.read_text())
         run_data['provider'] = providers.get(run_data['model_name'], 'Nobody')
@@ -307,7 +307,7 @@ def test_only_the_used_logos_are_copied(tmp_path, monkeypatch):
     out = tmp_path / 'out'
     build_test(out, data)
     copied = sorted(p.name for p in (out / 'build-test' / 'logos').iterdir())
-    assert copied == ['openai.svg', 'xai.svg']
+    assert copied == ['mistral.svg', 'openai.svg']
 
 
 def test_all_builds_tab_rule_includes_all_target(tmp_path):
@@ -351,14 +351,14 @@ def test_load_validates_build_id_and_run_id_uniqueness(tmp_path):
 def test_load_requires_complete_runs_and_steps_before_averages_over_builds(tmp_path):
     data = copy_fixtures(tmp_path)
     builds = json.loads((data / 'builds.json').read_text())
-    first_model = json.loads(sorted((data / 'runs').glob('*.json'))[0].read_text())['model_name']
+    first_model = json.loads(sorted((data / 'runs').glob('*.json'))[-1].read_text())['model_name']   # not the scored run's model
     drop_build = builds['builds'][1]['build_id']
     for file in (data / 'runs').glob('*.json'):
         run_data = json.loads(file.read_text())
         if run_data['model_name'] == first_model and run_data['build_id'] == drop_build:
             file.unlink()
-    with pytest.raises(ValueError, match='missing runs'):
-        load(data)
+    _, runs = load(data)   # a model without a scored run on every build is left out, not an error
+    assert first_model not in {r['model_name'] for r in runs}
 
     synth_builds = [{'build_id': 'a', 'name': 'A', 'pieces': 10, 'steps': 4, 'designer': 'D', 'moc_url': 'https://example.com',
                      'source': 'S', 'random_baseline': 1, 'picture': 'a.webp', 'pictures': {'model': 'am.webp', 'scored': 'as.webp'}, 'parts': []},
@@ -1176,9 +1176,10 @@ def test_a_share_picture_that_is_not_a_png_gives_no_og_image(tmp_path):
     assert not list((out / 'build-test' / 'img').glob('share-*'))
 
 
-def test_the_model_slug_build_test_is_reserved(tmp_path):
+@pytest.mark.parametrize('name', ['Build Test', 'Logos'])
+def test_the_model_slug_build_test_is_reserved(tmp_path, name):
     data = copy_fixtures(tmp_path)
-    edit_run(data, 0, model_name='Build Test')
+    edit_run(data, 0, model_name=name)
     with pytest.raises(ValueError, match='reserved slug'):
         load(data)
 

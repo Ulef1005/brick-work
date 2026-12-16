@@ -12,6 +12,7 @@ import json
 import math
 import re
 import shutil
+import sys
 from pathlib import Path
 
 SCHEMA = 1
@@ -35,7 +36,7 @@ LOGO_DIR = Path(__file__).resolve().parent / 'site' / 'provider-logos'
 PROVIDER_LOGOS = {
     'anthropic': 'anthropic', 'openai': 'openai', 'google': 'google', 'deepseek': 'deepseek',
     'moonshot ai': 'moonshotai', 'moonshotai': 'moonshotai', 'moonshot': 'moonshotai',
-    'xai': 'xai', 'x-ai': 'xai', 'mistral': 'mistral', 'mistral ai': 'mistral',
+    'mistral': 'mistral', 'mistral ai': 'mistral',
     'qwen': 'qwen', 'alibaba': 'qwen', 'meta': 'meta',
 }
 
@@ -47,12 +48,15 @@ def provider_logo(provider):
     return PROVIDER_LOGOS.get(provider.strip().lower())
 
 
+MONO_LOGOS = {'anthropic', 'moonshotai', 'openai'}   # drawn in currentColor, which is black inside an img: inverted in dark mode
+
+
 def logo(provider, up, big=False):
     """The logo img before a model name, or '' for an unknown provider. `up` is the path from the page to build-test/."""
     stem = provider_logo(provider)
     if stem is None:
         return ''
-    css = 'bt-logo big' if big else 'bt-logo'
+    css = ('bt-logo big' if big else 'bt-logo') + (' mono' if stem in MONO_LOGOS else '')
     return f'<img class="{css}" src="{up}logos/{stem}.svg" alt="" width="16" height="16">'
 
 
@@ -60,10 +64,13 @@ def any_logo(runs):
     return any(provider_logo(run.get('provider')) for run in runs or [])
 
 
+SHARE_FORMAT = 'share-2: best run'   # change it whenever the share pictures' text or figures change
+
+
 def data_digest(folder):
     """sha256 (hex) of builds.json and every runs/*.json in sorted name order, bytes only: it ties the share pictures to their data."""
     folder = Path(folder)
-    digest = hashlib.sha256()
+    digest = hashlib.sha256(SHARE_FORMAT.encode())   # a change to the share pictures' text invalidates old pictures too
     digest.update((folder / 'builds.json').read_bytes())
     for file in sorted((folder / 'runs').glob('*.json'), key=lambda f: f.name):
         digest.update(file.read_bytes())
@@ -291,13 +298,18 @@ def load(folder):
             raise ValueError(f'{file.name}: model_name {model_name!r} produces an empty slug')
         if model_slug in model_slugs and model_slugs[model_slug] != model_name:
             raise ValueError(f'{file.name}: model_name {model_name!r} and {model_slugs[model_slug]!r} share slug {model_slug!r}')
-        if model_slug in ('all', 'img', 'build-test'):
+        if model_slug in ('all', 'img', 'logos', 'build-test'):
             raise ValueError(f'{file.name}: model_name {model_name!r} produces the reserved slug {model_slug!r}')
         model_slugs[model_slug] = model_name
         if run['status'] != 'ok':
             continue     # a failed run is checked, then dropped: not counted, not shown, not ranked
         model_builds.setdefault(model_name, set()).add(run['build_id'])
         runs.append(run)
+    partial = sorted(name for name, covered in model_builds.items() if known - covered)
+    if partial:   # a model with no scored run on some build cannot be ranked against the others: left out, like a model with none
+        print(f'build test: not shown, no scored run on every build: {", ".join(partial)}', file=sys.stderr)
+        runs = [run for run in runs if run['model_name'] not in partial]
+        model_builds = {name: covered for name, covered in model_builds.items() if name not in partial}
     if not runs:
         raise ValueError(f'{folder}: no runs found in runs/ (failed runs are dropped)')
     run_builds = {run['run_id']: run['build_id'] for run in runs}
@@ -306,10 +318,6 @@ def load(folder):
         has_scored_picture = bool((build.get('pictures') or {}).get('scored'))
         if scored is not None and has_scored_picture and (not isinstance(scored, str) or run_builds.get(scored) != build['build_id']):
             raise ValueError(f'{build["build_id"]}: scored_run_id {scored!r} must be the run_id of a run of this build')
-    for model_name, covered in model_builds.items():
-        missing = sorted(known - covered)
-        if missing:
-            raise ValueError(f'{model_name}: missing runs for {", ".join(missing)}')
     return builds, runs
 
 

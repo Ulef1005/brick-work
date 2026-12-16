@@ -378,3 +378,5 @@ a.drawer{color:inherit}
 .site img.bt-logo{display:inline-block;width:16px;height:16px;vertical-align:-2px;margin:0 6px 0 0;border:0;border-radius:0;background:none}
 .site img.bt-logo.big{width:.8em;height:.8em;vertical-align:-.05em;margin-right:.25em}
 .site .bt-wrap th[scope=row] a{white-space:nowrap}
+html.tw-dark img.bt-logo.mono{filter:invert(1)}
+@media(prefers-color-scheme:dark){html:not(.tw-light) img.bt-logo.mono{filter:invert(1)}}

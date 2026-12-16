@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The set page boxes fold** (#1577). On an owned set copy, the status, Info, Part list, Links, Prices, Value, Sell, In the 3D model, Consists of and Other models boxes fold from their header; each box keeps its title and a key figure, and the state stays on this device.
+
 - **The set check can record damaged parts** (#1575). A part line takes a damaged count up to the parts found, and Undo reverts it. Lowering the found count also lowers the damaged count.
 - **Share picture names why it failed and no longer needs the live picture** (#1578). Failures name the step, and the card falls back to the set picture.
 - **The Building instructions tab opens faster** (#1579). The tab read the full item page of every part in the steps, 118 for set 6085-1, and took 7 to 13 seconds on the test server. It now reads the name, number, colour and picture of all parts in one batch.

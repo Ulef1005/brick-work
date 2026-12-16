@@ -149,6 +149,77 @@ def test_other_pages_have_no_fold_markup(world, coll, client):
         assert not page.select('[data-fold]'), name
 
 
+# ---- slice 3: status, the 3D model, Consists of and Other models fold too
+
+SLICE3 = ('status', 'model3d', 'consists', 'other-models')
+
+
+def module_boxes(page, module):
+    return page.select(f'[data-module="{module}"]')
+
+
+def test_set_copy_slice3_boxes_fold(coll, client):
+    page = owned_copy_page(coll, client)
+    seen = 0
+    for module in SLICE3:
+        boxes = module_boxes(page, module)
+        if module == 'other-models' and not boxes:
+            continue  # no other model in the fixture data
+        if module == 'model3d' and not boxes:
+            continue  # no ready 3D model in the fixture data
+        assert len(boxes) == 1, module
+        box = boxes[0]
+        seen += 1
+        assert box.has_attr('data-fold') and 'bw-fold' in box['class'], module
+        toggle = box.select_one('button.bw-fold-toggle[aria-controls]')
+        assert toggle is not None and toggle.select_one('svg') is not None, module
+        assert toggle['aria-controls'] == f'bw-box-{module}'
+        body = box.select_one('#' + toggle['aria-controls'])
+        assert body is not None and 'bw-fold-body' in body['class'], module
+        if module == 'other-models':
+            assert toggle['aria-expanded'] == 'false' and body.has_attr('hidden')
+        else:
+            assert toggle['aria-expanded'] == 'true' and not body.has_attr('hidden'), module
+    assert module_boxes(page, 'status') and module_boxes(page, 'consists')
+    assert seen >= 2
+    # The check actions stay outside the status toggle and body, and the ids the scripts read stay.
+    head = page.select_one('[data-bc-copy-head]')
+    assert head.select_one('[data-bc-pl-progress]') is module_boxes(page, 'status')[0]
+    actions = head.select_one('.bc-check-actions')
+    if actions is not None:
+        assert actions.find_parent(class_='bw-fold') is None
+    key = module_boxes(page, 'status')[0].select_one('h3 > button > .bw-fold-key')
+    assert key is not None and key.get_text().count('/') == 1
+
+
+def test_set_copy_other_models_key(coll, client):
+    page = owned_copy_page(coll, client)
+    boxes = module_boxes(page, 'other-models')
+    if not boxes:
+        import pytest
+        pytest.skip('the fixtures have no set with other models')
+    import re
+    key = boxes[0].select_one('h3 > button > .bw-fold-key')
+    assert key is not None and re.fullmatch(r'\d+ models?', key.get_text())
+    assert key.get_text() == '1 model' or not key.get_text().startswith('1 ')
+
+
+def test_other_pages_have_no_slice3_fold(world, coll, client):
+    urls = {
+        'wish': f'/collection/wishes/{world.wish_set}',
+        'stock': f'/collection/item/{world.brick}?stock={world.stock_brick}&colour={world.red}',
+    }
+    for name, url in urls.items():
+        response = client.get(url)
+        assert response.status_code == 200, name
+        page = BeautifulSoup(response.data, 'html.parser')
+        for module in SLICE3:
+            for box in module_boxes(page, module):
+                assert not box.has_attr('data-fold'), (name, module)
+                assert 'bw-fold' not in (box.get('class') or []), (name, module)
+        assert not page.select('.bw-fold-toggle, .bw-fold-body, [data-fold]'), name
+
+
 def test_set_boxes_runtime_harness():
     rendered.need_node()
     subprocess.run(['node', str(Path(__file__).with_name('toni_bw_set_boxes_runtime.cjs'))], check=True, capture_output=True, text=True)

@@ -56,14 +56,14 @@ def _collection_modules_stub():
         '{% macro picture(detail, hero=false, hidden=false) %}<div class="bc-picture"{% if hidden %} hidden{% endif %}><img src="/pic.png" alt=""></div>{% endmacro %}',
         '{% macro identity(detail, heading=false) %}<span class="mono">{{ detail.number_text }}</span>{% endmacro %}',
         '{% macro status(value) %}<span class="bc-status">{{ value }}</span>{% endmacro %}',
-        '{% macro copy_head(detail) %}<div class="bc-copy-head"></div>{% endmacro %}',
+        '{% macro copy_head(detail, fold=false) %}<div class="bc-copy-head"></div>{% endmacro %}',
     ]
     for name in (
         'colour_chip', 'link', 'record', 'toolbar', 'feedback', 'info', 'wanted',
         'wish_tag', 'wish_answer', 'prices_card', 'matching', 'consists', 'edit',
         'part_list', 'retired_note',
     ):
-        noop_macros.append(f'{{% macro {name}(a=none, b=none, c=none, d=none) %}}{{% endmacro %}}')
+        noop_macros.append(f'{{% macro {name}(a=none, b=none, c=none, d=none, fold=false) %}}{{% endmacro %}}')
     return match.group(0) + ''.join(noop_macros)
 
 
@@ -71,12 +71,12 @@ def _make_render_app():
     overrides = {
         'web/toni/base.html': '{% block title %}{% endblock %}{% block page_assets %}{% endblock %}{% block main %}{% endblock %}',
         'web/toni/brickwork/collection_modules.html': _collection_modules_stub(),
-        'web/toni/brickwork/value_module.html': '{% macro value_card(v=none) %}{% endmacro %}',
-        'web/toni/brickwork/sell_module.html': '{% macro sell_card(s=none) %}{% endmacro %}',
+        'web/toni/brickwork/value_module.html': '{% macro value_card(v=none, fold=false) %}{% endmacro %}',
+        'web/toni/brickwork/sell_module.html': '{% macro sell_card(s=none, fold=false) %}{% endmacro %}',
         'web/toni/brickwork/identity_modules.html': (
             '{% macro notice(d=none) %}{% endmacro %}'
             '{% macro unidentified(d=none) %}{% endmacro %}'
-            '{% macro links_card(d=none) %}{% endmacro %}'
+            '{% macro links_card(d=none, fold=false) %}{% endmacro %}'
         ),
         'web/toni/brickwork/figure_detail.html': (
             '{% macro status_card(d=none) %}{% endmacro %}'
@@ -413,7 +413,7 @@ def test_picture_row_ready_model_with_viewer_gets_the_row_with_3d_first(setpage_
     assert 'bw-model3d.js' in html
     group = re.search(r'<div class="bm-group" data-bm-group="model"[^>]*>', html).group(0)
     assert not re.search(r'\bhidden\b', group), group
-    block = re.search(r'<section class="bm-block" data-bm-block="3d" aria-label="In the 3D model">.*?</section>', html, re.DOTALL).group(0)
+    block = re.search(r'<section class="bm-block[^"]*" data-bm-block="3d"[^>]*aria-label="In the 3D model">.*</section>', html, re.DOTALL).group(0)
     assert 'data-bm-group="model"' in block
     assert 'data-bm-controls' in block
     assert 'Open 3D view' in block
@@ -464,7 +464,7 @@ def test_missing_colour_choice_sits_in_the_model_group_hidden_with_the_switch(se
     assert html.count('data-bm-colour-choice') == 1
     assert 'data-bm-missing-switch' in html
     assert '<div class="bm-colour-choice c-box" data-bm-colour-choice hidden>' in html
-    block = re.search(r'<section class="bm-block" data-bm-block="3d" aria-label="In the 3D model">.*?</section>', html, re.DOTALL).group(0)
+    block = re.search(r'<section class="bm-block[^"]*" data-bm-block="3d"[^>]*aria-label="In the 3D model">.*</section>', html, re.DOTALL).group(0)
     group = block[block.index('data-bm-group="model"'):]
     assert group.index('data-bm-missing-switch') < group.index('data-bm-colour-choice') < group.index('class="bm-credit"')
     assert 'data-bm-set-id="150"' in re.search(r'<div class="bm-stage[^>]*>', html).group(0)

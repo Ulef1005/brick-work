@@ -476,3 +476,74 @@ for(const figureMode of [false,true]) {
   apply(run,{action:'recheck'});assert.equal(run.session.scope,'missing');assert.deepEqual(plain(run.session.order),['p:2']);
   assert.deepEqual(plain(progress(run)),{found:1,missing:0,skipped:1,remaining:0});
 }
+
+// #1463 / #1601: section-step apply() updates section and line deltas, and step UI state tracks the step token.
+(async()=>{
+  const sectioned=()=>({
+    copy:{id:'copy',completeness_source:'derived'},
+    rows:[{token:'p:X',kind:'part',quantity:4,missing:0,name:'Brick',item_no:'3001',color_name:'Red'}],
+    session:{id:'sec-session',sort:'section',model:1,order:['p:X@main','p:X@1'],cursor:0,answers:{},misses:[],undo:[],spares:null,
+      sections:{'p:X@main':{q:2,missing:0,damaged:0},'p:X@1':{q:2,missing:0,damaged:0}}}
+  });
+  const s=sectioned();
+  apply(s,{action:'answer',token:'p:X@1',found:1});
+  assert.equal(s.session.sections['p:X@1'].missing,1);
+  assert.equal(s.rows[0].missing,1);
+  assert.equal(s.session.answers['p:X@1'],'answered');
+  assert.equal(s.session.answers['p:X'],undefined);
+  assert.deepEqual(plain(s.session.misses),['p:X']);
+  apply(s,{action:'found_one',token:'p:X@1'});
+  assert.equal(s.session.sections['p:X@1'].missing,0);
+  assert.equal(s.rows[0].missing,0);
+  assert.deepEqual(plain(s.session.misses),[]);
+  apply(s,{action:'skip',token:'p:X@main'});
+  assert.equal(s.session.answers['p:X@main'],'skipped');
+  const screen=boot(sectioned(),{endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'});
+  assert(screen.stage.text.includes('Found ×2'));
+  screen.key('d');assert(screen.stage.text.includes('Damaged pieces are there'));
+  screen.click('answer');await screen.settle();
+  assert.equal(screen.sent[0].payload.token,'p:X@main');
+  assert(!screen.stage.text.includes('Damaged pieces are there'));
+  assert(screen.stage.text.includes('Found ×2'));
+  screen.click('decrease');screen.click('answer');await screen.settle();
+  assert.deepEqual([screen.sent[1].payload.token,screen.sent[1].payload.found],['p:X@1',1]);
+  screen.click('back');await screen.settle();
+  assert(screen.stage.text.includes('Recorded · 1 missing'));
+  console.log('Brick Work by-section apply and step card passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+
+// #1463: what a by-section step shows: heading, section need, the "asked there" line, the "Not in the model" group and the finished list.
+(async()=>{
+  const fixture=(order,sections,labels,extra={})=>({
+    copy:{id:'copy',completeness_source:'derived'},
+    rows:[{token:'p:X',kind:'part',quantity:4,missing:0,name:'Brick',item_no:'3001',color_name:'Red'}],
+    session:{id:'sec-ui',sort:'section',model:1,order,cursor:0,answers:{},misses:[],undo:[],spares:null,sections,section_labels:labels,...extra}
+  });
+  const opts={endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'};
+  const squash=t=>t.replace(/\s+/g,' ');
+  let screen=boot(fixture(['p:X@main','p:X@1'],{'p:X@main':{q:2,missing:0,damaged:0},'p:X@1':{q:2,missing:0,damaged:0}},{'p:X@main':'Castle','p:X@1':'Tower'}),opts);
+  let text=squash(screen.stage.text);
+  assert(text.includes('Castle · step 1 of 2'));assert(/Need 2\b/.test(text));
+  assert(text.includes('2 in Castle · 2 more in Tower, asked there'));
+  assert(!text.includes('Part line'));
+  assert(!text.includes('These lines are in the inventory'));
+  // the labels stay when a server result carries a session without them
+  const kept=merge(plain(fixture(['p:X@n'],{'p:X@n':{q:1,missing:0}},{'p:X@n':'Not in the model'})),{partial:true,session:{id:'sec-ui',order:['p:X@n']},rows:[]});
+  assert.equal(kept.session.section_labels['p:X@n'],'Not in the model');
+  screen=boot(fixture(['p:X@n'],{'p:X@n':{q:1,missing:0,damaged:0}},{'p:X@n':'Not in the model'}),opts);
+  text=squash(screen.stage.text);
+  assert(text.includes('These lines are in the inventory, but not in the 3D model. They are checked before the minifigures, so nothing in the inventory is left out.'));
+  assert(text.includes('Not in the model · step 1 of 1'));
+  assert(text.includes('In the inventory, but the 3D model does not use it.'));
+  assert(!text.includes('asked there'));
+  // the finished view: one row per section with missing parts, and the sentence for a line missing in two sections
+  const done=fixture(['p:X@main','p:X@1'],{'p:X@main':{q:4,missing:1,damaged:0},'p:X@1':{q:2,missing:1,damaged:0}},{'p:X@main':'Castle','p:X@1':'Drawbridge'},{cursor:2,spares:'no',misses:['p:X'],answers:{'p:X@main':'answered','p:X@1':'answered'}});
+  done.rows[0].quantity=6;done.rows[0].missing=2;
+  screen=boot(done,opts);
+  screen.click('finish_view');
+  text=squash(screen.stage.text);
+  assert(text.includes('Missing · one row per section'));assert(!text.includes('Missing so far'));
+  assert(text.includes('Castle'));assert(text.includes('1 of 4 missing'));assert(text.includes('Drawbridge'));assert(text.includes('1 of 2 missing'));
+  assert(text.includes('Brick is missing once in Castle and once in Drawbridge: the set misses 2 of its 6. The result is the same as a check in Inventory order.'));
+  console.log('Brick Work by-section step card and finished list passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});

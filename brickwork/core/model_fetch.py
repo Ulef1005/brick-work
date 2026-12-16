@@ -72,14 +72,19 @@ def queue(db, item_ids, *, download, batch=None, via, actor=None):
     return jobs
 
 
-def check_sets(db, *, via, actor=None):
-    """One batch of `omr` lookups for every collection set without a model row or with only a `none` row.
+def check_sets(db, *, via, actor=None, download=False):
+    """One batch of lookups and downloads: `omr` jobs for every collection set without a model row or with only a `none` row.
 
+    With `download`, the collection sets that have a `found` model are queued too, and every job downloads the files it finds.
     An empty list of jobs means nothing was queued (no collection set to check, or no 3D model source set up)."""
     with transaction(db):
         batch = pipeline.new_batch('models-check')
         ids = models3d.unchecked_sets(db)
-        jobs = queue(db, ids, download=False, batch=batch, via=via, actor=actor)
+        if download:
+            found = {row[0] for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state='found'")}
+            found.intersection_update(models3d.collection_sets(db))
+            ids = sorted(set(ids) | found)
+        jobs = queue(db, ids, download=download, batch=batch, via=via, actor=actor)
     return batch, jobs
 
 

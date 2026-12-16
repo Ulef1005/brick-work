@@ -108,6 +108,11 @@ const isShut=b=>b.toggle.getAttribute('aria-expanded')==='false'&&b.body.hidden=
   await click(info.toggle);assert.ok(isOpen(info));assert.deepEqual(stored(),{info:true});
  }
 
+ // open() opens a shut box for the moment and writes nothing (Edit parts needs the part list in view).
+ store.delete('bw-set-boxes');info=box('info');value=box('value');load(info.section,value.section);
+ window.BrickSetBoxes.open('info');assert.ok(isOpen(info)&&isShut(value),'only the named box opens');assert.equal(store.has('bw-set-boxes'),false,'open() writes nothing');
+ window.BrickSetBoxes.open('nope');
+
  // A write that fails does not break the toggle.
  store.delete('bw-set-boxes');failWrites=true;info=box('info');load(info.section);
  await click(info.toggle);assert.ok(isOpen(info));failWrites=false;

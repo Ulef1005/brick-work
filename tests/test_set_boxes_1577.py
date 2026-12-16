@@ -223,3 +223,11 @@ def test_other_pages_have_no_slice3_fold(world, coll, client):
 def test_set_boxes_runtime_harness():
     rendered.need_node()
     subprocess.run(['node', str(Path(__file__).with_name('toni_bw_set_boxes_runtime.cjs'))], check=True, capture_output=True, text=True)
+
+
+def test_the_fold_header_and_the_3d_block_survive_the_desktop_and_hidden_group_rules():
+    css = (Path(__file__).parent.parent / 'static/web/toni/bw-setdetail-b.css').read_text()
+    # The 768 px rule in bw-collection.css clips the plain inventory heading to 1 px; the fold header must undo it.
+    assert 'clip-path:none' in css.split('[data-module="consists"].bw-fold .bc-inventory-heading {', 1)[1].split('}', 1)[0]
+    # A 3D block whose group is hidden hides with it, although the fold body now sits between them.
+    assert '.bm-block:has(> .bw-fold-body > .bm-group[hidden]) {display:none}' in css

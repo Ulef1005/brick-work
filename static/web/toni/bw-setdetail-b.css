@@ -340,7 +340,8 @@
 #bw-collection[data-b-copy] [data-module="model3d"].bw-fold>.bm-block-title {font:inherit;color:var(--tw-text)}
 #bw-collection[data-b-copy] [data-module="other-models"].bw-fold>.bm-others-title {font:inherit;color:var(--tw-text)}
 #bw-collection[data-b-copy] [data-module="status"].bw-fold>.bw-fold-body {display:block;padding:2px 0 6px}
-#bw-collection[data-b-copy] [data-module="consists"].bw-fold .bc-inventory-heading {justify-content:space-between;gap:10px}
+#bw-collection[data-b-copy] [data-module="consists"].bw-fold .bc-inventory-heading {justify-content:space-between;gap:10px;position:static;width:auto;height:auto;overflow:visible;clip-path:none}   /* the 768 px rule that hides the plain heading must not clip the fold header */
+#bw-collection[data-type]:not(#_):not(#_) .bm-block:has(> .bw-fold-body > .bm-group[hidden]) {display:none}   /* the folded 3D block hides with its group, as the plain one does (bw-model3d.css) */
 #bw-collection[data-b-copy] [data-module="consists"].bw-fold .bc-inventory-heading h2 {display:block;flex:1;min-width:0;margin:0;font:inherit;color:var(--tw-text)}
 #bw-collection[data-b-copy] [data-module="consists"].bw-fold>.bw-fold-body {display:block;padding:0 0 14px}
 @media(prefers-reduced-motion:reduce) {

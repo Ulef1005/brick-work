@@ -759,7 +759,9 @@
   };
   // Re-applied to a card that was replaced: the stored state beats the server's default.
   const apply=list=>{const stored=read();list.forEach(box=>{if(!box||!box.dataset||box.dataset.fold===undefined)return;const open=stored[box.dataset.module];if(typeof open==='boolean')setOpen(box,open);});};
-  window.BrickSetBoxes={apply};
+  // Opens one box for the moment without writing the choice down (Edit parts needs the part list in view).
+  const open=name=>{const box=boxes.find(b=>b.dataset.module===name);if(box)setOpen(box,true);};
+  window.BrickSetBoxes={apply,open};
   apply(boxes);
   document.addEventListener('click',event=>{
     const toggle=event.target.closest?.('.bw-fold-toggle'),box=toggle?.closest('[data-fold]');

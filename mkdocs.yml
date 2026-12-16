@@ -73,6 +73,8 @@ nav:
           - tutorials/take-the-demo-tour.md
           - tutorials/first-set.md
           - tutorials/finish-a-half-built-set.md
+          - tutorials/see-what-is-missing-in-3d.md
+          - tutorials/build-a-set-in-3d.md
           - tutorials/build-from-your-bulk.md
           - tutorials/find-the-sets-in-a-bulk-lot.md
           - tutorials/build-from-what-you-have.md
@@ -85,6 +87,8 @@ nav:
           - how-to/index.md
           - At the table:
               - how-to/check-set-parts.md
+              - how-to/see-missing-parts-in-3d.md
+              - how-to/build-step-by-step-in-3d.md
               - how-to/export-missing-parts.md
               - how-to/pick-parts.md
               - how-to/match-stock-to-sets.md
@@ -100,6 +104,7 @@ nav:
               - how-to/receive-an-order.md
               - how-to/manage-wishlists.md
               - how-to/browse-your-sets.md
+              - how-to/view-a-set-in-3d.md
               - how-to/storage.md
               - how-to/storage-labels.md
               - how-to/pictures-and-prices.md

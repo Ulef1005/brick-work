@@ -7,7 +7,7 @@ verified: 0.9
 
 Do this when you want to see which sets are complete, where they sit, and what is still missing from each copy.
 
-Open **Collection → Sets**. The heading answers the first question, for example *3 of 7 sets incomplete*. Under it, the line shows how many copies and how many missing parts are in view, and the basis of the prices.
+Open **Collection → Sets**. The heading answers the first question, for example *4 of 8 sets incomplete*. Under it, the line shows how many copies and how many missing parts are in view, and the basis of the prices.
 
 ## Read a set tile
 
@@ -45,51 +45,8 @@ The row is one stop for the Tab key. Use the left and right arrow keys to choose
 
 ## 3D model
 
-A set can have a 3D model from the LDraw Official Model Repository. The model takes the place of the set picture and turns by itself. Drag sideways to turn it; it stops while you touch it. The set picture, if there is one, shows while the model loads. If the model cannot load, the picture stays and the 3D preview goes.
+A set can have a 3D model from the LDraw Official Model Repository, shown on its set page in place of the set picture. Choose **Open 3D view** for the full view. Each part of it has its own page:
 
-The set page shows the credit under the model: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
-
-The set page lists the other official models of the set under **Other models of this set**, after the 3D model or the copy's buttons. Each entry gives the result for the copy you are looking at, such as **Every part is there** or **2 parts missing**. Choose an entry to open that model in the full 3D view.
-
-- With more than one model, a **Model** field lets you choose.
-- The **Play build** button runs the model's build step by step in 15 seconds. **Stop** returns to the whole model.
-- When the build ends, an end card shows the set's name, the part count of the copy you are looking at and the credit. **Play again** runs the build once more; **Save wide picture** and **Save square picture** download the model and its end card as a PNG.
-- A flag names what a model lacks or differs in: **Alternate build**, **Model has missing parts**, **Patterns or stickers missing**.
-- While a model is converting, the page says *This 3D model is still being converted.*
-- When the model waits for the 3D set-up, the set page says what is missing and has **Set up 3D models**. The catalogue has no LDraw part numbers or the LDraw parts library is not on the server yet. While the set-up runs it says so, and if it stops it names the step and has **Try again**. The 3D view says the same where missing parts cannot be shown because the catalogue has no LDraw part numbers. On a read-only instance the hint has no button.
-- When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing. For an official set from 2020 on, the page adds that the LEGO Builder app may have 3D instructions, with a link to LEGO's page about the app. Brick Work does not know which sets the app covers.
-
-When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs; **Building instructions** says *Not built yet* for now.
-
-`Can I build it?` appears on the set page of a set you have no copy of, when the set has a model. Switch it on to see what your loose stock can build. The model then marks only the pieces you still need. The page gives the share you can build, and the missing parts can go to a wanted list. The same switch is in the full view, where the **Missing parts** tab lists every line.
-
-Under the model in the full view are zoom, **Top**, **Angled**, **Reset**, **Spin**, **Pan**, **See through** and **Keys**. **Spin** turns the model by itself, **Pan** lets a drag move it, and **See through** makes unmarked pieces faint. On a computer, 1 to 4 choose views, 0 resets, + and − zoom, S spins, P pans, T sees through; **Keys** lists them; phones hide zoom and **Keys**. The **Model** tab has a panel beside the model with **Play build**, the number of pieces, steps and sub-models, and the sub-model picker. The **Missing** switch is there when the copy you are looking at has missing pieces. While **Missing** is on, **Missing shown in** and **Rest of the model** appear below it. The build ends with the same end card as on the set page.
-
-The **Model** tab also has a **Sections** list. It starts with **Whole model**, then one row for each section of the set. Choose a row to show that section alone; the copy and model you chose stay. **Colour by section** tints each section by its state: complete ones in purple, missing ones in near black, damaged ones in grey, and untied ones in pale grey. It starts off. On the set page, the **In the 3D model** block has a **Sections** row when the model has sections. It names the incomplete sections of the copy you look at.
-
-**Apart**, a slider above the Sections list, pulls the model's sections away from each other, from **Together** to **Apart**. It needs a model with sections and the whole model, so it is not there for one section or a sub-model. From half way, each section shows its name, and a name that would cover another is left out.
-
-Tap a part in the full 3D view to see what it is, where it is kept, its price and a link to its page. A printed part is marked.
-
-The **Missing parts** tab highlights every instance of each missing part in colour against a pale model by default. Tap a line in the list to focus its pieces and show its missing count on the model. **Missing shown in** lets you choose the colour the missing pieces are shown in (**Part colour**, **Orange**, **Blue** or **Pink**). **Rest of the model** switches the other pieces between **Pale** and **In colour** (where **Part colour** is named **Pale**). Both choices are kept for each set in this browser; another set starts with **Part colour** and **Pale**. Lines not in the model are listed at the bottom. Damaged parts are listed in their own group, headed **Damaged**. A missing line you have a stand-in for says so, for example **2 of 16 missing, 1 of them a stand-in**. A stand-in you no longer need is listed under **Stand-ins no longer needed**. To add a stand-in, choose **Use a stand-in** on a missing line, then **Take 1** beside a part in loose stock. Choose **Preview** beside a part to see the places it would take in the model before you take it. **Give back 1** under **Stand-ins** returns it to loose stock. When a copy has both missing and damaged parts, a **Missing**, **Damaged** and **Both** switch shows one group or both, and **Both** is the default. In the model, damaged parts are drawn white with ink dots, so they stand apart from missing parts by shape, not colour alone.
-
-The **Building instructions** tab steps through the model one building step at a time. **Next** and **Back**, the arrow keys and Page Up and Page Down move between steps, and you can type a step number or choose a cell in the strip. The model shows what is built so far pale and the pieces of this step in their colour. The list names the parts of the step and how many you need. With a copy, each line says how many you have. A step with missing pieces is hatched in the strip. A box names the first step you cannot build and says how far you can build. On a set you do not own, with the build switch on, the step where your loose parts first run out is marked. **Build until stuck** takes you to the last step you can build with the parts you have. A row of the same name on the set page shows the same sentence. A model whose file has no step markers is cut into layers by height instead. Where the list would show where a part is kept, it does not yet.
-
-The `part` query parameter of the 3D view, `part=<item_id>:<colour_id>` (or `part=<item_id>` for a figure), opens **Building instructions** at the step that needs the part. The view highlights the places of the part and offers **Show all**.
-
-If your catalogue is older than the 3D feature, Brick Work shows a hint and you must download the catalogue again.
-
-The model opens complete, even when a copy has missing parts. Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.
-
-- **Missing** turns the rest of the model pale by default and shows the missing pieces in their colour. Pieces behind others stay hidden.
-- On the set page, **Missing shown in** and **Rest of the model** sit under the model's buttons while **Missing** is on.
-- **Rest of the model** has two choices: **Pale** (the default: the pieces you have are pale) and **In colour** (the pieces you have keep their colour). With **In colour**, the missing pieces stay in the colour you chose, and with **Part colour** (named **Pale**) they are shown pale. The choice is kept per set in this browser with the colour. On the **Missing parts** tab both choices are there and there is no **Missing** switch.
-- With **In colour**, each missing piece you can see has a dark line and a white line around it. Pieces hidden behind others get no line.
-- **Play build** and the saved picture follow **Missing**. With **Missing** off, they show the whole model; with **Missing** on or a line shown, missing pieces stay pale.
-- **Show in the model** on a missing line shows only that line's missing pieces, through whatever stands in front. Tap it again to go back.
-- A line whose part is not in the model has no such link.
-
-Anyone can contribute a model:
-
-- [The posting rules on the LDraw forum](https://forums.ldraw.org/thread-29719.html)
-- [A tool that makes a model file fit the rules](https://library.ldraw.org/omr/make-compliant)
+- [View a set in 3D](view-a-set-in-3d.md): the model, the full view, sections, other models and the 3D set-up.
+- [See missing parts in 3D](see-missing-parts-in-3d.md): a copy's missing and damaged parts, stand-ins and the share picture.
+- [Build a set step by step in 3D](build-step-by-step-in-3d.md): the building instructions, **Build until stuck**, where a part goes and `Can I build it?`.

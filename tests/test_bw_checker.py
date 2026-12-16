@@ -951,3 +951,12 @@ def test_the_set_page_count_reads_one_damaged(coll, copy):
     assert db.execute('SELECT sum(damaged) FROM copy_part WHERE copy_id=?', (copy,)).fetchone()[0] == 1
     row = next(r for r in checker.view(db, copy)['rows'] if r['token'] == part['token'])
     assert (row['damaged'], row['missing']) == (1, 1)
+
+
+def test_a_damaged_answer_refuses_a_spare_line(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    spare = next(r for r in state['rows'] if r['kind'] == 'spare')
+    mutate(db, copy, 'spares', include=True)
+    with pytest.raises(ValueError, match='Choose a part'):
+        mutate(db, copy, 'set_damaged', token=spare['token'], damaged=0)

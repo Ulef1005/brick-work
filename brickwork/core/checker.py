@@ -511,7 +511,7 @@ def _figure_line(db, copy_id, figure):
 
 
 def _part_row(by_token, token):
-    if not isinstance(token, str) or not token.startswith('p:') or token not in by_token:
+    if not isinstance(token, str) or not token.startswith('p:') or token not in by_token or by_token[token]['kind'] == 'spare':
         raise ValueError('Choose a part from this copy')
     return by_token[token]
 
@@ -626,6 +626,7 @@ def write(db, copy_id, payload, figure=None):
                     if isinstance(damaged, bool) or not isinstance(damaged, int) or not 0 <= damaged <= found:
                         raise ValueError('Choose a damaged count within the parts found')
                     mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(damaged=damaged))
+                    unlabel(db, copy_id)                                      # a hand-made change drops the "Checked on Rebrickable" label (#489)
                     settle()
                 else:
                     quantity = r['quantity']

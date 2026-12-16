@@ -468,7 +468,7 @@ def _hub_page(db):
     return dict(stale=len({r['item_id'] for r in admin.stale_prices(db)}), jobs=admin.count_jobs(db), unresolved=admin.count_unresolved(db),
                 instructions=db.execute('SELECT count(*) FROM instruction_file WHERE archived_at IS NULL').fetchone()[0],
                 missing=sum(row['missing'] for row in state['summary']), pictures={**state, 'matrix': pictures.matrix(db)},
-                models_missing=len(models3d.unchecked_sets(db)), models_setup3d=_models_setup3d(), price_key=bricklink_list_switch(db)['key'])
+                models_missing=len(models3d.sets_without_model(db)), models_split=models3d.missing_split(db), models_setup3d=_models_setup3d(), price_key=bricklink_list_switch(db)['key'])
 
 
 def catalogue_build_rows(db):

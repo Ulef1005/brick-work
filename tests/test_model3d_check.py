@@ -272,6 +272,98 @@ def test_hub_get_shows_unchecked_count_and_check_models_form(client, coll, monke
     assert soup.select_one('form [value="check_models"]').find_parent('form')['action'] == '/manage/hub'   # `/manage/tools` takes no POST of its own
 
 
+SETS_URL = 'https://library.ldraw.org/omr/sets'
+SET_PAGE = 'https://library.ldraw.org/omr/set/{}'
+
+
+def _none_row(db, item_id, omr_url):
+    db.execute(
+        "INSERT INTO set_model(item_id,position,omr_file,omr_url,state,fetched_at)"
+        " VALUES(?,0,NULL,?,'none','2026-12-08T00:00:00Z')", (item_id, omr_url))
+
+
+def _three_sets(coll):
+    numbers = ('1000-1', '1000-2', '2070-1')
+    for number in numbers:
+        coll.add_copy(number)
+    return [coll.item('sets', number) for number in numbers]
+
+
+def _card_text(client):
+    response = client.get('/manage/tools')
+    assert response.status_code == 200
+    soup = BeautifulSoup(response.data, 'html.parser')
+    return soup, ' '.join(soup.get_text(' ').split())
+
+
+def test_models_split_counts(coll, db):
+    s_404, s_page, s_empty = _three_sets(coll)
+    with transaction(db):
+        _none_row(db, s_404, SETS_URL)
+        _none_row(db, s_page, SET_PAGE.format('1000-2'))
+    assert models3d.missing_split(db) == {'not_in_repository': 1, 'no_model_yet': 1}
+    assert models3d.sets_without_model(db) == sorted([s_404, s_page, s_empty])
+
+
+def test_card_shows_both_split_lines(client, coll, db):
+    s_404, s_page, s_empty = _three_sets(coll)
+    with transaction(db):
+        _none_row(db, s_404, SETS_URL)
+        _none_row(db, s_page, SET_PAGE.format('1000-2'))
+    soup, text = _card_text(client)
+    assert '3 sets without a 3D model' in text
+    assert '1 is not in the model repository.' in text
+    assert '1 has a page there, but no model yet.' in text
+    assert soup.select_one('[data-models-not-repository]').get_text() == '1 is not in the model repository.'
+    assert soup.select_one('[data-models-no-page]').get_text() == '1 has a page there, but no model yet.'
+
+
+def test_card_shows_plural_split_lines(client, coll, db):
+    s1, s2, s3 = _three_sets(coll)
+    with transaction(db):
+        _none_row(db, s1, SETS_URL)
+        _none_row(db, s2, SETS_URL)
+    _, text = _card_text(client)
+    assert '3 sets without a 3D model' in text
+    assert '2 are not in the model repository.' in text
+    with transaction(db):
+        db.execute('DELETE FROM set_model')
+        _none_row(db, s1, SET_PAGE.format('1000-1'))
+        _none_row(db, s2, SET_PAGE.format('1000-2'))
+    _, text = _card_text(client)
+    assert '2 have a page there, but no model yet.' in text
+
+
+def test_card_hides_a_line_at_zero(client, coll, db):
+    s1, s2, s3 = _three_sets(coll)
+    with transaction(db):
+        for item_id in (s1, s2):
+            _none_row(db, item_id, SETS_URL)
+    soup, text = _card_text(client)
+    assert 'have a page there' not in text and 'has a page there' not in text
+    assert soup.select_one('[data-models-no-page]') is None
+    assert soup.select_one('[data-models-not-repository]') is not None
+    with transaction(db):
+        db.execute('DELETE FROM set_model')
+        for item_id in (s1, s2):
+            _none_row(db, item_id, SET_PAGE.format('x'))
+    soup, text = _card_text(client)
+    assert 'not in the model repository' not in text
+    assert soup.select_one('[data-models-not-repository]') is None
+    assert soup.select_one('[data-models-no-page]') is not None
+
+
+def test_card_button_says_find_and_download(client, coll, monkeypatch):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    coll.add_copy('1000-1')
+    soup, _ = _card_text(client)
+    button = soup.select_one('button[data-models-check]')
+    assert button is not None
+    assert button.get_text(strip=True) == 'Find and download 3D models'
+    form = button.find_parent('form')
+    assert form.select_one('input[name="action"]')['value'] == 'check_models'
+
+
 def test_download_found_without_a_batch_takes_every_collection_set(coll, db, tmp_path, monkeypatch):
     coll.add_copy('1000-1')
     held = models3d.collection_sets(db)

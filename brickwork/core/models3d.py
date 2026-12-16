@@ -20,6 +20,8 @@ from brickwork.store4.connect import has_catalogue
 from brickwork.store4.errors import Store4Error
 from .endcard import count_line  # noqa: F401
 
+OMR_SETS_URL = 'https://library.ldraw.org/omr/sets'     # copy of brickwork.store4.omr.OMR_SETS_URL (that module could not be checked for an import cycle)
+OMR_SET_PAGE_PREFIX = 'https://library.ldraw.org/omr/set/'
 RECHECK_AFTER = timedelta(days=28)
 HERO_MAX_TRIANGLES = 1_500_000
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
@@ -125,6 +127,44 @@ def unchecked_sets(db):
         for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none'")
     }
     return [item_id for item_id in sets if item_id not in checked]
+
+
+def sets_without_model(db):
+    """Return the ids of the collection sets without a 3D model, in id order: no `set_model` row, or only `none` rows.
+
+    This is the count definition of the Tools & Admin "3D models" card. The lookup list is `unchecked_sets`.
+    """
+    sets = collection_sets(db)
+    if not sets:
+        return []
+    checked = {
+        row[0]
+        for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none'")
+    }
+    return [item_id for item_id in sets if item_id not in checked]
+
+
+def missing_split(db):
+    """Return `{'not_in_repository': N, 'no_model_yet': M}` over `sets_without_model(db)`.
+
+    `not_in_repository`: the set has a `none` row whose `omr_url` is the repository's set list (`OMR_SETS_URL`),
+    which is what a 404 from the model repository leaves. `no_model_yet`: the set has a `none` row whose `omr_url`
+    is the set's own page there (the "No Models Yet" answer). A set without a row is in neither count; a set with
+    both kinds of row counts under `not_in_repository` only.
+    """
+    without = set(sets_without_model(db))
+    if not without:
+        return {'not_in_repository': 0, 'no_model_yet': 0}
+    not_in_repository = set()
+    no_model_yet = set()
+    for item_id, omr_url in db.execute("SELECT item_id, omr_url FROM set_model WHERE state='none' AND omr_url IS NOT NULL"):
+        if item_id not in without:
+            continue
+        if omr_url == OMR_SETS_URL:
+            not_in_repository.add(item_id)
+        elif omr_url.startswith(OMR_SET_PAGE_PREFIX):
+            no_model_yet.add(item_id)
+    return {'not_in_repository': len(not_in_repository), 'no_model_yet': len(no_model_yet - not_in_repository)}
 
 
 def batch_summary(db, batch):

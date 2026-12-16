@@ -778,6 +778,90 @@ def test_load_checks_scored_run_id(tmp_path, scored):
         load(data)
 
 
+LONG = {**SYNTH[0], 'steps': 5}
+
+
+def model_page(builds, *runs, model='M'):
+    return build_test_site.model_body(builds, list(runs), False, '../../', model)
+
+
+def test_the_first_mistake_text_comes_from_steps_before():
+    text = model_page([LONG], {**run('M', 'b', 'free'), 'steps_before_first_mistake': 3, 'run_id': 'M-b-1'})
+    assert 'First mistake in step 4' in text
+    done = model_page([LONG], {**run('M', 'b', 'free'), 'steps_before_first_mistake': 5, 'run_id': 'M-b-1'})
+    assert 'No mistake' in done and 'First mistake in step' not in done
+
+
+def test_first_mistake_step_must_match_steps_before():
+    builds = {'b': LONG}
+    good = {**run('M', 'b', 'free'), 'steps_before_first_mistake': 3}
+    build_test_site.check_run({**good, 'first_mistake_step': 4}, 'f.json', builds)
+    build_test_site.check_run({**good, 'steps_before_first_mistake': 5, 'first_mistake_step': None}, 'f.json', builds)
+    with pytest.raises(ValueError, match='first_mistake_step'):
+        build_test_site.check_run({**good, 'first_mistake_step': 5}, 'f.json', builds)
+    with pytest.raises(ValueError, match='first_mistake_step'):
+        build_test_site.check_run({**good, 'steps_before_first_mistake': 5, 'first_mistake_step': 6}, 'f.json', builds)
+    with pytest.raises(ValueError, match='first_mistake_step'):
+        build_test_site.check_run({**good, 'first_mistake_step': None}, 'f.json', builds)
+
+
+def test_cells_must_match_the_counts_of_an_ok_run():
+    builds = {'b': LONG}
+    ok = run('M', 'b', 'free')     # 5 fully right, 6 in the right place
+    build_test_site.check_run({**ok, 'cells': 'FFFFFCXXXX'}, 'f.json', builds)
+    with pytest.raises(ValueError, match='cells'):
+        build_test_site.check_run({**ok, 'cells': 'FFFFFFXXXX'}, 'f.json', builds)
+    with pytest.raises(ValueError, match='cells'):
+        build_test_site.check_run({**ok, 'cells': 'FFFFFCCXXX'}, 'f.json', builds)
+
+
+def test_a_failed_run_has_no_cell_strip():
+    failed = {**run('M', 'b', 'free', status='failed'), 'cells': 'X' * 10, 'run_id': 'M-b-1'}
+    assert 'bt-cells' not in model_page(SYNTH, failed)
+    ok = {**run('M', 'b', 'free'), 'cells': 'FFFFFCXXXX', 'run_id': 'M-b-1'}
+    assert 'bt-cells' in model_page(SYNTH, ok)
+    assert 'bt-cells' not in build_test_site.gallery_body(SYNTH, [failed], False, '../../')
+
+
+def test_runs_are_ordered_by_the_trailing_number_of_run_id():
+    runs = [{**run('M', 'b', 'free'), 'run_id': f'M-b-{n}'} for n in (10, 2)]
+    assert [r['run_id'] for r in build_test_site.runs_of(runs, 'M', 'b')] == ['M-b-2', 'M-b-10']
+
+
+def test_the_scored_caption_needs_a_scored_picture_and_a_run_of_the_build():
+    scored_build = {**SYNTH[0], 'pictures': {'model': 'm.webp', 'scored': 's.webp'}, 'scored_run_id': 'M-b-1'}
+    runs = [{**run('M', 'b', 'free'), 'run_id': 'M-b-1'}]
+    assert 'bt-scored' in build_test_site.body_html([scored_build], runs, False, '../')
+    no_picture = {**scored_build, 'pictures': {'model': 'm.webp'}}
+    assert 'bt-scored' not in build_test_site.body_html([no_picture], runs, False, '../')
+    two_builds = [scored_build, {**SYNTH[0], 'build_id': 'c', 'name': 'Boat'}]
+    elsewhere = [{**run('M', 'b', 'free'), 'run_id': 'M-b-2'}, {**run('M', 'c', 'free'), 'run_id': 'M-b-1'}]
+    assert 'bt-scored' not in build_test_site.body_html(two_builds, elsewhere, False, '../')
+
+
+def test_load_ignores_scored_run_id_without_a_scored_picture(tmp_path):
+    data = copy_fixtures(tmp_path)
+    builds = json.loads((data / 'builds.json').read_text())
+    builds['builds'][0]['pictures'] = {k: v for k, v in (builds['builds'][0]['pictures'] or {}).items() if k != 'scored'}
+    builds['builds'][0]['scored_run_id'] = 'no-such-run'
+    (data / 'builds.json').write_text(json.dumps(builds))
+    load(data)
+
+
+def test_a_tied_model_shows_the_tie_mark_on_all_three_stat_cards():
+    a, b = run('A', 'b', 'free'), run('B', 'b', 'free')
+    text = model_page(SYNTH, {**a, 'run_id': 'A-b-1'}, {**b, 'run_id': 'B-b-1'}, model='A')
+    assert text.count('Rank =1 of 2') == 3
+    assert 'Joint 1st of 2 AI models' in text
+
+
+def test_model_body_skips_a_build_without_runs_of_the_model():
+    other = {**SYNTH[0], 'build_id': 'c', 'name': 'Boat'}
+    text = model_page([SYNTH[0], other], {**run('M', 'b', 'free'), 'run_id': 'M-b-1'})
+    assert 'id="b"' in text and 'id="c"' not in text
+    assert 'Boat: ' not in text
+
+
 def test_every_new_page_has_resolving_links_and_alt_text(tmp_path):
     target = built(tmp_path)
     pages = sorted(target.glob('*/index.html'))

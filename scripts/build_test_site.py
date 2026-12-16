@@ -110,6 +110,11 @@ def check_run(run, file, builds_by_id):
     if is_ok or steps_ok is not None:
         if not is_int(steps_ok) or not 0 <= steps_ok <= steps_total:
             raise ValueError(f'{file}: steps_before_first_mistake must be an integer from 0 to steps_total ({steps_total}), got {steps_ok!r}')
+    if is_ok and 'first_mistake_step' in run:
+        expected = steps_ok + 1 if steps_ok + 1 <= steps_total else None
+        if run['first_mistake_step'] != expected or isinstance(run['first_mistake_step'], bool):
+            raise ValueError(f'{file}: first_mistake_step {run["first_mistake_step"]!r} must be {expected!r} '
+                             '(steps_before_first_mistake + 1, or null when that is past the last step)')
     run_cost = run.get('cost')
     if run_cost is not None and not isinstance(run_cost, dict):
         raise ValueError(f'{file}: cost must be an object or null, got {run_cost!r}')
@@ -144,6 +149,12 @@ def check_run(run, file, builds_by_id):
     cells = run.get('cells')
     if cells is not None and (not isinstance(cells, str) or len(cells) != total or not re.fullmatch(r'[FCX]*', cells)):
         raise ValueError(f'{file}: cells must be a string of F, C or X, one per piece (pieces_total {total}), got {cells!r}')
+    if is_ok and cells is not None:
+        fully, colour = cells.count('F'), cells.count('C')
+        if fully != run['fully_right']['4']:
+            raise ValueError(f'{file}: cells has {fully} F but fully_right["4"] is {run["fully_right"]["4"]!r}')
+        if fully + colour != run['place_any_colour']['4']:
+            raise ValueError(f'{file}: cells has {fully + colour} F and C but place_any_colour["4"] is {run["place_any_colour"]["4"]!r}')
     if run.get('picture') is not None:
         check_picture_name(run['picture'], file)
 
@@ -226,7 +237,8 @@ def load(folder):
     run_builds = {run['run_id']: run['build_id'] for run in runs}
     for build in builds:
         scored = build.get('scored_run_id')
-        if scored is not None and (not isinstance(scored, str) or run_builds.get(scored) != build['build_id']):
+        has_scored_picture = bool((build.get('pictures') or {}).get('scored'))
+        if scored is not None and has_scored_picture and (not isinstance(scored, str) or run_builds.get(scored) != build['build_id']):
             raise ValueError(f'{build["build_id"]}: scored_run_id {scored!r} must be the run_id of a run of this build')
     for model_name, covered in model_builds.items():
         missing = sorted(known - covered)
@@ -344,8 +356,12 @@ NUMBER_WORDS = {2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven'
 
 
 def runs_of(runs, model, build_id):
-    """The runs of one AI model on one build, in run order (the order of the data)."""
-    return [r for r in runs if r['model_name'] == model and r['build_id'] == build_id]
+    """The runs of one AI model on one build, in run order: the trailing number of run_id as an integer, then run_id."""
+    def order(r):
+        run_id = str(r.get('run_id', ''))
+        found = re.search(r'-(\d+)$', run_id)
+        return (int(found.group(1)) if found else 0, run_id)
+    return sorted((r for r in runs if r['model_name'] == model and r['build_id'] == build_id), key=order)
 
 
 def run_count(run, key='4'):
@@ -366,7 +382,10 @@ def cell_strip(cells):
 
 
 def metric_rank(rows, key, row):
-    return 1 + sum(1 for other in rows if other[key] > row[key] and not same_mean(other[key], row[key]))
+    """The rank on one metric, in the table's form: '3', or '=3' when another model is tied on it."""
+    position = 1 + sum(1 for other in rows if other[key] > row[key] and not same_mean(other[key], row[key]))
+    tied = any(other is not row and same_mean(other[key], row[key]) for other in rows)
+    return f'={position}' if tied else str(position)
 
 
 def date_text(iso):
@@ -554,7 +573,9 @@ def body_html(builds, runs, sample, up):
                                                             'that are fully right.</p>')
     lede_more = f' Here is what {len(shown_models)} of them built.' if len(shown_models) < n_models else ''
     scored_caption = ''
-    scored_run = next((r for r in runs if first.get('scored_run_id') and r.get('run_id') == first['scored_run_id']), None)
+    has_scored_picture = bool((first.get('pictures') or {}).get('scored'))
+    scored_run = next((r for r in runs if has_scored_picture and first.get('scored_run_id') and r.get('run_id') == first['scored_run_id']
+                       and r['build_id'] == first['build_id']), None)
     if scored_run is not None:
         number = runs_of(runs, scored_run['model_name'], scored_run['build_id']).index(scored_run) + 1
         scored_caption = (f'<p class="small bt-scored">{e(scored_run["model_name"])}, run {number}: {run_count(scored_run)} of '
@@ -726,6 +747,8 @@ def model_body(builds, runs, sample, up, model):
     sections = ''
     for b in builds:
         mine_b = runs_of(runs, model, b['build_id'])
+        if not mine_b:
+            continue
         counts = join_list(str(run_count(r)) for r in mine_b)
         cards = (f'<div class="card bt-run">{img(b["picture"], b["name"] + ": the instructions", "../img/")}'
                  f'<b>The instructions</b><span class="small mono">{e(b["pieces"])} pieces, {e(b["steps"])} steps</span></div>')
@@ -733,11 +756,11 @@ def model_body(builds, runs, sample, up, model):
             picture = img(r['picture'], f'{model}, {b["name"]}, run {number}: what it built', '../img/') if r.get('picture') else ''
             if r['status'] != 'ok':
                 mistake = 'No valid answer'
-            elif r.get('first_mistake_step') is not None:
-                mistake = f'First mistake in step {e(r["first_mistake_step"])}'
+            elif r['steps_before_first_mistake'] < b['steps']:
+                mistake = f'First mistake in step {r["steps_before_first_mistake"] + 1}'
             else:
                 mistake = 'No mistake'
-            strip = cell_strip(r['cells']) if r.get('cells') else ''
+            strip = cell_strip(r['cells']) if r.get('cells') and r['status'] == 'ok' else ''
             cards += (f'<div class="card bt-run">{picture}<b>Run {number}: <span class="mono">{run_count(r)} of {e(b["pieces"])}</span></b>'
                       f'<span class="small">{mistake}</span>{strip}</div>')
         sections += (f'<div class="sec{" alt" if sections == "" else ""}" id="{e(b["build_id"])}"><div class="inner">'
@@ -753,11 +776,11 @@ def model_body(builds, runs, sample, up, model):
         f'<p class="small">Lowest run {pct(row["low"])}, highest run {pct(row["high"])}</p>'
         f'<p class="small">Looser, not ranked: {pct(row["close"])} close, {pct(row["within_one_stud"])} within one stud</p></div>'
         f'<div class="card"><h3>Right place, any colour</h3><span class="bt-big mono">{pct(row["any_colour"])}</span>'
-        f'<p class="small">Rank {metric_rank(ranked, "any_colour", row)} of {n}</p>'
+        f'<p class="small">Rank {e(metric_rank(ranked, "any_colour", row))} of {n}</p>'
         f'<p class="small">Counts a piece even if its colour is wrong</p>'
         f'<p class="small">Looser, not ranked: {pct(row["any_close"])} close, {pct(row["any_stud"])} within one stud</p></div>'
         f'<div class="card"><h3>Steps before the first mistake</h3><span class="bt-big mono">{row["steps_before"]:.1f}</span>'
-        f'<p class="small">Rank {metric_rank(ranked, "steps_before", row)} of {n}</p>'
+        f'<p class="small">Rank {e(metric_rank(ranked, "steps_before", row))} of {n}</p>'
         f'<p class="small">The builds have {e(steps_list)} steps</p></div>')
     near = {r['model'] for r in ranked[max(0, index - 2):index + 3]}
     excerpt, _ = table(builds, runs, None, up, only=near, mark=model, label='Neighbouring ranks')
@@ -768,7 +791,7 @@ def model_body(builds, runs, sample, up, model):
     per_build = ''.join(f'<tr><th scope="row">{e(b["name"])}</th><td class="mono">{e(b["pieces"])}</td>'
                         f'<td class="mono">{pct(mean(share(r) for r in runs_of(runs, model, b["build_id"])))}</td>'
                         f'<td class="mono">{pct(mean(share(r, "place_any_colour") for r in runs_of(runs, model, b["build_id"])))}</td></tr>'
-                        for b in builds)
+                        for b in builds if runs_of(runs, model, b['build_id']))
     both = 'Both builds' if len(builds) == 2 else 'All builds'
     previous = (f'<a class="link" rel="prev" href="../{e(ranked[index - 1]["slug"])}/">Previous: {e(ranked[index - 1]["model"])}</a>'
                 if index > 0 else '')
@@ -825,7 +848,7 @@ def gallery_body(builds, runs, sample, up):
                 link = f'../{e(row["slug"])}/#{e(b["build_id"])}'
                 picture = (img(r['picture'], f'{row["model"]}, {b["name"]}, run {k}: what it built', '../img/') if r.get('picture')
                            else '<span class="bt-nopic small">No picture</span>')
-                strip = cell_strip(r['cells']) if r.get('cells') else ''
+                strip = cell_strip(r['cells']) if r.get('cells') and r['status'] == 'ok' else ''
                 cells += (f'<div class="bt-gcell"><a href="{link}">{picture}</a>'
                           f'<span class="small mono">{run_count(r)} of {e(b["pieces"])}</span>{strip}</div>')
             body += (f'<div class="bt-grow bt-mrow" style="--b:{len(builds)}"><div class="bt-gleft"><a href="../{e(row["slug"])}/"><b>{e(row["model"])}</b></a>'

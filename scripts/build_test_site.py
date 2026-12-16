@@ -55,6 +55,8 @@ def check_picture_file(folder, name, context):
         raise ValueError(f'{context}: the picture img/{name} must not be a symlink')
     if not path.is_file():
         raise ValueError(f'{context}: the picture img/{name} is missing in {folder}')
+    if not path.resolve().is_relative_to((folder / 'img').resolve()):
+        raise ValueError(f'{context}: the picture img/{name} must lie inside the img folder')
 
 
 def is_int(value):
@@ -62,7 +64,7 @@ def is_int(value):
 
 
 def is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def check_positive_int(value, field, context):
@@ -85,9 +87,26 @@ def check_run(run, file, builds_by_id):
         counts = run.get(field)
         if not isinstance(counts, dict):
             raise ValueError(f'{file}: {field} must be an object of counts')
+        for key in ('4', '8', '20'):
+            if key not in counts:
+                raise ValueError(f'{file}: {field} is missing the key {key!r}')
         for key, value in counts.items():
             if not is_int(value) or not 0 <= value <= total:
                 raise ValueError(f'{file}: {field}[{key!r}] must be an integer from 0 to pieces_total ({total}), got {value!r}')
+    steps_total = builds_by_id[run['build_id']]['steps']
+    steps_ok = run.get('steps_before_first_mistake')
+    if not is_int(steps_ok) or not 0 <= steps_ok <= steps_total:
+        raise ValueError(f'{file}: steps_before_first_mistake must be an integer from 0 to steps_total ({steps_total}), got {steps_ok!r}')
+    if not isinstance(run.get('status'), str):
+        raise ValueError(f'{file}: status must be a string, got {run.get("status")!r}')
+    run_cost = run.get('cost')
+    if isinstance(run_cost, dict):
+        if run_cost.get('kind') not in ('usd', 'subscription', 'free', 'unknown'):
+            raise ValueError(f'{file}: cost.kind {run_cost.get("kind")!r} must be usd, subscription, free or unknown')
+        if run_cost['kind'] == 'usd' and run['status'] == 'ok':
+            usd = run_cost.get('usd')
+            if not is_number(usd) or usd < 0:
+                raise ValueError(f'{file}: cost.usd must be a number of at least 0, got {usd!r}')
     date = run.get('run_date')
     try:
         if not isinstance(date, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
@@ -116,6 +135,13 @@ def load(folder):
     """(builds, runs) from folder/builds.json and folder/runs/*.json. Validates schema, licence, ids, URLs, picture names/files,
     non-empty data, run data, complete model coverage, and unique run ids and model slugs."""
     folder = Path(folder)
+    if (folder / 'img').is_symlink():
+        raise ValueError(f'{folder}: the img folder must not be a symlink')
+    if (folder / 'builds.json').is_symlink():
+        raise ValueError(f'{folder}: builds.json must not be a symlink')
+    for file in (folder / 'runs').glob('*.json'):
+        if file.is_symlink():
+            raise ValueError(f'{file.name}: a run file must not be a symlink')
     data = json.loads((folder / 'builds.json').read_text())
     if data.get('schema') != SCHEMA:
         raise ValueError(f'builds.json: schema {data.get("schema")!r}, expected {SCHEMA}')
@@ -390,7 +416,7 @@ def repeat_items(builds, runs):
     for r in runs:
         attempt = r.get('attempt') or 1
         if attempt > 1:
-            reason = 'ran out of tokens' if str(r.get('repeat_reason', '')).startswith('ran out of') else 'failed'
+            reason = 'ran out of tokens' if re.search(r'\btokens?\b', str(r.get('repeat_reason', '')), re.I) else 'failed'
             key = (reason, attempt - 1, r.get('repeat_extra_usd') is not None)
             groups.setdefault(key, []).append(f'{e(r["model_name"])}, {e(names.get(r["build_id"], r["build_id"]))}')
     if not groups:
@@ -433,11 +459,14 @@ def body_html(builds, runs, sample, up):
     tie_note = ''
     first_tie = next((r for r in shown if r['tied']), None)
     if first_tie:
-        if all(r['equal_means'] for r in shown if r['tied']):
-            tie_text = f'Tied: the two means are the same. The next rank is {first_tie["next_rank"]}.'
+        two = first_tie['next_rank'] - first_tie['rank'] == 2
+        means = 'the two means' if two else 'the means'
+        if first_tie['equal_means']:
+            tie_text = f'Tied: {means} are the same. The next rank is {first_tie["next_rank"]}.'
         else:
-            tie_text = (f'Tied: the gap between the two means is smaller than either '
-                        f'AI model\'s spread. The next rank is {first_tie["next_rank"]}.')
+            spreads = 'either AI model\'s spread' if two else 'any AI model\'s spread'
+            tie_text = (f'Tied: the gap between {means} is smaller than '
+                        f'{spreads}. The next rank is {first_tie["next_rank"]}.')
         tie_note = f'<p class="small"><span class="mono">{e(first_tie["label"])}</span> {tie_text}</p>'
     top, bottom = ranked[0], ranked[-1]
 
@@ -449,7 +478,7 @@ def body_html(builds, runs, sample, up):
     for p in first.get('parts') or []:
         part_alt = p['name'] + ', ' + p['colour'] + ': the part'
         parts_grid += (f'<figure class="bt-part">{img(p["picture"], part_alt)}'
-                       f'<figcaption class="small">{e(p["count"])} ×{e(p["name"])}, {e(p["colour"])}</figcaption></figure>')
+                       f'<figcaption class="small">{e(p["count"])} × {e(p["name"])}, {e(p["colour"])}</figcaption></figure>')
     first_pictures = first.get('pictures') or {}
     model_img = img(first_pictures['model'], first['name'] + ': the finished model') if first_pictures.get('model') else ''
     scored_img = img(first_pictures['scored'], first['name'] + ': what gets scored') if first_pictures.get('scored') else ''

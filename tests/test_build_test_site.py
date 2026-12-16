@@ -418,6 +418,73 @@ def test_a_symlinked_picture_raises(tmp_path):
         load(data)
 
 
+def test_a_symlinked_img_folder_raises(tmp_path):
+    data = copy_fixtures(tmp_path)
+    moved = tmp_path / 'elsewhere'
+    (data / 'img').rename(moved)
+    (data / 'img').symlink_to(moved, target_is_directory=True)
+    with pytest.raises(ValueError, match='symlink'):
+        load(data)
+
+
+def test_a_symlinked_builds_json_or_run_file_raises(tmp_path):
+    data = copy_fixtures(tmp_path / 'a')
+    moved = tmp_path / 'builds-elsewhere.json'
+    (data / 'builds.json').rename(moved)
+    (data / 'builds.json').symlink_to(moved)
+    with pytest.raises(ValueError, match='symlink'):
+        load(data)
+    data = copy_fixtures(tmp_path / 'b')
+    file = sorted((data / 'runs').glob('*.json'))[0]
+    moved = tmp_path / 'run-elsewhere.json'
+    file.rename(moved)
+    file.symlink_to(moved)
+    with pytest.raises(ValueError, match='symlink'):
+        load(data)
+
+
+def test_repeat_wording_needs_the_word_token():
+    repeat = {**run('M', 'b', 'usd', 0.2), 'attempt': 2, 'repeat_extra_usd': 0.03}
+    text = page({**repeat, 'repeat_reason': 'ran out of time (30 min)'})
+    assert 'One run (M, Car) failed and was repeated once;' in text
+    assert 'ran out of tokens' not in text
+
+
+def test_the_part_caption_has_a_space_after_the_cross():
+    build = {**SYNTH[0], 'parts': [{'name': 'Brick 2 × 4', 'colour': 'white', 'count': 3, 'picture': 'p.webp'}]}
+    text = build_test_site.body_html([build], [run('M', 'b', 'free')], False, '../')
+    assert '3 × Brick 2 × 4, white' in text
+
+
+def test_tie_note_for_three_models_with_equal_means():
+    zero = {**run('A', 'b', 'free'), 'fully_right': {'4': 0, '8': 0, '20': 0}}
+    text = page(zero, {**zero, 'model_name': 'B'}, {**zero, 'model_name': 'C'})
+    assert 'Tied: the means are the same. The next rank is 4.' in text
+    assert 'the two means' not in text
+
+
+@pytest.mark.parametrize('changes, match', [
+    ({'cost': {'kind': 'usd', 'usd': float('nan')}, 'status': 'ok'}, 'cost.usd'),
+    ({'cost': {'kind': 'usd', 'usd': float('inf')}, 'status': 'ok'}, 'cost.usd'),
+    ({'cost': {'kind': 'usd', 'usd': '0.5'}, 'status': 'ok'}, 'cost.usd'),
+    ({'cost': {'kind': 'usd', 'usd': -0.5}, 'status': 'ok'}, 'cost.usd'),
+    ({'cost': {'kind': 'gold'}}, 'cost.kind'),
+    ({'fully_right': {'4': 1, '8': 1}}, 'fully_right'),
+    ({'place_any_colour': {'4': 1, '20': 1}}, 'place_any_colour'),
+    ({'steps_before_first_mistake': -1}, 'steps_before_first_mistake'),
+    ({'steps_before_first_mistake': 1000}, 'steps_before_first_mistake'),
+    ({'steps_before_first_mistake': 1.5}, 'steps_before_first_mistake'),
+    ({'steps_before_first_mistake': KeyError}, 'steps_before_first_mistake'),
+    ({'status': 5}, 'status'),
+    ({'status': KeyError}, 'status'),
+])
+def test_load_checks_numbers_and_required_keys(tmp_path, changes, match):
+    data = copy_fixtures(tmp_path)
+    edit_run(data, 0, **changes)
+    with pytest.raises(ValueError, match=match):
+        load(data)
+
+
 def edit_run(data, index, **changes):
     file = sorted((data / 'runs').glob('*.json'))[index]
     run_data = json.loads(file.read_text())

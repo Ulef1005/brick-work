@@ -919,13 +919,18 @@ function start(stage) {
           }
         }
         const tints = sectionsOn && sectionsData ? sectionTints(sectionsData, rec.inst) : null;
-        const tintSolid = solidIdx.length > 0 && tintPlan(tints, Boolean(rec.mesh.instanceColor)).needsWhiteBase;
+        const tintSolid = solidIdx.length > 0 && !Array.isArray(rec.origMaterial) && tintPlan(tints, Boolean(rec.mesh.instanceColor)).needsWhiteBase;
         if (tintSolid) {
           const tm = ensureCloneMesh(rec, 'tint', m => { const w = m.clone(); w.color.set(0xffffff); return w; }, 0);
-          const partColour = new THREE.Color().copy((Array.isArray(rec.origMaterial) ? rec.origMaterial[0] : rec.origMaterial).color);
+          // setColorAt copies the components, so one Color per tint value (and one for the part) is shared by every slot
+          const partColour = new THREE.Color().copy(rec.origMaterial.color);
+          const byTint = new Map();
           const tintColours = new Array(rec.origCount);
-          for (let i = 0; i < rec.origCount; i++) {
-            tintColours[i] = tints[i] != null ? new THREE.Color(tints[i]) : partColour.clone();
+          for (const i of solidIdx) {
+            const t = tints[i];
+            if (t == null) { tintColours[i] = partColour; continue; }
+            if (!byTint.has(t)) byTint.set(t, new THREE.Color(t));
+            tintColours[i] = byTint.get(t);
           }
           writeInstances(tm, rec.shownMatrices, tintColours, solidIdx, true, prevLimit, rec.localUp, filmDropY);
           tm.castShadow = true;

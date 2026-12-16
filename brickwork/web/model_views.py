@@ -692,17 +692,19 @@ def _full_view_counts(sc):
 
 
 def _steps_part_info_map(db, collection, steps_result):
-    info_cache = {}
+    """`{(item_id, color_id): row}` with the fields a step line shows (#1579): one batched `decorate`, not a full `detail` per part."""
+    keys = {}
     for entry in steps_result.get('steps') or ():
         for part in entry.get('parts') or ():
-            key = (part.get('item_id'), part.get('color_id'))
-            if key in info_cache:
-                continue
-            try:
-                info_cache[key] = collection.detail(db, key[0], colour=key[1])
-            except ValueError:
-                info_cache[key] = {}
-    return info_cache
+            keys[(part.get('item_id'), part.get('color_id'))] = None
+    pairs = [key for key in keys if key[0] is not None]
+    if not pairs:
+        return {key: {} for key in keys}
+    decorated = collection.decorate(db, [{'item_id': i, 'color_id': c} for i, c in pairs], collection.priorities(db))
+    info = {key: {} for key in keys}
+    for key, row in zip(pairs, decorated):
+        info[key] = row
+    return info
 
 
 _PART_PARAM_RE = re.compile(r'\A(\d{1,18})(?::(\d{1,18}))?\Z', re.ASCII)

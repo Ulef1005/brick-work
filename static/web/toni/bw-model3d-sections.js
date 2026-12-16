@@ -48,3 +48,12 @@ export function sectionTints(data, instSubs) {
       : null;
   });
 }
+
+/**
+ * What a batch needs to tint its solid pieces: a mesh without per-instance colours needs a white base, so the
+ * instance colour given to it is the colour shown.
+ */
+export function tintPlan(tints, hasInstanceColor) {
+  const needsWhiteBase = !hasInstanceColor && Array.isArray(tints) && tints.some(t => t != null);
+  return { needsWhiteBase };
+}

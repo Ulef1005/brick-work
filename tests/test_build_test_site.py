@@ -1470,7 +1470,7 @@ def test_the_share_pages_rank_by_group(tmp_path):
     single = (out / 'share-s.html').read_text()
     assert '2 among the AI models with one run of each build.' in single and '1st of 2 among' in single
     assert '4 AI models, 2 builds, 1 to 2 runs of each build.' in (out / 'share-build-test.html').read_text()
-    assert build_test_site.SHARE_FORMAT == 'share-3: grouped ranks'
+    assert build_test_site.SHARE_FORMAT == 'share-4: headline over all models'
 
 
 def test_the_cost_kind_rules_come_before_the_list_cost():
@@ -1554,5 +1554,7 @@ def test_the_cost_chart_labels_do_not_overlap():
     for p in boxes:                                   # no label covers a dot
         for x, y, _ in dots:
             assert not (p[0] < x + 7 and x - 7 < p[2] and p[1] < y + 7 and y - 7 < p[3])
+    edge = build_test_site.place_labels([(100 + 30 * i, 20, f'Top model {i}') for i in range(6)], 640, 0, 316)
+    assert all(p is None or (p['box'][1] >= 0 and p['box'][3] <= 316) for p in edge)   # labels stay inside the plot area
     alone = build_test_site.place_labels([(100, 100, 'Solo')], 640)
     assert alone[0]['anchor'] == 'start' and alone[0]['y'] == 104

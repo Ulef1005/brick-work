@@ -84,7 +84,7 @@ def any_logo(runs):
     return any(provider_logo(run.get('provider')) for run in runs or [])
 
 
-SHARE_FORMAT = 'share-3: grouped ranks'   # change it whenever the share pictures' text or figures change
+SHARE_FORMAT = 'share-4: headline over all models'   # change it whenever the share pictures' text or figures change
 
 
 def data_digest(folder):
@@ -188,13 +188,13 @@ def check_run(run, file, builds_by_id):
     run_steps = run.get('steps_total')
     if run_steps is not None and run_steps != builds_by_id[run['build_id']]['steps']:
         raise ValueError(f'{file}: steps_total {run_steps!r} differs from the build\'s steps {builds_by_id[run["build_id"]]["steps"]!r}')
-    provider = run.get('provider')
-    if not isinstance(provider, str) or not provider.strip():
-        raise ValueError(f'{file}: provider must be a non-empty string, got {provider!r}')
     status = run.get('status')
     if not isinstance(status, str) or status not in ('ok', 'failed'):
         raise ValueError(f'{file}: status must be "ok" or "failed", got {status!r}')
     is_ok = status == 'ok'
+    provider = run.get('provider')
+    if is_ok and (not isinstance(provider, str) or not provider.strip()):     # a failed run is dropped: it needs no provider
+        raise ValueError(f'{file}: provider must be a non-empty string, got {provider!r}')
     for field in ('fully_right', 'place_any_colour'):
         counts = run.get(field)
         if not isinstance(counts, dict):
@@ -339,16 +339,16 @@ def load_full(folder):
         model_builds.setdefault(model_name, set()).add(run['build_id'])
         runs.append(run)
         run_files[run['run_id']] = file.name
-    if any(r.get('cost_list_usd') is not None for r in runs):   # one price basis for all: a list cost on some runs only would mix bases
-        for r in runs:
-            if isinstance(r.get('cost'), dict) and r['cost'].get('kind') == 'usd' and r.get('cost_list_usd') is None:
-                raise ValueError(f'{run_files[r["run_id"]]}: cost_list_usd is missing, but other runs have it; every run with a usd cost needs it')
     partial = sorted(name for name, covered in model_builds.items() if known - covered)
     if partial:   # a model with no scored run on some build cannot be ranked against the others: left out, like a model with none
         print(f'build test: not shown, no scored run on every build: {", ".join(partial)}', file=sys.stderr)
         runs = [run for run in runs if run['model_name'] not in partial]
         model_builds = {name: covered for name, covered in model_builds.items() if name not in partial}
     dropped = sorted(partial, key=lambda name: (name.casefold(), name))
+    if any(r.get('cost_list_usd') is not None for r in runs):   # one price basis for all: a list cost on some runs only would mix bases
+        for r in runs:
+            if isinstance(r.get('cost'), dict) and r['cost'].get('kind') == 'usd' and r.get('cost_list_usd') is None:
+                raise ValueError(f'{run_files[r["run_id"]]}: cost_list_usd is missing, but other shown runs have it; every run with a usd cost needs it')
     if not runs:
         raise ValueError(f'{folder}: no runs found in runs/ (failed runs are dropped)')
     run_builds = {run['run_id']: run['build_id'] for run in runs}
@@ -580,7 +580,7 @@ LABEL_HEIGHT, LABEL_CHAR_WIDTH = 14, 7.0     # the dot label's line height and i
 DOT_CLEARANCE = 7                               # half the box around a dot that no label may cover
 
 
-def place_labels(dots, width):
+def place_labels(dots, width, top=0, bottom=None):
     """Positions for the dot labels of the cost chart, so that no two labels overlap. `dots` is a list of (x, y, name); the result is a
     list in the same order of {'anchor', 'x', 'y', 'box'} (box = left, top, right, bottom) or None when the label was dropped. A label goes
     in order of y, to the right of its dot (to the left near the right edge); when it would overlap a placed label it tries the other
@@ -600,7 +600,7 @@ def place_labels(dots, width):
             text_y = y + 4 + shift
             box = (text_x if side == 'start' else text_x - text_width, text_y - 11,
                    text_x + text_width if side == 'start' else text_x, text_y + 3)
-            if box[0] < 0 or box[2] > width:
+            if box[0] < 0 or box[2] > width or box[1] < top or (bottom is not None and box[3] > bottom):   # inside the plot area
                 continue
             if any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in boxes):
                 continue
@@ -632,7 +632,7 @@ def cost_chart(rows):
                      f'<text class="tick" x="{x_of(tick):.1f}" y="{height - bottom + 18}" text-anchor="middle">{label}</text>')
     parts.append(f'<text class="axis" x="{(left + width - right) / 2:.0f}" y="{height - 6}" text-anchor="middle">Cost per run (log scale)</text>')
     spots = [(x_of(p['cost']), y_of(p['best'])) for p in points]
-    placed = place_labels([(x, y, p['model']) for (x, y), p in zip(spots, points)], width)
+    placed = place_labels([(x, y, p['model']) for (x, y), p in zip(spots, points)], width, 0, height - bottom)
     for (x, y), p, spot in zip(spots, points, placed):
         label = ''
         if spot is not None:
@@ -713,7 +713,7 @@ def body_html(builds, runs, sample, up, dropped=()):
     for run in runs:
         key = (run['model_name'], run['build_id'])
         per_pair[key] = per_pair.get(key, 0) + 1
-    pair_counts = [per_pair.get((r['model'], b['build_id']), 0) for r in rows_all if r['model'] not in single_names for b in builds]
+    pair_counts = [per_pair.get((r['model'], b['build_id']), 0) for r in rows_all for b in builds]
     min_runs, max_runs = min(pair_counts), max(pair_counts)
     n_runs = str(min_runs) if min_runs == max_runs else f'{min_runs} to {max_runs}'
     run_date = date_text(max(run['run_date'] for run in runs))

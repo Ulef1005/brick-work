@@ -54,44 +54,6 @@ For a set without a model, Brick Work links to the repository, where anyone can 
 **Next on the roadmap:** build state per copy and custom sets, so a part is never counted twice and a MOC is a set like any other ([roadmap preview](https://brick-work.app/roadmap/), no dates).
 
 <p align="center">
-  <a href="https://brick-work.app/demo/">Demo</a> ·
-  <a href="#install">Install</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/Ulef1005/brick-work/milestones">Roadmap</a> ·
-  <a href="https://brick-work.app/docs/">Docs</a> ·
-  <a href="https://brick-work.app/">Website</a>
-</p>
-
-<p align="center"><sub>Listed on
-  <a href="https://brickset.com/article/131478/app-directory">Brickset</a> ·
-  <a href="https://selfh.st/weekly/2026-12-04/">Self-Host Weekly</a> ·
-  <a href="https://www.brickdiscovery.com/tools/brick-work/">Brick Discovery</a> ·
-  <a href="https://ca.unraid.net/apps/brick-work-1lgx2601p4cr10">Unraid Apps</a>
-</sub></p>
-
-## Roadmap preview: your sets in 3D
-
-<p align="center">
-  <img src="docs/img/readme/6085-1-build-film.gif" alt="A 3D model of set 6085-1 builds itself step by step, then the castle turns pale and four missing parts stand out in colour" width="720">
-</p>
-
-<p align="center"><sub>Preview: design prototype, sample data. Not rendered by the app yet; the four missing parts are invented.<br>
-Model: Stefan Frenz, <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>, <a href="https://library.ldraw.org/media/omr_models/1619/6085-1.mpd">LDraw Official Model Repository</a>; parts: <a href="https://www.ldraw.org/">LDraw.org</a>; converted for Brick Work.</sub></p>
-
-An upcoming milestone brings 3D models of your sets into Brick Work, using community models from the [LDraw Official Model Repository](https://library.ldraw.org/omr). The foundations are in progress; none of the features below is in a release yet.
-
-**Planned first**
-
-- **Your set in 3D:** for most sets, the set page shows a live, turning model of your copy ([#1101](https://github.com/Ulef1005/brick-work/issues/1101)).
-- **Missing parts in the model:** see where each missing part sits in the build ([#1102](https://github.com/Ulef1005/brick-work/issues/1102)).
-- **3D building instructions:** step by step, with the parts each step needs and where they go ([#1104](https://github.com/Ulef1005/brick-work/issues/1104)).
-- **A build film of your copy:** one button plays your copy building itself, with the missing parts standing out ([#1259](https://github.com/Ulef1005/brick-work/issues/1259)).
-
-**Planned after:** build until you run out of parts, status by section, mark damaged parts, tap a part to find it, "can I build it?", a close part from your loose stock in place of a missing one, pictures for sets without a photo, your own MOC files, a share picture, 3D models in the demo, where does this part go, pull the model apart, a collection shelf. [All 3D issues](https://github.com/Ulef1005/brick-work/milestone/29).
-
-3D models are there for sets that have a model in the LDraw repository. For a set without one, Brick Work will point you to LDraw, where you can contribute one.
-
-<p align="center">
   <a href="https://brick-work.app/demo/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/img/readme/3e-part-desktop-1440-dark.png">

@@ -409,6 +409,7 @@ async function drawShareCardBlob(format, data, setImage, dataLogo) {
   const layout = shareCardLayout(format.width, format.height, lines.length, stripLayout.height);
 
   let pictured = false;
+  let captureErr = null;
   if (activeCapture) {
     try {
       const modelBlob = await capturePicture({ width: layout.model.w, height: layout.model.h, look: 'missing', card: null });
@@ -417,11 +418,18 @@ async function drawShareCardBlob(format, data, setImage, dataLogo) {
       pictured = true;
     } catch (err) {
       console.warn('bw-model3d: picture', err);
+      captureErr = err;
     }
   }
   if (!pictured && setImage) {
     const setImg = await loadLogo(setImage);
-    drawContainedImage(ctx, setImg, layout.model.x, layout.model.y, layout.model.w, layout.model.h);
+    pictured = drawContainedImage(ctx, setImg, layout.model.x, layout.model.y, layout.model.w, layout.model.h);
+  }
+  if (!pictured && captureErr) {
+    // the live picture failed and the set picture could not stand in: name the step instead of sharing an empty card
+    const failure = new Error('Picture capture failed');
+    failure.shareStep = 'picture';
+    throw failure;
   }
 
   // Draw all lines when everything fits and data.more is 0; otherwise reserve slot rowsFit - 1 for the overflow count (or skip lines if fewer than 2 slots fit).
@@ -630,8 +638,9 @@ async function onShareClick(btn) {
     step = 'window';
     openShareDialog(data, cards);
   } catch (err) {
-    console.warn('bw-model3d:', step, err);
-    showTemporaryError(btn, describeShareFailure(step, err));
+    const failedStep = err?.shareStep || step;
+    console.warn('bw-model3d:', failedStep, err);
+    showTemporaryError(btn, describeShareFailure(failedStep, err));
   } finally {
     clearTimeout(timer);
     sharing = false;

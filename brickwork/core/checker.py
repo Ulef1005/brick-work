@@ -678,12 +678,20 @@ def write(db, copy_id, payload, figure=None):
                             sections[t]['missing'] = previous[t]['missing']
                             if 'damaged' in previous[t]:
                                 sections[t]['damaged'] = max(0, min(previous[t].get('damaged', 0), steps[t] - previous[t]['missing']))
-                        continue
-                    remaining = line_missing
-                    for t in mine:
-                        take = min(remaining, steps[t])
-                        sections[t]['missing'] = take
-                        remaining -= take
+                    else:
+                        remaining = line_missing
+                        for t in mine:
+                            take = min(remaining, steps[t])
+                            sections[t]['missing'] = take
+                            remaining -= take
+                    # The line's damaged pieces stay on the sections: when the carried counts do not add up to the line, hand them out in order, each within its section's found.
+                    line_damaged = max(0, min(by_token[line]['damaged'] or 0, sum(sections[t]['q'] - sections[t]['missing'] for t in mine)))
+                    if sum(sections[t].get('damaged', 0) for t in mine) != line_damaged:
+                        remaining = line_damaged
+                        for t in mine:
+                            take = min(remaining, sections[t]['q'] - sections[t]['missing'])
+                            sections[t]['damaged'] = take
+                            remaining -= take
                 ordered = [dict(token=t, kind='part', missing=v['missing']) for t, v in sections.items()] + [r for r in ordered if r['kind'] == 'figure']
             if scope == 'missing':
                 # #222: walk only the parts the last check left missing; every other part keeps its answer from the earlier session.
@@ -721,10 +729,10 @@ def write(db, copy_id, payload, figure=None):
                     if figure:                                              # damaged is tracked on set checks only
                         raise ValueError('Choose a part from this copy')
                     section = s['sections'].get(token) if sectioned else None
-                    if sectioned and section is None:
-                        raise ValueError('Choose a part from this copy')
+                    if sectioned and section is None and any(base_token(t) == token for t in s['sections']):
+                        raise ValueError('Choose a part from this copy')              # a split line is answered per section; a line added after the start is its own step
                     r = _part_row(by_token, base if section else token)
-                    found = (section['q'] - section['missing']) if section else (r['quantity'] - (r['missing'] or 0))
+                    found = (section['q'] - section['missing']) if section else ((r['quantity'] or 0) - (r['missing'] or 0))
                     damaged = payload.get('damaged')
                     if isinstance(damaged, bool) or not isinstance(damaged, int) or not 0 <= damaged <= found:
                         raise ValueError('Choose a damaged count within the parts found')

@@ -267,3 +267,27 @@ def test_set_damaged_across_two_sections_and_restart_carry_over(coll, copy, line
     s = checker.session(db, copy)
     assert s['sections'][a['token'] + '@main']['damaged'] == 0
     assert s['sections'][a['token'] + '@1']['damaged'] == 2
+
+
+def test_a_start_hands_the_lines_damaged_pieces_to_its_sections(coll, copy, lines):
+    db = coll.db
+    a = lines['a']
+    db.execute('UPDATE copy_part SET missing=0, damaged=3 WHERE id=?', (a['id'],))
+    s = start(db, copy)
+    assert s['sections'][a['token'] + '@main']['damaged'] == 2
+    assert s['sections'][a['token'] + '@1']['damaged'] == 1
+    mutate(db, copy, 'set_damaged', token=a['token'] + '@1', damaged=0)
+    assert line(db, a)['damaged'] == 2                  # the line's damaged piece can be cleared again
+
+
+def test_set_damaged_on_a_line_added_after_the_start_is_its_own_step(coll, copy, lines):
+    db = coll.db
+    s = start(db, copy)
+    token = lines['b']['token']
+    s['sections'] = {t: v for t, v in s['sections'].items() if checker.base_token(t) != token}
+    s['order'] = [t for t in s['order'] if checker.base_token(t) != token]
+    checker._put_session(db, copy, None, s)
+    mutate(db, copy, 'set_damaged', token=token, damaged=1)
+    assert line(db, lines['b'])['damaged'] == 1
+    with pytest.raises(ValueError, match='Choose a part from this copy'):
+        mutate(db, copy, 'set_damaged', token=lines['a']['token'], damaged=1)   # a split line is answered per section

@@ -60,6 +60,7 @@
     if (['answer','found_one','set_count'].includes(payload.action)) {
       const found = payload.action === 'found_one' ? r.quantity - (r.missing || 0) + 1 : payload.found;
       r.missing = r.quantity - found; r.checked = 1; s.answers[r.token] = 'answered';
+      if ((r.damaged || 0) > found) r.damaged = found;   // the server lowers damaged with found (#1575)
       if (r.missing && !s.misses.includes(r.token)) s.misses = [r.token, ...s.misses];
       else if (!r.missing) s.misses = s.misses.filter(t => t !== r.token);   // found in full: the part leaves Missing so far (#383)
       if (payload.action === 'answer') s.cursor = Math.min(s.order.indexOf(r.token)+1, s.order.length);

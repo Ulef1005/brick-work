@@ -27,7 +27,7 @@ from .completeness import derived_state
 from .transaction import transaction
 
 CHECKED_FLAG = store_copies.CHECKED_FLAG
-ORDERS = ('inventory', 'largest', 'colour', 'group')
+ORDERS = ('inventory', 'largest', 'colour', 'group', 'section')
 SESSION_COLUMNS = ('session_id', 'order_mode', 'spares', 'session_json', 'finished', 'started_at', 'updated_at')
 _REQUEST = ContextVar('checker_request_operation', default=None)       # the client's operation id while an Undo runs, for its receipt
 
@@ -62,6 +62,48 @@ def sorter(mode, position, moved=None):
     if mode == 'colour':
         return lambda r: (r.get('color_name') or 'Unknown colour', r.get('item_no') or '', position[r['token']])
     return lambda r: position[r['token']]
+
+
+def base_token(token):
+    """The line token of a step token: `p:7@main` is the line `p:7`; a line or figure token is its own base."""
+    return token.partition('@')[0]
+
+
+def _sectioned(s):
+    return bool(s and s.get('sections'))
+
+
+def _kinds(s, by_token):
+    """The kind of every step token of a check. `by_token` maps a line token to its row. A section session walks section tokens (kind
+    `part`), the figure lines and the spare lines; any other session walks the lines themselves."""
+    if not _sectioned(s):
+        return {t: r['kind'] for t, r in by_token.items()}
+    kinds = {t: 'part' for t in s['sections'] if base_token(t) in by_token and by_token[base_token(t)]['kind'] == 'part'}
+    split = {base_token(t) for t in kinds}
+    kinds.update({t: r['kind'] for t, r in by_token.items() if r['kind'] != 'part' or t not in split})     # a line added after the start has no section: it is its own step
+    return kinds
+
+
+def _steps(s, inventory):
+    """`(token, missing)` of every step that must be answered before the set counts as checked (spares never)."""
+    if _sectioned(s):
+        lines = {r['token'] for r in inventory if r['kind'] == 'part'}
+        steps = [(t, v['missing'] or 0) for t, v in s['sections'].items() if base_token(t) in lines]
+        split = {base_token(t) for t, _ in steps}
+        return steps + [(r['token'], r['missing'] or 0) for r in inventory if r['kind'] == 'figure' or (r['kind'] == 'part' and r['token'] not in split)]
+    return [(r['token'], r['missing'] or 0) for r in inventory if r['kind'] != 'spare']
+
+
+def _required(s, rows):
+    """The tokens that must be answered: section tokens and figure tokens in a section session, else the non-spare line tokens."""
+    return [t for t, _ in _steps(s, rows)]
+
+
+def _found_in_full(s, inventory):
+    found = recovered(inventory)
+    if _sectioned(s):
+        found |= {t for t, v in s['sections'].items() if not v['missing']}
+    return found
 
 
 def recovered(inventory):
@@ -311,7 +353,7 @@ def _model(row):
         sort = 'inventory'
     return dict(id=row['session_id'], order=body['order'], cursor=body['cursor'], answers=body['answers'], misses=body['misses'], undo=body['undo'],
                 finished=bool(row['finished']), sort=sort, spares=row['spares'],
-                scope=body.get('scope'), members=body.get('members'))
+                scope=body.get('scope'), members=body.get('members'), model=body.get('model'), sections=body.get('sections'))
 
 
 def session(db, copy_id, figure=None):
@@ -332,8 +374,11 @@ def _put_session(db, copy_id, figure, s, started_at=None):
         body['sort'] = s['sort']
     if s.get('members'):
         body['members'] = s['members']                                 # a missing-only run: every part it walks, whatever a later walk of the skipped ones narrows `order` to
+    if s.get('sections'):
+        body['model'] = s.get('model')                                 # a section session: its model and the frozen section steps (#1463)
+        body['sections'] = s['sections']
     if s.get('scope'):
-        body['scope'] = s['scope']                                     # #222/#214: `missing` (the parts the last check left missing) or `skipped`; absent is the whole set
+        body['scope'] = s['scope']                                   # #222/#214: `missing` (the parts the last check left missing) or `skipped`; absent is the whole set
     body = json.dumps(body, separators=(',', ':'))
     db.execute('''INSERT INTO main.part_check(copy_id,copy_figure_id,session_id,order_mode,spares,session_json,finished,started_at,updated_at)
                   VALUES(?,?,?,?,?,?,?,?,?)''', (copy_id, figure, s['id'], _legacy_order_mode(s['sort']), s['spares'], body, int(bool(s['finished'])), started_at or stamp, stamp))
@@ -357,6 +402,7 @@ def snapshot(db, copy_id, tokens=(), figure=None):
     c = copy(db, copy_id)
     parts, figures = [], []
     for token in tokens:
+        token = base_token(token)
         if token.startswith('p:'):
             row = db.execute('SELECT id,checked,missing,damaged FROM main.copy_part WHERE copy_id=? AND id=?', (copy_id, int(token[2:]))).fetchone()
             if row:
@@ -413,7 +459,8 @@ def view(db, copy_id):
     """Return the copy, live checker rows and normalised saved session from the collection store."""
     c = header(db, copy_id)
     inventory = rows(db, copy_id)
-    s = normalise(session(db, copy_id), {r['token']: r['kind'] for r in inventory}, recovered(inventory))
+    s = session(db, copy_id)
+    s = normalise(s, _kinds(s, {r['token']: r for r in inventory}), _found_in_full(s, inventory))
     saved = db.execute("SELECT at FROM main.event WHERE entity_kind='part_check' AND entity_id=? AND field='save' AND via IN ('app','api','cli') ORDER BY id DESC LIMIT 1",
                        (entity_id(copy_id),)).fetchone() if s else None
     return dict(copy=c, rows=inventory, session=s, saved_at=saved[0] if saved else None)
@@ -429,7 +476,8 @@ def figure_view(db, copy_id, figure_id):
     inventory = rows(db, copy_id, figure=figure_id)
     info = dict(id=figure_id, item_id=whole['item_id'], item_type='M', item_no=label['item_no'], quantity=whole['quantity'], missing=whole['missing'],
                 name=_tidy(label['name']) or label['item_no'], image=label['image'])
-    s = normalise(session(db, copy_id, figure_id), {r['token']: r['kind'] for r in inventory}, recovered(inventory))
+    s = session(db, copy_id, figure_id)
+    s = normalise(s, _kinds(s, {r['token']: r for r in inventory}), _found_in_full(s, inventory))
     return dict(copy=c, figure=info, rows=inventory, session=s)
 
 
@@ -463,6 +511,8 @@ def choices(db):
         _describe(c, decorated[c['item_id']], ordinals[c['item_id']], c['id'] in flagged)
         stored = sessions.get(c['id'])
         wanted_tokens = required.get(c['id'], set())
+        if stored and stored.get('sections'):                  # a section session counts its section tokens and the figure lines
+            wanted_tokens = {t for t in stored['sections'] if base_token(t) in wanted_tokens} | {t for t in wanted_tokens if t.startswith('f:')}
         completed = sum((stored or {}).get('answers', {}).get(t) == 'answered' for t in wanted_tokens)   # skipped tokens stay to check
         lines, parts = counts.get(c['id'], (0, 0))
         result.append(dict(copy=c, entries=lines + figures.get(c['id'], 0), parts=parts or 0, session=stored, completed=completed, total=len(wanted_tokens)))
@@ -472,14 +522,15 @@ def choices(db):
 def saved_view(db, copy_id, tokens=(), figure=None):
     """The reply of a save: the changed rows only (the client keeps what it has, pictures included) and the progress counts."""
     inventory = rows(db, copy_id, decorate=False, figure=figure)
-    s = normalise(session(db, copy_id, figure), {r['token']: r['kind'] for r in inventory}, recovered(inventory))
+    s = session(db, copy_id, figure)
+    s = normalise(s, _kinds(s, {r['token']: r for r in inventory}), _found_in_full(s, inventory))
     counts = dict(found=0, missing=0, skipped=0, remaining=0)
     walked = set(s.get('members') or s['order']) if (s or {}).get('scope') == 'missing' else None      # a missing-only run counts its own parts, as the screen does
-    for r in inventory:
-        if r['kind'] == 'spare' or (walked is not None and r['token'] not in walked):
+    for token, missing in _steps(s, inventory):
+        if walked is not None and token not in walked:
             continue
-        answer = (s or {}).get('answers', {}).get(r['token'])
-        category = 'remaining' if not answer else 'skipped' if answer == 'skipped' else 'missing' if (r['missing'] or 0) > 0 else 'found'
+        answer = (s or {}).get('answers', {}).get(token)
+        category = 'remaining' if not answer else 'skipped' if answer == 'skipped' else 'missing' if missing > 0 else 'found'
         counts[category] += 1
     c = copy(db, copy_id)
     c['set_checked'] = checked(db, copy_id)
@@ -508,6 +559,12 @@ def mark_row(db, table, key, row, fields):
 def _figure_line(db, copy_id, figure):
     if not figure or not db.execute('SELECT 1 FROM main.copy_figure WHERE copy_id=? AND id=? AND retired_at IS NULL', (copy_id, figure)).fetchone():
         raise ValueError('This figure is not in this copy')
+
+
+def _part_row(by_token, token):
+    if not isinstance(token, str) or not token.startswith('p:') or token not in by_token or by_token[token]['kind'] == 'spare':
+        raise ValueError('Choose a part from this copy')
+    return by_token[token]
 
 
 def _earlier(db, operation, entity):
@@ -539,9 +596,14 @@ def write(db, copy_id, payload, figure=None):
         all_rows = rows(db, copy_id, decorate=False, figure=figure)
         by_token = {r['token']: r for r in all_rows}
         position = {r['token']: i for i, r in enumerate(all_rows)}
-        s = normalise(session(db, copy_id, figure), {t: r['kind'] for t, r in by_token.items()}, recovered(all_rows))
+        s = session(db, copy_id, figure)
+        s = normalise(s, _kinds(s, by_token), _found_in_full(s, all_rows))
+        kinds = _kinds(s, by_token)
+        sectioned = _sectioned(s)
         token = payload.get('token')
-        tokens = [token] if token in by_token else []
+        base = base_token(token) if isinstance(token, str) else None
+        # The receipt names the line (base token); a section token must be a step of this session.
+        tokens = [base] if base in by_token and (token == base or token in kinds) else []
 
         def settle():
             if not figure:                                   # a figure check never changes the set's derived completeness
@@ -578,29 +640,71 @@ def write(db, copy_id, payload, figure=None):
             order_mode = payload.get('order', 'inventory')
             if order_mode not in ORDERS:
                 raise ValueError('Choose an order')
+            if order_mode == 'section' and figure:
+                raise ValueError('Choose a part from this copy')
             sort = sorter(order_mode, position, part_groups.overrides(db))
             ordered = sorted((r for r in all_rows if r['kind'] != 'spare'), key=lambda r: ({'part': 0, 'figure': 1}[r['kind']], sort(r)))
             if figure and not ordered:
                 raise ValueError('This figure has no recorded parts')
             answers, spares, kept_scope, members = {}, None, None, None
+            model_id, sections = None, None
+            if order_mode == 'section':
+                model_id = payload.get('model')
+                if isinstance(model_id, str) and model_id.isascii() and model_id.isdigit() and len(model_id) < 19:
+                    model_id = int(model_id)                                  # one form for the stored model, so a restart finds the earlier session
+                groups = section_rows(db, copy_id, model_id) if type(model_id) is int and 0 < model_id < 2 ** 63 else None
+                if groups is None:
+                    raise ValueError('This set has no sections to check by')
+                steps = {}                                                  # section token -> section quantity, in group order
+                for group in groups:
+                    if group['section'] is not None:
+                        key = str(group['section']['sub'])
+                    elif group.get('label') == 'Not in the model':
+                        key = 'n'
+                    else:
+                        continue                                            # figures and spares keep their own tokens
+                    for r in group['rows']:
+                        steps[r['token'] + '@' + key] = r['quantity'] or 0
+                if not steps:
+                    raise ValueError('This set has no sections to check by')
+                previous = (s or {}).get('sections') if (s or {}).get('model') == model_id else None
+                sections = {t: dict(q=q, missing=0) for t, q in steps.items()}
+                for line in {base_token(t) for t in steps}:
+                    mine = [t for t in steps if base_token(t) == line]
+                    line_missing = by_token[line]['missing'] or 0
+                    # Keep the earlier section session's counts only while they still add up to the line's own missing count.
+                    if previous and all(t in previous and 0 <= previous[t]['missing'] <= steps[t] for t in mine) and sum(previous[t]['missing'] for t in mine) == line_missing:
+                        for t in mine:
+                            sections[t]['missing'] = previous[t]['missing']
+                        continue
+                    remaining = line_missing
+                    for t in mine:
+                        take = min(remaining, steps[t])
+                        sections[t]['missing'] = take
+                        remaining -= take
+                ordered = [dict(token=t, kind='part', missing=v['missing']) for t, v in sections.items()] + [r for r in ordered if r['kind'] == 'figure']
             if scope == 'missing':
                 # #222: walk only the parts the last check left missing; every other part keeps its answer from the earlier session.
+                ordered_all = ordered
                 ordered = [r for r in ordered if (r['missing'] or 0) > 0]
                 if not ordered:
                     raise ValueError('No part is missing')
                 walked = {r['token'] for r in ordered}
-                answers = {t: a for t, a in (s or {}).get('answers', {}).items() if t not in walked and t in by_token and by_token[t]['kind'] != 'spare'}
+                valid = {r['token'] for r in ordered_all} if sections is not None else {t for t, r in by_token.items() if r['kind'] != 'spare'}
+                answers = {t: a for t, a in (s or {}).get('answers', {}).items() if t not in walked and t in valid}
                 spares, kept_scope, members = 'no', 'missing', [r['token'] for r in ordered]
             s = dict(id=uuid.uuid4().hex, order=[r['token'] for r in ordered], cursor=0, answers=answers, misses=[], undo=[], finished=False, sort=order_mode,
-                     spares=spares, scope=kept_scope, members=members)
+                     spares=spares, scope=kept_scope, members=members, model=model_id, sections=sections)
             started_at = None
         else:
             if not s or payload.get('session') != s['id']:
                 raise ValueError('This check changed. Reload to continue.')
-            if action in ('answer', 'found_one', 'set_count', 'skip', 'select'):
-                if not tokens or (action not in ('found_one', 'set_count', 'select') and token not in s['order']):     # Found 1 and the stepper of Missing so far also reach a part outside a narrowed walk
+            if action in ('answer', 'found_one', 'set_count', 'set_damaged', 'skip', 'select'):
+                if not tokens or (action not in ('found_one', 'set_count', 'set_damaged', 'select') and token not in s['order']):     # Found 1 and the stepper of Missing so far also reach a part outside a narrowed walk
                     raise ValueError('Choose a part from this copy')
-                r = by_token[token]
+                if sectioned and action != 'set_damaged' and token not in kinds:      # a section session answers its section tokens, not the bare line
+                    raise ValueError('Choose a part from this copy')
+                r = by_token[base]
                 if action == 'select':
                     if token not in s['order']:                          # Review of a part a narrowed walk left out: it joins the walk's end
                         if r['kind'] == 'spare' and s['spares'] != 'yes':
@@ -611,14 +715,40 @@ def write(db, copy_id, payload, figure=None):
                     s['answers'][token] = 'skipped'
                     s['cursor'] = min(s['order'].index(token) + 1, len(s['order']))
                     settle()
+                elif action == 'set_damaged':
+                    if figure:                                              # damaged is tracked on set checks only
+                        raise ValueError('Choose a part from this copy')
+                    r = _part_row(by_token, token)
+                    found = r['quantity'] - (r['missing'] or 0)
+                    damaged = payload.get('damaged')
+                    if isinstance(damaged, bool) or not isinstance(damaged, int) or not 0 <= damaged <= found:
+                        raise ValueError('Choose a damaged count within the parts found')
+                    mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(damaged=damaged))
+                    unlabel(db, copy_id)                                      # a hand-made change drops the "Checked on Rebrickable" label (#489)
+                    settle()
                 else:
-                    quantity = r['quantity']
-                    found = quantity - (r['missing'] or 0) + 1 if action == 'found_one' else payload.get('found')
+                    section = s['sections'].get(token) if sectioned else None
+                    quantity = section['q'] if section else r['quantity']
+                    before = section['missing'] if section else (r['missing'] or 0)
+                    found = quantity - before + 1 if action == 'found_one' else payload.get('found')
                     if isinstance(found, bool) or not isinstance(found, int) or not 0 <= found <= quantity:
                         raise ValueError('Choose a count within the required quantity')
                     missing = quantity - found
-                    if token.startswith('p:'):
-                        mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(checked=True, missing=missing))
+                    if section:
+                        # The line moves by this section's change, so a change made meanwhile (Found 1, Take, an API mark) is kept.
+                        line_missing = max(0, min(r['quantity'], (r['missing'] or 0) + missing - before))
+                        fields = dict(missing=line_missing)
+                        if all(s['answers'].get(t) == 'answered' for t in s['sections'] if base_token(t) == base and t != token):
+                            fields['checked'] = True
+                        if (r['damaged'] or 0) > r['quantity'] - line_missing:
+                            fields['damaged'] = r['quantity'] - line_missing
+                        mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
+                        section['missing'] = missing
+                    elif token.startswith('p:'):
+                        fields = dict(checked=True, missing=missing)
+                        if (r['damaged'] or 0) > found:
+                            fields['damaged'] = found
+                        mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
                     else:
                         mark_row(db, 'copy_figure', dict(id=r['id'], copy_id=copy_id), r, dict(missing=missing))
                     s['answers'][token] = 'answered'
@@ -637,7 +767,7 @@ def write(db, copy_id, payload, figure=None):
                 s['cursor'] = max(0, min(len(s['order']), s['cursor'] + (-1 if action == 'back' else 1)))
             elif action == 'recheck':
                 # #214: walk the skipped parts (all, or the named ones) in the usual part view; every other answer stays.
-                skipped = {r['token'] for r in all_rows if r['kind'] != 'spare' and s['answers'].get(r['token']) == 'skipped'}
+                skipped = {t for t, kind in kinds.items() if kind != 'spare' and s['answers'].get(t) == 'skipped'}
                 wanted = payload.get('tokens')
                 if wanted is None:
                     chosen = skipped
@@ -648,8 +778,8 @@ def write(db, copy_id, payload, figure=None):
                 if not chosen:
                     raise ValueError('Nothing is skipped')
                 sort = sorter(s.get('sort', 'inventory'), position, part_groups.overrides(db))
-                ordered = sorted((by_token[t] for t in chosen), key=lambda r: ({'part': 0, 'figure': 1}[r['kind']], sort(r)))
-                s['order'], s['cursor'] = [r['token'] for r in ordered], 0
+                s['order'] = sorted(chosen, key=lambda t: ({'part': 0, 'figure': 1}[kinds[t]], sort(by_token[base_token(t)]), t))
+                s['cursor'] = 0
                 if s.get('scope') != 'missing':                                                        # a missing-only run stays one (badge, heading, counts)
                     s['scope'] = 'skipped'
             elif action == 'spares':
@@ -668,11 +798,11 @@ def write(db, copy_id, payload, figure=None):
                     s['order'] += [r['token'] for r in sorted(spare, key=sort) if r['token'] not in s['order']]
             elif action == 'finish':
                 if not figure:
-                    required = [r for r in all_rows if r['kind'] != 'spare']
+                    required = _required(s, all_rows)
                     wants = payload.get('checked')
                     if not isinstance(wants, bool):
                         raise ValueError('Choose whether the set is checked')
-                    if wants and any(s['answers'].get(r['token']) != 'answered' for r in required):
+                    if wants and any(s['answers'].get(t) != 'answered' for t in required):
                         raise ValueError('Answer the skipped and unchecked parts and figures first')
                     unlabel(db, copy_id)
                     flag = checked_flag(db)

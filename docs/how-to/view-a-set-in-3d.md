@@ -103,7 +103,7 @@ When a set has no set picture of its own, Brick Work renders one from the 3D mod
 
 *Since 1.3.0.*
 
-When you add a set, Brick Work asks the LDraw Official Model Repository for a model in the background. For the sets you already have, use **Check for 3D models** in **Tools & Admin** ([Settings and maintenance](settings-and-maintenance.md#3d-models)).
+When you add a set, Brick Work asks the LDraw Official Model Repository for a model in the background. For the sets you already have, use **Find and download 3D models** in **Tools & Admin**, which looks them up and downloads what it finds ([Settings and maintenance](settings-and-maintenance.md#3d-models)).
 
 The set page says what is going on:
 

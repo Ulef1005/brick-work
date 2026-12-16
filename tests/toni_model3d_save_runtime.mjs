@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const saveUrl = pathToFileURL(path.join(__dirname, '..', 'static', 'web', 'toni', 'bw-model3d-save.js')).href;
-const { canShareFile, shareOrDownload } = await import(saveUrl);
+const { canShareFile, shareOrDownload, describeShareFailure } = await import(saveUrl);
 
 function makeDocStub() {
   const created = [];
@@ -229,6 +229,42 @@ assert.equal(canShareFile(null, sampleFile), false);
   assert.equal(result, 'shared');
   assert.equal(shareCalls.length, 1);
   assert.equal(shareCalls[0].files[0].type, 'image/png');
+}
+
+{
+  const expected = {
+    card: 'Saving failed: card read',
+    picture: 'Saving failed: picture capture',
+    image: 'Saving failed: card drawing',
+    window: 'Saving failed: share window',
+  };
+  for (const [step, label] of Object.entries(expected)) {
+    const out = describeShareFailure(step, new Error('boom'));
+    assert.equal(out, label);
+    assert.equal(out.length < 40, true);
+  }
+
+  const cardHttp = describeShareFailure('card', new Error('HTTP 500'));
+  assert.equal(cardHttp, 'Saving failed: card read (HTTP 500)');
+  assert.equal(cardHttp.length < 40, true);
+  assert.equal(describeShareFailure('card', new Error('Invalid share card payload')), 'Saving failed: card read');
+
+  const secretMsg = `${'x'.repeat(97)}secret${'y'.repeat(97)}`;
+  assert.equal(secretMsg.length, 200);
+  const unknownOut = describeShareFailure('mystery', new Error(secretMsg));
+  assert.equal(unknownOut, 'Saving failed: mystery');
+  assert.equal(unknownOut.includes('secret'), false);
+
+  const longStep = '12345678901234567890abcdefghij';
+  assert.equal(longStep.length, 30);
+  assert.equal(describeShareFailure(longStep, new Error('boom')), 'Saving failed: 12345678901234567890');
+
+  for (const err of [undefined, null, 'raw error string', {}]) {
+    assert.equal(describeShareFailure('image', err), 'Saving failed: card drawing');
+  }
+  for (const badStep of [undefined, null, 42]) {
+    assert.equal(describeShareFailure(badStep, new Error('boom')), 'Saving failed: unknown');
+  }
 }
 
 console.log('model3d save runtime ok');

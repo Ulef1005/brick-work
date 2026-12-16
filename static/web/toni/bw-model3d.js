@@ -4,7 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FILM_DURATION_MS, MISSING_COLOURS, normaliseMissingChoice, readMissingChoice, writeMissingChoice, stepLimit, splitShown, stepAt, progressFraction, chooseFilmLook, resolveLook, pieceRole, isLooseGhost, missingPieceLook, standInLook, damagedPieceLook, previewStandInData, effectiveStandIn } from './bw-model3d-steps.js';
-import { sectionTints, parseSections } from './bw-model3d-sections.js';
+import { sectionTints, parseSections, tintPlan } from './bw-model3d-sections.js';
 import { APART_LABEL_T, apartOffsets, placeLabels } from './bw-model3d-apart.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
@@ -918,10 +918,23 @@ function start(stage) {
             ghostIdx = [];
           }
         }
-        if (solidIdx.length) {
+        const tints = sectionsOn && sectionsData ? sectionTints(sectionsData, rec.inst) : null;
+        const tintSolid = solidIdx.length > 0 && tintPlan(tints, Boolean(rec.mesh.instanceColor)).needsWhiteBase;
+        if (tintSolid) {
+          const tm = ensureCloneMesh(rec, 'tint', m => { const w = m.clone(); w.color.set(0xffffff); return w; }, 0);
+          const partColour = new THREE.Color().copy((Array.isArray(rec.origMaterial) ? rec.origMaterial[0] : rec.origMaterial).color);
+          const tintColours = new Array(rec.origCount);
+          for (let i = 0; i < rec.origCount; i++) {
+            tintColours[i] = tints[i] != null ? new THREE.Color(tints[i]) : partColour.clone();
+          }
+          writeInstances(tm, rec.shownMatrices, tintColours, solidIdx, true, prevLimit, rec.localUp, filmDropY);
+          tm.castShadow = true;
+          tm.receiveShadow = true;
+          tm.visible = true;
+          rec.mesh.visible = false;
+        } else if (solidIdx.length) {
           let tinted = rec.colors;
-          if (sectionsOn && sectionsData && rec.mesh.instanceColor) {
-            const tints = sectionTints(sectionsData, rec.inst);
+          if (tints && rec.mesh.instanceColor) {
             tinted = rec.colors ? Array.prototype.slice.call(rec.colors) : [];
             rec.inst.forEach((_, i) => { if (tints[i] != null) tinted[i] = new THREE.Color(tints[i]); });
           }
@@ -934,6 +947,7 @@ function start(stage) {
         } else {
           rec.mesh.visible = false;
         }
+        if (!tintSolid && rec.tintMesh) rec.tintMesh.visible = false;
         if (standIdx.length) {
           const sm = ensureCloneMesh(rec, 'stood', m => m, 0);
           const standColors = rec.colors ? rec.colors.slice() : [];
@@ -1973,6 +1987,7 @@ function start(stage) {
         if (rec.markedMesh?.visible && rec.markedMesh.count > 0) targets.push(rec.markedMesh);
         if (rec.damagedMesh?.visible && rec.damagedMesh.count > 0) targets.push(rec.damagedMesh);
         if (rec.stoodMesh?.visible && rec.stoodMesh.count > 0) targets.push(rec.stoodMesh);
+        if (rec.tintMesh?.visible && rec.tintMesh.count > 0) targets.push(rec.tintMesh);
       } else if (rec.mesh.visible) {
         targets.push(rec.mesh);
       }
@@ -2123,6 +2138,7 @@ function start(stage) {
       disposeMaterialVariant(rec.ghostMaterial);
       disposeMaterialVariant(rec.seeMaterial);
       disposeMaterialVariant(rec.focusMaterial);
+      disposeMaterialVariant(rec.tintMaterial);
       // the stood mesh of a batch shares the model's own materials; only the single-mesh path made clones
       if (rec.stoodMaterial && !rec.stoodMesh) disposeMaterialVariant(rec.stoodMaterial);
     }
@@ -2480,7 +2496,7 @@ function start(stage) {
             }
             const rec = {
               kind: 'instanced', inst, mesh: obj, origMaterial: obj.material, origCount: obj.count,
-              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, seeMesh: null, seeMaterial: null, focusMesh: null, focusMaterial: null, markedMesh: null, markedMaterial: null, markedColour: '', damagedMesh: null, damagedMaterial: null, stoodMesh: null, stoodMaterial: null,
+              stepEnd, localUp: null, matrices, colors, ghostMesh: null, ghostMaterial: null, seeMesh: null, seeMaterial: null, focusMesh: null, focusMaterial: null, markedMesh: null, markedMaterial: null, markedColour: '', damagedMesh: null, damagedMaterial: null, stoodMesh: null, stoodMaterial: null, tintMesh: null, tintMaterial: null,
             };
             obj.userData.bwRec = rec;
             batchRecords.push(rec);

@@ -64,7 +64,12 @@ def is_int(value):
 
 
 def is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def check_positive_int(value, field, context):
@@ -83,30 +88,37 @@ def check_run(run, file, builds_by_id):
         raise ValueError(f'{file}: pieces_total must be positive, got {total!r}')
     if total != builds_by_id[run['build_id']]['pieces']:
         raise ValueError(f'{file}: pieces_total {total!r} differs from the build\'s pieces {builds_by_id[run["build_id"]]["pieces"]!r}')
+    status = run.get('status')
+    if not isinstance(status, str) or status not in ('ok', 'failed'):
+        raise ValueError(f'{file}: status must be "ok" or "failed", got {status!r}')
+    is_ok = status == 'ok'
     for field in ('fully_right', 'place_any_colour'):
         counts = run.get(field)
         if not isinstance(counts, dict):
-            raise ValueError(f'{file}: {field} must be an object of counts')
-        for key in ('4', '8', '20'):
-            if key not in counts:
-                raise ValueError(f'{file}: {field} is missing the key {key!r}')
+            if is_ok or counts is not None:
+                raise ValueError(f'{file}: {field} must be an object of counts')
+            counts = {}
+        if is_ok:
+            for key in ('4', '8', '20'):
+                if key not in counts:
+                    raise ValueError(f'{file}: {field} is missing the key {key!r}')
         for key, value in counts.items():
             if not is_int(value) or not 0 <= value <= total:
                 raise ValueError(f'{file}: {field}[{key!r}] must be an integer from 0 to pieces_total ({total}), got {value!r}')
     steps_total = builds_by_id[run['build_id']]['steps']
     steps_ok = run.get('steps_before_first_mistake')
-    if not is_int(steps_ok) or not 0 <= steps_ok <= steps_total:
-        raise ValueError(f'{file}: steps_before_first_mistake must be an integer from 0 to steps_total ({steps_total}), got {steps_ok!r}')
-    if not isinstance(run.get('status'), str):
-        raise ValueError(f'{file}: status must be a string, got {run.get("status")!r}')
+    if is_ok or steps_ok is not None:
+        if not is_int(steps_ok) or not 0 <= steps_ok <= steps_total:
+            raise ValueError(f'{file}: steps_before_first_mistake must be an integer from 0 to steps_total ({steps_total}), got {steps_ok!r}')
     run_cost = run.get('cost')
+    if run_cost is not None and not isinstance(run_cost, dict):
+        raise ValueError(f'{file}: cost must be an object or null, got {run_cost!r}')
     if isinstance(run_cost, dict):
         if run_cost.get('kind') not in ('usd', 'subscription', 'free', 'unknown'):
             raise ValueError(f'{file}: cost.kind {run_cost.get("kind")!r} must be usd, subscription, free or unknown')
-        if run_cost['kind'] == 'usd' and run['status'] == 'ok':
-            usd = run_cost.get('usd')
-            if not is_number(usd) or usd < 0:
-                raise ValueError(f'{file}: cost.usd must be a number of at least 0, got {usd!r}')
+        usd = run_cost.get('usd')
+        if usd is not None and (not is_number(usd) or usd < 0):
+            raise ValueError(f'{file}: cost.usd must be a number of at least 0, got {usd!r}')
     date = run.get('run_date')
     try:
         if not isinstance(date, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
@@ -135,13 +147,17 @@ def load(folder):
     """(builds, runs) from folder/builds.json and folder/runs/*.json. Validates schema, licence, ids, URLs, picture names/files,
     non-empty data, run data, complete model coverage, and unique run ids and model slugs."""
     folder = Path(folder)
-    if (folder / 'img').is_symlink():
-        raise ValueError(f'{folder}: the img folder must not be a symlink')
+    if folder.is_symlink():
+        raise ValueError(f'{folder}: the data folder must not be a symlink')
+    for sub in ('runs', 'img'):
+        if (folder / sub).is_symlink():
+            raise ValueError(f'{folder}: the {sub} folder must not be a symlink')
+        if (folder / sub).is_dir():
+            for file in (folder / sub).iterdir():
+                if file.is_symlink():
+                    raise ValueError(f'{sub}/{file.name}: a file must not be a symlink')
     if (folder / 'builds.json').is_symlink():
         raise ValueError(f'{folder}: builds.json must not be a symlink')
-    for file in (folder / 'runs').glob('*.json'):
-        if file.is_symlink():
-            raise ValueError(f'{file.name}: a run file must not be a symlink')
     data = json.loads((folder / 'builds.json').read_text())
     if data.get('schema') != SCHEMA:
         raise ValueError(f'builds.json: schema {data.get("schema")!r}, expected {SCHEMA}')
@@ -416,7 +432,9 @@ def repeat_items(builds, runs):
     for r in runs:
         attempt = r.get('attempt') or 1
         if attempt > 1:
-            reason = 'ran out of tokens' if re.search(r'\btokens?\b', str(r.get('repeat_reason', '')), re.I) else 'failed'
+            text_reason = str(r.get('repeat_reason', ''))
+            out_of_tokens = re.search(r'ran out of (output )?tokens', text_reason, re.I) or 'max_tokens' in text_reason.lower()
+            reason = 'ran out of tokens' if out_of_tokens else 'failed'
             key = (reason, attempt - 1, r.get('repeat_extra_usd') is not None)
             groups.setdefault(key, []).append(f'{e(r["model_name"])}, {e(names.get(r["build_id"], r["build_id"]))}')
     if not groups:
@@ -463,6 +481,9 @@ def body_html(builds, runs, sample, up):
         means = 'the two means' if two else 'the means'
         if first_tie['equal_means']:
             tie_text = f'Tied: {means} are the same. The next rank is {first_tie["next_rank"]}.'
+        elif not two:
+            tie_text = (f'Tied: each AI model\'s mean is closer to the group\'s top mean than the smaller of their two spreads. '
+                        f'The next rank is {first_tie["next_rank"]}.')
         else:
             spreads = 'either AI model\'s spread' if two else 'any AI model\'s spread'
             tie_text = (f'Tied: the gap between {means} is smaller than '

@@ -450,6 +450,74 @@ def test_repeat_wording_needs_the_word_token():
     assert 'ran out of tokens' not in text
 
 
+def test_tie_note_for_three_models_with_unequal_means():
+    def two(name, a, b):
+        return [{**run(name, 'b', 'free'), 'pieces_total': 100, 'fully_right': {'4': n, '8': n, '20': n}} for n in (a, b)]
+    text = page(*two('A', 80, 100), *two('B', 82, 88), *two('C', 70, 90))   # means 0.90, 0.85, 0.80; spreads 0.20, 0.06, 0.20
+    assert ("Tied: each AI model's mean is closer to the group's top mean than the smaller of their two spreads. "
+            'The next rank is 4.') in text
+
+
+def test_repeat_wording_token_must_mean_running_out():
+    repeat = {**run('M', 'b', 'usd', 0.2), 'attempt': 2, 'repeat_extra_usd': 0.03}
+    text = page({**repeat, 'repeat_reason': 'invalid API token'})
+    assert 'One run (M, Car) failed and was repeated once;' in text
+    assert 'ran out of tokens' not in text
+    assert 'ran out of tokens' in page({**repeat, 'repeat_reason': 'hit max_tokens'})
+
+
+def test_a_symlinked_data_or_runs_folder_raises(tmp_path):
+    data = copy_fixtures(tmp_path / 'a')
+    moved = tmp_path / 'runs-elsewhere'
+    (data / 'runs').rename(moved)
+    (data / 'runs').symlink_to(moved, target_is_directory=True)
+    with pytest.raises(ValueError, match='symlink'):
+        load(data)
+    real = copy_fixtures(tmp_path / 'b')
+    link = tmp_path / 'link'
+    link.symlink_to(real, target_is_directory=True)
+    with pytest.raises(ValueError, match='symlink'):
+        load(link)
+
+
+def test_a_failed_run_may_have_empty_counts_and_no_steps(tmp_path):
+    data = copy_fixtures(tmp_path)
+    edit_run(data, 0, status='failed', fully_right={}, place_any_colour={}, steps_before_first_mistake=KeyError)
+    load(data)
+
+
+@pytest.mark.parametrize('usd', ['0.5', float('nan'), -1, True])
+def test_a_failed_run_checks_cost_usd(tmp_path, usd):
+    data = copy_fixtures(tmp_path)
+    edit_run(data, 0, status='failed', cost={'kind': 'usd', 'usd': usd})
+    with pytest.raises(ValueError, match='cost.usd'):
+        load(data)
+
+
+def test_cost_must_be_an_object_and_status_ok_or_failed(tmp_path):
+    data = copy_fixtures(tmp_path / 'a')
+    edit_run(data, 0, cost=0.42)
+    with pytest.raises(ValueError, match='cost'):
+        load(data)
+    data = copy_fixtures(tmp_path / 'b')
+    edit_run(data, 0, status='OK')
+    with pytest.raises(ValueError, match='status'):
+        load(data)
+    data = copy_fixtures(tmp_path / 'c')
+    edit_run(data, 0, status='ok', cost={'kind': 'usd', 'usd': None})
+    load(data)
+
+
+def test_a_huge_integer_usd_raises(tmp_path):
+    data = copy_fixtures(tmp_path)
+    file = sorted((data / 'runs').glob('*.json'))[0]
+    run_data = json.loads(file.read_text())
+    run_data['cost'] = {'kind': 'usd', 'usd': 10 ** 400}
+    file.write_text(json.dumps(run_data))
+    with pytest.raises(ValueError, match='cost.usd'):
+        load(data)
+
+
 def test_the_part_caption_has_a_space_after_the_cross():
     build = {**SYNTH[0], 'parts': [{'name': 'Brick 2 × 4', 'colour': 'white', 'count': 3, 'picture': 'p.webp'}]}
     text = build_test_site.body_html([build], [run('M', 'b', 'free')], False, '../')

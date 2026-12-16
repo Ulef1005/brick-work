@@ -168,17 +168,25 @@ def missing_split(db):
 
 
 def batch_summary(db, batch):
-    """Return `{'models': N, 'sets': M}` of `found` models for the collection sets of one bulk batch."""
+    """Return `{'models': N, 'sets': M, 'undownloaded': K}` for the collection sets of one bulk batch.
+
+    `models` counts the `ready` models and `sets` the sets they belong to. `undownloaded` counts the models whose download did not
+    happen: a `found` row (a network error or a retry-able failure leaves it so) and a `failed` row without `source_path` (a 404
+    on the download). A `failed` row with a `source_path` is a conversion failure and is not counted."""
     from .pipeline import BATCH_SQL, KIND
 
     held = set(collection_sets(db))
     rows = db.execute(
-        "SELECT item_id FROM set_model WHERE state='found' AND item_id IN ("
+        "SELECT item_id, state, source_path FROM set_model WHERE state IN ('ready', 'found', 'failed') AND item_id IN ("
         f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?)",
         (KIND, batch),
     ).fetchall()
-    found = [row[0] for row in rows if row[0] in held]
-    return {'models': len(found), 'sets': len(set(found))}
+    ready = [row[0] for row in rows if row[0] in held and row[1] == 'ready']
+    undownloaded = [
+        row[0] for row in rows
+        if row[0] in held and (row[1] == 'found' or (row[1] == 'failed' and row[2] is None))
+    ]
+    return {'models': len(ready), 'sets': len(set(ready)), 'undownloaded': len(undownloaded)}
 
 
 def queue_due(db, *, now=None):

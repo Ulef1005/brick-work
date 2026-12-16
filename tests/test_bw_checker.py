@@ -877,3 +877,77 @@ def test_a_found_token_that_is_not_plain_digits_is_refused_as_a_validation_error
 def test_a_found_token_of_five_thousand_digits_is_a_validation_error_1208(coll, copy):
     with pytest.raises(errors.ValidationFailed):
         checker.found_one(coll.db, copy, 'p:' + '9' * 5000)
+
+
+def test_a_damaged_answer_counts_within_the_parts_found_and_leaves_missing_alone(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mutate(db, copy, 'answer', token=part['token'], found=3)
+    checked_before = db.execute('SELECT checked FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0]
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=1)
+    row = db.execute('SELECT damaged, missing, checked FROM copy_part WHERE id=?', (part['id'],)).fetchone()
+    assert tuple(row) == (1, 1, checked_before)
+
+
+def test_a_damaged_count_above_the_parts_found_is_refused(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    figure = next(r for r in state['rows'] if r['kind'] == 'figure')
+    mutate(db, copy, 'answer', token=part['token'], found=3)
+    for damaged in (4, -1, True, 'one'):
+        with pytest.raises(ValueError, match='within the parts found'):
+            mutate(db, copy, 'set_damaged', token=part['token'], damaged=damaged)
+    for token in (figure['token'], 'p:9999'):
+        with pytest.raises(ValueError, match='Choose a part from this copy'):
+            mutate(db, copy, 'set_damaged', token=token, damaged=1)
+
+
+def test_undo_of_a_damaged_answer_restores_damaged_in_one_receipt(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    events_before = db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0]
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=1)
+    assert db.execute('SELECT damaged FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+    assert db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0] == events_before + 1
+    mutate(db, copy, 'undo')
+    assert db.execute('SELECT damaged FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 0
+
+
+def test_lowering_found_below_the_damaged_count_clamps_damaged_and_undo_restores_both(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mutate(db, copy, 'answer', token=part['token'], found=4)
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=3)
+    events_before = db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0]
+    mutate(db, copy, 'answer', token=part['token'], found=2)
+    assert tuple(db.execute('SELECT damaged, missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()) == (2, 2)
+    assert db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0] == events_before + 1
+    mutate(db, copy, 'undo')
+    assert tuple(db.execute('SELECT damaged, missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()) == (3, 0)
+
+
+def test_a_repeated_damaged_operation_changes_nothing(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    payload = dict(action='set_damaged', token=part['token'], damaged=1, operation='retry-damaged', session=state['session']['id'])
+    checker.write(db, copy, payload)
+    again = checker.write(db, copy, payload)
+    assert next(r for r in again['rows'] if r['token'] == part['token'])['damaged'] == 1
+    assert db.execute('SELECT damaged FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+    assert db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check' AND json_extract(new_value,'$.operation')='retry-damaged'").fetchone()[0] == 1
+
+
+def test_the_set_page_count_reads_one_damaged(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mutate(db, copy, 'answer', token=part['token'], found=3)
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=1)
+    assert db.execute('SELECT sum(damaged) FROM copy_part WHERE copy_id=?', (copy,)).fetchone()[0] == 1
+    row = next(r for r in checker.view(db, copy)['rows'] if r['token'] == part['token'])
+    assert (row['damaged'], row['missing']) == (1, 1)

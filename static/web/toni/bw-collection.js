@@ -746,6 +746,32 @@
 
   });
 })();
+// #1577: the aside boxes of an owned set copy fold. The server renders every box shut; the state each box was left in is kept on this device under its data-module.
+(() => {
+  const boxes=[...(document.querySelectorAll?.('[data-fold]')||[])];
+  if(!boxes.length)return;
+  const storeKey='bw-set-boxes';
+  const read=()=>{try{const stored=JSON.parse(localStorage.getItem(storeKey));if(stored&&typeof stored==='object'&&!Array.isArray(stored))return stored;}catch(_){}return {};};
+  const setOpen=(box,open)=>{
+    const toggle=box.querySelector('.bw-fold-toggle'),body=box.querySelector('.bw-fold-body');
+    if(!toggle||!body)return;
+    toggle.setAttribute('aria-expanded',String(open));body.hidden=!open;box.classList.toggle('bw-fold-open',open);
+  };
+  // Re-applied to a card that was replaced: the stored state beats the server's default.
+  const apply=list=>{const stored=read();list.forEach(box=>{if(!box||!box.dataset||box.dataset.fold===undefined)return;const open=stored[box.dataset.module];if(typeof open==='boolean')setOpen(box,open);});};
+  // Opens one box for the moment without writing the choice down (Edit parts needs the part list in view).
+  const open=name=>{const box=boxes.find(b=>b.dataset.module===name);if(box)setOpen(box,true);};
+  window.BrickSetBoxes={apply,open};
+  apply(boxes);
+  document.addEventListener('click',event=>{
+    const toggle=event.target.closest?.('.bw-fold-toggle'),box=toggle?.closest('[data-fold]');
+    if(!box)return;
+    const open=toggle.getAttribute('aria-expanded')!=='true';
+    setOpen(box,open);
+    const stored=read();stored[box.dataset.module]=open;
+    try{localStorage.setItem(storeKey,JSON.stringify(stored));}catch(_){}
+  });
+})();
 // Fetch prices in place; polling uses the existing durable job status contract.
 document.addEventListener?.('click',async event=>{
   const button=event.target.closest('[data-bc-fetch-prices]');
@@ -798,12 +824,16 @@ document.addEventListener?.('click',async event=>{
       if(remaining)notes.push(`${remaining} parts remain to fetch`);
       else if(complete && missing)notes.push(`${missing} ${missing===1?'part has':'parts have'} no sales yet`);
     }
-    if(notes.length){
+    const lead=fresh.dataset.fold!==undefined?[...fresh.querySelectorAll('[data-bc-fetch-status]')].find(n=>!n.closest('.bw-fold-body')):null;   // a folded card keeps its status line outside the body: the notes go there, where they show while it is shut
+    if(notes.length&&lead){
+      lead.textContent=notes.join(' · ');if(failed)lead.dataset.state='error';else delete lead.dataset.state;
+    }else if(notes.length){
       const note=document.createElement('p');note.className='secondary';note.setAttribute('role','status');if(failed)note.dataset.state='error';   // a job the worker failed or cancelled is said in the danger colour (R2-04)
       note.textContent=notes.join(' · ');(updated || fresh).append(note);
     }
     const card=scope?.closest('[data-module="prices"]') || document.querySelector('[data-module="prices"]');
     card?.replaceWith(fresh);
+    if(typeof window!=='undefined')window.BrickSetBoxes?.apply([fresh]);
     // A wish's page opens with the answer and a state tag that come from the same prices: they follow the card (#654).
     for(const selector of ['[data-wish-answer]','.bc-hero-status']){const next=doc.querySelector(selector),current=document.querySelector(selector);if(next&&current)current.replaceWith(next);}
     button.disabled=false;button.textContent=label;

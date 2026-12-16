@@ -101,6 +101,7 @@
   };
   const setMode = on => {
     editing = on;
+    if (on) window.BrickSetBoxes?.open?.('consists');   // the part list must be in view while editing, whatever the fold state
     if (on) module.setAttribute('data-bc-pl-editing', ''); else module.removeAttribute('data-bc-pl-editing');
     module.bcPartEditVisibility();
     module.bcRender?.();

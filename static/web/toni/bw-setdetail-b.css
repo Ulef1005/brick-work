@@ -309,3 +309,41 @@
 #bw-collection[data-b-copy] .bc-source .bc-status {white-space:normal;height:auto;min-height:22px;padding-top:2px;padding-bottom:2px}
 #bw-collection[data-b-copy] .bc-source-line {min-width:0;overflow-wrap:anywhere}
 #bw-collection[data-b-copy] .bc-source-line ~ .bc-source-line {flex-basis:100%}
+
+/* #1577 (frames 157 to 159): the six aside boxes fold. The header is the toggle: chevron, title in the label face, the key figure in the text face at the right.
+   Tokens only, so the dark theme and both widths follow; the 48 px header and the figures are frame 158's. */
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold {padding:0 14px;gap:0}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold>.actions:first-child {gap:10px}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold>.actions:first-child>h2 {flex:1;min-width:0}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle {display:flex;align-items:center;gap:8px;width:100%;min-height:48px;height:auto;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:none;color:var(--tw-text);font:600 12px/16px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;text-align:left;cursor:pointer}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle svg {order:-1;flex:none;width:18px;height:18px;color:inherit;transition:transform .15s}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle[aria-expanded=false] svg {transform:rotate(-90deg)}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-key {margin-left:auto;padding-left:6px;font:500 14px var(--tw-font);letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;color:var(--tw-text-2);white-space:nowrap}
+#bw-collection[data-b-copy] .bw-fold-body {display:flex;flex-direction:column;gap:10px;padding:2px 0 14px}
+#bw-collection[data-b-copy] .bw-fold-body[hidden] {display:none}
+#bw-collection[data-b-copy] .bc-part-list .bw-fold-body>p.secondary {margin:0;font:400 12.5px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-2)}
+#bw-collection[data-b-copy] [data-module="prices"].bw-fold>[data-bc-fetch-status] {margin:0 0 10px}
+@media(prefers-reduced-motion:reduce) {
+  #bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle svg {transition:none}
+}
+
+/* #1577 slice 3: status, the 3D model, Consists of and Other models fold too. They sit outside .bc-detail-aside, so these rules need no aside parent;
+   the header is the same 48 px toggle as the aside boxes'. */
+#bw-collection[data-b-copy] .bw-fold .bw-fold-toggle {display:flex;align-items:center;gap:8px;width:100%;min-height:48px;height:auto;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:none;color:var(--tw-text);font:600 12px/16px var(--tw-font-label);letter-spacing:.14em;text-transform:uppercase;text-align:left;cursor:pointer}
+#bw-collection[data-b-copy] .bw-fold .bw-fold-toggle svg {order:-1;flex:none;width:18px;height:18px;color:inherit;transition:transform .15s}
+#bw-collection[data-b-copy] .bw-fold .bw-fold-toggle[aria-expanded=false] svg {transform:rotate(-90deg)}
+#bw-collection[data-b-copy] .bw-fold .bw-fold-key {margin-left:auto;padding-left:6px;font:500 14px var(--tw-font);letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;color:var(--tw-text-2);white-space:nowrap}
+#bw-collection[data-b-copy] [data-module="status"].bw-fold .bc-progress-heading h3,
+#bw-collection[data-b-copy] [data-module="model3d"].bw-fold>.bm-block-title,
+#bw-collection[data-b-copy] [data-module="other-models"].bw-fold>.bm-others-title {margin:0}
+#bw-collection[data-b-copy] [data-module="status"].bw-fold .bc-progress-heading h3 {font:inherit}
+#bw-collection[data-b-copy] [data-module="model3d"].bw-fold>.bm-block-title {font:inherit;color:var(--tw-text)}
+#bw-collection[data-b-copy] [data-module="other-models"].bw-fold>.bm-others-title {font:inherit;color:var(--tw-text)}
+#bw-collection[data-b-copy] [data-module="status"].bw-fold>.bw-fold-body {display:block;padding:2px 0 6px}
+#bw-collection[data-b-copy] [data-module="consists"].bw-fold .bc-inventory-heading {justify-content:space-between;gap:10px;position:static;width:auto;height:auto;overflow:visible;clip-path:none}   /* the 768 px rule that hides the plain heading must not clip the fold header */
+#bw-collection[data-type]:not(#_):not(#_) .bm-block:has(> .bw-fold-body > .bm-group[hidden]) {display:none}   /* the folded 3D block hides with its group, as the plain one does (bw-model3d.css) */
+#bw-collection[data-b-copy] [data-module="consists"].bw-fold .bc-inventory-heading h2 {display:block;flex:1;min-width:0;margin:0;font:inherit;color:var(--tw-text)}
+#bw-collection[data-b-copy] [data-module="consists"].bw-fold>.bw-fold-body {display:block;padding:0 0 14px}
+@media(prefers-reduced-motion:reduce) {
+  #bw-collection[data-b-copy] .bw-fold .bw-fold-toggle svg {transition:none}
+}

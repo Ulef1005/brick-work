@@ -59,7 +59,7 @@ export async function shareOrDownload({
 const SHARE_STEP_LABELS = new Map([
   ['card', 'card read'],
   ['picture', 'picture capture'],
-  ['image', 'PNG encode'],
+  ['image', 'card drawing'],
   ['window', 'share window'],
 ]);
 

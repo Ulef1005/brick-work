@@ -235,7 +235,7 @@ assert.equal(canShareFile(null, sampleFile), false);
   const expected = {
     card: 'Saving failed: card read',
     picture: 'Saving failed: picture capture',
-    image: 'Saving failed: PNG encode',
+    image: 'Saving failed: card drawing',
     window: 'Saving failed: share window',
   };
   for (const [step, label] of Object.entries(expected)) {
@@ -260,7 +260,7 @@ assert.equal(canShareFile(null, sampleFile), false);
   assert.equal(describeShareFailure(longStep, new Error('boom')), 'Saving failed: 12345678901234567890');
 
   for (const err of [undefined, null, 'raw error string', {}]) {
-    assert.equal(describeShareFailure('image', err), 'Saving failed: PNG encode');
+    assert.equal(describeShareFailure('image', err), 'Saving failed: card drawing');
   }
   for (const badStep of [undefined, null, 42]) {
     assert.equal(describeShareFailure(badStep, new Error('boom')), 'Saving failed: unknown');

@@ -20,7 +20,7 @@ The model opens complete, even when the copy has missing parts.
 3. Under the switch, **Missing shown in** chooses the colour of the missing pieces: **Part colour**, **Orange**, **Blue** or **Pink**.
 4. **Rest of the model** chooses between **Pale**, where the pieces you have are pale, and **In colour**, where they keep their colour. With **In colour**, each missing piece you can see gets a dark and a white outline; pieces hidden behind others get none. The first colour choice is then named **Pale**.
 
-With **In colour**, the missing pieces keep the colour you chose; with **Part colour**, then named **Pale**, they are pale too. Both choices are kept for each set in this browser. Another set starts with **Part colour** and **Pale**.
+With **In colour**, the missing pieces keep the colour you chose; with **Part colour**, then named **Pale**, they are shown pale. Both choices are kept for each set in this browser. Another set starts with **Part colour** and **Pale**.
 
 A copy usually holds some pieces of a part and lacks others. Brick Work knows how many are missing, not which ones. The page says so: *Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.*
 
@@ -61,7 +61,7 @@ A stand-in you no longer need, because the real part has come, is listed under *
 
 *Since 1.3.0.*
 
-1. On the set page of a copy with missing parts, or on the **Model** or **Missing parts** tab of the full view, choose **Share picture**.
+1. Choose **Share picture**. It is on the set page of a copy with missing parts and under `Can I build it?` on a set you do not own. The **Model** and **Missing parts** tabs of the full view have it too.
 2. Pick a shape: square or portrait. Where your browser can share, the buttons read **Share square** and **Share portrait** and open its share sheet; elsewhere they read **Save square** and **Save portrait** and download a PNG.
 
 The picture shows the set and what is missing. No copy name, storage place, price or note is on it, so you can post it in a forum or send it to a seller.

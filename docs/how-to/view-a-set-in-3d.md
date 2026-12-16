@@ -108,7 +108,7 @@ When you add a set, Brick Work asks the LDraw Official Model Repository for a mo
 The set page says what is going on:
 
 - *This 3D model is still being converted.* The model is downloaded and is being made into a 3D file.
-- **Set up 3D models**: the LDraw parts library or the catalogue's LDraw part numbers are not on your server yet. Choose the button to fetch both. While the set-up runs the page says so; if it stops, it names the step and has **Try again**. On a read-only instance there is no button.
+- **Set up 3D models**: the LDraw parts library or the catalogue's LDraw part numbers are not on your server yet. Choose the button to fetch what is missing. While the set-up runs the page says so; if it stops, it names the step and has **Try again**. On a read-only instance there is no button.
 - *No 3D model of this set yet*: the repository has no model for the set. The page links to the **Model repository** and to **How to contribute** a model. A set that was never checked says nothing. For an official set from 2020 on, the page adds that the LEGO Builder app may have 3D instructions, with a link to LEGO's page about the app. Brick Work does not know which sets the app covers.
 
 Anyone can contribute a model to the repository:

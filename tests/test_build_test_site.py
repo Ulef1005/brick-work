@@ -665,6 +665,142 @@ def test_the_fixture_has_batch_and_a_repeated_run():
     assert 'One run (Model Alpha, ' in text
 
 
+def built(tmp_path):
+    build_test(tmp_path, FIXTURES)
+    return tmp_path / 'build-test'
+
+
+def fixture_rows():
+    builds, runs = load(FIXTURES)
+    return builds, runs, rank(standings(builds, runs))
+
+
+def test_a_model_page_for_every_model_with_a_matching_headline(tmp_path):
+    target = built(tmp_path)
+    builds, runs, ranked = fixture_rows()
+    main = (target / 'index.html').read_text()
+    for row_ in ranked:
+        text = (target / row_['slug'] / 'index.html').read_text()
+        percent = f'{row_["mean"] * 100:.0f}%'
+        assert f'{row_["model"]} put {percent} of the pieces fully right</h1>' in text
+        assert f'<td class="mono bt-main">{percent}</td>' in main
+        assert f'href="../{row_["slug"]}/"' not in main and f'href="../build-test/{row_["slug"]}/"' in main
+        assert f'Home</a> / <a href="../../build-test/">Build test</a> / {row_["model"]}' in text
+        assert 'Sample data' in text and 'Turn in 3D' not in text
+        assert f'of {len(ranked)} AI models.' in text
+        for b in builds:
+            assert f'<h2>{b["name"]}: ' in text and 'pieces fully right</h2>' in text
+
+
+def test_model_pages_link_to_their_neighbours(tmp_path):
+    target = built(tmp_path)
+    _, _, ranked = fixture_rows()
+    middle = (target / ranked[2]['slug'] / 'index.html').read_text()
+    assert f'href="../{ranked[1]["slug"]}/"' in middle and f'href="../{ranked[3]["slug"]}/"' in middle
+    assert f'All {len(ranked)} results' in middle and 'href="../#results"' in middle
+    first = (target / ranked[0]['slug'] / 'index.html').read_text()
+    assert 'Previous:' not in first and 'Next:' in first
+    assert 'Next:' not in (target / ranked[-1]['slug'] / 'index.html').read_text()
+    assert 'class="bt-me"' in middle
+
+
+def test_the_cell_strip_counts_and_label():
+    strip = build_test_site.cell_strip('FFCXXF')
+    assert strip.count('<i class="f">') == 3 and strip.count('<i class="c">') == 1 and strip.count('<i class="x">') == 2
+    assert 'aria-label="3 fully right, 1 wrong colour, 2 wrong place or left out"' in strip
+
+
+def test_a_model_page_shows_the_cell_strip_of_a_run(tmp_path):
+    target = built(tmp_path)
+    text = (target / 'model-alpha' / 'index.html').read_text()
+    assert 'aria-label="24 fully right, 2 wrong colour, 0 wrong place or left out"' in text
+    assert 'One cell per piece, in building order.' in text
+
+
+def test_the_gallery_has_a_row_per_model_and_a_view_per_run(tmp_path):
+    text = (built(tmp_path) / 'all' / 'index.html').read_text()
+    builds, runs, ranked = fixture_rows()
+    n_runs = max(len(build_test_site.runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds)
+    assert text.count('class="bt-gview"') == n_runs
+    assert text.count('class="bt-grow bt-mrow"') == n_runs * len(ranked)
+    assert f'id="run-{n_runs}"' in text and f'id="run-{n_runs + 1}"' not in text
+    assert 'Every build by every AI model</h1>' in text and 'href="#run-1">Run 1</a>' in text
+    assert f'<span class="mono">{len(ranked)}</span> AI models' in text and 'The instructions' in text
+    assert 'href="all/"' in (built(tmp_path) / 'index.html').read_text()
+
+
+def synth_runs(count):
+    return [{**run(f'M{i}', 'b', 'free'), 'fully_right': {'4': i, '8': i, '20': i}, 'picture': f'm{i}.webp'} for i in range(count)]
+
+
+def test_the_picture_rows_show_at_most_six_models_and_the_last_rank():
+    many = build_test_site.body_html(SYNTH, synth_runs(9), False, '../')
+    assert many.count('class="bt-fig bt-ai"') == 6
+    assert 'href="m0/">M0</a>' in many and 'href="m8/">M8</a>' in many     # the last rank, and the first
+    assert 'Here is what 6 of them built.' in many
+    assert 'Run 1 of each AI model. The number is the count of pieces that are fully right.' in many
+    few = build_test_site.body_html(SYNTH, synth_runs(4), False, '../')
+    assert few.count('class="bt-fig bt-ai"') == 4 and 'Here is what' not in few
+    plain = build_test_site.body_html(SYNTH, [{k: v for k, v in r.items() if k != 'picture'} for r in synth_runs(2)], False, '../')
+    assert 'class="card bt-plain bt-ai"' in plain
+
+
+def test_the_scored_caption_needs_scored_run_id(tmp_path):
+    builds, runs = load(FIXTURES)
+    scored = next(r for r in runs if r['run_id'] == builds[0]['scored_run_id'])
+    text = (built(tmp_path) / 'index.html').read_text()
+    caption = f'{scored["model_name"]}, run 1: {scored["fully_right"]["4"]} of {builds[0]["pieces"]} fully right.'
+    assert caption in text
+    assert 'bt-scored' not in page(run('M', 'b', 'free'))
+
+
+@pytest.mark.parametrize('changes, match', [
+    ({'cells': 'F' * 25}, 'cells'),
+    ({'cells': 'F' * 25 + 'Z'}, 'cells'),
+    ({'cells': 26}, 'cells'),
+    ({'picture': '../evil.webp'}, 'picture name'),
+    ({'picture': 5}, 'picture name'),
+])
+def test_load_checks_cells_and_picture(tmp_path, changes, match):
+    data = copy_fixtures(tmp_path)
+    edit_run(data, 0, **changes)
+    with pytest.raises(ValueError, match=match):
+        load(data)
+
+
+@pytest.mark.parametrize('scored', ['no-such-run', 'model-alpha-car-2-1', 5])
+def test_load_checks_scored_run_id(tmp_path, scored):
+    data = copy_fixtures(tmp_path)
+    builds = json.loads((data / 'builds.json').read_text())
+    builds['builds'][0]['scored_run_id'] = scored
+    (data / 'builds.json').write_text(json.dumps(builds))
+    with pytest.raises(ValueError, match='scored_run_id'):
+        load(data)
+
+
+def test_every_new_page_has_resolving_links_and_alt_text(tmp_path):
+    target = built(tmp_path)
+    pages = sorted(target.glob('*/index.html'))
+    _, _, ranked = fixture_rows()
+    assert len(pages) == len(ranked) + 1
+    for file in pages:
+        for tag, attrs in Images(file.read_text()).tags:
+            if tag == 'img' and 'img/' in attrs.get('src', ''):
+                assert ':' in attrs['alt'], attrs
+                assert (file.parent / attrs['src']).is_file(), attrs
+            href = attrs.get('href', '') if tag == 'a' else ''
+            if href and not href.startswith(('http', '#', 'mailto:')):
+                destination = (file.parent / href.partition('#')[0]).resolve()
+                if destination.is_relative_to(target.resolve()):
+                    assert (destination / 'index.html' if destination.is_dir() else destination).exists(), (file, href)
+
+
+def test_the_sitemap_lists_the_model_pages_and_the_gallery(tmp_path):
+    built(tmp_path)
+    urls = build_site.site_urls(tmp_path)
+    assert 'build-test/all/' in urls and 'build-test/model-alpha/' in urls
+
+
 def test_slug_collapses_non_alnum_and_load_rejects_collisions(tmp_path):
     assert build_test_site.slug('Claude 3.7 (Sonnet)!') == 'claude-3-7-sonnet'
     assert build_test_site.slug('--Model..A--') == 'model-a'

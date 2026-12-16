@@ -392,7 +392,7 @@ def json_ld():
 
 
 # The folders whose pages sit one level down (coming-from/<tool>/, questions/<slug>/, workflows/<slug>/) and go into the sitemap.
-SECOND_LEVEL = ('coming-from', 'questions', 'workflows')
+SECOND_LEVEL = ('coming-from', 'questions', 'workflows', 'build-test')
 
 # Build-time gates for the Sync page's copy (#815): off = shipped-now text, on = the "IF #NNN MERGES" text.
 SYNC_SHIPPED = {'brickowl': True,             # #522 (Brick Owl sync)
@@ -471,7 +471,7 @@ def lastmod(path):
         return latest_release()[2]
     if path in ('demo/', 'docs/'):
         return None
-    if path == 'build-test/':
+    if path.startswith('build-test/'):   # the main page, the model pages and the gallery share the data's date
         folder = SITE / 'build-test'
         if not (folder / 'builds.json').exists():
             return None

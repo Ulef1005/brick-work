@@ -676,6 +676,8 @@ def write(db, copy_id, payload, figure=None):
                     if previous and all(t in previous and 0 <= previous[t]['missing'] <= steps[t] for t in mine) and sum(previous[t]['missing'] for t in mine) == line_missing:
                         for t in mine:
                             sections[t]['missing'] = previous[t]['missing']
+                            if 'damaged' in previous[t]:
+                                sections[t]['damaged'] = max(0, min(previous[t].get('damaged', 0), steps[t] - previous[t]['missing']))
                         continue
                     remaining = line_missing
                     for t in mine:
@@ -702,7 +704,7 @@ def write(db, copy_id, payload, figure=None):
             if action in ('answer', 'found_one', 'set_count', 'set_damaged', 'skip', 'select'):
                 if not tokens or (action not in ('found_one', 'set_count', 'set_damaged', 'select') and token not in s['order']):     # Found 1 and the stepper of Missing so far also reach a part outside a narrowed walk
                     raise ValueError('Choose a part from this copy')
-                if sectioned and action != 'set_damaged' and token not in kinds:      # a section session answers its section tokens, not the bare line
+                if sectioned and token not in kinds:                                 # a section session answers its section tokens, not the bare line
                     raise ValueError('Choose a part from this copy')
                 r = by_token[base]
                 if action == 'select':
@@ -718,12 +720,21 @@ def write(db, copy_id, payload, figure=None):
                 elif action == 'set_damaged':
                     if figure:                                              # damaged is tracked on set checks only
                         raise ValueError('Choose a part from this copy')
-                    r = _part_row(by_token, token)
-                    found = r['quantity'] - (r['missing'] or 0)
+                    section = s['sections'].get(token) if sectioned else None
+                    if sectioned and section is None:
+                        raise ValueError('Choose a part from this copy')
+                    r = _part_row(by_token, base if section else token)
+                    found = (section['q'] - section['missing']) if section else (r['quantity'] - (r['missing'] or 0))
                     damaged = payload.get('damaged')
                     if isinstance(damaged, bool) or not isinstance(damaged, int) or not 0 <= damaged <= found:
                         raise ValueError('Choose a damaged count within the parts found')
-                    mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(damaged=damaged))
+                    if section:
+                        old_damaged = section.get('damaged', 0)
+                        new_line = max(0, min(r['quantity'] - (r['missing'] or 0), (r['damaged'] or 0) + (damaged - old_damaged)))
+                        mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(damaged=new_line))
+                        section['damaged'] = damaged
+                    else:
+                        mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(damaged=damaged))
                     unlabel(db, copy_id)                                      # a hand-made change drops the "Checked on Rebrickable" label (#489)
                     settle()
                 else:
@@ -740,10 +751,15 @@ def write(db, copy_id, payload, figure=None):
                         fields = dict(missing=line_missing)
                         if all(s['answers'].get(t) == 'answered' for t in s['sections'] if base_token(t) == base and t != token):
                             fields['checked'] = True
-                        if (r['damaged'] or 0) > r['quantity'] - line_missing:
-                            fields['damaged'] = r['quantity'] - line_missing
+                        section_damaged_before = section.get('damaged', 0)
+                        section_damaged_after = min(section_damaged_before, found)
+                        line_damaged = max(0, min(r['quantity'] - line_missing, (r['damaged'] or 0) + (section_damaged_after - section_damaged_before)))
+                        if line_damaged != (r['damaged'] or 0):
+                            fields['damaged'] = line_damaged
                         mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
                         section['missing'] = missing
+                        if 'damaged' in section or section_damaged_after != section_damaged_before:
+                            section['damaged'] = section_damaged_after
                     elif token.startswith('p:'):
                         fields = dict(checked=True, missing=missing)
                         if (r['damaged'] or 0) > found:

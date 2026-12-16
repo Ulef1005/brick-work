@@ -960,3 +960,16 @@ def test_a_damaged_answer_refuses_a_spare_line(coll, copy):
     mutate(db, copy, 'spares', include=True)
     with pytest.raises(ValueError, match='Choose a part'):
         mutate(db, copy, 'set_damaged', token=spare['token'], damaged=0)
+
+
+def test_non_section_set_damaged_regression_on_line_and_figure_tokens(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    figure = next(r for r in state['rows'] if r['kind'] == 'figure')
+    mutate(db, copy, 'answer', token=part['token'], found=3)
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=1)
+    row = db.execute('SELECT damaged, missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()
+    assert tuple(row) == (1, 1)
+    with pytest.raises(ValueError, match='Choose a part from this copy'):
+        mutate(db, copy, 'set_damaged', token=figure['token'], damaged=1)

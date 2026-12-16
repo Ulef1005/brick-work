@@ -78,8 +78,9 @@ def _kinds(s, by_token):
     `part`), the figure lines and the spare lines; any other session walks the lines themselves."""
     if not _sectioned(s):
         return {t: r['kind'] for t, r in by_token.items()}
-    kinds = {t: 'part' for t in s['sections'] if base_token(t) in by_token}
-    kinds.update({t: r['kind'] for t, r in by_token.items() if r['kind'] != 'part'})
+    kinds = {t: 'part' for t in s['sections'] if base_token(t) in by_token and by_token[base_token(t)]['kind'] == 'part'}
+    split = {base_token(t) for t in kinds}
+    kinds.update({t: r['kind'] for t, r in by_token.items() if r['kind'] != 'part' or t not in split})     # a line added after the start has no section: it is its own step
     return kinds
 
 
@@ -88,7 +89,8 @@ def _steps(s, inventory):
     if _sectioned(s):
         lines = {r['token'] for r in inventory if r['kind'] == 'part'}
         steps = [(t, v['missing'] or 0) for t, v in s['sections'].items() if base_token(t) in lines]
-        return steps + [(r['token'], r['missing'] or 0) for r in inventory if r['kind'] == 'figure']
+        split = {base_token(t) for t, _ in steps}
+        return steps + [(r['token'], r['missing'] or 0) for r in inventory if r['kind'] == 'figure' or (r['kind'] == 'part' and r['token'] not in split)]
     return [(r['token'], r['missing'] or 0) for r in inventory if r['kind'] != 'spare']
 
 
@@ -648,7 +650,9 @@ def write(db, copy_id, payload, figure=None):
             model_id, sections = None, None
             if order_mode == 'section':
                 model_id = payload.get('model')
-                groups = section_rows(db, copy_id, model_id) if isinstance(model_id, (int, str)) and not isinstance(model_id, bool) else None
+                if isinstance(model_id, str) and model_id.isascii() and model_id.isdigit() and len(model_id) < 19:
+                    model_id = int(model_id)                                  # one form for the stored model, so a restart finds the earlier session
+                groups = section_rows(db, copy_id, model_id) if type(model_id) is int and 0 < model_id < 2 ** 63 else None
                 if groups is None:
                     raise ValueError('This set has no sections to check by')
                 steps = {}                                                  # section token -> section quantity, in group order
@@ -661,13 +665,15 @@ def write(db, copy_id, payload, figure=None):
                         continue                                            # figures and spares keep their own tokens
                     for r in group['rows']:
                         steps[r['token'] + '@' + key] = r['quantity'] or 0
+                if not steps:
+                    raise ValueError('This set has no sections to check by')
                 previous = (s or {}).get('sections') if (s or {}).get('model') == model_id else None
                 sections = {t: dict(q=q, missing=0) for t, q in steps.items()}
                 for line in {base_token(t) for t in steps}:
                     mine = [t for t in steps if base_token(t) == line]
                     line_missing = by_token[line]['missing'] or 0
                     # Keep the earlier section session's counts only while they still add up to the line's own missing count.
-                    if previous and all(t in previous for t in mine) and sum(previous[t]['missing'] for t in mine) == line_missing:
+                    if previous and all(t in previous and 0 <= previous[t]['missing'] <= steps[t] for t in mine) and sum(previous[t]['missing'] for t in mine) == line_missing:
                         for t in mine:
                             sections[t]['missing'] = previous[t]['missing']
                         continue

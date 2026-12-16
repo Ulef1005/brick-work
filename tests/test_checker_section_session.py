@@ -183,3 +183,29 @@ def test_a_restart_into_the_same_model_keeps_the_section_counts(coll, copy, line
     mutate(db, copy, 'restart', order='section', model=1)
     s = checker.session(db, copy)
     assert s['answers'] == {} and s['sections'][a + '@main']['missing'] == 1 and s['sections'][a + '@1']['missing'] == 0
+
+
+def test_a_text_model_id_is_stored_as_a_number_and_a_huge_one_is_refused(coll, copy, lines):
+    db = coll.db
+    mutate(db, copy, 'start', order='section', model='1')
+    assert checker.session(db, copy)['model'] == 1
+    with pytest.raises(ValueError, match='no sections'):
+        mutate(db, copy, 'restart', order='section', model=99999999999999999999)
+
+
+def test_a_line_without_a_section_is_its_own_step_and_finish_needs_it(coll, copy, lines):
+    db = coll.db
+    s = start(db, copy)
+    token = lines['b']['token']
+    s['sections'] = {t: v for t, v in s['sections'].items() if checker.base_token(t) != token}   # as a line added after the start
+    s['order'] = [t for t in s['order'] if checker.base_token(t) != token]
+    checker._put_session(db, copy, None, s)
+    view = checker.view(db, copy)['session']
+    assert token in view['order']
+    for t in view['order']:
+        if t != token:
+            mutate(db, copy, 'answer', token=t, found=(view['sections'].get(t) or {}).get('q', lines['figure']['quantity']))
+    with pytest.raises(ValueError, match='Answer the skipped'):
+        mutate(db, copy, 'finish', checked=True)
+    mutate(db, copy, 'answer', token=token, found=lines['b']['quantity'])
+    assert mutate(db, copy, 'finish', checked=True)['copy']['set_checked'] is True

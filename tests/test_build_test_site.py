@@ -1047,14 +1047,15 @@ def test_the_model_slug_build_test_is_reserved(tmp_path):
         load(data)
 
 
-def test_load_refuses_data_pictures_named_share(tmp_path):
+@pytest.mark.parametrize('name', ['share-x.webp', 'Share-X.webp', 'share.json'])
+def test_load_refuses_data_pictures_named_share(tmp_path, name):
     data = copy_fixtures(tmp_path)
     builds = json.loads((data / 'builds.json').read_text())
     old = builds['builds'][0]['picture']
-    (data / 'img' / 'share-x.webp').write_bytes((data / 'img' / old).read_bytes())
-    builds['builds'][0]['picture'] = 'share-x.webp'
+    (data / 'img' / name).write_bytes((data / 'img' / old).read_bytes())
+    builds['builds'][0]['picture'] = name
     (data / 'builds.json').write_text(json.dumps(builds))
-    with pytest.raises(ValueError, match='share-'):
+    with pytest.raises(ValueError, match='reserved for the share pictures'):
         load(data)
 
 

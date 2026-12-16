@@ -116,23 +116,28 @@ def render(chrome, written, data):
     """Render every (html path, png name) of `written` in a temporary folder; only when all succeed, copy the pictures to
     data/img/ and write data/img/share.json (the data's digest and the picture names). Raises RuntimeError with Chrome's stderr."""
     data = Path(data)
+    digest = bt.data_digest(data)   # before rendering: an edit during the run leaves share.json stale, so the pictures go unused
     with tempfile.TemporaryDirectory(prefix='share-render-') as scratch:
         done = []
         for html_path, png in written:
             target = Path(scratch) / png
             profile = Path(scratch) / f'profile-{len(done)}'
-            result = subprocess.run([chrome, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
-                                     '--virtual-time-budget=8000', '--window-size=1200,630', f'--screenshot={target}',
-                                     f'--user-data-dir={profile}', Path(html_path).resolve().as_uri()],
-                                    capture_output=True, text=True, timeout=120)
+            try:
+                result = subprocess.run([chrome, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
+                                         '--virtual-time-budget=8000', '--window-size=1200,630', f'--screenshot={target}',
+                                         f'--user-data-dir={profile}', Path(html_path).resolve().as_uri()],
+                                        capture_output=True, text=True, errors='replace', timeout=120)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                raise RuntimeError(f'Chrome did not render {png}: {error}') from error
             if result.returncode or not target.is_file() or target.read_bytes()[:8] != bt.PNG_SIGNATURE:
                 raise RuntimeError(f'Chrome did not render {png} (exit code {result.returncode}): {result.stderr[-2000:]}')
             done.append((target, png))
         img = data / 'img'
         img.mkdir(parents=True, exist_ok=True)
+        (img / 'share.json').unlink(missing_ok=True)   # an interrupted copy then leaves no share.json, so no picture is used
         for target, png in done:
             shutil.copyfile(target, img / png)
-        (img / 'share.json').write_text(json.dumps({'data': bt.data_digest(data), 'pictures': [png for _, png in done]}))
+        (img / 'share.json').write_text(json.dumps({'data': digest, 'pictures': [png for _, png in done]}))
 
 
 def main(argv=None):

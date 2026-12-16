@@ -95,8 +95,8 @@ def check_picture_file(folder, name, context):
 def check_data_picture(folder, name, context):
     """A picture of the data: a plain file name that is not a share picture's (share-*, written by build_test_share.py)."""
     check_picture_name(name, context)
-    if name.startswith('share-'):
-        raise ValueError(f'{context}: picture name {name!r} must not start with "share-" (reserved for the share pictures)')
+    if name.lower().startswith('share-') or name.lower() == 'share.json':
+        raise ValueError(f'{context}: picture name {name!r} must not start with "share-" or be share.json (reserved for the share pictures)')
     check_picture_file(folder, name, context)
 
 

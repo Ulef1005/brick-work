@@ -686,6 +686,29 @@ def job_behind(builds, up):
 </div></div>'''
 
 
+def best_parts(ranked):
+    """(label, names, percent text) of the top rank: 'Best', 'A', '80%' or 'Joint best', 'A and B', '80% and 78%'."""
+    top = [r for r in ranked if r['rank'] == 1]
+    if len(top) == 1:
+        return 'Best', top[0]['model'], pct(top[0]['mean'])
+    return 'Joint best', join_list(r['model'] for r in top), join_list(pct(r['mean']) for r in top)
+
+
+def llms_section(folder):
+    """The "Build test" section of /llms.txt from the data in folder, or '' when there is no data."""
+    folder = Path(folder)
+    if not (folder / 'builds.json').is_file():
+        return ''
+    builds, runs = load(folder)
+    ranked = rank(standings(builds, runs))
+    counts = [len(runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds]
+    label, names, percent = best_parts(ranked)
+    return (f'\n## Build test\n\n{len(ranked)} AI models built {join_list(b["name"] for b in builds)} from the instructions, '
+            f'{range_text(counts)} runs of each build, one answer each, scored by the share of pieces fully right (shape, colour, place and turn). '
+            f'{label}: {names} with {percent}. Random guessing: {random_line(builds) * 100:.1f}%. '
+            'Brick Work does not build models; the test shows whether AI could. Page: {site}build-test/\n')
+
+
 def pick_models(ranked, limit=6):
     """At most `limit` AI models: rank 1, then evenly spaced, always the last rank."""
     n = len(ranked)
@@ -891,23 +914,30 @@ def build_test(out, folder):
     (target / 'img').mkdir(parents=True, exist_ok=True)
     names = {name for build in builds for name in build_pictures(build)}
     names |= {run['picture'] for run in runs if run.get('picture') is not None}
+    ranked = rank(standings(builds, runs))
+    shares = {name: f'{build_site.origin()}{build_site.site_base()}build-test/img/{name}'
+              for name in [f'share-{row["slug"]}.png' for row in ranked] + ['share-build-test.png'] if (folder / 'img' / name).exists()}
+    for name in shares:
+        check_picture_file(folder, name, 'share picture')
+    names |= set(shares)
     for name in sorted(names):
         shutil.copy(folder / 'img' / name, target / 'img' / name)
     n_models = len({run['model_name'] for run in runs})
     text = build_site.page('Build test', body_html(builds, runs, sample, '../'), 1, current='Build test', main='marketing',
-                           path='build-test/', description=DESCRIPTION.format(n=n_models, b=len(builds)), head=tab_style(builds))
+                           path='build-test/', description=DESCRIPTION.format(n=n_models, b=len(builds)), head=tab_style(builds),
+                           image=shares.get('share-build-test.png'))
     (target / 'index.html').write_text(text)
-    ranked = rank(standings(builds, runs))
     for row in ranked:
         (target / row['slug']).mkdir()
         text = build_site.page(f'{row["model"]} in the build test', model_body(builds, runs, sample, '../../', row['model']), 2,
                                current='Build test', main='marketing', path=f'build-test/{row["slug"]}/',
-                               description=f'{row["model"]} put {pct(row["mean"])} of the pieces fully right in the build test. See every run, build by build.')
+                               description=f'{row["model"]} put {pct(row["mean"])} of the pieces fully right in the build test. See every run, build by build.',
+                               image=shares.get(f'share-{row["slug"]}.png'))
         (target / row['slug'] / 'index.html').write_text(text)
     n_runs = max(len(runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds)
     (target / 'all').mkdir()
     text = build_site.page('Every build by every AI model', gallery_body(builds, runs, sample, '../../'), 2, current='Build test', main='marketing',
                            path='build-test/all/', description=f'Every build by {n_models} AI models next to the instructions, run by run.',
-                           head=gallery_tab_style(n_runs))
+                           head=gallery_tab_style(n_runs), image=shares.get('share-build-test.png'))
     (target / 'all' / 'index.html').write_text(text)
     return target / 'index.html'

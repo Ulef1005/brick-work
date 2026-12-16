@@ -133,11 +133,11 @@ TOUR_URL, TOUR_LENGTH = 'https://www.youtube.com/watch?v=R5Q_6GUB1OQ', '1:36'
 THEME_LIGHT, THEME_DARK = '#F8F8F6', '#1F2322'
 
 
-def seo_head(title, description, path, canonical=True):
+def seo_head(title, description, path, canonical=True, image=None):
     """Canonical, Open Graph and Twitter tags for a page at `path` (a folder from the site root, '' for the home page). The apex or the Pages address
     comes from the build's SITE_BASE; a social preview picture is added when scripts/site/social-preview.png exists."""
     url = origin() + site_base() + path
-    image = f'{origin()}{site_base()}assets/social-preview.png' if (SITE / 'social-preview.png').exists() else None
+    image = image or (f'{origin()}{site_base()}assets/social-preview.png' if (SITE / 'social-preview.png').exists() else None)
     tags = [('og:type', 'website'), ('og:site_name', 'Brick Work'), ('og:title', title), ('og:description', description), ('og:url', url)]
     if image:
         tags.append(('og:image', image))
@@ -146,14 +146,14 @@ def seo_head(title, description, path, canonical=True):
     return (f'<link rel="canonical" href="{url}">' if canonical else '') + meta
 
 
-def page(title, body, depth, *, current, head='', main='doc', absolute=False, path=None, description=None):
+def page(title, body, depth, *, current, head='', main='doc', absolute=False, path=None, description=None, image=None):
     up = site_base() if absolute else '../' * depth
     repo = repository()
     description = description or DEFAULT_DESCRIPTION
     shown = title + ' · Brick Work' if title != 'Brick Work' else HOME_TITLE
     full_title = html.escape(shown)
     if path is not None:
-        head = seo_head(shown, description, path) + head
+        head = seo_head(shown, description, path, image=image) + head
     head = f'<link rel="alternate" type="application/atom+xml" title="Brick Work releases" href="{up}changelog/feed.xml">' + head   # every page offers the releases feed
     nav = ''.join(f'<a href="{up}{href}"{" aria-current=\"page\"" if name == current else ""}>{name}</a>' for name, href in nav_items())
     menu = nav + f'<a href="https://github.com/{repo}">GitHub</a>'
@@ -618,13 +618,16 @@ def atom_feed():
             f'<updated>{latest}T00:00:00Z</updated><author><name>Ulf Weihbold</name></author>{"".join(entries)}</feed>\n')
 
 
-def llms_txt():
+def llms_txt(data=None):
     """/llms.txt (llmstxt.org) from scripts/site/llms.md: the facts an AI assistant is most often asked, with the release's version
     filled in and every repository link turned into the raw Markdown file on GitHub, which an assistant reads best."""
     from brickwork.version import __version__
     text = apply_gates((SITE / 'llms.md').read_text()).replace('{version}', __version__).replace('{repository}', repository()).replace('{site}', origin() + site_base()).replace('{tour_url}', TOUR_URL).replace('{tour_length}', TOUR_LENGTH)
     raw = f'https://raw.githubusercontent.com/{repository()}/main/'
-    return re.sub(r'\]\((?!https?://|#)([^)\s]+)\)', lambda m: f']({raw}{m[1]})', text)
+    text = re.sub(r'\]\((?!https?://|#)([^)\s]+)\)', lambda m: f']({raw}{m[1]})', text)
+    from scripts import build_test_site
+    section = build_test_site.llms_section(data) if data is not None else (build_test_site.llms_section(SITE / 'build-test') if has_build_test() else '')
+    return text + section.replace('{site}', origin() + site_base())
 
 
 LLMS_FULL_LINKED_ONLY = ('docs/brickwork/api-v2.md',   # about 95 KB: llms-full.txt names it instead of inlining it

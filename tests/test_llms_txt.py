@@ -40,5 +40,17 @@ def test_llms_full_inlines_the_linked_pages_and_names_the_long_one():
     assert len(text) < 152_000   # was 150_000 until the README gained its "Listed on" section (06.12.)
 
 
+def test_build_test_section_only_with_data_and_names_the_best_model(tmp_path):
+    from scripts import build_test_site
+    fixtures = ROOT / 'tests' / 'fixtures' / 'build_test'
+    with_data = llms_txt(fixtures)
+    builds, runs = build_test_site.load(fixtures)
+    best = build_test_site.rank(build_test_site.standings(builds, runs))[0]
+    assert '\n## Build test\n' in with_data
+    assert best['model'] in with_data.split('## Build test')[1]
+    assert '{' not in with_data
+    assert '## Build test' not in llms_txt(tmp_path)
+
+
 def test_llms_txt_points_at_the_full_file():
     assert '{site}llms-full.txt' in (SITE / 'llms.md').read_text()

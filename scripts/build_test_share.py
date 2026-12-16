@@ -1,0 +1,135 @@
+"""The share pictures of the build test pages (#1603, slice 3).
+
+    python scripts/build_test_share.py DATA_FOLDER OUT_FOLDER [--chrome PATH]
+
+Writes OUT/share-<slug>.html for every AI model and OUT/share-build-test.html for the main page: self-contained 1200x630 pages, light only.
+With --chrome each page is also rendered to DATA_FOLDER/img/<name>.png with headless Chrome.
+"""
+import argparse
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import build_test_site as bt   # noqa: E402
+
+FONTS = ROOT / 'design' / 'fonts'
+LOCKUP = ROOT / 'scripts' / 'site' / 'lockup-horizontal-light.png'
+LOCKUP_FALLBACK = ROOT / 'static' / 'brickwork' / 'lockup-horizontal-light.png'
+# The site tokens (light): text, page surface, soft surface, border, muted text.
+TEXT, SURFACE, SOFT, BORDER, MUTED = '#1F2322', '#F8F8F6', '#EDEDE9', '#C9CBC6', '#5B605E'
+
+CSS = f'''
+@font-face{{font-family:"IBM Plex Sans";font-weight:400;src:url("{(FONTS / 'IBMPlexSans-Regular.woff2').as_uri()}") format("woff2")}}
+@font-face{{font-family:"IBM Plex Sans";font-weight:600;src:url("{(FONTS / 'IBMPlexSans-SemiBold.woff2').as_uri()}") format("woff2")}}
+@font-face{{font-family:"IBM Plex Mono";font-weight:400;src:url("{(FONTS / 'IBMPlexMono-Regular.woff2').as_uri()}") format("woff2")}}
+*{{box-sizing:border-box;margin:0}}
+html,body{{width:1200px;height:630px;overflow:hidden}}
+body{{background:{SURFACE};color:{TEXT};font:400 22px/1.4 "IBM Plex Sans",sans-serif;display:flex;padding:48px;gap:40px}}
+.left{{width:420px;display:flex;flex-direction:column;gap:22px}}
+h1{{font-weight:600;font-size:46px;line-height:1.12}}
+.bar{{height:22px;border:1px solid {TEXT};background:{SOFT}}}
+.bar i{{display:block;height:100%;background:{TEXT}}}
+.sub{{color:{MUTED}}}
+.pill{{align-self:flex-start;border:1px solid {BORDER};padding:2px 12px;font-size:18px;font-family:"IBM Plex Mono",monospace}}
+.foot{{margin-top:auto;display:flex;align-items:center;justify-content:space-between;font-size:18px;color:{MUTED}}}
+.foot img{{height:34px}}
+.right{{flex:1;display:flex;gap:20px}}
+.card{{flex:1;display:flex;flex-direction:column;border:1px solid {BORDER};background:#fff;min-width:0;align-self:center}}
+.card img,.card .none{{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#fff}}
+.card .cap{{border-top:1px solid {BORDER};background:{SURFACE};padding:14px 16px;height:122px}}
+.card b{{display:block;font-weight:600;font-size:21px}}
+.card span{{font-size:19px;color:{MUTED}}}
+'''
+
+
+def lockup_url():
+    path = LOCKUP if LOCKUP.is_file() else LOCKUP_FALLBACK
+    return path.resolve().as_uri()
+
+
+def card(title, picture, caption, folder):
+    if picture:
+        shown = f'<img src="{bt.e((folder / "img" / picture).resolve().as_uri())}" alt="">'
+    else:
+        shown = '<div class="none"></div>'
+    return f'<div class="card">{shown}<div class="cap"><b>{bt.e(title)}</b><span>{bt.e(caption)}</span></div></div>'
+
+
+def page_html(title, bar, text, sample, cards):
+    meter = f'<div class="bar"><i style="width:{bar * 100:.2f}%"></i></div>' if bar is not None else ''
+    pill = '<span class="pill">Sample data</span>' if sample else ''
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{bt.e(title)}</title><style>{CSS}</style></head><body>'
+            f'<div class="left"><h1>{bt.e(title)}</h1>{meter}<p class="sub">{bt.e(text)}</p>{pill}'
+            f'<div class="foot"><img src="{bt.e(lockup_url())}" alt="Brick Work"><span>Parts: LDraw.org</span></div></div>'
+            f'<div class="right">{cards}</div></body></html>')
+
+
+def cards_for(builds, runs, model, folder, name_model=False):
+    first = builds[0]
+    mine = bt.runs_of(runs, model, first['build_id'])
+    run1 = mine[0] if mine else None
+    count = f'Run 1: {bt.run_count(run1)} of {first["pieces"]}' if run1 else 'No run'
+    if name_model and run1:
+        count = f'{model}, run 1: {bt.run_count(run1)} of {first["pieces"]}'
+    return (card('The instructions', first['picture'], f'{first["name"]}, files by {first["designer"]}, Back of the Box Builds', folder)
+            + card('Its build', run1.get('picture') if run1 else None, count, folder))
+
+
+def write_pages(folder, out):
+    """Write the HTML pages; returns the list of (html path, png name)."""
+    folder, out = Path(folder), Path(out)
+    builds, runs = bt.load(folder)
+    import json
+    sample = bool(json.loads((folder / 'builds.json').read_text()).get('sample'))
+    ranked = bt.rank(bt.standings(builds, runs))
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for row in ranked:
+        mine = [r for r in runs if r['model_name'] == row['model']]
+        position = ('Joint ' if row['tied'] else '') + bt.ordinal(row['rank'])
+        text = f'{position} of {len(ranked)} AI models. Mean of {len(mine)} runs, {bt.date_text(max(r["run_date"] for r in mine)).replace(" ", "\u00a0", 1)}.'
+        html_text = page_html(f'{row["model"]} put {bt.pct(row["mean"])} of the pieces fully right', row['mean'], text, sample,
+                              cards_for(builds, runs, row['model'], folder))
+        path = out / f'share-{row["slug"]}.html'
+        path.write_text(html_text)
+        written.append((path, f'share-{row["slug"]}.png'))
+    per_build = [len(bt.runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds]
+    n_runs = bt.range_text(per_build)
+    label, names, pcts = bt.best_parts(ranked)
+    text = f'{len(ranked)} AI models, {len(builds)} builds, {n_runs} runs of each build. {label}: {names} with {pcts} fully right.'
+    top = ranked[0]['model']
+    html_text = page_html('Can AI build from instructions?', None, text, sample, cards_for(builds, runs, top, folder, name_model=True))
+    path = out / 'share-build-test.html'
+    path.write_text(html_text)
+    written.append((path, 'share-build-test.png'))
+    return written
+
+
+def render(chrome, html_path, png_path):
+    with tempfile.TemporaryDirectory(prefix='share-profile-') as profile:
+        subprocess.run([chrome, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--window-size=1200,630',
+                        f'--screenshot={png_path}', f'--user-data-dir={profile}', Path(html_path).resolve().as_uri()],
+                       check=True, capture_output=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('data')
+    parser.add_argument('out')
+    parser.add_argument('--chrome')
+    args = parser.parse_args(argv)
+    written = write_pages(args.data, args.out)
+    if args.chrome:
+        img = Path(args.data) / 'img'
+        for html_path, png in written:
+            render(args.chrome, html_path, (img / png).resolve())
+    print(f'Wrote {len(written)} share pages in {args.out}' + (' and their pictures' if args.chrome else ''))
+
+
+if __name__ == '__main__':
+    main()

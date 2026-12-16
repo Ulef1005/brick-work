@@ -1,4 +1,5 @@
 """The build test page (#1603, slice 1): ranking and ties, cost kinds, the written page, and the load errors."""
+import base64
 import json
 import shutil
 from html.parser import HTMLParser
@@ -896,3 +897,60 @@ def test_slug_collapses_non_alnum_and_load_rejects_collisions(tmp_path):
     file.write_text(json.dumps(run_data))
     with pytest.raises(ValueError, match='share slug'):
         load(data)
+
+
+PNG_1X1 = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
+
+
+def test_share_page_of_a_model_has_the_headline_rank_and_both_captions(tmp_path):
+    from scripts import build_test_share
+    builds, runs, ranked = fixture_rows()
+    build_test_share.write_pages(FIXTURES, tmp_path)
+    top = ranked[0]
+    text = (tmp_path / f'share-{top["slug"]}.html').read_text()
+    assert f'{top["model"]} put {top["mean"] * 100:.0f}% of the pieces fully right' in text
+    position = ('Joint ' if top['tied'] else '') + build_test_site.ordinal(top['rank'])
+    assert f'{position} of {len(ranked)} AI models. Mean of ' in text
+    first = builds[0]
+    assert f'{first["name"]}, files by {first["designer"]}, Back of the Box Builds' in text
+    assert f'Run 1: {build_test_site.run_count(build_test_site.runs_of(runs, top["model"], first["build_id"])[0])} of {first["pieces"]}' in text
+    assert 'The instructions' in text and 'Its build' in text and 'Sample data' in text and 'Parts: LDraw.org' in text
+
+
+def test_the_main_share_page(tmp_path):
+    from scripts import build_test_share
+    builds, runs, ranked = fixture_rows()
+    build_test_share.write_pages(FIXTURES, tmp_path)
+    text = (tmp_path / 'share-build-test.html').read_text()
+    assert 'Can AI build from instructions?' in text
+    assert f'{len(ranked)} AI models, {len(builds)} builds, ' in text
+    label, names, percent = build_test_site.best_parts(ranked)
+    assert f'{label}: {names} with {percent} fully right.' in text
+
+
+def test_og_image_is_set_exactly_when_the_png_exists(tmp_path):
+    _, _, ranked = fixture_rows()
+    plain = tmp_path / 'plain'
+    build_test(plain, FIXTURES)
+    assert 'share-' not in (plain / 'build-test' / 'index.html').read_text()
+    data = copy_fixtures(tmp_path)
+    (data / 'img' / 'share-build-test.png').write_bytes(PNG_1X1)
+    (data / 'img' / f'share-{ranked[0]["slug"]}.png').write_bytes(PNG_1X1)
+    out = tmp_path / 'out'
+    build_test(out, data)
+    target = out / 'build-test'
+    assert 'build-test/img/share-build-test.png' in (target / 'index.html').read_text()
+    assert 'build-test/img/share-build-test.png' in (target / 'all' / 'index.html').read_text()
+    assert f'build-test/img/share-{ranked[0]["slug"]}.png' in (target / ranked[0]['slug'] / 'index.html').read_text()
+    assert 'share-' not in (target / ranked[1]['slug'] / 'index.html').read_text()
+    assert (target / 'img' / 'share-build-test.png').is_file()
+
+
+def test_the_share_cli_without_chrome_writes_only_html(tmp_path):
+    from scripts import build_test_share
+    data = copy_fixtures(tmp_path)
+    out = tmp_path / 'share'
+    build_test_share.main([str(data), str(out)])
+    assert sorted(p.suffix for p in out.iterdir()) == ['.html'] * len(list(out.iterdir()))
+    assert (out / 'share-build-test.html').is_file()
+    assert not list((data / 'img').glob('share-*.png'))

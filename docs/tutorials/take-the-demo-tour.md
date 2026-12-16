@@ -21,7 +21,7 @@ On the demo's Sets page the line under the top bar links the four screens this t
 
 ## 3. See a set in 3D
 
-1. Open [Black Monarch's Castle](https://brick-work.app/demo/collection/item/5/). Its 3D model turns in place of the set picture. Drag sideways to turn it yourself.
+1. In [the Sets list](https://brick-work.app/demo/collection/sets/), open Black Monarch's Castle. Its 3D model turns in place of the set picture. Drag sideways to turn it yourself.
 2. Switch on **Missing 4**. The castle turns pale and the four missing pieces show in their colour.
 3. Choose **Open 3D view**, then the **Missing parts** tab. Tap a line to focus its pieces in the model.
 

@@ -8,7 +8,7 @@ import { sectionTints, parseSections, tintPlan } from './bw-model3d-sections.js'
 import { APART_LABEL_T, apartOffsets, placeLabels } from './bw-model3d-apart.js';
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
-import { canShareFile, shareOrDownload } from './bw-model3d-save.js';
+import { canShareFile, shareOrDownload, describeShareFailure } from './bw-model3d-save.js';
 import { stillPlan, postStill, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
 import { clampIndex, stripStates, holdSets, stepFromKey, holdRole, highlightPositions } from './bw-model3d-stepper.js';
 
@@ -327,12 +327,12 @@ let sharing = false;
 let shareDialog = null;
 let shareDialogUrls = [];
 
-function showTemporaryError(btn) {
+function showTemporaryError(btn, text = 'Saving failed') {
   if (btn.dataset.bmOrigLabel === undefined) {
     btn.dataset.bmOrigLabel = btn.textContent;
   }
   const orig = btn.dataset.bmOrigLabel;
-  btn.textContent = 'Saving failed';
+  btn.textContent = text;
   clearTimeout(Number(btn.dataset.bmFailTimer || 0));
   btn.dataset.bmFailTimer = String(setTimeout(() => {
     btn.textContent = orig;
@@ -408,13 +408,28 @@ async function drawShareCardBlob(format, data, setImage, dataLogo) {
   const lines = shareCardLines(data.lines);
   const layout = shareCardLayout(format.width, format.height, lines.length, stripLayout.height);
 
+  let pictured = false;
+  let captureErr = null;
   if (activeCapture) {
-    const modelBlob = await capturePicture({ width: layout.model.w, height: layout.model.h, look: 'missing', card: null });
-    const modelImg = await loadBlobImage(modelBlob);
-    ctx.drawImage(modelImg, layout.model.x, layout.model.y, layout.model.w, layout.model.h);
-  } else if (setImage) {
+    try {
+      const modelBlob = await capturePicture({ width: layout.model.w, height: layout.model.h, look: 'missing', card: null });
+      const modelImg = await loadBlobImage(modelBlob);
+      ctx.drawImage(modelImg, layout.model.x, layout.model.y, layout.model.w, layout.model.h);
+      pictured = true;
+    } catch (err) {
+      console.warn('bw-model3d: picture', err);
+      captureErr = err;
+    }
+  }
+  if (!pictured && setImage) {
     const setImg = await loadLogo(setImage);
-    drawContainedImage(ctx, setImg, layout.model.x, layout.model.y, layout.model.w, layout.model.h);
+    pictured = drawContainedImage(ctx, setImg, layout.model.x, layout.model.y, layout.model.w, layout.model.h);
+  }
+  if (!pictured && captureErr) {
+    // the live picture failed and the set picture could not stand in: name the step instead of sharing an empty card
+    const failure = new Error('Picture capture failed');
+    failure.shareStep = 'picture';
+    throw failure;
   }
 
   // Draw all lines when everything fits and data.more is 0; otherwise reserve slot rowsFit - 1 for the overflow count (or skip lines if fewer than 2 slots fit).
@@ -570,8 +585,8 @@ function openShareDialog(data, cards) {
         try {
           await shareOrDownload({ blob, filename: fileName, nav: navigator, doc: document, urlApi: URL });
         } catch (err) {
-          console.warn('bw-model3d:', err);
-          showTemporaryError(actionBtn);
+          console.warn('bw-model3d:', 'window', err);
+          showTemporaryError(actionBtn, describeShareFailure('window', err));
         }
       });
 
@@ -603,6 +618,7 @@ async function onShareClick(btn) {
   sharing = true;
   btn.disabled = true;
   let timer = null;
+  let step = 'card';
   try {
     const url = btn.dataset.shareCard;
     if (!url) throw new Error('Missing share card URL');
@@ -614,14 +630,17 @@ async function onShareClick(btn) {
     const data = payload?.data;
     if (!data) throw new Error('Invalid share card payload');
     const cards = [];
+    step = 'image';
     for (const format of shareCardFormats()) {
       const blob = await drawShareCardBlob(format, data, btn.dataset.setImage || null, btn.dataset.logoUrl || null);
       cards.push({ format, blob });
     }
+    step = 'window';
     openShareDialog(data, cards);
   } catch (err) {
-    console.warn('bw-model3d:', err);
-    showTemporaryError(btn);
+    const failedStep = err?.shareStep || step;
+    console.warn('bw-model3d:', failedStep, err);
+    showTemporaryError(btn, describeShareFailure(failedStep, err));
   } finally {
     clearTimeout(timer);
     sharing = false;

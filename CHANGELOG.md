@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Share picture names why it failed and no longer needs the live picture** (#1578). Failures name the step, and the card falls back to the set picture.
 - **The Building instructions tab opens faster** (#1579). The tab read the full item page of every part in the steps, 118 for set 6085-1, and took 7 to 13 seconds on the test server. It now reads the name, number, colour and picture of all parts in one batch.
 - **Colour by section tints every section** (#1574). With colour by section on, a part shows each section's colour, including parts whose pieces share one colour.
 - **The set page names the stand-ins in the parts list** (#1560). A part line with stand-ins now says how many of its missing parts they cover.

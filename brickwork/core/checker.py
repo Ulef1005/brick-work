@@ -463,7 +463,22 @@ def view(db, copy_id):
     s = normalise(s, _kinds(s, {r['token']: r for r in inventory}), _found_in_full(s, inventory))
     saved = db.execute("SELECT at FROM main.event WHERE entity_kind='part_check' AND entity_id=? AND field='save' AND via IN ('app','api','cli') ORDER BY id DESC LIMIT 1",
                        (entity_id(copy_id),)).fetchone() if s else None
-    return dict(copy=c, rows=inventory, session=s, saved_at=saved[0] if saved else None)
+    from . import models3d
+    if _sectioned(s):
+        s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))     # read-only: never stored
+    main = models3d.main(db, _copy_item_id(db, copy_id))
+    ready = bool(main) and main['state'] == 'ready' and bool(models3d.section_counts(db, main['id']))
+    return dict(copy=c, rows=inventory, session=s, saved_at=saved[0] if saved else None, section_model=dict(id=main['id']) if ready else None)
+
+
+def _section_labels(s, counts):
+    """`{token: name}` of the sections of a section session: 'n' is "Not in the model", the rest is named by the model's section list."""
+    names = {str(x['section']['sub']): x['section']['name'] for x in counts or []}
+    labels = {}
+    for token in s['sections']:
+        key = token.partition('@')[2]
+        labels[token] = 'Not in the model' if key == 'n' else names.get(key, key)
+    return labels
 
 
 def figure_view(db, copy_id, figure_id):
@@ -534,6 +549,9 @@ def saved_view(db, copy_id, tokens=(), figure=None):
         counts[category] += 1
     c = copy(db, copy_id)
     c['set_checked'] = checked(db, copy_id)
+    if _sectioned(s):
+        from . import models3d
+        s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))
     return dict(partial=True, copy=c, rows=rows(db, copy_id, images=False, tokens=set(tokens), figure=figure), progress=counts, session=s)
 
 

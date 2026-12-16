@@ -68,7 +68,7 @@ def _alternates(env, count, *, first=1):
 
 
 def _section(html):
-    match = re.search(r'<section class="bm-others".*?</section>', html, re.DOTALL)
+    match = re.search(r'<section class="bm-others[^"]*".*?</section>', html, re.DOTALL)
     assert match is not None
     return match.group(0)
 
@@ -167,7 +167,7 @@ def test_list_stands_after_the_3d_block_with_a_viewer(page_env):
     if 'data-model-url=' not in html:
         pytest.skip('the fixture model has no ready viewer URL')
     assert html.index('data-bm-block="3d"') < html.index(HEADING)
-    block = re.search(r'<section class="bm-block" data-bm-block="3d".*?</section>', html, re.DOTALL).group(0)
+    block = re.search(r'<section class="bm-block[^"]*" data-bm-block="3d".*?</section>', html, re.DOTALL).group(0)
     assert HEADING not in block
     assert html.count(HEADING) == 1
 

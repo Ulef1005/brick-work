@@ -14,6 +14,12 @@ from bs4 import BeautifulSoup
 import pytest
 
 from brickwork.core import collection, collection_prices
+
+
+def _title(node):
+    """A fold header's title: the text before the chevron and the key (#1577), as the heading read before."""
+    return node.get_text().strip().split('\n')[0].strip()
+
 from brickwork.store4 import fetched
 from tests.app4 import STAMP, app4, client, coll, pair, read  # noqa: F401  (fixtures)
 
@@ -282,7 +288,7 @@ def test_info_edit_panel_instructions_tab_and_archive_form(coll, client):
     cid = coll.add_copy('1000-1')
     soup = item_page(client, keep, copy=cid)
     info = soup.select_one('[data-module=info]')
-    assert info.h2.get_text() == 'Info'
+    assert _title(info.h2) == 'Info'
     assert info.select_one('.bc-info-edit .icon')
     assert not info.select('.bc-source-details, a')
     assert len(soup.select('.bc-info-edit[data-bw-open=bc-edit]')) == 1
@@ -408,13 +414,13 @@ def test_missing_inventory_projection_and_no_invented_progress(coll, client, rea
     assert 'primary' in soup.select_one('[data-bc-copy-head] .bc-check-actions a.button')['class']
     assert not soup.select_one('[data-module=consists]>.actions a.button.primary')
     if state in ('unchecked', 'empty'):
-        assert progress.h3.get_text() == 'Parts not checked'
+        assert _title(progress.h3) == 'Parts not checked'
         assert not progress.select_one('.bc-progress-subline')
         assert 'parts present' not in progress.get_text() and 'all 0' not in progress.get_text()
     else:
         assert progress.select_one('.bc-progress-subline').get_text() == f"{d['progress']['different']} different parts · all checked"
     if state == 'missing':
-        assert progress.h3.get_text() == "1 part missing · 1 damaged, 0 in loose stock" and '2 to order' in progress.get_text()
+        assert _title(progress.h3) == "1 part missing · 1 damaged, 0 in loose stock" and '2 to order' in progress.get_text()
         assert soup.select_one('.bc-missing-card') and soup.select_one('[data-bc-present]')
     else:
         assert not soup.select_one('.bc-missing-card')
@@ -452,7 +458,7 @@ def test_consists_text_and_reading_order(coll, client, read, checked):
     progress = soup.select_one('[data-bc-copy-head] [aria-label="Copy progress"]')   # #507: the copy head, outside the Parts tab
     p = d['progress']
     assert p['can_take'] == 0
-    assert progress.h3.get_text() == f"{p['missing_pieces']} parts missing · {p['damaged_pieces']} damaged, 0 in loose stock"
+    assert _title(progress.h3) == f"{p['missing_pieces']} parts missing · {p['damaged_pieces']} damaged, 0 in loose stock"
     assert progress.select_one('.bc-progress-present').get_text() == f"{p['total'] - p['missing']}/{p['total']}"   # frame 12: "365/375 · 10 missing"
     assert progress.select_one('.bc-progress-subline').get_text() == f"{p['different']} different parts · " + ('all checked' if checked else '0 checked')
     assert [n.get_text() for n in progress.select_one('.bc-progress-stats').select('span')] == [f"{p['missing_pieces']} missing · {p['damaged_pieces']} damaged"]
@@ -584,7 +590,7 @@ def test_shared_figure_parts(coll, client, read, checked):
         assert {a['href'] for a in soup.select('a.bc-check-figure')} == {f'/workbench/check-parts/{cid}/figure/{n}' for n in lines}
     else:
         assert all(t.startswith('Present') for t in pills)
-        assert soup.select_one('[aria-label="Copy progress"] h3').get_text() == 'Parts not checked'
+        assert _title(soup.select_one('[aria-label="Copy progress"] h3')) == 'Parts not checked'
         assert not soup.select_one('.bc-progress-present')
         assert not soup.select_one('.bc-missing-card')
 
@@ -617,10 +623,10 @@ def test_required_card_counts_agree(coll, client, read, context):
     soup = item_page(client, keep, copy=cid)
     progress = soup.select_one('[aria-label="Copy progress"]')
     if not expected:
-        assert progress.h3.get_text() == 'Parts not checked'
+        assert _title(progress.h3) == 'Parts not checked'
         assert soup.select_one('.bc-tab-count, [data-bc-tab=parts] .bc-tab-count').get_text() == '0'
         return
-    assert progress.h3.get_text() == f'{expected} part missing, 0 in loose stock'
+    assert _title(progress.h3) == f'{expected} part missing, 0 in loose stock'
     assert progress.select_one('.bc-progress-subline').get_text() == '1 different parts · all checked'
     assert [s.get_text() for s in progress.select_one('.bc-progress-stats').select('span')] == [f'{expected} missing']
     part_cards = [c for c in soup.select('[data-bc-inventory-rows] article[data-bc-row]') if c.select_one('.bc-missing-count') and 'needs 2' in c.get_text()]
@@ -992,7 +998,7 @@ def test_missing_and_damaged_are_counted_apart(coll, client, read, lines, headin
     p = detail(read, keep, copy_id=cid)['progress']
     assert (p['missing_pieces'], p['damaged_pieces']) == counts and sum(counts) == p['missing']
     progress = item_page(client, keep, copy=cid).select_one('[aria-label="Copy progress"]')
-    assert progress.h3.get_text() == f'{heading}, 0 in loose stock'
+    assert _title(progress.h3) == f'{heading}, 0 in loose stock'
     assert progress.select_one('.bc-progress-stats span').get_text() == stats
 
 

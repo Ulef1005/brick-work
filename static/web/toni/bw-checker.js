@@ -63,6 +63,11 @@
       if (r.missing && !s.misses.includes(r.token)) s.misses = [r.token, ...s.misses];
       else if (!r.missing) s.misses = s.misses.filter(t => t !== r.token);   // found in full: the part leaves Missing so far (#383)
       if (payload.action === 'answer') s.cursor = Math.min(s.order.indexOf(r.token)+1, s.order.length);
+    } else if (payload.action === 'set_damaged') {
+      // #1575: damaged pieces are found pieces; the step is a line, or a section in a by-section session (its own damaged, from q minus missing)
+      const sec = s.sections?.[payload.token], found = sec ? sec.q - (sec.missing || 0) : r ? (r.quantity || 0) - (r.missing || 0) : 0;
+      const damaged = Math.max(0, Math.min(Math.max(0, found), Number(payload.damaged) || 0));
+      if (sec) sec.damaged = damaged; else if (r) r.damaged = damaged;
     } else if (payload.action === 'recheck') {
       // #214: walk the skipped parts (or the named ones) in the part view; the server's order replaces this one once the save returns.
       const place = new Map(state.rows.map((x, i) => [x.token, i]));
@@ -120,6 +125,7 @@
     if(k==='f')return quantity===null?null:{action:'answer',count:quantity};
     if(k==='m')return quantity===null?null:{action:'missing'};
     if(k==='s')return {action:'skip'};
+    if(k==='d')return quantity===null?null:{action:'toggle_damaged'};
     if(/^[1-9]$/.test(k)&&quantity!==null)return {count:Math.min(Number(k),quantity)};
     return null;
   }
@@ -217,7 +223,7 @@
     if (!state.session) return;
     let running=root.dataset.checkStage==='running';
     let confirmed=clone(state);
-    let mode='part', count=null, current=null, undoStates=[], slowTimer, savedTimer;
+    let mode='part', count=null, current=null, undoStates=[], slowTimer, savedTimer, damagedOpen=false;
     const stage=root.querySelector('[data-stage]'), history=root.querySelector('[data-history]'), body=root.querySelector('[data-check-body]'), status=root.querySelector('[data-save-status]'), retry=root.querySelector('[data-retry]'), saveUndo=root.querySelector('[data-save-undo]');
     const figureMode=!!state.figure;
     const storageKey='bw-checker:'+state.copy.id+(figureMode?':fig:'+state.figure.id:'')+':'+state.session.id;
@@ -290,6 +296,10 @@
       if(answered.length>shown.length)wrap.append(btn('Show all '+answered.length+' checked lines'+(older?' · '+older+' more with missing parts':''),'show_found',null,'chk-link chk-more'));
       history.append(wrap);
     }
+    // #1575: the pieces found of a step and its damaged count; a step is a line, or a section (token p:<id>@<key>) in a by-section session
+    const stepRow=(tok)=>state.rows.find(x=>x.token===tok)||state.rows.find(x=>String(tok).startsWith(x.token+'@'));
+    const stepFound=(r,tok)=>{const sec=state.session.sections?.[tok];return sec?Math.max(0,sec.q-(sec.missing||0)):Math.max(0,(r.quantity||0)-(r.missing||0));};
+    const stepDamaged=(r,tok)=>{const sec=state.session.sections?.[tok];return (sec?sec.damaged:r.damaged)||0;};
     const skippedRows=()=>state.rows.filter(r=>r.kind!=='spare'&&state.session.answers[r.token]==='skipped');
     // #214: the end of a check is three steps, 1 Skipped, 2 Missing, 3 Save; the current one is marked, an earlier one is done.
     function steps(active) {
@@ -380,8 +390,9 @@
         stage.append(button('Done','finish',null,true),button('Review missing parts','missing_view'),button('Back','back'),button('Undo','undo'));return;
       }
       history.hidden=false;
-      const r=state.rows.find(r=>r.token===s.order[s.cursor]);if(!r){stage.append(el('p','This inventory changed. Reload to continue.'));return;}
-      if(current!==r.token){count=r.quantity;current=r.token;}
+      const stepTok=s.order[s.cursor],r=stepRow(stepTok);if(!r){stage.append(el('p','This inventory changed. Reload to continue.'));return;}
+      if(current!==r.token){count=r.quantity;current=r.token;damagedOpen=false;}
+      const dmg=stepDamaged(r,stepTok);
       const missingRun=s.scope==='missing'&&r.kind!=='spare';
       root.dataset.chkMode='part';
       // The card of R3-02: the line, its picture, Need beside the part's name block in the part's own colour, the old stepper, Missing, Back, Skip, Undo.
@@ -393,12 +404,23 @@
       k.append(el('div','Need','lbl'),el('div',r.quantity===null?'?':String(r.quantity),'chk-need'));
       const name=nowrapTail((r.name||'').trim()||r.item_no);paint(v,r);v.append(el('div',name,'chk-nm'));   // shown as every name: the times sign, the tail kept together (#630)
       const sub=el('div',undefined,'chk-sub');if(r.kind!=='figure')sub.append(el('span',r.color_name,'chk-colour'));sub.append(el('span',r.item_no,'mono chk-no'));v.append(sub);need.append(k,v);card.append(need);
-      const stepper=el('div',undefined,'chk-stepper'),minus=btn('−','decrease',null,'btn sec chk-sq'),found=btn('Found ×'+(count??'?'),'answer',r.token,'btn chk-found'),plus=btn('+','increase',null,'btn sec chk-sq');
+      const stepper=el('div',undefined,'chk-stepper'),minus=btn('−','decrease',null,'btn sec chk-sq'),found=btn('Found ×'+(count??'?')+(dmg>0?' · '+dmg+' damaged':''),'answer',r.token,'btn chk-found'),plus=btn('+','increase',null,'btn sec chk-sq');
       minus.setAttribute('aria-label','Found count, '+count+', decrease');plus.setAttribute('aria-label','Found count, '+count+', increase');
       minus.disabled=count===null;plus.disabled=count===null;found.disabled=count===null;/* the buttons stay as drawn at the ends; action() keeps the count inside 0 and the quantity */stepper.append(minus,found,plus);card.append(stepper);
       const miss=btn('Missing','missing',r.token,'btn sec chk-missing');miss.disabled=count===null;card.append(miss);
+      if(r.kind==='part'&&count!==null) {   // #1575: a part line only; closed until opened (button or D key)
+        const toggle=btn('Some are damaged','toggle_damaged',null,'btn sec chk-dmg-toggle');toggle.setAttribute('aria-expanded',String(damagedOpen));card.append(toggle);
+        if(damagedOpen) {
+          const have=stepFound(r,stepTok),group=el('div',undefined,'d-open'),dstep=el('div',undefined,'step'),bl=el('b'),br=el('b');group.setAttribute('role','group');group.setAttribute('aria-label','Damaged');
+          const less=btn('−','set_damaged',stepTok),more=btn('+','set_damaged',stepTok);less.dataset.delta='-1';more.dataset.delta='1';
+          less.setAttribute('aria-label','One fewer damaged');more.setAttribute('aria-label','One more damaged');less.disabled=dmg<=0;more.disabled=dmg>=have;
+          bl.append(less);br.append(more);dstep.append(bl,el('span',String(dmg)),br);
+          group.append(el('i',undefined,'d-sw'),el('span','Damaged','chk-dmg-label'),dstep,el('span','of '+have,'mono chk-dmg-of'));
+          card.append(group,el('p','Damaged pieces are there, so they count as found.','chk-note'));
+        }
+      }
       const nav=el('div',undefined,'chk-nav');nav.append(btn('Back','back',null,'chk-link'),btn('Skip for later','skip',r.token,'chk-link'),btn('Undo','undo',null,'chk-link'));card.append(nav);
-      const state_line=s.answers[r.token]==='answered'?'Recorded · '+r.missing+' missing':s.answers[r.token]==='skipped'?'Skipped · still unchecked':missingRun?'Missing since the last check: '+r.missing+' of '+r.quantity:'';
+      const state_line=s.answers[r.token]==='answered'?(dmg>0?((r.name||'').trim()||r.item_no)+': '+stepFound(r,stepTok)+' found, '+dmg+' damaged':'Recorded · '+r.missing+' missing'):s.answers[r.token]==='skipped'?'Skipped · still unchecked':missingRun?'Missing since the last check: '+r.missing+' of '+r.quantity:'';
       if(state_line)card.append(el('p',state_line,'chk-note'));
       if(r.parent_minifig)card.append(el('p','Figure parts · '+r.parent_minifig,'chk-note'));
       if(r.unresolved){const a=el('a','Unresolved · review in Tools & Admin','chk-note');a.href=root.dataset.unresolvedUrl;card.append(a);}
@@ -437,6 +459,7 @@
       if(name==='missing_view'){mode='missing';render();return;}
       if(name==='image_retry'){render();return;}
       if(name==='decrease'||name==='increase'){count=Math.max(0,Math.min(state.rows.find(r=>r.token===current).quantity,count+(name==='increase'?1:-1)));render();return;}
+      if(name==='toggle_damaged'){if(mode==='part'&&state.rows.find(r=>r.token===current)?.kind==='part'){damagedOpen=!damagedOpen;render();}return;}
       if(name==='leave_skipped'){mode='missing';render();return;}
       if(name==='back'&&mode==='finish'){mode='missing';render();return;}
       if(name==='back')mode='part';
@@ -446,6 +469,12 @@
       // set_count starts from the missing count as shown (at most the need), so a line with more missing than it needs still moves one step (#649)
       if(name==='set_count'){const line=state.rows.find(r=>r.token===token);if(!line||line.quantity===null)return;payload.found=line.quantity-Math.max(0,Math.min(line.quantity,Math.min(line.quantity,line.missing||0)+Number(delta)));}
       if(name==='answer')payload.found=count;
+      if(name==='set_damaged'){
+        const line=stepRow(token);if(!line||line.kind!=='part')return;
+        const have=stepFound(line,token),next=Math.max(0,Math.min(have,stepDamaged(line,token)+Number(delta)));
+        if(next===stepDamaged(line,token))return;
+        payload.token=token;payload.damaged=next;
+      }
       if(name==='check_skipped'||name==='check_one'){payload.action='recheck';payload.token=null;if(name==='check_one')payload.tokens=[token];mode='part';}
       if(name==='spares_yes'||name==='spares_no'){payload.action='spares';payload.include=name==='spares_yes';mode='part';}
       if(name==='finish'&&!figureMode)payload.checked=!!root.querySelector('#set-checked')?.checked;

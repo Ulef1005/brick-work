@@ -113,7 +113,7 @@ def test_found_one_and_count_bounds_use_the_section_quantity(coll, copy, lines):
     with pytest.raises(ValueError, match='Choose a part'):
         mutate(db, copy, 'answer', token=a + '@9', found=1)
     with pytest.raises(ValueError, match='Choose a part'):
-        mutate(db, copy, 'set_damaged', token=a + '@main', damaged=0)
+        mutate(db, copy, 'set_damaged', token=a, damaged=0)
 
 
 def test_finish_as_checked_needs_every_section_token(coll, copy, lines):
@@ -209,3 +209,85 @@ def test_a_line_without_a_section_is_its_own_step_and_finish_needs_it(coll, copy
         mutate(db, copy, 'finish', checked=True)
     mutate(db, copy, 'answer', token=token, found=lines['b']['quantity'])
     assert mutate(db, copy, 'finish', checked=True)['copy']['set_checked'] is True
+
+
+def test_set_damaged_on_a_section_moves_the_line_by_delta_and_clamps_on_answer(coll, copy, lines, monkeypatch):
+    db = coll.db
+    a, b = lines['a'], lines['b']
+    sections = [
+        {'section': {'sub': 'main', 'name': 'Main model', 'label': 'Main model'}, 'lines': {(a['item_id'], a['color_id']): 4}},
+        {'section': {'sub': 1, 'name': 'Tower', 'label': 'Tower'}, 'lines': {(b['item_id'], b['color_id']): 2}},
+    ]
+    monkeypatch.setattr(models3d, 'section_counts', lambda _db, mid: sections if mid == 1 else None)
+    s = start(db, copy)
+    token = a['token'] + '@main'
+    mutate(db, copy, 'answer', token=token, found=3)
+    events_before = db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0]
+    saved = mutate(db, copy, 'set_damaged', token=token, damaged=1)
+    assert saved['session']['sections'][token]['damaged'] == 1
+    assert line(db, a) == dict(missing=1, checked=1, damaged=1)
+    assert db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0] == events_before + 1
+    mutate(db, copy, 'undo')
+    assert 'damaged' not in checker.session(db, copy)['sections'][token]
+    assert line(db, a) == dict(missing=1, checked=1, damaged=0)
+
+    payload = dict(action='set_damaged', token=token, damaged=2, operation='retry-section-damaged', session=s['id'])
+    checker.write(db, copy, payload)
+    again = checker.write(db, copy, payload)
+    assert again['session']['sections'][token]['damaged'] == 2
+    assert line(db, a) == dict(missing=1, checked=1, damaged=2)
+    assert db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check' AND json_extract(new_value,'$.operation')='retry-section-damaged'").fetchone()[0] == 1
+    for bad in (4, -1, True, 'one'):
+        with pytest.raises(ValueError, match='within the parts found'):
+            mutate(db, copy, 'set_damaged', token=token, damaged=bad)
+    for bad_token in (a['token'], lines['figure']['token']):
+        with pytest.raises(ValueError, match='Choose a part from this copy'):
+            mutate(db, copy, 'set_damaged', token=bad_token, damaged=1)
+
+    events_before = db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0]
+    lowered = mutate(db, copy, 'answer', token=token, found=1)
+    assert lowered['session']['sections'][token]['damaged'] == 1
+    assert line(db, a) == dict(missing=3, checked=1, damaged=1)
+    assert db.execute("SELECT count(*) FROM event WHERE entity_kind='part_check'").fetchone()[0] == events_before + 1
+    mutate(db, copy, 'undo')
+    assert checker.session(db, copy)['sections'][token]['damaged'] == 2
+    assert line(db, a) == dict(missing=1, checked=1, damaged=2)
+
+
+def test_set_damaged_across_two_sections_and_restart_carry_over(coll, copy, lines):
+    db = coll.db
+    a = lines['a']
+    start(db, copy)
+    mutate(db, copy, 'set_damaged', token=a['token'] + '@main', damaged=1)
+    mutate(db, copy, 'set_damaged', token=a['token'] + '@1', damaged=2)
+    assert line(db, a)['damaged'] == 3
+    mutate(db, copy, 'answer', token=a['token'] + '@main', found=0)
+    assert line(db, a) == dict(missing=2, checked=0, damaged=2)
+    mutate(db, copy, 'restart', order='section', model=1)
+    s = checker.session(db, copy)
+    assert s['sections'][a['token'] + '@main']['damaged'] == 0
+    assert s['sections'][a['token'] + '@1']['damaged'] == 2
+
+
+def test_a_start_hands_the_lines_damaged_pieces_to_its_sections(coll, copy, lines):
+    db = coll.db
+    a = lines['a']
+    db.execute('UPDATE copy_part SET missing=0, damaged=3 WHERE id=?', (a['id'],))
+    s = start(db, copy)
+    assert s['sections'][a['token'] + '@main']['damaged'] == 2
+    assert s['sections'][a['token'] + '@1']['damaged'] == 1
+    mutate(db, copy, 'set_damaged', token=a['token'] + '@1', damaged=0)
+    assert line(db, a)['damaged'] == 2                  # the line's damaged piece can be cleared again
+
+
+def test_set_damaged_on_a_line_added_after_the_start_is_its_own_step(coll, copy, lines):
+    db = coll.db
+    s = start(db, copy)
+    token = lines['b']['token']
+    s['sections'] = {t: v for t, v in s['sections'].items() if checker.base_token(t) != token}
+    s['order'] = [t for t in s['order'] if checker.base_token(t) != token]
+    checker._put_session(db, copy, None, s)
+    mutate(db, copy, 'set_damaged', token=token, damaged=1)
+    assert line(db, lines['b'])['damaged'] == 1
+    with pytest.raises(ValueError, match='Choose a part from this copy'):
+        mutate(db, copy, 'set_damaged', token=lines['a']['token'], damaged=1)   # a split line is answered per section

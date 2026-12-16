@@ -443,6 +443,31 @@ for(const figureMode of [false,true]) {
  console.log('Brick Work checker end steps and missing-only run passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
+// #1575: the damaged control on a part line: closed by default, D opens it, "+" posts set_damaged, the found button counts it, Undo takes it back; a figure line has none.
+(async()=>{
+ const initial=make();initial.copy={id:'copy',completeness_source:'derived'};
+ initial.rows.forEach(r=>{r.name='Part';r.item_no=r.token;r.color_name='Red';});
+ assert.deepEqual(plain(keyCommand('d',false,true,4)),{action:'toggle_damaged'});assert.equal(keyCommand('d',false,true,null),null);assert.equal(keyCommand('d',true,true,4),null);
+ const clamped=make();apply(clamped,{action:'set_damaged',token:'p:1',damaged:9});assert.equal(clamped.rows[0].damaged,4);
+ clamped.session.sections={'p:2@a':{q:3,missing:1,damaged:0}};apply(clamped,{action:'set_damaged',token:'p:2@a',damaged:5});assert.equal(clamped.session.sections['p:2@a'].damaged,2);
+ let screen=boot(initial,{endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'});
+ const actions=name=>screen.stage.querySelectorAll('[data-action]').filter(b=>b.dataset.action===name);
+ assert.equal(actions('toggle_damaged').length,1);assert(!screen.stage.text.includes('Damaged pieces are there'),'closed by default');
+ screen.key('d');assert(screen.stage.text.includes('Damaged pieces are there, so they count as found.'));assert(screen.stage.text.includes('of 4'));
+ assert.deepEqual(actions('set_damaged').map(b=>b.disabled),[true,false]);   // − stops at 0
+ screen.click('set_damaged');
+ assert(screen.stage.text.includes('Found ×4 · 1 damaged'));
+ const posted=screen.sent[0].payload;assert.deepEqual([posted.action,posted.token,posted.damaged],['set_damaged','p:1',1]);
+ await screen.settle();
+ screen.click('undo');assert(!screen.stage.text.includes('· 1 damaged'));assert(screen.stage.text.includes('Found ×4'));
+ await screen.settle();
+ const lined=make();lined.copy={id:'copy',completeness_source:'derived'};lined.session.cursor=2;lined.rows.forEach(r=>{r.name='Part';r.item_no=r.token;r.color_name='Red';});
+ screen=boot(lined,{endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'});
+ assert(screen.stage.text.includes('Figure review'));assert.equal(screen.stage.querySelectorAll('[data-action]').filter(b=>b.dataset.action==='toggle_damaged').length,0);
+ screen.key('d');assert.equal(screen.sent.length,0);assert(!screen.stage.text.includes('Damaged pieces are there'));
+ console.log('Brick Work damaged control passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+
 // Review of a part outside a narrowed walk joins the walk; a missing-only run stays one after a skipped walk and counts its own members.
 {
   const s=make();s.session.order=['p:1'];s.session.cursor=1;s.session.answers={'p:1':'answered'};

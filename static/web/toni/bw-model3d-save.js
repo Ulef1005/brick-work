@@ -55,3 +55,35 @@ export async function shareOrDownload({
   }
   return 'downloaded';
 }
+
+const SHARE_STEP_LABELS = new Map([
+  ['card', 'card read'],
+  ['picture', 'picture capture'],
+  ['image', 'PNG encode'],
+  ['window', 'share window'],
+]);
+
+/**
+ * Return a short, user-safe failure label for a share step without leaking error details.
+ */
+export function describeShareFailure(step, error) {
+  if (typeof step !== 'string') {
+    return 'Saving failed: unknown';
+  }
+  const label = SHARE_STEP_LABELS.get(step);
+  if (!label) {
+    return `Saving failed: ${step.slice(0, 20)}`;
+  }
+  if (step === 'card') {
+    try {
+      const msg = error && typeof error.message === 'string' ? error.message : '';
+      const match = msg.length === 8 ? /^HTTP (\d{3})$/.exec(msg) : null;
+      if (match) {
+        return `Saving failed: ${label} (HTTP ${match[1]})`;
+      }
+    } catch {
+      // Ignore unreadable error objects so failure reporting never throws.
+    }
+  }
+  return `Saving failed: ${label}`;
+}

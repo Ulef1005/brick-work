@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Share picture names why it failed and no longer needs the live picture** (#1578). Failures name the step, and the card falls back to the set picture.
+
 - **Colour by section tints every section** (#1574). With colour by section on, a part shows each section's colour, including parts whose pieces share one colour.
 - **The set page names the stand-ins in the parts list** (#1560). A part line with stand-ins now says how many of its missing parts they cover.
 - **Preview a stand-in in the 3D model** (#1560 slice 3). Each offered alternative has a Preview button that marks the places a stand-in would take. The marks are drawn in the viewer while the missing view is shown.

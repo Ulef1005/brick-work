@@ -186,9 +186,9 @@ def missing_split(db):
 def batch_summary(db, batch):
     """Return `{'models': N, 'sets': M, 'undownloaded': K}` for the collection sets of one bulk batch.
 
-    `models` counts the `ready` models and `sets` the sets they belong to. `undownloaded` counts the models whose download did not
-    happen: a `found` row (a network error or a retry-able failure leaves it so) and a `failed` row without `source_path` (a 404
-    on the download). A `failed` row with a `source_path` is a conversion failure and is not counted."""
+    `models` counts the `ready` models and `sets` the sets they belong to. `undownloaded` counts the `found` rows still waiting: a
+    network error leaves the row so, and "Try again" fetches it. A `failed` row (the file is gone upstream, or a conversion failed) is
+    not retried by a lookup, so it is not counted as retryable."""
     from .pipeline import BATCH_SQL, KIND
 
     held = set(collection_sets(db))
@@ -198,10 +198,7 @@ def batch_summary(db, batch):
         (KIND, batch),
     ).fetchall()
     ready = [row[0] for row in rows if row[0] in held and row[1] == 'ready']
-    undownloaded = [
-        row[0] for row in rows
-        if row[0] in held and (row[1] == 'found' or (row[1] == 'failed' and row[2] is None))
-    ]
+    undownloaded = [row[0] for row in rows if row[0] in held and row[1] == 'found']       # a `found` row is retryable; a 404 (`failed`) is left alone by a new lookup
     return {'models': len(ready), 'sets': len(set(ready)), 'undownloaded': len(undownloaded)}
 
 
@@ -343,7 +340,7 @@ def put_lookup(db, item_id, answer, *, now=None):
                 db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
             _renumber_kept(db, kept, 0)
         elif none_rows:
-            db.execute('UPDATE set_model SET fetched_at=? WHERE id=?', (fetched_at, none_rows[0]['id']))
+            db.execute('UPDATE set_model SET fetched_at=?, omr_url=coalesce(?, omr_url) WHERE id=?', (fetched_at, answer.get('omr_page'), none_rows[0]['id']))     # the answer may have changed from 404 to a page without models
         else:
             db.execute(
                 "INSERT INTO set_model(item_id, position, omr_file, omr_url, title, flags, state, fetched_at)"

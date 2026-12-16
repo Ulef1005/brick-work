@@ -425,16 +425,20 @@ def test_batch_summary_counts_undownloaded_found_row(client, coll, db, monkeypat
     assert form.select_one('input[name="action"]')['value'] == 'check_models'
 
 
-def test_batch_summary_counts_404_download_as_undownloaded(coll, db):
+def test_batch_summary_does_not_offer_a_retry_for_a_failed_download(coll, db):
     s1, batch = _batch_with_set(coll, db)
     with transaction(db):
         db.execute("INSERT INTO set_model(item_id,position,omr_file,omr_url,state,fetched_at)"
                    " VALUES(?,0,'a.mpd','https://library.ldraw.org/a','failed','2026-12-08T00:00:00Z')", (s1,))
-    assert models3d.batch_summary(db, batch)['undownloaded'] == 1
+    assert models3d.batch_summary(db, batch)['undownloaded'] == 0
+
+
+def test_a_repeat_none_lookup_updates_the_page_url(coll, db):
+    s1, _batch = _batch_with_set(coll, db)
     with transaction(db):
-        db.execute("INSERT INTO set_model(item_id,position,omr_file,omr_url,state,source_path,fetched_at)"
-                   " VALUES(?,1,'b.mpd','https://library.ldraw.org/b','failed','data/models/9.mpd','2026-12-08T00:00:00Z')", (s1,))
-    assert models3d.batch_summary(db, batch)['undownloaded'] == 1
+        models3d.put_lookup(db, s1, {'models': [], 'omr_page': models3d.OMR_SETS_URL})
+        models3d.put_lookup(db, s1, {'models': [], 'omr_page': models3d.OMR_SET_PAGE_PREFIX + 'x-1'})
+    assert models3d.missing_split(db) == {'not_in_repository': 0, 'no_model_yet': 1}
 
 
 def test_hub_get_shows_unchecked_count_and_check_models_form(client, coll, monkeypatch):

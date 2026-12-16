@@ -1,4 +1,5 @@
 """#1099 slice 6, part A: `unchecked_sets` and `batch_summary` queries."""
+from datetime import datetime, timedelta, timezone
 import json
 import re
 
@@ -22,14 +23,104 @@ def db(coll):
     return coll.db
 
 
+NOW = datetime(2026, 12, 16, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def _none_row_at(db, item_id, fetched_at):
+    stamp = fetched_at.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+    db.execute(
+        "INSERT INTO set_model(item_id,position,omr_file,omr_url,state,fetched_at)"
+        " VALUES(?,0,NULL,'https://library.ldraw.org/omr/sets','none',?)", (item_id, stamp))
+
+
 def test_unchecked_sets_includes_no_row_and_none_only(coll, db):
     coll.add_copy('1000-1')
     coll.add_copy('1000-2')
     s_none = coll.item('sets', '1000-1')
     s_empty = coll.item('sets', '1000-2')
     with transaction(db):
-        add_model(db, s_none, state='none')
-    assert models3d.unchecked_sets(db) == sorted([s_none, s_empty])
+        _none_row_at(db, s_none, NOW - timedelta(days=40))
+    assert models3d.unchecked_sets(db, now=NOW) == sorted([s_none, s_empty])
+
+
+def test_unchecked_sets_skips_a_recent_none_row(coll, db):
+    coll.add_copy('1000-1')
+    coll.add_copy('1000-2')
+    s_recent = coll.item('sets', '1000-1')
+    s_empty = coll.item('sets', '1000-2')
+    with transaction(db):
+        _none_row_at(db, s_recent, NOW - timedelta(days=10))
+    assert models3d.unchecked_sets(db, now=NOW) == [s_empty]
+    assert models3d.unchecked_sets(db, now=lambda: NOW) == [s_empty]
+
+
+def test_unchecked_sets_includes_an_old_none_row(coll, db):
+    coll.add_copy('1000-1')
+    s_old = coll.item('sets', '1000-1')
+    with transaction(db):
+        _none_row_at(db, s_old, NOW - timedelta(days=40))
+    assert models3d.unchecked_sets(db, now=NOW) == [s_old]
+
+
+def test_unchecked_sets_skips_a_set_when_its_newest_none_row_is_recent(coll, db):
+    coll.add_copy('1000-1')
+    s1 = coll.item('sets', '1000-1')
+    with transaction(db):
+        _none_row_at(db, s1, NOW - timedelta(days=40))
+        models3d.put_lookup(
+            db, s1, {'models': [], 'omr_page': 'https://library.ldraw.org/omr/sets'},
+            now=NOW - timedelta(days=2),
+        )
+    assert models3d.unchecked_sets(db, now=NOW) == []
+
+
+def test_unchecked_sets_with_no_row_and_found_row(coll, db):
+    coll.add_copy('1000-1')
+    coll.add_copy('1000-2')
+    s_found = coll.item('sets', '1000-1')
+    s_empty = coll.item('sets', '1000-2')
+    with transaction(db):
+        add_model(db, s_found, state='found')
+    assert models3d.unchecked_sets(db, now=NOW) == [s_empty]
+
+
+def test_unchecked_sets_refuses_a_naive_clock(coll, db):
+    coll.add_copy('1000-1')
+    with pytest.raises(ValueError):
+        models3d.unchecked_sets(db, now=datetime(2026, 12, 16, 12, 0, 0))
+    with pytest.raises(ValueError):
+        models3d.unchecked_sets(db, now='2026-12-16')
+
+
+def test_recent_none_set_still_counts_on_the_card(client, coll, db, monkeypatch):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    coll.add_copy('1000-1')
+    coll.add_copy('1000-2')
+    s_recent = coll.item('sets', '1000-1')
+    s_empty = coll.item('sets', '1000-2')
+    with transaction(db):
+        _none_row_at(db, s_recent, datetime.now(timezone.utc) - timedelta(days=10))
+    assert s_recent in models3d.sets_without_model(db)
+    assert models3d.unchecked_sets(db) == [s_empty]
+    response = client.get('/manage/tools')
+    assert response.status_code == 200
+    text = ' '.join(BeautifulSoup(response.data, 'html.parser').get_text(' ').split())
+    assert '2 sets without a 3D model' in text
+
+
+def test_next_tap_does_not_queue_a_recent_none_set(client, coll, db, monkeypatch):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    coll.add_copy('1000-1')
+    coll.add_copy('1000-2')
+    s_recent = coll.item('sets', '1000-1')
+    s_empty = coll.item('sets', '1000-2')
+    with transaction(db):
+        _none_row_at(db, s_recent, datetime.now(timezone.utc) - timedelta(days=10))
+    response = client.post('/manage/hub', data={'csrf_token': csrf(client), 'action': 'check_models'})
+    assert response.status_code in (302, 303)
+    rows = db.execute('SELECT item_id FROM main.job').fetchall()
+    assert [r['item_id'] for r in rows] == [s_empty]
+    assert db.execute('SELECT count(*) FROM main.job WHERE item_id=?', (s_recent,)).fetchone()[0] == 0
 
 
 @pytest.mark.parametrize('state', ['found', 'pending', 'ready', 'failed'])

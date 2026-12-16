@@ -114,19 +114,35 @@ def collection_sets(db):
     return [row[0] for row in rows]
 
 
-def unchecked_sets(db):
-    """Return the ids of `collection_sets(db)` with no `set_model` row of a model, in id order.
+def unchecked_sets(db, *, now=None):
+    """Return the ids of `collection_sets(db)` to look up again, in id order.
 
-    This is the set list of "Check for 3D models": sets with no `set_model` row or only a `none` row.
+    This is the lookup list of "Find and download 3D models" (`check_sets`): sets with no `set_model` row or only `none`
+    rows, except a set whose newest `none` row is younger than `RECHECK_AFTER` (28 days): that answer is not asked for again
+    yet. An older `none` row, or one without `fetched_at`, is looked up again. The card count is not this list but
+    `sets_without_model`, which still counts the sets skipped here.
+
+    `now` is a timezone-aware datetime or a callable returning one; the default is the current UTC time.
     """
+    current = datetime.now(timezone.utc) if now is None else (now() if callable(now) else now)
+    if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError(f'now/fetched_at must be a timezone-aware datetime or None, not {current!r}')
     sets = collection_sets(db)
     if not sets:
         return []
+    cutoff = _now_iso(current - RECHECK_AFTER)
     checked = {
         row[0]
         for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none'")
     }
-    return [item_id for item_id in sets if item_id not in checked]
+    recent = {
+        row[0]
+        for row in db.execute(
+            "SELECT DISTINCT item_id FROM set_model WHERE state='none' AND fetched_at IS NOT NULL AND fetched_at >= ?",
+            (cutoff,),
+        )
+    }
+    return [item_id for item_id in sets if item_id not in checked and item_id not in recent]
 
 
 def sets_without_model(db):

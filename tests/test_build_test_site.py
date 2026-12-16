@@ -852,10 +852,10 @@ def synth_runs(count):
     return [{**run(f'M{i}', 'b', 'free'), 'fully_right': {'4': i, '8': i, '20': i}, 'picture': f'm{i}.webp'} for i in range(count)]
 
 
-def test_the_picture_rows_show_at_most_six_models_and_the_last_rank():
+def test_the_picture_rows_show_at_most_six_models_best_first_when_one_maker():
     many = build_test_site.body_html(SYNTH, synth_runs(9), False, '../')
     assert many.count('class="bt-fig bt-ai"') == 6
-    assert 'href="m0/">M0</a>' in many and 'href="m8/">M8</a>' in many     # the last rank, and the first
+    assert 'href="m8/">M8</a>' in many and 'href="m3/">M3</a>' in many and 'href="m2/">M2</a>' not in many     # one maker: filled in rank order
     assert 'Here is what 6 of them built.' in many
     assert 'The best run of each AI model. The number is the count of pieces that are fully right.' in many
     few = build_test_site.body_html(SYNTH, synth_runs(4), False, '../')
@@ -872,6 +872,30 @@ def test_the_picture_rows_show_the_best_run():
     assert '<span class="mono">8 of 10</span>' in text and '<span class="mono">3 of 10</span>' not in text
     tie = page({**low, 'fully_right': {'4': 8, '8': 8, '20': 8}}, high)
     assert 'src="img/low.webp"' in tie and 'src="img/high.webp"' not in tie     # the lower run number wins a tie
+
+
+def maker_rows(spec):
+    """Standings-like rows from (model, provider, best) triples."""
+    return [{'model': m, 'provider': p, 'best': b} for m, p, b in spec]
+
+
+def test_pick_models_takes_the_best_of_each_maker_from_both_groups():
+    rows = maker_rows([('A1', 'Anthropic', .9), ('A2', 'anthropic', .85), ('O1', 'openai', .8), ('G1', 'google', .95), ('O2', 'openai', .7),
+                       ('D1', 'deepseek', .6), ('Q1', 'qwen', .5), ('M1', 'meta', .4), ('X1', 'nvidia', .3)])
+    picked = [r['model'] for r in build_test_site.pick_models(rows)]
+    assert picked == ['G1', 'A1', 'O1', 'D1', 'Q1', 'M1']      # makers by best share; A2 and O2 are not their maker's best
+    few = maker_rows([('A1', 'Anthropic', .9), ('A2', 'anthropic', .8), ('O1', 'openai', .85), ('O2', 'openai', .7), ('G1', 'google', .1),
+                      ('G2', 'google', .05), ('G3', 'google', .01)])
+    assert [r['model'] for r in build_test_site.pick_models(few)] == ['A1', 'O1', 'G1', 'A2', 'O2', 'G2']   # filled in rank order
+    assert [r['model'] for r in build_test_site.pick_models(few, limit=2)] == ['A1', 'O1']
+
+
+def test_the_picture_rows_draw_from_both_groups():
+    runs = [{**r, 'provider': {'A': 'x', 'B': 'x', 'S': 'y', 'T': 'z'}[r['model_name']], 'picture': f'{r["model_name"].lower()}.webp'}
+            for r in grouped_runs()]
+    text = build_test_site.body_html(TWO_BUILDS, runs, False, '../')
+    assert 'href="a/">' in text and 'href="s/">' in text and 'href="t/">' in text     # the best of makers x, y and z
+    assert 'href="b/">' in text      # filled up: fewer makers than six
 
 
 def test_the_gallery_says_best_of_n_runs():
@@ -1208,3 +1232,211 @@ def test_load_refuses_control_characters_in_names(tmp_path, bad):
     (data / 'builds.json').write_text(json.dumps(builds))
     with pytest.raises(ValueError, match='control characters'):
         load(data)
+
+
+# ---------------------------------------------------------------- list basis, provider names, logos, the single-run group
+
+def test_price_basis_list_is_accepted_and_is_not_batch(tmp_path):
+    data = copy_fixtures(tmp_path)
+    for file in (data / 'runs').glob('*.json'):
+        run_data = json.loads(file.read_text())
+        run_data['price_basis'] = 'list'
+        file.write_text(json.dumps(run_data))
+    builds, runs = load(data)
+    assert build_test_site.batch_state(runs) is None
+    assert 'batch prices' not in build_test_site.body_html(builds, runs, False, '../')
+    mixed = [{**r, 'price_basis': 'batch'} if i == 0 else r for i, r in enumerate(runs)]
+    assert build_test_site.batch_state(mixed) == 'some'
+    run_data = json.loads(next((data / 'runs').glob('*.json')).read_text())
+    run_data['price_basis'] = 'cheap'
+    next((data / 'runs').glob('*.json')).write_text(json.dumps(run_data))
+    with pytest.raises(ValueError, match='"batch", "live" or "list"'):
+        load(data)
+
+
+def test_provider_display_names():
+    names = {'anthropic': 'Anthropic', 'openai': 'OpenAI', 'google': 'Google', 'deepseek': 'DeepSeek', 'moonshotai': 'Moonshot AI',
+             'qwen': 'Qwen', 'meta': 'Meta', 'minimax': 'MiniMax', 'nvidia': 'NVIDIA', 'tencent': 'Tencent', 'z-ai': 'Z.ai',
+             'mistralai': 'Mistral AI', 'xiaomi': 'Xiaomi', 'x-ai': 'xAI'}
+    for key, shown in names.items():
+        assert build_test_site.provider_name(key) == shown
+    assert build_test_site.provider_name('Anthropic') == 'Anthropic'
+    assert build_test_site.provider_name('Nobody Inc') == 'Nobody Inc'
+    two = {**SYNTH[0], 'build_id': 'b'}
+    text = build_test_site.body_html([two], [{**run('M', 'b', 'free'), 'provider': 'moonshotai'}], False, '../')
+    assert '<span class="bt-prov">Moonshot AI</span>' in text and '>moonshotai<' not in text
+
+
+def test_the_new_logos_are_mapped_and_not_mono():
+    for provider, stem in (('minimax', 'minimax'), ('nvidia', 'nvidia'), ('tencent', 'tencent'), ('mistralai', 'mistral')):
+        assert build_test_site.provider_logo(provider) == stem
+        assert (build_test_site.LOGO_DIR / f'{stem}.svg').is_file()
+    for stem in ('minimax', 'nvidia', 'tencent'):
+        assert stem not in build_test_site.MONO_LOGOS
+        assert 'mono' not in build_test_site.logo(stem, '')
+    for provider in ('z-ai', 'x-ai', 'xiaomi'):
+        assert build_test_site.provider_logo(provider) is None
+
+
+TWO_BUILDS = SYNTH + [{**SYNTH[0], 'build_id': 'c', 'name': 'Boat'}]
+
+
+def grouped_runs():
+    """Main: A (best 9, two runs on b) and B (6, two runs on c); single: S (best 9) and T (3), one run on each build."""
+    both = lambda name, fully, extra=(): [count_run(name, b, 1, fully) for b in ('b', 'c')] + list(extra)
+    return [*both('A', 9, [count_run('A', 'b', 2, 4)]), *both('B', 6, [count_run('B', 'c', 2, 2)]), *both('S', 9), *both('T', 3)]
+
+
+def test_single_run_models_are_grouped_and_ranked_on_their_own():
+    runs = grouped_runs()
+    assert build_test_site.single_models(TWO_BUILDS, runs) == {'S', 'T'}
+    main, single = build_test_site.grouped_rank(TWO_BUILDS, runs)
+    assert [(r['model'], r['label']) for r in main] == [('A', '1'), ('B', '2')]
+    assert [(r['model'], r['label']) for r in single] == [('S', '1'), ('T', '2')]   # the rank starts again at 1
+    text = build_test_site.body_html(TWO_BUILDS, runs, False, '../')
+    group = '<tbody class="bt-single"><tr class="bt-group"><th scope="rowgroup" colspan="8">One run of each build</th></tr>'
+    assert text.count(group) == 3     # All builds and each build tab
+    table_text = text[text.index('id="all"'):]     # the picture rows above the results also link the models
+    assert (table_text.index('>A</a>') < table_text.index('>B</a>') < table_text.index(group) < table_text.index('>S</a>')
+            < table_text.index('>T</a>'))
+    assert text.count('<tbody>') == 3
+    note = 'One run of each build: these AI models ran once per build, so they had fewer chances. They are ranked on their own.'
+    assert text.count(note) == 1
+    assert '>1 to 2</span> runs of each build' in text    # the counts come from the main group
+    assert '<span class="mono">4</span> AI models' in text
+
+
+def test_without_single_run_models_there_is_no_group_row_and_no_note():
+    runs = [*[count_run(n, 'b', k, 5 + k) for n in 'AB' for k in (1, 2)]]
+    text = page(*runs)
+    assert 'bt-single' not in text and 'bt-group' not in text and 'One run of each build' not in text
+    alone = page(count_run('S', 'b', 1, 5), count_run('T', 'b', 1, 4))     # every model single-run: one group, no group row
+    assert 'bt-single' not in alone and 'One run of each build' not in alone and '1 runs of each build' in alone
+
+
+def test_the_headline_comes_from_the_main_group():
+    runs = [{**r, 'picture': f'{r["model_name"].lower()}.webp'} for r in grouped_runs()]
+    text = build_test_site.body_html(TWO_BUILDS, runs, False, '../')
+    assert 'The best AI model gets 90% of the pieces right, the last one 60%' in text    # S (90%) and T (30%) do not count
+    assert 'href="a/">A</a>' in text
+
+
+def test_the_tie_note_looks_in_both_groups():
+    runs = [count_run(n, b, k, f) for n, f in (('A', 9), ('B', 5)) for b in ('b', 'c') for k in (1, 2)]
+    runs += [count_run(n, b, 1, 7) for n in ('S', 'T') for b in ('b', 'c')]
+    text = build_test_site.body_html(TWO_BUILDS, runs, False, '../')
+    assert 'Tied: the best runs are the same. The next rank is 3.' in text
+
+
+def test_the_model_page_ranks_within_its_own_group(tmp_path):
+    data = tmp_path / 'data'
+    (data / 'runs').mkdir(parents=True)
+    (data / 'img').mkdir()
+    builds = [{**b, 'licence': build_test_site.LICENCE, 'picture': f'{b["build_id"]}.webp', 'pictures': None, 'parts': None,
+               'steps': 2} for b in TWO_BUILDS]
+    (data / 'builds.json').write_text(json.dumps({'schema': 1, 'builds': builds}))
+    for b in builds:
+        (data / 'img' / b['picture']).write_bytes(b'x')
+    for r in grouped_runs():
+        r = {**r, 'schema': 1, 'cells': None, 'steps_total': 2}
+        (data / 'runs' / f'{r["run_id"]}.json').write_text(json.dumps(r))
+    out = tmp_path / 'out'
+    build_test(out, data)
+    target = out / 'build-test'
+    single = (target / 's' / 'index.html').read_text()
+    assert 'of 2 among the AI models with one run of each build' in single
+    assert 'Rank 1 of 2 among the AI models with one run of each build' in single
+    assert 'class="bt-me"' in single and 'One run of each build</th>' in single and '>B</a>' not in single
+    assert '>T</a>' in single      # the excerpt shows the model's own group, ranked
+    main = (target / 'b' / 'index.html').read_text()
+    assert 'Rank 2 of 2' in main and 'among the AI models with one run' not in main and 'bt-single' not in main
+    assert '2nd of 2 AI models.' in main
+    llms = build_test_site.llms_section(data)
+    assert '4 AI models built' in llms and '2 to 2' not in llms
+
+
+# ---------------------------------------------------------------- list cost, not-shown line, grouped ranks in the gallery and share pictures
+
+def listed(model, build, number, fully, usd, list_usd, basis='batch'):
+    return count_run(model, build, number, fully, cost={'kind': 'usd', 'usd': usd}, cost_list_usd=list_usd, price_basis=basis)
+
+
+LIST_NOTE = ("Cost per run at each AI model's normal price. Some runs went through batch processing, which costs about half; "
+             "that changes the cost, not the score.")
+
+
+def test_cost_list_usd_is_checked_and_replaces_the_cost(tmp_path):
+    data = copy_fixtures(tmp_path)
+    edit_run(data, 0, cost_list_usd=-1)
+    with pytest.raises(ValueError, match='cost_list_usd'):
+        load(data)
+    edit_run(data, 0, cost_list_usd='1')
+    with pytest.raises(ValueError, match='cost_list_usd'):
+        load(data)
+    edit_run(data, 0, cost_list_usd=0.5)
+    load(data)
+    builds = [{'build_id': 'b', 'pieces': 10, 'random_baseline': 1}]
+    row_ = standings(builds, [listed('M', 'b', 1, 5, 0.1, 0.2), listed('M', 'b', 2, 9, 0.2, 0.4)])[0]
+    assert row_['cost'] == pytest.approx(0.4) and row_['cost_list']      # the best run's list cost
+    no_field = standings(builds, [count_run('M', 'b', 1, 9, cost={'kind': 'usd', 'usd': 0.1}), listed('M', 'b', 2, 5, 0.3, 0.6)])[0]
+    assert no_field['cost'] == pytest.approx(0.1) and not no_field['cost_list']
+    missing = standings(builds, [count_run('M', 'b', 1, 9, cost={'kind': 'usd', 'usd': 0.1})])[0]
+    assert missing['cost'] == pytest.approx(0.1) and not missing['cost_list']      # fallback to the current logic
+
+
+def test_the_list_cost_note_replaces_the_batch_note_only_when_every_cost_is_a_list_cost():
+    text = page(listed('M', 'b', 1, 5, 0.1, 0.2), listed('N', 'b', 1, 5, 0.1, 0.2, 'list'))
+    assert LIST_NOTE in text and 'batch prices' not in text and '$0.20' in text
+    old = page(listed('M', 'b', 1, 5, 0.1, 0.2), {**count_run('N', 'b', 1, 5, cost={'kind': 'usd', 'usd': 0.1}), 'price_basis': 'batch'})
+    assert LIST_NOTE not in old and 'Cost per run at batch prices' in old
+    none = page(listed('M', 'b', 1, 5, 0.1, 0.2, 'list'))
+    assert LIST_NOTE not in none and 'batch prices' not in none     # no batch run, no note
+
+
+def test_the_dropped_models_are_named_under_the_cost_chart(tmp_path):
+    data = copy_fixtures(tmp_path)
+    builds, runs, dropped = build_test_site.load_full(data)
+    assert (builds, runs) == load(data) and dropped == []
+    first = sorted((data / 'runs').glob('*.json'))
+    for k, name in enumerate(('zeta', 'Alpha')):      # two models with a run on one build only
+        run_data = json.loads(first[k].read_text())
+        run_data.update(model_name=name, run_id=f'only-{name}')
+        (data / 'runs' / f'only-{name}.json').write_text(json.dumps(run_data))
+    _, _, dropped = build_test_site.load_full(data)
+    assert dropped == ['Alpha', 'zeta']
+    line = 'Also tried, not shown: Alpha and zeta. They gave a finished answer on only one of the two builds.'
+    assert line in build_test_site.body_html(builds, runs, False, '../', dropped)
+    assert 'Also tried' not in build_test_site.body_html(builds, runs, False, '../', [])
+    three = builds + [{**builds[0], 'build_id': 'third'}]
+    assert 'Also tried' not in build_test_site.body_html(three, runs, False, '../', dropped)     # wording approved for two builds only
+    assert 'Also tried' not in build_test_site.body_html(builds[:1], runs, False, '../', dropped)
+    assert 'Also tried, not shown: zeta.' in build_test_site.body_html(builds, runs, False, '../', ['zeta'])
+
+
+def test_the_gallery_ranks_by_group():
+    text = build_test_site.gallery_body(TWO_BUILDS, grouped_runs(), False, '../../')
+    assert 'Rank 1, fully right, best of 3 runs' in text and 'Rank 2, fully right, best of 3 runs' in text
+    assert text.count('Rank 1 among the AI models with one run of each build, fully right, best of 2 runs') == 2     # once in each of the two run views
+    assert text.count('Rank 2 among the AI models with one run of each build, fully right, best of 2 runs') == 2     # once in each of the two run views
+
+
+def test_the_share_pages_rank_by_group(tmp_path):
+    from scripts import build_test_share
+    data = tmp_path / 'data'
+    (data / 'runs').mkdir(parents=True)
+    (data / 'img').mkdir()
+    builds = [{**b, 'licence': build_test_site.LICENCE, 'picture': f'{b["build_id"]}.webp', 'pictures': None, 'parts': None,
+               'steps': 2} for b in TWO_BUILDS]
+    (data / 'builds.json').write_text(json.dumps({'schema': 1, 'builds': builds}))
+    for b in builds:
+        (data / 'img' / b['picture']).write_bytes(b'x')
+    for r in grouped_runs():
+        r = {**r, 'schema': 1, 'cells': None, 'steps_total': 2}
+        (data / 'runs' / f'{r["run_id"]}.json').write_text(json.dumps(r))
+    out = tmp_path / 'share'
+    build_test_share.write_pages(data, out)
+    assert '2nd of 2 AI models. Best of 3 runs' in (out / 'share-b.html').read_text()
+    single = (out / 'share-s.html').read_text()
+    assert '2 among the AI models with one run of each build.' in single and '1st of 2 among' in single
+    assert '4 AI models, 2 builds, 1 to 2 runs of each build.' in (out / 'share-build-test.html').read_text()
+    assert build_test_site.SHARE_FORMAT == 'share-3: grouped ranks'

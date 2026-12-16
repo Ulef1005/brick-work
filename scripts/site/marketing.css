@@ -380,3 +380,4 @@ a.drawer{color:inherit}
 .site .bt-wrap th[scope=row] a{white-space:nowrap}
 html.tw-dark img.bt-logo.mono{filter:invert(1)}
 @media(prefers-color-scheme:dark){html:not(.tw-light) img.bt-logo.mono{filter:invert(1)}}
+.site .bt-table tr.bt-group th{text-align:left;font-weight:600;padding-top:18px}

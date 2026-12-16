@@ -87,23 +87,26 @@ def write_pages(folder, out):
         shutil.copyfile(FONTS / font, out / font)
     shutil.copyfile(LOCKUP if LOCKUP.is_file() else LOCKUP_FALLBACK, out / LOCKUP_NAME)
     sample = bool(json.loads((folder / 'builds.json').read_text()).get('sample'))
-    ranked = bt.rank(bt.standings(builds, runs))
+    main, single = bt.grouped_rank(builds, runs)
+    ranked = main + single
     out.mkdir(parents=True, exist_ok=True)
     written = []
     for row in ranked:
         mine = [r for r in runs if r['model_name'] == row['model']]
         position = ('Joint ' if row['tied'] else '') + bt.ordinal(row['rank'])
-        text = f'{position} of {len(ranked)} AI models. Best of {len(mine)} runs, {bt.date_text(max(r["run_date"] for r in mine)).replace(" ", "\u00a0", 1)}.'
+        group_size = len(single) if row in single else len(main)
+        of_text = f'{group_size}{bt.SINGLE_SUFFIX}' if row in single else f'{group_size} AI models'
+        text = f'{position} of {of_text}. Best of {len(mine)} runs, {bt.date_text(max(r["run_date"] for r in mine)).replace(" ", "\u00a0", 1)}.'
         html_text = page_html(f'{row["model"]} put {bt.pct(row["best"])} of the pieces fully right', row['best'], text, sample,
                               cards_for(builds, runs, row['model'], folder))
         path = out / f'share-{row["slug"]}.html'
         path.write_text(html_text)
         written.append((path, f'share-{row["slug"]}.png'))
-    per_build = [len(bt.runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds]
+    per_build = [len(bt.runs_of(runs, r['model'], b['build_id'])) for r in (main or single) for b in builds]
     n_runs = bt.range_text(per_build)
-    label, names, pcts = bt.best_parts(ranked)
+    label, names, pcts = bt.best_parts(main or single)
     text = f'{len(ranked)} AI models, {len(builds)} builds, {n_runs} runs of each build. {label}: {names} with {pcts} fully right.'
-    top = ranked[0]['model']
+    top = (main or single)[0]['model']
     html_text = page_html('Can AI build from instructions?', None, text, sample, cards_for(builds, runs, top, folder, name_model=True))
     path = out / 'share-build-test.html'
     path.write_text(html_text)

@@ -40,7 +40,20 @@ PROVIDER_LOGOS = {
     'moonshot ai': 'moonshotai', 'moonshotai': 'moonshotai', 'moonshot': 'moonshotai',
     'mistral': 'mistral', 'mistral ai': 'mistral',
     'qwen': 'qwen', 'alibaba': 'qwen', 'meta': 'meta',
+    'minimax': 'minimax', 'nvidia': 'nvidia', 'tencent': 'tencent', 'mistralai': 'mistral',
 }
+PROVIDER_NAMES = {
+    'anthropic': 'Anthropic', 'openai': 'OpenAI', 'google': 'Google', 'deepseek': 'DeepSeek', 'moonshotai': 'Moonshot AI',
+    'qwen': 'Qwen', 'meta': 'Meta', 'minimax': 'MiniMax', 'nvidia': 'NVIDIA', 'tencent': 'Tencent', 'z-ai': 'Z.ai',
+    'mistralai': 'Mistral AI', 'xiaomi': 'Xiaomi', 'x-ai': 'xAI',
+}
+
+
+def provider_name(provider):
+    """The shown name of a provider; an unknown one is shown as given."""
+    if not isinstance(provider, str):
+        return provider
+    return PROVIDER_NAMES.get(provider.strip().lower(), provider)
 
 
 def provider_logo(provider):
@@ -66,7 +79,7 @@ def any_logo(runs):
     return any(provider_logo(run.get('provider')) for run in runs or [])
 
 
-SHARE_FORMAT = 'share-2: best run'   # change it whenever the share pictures' text or figures change
+SHARE_FORMAT = 'share-3: grouped ranks'   # change it whenever the share pictures' text or figures change
 
 
 def data_digest(folder):
@@ -206,6 +219,9 @@ def check_run(run, file, builds_by_id):
         usd = run_cost.get('usd')
         if usd is not None and (not is_number(usd) or usd < 0):
             raise ValueError(f'{file}: cost.usd must be a number of at least 0, got {usd!r}')
+    list_usd = run.get('cost_list_usd')
+    if list_usd is not None and (not is_number(list_usd) or list_usd < 0):
+        raise ValueError(f'{file}: cost_list_usd must be a number of at least 0, got {list_usd!r}')
     date = run.get('run_date')
     try:
         if not isinstance(date, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
@@ -213,8 +229,8 @@ def check_run(run, file, builds_by_id):
         datetime.date.fromisoformat(date)
     except ValueError:
         raise ValueError(f'{file}: run_date {date!r} must be an ISO date (YYYY-MM-DD)') from None
-    if 'price_basis' in run and run['price_basis'] not in ('batch', 'live'):
-        raise ValueError(f'{file}: price_basis {run["price_basis"]!r} must be "batch" or "live"')
+    if 'price_basis' in run and run['price_basis'] not in ('batch', 'live', 'list'):
+        raise ValueError(f'{file}: price_basis {run["price_basis"]!r} must be "batch", "live" or "list"')
     cells = run.get('cells')
     if cells is not None and (not isinstance(cells, str) or len(cells) != total or not re.fullmatch(r'[FCX]*', cells)):
         raise ValueError(f'{file}: cells must be a string of F, C or X, one per piece (pieces_total {total}), got {cells!r}')
@@ -229,7 +245,14 @@ def check_run(run, file, builds_by_id):
 
 
 def load(folder):
-    """(builds, runs) from folder/builds.json and folder/runs/*.json. Validates schema, licence, ids, URLs, picture names/files,
+    """(builds, runs) of load_full: the same checks, without the names of the AI models that were dropped."""
+    builds, runs, _ = load_full(folder)
+    return builds, runs
+
+
+def load_full(folder):
+    """(builds, runs, dropped) from folder/builds.json and folder/runs/*.json; dropped is the sorted (case-blind) list of the names of
+    the AI models left out for having no scored run on some build. Validates schema, licence, ids, URLs, picture names/files,
     non-empty data, run data, complete model coverage, and unique run ids and model slugs."""
     folder = Path(folder)
     if folder.is_symlink():
@@ -312,6 +335,7 @@ def load(folder):
         print(f'build test: not shown, no scored run on every build: {", ".join(partial)}', file=sys.stderr)
         runs = [run for run in runs if run['model_name'] not in partial]
         model_builds = {name: covered for name, covered in model_builds.items() if name not in partial}
+    dropped = sorted(partial, key=lambda name: (name.casefold(), name))
     if not runs:
         raise ValueError(f'{folder}: no runs found in runs/ (failed runs are dropped)')
     run_builds = {run['run_id']: run['build_id'] for run in runs}
@@ -320,7 +344,7 @@ def load(folder):
         has_scored_picture = bool((build.get('pictures') or {}).get('scored'))
         if scored is not None and has_scored_picture and (not isinstance(scored, str) or run_builds.get(scored) != build['build_id']):
             raise ValueError(f'{build["build_id"]}: scored_run_id {scored!r} must be the run_id of a run of this build')
-    return builds, runs
+    return builds, runs, dropped
 
 
 def share(run, field='fully_right', key='4'):
@@ -357,7 +381,10 @@ def standings(builds, runs, build_id=None):
         def over_builds(value, picked=picked):
             return mean(value(r) for r in picked)
         costs = [r.get('cost') for r in picked]
-        if any(not isinstance(c, dict) or c.get('kind') in (None, 'unknown') or (c['kind'] == 'usd' and c.get('usd') is None) for c in costs):
+        cost_list = all(is_number(r.get('cost_list_usd')) for r in picked)
+        if cost_list:
+            cost = mean(r['cost_list_usd'] for r in picked)
+        elif any(not isinstance(c, dict) or c.get('kind') in (None, 'unknown') or (c['kind'] == 'usd' and c.get('usd') is None) for c in costs):
             cost = 'unknown'
         else:
             kinds = {c['kind'] for c in costs}
@@ -375,7 +402,7 @@ def standings(builds, runs, build_id=None):
                      'any_close': over_builds(lambda r: share(r, 'place_any_colour', '8')),
                      'any_stud': over_builds(lambda r: share(r, 'place_any_colour', '20')),
                      'steps_before': over_builds(steps_before),
-                     'cost': cost, 'runs': len(mine), 'best_runs': best_runs})
+                     'cost': cost, 'cost_list': cost_list, 'runs': len(mine), 'best_runs': best_runs})
     return rows
 
 
@@ -408,6 +435,30 @@ def random_line(builds, build_id=None):
     if not chosen:
         raise ValueError(f'unknown build_id {build_id!r}')
     return mean(b['random_baseline'] / b['pieces'] for b in chosen)
+
+
+def single_models(builds, runs):
+    """The AI models with exactly one scored run on every build. Empty when every model is single-run (then there is one group)."""
+    per_pair = {}
+    for run in runs:
+        key = (run['model_name'], run['build_id'])
+        per_pair[key] = per_pair.get(key, 0) + 1
+    names = {run['model_name'] for run in runs}
+    single = {name for name in names if all(per_pair.get((name, b['build_id']), 0) == 1 for b in builds)}
+    return set() if single == names else single
+
+
+def grouped_rank(builds, runs, build_id=None):
+    """(main, single): the ranked rows of the AI models with 2 or more runs on some build, and of those with one run of each build.
+    Each group is ranked on its own."""
+    rows = standings(builds, runs, build_id)
+    single = single_models(builds, runs)
+    return rank([r for r in rows if r['model'] not in single]), rank([r for r in rows if r['model'] in single])
+
+
+SINGLE_TITLE = 'One run of each build'
+SINGLE_SUFFIX = ' among the AI models with one run of each build'
+SINGLE_NOTE = 'One run of each build: these AI models ran once per build, so they had fewer chances. They are ranked on their own.'
 
 
 # ---------------------------------------------------------------- markup
@@ -477,27 +528,39 @@ def cost_text(cost):
 
 def table(builds, runs, build_id, up, only=None, mark=None, label='Results table'):
     """The results table. `only` limits it to some AI models (an excerpt), `mark` marks one model's row."""
-    rows = rank(standings(builds, runs, build_id))
+    main, single = grouped_rank(builds, runs, build_id)
     rnd = random_line(builds, build_id)
-    body = ''
-    for row in rows:
-        if only is not None and row['model'] not in only:
-            continue
+
+    def rows_html(rows):
+        body = ''
+        for row in rows:
+            if only is not None and row['model'] not in only:
+                continue
+            body += one_row(row)
+        return body
+
+    def one_row(row):
         bar = (f'<div class="bt-bar" style="--m:{row["best"] * 100:.2f}%;--r:{rnd * 100:.2f}%">'
                '<span class="bt-fill"></span><span class="bt-rand"></span></div>')
         me = ' class="bt-me" aria-current="true"' if row['model'] == mark else ''
-        body += (f'<tr{me}><td class="bt-rank mono">{e(row["label"])}</td>'
-                 f'<th scope="row"><a href="{up}build-test/{e(row["slug"])}/">{logo(row["provider"], up[3:])}{e(row["model"])}</a><span class="bt-prov">{e(row["provider"])}</span></th>'
-                 f'<td class="bt-barcell">{bar}</td>'
-                 f'<td class="mono bt-main">{pct(row["best"])}</td><td class="mono">{pct(row["within_one_stud"])}</td>'
-                 f'<td class="mono">{pct(row["any_colour"])}</td>'
-                 f'<td class="mono">{row["steps_before"]:.1f}</td><td class="mono">{cost_text(row["cost"])}</td></tr>')
+        return (f'<tr{me}><td class="bt-rank mono">{e(row["label"])}</td>'
+                f'<th scope="row"><a href="{up}build-test/{e(row["slug"])}/">{logo(row["provider"], up[3:])}{e(row["model"])}</a><span class="bt-prov">{e(provider_name(row["provider"]))}</span></th>'
+                f'<td class="bt-barcell">{bar}</td>'
+                f'<td class="mono bt-main">{pct(row["best"])}</td><td class="mono">{pct(row["within_one_stud"])}</td>'
+                f'<td class="mono">{pct(row["any_colour"])}</td>'
+                f'<td class="mono">{row["steps_before"]:.1f}</td><td class="mono">{cost_text(row["cost"])}</td></tr>')
+
+    body = rows_html(main)
+    single_body = rows_html(single)
     head = ('<tr><th scope="col">Rank</th><th scope="col">AI model</th>'
             f'<th scope="col" class="bt-barhead">Share of the pieces, 0 to 100%<span class="bt-randkey">Random guessing {rnd * 100:.1f}%</span></th>'
             '<th scope="col">Fully right</th><th scope="col">Within one stud</th>'
             '<th scope="col">Right place, any colour</th><th scope="col">Steps before first mistake</th><th scope="col">Cost per run</th></tr>')
     return (f'<div class="bt-scroll" tabindex="0" role="region" aria-label="{e(label)}"><table class="bt-table"><thead>{head}</thead>'
-            f'<tbody>{body}</tbody></table></div>'), rows
+            f'{f"<tbody>{body}</tbody>" if body else ""}'
+            + (f'<tbody class="bt-single"><tr class="bt-group"><th scope="rowgroup" colspan="8">{SINGLE_TITLE}</th></tr>{single_body}</tbody>'
+               if single_body else '')
+            + '</table></div>'), main, single
 
 
 def cost_chart(rows):
@@ -579,31 +642,40 @@ def not_shown_html(rows):
     return '<p class="small">' + ' '.join(f'Not shown: {join_and(e(n) for n in names)} ({reason}).' for reason, names in reasons.items()) + '</p>'
 
 
+def dropped_html(dropped, builds):
+    """The "Also tried, not shown" line; only for exactly two builds, the only count its wording is approved for."""
+    if not dropped or len(builds) != 2:
+        return ''
+    return (f'<p class="small">Also tried, not shown: {join_list(e(n) for n in dropped)}. '
+            'They gave a finished answer on only one of the two builds.</p>')
+
+
 def batch_state(runs):
     """'all', 'some' or None: how many runs have price_basis "batch"."""
     batch = sum(1 for r in runs if r.get('price_basis') == 'batch')
     return None if not batch else 'all' if batch == len(runs) else 'some'
 
 
-def body_html(builds, runs, sample, up):
+def body_html(builds, runs, sample, up, dropped=()):
     rows_all = standings(builds, runs)
     n_models, n_builds = len(rows_all), len(builds)
+    single_names = single_models(builds, runs)
     per_pair = {}
     for run in runs:
         key = (run['model_name'], run['build_id'])
         per_pair[key] = per_pair.get(key, 0) + 1
-    pair_counts = [per_pair.get((r['model'], b['build_id']), 0) for r in rows_all for b in builds]
+    pair_counts = [per_pair.get((r['model'], b['build_id']), 0) for r in rows_all if r['model'] not in single_names for b in builds]
     min_runs, max_runs = min(pair_counts), max(pair_counts)
     n_runs = str(min_runs) if min_runs == max_runs else f'{min_runs} to {max_runs}'
     run_date = date_text(max(run['run_date'] for run in runs))
     first = builds[0]
 
-    all_table, ranked = table(builds, runs, None, up)
-    shown = list(ranked)
+    all_table, ranked, all_single = table(builds, runs, None, up)
+    shown = ranked + all_single
     views = f'<section class="bt-view" id="all" aria-label="All builds">{all_table}</section>'
     for build in builds:
-        build_table, build_ranked = table(builds, runs, build['build_id'], up)
-        shown += build_ranked
+        build_table, build_ranked, build_single = table(builds, runs, build['build_id'], up)
+        shown += build_ranked + build_single
         views += f'<section class="bt-view" id="{e(build["build_id"])}" aria-label="{e(build["name"])}">{build_table}</section>'
     tabs = '<a href="#all">All builds</a>' + ''.join(f'<a href="#{e(b["build_id"])}">{e(b["name"])}</a>' for b in builds)
     rnd = random_line(builds)
@@ -614,7 +686,8 @@ def body_html(builds, runs, sample, up):
                     f'Tied: the best runs are the same. The next rank is {first_tie["next_rank"]}.</p>')
     top, bottom = ranked[0], ranked[-1]
 
-    shown_models = pick_models(ranked)
+    single_note = f'<p class="small">{SINGLE_NOTE}</p>' if single_names else ''
+    shown_models = pick_models(ranked + all_single)
     rows_html = picture_rows(builds, runs, shown_models) + ('<p class="small">The best run of each AI model. The number is the count of pieces '
                                                             'that are fully right.</p>')
     lede_more = f' Here is what {len(shown_models)} of them built.' if len(shown_models) < n_models else ''
@@ -637,13 +710,18 @@ def body_html(builds, runs, sample, up):
     scored_img = img(first_pictures['scored'], first['name'] + ': what gets scored') if first_pictures.get('scored') else ''
     chart = cost_chart(rows_all)
     chart_note = '<p class="small">One dot per AI model. The higher, the better it builds. The further left, the cheaper it is.</p>' if chart else ''
-    not_shown_text = not_shown_html(rows_all)
+    not_shown_text = not_shown_html(rows_all) + dropped_html(dropped, builds)
     batch = batch_state(runs)
     batch_note = ''
     batch_fair = ''
     if batch:
-        batch_note = (f'<p class="small">Cost per run at batch prices: {batch} runs went through Anthropic\'s batch processing, '
-                      'which charges half the list price. A live call costs about twice as much.</p>')
+        priced = [r for r in rows_all if not isinstance(r['cost'], str)]
+        if priced and all(r['cost_list'] for r in priced):
+            batch_note = ('<p class="small">Cost per run at each AI model\'s normal price. Some runs went through batch processing, '
+                          'which costs about half; that changes the cost, not the score.</p>')
+        else:
+            batch_note = (f'<p class="small">Cost per run at batch prices: {batch} runs went through Anthropic\'s batch processing, '
+                                                'which charges half the list price. A live call costs about twice as much.</p>')
         batch_fair = (f'<li>{batch.capitalize()} runs used batch processing. It lowers the cost, not the score: '
                       'same model, same request, same effort.</li>')
     sizes = join_and(str(n) for n in sorted(b['pieces'] for b in builds))
@@ -666,6 +744,7 @@ def body_html(builds, runs, sample, up):
 <div class="bt-notes">
 <p class="small">Random guessing: {rnd * 100:.1f}% of the pieces fully right when each step's pieces are put at random places. It has no rank.</p>
 {tie_note}
+{single_note}
 <p class="small">The best run of each AI model counts, build by build, every build counting the same. AI models had {n_runs} runs of each build; more runs give more chances. Each AI model's page shows all its runs. Within one stud: the place may be off by up to one stud; it does not count for the rank.</p>
 </div>
 </div></div>
@@ -742,21 +821,32 @@ def llms_section(folder):
     if not (folder / 'builds.json').is_file():
         return ''
     builds, runs = load(folder)
-    ranked = rank(standings(builds, runs))
-    counts = [len(runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds]
-    label, names, percent = best_parts(ranked)
-    return (f'\n## Build test\n\n{len(ranked)} AI models built {join_list(b["name"] for b in builds)} from the instructions, '
+    main, single = grouped_rank(builds, runs)
+    counts = [len(runs_of(runs, r['model'], b['build_id'])) for r in main for b in builds]
+    label, names, percent = best_parts(main)
+    return (f'\n## Build test\n\n{len(main) + len(single)} AI models built {join_list(b["name"] for b in builds)} from the instructions, '
             f'{range_text(counts)} runs of each build, the best run counting, one answer each, scored by the share of pieces fully right (shape, colour, place and turn). '
             f'{label}: {names} with {percent}. Random guessing: {random_line(builds) * 100:.1f}%. '
             'Brick Work does not build models; the test shows whether AI could. Page: {site}build-test/\n')
 
 
 def pick_models(ranked, limit=6):
-    """At most `limit` AI models: rank 1, then evenly spaced, always the last rank."""
-    n = len(ranked)
-    if n <= limit:
-        return list(ranked)
-    return [ranked[round(i * (n - 1) / (limit - 1))] for i in range(limit)]
+    """At most `limit` AI models for the picture rows, from both groups together ranked by best only: the best model of each AI maker
+    (provider compared case-blind), the makers' best first; with fewer makers than `limit` the next best models fill up, in rank order."""
+    ordered = sorted(ranked, key=lambda row: -row['best'])
+    picked, makers = [], set()
+    for row in ordered:
+        maker = (row['provider'] or '').casefold()
+        if maker not in makers:
+            makers.add(maker)
+            picked.append(row)
+    picked = picked[:limit]
+    for row in ordered:
+        if len(picked) >= limit:
+            break
+        if row not in picked:
+            picked.append(row)
+    return picked
 
 
 def picture_rows(builds, runs, models):
@@ -797,9 +887,14 @@ CELL_KEY = ('<ul class="bt-key"><li><i class="f"></i> Fully right</li><li><i cla
 
 def model_body(builds, runs, sample, up, model):
     """The page of one AI model: its runs build by build, its rank and the numbers behind it."""
-    ranked = rank(standings(builds, runs))
+    main, single = grouped_rank(builds, runs)
+    ranked = main + single
     index = next(i for i, r in enumerate(ranked) if r['model'] == model)
-    row, n = ranked[index], len(ranked)
+    row = ranked[index]
+    group = single if any(r['model'] == model for r in single) else main
+    n_total, n = len(ranked), len(group)
+    of_n = f'{n}{SINGLE_SUFFIX if group is single else ""}'
+    of_n_models = of_n if group is single else f'{n} AI models'
     mine = [r for r in runs if r['model_name'] == model]
     each = range_text(len(runs_of(runs, model, b['build_id'])) for b in builds)
     rank_text = ('joint ' if row['tied'] else '') + ordinal(row['rank'])
@@ -834,18 +929,19 @@ def model_body(builds, runs, sample, up, model):
     steps_list = join_list(str(b['steps']) for b in builds)
     stats = (
         f'<div class="card"><h3>Pieces fully right</h3><span class="bt-big mono">{pct(row["best"])}</span>'
-        f'<p class="small">Rank {e(row["label"])} of {n}</p>'
+        f'<p class="small">Rank {e(row["label"])} of {of_n}</p>'
         f'<p class="small">Lowest run {pct(min(run_shares))}, highest run {pct(max(run_shares))}</p>'
         f'<p class="small">Looser, not ranked: {pct(row["close"])} close, {pct(row["within_one_stud"])} within one stud</p></div>'
         f'<div class="card"><h3>Right place, any colour</h3><span class="bt-big mono">{pct(row["any_colour"])}</span>'
-        f'<p class="small">Rank {e(metric_rank(ranked, "any_colour", row))} of {n}</p>'
+        f'<p class="small">Rank {e(metric_rank(group, "any_colour", row))} of {of_n}</p>'
         f'<p class="small">Counts a piece even if its colour is wrong</p>'
         f'<p class="small">Looser, not ranked: {pct(row["any_close"])} close, {pct(row["any_stud"])} within one stud</p></div>'
         f'<div class="card"><h3>Steps before the first mistake</h3><span class="bt-big mono">{row["steps_before"]:.1f}</span>'
-        f'<p class="small">Rank {e(metric_rank(ranked, "steps_before", row))} of {n}</p>'
+        f'<p class="small">Rank {e(metric_rank(group, "steps_before", row))} of {of_n}</p>'
         f'<p class="small">The builds have {e(steps_list)} steps</p></div>')
-    near = {r['model'] for r in ranked[max(0, index - 2):index + 3]}
-    excerpt, _ = table(builds, runs, None, up, only=near, mark=model, label='Neighbouring ranks')
+    g_index = group.index(row)
+    near = {r['model'] for r in group[max(0, g_index - 2):g_index + 3]}
+    excerpt, _, _ = table(builds, runs, None, up, only=near, mark=model, label='Neighbouring ranks')
     loose = ''.join(f'<tr><th scope="row">{units} LDraw units</th>'
                     f'<td class="mono">{pct(mean(share(r, "fully_right", str(units)) for r in best_runs.values()))}</td>'
                     f'<td class="mono">{pct(mean(share(r, "place_any_colour", str(units)) for r in best_runs.values()))}</td></tr>'
@@ -858,17 +954,17 @@ def model_body(builds, runs, sample, up, model):
     previous = (f'<a class="link" rel="prev" href="../{e(ranked[index - 1]["slug"])}/">Previous: {e(ranked[index - 1]["model"])}</a>'
                 if index > 0 else '')
     following = (f'<a class="link" rel="next" href="../{e(ranked[index + 1]["slug"])}/">Next: {e(ranked[index + 1]["model"])}</a>'
-                 if index < n - 1 else '')
+                 if index < n_total - 1 else '')
     return f'''<div class="site">
 <div class="sec"><div class="inner">
 <div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{base}">Build test</a> / {e(model)}</span>
 <h1 class="display page">{logo(row["provider"], "../", big=True)}{e(model)} put {pct(row["best"])} of the pieces fully right</h1>
-<p class="lede">{rank_text[0].upper() + rank_text[1:]} of {n} AI models. {mean_text}. Run on {e(date_text(max(r["run_date"] for r in mine)))}.</p>
+<p class="lede">{rank_text[0].upper() + rank_text[1:]} of {of_n_models}. {mean_text}. Run on {e(date_text(max(r["run_date"] for r in mine)))}.</p>
 {f'<p>{badge}</p>' if badge else ''}</div>
 </div></div>
 {sections}
 <div class="sec"><div class="inner">
-<div class="head"><h2>It ranks {rank_text} of {n} AI models</h2><p class="small">{mean_text}, every build counting the same.</p></div>
+<div class="head"><h2>It ranks {rank_text} of {of_n_models}</h2><p class="small">{mean_text}, every build counting the same.</p></div>
 <div class="grid g3">{stats}</div>
 {excerpt}
 <div class="grid g2">
@@ -877,7 +973,7 @@ def model_body(builds, runs, sample, up, model):
 <div class="bt-mini-box"><h3>{both}</h3><table class="bt-mini"><thead><tr><th scope="col">Build</th><th scope="col">Pieces</th><th scope="col">Fully right</th><th scope="col">Any colour</th></tr></thead><tbody>{per_build}</tbody></table>
 <p class="small">Each figure is from the best run of each build.</p></div>
 </div>
-<nav class="bt-pn" aria-label="Neighbouring ranks">{previous}{following}<a class="link" href="../#results">All {n} results</a></nav>
+<nav class="bt-pn" aria-label="Neighbouring ranks">{previous}{following}<a class="link" href="../#results">All {n_total} results</a></nav>
 </div></div>
 {job_behind(builds, up, runs)}
 </div>'''
@@ -885,7 +981,8 @@ def model_body(builds, runs, sample, up, model):
 
 def gallery_body(builds, runs, sample, up):
     """The gallery: one row per AI model, one view per run number, shown by :target (Run 1 by default)."""
-    ranked = rank(standings(builds, runs))
+    main, single = grouped_rank(builds, runs)
+    ranked = main + single
     n = len(ranked)
     n_runs = max(len(runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds)
     badge = '<span class="pill plain">Sample data</span>' if sample else ''
@@ -915,7 +1012,7 @@ def gallery_body(builds, runs, sample, up):
                           f'<span class="small mono">{run_count(r)} of {e(b["pieces"])}</span>{strip}</div>')
             body += (f'<div class="bt-grow bt-mrow" style="--b:{len(builds)}"><div class="bt-gleft"><a href="../{e(row["slug"])}/"><b>{logo(row["provider"], "../")}{e(row["model"])}</b></a>'
                      f'<span class="bt-big mono">{pct(row["best"])}</span>'
-                     f'<span class="small">Rank {e(row["label"])}, fully right, best of {row["runs"]} runs</span></div>{cells}</div>')
+                     f'<span class="small">Rank {e(row["label"])}{SINGLE_SUFFIX if row in single else ""}, fully right, best of {row["runs"]} runs</span></div>{cells}</div>')
         views += f'<section class="bt-gview" id="run-{k}" aria-label="Run {k}">{body}</section>'
     tabs = ''.join(f'<a href="#run-{k}">Run {k}</a>' for k in range(1, n_runs + 1))
     return f'''<div class="site">
@@ -942,7 +1039,7 @@ def build_test(out, folder):
     """Write out/build-test/index.html and copy folder/img/* to out/build-test/img/."""
     from scripts import build_site
     folder, out = Path(folder), Path(out)
-    builds, runs = load(folder)
+    builds, runs, dropped = load_full(folder)
     sample = bool(json.loads((folder / 'builds.json').read_text()).get('sample'))
     target = out / 'build-test'
     if target.exists():
@@ -963,7 +1060,7 @@ def build_test(out, folder):
         for stem in stems:
             shutil.copy(LOGO_DIR / f'{stem}.svg', target / 'logos' / f'{stem}.svg')
     n_models = len({run['model_name'] for run in runs})
-    text = build_site.page('Build test', body_html(builds, runs, sample, '../'), 1, current='Build test', main='marketing',
+    text = build_site.page('Build test', body_html(builds, runs, sample, '../', dropped), 1, current='Build test', main='marketing',
                            path='build-test/', description=DESCRIPTION.format(n=n_models, b=len(builds)), head=tab_style(builds),
                            image=shares.get('share-build-test.png'))
     (target / 'index.html').write_text(text)

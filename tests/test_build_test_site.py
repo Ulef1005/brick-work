@@ -14,8 +14,8 @@ from scripts.build_test_site import build_test, load, rank, standings
 FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'build_test'
 
 
-def row(mean, low, high):
-    return {'model': f'm{mean}', 'mean': mean, 'low': low, 'high': high}
+def row(best, low=None, high=None):
+    return {'model': f'm{best}', 'best': best, 'low': best if low is None else low, 'high': best if high is None else high}
 
 
 def labels(rows):
@@ -26,7 +26,7 @@ def test_fixture_ranking_is_best_first_with_competition_ranks():
     builds, runs = load(FIXTURES)
     ranked = rank(standings(builds, runs))
     assert ranked
-    means = [r['mean'] for r in ranked]
+    means = [r['best'] for r in ranked]
     assert means == sorted(means, reverse=True)
     assert ranked[0]['rank'] == 1
     for position, r in enumerate(ranked, 1):
@@ -36,22 +36,20 @@ def test_fixture_ranking_is_best_first_with_competition_ranks():
     assert {r['model'] for r in one} == {r['model'] for r in ranked}
 
 
-def test_ties_use_the_smaller_spread_and_competition_ranking():
-    rows = [row(0.90, 0.88, 0.91), row(0.86, 0.80, 0.85 + 0.0), row(0.85, 0.80, 0.85), row(0.80, 0.70, 0.90)]
-    # spreads: 0.03, 0.05, 0.05, 0.20; 0.90-0.86 = 0.04 is not < 0.03; 0.86-0.85 = 0.01 < 0.05; 0.86-0.80 = 0.06 is not < 0.05
+def test_competition_ranking_on_equal_best_runs():
+    rows = [row(0.9), row(0.8), row(0.8), row(0.7)]
     assert labels(rows) == ['1', '=2', '=2', '4']
     assert [r['next_rank'] for r in rank(rows)][1] == 4
+    assert labels([row(0.8), row(0.8), row(0.7)]) == ['=1', '=1', '3']
+    assert labels([row(0.3 + 0.6), row(0.9)]) == ['=1', '=1']     # math.isclose
 
 
-def test_no_chaining_the_anchor_alone_decides():
-    # A ties B (0.05 < 0.1), B would tie C (0.07 < 0.1), but A and C are 0.12 apart: C is its own group.
-    rows = [row(0.90, 0.40, 0.50), row(0.85, 0.40, 0.50), row(0.78, 0.40, 0.50)]
-    assert labels(rows) == ['=1', '=1', '3']
-
-
-def test_ties_with_equal_means_and_zero_spread():
-    rows = [row(0.8, 0.8, 0.8), row(0.8, 0.8, 0.8), row(0.7, 0.7, 0.7)]
-    assert labels(rows) == ['=1', '=1', '3']
+def test_there_is_no_spread_tie():
+    # close best values with wide spreads do not tie any more
+    rows = [row(0.90, 0.0, 1.0), row(0.86, 0.0, 1.0), row(0.85, 0.0, 1.0)]
+    assert labels(rows) == ['1', '2', '3']
+    assert not hasattr(build_test_site, 'spread') and not hasattr(build_test_site, 'equal_means')
+    assert 'equal_means' not in rank(rows)[0]
 
 
 def run(model, build, kind, usd=None, status='ok'):
@@ -61,32 +59,66 @@ def run(model, build, kind, usd=None, status='ok'):
             'run_date': '2026-01-01'}
 
 
-def test_cost_is_a_number_only_when_every_run_is_usd():
-    builds = [{'build_id': 'b', 'pieces': 10, 'random_baseline': 1}]
+def count_run(model, build, number, fully, **changes):
+    """A run of `model` on `build` with run id <model>-<build>-<number> and `fully` pieces fully right (of 10)."""
+    return {**run(model, build, 'free'), 'run_id': f'{model}-{build}-{number}', 'fully_right': {'4': fully, '8': fully, '20': fully},
+            'place_any_colour': {'4': fully, '8': fully, '20': fully}, **changes}
+
+
+def test_cost_is_the_best_runs_cost_by_the_kind_rules():
+    builds = [{'build_id': 'b', 'pieces': 10, 'random_baseline': 1}, {'build_id': 'c', 'pieces': 10, 'random_baseline': 1}]
     cost = lambda *runs: standings(builds, list(runs))[0]['cost']
-    assert cost(run('M', 'b', 'usd', 0.2), run('M', 'b', 'usd', 0.4)) == pytest.approx(0.3)
-    assert cost(run('M', 'b', 'subscription'), run('M', 'b', 'subscription')) == 'subscription'
-    assert cost(run('M', 'b', 'free')) == 'free'
-    assert cost(run('M', 'b', 'usd', 0.2), run('M', 'b', 'subscription')) == 'mixed'
+    # the best run of each build counts: 0.4 (9 right) on b and 0.2 on c
+    assert cost(count_run('M', 'b', 1, 5, cost={'kind': 'usd', 'usd': 0.2}), count_run('M', 'b', 2, 9, cost={'kind': 'usd', 'usd': 0.4}),
+                count_run('M', 'c', 1, 5, cost={'kind': 'usd', 'usd': 0.2})) == pytest.approx(0.3)
+    assert cost(run('M', 'b', 'subscription'), run('M', 'c', 'subscription')) == 'subscription'
+    assert cost(run('M', 'b', 'free'), run('M', 'c', 'free')) == 'free'
+    assert cost(run('M', 'b', 'usd', 0.2), run('M', 'c', 'subscription')) == 'mixed'
+    # a worse run with another kind does not matter
+    assert cost(count_run('M', 'b', 1, 9, cost={'kind': 'free'}), count_run('M', 'b', 2, 3, cost={'kind': 'subscription'}),
+                count_run('M', 'c', 1, 5, cost={'kind': 'free'})) == 'free'
 
 
-def test_a_run_that_is_not_ok_scores_zero_pieces_but_counts():
+def test_standings_take_every_figure_from_the_best_run_of_each_build():
+    builds = [{'build_id': 'b', 'pieces': 10, 'random_baseline': 1}, {'build_id': 'c', 'pieces': 10, 'random_baseline': 1}]
+    runs = [count_run('M', 'b', 1, 2, steps_before_first_mistake=0), count_run('M', 'b', 2, 8, steps_before_first_mistake=3),
+            count_run('M', 'c', 1, 6, steps_before_first_mistake=1)]
+    result = standings(builds, runs)[0]
+    assert result['best'] == pytest.approx(0.7) and result['within_one_stud'] == pytest.approx(0.7)
+    assert result['steps_before'] == pytest.approx(2.0)
+    assert result['runs'] == 3
+    assert {k: v['run_id'] for k, v in result['best_runs'].items()} == {'b': 'M-b-2', 'c': 'M-c-1'}
+    assert 'low' not in result and 'high' not in result and 'mean' not in result
+
+
+def test_the_best_run_is_picked_and_a_tie_takes_the_lower_run_number():
+    runs = [count_run('M', 'b', 10, 7), count_run('M', 'b', 2, 7), count_run('M', 'b', 3, 4)]
+    assert build_test_site.best_run(runs, 'M', 'b')['run_id'] == 'M-b-2'     # 2 before 10, not file order
+    runs.append(count_run('M', 'b', 4, 9))
+    assert build_test_site.best_run(runs, 'M', 'b')['run_id'] == 'M-b-4'
+
+
+def test_the_rank_comes_from_the_best_runs():
     builds = [{'build_id': 'b', 'pieces': 10, 'random_baseline': 1}]
-    rows = standings(builds, [run('M', 'b', 'free'), run('M', 'b', 'free', status='failed')])
-    assert rows[0]['runs'] == 2 and rows[0]['low'] == 0 and rows[0]['mean'] == pytest.approx(0.25)
+    # A: runs 2 and 9 (mean 5.5, best 9); B: runs 8 and 8 (mean 8, best 8). By the best run A leads.
+    runs = [count_run('A', 'b', 1, 2), count_run('A', 'b', 2, 9), count_run('B', 'b', 1, 8), count_run('B', 'b', 2, 8)]
+    ranked = rank(standings(builds, runs))
+    assert [r['model'] for r in ranked] == ['A', 'B'] and [r['label'] for r in ranked] == ['1', '2']
+    same = rank(standings(builds, [count_run('A', 'b', 1, 8), count_run('A', 'b', 2, 1), count_run('B', 'b', 1, 8)]))
+    assert [r['label'] for r in same] == ['=1', '=1']
 
 
 def test_null_cost_is_unknown_and_zero_usd_is_omitted_from_chart():
     builds = [{'build_id': 'b', 'name': 'B', 'pieces': 10, 'steps': 1, 'designer': 'D', 'moc_url': 'https://example.com',
                'source': 'S', 'random_baseline': 1, 'picture': 'b.webp', 'pictures': None, 'parts': None}]
-    failed_null = {**run('M1', 'b', 'usd', 0.2), 'cost': None, 'status': 'failed'}
-    failed_usd_null = run('M1', 'b', 'usd', None, status='failed')
-    assert standings(builds, [run('M1', 'b', 'usd', 0.4), failed_null])[0]['cost'] == 'unknown'
-    assert standings(builds, [run('M1', 'b', 'usd', 0.4), failed_usd_null])[0]['cost'] == 'unknown'
+    null_best = {**count_run('M1', 'b', 1, 9), 'cost': None}
+    usd_null_best = count_run('M1', 'b', 1, 9, cost={'kind': 'usd'})
+    assert standings(builds, [null_best, count_run('M1', 'b', 2, 5, cost={'kind': 'usd', 'usd': 0.4})])[0]['cost'] == 'unknown'
+    assert standings(builds, [usd_null_best, count_run('M1', 'b', 2, 5, cost={'kind': 'usd', 'usd': 0.4})])[0]['cost'] == 'unknown'
     rows = standings(builds, [run('M1', 'b', 'usd', 0.4)])
     assert rows[0]['cost'] == pytest.approx(0.4)
 
-    all_null = standings(builds, [{**run('M2', 'b', 'usd', 0.2), 'cost': None, 'status': 'failed'}])
+    all_null = standings(builds, [{**run('M2', 'b', 'usd', 0.2), 'cost': None}])
     assert all_null[0]['cost'] == 'unknown'
 
     zero_runs = [run('Zero', 'b', 'usd', 0.0), run('Zero', 'b', 'usd', 0.0)]
@@ -376,13 +408,16 @@ def page(*runs):
     return build_test_site.body_html(SYNTH, list(runs), False, '../')
 
 
-def test_partial_costs_are_unknown():
-    assert standings(SYNTH, [run('M', 'b', 'usd', 0.4), {**run('M', 'b', 'usd', 0.1), 'cost': None}])[0]['cost'] == 'unknown'
+def test_a_best_run_without_cost_makes_the_cost_unknown():
+    assert standings(SYNTH, [run('M', 'b', 'usd', 0.4), {**count_run('M', 'b', 2, 9), 'cost': None}])[0]['cost'] == 'unknown'
 
 
 def test_not_shown_names_the_reason_for_each_model():
-    text = page(run('Sub', 'b', 'subscription'), run('Fre', 'b', 'free'), run('Unk', 'b', 'unknown'),
-                run('Mix', 'b', 'usd', 0.2), run('Mix', 'b', 'free'), run('Zer', 'b', 'usd', 0.0), run('Pai', 'b', 'usd', 0.3))
+    two = SYNTH + [{**SYNTH[0], 'build_id': 'c', 'name': 'Boat'}]
+    both = lambda name, kind_b, kind_c, usd_b=None, usd_c=None: [run(name, 'b', kind_b, usd_b), run(name, 'c', kind_c, usd_c)]
+    runs = [*both('Sub', 'subscription', 'subscription'), *both('Fre', 'free', 'free'), *both('Unk', 'unknown', 'unknown'),
+            *both('Mix', 'usd', 'free', 0.2), *both('Zer', 'usd', 'usd', 0.0, 0.0), *both('Pai', 'usd', 'usd', 0.3, 0.3)]
+    text = build_test_site.body_html(two, runs, False, '../')
     assert 'Not shown: Sub and Fre (subscription or free, no cost per run).' in text
     assert 'Not shown: Unk (cost not known).' in text
     assert 'Not shown: Mix (cost kinds differ between runs).' in text
@@ -390,14 +425,16 @@ def test_not_shown_names_the_reason_for_each_model():
     assert 'Pai (' not in text
 
 
-def test_tie_note_for_equal_means_and_for_close_means():
+def test_tie_note_for_equal_best_runs_and_none_for_close_ones():
     zero = {**run('A', 'b', 'free'), 'fully_right': {'4': 0, '8': 0, '20': 0}}
     text = page(zero, {**zero, 'model_name': 'B'})
-    assert 'Tied: the two means are the same. The next rank is 3.' in text
-    assert 'smaller than either' not in text
+    assert '<span class="mono">=1</span> Tied: the best runs are the same. The next rank is 3.' in text
+    assert 'spread' not in text
     wide = lambda name, n: {**run(name, 'b', 'free'), 'fully_right': {'4': n, '8': n, '20': n}}
-    close = page(wide('A', 5), wide('A', 9), wide('B', 6), wide('B', 7))   # means 0.7 and 0.65, spreads 0.4 and 0.1
-    assert 'Tied: the gap between the two means is smaller than either' in close
+    close = page(wide('A', 5), wide('A', 9), wide('B', 6), wide('B', 7))   # best 0.9 and 0.7: no tie
+    assert 'Tied' not in close
+    same_best = page(wide('A', 5), wide('A', 9), wide('B', 9), wide('B', 1))
+    assert 'Tied: the best runs are the same. The next rank is 3.' in same_best
 
 
 def test_only_referenced_pictures_are_copied(tmp_path):
@@ -445,27 +482,12 @@ def test_a_symlinked_builds_json_or_run_file_raises(tmp_path):
         load(data)
 
 
-def test_repeat_wording_needs_the_word_token():
-    repeat = {**run('M', 'b', 'usd', 0.2), 'attempt': 2, 'repeat_extra_usd': 0.03}
-    text = page({**repeat, 'repeat_reason': 'ran out of time (30 min)'})
-    assert 'One run (M, Car) failed and was repeated once;' in text
-    assert 'ran out of tokens' not in text
-
-
-def test_tie_note_for_three_models_with_unequal_means():
-    def two(name, a, b):
-        return [{**run(name, 'b', 'free'), 'pieces_total': 100, 'fully_right': {'4': n, '8': n, '20': n}} for n in (a, b)]
-    text = page(*two('A', 80, 100), *two('B', 82, 88), *two('C', 70, 90))   # means 0.90, 0.85, 0.80; spreads 0.20, 0.06, 0.20
-    assert ("Tied: each AI model's mean is closer to the group's top mean than the smaller of their two spreads. "
-            'The next rank is 4.') in text
-
-
-def test_repeat_wording_token_must_mean_running_out():
-    repeat = {**run('M', 'b', 'usd', 0.2), 'attempt': 2, 'repeat_extra_usd': 0.03}
-    text = page({**repeat, 'repeat_reason': 'invalid API token'})
-    assert 'One run (M, Car) failed and was repeated once;' in text
-    assert 'ran out of tokens' not in text
-    assert 'ran out of tokens' in page({**repeat, 'repeat_reason': 'hit max_tokens'})
+def test_the_repeat_fields_are_ignored():
+    repeat = {**run('M', 'b', 'usd', 0.2), 'attempt': 0, 'repeat_reason': '', 'repeat_extra_usd': -5}
+    build_test_site.check_run(repeat, 'f.json', {'b': {**SYNTH[0]}})
+    text = page(repeat)
+    assert 'repeated' not in text and 'No run was repeated' not in text
+    assert standings(SYNTH, [repeat])[0]['cost'] == pytest.approx(0.2)
 
 
 def test_a_symlinked_data_or_runs_folder_raises(tmp_path):
@@ -482,10 +504,40 @@ def test_a_symlinked_data_or_runs_folder_raises(tmp_path):
         load(link)
 
 
-def test_a_failed_run_may_have_empty_counts_and_no_steps(tmp_path):
+def test_a_failed_run_is_not_counted_and_not_shown(tmp_path):
+    builds, runs = load(FIXTURES)
+    assert all(r['status'] == 'ok' for r in runs)
+    assert 'model-failed-house-1-1' not in {r['run_id'] for r in runs}
+    assert 'Model Failed' not in {r['model'] for r in standings(builds, runs)}
     data = copy_fixtures(tmp_path)
-    edit_run(data, 0, status='failed', fully_right={}, place_any_colour={}, steps_before_first_mistake=KeyError)
-    load(data)
+    ok = next(d for d in (json.loads(f.read_text()) for f in sorted((data / 'runs').glob('*.json'))) if d['status'] == 'ok')
+    failed = {**ok, 'run_id': ok['run_id'] + '-failed', 'status': 'failed', 'fully_right': {}, 'place_any_colour': {},
+              'steps_before_first_mistake': None, 'cells': None}
+    failed.pop('first_mistake_step', None)
+    (data / 'runs' / 'zz-failed.json').write_text(json.dumps(failed))
+    builds2, runs2 = load(data)
+    assert len(runs2) == len(runs)
+    alpha = next(r for r in standings(builds2, runs2) if r['model'] == ok['model_name'])
+    assert alpha['runs'] == next(r for r in standings(builds, runs) if r['model'] == ok['model_name'])['runs']
+
+
+def test_a_model_with_only_failed_runs_has_no_page(tmp_path):
+    target = built(tmp_path)
+    assert (target / 'model-alpha' / 'index.html').is_file()
+    assert not (target / 'model-failed').exists()
+    assert 'Model Failed' not in (target / 'index.html').read_text()
+    assert 'model-failed' not in (target / 'all' / 'index.html').read_text()
+    assert not any('model-failed' in url for url in build_site.site_urls(tmp_path))
+
+
+def test_a_failed_run_is_still_checked(tmp_path):
+    data = copy_fixtures(tmp_path)
+    file = data / 'runs' / 'model-failed-house-1-1.json'
+    run_data = json.loads(file.read_text())
+    run_data['run_date'] = 'yesterday'
+    file.write_text(json.dumps(run_data))
+    with pytest.raises(ValueError, match='run_date'):
+        load(data)
 
 
 @pytest.mark.parametrize('usd', ['0.5', float('nan'), -1, True])
@@ -529,8 +581,7 @@ def test_the_part_caption_has_a_space_after_the_cross():
 def test_tie_note_for_three_models_with_equal_means():
     zero = {**run('A', 'b', 'free'), 'fully_right': {'4': 0, '8': 0, '20': 0}}
     text = page(zero, {**zero, 'model_name': 'B'}, {**zero, 'model_name': 'C'})
-    assert 'Tied: the means are the same. The next rank is 4.' in text
-    assert 'the two means' not in text
+    assert 'Tied: the best runs are the same. The next rank is 4.' in text
 
 
 @pytest.mark.parametrize('changes, match', [
@@ -578,11 +629,6 @@ def edit_run(data, index, **changes):
     ({'model_name': 5}, 'model_name'),
     ({'run_id': KeyError}, 'run_id'),
     ({'price_basis': 'cheap'}, 'price_basis'),
-    ({'attempt': 0}, 'attempt'),
-    ({'attempt': 2, 'repeat_reason': ''}, 'repeat_reason'),
-    ({'repeat_extra_usd': -1, 'attempt': 2, 'repeat_reason': 'x'}, 'repeat_extra_usd'),
-    ({'repeat_extra_usd': 0.1, 'attempt': 1}, 'repeat_extra_usd'),
-    ({'repeat_extra_usd': 0.1, 'attempt': 2, 'repeat_reason': 'x', 'cost': {'kind': 'free'}}, 'repeat_extra_usd'),
 ])
 def test_load_checks_run_data(tmp_path, changes, match):
     data = copy_fixtures(tmp_path)
@@ -644,28 +690,18 @@ def test_batch_texts_all_some_and_none():
     assert 'batch prices' not in none and 'used batch processing' not in none
 
 
-def test_repeated_runs_none_one_and_several():
-    assert 'No run was repeated.' in page(run('M', 'b', 'usd', 0.2))
-    repeat = {**run('M', 'b', 'usd', 0.2), 'attempt': 2, 'repeat_reason': 'ran out of output tokens (100,000)', 'repeat_extra_usd': 0.03}
-    one = page(repeat)
-    assert ('One run (M, Car) ran out of tokens and was repeated once; the repeat counts, and its cost includes the failed attempt.' in one)
-    assert 'No run was repeated.' not in one
-    plain = page({**repeat, 'repeat_reason': 'bad answer', 'attempt': 3, 'repeat_extra_usd': None})
-    assert 'One run (M, Car) failed and was repeated 2 times; the repeat counts.' in plain
-    several = page(repeat, {**repeat, 'model_name': 'N'})
-    assert '2 runs (M, Car; N, Car) ran out of tokens and were repeated once;' in several
+def test_the_fair_list_names_the_best_run():
+    text = page(run('M', 'b', 'usd', 0.2))
+    assert "The best of 1 runs of each build counts. Each AI model's page shows every run." in text
+    assert 'spread' not in text and 'bt-range' not in text and 'Lowest to highest run' not in text
+    assert "The best run of each AI model counts, build by build, every build counting the same." in text
 
 
-def test_the_repeat_extra_cost_counts_in_the_standings():
-    repeat = {**run('M', 'b', 'usd', 0.2), 'attempt': 2, 'repeat_reason': 'x', 'repeat_extra_usd': 0.1}
-    assert standings(SYNTH, [repeat, run('M', 'b', 'usd', 0.2)])[0]['cost'] == pytest.approx(0.25)
-
-
-def test_the_fixture_has_batch_and_a_repeated_run():
+def test_the_fixture_has_batch_and_a_failed_run():
     builds, runs = load(FIXTURES)
     text = build_test_site.body_html(builds, runs, True, '../')
     assert 'Some runs used batch processing.' in text
-    assert 'One run (Model Alpha, ' in text
+    assert 'Model Failed' not in text and 'was repeated' not in text
 
 
 def built(tmp_path):
@@ -684,7 +720,7 @@ def test_a_model_page_for_every_model_with_a_matching_headline(tmp_path):
     main = (target / 'index.html').read_text()
     for row_ in ranked:
         text = (target / row_['slug'] / 'index.html').read_text()
-        percent = f'{row_["mean"] * 100:.0f}%'
+        percent = f'{row_["best"] * 100:.0f}%'
         assert f'{row_["model"]} put {percent} of the pieces fully right</h1>' in text
         assert f'<td class="mono bt-main">{percent}</td>' in main
         assert f'href="../{row_["slug"]}/"' not in main and f'href="../build-test/{row_["slug"]}/"' in main
@@ -741,11 +777,26 @@ def test_the_picture_rows_show_at_most_six_models_and_the_last_rank():
     assert many.count('class="bt-fig bt-ai"') == 6
     assert 'href="m0/">M0</a>' in many and 'href="m8/">M8</a>' in many     # the last rank, and the first
     assert 'Here is what 6 of them built.' in many
-    assert 'Run 1 of each AI model. The number is the count of pieces that are fully right.' in many
+    assert 'The best run of each AI model. The number is the count of pieces that are fully right.' in many
     few = build_test_site.body_html(SYNTH, synth_runs(4), False, '../')
     assert few.count('class="bt-fig bt-ai"') == 4 and 'Here is what' not in few
     plain = build_test_site.body_html(SYNTH, [{k: v for k, v in r.items() if k != 'picture'} for r in synth_runs(2)], False, '../')
     assert 'class="card bt-plain bt-ai"' in plain
+
+
+def test_the_picture_rows_show_the_best_run():
+    low = {**count_run('M', 'b', 1, 3), 'picture': 'low.webp'}
+    high = {**count_run('M', 'b', 2, 8), 'picture': 'high.webp'}
+    text = page(low, high)
+    assert 'src="img/high.webp"' in text and 'src="img/low.webp"' not in text
+    assert '<span class="mono">8 of 10</span>' in text and '<span class="mono">3 of 10</span>' not in text
+    tie = page({**low, 'fully_right': {'4': 8, '8': 8, '20': 8}}, high)
+    assert 'src="img/low.webp"' in tie and 'src="img/high.webp"' not in tie     # the lower run number wins a tie
+
+
+def test_the_gallery_says_best_of_n_runs():
+    text = build_test_site.gallery_body(SYNTH, [count_run('M', 'b', 1, 3), count_run('M', 'b', 2, 8)], False, '../../')
+    assert 'Rank 1, fully right, best of 2 runs' in text
 
 
 def test_the_scored_caption_needs_scored_run_id(tmp_path):
@@ -818,12 +869,14 @@ def test_cells_must_match_the_counts_of_an_ok_run():
         build_test_site.check_run({**ok, 'cells': 'FFFFFCCXXX'}, 'f.json', builds)
 
 
-def test_a_failed_run_has_no_cell_strip():
-    failed = {**run('M', 'b', 'free', status='failed'), 'cells': 'X' * 10, 'run_id': 'M-b-1'}
-    assert 'bt-cells' not in model_page(SYNTH, failed)
+def test_a_model_page_has_no_no_valid_answer_card_and_a_cell_strip_per_run():
     ok = {**run('M', 'b', 'free'), 'cells': 'FFFFFCXXXX', 'run_id': 'M-b-1'}
-    assert 'bt-cells' in model_page(SYNTH, ok)
-    assert 'bt-cells' not in build_test_site.gallery_body(SYNTH, [failed], False, '../../')
+    text = model_page(SYNTH, ok)
+    assert 'bt-cells' in text and 'No valid answer' not in text
+    assert 'Best runs of 1 scored runs: 1 builds, 1 runs each' in text
+    assert 'Lowest run 50%, highest run 50%' in text
+    assert text.count('Each figure is from the best run of each build.') == 2
+    assert 'bt-cells' in build_test_site.gallery_body(SYNTH, [ok], False, '../../')
 
 
 def test_runs_are_ordered_by_the_trailing_number_of_run_id():
@@ -909,12 +962,13 @@ def test_share_page_of_a_model_has_the_headline_rank_and_both_captions(tmp_path)
     build_test_share.write_pages(FIXTURES, tmp_path)
     top = ranked[0]
     text = (tmp_path / f'share-{top["slug"]}.html').read_text()
-    assert f'{top["model"]} put {top["mean"] * 100:.0f}% of the pieces fully right' in text
+    assert f'{top["model"]} put {top["best"] * 100:.0f}% of the pieces fully right' in text
     position = ('Joint ' if top['tied'] else '') + build_test_site.ordinal(top['rank'])
-    assert f'{position} of {len(ranked)} AI models. Mean of ' in text
+    assert f'{position} of {len(ranked)} AI models. Best of ' in text and ' runs, ' in text
     first = builds[0]
     assert f'{first["name"]}, files by {first["designer"]}, Back of the Box Builds' in text
-    assert f'Run 1: {build_test_site.run_count(build_test_site.runs_of(runs, top["model"], first["build_id"])[0])} of {first["pieces"]}' in text
+    best = build_test_site.best_run(runs, top['model'], first['build_id'])
+    assert f'Best run: {build_test_site.run_count(best)} of {first["pieces"]}' in text
     assert 'The instructions' in text and 'Its build' in text and 'Sample data' in text and 'Parts: LDraw.org' in text
 
 
@@ -927,6 +981,8 @@ def test_the_main_share_page(tmp_path):
     assert f'{len(ranked)} AI models, {len(builds)} builds, ' in text
     label, names, percent = build_test_site.best_parts(ranked)
     assert f'{label}: {names} with {percent} fully right.' in text
+    best = build_test_site.best_run(runs, ranked[0]['model'], builds[0]['build_id'])
+    assert f'{ranked[0]["model"]}, best run: {build_test_site.run_count(best)} of {builds[0]["pieces"]}' in text
 
 
 def write_share(data, names, digest=None, content=PNG_1X1):

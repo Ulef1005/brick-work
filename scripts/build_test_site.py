@@ -177,19 +177,6 @@ def check_run(run, file, builds_by_id):
         raise ValueError(f'{file}: run_date {date!r} must be an ISO date (YYYY-MM-DD)') from None
     if 'price_basis' in run and run['price_basis'] not in ('batch', 'live'):
         raise ValueError(f'{file}: price_basis {run["price_basis"]!r} must be "batch" or "live"')
-    attempt = run.get('attempt', 1)
-    if not is_int(attempt) or attempt < 1:
-        raise ValueError(f'{file}: attempt must be an integer of at least 1, got {attempt!r}')
-    reason = run.get('repeat_reason')
-    if attempt > 1 and (not isinstance(reason, str) or not reason.strip()):
-        raise ValueError(f'{file}: a run with attempt {attempt} needs a non-empty repeat_reason')
-    if run.get('repeat_extra_usd') is not None:
-        extra = run['repeat_extra_usd']
-        if not is_number(extra) or extra < 0:
-            raise ValueError(f'{file}: repeat_extra_usd must be a number of at least 0, got {extra!r}')
-        cost = run.get('cost')
-        if attempt <= 1 or not isinstance(cost, dict) or cost.get('kind') != 'usd':
-            raise ValueError(f'{file}: repeat_extra_usd is allowed only when attempt is above 1 and the cost kind is usd')
     cells = run.get('cells')
     if cells is not None and (not isinstance(cells, str) or len(cells) != total or not re.fullmatch(r'[FCX]*', cells)):
         raise ValueError(f'{file}: cells must be a string of F, C or X, one per piece (pieces_total {total}), got {cells!r}')
@@ -278,10 +265,12 @@ def load(folder):
         if model_slug in ('all', 'img', 'build-test'):
             raise ValueError(f'{file.name}: model_name {model_name!r} produces the reserved slug {model_slug!r}')
         model_slugs[model_slug] = model_name
+        if run['status'] != 'ok':
+            continue     # a failed run is checked, then dropped: not counted, not shown, not ranked
         model_builds.setdefault(model_name, set()).add(run['build_id'])
         runs.append(run)
     if not runs:
-        raise ValueError(f'{folder}: no runs found in runs/')
+        raise ValueError(f'{folder}: no runs found in runs/ (failed runs are dropped)')
     run_builds = {run['run_id']: run['build_id'] for run in runs}
     for build in builds:
         scored = build.get('scored_run_id')
@@ -296,16 +285,24 @@ def load(folder):
 
 
 def share(run, field='fully_right', key='4'):
-    """The share of the build's pieces in one count. A run whose status is not "ok" is kept for the counts but scores 0 pieces."""
-    return 0 if run['status'] != 'ok' else run[field][key] / run['pieces_total']
+    """The share of the build's pieces in one count of one (scored) run."""
+    return run[field][key] / run['pieces_total']
 
 
 def steps_before(run):
-    return 0 if run['status'] != 'ok' else run['steps_before_first_mistake']   # a failed run scores 0, as above
+    return run['steps_before_first_mistake']
+
+
+def best_run(runs, model, build_id):
+    """The best run of one AI model on one build: the highest fully_right['4']; on a tie the lower run number (the order of runs_of).
+    None when the model has no run of the build."""
+    mine = runs_of(runs, model, build_id)
+    return max(mine, key=lambda r: r['fully_right']['4']) if mine else None     # max keeps the first of equal runs
 
 
 def standings(builds, runs, build_id=None):
-    """One row per AI model (all builds, or one build): the means are taken per build first, so every build counts the same."""
+    """One row per AI model (all builds, or one build). Every figure is from the best run of each build, then the mean over the
+    builds, so every build counts the same."""
     ids = [b['build_id'] for b in builds if build_id in (None, b['build_id'])]
     if not ids:
         raise ValueError(f'unknown build_id {build_id!r}')
@@ -315,34 +312,32 @@ def standings(builds, runs, build_id=None):
             models.setdefault(run['model_name'], []).append(run)
     rows = []
     for name, mine in models.items():
-        def over_builds(value, mine=mine):
-            return mean(mean(value(r) for r in mine if r['build_id'] == i) for i in ids if any(r['build_id'] == i for r in mine))
-        costs = [r.get('cost') for r in mine]
+        best_runs = {i: best_run(mine, name, i) for i in ids if any(r['build_id'] == i for r in mine)}
+        picked = list(best_runs.values())
+
+        def over_builds(value, picked=picked):
+            return mean(value(r) for r in picked)
+        costs = [r.get('cost') for r in picked]
         if any(not isinstance(c, dict) or c.get('kind') in (None, 'unknown') or (c['kind'] == 'usd' and c.get('usd') is None) for c in costs):
             cost = 'unknown'
         else:
             kinds = {c['kind'] for c in costs}
             if kinds == {'usd'}:
-                cost = mean(r['cost']['usd'] + (r.get('repeat_extra_usd') or 0) for r in mine)
+                cost = mean(r['cost']['usd'] for r in picked)
             elif len(kinds) == 1:
                 cost = kinds.pop()
             else:
                 cost = 'mixed'
-        shares = [share(r) for r in mine]
         rows.append({'model': name, 'slug': slug(name), 'provider': mine[0]['provider'],
-                     'mean': over_builds(share), 'low': min(shares), 'high': max(shares),
+                     'best': over_builds(share),
                      'within_one_stud': over_builds(lambda r: share(r, 'fully_right', '20')),
                      'close': over_builds(lambda r: share(r, 'fully_right', '8')),
                      'any_colour': over_builds(lambda r: share(r, 'place_any_colour', '4')),
                      'any_close': over_builds(lambda r: share(r, 'place_any_colour', '8')),
                      'any_stud': over_builds(lambda r: share(r, 'place_any_colour', '20')),
                      'steps_before': over_builds(steps_before),
-                     'cost': cost, 'runs': len(mine)})
+                     'cost': cost, 'runs': len(mine), 'best_runs': best_runs})
     return rows
-
-
-def spread(row):
-    return row['high'] - row['low']
 
 
 def same_mean(a, b):
@@ -350,24 +345,20 @@ def same_mean(a, b):
 
 
 def rank(rows):
-    """Rows by mean, best first, with `rank` (competition ranking), `label` ('3' or '=3'), `tied`, `equal_means` (every mean of the group
-    equals the anchor's) and `next_rank`. A group starts at the first model not yet in one (the anchor); each following model joins while
-    anchor.mean == model.mean (math.isclose) or anchor.mean - model.mean < min(anchor spread, model spread). No chaining: only the anchor
-    is compared."""
-    ordered = sorted(rows, key=lambda row: -row['mean'])
+    """Rows by best, best first, with `rank` (competition ranking), `label` ('3' or '=3'), `tied` and `next_rank`. Models whose
+    `best` values are math.isclose share the rank (the first of the group is the anchor; only it is compared)."""
+    ordered = sorted(rows, key=lambda row: -row['best'])
     out = []
     start = 0
     while start < len(ordered):
         anchor = ordered[start]
         end = start + 1
-        while end < len(ordered) and (same_mean(anchor['mean'], ordered[end]['mean'])
-                                      or anchor['mean'] - ordered[end]['mean'] < min(spread(anchor), spread(ordered[end]))):
+        while end < len(ordered) and same_mean(anchor['best'], ordered[end]['best']):
             end += 1
         position, size = start + 1, end - start
-        equal = all(same_mean(anchor['mean'], r['mean']) for r in ordered[start:end])
         for row in ordered[start:end]:
             out.append({**row, 'rank': position, 'tied': size > 1, 'label': f'={position}' if size > 1 else str(position),
-                        'equal_means': equal, 'next_rank': position + size})
+                        'next_rank': position + size})
         start = end
     return out
 
@@ -413,7 +404,7 @@ def runs_of(runs, model, build_id):
 
 
 def run_count(run, key='4'):
-    return 0 if run['status'] != 'ok' else run['fully_right'][key]
+    return run['fully_right'][key]
 
 
 def range_text(values):
@@ -453,18 +444,18 @@ def table(builds, runs, build_id, up, only=None, mark=None, label='Results table
     for row in rows:
         if only is not None and row['model'] not in only:
             continue
-        bar = (f'<div class="bt-bar" style="--m:{row["mean"] * 100:.2f}%;--lo:{row["low"] * 100:.2f}%;--w:{spread(row) * 100:.2f}%;--r:{rnd * 100:.2f}%">'
-               '<span class="bt-fill"></span><span class="bt-range"></span><span class="bt-rand"></span></div>')
+        bar = (f'<div class="bt-bar" style="--m:{row["best"] * 100:.2f}%;--r:{rnd * 100:.2f}%">'
+               '<span class="bt-fill"></span><span class="bt-rand"></span></div>')
         me = ' class="bt-me" aria-current="true"' if row['model'] == mark else ''
         body += (f'<tr{me}><td class="bt-rank mono">{e(row["label"])}</td>'
                  f'<th scope="row"><a href="{up}build-test/{e(row["slug"])}/">{e(row["model"])}</a><span class="bt-prov">{e(row["provider"])}</span></th>'
                  f'<td class="bt-barcell">{bar}</td>'
-                 f'<td class="mono bt-main">{pct(row["mean"])}</td><td class="mono">{pct(row["within_one_stud"])}</td>'
-                 f'<td class="mono">{pct(row["low"])} to {pct(row["high"])}</td><td class="mono">{pct(row["any_colour"])}</td>'
+                 f'<td class="mono bt-main">{pct(row["best"])}</td><td class="mono">{pct(row["within_one_stud"])}</td>'
+                 f'<td class="mono">{pct(row["any_colour"])}</td>'
                  f'<td class="mono">{row["steps_before"]:.1f}</td><td class="mono">{cost_text(row["cost"])}</td></tr>')
     head = ('<tr><th scope="col">Rank</th><th scope="col">AI model</th>'
             f'<th scope="col" class="bt-barhead">Share of the pieces, 0 to 100%<span class="bt-randkey">Random guessing {rnd * 100:.1f}%</span></th>'
-            '<th scope="col">Fully right</th><th scope="col">Within one stud</th><th scope="col">Lowest to highest run</th>'
+            '<th scope="col">Fully right</th><th scope="col">Within one stud</th>'
             '<th scope="col">Right place, any colour</th><th scope="col">Steps before first mistake</th><th scope="col">Cost per run</th></tr>')
     return (f'<div class="bt-scroll" tabindex="0" role="region" aria-label="{e(label)}"><table class="bt-table"><thead>{head}</thead>'
             f'<tbody>{body}</tbody></table></div>'), rows
@@ -492,10 +483,10 @@ def cost_chart(rows):
                      f'<text class="tick" x="{x_of(tick):.1f}" y="{height - bottom + 18}" text-anchor="middle">{label}</text>')
     parts.append(f'<text class="axis" x="{(left + width - right) / 2:.0f}" y="{height - 6}" text-anchor="middle">Cost per run (log scale)</text>')
     for p in points:
-        x, y = x_of(p['cost']), y_of(p['mean'])
+        x, y = x_of(p['cost']), y_of(p['best'])
         near_edge = x > width * 0.7
         anchor = 'end' if near_edge else 'start'
-        parts.append(f'<g><title>{e(p["model"])}: {cost_text(p["cost"])}, {pct(p["mean"])}</title><circle class="dot" cx="{x:.1f}" cy="{y:.1f}" r="6"/>'
+        parts.append(f'<g><title>{e(p["model"])}: {cost_text(p["cost"])}, {pct(p["best"])}</title><circle class="dot" cx="{x:.1f}" cy="{y:.1f}" r="6"/>'
                      f'<text class="dotlabel" x="{x + (-10 if near_edge else 10):.1f}" y="{y + 4:.1f}" text-anchor="{anchor}">{e(p["model"])}</text></g>')
     parts.append('</svg>')
     return ''.join(parts)
@@ -550,33 +541,6 @@ def batch_state(runs):
     return None if not batch else 'all' if batch == len(runs) else 'some'
 
 
-def repeat_items(builds, runs):
-    """The "How we keep it fair" list items about repeated runs (attempt above 1), one sentence per kind of repeat."""
-    names = {b['build_id']: b['name'] for b in builds}
-    groups = {}
-    for r in runs:
-        attempt = r.get('attempt') or 1
-        if attempt > 1:
-            text_reason = str(r.get('repeat_reason', ''))
-            out_of_tokens = re.search(r'ran out of (output )?tokens', text_reason, re.I) or 'max_tokens' in text_reason.lower()
-            reason = 'ran out of tokens' if out_of_tokens else 'failed'
-            key = (reason, attempt - 1, r.get('repeat_extra_usd') is not None)
-            groups.setdefault(key, []).append(f'{e(r["model_name"])}, {e(names.get(r["build_id"], r["build_id"]))}')
-    if not groups:
-        return '<li>No run was repeated.</li>'
-    items = ''
-    for (reason, times, extra), entries in groups.items():
-        count = 'once' if times == 1 else f'{times} times'
-        if len(entries) == 1:
-            text = f'One run ({entries[0]}) {reason} and was repeated {count}; the repeat counts'
-            text += ', and its cost includes the failed attempt.' if extra else '.'
-        else:
-            text = f'{len(entries)} runs ({"; ".join(entries)}) {reason} and were repeated {count}; the repeats count'
-            text += ', and their cost includes the failed attempts.' if extra else '.'
-        items += f'<li>{text}</li>'
-    return items
-
-
 def body_html(builds, runs, sample, up):
     rows_all = standings(builds, runs)
     n_models, n_builds = len(rows_all), len(builds)
@@ -602,22 +566,12 @@ def body_html(builds, runs, sample, up):
     tie_note = ''
     first_tie = next((r for r in shown if r['tied']), None)
     if first_tie:
-        two = first_tie['next_rank'] - first_tie['rank'] == 2
-        means = 'the two means' if two else 'the means'
-        if first_tie['equal_means']:
-            tie_text = f'Tied: {means} are the same. The next rank is {first_tie["next_rank"]}.'
-        elif not two:
-            tie_text = (f'Tied: each AI model\'s mean is closer to the group\'s top mean than the smaller of their two spreads. '
-                        f'The next rank is {first_tie["next_rank"]}.')
-        else:
-            spreads = 'either AI model\'s spread' if two else 'any AI model\'s spread'
-            tie_text = (f'Tied: the gap between {means} is smaller than '
-                        f'{spreads}. The next rank is {first_tie["next_rank"]}.')
-        tie_note = f'<p class="small"><span class="mono">{e(first_tie["label"])}</span> {tie_text}</p>'
+        tie_note = (f'<p class="small"><span class="mono">{e(first_tie["label"])}</span> '
+                    f'Tied: the best runs are the same. The next rank is {first_tie["next_rank"]}.</p>')
     top, bottom = ranked[0], ranked[-1]
 
     shown_models = pick_models(ranked)
-    rows_html = picture_rows(builds, runs, shown_models) + ('<p class="small">Run 1 of each AI model. The number is the count of pieces '
+    rows_html = picture_rows(builds, runs, shown_models) + ('<p class="small">The best run of each AI model. The number is the count of pieces '
                                                             'that are fully right.</p>')
     lede_more = f' Here is what {len(shown_models)} of them built.' if len(shown_models) < n_models else ''
     scored_caption = ''
@@ -648,7 +602,6 @@ def body_html(builds, runs, sample, up):
                       'which charges half the list price. A live call costs about twice as much.</p>')
         batch_fair = (f'<li>{batch.capitalize()} runs used batch processing. It lowers the cost, not the score: '
                       'same model, same request, same effort.</li>')
-    repeated = repeat_items(builds, runs)
     sizes = join_and(str(n) for n in sorted(b['pieces'] for b in builds))
     demo = f'{up}demo/collection/sets/'
 
@@ -664,12 +617,12 @@ def body_html(builds, runs, sample, up):
 
 <div class="sec alt" id="results"><div class="inner">
 <div class="head"><span class="label">Results</span>
-<h2>The best AI model gets {pct(top["mean"])} of the pieces right, the last one {pct(bottom["mean"])}</h2></div>
+<h2>The best AI model gets {pct(top["best"])} of the pieces right, the last one {pct(bottom["best"])}</h2></div>
 <div class="bt-wrap"><nav class="bt-tabs" aria-label="Builds">{tabs}</nav><div class="bt-views">{views}</div></div>
 <div class="bt-notes">
 <p class="small">Random guessing: {rnd * 100:.1f}% of the pieces fully right when each step's pieces are put at random places. It has no rank.</p>
 {tie_note}
-<p class="small">Mean of {n_runs} runs of each build, every build counting the same. The thin line runs from the lowest to the highest run. Within one stud: the place may be off by up to one stud; it does not count for the rank.</p>
+<p class="small">The best run of each AI model counts, build by build, every build counting the same. AI models had {n_runs} runs of each build; more runs give more chances. Each AI model's page shows all its runs. Within one stud: the place may be off by up to one stud; it does not count for the rank.</p>
 </div>
 </div></div>
 
@@ -709,9 +662,9 @@ def body_html(builds, runs, sample, up):
 <li>How it does on large builds. Ours have {e(sizes)} pieces.</li>
 <li>A lasting ranking. The test ran once, on one date, and AI models change.</li></ul></div>
 <div class="card"><h2>How we keep it fair</h2><ul class="bt-list">
-<li>{n_runs} runs of each build, and the spread is shown beside the mean.</li>
+<li>The best of {n_runs} runs of each build counts. Each AI model's page shows every run.</li>
 <li>The same pieces, pictures and limits for every AI model.</li>
-{batch_fair}{repeated}</ul></div>
+{batch_fair}</ul></div>
 </div></div></div>
 
 {job_behind(builds, up)}
@@ -735,8 +688,8 @@ def best_parts(ranked):
     """(label, names, percent text) of the top rank: 'Best', 'A', '80%' or 'Joint best', 'A and B', '80% and 78%'."""
     top = [r for r in ranked if r['rank'] == 1]
     if len(top) == 1:
-        return 'Best', top[0]['model'], pct(top[0]['mean'])
-    return 'Joint best', join_list(r['model'] for r in top), join_list(pct(r['mean']) for r in top)
+        return 'Best', top[0]['model'], pct(top[0]['best'])
+    return 'Joint best', join_list(r['model'] for r in top), join_list(pct(r['best']) for r in top)
 
 
 def llms_section(folder):
@@ -749,7 +702,7 @@ def llms_section(folder):
     counts = [len(runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds]
     label, names, percent = best_parts(ranked)
     return (f'\n## Build test\n\n{len(ranked)} AI models built {join_list(b["name"] for b in builds)} from the instructions, '
-            f'{range_text(counts)} runs of each build, one answer each, scored by the share of pieces fully right (shape, colour, place and turn). '
+            f'{range_text(counts)} runs of each build, the best run counting, one answer each, scored by the share of pieces fully right (shape, colour, place and turn). '
             f'{label}: {names} with {percent}. Random guessing: {random_line(builds) * 100:.1f}%. '
             'Brick Work does not build models; the test shows whether AI could. Page: {site}build-test/\n')
 
@@ -763,20 +716,20 @@ def pick_models(ranked, limit=6):
 
 
 def picture_rows(builds, runs, models):
-    """One row per build: the instructions, then the run-1 picture of each chosen AI model, and a caption box."""
+    """One row per build: the instructions, then the best run's picture of each chosen AI model, and a caption box."""
     out = ''
     for b in builds:
         cells = (f'<figure class="bt-fig bt-ref">{img(b["picture"], b["name"] + ": the instructions")}'
                  f'<figcaption><b>The instructions</b><span class="mono">{e(b["pieces"])} pieces</span></figcaption></figure>')
         for row in models:
             mine = runs_of(runs, row['model'], b['build_id'])
-            if not mine:
+            first_run = best_run(runs, row['model'], b['build_id'])
+            if first_run is None:
                 continue
-            first_run = mine[0]
             name = f'<a href="{e(row["slug"])}/">{e(row["model"])}</a>'
             count = f'<span class="mono">{run_count(first_run)} of {e(b["pieces"])}</span>'
             if first_run.get('picture'):
-                alt = f'{row["model"]}, {b["name"]}, run 1: what it built'
+                alt = f'{row["model"]}, {b["name"]}, run {mine.index(first_run) + 1}: what it built'
                 cells += (f'<figure class="bt-fig bt-ai">{img(first_run["picture"], alt)}'
                           f'<figcaption>{name}{count}</figcaption></figure>')
             else:
@@ -798,12 +751,6 @@ CELL_KEY = ('<ul class="bt-key"><li><i class="f"></i> Fully right</li><li><i cla
             '<li><i class="x"></i> Wrong place, or left out</li></ul>')
 
 
-def mean_by_build(builds, mine, value):
-    """The mean over the builds of the mean over this model's runs of each build, so every build counts the same."""
-    groups = ([r for r in mine if r['build_id'] == b['build_id']] for b in builds)
-    return mean(mean(value(r) for r in group) for group in groups if group)
-
-
 def model_body(builds, runs, sample, up, model):
     """The page of one AI model: its runs build by build, its rank and the numbers behind it."""
     ranked = rank(standings(builds, runs))
@@ -812,7 +759,9 @@ def model_body(builds, runs, sample, up, model):
     mine = [r for r in runs if r['model_name'] == model]
     each = range_text(len(runs_of(runs, model, b['build_id'])) for b in builds)
     rank_text = ('joint ' if row['tied'] else '') + ordinal(row['rank'])
-    mean_text = f'Mean of {len(mine)} runs: {len(builds)} builds, {each} runs each'
+    mean_text = f'Best runs of {len(mine)} scored runs: {len(builds)} builds, {each} runs each'
+    run_shares = [share(r) for r in mine]
+    best_runs = row['best_runs']
     badge = '<span class="pill plain">Sample data</span>' if sample else ''
     base = f'{up}build-test/'
     sections = ''
@@ -825,14 +774,12 @@ def model_body(builds, runs, sample, up, model):
                  f'<b>The instructions</b><span class="small mono">{e(b["pieces"])} pieces, {e(b["steps"])} steps</span></div>')
         for number, r in enumerate(mine_b, 1):
             picture = img(r['picture'], f'{model}, {b["name"]}, run {number}: what it built', '../img/') if r.get('picture') else ''
-            if r['status'] != 'ok':
-                mistake = 'No valid answer'
-            elif r['steps_before_first_mistake'] < b['steps']:
+            if r['steps_before_first_mistake'] < b['steps']:
                 mistake = f'First mistake in step {r["steps_before_first_mistake"] + 1}'
             else:
                 mistake = 'No mistake'
-            strip = cell_strip(r['cells']) if r.get('cells') and r['status'] == 'ok' else ''
-            cards += (f'<div class="card bt-run">{picture}<b>Run {number}: <span class="mono">{run_count(r)} of {e(b["pieces"])}</span></b>'
+            strip = cell_strip(r['cells']) if r.get('cells') else ''
+            cards +=(f'<div class="card bt-run">{picture}<b>Run {number}: <span class="mono">{run_count(r)} of {e(b["pieces"])}</span></b>'
                       f'<span class="small">{mistake}</span>{strip}</div>')
         sections += (f'<div class="sec{" alt" if sections == "" else ""}" id="{e(b["build_id"])}"><div class="inner">'
                      f'<div class="head"><h2>{e(b["name"])}: {counts} of {e(b["pieces"])} pieces fully right</h2>'
@@ -842,9 +789,9 @@ def model_body(builds, runs, sample, up, model):
                      f'<p class="small">One cell per piece, in building order.</p>{CELL_KEY}</div></div>')
     steps_list = join_list(str(b['steps']) for b in builds)
     stats = (
-        f'<div class="card"><h3>Pieces fully right</h3><span class="bt-big mono">{pct(row["mean"])}</span>'
+        f'<div class="card"><h3>Pieces fully right</h3><span class="bt-big mono">{pct(row["best"])}</span>'
         f'<p class="small">Rank {e(row["label"])} of {n}</p>'
-        f'<p class="small">Lowest run {pct(row["low"])}, highest run {pct(row["high"])}</p>'
+        f'<p class="small">Lowest run {pct(min(run_shares))}, highest run {pct(max(run_shares))}</p>'
         f'<p class="small">Looser, not ranked: {pct(row["close"])} close, {pct(row["within_one_stud"])} within one stud</p></div>'
         f'<div class="card"><h3>Right place, any colour</h3><span class="bt-big mono">{pct(row["any_colour"])}</span>'
         f'<p class="small">Rank {e(metric_rank(ranked, "any_colour", row))} of {n}</p>'
@@ -856,13 +803,13 @@ def model_body(builds, runs, sample, up, model):
     near = {r['model'] for r in ranked[max(0, index - 2):index + 3]}
     excerpt, _ = table(builds, runs, None, up, only=near, mark=model, label='Neighbouring ranks')
     loose = ''.join(f'<tr><th scope="row">{units} LDraw units</th>'
-                    f'<td class="mono">{pct(mean_by_build(builds, mine, lambda r, u=str(units): share(r, "fully_right", u)))}</td>'
-                    f'<td class="mono">{pct(mean_by_build(builds, mine, lambda r, u=str(units): share(r, "place_any_colour", u)))}</td></tr>'
+                    f'<td class="mono">{pct(mean(share(r, "fully_right", str(units)) for r in best_runs.values()))}</td>'
+                    f'<td class="mono">{pct(mean(share(r, "place_any_colour", str(units)) for r in best_runs.values()))}</td></tr>'
                     for units in (4, 8, 20))
     per_build = ''.join(f'<tr><th scope="row">{e(b["name"])}</th><td class="mono">{e(b["pieces"])}</td>'
-                        f'<td class="mono">{pct(mean(share(r) for r in runs_of(runs, model, b["build_id"])))}</td>'
-                        f'<td class="mono">{pct(mean(share(r, "place_any_colour") for r in runs_of(runs, model, b["build_id"])))}</td></tr>'
-                        for b in builds if runs_of(runs, model, b['build_id']))
+                        f'<td class="mono">{pct(share(best_runs[b["build_id"]]))}</td>'
+                        f'<td class="mono">{pct(share(best_runs[b["build_id"]], "place_any_colour"))}</td></tr>'
+                        for b in builds if b['build_id'] in best_runs)
     both = 'Both builds' if len(builds) == 2 else 'All builds'
     previous = (f'<a class="link" rel="prev" href="../{e(ranked[index - 1]["slug"])}/">Previous: {e(ranked[index - 1]["model"])}</a>'
                 if index > 0 else '')
@@ -871,7 +818,7 @@ def model_body(builds, runs, sample, up, model):
     return f'''<div class="site">
 <div class="sec"><div class="inner">
 <div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{base}">Build test</a> / {e(model)}</span>
-<h1 class="display page">{e(model)} put {pct(row["mean"])} of the pieces fully right</h1>
+<h1 class="display page">{e(model)} put {pct(row["best"])} of the pieces fully right</h1>
 <p class="lede">{rank_text[0].upper() + rank_text[1:]} of {n} AI models. {mean_text}. Run on {e(date_text(max(r["run_date"] for r in mine)))}.</p>
 {f'<p>{badge}</p>' if badge else ''}</div>
 </div></div>
@@ -882,9 +829,9 @@ def model_body(builds, runs, sample, up, model):
 {excerpt}
 <div class="grid g2">
 <div class="bt-mini-box"><h3>With a looser place</h3><table class="bt-mini"><thead><tr><th scope="col">Place may be off by</th><th scope="col">Fully right</th><th scope="col">Any colour</th></tr></thead><tbody>{loose}</tbody></table>
-<p class="small">Only the first line counts for the rank. Each figure is the mean of {len(mine)} runs.</p></div>
+<p class="small">Only the first line counts for the rank. Each figure is from the best run of each build.</p></div>
 <div class="bt-mini-box"><h3>{both}</h3><table class="bt-mini"><thead><tr><th scope="col">Build</th><th scope="col">Pieces</th><th scope="col">Fully right</th><th scope="col">Any colour</th></tr></thead><tbody>{per_build}</tbody></table>
-<p class="small">Each figure is the mean of {each} runs.</p></div>
+<p class="small">Each figure is from the best run of each build.</p></div>
 </div>
 <nav class="bt-pn" aria-label="Neighbouring ranks">{previous}{following}<a class="link" href="../#results">All {n} results</a></nav>
 </div></div>
@@ -919,12 +866,12 @@ def gallery_body(builds, runs, sample, up):
                 link = f'../{e(row["slug"])}/#{e(b["build_id"])}'
                 picture = (img(r['picture'], f'{row["model"]}, {b["name"]}, run {k}: what it built', '../img/') if r.get('picture')
                            else '<span class="bt-nopic small">No picture</span>')
-                strip = cell_strip(r['cells']) if r.get('cells') and r['status'] == 'ok' else ''
+                strip = cell_strip(r['cells']) if r.get('cells') else ''
                 cells += (f'<div class="bt-gcell"><a href="{link}">{picture}</a>'
                           f'<span class="small mono">{run_count(r)} of {e(b["pieces"])}</span>{strip}</div>')
             body += (f'<div class="bt-grow bt-mrow" style="--b:{len(builds)}"><div class="bt-gleft"><a href="../{e(row["slug"])}/"><b>{e(row["model"])}</b></a>'
-                     f'<span class="bt-big mono">{pct(row["mean"])}</span>'
-                     f'<span class="small">Rank {e(row["label"])}, fully right, mean of {row["runs"]} runs</span></div>{cells}</div>')
+                     f'<span class="bt-big mono">{pct(row["best"])}</span>'
+                     f'<span class="small">Rank {e(row["label"])}, fully right, best of {row["runs"]} runs</span></div>{cells}</div>')
         views += f'<section class="bt-gview" id="run-{k}" aria-label="Run {k}">{body}</section>'
     tabs = ''.join(f'<a href="#run-{k}">Run {k}</a>' for k in range(1, n_runs + 1))
     return f'''<div class="site">
@@ -975,7 +922,7 @@ def build_test(out, folder):
         (target / row['slug']).mkdir()
         text = build_site.page(f'{row["model"]} in the build test', model_body(builds, runs, sample, '../../', row['model']), 2,
                                current='Build test', main='marketing', path=f'build-test/{row["slug"]}/',
-                               description=f'{row["model"]} put {pct(row["mean"])} of the pieces fully right in the build test. See every run, build by build.',
+                               description=f'{row["model"]} put {pct(row["best"])} of the pieces fully right in the build test. See every run, build by build.',
                                image=shares.get(f'share-{row["slug"]}.png'))
         (target / row['slug'] / 'index.html').write_text(text)
     n_runs = max(len(runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds)

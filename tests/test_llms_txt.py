@@ -48,6 +48,8 @@ def test_build_test_section_only_with_data_and_names_the_best_model(tmp_path):
     best = build_test_site.rank(build_test_site.standings(builds, runs))[0]
     assert '\n## Build test\n' in with_data
     assert best['model'] in with_data.split('## Build test')[1]
+    assert ' runs of each build, the best run counting, one answer each, scored by ' in with_data
+    assert 'Model Failed' not in with_data
     assert '{' not in with_data
     assert '## Build test' not in llms_txt(tmp_path)
 

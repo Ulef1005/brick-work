@@ -70,13 +70,12 @@ def page_html(title, bar, text, sample, cards):
 
 def cards_for(builds, runs, model, folder, name_model=False):
     first = builds[0]
-    mine = bt.runs_of(runs, model, first['build_id'])
-    run1 = mine[0] if mine else None
-    count = f'Run 1: {bt.run_count(run1)} of {first["pieces"]}' if run1 else 'No run'
-    if name_model and run1:
-        count = f'{model}, run 1: {bt.run_count(run1)} of {first["pieces"]}'
+    best = bt.best_run(runs, model, first['build_id'])
+    count = f'Best run: {bt.run_count(best)} of {first["pieces"]}' if best else 'No run'
+    if name_model and best:
+        count = f'{model}, best run: {bt.run_count(best)} of {first["pieces"]}'
     return (card('The instructions', first['picture'], f'{first["name"]}, files by {first["designer"]}, Back of the Box Builds', folder)
-            + card('Its build', run1.get('picture') if run1 else None, count, folder))
+            + card('Its build', best.get('picture') if best else None, count, folder))
 
 
 def write_pages(folder, out):
@@ -94,8 +93,8 @@ def write_pages(folder, out):
     for row in ranked:
         mine = [r for r in runs if r['model_name'] == row['model']]
         position = ('Joint ' if row['tied'] else '') + bt.ordinal(row['rank'])
-        text = f'{position} of {len(ranked)} AI models. Mean of {len(mine)} runs, {bt.date_text(max(r["run_date"] for r in mine)).replace(" ", "\u00a0", 1)}.'
-        html_text = page_html(f'{row["model"]} put {bt.pct(row["mean"])} of the pieces fully right', row['mean'], text, sample,
+        text = f'{position} of {len(ranked)} AI models. Best of {len(mine)} runs, {bt.date_text(max(r["run_date"] for r in mine)).replace(" ", "\u00a0", 1)}.'
+        html_text = page_html(f'{row["model"]} put {bt.pct(row["best"])} of the pieces fully right', row['best'], text, sample,
                               cards_for(builds, runs, row['model'], folder))
         path = out / f'share-{row["slug"]}.html'
         path.write_text(html_text)

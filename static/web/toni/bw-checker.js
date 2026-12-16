@@ -2,11 +2,24 @@
   'use strict';
   const nowrapTail = window.BrickFormatting.nowrapTail;
   const clone = value => JSON.parse(JSON.stringify(value));
+  // #1463: in a by-section session every section of a line is a step of its own (token `p:<id>@<key>`, its own quantity, missing and damaged); the lists,
+  // the progress and the history count these steps. Other sessions see the rows as they are.
+  function stepRows(state) {
+    const secs = state.session?.sections;
+    if (!secs || !Object.keys(secs).length) return state.rows;
+    const out = [];
+    for (const r of state.rows) {
+      const steps = Object.keys(secs).filter(t => t.split('@')[0] === r.token);
+      if (!steps.length) { out.push(r); continue; }
+      for (const t of steps) out.push({...r, token: t, line: r.token, quantity: secs[t].q, missing: secs[t].missing || 0, damaged: secs[t].damaged || 0});
+    }
+    return out;
+  }
   function progress(state) {
     const counts = {found:0, missing:0, skipped:0, remaining:0};
     // #222: a missing-only run counts the parts it walks, as the server's progress does.
     const walked = state.session?.scope === 'missing' ? new Set(state.session.members || state.session.order) : null;
-    for (const r of state.rows.filter(r => r.kind !== 'spare' && (!walked || walked.has(r.token)))) {
+    for (const r of stepRows(state).filter(r => r.kind !== 'spare' && (!walked || walked.has(r.token)))) {
       const answer = state.session ? state.session.answers[r.token] : (r.checked || r.missing > 0 || (state.copy?.checked_by && !state.figure) ? 'answered' : undefined);   // no session: the marks the copy already has (Edit parts, a Rebrickable pull; a pull's label counts every line of the set's list, #489, never a figure's component parts)
       if (!answer) counts.remaining++;
       else if (answer === 'skipped') counts.skipped++;
@@ -22,7 +35,7 @@
     const marked = r => state.session ? answers[r.token] === 'answered' : (r.checked || r.missing > 0 || (!!state.copy?.checked_by && !state.figure));
     const walked = state.session?.scope === 'missing' ? new Set(state.session.members || state.session.order) : null;
     let pieces = 0, total = 0;
-    for (const r of state.rows) {
+    for (const r of stepRows(state)) {
       if (r.kind !== 'part' || (walked && !walked.has(r.token))) continue;
       total += r.quantity || 0;
       if (marked(r)) pieces += r.quantity || 0;
@@ -72,8 +85,9 @@
         r.missing = r.quantity - found; r.checked = 1; s.answers[r.token] = 'answered';
         if ((r.damaged || 0) > found) r.damaged = found;   // the server lowers damaged with found (#1575)
       }
-      if (r.missing && !s.misses.includes(r.token)) s.misses = [r.token, ...s.misses];
-      else if (!r.missing) s.misses = s.misses.filter(t => t !== r.token);   // found in full: the part leaves Missing so far (#383)
+      const missing = sec ? sec.missing : r.missing, mtok = sec ? step : r.token;   // #1463: Missing so far holds step tokens in a by-section session
+      if (missing && !s.misses.includes(mtok)) s.misses = [mtok, ...s.misses];
+      else if (!missing) s.misses = s.misses.filter(t => t !== mtok);   // found in full: the part leaves Missing so far (#383)
       if (payload.action === 'answer') s.cursor = Math.min(s.order.indexOf(step)+1, s.order.length);
     } else if (payload.action === 'set_damaged') {
       // #1575: damaged pieces are found pieces; the step is a line, or a section in a by-section session (its own damaged, from q minus missing)
@@ -101,7 +115,7 @@
     if (!result.partial) return result;
     const changed = new Map(result.rows.map(r => [r.token, r]));
     const labels = result.session?.section_labels || state.session?.section_labels;   // #1463: the labels never change within a session
-    return {...state, copy:{...state.copy, ...result.copy}, session:labels ? {...result.session, section_labels:labels} : result.session,
+    return {...state, copy:{...state.copy, ...result.copy}, session:result.session&&labels ? {...result.session, section_labels:labels} : result.session,
       rows:state.rows.map(r => ({...r, ...(changed.get(r.token) || {})}))};
   }
   class Queue {
@@ -298,7 +312,7 @@
     function fillHistory() {
       history.replaceChildren();const s=state.session;if(!s)return;
       // The answered lines, the one answered last first. A line a narrowed walk (missing only, skipped) left out of `order` has no place in it: it follows the others.
-      const byToken=new Map(state.rows.map(r=>[r.token,r])),place=t=>s.order.indexOf(t);
+      const byToken=new Map(stepRows(state).map(r=>[r.token,r])),place=t=>s.order.indexOf(t);
       const walked=s.scope==='missing'?new Set(s.members||s.order):null,keys=Object.keys(s.answers),seq=t=>keys.indexOf(t);
       const answered=keys.filter(t=>s.answers[t]==='answered'&&(!walked||walked.has(t))).sort((a,b)=>(place(a)<0)!==(place(b)<0)?(place(a)<0?1:-1):place(a)<0?seq(b)-seq(a):place(b)-place(a)).map(t=>byToken.get(t)).filter(r=>r&&r.kind!=='spare');
       const shown=allChecked?answered:answered.slice(0,RECENT);
@@ -320,7 +334,7 @@
     const labelOf=tok=>state.session.section_labels?.[tok]||'';
     const secTokens=line=>Object.keys(state.session.sections||{}).filter(t=>t.split('@')[0]===line);
     const joinAnd=parts=>parts.length<2?parts.join(''):parts.slice(0,-1).join(', ')+' and '+parts[parts.length-1];
-    const skippedRows=()=>state.rows.filter(r=>r.kind!=='spare'&&state.session.answers[r.token]==='skipped');
+    const skippedRows=()=>stepRows(state).filter(r=>r.kind!=='spare'&&state.session.answers[r.token]==='skipped');
     // #214: the end of a check is three steps, 1 Skipped, 2 Missing, 3 Save; the current one is marked, an earlier one is done.
     function steps(active) {
       const nav=el('ol',undefined,'check-steps');nav.setAttribute('aria-label','Steps to finish');
@@ -348,19 +362,22 @@
     }
     function missingList(target, finishing=false) {
       target.replaceChildren();
-      const misses=state.session.misses.map(t=>state.rows.find(r=>r.token===t)).filter(Boolean);
+      const byStep=new Map(stepRows(state).map(r=>[r.token,r])),misses=state.session.misses.map(t=>byStep.get(t)).filter(r=>r&&(r.missing||0)>0||r&&!state.session.sections?.[r.token]);
       const secs=state.session.sections||{},bySection=Object.keys(secs).length>0;
-      // #1463: a by-section session lists one row per section step with missing parts, in section order
-      const steps=bySection?misses.flatMap(r=>secTokens(r.token).filter(t=>(secs[t].missing||0)>0).map(t=>[r,t])):misses.map(r=>[r,undefined]);
-      const total=bySection?steps.reduce((n,[, t])=>n+secs[t].missing,0):misses.reduce((n,r)=>n+(r.missing||0),0);
+      // #1463: a by-section session lists one row per section step with missing parts, as the server keeps them in `misses`
+      const total=misses.reduce((n,r)=>n+(r.missing||0),0);
       const heading=el('h2',bySection?'Missing · one row per section':'Missing so far · '+misses.length+(misses.length===1?' entry · ':' entries · ')+total+' missing');
       target.append(heading);
-      const entries=el('div');steps.forEach(([r,t])=>entries.append(row(r,true,t)));target.append(entries);
-      if(bySection)for(const r of misses){
-        const parts=secTokens(r.token).filter(t=>(secs[t].missing||0)>0);
-        if(parts.length<2)continue;
-        const sum=parts.reduce((n,t)=>n+secs[t].missing,0),each=parts.map(t=>(secs[t].missing===1?'once':secs[t].missing+' times')+' in '+labelOf(t));
-        target.append(el('p',((r.name||'').trim()||r.item_no)+' is missing '+joinAnd(each)+': the set misses '+sum+' of its '+(r.quantity??'?')+'. The result is the same as a check in Inventory order.','chk-note'));
+      const entries=el('div');misses.forEach(r=>entries.append(row(r,true,secs[r.token]?r.token:undefined)));target.append(entries);
+      if(bySection){
+        const lines=[...new Set(misses.filter(r=>secs[r.token]).map(r=>r.line))];
+        for(const line of lines){
+          const parts=misses.filter(r=>r.line===line);
+          if(parts.length<2)continue;
+          const r=parts[0],sum=parts.reduce((n,x)=>n+x.missing,0),each=parts.map(x=>(x.missing===1?'once':x.missing+' times')+' in '+labelOf(x.token));
+          const full=state.rows.find(x=>x.token===line);
+          target.append(el('p',((r.name||'').trim()||r.item_no)+' is missing '+joinAnd(each)+': the set misses '+sum+' of its '+(full?.quantity??'?')+'. The result is the same as a check in Inventory order.','chk-note'));
+        }
       }
       target.append(el('p','Found one in the pile? Tap Found 1 and the count drops.'));
       if(finishing)target.append(button('Done · '+total+' still missing','finish_view',null,true));
@@ -372,7 +389,7 @@
         if(options)options.forEach(([v,text])=>{const o=el('option',text);o.value=v;f.append(o);});l.append(f);toolbar.append(l);
       }
       list.append(toolbar);const chips=el('div',undefined,'actions');chips.dataset.chips='';list.append(chips);const result=el('p',undefined,'mono');result.dataset.resultCount='';list.append(result);
-      const entries=el('div');entries.dataset.listRows='';rows.forEach((r,i)=>{const n=row(r,false);n.dataset.listRow='';n.dataset.name=r.color_name+' '+r.item_no+' '+r.name;n.dataset.number=String(i).padStart(8,'0');n.dataset.count=r.quantity||0;n.dataset.state=r.kind;entries.append(n);});list.append(entries);lists(list);return list;
+      const entries=el('div');entries.dataset.listRows='';rows.forEach((r,i)=>{const n=row(r,false,secTokens(r.token).find(t=>state.session.answers[t]!=='answered'));n.dataset.listRow='';n.dataset.name=r.color_name+' '+r.item_no+' '+r.name;n.dataset.number=String(i).padStart(8,'0');n.dataset.count=r.quantity||0;n.dataset.state=r.kind;entries.append(n);});list.append(entries);lists(list);return list;
     }
     function render() {
       if(!running)return;
@@ -506,7 +523,7 @@
       const payload={action:name,token:token||current,operation:crypto.randomUUID(),session:state.session.id};
       if(name==='missing'){payload.action='answer';payload.found=0;}
       // set_count starts from the missing count as shown (at most the need), so a line with more missing than it needs still moves one step (#649)
-      if(name==='set_count'){const line=state.rows.find(r=>r.token===token);if(!line||line.quantity===null)return;payload.found=line.quantity-Math.max(0,Math.min(line.quantity,Math.min(line.quantity,line.missing||0)+Number(delta)));}
+      if(name==='set_count'){const line=stepRows(state).find(r=>r.token===token);if(!line||line.quantity===null)return;payload.found=line.quantity-Math.max(0,Math.min(line.quantity,Math.min(line.quantity,line.missing||0)+Number(delta)));}
       if(name==='answer')payload.found=count;
       if(name==='set_damaged'){
         const line=stepRow(token);if(!line||line.kind!=='part')return;

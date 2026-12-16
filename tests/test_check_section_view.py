@@ -65,3 +65,16 @@ def test_a_plain_session_has_no_labels(coll, copy, lines):
     db = coll.db
     mutate(db, copy, 'start', order='inventory')
     assert 'section_labels' not in checker.view(db, copy)['session']
+
+
+def test_a_saved_reply_of_a_section_session_carries_the_labels(coll, copy, lines):
+    db = coll.db
+    a = lines['a']['token']
+    mutate(db, copy, 'start', order='section', model=1)
+    labels = checker.saved_view(db, copy, tokens=[a])['session']['section_labels']
+    assert labels[a + '@1'] == 'Tower'
+
+
+def test_an_empty_section_list_does_not_offer_by_section(coll, copy, lines, monkeypatch):
+    monkeypatch.setattr(models3d, 'section_counts', lambda _db, mid: [])
+    assert checker.view(coll.db, copy)['section_model'] is None

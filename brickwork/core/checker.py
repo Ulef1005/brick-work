@@ -467,7 +467,7 @@ def view(db, copy_id):
     if _sectioned(s):
         s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))     # read-only: never stored
     main = models3d.main(db, _copy_item_id(db, copy_id))
-    ready = bool(main) and main['state'] == 'ready' and models3d.section_counts(db, main['id']) is not None
+    ready = bool(main) and main['state'] == 'ready' and bool(models3d.section_counts(db, main['id']))
     return dict(copy=c, rows=inventory, session=s, saved_at=saved[0] if saved else None, section_model=dict(id=main['id']) if ready else None)
 
 
@@ -549,6 +549,9 @@ def saved_view(db, copy_id, tokens=(), figure=None):
         counts[category] += 1
     c = copy(db, copy_id)
     c['set_checked'] = checked(db, copy_id)
+    if _sectioned(s):
+        from . import models3d
+        s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))
     return dict(partial=True, copy=c, rows=rows(db, copy_id, images=False, tokens=set(tokens), figure=figure), progress=counts, session=s)
 
 

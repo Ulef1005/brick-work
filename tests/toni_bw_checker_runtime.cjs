@@ -491,7 +491,7 @@ for(const figureMode of [false,true]) {
   assert.equal(s.rows[0].missing,1);
   assert.equal(s.session.answers['p:X@1'],'answered');
   assert.equal(s.session.answers['p:X'],undefined);
-  assert.deepEqual(plain(s.session.misses),['p:X']);
+  assert.deepEqual(plain(s.session.misses),['p:X@1']);   // Missing so far holds step tokens, as the server keeps them
   apply(s,{action:'found_one',token:'p:X@1'});
   assert.equal(s.session.sections['p:X@1'].missing,0);
   assert.equal(s.rows[0].missing,0);
@@ -537,7 +537,7 @@ for(const figureMode of [false,true]) {
   assert(text.includes('In the inventory, but the 3D model does not use it.'));
   assert(!text.includes('asked there'));
   // the finished view: one row per section with missing parts, and the sentence for a line missing in two sections
-  const done=fixture(['p:X@main','p:X@1'],{'p:X@main':{q:4,missing:1,damaged:0},'p:X@1':{q:2,missing:1,damaged:0}},{'p:X@main':'Castle','p:X@1':'Drawbridge'},{cursor:2,spares:'no',misses:['p:X'],answers:{'p:X@main':'answered','p:X@1':'answered'}});
+  const done=fixture(['p:X@main','p:X@1'],{'p:X@main':{q:4,missing:1,damaged:0},'p:X@1':{q:2,missing:1,damaged:0}},{'p:X@main':'Castle','p:X@1':'Drawbridge'},{cursor:2,spares:'no',misses:['p:X@main','p:X@1'],answers:{'p:X@main':'answered','p:X@1':'answered'}});
   done.rows[0].quantity=6;done.rows[0].missing=2;
   screen=boot(done,opts);
   screen.click('finish_view');
@@ -545,5 +545,10 @@ for(const figureMode of [false,true]) {
   assert(text.includes('Missing · one row per section'));assert(!text.includes('Missing so far'));
   assert(text.includes('Castle'));assert(text.includes('1 of 4 missing'));assert(text.includes('Drawbridge'));assert(text.includes('1 of 2 missing'));
   assert(text.includes('Brick is missing once in Castle and once in Drawbridge: the set misses 2 of its 6. The result is the same as a check in Inventory order.'));
+  // an undo of the start returns no session: the labels must not make an empty object of it
+  assert.equal(merge(plain(fixture(['p:X@main'],{'p:X@main':{q:2,missing:0}},{'p:X@main':'Castle'})),{partial:true,session:null,rows:[]}).session,null);
+  // the progress counts steps: one answered section of two leaves one to check
+  const half=fixture(['p:X@main','p:X@1'],{'p:X@main':{q:2,missing:0,damaged:0},'p:X@1':{q:2,missing:0,damaged:0}},{'p:X@main':'Castle','p:X@1':'Tower'},{cursor:1,answers:{'p:X@main':'answered'}});
+  assert.deepEqual(plain(progress(half)),{found:1,missing:0,skipped:0,remaining:1});
   console.log('Brick Work by-section step card and finished list passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

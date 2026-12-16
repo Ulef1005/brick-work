@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 SCHEMA = 1
 LICENCE = 'permission:backoftheboxbuilds'
@@ -26,6 +27,13 @@ DESCRIPTION = '{n} AI models each built the same {b} models from a picture and t
 RESERVED_IDS = frozenset({'all', 'results', 'how', 'score', 'cost', 'main'})
 
 
+ROOT = Path(__file__).resolve().parent.parent
+THREE_DIR = ROOT / 'static/brickwork/vendor/three-0.181.2'
+VIEWER_JS = ROOT / 'scripts/site/build-test-3d.js'
+# The three.js files the viewer loads, relative to the vendored folder; they keep their place under out/build-test/3d/three/.
+THREE_FILES = ('LICENSE', 'build/three.core.min.js', 'build/three.module.min.js', 'examples/jsm/controls/OrbitControls.js',
+               'examples/jsm/environments/RoomEnvironment.js', 'examples/jsm/libs/meshopt_decoder.module.js',
+               'examples/jsm/loaders/GLTFLoader.js', 'examples/jsm/utils/BufferGeometryUtils.js')
 PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]')
 
@@ -91,10 +99,19 @@ def data_digest(folder):
     """sha256 (hex) of builds.json and every runs/*.json in sorted name order, bytes only: it ties the share pictures to their data."""
     folder = Path(folder)
     digest = hashlib.sha256(SHARE_FORMAT.encode())   # a change to the share pictures' text invalidates old pictures too
-    digest.update((folder / 'builds.json').read_bytes())
+    digest.update(digest_bytes((folder / 'builds.json').read_bytes()))
     for file in sorted((folder / 'runs').glob('*.json'), key=lambda f: f.name):
-        digest.update(file.read_bytes())
+        digest.update(digest_bytes(file.read_bytes()))
     return digest.hexdigest()
+
+
+MODEL_3D_FIELD = re.compile(rb'\s*,\s*"model_3d"\s*:\s*"[^"\\]*"|"model_3d"\s*:\s*"[^"\\]*", ?')
+
+
+def digest_bytes(raw):
+    """The bytes of a data file for the digest. A `model_3d` field changes no share picture, so it is cut out of the text (a name is a
+    checked plain string); a file without one is hashed as it is, which keeps the digest of today's data."""
+    return MODEL_3D_FIELD.sub(b'', raw) if b'model_3d' in raw else raw
 
 
 def current_share_pictures(folder, expected):
@@ -146,6 +163,30 @@ def check_picture_file(folder, name, context):
         raise ValueError(f'{context}: the picture img/{name} is missing in {folder}')
     if not path.resolve().is_relative_to((folder / 'img').resolve()):
         raise ValueError(f'{context}: the picture img/{name} must lie inside the img folder')
+
+
+def check_model_3d(folder, name, context):
+    """A 3D model of the data: a plain `.glb` file name, not a share picture's, that exists in the data folder's models/ folder."""
+    if not isinstance(name, str) or not name or '/' in name or '\\' in name or name.startswith('.') or CONTROL.search(name):
+        raise ValueError(f'{context}: model_3d name {name!r} must be a plain file name')
+    if name.lower().startswith('share-') or not name.lower().endswith('.glb'):
+        raise ValueError(f'{context}: model_3d name {name!r} must end in .glb and must not start with "share-"')
+    path = folder / 'models' / name
+    if path.is_symlink():
+        raise ValueError(f'{context}: the 3D model models/{name} must not be a symlink')
+    if not path.is_file():
+        raise ValueError(f'{context}: the 3D model models/{name} is missing in {folder}')
+    if not path.resolve().is_relative_to((folder / 'models').resolve()):
+        raise ValueError(f'{context}: the 3D model models/{name} must lie inside the models folder')
+    side = path.with_name(name[:-4] + '.bw.json')
+    if side.is_symlink():
+        raise ValueError(f'{context}: models/{side.name} must not be a symlink')
+
+
+def model_files(folder, name):
+    """The files of one 3D model that exist in folder/models: the .glb, and the .bw.json with the same stem."""
+    side = name[:-4] + '.bw.json'
+    return [n for n in (name, side) if (Path(folder) / 'models' / n).is_file()]
 
 
 def check_data_picture(folder, name, context):
@@ -250,6 +291,8 @@ def check_run(run, file, builds_by_id):
             raise ValueError(f'{file}: cells has {fully + colour} F and C but place_any_colour["4"] is {run["place_any_colour"]["4"]!r}')
     if run.get('picture') is not None:
         check_picture_name(run['picture'], file)
+    if run.get('model_3d') is not None:
+        check_picture_name(run['model_3d'], file)
 
 
 def load(folder):
@@ -265,7 +308,7 @@ def load_full(folder):
     folder = Path(folder)
     if folder.is_symlink():
         raise ValueError(f'{folder}: the data folder must not be a symlink')
-    for sub in ('runs', 'img'):
+    for sub in ('runs', 'img', 'models'):
         if (folder / sub).is_symlink():
             raise ValueError(f'{folder}: the {sub} folder must not be a symlink')
         if (folder / sub).is_dir():
@@ -303,6 +346,8 @@ def load_full(folder):
             raise ValueError(f'{build_id}: the build name {build["name"]!r} must not contain control characters or newlines')
         for name in build_pictures(build):
             check_data_picture(folder, name, build_id)
+        if build.get('model_3d') is not None:
+            check_model_3d(folder, build['model_3d'], build_id)
     builds_by_id = {b['build_id']: b for b in builds}
     runs = []
     seen_runs, model_slugs, model_builds, run_files = set(), {}, {}, {}
@@ -321,6 +366,8 @@ def load_full(folder):
         check_run(run, file.name, builds_by_id)
         if run.get('picture') is not None:
             check_data_picture(folder, run['picture'], file.name)
+        if run.get('model_3d') is not None:
+            check_model_3d(folder, run['model_3d'], file.name)
         model_name = run.get('model_name')
         if not isinstance(model_name, str) or not model_name.strip():
             raise ValueError(f'{file.name}: model_name {model_name!r} must be a non-empty string')
@@ -740,6 +787,8 @@ def body_html(builds, runs, sample, up, dropped=()):
     shown_models = pick_models(ranked + all_single)
     rows_html = picture_rows(builds, runs, shown_models) + ('<p class="small">The best run of each AI model. The number is the count of pieces '
                                                             'that are fully right.</p>')
+    if has_model_3d(builds, runs):
+        rows_html += "<p class=\"small\">Turn any build in 3D on its AI model's page.</p>"
     lede_more = f' Here is what {len(shown_models)} of them built.' if len(shown_models) < n_models else ''
     scored_caption = ''
     has_scored_picture = bool((first.get('pictures') or {}).get('scored'))
@@ -923,6 +972,99 @@ def picture_rows(builds, runs, models):
     return f'<div class="bt-rows">{out}</div>'
 
 
+# ---------------------------------------------------------------- 3D (the "Turn in 3D" dialog of the AI model pages)
+
+CUBE_ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" '
+             'aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>')
+NOT_AFFILIATED = 'Brick Work is an independent project and is not affiliated with the LEGO Group. LEGO® is a trademark of the LEGO Group.'
+# Placed once per AI model page; the viewer script is not on the page: the first click loads it (3d/build-test-3d.js).
+OPEN_3D = """<script>
+(function () {
+  var loaded;
+  function open(button) {
+    if (!loaded) {
+      var map = document.createElement('script');
+      map.type = 'importmap';
+      map.textContent = JSON.stringify({imports: {'three': '../3d/three/build/three.module.min.js', 'three/addons/': '../3d/three/examples/jsm/'}});
+      document.head.appendChild(map);
+      loaded = import('../3d/build-test-3d.js');
+    }
+    loaded.then(function (viewer) { viewer.open(button); });
+  }
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest && event.target.closest('[data-3d]');
+    if (button) open(button);
+  });
+  var found = /^#3d-(.+)$/.exec(location.hash);
+  if (found) {
+    var wanted = document.querySelector('[data-3d-id="' + decodeURIComponent(found[1]).replace(/["\\\\]/g, '') + '"]');
+    if (wanted) open(wanted);
+  }
+})();
+</script>"""
+
+
+def model_3d_url(name):
+    return '../3d/' + quote(name)
+
+
+def instructions_caption(build):
+    source = re.sub(r',\s*pages?\b.*$', '', build['source'])
+    return f'The instructions model: {build["name"]}, from {source}. Files by {build["designer"]}, with the permission of Back of the Box Builds.'
+
+
+def turn_button(key, name, eyebrow, title, caption, inst=None):
+    """The "Turn in 3D" button of one card. `inst` is (file name, title, caption) of the instructions model, to be shown from a run's dialog."""
+    attrs = (f'data-3d-id="{e(key)}" data-3d="{e(model_3d_url(name))}" data-3d-eyebrow="{e(eyebrow)}" data-3d-title="{e(title)}" '
+             f'data-3d-caption="{e(caption)}"')
+    if inst is None:
+        attrs += ' data-3d-only'
+    else:
+        attrs += f' data-3d-inst="{e(model_3d_url(inst[0]))}" data-3d-inst-title="{e(inst[1])}" data-3d-inst-caption="{e(inst[2])}"'
+    return f'<button type="button" class="btn bt-3d-open js-only" {attrs}>{CUBE_ICON}<span>Turn in 3D</span></button>'
+
+
+def dialog_3d_html():
+    return (f'<dialog class="bt-3d" id="bt-3d" aria-labelledby="bt-3d-title">'
+            f'<div class="bt-3d-head"><div><span class="bt-3d-eyebrow" id="bt-3d-eyebrow"></span><h2 id="bt-3d-title"></h2></div>'
+            f'<button type="button" class="bt-3d-close" data-3d-close aria-label="Close">&times;</button></div>'
+            f'<div class="bt-3d-main"><div class="bt-3d-stage" id="bt-3d-stage">'
+            f'<div class="bt-3d-state" id="bt-3d-loading" role="status" hidden><span class="bt-3d-bar"><i id="bt-3d-fill"></i></span>'
+            f'<span>Loading the 3D model</span></div>'
+            f'<div class="bt-3d-state" id="bt-3d-error" role="alert" hidden><b>This 3D model could not be loaded.</b>'
+            f'<button type="button" class="btn" id="bt-3d-retry">Try again</button></div>'
+            f'<div class="bt-3d-tools"><button type="button" class="btn" id="bt-3d-in" aria-label="Zoom in">+</button>'
+            f'<button type="button" class="btn" id="bt-3d-out" aria-label="Zoom out">&minus;</button>'
+            f'<button type="button" class="btn" id="bt-3d-reset" aria-label="Reset the view">&#8634;</button>'
+            f'<span class="bt-3d-hint">Drag to turn</span></div></div>'
+            f'<div class="bt-3d-side"><label class="bt-3d-switch" id="bt-3d-switch" hidden><input type="checkbox" role="switch" id="bt-3d-inst"><i></i>'
+            f'<span>Show the instructions model</span></label>'
+            f'<div class="bt-3d-info"><p id="bt-3d-caption"></p>'
+            f'<p>Part shapes: <a class="link" href="{LDRAW_URL}">LDraw.org</a></p>'
+            f'<p class="small muted">{NOT_AFFILIATED}</p></div></div></div></dialog>')
+
+
+def has_model_3d(builds, runs):
+    """Whether any build or shown run has a 3D model, which is when the page gets "Turn in 3D" at all."""
+    return any(b.get('model_3d') for b in builds) or any(r.get('model_3d') for r in runs)
+
+
+def copy_3d(target, folder, builds, runs):
+    """Copy the 3D models of the builds and of the shown runs, with their .bw.json, and the viewer files to target/3d/."""
+    names = sorted({x['model_3d'] for x in [*builds, *runs] if x.get('model_3d')})
+    if not names:
+        return
+    out = target / '3d'
+    out.mkdir()
+    for name in names:
+        for file in model_files(folder, name):
+            shutil.copy(Path(folder) / 'models' / file, out / file)
+    shutil.copy(VIEWER_JS, out / 'build-test-3d.js')
+    for rel in THREE_FILES:
+        (out / 'three' / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(THREE_DIR / rel, out / 'three' / rel)
+
+
 def tab_style(builds):
     """Marks the open tab: All builds when no build is targeted or #all is, else the targeted build's tab (build ids are checked in load)."""
     rules = ['.bt-wrap:not(:has(.bt-view:target)) .bt-tabs a[href="#all"]',
@@ -954,13 +1096,18 @@ def model_body(builds, runs, sample, up, model):
     badge = '<span class="pill plain">Sample data</span>' if sample else ''
     base = f'{up}build-test/'
     sections = ''
+    has_3d = False
     for b in builds:
         mine_b = runs_of(runs, model, b['build_id'])
         if not mine_b:
             continue
         counts = join_list(str(run_count(r)) for r in mine_b)
+        inst_button = ''
+        if b.get('model_3d'):
+            inst_button = turn_button(b['build_id'], b['model_3d'], b['name'], 'The instructions', instructions_caption(b))
+            has_3d = True
         cards = (f'<div class="card bt-run">{img(b["picture"], b["name"] + ": the instructions", "../img/")}'
-                 f'<b>The instructions</b><span class="small mono">{e(b["pieces"])} pieces, {e(b["steps"])} steps</span></div>')
+                 f'<b>The instructions</b><span class="small mono">{e(b["pieces"])} pieces, {e(b["steps"])} steps</span>{inst_button}</div>')
         for number, r in enumerate(mine_b, 1):
             picture = img(r['picture'], f'{model}, {b["name"]}, run {number}: what it built', '../img/') if r.get('picture') else ''
             if r['steps_before_first_mistake'] < b['steps']:
@@ -968,8 +1115,14 @@ def model_body(builds, runs, sample, up, model):
             else:
                 mistake = 'No mistake'
             strip = cell_strip(r['cells']) if r.get('cells') else ''
+            button = ''
+            if r.get('model_3d'):
+                inst = (b['model_3d'], 'The instructions', instructions_caption(b)) if b.get('model_3d') else None
+                button = turn_button(r['run_id'], r['model_3d'], b['name'], f'Run {number}: {run_count(r)} of {b["pieces"]} fully right',
+                                     f'Built by {model} from the instructions, run {number}. Brick Work does not build models.', inst)
+                has_3d = True
             cards +=(f'<div class="card bt-run">{picture}<b>Run {number}: <span class="mono">{run_count(r)} of {e(b["pieces"])}</span></b>'
-                      f'<span class="small">{mistake}</span>{strip}</div>')
+                      f'<span class="small">{mistake}</span>{strip}{button}</div>')
         sections += (f'<div class="sec{" alt" if sections == "" else ""}" id="{e(b["build_id"])}"><div class="inner">'
                      f'<div class="head"><h2>{e(b["name"])}: {counts} of {e(b["pieces"])} pieces fully right</h2>'
                      f'<p class="small">{e(b["source"])}, kindly provided by {BOTBB}. Files by {e(b["designer"])}. '
@@ -1026,6 +1179,7 @@ def model_body(builds, runs, sample, up, model):
 <nav class="bt-pn" aria-label="Neighbouring ranks">{previous}{following}<a class="link" href="../#results">All {n_total} results</a></nav>
 </div></div>
 {job_behind(builds, up, runs)}
+{dialog_3d_html() + OPEN_3D if has_3d else ''}
 </div>'''
 
 
@@ -1104,6 +1258,7 @@ def build_test(out, folder):
     names |= set(shares)
     for name in sorted(names):
         shutil.copy(folder / 'img' / name, target / 'img' / name)
+    copy_3d(target, folder, builds, runs)
     stems = sorted({provider_logo(run.get('provider')) for run in runs} - {None})
     if stems:
         (target / 'logos').mkdir()

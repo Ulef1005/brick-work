@@ -382,3 +382,45 @@ html.tw-dark img.bt-logo.mono{filter:invert(1)}
 @media(prefers-color-scheme:dark){html:not(.tw-light) img.bt-logo.mono{filter:invert(1)}}
 .site .bt-table tr.bt-group th{text-align:left;font-weight:600;padding-top:18px}
 .site .bt-table th[scope=row] a{white-space:nowrap}
+
+/* "Turn in 3D": the button on a build card and the dialog of the AI model pages (#1603, design round 4: V-01, V-02, L-02) */
+.bt-run .bt-3d-open{margin-top:auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;padding:0 12px;font-size:14px;cursor:pointer}
+.js .bt-run .bt-3d-open{display:inline-flex}
+.bt-3d{padding:0;border:1px solid var(--tw-divider);border-radius:var(--tw-r-2);background:var(--tw-bg);color:var(--tw-text);width:min(1120px,calc(100vw - 32px));max-width:none;height:min(780px,calc(100dvh - 32px));max-height:none;overflow:hidden}
+.bt-3d[open]{display:flex;flex-direction:column}
+.bt-3d::backdrop{background:var(--tw-scrim,rgba(17,18,20,.5))}
+.bt-3d-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:20px 24px 16px;flex:none}
+.bt-3d-eyebrow{display:block;font:600 11px/16px var(--tw-font-label);letter-spacing:.12em;text-transform:uppercase;color:var(--tw-text-2)}
+.bt-3d-head h2{margin:4px 0 0;font:600 20px/28px var(--tw-font)}
+.bt-3d-close{flex:none;width:44px;height:44px;padding:0;border:0;border-radius:var(--tw-r-1);background:transparent;color:var(--tw-text);box-shadow:inset 0 0 0 1.5px var(--tw-text);font:400 28px/1 var(--tw-font);cursor:pointer}
+.bt-3d-main{display:grid;grid-template-columns:minmax(0,1fr) 320px;flex:1;min-height:0;border-top:1px solid var(--tw-divider)}
+.bt-3d-stage{position:relative;min-width:0;min-height:0;background:var(--tw-surface)}
+.bt-3d-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.bt-3d-state{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-size:16px;line-height:24px;text-align:center;z-index:1}
+.bt-3d-state[hidden]{display:none}
+.bt-3d-bar{display:block;width:200px;height:4px;background:var(--tw-divider)}
+.bt-3d-bar i{display:block;height:100%;width:20%;background:var(--tw-accent)}
+.bt-3d-state .btn{min-height:44px;padding:0 16px;font-weight:600;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.bt-3d-tools{position:absolute;left:16px;right:16px;bottom:16px;display:flex;align-items:center;gap:8px;z-index:2}
+.bt-3d-tools .btn{width:44px;height:44px;padding:0;font:600 22px/1 var(--tw-font);cursor:pointer}
+.bt-3d-hint{margin-left:auto;font-size:14px;line-height:20px}
+.bt-3d-side{display:flex;flex-direction:column;gap:20px;padding:24px;border-left:1px solid var(--tw-divider);overflow:auto;background:var(--tw-bg)}
+.bt-3d-switch{display:flex;align-items:center;gap:12px;font-weight:600;cursor:pointer}
+.bt-3d-switch[hidden]{display:none}
+.bt-3d-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.bt-3d-switch i{position:relative;flex:none;width:40px;height:24px;box-sizing:border-box;border-radius:12px;border:1.5px solid var(--tw-text);background:var(--tw-surface)}
+.bt-3d-switch i::before{content:"";position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:50%;background:var(--tw-text);transition:transform var(--tw-dur-fast,.12s)}
+.bt-3d-switch input:checked+i{background:var(--tw-accent);border-color:var(--tw-accent)}
+.bt-3d-switch input:checked+i::before{background:var(--tw-on-accent);transform:translateX(16px)}
+.bt-3d-switch input:disabled+i{opacity:.7}
+.bt-3d-switch input:focus-visible+i{outline:var(--tw-focus-width,2px) solid var(--tw-focus-color,currentColor);outline-offset:2px}
+.bt-3d-info{display:flex;flex-direction:column;gap:16px;border-top:1px solid var(--tw-divider);padding-top:20px}
+.bt-3d-info p{margin:0;font-size:14px;line-height:20px}
+.bt-3d-info .muted{color:var(--tw-text-2);font-size:12px;line-height:18px}
+@media (max-width:640px){
+  .bt-3d{width:100vw;height:100dvh;border:0;border-radius:0}
+  .bt-3d-head{padding:16px}
+  .bt-3d-main{display:flex;flex-direction:column;overflow:auto}
+  .bt-3d-stage{flex:none;height:min(60vh,420px)}
+  .bt-3d-side{border-left:0;border-top:1px solid var(--tw-divider);overflow:visible}
+}

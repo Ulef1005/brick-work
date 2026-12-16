@@ -1,6 +1,7 @@
 """The build test page (#1603, slice 1): ranking and ties, cost kinds, the written page, and the load errors."""
 import base64
 import json
+import re
 import shutil
 import sys
 from html.parser import HTMLParser
@@ -1558,3 +1559,133 @@ def test_the_cost_chart_labels_do_not_overlap():
     assert all(p is None or (p['box'][1] >= 0 and p['box'][3] <= 316) for p in edge)   # labels stay inside the plot area
     alone = build_test_site.place_labels([(100, 100, 'Solo')], 640)
     assert alone[0]['anchor'] == 'start' and alone[0]['y'] == 104
+
+
+# --- Turn in 3D (#1603, slice 3D) -------------------------------------------------------------
+
+GLB = Path(__file__).resolve().parent / 'fixtures' / 'model3d' / 'fixture.glb'
+
+
+def data_with_models(tmp_path, runs=('model-alpha-house-1-1',), build=None):
+    data = copy_fixtures(tmp_path)
+    (data / 'models').mkdir()
+    for name in runs:
+        shutil.copy(GLB, data / 'models' / f'{name}.glb')
+        file = data / 'runs' / f'{name}.json'
+        content = json.loads(file.read_text())
+        content['model_3d'] = f'{name}.glb'
+        file.write_text(json.dumps(content))
+    if build:
+        shutil.copy(GLB, data / 'models' / 'instructions.glb')
+        (data / 'models' / 'instructions.bw.json').write_text('{"batches": []}')
+        builds = json.loads((data / 'builds.json').read_text())
+        for entry in builds['builds']:
+            if entry['build_id'] == build:
+                entry['model_3d'] = 'instructions.glb'
+        (data / 'builds.json').write_text(json.dumps(builds))
+    return data
+
+
+def pages_text(out):
+    return {p: p.read_text() for p in (out / 'build-test').rglob('*.html')}
+
+
+def test_without_model_3d_there_is_no_button_no_line_no_files(tmp_path):
+    out = tmp_path / 'out'
+    build_test(out, copy_fixtures(tmp_path))
+    assert not (out / 'build-test' / '3d').exists()
+    for text in pages_text(out).values():
+        assert 'Turn in 3D' not in text and 'bt-3d' not in text and 'data-3d' not in text
+        assert 'Turn any build in 3D' not in text
+
+
+def test_the_button_and_the_l01_line_only_come_with_model_3d(tmp_path):
+    out = tmp_path / 'out'
+    build_test(out, data_with_models(tmp_path))
+    pages = {p.parent.name: t for p, t in pages_text(out).items()}
+    with_button = [name for name, text in pages.items() if 'Turn in 3D' in text]
+    assert with_button == ['model-alpha']
+    assert pages['model-alpha'].count('data-3d-id="model-alpha-house-1-1"') == 1
+    assert pages['model-alpha'].count('Turn in 3D') == 1
+    assert 'Turn any build in 3D on its AI model\'s page.' in pages['build-test']
+    assert all('Turn any build in 3D' not in text for name, text in pages.items() if name != 'build-test')
+
+
+def test_the_instructions_card_gets_its_own_button(tmp_path):
+    out = tmp_path / 'out'
+    build_test(out, data_with_models(tmp_path, runs=(), build='house-1'))
+    pages = {p.parent.name: t for p, t in pages_text(out).items()}
+    assert 'data-3d-id="house-1"' in pages['model-alpha'] and 'data-3d-only' in pages['model-alpha']
+    assert (out / 'build-test' / '3d' / 'instructions.glb').is_file()
+    assert (out / 'build-test' / '3d' / 'instructions.bw.json').is_file()
+
+
+def test_files_are_copied_only_for_shown_runs(tmp_path):
+    data = data_with_models(tmp_path, runs=('model-alpha-house-1-1', 'model-failed-house-1-1'))
+    (data / 'models' / 'unused.glb').write_bytes(b'x')
+    out = tmp_path / 'out'
+    build_test(out, data)
+    copied = sorted(p.name for p in (out / 'build-test' / '3d').glob('*.glb'))
+    assert copied == ['model-alpha-house-1-1.glb']
+    three = out / 'build-test' / '3d' / 'three'
+    assert (three / 'build' / 'three.module.min.js').is_file()
+    assert (three / 'examples' / 'jsm' / 'loaders' / 'GLTFLoader.js').is_file()
+    assert (out / 'build-test' / '3d' / 'build-test-3d.js').is_file()
+
+
+@pytest.mark.parametrize('name', ['../a.glb', 'sub/a.glb', 'a\\b.glb', '.hidden.glb', 'share-a.glb', 'a.txt', 'missing.glb', ''])
+def test_bad_model_3d_names_are_refused(tmp_path, name):
+    data = data_with_models(tmp_path)
+    file = data / 'runs' / 'model-alpha-house-1-1.json'
+    content = json.loads(file.read_text())
+    content['model_3d'] = name
+    file.write_text(json.dumps(content))
+    with pytest.raises(ValueError):
+        load(data)
+
+
+def test_a_bad_build_model_3d_and_a_symlinked_model_are_refused(tmp_path):
+    data = data_with_models(tmp_path)
+    builds = json.loads((data / 'builds.json').read_text())
+    builds['builds'][0]['model_3d'] = '../x.glb'
+    (data / 'builds.json').write_text(json.dumps(builds))
+    with pytest.raises(ValueError):
+        load(data)
+    data = data_with_models(tmp_path / 'two')
+    link = data / 'models' / 'model-alpha-house-1-1.glb'
+    other = tmp_path / 'other.glb'
+    other.write_bytes(b'x')
+    link.unlink()
+    link.symlink_to(other)
+    with pytest.raises(ValueError, match='symlink'):
+        load(data)
+
+
+def test_the_dialog_has_the_approved_texts_and_loads_nothing_on_page_load(tmp_path):
+    out = tmp_path / 'out'
+    build_test(out, data_with_models(tmp_path, build='house-1'))
+    text = (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
+    for wanted in ['Turn in 3D', 'Loading the 3D model', 'This 3D model could not be loaded.', 'Try again', 'Drag to turn',
+                   'Show the instructions model', 'Part shapes: <a class="link" href="https://www.ldraw.org/">LDraw.org</a>',
+                   'Brick Work is an independent project and is not affiliated with the LEGO Group. LEGO® is a trademark of the LEGO Group.',
+                   'Files by Paul, with the permission of Back of the Box Builds.']:
+        assert wanted in text, wanted
+    assert 'Show mistakes' not in text
+    assert not re.search(r'<script[^>]+src="[^"]*(3d|three)', text) and 'type="importmap"' not in text   # the viewer loads on the first click
+    assert "createElement('script')" in text and "import('../3d/build-test-3d.js')" in text
+
+
+def test_model_3d_does_not_change_the_data_digest(tmp_path):
+    plain = copy_fixtures(tmp_path / 'a')
+    digest = build_test_site.data_digest(plain)
+    file = plain / 'runs' / 'model-alpha-house-1-1.json'
+    raw = file.read_text()
+    end = len(raw[:raw.rindex('}')].rstrip())       # right after the last value, before the closing line break
+    file.write_text(raw[:end] + ',\n  "model_3d": "x.glb"' + raw[end:])
+    assert build_test_site.data_digest(plain) == digest
+    file.write_text('{"model_3d": "x.glb", ' + raw[1:])
+    assert build_test_site.data_digest(plain) == digest
+    builds = plain / 'builds.json'
+    raw = builds.read_text()
+    builds.write_text(raw.replace('"build_id": "house-1",', '"build_id": "house-1", "model_3d": "i.glb",', 1))
+    assert build_test_site.data_digest(plain) == digest

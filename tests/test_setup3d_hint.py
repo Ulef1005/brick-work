@@ -136,7 +136,7 @@ def test_hub_hint_sits_in_the_3d_models_cell(request, app4, coll, pair, monkeypa
     soup = _page('hub', STATES[0], request, app4, coll, pair, monkeypatch)
     hint = soup.select_one('.bm-setup3d')
     assert hint is not None
-    cell = next((p for p in hint.parents if 'Check for 3D models' in p.get_text()), None)
+    cell = next((p for p in hint.parents if 'Find and download 3D models' in p.get_text()), None)
     assert cell is not None and cell.name not in ('body', 'html', '[document]')
 
 

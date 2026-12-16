@@ -20,6 +20,8 @@ from brickwork.store4.connect import has_catalogue
 from brickwork.store4.errors import Store4Error
 from .endcard import count_line  # noqa: F401
 
+OMR_SETS_URL = 'https://library.ldraw.org/omr/sets'     # copy of brickwork.store4.omr.OMR_SETS_URL (that module could not be checked for an import cycle)
+OMR_SET_PAGE_PREFIX = 'https://library.ldraw.org/omr/set/'
 RECHECK_AFTER = timedelta(days=28)
 HERO_MAX_TRIANGLES = 1_500_000
 VALID_FLAGS = frozenset({'alternate', 'missing_parts', 'patterns', 'stickers'})
@@ -112,10 +114,41 @@ def collection_sets(db):
     return [row[0] for row in rows]
 
 
-def unchecked_sets(db):
-    """Return the ids of `collection_sets(db)` with no `set_model` row of a model, in id order.
+def unchecked_sets(db, *, now=None):
+    """Return the ids of `collection_sets(db)` to look up again, in id order.
 
-    This is the set list of "Check for 3D models": sets with no `set_model` row or only a `none` row.
+    This is the lookup list of "Find and download 3D models" (`check_sets`): sets with no `set_model` row or only `none`
+    rows, except a set whose newest `none` row is younger than `RECHECK_AFTER` (28 days): that answer is not asked for again
+    yet. An older `none` row, or one without `fetched_at`, is looked up again. The card count is not this list but
+    `sets_without_model`, which still counts the sets skipped here.
+
+    `now` is a timezone-aware datetime or a callable returning one; the default is the current UTC time.
+    """
+    current = datetime.now(timezone.utc) if now is None else (now() if callable(now) else now)
+    if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
+        raise ValueError(f'now/fetched_at must be a timezone-aware datetime or None, not {current!r}')
+    sets = collection_sets(db)
+    if not sets:
+        return []
+    cutoff = _now_iso(current - RECHECK_AFTER)
+    checked = {
+        row[0]
+        for row in db.execute("SELECT DISTINCT item_id FROM set_model WHERE state != 'none'")
+    }
+    recent = {
+        row[0]
+        for row in db.execute(
+            "SELECT DISTINCT item_id FROM set_model WHERE state='none' AND fetched_at IS NOT NULL AND fetched_at >= ?",
+            (cutoff,),
+        )
+    }
+    return [item_id for item_id in sets if item_id not in checked and item_id not in recent]
+
+
+def sets_without_model(db):
+    """Return the ids of the collection sets without a 3D model, in id order: no `set_model` row, or only `none` rows.
+
+    This is the count definition of the Tools & Admin "3D models" card. The lookup list is `unchecked_sets`.
     """
     sets = collection_sets(db)
     if not sets:
@@ -127,18 +160,46 @@ def unchecked_sets(db):
     return [item_id for item_id in sets if item_id not in checked]
 
 
+def missing_split(db):
+    """Return `{'not_in_repository': N, 'no_model_yet': M}` over `sets_without_model(db)`.
+
+    `not_in_repository`: the set has a `none` row whose `omr_url` is the repository's set list (`OMR_SETS_URL`),
+    which is what a 404 from the model repository leaves. `no_model_yet`: the set has a `none` row whose `omr_url`
+    is the set's own page there (the "No Models Yet" answer). A set without a row is in neither count; a set with
+    both kinds of row counts under `not_in_repository` only.
+    """
+    without = set(sets_without_model(db))
+    if not without:
+        return {'not_in_repository': 0, 'no_model_yet': 0}
+    not_in_repository = set()
+    no_model_yet = set()
+    for item_id, omr_url in db.execute("SELECT item_id, omr_url FROM set_model WHERE state='none' AND omr_url IS NOT NULL"):
+        if item_id not in without:
+            continue
+        if omr_url == OMR_SETS_URL:
+            not_in_repository.add(item_id)
+        elif omr_url.startswith(OMR_SET_PAGE_PREFIX):
+            no_model_yet.add(item_id)
+    return {'not_in_repository': len(not_in_repository), 'no_model_yet': len(no_model_yet - not_in_repository)}
+
+
 def batch_summary(db, batch):
-    """Return `{'models': N, 'sets': M}` of `found` models for the collection sets of one bulk batch."""
+    """Return `{'models': N, 'sets': M, 'undownloaded': K}` for the collection sets of one bulk batch.
+
+    `models` counts the `ready` models and `sets` the sets they belong to. `undownloaded` counts the `found` rows still waiting: a
+    network error leaves the row so, and "Try again" fetches it. A `failed` row (the file is gone upstream, or a conversion failed) is
+    not retried by a lookup, so it is not counted as retryable."""
     from .pipeline import BATCH_SQL, KIND
 
     held = set(collection_sets(db))
     rows = db.execute(
-        "SELECT item_id FROM set_model WHERE state='found' AND item_id IN ("
+        "SELECT item_id, state, source_path FROM set_model WHERE state IN ('ready', 'found', 'failed') AND item_id IN ("
         f"SELECT DISTINCT item_id FROM main.job WHERE kind=? AND {BATCH_SQL}=?)",
         (KIND, batch),
     ).fetchall()
-    found = [row[0] for row in rows if row[0] in held]
-    return {'models': len(found), 'sets': len(set(found))}
+    ready = [row[0] for row in rows if row[0] in held and row[1] == 'ready']
+    undownloaded = [row[0] for row in rows if row[0] in held and row[1] == 'found']       # a `found` row is retryable; a 404 (`failed`) is left alone by a new lookup
+    return {'models': len(ready), 'sets': len(set(ready)), 'undownloaded': len(undownloaded)}
 
 
 def queue_due(db, *, now=None):
@@ -279,7 +340,7 @@ def put_lookup(db, item_id, answer, *, now=None):
                 db.execute('DELETE FROM set_model WHERE id=?', (row['id'],))
             _renumber_kept(db, kept, 0)
         elif none_rows:
-            db.execute('UPDATE set_model SET fetched_at=? WHERE id=?', (fetched_at, none_rows[0]['id']))
+            db.execute('UPDATE set_model SET fetched_at=?, omr_url=coalesce(?, omr_url) WHERE id=?', (fetched_at, answer.get('omr_page'), none_rows[0]['id']))     # the answer may have changed from 404 to a page without models
         else:
             db.execute(
                 "INSERT INTO set_model(item_id, position, omr_file, omr_url, title, flags, state, fetched_at)"

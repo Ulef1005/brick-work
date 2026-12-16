@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The 3D models card finds and downloads in one tap** (#1589). One button checks the sets without a model and downloads what it finds. The card splits the rest into sets not in the model repository and sets with a page but no model yet. A set answered "no model" is not looked up again for 28 days.
 - **The set check can go by 3D model section in the backend** (#1463). A section session counts each part per section of the model; no screen yet.
 - **The set check can record damaged parts** (#1575). A part line takes a damaged count up to the parts found, and Undo reverts it. Lowering the found count also lowers the damaged count.
 - **The check card has a damaged control** (#1575). Under Missing, "Some are damaged" sets the damaged count of a step, per section in a by-section check; the D key opens it on a computer.

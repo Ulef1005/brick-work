@@ -20,7 +20,7 @@ You need a set with a 3D model ([View a set in 3D](../how-to/view-a-set-in-3d.md
 
 <!-- pictures: tut-3d-missing (pending, scripts/site_shots.py) -->
 
-A copy often holds some pieces of a part and lacks others. Brick Work knows how many are missing, not which ones, so it marks the pieces of the latest building steps.
+A copy often holds some pieces of a part and lacks others. Brick Work knows how many are missing, not which ones: the pieces you have go first.
 
 ## 2. Go through the missing parts
 
@@ -41,7 +41,7 @@ When the real part comes, **Give back 1** under **Stand-ins** returns the stand-
 ## 4. Share what is still missing
 
 1. Choose **Share picture**.
-2. Choose a square or a portrait picture. Where your browser can share, as on most phones, the button opens the share sheet; elsewhere it saves a PNG.
+2. Choose a square or a portrait picture. Where your browser can share, the button opens the share sheet; elsewhere it saves a PNG.
 
 The picture shows the set and the missing parts, without the copy's name, its storage place, a price or a note. Post it in a forum or send it to a seller who may have the parts.
 

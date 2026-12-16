@@ -18,7 +18,7 @@ You need a set with a 3D model ([View a set in 3D](view-a-set-in-3d.md)). With a
 3. The list beside the model names the parts of the step and how many you need. With a copy, each line also says how many you have.
 4. Move on with **Next** and **Back**. On a computer the arrow keys and Page Up and Page Down do the same. To jump, type a number under **Step** and choose **Go**, or choose a cell in the strip of steps.
 
-A step with missing pieces is hatched in the strip. A box above the list names the first step you cannot build and says how far you can get.
+A step with missing pieces is hatched in the strip. A box names the first step you cannot build and says how far you can get.
 
 A model whose file has no step markers is cut into layers by height instead. Where the list would show where a part is kept, it does not yet.
 
@@ -45,7 +45,7 @@ These links use the `part` query parameter of the 3D view: `part=<item_id>:<colo
 
 *Since 1.3.0.*
 
-A set with a model that you have no copy of has a `Can I build it?` switch on its set page. That can be a set on your wishlist or one you found in the catalogue.
+A set with a model that you have no copy of, or only archived copies, has a `Can I build it?` switch on its set page. That can be a set on your wishlist. In Build Scout, **See in 3D** opens it with the switch on.
 
 1. Switch on `Can I build it?`. The model marks only the pieces your loose stock does not cover.
 2. The page says how much you can build, for example `I can build 85 % of this from my loose parts`.

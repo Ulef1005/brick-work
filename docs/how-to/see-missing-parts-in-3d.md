@@ -18,13 +18,13 @@ The model opens complete, even when the copy has missing parts.
 1. On the set page or the **Model** tab of the full view, switch on **Missing**. The switch carries the count, for example **Missing 4**.
 2. The rest of the model turns pale and the missing pieces show in their colour. Pieces behind others stay hidden.
 3. Under the switch, **Missing shown in** chooses the colour of the missing pieces: **Part colour**, **Orange**, **Blue** or **Pink**.
-4. **Rest of the model** chooses between **Pale**, where the pieces you have are pale, and **In colour**, where they keep their colour. With **In colour**, each missing piece you can see gets a dark and a white outline, and the first colour choice is named **Pale**.
+4. **Rest of the model** chooses between **Pale**, where the pieces you have are pale, and **In colour**, where they keep their colour. With **In colour**, each missing piece you can see gets a dark and a white outline; pieces hidden behind others get none. The first colour choice is then named **Pale**.
 
-Both choices are kept for each set in this browser. Another set starts with **Part colour** and **Pale**.
+With **In colour**, the missing pieces keep the colour you chose; with **Part colour**, then named **Pale**, they are pale too. Both choices are kept for each set in this browser. Another set starts with **Part colour** and **Pale**.
 
-A copy usually holds some pieces of a part and lacks others. Brick Work knows how many are missing, not which ones, so it chooses which pieces to show as missing: the pieces you have go into the earliest building steps.
+A copy usually holds some pieces of a part and lacks others. Brick Work knows how many are missing, not which ones. The page says so: *Which pieces are shown as missing is Brick Work's choice: the pieces you have go first.*
 
-**Play build** and the saved picture follow the switch. With **Missing** off, they show the whole model; with it on, the missing pieces stay marked.
+**Play build** and the saved picture follow the switch. With **Missing** off, they show the whole model. With **Missing** on, or a line shown, the missing pieces stay pale.
 
 ## Go through the missing parts
 

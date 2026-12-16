@@ -510,6 +510,12 @@ def _figure_line(db, copy_id, figure):
         raise ValueError('This figure is not in this copy')
 
 
+def _part_row(by_token, token):
+    if not isinstance(token, str) or not token.startswith('p:') or token not in by_token or by_token[token]['kind'] == 'spare':
+        raise ValueError('Choose a part from this copy')
+    return by_token[token]
+
+
 def _earlier(db, operation, entity):
     """The tokens of the answer already saved under this operation id, or None."""
     found = db.execute("""SELECT field,new_value FROM main.event WHERE entity_kind='part_check' AND entity_id=? AND field IN ('save','undo')
@@ -597,8 +603,8 @@ def write(db, copy_id, payload, figure=None):
         else:
             if not s or payload.get('session') != s['id']:
                 raise ValueError('This check changed. Reload to continue.')
-            if action in ('answer', 'found_one', 'set_count', 'skip', 'select'):
-                if not tokens or (action not in ('found_one', 'set_count', 'select') and token not in s['order']):     # Found 1 and the stepper of Missing so far also reach a part outside a narrowed walk
+            if action in ('answer', 'found_one', 'set_count', 'set_damaged', 'skip', 'select'):
+                if not tokens or (action not in ('found_one', 'set_count', 'set_damaged', 'select') and token not in s['order']):     # Found 1 and the stepper of Missing so far also reach a part outside a narrowed walk
                     raise ValueError('Choose a part from this copy')
                 r = by_token[token]
                 if action == 'select':
@@ -611,6 +617,17 @@ def write(db, copy_id, payload, figure=None):
                     s['answers'][token] = 'skipped'
                     s['cursor'] = min(s['order'].index(token) + 1, len(s['order']))
                     settle()
+                elif action == 'set_damaged':
+                    if figure:                                              # damaged is tracked on set checks only
+                        raise ValueError('Choose a part from this copy')
+                    r = _part_row(by_token, token)
+                    found = r['quantity'] - (r['missing'] or 0)
+                    damaged = payload.get('damaged')
+                    if isinstance(damaged, bool) or not isinstance(damaged, int) or not 0 <= damaged <= found:
+                        raise ValueError('Choose a damaged count within the parts found')
+                    mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(damaged=damaged))
+                    unlabel(db, copy_id)                                      # a hand-made change drops the "Checked on Rebrickable" label (#489)
+                    settle()
                 else:
                     quantity = r['quantity']
                     found = quantity - (r['missing'] or 0) + 1 if action == 'found_one' else payload.get('found')
@@ -618,7 +635,10 @@ def write(db, copy_id, payload, figure=None):
                         raise ValueError('Choose a count within the required quantity')
                     missing = quantity - found
                     if token.startswith('p:'):
-                        mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(checked=True, missing=missing))
+                        fields = dict(checked=True, missing=missing)
+                        if (r['damaged'] or 0) > found:
+                            fields['damaged'] = found
+                        mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
                     else:
                         mark_row(db, 'copy_figure', dict(id=r['id'], copy_id=copy_id), r, dict(missing=missing))
                     s['answers'][token] = 'answered'

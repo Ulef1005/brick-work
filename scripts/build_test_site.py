@@ -6,6 +6,7 @@ Per-model pages, the gallery and the share picture are later slices. The page ne
 sections that `:target` shows. Every value from the data goes through html.escape.
 """
 import datetime
+import hashlib
 import html
 import json
 import math
@@ -22,8 +23,40 @@ DESCRIPTION = '{n} AI models each built the same {b} models from a picture and t
 RESERVED_IDS = frozenset({'all', 'results', 'how', 'score', 'cost', 'main'})
 
 
+PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
+CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]')
+
+
 def e(value):
     return html.escape(str(value), quote=True)
+
+
+def data_digest(folder):
+    """sha256 (hex) of builds.json and every runs/*.json in sorted name order, bytes only: it ties the share pictures to their data."""
+    folder = Path(folder)
+    digest = hashlib.sha256()
+    digest.update((folder / 'builds.json').read_bytes())
+    for file in sorted((folder / 'runs').glob('*.json'), key=lambda f: f.name):
+        digest.update(file.read_bytes())
+    return digest.hexdigest()
+
+
+def current_share_pictures(folder, expected):
+    """The names of `expected` that img/share.json lists, when its digest matches the data and every listed picture is a PNG; else {}."""
+    folder = Path(folder)
+    try:
+        info = json.loads((folder / 'img' / 'share.json').read_text())
+        if not isinstance(info, dict) or info.get('data') != data_digest(folder) or not isinstance(info.get('pictures'), list):
+            return set()
+        listed = info['pictures']
+        for name in listed:
+            check_picture_file(folder, name, 'share picture')
+            with open(folder / 'img' / name, 'rb') as handle:
+                if handle.read(8) != PNG_SIGNATURE:
+                    return set()
+    except (OSError, ValueError):
+        return set()
+    return {name for name in expected if name in listed}
 
 
 def slug(name):
@@ -57,6 +90,14 @@ def check_picture_file(folder, name, context):
         raise ValueError(f'{context}: the picture img/{name} is missing in {folder}')
     if not path.resolve().is_relative_to((folder / 'img').resolve()):
         raise ValueError(f'{context}: the picture img/{name} must lie inside the img folder')
+
+
+def check_data_picture(folder, name, context):
+    """A picture of the data: a plain file name that is not a share picture's (share-*, written by build_test_share.py)."""
+    check_picture_name(name, context)
+    if name.startswith('share-'):
+        raise ValueError(f'{context}: picture name {name!r} must not start with "share-" (reserved for the share pictures)')
+    check_picture_file(folder, name, context)
 
 
 def is_int(value):
@@ -202,8 +243,10 @@ def load(folder):
         check_https_url(build.get('moc_url'), 'moc_url', build_id)
         if build.get('designer_url') is not None:
             check_https_url(build['designer_url'], 'designer_url', build_id)
+        if isinstance(build.get('name'), str) and CONTROL.search(build['name']):
+            raise ValueError(f'{build_id}: the build name {build["name"]!r} must not contain control characters or newlines')
         for name in build_pictures(build):
-            check_picture_file(folder, name, build_id)
+            check_data_picture(folder, name, build_id)
     builds_by_id = {b['build_id']: b for b in builds}
     runs = []
     seen_runs, model_slugs, model_builds = set(), {}, {}
@@ -221,16 +264,18 @@ def load(folder):
         seen_runs.add(run_id)
         check_run(run, file.name, builds_by_id)
         if run.get('picture') is not None:
-            check_picture_file(folder, run['picture'], file.name)
+            check_data_picture(folder, run['picture'], file.name)
         model_name = run.get('model_name')
         if not isinstance(model_name, str) or not model_name.strip():
             raise ValueError(f'{file.name}: model_name {model_name!r} must be a non-empty string')
+        if CONTROL.search(model_name):
+            raise ValueError(f'{file.name}: model_name {model_name!r} must not contain control characters or newlines')
         model_slug = slug(model_name)
         if not model_slug:
             raise ValueError(f'{file.name}: model_name {model_name!r} produces an empty slug')
         if model_slug in model_slugs and model_slugs[model_slug] != model_name:
             raise ValueError(f'{file.name}: model_name {model_name!r} and {model_slugs[model_slug]!r} share slug {model_slug!r}')
-        if model_slug in ('all', 'img'):
+        if model_slug in ('all', 'img', 'build-test'):
             raise ValueError(f'{file.name}: model_name {model_name!r} produces the reserved slug {model_slug!r}')
         model_slugs[model_slug] = model_name
         model_builds.setdefault(model_name, set()).add(run['build_id'])
@@ -915,10 +960,9 @@ def build_test(out, folder):
     names = {name for build in builds for name in build_pictures(build)}
     names |= {run['picture'] for run in runs if run.get('picture') is not None}
     ranked = rank(standings(builds, runs))
+    expected = [f'share-{row["slug"]}.png' for row in ranked] + ['share-build-test.png']
     shares = {name: f'{build_site.origin()}{build_site.site_base()}build-test/img/{name}'
-              for name in [f'share-{row["slug"]}.png' for row in ranked] + ['share-build-test.png'] if (folder / 'img' / name).exists()}
-    for name in shares:
-        check_picture_file(folder, name, 'share picture')
+              for name in sorted(current_share_pictures(folder, expected))}
     names |= set(shares)
     for name in sorted(names):
         shutil.copy(folder / 'img' / name, target / 'img' / name)

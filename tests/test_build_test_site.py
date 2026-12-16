@@ -2,6 +2,7 @@
 import base64
 import json
 import shutil
+import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -928,14 +929,21 @@ def test_the_main_share_page(tmp_path):
     assert f'{label}: {names} with {percent} fully right.' in text
 
 
+def write_share(data, names, digest=None, content=PNG_1X1):
+    """Share pictures and img/share.json in a COPY of the fixtures (never in tests/fixtures)."""
+    assert FIXTURES not in Path(data).parents and Path(data) != FIXTURES
+    for name in names:
+        (data / 'img' / name).write_bytes(content)
+    (data / 'img' / 'share.json').write_text(json.dumps({'data': digest or build_test_site.data_digest(data), 'pictures': list(names)}))
+
+
 def test_og_image_is_set_exactly_when_the_png_exists(tmp_path):
     _, _, ranked = fixture_rows()
     plain = tmp_path / 'plain'
     build_test(plain, FIXTURES)
     assert 'share-' not in (plain / 'build-test' / 'index.html').read_text()
     data = copy_fixtures(tmp_path)
-    (data / 'img' / 'share-build-test.png').write_bytes(PNG_1X1)
-    (data / 'img' / f'share-{ranked[0]["slug"]}.png').write_bytes(PNG_1X1)
+    write_share(data, ['share-build-test.png', f'share-{ranked[0]["slug"]}.png'])
     out = tmp_path / 'out'
     build_test(out, data)
     target = out / 'build-test'
@@ -951,6 +959,114 @@ def test_the_share_cli_without_chrome_writes_only_html(tmp_path):
     data = copy_fixtures(tmp_path)
     out = tmp_path / 'share'
     build_test_share.main([str(data), str(out)])
-    assert sorted(p.suffix for p in out.iterdir()) == ['.html'] * len(list(out.iterdir()))
+    assert {p.suffix for p in out.iterdir()} == {'.html', '.woff2', '.png'}   # the pages, and the fonts and lockup beside them
     assert (out / 'share-build-test.html').is_file()
     assert not list((data / 'img').glob('share-*.png'))
+    assert not (data / 'img' / 'share.json').exists()
+
+
+def test_the_share_pages_refer_to_fonts_and_lockup_beside_them(tmp_path):
+    from scripts import build_test_share
+    out = tmp_path / 'share'
+    build_test_share.write_pages(FIXTURES, out)
+    text = (out / 'share-build-test.html').read_text()
+    assert 'url("IBMPlexSans-Regular.woff2")' in text and 'src="lockup-horizontal-light.png"' in text
+    assert 'file://' not in text.split('<div class="right">')[0]
+    for name in build_test_share.FONT_FILES + (build_test_share.LOCKUP_NAME,):
+        assert (out / name).is_file()
+
+
+def fake_chrome(tmp_path, name, writes):
+    script = tmp_path / name
+    body = ('import sys\nfor arg in sys.argv:\n    if arg.startswith("--screenshot="):\n'
+            + (f'        open(arg.split("=", 1)[1], "wb").write({writes!r})\n' if writes is not None else '        pass\n')
+            + 'sys.stderr.write("fake chrome says no")\nsys.exit(0 if ' + repr(writes is not None) + ' else 3)\n')
+    script.write_text(f'#!{sys.executable}\n{body}')
+    script.chmod(0o755)
+    return str(script)
+
+
+def test_render_writes_pictures_and_share_json_with_a_fake_chrome(tmp_path):
+    from scripts import build_test_share
+    data = copy_fixtures(tmp_path)
+    written = build_test_share.write_pages(data, tmp_path / 'share')
+    build_test_share.render(fake_chrome(tmp_path, 'chrome-ok', PNG_1X1), written, data)
+    names = [png for _, png in written]
+    for name in names:
+        assert (data / 'img' / name).read_bytes() == PNG_1X1
+    info = json.loads((data / 'img' / 'share.json').read_text())
+    assert info == {'data': build_test_site.data_digest(data), 'pictures': names}
+    out = tmp_path / 'out'
+    build_test(out, data)
+    assert 'build-test/img/share-build-test.png' in (out / 'build-test' / 'index.html').read_text()
+
+
+def test_render_failure_raises_and_leaves_img_unchanged(tmp_path):
+    from scripts import build_test_share
+    data = copy_fixtures(tmp_path)
+    written = build_test_share.write_pages(data, tmp_path / 'share')
+    before = sorted(p.name for p in (data / 'img').iterdir())
+    with pytest.raises(RuntimeError, match='fake chrome says no'):
+        build_test_share.render(fake_chrome(tmp_path, 'chrome-none', None), written, data)
+    assert sorted(p.name for p in (data / 'img').iterdir()) == before
+    with pytest.raises(RuntimeError):     # exit 0 but not a PNG
+        build_test_share.render(fake_chrome(tmp_path, 'chrome-junk', b'not a png'), written, data)
+    assert sorted(p.name for p in (data / 'img').iterdir()) == before
+
+
+def test_the_digest_covers_builds_and_every_run_in_name_order(tmp_path):
+    data = copy_fixtures(tmp_path)
+    first = build_test_site.data_digest(data)
+    assert first == build_test_site.data_digest(FIXTURES)
+    edit_run(data, 0, run_date='2026-02-02')
+    assert build_test_site.data_digest(data) != first
+
+
+def test_a_mismatching_digest_gives_no_og_image_and_copies_no_share_pictures(tmp_path):
+    data = copy_fixtures(tmp_path)
+    write_share(data, ['share-build-test.png'], digest='0' * 64)
+    out = tmp_path / 'out'
+    build_test(out, data)
+    assert 'share-' not in (out / 'build-test' / 'index.html').read_text()
+    assert not list((out / 'build-test' / 'img').glob('share-*'))
+
+
+def test_a_share_picture_that_is_not_a_png_gives_no_og_image(tmp_path):
+    data = copy_fixtures(tmp_path)
+    write_share(data, ['share-build-test.png'], content=b'GIF89a not a png')
+    out = tmp_path / 'out'
+    build_test(out, data)
+    assert 'share-' not in (out / 'build-test' / 'index.html').read_text()
+    assert not list((out / 'build-test' / 'img').glob('share-*'))
+
+
+def test_the_model_slug_build_test_is_reserved(tmp_path):
+    data = copy_fixtures(tmp_path)
+    edit_run(data, 0, model_name='Build Test')
+    with pytest.raises(ValueError, match='reserved slug'):
+        load(data)
+
+
+def test_load_refuses_data_pictures_named_share(tmp_path):
+    data = copy_fixtures(tmp_path)
+    builds = json.loads((data / 'builds.json').read_text())
+    old = builds['builds'][0]['picture']
+    (data / 'img' / 'share-x.webp').write_bytes((data / 'img' / old).read_bytes())
+    builds['builds'][0]['picture'] = 'share-x.webp'
+    (data / 'builds.json').write_text(json.dumps(builds))
+    with pytest.raises(ValueError, match='share-'):
+        load(data)
+
+
+@pytest.mark.parametrize('bad', ['Two\nLines', 'Tab\there', 'Nul\x00', 'Del\x7f'])
+def test_load_refuses_control_characters_in_names(tmp_path, bad):
+    data = copy_fixtures(tmp_path / 'model')
+    edit_run(data, 0, model_name=bad)
+    with pytest.raises(ValueError, match='control characters'):
+        load(data)
+    data = copy_fixtures(tmp_path / 'build')
+    builds = json.loads((data / 'builds.json').read_text())
+    builds['builds'][0]['name'] = bad
+    (data / 'builds.json').write_text(json.dumps(builds))
+    with pytest.raises(ValueError, match='control characters'):
+        load(data)

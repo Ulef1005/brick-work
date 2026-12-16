@@ -6,6 +6,8 @@ Writes OUT/share-<slug>.html for every AI model and OUT/share-build-test.html fo
 With --chrome each page is also rendered to DATA_FOLDER/img/<name>.png with headless Chrome.
 """
 import argparse
+import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,13 +22,15 @@ from scripts import build_test_site as bt   # noqa: E402
 FONTS = ROOT / 'design' / 'fonts'
 LOCKUP = ROOT / 'scripts' / 'site' / 'lockup-horizontal-light.png'
 LOCKUP_FALLBACK = ROOT / 'static' / 'brickwork' / 'lockup-horizontal-light.png'
+LOCKUP_NAME = 'lockup-horizontal-light.png'
+FONT_FILES = ('IBMPlexSans-Regular.woff2', 'IBMPlexSans-SemiBold.woff2', 'IBMPlexMono-Regular.woff2')
 # The site tokens (light): text, page surface, soft surface, border, muted text.
 TEXT, SURFACE, SOFT, BORDER, MUTED = '#1F2322', '#F8F8F6', '#EDEDE9', '#C9CBC6', '#5B605E'
 
 CSS = f'''
-@font-face{{font-family:"IBM Plex Sans";font-weight:400;src:url("{(FONTS / 'IBMPlexSans-Regular.woff2').as_uri()}") format("woff2")}}
-@font-face{{font-family:"IBM Plex Sans";font-weight:600;src:url("{(FONTS / 'IBMPlexSans-SemiBold.woff2').as_uri()}") format("woff2")}}
-@font-face{{font-family:"IBM Plex Mono";font-weight:400;src:url("{(FONTS / 'IBMPlexMono-Regular.woff2').as_uri()}") format("woff2")}}
+@font-face{{font-family:"IBM Plex Sans";font-weight:400;src:url("IBMPlexSans-Regular.woff2") format("woff2")}}
+@font-face{{font-family:"IBM Plex Sans";font-weight:600;src:url("IBMPlexSans-SemiBold.woff2") format("woff2")}}
+@font-face{{font-family:"IBM Plex Mono";font-weight:400;src:url("IBMPlexMono-Regular.woff2") format("woff2")}}
 *{{box-sizing:border-box;margin:0}}
 html,body{{width:1200px;height:630px;overflow:hidden}}
 body{{background:{SURFACE};color:{TEXT};font:400 22px/1.4 "IBM Plex Sans",sans-serif;display:flex;padding:48px;gap:40px}}
@@ -47,11 +51,6 @@ h1{{font-weight:600;font-size:46px;line-height:1.12}}
 '''
 
 
-def lockup_url():
-    path = LOCKUP if LOCKUP.is_file() else LOCKUP_FALLBACK
-    return path.resolve().as_uri()
-
-
 def card(title, picture, caption, folder):
     if picture:
         shown = f'<img src="{bt.e((folder / "img" / picture).resolve().as_uri())}" alt="">'
@@ -65,7 +64,7 @@ def page_html(title, bar, text, sample, cards):
     pill = '<span class="pill">Sample data</span>' if sample else ''
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{bt.e(title)}</title><style>{CSS}</style></head><body>'
             f'<div class="left"><h1>{bt.e(title)}</h1>{meter}<p class="sub">{bt.e(text)}</p>{pill}'
-            f'<div class="foot"><img src="{bt.e(lockup_url())}" alt="Brick Work"><span>Parts: LDraw.org</span></div></div>'
+            f'<div class="foot"><img src="{LOCKUP_NAME}" alt="Brick Work"><span>Parts: LDraw.org</span></div></div>'
             f'<div class="right">{cards}</div></body></html>')
 
 
@@ -84,7 +83,10 @@ def write_pages(folder, out):
     """Write the HTML pages; returns the list of (html path, png name)."""
     folder, out = Path(folder), Path(out)
     builds, runs = bt.load(folder)
-    import json
+    out.mkdir(parents=True, exist_ok=True)
+    for font in FONT_FILES:
+        shutil.copyfile(FONTS / font, out / font)
+    shutil.copyfile(LOCKUP if LOCKUP.is_file() else LOCKUP_FALLBACK, out / LOCKUP_NAME)
     sample = bool(json.loads((folder / 'builds.json').read_text()).get('sample'))
     ranked = bt.rank(bt.standings(builds, runs))
     out.mkdir(parents=True, exist_ok=True)
@@ -110,11 +112,27 @@ def write_pages(folder, out):
     return written
 
 
-def render(chrome, html_path, png_path):
-    with tempfile.TemporaryDirectory(prefix='share-profile-') as profile:
-        subprocess.run([chrome, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--window-size=1200,630',
-                        f'--screenshot={png_path}', f'--user-data-dir={profile}', Path(html_path).resolve().as_uri()],
-                       check=True, capture_output=True)
+def render(chrome, written, data):
+    """Render every (html path, png name) of `written` in a temporary folder; only when all succeed, copy the pictures to
+    data/img/ and write data/img/share.json (the data's digest and the picture names). Raises RuntimeError with Chrome's stderr."""
+    data = Path(data)
+    with tempfile.TemporaryDirectory(prefix='share-render-') as scratch:
+        done = []
+        for html_path, png in written:
+            target = Path(scratch) / png
+            profile = Path(scratch) / f'profile-{len(done)}'
+            result = subprocess.run([chrome, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
+                                     '--virtual-time-budget=8000', '--window-size=1200,630', f'--screenshot={target}',
+                                     f'--user-data-dir={profile}', Path(html_path).resolve().as_uri()],
+                                    capture_output=True, text=True, timeout=120)
+            if result.returncode or not target.is_file() or target.read_bytes()[:8] != bt.PNG_SIGNATURE:
+                raise RuntimeError(f'Chrome did not render {png} (exit code {result.returncode}): {result.stderr[-2000:]}')
+            done.append((target, png))
+        img = data / 'img'
+        img.mkdir(parents=True, exist_ok=True)
+        for target, png in done:
+            shutil.copyfile(target, img / png)
+        (img / 'share.json').write_text(json.dumps({'data': bt.data_digest(data), 'pictures': [png for _, png in done]}))
 
 
 def main(argv=None):
@@ -125,9 +143,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     written = write_pages(args.data, args.out)
     if args.chrome:
-        img = Path(args.data) / 'img'
-        for html_path, png in written:
-            render(args.chrome, html_path, (img / png).resolve())
+        render(args.chrome, written, args.data)
     print(f'Wrote {len(written)} share pages in {args.out}' + (' and their pictures' if args.chrome else ''))
 
 

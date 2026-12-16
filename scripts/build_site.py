@@ -625,16 +625,21 @@ def llms_txt(data=None):
     text = apply_gates((SITE / 'llms.md').read_text()).replace('{version}', __version__).replace('{repository}', repository()).replace('{site}', origin() + site_base()).replace('{tour_url}', TOUR_URL).replace('{tour_length}', TOUR_LENGTH)
     raw = f'https://raw.githubusercontent.com/{repository()}/main/'
     text = re.sub(r'\]\((?!https?://|#)([^)\s]+)\)', lambda m: f']({raw}{m[1]})', text)
+    return text + build_test_llms_section(data)
+
+
+def build_test_llms_section(data=None):
+    """The "Build test" section for llms.txt and llms-full.txt, or '' when there is no data."""
     from scripts import build_test_site
     section = build_test_site.llms_section(data) if data is not None else (build_test_site.llms_section(SITE / 'build-test') if has_build_test() else '')
-    return text + section.replace('{site}', origin() + site_base())
+    return section.replace('{site}', origin() + site_base())
 
 
 LLMS_FULL_LINKED_ONLY = ('docs/brickwork/api-v2.md',   # about 95 KB: llms-full.txt names it instead of inlining it
                           'docs/tutorials/build-from-what-you-have.md', 'docs/tutorials/value-and-selling.md')   # the two longest of the seven tutorials added on 16.11.: the file stays under 152 KB
 
 
-def llms_full():
+def llms_full(data=None):
     """/llms-full.txt (llmstxt.org): llms.txt's facts followed by the full text of every Markdown page it links in its Try-it, Docs and API sections
     (not the Optional ones), so an assistant needs one fetch. A page's front matter is dropped and its relative links become raw GitHub links."""
     raw = f'https://raw.githubusercontent.com/{repository()}/main/'
@@ -643,7 +648,7 @@ def llms_full():
     for link in re.findall(r'\]\((?!https?://|#|\{site\}|\{tour_url\})([^)\s]+)\)', source.split('\n## Optional')[0]):
         if link.endswith('.md') and link not in paths:
             paths.append(link)
-    parts = [llms_txt().split('\n## Try it')[0].rstrip() + '\n']
+    parts = [llms_txt(data).split('\n## Try it')[0].rstrip() + '\n' + build_test_llms_section(data)]
     for path in [p for p in paths if p not in LLMS_FULL_LINKED_ONLY]:
         text = (ROOT / path).read_text()
         text = re.sub(r'\A---\n.*?\n---\n', '', text, flags=re.S).strip()

@@ -460,6 +460,18 @@ def test_saved_time_is_optional_on_the_start_card(coll, copy, client, monkeypatc
         assert (f'Saved {expected}' in text) if expected else ('Saved' not in text)
 
 
+def test_the_start_form_shows_by_section_only_with_section_model(coll, copy, client, monkeypatch):
+    state = checker.view(coll.db, copy)
+    monkeypatch.setattr(checker, 'view', lambda *args, **kw: dict(state, section_model=None))
+    without = page(client, f'/workbench/check-parts/{copy}')
+    assert [i['value'] for i in without.select('input[name=order]')] == ['inventory', 'colour', 'largest', 'group']
+    assert without.select_one('input[name=model]') is None
+    monkeypatch.setattr(checker, 'view', lambda *args, **kw: dict(state, section_model={'id': 42}))
+    with_model = page(client, f'/workbench/check-parts/{copy}')
+    assert [i['value'] for i in with_model.select('input[name=order]')] == ['inventory', 'colour', 'largest', 'group', 'section']
+    assert with_model.select_one('input[name=model]')['value'] == '42'
+
+
 def test_there_is_a_message_when_no_copies_are_left(coll, copy, client):
     coll.sql("UPDATE copy SET archived_at='2026-10-16T00:00:00.000Z'")
     soup = page(client, '/workbench/check-parts')

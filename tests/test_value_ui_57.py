@@ -60,10 +60,10 @@ def test_the_module_shows_paid_worth_and_gain_after_the_sell_card(coll, client):
     quote(coll)
     copy = coll.add_copy('1000-1', condition='used', completeness='complete', price='24.00', currency='EUR', date='2025-03-09')
     text, node = module(client, coll, copy)
-    assert text == 'Value · Copy 1 Paid €24.00 9 Mar 2025 Worth now €61.00 9 Oct Gain €37.00 · 154% Used sold average · 14 sales · 9 Oct'
+    assert text == 'Value · Copy 1 €37.00 · 154% Paid €24.00 9 Mar 2025 Worth now €61.00 9 Oct Gain €37.00 · 154% Used sold average · 14 sales · 9 Oct'
     page = soup(client, f"/collection/item/{coll.item('sets', '1000-1')}?copy={copy}")
     modules = [m['data-module'] for m in page.select('aside [data-module]')]
-    assert modules.index('value') == modules.index('sell') + 1 and modules.index('prices') > modules.index('value')      # #507 (frame 12): Sell, then Value, then the rest
+    assert modules.index('prices') + 1 == modules.index('value') and modules.index('value') + 1 == modules.index('sell')      # #1577 (frames 157-159): Prices, Value, Sell
     assert node.select_one('.bc-value-gain b').get_text() == '€37.00 · 154%'
 
 
@@ -94,7 +94,7 @@ def test_an_override_reads_your_value(coll, client):
     quote(coll)
     copy = coll.add_copy('1000-1', condition='used', completeness='complete', price='119.90', currency='EUR', date='2023-11-18', current_value='142.00', current_value_currency='EUR')
     text, node = module(client, coll, copy)
-    assert text == 'Value · Copy 1 Paid €119.90 18 Nov 2023 Worth now €142.00 your value Gain €22.10 · 18% Your value'
+    assert text == 'Value · Copy 1 €22.10 · 18% Paid €119.90 18 Nov 2023 Worth now €142.00 your value Gain €22.10 · 18% Your value'
 
 
 def test_a_stale_quote_is_marked_stale_in_ink(coll, client):

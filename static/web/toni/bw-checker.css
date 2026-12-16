@@ -139,7 +139,7 @@
 .check-order input:checked+span { background:var(--tw-bg);color:var(--tw-accent-text);box-shadow:0 0 0 .5px var(--tw-divider-strong); }
 .check-order input:focus-visible+span { outline:2px solid var(--tw-focus-color);outline-offset:2px; }
 @media(max-width:1023px) { #bw-checker[data-landing=true] .check-start { grid-template-columns:minmax(0,1fr); }.check-start-help { grid-column:auto; } }
-@media(max-width:767px) { .check-copy-header { gap:16px;align-items:center; }.check-copy-header .check-picture { width:96px;height:72px; }.check-copy-header h1 { font-size:24px;line-height:30px; }.check-order span { font-size:12px;padding:0 4px; } }
+@media(max-width:767px) { .check-copy-header { gap:16px;align-items:center; }.check-copy-header .check-picture { width:96px;height:72px; }.check-copy-header h1 { font-size:24px;line-height:30px; }.check-order>div { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }.check-order label:last-child:nth-child(odd) { grid-column:1 / -1; }.check-order span { font-size:12px;padding:0 4px; } }
 
 /* #214 · the end of a check is three steps; #222 · the missing-only tag. */
 #bw-checker .check-progress { width:100%;box-sizing:border-box; }

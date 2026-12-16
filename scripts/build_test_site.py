@@ -66,6 +66,11 @@ def provider_logo(provider):
 MONO_LOGOS = {'anthropic', 'moonshotai', 'openai'}   # drawn in currentColor, which is black inside an img: inverted in dark mode
 
 
+def maker_key(provider):
+    """One key per AI maker: the logo stem (so 'Moonshot AI' and 'moonshotai' are one), else the provider trimmed and lower-cased."""
+    return provider_logo(provider) or str(provider).strip().lower()
+
+
 def logo(provider, up, big=False):
     """The logo img before a model name, or '' for an unknown provider. `up` is the path from the page to build-test/."""
     stem = provider_logo(provider)
@@ -183,6 +188,9 @@ def check_run(run, file, builds_by_id):
     run_steps = run.get('steps_total')
     if run_steps is not None and run_steps != builds_by_id[run['build_id']]['steps']:
         raise ValueError(f'{file}: steps_total {run_steps!r} differs from the build\'s steps {builds_by_id[run["build_id"]]["steps"]!r}')
+    provider = run.get('provider')
+    if not isinstance(provider, str) or not provider.strip():
+        raise ValueError(f'{file}: provider must be a non-empty string, got {provider!r}')
     status = run.get('status')
     if not isinstance(status, str) or status not in ('ok', 'failed'):
         raise ValueError(f'{file}: status must be "ok" or "failed", got {status!r}')
@@ -297,7 +305,7 @@ def load_full(folder):
             check_data_picture(folder, name, build_id)
     builds_by_id = {b['build_id']: b for b in builds}
     runs = []
-    seen_runs, model_slugs, model_builds = set(), {}, {}
+    seen_runs, model_slugs, model_builds, run_files = set(), {}, {}, {}
     for file in sorted((folder / 'runs').glob('*.json')):
         run = json.loads(file.read_text())
         if run.get('schema') != SCHEMA:
@@ -330,6 +338,11 @@ def load_full(folder):
             continue     # a failed run is checked, then dropped: not counted, not shown, not ranked
         model_builds.setdefault(model_name, set()).add(run['build_id'])
         runs.append(run)
+        run_files[run['run_id']] = file.name
+    if any(r.get('cost_list_usd') is not None for r in runs):   # one price basis for all: a list cost on some runs only would mix bases
+        for r in runs:
+            if isinstance(r.get('cost'), dict) and r['cost'].get('kind') == 'usd' and r.get('cost_list_usd') is None:
+                raise ValueError(f'{run_files[r["run_id"]]}: cost_list_usd is missing, but other runs have it; every run with a usd cost needs it')
     partial = sorted(name for name, covered in model_builds.items() if known - covered)
     if partial:   # a model with no scored run on some build cannot be ranked against the others: left out, like a model with none
         print(f'build test: not shown, no scored run on every build: {", ".join(partial)}', file=sys.stderr)
@@ -381,10 +394,7 @@ def standings(builds, runs, build_id=None):
         def over_builds(value, picked=picked):
             return mean(value(r) for r in picked)
         costs = [r.get('cost') for r in picked]
-        cost_list = all(is_number(r.get('cost_list_usd')) for r in picked)
-        if cost_list:
-            cost = mean(r['cost_list_usd'] for r in picked)
-        elif any(not isinstance(c, dict) or c.get('kind') in (None, 'unknown') or (c['kind'] == 'usd' and c.get('usd') is None) for c in costs):
+        if any(not isinstance(c, dict) or c.get('kind') in (None, 'unknown') or (c['kind'] == 'usd' and c.get('usd') is None) for c in costs):
             cost = 'unknown'
         else:
             kinds = {c['kind'] for c in costs}
@@ -394,6 +404,9 @@ def standings(builds, runs, build_id=None):
                 cost = kinds.pop()
             else:
                 cost = 'mixed'
+        cost_list = not isinstance(cost, str) and all(is_number(r.get('cost_list_usd')) for r in picked)
+        if cost_list:
+            cost = mean(r['cost_list_usd'] for r in picked)
         rows.append({'model': name, 'slug': slug(name), 'provider': mine[0]['provider'],
                      'best': over_builds(share),
                      'within_one_stud': over_builds(lambda r: share(r, 'fully_right', '20')),
@@ -563,6 +576,40 @@ def table(builds, runs, build_id, up, only=None, mark=None, label='Results table
             + '</table></div>'), main, single
 
 
+LABEL_HEIGHT, LABEL_CHAR_WIDTH = 14, 7.0     # the dot label's line height and its estimated width per character, at 12px
+DOT_CLEARANCE = 7                               # half the box around a dot that no label may cover
+
+
+def place_labels(dots, width):
+    """Positions for the dot labels of the cost chart, so that no two labels overlap. `dots` is a list of (x, y, name); the result is a
+    list in the same order of {'anchor', 'x', 'y', 'box'} (box = left, top, right, bottom) or None when the label was dropped. A label goes
+    in order of y, to the right of its dot (to the left near the right edge); when it would overlap a placed label it tries the other
+    side, then up to three steps of one line down and up (labels also keep clear of every dot); a label that still does not fit is dropped (the dot stays, with its title)."""
+    result = [None] * len(dots)
+    boxes = [(x - DOT_CLEARANCE, y - DOT_CLEARANCE, x + DOT_CLEARANCE, y + DOT_CLEARANCE) for x, y, _ in dots]   # no label over a dot
+    for index in sorted(range(len(dots)), key=lambda i: (dots[i][1], dots[i][0])):
+        x, y, name = dots[index]
+        text_width = len(name) * LABEL_CHAR_WIDTH
+        first = 'end' if x > width * 0.7 else 'start'
+        other = 'start' if first == 'end' else 'end'
+        tries = [(first, 0), (other, 0)]
+        for step in (1, 2, 3):
+            tries += [(side, shift * step * LABEL_HEIGHT) for side in (first, other) for shift in (1, -1)]
+        for side, shift in tries:
+            text_x = x + (10 if side == 'start' else -10)
+            text_y = y + 4 + shift
+            box = (text_x if side == 'start' else text_x - text_width, text_y - 11,
+                   text_x + text_width if side == 'start' else text_x, text_y + 3)
+            if box[0] < 0 or box[2] > width:
+                continue
+            if any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in boxes):
+                continue
+            boxes.append(box)
+            result[index] = {'anchor': side, 'x': text_x, 'y': text_y, 'box': box}
+            break
+    return result
+
+
 def cost_chart(rows):
     """An inline SVG scatter: x = cost per run (log scale), y = fully right. Only models with a usd cost > 0 are drawn."""
     points = [row for row in rows if not isinstance(row['cost'], str) and row['cost'] > 0]
@@ -584,12 +631,14 @@ def cost_chart(rows):
         parts.append(f'<line class="grid" x1="{x_of(tick):.1f}" x2="{x_of(tick):.1f}" y1="{top}" y2="{height - bottom}"/>'
                      f'<text class="tick" x="{x_of(tick):.1f}" y="{height - bottom + 18}" text-anchor="middle">{label}</text>')
     parts.append(f'<text class="axis" x="{(left + width - right) / 2:.0f}" y="{height - 6}" text-anchor="middle">Cost per run (log scale)</text>')
-    for p in points:
-        x, y = x_of(p['cost']), y_of(p['best'])
-        near_edge = x > width * 0.7
-        anchor = 'end' if near_edge else 'start'
-        parts.append(f'<g><title>{e(p["model"])}: {cost_text(p["cost"])}, {pct(p["best"])}</title><circle class="dot" cx="{x:.1f}" cy="{y:.1f}" r="6"/>'
-                     f'<text class="dotlabel" x="{x + (-10 if near_edge else 10):.1f}" y="{y + 4:.1f}" text-anchor="{anchor}">{e(p["model"])}</text></g>')
+    spots = [(x_of(p['cost']), y_of(p['best'])) for p in points]
+    placed = place_labels([(x, y, p['model']) for (x, y), p in zip(spots, points)], width)
+    for (x, y), p, spot in zip(spots, points, placed):
+        label = ''
+        if spot is not None:
+            anchor, text_x, text_y = spot['anchor'], spot['x'], spot['y']
+            label = f'<text class="dotlabel" x="{text_x:.1f}" y="{text_y:.1f}" text-anchor="{anchor}">{e(p["model"])}</text>'
+        parts.append(f'<g><title>{e(p["model"])}: {cost_text(p["cost"])}, {pct(p["best"])}</title><circle class="dot" cx="{x:.1f}" cy="{y:.1f}" r="6"/>{label}</g>')
     parts.append('</svg>')
     return ''.join(parts)
 
@@ -684,7 +733,8 @@ def body_html(builds, runs, sample, up, dropped=()):
     if first_tie:
         tie_note = (f'<p class="small"><span class="mono">{e(first_tie["label"])}</span> '
                     f'Tied: the best runs are the same. The next rank is {first_tie["next_rank"]}.</p>')
-    top, bottom = ranked[0], ranked[-1]
+    overall = rank(ranked + all_single)     # the headline compares every shown model, both groups together
+    top, bottom = overall[0], overall[-1]
 
     single_note = f'<p class="small">{SINGLE_NOTE}</p>' if single_names else ''
     shown_models = pick_models(ranked + all_single)
@@ -822,8 +872,8 @@ def llms_section(folder):
         return ''
     builds, runs = load(folder)
     main, single = grouped_rank(builds, runs)
-    counts = [len(runs_of(runs, r['model'], b['build_id'])) for r in main for b in builds]
-    label, names, percent = best_parts(main)
+    counts = [len(runs_of(runs, r['model'], b['build_id'])) for r in main + single for b in builds]
+    label, names, percent = best_parts(rank(main + single))
     return (f'\n## Build test\n\n{len(main) + len(single)} AI models built {join_list(b["name"] for b in builds)} from the instructions, '
             f'{range_text(counts)} runs of each build, the best run counting, one answer each, scored by the share of pieces fully right (shape, colour, place and turn). '
             f'{label}: {names} with {percent}. Random guessing: {random_line(builds) * 100:.1f}%. '
@@ -832,11 +882,11 @@ def llms_section(folder):
 
 def pick_models(ranked, limit=6):
     """At most `limit` AI models for the picture rows, from both groups together ranked by best only: the best model of each AI maker
-    (provider compared case-blind), the makers' best first; with fewer makers than `limit` the next best models fill up, in rank order."""
+    (one maker by its normalised provider name), the makers' best first; with fewer makers than `limit` the next best models fill up, in rank order."""
     ordered = sorted(ranked, key=lambda row: -row['best'])
     picked, makers = [], set()
     for row in ordered:
-        maker = (row['provider'] or '').casefold()
+        maker = maker_key(row['provider'])
         if maker not in makers:
             makers.add(maker)
             picked.append(row)
@@ -898,7 +948,7 @@ def model_body(builds, runs, sample, up, model):
     mine = [r for r in runs if r['model_name'] == model]
     each = range_text(len(runs_of(runs, model, b['build_id'])) for b in builds)
     rank_text = ('joint ' if row['tied'] else '') + ordinal(row['rank'])
-    mean_text = f'Best runs of {len(mine)} scored runs: {len(builds)} builds, {each} runs each'
+    mean_text = f'Best runs of {len(mine)} scored runs: {len(builds)} builds, {each} {"run" if each == "1" else "runs"} each'
     run_shares = [share(r) for r in mine]
     best_runs = row['best_runs']
     badge = '<span class="pill plain">Sample data</span>' if sample else ''

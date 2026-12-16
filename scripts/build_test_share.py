@@ -102,11 +102,11 @@ def write_pages(folder, out):
         path = out / f'share-{row["slug"]}.html'
         path.write_text(html_text)
         written.append((path, f'share-{row["slug"]}.png'))
-    per_build = [len(bt.runs_of(runs, r['model'], b['build_id'])) for r in (main or single) for b in builds]
+    per_build = [len(bt.runs_of(runs, r['model'], b['build_id'])) for r in ranked for b in builds]
     n_runs = bt.range_text(per_build)
-    label, names, pcts = bt.best_parts(main or single)
+    label, names, pcts = bt.best_parts(bt.rank(ranked))
     text = f'{len(ranked)} AI models, {len(builds)} builds, {n_runs} runs of each build. {label}: {names} with {pcts} fully right.'
-    top = (main or single)[0]['model']
+    top = bt.rank(ranked)[0]['model']
     html_text = page_html('Can AI build from instructions?', None, text, sample, cards_for(builds, runs, top, folder, name_model=True))
     path = out / 'share-build-test.html'
     path.write_text(html_text)

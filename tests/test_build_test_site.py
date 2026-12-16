@@ -977,7 +977,7 @@ def test_a_model_page_has_no_no_valid_answer_card_and_a_cell_strip_per_run():
     ok = {**run('M', 'b', 'free'), 'cells': 'FFFFFCXXXX', 'run_id': 'M-b-1'}
     text = model_page(SYNTH, ok)
     assert 'bt-cells' in text and 'No valid answer' not in text
-    assert 'Best runs of 1 scored runs: 1 builds, 1 runs each' in text
+    assert 'Best runs of 1 scored runs: 1 builds, 1 run each' in text
     assert 'Lowest run 50%, highest run 50%' in text
     assert text.count('Each figure is from the best run of each build.') == 2
     assert 'bt-cells' in build_test_site.gallery_body(SYNTH, [ok], False, '../../')
@@ -1314,11 +1314,37 @@ def test_without_single_run_models_there_is_no_group_row_and_no_note():
     assert 'bt-single' not in alone and 'One run of each build' not in alone and '1 runs of each build' in alone
 
 
-def test_the_headline_comes_from_the_main_group():
-    runs = [{**r, 'picture': f'{r["model_name"].lower()}.webp'} for r in grouped_runs()]
+def write_data(tmp_path, runs):
+    """A data folder (two builds, TWO_BUILDS) with the given runs; returns its path."""
+    data = tmp_path / 'data'
+    (data / 'runs').mkdir(parents=True)
+    (data / 'img').mkdir()
+    builds = [{**b, 'licence': build_test_site.LICENCE, 'picture': f'{b["build_id"]}.webp', 'pictures': None, 'parts': None,
+               'steps': 2} for b in TWO_BUILDS]
+    (data / 'builds.json').write_text(json.dumps({'schema': 1, 'builds': builds}))
+    for b in builds:
+        (data / 'img' / b['picture']).write_bytes(b'x')
+    for r in runs:
+        r = {**r, 'schema': 1, 'cells': None, 'steps_total': 2}
+        (data / 'runs' / f'{r["run_id"]}.json').write_text(json.dumps(r))
+    return data
+
+
+def test_the_headline_compares_all_shown_models_over_both_groups(tmp_path):
+    # main: A (best 5 of 10) and B (best 4); single: S (best 8, beats the main group) and T (best 1, the last of all)
+    runs = [count_run('A', b, k, f) for b in ('b', 'c') for k, f in ((1, 5), (2, 3))]
+    runs += [count_run('B', b, k, f) for b in ('b', 'c') for k, f in ((1, 4), (2, 2))]
+    runs += [count_run('S', b, 1, 8) for b in ('b', 'c')] + [count_run('T', b, 1, 1) for b in ('b', 'c')]
     text = build_test_site.body_html(TWO_BUILDS, runs, False, '../')
-    assert 'The best AI model gets 90% of the pieces right, the last one 60%' in text    # S (90%) and T (30%) do not count
-    assert 'href="a/">A</a>' in text
+    assert 'The best AI model gets 80% of the pieces right, the last one 10%' in text
+    data = write_data(tmp_path, runs)
+    assert 'Best: S with 80%' in build_test_site.llms_section(data)
+    assert '4 AI models built' in build_test_site.llms_section(data) and '1 to 2 runs of each build' in build_test_site.llms_section(data)
+    from scripts import build_test_share
+    build_test_share.write_pages(data, tmp_path / 'share')
+    assert 'Best: S with 80% fully right.' in (tmp_path / 'share' / 'share-build-test.html').read_text()
+    tied = [count_run('A', b, k, f) for b in ('b', 'c') for k, f in ((1, 8), (2, 3))] + [count_run('S', b, 1, 8) for b in ('b', 'c')]
+    assert 'Joint best: A and S with 80% and 80%' in build_test_site.llms_section(write_data(tmp_path / 'tie', tied))
 
 
 def test_the_tie_note_looks_in_both_groups():
@@ -1374,6 +1400,11 @@ def test_cost_list_usd_is_checked_and_replaces_the_cost(tmp_path):
     with pytest.raises(ValueError, match='cost_list_usd'):
         load(data)
     edit_run(data, 0, cost_list_usd=0.5)
+    for file in sorted((data / 'runs').glob('*.json')):     # one price basis: every usd run needs the list cost
+        run_data = json.loads(file.read_text())
+        if (run_data.get('cost') or {}).get('kind') == 'usd':
+            run_data['cost_list_usd'] = 0.5
+            file.write_text(json.dumps(run_data))
     load(data)
     builds = [{'build_id': 'b', 'pieces': 10, 'random_baseline': 1}]
     row_ = standings(builds, [listed('M', 'b', 1, 5, 0.1, 0.2), listed('M', 'b', 2, 9, 0.2, 0.4)])[0]
@@ -1440,3 +1471,88 @@ def test_the_share_pages_rank_by_group(tmp_path):
     assert '2 among the AI models with one run of each build.' in single and '1st of 2 among' in single
     assert '4 AI models, 2 builds, 1 to 2 runs of each build.' in (out / 'share-build-test.html').read_text()
     assert build_test_site.SHARE_FORMAT == 'share-3: grouped ranks'
+
+
+def test_the_cost_kind_rules_come_before_the_list_cost():
+    builds = [{'build_id': 'b', 'pieces': 10, 'random_baseline': 1}, {'build_id': 'c', 'pieces': 10, 'random_baseline': 1}]
+    def cost(first, second):
+        return standings(builds, [{**count_run('M', 'b', 1, 5, cost=first[0]), 'cost_list_usd': first[1]},
+                                  {**count_run('M', 'c', 1, 5, cost=second[0]), 'cost_list_usd': second[1]}])[0]
+    usd = {'kind': 'usd', 'usd': 0.1}
+    assert cost((usd, 0.2), (usd, 0.4))['cost'] == pytest.approx(0.3)
+    assert cost((usd, 0.2), (usd, 0.4))['cost_list']
+    assert cost(({'kind': 'free'}, 0.2), ({'kind': 'free'}, 0.4))['cost'] == 'free'
+    assert cost(({'kind': 'subscription'}, 0.2), ({'kind': 'subscription'}, 0.4))['cost'] == 'subscription'
+    assert cost((usd, 0.2), ({'kind': 'free'}, 0.4))['cost'] == 'mixed'
+    assert cost((usd, 0.2), ({'kind': 'unknown'}, 0.4))['cost'] == 'unknown'
+    assert not cost(({'kind': 'free'}, 0.2), ({'kind': 'free'}, 0.4))['cost_list']
+
+
+def test_load_refuses_a_list_cost_on_some_usd_runs_only(tmp_path):
+    data = copy_fixtures(tmp_path)
+    files = sorted((data / 'runs').glob('*.json'))
+    usd_files = [f for f in files if json.loads(f.read_text()).get('status') == 'ok'
+                 and (json.loads(f.read_text()).get('cost') or {}).get('kind') == 'usd']
+    assert len(usd_files) > 1
+    for index, file in enumerate(files):
+        run_data = json.loads(file.read_text())
+        if file != usd_files[0] and (run_data.get('cost') or {}).get('kind') == 'usd':
+            run_data['cost_list_usd'] = 1.0
+        file.write_text(json.dumps(run_data))
+    with pytest.raises(ValueError, match=usd_files[0].name):
+        load(data)
+    run_data = json.loads(usd_files[0].read_text())
+    run_data['cost_list_usd'] = 1.0
+    usd_files[0].write_text(json.dumps(run_data))
+    load(data)
+
+
+def test_pick_models_keys_the_maker_by_its_normalised_provider():
+    rows = maker_rows([('K1', 'Moonshot AI', .9), ('K2', 'moonshotai', .8), ('M1', 'mistral', .7), ('M2', 'MistralAI ', .6),
+                       ('Z1', ' Z-AI', .5), ('Z2', 'z-ai', .4), ('A1', 'anthropic', .3)])
+    assert [r['model'] for r in build_test_site.pick_models(rows, limit=4)] == ['K1', 'M1', 'Z1', 'A1']
+
+
+@pytest.mark.parametrize('provider', [KeyError, None, '', '  ', 5])
+def test_load_checks_the_provider(tmp_path, provider):
+    data = copy_fixtures(tmp_path)
+    edit_run(data, 0, provider=provider)
+    with pytest.raises(ValueError, match='provider'):
+        load(data)
+
+
+def test_one_run_each_is_singular(tmp_path):
+    runs = [count_run('M', b, 1, 5) for b in ('b', 'c')] + [count_run('N', b, 1, 4) for b in ('b', 'c')]
+    build_test(tmp_path / 'out', write_data(tmp_path, runs))
+    text = (tmp_path / 'out' / 'build-test' / 'm' / 'index.html').read_text()
+    assert '2 builds, 1 run each' in text and '1 runs each' not in text
+    many = [count_run('M', b, k, 5) for b in ('b', 'c') for k in (1, 2)] + [count_run('N', b, 1, 4) for b in ('b', 'c')]
+    build_test(tmp_path / 'out2', write_data(tmp_path / 'two', many))
+    assert '2 builds, 2 runs each' in (tmp_path / 'out2' / 'build-test' / 'm' / 'index.html').read_text()
+
+
+def test_names_do_not_wrap_in_the_table():
+    css = (Path(__file__).resolve().parents[1] / 'scripts' / 'site' / 'marketing.css').read_text()
+    assert '.site .bt-table th[scope=row] a{white-space:nowrap}' in css
+
+
+def test_the_cost_chart_labels_do_not_overlap():
+    dots = [(100 + 25 * i, 60 + 9 * (i % 4), f'Model number {i}') for i in range(15)]
+    placed = build_test_site.place_labels(dots, 640)
+    boxes = [p['box'] for p in placed if p]
+    assert boxes and len(boxes) + sum(1 for p in placed if p is None) == 15
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert not (a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3])
+    rows = [{'model': f'Model number {i}', 'cost': 0.1 * 1.25 ** i, 'best': 0.05 + 0.012 * (i % 4)} for i in range(15)]
+    chart = build_test_site.cost_chart(rows)
+    assert chart.count('<circle') == 15 and chart.count('<title>') == 15      # every dot stays, with its hover title
+    stacked = build_test_site.place_labels([(100, 100, 'Same spot')] * 15, 640)
+    assert 0 < sum(1 for p in stacked if p) < 15      # labels that find no room are dropped
+    crowded = build_test_site.cost_chart([{'model': f'Model {i}', 'cost': 0.5, 'best': 0.5} for i in range(15)])
+    assert crowded.count('<circle') == 15 and crowded.count('<title>') == 15 and 0 < crowded.count('class="dotlabel"') < 15
+    for p in boxes:                                   # no label covers a dot
+        for x, y, _ in dots:
+            assert not (p[0] < x + 7 and x - 7 < p[2] and p[1] < y + 7 and y - 7 < p[3])
+    alone = build_test_site.place_labels([(100, 100, 'Solo')], 640)
+    assert alone[0]['anchor'] == 'start' and alone[0]['y'] == 104

@@ -37,7 +37,8 @@ BUILD_TEST = ('Build test', 'build-test/')
 
 def has_build_test():
     """The one check the Build test page hangs on: its data is in scripts/site/build-test/. Without it the page is not built and nothing links to it."""
-    return (SITE / 'build-test' / 'builds.json').exists()
+    from scripts import site_nav
+    return site_nav.has_build_test(SITE)
 
 
 def nav_items():
@@ -470,19 +471,26 @@ def lastmod(path):
         return latest_release()[2]
     if path in ('demo/', 'docs/'):
         return None
-    name = path.strip('/').replace('/', '-') if path else 'landing'
-    sources = [SITE / f'{name}.md', SITE / f'{name}.html', SITE / 'pages' / f'{name}.html', page_source(path), SITE / name / 'builds.json']
-    source = next((f for f in sources if f and f.exists()), None)
-    if source is None:
-        return None
+    if path == 'build-test/':
+        folder = SITE / 'build-test'
+        if not (folder / 'builds.json').exists():
+            return None
+        watch = [folder / 'builds.json', *sorted((folder / 'runs').glob('*.json'))]
+    else:
+        name = path.strip('/').replace('/', '-') if path else 'landing'
+        sources = [SITE / f'{name}.md', SITE / f'{name}.html', SITE / 'pages' / f'{name}.html', page_source(path)]
+        source = next((f for f in sources if f and f.exists()), None)
+        if source is None:
+            return None
+        watch = [source]
     try:
         if subprocess.run(['git', 'rev-parse', '--is-shallow-repository'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip() != 'false':
             return None
-        day = subprocess.run(['git', 'log', '-1', '--format=%cs', '--', str(source)], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        day = subprocess.run(['git', 'log', '-1', '--format=%cs', '--', *(str(f) for f in watch)], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
     if not day:   # only a file not yet committed (an untracked draft) has no git date
-        return date.fromtimestamp(source.stat().st_mtime).isoformat()
+        return date.fromtimestamp(max(f.stat().st_mtime for f in watch)).isoformat()
     return day
 
 

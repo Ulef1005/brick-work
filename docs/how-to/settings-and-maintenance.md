@@ -22,11 +22,13 @@ The page is for things you do. Choices you make once are under **Settings**. Fro
 
 ## 3D models
 
-**Tools & Admin** has a **3D models** block beside Prices and Pictures. It shows how many sets in the collection have no 3D model and has the button **Check for 3D models**.
+**Tools & Admin** has a **3D models** block beside Prices and Pictures. It shows how many sets in the collection have no 3D model. Two lines under that count split those sets: "N are not in the model repository." and "N have a page there, but no model yet." Each line appears only when its number is above 0.
 
-The button checks every set in the collection that has no model, including sets whose last answer was "no model" (they are checked again at once). The lookups run as one batch on the **Jobs** page, one request at a time. The card then shows how many models were found for how many sets.
+The button **Find and download 3D models** checks every set in the collection that has no model and downloads the models it finds. The work runs as one batch on the **Jobs** page, one request at a time. A set answered "no model" within the last 28 days is not looked up again.
 
-**Download N models** downloads the models found in that batch. The card says "No new models found" when there are none. If no 3D model source is set up, the button queues nothing and says so.
+When the batch is done, the Jobs page shows how many models were downloaded for how many sets, or "No new models found." If a download fails, the page says how many models could not be downloaded and offers **Try again**.
+
+If no 3D model source is set up, the button queues nothing and says so.
 
 Models are kept on the server under the media folder, and the sets page shows the model when one is ready.
 

@@ -31,6 +31,35 @@ def e(value):
     return html.escape(str(value), quote=True)
 
 
+LOGO_DIR = Path(__file__).resolve().parent / 'site' / 'provider-logos'
+PROVIDER_LOGOS = {
+    'anthropic': 'anthropic', 'openai': 'openai', 'google': 'google', 'deepseek': 'deepseek',
+    'moonshot ai': 'moonshotai', 'moonshotai': 'moonshotai', 'moonshot': 'moonshotai',
+    'xai': 'xai', 'x-ai': 'xai', 'mistral': 'mistral', 'mistral ai': 'mistral',
+    'qwen': 'qwen', 'alibaba': 'qwen', 'meta': 'meta',
+}
+
+
+def provider_logo(provider):
+    """The file stem of a provider's logo, or None."""
+    if not isinstance(provider, str):
+        return None
+    return PROVIDER_LOGOS.get(provider.strip().lower())
+
+
+def logo(provider, up, big=False):
+    """The logo img before a model name, or '' for an unknown provider. `up` is the path from the page to build-test/."""
+    stem = provider_logo(provider)
+    if stem is None:
+        return ''
+    css = 'bt-logo big' if big else 'bt-logo'
+    return f'<img class="{css}" src="{up}logos/{stem}.svg" alt="" width="16" height="16">'
+
+
+def any_logo(runs):
+    return any(provider_logo(run.get('provider')) for run in runs or [])
+
+
 def data_digest(folder):
     """sha256 (hex) of builds.json and every runs/*.json in sorted name order, bytes only: it ties the share pictures to their data."""
     folder = Path(folder)
@@ -448,7 +477,7 @@ def table(builds, runs, build_id, up, only=None, mark=None, label='Results table
                '<span class="bt-fill"></span><span class="bt-rand"></span></div>')
         me = ' class="bt-me" aria-current="true"' if row['model'] == mark else ''
         body += (f'<tr{me}><td class="bt-rank mono">{e(row["label"])}</td>'
-                 f'<th scope="row"><a href="{up}build-test/{e(row["slug"])}/">{e(row["model"])}</a><span class="bt-prov">{e(row["provider"])}</span></th>'
+                 f'<th scope="row"><a href="{up}build-test/{e(row["slug"])}/">{logo(row["provider"], up[3:])}{e(row["model"])}</a><span class="bt-prov">{e(row["provider"])}</span></th>'
                  f'<td class="bt-barcell">{bar}</td>'
                  f'<td class="mono bt-main">{pct(row["best"])}</td><td class="mono">{pct(row["within_one_stud"])}</td>'
                  f'<td class="mono">{pct(row["any_colour"])}</td>'
@@ -500,7 +529,7 @@ def unique(values):
     return list(dict.fromkeys(values))
 
 
-def credits(builds):
+def credits(builds, runs=None):
     names = join_and(e(b['name']) for b in builds)
     sources = join_and(e(re.sub(r',\s*pages?\b.*$', '', s)) for s in unique(b['source'] for b in builds))
     designers = join_and(e(d) for d in unique(b['designer'] for b in builds))
@@ -509,9 +538,12 @@ def credits(builds):
         links = f'<a class="link" href="{e(urls[0])}">See them there.</a>'
     else:
         links = ' '.join(f'<a class="link" href="{e(b["moc_url"])}">See {e(b["name"])} there.</a>' for b in builds)
+    logos = ('<p class="small">Provider logos: Lobe Icons (MIT). The names and logos belong to their owners.</p>'
+             if any_logo(runs) else '')
     return (f'<p class="small">The builds: {names}, from {sources}. Files by {designers}, with the permission of Back of the Box Builds. {links}</p>'
             f'<p class="small">Part shapes: the LDraw parts library, <a class="link" href="{LDRAW_URL}">LDraw.org</a></p>'
-            f'<p class="small">The test code is in a public repository. <a class="link" href="{REPO_URL}">See the code on GitHub</a></p>')
+            f'<p class="small">The test code is in a public repository. <a class="link" href="{REPO_URL}">See the code on GitHub</a></p>'
+            f'{logos}')
 
 
 def not_shown_html(rows):
@@ -667,11 +699,11 @@ def body_html(builds, runs, sample, up):
 {batch_fair}</ul></div>
 </div></div></div>
 
-{job_behind(builds, up)}
+{job_behind(builds, up, runs)}
 </div>'''
 
 
-def job_behind(builds, up):
+def job_behind(builds, up, runs=None):
     """The foot block of every build test page: the job behind the test, the demo link and the credits."""
     demo = f'{up}demo/collection/sets/'
     return f'''<div class="sec"><div class="inner">
@@ -680,7 +712,7 @@ def job_behind(builds, up):
 <h3>Brick Work does not build models.</h3>
 <p>It is a free, self-hosted workbench for the bricks you already own: check sets, find missing parts, know where they are stored.</p>
 <div class="btns"><a class="btn primary" href="{demo}">Open the Brick Work demo</a><a class="link" href="{up}install/">Install it</a></div>
-<div class="bt-credits">{credits(builds)}</div>
+<div class="bt-credits">{credits(builds, runs)}</div>
 </div></div>'''
 
 
@@ -726,7 +758,7 @@ def picture_rows(builds, runs, models):
             first_run = best_run(runs, row['model'], b['build_id'])
             if first_run is None:
                 continue
-            name = f'<a href="{e(row["slug"])}/">{e(row["model"])}</a>'
+            name = f'<a href="{e(row["slug"])}/">{logo(row["provider"], "")}{e(row["model"])}</a>'
             count = f'<span class="mono">{run_count(first_run)} of {e(b["pieces"])}</span>'
             if first_run.get('picture'):
                 alt = f'{row["model"]}, {b["name"]}, run {mine.index(first_run) + 1}: what it built'
@@ -818,7 +850,7 @@ def model_body(builds, runs, sample, up, model):
     return f'''<div class="site">
 <div class="sec"><div class="inner">
 <div class="pagehead"><span class="label"><a href="{up}">Home</a> / <a href="{base}">Build test</a> / {e(model)}</span>
-<h1 class="display page">{e(model)} put {pct(row["best"])} of the pieces fully right</h1>
+<h1 class="display page">{logo(row["provider"], "../", big=True)}{e(model)} put {pct(row["best"])} of the pieces fully right</h1>
 <p class="lede">{rank_text[0].upper() + rank_text[1:]} of {n} AI models. {mean_text}. Run on {e(date_text(max(r["run_date"] for r in mine)))}.</p>
 {f'<p>{badge}</p>' if badge else ''}</div>
 </div></div>
@@ -835,7 +867,7 @@ def model_body(builds, runs, sample, up, model):
 </div>
 <nav class="bt-pn" aria-label="Neighbouring ranks">{previous}{following}<a class="link" href="../#results">All {n} results</a></nav>
 </div></div>
-{job_behind(builds, up)}
+{job_behind(builds, up, runs)}
 </div>'''
 
 
@@ -869,7 +901,7 @@ def gallery_body(builds, runs, sample, up):
                 strip = cell_strip(r['cells']) if r.get('cells') else ''
                 cells += (f'<div class="bt-gcell"><a href="{link}">{picture}</a>'
                           f'<span class="small mono">{run_count(r)} of {e(b["pieces"])}</span>{strip}</div>')
-            body += (f'<div class="bt-grow bt-mrow" style="--b:{len(builds)}"><div class="bt-gleft"><a href="../{e(row["slug"])}/"><b>{e(row["model"])}</b></a>'
+            body += (f'<div class="bt-grow bt-mrow" style="--b:{len(builds)}"><div class="bt-gleft"><a href="../{e(row["slug"])}/"><b>{logo(row["provider"], "../")}{e(row["model"])}</b></a>'
                      f'<span class="bt-big mono">{pct(row["best"])}</span>'
                      f'<span class="small">Rank {e(row["label"])}, fully right, best of {row["runs"]} runs</span></div>{cells}</div>')
         views += f'<section class="bt-gview" id="run-{k}" aria-label="Run {k}">{body}</section>'
@@ -883,7 +915,7 @@ def gallery_body(builds, runs, sample, up):
 <p class="small bt-counts"><span class="mono">{n}</span> AI models {badge}</p></div>
 <div class="bt-gviews">{views}</div></div>
 </div></div>
-{job_behind(builds, up)}
+{job_behind(builds, up, runs)}
 </div>'''
 
 
@@ -913,6 +945,11 @@ def build_test(out, folder):
     names |= set(shares)
     for name in sorted(names):
         shutil.copy(folder / 'img' / name, target / 'img' / name)
+    stems = sorted({provider_logo(run.get('provider')) for run in runs} - {None})
+    if stems:
+        (target / 'logos').mkdir()
+        for stem in stems:
+            shutil.copy(LOGO_DIR / f'{stem}.svg', target / 'logos' / f'{stem}.svg')
     n_models = len({run['model_name'] for run in runs})
     text = build_site.page('Build test', body_html(builds, runs, sample, '../'), 1, current='Build test', main='marketing',
                            path='build-test/', description=DESCRIPTION.format(n=n_models, b=len(builds)), head=tab_style(builds),

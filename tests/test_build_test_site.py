@@ -230,6 +230,86 @@ def test_build_test_skips_hidden_img_files_and_clears_stale_output(tmp_path):
     assert (stale / 'index.html').is_file()
 
 
+CREDIT = 'Provider logos: Lobe Icons (MIT). The names and logos belong to their owners.'
+
+
+def logo_data(tmp_path, monkeypatch, providers):
+    """A copy of the fixtures whose runs take their provider from `providers` (model name -> provider; the rest 'Nobody'), and stub logos."""
+    data = copy_fixtures(tmp_path)
+    for file in (data / 'runs').glob('*.json'):
+        run_data = json.loads(file.read_text())
+        run_data['provider'] = providers.get(run_data['model_name'], 'Nobody')
+        file.write_text(json.dumps(run_data))
+    logos = tmp_path / 'logo-src'
+    logos.mkdir()
+    for stem in set(build_test_site.PROVIDER_LOGOS.values()):
+        (logos / f'{stem}.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    monkeypatch.setattr(build_test_site, 'LOGO_DIR', logos)
+    return data
+
+
+def test_provider_logo_names():
+    assert build_test_site.provider_logo('Anthropic') == 'anthropic'
+    assert build_test_site.provider_logo('Moonshot AI') == 'moonshotai'
+    assert build_test_site.provider_logo('x-ai') == 'xai'
+    assert build_test_site.provider_logo('Alibaba') == 'qwen'
+    assert build_test_site.provider_logo('Mistral AI') == 'mistral'
+    assert build_test_site.provider_logo('Nobody') is None
+    assert build_test_site.logo('Nobody', '') == ''
+    assert build_test_site.logo('OpenAI', '../') == '<img class="bt-logo" src="../logos/openai.svg" alt="" width="16" height="16">'
+
+
+def test_a_known_provider_gets_its_logo_everywhere(tmp_path, monkeypatch):
+    data = logo_data(tmp_path, monkeypatch, {})
+    builds, runs = load(data)
+    ranked = rank(standings(builds, runs))
+    top = ranked[0]['model']
+    for file in (data / 'runs').glob('*.json'):
+        run_data = json.loads(file.read_text())
+        if run_data['model_name'] == top:
+            run_data['provider'] = 'Anthropic'
+            file.write_text(json.dumps(run_data))
+    out = tmp_path / 'out'
+    build_test(out, data)
+    main = (out / 'build-test' / 'index.html').read_text()
+    page = (out / 'build-test' / ranked[0]['slug'] / 'index.html').read_text()
+    gallery = (out / 'build-test' / 'all' / 'index.html').read_text()
+    small = '<img class="bt-logo" src="logos/anthropic.svg" alt="" width="16" height="16">'
+    assert f'<a href="../build-test/{ranked[0]["slug"]}/">{small}{top}</a>' in main      # the table: the logo inside the link
+    assert f'<a href="{ranked[0]["slug"]}/">{small}{top}</a>' in main                    # a picture row's caption
+    far = '<img class="bt-logo" src="../logos/anthropic.svg" alt="" width="16" height="16">'
+    assert f'<h1 class="display page"><img class="bt-logo big" src="../logos/anthropic.svg" alt="" width="16" height="16">{top}' in page
+    assert f'<a href="../../build-test/{ranked[0]["slug"]}/">{far}{top}</a>' in page     # the excerpt
+    assert f'<b>{far}{top}</b>' in gallery
+    assert (out / 'build-test' / 'logos' / 'anthropic.svg').is_file()
+    assert CREDIT in main and CREDIT in page and CREDIT in gallery
+
+
+def test_an_unknown_provider_gets_no_logo_and_no_credit(tmp_path, monkeypatch):
+    data = logo_data(tmp_path, monkeypatch, {})
+    out = tmp_path / 'out'
+    build_test(out, data)
+    for name in ('index.html', 'all/index.html'):
+        text = (out / 'build-test' / name).read_text()
+        assert 'bt-logo' not in text and CREDIT not in text
+    assert not (out / 'build-test' / 'logos').exists()
+
+
+def test_only_the_used_logos_are_copied(tmp_path, monkeypatch):
+    data = logo_data(tmp_path, monkeypatch, {})
+    builds, runs = load(data)
+    models = sorted({r['model_name'] for r in runs})
+    providers = {models[0]: 'OpenAI', models[-1]: 'x-ai'}
+    for file in (data / 'runs').glob('*.json'):
+        run_data = json.loads(file.read_text())
+        run_data['provider'] = providers.get(run_data['model_name'], 'Nobody')
+        file.write_text(json.dumps(run_data))
+    out = tmp_path / 'out'
+    build_test(out, data)
+    copied = sorted(p.name for p in (out / 'build-test' / 'logos').iterdir())
+    assert copied == ['openai.svg', 'xai.svg']
+
+
 def test_all_builds_tab_rule_includes_all_target(tmp_path):
     build_test(tmp_path, FIXTURES)
     text = (tmp_path / 'build-test' / 'index.html').read_text()

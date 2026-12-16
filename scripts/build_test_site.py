@@ -88,6 +88,9 @@ def check_run(run, file, builds_by_id):
         raise ValueError(f'{file}: pieces_total must be positive, got {total!r}')
     if total != builds_by_id[run['build_id']]['pieces']:
         raise ValueError(f'{file}: pieces_total {total!r} differs from the build\'s pieces {builds_by_id[run["build_id"]]["pieces"]!r}')
+    run_steps = run.get('steps_total')
+    if run_steps is not None and run_steps != builds_by_id[run['build_id']]['steps']:
+        raise ValueError(f'{file}: steps_total {run_steps!r} differs from the build\'s steps {builds_by_id[run["build_id"]]["steps"]!r}')
     status = run.get('status')
     if not isinstance(status, str) or status not in ('ok', 'failed'):
         raise ValueError(f'{file}: status must be "ok" or "failed", got {status!r}')

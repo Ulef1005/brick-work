@@ -566,6 +566,7 @@ def edit_run(data, index, **changes):
 
 @pytest.mark.parametrize('changes, match', [
     ({'pieces_total': 25}, 'pieces_total'),
+    ({'steps_total': 99}, 'steps_total'),
     ({'fully_right': {'4': 27, '8': 26, '20': 26}}, 'fully_right'),
     ({'fully_right': {'4': -1, '8': 26, '20': 26}}, 'fully_right'),
     ({'place_any_colour': {'4': 1.5, '8': 26, '20': 26}}, 'place_any_colour'),

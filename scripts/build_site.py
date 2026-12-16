@@ -30,8 +30,21 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SITE = ROOT / 'scripts/site'
 # The top bar: (label, path from the site root).
-NAV = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Workflows', 'workflows/'), ('Docs', 'docs/'),
-       ('Changelog', 'changelog/'), ('About', 'about/'))
+NAV_BASE = (('Install', 'install/'), ('Demo', 'demo/'), ('Use cases', 'use-cases/'), ('Build test', 'build-test/'), ('Workflows', 'workflows/'),
+            ('Docs', 'docs/'), ('Changelog', 'changelog/'), ('About', 'about/'))
+BUILD_TEST = ('Build test', 'build-test/')
+
+
+def has_build_test():
+    """The one check the Build test page hangs on: its data is in scripts/site/build-test/. Without it the page is not built and nothing links to it."""
+    return (SITE / 'build-test' / 'builds.json').exists()
+
+
+def nav_items():
+    return tuple(item for item in NAV_BASE if item != BUILD_TEST or has_build_test())
+
+
+NAV = nav_items()
 # The pages that moved into the docs (doc-standard-v1 B1b): the old URL keeps a stub page that points at the new one.
 MOVED = (('api', 'API reference', 'docs/developer/api-v2-reference/'), ('mcp', 'MCP server', 'docs/brickwork/mcp/'))
 USER_DOCS = ('how-to', 'concepts', 'reference', 'tutorials', 'developer')   # the Zensical sections under /docs/
@@ -141,12 +154,14 @@ def page(title, body, depth, *, current, head='', main='doc', absolute=False, pa
     if path is not None:
         head = seo_head(shown, description, path) + head
     head = f'<link rel="alternate" type="application/atom+xml" title="Brick Work releases" href="{up}changelog/feed.xml">' + head   # every page offers the releases feed
-    nav = ''.join(f'<a href="{up}{href}"{" aria-current=\"page\"" if name == current else ""}>{name}</a>' for name, href in NAV)
+    nav = ''.join(f'<a href="{up}{href}"{" aria-current=\"page\"" if name == current else ""}>{name}</a>' for name, href in nav_items())
     menu = nav + f'<a href="https://github.com/{repo}">GitHub</a>'
     col = lambda heading, links: (f'<div><b>{heading}</b><ul>' + ''.join(f'<li><a href="{href}">{label}</a></li>' for label, href in links)
                                   + '</ul></div>')
     footer_cols = ''.join((
-        col('Product', (('Install', f'{up}install/'), ('Demo', f'{up}demo/'), ('Use cases', f'{up}use-cases/'), ('Questions', f'{up}questions/'), ('Workflows', f'{up}workflows/'))),
+        col('Product', (('Install', f'{up}install/'), ('Demo', f'{up}demo/'), ('Use cases', f'{up}use-cases/'))
+            + ((('Build test', f'{up}build-test/'),) if has_build_test() else ())
+            + (('Questions', f'{up}questions/'), ('Workflows', f'{up}workflows/'))),
         col('Learn', (('Docs', f'{up}docs/'), ('Changelog', f'{up}changelog/'), ('API', f'{up}docs/developer/api-v2-reference/'),
                       ('MCP', f'{up}docs/brickwork/mcp/'), ('For AI assistants', f'{up}llms.txt'))),
         col('Project', (('About', f'{up}about/'), ('GitHub', f'https://github.com/{repo}'), ('Show and tell', f'https://github.com/{repo}/discussions'),
@@ -456,7 +471,7 @@ def lastmod(path):
     if path in ('demo/', 'docs/'):
         return None
     name = path.strip('/').replace('/', '-') if path else 'landing'
-    sources = [SITE / f'{name}.md', SITE / f'{name}.html', SITE / 'pages' / f'{name}.html', page_source(path)]
+    sources = [SITE / f'{name}.md', SITE / f'{name}.html', SITE / 'pages' / f'{name}.html', page_source(path), SITE / name / 'builds.json']
     source = next((f for f in sources if f and f.exists()), None)
     if source is None:
         return None
@@ -749,6 +764,9 @@ def build(out):
     (out / '404.html').write_text(page('Page not found', render(missing), 0, current=None, absolute=True))
 
     build_pages(out)
+    if has_build_test():
+        from scripts import build_test_site
+        build_test_site.build_test(out, SITE / 'build-test')
 
     for folder, title, target in MOVED:
         (out / folder / 'index.html').write_text(stub(title, target))

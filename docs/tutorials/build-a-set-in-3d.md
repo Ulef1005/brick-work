@@ -1,0 +1,54 @@
+---
+audience: user
+verified: 1.2
+---
+
+# Rebuild a set step by step in 3D
+
+Do this when you want to build a set again without its paper instructions, or to know how far your copy gets before a part runs out. You open the set's 3D model, step through its building instructions, jump to the step where the copy gets stuck and find where a loose part goes. The pictures come from the demo collection: the set there is Black Monarch's Castle (6085-1), with a model by Stefan Frenz and four missing pieces.
+
+## Before you start
+
+You need Brick Work with the catalogue loaded and a copy of a set that has a 3D model. Most sets with a model in the [LDraw Official Model Repository](https://library.ldraw.org/omr) get it by themselves after you add them. If the set page says **Set up 3D models**, choose it first and wait until the model shows. The details are in [View a set in 3D](../how-to/view-a-set-in-3d.md#get-the-3d-models).
+
+## 1. Open the model
+
+1. Open **Collection → Sets** and choose your set.
+2. The set page shows the model in place of the set picture, turning by itself. Drag sideways to turn it yourself.
+3. Choose **Open 3D view**.
+
+<!-- pictures: tut-3d-set-page (pending, scripts/site_shots.py) -->
+
+## 2. Go to the first step
+
+1. Choose the **Building instructions** tab.
+2. The model shows step 1: what is built so far is pale, the pieces of this step are in their colour.
+3. The list beside the model names the parts of the step, how many you need and how many your copy has.
+
+<!-- pictures: tut-3d-steps (pending, scripts/site_shots.py) -->
+
+## 3. Build along
+
+1. Put the parts of the step together, then choose **Next**. On a computer the right arrow key does the same.
+2. Use **Back** to go one step back. To jump, type a number under **Step** and choose **Go**.
+3. Watch the strip of steps: a hatched cell is a step with missing pieces.
+
+## 4. See how far your parts go
+
+1. Choose **Build until stuck**. The view jumps to the last step you can build with the parts your copy has.
+2. The box above the list names the first step you cannot build. Its list shows the part that is missing.
+
+That part is the one to find or order. [Finish a half-built set](finish-a-half-built-set.md) shows how to put it on a wishlist and receive it.
+
+## 5. Find where a loose part goes
+
+You found a loose part and want to know whether it belongs to this set.
+
+1. Open the part's page, for example from **Collection → Parts**.
+2. Under **Used in sets**, choose **Show in the set** beside your copy.
+3. The 3D view opens at the first step that needs the part and highlights where it goes. **Show all** shows the whole step again.
+
+## What next
+
+- Every button of the building instructions, `Can I build it?` for a set you do not own, and the Matchmaker link: [Build a set step by step in 3D](../how-to/build-step-by-step-in-3d.md).
+- See what your copy is missing in the model and share a picture of it: [See what a copy is missing, in 3D](see-what-is-missing-in-3d.md).

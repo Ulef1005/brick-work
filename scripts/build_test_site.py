@@ -19,6 +19,8 @@ SCHEMA = 1
 LICENCE = 'permission:backoftheboxbuilds'
 REPO_URL = 'https://github.com/Ulef1005/build-test'
 LDRAW_URL = 'https://www.ldraw.org/'
+BOTBB_URL = 'https://www.backoftheboxbuilds.com/'
+BOTBB = f'<a class="link" href="{BOTBB_URL}">Back of the Box Builds</a>'
 MONTHS = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December')
 DESCRIPTION = '{n} AI models each built the same {b} models from a picture and the instructions. See how many pieces each got exactly right.'
 RESERVED_IDS = frozenset({'all', 'results', 'how', 'score', 'cost', 'main'})
@@ -543,12 +545,14 @@ def credits(builds, runs=None):
     designers = join_and(e(d) for d in unique(b['designer'] for b in builds))
     urls = unique(b['moc_url'] for b in builds)
     if len(urls) == 1:
-        links = f'<a class="link" href="{e(urls[0])}">See them there.</a>'
+        links = f'<a class="link" href="{e(urls[0])}">See {names} on their page.</a>'
     else:
-        links = ' '.join(f'<a class="link" href="{e(b["moc_url"])}">See {e(b["name"])} there.</a>' for b in builds)
+        links = ' '.join(f'<a class="link" href="{e(b["moc_url"])}">See {e(b["name"])} on their page.</a>' for b in builds)
+    verb = 'was' if len(builds) == 1 else 'were'
     logos = ('<p class="small">Provider logos: Lobe Icons (MIT). The names and logos belong to their owners.</p>'
              if any_logo(runs) else '')
-    return (f'<p class="small">The builds: {names}, from {sources}. Files by {designers}, with the permission of Back of the Box Builds. {links}</p>'
+    return (f'<p class="small">Our test builds, {names} from {sources}, {verb} kindly provided by {BOTBB}, '
+            f'home of free building instructions for the LEGO models that once came only as pictures. Files by {designers}. {links}</p>'
             f'<p class="small">Part shapes: the LDraw parts library, <a class="link" href="{LDRAW_URL}">LDraw.org</a></p>'
             f'<p class="small">The test code is in a public repository. <a class="link" href="{REPO_URL}">See the code on GitHub</a></p>'
             f'{logos}')
@@ -823,8 +827,8 @@ def model_body(builds, runs, sample, up, model):
                       f'<span class="small">{mistake}</span>{strip}</div>')
         sections += (f'<div class="sec{" alt" if sections == "" else ""}" id="{e(b["build_id"])}"><div class="inner">'
                      f'<div class="head"><h2>{e(b["name"])}: {counts} of {e(b["pieces"])} pieces fully right</h2>'
-                     f'<p class="small">{e(b["source"])}. Files by {e(b["designer"])}, with the permission of Back of the Box Builds. '
-                     f'<a class="link" href="{e(b["moc_url"])}">See them there.</a></p></div>'
+                     f'<p class="small">{e(b["source"])}, kindly provided by {BOTBB}. Files by {e(b["designer"])}. '
+                     f'<a class="link" href="{e(b["moc_url"])}">See {e(b["name"])} on their page.</a></p></div>'
                      f'<div class="bt-cards">{cards}</div>'
                      f'<p class="small">One cell per piece, in building order.</p>{CELL_KEY}</div></div>')
     steps_list = join_list(str(b['steps']) for b in builds)

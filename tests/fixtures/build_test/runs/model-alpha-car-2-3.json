@@ -35,6 +35,7 @@
  },
  "tokens_in": 40000,
  "tokens_out": 6000,
+ "price_basis": "batch",
  "status": "ok",
  "picture": "model-alpha-car-2-3-front.webp"
 }

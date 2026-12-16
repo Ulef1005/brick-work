@@ -79,7 +79,9 @@ def test_null_cost_is_unknown_and_zero_usd_is_omitted_from_chart():
                'source': 'S', 'random_baseline': 1, 'picture': 'b.webp', 'pictures': None, 'parts': None}]
     failed_null = {**run('M1', 'b', 'usd', 0.2), 'cost': None, 'status': 'failed'}
     failed_usd_null = run('M1', 'b', 'usd', None, status='failed')
-    rows = standings(builds, [run('M1', 'b', 'usd', 0.4), failed_null, failed_usd_null])
+    assert standings(builds, [run('M1', 'b', 'usd', 0.4), failed_null])[0]['cost'] == 'unknown'
+    assert standings(builds, [run('M1', 'b', 'usd', 0.4), failed_usd_null])[0]['cost'] == 'unknown'
+    rows = standings(builds, [run('M1', 'b', 'usd', 0.4)])
     assert rows[0]['cost'] == pytest.approx(0.4)
 
     all_null = standings(builds, [{**run('M2', 'b', 'usd', 0.2), 'cost': None, 'status': 'failed'}])
@@ -150,7 +152,7 @@ def test_load_raises_on_an_unknown_build_id(tmp_path):
 def test_load_raises_on_a_missing_picture(tmp_path):
     data = copy_fixtures(tmp_path)
     (data / 'img' / 'house-1-front.webp').unlink()
-    with pytest.raises(FileNotFoundError, match='house-1-front.webp'):
+    with pytest.raises(ValueError, match='house-1-front.webp'):
         load(data)
 
 
@@ -362,6 +364,170 @@ def test_lastmod_build_test_uses_newest_of_builds_and_runs(tmp_path, monkeypatch
     assert str(data / 'builds.json') in git_log_cmd
     for run_file in (data / 'runs').glob('*.json'):
         assert str(run_file) in git_log_cmd
+
+
+SYNTH = [{'build_id': 'b', 'name': 'Car', 'pieces': 10, 'steps': 2, 'designer': 'D', 'moc_url': 'https://example.com',
+          'source': 'S', 'random_baseline': 1, 'picture': 'b.webp', 'pictures': None, 'parts': None}]
+
+
+def page(*runs):
+    return build_test_site.body_html(SYNTH, list(runs), False, '../')
+
+
+def test_partial_costs_are_unknown():
+    assert standings(SYNTH, [run('M', 'b', 'usd', 0.4), {**run('M', 'b', 'usd', 0.1), 'cost': None}])[0]['cost'] == 'unknown'
+
+
+def test_not_shown_names_the_reason_for_each_model():
+    text = page(run('Sub', 'b', 'subscription'), run('Fre', 'b', 'free'), run('Unk', 'b', 'unknown'),
+                run('Mix', 'b', 'usd', 0.2), run('Mix', 'b', 'free'), run('Zer', 'b', 'usd', 0.0), run('Pai', 'b', 'usd', 0.3))
+    assert 'Not shown: Sub and Fre (subscription or free, no cost per run).' in text
+    assert 'Not shown: Unk (cost not known).' in text
+    assert 'Not shown: Mix (cost kinds differ between runs).' in text
+    assert 'Not shown: Zer (no cost).' in text
+    assert 'Pai (' not in text
+
+
+def test_tie_note_for_equal_means_and_for_close_means():
+    zero = {**run('A', 'b', 'free'), 'fully_right': {'4': 0, '8': 0, '20': 0}}
+    text = page(zero, {**zero, 'model_name': 'B'})
+    assert 'Tied: the two means are the same. The next rank is 3.' in text
+    assert 'smaller than either' not in text
+    wide = lambda name, n: {**run(name, 'b', 'free'), 'fully_right': {'4': n, '8': n, '20': n}}
+    close = page(wide('A', 5), wide('A', 9), wide('B', 6), wide('B', 7))   # means 0.7 and 0.65, spreads 0.4 and 0.1
+    assert 'Tied: the gap between the two means is smaller than either' in close
+
+
+def test_only_referenced_pictures_are_copied(tmp_path):
+    data = copy_fixtures(tmp_path)
+    (data / 'img' / 'unreferenced.webp').write_bytes(b'x')
+    out = tmp_path / 'out'
+    build_test(out, data)
+    assert not (out / 'build-test' / 'img' / 'unreferenced.webp').exists()
+    assert (out / 'build-test' / 'img' / 'house-1-front.webp').is_file()
+
+
+def test_a_symlinked_picture_raises(tmp_path):
+    data = copy_fixtures(tmp_path)
+    target = data / 'img' / 'house-1-front.webp'
+    other = tmp_path / 'other.webp'
+    other.write_bytes(b'x')
+    target.unlink()
+    target.symlink_to(other)
+    with pytest.raises(ValueError, match='symlink'):
+        load(data)
+
+
+def edit_run(data, index, **changes):
+    file = sorted((data / 'runs').glob('*.json'))[index]
+    run_data = json.loads(file.read_text())
+    for key, value in changes.items():
+        if value is KeyError:
+            run_data.pop(key, None)
+        else:
+            run_data[key] = value
+    file.write_text(json.dumps(run_data))
+
+
+@pytest.mark.parametrize('changes, match', [
+    ({'pieces_total': 25}, 'pieces_total'),
+    ({'fully_right': {'4': 27, '8': 26, '20': 26}}, 'fully_right'),
+    ({'fully_right': {'4': -1, '8': 26, '20': 26}}, 'fully_right'),
+    ({'place_any_colour': {'4': 1.5, '8': 26, '20': 26}}, 'place_any_colour'),
+    ({'run_date': '20 Jan 2027'}, 'run_date'),
+    ({'run_date': '2027-02-30'}, 'run_date'),
+    ({'model_name': ''}, 'model_name'),
+    ({'model_name': 5}, 'model_name'),
+    ({'run_id': KeyError}, 'run_id'),
+    ({'price_basis': 'cheap'}, 'price_basis'),
+    ({'attempt': 0}, 'attempt'),
+    ({'attempt': 2, 'repeat_reason': ''}, 'repeat_reason'),
+    ({'repeat_extra_usd': -1, 'attempt': 2, 'repeat_reason': 'x'}, 'repeat_extra_usd'),
+    ({'repeat_extra_usd': 0.1, 'attempt': 1}, 'repeat_extra_usd'),
+    ({'repeat_extra_usd': 0.1, 'attempt': 2, 'repeat_reason': 'x', 'cost': {'kind': 'free'}}, 'repeat_extra_usd'),
+])
+def test_load_checks_run_data(tmp_path, changes, match):
+    data = copy_fixtures(tmp_path)
+    edit_run(data, 0, **changes)
+    with pytest.raises(ValueError, match=match):
+        load(data)
+
+
+@pytest.mark.parametrize('field', ['pieces', 'steps'])
+def test_load_requires_positive_integer_build_counts(tmp_path, field):
+    data = copy_fixtures(tmp_path)
+    builds = json.loads((data / 'builds.json').read_text())
+    builds['builds'][0][field] = 1.5
+    (data / 'builds.json').write_text(json.dumps(builds))
+    with pytest.raises(ValueError, match=field):
+        load(data)
+
+
+def test_load_requires_positive_part_counts(tmp_path):
+    data = copy_fixtures(tmp_path)
+    builds = json.loads((data / 'builds.json').read_text())
+    build = next((b for b in builds['builds'] if b.get('parts')), None)
+    if build is None:
+        pytest.skip('the fixture has no parts')
+    build['parts'][0]['count'] = 0
+    (data / 'builds.json').write_text(json.dumps(builds))
+    with pytest.raises(ValueError, match='part count'):
+        load(data)
+
+
+class Markup(int):
+    def __new__(cls, value, text):
+        obj = super().__new__(cls, value)
+        obj.text = text
+        return obj
+
+    def __str__(self):
+        return self.text
+
+
+def test_pieces_steps_and_count_are_escaped():
+    build = {**SYNTH[0], 'pieces': Markup(10, '<b>1</b>'), 'steps': Markup(2, '<i>2</i>'),
+             'parts': [{'name': 'P', 'colour': 'C', 'count': Markup(3, '<u>3</u>'), 'picture': 'p.webp'}]}
+    text = build_test_site.body_html([build], [run('M', 'b', 'free')], False, '../')
+    assert '<b>1</b>' not in text and '<i>2</i>' not in text and '<u>3</u>' not in text
+    assert '&lt;u&gt;3&lt;/u&gt; ×' in text
+
+
+def test_batch_texts_all_some_and_none():
+    batch = {**run('M', 'b', 'usd', 0.2), 'price_basis': 'batch'}
+    text = page(batch, {**batch, 'model_name': 'N'})
+    note = "Cost per run at batch prices: all runs went through Anthropic's batch processing, which charges half the list price. A live call costs about twice as much."
+    assert note in text
+    assert 'All runs used batch processing. It lowers the cost, not the score: same model, same request, same effort.' in text
+    some = page(batch, run('N', 'b', 'usd', 0.2))
+    assert 'Cost per run at batch prices: some runs went through' in some
+    assert 'Some runs used batch processing.' in some
+    none = page(run('M', 'b', 'usd', 0.2), {**run('N', 'b', 'usd', 0.2), 'price_basis': 'live'})
+    assert 'batch prices' not in none and 'used batch processing' not in none
+
+
+def test_repeated_runs_none_one_and_several():
+    assert 'No run was repeated.' in page(run('M', 'b', 'usd', 0.2))
+    repeat = {**run('M', 'b', 'usd', 0.2), 'attempt': 2, 'repeat_reason': 'ran out of output tokens (100,000)', 'repeat_extra_usd': 0.03}
+    one = page(repeat)
+    assert ('One run (M, Car) ran out of tokens and was repeated once; the repeat counts, and its cost includes the failed attempt.' in one)
+    assert 'No run was repeated.' not in one
+    plain = page({**repeat, 'repeat_reason': 'bad answer', 'attempt': 3, 'repeat_extra_usd': None})
+    assert 'One run (M, Car) failed and was repeated 2 times; the repeat counts.' in plain
+    several = page(repeat, {**repeat, 'model_name': 'N'})
+    assert '2 runs (M, Car; N, Car) ran out of tokens and were repeated once;' in several
+
+
+def test_the_repeat_extra_cost_counts_in_the_standings():
+    repeat = {**run('M', 'b', 'usd', 0.2), 'attempt': 2, 'repeat_reason': 'x', 'repeat_extra_usd': 0.1}
+    assert standings(SYNTH, [repeat, run('M', 'b', 'usd', 0.2)])[0]['cost'] == pytest.approx(0.25)
+
+
+def test_the_fixture_has_batch_and_a_repeated_run():
+    builds, runs = load(FIXTURES)
+    text = build_test_site.body_html(builds, runs, True, '../')
+    assert 'Some runs used batch processing.' in text
+    assert 'One run (Model Alpha, ' in text
 
 
 def test_slug_collapses_non_alnum_and_load_rejects_collisions(tmp_path):

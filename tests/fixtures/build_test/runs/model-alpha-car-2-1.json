@@ -35,6 +35,10 @@
  },
  "tokens_in": 40000,
  "tokens_out": 6000,
+ "price_basis": "batch",
+ "attempt": 2,
+ "repeat_reason": "ran out of output tokens (100,000)",
+ "repeat_extra_usd": 0.03,
  "status": "ok",
  "picture": "model-alpha-car-2-1-front.webp"
 }

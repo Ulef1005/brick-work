@@ -5,6 +5,7 @@
 Per-model pages, the gallery and the share picture are later slices. The page needs no JavaScript: the build tabs are links to
 sections that `:target` shows. Every value from the data goes through html.escape.
 """
+import datetime
 import html
 import json
 import math
@@ -47,9 +48,73 @@ def check_https_url(url, field, context):
         raise ValueError(f'{context}: {field} {url!r} must start with https://')
 
 
+def check_picture_file(folder, name, context):
+    check_picture_name(name, context)
+    path = folder / 'img' / name
+    if path.is_symlink():
+        raise ValueError(f'{context}: the picture img/{name} must not be a symlink')
+    if not path.is_file():
+        raise ValueError(f'{context}: the picture img/{name} is missing in {folder}')
+
+
+def is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def check_positive_int(value, field, context):
+    if not is_int(value) or value <= 0:
+        raise ValueError(f'{context}: {field} must be a positive integer, got {value!r}')
+
+
+def build_pictures(build):
+    return [build['picture'], *(build.get('pictures') or {}).values(), *(part['picture'] for part in (build.get('parts') or []))]
+
+
+def check_run(run, file, builds_by_id):
+    """The data checks of one run (file is the file name, for messages)."""
+    total = run['pieces_total']
+    if not is_int(total) or total <= 0:
+        raise ValueError(f'{file}: pieces_total must be positive, got {total!r}')
+    if total != builds_by_id[run['build_id']]['pieces']:
+        raise ValueError(f'{file}: pieces_total {total!r} differs from the build\'s pieces {builds_by_id[run["build_id"]]["pieces"]!r}')
+    for field in ('fully_right', 'place_any_colour'):
+        counts = run.get(field)
+        if not isinstance(counts, dict):
+            raise ValueError(f'{file}: {field} must be an object of counts')
+        for key, value in counts.items():
+            if not is_int(value) or not 0 <= value <= total:
+                raise ValueError(f'{file}: {field}[{key!r}] must be an integer from 0 to pieces_total ({total}), got {value!r}')
+    date = run.get('run_date')
+    try:
+        if not isinstance(date, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
+            raise ValueError
+        datetime.date.fromisoformat(date)
+    except ValueError:
+        raise ValueError(f'{file}: run_date {date!r} must be an ISO date (YYYY-MM-DD)') from None
+    if 'price_basis' in run and run['price_basis'] not in ('batch', 'live'):
+        raise ValueError(f'{file}: price_basis {run["price_basis"]!r} must be "batch" or "live"')
+    attempt = run.get('attempt', 1)
+    if not is_int(attempt) or attempt < 1:
+        raise ValueError(f'{file}: attempt must be an integer of at least 1, got {attempt!r}')
+    reason = run.get('repeat_reason')
+    if attempt > 1 and (not isinstance(reason, str) or not reason.strip()):
+        raise ValueError(f'{file}: a run with attempt {attempt} needs a non-empty repeat_reason')
+    if run.get('repeat_extra_usd') is not None:
+        extra = run['repeat_extra_usd']
+        if not is_number(extra) or extra < 0:
+            raise ValueError(f'{file}: repeat_extra_usd must be a number of at least 0, got {extra!r}')
+        cost = run.get('cost')
+        if attempt <= 1 or not isinstance(cost, dict) or cost.get('kind') != 'usd':
+            raise ValueError(f'{file}: repeat_extra_usd is allowed only when attempt is above 1 and the cost kind is usd')
+
+
 def load(folder):
     """(builds, runs) from folder/builds.json and folder/runs/*.json. Validates schema, licence, ids, URLs, picture names/files,
-    non-empty data, complete model coverage, and unique run ids and model slugs."""
+    non-empty data, run data, complete model coverage, and unique run ids and model slugs."""
     folder = Path(folder)
     data = json.loads((folder / 'builds.json').read_text())
     if data.get('schema') != SCHEMA:
@@ -69,33 +134,36 @@ def load(folder):
         known.add(build_id)
         if build.get('licence') != LICENCE:
             raise ValueError(f'{build_id}: licence {build.get("licence")!r} is not allowed, only {LICENCE!r}')
-        if build['pieces'] <= 0:
-            raise ValueError(f'{build_id}: pieces must be positive, got {build["pieces"]!r}')
+        check_positive_int(build['pieces'], 'pieces', build_id)
+        check_positive_int(build['steps'], 'steps', build_id)
+        for part in build.get('parts') or []:
+            check_positive_int(part['count'], 'part count', build_id)
         check_https_url(build.get('moc_url'), 'moc_url', build_id)
         if build.get('designer_url') is not None:
             check_https_url(build['designer_url'], 'designer_url', build_id)
-        pictures = [build['picture'], *(build.get('pictures') or {}).values(), *(part['picture'] for part in (build.get('parts') or []))]
-        for name in pictures:
-            check_picture_name(name, build_id)
-            if not (folder / 'img' / name).is_file():
-                raise FileNotFoundError(f'{build_id}: the picture img/{name} is missing in {folder}')
+        for name in build_pictures(build):
+            check_picture_file(folder, name, build_id)
+    builds_by_id = {b['build_id']: b for b in builds}
     runs = []
     seen_runs, model_slugs, model_builds = set(), {}, {}
     for file in sorted((folder / 'runs').glob('*.json')):
         run = json.loads(file.read_text())
         if run.get('schema') != SCHEMA:
             raise ValueError(f'{file.name}: schema {run.get("schema")!r}, expected {SCHEMA}')
-        if run['build_id'] not in known:
-            raise ValueError(f'{file.name}: unknown build_id {run["build_id"]!r}')
+        if run.get('build_id') not in known:
+            raise ValueError(f'{file.name}: unknown build_id {run.get("build_id")!r}')
+        if 'run_id' not in run:
+            raise ValueError(f'{file.name}: run_id is missing')
         run_id = run['run_id']
         if run_id in seen_runs:
             raise ValueError(f'{file.name}: duplicate run_id {run_id!r}')
         seen_runs.add(run_id)
-        if run['pieces_total'] <= 0:
-            raise ValueError(f'{file.name}: pieces_total must be positive, got {run["pieces_total"]!r}')
+        check_run(run, file.name, builds_by_id)
         if run.get('picture') is not None:
-            check_picture_name(run['picture'], file.name)
-        model_name = run['model_name']
+            check_picture_file(folder, run['picture'], file.name)
+        model_name = run.get('model_name')
+        if not isinstance(model_name, str) or not model_name.strip():
+            raise ValueError(f'{file.name}: model_name {model_name!r} must be a non-empty string')
         model_slug = slug(model_name)
         if not model_slug:
             raise ValueError(f'{file.name}: model_name {model_name!r} produces an empty slug')
@@ -135,17 +203,17 @@ def standings(builds, runs, build_id=None):
     for name, mine in models.items():
         def over_builds(value, mine=mine):
             return mean(mean(value(r) for r in mine if r['build_id'] == i) for i in ids if any(r['build_id'] == i for r in mine))
-        known_costs = [c for r in mine if isinstance(c := r.get('cost'), dict) and c.get('kind') not in (None, 'unknown')
-                       and (c['kind'] != 'usd' or c.get('usd') is not None)]
-        kinds = {c['kind'] for c in known_costs}
-        if kinds == {'usd'}:
-            cost = mean(c['usd'] for c in known_costs)
-        elif len(kinds) == 1:
-            cost = kinds.pop()
-        elif kinds:
-            cost = 'mixed'
-        else:
+        costs = [r.get('cost') for r in mine]
+        if any(not isinstance(c, dict) or c.get('kind') in (None, 'unknown') or (c['kind'] == 'usd' and c.get('usd') is None) for c in costs):
             cost = 'unknown'
+        else:
+            kinds = {c['kind'] for c in costs}
+            if kinds == {'usd'}:
+                cost = mean(r['cost']['usd'] + (r.get('repeat_extra_usd') or 0) for r in mine)
+            elif len(kinds) == 1:
+                cost = kinds.pop()
+            else:
+                cost = 'mixed'
         shares = [share(r) for r in mine]
         rows.append({'model': name, 'slug': slug(name), 'provider': mine[0]['provider'],
                      'mean': over_builds(share), 'low': min(shares), 'high': max(shares),
@@ -160,23 +228,29 @@ def spread(row):
     return row['high'] - row['low']
 
 
+def same_mean(a, b):
+    return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-12)
+
+
 def rank(rows):
-    """Rows by mean, best first, with `rank` (competition ranking), `label` ('3' or '=3'), `tied` and `next_rank`. A group starts at the first
-    model not yet in one (the anchor); each following model joins while anchor.mean == model.mean or
-    anchor.mean - model.mean < min(anchor spread, model spread). No chaining: only the anchor is compared."""
+    """Rows by mean, best first, with `rank` (competition ranking), `label` ('3' or '=3'), `tied`, `equal_means` (every mean of the group
+    equals the anchor's) and `next_rank`. A group starts at the first model not yet in one (the anchor); each following model joins while
+    anchor.mean == model.mean (math.isclose) or anchor.mean - model.mean < min(anchor spread, model spread). No chaining: only the anchor
+    is compared."""
     ordered = sorted(rows, key=lambda row: -row['mean'])
     out = []
     start = 0
     while start < len(ordered):
         anchor = ordered[start]
         end = start + 1
-        while end < len(ordered) and (anchor['mean'] == ordered[end]['mean']
+        while end < len(ordered) and (same_mean(anchor['mean'], ordered[end]['mean'])
                                       or anchor['mean'] - ordered[end]['mean'] < min(spread(anchor), spread(ordered[end]))):
             end += 1
         position, size = start + 1, end - start
+        equal = all(same_mean(anchor['mean'], r['mean']) for r in ordered[start:end])
         for row in ordered[start:end]:
             out.append({**row, 'rank': position, 'tied': size > 1, 'label': f'={position}' if size > 1 else str(position),
-                        'next_rank': position + size})
+                        'equal_means': equal, 'next_rank': position + size})
         start = end
     return out
 
@@ -282,6 +356,58 @@ def credits(builds):
             f'<p class="small">The test code is in a public repository. <a class="link" href="{REPO_URL}">See the code on GitHub</a></p>')
 
 
+def not_shown_html(rows):
+    """The "Not shown" line: the models without a dot in the cost chart, grouped by the reason."""
+    reasons = {}
+    for r in rows:
+        cost = r['cost']
+        if cost in ('subscription', 'free'):
+            reason = 'subscription or free, no cost per run'
+        elif cost == 'unknown':
+            reason = 'cost not known'
+        elif cost == 'mixed':
+            reason = 'cost kinds differ between runs'
+        elif not isinstance(cost, str) and cost <= 0:
+            reason = 'no cost'
+        else:
+            continue
+        reasons.setdefault(reason, []).append(r['model'])
+    if not reasons:
+        return ''
+    return '<p class="small">' + ' '.join(f'Not shown: {join_and(e(n) for n in names)} ({reason}).' for reason, names in reasons.items()) + '</p>'
+
+
+def batch_state(runs):
+    """'all', 'some' or None: how many runs have price_basis "batch"."""
+    batch = sum(1 for r in runs if r.get('price_basis') == 'batch')
+    return None if not batch else 'all' if batch == len(runs) else 'some'
+
+
+def repeat_items(builds, runs):
+    """The "How we keep it fair" list items about repeated runs (attempt above 1), one sentence per kind of repeat."""
+    names = {b['build_id']: b['name'] for b in builds}
+    groups = {}
+    for r in runs:
+        attempt = r.get('attempt') or 1
+        if attempt > 1:
+            reason = 'ran out of tokens' if str(r.get('repeat_reason', '')).startswith('ran out of') else 'failed'
+            key = (reason, attempt - 1, r.get('repeat_extra_usd') is not None)
+            groups.setdefault(key, []).append(f'{e(r["model_name"])}, {e(names.get(r["build_id"], r["build_id"]))}')
+    if not groups:
+        return '<li>No run was repeated.</li>'
+    items = ''
+    for (reason, times, extra), entries in groups.items():
+        count = 'once' if times == 1 else f'{times} times'
+        if len(entries) == 1:
+            text = f'One run ({entries[0]}) {reason} and was repeated {count}; the repeat counts'
+            text += ', and its cost includes the failed attempt.' if extra else '.'
+        else:
+            text = f'{len(entries)} runs ({"; ".join(entries)}) {reason} and were repeated {count}; the repeats count'
+            text += ', and their cost includes the failed attempts.' if extra else '.'
+        items += f'<li>{text}</li>'
+    return items
+
+
 def body_html(builds, runs, sample, up):
     rows_all = standings(builds, runs)
     n_models, n_builds = len(rows_all), len(builds)
@@ -307,28 +433,38 @@ def body_html(builds, runs, sample, up):
     tie_note = ''
     first_tie = next((r for r in shown if r['tied']), None)
     if first_tie:
-        tie_note = (f'<p class="small"><span class="mono">{e(first_tie["label"])}</span> Tied: the gap between the two means is smaller than either '
-                    f'AI model\'s spread. The next rank is {first_tie["next_rank"]}.</p>')
+        if all(r['equal_means'] for r in shown if r['tied']):
+            tie_text = f'Tied: the two means are the same. The next rank is {first_tie["next_rank"]}.'
+        else:
+            tie_text = (f'Tied: the gap between the two means is smaller than either '
+                        f'AI model\'s spread. The next rank is {first_tie["next_rank"]}.')
+        tie_note = f'<p class="small"><span class="mono">{e(first_tie["label"])}</span> {tie_text}</p>'
     top, bottom = ranked[0], ranked[-1]
 
     strip = ''.join(f'<figure class="bt-fig">{img(b["picture"], b["name"] + ": reference picture")}'
-                    f'<figcaption class="small">{e(b["name"])}, files by {e(b["designer"])}. {b["pieces"]} pieces in {b["steps"]} steps.</figcaption></figure>'
+                    f'<figcaption class="small">{e(b["name"])}, files by {e(b["designer"])}. {e(b["pieces"])} pieces in {e(b["steps"])} steps.</figcaption></figure>'
                     for b in builds)
     badge = '<span class="pill plain">Sample data</span>' if sample else ''
     parts_grid = ''
     for p in first.get('parts') or []:
         part_alt = p['name'] + ', ' + p['colour'] + ': the part'
         parts_grid += (f'<figure class="bt-part">{img(p["picture"], part_alt)}'
-                       f'<figcaption class="small">{p["count"]} × {e(p["name"])}, {e(p["colour"])}</figcaption></figure>')
+                       f'<figcaption class="small">{e(p["count"])} ×{e(p["name"])}, {e(p["colour"])}</figcaption></figure>')
     first_pictures = first.get('pictures') or {}
     model_img = img(first_pictures['model'], first['name'] + ': the finished model') if first_pictures.get('model') else ''
     scored_img = img(first_pictures['scored'], first['name'] + ': what gets scored') if first_pictures.get('scored') else ''
     chart = cost_chart(rows_all)
     chart_note = '<p class="small">One dot per AI model. The higher, the better it builds. The further left, the cheaper it is.</p>' if chart else ''
-    not_shown = [r['model'] for r in rows_all if isinstance(r['cost'], str) or r['cost'] <= 0]
-    not_shown_text = ''
-    if not_shown:
-        not_shown_text = f'<p class="small">Not shown: {join_and(e(n) for n in not_shown)} (subscription or free, no cost per run).</p>'
+    not_shown_text = not_shown_html(rows_all)
+    batch = batch_state(runs)
+    batch_note = ''
+    batch_fair = ''
+    if batch:
+        batch_note = (f'<p class="small">Cost per run at batch prices: {batch} runs went through Anthropic\'s batch processing, '
+                      'which charges half the list price. A live call costs about twice as much.</p>')
+        batch_fair = (f'<li>{batch.capitalize()} runs used batch processing. It lowers the cost, not the score: '
+                      'same model, same request, same effort.</li>')
+    repeated = repeat_items(builds, runs)
     sizes = join_and(str(n) for n in sorted(b['pieces'] for b in builds))
     demo = f'{up}demo/collection/sets/'
 
@@ -357,6 +493,7 @@ def body_html(builds, runs, sample, up):
 <div class="head"><span class="label">Cost</span><h2>Cost per run and score</h2></div>
 {chart}
 {chart_note}
+{batch_note}
 {not_shown_text}
 </div></div>
 
@@ -389,7 +526,8 @@ def body_html(builds, runs, sample, up):
 <li>A lasting ranking. The test ran once, on one date, and AI models change.</li></ul></div>
 <div class="card"><h2>How we keep it fair</h2><ul class="bt-list">
 <li>{n_runs} runs of each build, and the spread is shown beside the mean.</li>
-<li>The same pieces, pictures and limits for every AI model.</li></ul></div>
+<li>The same pieces, pictures and limits for every AI model.</li>
+{batch_fair}{repeated}</ul></div>
 </div></div></div>
 
 <div class="sec"><div class="inner">
@@ -421,9 +559,10 @@ def build_test(out, folder):
     if target.exists():
         shutil.rmtree(target)
     (target / 'img').mkdir(parents=True, exist_ok=True)
-    for file in sorted((folder / 'img').glob('*')):
-        if file.is_file() and not file.name.startswith('.'):
-            shutil.copy(file, target / 'img' / file.name)
+    names = {name for build in builds for name in build_pictures(build)}
+    names |= {run['picture'] for run in runs if run.get('picture') is not None}
+    for name in sorted(names):
+        shutil.copy(folder / 'img' / name, target / 'img' / name)
     n_models = len({run['model_name'] for run in runs})
     text = build_site.page('Build test', body_html(builds, runs, sample, '../'), 1, current='Build test', main='marketing',
                            path='build-test/', description=DESCRIPTION.format(n=n_models, b=len(builds)), head=tab_style(builds))

@@ -384,7 +384,8 @@ html.tw-dark img.bt-logo.mono{filter:invert(1)}
 .site .bt-table th[scope=row] a{white-space:nowrap}
 
 /* "Turn in 3D": the button on a build card and the dialog of the AI model pages (#1603, design round 4: V-01, V-02, L-02) */
-.bt-run .bt-3d-open{margin-top:auto;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;padding:0 12px;font-size:14px;cursor:pointer}
+.bt-run .bt-3d-open{margin-top:auto;align-items:center;justify-content:center;gap:8px;width:100%;min-height:40px;padding:0 12px;font-size:14px;cursor:pointer}
+html:not(.js) .bt-run .bt-3d-open{display:none}
 .js .bt-run .bt-3d-open{display:inline-flex}
 .bt-3d{padding:0;border:1px solid var(--tw-divider);border-radius:var(--tw-r-2);background:var(--tw-bg);color:var(--tw-text);width:min(1120px,calc(100vw - 32px));max-width:none;height:min(780px,calc(100dvh - 32px));max-height:none;overflow:hidden}
 .bt-3d[open]{display:flex;flex-direction:column}
@@ -413,7 +414,15 @@ html.tw-dark img.bt-logo.mono{filter:invert(1)}
 .bt-3d-switch input:checked+i{background:var(--tw-accent);border-color:var(--tw-accent)}
 .bt-3d-switch input:checked+i::before{background:var(--tw-on-accent);transform:translateX(16px)}
 .bt-3d-switch input:disabled+i{opacity:.7}
+.bt-3d-switch:has(input:disabled){color:var(--tw-text-2);cursor:default}
 .bt-3d-switch input:focus-visible+i{outline:var(--tw-focus-width,2px) solid var(--tw-focus-color,currentColor);outline-offset:2px}
+.bt-3d-key{list-style:none;margin:0;padding:20px 0 0;border-top:1px solid var(--tw-divider);display:flex;flex-direction:column;gap:12px;font-size:14px;line-height:20px;color:var(--tw-text-2)}
+.bt-3d-key[hidden]{display:none}
+.bt-3d-key li{display:flex;align-items:flex-start;gap:10px}
+.bt-3d-key i{flex:none;width:14px;height:14px;margin-top:3px;box-sizing:border-box}
+.bt-3d-key .x{border:1.5px solid #DA4E08;background:repeating-linear-gradient(45deg,#DA4E08 0 1px,transparent 1px 3px)}
+.bt-3d-key .c{border:2px solid #B00D6B}
+.bt-3d-key .f{background:#E4E5E7;border:1px solid var(--tw-divider)}
 .bt-3d-info{display:flex;flex-direction:column;gap:16px;border-top:1px solid var(--tw-divider);padding-top:20px}
 .bt-3d-info p{margin:0;font-size:14px;line-height:20px}
 .bt-3d-info .muted{color:var(--tw-text-2);font-size:12px;line-height:18px}

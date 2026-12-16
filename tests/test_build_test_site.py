@@ -1,8 +1,10 @@
 """The build test page (#1603, slice 1): ranking and ties, cost kinds, the written page, and the load errors."""
 import base64
 import json
+import math
 import re
 import shutil
+import subprocess
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -11,6 +13,8 @@ import pytest
 
 from scripts import build_site, build_test_site, site_nav
 from scripts.build_test_site import build_test, load, rank, standings
+
+ROOT = Path(__file__).resolve().parents[1]
 
 FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'build_test'
 
@@ -1617,7 +1621,8 @@ def test_the_instructions_card_gets_its_own_button(tmp_path):
     pages = {p.parent.name: t for p, t in pages_text(out).items()}
     assert 'data-3d-id="house-1"' in pages['model-alpha'] and 'data-3d-only' in pages['model-alpha']
     assert (out / 'build-test' / '3d' / 'instructions.glb').is_file()
-    assert (out / 'build-test' / '3d' / 'instructions.bw.json').is_file()
+    assert not (out / 'build-test' / '3d' / 'instructions.bw.json').exists()      # the viewer reads the table from the GLB: the sidecar is not published
+    assert (out / 'build-test' / '3d' / 'build-test-3d-fit.js').is_file()
 
 
 def test_files_are_copied_only_for_shown_runs(tmp_path):
@@ -1683,9 +1688,210 @@ def test_model_3d_does_not_change_the_data_digest(tmp_path):
     end = len(raw[:raw.rindex('}')].rstrip())       # right after the last value, before the closing line break
     file.write_text(raw[:end] + ',\n  "model_3d": "x.glb"' + raw[end:])
     assert build_test_site.data_digest(plain) == digest
-    file.write_text('{"model_3d": "x.glb", ' + raw[1:])
-    assert build_test_site.data_digest(plain) == digest
     builds = plain / 'builds.json'
     raw = builds.read_text()
     builds.write_text(raw.replace('"build_id": "house-1",', '"build_id": "house-1", "model_3d": "i.glb",', 1))
     assert build_test_site.data_digest(plain) == digest
+
+
+FIELDS_3D = {'model_3d': 'x.glb', 'piece_marks': 'FFCX', 'left_out_pieces': [1, 4], 'display_fit': {'turn': 90, 'shift': [-1.5, 0.0, 2]}}
+
+
+@pytest.mark.parametrize('indent', [None, 2, 4])
+@pytest.mark.parametrize('position', ['first', 'middle', 'last', 'all-first', 'all-last'])
+def test_the_3d_fields_do_not_change_the_data_digest_in_any_layout(tmp_path, indent, position):
+    plain = copy_fixtures(tmp_path / 'a')
+    file = plain / 'runs' / 'model-alpha-house-1-1.json'
+    base = json.loads(file.read_text())
+    file.write_text(json.dumps(base, indent=indent))
+    digest = build_test_site.data_digest(plain)
+    keys = list(base)
+    extra = dict(FIELDS_3D) if position.startswith('all') else {'model_3d': 'x.glb', 'display_fit': FIELDS_3D['display_fit']}
+    at = {'first': 0, 'all-first': 0, 'middle': 3, 'last': len(keys), 'all-last': len(keys)}[position]
+    mixed = {**{k: base[k] for k in keys[:at]}, **extra, **{k: base[k] for k in keys[at:]}}
+    file.write_text(json.dumps(mixed, indent=indent))
+    assert build_test_site.data_digest(plain) == digest
+    assert 'piece_marks' in file.read_text() or not position.startswith('all')
+
+
+def test_the_digest_keeps_a_left_out_field_and_other_data(tmp_path):
+    plain = copy_fixtures(tmp_path / 'a')
+    digest = build_test_site.data_digest(plain)
+    file = plain / 'runs' / 'model-alpha-house-1-1.json'
+    base = json.loads(file.read_text())
+    file.write_text(json.dumps({**base, 'left_out': 3}))
+    assert build_test_site.data_digest(plain) != digest        # `left_out` is a different field and counts
+
+
+# --- Show mistakes (#1606): piece_marks, left_out_pieces, display_fit ------------------------------------
+
+def ldr(lines):
+    return '0 Name: x.ldr\n0 STEP\n' + ''.join(f'1 {c} {i * 20} 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n' for i, c in enumerate(lines))
+
+
+def data_with_marks(tmp_path, marks='FCX', left=(1,), fit=None, build='house-1', pieces=3):
+    """A run with 3D model, .ldr and marks; the instructions model of the build has `pieces` pieces."""
+    data = data_with_models(tmp_path, build=build)
+    (data / 'models' / 'model-alpha-house-1-1.ldr').write_text(ldr('1' * len(marks)))
+    (data / 'models' / 'house-1.ldr').write_text(ldr('1' * pieces))
+    set_run(data, piece_marks=marks, left_out_pieces=list(left), display_fit=fit or {'turn': 90, 'shift': [-110.277, 0.0, -47.416]})
+    return data
+
+
+def set_run(data, **fields):
+    file = data / 'runs' / 'model-alpha-house-1-1.json'
+    content = json.loads(file.read_text())
+    content.update(fields)
+    file.write_text(json.dumps(content))
+
+
+def test_marks_come_with_a_switch_and_a_key_with_the_approved_texts(tmp_path):
+    out = tmp_path / 'out'
+    build_test(out, data_with_marks(tmp_path))
+    text = (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
+    assert 'Show mistakes' in text
+    for wanted in ['Wrong place, or left out. A left-out piece is see-through where it belongs.', 'Right place, wrong colour', 'Fully right']:
+        assert f'<span>{wanted}</span>' in text, wanted
+    assert 'data-3d-marks="FCX"' in text and 'data-3d-left="1"' in text and 'data-3d-fit="{&quot;turn&quot;:90,&quot;shift&quot;:[-110.277,0.0,-47.416]}"' in text
+    assert re.search(r'id="bt-3d-mistakes" checked', text)                        # on by default
+    assert not re.search(r'<script[^>]+src="[^"]*(3d|three)', text) and 'type="importmap"' not in text
+
+
+def test_no_marks_no_switch_no_key_no_attributes(tmp_path):
+    out = tmp_path / 'out'
+    data = data_with_models(tmp_path, build='house-1')
+    set_run(data, display_fit={'turn': 0, 'shift': [0, 0, 0]}, left_out_pieces=[0])
+    build_test(out, data)
+    text = (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
+    assert 'Show mistakes' not in text and 'bt-3d-key' not in text and 'data-3d-marks' not in text and 'data-3d-left' not in text
+    assert 'data-3d-fit' in text
+    out = tmp_path / 'out2'
+    set_run(data, piece_marks='')                                                  # an empty string is no marks
+    build_test(out, data)
+    assert 'Show mistakes' not in (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
+
+
+def test_marks_go_only_to_runs_with_a_model_and_left_out_only_with_an_instructions_model(tmp_path):
+    out = tmp_path / 'out'
+    data = data_with_marks(tmp_path, build=None)           # the build has no model_3d
+    build_test(out, data)
+    text = (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
+    assert 'data-3d-marks="FCX"' in text and 'data-3d-left' not in text and 'data-3d-inst=' not in text
+    failed = (out / 'build-test' / 'model-failed' / 'index.html')
+    assert not failed.exists() or 'data-3d-marks' not in failed.read_text()
+
+
+@pytest.mark.parametrize('fields, message', [
+    ({'piece_marks': 'FCXF'}, 'has 4 marks'),
+    ({'piece_marks': 'FC'}, 'has 2 marks'),
+    ({'piece_marks': 'FCZ'}, 'piece_marks must be'),
+    ({'piece_marks': 'fcx'}, 'piece_marks must be'),
+    ({'piece_marks': ['F']}, 'piece_marks must be'),
+    ({'left_out_pieces': [3]}, 'beyond the 3 pieces'),
+    ({'left_out_pieces': [-1]}, 'left_out_pieces must be'),
+    ({'left_out_pieces': [1, 1]}, 'left_out_pieces must be'),
+    ({'left_out_pieces': [1.5]}, 'left_out_pieces must be'),
+    ({'left_out_pieces': 'x'}, 'left_out_pieces must be'),
+    ({'display_fit': {'turn': 45, 'shift': [0, 0, 0]}}, 'display_fit must be'),
+    ({'display_fit': {'turn': 90, 'shift': [0, 0]}}, 'display_fit must be'),
+    ({'display_fit': {'turn': 90, 'shift': [0, 0, 'a']}}, 'display_fit must be'),
+    ({'display_fit': {'turn': 90}}, 'display_fit must be'),
+    ({'display_fit': [90, 0]}, 'display_fit must be'),
+])
+def test_bad_3d_fields_are_refused(tmp_path, fields, message):
+    data = data_with_marks(tmp_path)
+    set_run(data, **fields)
+    with pytest.raises(ValueError, match=message):
+        load(data)
+
+
+def test_good_3d_fields_load_and_all_of_them_are_optional(tmp_path):
+    load(data_with_marks(tmp_path, marks='', left=(), fit={'turn': 270, 'shift': [1, 2.5, -3]}))
+    data = data_with_marks(tmp_path / 'b')
+    load(data)
+    file = data / 'runs' / 'model-alpha-house-1-1.json'
+    content = json.loads(file.read_text())
+    for key in ('piece_marks', 'left_out_pieces', 'display_fit'):
+        del content[key]
+    file.write_text(json.dumps(content))
+    load(data)
+
+
+def test_the_marks_of_a_run_without_its_ldr_are_not_counted(tmp_path):
+    data = data_with_marks(tmp_path)
+    (data / 'models' / 'model-alpha-house-1-1.ldr').unlink()
+    load(data)
+
+
+def test_a_model_called_3d_is_refused(tmp_path):
+    data = copy_fixtures(tmp_path)
+    file = data / 'runs' / 'model-alpha-house-1-1.json'
+    content = json.loads(file.read_text())
+    content['model_name'] = '3D'
+    file.write_text(json.dumps(content))
+    with pytest.raises(ValueError, match='reserved slug'):
+        load(data)
+
+
+def test_a_run_without_an_instructions_model_gets_no_instructions_attributes(tmp_path):
+    out = tmp_path / 'out'
+    build_test(out, data_with_models(tmp_path))
+    text = (out / 'build-test' / 'model-alpha' / 'index.html').read_text()
+    assert 'data-3d-only' not in text and 'data-3d-inst' not in text
+
+
+def test_the_viewer_files_have_no_stale_or_unsafe_pieces():
+    css = (ROOT / 'scripts' / 'site' / 'marketing.css').read_text()
+    rules = re.findall(r'([^{}]*\.bt-3d-open[^{}]*)\{([^}]*)\}', css)
+    shown = [sel.strip() for sel, body in rules if 'display' in body and 'none' not in body]
+    assert shown and all(sel.startswith('.js ') for sel in shown), shown       # nothing shows the button except under .js
+    assert any(sel.strip().startswith('html:not(.js)') and 'display:none' in body for sel, body in rules)   # and without JS it is hidden above .btn
+    assert 'The page needs no JavaScript' not in (ROOT / 'scripts' / 'build_test_site.py').read_text()
+
+
+@pytest.mark.parametrize('ensure_ascii', [True, False])
+@pytest.mark.parametrize('indent', [None, 2])
+def test_the_digest_survives_json_escapes_in_the_3d_fields_and_the_names(tmp_path, indent, ensure_ascii):
+    plain = copy_fixtures(tmp_path / 'a')
+    file = plain / 'runs' / 'model-alpha-house-1-1.json'
+    base = json.loads(file.read_text())
+    base['note'] = 'caf\u00e9 "quoted", {braces} [and] \\ slashes'
+    file.write_text(json.dumps(base, indent=indent, ensure_ascii=ensure_ascii))
+    digest = build_test_site.data_digest(plain)
+    fields = {'model_3d': 'na\u00efve "q", x]\\.glb', 'piece_marks': 'FC', 'left_out_pieces': [1], 'display_fit': {'turn': 0, 'shift': [1, 2, 3]}}
+    for at in (0, 3, len(base)):
+        keys = list(base)
+        file.write_text(json.dumps({**{k: base[k] for k in keys[:at]}, **fields, **{k: base[k] for k in keys[at:]}}, indent=indent, ensure_ascii=ensure_ascii))
+        assert build_test_site.data_digest(plain) == digest, at
+
+
+def test_a_run_id_must_be_a_plain_name(tmp_path):
+    data = data_with_marks(tmp_path)
+    set_run(data, run_id='../x')
+    with pytest.raises(ValueError, match='run_id'):
+        load(data)
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node is needed for the display fit check')
+@pytest.mark.parametrize('turn', [0, 90, 180, 270])
+def test_display_fit_in_the_viewer_equals_the_scorers_formula(turn):
+    """p_display = Ry(turn) p + shift in LDraw units and axes (y down); the GLB is 0.05 * (x, -y, -z), the viewer group turns by +turn about y."""
+    shift = [-110.277, 12.5, -47.416]
+    script = ROOT / 'scripts' / 'site' / 'build-test-3d-fit.js'
+    out = subprocess.run(['node', '--input-type=module', '-e',
+                          f'import {{ displayTransform }} from {json.dumps(script.as_uri())};'
+                          f'console.log(JSON.stringify(displayTransform({{ turn: {turn}, shift: {json.dumps(shift)} }})));'],
+                         capture_output=True, text=True, check=True, timeout=60)
+    t = json.loads(out.stdout)
+    turn_rad = math.radians(turn)
+    ry = {0: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 90: [[0, 0, -1], [0, 1, 0], [1, 0, 0]], 180: [[-1, 0, 0], [0, 1, 0], [0, 0, -1]],
+          270: [[0, 0, 1], [0, 1, 0], [-1, 0, 0]]}[turn]
+    for p in ([100.0, -30.0, 7.0], [-20.0, 40.0, 90.0], [0.0, 0.0, 1.0]):          # asymmetric points: a wrong sign or order shows
+        want = [sum(ry[r][c] * p[c] for c in range(3)) + shift[r] for r in range(3)]
+        want_glb = [0.05 * want[0], -0.05 * want[1], -0.05 * want[2]]
+        q = [0.05 * p[0], -0.05 * p[1], -0.05 * p[2]]
+        x = q[0] * math.cos(t['rotationY']) + q[2] * math.sin(t['rotationY']) + t['position'][0]      # three.js rotation about y
+        z = -q[0] * math.sin(t['rotationY']) + q[2] * math.cos(t['rotationY']) + t['position'][2]
+        got = [x, q[1] + t['position'][1], z]
+        assert got == pytest.approx(want_glb, abs=1e-9), (turn, p)
+    assert turn_rad == pytest.approx(t['rotationY'])

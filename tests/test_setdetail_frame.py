@@ -85,12 +85,12 @@ def test_the_page_carries_the_shapes_of_frame_12():
         assert any('bw-setdetail-b.css' in link['href'] for link in page.select('link[rel=stylesheet]'))
         head = root.select_one('[data-bc-copy-head]')
         assert head and head.find_previous_sibling(class_='bc-detail-hero') and head.find_next_sibling(class_='bc-detail-layout')
-        assert head.select_one('h3').get_text() == '10 parts missing, 4 in loose stock'
+        assert head.select_one('h3').get_text().strip().split('\n')[0].strip() == '10 parts missing, 4 in loose stock'
         assert head.select_one('.bc-progress-present').get_text() == '365/375'
         assert [b.get_text(strip=True) for b in head.select('.bc-check-actions a, .bc-check-actions button')] == ['Check parts', 'Edit parts', 'Check missing only']
         assert head.select_one('[data-bc-pl-checked]')['aria-checked'] == 'true'
         assert not root.select_one('[data-module=consists] [data-bc-pl-progress]')
-        assert [m['data-module'] for m in root.select('.bc-detail-aside > [data-module]')][:5] == ['sell', 'value', 'info', 'prices', 'part-list']
+        assert [m['data-module'] for m in root.select('.bc-detail-aside > [data-module]')][:5] == ['info', 'part-list', 'links', 'prices', 'value']
         assert root.select_one('nav.bc-copy-seg [aria-current=page]')
         section = root.select_one('[data-module=consists] [data-bc-missing]')
         assert section.select_one('[data-bc-missing-label]') and section.select_one('[data-bc-missing-more]')

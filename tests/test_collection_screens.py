@@ -112,7 +112,7 @@ def test_shared_detail_modules(world, coll, client, kind):
     soup = soup_of(r)
     assert [x['data-module'] for x in soup.select('[data-module]')] == (
         ['status', 'consists', 'used-in', 'prices', 'figure-comparison', 'matching', 'wanted', 'info'] if kind == 'M' else ['info', 'prices', 'matching'] if kind == 'P' else
-        ['sell', 'value', 'info', 'prices', 'part-list', 'consists'] if kind == 'S' else ['info', 'prices', 'consists', 'matching'])
+        ['status', 'info', 'part-list', 'links', 'prices', 'value', 'sell', 'consists'] if kind == 'S' else ['info', 'prices', 'consists', 'matching'])
     layout = soup.select_one('.bc-detail-layout')
     assert [child.name for child in layout.find_all(recursive=False)] == (['div', 'aside'] if kind == 'M' else ['aside', 'div'])
     assert layout.select_one('aside [data-module=info]')
@@ -368,7 +368,7 @@ def test_review_collection_controls_and_source_disclosure(world, coll, client):
     assert disclosure and not disclosure.has_attr('open')
     assert 'Recorded timestamp' in disclosure.get_text()
     assert 'Alternative name' in disclosure.get_text()
-    visible = info.find('dl', recursive=False)
+    visible = info.select_one(':scope > dl, :scope > .bw-fold-body > dl')   # inside the fold body on a set copy (#1577)
     facts = {f.dt.get_text(): f.dd.get_text() for f in visible.select('.bc-fact')}
     assert facts['Parts check'] == 'Checked' and facts['Box'] == facts['Instructions'] == 'Yes'
     assert [b.find(string=True, recursive=False) for b in soup.select('[data-bc-tab]')][1:] == ['Minifigures', 'Instructions & Box']   # the labels; the figures tab may carry a count (#507)

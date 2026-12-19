@@ -240,6 +240,21 @@ def test_between_761_and_1023_the_set_page_keeps_the_grid_of_main(monkeypatch):
             for mark in ('controls', 'credit', 'open3d', 'others'):
                 assert at[mark] and abs(at[mark]['x'] - stage['x']) <= 1, (name, theme, mark, at[mark])
             assert aside['y'] >= max(b['bottom'] for b in at.values() if b and b is not aside and b['x'] >= stage['x'] - 1), (name, theme, aside)
+            if name == '6085-1':
+                # Main's 12 px between the parts of the right column (stage, controls, Model select, credit).
+                for upper, lower in (('stage', 'controls'), ('controls', 'picker'), ('picker', 'credit')):
+                    assert abs(at[lower]['y'] - at[upper]['bottom'] - 12) <= 1, (name, theme, upper, lower, at[upper], at[lower])
+
+
+@rendered.group
+def test_below_1024_the_model_header_hides_with_the_model(monkeypatch):
+    """#1607 review: below 1024 px the In the 3D model header goes when another picture is chosen or the viewer fails, as the folded block
+    does on main (bw-setdetail-b.css), and comes back with the model."""
+    with _world_with_models(monkeypatch, '7213-1', photo=True) as base:
+        shown = {width: _wide(base, '/collection/item/set/7213-1', width, mode='media')['media'] for width in (390, 900)}
+    for width, media in shown.items():
+        assert media['start']['entries'] >= 2 and media['start']['title'] == 1, (width, media)
+        assert media['other']['title'] == 0 and media['model']['title'] == 1 and media['failed']['title'] == 0, (width, media)
 
 
 @rendered.group

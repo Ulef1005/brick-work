@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **An alternate model's stock check uses its own parts** (#1584). With the build switch on, an alternate model is compared with the loose stock by the parts it uses, not by the set's part list, so the step where it gets stuck and its missing parts are its own. The main model is unchanged. The Building instructions tab already followed the chosen model; a test now proves it.
 - **The folded set page headers start at the left** (#1608, #1607). The Value header shows the gain with its sign (+€11.18), the worth now when no price was paid, or "No worth yet"; Value, In the 3D model and Consists of no longer stand centred.
 
 - **The set page boxes fold** (#1577). On an owned set copy, the status, Info, Part list, Links, Prices, Value, Sell, In the 3D model, Consists of and Other models boxes fold from their header; each box keeps its title and a key figure, and the state stays on this device.

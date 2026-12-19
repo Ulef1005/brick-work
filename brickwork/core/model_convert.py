@@ -121,6 +121,10 @@ def run_step(db, job):
         library = _library(db)
         if library is None:
             return 'waiting_for_budget', MISSING_LIBRARY_MESSAGE, None, _library_retry_at()
+        if job.get('try_counted') is False and job.get('id') is not None:     # the library came after the claim: this run is a try
+            with transaction(db):
+                db.execute('UPDATE main.job SET attempts=attempts+1 WHERE id=?', (job['id'],))
+            job = {**job, 'attempts': (job.get('attempts') or 0) + 1}
 
         release = library['release']
         library_dir = Path(library['dir']).resolve()

@@ -547,8 +547,17 @@ def test_queue_due_reads_the_cancels_in_its_write_transaction(coll, monkeypatch)
     real = pipeline.cancelled_last
 
     def spy(conn, *args, **kwargs):
-        seen.append(conn.in_transaction)
-        return real(conn, *args, **kwargs)
+        result = real(conn, *args, **kwargs)
+        other = sqlite3.connect(conn.execute('PRAGMA database_list').fetchone()[2], timeout=0)
+        try:                                                        # a Cancel from another connection right after the read
+            other.execute('BEGIN IMMEDIATE')
+            other.rollback()
+            seen.append(False)
+        except sqlite3.OperationalError as error:
+            seen.append('locked' in str(error))
+        finally:
+            other.close()
+        return result
 
     monkeypatch.setattr(pipeline, 'cancelled_last', spy)
     assert len(models3d.queue_due(coll.db, now=current)) == 1

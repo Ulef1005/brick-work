@@ -278,14 +278,15 @@ class Pipeline:
                 return None
             stamp = now()
             _own(self.db, job, stamp)
+            counted = self._counts_a_try(snapshot)
             self.db.execute("UPDATE main.job SET state='running', attempts=attempts+?, retry_at=NULL, updated_at=? WHERE id=?",
-                            (int(self._counts_a_try(snapshot)), stamp, job))
+                            (int(counted), stamp, job))
             _CLAIMED_JOBS.add(_claim_key(self.path, job))
-            return self.status(job)
+            return {**self.status(job), 'try_counted': counted}         # the convert step acts on this decision (#1497)
 
     def _counts_a_try(self, snapshot):
         # #1497: a run whose next step is `convert` while the parts library is missing only waits, so the claim does not count it;
-        # decided before the count, so a run cut short keeps no try either. A library gone between claim and step still counts.
+        # decided before the count, so a run cut short keeps no try either. The step squares a library that came or went since.
         pending = [s['name'] for s in snapshot['steps'] if not _settled(s)]
         if pending[:1] != ['convert']:
             return True
@@ -351,8 +352,12 @@ class Pipeline:
         if name == 'convert':                                           # #1168: convert one downloaded set model to GLB
             from .model_convert import run_step as convert_model
             self._put(job['id'], name, 'running')
+            from .model_convert import MISSING_LIBRARY_MESSAGE
             state, message, code, retry_at = convert_model(self.db, job)
-            self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
+            with transaction(self.db):                                  # the library went since the claim counted: the wait is not a try
+                self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
+                if message == MISSING_LIBRARY_MESSAGE and job.get('try_counted'):
+                    self.db.execute('UPDATE main.job SET attempts=attempts-1 WHERE id=? AND attempts>0', (job['id'],))
             return
         self._put(job['id'], name, 'running', source=sources[saved['source_index']] if saved['source_index'] < len(sources) else None)
         if name in LOCAL:

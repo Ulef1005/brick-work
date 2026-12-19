@@ -203,7 +203,8 @@ def batch_summary(db, batch):
 
 
 def queue_due(db, *, now=None):
-    """Queue `omr` lookups (`download=True`) as one batch for every collection set whose `none` row is older than 28 days."""
+    """Queue `omr` lookups (`download=True`) as one batch for every collection set whose `none` row is older than 28 days.
+    A set whose last lookup was cancelled in Jobs is left out (#1499): Find and download 3D models checks it again."""
     from . import model_fetch, omr_source, pipeline
     from .transaction import transaction
 
@@ -216,17 +217,18 @@ def queue_due(db, *, now=None):
     if not sets:
         return []
     cutoff = _now_iso(current - RECHECK_AFTER)
-    stale = {
-        row[0]
-        for row in db.execute(
-            "SELECT DISTINCT item_id FROM set_model WHERE state='none' AND fetched_at IS NOT NULL AND fetched_at < ?",
-            (cutoff,),
-        )
-    }
-    due = [item_id for item_id in sets if item_id in stale]
-    if not due:
-        return []
-    with nullcontext() if db.in_transaction else transaction(db):
+    with nullcontext() if db.in_transaction else transaction(db):    # the rows, the cancels and the queueing read one snapshot
+        stale = {
+            row[0]
+            for row in db.execute(
+                "SELECT DISTINCT item_id FROM set_model WHERE state='none' AND fetched_at IS NOT NULL AND fetched_at < ?",
+                (cutoff,),
+            )
+        }
+        stale -= pipeline.cancelled_last(db, model_fetch.STEP)
+        due = [item_id for item_id in sets if item_id in stale]
+        if not due:
+            return []
         return model_fetch.queue(db, due, download=True, batch=pipeline.new_batch('omr'), via='app', actor=None)
 
 

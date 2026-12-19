@@ -573,3 +573,212 @@ def test_a_ready_model_that_cannot_be_saved_three_times_is_tried_again_at_the_ne
     row = models3d.get(db, model['id'])
     assert (row['state'], str(row['converter_version'])) == ('ready', '0')
     assert model_convert.queue_stale(db) == 1
+
+
+def _make_due(db, job):
+    past = '2000-01-01T00:00:00.000Z'
+    with transaction(db):
+        db.execute('UPDATE main.job SET retry_at=? WHERE id=?', (past, job))
+        db.execute('UPDATE main.job_step SET retry_at=? WHERE job_id=?', (past, job))
+
+
+def test_waits_for_the_parts_library_are_not_tries(db, pair, monkeypatch):
+    """#1497: waiting for the LDraw parts library leaves the try count alone, so a later disk error still gets its three tries."""
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    for _ in range(model_convert.MAX_ATTEMPTS + 1):
+        status, step = _run(db, job)
+        assert (status['state'], step['error']) == ('waiting_for_budget', model_convert.MISSING_LIBRARY_MESSAGE)
+        assert status['attempts'] == 0
+        _make_due(db, job)
+
+    _install_library(pair)
+
+    def refuse(*_args, **_kwargs):
+        raise OSError('No space left on device')
+
+    monkeypatch.setattr(model_convert.os, 'replace', refuse)
+    status, step = _run(db, job)
+    assert (status['state'], step['error']) == ('waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE)
+    assert status['attempts'] == 1
+    assert models3d.get(db, model['id'])['state'] == 'pending'
+
+
+def test_an_interrupted_wait_for_the_parts_library_is_not_a_try(db, pair, monkeypatch):
+    """#1497 review: the claim decides before it counts, so a run cut short on its way to the library wait keeps no try on disk."""
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    in_flight = []
+    real_step = model_convert.run_step
+
+    def killed(conn, snapshot):
+        in_flight.append(conn.execute('SELECT attempts FROM main.job WHERE id=?', (job,)).fetchone()[0])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(model_convert, 'run_step', killed)
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.Pipeline(db).run(job)
+    assert in_flight == [0]                                         # what a kill at this point leaves in the database
+    status = pipeline.Pipeline(db).status(job)
+    assert (status['state'], status['attempts']) == ('queued', 0)
+
+    monkeypatch.setattr(model_convert, 'run_step', real_step)
+    status, step = _run(db, job)
+    assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_convert.MISSING_LIBRARY_MESSAGE, 0)
+
+    _install_library(pair)
+    _make_due(db, job)
+
+    def refuse(*_args, **_kwargs):
+        raise OSError('No space left on device')
+
+    monkeypatch.setattr(model_convert.os, 'replace', refuse)
+    status, step = _run(db, job)
+    assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE, 1)
+
+
+def test_a_library_that_comes_after_the_claim_makes_the_run_a_try(db, pair, monkeypatch):
+    """#1497 review: the claim saw no library and did not count; the step finds one and converts, so it counts the try then."""
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    _install_library(pair)
+    monkeypatch.setattr(model_convert, 'waits_for_library', lambda _db: True)    # the library was missing at the claim
+
+    def refuse(*_args, **_kwargs):
+        raise OSError('No space left on device')
+
+    monkeypatch.setattr(model_convert.os, 'replace', refuse)
+    for tries in range(1, model_convert.MAX_ATTEMPTS):
+        status, step = _run(db, job)
+        assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE, tries)
+        _make_due(db, job)
+    status, step = _run(db, job)
+    assert (status['state'], status['attempts']) == ('failed', model_convert.MAX_ATTEMPTS)
+
+
+def test_a_library_gone_after_the_claim_leaves_the_wait_uncounted(db, pair, monkeypatch):
+    """#1497 review: the claim saw a library and counted; the step finds none and waits, so the count is undone with the wait."""
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    monkeypatch.setattr(model_convert, 'waits_for_library', lambda _db: False)   # the library was there at the claim
+    status, step = _run(db, job)
+    assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_convert.MISSING_LIBRARY_MESSAGE, 0)
+
+
+def test_a_claim_with_no_step_to_run_is_not_a_try(db, pair):
+    """#1497 review: a run cut off after the wait was saved but before `_finish` leaves the step waiting; the next claim runs no step, so it counts nothing."""
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    status, step = _run(db, job)
+    assert (step['state'], status['attempts']) == ('waiting_for_budget', 0)
+    with transaction(db):                                           # the job as the cut-off run left it: its step waits ahead
+        db.execute("UPDATE main.job SET state='queued', retry_at=NULL WHERE id=?", (job,))
+    _install_library(pair)
+    status = pipeline.Pipeline(db).run(job)
+    assert (status['state'], status['attempts']) == ('waiting_for_budget', 0)
+
+
+def test_only_a_library_wait_gives_the_try_back(db, pair, monkeypatch):
+    """#1497 review: the undo needs the wait itself; a failure that carries the same words keeps its try."""
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    monkeypatch.setattr(model_convert, 'run_step',
+                        lambda *_args: ('failed', model_convert.MISSING_LIBRARY_MESSAGE, 'invalid_reply', None))
+    status, step = _run(db, job)
+    assert (step['state'], status['attempts']) == ('failed', 1)
+
+
+def test_a_cancelled_conversion_batch_is_not_queued_again_at_start(db, pair, monkeypatch):
+    """#1499: a conversion cancelled in Jobs stays cancelled at the next start; the explicit setup step and Retry queue it again."""
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        pending = add_model(db, item_id, state='pending', fixture='model3d', position=0)
+        outdated = add_model(db, item_id, state='ready', fixture='model3d', position=1, converter_version='0', library_version=RELEASE)
+    batch = pipeline.new_batch('models')
+    jobs = [_queue(db, pending['id'], batch=batch), _queue(db, outdated['id'], batch=batch)]
+    assert pipeline.cancel_batch(db, batch) == 2
+
+    monkeypatch.setattr(drainer.reconcile_job, 'queue_if_due', lambda *_args, **_kwargs: None)
+    drainer.queue_startup_work(pair)
+    assert [j['id'] for j in _convert_jobs(db, pending['id'])] == [jobs[0]]
+    assert [j['id'] for j in _convert_jobs(db, outdated['id'])] == [jobs[1]]
+    assert model_convert.queue_stale(db) == 0
+
+    pipeline.Pipeline(db).queue_retry(jobs[1])                      # Retry: the job is no longer cancelled, and runs
+    assert model_convert.queue_stale(db, include_cancelled=True) == 1   # Set up 3D models' step queues the rest
+    assert len(_convert_jobs(db, pending['id'])) == 2
+    assert [j['id'] for j in _convert_jobs(db, outdated['id'])] == [jobs[1]]
+
+
+def _cancel_blocked(conn):
+    """A second connection cannot start a write (a Cancel's BEGIN IMMEDIATE) while `conn` holds the write lock."""
+    other = sqlite3.connect(conn.execute('PRAGMA database_list').fetchone()[2], timeout=0)
+    try:
+        other.execute('BEGIN IMMEDIATE')
+    except sqlite3.OperationalError as error:
+        return 'locked' in str(error)
+    else:
+        other.rollback()
+        return False
+    finally:
+        other.close()
+
+
+def test_queue_stale_reads_the_cancels_in_its_write_transaction(db, pair, monkeypatch):
+    """#1499 review: a Cancel between the read of the cancels and the queueing cannot slip through: both run in one transaction."""
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        add_model(db, item_id, state='pending', fixture='model3d')
+    seen = []
+    real = pipeline.cancelled_last
+
+    def spy(conn, *args, **kwargs):
+        result = real(conn, *args, **kwargs)
+        seen.append(_cancel_blocked(conn))                          # a Cancel from another connection right after the read
+        return result
+
+    monkeypatch.setattr(model_convert.pipeline, 'cancelled_last', spy)
+    assert model_convert.queue_stale(db) == 1
+    assert seen == [True]
+
+
+def test_a_retried_older_conversion_wins_over_a_newer_cancel(db, pair):
+    """#1499 review: Retry puts an older job back in place, so the latest job is the one changed last, not the highest id."""
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='ready', fixture='model3d', converter_version='0', library_version=RELEASE)
+    older = _queue(db, model['id'])
+    with transaction(db):
+        db.execute("UPDATE main.job SET state='failed', error='The 3D model could not be converted', updated_at=? WHERE id=?",
+                   ('2000-01-01T00:00:00.000Z', older))
+        db.execute("UPDATE main.job_step SET state='failed', updated_at='2000-01-01T00:00:00.000Z' WHERE job_id=?", (older,))
+    batch = pipeline.new_batch('models')
+    newer = _queue(db, model['id'], batch=batch)
+    assert pipeline.cancel_batch(db, batch) == 1
+    assert model['id'] in pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)
+
+    pipeline.Pipeline(db).queue_retry(older)
+    assert model['id'] not in pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)
+    with transaction(db):                                           # the same millisecond: the step that is not cancelled wins
+        db.execute("UPDATE main.job_step SET updated_at='2001-01-01T00:00:00.000Z' WHERE job_id IN (?, ?)", (older, newer))
+    assert model['id'] not in pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)
+    with transaction(db):                                           # the retried job failed again: the model is still outdated
+        db.execute("UPDATE main.job SET state='failed', error='The 3D model could not be converted' WHERE id=?", (older,))
+    assert model_convert.queue_stale(db) == 1
+    assert [j['id'] for j in _convert_jobs(db, model['id'])][:2] == [older, newer]

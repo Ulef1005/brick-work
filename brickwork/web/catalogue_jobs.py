@@ -278,7 +278,7 @@ def _setup3d(paths, state, operation_key):
         elif label == 'Queueing the 3D models':
             with closing(connect(paths.collection, paths.catalogue)) as db:
                 _, jobs = model_fetch.queue_missing(db, via='app')
-                converted = model_convert.queue_stale(db)
+                converted = model_convert.queue_stale(db, include_cancelled=True)
             out['models'] = dict(queued=len(jobs), converted=converted)
         _step(paths, state, i + 1)
         i += 1

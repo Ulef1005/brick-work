@@ -840,6 +840,10 @@ def test_build_count_line_says_one_line_and_groups_thousands(setpage_env, monkey
     model3d_helpers.add_model(db, 179, state='ready', tmp_path=tmp_path, triangles=42000)
     answer = _answer(render(_set_detail(179, wish=True, image=5, copy_id=None)))
     assert '<p class="bm-build-count">1,203 of 1,204 parts · 1 missing in 1 line</p>' in answer
+    assert 'I can build 99 % of this from my loose parts' in answer             # round() gives 100; capped while parts are missing
+    fill = float(re.search(r'class="bm-build-fill" style="width:([0-9.]+)%"', answer).group(1))
+    assert fill < 100
+    assert 'bm-build-rest' in answer
 
 
 def test_build_box_css_rule_and_its_hide_rule_exist():

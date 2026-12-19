@@ -433,7 +433,6 @@ dialog.bm-share-dialog::backdrop {
   margin: 4px 0 6px;
   font: 400 12px var(--tw-mono);
   color: var(--tw-text-2);
-  white-space: nowrap;
 }
 
 /* It belongs to the 3D model: hidden while a picture or photo is shown, as when it sat in the model group. */

@@ -14,6 +14,7 @@ from brickwork.core import partout, selling
 from brickwork.core.admin import database
 from brickwork.demo import clock, frames_setdetail
 from scripts import screen_gate
+from brickwork.web import model_views
 from tests import model3d_helpers, rendered
 from tests.test_orders_frame import fetch
 
@@ -141,9 +142,9 @@ def _world_with_models(monkeypatch, *sets, world='frames-setdetail', items='', a
         yield base
 
 
-def _wide(base, path):
+def _wide(base, path, width=1440):
     node, chrome = rendered.need_node(), rendered.chrome()
-    result = subprocess.run([node, 'tests/toni_bw_setdetail_wide.cjs', str(chrome), base + path, '1440'],
+    result = subprocess.run([node, 'tests/toni_bw_setdetail_wide.cjs', str(chrome), base + path, str(width)],
                             capture_output=True, text=True, timeout=240, cwd=screen_gate.ROOT)
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout.splitlines()[0])
@@ -178,30 +179,67 @@ def _assert_two_columns(shown, box_gap=0, aside=6, frame=164):
 def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
     """#1607 slice 3, frame 164: a copy with a ready 3D model; left the facts, status, In the 3D model and Consists of; right the model and the six aside boxes."""
     with _world_with_models(monkeypatch, '7213-1') as base:
-        shown = _wide(base, '/collection/item/set/7213-1')
+        shown, phone = _wide(base, '/collection/item/set/7213-1'), _wide(base, '/collection/item/set/7213-1', 390)
     _assert_two_columns(shown)
     names = [b['name'] for b in shown['light']['left']['boxes']]
     assert names[:3] == ['status', 'model3d', 'other-models'] and names[-1] == 'consists', names
-    pair = shown['light']['models']   # frame 110: the Model select stands beside the other models
-    assert pair['picker'] and pair['picker']['x'] >= pair['others']['x'] + pair['others']['w'] and abs(pair['picker']['y'] - pair['others']['y']) <= 1, pair
+    _assert_models_side_by_side(shown)
     assert [b['name'] for b in shown['light']['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell']
+    # The phone order of main stays, but for the In the 3D model header: it now heads only its rows ('rows'), where it stood above the controls.
+    assert phone['light']['order'] == ['back', 'stage', 'controls', 'setup', 'picker', 'credit', 'open3d', 'rows', 'others', 'text', 'copy', 'aside', 'main'], phone['light']['order']
+    assert phone['light']['scroll'] <= 390
 
 
 @rendered.group
 def test_at_1440_a_set_without_a_copy_stands_in_two_columns(monkeypatch):
     """#1607 slice 4, frame 165: a set without a copy; the parts move up into the left column, the right column holds the model and the cards."""
-    with _world_with_models(monkeypatch, '6085-1', alternate=False) as base:   # frame 165 has no other models
-        shown = _wide(base, '/collection/item/set/6085-1')
+    _buildable(monkeypatch)
+    with _world_with_models(monkeypatch, '6085-1') as base:
+        shown, phone = _wide(base, '/collection/item/set/6085-1'), _wide(base, '/collection/item/set/6085-1', 390)
     _assert_two_columns(shown, box_gap=24, aside=3, frame=165)
+    _assert_build_under_the_model(shown)
+    _assert_models_side_by_side(shown)
     assert 'consists' in [b['name'] for b in shown['light']['left']['boxes']], shown['light']['left']['boxes']
+    # The phone order of main (#1581) stays: the model, its controls, the select, the credit, the rows, Can I build it?, Other models, then the text.
+    assert phone['light']['order'] == ['back', 'stage', 'controls', 'picker', 'credit', 'open3d', 'rows', 'build', 'others', 'text', 'aside', 'main'], phone['light']['order']
+    assert phone['light']['scroll'] <= 390
 
 
 @rendered.group
 def test_at_1440_the_wish_page_stands_in_two_columns(monkeypatch):
     """#1607 slice 4, frame 165: the wish page of screen 46 with a ready 3D model; its answer and parts in the left column, the model in the right."""
     with _world_with_models(monkeypatch, world='demo-wish-parts', items="SELECT item_id FROM wish WHERE id='wish-parts'", alternate=False) as base:
-        shown = _wide(base, '/collection/wishes/wish-parts')
-    _assert_two_columns(shown, box_gap=24, aside=len(shown['light']['right']['boxes']), frame=165)
+        shown, phone = _wide(base, '/collection/wishes/wish-parts'), _wide(base, '/collection/wishes/wish-parts', 390)
+    _assert_two_columns(shown, box_gap=24, aside=2, frame=165)                   # the wish's own box and Prices
+    # No Can I build it? here: the wished set has a copy in this world, and the box shows only for a set without one (model_views).
+    assert [b['name'] for b in shown['light']['left']['boxes']][-2:] == ['bc-wish-answer', 'consists'], shown['light']['left']['boxes']
+    # On the phone the model leads, as frame 165's phone view (x10_frames.page) has it; main put the wish's answer and parts above it.
+    assert phone['light']['order'] == ['back', 'stage', 'controls', 'credit', 'open3d', 'rows', 'text', 'answer', 'aside', 'main'], phone['light']['order']
+    assert phone['light']['scroll'] <= 390
+
+
+def _buildable(monkeypatch):
+    """Can I build it? shows for a ready model: the stub of test_model3d_setpage._real_buildable (517 of 631 parts)."""
+    monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: {
+        'percent': 82, 'parts_available': 517, 'parts_total': 631, 'missing_parts': 114, 'missing_lines': 13,
+        'export_url': '/workbench/build-scout/x/export'})
+
+
+def _assert_build_under_the_model(shown):
+    """Frame 165: Can I build it? stands in the right column 24 px under the model's block (x12_frames.py, GAP)."""
+    for theme, page in shown.items():
+        blocks = page['right']['blocks']
+        names = [b['name'] for b in blocks]
+        assert names[:2] == ['bm-hero-model', 'bm-build'], (theme, names)
+        assert abs(blocks[1]['y'] - blocks[0]['bottom'] - 24) <= 1, (theme, blocks[:2])
+
+
+def _assert_models_side_by_side(shown):
+    """Frame 110: the Model select stands beside Other models, their tops level."""
+    for theme, page in shown.items():
+        others, picker = page['models']['others'], page['models']['picker']
+        assert picker['x'] >= others['x'] + others['w'] - 1 and abs(picker['y'] - others['y']) <= 1, (theme, page['models'])
+
 
 def test_missing_identity_splits_missing_and_damaged():
     """The short-part deficit line splits missing and damaged pieces and caps damaged at the rest (#1396)."""

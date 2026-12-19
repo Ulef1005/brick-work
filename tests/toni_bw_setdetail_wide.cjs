@@ -1,5 +1,6 @@
-/* #1607: the two-column set page at 1440 px (frames 164, 165), in real Chromium, light and dark. Waits until the 3D viewer shows its controls,
-   then prints one JSON line: per theme the page's scroll width, the stage, and per column its blocks, its boxes and their header left edges. */
+/* #1607: the two-column set page (frames 164, 165), in real Chromium, light and dark, at the width given (1440 by default). Waits until the 3D viewer
+   shows its controls, then prints one JSON line: per theme the page's scroll width, the stage, per column its blocks, its boxes and their header left
+   edges, and `order`, the page's landmarks from top to bottom (the phone order at 390). */
 const assert=require('node:assert/strict');
 const {launch}=require('../scripts/chrome_launch.cjs');
 const [chrome,url,width='1440']=process.argv.slice(2);
@@ -38,7 +39,11 @@ let child=null;
     const asideBoxes=aside?[...aside.children].filter(shown):[];
     const theme=getComputedStyle(document.body).backgroundColor;
     const models=left.querySelector('.bm-models'),pair=models?{others:box(models.querySelector(':scope > .bm-others')),picker:models.querySelector(':scope > .bm-picker')?box(models.querySelector(':scope > .bm-picker')):null}:null;
-    return {scroll:document.documentElement.scrollWidth,body:theme,models:pair,stage:box(hero.querySelector('.bm-stage')),
+    const marks={back:'.bc-detail-back',stage:'.bm-stage',controls:'[data-bm-controls]',setup:'.bm-setup3d',picker:'.bm-picker',credit:'.bm-hero-model .bm-group > .bm-credit',
+      open3d:'.bm-open-3d',rows:'.bm-boxes > .bm-block',build:'.bm-build',others:'.bm-others',text:'.bc-hero-text',copy:'.bc-copy-head',answer:'.bc-wish-answer',
+      aside:'.bc-detail-aside',main:'.bc-detail-main'};
+    const order=Object.entries(marks).flatMap(([k,s])=>[...hero.querySelectorAll(s)].filter(shown).map(n=>[k,n.getBoundingClientRect().top])).sort((a,b)=>a[1]-b[1]).map(([k])=>k);
+    return {scroll:document.documentElement.scrollWidth,body:theme,models:pair,order,stage:box(hero.querySelector('.bm-stage')),
       left:{column:box(left),blocks:[...left.children].filter(shown).map(box),boxes:leftBoxes.map(box),heads:heads(leftBoxes)},
       right:{column:box(right),blocks:[...right.children].filter(shown).map(box),boxes:asideBoxes.map(box),heads:heads(asideBoxes)}};})()`})).result.value;}catch{value=null;}
   }

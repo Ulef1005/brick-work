@@ -1177,31 +1177,40 @@ dialog.bm-share-dialog::backdrop {
   }
 
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > :is(.bm-hero-left, .bm-hero-right),
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split :is(.bm-hero-model, .bm-boxes) {
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split :is(.bm-hero-model, .bm-boxes, .bm-acts, .bm-models),
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group:not([hidden]) {
     display: contents;
   }
 
+  /* The phone order of today: the model, its controls, the 3D set-up note, the Model select, the flags, the credit, Open 3D view, the In the 3D model rows, Can I build it?,
+     Other models, the photo caption; the controls row, the select and Other models leave their wide-screen wrappers for it. */
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-back { order: 1; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > * { order: 2; width: 100%; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block { order: 3; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bm-build { order: 4; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-models { order: 5; flex-wrap: wrap; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-photo-cap { order: 5; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-controls { order: 3; width: 100%; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > * { order: 4; width: 100%; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-models > .bm-picker,
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-flags { order: 5; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-credit { order: 6; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-open-3d { order: 7; width: 100%; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block { order: 8; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bm-build { order: 9; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-models > .bm-others { order: 10; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-photo-cap { order: 11; }
 
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-hero-text {
     display: flex;
     flex-direction: column;
     flex: none;
-    order: 6;
+    order: 12;
     width: 100%;
     gap: 10px;
   }
 
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-phone-links { order: 1; margin: 0; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-copy-head { order: 7; width: 100%; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-wish-answer { order: 8; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-aside { order: 9; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { order: 10; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-copy-head { order: 13; width: 100%; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-wish-answer { order: 14; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-aside { order: 15; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { order: 16; }
 
   .bm-models > .bm-picker {
     max-width: 100%;

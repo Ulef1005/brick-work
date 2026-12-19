@@ -6,6 +6,7 @@
 - **Can I build it? shows a bar and the part count** (#1581). With the switch on, the answer has a bar of the parts your loose stock covers and a line such as 517 of 631 parts · 114 missing in 13 lines.
 - **An alternate model's stock check uses its own parts** (#1584). With the build switch on, an alternate model is compared with the loose stock by the parts it uses, not by the set's part list, so the step where it gets stuck and its missing parts are its own. The main model is unchanged. The Building instructions tab already followed the chosen model; a test now proves it.
 - **The folded set page headers start at the left** (#1608, #1607). The Value header shows the gain with its sign (+€11.18), the worth now when no price was paid, or "No worth yet"; Value, In the 3D model and Consists of no longer stand centred.
+- **The set page stands in two columns on a computer** (#1607). From 1024 px wide a set page with a 3D model puts the facts, the status, In the 3D model, Other models and Consists of (or, without a copy, the parts) on the left, and the model, its buttons, Can I build it? and the side boxes on the right. Narrower screens keep the phone order; on a wish the model now comes first on the phone.
 
 - **The set page boxes fold** (#1577). On an owned set copy, the status, Info, Part list, Links, Prices, Value, Sell, In the 3D model, Consists of and Other models boxes fold from their header; each box keeps its title and a key figure, and the state stays on this device.
 

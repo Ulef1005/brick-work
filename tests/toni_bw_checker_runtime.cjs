@@ -565,9 +565,8 @@ for(const figureMode of [false,true]) {
   screen.click('set_damaged');
   assert.deepEqual(plain([screen.sent[0].payload.action,screen.sent[0].payload.token,screen.sent[0].payload.damaged]),['set_damaged','p:2',1]);
   assert(screen.stage.text.includes('Found ×3 · 1 damaged'));
-  await screen.settle();
-  screen.click('undo');assert(!screen.stage.text.includes('· 1 damaged'));assert(screen.stage.text.includes('Found ×3'));
-  await screen.settle();assert.equal(screen.sent[1].payload.action,'undo');
+  screen.click('undo');assert(!screen.stage.text.includes('· 1 damaged'));assert(screen.stage.text.includes('Found ×3'));   // before the save lands: the stub server returns no rows
+  await screen.settle();assert.deepEqual(screen.sent.map(x=>x.payload.action),['set_damaged','undo']);
   // damaged 2 of 2 found, then an answer of 1 found lowers it to 1, on the screen and on the server
   const more=()=>actions(screen,'set_damaged').find(b=>b.dataset.delta==='1');
   screen.root.handlers.click({target:more()});screen.root.handlers.click({target:more()});

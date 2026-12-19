@@ -1259,6 +1259,10 @@ dialog.bm-share-dialog::backdrop {
   #bw-collection[data-b-copy]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { margin-top: -2px; }
   #bw-collection[data-b-detail]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-aside { margin-top: 12px; }
   #bw-collection[data-b-detail]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { margin-top: -12px; }
+  /* A wish's answer: 24 px under the text, its box 14 px below, the parts 10 px under that (main). */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split:has(.bc-wish-answer) .bc-wish-answer { margin: 12px 0 0; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split:has(.bc-wish-answer) .bc-detail-aside { margin-top: 2px; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split:has(.bc-wish-answer) .bc-detail-main { margin-top: -2px; }
 }
 
 /* 761 to 1023 px: main's two columns, the facts and the status on the left (5 of 12), the model and its box on the right (7 of 12),

@@ -57,7 +57,7 @@ let child=null,socket=null;
    // The model's rows (left column) and the Model select beside Other models follow the chosen medium; `shown` counts those with a height.
    const step=async action=>{await call('Runtime.evaluate',{expression:action});await delay(100);
     return (await call('Runtime.evaluate',{returnByValue:true,expression:`(()=>{const n=s=>[...document.querySelectorAll(s)].filter(e=>e.getBoundingClientRect().height>0).length;
-     return {rows:n('.bm-boxes [data-bm-group="model"]'),picker:n('.bm-models > .bm-picker'),entries:document.querySelectorAll('[data-bm-entry]').length};})()`})).result.value;};
+     return {rows:n('.bm-boxes [data-bm-group="model"]'),title:n('.bm-boxes .bm-block-title'),picker:n('.bm-models > .bm-picker'),entries:document.querySelectorAll('[data-bm-entry]').length};})()`})).result.value;};
    out.media={start:await step('0'),
     other:await step(`document.querySelector('[data-bm-entry]:not([data-bm-entry="3d"])').click()`),
     model:await step(`document.querySelector('[data-bm-entry="3d"]').click()`),

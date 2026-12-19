@@ -222,8 +222,8 @@ def test_between_761_and_1023_the_set_page_keeps_the_grid_of_main(monkeypatch):
     with 32 between, the model across the right column, its boxes full width below."""
     with _world_with_models(monkeypatch, '7213-1', '6085-1') as base:
         copy, plain = _wide(base, '/collection/item/set/7213-1', 900), _wide(base, '/collection/item/set/6085-1', 900)
-    for name, shown, main in (('7213-1', copy, {'stage': (396, 488, 336), 'back': (16, 150), 'copy': (16, 348), 'aside': (16, 868)}),
-                              ('6085-1', plain, {'stage': (397, 483, 333), 'back': (20, 138), 'text': (20, 345), 'aside': (20, 860)})):
+    for name, shown, main in (('7213-1', copy, {'stage': (396, 488, 336), 'copy': (16, 348), 'aside': (16, 868)}),
+                              ('6085-1', plain, {'stage': (397, 483, 333), 'text': (20, 345), 'aside': (20, 860)})):
         for theme, page in shown.items():
             at = page['at']
             assert page['scroll'] <= 900, (name, theme, page['scroll'])
@@ -233,7 +233,9 @@ def test_between_761_and_1023_the_set_page_keeps_the_grid_of_main(monkeypatch):
             assert abs(stage['x'] - (aside['x'] + left + 32)) <= 1 and abs(stage['w'] - (aside['w'] - 32 - left)) <= 1, (name, theme, stage, aside)
             assert abs(stage['x'] - main['stage'][0]) <= 1 and abs(stage['w'] - main['stage'][1]) <= 1 and abs(stage['h'] - main['stage'][2]) <= 1, (name, theme, stage)
             for mark, (x, w) in ((k, v) for k, v in main.items() if k != 'stage'):
-                assert abs(at[mark]['x'] - x) <= 1 and abs(at[mark]['w' if mark != 'back' else 'y'] - w) <= 1, (name, theme, mark, at[mark])
+                assert abs(at[mark]['x'] - x) <= 1 and abs(at[mark]['w'] - w) <= 1, (name, theme, mark, at[mark])
+            # As on main, the back link and the model start on one line, left at the content edge.
+            assert abs(at['back']['y'] - stage['y']) <= 1 and abs(at['back']['x'] - aside['x']) <= 1, (name, theme, at['back'], stage)
             # Every right-hand element of the model stands in the right column, the boxes below everything else.
             for mark in ('controls', 'credit', 'open3d', 'others'):
                 assert at[mark] and abs(at[mark]['x'] - stage['x']) <= 1, (name, theme, mark, at[mark])
@@ -285,12 +287,12 @@ def _assert_build_under_the_model(shown):
 
 def _assert_media_follows_the_choice(media):
     """bw-hero-media.js on the two-column page: the model's rows in the left column and the Model select beside Other models show only while the
-    3D model is the chosen medium, and hide for good when the viewer fails."""
+    3D model is the chosen medium, and hide for good when the viewer fails; the In the 3D model header goes with its rows."""
     assert media['start']['entries'] >= 2, media
-    assert media['start']['rows'] > 0 and media['start']['picker'] == 1, media
-    assert media['other']['rows'] == 0 and media['other']['picker'] == 0, media
+    assert media['start']['rows'] > 0 and media['start']['picker'] == 1 and media['start']['title'] == 1, media
+    assert media['other']['rows'] == 0 and media['other']['picker'] == 0 and media['other']['title'] == 0, media
     assert media['model'] == media['start'], media
-    assert media['failed']['rows'] == 0 and media['failed']['picker'] == 0, media
+    assert media['failed']['rows'] == 0 and media['failed']['picker'] == 0 and media['failed']['title'] == 0, media
 
 
 def _assert_models_side_by_side(shown):

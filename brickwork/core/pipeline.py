@@ -288,8 +288,8 @@ class Pipeline:
         # #1497: a run whose next step is `convert` while the parts library is missing only waits, so the claim does not count it;
         # decided before the count, so a run cut short keeps no try either. The step squares a library that came or went since.
         pending = [s['name'] for s in snapshot['steps'] if not _settled(s)]
-        if not pending:                                                 # no step runs (a run cut off before `_finish`): not a try
-            return False
+        if not pending:                                                 # a convert run cut off before `_finish`: not a try, and the
+            return not any(s['name'] == 'convert' for s in snapshot['steps'])   # step counts one if it runs after all; others count as before
         if pending[0] != 'convert':
             return True
         from .model_convert import waits_for_library

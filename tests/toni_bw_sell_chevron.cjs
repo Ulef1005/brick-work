@@ -65,8 +65,8 @@ let child=null;
    }
   }
  }
- process.stdout.write(JSON.stringify(out)+'\n');
  socket.close();child?.kill();
+ // No process.exit: on a pipe stdout is written asynchronously (macOS) and an exit could cut the JSON line.
+ process.stdout.write(JSON.stringify(out)+'\n');
  assert.deepEqual(failures,[]);
- process.exit(0);
-})().catch(error=>{console.error(error);child?.kill();process.exit(1);});
+})().catch(error=>{console.error(error);child?.kill();process.exitCode=1;});

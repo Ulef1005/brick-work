@@ -25,13 +25,20 @@ _SET = {'kind': 'set', 'item_id': 1, 'number': '31203-1', 'label': '31203-1', 'n
                                    'note': "Fetched after you add · the copy uses Rebrickable's list meanwhile"}],
                       'preselected': 'rebrickable:1', 'why': 'the latest Rebrickable list'}}
 PROPOSAL = {'token': 'synthetic', 'unresolved': [], 'candidates': False,
-            'items': [_SET, {**_SET, 'item_id': 2, 'number': '10294-1', 'label': '10294-1', 'name': 'Titanic', 'where': 'wishlist',
-                             'part_list': None, 'import_notes': []},
+            'items': [_SET,
+                      # Unbroken text, five rows (from six the search tools open above the table): a name of one word and a note that is
+                      # one long link, both wider than a phone.
+                      {**_SET, 'item_id': 2, 'number': '99999-1', 'label': '99999-1', 'name': 'Pneumonoultramicroscopicsilicovolcanoconiosis' * 2,
+                       'where': 'wishlist', 'part_list': None,
+                       'import_notes': ['Part list: https://rebrickable.com/sets/99999-1/' + 'averylongunbrokenpathsegmentwithoutanyspacesatall' * 2]},
                       {**_SET, 'item_id': 4, 'number': '31203-2', 'label': '31203-2', 'name': 'World Map', 'where': 'wishlist'},
                       {**_SET, 'item_id': 3, 'number': '75313-1', 'label': '75313-1', 'name': 'AT-AT Ultimate Collector Series Walker'},
                       {**_SET, 'item_id': None, 'kind': 'box', 'type_name': 'Box', 'number': '6020-1', 'label': '6020-1', 'name': 'Magic Shop',
                        'part_list': None, 'import_notes': ['The box of set 6020-1 is created when you add it'],
                        'check_note': 'BrickLink does not list a box for set 6020-1 · check the number before adding'}]}
+# What each drawn row must show: its notes, in order (bw-add.js draws the check note, then the import notes of a wishlist row only).
+NOTES = {'31203-1': [], '99999-1': PROPOSAL['items'][1]['import_notes'], '31203-2': _SET['import_notes'], '75313-1': [],
+         '6020-1': ['BrickLink does not list a box for set 6020-1 · check the number before adding']}
 STUB = ("(()=>{const proposal=%s;const answer=body=>Promise.resolve(new Response(JSON.stringify(body),"
         "{status:200,headers:{'Content-Type':'application/json'}}));"
         "window.fetch=url=>{url=String(url);if(url.endsWith('/review'))return answer(proposal);"
@@ -65,14 +72,22 @@ def test_review_notes_do_not_run_into_the_number_and_name(client, tmp_path):
                             capture_output=True, text=True, timeout=300, cwd=ROOT)
     print(result.stdout)
     assert result.returncode == 0, result.stdout + result.stderr
+    # The rows and notes were drawn (a test that measured nothing would pass): every view shows every row with its notes.
+    shown = json.loads(result.stdout.splitlines()[0])
+    assert sorted(shown) == ['dark-1440', 'dark-390', 'light-1440', 'light-390']
+    for view in shown.values():
+        assert {row['number']: [note['text'] for note in row['notes']] for row in view['rows']} == NOTES
+        assert view['message'] == '' and not view['alert']
 
 
 def test_review_notes_wrap_below_the_identity():
-    """#1585 without Chrome: the review row wraps and each note takes a full line on the identity's text edge (56 px picture + 12 px gap)."""
+    """#1585 without Chrome: the review row wraps and each note takes a full line on the identity's text edge (56 px picture + 12 px gap);
+    a note or a name with no break in it breaks anywhere instead of widening the table."""
     css = (ROOT / 'static/web/toni/bw-add.css').read_text(encoding='utf-8')
     rule = lambda selector: re.search(re.escape(selector) + r'\{([^}]*)\}', css).group(1)
     assert 'flex-wrap:wrap' in rule('#bw-add .bw-add-table .bw-add-item')
     note = rule('#bw-add .bw-add-table .bw-add-item>p')
-    assert 'flex:1 1 100%' in note and 'margin:0 0 0 68px' in note
+    assert 'flex:1 1 100%' in note and 'margin:0 0 0 68px' in note and 'overflow-wrap:anywhere' in note
+    assert 'overflow-wrap:anywhere' in rule('#bw-add .bw-add-table .identity strong')
     # The 68 px follow the picture and the gap: change one, change the margin.
     assert 'width:56px' in rule('.bw-add-picture ') and 'gap:12px' in rule('.bw-add-item ')

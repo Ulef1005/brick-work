@@ -947,11 +947,13 @@ def state_for_gaps(db, model_id, gaps, figure_gaps, stood_in=None):
         rgbs = _stand_in_rgbs(db, {entry['color_id'] for entry in substituted if entry['color_id'] is not None})
         for entry in substituted:
             entry['rgb'] = rgbs.get(entry['color_id'])
-    if stuck_positions:
-        first_stuck_step = min(inst[pos][2] for pos in stuck_positions)
-        instances_before_stuck = sum(1 for entry in inst if entry[2] < first_stuck_step)
+    _kind, numbers = _step_numbers(inst)
+    first_stuck_step = _first_stuck_step(numbers, stuck_positions)
+    if first_stuck_step is not None:
+        instances_before_stuck = sum(1 for number in numbers if number < first_stuck_step)
+    elif stuck_positions:
+        instances_before_stuck = 0      # stuck, but a model without step markers and heights has no step to build up to (#1563)
     else:
-        first_stuck_step = None
         instances_before_stuck = instances_total
 
     result = {
@@ -1573,10 +1575,30 @@ def _part_key(entry):
 LAYER_HEIGHT = 24  # a brick is 24 LDraw units high
 
 
+def _step_numbers(inst):
+    """The step of each instance as the steps read groups them, `(kind, numbers)`, one helper for the state and the steps reads (#1563):
+    the step marker; in a model without step markers (every instance at step 0) its layer of `LAYER_HEIGHT` by height, layer 0 the
+    bottom, kind `'layers'`. `numbers` is `None` for a model without step markers and without heights: it has no step to name."""
+    stepless = bool(inst) and all(r[2] == 0 for r in inst)
+    if not stepless:
+        return 'steps', [r[2] for r in inst]
+    if all(len(r) > 5 and type(r[5]) is int for r in inst):
+        bottom = min(r[5] for r in inst)
+        return 'layers', [(r[5] - bottom) // LAYER_HEIGHT for r in inst]
+    return 'steps', None
+
+
+def _first_stuck_step(numbers, stuck_positions):
+    """The lowest step (`_step_numbers`) of the stuck positions; `None` when nothing is stuck or the model has no step numbers. 0 is a step."""
+    if numbers is None or not stuck_positions:
+        return None
+    return min(numbers[pos] for pos in stuck_positions)
+
+
 def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=None):
     """Return the build steps of a `ready` model (parts per step, and with a copy what is missing), or `None`.
 
-    A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'`. When `with_positions` is true, each step entry also includes a sorted `positions` list of the kept instance indices in that step. A `state` dict (as `buildable` or `copy_state` returns) stands in for the copy lookup, so the loose-parts state of a set without a copy gets the same missing counts and first stuck step.
+    A model without step markers is cut into layers of `LAYER_HEIGHT` by height (layer 0 is the bottom) with kind `'layers'`; a converter-2 sidecar without heights stays one step 0 with kind `'steps'` and a `null` first stuck step (#1563). When `with_positions` is true, each step entry also includes a sorted `positions` list of the kept instance indices in that step. A `state` dict (as `buildable` or `copy_state` returns) stands in for the copy lookup, so the loose-parts state of a set without a copy gets the same missing counts and first stuck step.
     """
     row = get(db, model_id)
     if row is None or row['state'] != 'ready':
@@ -1593,9 +1615,7 @@ def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=N
         state = copy_state(db, copy_id, model_id)
         if state is None:
             return None
-    stepless = bool(inst) and all(r[2] == 0 for r in inst)
-    layered = stepless and all(len(r) > 5 and type(r[5]) is int for r in inst)
-    kind = 'layers' if layered else 'steps'
+    kind, numbers = _step_numbers(inst)
 
     choice = _steps_choice(sub, subs)
     if choice == 'whole':
@@ -1614,14 +1634,8 @@ def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=N
         missing_set = set(state['missing']) - stood
 
     by_step = defaultdict(list)
-    if kind == 'layers':
-        if kept:
-            min_height = min(row[5] for row in inst)  # the whole model's bottom: layer numbers do not move with `sub`
-            for pos in kept:
-                by_step[(inst[pos][5] - min_height) // LAYER_HEIGHT].append(pos)
-    else:
-        for pos in kept:
-            by_step[inst[pos][2]].append(pos)
+    for pos in kept:       # layers count from the whole model's bottom: layer numbers do not move with `sub`
+        by_step[inst[pos][2] if numbers is None else numbers[pos]].append(pos)
 
     step_list = []
     for step in sorted(by_step):
@@ -1650,13 +1664,7 @@ def steps(db, model_id, copy_id=None, sub=None, with_positions=False, *, state=N
             entry['positions'] = sorted(positions)
         step_list.append(entry)
 
-    if state is None:
-        first_stuck_step = None
-    elif kind == 'layers':
-        stuck_layers = [(inst[pos][5] - min(row[5] for row in inst)) // LAYER_HEIGHT for pos in missing_set]
-        first_stuck_step = min(stuck_layers) if stuck_layers else None
-    else:
-        first_stuck_step = state['first_stuck_step']
+    first_stuck_step = None if state is None else _first_stuck_step(numbers, missing_set)
 
     return {
         'kind': kind,

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Waiting for the LDraw parts library no longer uses up a 3D model's tries** (#1497). A conversion that waited for the library still gets its three tries when the model cannot be saved, instead of failing at the first disk error.
+
 - **The 3D full view frames the whole model** (#1580). The Model and Building instructions tabs fit the camera to the model's box, centred with an even margin on every side, on a phone as on a computer; the castle no longer touches the left edge or gets cut at the bottom. The steps keep one camera for the finished model.
 
 - **Can I build it? sits below the 3D model** (#1581). On the page of a set you have no copy of, the switch and its answer now come after the model, its picture row, buttons and credit, in the right column on a computer. A copy's page has no such block.

@@ -119,6 +119,7 @@ def run_step(db, job):
         db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
         library = ldraw_library.current(Paths(db_file.parent))
         if library is None:
+            _not_a_try(db, job)
             return 'waiting_for_budget', MISSING_LIBRARY_MESSAGE, None, _library_retry_at()
 
         release = library['release']
@@ -160,6 +161,14 @@ def run_step(db, job):
         logger.warning('The 3D model conversion failed for model %s', model_id, exc_info=True)
         _mark_failed(db, model_id, release)
         return 'failed', _first_line(error) or FAILED_MESSAGE, 'invalid_reply', None
+
+
+def _not_a_try(db, job):
+    """Undo the claim's `attempts+1` (`Pipeline._claim`): a wait for the parts library is not one of the MAX_ATTEMPTS disk-error tries (#1497)."""
+    if job.get('id') is None:
+        return
+    with transaction(db):
+        db.execute('UPDATE main.job SET attempts=attempts-1 WHERE id=? AND attempts>0', (job['id'],))
 
 
 def _run_converter(db, model_id, source_path, library_dir, models_dir, release, *, was_ready=None):

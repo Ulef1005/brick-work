@@ -573,3 +573,34 @@ def test_a_ready_model_that_cannot_be_saved_three_times_is_tried_again_at_the_ne
     row = models3d.get(db, model['id'])
     assert (row['state'], str(row['converter_version'])) == ('ready', '0')
     assert model_convert.queue_stale(db) == 1
+
+
+def _make_due(db, job):
+    past = '2000-01-01T00:00:00.000Z'
+    with transaction(db):
+        db.execute('UPDATE main.job SET retry_at=? WHERE id=?', (past, job))
+        db.execute('UPDATE main.job_step SET retry_at=? WHERE job_id=?', (past, job))
+
+
+def test_waits_for_the_parts_library_are_not_tries(db, pair, monkeypatch):
+    """#1497: waiting for the LDraw parts library leaves the try count alone, so a later disk error still gets its three tries."""
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    for _ in range(model_convert.MAX_ATTEMPTS + 1):
+        status, step = _run(db, job)
+        assert (status['state'], step['error']) == ('waiting_for_budget', model_convert.MISSING_LIBRARY_MESSAGE)
+        assert status['attempts'] == 0
+        _make_due(db, job)
+
+    _install_library(pair)
+
+    def refuse(*_args, **_kwargs):
+        raise OSError('No space left on device')
+
+    monkeypatch.setattr(model_convert.os, 'replace', refuse)
+    status, step = _run(db, job)
+    assert (status['state'], step['error']) == ('waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE)
+    assert status['attempts'] == 1
+    assert models3d.get(db, model['id'])['state'] == 'pending'

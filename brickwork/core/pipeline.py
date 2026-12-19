@@ -599,6 +599,14 @@ def batches(db, limit=20):
 CANCELLED = 'Cancelled'
 
 
+def cancelled_last(db, step, key="item_id"):
+    """The keys (`key` is an SQL expression over `job`: the item, or a payload field) whose newest job with `step` was cancelled in Jobs.
+    A start does not queue these again (#1499); Retry, or a new job queued by hand, makes a newer job that is not cancelled."""
+    return {r[0] for r in db.execute(f'''SELECT {key} FROM main.job WHERE state='failed' AND error=? AND id IN (SELECT max(id) FROM main.job j
+        WHERE kind=? AND {key} IS NOT NULL AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?) GROUP BY {key})''',
+                                    (CANCELLED, KIND, step))}
+
+
 def cancel_batch(db, batch, *, via='app', actor=None):
     """Stop what is left of a batch: its jobs not started yet, or waiting for budget, end as failed with `Cancelled` and no retry.
     A job running right now finishes. Returns how many were cancelled. One event for the batch."""

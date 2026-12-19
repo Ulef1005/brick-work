@@ -604,3 +604,26 @@ def test_waits_for_the_parts_library_are_not_tries(db, pair, monkeypatch):
     assert (status['state'], step['error']) == ('waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE)
     assert status['attempts'] == 1
     assert models3d.get(db, model['id'])['state'] == 'pending'
+
+
+def test_a_cancelled_conversion_batch_is_not_queued_again_at_start(db, pair, monkeypatch):
+    """#1499: a conversion cancelled in Jobs stays cancelled at the next start; the explicit setup step and Retry queue it again."""
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        pending = add_model(db, item_id, state='pending', fixture='model3d', position=0)
+        outdated = add_model(db, item_id, state='ready', fixture='model3d', position=1, converter_version='0', library_version=RELEASE)
+    batch = pipeline.new_batch('models')
+    jobs = [_queue(db, pending['id'], batch=batch), _queue(db, outdated['id'], batch=batch)]
+    assert pipeline.cancel_batch(db, batch) == 2
+
+    monkeypatch.setattr(drainer.reconcile_job, 'queue_if_due', lambda *_args, **_kwargs: None)
+    drainer.queue_startup_work(pair)
+    assert [j['id'] for j in _convert_jobs(db, pending['id'])] == [jobs[0]]
+    assert [j['id'] for j in _convert_jobs(db, outdated['id'])] == [jobs[1]]
+    assert model_convert.queue_stale(db) == 0
+
+    pipeline.Pipeline(db).queue_retry(jobs[1])                      # Retry: the job is no longer cancelled, and runs
+    assert model_convert.queue_stale(db, include_cancelled=True) == 1   # Set up 3D models' step queues the rest
+    assert len(_convert_jobs(db, pending['id'])) == 2
+    assert [j['id'] for j in _convert_jobs(db, outdated['id'])] == [jobs[1]]

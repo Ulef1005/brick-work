@@ -59,8 +59,12 @@ def queue(db, model_id, *, batch=None, via='app', actor=None):
     return job
 
 
-def queue_stale(db):
-    """Queue `convert` jobs in one transaction for pending, missing-file, or outdated `set_model` rows; return the count."""
+_MODEL_SQL = "(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.model') END)"
+
+
+def queue_stale(db, *, include_cancelled=False):
+    """Queue `convert` jobs in one transaction for pending, missing-file, or outdated `set_model` rows; return the count.
+    A row whose last conversion was cancelled in Jobs is left alone (the start's call, #1499) unless `include_cancelled` (Set up 3D models)."""
     db_file = Path(db.execute('PRAGMA database_list').fetchone()[2]).resolve()
     library = ldraw_library.current(Paths(db_file.parent))
     release = library['release'] if library is not None else None
@@ -69,8 +73,11 @@ def queue_stale(db):
         "SELECT id, state, glb_path, source_path, converter_version, library_version "
         "FROM set_model WHERE state IN ('pending', 'ready', 'failed') ORDER BY id"
     ).fetchall()
+    cancelled = set() if include_cancelled else pipeline.cancelled_last(db, STEP, _MODEL_SQL)
     stale_ids = []
     for model_id, state, glb_path, source_path, converter_version, library_version in rows:
+        if model_id in cancelled:
+            continue
         if state == 'pending':
             stale_ids.append(model_id)
         elif state == 'ready' and (not glb_path or not (root / glb_path).is_file()):

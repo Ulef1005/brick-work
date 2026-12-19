@@ -514,3 +514,22 @@ def test_a_network_error_after_an_oversized_file_still_makes_the_step_wait(db, m
     [job] = _queue(db, [item])
     status, step = _run(db, job)
     assert (status['state'], step['state']) == ('waiting_for_budget', 'waiting_for_budget')
+
+
+def test_a_cancelled_recheck_is_not_queued_again_at_start(coll, pair, monkeypatch):
+    """#1499: a 28-day recheck cancelled in Jobs is not queued again by the next start; Find and download 3D models checks it."""
+    _adapter(monkeypatch, {})
+    coll.add_copy('1000-1')
+    item = coll.item('sets', '1000-1')
+    current = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    with transaction(coll.db):
+        models3d.put_lookup(coll.db, item, {'models': [], 'omr_page': PAGE}, now=current - timedelta(days=29))
+    [job] = models3d.queue_due(coll.db, now=current)
+    batch = json.loads(coll.db.execute('SELECT payload FROM main.job WHERE id=?', (job,)).fetchone()[0])['batch']
+    assert pipeline.cancel_batch(coll.db, batch) == 1
+
+    assert models3d.queue_due(coll.db, now=current) == []
+    assert [j['id'] for j in _omr_jobs(coll.db, item)] == [job]
+
+    _, checked = model_fetch.check_sets(coll.db, via='app')
+    assert len(checked) == 1

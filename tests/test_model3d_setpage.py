@@ -767,13 +767,20 @@ def _real_buildable(monkeypatch):
     )
 
 
-def test_build_box_sits_below_the_3d_block_and_above_the_next_box(setpage_env, monkeypatch):
+@pytest.mark.parametrize('shape', ['wish', 'not_owned'])
+def test_build_box_sits_below_the_3d_block_and_above_the_next_box(setpage_env, monkeypatch, shape):
     db, tmp_path, render = setpage_env
     _real_buildable(monkeypatch)
     model3d_helpers.add_model(db, 175, state='ready', tmp_path=tmp_path, triangles=42000)
-    html = render(_set_detail(175, image=5, copy_id=None, photos=[_photo(1)]))     # #1581, frame 160
+    detail = _set_detail(175, wish=shape == 'wish', image=5, copy_id=None, photos=[_photo(1)])     # #1581, frames 160 and 162
+    if shape == 'not_owned':
+        detail.selected = None
+    html = render(detail)
+    assert 'data-b-detail' in html and 'data-b-copy' not in html                # the page of a set without a copy
     box = html.index('class="bm-build"')
-    section_start = html.index('data-bm-block="3d"')
+    section = re.search(r'<section class="([^"]*)" data-bm-block="3d"', html)
+    assert 'bw-fold' not in section.group(1)                                     # the plain, unfolded 3D block
+    section_start = section.start()
     section_end = html.index('</section>', section_start)
     assert section_end < box                                     # outside the In the 3D model block
     assert html.index('data-bm-strip') < box                     # below the picture row

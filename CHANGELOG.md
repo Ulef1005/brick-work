@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The folded set page headers start at the left** (#1608, #1607). The Value header shows the gain with its sign (+€11.18), the worth now when no price was paid, or "No worth yet"; Value, In the 3D model and Consists of no longer stand centred.
+
 - **The set page boxes fold** (#1577). On an owned set copy, the status, Info, Part list, Links, Prices, Value, Sell, In the 3D model, Consists of and Other models boxes fold from their header; each box keeps its title and a key figure, and the state stays on this device.
 
 - **The 3D models card finds and downloads in one tap** (#1589). One button checks the sets without a model and downloads what it finds. The card splits the rest into sets not in the model repository and sets with a page but no model yet. A set answered "no model" is not looked up again for 28 days.

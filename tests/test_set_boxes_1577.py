@@ -78,6 +78,11 @@ def fold_key(box):
     return key.get_text() if key else None
 
 
+def signed_gain(row):
+    """The folded Value key a gain row stands for: `Gain` / `€11.18 · 32%` reads `+€11.18`, a loss `Loss €…` (#1608)."""
+    return ('Loss ' if row.select_one('.bc-value-label').get_text() == 'Loss' else '+') + row.select_one('b').get_text().split(' · ')[0]
+
+
 def test_set_copy_aside_boxes_fold_and_start_shut(coll, client):
     page = owned_copy_page(coll, client)
     for module, title in TITLES.items():
@@ -116,8 +121,8 @@ def test_set_copy_fold_key_figures(coll, client):
     assert fold_key(links) == (' · '.join(wanted) if wanted else None)
     used = aside_box(page, 'prices').select_one('.bc-price .mono')
     assert fold_key(aside_box(page, 'prices')).startswith('Used ') and fold_key(aside_box(page, 'prices'))[5:] in used.get_text()
-    gain = aside_box(page, 'value').select_one('.bc-value-gain b')
-    assert fold_key(aside_box(page, 'value')) == (gain.get_text() if gain else None)
+    gain = aside_box(page, 'value').select_one('.bc-value-gain')
+    assert gain is not None and fold_key(aside_box(page, 'value')) == signed_gain(gain)   # #1608: the signed gain, frame 158's +€11.18
     ask = aside_box(page, 'sell').select_one('.bc-sell-price b')
     assert fold_key(aside_box(page, 'sell')) == (ask.get_text() if ask else None)
 
@@ -231,3 +236,53 @@ def test_the_fold_header_and_the_3d_block_survive_the_desktop_and_hidden_group_r
     assert 'clip-path:none' in css.split('[data-module="consists"].bw-fold .bc-inventory-heading {', 1)[1].split('}', 1)[0]
     # A 3D block whose group is hidden hides with it, although the fold body now sits between them.
     assert '.bm-block:has(> .bw-fold-body > .bm-group[hidden]) {display:none}' in css
+
+
+# ---- #1608 and #1607 slice 1: the Value header carries a figure or a word, and every fold header starts at the left
+
+def test_the_folded_value_header_shows_the_signed_gain(coll, client):
+    with_value = aside_box(owned_copy_page(coll, client), 'value')
+    gain = with_value.select_one('.bc-value-gain')
+    assert gain is not None and fold_key(with_value) == signed_gain(gain)
+    assert fold_key(with_value).startswith('+€') and fold_key(with_value)[1:] in gain.get_text()
+
+
+def test_the_folded_value_header_of_a_copy_without_worth_says_so(coll, client):
+    from brickwork.web.valuation_views import NO_WORTH
+    without = aside_box(owned_copy_page(coll, client, used_price=False), 'value')
+    assert without.select_one('.bc-value-gain') is None
+    assert fold_key(without) == NO_WORTH == 'No worth yet'
+
+
+def test_the_folded_value_header_key_is_never_empty():
+    from brickwork.web.valuation_views import NO_WORTH, fold_key as value_key
+    worth = dict(state='value', text='€46.18', mark='12 Oct')
+    none = dict(state='no_quote', text='', mark='')
+    assert value_key(dict(amount='11.18', percent=32, currency='EUR'), worth) == '+€11.18'
+    assert value_key(dict(amount='-5.5', percent=-12, currency='EUR'), worth) == 'Loss €5.50'   # a loss keeps its word and no sign, as in the rows (#57)
+    assert value_key(None, worth) == '€46.18'   # a worth and no price paid: the worth now
+    assert value_key(None, none) == NO_WORTH
+
+
+FLEX_START = 'justify-content:flex-start'
+
+
+def test_every_fold_header_starts_at_the_left(app4, coll, client):
+    """toni.css centres every button; a header without a key (Value without a gain, In the 3D model, Consists of) stood centred (#1608, #1607 slice 1)."""
+    css = (Path(__file__).parent.parent / 'static/web/toni/bw-setdetail-b.css').read_text()
+    rule = lambda selector: css.split(selector + ' {', 1)[1].split('}', 1)[0]
+    assert FLEX_START in rule('#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle')
+    assert FLEX_START in rule('#bw-collection[data-b-copy] .bw-fold .bw-fold-toggle')   # the boxes outside the aside: status, 3D, Consists of, Other models
+    for used_price in (True, False):
+        page = owned_copy_page(coll, client, used_price=used_price)
+        toggles = page.select('#bw-collection[data-b-copy] .bw-fold-toggle')
+        modules = {t.find_parent(attrs={'data-fold': True})['data-module'] for t in toggles}
+        assert {'info', 'part-list', 'links', 'prices', 'value', 'sell', 'status', 'consists'} <= modules, modules
+        for toggle in toggles:   # each header is reached by the left-aligned rule: a toggle inside a .bw-fold box of the copy page
+            assert toggle.find_parent(class_='bw-fold') is not None, toggle
+    # In the 3D model needs a ready model, which the fixture lacks: its fold macro carries the same markup.
+    with app4.test_request_context('/'):
+        block = app4.jinja_env.from_string("{% from 'web/toni/brickwork/model_hero.html' import model_block with context %}"
+                                           "{% call model_block('3d', true) %}<div class=\"bm-group\" data-bm-group=\"model\"></div>{% endcall %}").render()
+    toggle = BeautifulSoup(block, 'html.parser').select_one('section.bw-fold[data-module="model3d"] > h2 > button.bw-fold-toggle')
+    assert toggle is not None and toggle.get_text().strip() == 'In the 3D model'

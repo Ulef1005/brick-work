@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Add: a review row's notes stand below the set** (#1585). A part-list line or a check note in Review and add no longer covers the set's number and name; it takes its own line under them, on a phone and on a computer.
+- **Sell this copy: the Missing parts chevron sits on its line** (#1576). The arrow before Missing parts · N pieces is centred on the text line instead of below it; it still turns when the row opens.
+
 - **The 3D full view frames the whole model** (#1580). The Model and Building instructions tabs fit the camera to the model's box, centred with an even margin on every side, on a phone as on a computer; the castle no longer touches the left edge or gets cut at the bottom. The steps keep one camera for the finished model.
 
 - **Can I build it? sits below the 3D model** (#1581). On the page of a set you have no copy of, the switch and its answer now come after the model, its picture row, buttons and credit, in the right column on a computer. A copy's page has no such block.

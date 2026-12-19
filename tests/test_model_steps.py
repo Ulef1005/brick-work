@@ -1,6 +1,8 @@
 """#1500 slice 1: `models3d.steps()`."""
 import json
 
+import pytest
+
 from brickwork.core import models3d
 from tests.api2 import app4, call, v2  # noqa: F401
 from tests.app4 import coll, pair  # noqa: F401
@@ -221,6 +223,19 @@ def test_converter_two_sidecar_without_heights_is_one_step(ties_env):
     assert [s['step'] for s in result['steps']] == [0]
     total = sum(p['count'] for s in result['steps'] for p in s['parts']) + sum(s['untied'] for s in result['steps'])
     assert total == len(inst)
+
+
+@pytest.mark.parametrize('with_heights', [True, False])
+def test_stepless_copy_state_and_steps_name_the_same_first_stuck_step(ties_env, monkeypatch, with_heights):
+    """#1563: a copy of a model without step markers is stuck at the same step in copy_state() and steps(): its layer, or null."""
+    db, model_id = ties_env['db'], ties_env['model_id']
+    inst = _rewrite_stepless(db, model_id, with_heights=with_heights)['inst']
+    _line, positions = _copy_with_missing(ties_env, monkeypatch)
+    state = models3d.copy_state(db, 'c1', model_id)
+    result = models3d.steps(db, model_id, 'c1')
+    expected = min(inst[pos][5] // models3d.LAYER_HEIGHT for pos in positions[-2:]) if with_heights else None
+    assert state['missing'] == positions[-2:]
+    assert state['first_stuck_step'] == result['first_stuck_step'] == expected
 
 
 def _assert_step_positions(result, expected_positions):

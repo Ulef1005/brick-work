@@ -180,6 +180,10 @@
 #bw-collection[data-b-copy] [data-module="prices"] .bc-price-footer .bc-estimate small {font:400 11.5px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-muted)}
 #bw-collection[data-b-copy] [data-module="prices"] .bc-price-records {margin:0;border:0;padding:0}
 #bw-collection[data-b-copy] [data-module="prices"] .bc-price-records>summary {font:400 13px var(--tw-font);color:var(--tw-text-2);cursor:pointer;padding:2px 0}
+/* #1576, the same chevron in Prices: it was centred on the 44 px tap height, about 11 px below "Price records · N". A set line height (the
+   summary's was normal, which no rule can measure) and the chevron at the top, centred in that line; the tap height and the turn stay. */
+#bw-collection[data-b-copy] [data-module="prices"] .bc-price-records>summary {line-height:1.4}
+#bw-collection[data-b-copy] [data-module="prices"] .bc-price-records>summary::before {align-self:flex-start;margin-top:calc((1.4em - 16px) / 2)}
 
 #bw-collection[data-b-copy] .bc-part-list .bc-part-source {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0;font:600 14px/1.35 var(--tw-font);color:var(--tw-text)}
 #bw-collection[data-b-copy] .bc-part-list>p.secondary {margin:0;font:400 12.5px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-2)}

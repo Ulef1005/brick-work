@@ -118,22 +118,27 @@ def test_on_a_phone_the_parts_toolbar_shows_icons_and_the_cards_fill_the_page():
 
 @rendered.group
 def test_the_sell_box_chevron_sits_on_the_missing_parts_line():
-    """#1576: the chevron before 'Missing parts · N pieces' is centred on the label's first line (not on the 44 px tap height) and starts on the
-    other rows' text edge, at 390 and 1440, light and dark, shut and open; open turns it."""
+    """#1576: the chevron before 'Missing parts · N pieces', and the one before 'Price records · N' in Prices, is centred on its label's first
+    line (not on the 44 px tap height) and starts on the box's text edge, at 390 and 1440, light and dark, shut and open; open turns it."""
     node, chrome = rendered.need_node(), rendered.chrome()
     with screen_gate.world('frames-setdetail') as base:
         result = subprocess.run([node, 'tests/toni_bw_sell_chevron.cjs', str(chrome), base + '/collection/item/set/7213-1', '390', '1440'],
                                 capture_output=True, text=True, timeout=240, cwd=screen_gate.ROOT)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert len(json.loads(result.stdout.splitlines()[0])) == 8
+    assert len(json.loads(result.stdout.splitlines()[0])) == 16
 
 
 def test_the_sell_box_chevron_rule_aligns_to_the_first_line():
-    """#1576 without Chrome (PRs run none): the sell box's deduction chevron starts at the top and sits in the middle of the first 1.4em line."""
+    """#1576 without Chrome (PRs run none): the sell box's deduction chevron and the Price records chevron start at the top and sit in the middle of the first 1.4em line."""
     css = (Path(__file__).parent.parent / 'static/web/toni/bw-setdetail-b.css').read_text()
     rule = css.split('#bw-collection[data-b-copy] .bc-sell .bc-sell-dis>summary::before {', 1)[1].split('}', 1)[0]
     assert 'align-self:flex-start' in rule and 'margin-top:calc((1.4em - 16px) / 2)' in rule
     assert 'font:400 13.5px/1.4 ' in css.split('.bc-sell-dis>summary {', 1)[1].split('}', 1)[0]
+    # The same in Prices (Price records · N): its summary gets the 1.4 line the margin is computed from.
+    records = '#bw-collection[data-b-copy] [data-module="prices"] .bc-price-records>summary'
+    rule = css.split(records + '::before {', 1)[1].split('}', 1)[0]
+    assert 'align-self:flex-start' in rule and 'margin-top:calc((1.4em - 16px) / 2)' in rule
+    assert records + ' {line-height:1.4}' in css
 
 def test_missing_identity_splits_missing_and_damaged():
     """The short-part deficit line splits missing and damaged pieces and caps damaged at the rest (#1396)."""

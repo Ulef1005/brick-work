@@ -255,13 +255,15 @@ def test_the_folded_value_header_of_a_copy_without_worth_says_so(coll, client):
 
 
 def test_the_folded_value_header_key_is_never_empty():
-    from brickwork.web.valuation_views import NO_WORTH, fold_key as value_key
+    from brickwork.web.valuation_views import NO_RATE, NO_WORTH, fold_key as value_key
     worth = dict(state='value', text='€46.18', mark='12 Oct')
     none = dict(state='no_quote', text='', mark='')
     assert value_key(dict(amount='11.18', percent=32, currency='EUR'), worth) == '+€11.18'
     assert value_key(dict(amount='-5.5', percent=-12, currency='EUR'), worth) == 'Loss €5.50'   # a loss keeps its word and no sign, as in the rows (#57)
     assert value_key(None, worth) == '€46.18'   # a worth and no price paid: the worth now
     assert value_key(None, none) == NO_WORTH
+    assert value_key(None, dict(state='no_rate', text='', mark='')) == NO_RATE   # waits on a rate, not "no worth"
+    assert value_key(None, dict(state='value', text='', mark='')) == NO_WORTH   # an empty worth text never empties the header
 
 
 FLEX_START = 'justify-content:flex-start'

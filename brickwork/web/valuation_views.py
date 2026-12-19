@@ -103,16 +103,20 @@ def _notes(r):
 
 
 NO_WORTH = 'No worth yet'   # the folded Value header's word for a copy with no worth (#1608); the one place to change it
+NO_RATE = 'Needs a rate'    # the folded header when the worth waits on an exchange rate, as the row's "needs a rate"
+NOT_LOADED = 'Not loaded'   # the folded header when the value could not be read (the box then says why)
 
 
 def fold_key(gain, worth):
     """The folded Value header's figure (#1608, frame 158): a gain with its sign (`+€11.18`), a loss with its word and no sign as in the rows (`Loss €5.50`, #57),
-    else the worth now, else NO_WORTH; never empty."""
+    else the worth now, else NO_RATE when the worth waits on a rate, else NO_WORTH; never empty."""
     if gain:
         value = Decimal(str(gain['amount']))
         figure = money(abs(value), gain['currency'], fixed=True)
         return f'Loss {figure}' if value < 0 else '+' + figure
-    return worth['text'] if worth['state'] == 'value' else NO_WORTH
+    if worth['state'] == 'value' and worth['text']:
+        return worth['text']
+    return NO_RATE if worth['state'] == 'no_rate' else NO_WORTH
 
 
 def module(r, label):
@@ -134,7 +138,7 @@ def detail_module(db, selected):
     try:
         rows = valuation.copies(db, [selected['id']])
     except (sqlite3.Error, ValueError):
-        return dict(error=True, label=selected.get('label') or 'Set', key=NO_WORTH)
+        return dict(error=True, label=selected.get('label') or 'Set', key=NOT_LOADED)
     row = next((r for r in rows if str(r['id']) == str(selected['id'])), None)
     return module(row, selected.get('label') or 'Set') if row else None
 

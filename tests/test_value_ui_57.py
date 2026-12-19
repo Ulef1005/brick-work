@@ -146,6 +146,7 @@ def test_a_failed_read_is_the_error_state_with_retry_not_a_broken_page(coll, cli
     text, node = module(client, coll, copy)
     assert 'The value did not load.' in text and node.select_one('a.button').get_text() == 'Retry'
     assert node['data-state'] == 'error' and node.select_one('a.button')['href'].endswith(f'copy={copy}')
+    assert 'Not loaded' in node.get_text()   # #1608: the folded header says the read failed, not "No worth yet"
 
 
 # ---- B. Paid vs value on Statistics ----

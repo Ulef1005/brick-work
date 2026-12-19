@@ -114,6 +114,12 @@ def _photo(n, caption=''):
     return {'id': n, 'index': n - 1, 'url': f'/photos/{n}.jpg', 'caption': caption, 'created_at': '2026-12-01'}
 
 
+def _model_column(html):
+    """The model's part of the right column on a two-column set page (#1607): stage, controls, credit; the aside follows it."""
+    start = html.index('<div class="bm-hero-model">')
+    return html[start:html.index('class="bc-detail-aside"', start)]
+
+
 def _set_detail(item_id=101, *, wish=False, item_type='S', image=None, photos=None, copy_id=7, progress=None, year=1988, item_no='6085-1'):
     return SimpleNamespace(
         progress=progress,
@@ -415,7 +421,7 @@ def test_picture_row_ready_model_with_viewer_gets_the_row_with_3d_first(setpage_
     assert 'bw-model3d.js' in html
     group = re.search(r'<div class="bm-group" data-bm-group="model"[^>]*>', html).group(0)
     assert not re.search(r'\bhidden\b', group), group
-    block = re.search(r'<section class="bm-block[^"]*" data-bm-block="3d"[^>]*aria-label="In the 3D model">.*</section>', html, re.DOTALL).group(0)
+    block = _model_column(html)
     assert 'data-bm-group="model"' in block
     assert 'data-bm-controls' in block
     assert 'Open 3D view' in block
@@ -431,7 +437,7 @@ def test_ready_model_without_photos_or_picture_has_no_row(setpage_env):
     assert 'data-bm-strip' not in html
     assert 'bw-hero-media.js' not in html
     assert 'data-model-url=' in html
-    assert 'data-bm-block="3d"' in html
+    assert 'data-bm-group="model"' in _model_column(html)
 
 
 def test_ready_model_with_picture_and_no_photos_gets_a_two_entry_row(setpage_env):
@@ -466,7 +472,7 @@ def test_missing_colour_choice_sits_in_the_model_group_hidden_with_the_switch(se
     assert html.count('data-bm-colour-choice') == 1
     assert 'data-bm-missing-switch' in html
     assert '<div class="bm-colour-choice c-box" data-bm-colour-choice hidden>' in html
-    block = re.search(r'<section class="bm-block[^"]*" data-bm-block="3d"[^>]*aria-label="In the 3D model">.*</section>', html, re.DOTALL).group(0)
+    block = _model_column(html)
     group = block[block.index('data-bm-group="model"'):]
     assert group.index('data-bm-missing-switch') < group.index('data-bm-colour-choice') < group.index('class="bm-credit"')
     assert 'data-bm-set-id="150"' in re.search(r'<div class="bm-stage[^>]*>', html).group(0)
@@ -791,16 +797,14 @@ def test_build_box_sits_below_the_3d_block_and_above_the_next_box(setpage_env, m
     assert boxes[0].find_parent(attrs={'data-bm-block': '3d'}) is None          # not inside the 3D block
     assert 'data-b-detail' in html and 'data-b-copy' not in html                # the page of a set without a copy
     box = html.index('class="bm-build"')
-    section = re.search(r'<section class="([^"]*)" data-bm-block="3d"', html)
-    assert 'bw-fold' not in section.group(1)                                     # the plain, unfolded 3D block
-    section_start = section.start()
-    section_end = html.index('</section>', section_start)
-    assert section_end < box                                     # outside the In the 3D model block
+    assert boxes[0].find_previous_sibling(class_='bm-hero-model') is not None   # after the model, 24 px below its credit (#1607, frame 165)
+    section = re.search(r'<section class="([^"]*)" data-bm-block="3d"', html)   # on the two-column page the block holds only its rows, if any
+    assert section is None or 'bw-fold' not in section.group(1)                  # the plain, unfolded 3D block
     assert html.index('data-bm-strip') < box                     # below the picture row
     assert html.index('data-bm-play') < box                      # below the buttons
     assert html.index('class="bm-credit"') < box                 # below the credit
     right = html.index('class="bm-hero-right"')
-    assert right < box < html.index('bc-detail-layout')          # in the right column, above the next box
+    assert right < box < html.index('class="bc-detail-aside"')  # in the right column, above the aside's boxes
     assert html.count('class="bm-build"') == 1
     assert 'I can build 82 % of this from my loose parts' in html[box:]
 
@@ -859,7 +863,7 @@ def test_build_box_absent_on_a_copys_page(setpage_env, monkeypatch):
     db.execute("INSERT INTO copy (id, item_id, archived_at) VALUES ('7', 176, NULL)")
     db.commit()
     html = render(_set_detail(176, image=5, photos=[_photo(1)]), query='?copy=7')
-    assert 'data-bm-block="3d"' in html
+    assert 'data-bm-group="model"' in _model_column(html)
     assert 'class="bm-build"' not in html
     assert 'Can I build it?' not in html
 

@@ -202,4 +202,6 @@ def test_the_main_model_is_not_listed_when_an_alternate_is_shown(page_env):
     html = page_env['render'](detail, f'?model={ids[0]}')
     section = html[html.index(HEADING):] if HEADING in html else ''
     assert section.count('bm-section-row"') + section.count('bm-section-row ') >= 1
-    assert f'model/{ids[0]}' not in section                    # the model in the picture is not offered again
+    offered = re.findall(r'<div class="bm-other"><a class="bm-section-row" href="([^"]*)"', section)
+    assert offered and not any(f'model/{ids[0]}' in href for href in offered)   # the model in the picture is not offered again
+    # (from 1024 px the page's Open 3D view, which links the model in the picture, can follow the heading: #1607)

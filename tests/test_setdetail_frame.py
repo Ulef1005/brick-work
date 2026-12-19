@@ -1,6 +1,8 @@
 """Set detail in the B′ design (frame 12, #507): the 'frames-setdetail' world stages 7213-1 copy 1 with the frame's gaps, loose stock, prices and part-out coverage."""
+from contextlib import closing, contextmanager
 from decimal import Decimal
 import json
+import sqlite3
 import subprocess
 from pathlib import Path
 
@@ -12,7 +14,8 @@ from brickwork.core import partout, selling
 from brickwork.core.admin import database
 from brickwork.demo import clock, frames_setdetail
 from scripts import screen_gate
-from tests import rendered
+from brickwork.web import model_views
+from tests import model3d_helpers, rendered
 from tests.test_orders_frame import fetch
 
 COPY = frames_setdetail.COPY
@@ -114,6 +117,204 @@ def test_on_a_phone_the_parts_toolbar_shows_icons_and_the_cards_fill_the_page():
     assert all(b['icon'] > 0 and b['word'] == 0 for b in phone['buttons']), phone
     assert all(b['icon'] == 0 and b['word'] > 0 for b in desktop['buttons']), desktop
     assert all(abs(width - phone['full']) <= 1 for width in phone['columns']) and phone['scroll'] <= 390, phone
+
+
+
+@contextmanager
+def _world_with_models(monkeypatch, *sets, world='frames-setdetail', items='', alternate=True, photo=False, state='ready'):
+    """World `world` with a 3D model in `state` (and, with `alternate`, an alternate one) for each of `sets` (set numbers) and of the items the query
+    `items` names, and with `photo` one photo of each set's first copy (the picture row's photo entry), served; yields its base URL (#1607)."""
+    build = screen_gate.build_store
+
+    def with_models(name, store):
+        build(name, store)
+        with closing(sqlite3.connect(str(store))) as db:
+            db.row_factory = sqlite3.Row
+            ids = [db.execute("SELECT id FROM item WHERE born_namespace='sets' AND born_key=?", (born,)).fetchone()[0] for born in sets]
+            for item in ids if photo else []:
+                db.execute("INSERT INTO photo(id,item_id,copy_id,local_path,created_at) SELECT 'photo-1607-'||id,item_id,id,'data/images/own/1607.png',"
+                           "'2026-12-01T00:00:00.000Z' FROM copy WHERE item_id=? ORDER BY id LIMIT 1", (item,))
+            for item in ids + ([row[0] for row in db.execute(items)] if items else []):
+                model3d_helpers.add_model(db, item, state, tmp_path=Path(store).parent, title='Main model')
+                if alternate:
+                    model3d_helpers.add_model(db, item, 'ready', tmp_path=Path(store).parent, title='Alternate model', position=1, flags=['alternate'])
+            db.commit()
+
+    monkeypatch.setattr(screen_gate, 'build_store', with_models)
+    with screen_gate.world(world) as base:
+        yield base
+
+
+def _wide(base, path, width=1440, mode='viewer'):
+    node, chrome = rendered.need_node(), rendered.chrome()
+    result = subprocess.run([node, 'tests/toni_bw_setdetail_wide.cjs', str(chrome), base + path, str(width), mode],
+                            capture_output=True, text=True, timeout=240, cwd=screen_gate.ROOT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return json.loads(result.stdout.splitlines()[0])
+
+
+def _assert_two_columns(shown, box_gap=0, aside=6, frame=164):
+    """Frames 164 and 165 at 1440 (design/sources/x/x12_frames.py): columns 7/12 and 5/12 of 1376 with 32 between, the 3D box 560 x 350, the blocks
+    of a column 24 apart, the boxes of the left stack `box_gap` apart (a copy's flat boxes touch, frame 164; a wish's cards stand 24 apart, frame 165),
+    the `aside` boxes 10 apart. Frame 164 only: every header of a column on one left edge, and the columns end near each other. Frame 165 draws the parts
+    flat at the column's edge; the page keeps them in their card, whose header stands 15 px in, and keeps the aside cards in the right column under
+    the model, where the frame has only the model and Can I build it?: both are the page's choice, not the frame's, so these two checks skip it."""
+    assert shown['light']['body'] != shown['dark']['body'], 'the dark theme did not apply'
+    for theme, page in shown.items():
+        left, right, stage = page['left'], page['right'], page['stage']
+        assert page['scroll'] <= 1440, (theme, page['scroll'])
+        assert abs(stage['w'] - 560) <= 1 and abs(stage['h'] - 350) <= 1, (theme, stage)
+        assert abs(left['column']['x'] - 32) <= 1 and abs(left['column']['w'] - 784) <= 1, (theme, left['column'])
+        assert abs(right['column']['x'] - 848) <= 1 and abs(right['column']['w'] - 560) <= 1, (theme, right['column'])
+        for column in (left, right):
+            blocks = column['blocks']
+            # A copy's status box (the head's last part) meets the boxes below it: frame 164 draws them as one flat stack.
+            gaps = [box_gap if frame == 164 and column is left and b is blocks[-1] else 24 for b in blocks[1:]]
+            assert all(abs(b['y'] - a['bottom'] - gap) <= 1 for a, b, gap in zip(blocks, blocks[1:], gaps)), (theme, [b['y'] - a['bottom'] for a, b in zip(blocks, blocks[1:])], blocks)
+            assert frame != 164 or column['heads'] and max(column['heads']) - min(column['heads']) <= 1, (theme, column['heads'], column['boxes'])
+        boxes = left['boxes']
+        assert all(abs(b['y'] - a['bottom'] - box_gap) <= 1 for a, b in zip(boxes, boxes[1:])), (theme, boxes)
+        cards = right['boxes']
+        assert len(cards) == aside and all(abs(b['y'] - a['bottom'] - 10) <= 1 for a, b in zip(cards, cards[1:])), (theme, cards)
+        # The columns end near each other: less than the tallest box apart (frame 164 itself ends 206 px apart with Consists of 493 tall).
+        tallest = max(b['h'] for b in boxes + cards)
+        assert frame != 164 or abs(left['column']['bottom'] - right['column']['bottom']) < tallest, (theme, left['column'], right['column'], tallest)
+
+
+@rendered.group
+def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
+    """#1607 slice 3, frame 164: a copy with a ready 3D model; left the facts, status, In the 3D model and Consists of; right the model and the six aside boxes."""
+    with _world_with_models(monkeypatch, '7213-1', photo=True) as base:
+        shown, phone = _wide(base, '/collection/item/set/7213-1', mode='media'), _wide(base, '/collection/item/set/7213-1', 390)
+    _assert_media_follows_the_choice(shown.pop('media'))
+    _assert_two_columns(shown)
+    names = [b['name'] for b in shown['light']['left']['boxes']]
+    assert names[:3] == ['status', 'model3d', 'other-models'] and names[-1] == 'consists', names
+    _assert_models_side_by_side(shown)
+    assert [b['name'] for b in shown['light']['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell']
+    # The phone order of main stays, the In the 3D model header ('title') above the controls (main at 526960d8, measured at 390 with this fixture).
+    assert phone['light']['order'] == ['back', 'stage', 'title', 'controls', 'setup', 'picker', 'credit', 'open3d', 'rows', 'others', 'text', 'copy',
+                                       'aside', 'main'], phone['light']['order']
+    assert phone['light']['scroll'] <= 390
+
+
+@rendered.group
+def test_at_1440_a_set_without_a_copy_stands_in_two_columns(monkeypatch):
+    """#1607 slice 4, frame 165: a set without a copy; the parts move up into the left column, the right column holds the model and the cards."""
+    _buildable(monkeypatch)
+    with _world_with_models(monkeypatch, '6085-1') as base:
+        shown, phone = _wide(base, '/collection/item/set/6085-1'), _wide(base, '/collection/item/set/6085-1', 390)
+        page = fetch(base, '/collection/item/set/6085-1')
+    # The Model select beside Other models goes with the model group: a chosen photo hides it, as it did inside the group before the split.
+    assert page.select_one('.bm-models > .bm-picker').get('data-bm-group') == 'model'
+    _assert_two_columns(shown, box_gap=24, aside=3, frame=165)
+    _assert_build_under_the_model(shown)
+    _assert_models_side_by_side(shown)
+    assert 'consists' in [b['name'] for b in shown['light']['left']['boxes']], shown['light']['left']['boxes']
+    # The phone order of main (#1581) stays: the model, its controls, the select, the credit, the rows, Can I build it?, Other models, then the text.
+    assert phone['light']['order'] == ['back', 'stage', 'controls', 'picker', 'credit', 'open3d', 'rows', 'build', 'others', 'text', 'aside', 'main'], phone['light']['order']
+    assert phone['light']['scroll'] <= 390
+
+
+@rendered.group
+def test_between_761_and_1023_the_set_page_keeps_the_grid_of_main(monkeypatch):
+    """#1607: the two-column regroup starts at 1024 px; at 900 the page stands as on main (526960d8, measured with this fixture): the hero's 5:7 grid
+    with 32 between, the model across the right column, its boxes full width below."""
+    with _world_with_models(monkeypatch, '7213-1', '6085-1') as base:
+        copy, plain = _wide(base, '/collection/item/set/7213-1', 900), _wide(base, '/collection/item/set/6085-1', 900)
+    for name, shown, main in (('7213-1', copy, {'stage': (396, 488, 336), 'copy': (16, 348), 'aside': (16, 868)}),
+                              ('6085-1', plain, {'stage': (397, 483, 333), 'text': (20, 345), 'aside': (20, 860)})):
+        for theme, page in shown.items():
+            at = page['at']
+            assert page['scroll'] <= 900, (name, theme, page['scroll'])
+            stage, aside = at['stage'], at['aside']
+            # The grid: content width W from the boxes below, the left column 5/12 of W - 32, the model 32 to its right, as wide as the rest.
+            left = (aside['w'] - 32) * 5 / 12
+            assert abs(stage['x'] - (aside['x'] + left + 32)) <= 1 and abs(stage['w'] - (aside['w'] - 32 - left)) <= 1, (name, theme, stage, aside)
+            assert abs(stage['x'] - main['stage'][0]) <= 1 and abs(stage['w'] - main['stage'][1]) <= 1 and abs(stage['h'] - main['stage'][2]) <= 1, (name, theme, stage)
+            for mark, (x, w) in ((k, v) for k, v in main.items() if k != 'stage'):
+                assert abs(at[mark]['x'] - x) <= 1 and abs(at[mark]['w'] - w) <= 1, (name, theme, mark, at[mark])
+            # As on main, the back link and the model start on one line, left at the content edge.
+            assert abs(at['back']['y'] - stage['y']) <= 1 and abs(at['back']['x'] - aside['x']) <= 1, (name, theme, at['back'], stage)
+            # Every right-hand element of the model stands in the right column, the boxes below everything else.
+            for mark in ('controls', 'credit', 'open3d', 'others'):
+                assert at[mark] and abs(at[mark]['x'] - stage['x']) <= 1, (name, theme, mark, at[mark])
+            assert aside['y'] >= max(b['bottom'] for b in at.values() if b and b is not aside and b['x'] >= stage['x'] - 1), (name, theme, aside)
+            if name == '6085-1':
+                # Main's 12 px between the parts of the right column (stage, controls, Model select, credit).
+                for upper, lower in (('stage', 'controls'), ('controls', 'picker'), ('picker', 'credit')):
+                    assert abs(at[lower]['y'] - at[upper]['bottom'] - 12) <= 1, (name, theme, upper, lower, at[upper], at[lower])
+
+
+@rendered.group
+def test_below_1024_the_model_header_hides_with_the_model(monkeypatch):
+    """#1607 review: below 1024 px the In the 3D model header goes when another picture is chosen or the viewer fails, as the folded block
+    does on main (bw-setdetail-b.css), and comes back with the model."""
+    with _world_with_models(monkeypatch, '7213-1', photo=True) as base:
+        shown = {width: _wide(base, '/collection/item/set/7213-1', width, mode='media')['media'] for width in (390, 900)}
+    for width, media in shown.items():
+        assert media['start']['entries'] >= 2 and media['start']['title'] == 1, (width, media)
+        assert media['other']['title'] == 0 and media['model']['title'] == 1 and media['failed']['title'] == 0, (width, media)
+
+
+@rendered.group
+def test_at_1440_a_set_picture_without_a_model_is_not_cropped(monkeypatch):
+    """#1607 review: the split's 3D box is 16:10; the catalogue picture (16:11) of a set whose model is still pending is fitted into it, never
+    cropped (DESIGN-CHECK, set images)."""
+    with _world_with_models(monkeypatch, '7213-1', state='pending', alternate=False) as base:
+        shown = _wide(base, '/collection/item/set/7213-1', mode='plain')
+    for theme, page in shown.items():
+        stage, picture = page['stage'], page['picture']
+        assert picture, (theme, page['at'])
+        assert picture['x'] >= stage['x'] - 1 and picture['y'] >= stage['y'] - 1, (theme, stage, picture)
+        assert picture['x'] + picture['w'] <= stage['x'] + stage['w'] + 1 and picture['bottom'] <= stage['bottom'] + 1, (theme, stage, picture)
+        assert page['scroll'] <= 1440
+
+
+@rendered.group
+def test_at_1440_the_wish_page_stands_in_two_columns(monkeypatch):
+    """#1607 slice 4, frame 165: the wish page of screen 46 with a ready 3D model; its answer and parts in the left column, the model in the right."""
+    with _world_with_models(monkeypatch, world='demo-wish-parts', items="SELECT item_id FROM wish WHERE id='wish-parts'", alternate=False) as base:
+        shown, phone = _wide(base, '/collection/wishes/wish-parts'), _wide(base, '/collection/wishes/wish-parts', 390)
+    _assert_two_columns(shown, box_gap=24, aside=2, frame=165)                   # the wish's own box and Prices
+    # No Can I build it? here: the wished set has a copy in this world, and the box shows only for a set without one (model_views).
+    assert [b['name'] for b in shown['light']['left']['boxes']][-2:] == ['bc-wish-answer', 'consists'], shown['light']['left']['boxes']
+    # The phone order of main stays: the model, its controls, the credit, the rows, then the text, the wish's answer, its box and the parts.
+    assert phone['light']['order'] == ['back', 'stage', 'controls', 'credit', 'open3d', 'rows', 'text', 'answer', 'aside', 'main'], phone['light']['order']
+    assert phone['light']['scroll'] <= 390
+
+
+def _buildable(monkeypatch):
+    """Can I build it? shows for a ready model: the stub of test_model3d_setpage._real_buildable (517 of 631 parts)."""
+    monkeypatch.setattr(model_views.models3d, 'buildable', lambda db, model_id: {
+        'percent': 82, 'parts_available': 517, 'parts_total': 631, 'missing_parts': 114, 'missing_lines': 13,
+        'export_url': '/workbench/build-scout/x/export'})
+
+
+def _assert_build_under_the_model(shown):
+    """Frame 165: Can I build it? stands in the right column 24 px under the model's block (x12_frames.py, GAP)."""
+    for theme, page in shown.items():
+        blocks = page['right']['blocks']
+        names = [b['name'] for b in blocks]
+        assert names[:2] == ['bm-hero-model', 'bm-build'], (theme, names)
+        assert abs(blocks[1]['y'] - blocks[0]['bottom'] - 24) <= 1, (theme, blocks[:2])
+
+
+def _assert_media_follows_the_choice(media):
+    """bw-hero-media.js on the two-column page: the model's rows in the left column and the Model select beside Other models show only while the
+    3D model is the chosen medium, and hide for good when the viewer fails; the In the 3D model header goes with its rows."""
+    assert media['start']['entries'] >= 2, media
+    assert media['start']['rows'] > 0 and media['start']['picker'] == 1 and media['start']['title'] == 1, media
+    assert media['other']['rows'] == 0 and media['other']['picker'] == 0 and media['other']['title'] == 0, media
+    assert media['model'] == media['start'], media
+    assert media['failed']['rows'] == 0 and media['failed']['picker'] == 0 and media['failed']['title'] == 0, media
+
+
+def _assert_models_side_by_side(shown):
+    """Frame 110: the Model select stands beside Other models, their tops level."""
+    for theme, page in shown.items():
+        others, picker = page['models']['others'], page['models']['picker']
+        assert picker['x'] >= others['x'] + others['w'] - 1 and abs(picker['y'] - others['y']) <= 1, (theme, page['models'])
 
 
 @rendered.group

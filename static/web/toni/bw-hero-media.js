@@ -10,7 +10,8 @@
     const row = strip ? strip.closest('.bm-row') : root.querySelector('.bm-row');
     const picture = stage.querySelector('.bc-hero-picture');
     const panes = Array.from(stage.querySelectorAll('[data-bm-pane="photo"]'));
-    const modelGroup = root.querySelector('[data-bm-group="model"]');
+    // Two-column set page (#1607): the In the 3D model rows stand in the left column, outside root.
+    const modelGroups = Array.from(document.querySelectorAll('[data-bm-group="model"]'));
     const pictureGroup = root.querySelector('[data-bm-group="picture"]');
     const photoGroup = root.querySelector('[data-bm-group="photo"]');
     const captionText = root.querySelector('[data-bm-caption-text]');
@@ -71,7 +72,7 @@
         pane.hidden = !show;
         if (show) begin(pane);
       }
-      if (modelGroup) modelGroup.hidden = media !== '3d';
+      modelGroups.forEach((g) => { g.hidden = media !== '3d'; });
       if (pictureGroup && (hasPictureEntry || media === '3d')) pictureGroup.hidden = media !== 'picture';
       if (photoGroup) photoGroup.hidden = media !== 'photo';
       if (media === 'photo') {
@@ -119,7 +120,7 @@
       const hadFocus = entries[failedIdx] === document.activeElement;
       entries[failedIdx].remove();
       entries = strip ? Array.from(strip.querySelectorAll('[data-bm-entry]')) : [];
-      if (modelGroup) modelGroup.hidden = true;
+      modelGroups.forEach((g) => { g.hidden = true; });
       if (row && entries.length < 2) row.hidden = true;
       if (wasChosen) {
         current = -1;

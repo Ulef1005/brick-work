@@ -380,6 +380,66 @@ dialog.bm-share-dialog::backdrop {
   color: var(--bw-text-2, var(--tw-text-2, inherit));
 }
 
+/* Can I build it? sits below the 3D block, its picture row, buttons and credit (#1581, frame 160). */
+.bm-build {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--bw-space-3, 12px);
+  padding-top: 4px;
+  border-top: 1.5px solid var(--tw-rule, currentColor);
+}
+
+/* The answer: sentence, coverage bar and count line (#1581 slice 3, frames 160 and 127). */
+.bm-build-answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bw-space-3, 12px);
+  align-self: stretch;
+}
+
+.bm-build-answer[hidden] {
+  display: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-note {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-bar {
+  display: flex;
+  width: 100%;
+  height: 8px;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-bar i {
+  display: block;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-fill {
+  background: var(--tw-accent);
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-rest {
+  flex: 1;
+  background: repeating-linear-gradient(45deg, var(--tw-text) 0 1.5px, transparent 1.5px 4px);
+  box-shadow: inset 0 0 0 1px var(--tw-text);
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-count {
+  margin: 4px 0 6px;
+  font: 400 12px var(--tw-mono);
+  color: var(--tw-text-2);
+}
+
+/* It belongs to the 3D model: hidden while a picture or photo is shown, as when it sat in the model group. */
+.bm-hero-right:has([data-bm-group="model"][hidden]) .bm-build {
+  display: none;
+}
+
 #bw-collection[data-bm-state="failed"] [data-bm-show-line],
 #bw-collection[data-bm-state="empty"] [data-bm-show-line] {
   display: none;

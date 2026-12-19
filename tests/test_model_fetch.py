@@ -533,3 +533,23 @@ def test_a_cancelled_recheck_is_not_queued_again_at_start(coll, pair, monkeypatc
 
     _, checked = model_fetch.check_sets(coll.db, via='app')
     assert len(checked) == 1
+
+
+def test_queue_due_reads_the_cancels_in_its_write_transaction(coll, monkeypatch):
+    """#1499 review: queue_due reads the stale rows and the cancels in the transaction that queues."""
+    _adapter(monkeypatch, {})
+    coll.add_copy('1000-1')
+    item = coll.item('sets', '1000-1')
+    current = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    with transaction(coll.db):
+        models3d.put_lookup(coll.db, item, {'models': [], 'omr_page': PAGE}, now=current - timedelta(days=29))
+    seen = []
+    real = pipeline.cancelled_last
+
+    def spy(conn, *args, **kwargs):
+        seen.append(conn.in_transaction)
+        return real(conn, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline, 'cancelled_last', spy)
+    assert len(models3d.queue_due(coll.db, now=current)) == 1
+    assert seen == [True]

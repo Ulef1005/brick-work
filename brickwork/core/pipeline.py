@@ -278,9 +278,19 @@ class Pipeline:
                 return None
             stamp = now()
             _own(self.db, job, stamp)
-            self.db.execute("UPDATE main.job SET state='running', attempts=attempts+1, retry_at=NULL, updated_at=? WHERE id=?", (stamp, job))
+            self.db.execute("UPDATE main.job SET state='running', attempts=attempts+?, retry_at=NULL, updated_at=? WHERE id=?",
+                            (int(self._counts_a_try(snapshot)), stamp, job))
             _CLAIMED_JOBS.add(_claim_key(self.path, job))
             return self.status(job)
+
+    def _counts_a_try(self, snapshot):
+        # #1497: a run whose next step is `convert` while the parts library is missing only waits, so the claim does not count it;
+        # decided before the count, so a run cut short keeps no try either. A library gone between claim and step still counts.
+        pending = [s['name'] for s in snapshot['steps'] if not _settled(s)]
+        if pending[:1] != ['convert']:
+            return True
+        from .model_convert import waits_for_library
+        return not waits_for_library(self.db)
 
     def _put(self, job, step, state, *, source=None, error=None, code=None, retry_at=None, count=0, total=1):
         with transaction(self.db):
@@ -600,11 +610,13 @@ CANCELLED = 'Cancelled'
 
 
 def cancelled_last(db, step, key="item_id"):
-    """The keys (`key` is an SQL expression over `job`: the item, or a payload field) whose newest job with `step` was cancelled in Jobs.
-    A start does not queue these again (#1499); Retry, or a new job queued by hand, makes a newer job that is not cancelled."""
-    return {r[0] for r in db.execute(f'''SELECT {key} FROM main.job WHERE state='failed' AND error=? AND id IN (SELECT max(id) FROM main.job j
-        WHERE kind=? AND {key} IS NOT NULL AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?) GROUP BY {key})''',
-                                    (CANCELLED, KIND, step))}
+    """The keys (`key` is an SQL expression over `job`: the item, or a payload field) whose latest `step` was cancelled in Jobs.
+    Latest is the step changed last (its `updated_at`; in the same millisecond one not cancelled, then the higher job id): a Retry
+    of an older job, or a new job queued by hand, wins over a cancel. A start does not queue these keys again (#1499)."""
+    return {r[0] for r in db.execute(f'''SELECT k FROM (SELECT {key} k, s.state, s.error, row_number() OVER (PARTITION BY {key}
+        ORDER BY s.updated_at DESC, s.state='failed' AND s.error IS ? ASC, j.id DESC) n FROM main.job j JOIN main.job_step s
+        ON s.job_id=j.id AND s.name=? WHERE j.kind=? AND {key} IS NOT NULL) WHERE n=1 AND state='failed' AND error=?''',
+                                    (CANCELLED, step, KIND, CANCELLED))}
 
 
 def cancel_batch(db, batch, *, via='app', actor=None):

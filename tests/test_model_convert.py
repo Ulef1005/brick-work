@@ -606,6 +606,41 @@ def test_waits_for_the_parts_library_are_not_tries(db, pair, monkeypatch):
     assert models3d.get(db, model['id'])['state'] == 'pending'
 
 
+def test_an_interrupted_wait_for_the_parts_library_is_not_a_try(db, pair, monkeypatch):
+    """#1497 review: the claim decides before it counts, so a run cut short on its way to the library wait keeps no try on disk."""
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    in_flight = []
+    real_step = model_convert.run_step
+
+    def killed(conn, snapshot):
+        in_flight.append(conn.execute('SELECT attempts FROM main.job WHERE id=?', (job,)).fetchone()[0])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(model_convert, 'run_step', killed)
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.Pipeline(db).run(job)
+    assert in_flight == [0]                                         # what a kill at this point leaves in the database
+    status = pipeline.Pipeline(db).status(job)
+    assert (status['state'], status['attempts']) == ('queued', 0)
+
+    monkeypatch.setattr(model_convert, 'run_step', real_step)
+    status, step = _run(db, job)
+    assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_convert.MISSING_LIBRARY_MESSAGE, 0)
+
+    _install_library(pair)
+    _make_due(db, job)
+
+    def refuse(*_args, **_kwargs):
+        raise OSError('No space left on device')
+
+    monkeypatch.setattr(model_convert.os, 'replace', refuse)
+    status, step = _run(db, job)
+    assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_convert.SAVE_WAIT_MESSAGE, 1)
+
+
 def test_a_cancelled_conversion_batch_is_not_queued_again_at_start(db, pair, monkeypatch):
     """#1499: a conversion cancelled in Jobs stays cancelled at the next start; the explicit setup step and Retry queue it again."""
     _install_library(pair)
@@ -627,3 +662,48 @@ def test_a_cancelled_conversion_batch_is_not_queued_again_at_start(db, pair, mon
     assert model_convert.queue_stale(db, include_cancelled=True) == 1   # Set up 3D models' step queues the rest
     assert len(_convert_jobs(db, pending['id'])) == 2
     assert [j['id'] for j in _convert_jobs(db, outdated['id'])] == [jobs[1]]
+
+
+def test_queue_stale_reads_the_cancels_in_its_write_transaction(db, pair, monkeypatch):
+    """#1499 review: a Cancel between the read of the cancels and the queueing cannot slip through: both run in one transaction."""
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        add_model(db, item_id, state='pending', fixture='model3d')
+    seen = []
+    real = pipeline.cancelled_last
+
+    def spy(conn, *args, **kwargs):
+        seen.append(conn.in_transaction)
+        return real(conn, *args, **kwargs)
+
+    monkeypatch.setattr(model_convert.pipeline, 'cancelled_last', spy)
+    assert model_convert.queue_stale(db) == 1
+    assert seen == [True]
+
+
+def test_a_retried_older_conversion_wins_over_a_newer_cancel(db, pair):
+    """#1499 review: Retry puts an older job back in place, so the latest job is the one changed last, not the highest id."""
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='ready', fixture='model3d', converter_version='0', library_version=RELEASE)
+    older = _queue(db, model['id'])
+    with transaction(db):
+        db.execute("UPDATE main.job SET state='failed', error='The 3D model could not be converted', updated_at=? WHERE id=?",
+                   ('2000-01-01T00:00:00.000Z', older))
+        db.execute("UPDATE main.job_step SET state='failed' WHERE job_id=?", (older,))
+    batch = pipeline.new_batch('models')
+    newer = _queue(db, model['id'], batch=batch)
+    assert pipeline.cancel_batch(db, batch) == 1
+    assert model['id'] in pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)
+
+    pipeline.Pipeline(db).queue_retry(older)
+    assert model['id'] not in pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)
+    with transaction(db):                                           # the same millisecond: the step that is not cancelled wins
+        db.execute("UPDATE main.job_step SET updated_at='2001-01-01T00:00:00.000Z' WHERE job_id IN (?, ?)", (older, newer))
+    assert model['id'] not in pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)
+    with transaction(db):                                           # the retried job failed again: the model is still outdated
+        db.execute("UPDATE main.job SET state='failed', error='The 3D model could not be converted' WHERE id=?", (older,))
+    assert model_convert.queue_stale(db) == 1
+    assert [j['id'] for j in _convert_jobs(db, model['id'])][:2] == [older, newer]

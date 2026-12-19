@@ -1342,7 +1342,8 @@ paths:
       operationId: get_copies_by_id_model_state
       x-mcp-tool: get_copy_model_state
       summary: Which instances of a ready 3D model of the copy's set are missing or damaged, by their position in the model, and the first step the
-        build would stop at. Not found for a model that is not ready or is another set's.
+        build would stop at (for a file without step markers its layer, as the steps read numbers it; null when the file has neither step markers
+        nor heights). Not found for a model that is not ready or is another set's.
       tags:
       - Copies
       security:
@@ -7960,8 +7961,9 @@ paths:
       operationId: get_sets_by_number_by_no_models_by_id_buildable
       summary: 'How much of a set a ready 3D model could build from all the loose stock (no source chosen): the model''s missing and damaged
         positions, Build Scout''s numbers for the set and the link to its missing list (null when nothing is missing). An
-        alternate model is compared by its own placed parts: its positions and numbers are its own, the link stays the set''s. Not
-        found for a model of another set, one that is not ready or a set Build Scout cannot compare.'
+        alternate model is compared by its own placed parts: its positions and numbers are its own, the link stays the set''s.
+        first_stuck_step is numbered as the steps read numbers it (for a file without step markers its layer; null when the file has neither step
+        markers nor heights). Not found for a model of another set, one that is not ready or a set Build Scout cannot compare.'
       tags:
       - Items
       security:
@@ -8178,7 +8180,8 @@ paths:
       operationId: get_sets_by_number_by_no_models_by_id_steps
       summary: 'The build steps of a set''s ready 3D model, one entry per step (for a file without step markers, one per layer of one brick height, kind layers) with the parts it places (item, colour, count) and the
         sub-models that place an instance in it. With copy, each part also says how many of its instances in the step the copy has and
-        how many it misses, and first_stuck_step names the first step that needs a missing part. Not found for a model of another set,
+        how many it misses, and first_stuck_step names the first step (or layer) that needs a missing part, null for a file with neither step
+        markers nor heights. Not found for a model of another set,
         one that is not ready or a copy of another set.'
       tags:
       - Items

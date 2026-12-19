@@ -51,7 +51,7 @@ The **Sell this copy** card sits between **Prices** and **Value**. It changes no
 
 1. Read the pills at the top. They show the condition and the state: **Sealed**, **Not checked**, **Incomplete**, **Complete** or **Complete, N damaged**. If it says **Not checked**, select **Check this copy** and work through the check first. A sealed copy needs no check.
 2. Read **Asking price**. The card starts from the used sold average for this condition, or the new average for a new or sealed copy. It then takes off the used price of each missing part and figure.
-3. Open **Missing parts** and **Missing figures** to see each line: colour, name, part number and price. A line with no fresh price is a dashed row marked **needs evidence**. It is left out of the sum.
+3. Open **Missing parts** and **Missing figures** to see each line: colour, name, part number and price. A line with no fresh price is a dashed row marked **price missing**. It is left out of the sum.
 4. Read the last row of the sum. If the deductions would take the price below the part-out value of what is present, the card uses that value as the asking price and says so. Parting out is then the floor you never sell under.
 5. If the card shows **no sales**, select **Update price**. If it shows **needs a rate**, add the rate in **Tools & Admin → Settings → Money and prices**. Until then **Copy listing text** stays off.
 

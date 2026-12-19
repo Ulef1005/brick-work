@@ -552,3 +552,40 @@ for(const figureMode of [false,true]) {
   assert.deepEqual(plain(progress(half)),{found:1,missing:0,skipped:0,remaining:1});
   console.log('Brick Work by-section step card and finished list passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+// #1575 slice 4 (frame 156): the damaged control in a missing-only run, by line and by section: "Some are damaged", D opens it, "+" posts set_damaged, Undo takes it back, a lower found lowers damaged.
+(async()=>{
+  const opts={endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'};
+  const actions=(screen,name)=>screen.stage.querySelectorAll('[data-action]').filter(b=>b.dataset.action===name);
+  const run=make();run.copy={id:'copy',completeness_source:'derived'};run.rows.forEach(r=>{r.name='Part';r.item_no=r.token;r.color_name='Red';});
+  run.rows[1].quantity=3;run.rows[1].missing=1;run.session.scope='missing';run.session.members=['p:2'];run.session.order=['p:2'];run.session.answers={'p:1':'answered'};run.session.spares='no';
+  let screen=boot(run,opts);
+  assert(screen.stage.text.includes('Missing only'));assert.equal(actions(screen,'toggle_damaged').length,1);assert(!screen.stage.text.includes('Damaged pieces are there'),'closed by default');
+  screen.key('d');assert(screen.stage.text.includes('Damaged pieces are there, so they count as found.'));assert(screen.stage.text.includes('of 2'));
+  screen.click('set_damaged');
+  assert.deepEqual(plain([screen.sent[0].payload.action,screen.sent[0].payload.token,screen.sent[0].payload.damaged]),['set_damaged','p:2',1]);
+  assert(screen.stage.text.includes('Found ×3 · 1 damaged'));
+  screen.click('undo');assert(!screen.stage.text.includes('· 1 damaged'));assert(screen.stage.text.includes('Found ×3'));   // before the save lands: the stub server returns no rows
+  await screen.settle();assert.deepEqual(screen.sent.map(x=>x.payload.action),['set_damaged','undo']);
+  // damaged 2 of 2 found, then an answer of 1 found lowers it to 1, on the screen and on the server
+  const more=()=>actions(screen,'set_damaged').find(b=>b.dataset.delta==='1');
+  screen.root.handlers.click({target:more()});screen.root.handlers.click({target:more()});
+  assert(screen.stage.text.includes('Found ×3 · 2 damaged'));assert(more().disabled,'+ stops at the pieces found');
+  await screen.settle();assert.equal(screen.server().rows[1].damaged,2);
+  screen.key('1');screen.click('answer');await screen.settle();
+  assert.deepEqual(plain([screen.sent.at(-1).payload.action,screen.sent.at(-1).payload.found]),['answer',1]);assert.equal(screen.server().rows[1].damaged,1);
+  // by section: the step is the section token, bounded by that section's found
+  const sec={copy:{id:'copy',completeness_source:'derived'},rows:[{token:'p:X',kind:'part',quantity:4,missing:1,name:'Brick',item_no:'3001',color_name:'Red'}],
+    session:{id:'sec-missing',sort:'section',model:1,scope:'missing',members:['p:X@1'],order:['p:X@1'],cursor:0,answers:{'p:X@main':'answered'},misses:[],undo:[],spares:'no',
+      sections:{'p:X@main':{q:2,missing:0,damaged:0},'p:X@1':{q:2,missing:1,damaged:0}},section_labels:{'p:X@main':'Castle','p:X@1':'Tower'}}};
+  screen=boot(sec,opts);
+  assert(screen.stage.text.includes('Tower · step 1 of 1'));assert(screen.stage.text.includes('Missing only'));assert.equal(actions(screen,'toggle_damaged').length,1);
+  screen.key('d');assert(screen.stage.text.includes('of 1'));
+  screen.click('set_damaged');
+  assert.deepEqual(plain([screen.sent[0].payload.action,screen.sent[0].payload.token,screen.sent[0].payload.damaged]),['set_damaged','p:X@1',1]);
+  assert(screen.stage.text.includes('Found ×2 · 1 damaged'));
+  await screen.settle();assert.equal(screen.server().session.sections['p:X@1'].damaged,1);assert.equal(screen.server().session.sections['p:X@main'].damaged,0);
+  screen.click('undo');assert(!screen.stage.text.includes('· 1 damaged'));
+  await screen.settle();
+  console.log('Brick Work damaged control in the missing-only run passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});

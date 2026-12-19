@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **A cancelled 3D model batch stays cancelled** (#1499). Conversions and 28-day model checks cancelled in Jobs are no longer queued again when the app starts.
+- **Waiting for the LDraw parts library no longer uses up a 3D model's tries** (#1497). A conversion that waited for the library still gets its three tries when the model cannot be saved, instead of failing at the first disk error.
+- **Price missing instead of needs evidence** (#1614). A missing line with no fresh price says price missing on Sell this copy, and its count line reads 1 price missing or 2 prices missing, then the names, not counted. Figures in Complete sets group these under Price missing, in the heading, the filter and the figure's comparison card; Plan repairs calls the group Price missing or old. A saved link with the old filter value still filters.
+- **Add: a review row's notes stand below the set** (#1585). A part-list line or a check note in Review and add no longer covers the set's number and name; it takes its own line under them, on a phone and on a computer. A link or a long word in a name or note breaks inside the row instead of widening the table.
+- **Sell this copy: the Missing parts chevron sits on its line** (#1576). The arrow before Missing parts · N pieces is centred on the text line instead of below it; it still turns when the row opens. The arrow before Price records in Prices sits on its line too.
+
+- **The 3D full view frames the whole model** (#1580). The Model and Building instructions tabs fit the camera to the model's box, centred with an even margin on every side, on a phone as on a computer; the castle no longer touches the left edge or gets cut at the bottom. The steps keep one camera for the finished model.
+
 - **Can I build it? sits below the 3D model** (#1581). On the page of a set you have no copy of, the switch and its answer now come after the model, its picture row, buttons and credit, in the right column on a computer. A copy's page has no such block.
 - **Can I build it? shows a bar and the part count** (#1581). With the switch on, the answer has a bar of the parts your loose stock covers and a line such as 517 of 631 parts · 114 missing in 13 lines.
 - **An alternate model's stock check uses its own parts** (#1584). With the build switch on, an alternate model is compared with the loose stock by the parts it uses, not by the set's part list, so the step where it gets stuck and its missing parts are its own. The main model is unchanged. The Building instructions tab already followed the chosen model; a test now proves it.
@@ -14,6 +22,7 @@
 - **The set check can go by 3D model section in the backend** (#1463). A section session counts each part per section of the model; no screen yet.
 - **The set check can record damaged parts** (#1575). A part line takes a damaged count up to the parts found, and Undo reverts it. Lowering the found count also lowers the damaged count.
 - **The check card has a damaged control** (#1575). Under Missing, "Some are damaged" sets the damaged count of a step, per section in a by-section check; the D key opens it on a computer.
+- **A missing-only check has the damaged control too** (#1575 slice 4). **Check missing only** offers "Some are damaged" on each part, per section in a by-section check, with Undo as in a full check; the how-to describes the control.
 - **The set check can go By section** (#1463 slice 4). When the set has a 3D model with sections, the order chooser offers By section: each section asks its own count, with "Not in the model" after the model sections, and the finished list shows one row per section.
 - **Share picture names why it failed and no longer needs the live picture** (#1578). Failures name the step, and the card falls back to the set picture.
 - **The Building instructions tab opens faster** (#1579). The tab read the full item page of every part in the steps, 118 for set 6085-1, and took 7 to 13 seconds on the test server. It now reads the name, number, colour and picture of all parts in one batch.

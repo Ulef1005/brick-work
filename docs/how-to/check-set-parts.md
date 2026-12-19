@@ -18,6 +18,7 @@ Use Set Inspector (was Check Set Parts) to go through one [copy](../concepts/col
    - **Missing** records the whole line as missing.
    - **Skip for later** leaves the line unanswered.
    - **Back** and **Undo** step back or reverse the last answer.
+   - **Some are damaged** opens **Damaged** under **Missing**. Set how many of the pieces you found are damaged with its own **−** and **+**. Damaged pieces are there, so they count as found, and **+** stops at the pieces found. The button then reads, for example, **Found ×4 · 1 damaged**. **Undo** takes the damaged count back. A lower found count lowers the damaged count with it. In a check by section, each section has its own damaged count. Figures have no damaged count.
 5. Minifigures come after the required parts, as a **Figure review**. Count the whole figure like a part.
 6. If the set has spare parts, you are asked **Include spare parts?** Select **No, skip them** or **Yes, check them**. Spares are never counted as missing.
 7. **Checked so far** shows your last four answers, the newest first. A line with parts missing is a larger card with its own **−** and **+**, so you can change the count at once. The card says how many are missing, and the box between **−** and **+** how many you found, for example **0 found** for a part the set needs once. Select **+** when you find one more and **−** to take one back. When you have found all of them, the line moves to **Found**. Select **Show all N checked lines** to see every answer. On a phone the list sits below the part.
@@ -33,11 +34,11 @@ Every answer saves as you go. You can close the page and come back later: the co
 
 Checks that were in progress before the move to the 4.0 data model (Brick Work 4.0) are not carried over. The copy shows as **Not checked** and you start again. The counts you recorded stay. Switching a copy to another part list keeps a check in progress and its answers for every line the two lists share.
 
-Keyboard: **F** found all, **M** missing, **1 to 9** count, **S** skip, **Z** undo, **←** back, **→** or **Enter** next.
+Keyboard: **F** found all, **M** missing, **1 to 9** count, **D** opens **Damaged**, **S** skip, **Z** undo, **←** back, **→** or **Enter** next.
 
 ## Check only the missing parts
 
-When a copy already has missing parts, **Check missing only** starts a run over just those parts. It is the third button beside **Check parts** and **Edit parts**, under the copy's bar on the set's page, shown only when parts are missing. Use it after a visit to the pile, or when you have found parts since the last check. The heading reads **Missing part line 1 of N** with a **Missing only** tag. The counts end with **missing parts only**. Each part shows **Missing since the last check: X of Y**. Buttons, keys and the end of the check are as above. The other parts keep their answers from the earlier check. Checking the skipped parts inside a missing-only run keeps it a missing-only run. Reloading the page resumes whatever check is running. Starting a missing-only run replaces a check that is in progress; **Undo** brings the earlier check back.
+When a copy already has missing parts, **Check missing only** starts a run over just those parts. It is the third button beside **Check parts** and **Edit parts**, under the copy's bar on the set's page, shown only when parts are missing. Use it after a visit to the pile, or when you have found parts since the last check. The heading reads **Missing part line 1 of N** with a **Missing only** tag. The counts end with **missing parts only**. Each part shows **Missing since the last check: X of Y**. Buttons, keys and the end of the check are as above, **Some are damaged** included. The other parts keep their answers from the earlier check. Checking the skipped parts inside a missing-only run keeps it a missing-only run. Reloading the page resumes whatever check is running. Starting a missing-only run replaces a check that is in progress; **Undo** brings the earlier check back.
 
 ## The copy on the set's page
 

@@ -288,7 +288,9 @@ class Pipeline:
         # #1497: a run whose next step is `convert` while the parts library is missing only waits, so the claim does not count it;
         # decided before the count, so a run cut short keeps no try either. The step squares a library that came or went since.
         pending = [s['name'] for s in snapshot['steps'] if not _settled(s)]
-        if pending[:1] != ['convert']:
+        if not pending:                                                 # no step runs (a run cut off before `_finish`): not a try
+            return False
+        if pending[0] != 'convert':
             return True
         from .model_convert import waits_for_library
         return not waits_for_library(self.db)
@@ -356,7 +358,7 @@ class Pipeline:
             state, message, code, retry_at = convert_model(self.db, job)
             with transaction(self.db):                                  # the library went since the claim counted: the wait is not a try
                 self._put(job['id'], name, state, error=message, code=code, retry_at=retry_at, count=1)
-                if message == MISSING_LIBRARY_MESSAGE and job.get('try_counted'):
+                if (state, message, code) == ('waiting_for_budget', MISSING_LIBRARY_MESSAGE, None) and job.get('try_counted'):
                     self.db.execute('UPDATE main.job SET attempts=attempts-1 WHERE id=? AND attempts>0', (job['id'],))
             return
         self._put(job['id'], name, 'running', source=sources[saved['source_index']] if saved['source_index'] < len(sources) else None)

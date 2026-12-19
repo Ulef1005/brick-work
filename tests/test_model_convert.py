@@ -673,6 +673,34 @@ def test_a_library_gone_after_the_claim_leaves_the_wait_uncounted(db, pair, monk
     assert (status['state'], step['error'], status['attempts']) == ('waiting_for_budget', model_convert.MISSING_LIBRARY_MESSAGE, 0)
 
 
+def test_a_claim_with_no_step_to_run_is_not_a_try(db, pair):
+    """#1497 review: a run cut off after the wait was saved but before `_finish` leaves the step waiting; the next claim runs no step, so it counts nothing."""
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    status, step = _run(db, job)
+    assert (step['state'], status['attempts']) == ('waiting_for_budget', 0)
+    with transaction(db):                                           # the job as the cut-off run left it: its step waits ahead
+        db.execute("UPDATE main.job SET state='queued', retry_at=NULL WHERE id=?", (job,))
+    _install_library(pair)
+    status = pipeline.Pipeline(db).run(job)
+    assert (status['state'], status['attempts']) == ('waiting_for_budget', 0)
+
+
+def test_only_a_library_wait_gives_the_try_back(db, pair, monkeypatch):
+    """#1497 review: the undo needs the wait itself; a failure that carries the same words keeps its try."""
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    job = _queue(db, model['id'])
+    monkeypatch.setattr(model_convert, 'run_step',
+                        lambda *_args: ('failed', model_convert.MISSING_LIBRARY_MESSAGE, 'invalid_reply', None))
+    status, step = _run(db, job)
+    assert (step['state'], status['attempts']) == ('failed', 1)
+
+
 def test_a_cancelled_conversion_batch_is_not_queued_again_at_start(db, pair, monkeypatch):
     """#1499: a conversion cancelled in Jobs stays cancelled at the next start; the explicit setup step and Retry queue it again."""
     _install_library(pair)

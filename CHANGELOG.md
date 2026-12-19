@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Price missing instead of needs evidence** (#1614). A missing line with no fresh price says price missing on Sell this copy, and its count line reads 1 price missing or 2 prices missing, then the names, not counted. Figures in Complete sets group these under Price missing, in the heading, the filter and the figure's comparison card; Plan repairs calls the group Price missing or old. A saved link with the old filter value still filters.
 - **Add: a review row's notes stand below the set** (#1585). A part-list line or a check note in Review and add no longer covers the set's number and name; it takes its own line under them, on a phone and on a computer. A link or a long word in a name or note breaks inside the row instead of widening the table.
 - **Sell this copy: the Missing parts chevron sits on its line** (#1576). The arrow before Missing parts · N pieces is centred on the text line instead of below it; it still turns when the row opens. The arrow before Price records in Prices sits on its line too.
 

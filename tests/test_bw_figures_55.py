@@ -183,11 +183,11 @@ def test_evidence_card_budget_and_error(figure,coll,client,app4,monkeypatch):
     coll.sql('DELETE FROM price_current WHERE item_id=?',(figure[1][0],))
     app4.jinja_env.globals['bw_key_missing']=lambda source:False
     monkeypatch.setenv('BW_BRICKLINK_DAILY_BUDGET','1')
-    page=BeautifulSoup(client.get('/planning/complete-sets?tab=figures&recommendation=Needs+evidence').data,'html.parser')
+    page=BeautifulSoup(client.get('/planning/complete-sets?tab=figures&recommendation=Price+missing').data,'html.parser')
     assert '3 of 4 parts priced' in page.get_text() and 'prices not fetched' in page.get_text()
     assert page.select_one('[data-bf-fetch]').has_attr('disabled')
     card=BeautifulSoup(client.get(f'/collection/item/{figure[0]}').data,'html.parser').select_one('[data-module=figure-comparison]')
-    assert card.select_one('.bf-no-sales') and 'Needs evidence' in card.get_text() and not card.select_one('.bf-pill')
+    assert card.select_one('.bf-no-sales') and 'Price missing' in card.get_text() and not card.select_one('.bf-pill')
     monkeypatch.setattr(figures,'compare',lambda *a,**k: (_ for _ in ()).throw(ValueError('synthetic database failure')))
     page=BeautifulSoup(client.get('/planning/complete-sets?tab=figures').data,'html.parser')
     assert page.select_one('[role=alert]') and 'Retry' in page.get_text()
@@ -211,7 +211,12 @@ def test_edge_candidates_reach_their_states(tmp_path,app4,client,monkeypatch):
             assert response.status_code==200 and text in response.text
         response=client.get('/planning/complete-sets?tab=figures&theme=Complete+figures')
         assert response.status_code==200 and 'Every figure is complete.' in response.text
-        assert 'Needs evidence' in client.get('/planning/complete-sets?tab=figures&recommendation=Needs+evidence').text
+        headings=lambda url: [h.get_text() for h in BeautifulSoup(client.get(url).data,'html.parser').select('h2.bf-group')]
+        assert headings('/planning/complete-sets?tab=figures&recommendation=Price+missing')==['Price missing']
+        rows=lambda url: [a.get('data-place') for a in BeautifulSoup(client.get(url).data,'html.parser').select('.bf-row')]
+        missing=rows('/planning/complete-sets?tab=figures&recommendation=Price+missing')
+        assert missing and missing==rows('/planning/complete-sets?tab=figures&recommendation=Needs+evidence')    # #1614: the old URL value still filters
+        assert len(missing)<len(rows('/planning/complete-sets?tab=figures'))
     finally:
         clock.thaw_clock(patched)
 

@@ -11,6 +11,7 @@ import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, sh
 import { canShareFile, shareOrDownload, describeShareFailure } from './bw-model3d-save.js';
 import { stillPlan, postStill, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
 import { clampIndex, stripStates, holdSets, stepFromKey, holdRole, highlightPositions } from './bw-model3d-stepper.js';
+import { FULL_VIEW_MARGIN, fitCameraToBox } from './bw-model3d-fit.js';
 
 export const DEFAULT_CAMERA = { fov: 30, azimuth: 0.75, elevation: 0.42 };
 // No Front or Side: model files do not agree on which way they face (#1101).
@@ -710,7 +711,7 @@ function start(stage) {
   let reducedMotion = Boolean(motionQuery && motionQuery.matches);
   let controls = null, viewFitted = false, inTick = false, spinOn = false, panOn = false, seeThroughOn = false;
   let envTex = null, resizeObs = null, viewObs = null, domObs = null, refreshTimer = 0, fetchSeq = 0;
-  let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1;
+  let renderer = null, canvas = null, scene = null, camera = null, target = null, centre = null, radius = 1, fitBounds = null, fittedView = null;
   let outlineMeshes = [], outlineThrough = [], outlineGpu = null;
   let stateStatus = (!gapSet && stateUrl) ? 'loading' : 'none', viewMode = gapSet ? 'missing' : 'default';
   let activeLineKey = '', activeLineInstances = new Set(), activeLineInfo = null;
@@ -1536,16 +1537,31 @@ function start(stage) {
     camera.lookAt(target);
     camera.updateProjectionMatrix();
   }
+  // The full view (Model and Steps tabs) fits its camera to the model's box, not its sphere: the box sits centred in the canvas with
+  // FULL_VIEW_MARGIN on every side, whatever the canvas's aspect (#1580). The Steps tab fits the final model, so the box never moves.
   function fitFullCamera(view = 'angled') {
     if (!controls || !camera || !target || !centre) return;
-    const dir = Object.hasOwn(FULL_VIEW_DIRECTIONS, view) ? FULL_VIEW_DIRECTIONS[view] : FULL_VIEW_DIRECTIONS.angled;
+    const name = Object.hasOwn(FULL_VIEW_DIRECTIONS, view) ? view : 'angled';
+    const dir = FULL_VIEW_DIRECTIONS[name];
     azimuth = dir.azimuth;
     elevation = dir.elevation;
-    target.copy(centre);
+    if (fitBounds) {
+      const fit = fitCameraToBox(fitBounds, camera.aspect, { fov: DEFAULT_CAMERA.fov, azimuth, elevation, margin: FULL_VIEW_MARGIN });
+      target.set(...fit.target);
+      camera.position.set(...fit.position);
+      camera.near = fit.distance / 50;
+      camera.far = fit.distance * 4;
+      controls.maxDistance = fit.distance * 2.5;   // zoomed further out, the model leaves the far plane
+      camera.lookAt(target);
+      camera.updateProjectionMatrix();
+    } else {
+      target.copy(centre);
+      updateCamera();
+    }
     controls.target.copy(target);
-    updateCamera();
     controls.update();
     viewFitted = true;
+    fittedView = name;
   }
   function drawFrame() {
     if (fullView && controls) {
@@ -1690,6 +1706,8 @@ function start(stage) {
     const savedPixelRatio = renderer.getPixelRatio();
     const savedClearColor = renderer.getClearColor(new THREE.Color());
     const savedClearAlpha = renderer.getClearAlpha();
+    // The full view's box fit moves the target off the centre: the picture keeps the centred framing, and the live camera comes back after.
+    const savedFull = fullView ? { position: camera.position.clone(), target: target.clone(), near: camera.near, far: camera.far, maxDistance: controls?.maxDistance } : null;
     try {
       captureLook = look;
       azimuth = DEFAULT_CAMERA.azimuth;
@@ -1698,6 +1716,7 @@ function start(stage) {
       renderer.setSize(width, renderHeight, false);
       renderer.setClearColor(0xffffff, 1);
       camera.aspect = width / renderHeight;
+      if (savedFull) target.copy(centre);
       updateCamera(width);
       renderer.render(scene, camera);
       renderOutline(1, width);
@@ -1709,6 +1728,15 @@ function start(stage) {
       captureLook = null;
       azimuth = savedAzimuth;
       camera.aspect = savedAspect;
+      if (savedFull) {
+        target.copy(savedFull.target);
+        camera.position.copy(savedFull.position);
+        camera.near = savedFull.near;
+        camera.far = savedFull.far;
+        if (controls && savedFull.maxDistance !== undefined) controls.maxDistance = savedFull.maxDistance;
+        camera.lookAt(target);
+        camera.updateProjectionMatrix();
+      }
       renderer.setPixelRatio(savedPixelRatio);
       renderer.setSize(savedSize.x, savedSize.y, false);
       renderer.setClearColor(savedClearColor, savedClearAlpha);
@@ -1798,6 +1826,7 @@ function start(stage) {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     if (fullView) camera.updateProjectionMatrix();
+    if (fullView && fittedView) fitFullCamera(fittedView);   // a new box keeps the fit until the user moves the camera
     drawFrame();
     syncLoop();
   }
@@ -1818,6 +1847,7 @@ function start(stage) {
   }
   function zoomBy(direction) {
     if (disposed || !shown || !fullView || !controls) return;
+    fittedView = null;
     if (direction === 'in') controls.dollyIn(1.25);
     else controls.dollyOut(1.25);
     controls.update();
@@ -1836,6 +1866,7 @@ function start(stage) {
   function onSpinClick() {
     if (disposed || !shown || !fullView || !controls) return;
     spinOn = !spinOn;
+    if (spinOn) fittedView = null;
     controls.autoRotate = spinOn;
     spinBtn?.setAttribute('aria-pressed', spinOn ? 'true' : 'false');
     syncLoop();
@@ -1860,6 +1891,7 @@ function start(stage) {
   }
   function onControlsStart() {
     if (disposed) return;
+    fittedView = null;
     setViewButtons(null);
     const wasSpinning = spinOn;
     spinOn = false;
@@ -2589,6 +2621,7 @@ function start(stage) {
       radius = Math.max(fitBox.getBoundingSphere(new THREE.Sphere()).radius, 0.001);
       dropHeight = radius * 0.35;
       centre = center;
+      fitBounds = { min: fitBox.min.toArray(), max: fitBox.max.toArray() };
       target = fullView ? center.clone() : new THREE.Vector3(center.x, center.y - radius * 0.06, center.z);
       for (const rec of batchRecords) {
         if (rec.kind === 'instanced') rec.shownMatrices = rec.matrices;

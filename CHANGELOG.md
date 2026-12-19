@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The 3D full view frames the whole model** (#1580). The Model and Building instructions tabs fit the camera to the model's box, centred with an even margin on every side, on a phone as on a computer; the castle no longer touches the left edge or gets cut at the bottom. The steps keep one camera for the finished model.
+
 - **The folded set page headers start at the left** (#1608, #1607). The Value header shows the gain with its sign (+€11.18), the worth now when no price was paid, or "No worth yet"; Value, In the 3D model and Consists of no longer stand centred.
 
 - **The set page boxes fold** (#1577). On an owned set copy, the status, Info, Part list, Links, Prices, Value, Sell, In the 3D model, Consists of and Other models boxes fold from their header; each box keeps its title and a key figure, and the state stays on this device.

@@ -1221,8 +1221,71 @@ def other_model_text(entry):
     return line, notes
 
 
+def _alternate_stock_gaps(db, model_id):
+    """An alternate model's own part list against all loose stock (#1584: an alternate is a real build, #1554): `(gaps, figure_gaps, numbers)`
+    in the shapes of `build_scout.set_gaps` and `set_detail`'s numbers, the need of a line being the model's tied pieces of it (a figure: its
+    placed figures). `None` without placements or when the file lacks parts (`missing_parts`): the answer would leave those pieces out and
+    could read complete. Pieces not tied to the set's list are not counted (open: product, #1584)."""
+    from brickwork.core import build_scout, set_scoring
+
+    placed = placements(db, model_id)
+    if placed is None:
+        return None
+    flags = (get(db, model_id) or {}).get('flags') or []
+    if 'missing_parts' in flags:
+        return None     # a file that lacks parts would read complete without them: no stock answer (review of #1584)
+    used_parts = defaultdict(int)
+    figure_numbers = defaultdict(set)
+    for entry in placed:
+        kind = _entry_kind(entry)
+        if kind == 'part':
+            used_parts[(entry[0], entry[1])] += 1
+        elif kind == 'figure':
+            figure_numbers[entry[0]].add(entry[2])
+    pile = build_scout.pile_of(build_scout.stock_rows(db))
+    gaps = {}
+    available = 0
+    for (item_id, color_id), need in used_parts.items():
+        have = min(pile.get(set_scoring.key_of(item_id, color_id), 0), need)
+        available += have
+        if have < need:
+            gaps[(item_id, color_id)] = {'missing': need - have, 'damaged': 0, 'quantity': need}
+    figure_gaps = {}
+    have_f = need_f = 0
+    for figure, numbers in figure_numbers.items():
+        need = len(numbers)
+        have = min(pile.get(set_scoring.key_of(figure, None), 0), need)
+        have_f += have
+        need_f += need
+        if have < need:
+            figure_gaps[figure] = {'missing': need - have, 'damaged': 0, 'quantity': need}
+    total = sum(used_parts.values())
+    numbers = {
+        'percent': build_scout.percent_of(available, total, have_f, need_f),
+        'parts_available': available,
+        'parts_total': total,
+        'missing_parts': total - available,
+        'missing_lines': len(gaps),
+    }
+    return gaps, figure_gaps, numbers
+
+
+def stock_gaps(db, model_id):
+    """The gaps of a ready model against all loose stock, `(gaps, figure_gaps)` in the shapes of `build_scout.set_gaps`: an alternate model's own
+    part list, else the set's (`ValueError` for a set Build Scout cannot compare). `None` when the model is not ready."""
+    from brickwork.core import build_scout
+
+    row = get(db, model_id)
+    if row is None or row['state'] != 'ready':
+        return None
+    if 'alternate' in (row.get('flags') or []):
+        own = _alternate_stock_gaps(db, model_id)
+        return None if own is None else own[:2]
+    return build_scout.set_gaps(db, row['item_id'])
+
+
 def buildable(db, model_id):
-    """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers for the set (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when nothing is missing. `None` when the model is not ready or the set is not one Build Scout can compare."""
+    """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when the set misses nothing or the model is an alternate. The numbers are the set's; for an alternate model the positions and the numbers come from the model's own part list (#1584). `None` when the model is not ready or the set is not one Build Scout can compare."""
     from brickwork.core import build_scout
 
     from ..store4.connect import has_catalogue
@@ -1231,10 +1294,17 @@ def buildable(db, model_id):
     if row is None or row['state'] != 'ready' or not has_catalogue(db):     # no catalogue: Build Scout has nothing to compare with
         return None
     try:
-        gaps, figure_gaps = build_scout.set_gaps(db, row['item_id'])
+        set_part_gaps, set_figure_gaps = build_scout.set_gaps(db, row['item_id'])
         numbers = build_scout.set_detail(db, row['item_id'])
     except ValueError:
         return None
+    gaps, figure_gaps = set_part_gaps, set_figure_gaps
+    alternate = 'alternate' in (row.get('flags') or [])
+    if alternate:
+        own = _alternate_stock_gaps(db, model_id)
+        if own is None:
+            return None
+        gaps, figure_gaps, numbers = own
     result = state_for_gaps(db, model_id, gaps, figure_gaps)
     if result is None:
         return None
@@ -1244,7 +1314,8 @@ def buildable(db, model_id):
         parts_total=numbers['parts_total'],
         missing_parts=numbers['missing_parts'],
         missing_lines=numbers['missing_lines'],
-        export_url=f"/workbench/build-scout/{row['item_id']}/missing.xml" if gaps or figure_gaps else None,
+        # the missing.xml route exports the set's gaps, not an alternate's: no link for an alternate (#1584, product; its own export is #1618)
+        export_url=None if alternate else f"/workbench/build-scout/{row['item_id']}/missing.xml" if set_part_gaps or set_figure_gaps else None,
     )
     return result
 

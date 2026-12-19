@@ -8,6 +8,7 @@ import re
 import sqlite3
 from types import SimpleNamespace
 
+from bs4 import BeautifulSoup
 from flask import Blueprint, Flask, render_template, request
 from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
 from markupsafe import Markup
@@ -759,11 +760,16 @@ def test_build_card_share_button_sits_beside_the_sentence_and_names_the_set_read
     assert html.index('data-bm-build-note') < html.index('data-bm-build-share')
 
 
-def _real_buildable(monkeypatch):
+def _real_buildable(monkeypatch, available=517, total=631, lines=13):
+    missing = total - available
     monkeypatch.setattr(
         model_views.models3d,
         'buildable',
-        lambda db, model_id: {'percent': 82, 'missing_lines': 13, 'export_url': '/workbench/build-scout/x/export'},
+        lambda db, model_id: {
+            'percent': round(available / total * 100), 'parts_available': available, 'parts_total': total,
+            'missing_parts': missing, 'missing_lines': lines if missing else 0,
+            'export_url': '/workbench/build-scout/x/export' if missing else None,
+        },
     )
 
 
@@ -773,9 +779,16 @@ def test_build_box_sits_below_the_3d_block_and_above_the_next_box(setpage_env, m
     _real_buildable(monkeypatch)
     model3d_helpers.add_model(db, 175, state='ready', tmp_path=tmp_path, triangles=42000)
     detail = _set_detail(175, wish=shape == 'wish', image=5, copy_id=None, photos=[_photo(1)])     # #1581, frames 160 and 162
-    if shape == 'not_owned':
+    if shape == 'wish':
+        detail.selected.entity = 'wish'                                          # a real wish selection
+    else:
         detail.selected = None
     html = render(detail)
+    soup = BeautifulSoup(html, 'html.parser')
+    boxes = soup.select('.bm-build')
+    assert len(boxes) == 1
+    assert boxes[0].find_parent(class_='bm-hero-right') is not None             # in the right column, by containment
+    assert boxes[0].find_parent(attrs={'data-bm-block': '3d'}) is None          # not inside the 3D block
     assert 'data-b-detail' in html and 'data-b-copy' not in html                # the page of a set without a copy
     box = html.index('class="bm-build"')
     section = re.search(r'<section class="([^"]*)" data-bm-block="3d"', html)
@@ -790,6 +803,49 @@ def test_build_box_sits_below_the_3d_block_and_above_the_next_box(setpage_env, m
     assert right < box < html.index('bc-detail-layout')          # in the right column, above the next box
     assert html.count('class="bm-build"') == 1
     assert 'I can build 82 % of this from my loose parts' in html[box:]
+
+
+def _answer(html):
+    start = html.index('data-bm-build-note hidden')
+    return html[start:html.index('Open in Build Scout', start)]
+
+
+def test_build_answer_has_the_coverage_bar_and_count_line(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _real_buildable(monkeypatch)
+    model3d_helpers.add_model(db, 177, state='ready', tmp_path=tmp_path, triangles=42000)
+    answer = _answer(render(_set_detail(177, wish=True, image=5, copy_id=None)))     # #1581 slice 3, frame 160
+    assert 'I can build 82 % of this from my loose parts' in answer
+    assert '<i class="bm-build-fill" style="width:81.9%"></i><i class="bm-build-rest"></i>' in answer
+    assert '<p class="bm-build-count">517 of 631 parts · 114 missing in 13 lines</p>' in answer
+    assert answer.index('bm-build-note') < answer.index('bm-build-bar') < answer.index('bm-build-count')
+    assert 'Send missing to a wanted list' in answer
+
+
+def test_build_answer_with_nothing_missing_has_a_full_bar(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _real_buildable(monkeypatch, available=631, total=631)
+    model3d_helpers.add_model(db, 178, state='ready', tmp_path=tmp_path, triangles=42000)
+    answer = _answer(render(_set_detail(178, wish=True, image=5, copy_id=None)))     # frame 127, Nothing missing
+    assert 'I can build all of this from my loose parts' in answer
+    assert '<i class="bm-build-fill" style="width:100.0%"></i></span>' in answer
+    assert 'bm-build-rest' not in answer
+    assert '<p class="bm-build-count">631 of 631 parts</p>' in answer
+    assert 'Send missing to a wanted list' not in answer
+
+
+def test_build_count_line_says_one_line_and_groups_thousands(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _real_buildable(monkeypatch, available=1203, total=1204, lines=1)
+    model3d_helpers.add_model(db, 179, state='ready', tmp_path=tmp_path, triangles=42000)
+    answer = _answer(render(_set_detail(179, wish=True, image=5, copy_id=None)))
+    assert '<p class="bm-build-count">1,203 of 1,204 parts · 1 missing in 1 line</p>' in answer
+
+
+def test_build_box_css_rule_and_its_hide_rule_exist():
+    css = (Path(__file__).resolve().parents[1] / 'static/web/toni/bw-model3d.css').read_text()
+    assert re.search(r'(?m)^\.bm-build \{[^}]*border-top:', css)
+    assert re.search(r'(?m)^\.bm-hero-right:has\(\[data-bm-group="model"\]\[hidden\]\) \.bm-build \{\s*display: none;', css)
 
 
 def test_build_box_absent_on_a_copys_page(setpage_env, monkeypatch):

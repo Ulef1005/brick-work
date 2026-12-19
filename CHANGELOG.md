@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Can I build it? sits below the 3D model** (#1581). On the page of a set you have no copy of, the switch and its answer now come after the model, its picture row, buttons and credit, in the right column on a computer. A copy's page has no such block.
+- **Can I build it? shows a bar and the part count** (#1581). With the switch on, the answer has a bar of the parts your loose stock covers and a line such as 517 of 631 parts · 114 missing in 13 lines.
 
 - **The set page boxes fold** (#1577). On an owned set copy, the status, Info, Part list, Links, Prices, Value, Sell, In the 3D model, Consists of and Other models boxes fold from their header; each box keeps its title and a key figure, and the state stays on this device.
 

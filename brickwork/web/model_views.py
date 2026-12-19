@@ -632,6 +632,9 @@ def set_page_model(detail, args):
                 build = {
                     'percent': b['percent'],
                     'missing_lines': b['missing_lines'],
+                    'parts_available': b['parts_available'],
+                    'parts_total': b['parts_total'],
+                    'missing_parts': b['missing_parts'],
                     'export_url': b['export_url'],
                     'state_url': url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id']),
                 }

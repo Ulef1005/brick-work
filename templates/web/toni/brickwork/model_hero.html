@@ -19,9 +19,10 @@
 {%- endmacro %}
 
 {#- #1607: from 1024 px the copy page stands in two columns (frame 164). model_hero_left is the left column's share of the model:
-    the In the 3D model box with its rows, and the Model select beside the other models (frame 110). -#}
+    the In the 3D model box with its rows, and the Model select beside the other models (frame 110). The box stands whenever the viewer does:
+    below 1024 px its header is the phone's In the 3D model header above the controls, as on main. -#}
 {% macro model_hero_left(detail, model3d, is_set_copy) -%}
-{%- if model3d is not none and model3d.state=='ready' and model3d.url and ((model3d.stuck and model3d.stuck.url) or (model3d.sections and model3d.full_url)) -%}{% call model_block('3d', is_set_copy) %}<div class="bm-group" data-bm-group="model">{{ model_rows(model3d) }}</div>{% endcall %}{%- endif -%}
+{%- if model3d is not none and model3d.state=='ready' and model3d.url -%}{% call model_block('3d', is_set_copy) %}{% if (model3d.stuck and model3d.stuck.url) or (model3d.sections and model3d.full_url) %}<div class="bm-group" data-bm-group="model">{{ model_rows(model3d) }}</div>{% endif %}{% endcall %}{%- endif -%}
 {%- if model3d is not none and model3d.other_models -%}<div class="bm-models">{% if model3d.url and model3d.models|length>1 %}{{ model_picker(detail, model3d, group=true) }}{% endif %}{{ other_models_list(model3d, is_set_copy) }}</div>{%- endif -%}
 {%- endmacro %}
 

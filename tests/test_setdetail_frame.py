@@ -121,9 +121,9 @@ def test_on_a_phone_the_parts_toolbar_shows_icons_and_the_cards_fill_the_page():
 
 
 @contextmanager
-def _world_with_models(monkeypatch, *sets, world='frames-setdetail', items='', alternate=True):
-    """World `world` with a ready 3D model (and, with `alternate`, an alternate one) for each of `sets` (set numbers) and of the items the query `items` names, served;
-    yields its base URL (#1607)."""
+def _world_with_models(monkeypatch, *sets, world='frames-setdetail', items='', alternate=True, photo=False, state='ready'):
+    """World `world` with a 3D model in `state` (and, with `alternate`, an alternate one) for each of `sets` (set numbers) and of the items the query
+    `items` names, and with `photo` one photo of each set's first copy (the picture row's photo entry), served; yields its base URL (#1607)."""
     build = screen_gate.build_store
 
     def with_models(name, store):
@@ -131,8 +131,11 @@ def _world_with_models(monkeypatch, *sets, world='frames-setdetail', items='', a
         with closing(sqlite3.connect(str(store))) as db:
             db.row_factory = sqlite3.Row
             ids = [db.execute("SELECT id FROM item WHERE born_namespace='sets' AND born_key=?", (born,)).fetchone()[0] for born in sets]
+            for item in ids if photo else []:
+                db.execute("INSERT INTO photo(id,item_id,copy_id,local_path,created_at) SELECT 'photo-1607-'||id,item_id,id,'data/images/own/1607.png',"
+                           "'2026-12-01T00:00:00.000Z' FROM copy WHERE item_id=? ORDER BY id LIMIT 1", (item,))
             for item in ids + ([row[0] for row in db.execute(items)] if items else []):
-                model3d_helpers.add_model(db, item, 'ready', tmp_path=Path(store).parent, title='Main model')
+                model3d_helpers.add_model(db, item, state, tmp_path=Path(store).parent, title='Main model')
                 if alternate:
                     model3d_helpers.add_model(db, item, 'ready', tmp_path=Path(store).parent, title='Alternate model', position=1, flags=['alternate'])
             db.commit()
@@ -142,9 +145,9 @@ def _world_with_models(monkeypatch, *sets, world='frames-setdetail', items='', a
         yield base
 
 
-def _wide(base, path, width=1440):
+def _wide(base, path, width=1440, mode='viewer'):
     node, chrome = rendered.need_node(), rendered.chrome()
-    result = subprocess.run([node, 'tests/toni_bw_setdetail_wide.cjs', str(chrome), base + path, str(width)],
+    result = subprocess.run([node, 'tests/toni_bw_setdetail_wide.cjs', str(chrome), base + path, str(width), mode],
                             capture_output=True, text=True, timeout=240, cwd=screen_gate.ROOT)
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout.splitlines()[0])
@@ -165,7 +168,9 @@ def _assert_two_columns(shown, box_gap=0, aside=6, frame=164):
         assert abs(right['column']['x'] - 848) <= 1 and abs(right['column']['w'] - 560) <= 1, (theme, right['column'])
         for column in (left, right):
             blocks = column['blocks']
-            assert all(abs(b['y'] - a['bottom'] - 24) <= 1 for a, b in zip(blocks, blocks[1:])), (theme, blocks)
+            # A copy's status box (the head's last part) meets the boxes below it: frame 164 draws them as one flat stack.
+            gaps = [box_gap if frame == 164 and column is left and b is blocks[-1] else 24 for b in blocks[1:]]
+            assert all(abs(b['y'] - a['bottom'] - gap) <= 1 for a, b, gap in zip(blocks, blocks[1:], gaps)), (theme, [b['y'] - a['bottom'] for a, b in zip(blocks, blocks[1:])], blocks)
             assert frame != 164 or column['heads'] and max(column['heads']) - min(column['heads']) <= 1, (theme, column['heads'], column['boxes'])
         boxes = left['boxes']
         assert all(abs(b['y'] - a['bottom'] - box_gap) <= 1 for a, b in zip(boxes, boxes[1:])), (theme, boxes)
@@ -179,15 +184,17 @@ def _assert_two_columns(shown, box_gap=0, aside=6, frame=164):
 @rendered.group
 def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
     """#1607 slice 3, frame 164: a copy with a ready 3D model; left the facts, status, In the 3D model and Consists of; right the model and the six aside boxes."""
-    with _world_with_models(monkeypatch, '7213-1') as base:
-        shown, phone = _wide(base, '/collection/item/set/7213-1'), _wide(base, '/collection/item/set/7213-1', 390)
+    with _world_with_models(monkeypatch, '7213-1', photo=True) as base:
+        shown, phone = _wide(base, '/collection/item/set/7213-1', mode='media'), _wide(base, '/collection/item/set/7213-1', 390)
+    _assert_media_follows_the_choice(shown.pop('media'))
     _assert_two_columns(shown)
     names = [b['name'] for b in shown['light']['left']['boxes']]
     assert names[:3] == ['status', 'model3d', 'other-models'] and names[-1] == 'consists', names
     _assert_models_side_by_side(shown)
     assert [b['name'] for b in shown['light']['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell']
-    # The phone order of main stays, but for the In the 3D model header: it now heads only its rows ('rows'), where it stood above the controls.
-    assert phone['light']['order'] == ['back', 'stage', 'controls', 'setup', 'picker', 'credit', 'open3d', 'rows', 'others', 'text', 'copy', 'aside', 'main'], phone['light']['order']
+    # The phone order of main stays, the In the 3D model header ('title') above the controls (main at 526960d8, measured at 390 with this fixture).
+    assert phone['light']['order'] == ['back', 'stage', 'title', 'controls', 'setup', 'picker', 'credit', 'open3d', 'rows', 'others', 'text', 'copy',
+                                       'aside', 'main'], phone['light']['order']
     assert phone['light']['scroll'] <= 390
 
 
@@ -207,6 +214,44 @@ def test_at_1440_a_set_without_a_copy_stands_in_two_columns(monkeypatch):
     # The phone order of main (#1581) stays: the model, its controls, the select, the credit, the rows, Can I build it?, Other models, then the text.
     assert phone['light']['order'] == ['back', 'stage', 'controls', 'picker', 'credit', 'open3d', 'rows', 'build', 'others', 'text', 'aside', 'main'], phone['light']['order']
     assert phone['light']['scroll'] <= 390
+
+
+@rendered.group
+def test_between_761_and_1023_the_set_page_keeps_the_grid_of_main(monkeypatch):
+    """#1607: the two-column regroup starts at 1024 px; at 900 the page stands as on main (526960d8, measured with this fixture): the hero's 5:7 grid
+    with 32 between, the model across the right column, its boxes full width below."""
+    with _world_with_models(monkeypatch, '7213-1', '6085-1') as base:
+        copy, plain = _wide(base, '/collection/item/set/7213-1', 900), _wide(base, '/collection/item/set/6085-1', 900)
+    for name, shown, main in (('7213-1', copy, {'stage': (396, 488, 336), 'back': (16, 150), 'copy': (16, 348), 'aside': (16, 868)}),
+                              ('6085-1', plain, {'stage': (397, 483, 333), 'back': (20, 138), 'text': (20, 345), 'aside': (20, 860)})):
+        for theme, page in shown.items():
+            at = page['at']
+            assert page['scroll'] <= 900, (name, theme, page['scroll'])
+            stage, aside = at['stage'], at['aside']
+            # The grid: content width W from the boxes below, the left column 5/12 of W - 32, the model 32 to its right, as wide as the rest.
+            left = (aside['w'] - 32) * 5 / 12
+            assert abs(stage['x'] - (aside['x'] + left + 32)) <= 1 and abs(stage['w'] - (aside['w'] - 32 - left)) <= 1, (name, theme, stage, aside)
+            assert abs(stage['x'] - main['stage'][0]) <= 1 and abs(stage['w'] - main['stage'][1]) <= 1 and abs(stage['h'] - main['stage'][2]) <= 1, (name, theme, stage)
+            for mark, (x, w) in ((k, v) for k, v in main.items() if k != 'stage'):
+                assert abs(at[mark]['x'] - x) <= 1 and abs(at[mark]['w' if mark != 'back' else 'y'] - w) <= 1, (name, theme, mark, at[mark])
+            # Every right-hand element of the model stands in the right column, the boxes below everything else.
+            for mark in ('controls', 'credit', 'open3d', 'others'):
+                assert at[mark] and abs(at[mark]['x'] - stage['x']) <= 1, (name, theme, mark, at[mark])
+            assert aside['y'] >= max(b['bottom'] for b in at.values() if b and b is not aside and b['x'] >= stage['x'] - 1), (name, theme, aside)
+
+
+@rendered.group
+def test_at_1440_a_set_picture_without_a_model_is_not_cropped(monkeypatch):
+    """#1607 review: the split's 3D box is 16:10; the catalogue picture (16:11) of a set whose model is still pending is fitted into it, never
+    cropped (DESIGN-CHECK, set images)."""
+    with _world_with_models(monkeypatch, '7213-1', state='pending', alternate=False) as base:
+        shown = _wide(base, '/collection/item/set/7213-1', mode='plain')
+    for theme, page in shown.items():
+        stage, picture = page['stage'], page['picture']
+        assert picture, (theme, page['at'])
+        assert picture['x'] >= stage['x'] - 1 and picture['y'] >= stage['y'] - 1, (theme, stage, picture)
+        assert picture['x'] + picture['w'] <= stage['x'] + stage['w'] + 1 and picture['bottom'] <= stage['bottom'] + 1, (theme, stage, picture)
+        assert page['scroll'] <= 1440
 
 
 @rendered.group
@@ -236,6 +281,16 @@ def _assert_build_under_the_model(shown):
         names = [b['name'] for b in blocks]
         assert names[:2] == ['bm-hero-model', 'bm-build'], (theme, names)
         assert abs(blocks[1]['y'] - blocks[0]['bottom'] - 24) <= 1, (theme, blocks[:2])
+
+
+def _assert_media_follows_the_choice(media):
+    """bw-hero-media.js on the two-column page: the model's rows in the left column and the Model select beside Other models show only while the
+    3D model is the chosen medium, and hide for good when the viewer fails."""
+    assert media['start']['entries'] >= 2, media
+    assert media['start']['rows'] > 0 and media['start']['picker'] == 1, media
+    assert media['other']['rows'] == 0 and media['other']['picker'] == 0, media
+    assert media['model'] == media['start'], media
+    assert media['failed']['rows'] == 0 and media['failed']['picker'] == 0, media
 
 
 def _assert_models_side_by_side(shown):

@@ -153,8 +153,9 @@ def _wide(base, path, width=1440):
 def _assert_two_columns(shown, box_gap=0, aside=6, frame=164):
     """Frames 164 and 165 at 1440 (design/sources/x/x12_frames.py): columns 7/12 and 5/12 of 1376 with 32 between, the 3D box 560 x 350, the blocks
     of a column 24 apart, the boxes of the left stack `box_gap` apart (a copy's flat boxes touch, frame 164; a wish's cards stand 24 apart, frame 165),
-    the `aside` boxes 10 apart. Frame 164 only: every header of a column on one left edge, and the columns end near each other. Frame 165 mixes a flat
-    box (the wish's answer) with cards, whose headers stand 15 px in, and its right column carries the three aside cards the frame does not show."""
+    the `aside` boxes 10 apart. Frame 164 only: every header of a column on one left edge, and the columns end near each other. Frame 165 draws the parts
+    flat at the column's edge; the page keeps them in their card, whose header stands 15 px in, and keeps the aside cards in the right column under
+    the model, where the frame has only the model and Can I build it?: both are the page's choice, not the frame's, so these two checks skip it."""
     assert shown['light']['body'] != shown['dark']['body'], 'the dark theme did not apply'
     for theme, page in shown.items():
         left, right, stage = page['left'], page['right'], page['stage']
@@ -196,6 +197,9 @@ def test_at_1440_a_set_without_a_copy_stands_in_two_columns(monkeypatch):
     _buildable(monkeypatch)
     with _world_with_models(monkeypatch, '6085-1') as base:
         shown, phone = _wide(base, '/collection/item/set/6085-1'), _wide(base, '/collection/item/set/6085-1', 390)
+        page = fetch(base, '/collection/item/set/6085-1')
+    # The Model select beside Other models goes with the model group: a chosen photo hides it, as it did inside the group before the split.
+    assert page.select_one('.bm-models > .bm-picker').get('data-bm-group') == 'model'
     _assert_two_columns(shown, box_gap=24, aside=3, frame=165)
     _assert_build_under_the_model(shown)
     _assert_models_side_by_side(shown)
@@ -213,7 +217,7 @@ def test_at_1440_the_wish_page_stands_in_two_columns(monkeypatch):
     _assert_two_columns(shown, box_gap=24, aside=2, frame=165)                   # the wish's own box and Prices
     # No Can I build it? here: the wished set has a copy in this world, and the box shows only for a set without one (model_views).
     assert [b['name'] for b in shown['light']['left']['boxes']][-2:] == ['bc-wish-answer', 'consists'], shown['light']['left']['boxes']
-    # On the phone the model leads, as frame 165's phone view (x10_frames.page) has it; main put the wish's answer and parts above it.
+    # The phone order of main stays: the model, its controls, the credit, the rows, then the text, the wish's answer, its box and the parts.
     assert phone['light']['order'] == ['back', 'stage', 'controls', 'credit', 'open3d', 'rows', 'text', 'answer', 'aside', 'main'], phone['light']['order']
     assert phone['light']['scroll'] <= 390
 

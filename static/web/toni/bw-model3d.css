@@ -1168,6 +1168,11 @@ dialog.bm-share-dialog::backdrop {
   max-width: 50%;
 }
 
+/* The Model select beside Other models goes with the model: a chosen photo hides it, as it hid inside the model group before the split. */
+#bw-collection[data-type]:not(#_):not(#_) .bm-models > .bm-picker[hidden] {
+  display: none;
+}
+
 @media (max-width: 1023.98px) {
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split {
     display: flex;
@@ -1178,7 +1183,7 @@ dialog.bm-share-dialog::backdrop {
 
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > :is(.bm-hero-left, .bm-hero-right),
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split :is(.bm-hero-model, .bm-boxes, .bm-acts, .bm-models),
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group:not([hidden]) {
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group[data-bm-group="model"]:not([hidden]) {
     display: contents;
   }
 

@@ -1,12 +1,17 @@
 /* Bordered segmented controls outside Add (#1491, slice 3 of #1462): every part of each control reaches the control's inner top and
    bottom, so the filled (chosen) part and the dividers meet the border, at 390, 1024 and 1440 in light and dark against offline pages;
-   no screenshots. The pages, their selectors and how many controls each shows per width come from `manifest.json` in the page folder
+   no screenshots. The dividers are each part's own border-left (no ::before/::after), so the part's box covers them. The pages, their
+   selectors and the parts per shown control at each width (in page order) come from `manifest.json` in the page folder
    (tests/test_segment_geometry.py). */
-const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{pathToFileURL}=require('node:url');
 const [chrome,dir]=process.argv.slice(2);
 const {launch}=require('../scripts/chrome_launch.cjs');   // starts Chrome and retries a failed start (#293)
 let child=null;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+// The pytest wrapper kills node after 300 s with SIGKILL, which no exit handler sees, and Chrome runs in its own process group: so stop
+// here first (and on SIGTERM/SIGINT) through process.exit, whose handler in chrome_launch.cjs kills Chrome's group and its profile.
+setTimeout(()=>{console.error('toni_segment_geometry: no result within 240 s');process.exit(1);},240000).unref();
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>process.exit(1));
 (async()=>{
  const manifest=JSON.parse(fs.readFileSync(path.join(dir,'manifest.json'),'utf8'));
  const browser=await launch(chrome);child=browser.child;const port=browser.port;
@@ -23,8 +28,14 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
    for(const page of manifest){
     const file=page.name+'-'+theme+'.html';
-    await call('Page.navigate',{url:'file://'+path.join(dir,file)});
-    for(let i=0;i<100;i++){if(await evaluate(`document.readyState==='complete' && location.href.endsWith('/${file}')`))break;await delay(20);}
+    // via about:blank, so the page measured is never the one before (inventory and inventory-queue share selector and counts)
+    for(const url of ['about:blank',pathToFileURL(path.join(dir,file)).href]){
+     const navigated=await call('Page.navigate',{url});
+     assert.ok(!navigated.errorText,`${file}: ${url} did not load: ${navigated.errorText}`);
+     let loaded=false;
+     for(let i=0;i<250&&!loaded;i++){loaded=await evaluate(`document.readyState==='complete' && location.href===${JSON.stringify(url)}`);if(!loaded)await delay(20);}
+     assert.ok(loaded,`${file}: ${url} not loaded within 5 s`);
+    }
     // Each part (a button, a link, or a label's span) against the control's inner box: top and bottom within 0.5 px.
     const measured=await evaluate(`(()=>{
      const out=[];
@@ -38,10 +49,11 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
        out.push({control,part:part.textContent.trim()||part.getAttribute('aria-label')||part.tagName,top:r.top-innerTop,bottom:r.bottom-innerBottom,height:box.height});
       });
      });
-     return {controls:new Set(out.map(row=>row.control)).size,out};
+     const parts=[...new Set(out.map(row=>row.control))].map(control=>out.filter(row=>row.control===control).length);
+     return {parts,out};
     })()`);
-    const {controls,out:rows}=measured;
-    if(controls!==page.expect[w])failures.push(`${page.name} width=${width} theme=${theme}: ${controls} ${page.selector} shown, expected ${page.expect[w]}`);
+    const {parts,out:rows}=measured;
+    if(JSON.stringify(parts)!==JSON.stringify(page.parts[w]))failures.push(`${page.name} width=${width} theme=${theme}: ${page.selector} shown with parts [${parts}], expected [${page.parts[w]}]`);
     for(const row of rows){
      const ok=Number.isFinite(row.top)&&Number.isFinite(row.bottom)&&Math.abs(row.top)<=0.5&&Math.abs(row.bottom)<=0.5;
      const line=`${page.name} width=${width} theme=${theme} control=${row.control} part=${row.part} top=${row.top.toFixed(2)} bottom=${row.bottom.toFixed(2)} height=${row.height.toFixed(1)}`;

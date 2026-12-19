@@ -14,21 +14,22 @@ from tests.app4 import app4, client, coll, pair, read, world  # noqa: F401
 ROOT = Path(__file__).resolve().parents[1]
 
 # Each page: its route, the controls on it, what to show first (the script that would show it is removed), the phone view to open
-# (`#bw-inventory[data-view]`), and how many controls show at 390, 1024 and 1440, so that a control that drops out fails.
+# (`#bw-inventory[data-view]`), and at 390, 1024 and 1440 the parts of each shown control in page order, so that a control or a part that
+# drops out fails.
 PAGES = [
-    dict(name='sets', route='/collection/sets', selector='.bp-sets .seg', expect=[1, 1, 1]),           # Drawers / Ledger (b-prime.css, bw-collection.css)
+    dict(name='sets', route='/collection/sets', selector='.bp-sets .seg', parts=[[2]] * 3),           # Drawers / Ledger (b-prime.css, bw-collection.css)
     # Part Spotter (bw-inventory-b.css): the phone's views, Recognition, Identify, the queue's Filter and Sort, the batch sheet's Add to and
     # Condition. The phone shows one view at a time: capture (views, Recognition, Identify) and queue (views, Filter, Sort); the sheet is open in both.
     dict(name='inventory', route='/workbench/part-to-inventory', selector='#bw-inventory .seg', reveal='[data-toolbar],dialog[data-batch]',
-         expect=[5, 6, 6]),
+         parts=[[4, 2, 2, 2, 2], [2, 2, 4, 2, 2, 2], [2, 2, 4, 2, 2, 2]]),
     dict(name='inventory-queue', route='/workbench/part-to-inventory', selector='#bw-inventory .seg', reveal='[data-toolbar],dialog[data-batch]',
-         view='queue', expect=[5, 6, 6]),
-    dict(name='parts', route='/collection/P', selector=':is(.bc-flat-switch,.bc-view-switch)', expect=[2, 2, 2]),   # Flat / By lot, Drawers / Ledger (bw-list-b.css)
-    dict(name='minifigures', route='/collection/M', selector='.bc-view-switch', expect=[1, 1, 1]),
-    dict(name='wishlist', route='/planning/wishlist', selector='.bc-view-switch', expect=[1, 1, 1]),
-    dict(name='appearance', route='/manage/appearance', selector='#content .theme-segments', expect=[1, 1, 1]),      # bw-admin-b.css
+         view='queue', parts=[[4, 4, 2, 2, 2], [2, 2, 4, 2, 2, 2], [2, 2, 4, 2, 2, 2]]),
+    dict(name='parts', route='/collection/P', selector=':is(.bc-flat-switch,.bc-view-switch)', parts=[[2, 2]] * 3),   # Flat / By lot, Drawers / Ledger (bw-list-b.css)
+    dict(name='minifigures', route='/collection/M', selector='.bc-view-switch', parts=[[2]] * 3),
+    dict(name='wishlist', route='/planning/wishlist', selector='.bc-view-switch', parts=[[2]] * 3),
+    dict(name='appearance', route='/manage/appearance', selector='#content .theme-segments', parts=[[3]] * 3),      # bw-admin-b.css
     dict(name='order', route='/planning/order-missing-parts?sel=1&copy={copy_a}&step=review', selector='.oo-tabs',     # All / BrickLink / Pick a Brick
-         expect=[1, 1, 1]),                                                                                           # (bw-order-b.css)
+         parts=[[3]] * 3),                                                                                           # (bw-order-b.css)
 ]
 
 
@@ -46,7 +47,8 @@ def test_segmented_parts_reach_the_border(client, world, tmp_path):
         for script in soup.select('script'):
             script.decompose()
         for shown in soup.select(page['reveal']) if page.get('reveal') else []:
-            del shown['hidden']
+            if shown.has_attr('hidden'):
+                del shown['hidden']
             if shown.name == 'dialog':
                 shown['open'] = ''
         if page.get('view'):
@@ -55,7 +57,7 @@ def test_segmented_parts_reach_the_border(client, world, tmp_path):
         for mode in ('light', 'dark'):
             soup.html['class'] = base_classes + [f'tw-{mode}']   # theme.js puts tw-light / tw-dark on <html>
             (tmp_path / f"{page['name']}-{mode}.html").write_text(str(soup), encoding='utf-8')
-    (tmp_path / 'manifest.json').write_text(json.dumps([{k: page[k] for k in ('name', 'selector', 'expect')} for page in PAGES]))
+    (tmp_path / 'manifest.json').write_text(json.dumps([{k: page[k] for k in ('name', 'selector', 'parts')} for page in PAGES]))
     result = subprocess.run(['node', 'tests/toni_segment_geometry.cjs', chrome, str(tmp_path)],
                             capture_output=True, text=True, timeout=300, cwd=ROOT)
     print(result.stdout)

@@ -1224,12 +1224,16 @@ def other_model_text(entry):
 def _alternate_stock_gaps(db, model_id):
     """An alternate model's own part list against all loose stock (#1584: an alternate is a real build, #1554): `(gaps, figure_gaps, numbers)`
     in the shapes of `build_scout.set_gaps` and `set_detail`'s numbers, the need of a line being the model's tied pieces of it (a figure: its
-    placed figures). `None` without placements."""
+    placed figures). `None` without placements or when the file lacks parts (`missing_parts`): the answer would leave those pieces out and
+    could read complete. Pieces not tied to the set's list are not counted (open: product, #1584)."""
     from brickwork.core import build_scout, set_scoring
 
     placed = placements(db, model_id)
     if placed is None:
         return None
+    flags = (get(db, model_id) or {}).get('flags') or []
+    if 'missing_parts' in flags:
+        return None     # a file that lacks parts would read complete without them: no stock answer (review of #1584)
     used_parts = defaultdict(int)
     figure_numbers = defaultdict(set)
     for entry in placed:

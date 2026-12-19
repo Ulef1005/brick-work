@@ -178,3 +178,13 @@ def test_stock_switch_shows_the_alternates_extra_part_as_the_stuck_cause(alt_env
     ctx = render_calls[-1]
     assert [(row['item_id'], row['color_id'], row['missing']) for row in ctx['gap_lines']] == [(wedge_id, c1, EXTRA_WEDGES)]
     assert ctx['unplaced'] == []
+
+
+def test_stock_mode_gives_no_answer_for_an_alternate_that_lacks_parts(alt_env):
+    """Review of #1584: a file flagged as lacking parts would leave them out and could read complete, so no stock answer."""
+    db, alt_id = alt_env['db'], alt_env['alt_id']
+    db.execute("UPDATE set_model SET flags = ? WHERE id = ?", (json.dumps(['alternate', 'missing_parts']), alt_id))
+    db.commit()
+    assert models3d.buildable(db, alt_id) is None
+    assert models3d.stock_gaps(db, alt_id) is None
+

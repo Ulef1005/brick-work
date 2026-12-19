@@ -230,12 +230,23 @@ def test_stepless_copy_state_and_steps_name_the_same_first_stuck_step(ties_env, 
     """#1563: a copy of a model without step markers is stuck at the same step in copy_state() and steps(): its layer, or null."""
     db, model_id = ties_env['db'], ties_env['model_id']
     inst = _rewrite_stepless(db, model_id, with_heights=with_heights)['inst']
-    _line, positions = _copy_with_missing(ties_env, monkeypatch)
+    consists = _base_consists(ties_env, _setup_figures(ties_env, monkeypatch))
+    wedge = (ties_env['wedge_id'], ties_env['c1'])
+    next(line for line in consists if (line['item_id'], line['color_id']) == wedge)['missing'] = 2
+    _mock_copy(monkeypatch, 'c1', ties_env['set_id'], consists)
+    positions = [pos for pos, entry in enumerate(models3d.placements(db, model_id)) if entry == wedge]
     state = models3d.copy_state(db, 'c1', model_id)
     result = models3d.steps(db, model_id, 'c1')
-    expected = min(inst[pos][5] // models3d.LAYER_HEIGHT for pos in positions[-2:]) if with_heights else None
-    assert state['missing'] == positions[-2:]
-    assert state['first_stuck_step'] == result['first_stuck_step'] == expected
+    assert state['missing'] == positions
+    assert state['first_stuck_step'] == result['first_stuck_step']
+    if with_heights:
+        layer = min(inst[pos][5] // models3d.LAYER_HEIGHT for pos in positions)     # the rewritten heights start at 0
+        assert layer > 0
+        assert state['first_stuck_step'] == layer
+        assert state['instances_before_stuck'] == sum(1 for row in inst if row[5] // models3d.LAYER_HEIGHT < layer)
+    else:
+        assert state['first_stuck_step'] is None
+        assert state['instances_before_stuck'] == 0
 
 
 def _assert_step_positions(result, expected_positions):

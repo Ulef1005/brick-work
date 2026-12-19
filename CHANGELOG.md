@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Can I build it? sits below the 3D model** (#1581). On the page of a set you have no copy of, the switch and its answer now come after the model, its picture row, buttons and credit, in the right column on a computer. A copy's page has no such block.
+- **Can I build it? shows a bar and the part count** (#1581). With the switch on, the answer has a bar of the parts your loose stock covers and a line such as 517 of 631 parts · 114 missing in 13 lines.
 - **An alternate model's stock check uses its own parts** (#1584). With the build switch on, an alternate model is compared with the loose stock by the parts it uses, not by the set's part list, so the step where it gets stuck and its missing parts are its own. The main model is unchanged. The Building instructions tab already followed the chosen model; a test now proves it.
 - **The folded set page headers start at the left** (#1608, #1607). The Value header shows the gain with its sign (+€11.18), the worth now when no price was paid, or "No worth yet"; Value, In the 3D model and Consists of no longer stand centred.
 

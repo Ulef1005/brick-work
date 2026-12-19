@@ -100,6 +100,7 @@ def _make_render_app():
     web_bp = Blueprint('web', __name__)
     web_bp.add_url_rule('/collection/<kind>', 'bw_collection', lambda kind: '')
     web_bp.add_url_rule('/models/copy-state/<copy_id>', 'bw_model_copy_state', lambda copy_id: '')
+    web_bp.add_url_rule('/models/buildable/<int:item_id>', 'bw_model_buildable_state', lambda item_id: '')
     web_bp.add_url_rule('/collection/wishes', 'bw_collection_wishes', lambda: '')
     web_bp.add_url_rule('/collection/item/<int:item_id>', 'bw_collection_item', lambda item_id: '')
     web_bp.add_url_rule('/collection/write/<action>', 'bw_collection_write', lambda action: '')
@@ -756,6 +757,44 @@ def test_build_card_share_button_sits_beside_the_sentence_and_names_the_set_read
     assert 'data-share-card="/api/v2/sets/by-number/6085-1/share-card"' in button
     assert ' hidden' in button
     assert html.index('data-bm-build-note') < html.index('data-bm-build-share')
+
+
+def _real_buildable(monkeypatch):
+    monkeypatch.setattr(
+        model_views.models3d,
+        'buildable',
+        lambda db, model_id: {'percent': 82, 'missing_lines': 13, 'export_url': '/workbench/build-scout/x/export'},
+    )
+
+
+def test_build_box_sits_below_the_3d_block_and_above_the_next_box(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _real_buildable(monkeypatch)
+    model3d_helpers.add_model(db, 175, state='ready', tmp_path=tmp_path, triangles=42000)
+    html = render(_set_detail(175, image=5, copy_id=None, photos=[_photo(1)]))     # #1581, frame 160
+    box = html.index('class="bm-build"')
+    section_start = html.index('data-bm-block="3d"')
+    section_end = html.index('</section>', section_start)
+    assert section_end < box                                     # outside the In the 3D model block
+    assert html.index('data-bm-strip') < box                     # below the picture row
+    assert html.index('data-bm-play') < box                      # below the buttons
+    assert html.index('class="bm-credit"') < box                 # below the credit
+    right = html.index('class="bm-hero-right"')
+    assert right < box < html.index('bc-detail-layout')          # in the right column, above the next box
+    assert html.count('class="bm-build"') == 1
+    assert 'I can build 82 % of this from my loose parts' in html[box:]
+
+
+def test_build_box_absent_on_a_copys_page(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    _real_buildable(monkeypatch)
+    model3d_helpers.add_model(db, 176, state='ready', tmp_path=tmp_path, triangles=42000)
+    db.execute("INSERT INTO copy (id, item_id, archived_at) VALUES ('7', 176, NULL)")
+    db.commit()
+    html = render(_set_detail(176, image=5, photos=[_photo(1)]), query='?copy=7')
+    assert 'data-bm-block="3d"' in html
+    assert 'class="bm-build"' not in html
+    assert 'Can I build it?' not in html
 
 
 def test_pending_model_when_nothing_missing(setpage_env, monkeypatch):

@@ -380,6 +380,21 @@ dialog.bm-share-dialog::backdrop {
   color: var(--bw-text-2, var(--tw-text-2, inherit));
 }
 
+/* Can I build it? sits below the 3D block, its picture row, buttons and credit (#1581, frame 160). */
+.bm-build {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--bw-space-3, 12px);
+  padding-top: 4px;
+  border-top: 1.5px solid var(--tw-rule, currentColor);
+}
+
+/* It belongs to the 3D model: hidden while a picture or photo is shown, as when it sat in the model group. */
+.bm-hero-right:has([data-bm-group="model"][hidden]) .bm-build {
+  display: none;
+}
+
 #bw-collection[data-bm-state="failed"] [data-bm-show-line],
 #bw-collection[data-bm-state="empty"] [data-bm-show-line] {
   display: none;

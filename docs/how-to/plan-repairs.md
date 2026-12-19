@@ -27,7 +27,7 @@ Rows fall into four groups:
 | Ranked | The repair gains more than it costs. Highest ratio first. |
 | Free repair | There is a gain and the repair costs nothing. |
 | Outside break-even | The repair costs more than it gains (or the copy is worth more as is). |
-| Needs evidence | A price is missing or too old. **Details** names each one, for example *no cached price · 3001* or *stale quote · complete value*, so you know which price to refresh. |
+| Price missing or old | A price is missing or too old. **Details** names each one, for example *no cached price · 3001* or *stale quote · complete value*, so you know which price to refresh. |
 
 A figure that has no BrickLink number cannot be priced and is named as *unmapped figure*.
 
@@ -72,7 +72,7 @@ To order the parts of many sets at once, open **Planning > Order missing parts**
 
 Open **Planning › Complete sets › Figures** to compare complete value, present parts and the cost to complete each figure.
 Each place with missing or damaged parts has its own row, with loose figures first and set copies next.
-Figures without enough fresh used prices wait under **Needs evidence**.
+Figures without enough fresh used prices wait under **Price missing**.
 
 The comparison uses the repair settings and the same price coverage and meaningful gain rules as set part-out values.
 Open a minifigure to see its **Complete or part out** card and the missing parts behind its cost.

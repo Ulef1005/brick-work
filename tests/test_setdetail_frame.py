@@ -1,6 +1,8 @@
 """Set detail in the B′ design (frame 12, #507): the 'frames-setdetail' world stages 7213-1 copy 1 with the frame's gaps, loose stock, prices and part-out coverage."""
+from contextlib import closing, contextmanager
 from decimal import Decimal
 import json
+import sqlite3
 import subprocess
 from pathlib import Path
 
@@ -12,7 +14,7 @@ from brickwork.core import partout, selling
 from brickwork.core.admin import database
 from brickwork.demo import clock, frames_setdetail
 from scripts import screen_gate
-from tests import rendered
+from tests import model3d_helpers, rendered
 from tests.test_orders_frame import fetch
 
 COPY = frames_setdetail.COPY
@@ -115,6 +117,68 @@ def test_on_a_phone_the_parts_toolbar_shows_icons_and_the_cards_fill_the_page():
     assert all(b['icon'] == 0 and b['word'] > 0 for b in desktop['buttons']), desktop
     assert all(abs(width - phone['full']) <= 1 for width in phone['columns']) and phone['scroll'] <= 390, phone
 
+
+
+@contextmanager
+def _world_with_models(monkeypatch, *sets):
+    """The 'frames-setdetail' world with a ready 3D model (and an alternate) for each of `sets`, served; yields its base URL (#1607)."""
+    build = screen_gate.build_store
+
+    def with_models(name, store):
+        build(name, store)
+        with closing(sqlite3.connect(str(store))) as db:
+            db.row_factory = sqlite3.Row
+            for born in sets:
+                item = db.execute("SELECT id FROM item WHERE born_namespace='sets' AND born_key=?", (born,)).fetchone()[0]
+                model3d_helpers.add_model(db, item, 'ready', tmp_path=Path(store).parent, title='Main model')
+                model3d_helpers.add_model(db, item, 'ready', tmp_path=Path(store).parent, title='Alternate model', position=1)
+            db.commit()
+
+    monkeypatch.setattr(screen_gate, 'build_store', with_models)
+    with screen_gate.world('frames-setdetail') as base:
+        yield base
+
+
+def _wide(base, path):
+    node, chrome = rendered.need_node(), rendered.chrome()
+    result = subprocess.run([node, 'tests/toni_bw_setdetail_wide.cjs', str(chrome), base + path, '1440'],
+                            capture_output=True, text=True, timeout=240, cwd=screen_gate.ROOT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return json.loads(result.stdout.splitlines()[0])
+
+
+def _assert_two_columns(shown):
+    """Frames 164 and 165 at 1440 (design/sources/x/x12_frames.py): columns 7/12 and 5/12 of 1376 with 32 between, the 3D box 560 x 350, the blocks
+    of a column 24 apart, the boxes of the left stack touching, the aside's boxes 10 apart, every header of a column on one left edge."""
+    assert shown['light']['body'] != shown['dark']['body'], 'the dark theme did not apply'
+    for theme, page in shown.items():
+        left, right, stage = page['left'], page['right'], page['stage']
+        assert page['scroll'] <= 1440, (theme, page['scroll'])
+        assert abs(stage['w'] - 560) <= 1 and abs(stage['h'] - 350) <= 1, (theme, stage)
+        assert abs(left['column']['x'] - 32) <= 1 and abs(left['column']['w'] - 784) <= 1, (theme, left['column'])
+        assert abs(right['column']['x'] - 848) <= 1 and abs(right['column']['w'] - 560) <= 1, (theme, right['column'])
+        for column in (left, right):
+            blocks = column['blocks']
+            assert all(abs(b['y'] - a['bottom'] - 24) <= 1 for a, b in zip(blocks, blocks[1:])), (theme, blocks)
+            assert column['heads'] and max(column['heads']) - min(column['heads']) <= 1, (theme, column['heads'])
+        boxes = left['boxes']
+        assert all(abs(b['y'] - a['bottom']) <= 1 for a, b in zip(boxes, boxes[1:])), (theme, boxes)
+        aside = right['boxes']
+        assert len(aside) == 6 and all(abs(b['y'] - a['bottom'] - 10) <= 1 for a, b in zip(aside, aside[1:])), (theme, aside)
+        # The columns end near each other: less than the tallest box apart (frame 164 itself ends 206 px apart with Consists of 493 tall).
+        tallest = max(b['h'] for b in boxes + aside)
+        assert abs(left['column']['bottom'] - right['column']['bottom']) < tallest, (theme, left['column'], right['column'], tallest)
+
+
+@rendered.group
+def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
+    """#1607 slice 3, frame 164: a copy with a ready 3D model; left the facts, status, In the 3D model and Consists of; right the model and the six aside boxes."""
+    with _world_with_models(monkeypatch, '7213-1') as base:
+        shown = _wide(base, '/collection/item/set/7213-1')
+    _assert_two_columns(shown)
+    names = [b['name'] for b in shown['light']['left']['boxes']]
+    assert names[0] == 'status' and names[-1] == 'consists', names
+    assert [b['name'] for b in shown['light']['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell']
 
 def test_missing_identity_splits_missing_and_damaged():
     """The short-part deficit line splits missing and damaged pieces and caps damaged at the rest (#1396)."""

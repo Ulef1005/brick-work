@@ -1281,7 +1281,7 @@ def stock_gaps(db, model_id):
 
 
 def buildable(db, model_id):
-    """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when the set misses nothing. The numbers are the set's; for an alternate model the positions and the numbers come from the model's own part list (#1584). `None` when the model is not ready or the set is not one Build Scout can compare."""
+    """A ready model's state against all loose stock (no source chosen): the state_for_gaps keys with copy_id None, Build Scout's numbers (percent, parts_available, parts_total, missing_parts, missing_lines) and export_url, the Build Scout missing.xml link of the set, or None when the set misses nothing or the model is an alternate. The numbers are the set's; for an alternate model the positions and the numbers come from the model's own part list (#1584). `None` when the model is not ready or the set is not one Build Scout can compare."""
     from brickwork.core import build_scout
 
     from ..store4.connect import has_catalogue
@@ -1295,7 +1295,8 @@ def buildable(db, model_id):
     except ValueError:
         return None
     gaps, figure_gaps = set_part_gaps, set_figure_gaps
-    if 'alternate' in (row.get('flags') or []):
+    alternate = 'alternate' in (row.get('flags') or [])
+    if alternate:
         own = _alternate_stock_gaps(db, model_id)
         if own is None:
             return None
@@ -1309,7 +1310,8 @@ def buildable(db, model_id):
         parts_total=numbers['parts_total'],
         missing_parts=numbers['missing_parts'],
         missing_lines=numbers['missing_lines'],
-        export_url=f"/workbench/build-scout/{row['item_id']}/missing.xml" if set_part_gaps or set_figure_gaps else None,
+        # the missing.xml route exports the set's gaps, not an alternate's: no link for an alternate (#1584, product; its own export is #1618)
+        export_url=None if alternate else f"/workbench/build-scout/{row['item_id']}/missing.xml" if set_part_gaps or set_figure_gaps else None,
     )
     return result
 

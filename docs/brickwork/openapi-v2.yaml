@@ -8072,6 +8072,7 @@ paths:
                       missing_lines:
                         type: integer
                       export_url:
+                        description: The set's Build Scout missing.xml link; null when the set misses nothing or the model is an alternate (#1584).
                         type:
                         - string
                         - 'null'

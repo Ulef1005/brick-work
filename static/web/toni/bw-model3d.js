@@ -2257,6 +2257,7 @@ function start(stage) {
       controls.autoRotate = false;
       controls.autoRotateSpeed = FULL_SPIN_SPEED;
       controls.addEventListener('change', requestDraw);
+      controls.addEventListener('start', () => { fittedView = null; });   // any drag, pan or dolly: a resize no longer refits
       renderer.domElement.addEventListener('wheel', onControlsStart, { passive: true });
     }
   } catch (err) {

@@ -15,6 +15,8 @@ assert.ok(MARGIN >= 0.04 && MARGIN <= 0.1, 'the full view margin keeps product\'
 const CASTLE = { min: [-10.6214, -0.2002, -18.0002], max: [35.4, 31.75, 19.7743] };
 // Step 1 of the castle: a flat, baseplate-only extent on the castle's footprint (one plate high).
 const BASEPLATE = { min: [-10.6214, -0.2002, -18.0002], max: [35.4, 0.12, 19.7743] };
+// A tall, narrow model: a tower 8 x 40 x 8 studs (0.8 units a stud, as in the model files).
+const TOWER = { min: [0, 0, 0], max: [6.4, 32, 6.4] };
 
 // Stage boxes (bw-model3d-full.css): a phone at 390 px wide with a 60vh stage, and the 1440 desktop with and without the 360 px panel.
 const BOXES = {
@@ -50,7 +52,7 @@ function assertFramed(m, label) {
 
 for (const [boxName, aspect] of Object.entries(BOXES)) {
   for (const [viewName, view] of Object.entries({ angled: ANGLED, top: TOP })) {
-    for (const [modelName, bounds] of Object.entries({ castle: CASTLE, baseplate: BASEPLATE })) {
+    for (const [modelName, bounds] of Object.entries({ castle: CASTLE, baseplate: BASEPLATE, tower: TOWER })) {
       const label = `${modelName}, ${viewName}, ${boxName}`;
       const cam = fitCameraToBox(bounds, aspect, { fov: FOV, ...view, margin: MARGIN });
       assert.ok(cam.distance > 0 && Number.isFinite(cam.distance), `${label}: distance`);
@@ -91,8 +93,13 @@ for (const [boxName, aspect] of Object.entries(BOXES)) {
 
 // Odd input stays finite: a point-sized box and a very narrow canvas.
 {
-  const cam = fitCameraToBox({ min: [1, 1, 1], max: [1, 1, 1] }, 0.2, { fov: FOV, ...ANGLED, margin: MARGIN });
+  const point = { min: [1, 1, 1], max: [1, 1, 1] };
+  const cam = fitCameraToBox(point, 0.2, { fov: FOV, ...ANGLED, margin: MARGIN });
   assert.ok([...cam.position, ...cam.target, cam.distance].every(Number.isFinite));
+  assert.ok(cam.distance > 0, 'a point-sized box keeps a positive distance');
+  assert.ok(cam.position.some((v, i) => v !== cam.target[i]), 'the camera does not sit on its target');
+  const near = cam.distance / 50, far = cam.distance * 4;   // as the viewer sets them
+  assert.ok(Number.isFinite(near) && Number.isFinite(far) && near > 0 && far > near, 'positive, finite near and far');
   const narrow = fitCameraToBox(CASTLE, 0.2, { fov: FOV, ...ANGLED, margin: MARGIN });
   assertFramed(threeMargins(CASTLE, narrow, 0.2), 'castle, 0.2 aspect');
 }

@@ -29,15 +29,16 @@ let child=null;
    try{value=(await call('Runtime.evaluate',{returnByValue:true,expression:`(()=>{
     const hero=document.querySelector('#bw-collection .bm-hero.bm-split');
     if(document.readyState!=='complete'||innerWidth!==${w}||!hero||!hero.querySelector('[data-bm-controls]:not([hidden])'))return null;
-    const box=n=>{const r=n.getBoundingClientRect(),fold=n.matches('[data-fold]')?n:n.querySelector('[data-fold]');return {name:fold?.dataset.module||n.className,x:r.left,y:r.top+scrollY,w:r.width,h:r.height,bottom:r.bottom+scrollY};};
+    const box=n=>{const r=n.getBoundingClientRect(),fold=n.matches('[data-fold]')?n:n.querySelector('[data-fold]');return {name:n.dataset.module||fold?.dataset.module||n.className,x:r.left,y:r.top+scrollY,w:r.width,h:r.height,bottom:r.bottom+scrollY};};
     const shown=n=>n.getBoundingClientRect().height>0;
-    const heads=boxes=>boxes.map(n=>n.querySelector('.bw-fold-toggle')).filter(Boolean).map(n=>n.getBoundingClientRect().left);
+    const heads=boxes=>boxes.map(n=>n.querySelector('.bw-fold-toggle, h2, h3')).filter(Boolean).map(n=>n.getBoundingClientRect().left);
     const left=hero.querySelector(':scope > .bm-hero-left'),right=hero.querySelector(':scope > .bm-hero-right');
     const leftBoxes=[...left.querySelector(':scope > .bm-boxes').children].flatMap(n=>n.matches('.bc-detail-main')?[...n.children]:[n]).filter(shown);
     const aside=right.querySelector(':scope > .bc-detail-aside');
     const asideBoxes=aside?[...aside.children].filter(shown):[];
     const theme=getComputedStyle(document.body).backgroundColor;
-    return {scroll:document.documentElement.scrollWidth,body:theme,stage:box(hero.querySelector('.bm-stage')),
+    const models=left.querySelector('.bm-models'),pair=models?{others:box(models.querySelector(':scope > .bm-others')),picker:models.querySelector(':scope > .bm-picker')?box(models.querySelector(':scope > .bm-picker')):null}:null;
+    return {scroll:document.documentElement.scrollWidth,body:theme,models:pair,stage:box(hero.querySelector('.bm-stage')),
       left:{column:box(left),blocks:[...left.children].filter(shown).map(box),boxes:leftBoxes.map(box),heads:heads(leftBoxes)},
       right:{column:box(right),blocks:[...right.children].filter(shown).map(box),boxes:asideBoxes.map(box),heads:heads(asideBoxes)}};})()`})).result.value;}catch{value=null;}
   }

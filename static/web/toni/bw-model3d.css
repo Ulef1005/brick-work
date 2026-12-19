@@ -1105,6 +1105,11 @@ dialog.bm-share-dialog::backdrop {
     min-width: 0;
   }
 
+  /* A wish or a set without a copy (frame 165): its boxes are cards, 24 px apart like the column's blocks. */
+  #bw-collection[data-b-detail]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes {
+    gap: 24px;
+  }
+
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > *,
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bc-detail-aside {
     margin-top: 0;

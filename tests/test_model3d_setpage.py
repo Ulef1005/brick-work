@@ -797,16 +797,14 @@ def test_build_box_sits_below_the_3d_block_and_above_the_next_box(setpage_env, m
     assert boxes[0].find_parent(attrs={'data-bm-block': '3d'}) is None          # not inside the 3D block
     assert 'data-b-detail' in html and 'data-b-copy' not in html                # the page of a set without a copy
     box = html.index('class="bm-build"')
-    section = re.search(r'<section class="([^"]*)" data-bm-block="3d"', html)
-    assert 'bw-fold' not in section.group(1)                                     # the plain, unfolded 3D block
-    section_start = section.start()
-    section_end = html.index('</section>', section_start)
-    assert section_end < box                                     # outside the In the 3D model block
+    assert boxes[0].find_previous_sibling(class_='bm-hero-model') is not None   # after the model, 24 px below its credit (#1607, frame 165)
+    section = re.search(r'<section class="([^"]*)" data-bm-block="3d"', html)   # on the two-column page the block holds only its rows, if any
+    assert section is None or 'bw-fold' not in section.group(1)                  # the plain, unfolded 3D block
     assert html.index('data-bm-strip') < box                     # below the picture row
     assert html.index('data-bm-play') < box                      # below the buttons
     assert html.index('class="bm-credit"') < box                 # below the credit
     right = html.index('class="bm-hero-right"')
-    assert right < box < html.index('bc-detail-layout')          # in the right column, above the next box
+    assert right < box < html.index('class="bc-detail-aside"')  # in the right column, above the aside's boxes
     assert html.count('class="bm-build"') == 1
     assert 'I can build 82 % of this from my loose parts' in html[box:]
 

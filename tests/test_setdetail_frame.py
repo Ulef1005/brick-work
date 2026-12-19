@@ -120,22 +120,24 @@ def test_on_a_phone_the_parts_toolbar_shows_icons_and_the_cards_fill_the_page():
 
 
 @contextmanager
-def _world_with_models(monkeypatch, *sets):
-    """The 'frames-setdetail' world with a ready 3D model (and an alternate) for each of `sets`, served; yields its base URL (#1607)."""
+def _world_with_models(monkeypatch, *sets, world='frames-setdetail', items='', alternate=True):
+    """World `world` with a ready 3D model (and, with `alternate`, an alternate one) for each of `sets` (set numbers) and of the items the query `items` names, served;
+    yields its base URL (#1607)."""
     build = screen_gate.build_store
 
     def with_models(name, store):
         build(name, store)
         with closing(sqlite3.connect(str(store))) as db:
             db.row_factory = sqlite3.Row
-            for born in sets:
-                item = db.execute("SELECT id FROM item WHERE born_namespace='sets' AND born_key=?", (born,)).fetchone()[0]
+            ids = [db.execute("SELECT id FROM item WHERE born_namespace='sets' AND born_key=?", (born,)).fetchone()[0] for born in sets]
+            for item in ids + ([row[0] for row in db.execute(items)] if items else []):
                 model3d_helpers.add_model(db, item, 'ready', tmp_path=Path(store).parent, title='Main model')
-                model3d_helpers.add_model(db, item, 'ready', tmp_path=Path(store).parent, title='Alternate model', position=1)
+                if alternate:
+                    model3d_helpers.add_model(db, item, 'ready', tmp_path=Path(store).parent, title='Alternate model', position=1, flags=['alternate'])
             db.commit()
 
     monkeypatch.setattr(screen_gate, 'build_store', with_models)
-    with screen_gate.world('frames-setdetail') as base:
+    with screen_gate.world(world) as base:
         yield base
 
 
@@ -147,9 +149,11 @@ def _wide(base, path):
     return json.loads(result.stdout.splitlines()[0])
 
 
-def _assert_two_columns(shown):
+def _assert_two_columns(shown, box_gap=0, aside=6, frame=164):
     """Frames 164 and 165 at 1440 (design/sources/x/x12_frames.py): columns 7/12 and 5/12 of 1376 with 32 between, the 3D box 560 x 350, the blocks
-    of a column 24 apart, the boxes of the left stack touching, the aside's boxes 10 apart, every header of a column on one left edge."""
+    of a column 24 apart, the boxes of the left stack `box_gap` apart (a copy's flat boxes touch, frame 164; a wish's cards stand 24 apart, frame 165),
+    the `aside` boxes 10 apart. Frame 164 only: every header of a column on one left edge, and the columns end near each other. Frame 165 mixes a flat
+    box (the wish's answer) with cards, whose headers stand 15 px in, and its right column carries the three aside cards the frame does not show."""
     assert shown['light']['body'] != shown['dark']['body'], 'the dark theme did not apply'
     for theme, page in shown.items():
         left, right, stage = page['left'], page['right'], page['stage']
@@ -160,14 +164,14 @@ def _assert_two_columns(shown):
         for column in (left, right):
             blocks = column['blocks']
             assert all(abs(b['y'] - a['bottom'] - 24) <= 1 for a, b in zip(blocks, blocks[1:])), (theme, blocks)
-            assert column['heads'] and max(column['heads']) - min(column['heads']) <= 1, (theme, column['heads'])
+            assert frame != 164 or column['heads'] and max(column['heads']) - min(column['heads']) <= 1, (theme, column['heads'], column['boxes'])
         boxes = left['boxes']
-        assert all(abs(b['y'] - a['bottom']) <= 1 for a, b in zip(boxes, boxes[1:])), (theme, boxes)
-        aside = right['boxes']
-        assert len(aside) == 6 and all(abs(b['y'] - a['bottom'] - 10) <= 1 for a, b in zip(aside, aside[1:])), (theme, aside)
+        assert all(abs(b['y'] - a['bottom'] - box_gap) <= 1 for a, b in zip(boxes, boxes[1:])), (theme, boxes)
+        cards = right['boxes']
+        assert len(cards) == aside and all(abs(b['y'] - a['bottom'] - 10) <= 1 for a, b in zip(cards, cards[1:])), (theme, cards)
         # The columns end near each other: less than the tallest box apart (frame 164 itself ends 206 px apart with Consists of 493 tall).
-        tallest = max(b['h'] for b in boxes + aside)
-        assert abs(left['column']['bottom'] - right['column']['bottom']) < tallest, (theme, left['column'], right['column'], tallest)
+        tallest = max(b['h'] for b in boxes + cards)
+        assert frame != 164 or abs(left['column']['bottom'] - right['column']['bottom']) < tallest, (theme, left['column'], right['column'], tallest)
 
 
 @rendered.group
@@ -177,8 +181,27 @@ def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
         shown = _wide(base, '/collection/item/set/7213-1')
     _assert_two_columns(shown)
     names = [b['name'] for b in shown['light']['left']['boxes']]
-    assert names[0] == 'status' and names[-1] == 'consists', names
+    assert names[:3] == ['status', 'model3d', 'other-models'] and names[-1] == 'consists', names
+    pair = shown['light']['models']   # frame 110: the Model select stands beside the other models
+    assert pair['picker'] and pair['picker']['x'] >= pair['others']['x'] + pair['others']['w'] and abs(pair['picker']['y'] - pair['others']['y']) <= 1, pair
     assert [b['name'] for b in shown['light']['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell']
+
+
+@rendered.group
+def test_at_1440_a_set_without_a_copy_stands_in_two_columns(monkeypatch):
+    """#1607 slice 4, frame 165: a set without a copy; the parts move up into the left column, the right column holds the model and the cards."""
+    with _world_with_models(monkeypatch, '6085-1', alternate=False) as base:   # frame 165 has no other models
+        shown = _wide(base, '/collection/item/set/6085-1')
+    _assert_two_columns(shown, box_gap=24, aside=3, frame=165)
+    assert 'consists' in [b['name'] for b in shown['light']['left']['boxes']], shown['light']['left']['boxes']
+
+
+@rendered.group
+def test_at_1440_the_wish_page_stands_in_two_columns(monkeypatch):
+    """#1607 slice 4, frame 165: the wish page of screen 46 with a ready 3D model; its answer and parts in the left column, the model in the right."""
+    with _world_with_models(monkeypatch, world='demo-wish-parts', items="SELECT item_id FROM wish WHERE id='wish-parts'", alternate=False) as base:
+        shown = _wide(base, '/collection/wishes/wish-parts')
+    _assert_two_columns(shown, box_gap=24, aside=len(shown['light']['right']['boxes']), frame=165)
 
 def test_missing_identity_splits_missing_and_damaged():
     """The short-part deficit line splits missing and damaged pieces and caps damaged at the rest (#1396)."""

@@ -190,7 +190,7 @@ def test_rule_08_alternate_unused_pieces_take_gaps_first(ties_env, monkeypatch):
     state = models3d.buildable(db, model_id)
     assert state['missing'] == [2]
     assert state['missing_placed'] == 1
-    assert state['missing_not_placed'] == 2
+    assert state['missing_not_placed'] == 0      # #1584: an alternate's own part list, the set's 2 unused pieces are no gap of it
     assert state['first_stuck_step'] == 0
     assert state['instances_before_stuck'] == 0
 

@@ -7959,7 +7959,8 @@ paths:
     get:
       operationId: get_sets_by_number_by_no_models_by_id_buildable
       summary: 'How much of a set a ready 3D model could build from all the loose stock (no source chosen): the model''s missing and damaged
-        positions, Build Scout''s numbers for the set and the link to its missing list (null when nothing is missing). Not
+        positions, Build Scout''s numbers for the set and the link to its missing list (null when nothing is missing). An
+        alternate model is compared by its own placed parts: its positions and numbers are its own, the link stays the set''s. Not
         found for a model of another set, one that is not ready or a set Build Scout cannot compare.'
       tags:
       - Items
@@ -8071,6 +8072,7 @@ paths:
                       missing_lines:
                         type: integer
                       export_url:
+                        description: The set's Build Scout missing.xml link; null when the set misses nothing or the model is an alternate (#1584).
                         type:
                         - string
                         - 'null'

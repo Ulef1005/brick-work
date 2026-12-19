@@ -384,9 +384,9 @@ def _missing_parts_data(db, model_id, detail):
 
 
 def _build_gap_data(db, model_id, item_id, buildable, *, detail=None):
-    from ..core import build_scout, collection
+    from ..core import collection
 
-    gaps, figure_gaps = build_scout.set_gaps(db, item_id)
+    gaps, figure_gaps = models3d.stock_gaps(db, model_id) or ({}, {})      # an alternate's own part list (#1584), else the set's
     placements_map, unplaced_causes = _placements_and_causes(db, model_id)
     if detail is None:
         try:

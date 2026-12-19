@@ -49,7 +49,7 @@ A set can have a 3D model from the LDraw Official Model Repository. The model ta
 
 The set page shows the credit under the model: the author, the licence, the repository page, the conversion date and LDraw.org for the parts.
 
-The set page lists the other official models of the set under **Other models of this set**, after the 3D model or the copy's buttons. Each entry gives the result for the copy you are looking at, such as **Every part is there** or **2 parts missing**. Choose an entry to open that model in the full 3D view.
+A set can also have alternate models, listed under **Other models of this set**; see [Alternate models](#alternate-models).
 
 - With more than one model, a **Model** field lets you choose.
 - The **Play build** button runs the model's build step by step in 15 seconds. **Stop** returns to the whole model.
@@ -59,9 +59,9 @@ The set page lists the other official models of the set under **Other models of 
 - When the model waits for the 3D set-up, the set page says what is missing and has **Set up 3D models**. The catalogue has no LDraw part numbers or the LDraw parts library is not on the server yet. While the set-up runs it says so, and if it stops it names the step and has **Try again**. The 3D view says the same where missing parts cannot be shown because the catalogue has no LDraw part numbers. On a read-only instance the hint has no button.
 - When a check found no model, the page says *No 3D model of this set yet*. A set that was never checked says nothing. For an official set from 2020 on, the page adds that the LEGO Builder app may have 3D instructions, with a link to LEGO's page about the app. Brick Work does not know which sets the app covers.
 
-When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs; **Building instructions** says *Not built yet* for now.
+When a set has a 3D model, the set page shows it and you can drag to turn it. Choose **Open 3D view** (or **View in 3D** for a large model) to open the full view. The full view lets you orbit, zoom, reset and go full screen where your device allows it (not on iPhone). A picker chooses **Whole model** or one sub-model. That choice stays across the **Model**, **Missing parts** and **Building instructions** tabs.
 
-`Can I build it?` appears on the set page of a set you have no copy of, when the set has a model. It sits below the model, its picture row, buttons and credit. Switch it on to see what your loose stock can build. The model then marks only the pieces you still need. The page gives the share you can build, with a bar and a line that counts the parts you have, the parts missing and their lines. The missing parts can go to a wanted list. The same switch is in the full view, where the **Missing parts** tab lists every line.
+`Can I build it?` appears on the set page of a set you have no copy of, when the set has a model. It sits below the model, its picture row, buttons and credit. Switch it on to see what your loose stock can build. The model then marks only the pieces you still need. The page gives the share you can build, with a bar and a line that counts the parts you have, the parts missing and their lines. The missing parts can go to a wanted list (not for an alternate model). The same switch is in the full view, where the **Missing parts** tab lists every line.
 
 Under the model in the full view are zoom, **Top**, **Angled**, **Reset**, **Spin**, **Pan**, **See through** and **Keys**. **Spin** turns the model by itself, **Pan** lets a drag move it, and **See through** makes unmarked pieces faint. On a computer, 1 to 4 choose views, 0 resets, + and − zoom, S spins, P pans, T sees through; **Keys** lists them; phones hide zoom and **Keys**. The **Model** tab has a panel beside the model with **Play build**, the number of pieces, steps and sub-models, and the sub-model picker. The **Missing** switch is there when the copy you are looking at has missing pieces. While **Missing** is on, **Missing shown in** and **Rest of the model** appear below it. The build ends with the same end card as on the set page.
 
@@ -93,3 +93,13 @@ Anyone can contribute a model:
 
 - [The posting rules on the LDraw forum](https://forums.ldraw.org/thread-29719.html)
 - [A tool that makes a model file fit the rules](https://library.ldraw.org/omr/make-compliant)
+
+## Alternate models
+
+Some sets can be built into other models from the same parts. Brick Work lists only official models from the LDraw Official Model Repository. The set page lists them under **Other models of this set**, after the 3D model or the copy's buttons. The list holds alternate models only, never the model you are looking at. On the page of a copy the list is folded, and its header says how many there are, such as **2 models**. The first two models show, and a line such as **+ 1 more model** opens the rest. A set without alternate models has no list.
+
+Each entry names the model, gives its credit and gives the result for the copy you are looking at, such as **Every part is there** or **2 parts missing**. A copy's missing pieces are taken first from the pieces the model does not use, so an alternate model can be complete when the copy is not. **No missing parts found** means the copy is not checked to the end or the model file lacks parts. **Not certain** means some pieces could not be matched to the set's part list. A note under the entry says why. On a set you do not own, an entry has no result.
+
+Choose an entry to open that model in the full 3D view, with the same copy. **Missing parts** shows the copy's missing pieces in that model, and **Building instructions** steps through that model's build. On the set page, the **Model** field lets you choose an alternate model too.
+
+`Can I build it?` checks an alternate model by its own parts, as **Building instructions** does. Pieces of the model that could not be matched to the set's part list are not counted. An alternate model has no **Send missing to a wanted list** link. An alternate model whose file lacks parts has no `Can I build it?` switch.

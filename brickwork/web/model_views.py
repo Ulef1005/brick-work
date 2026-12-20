@@ -3,6 +3,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
+import sqlite3
 from urllib.parse import quote
 
 from flask import abort, flash, get_flashed_messages, jsonify, redirect, request, send_file, url_for
@@ -10,10 +11,11 @@ from flask_login import login_required
 from werkzeug.routing import BuildError
 
 from ..api import read_only
-from ..core import endcard, model_instance, models3d, omr_source, workbench
+from ..core import endcard, model_convert, model_instance, models3d, omr_source, pipeline, workbench
 from ..core.errors import StaleMatch
 from ..core.media import media_root
 from ..core.model_instance import _detail_attr, _shown_copy
+from ..core.transaction import transaction
 from ..store4 import ldraw
 from . import catalogue_jobs, models_setup
 from .admin_ops import open_collection, store4_paths
@@ -579,6 +581,64 @@ def _builder_app_hint(detail):
     return bool(number) and isinstance(year, int) and not isinstance(year, bool) and year >= BUILDER_APP_FIRST_YEAR
 
 
+def _cancelled_converts(db):
+    """The set_model ids whose latest convert was cancelled in Jobs (one query); empty when the jobs table cannot be read."""
+    try:
+        return pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)
+    except sqlite3.OperationalError:
+        return set()
+
+
+def _convert_again_url(item_id):
+    if _is_read_only():
+        return None
+    try:
+        return url_for('web.bw_model_convert_again', item_id=item_id)
+    except (BuildError, RuntimeError):
+        return None
+
+
+def _start_worker():
+    try:
+        from .views import bw_start_worker
+    except ImportError:
+        try:
+            from .sync_common import bw_start_worker
+        except ImportError:
+            return
+    bw_start_worker()
+
+
+@web_page.post('/collection/item/<int:item_id>/3d/convert-again')
+@login_required
+def bw_model_convert_again(item_id):
+    """Queue a new convert job for the set's pending models whose last convert was cancelled in Jobs (#1633)."""
+    if _is_read_only():
+        abort(403)
+    _guard()
+    copy = request.form.get('copy') or None
+    queued = 0
+    try:
+        with open_collection() as db:
+            pending = [row['id'] for row in models3d.for_item(db, item_id) if row['state'] == 'pending']
+            cancelled = _cancelled_converts(db)
+            batch = pipeline.new_batch('models')
+            with transaction(db):
+                for model_id in pending:
+                    if model_id in cancelled and model_convert.queue(db, model_id, batch=batch) is not None:
+                        queued += 1
+    except ValueError:
+        queued = 0
+    if queued:
+        _start_worker()
+    extra = {}
+    if copy:
+        extra['copy'] = copy
+    if not queued:
+        extra['convert_failed'] = 1
+    return redirect(url_for('web.bw_collection_item', item_id=item_id, **extra))
+
+
 def set_page_model(detail, args):
     """Return the template dict for a set page's 3D model hero, or `None` when none applies."""
     if not detail or _detail_attr(detail, 'item_type') != 'S':
@@ -596,8 +656,18 @@ def set_page_model(detail, args):
         rows = models3d.for_item(db, item_id)
         ready_rows = [row for row in rows if row['state'] == 'ready']
         if not ready_rows:
-            if any(row['state'] == 'pending' for row in rows):
-                return {'state': 'pending', 'url': None, 'setup3d': setup3d_state(store4_paths())}
+            pending_ids = [row['id'] for row in rows if row['state'] == 'pending']
+            if pending_ids:
+                queue_failed = bool(args.get('convert_failed')) if args else False
+                if set(pending_ids) <= _cancelled_converts(db):
+                    return {
+                        'state': 'cancelled',
+                        'url': None,
+                        'retry_url': _convert_again_url(item_id),
+                        'copy': copy,
+                        'queue_failed': queue_failed,
+                    }
+                return {'state': 'pending', 'url': None, 'setup3d': setup3d_state(store4_paths()), 'queue_failed': queue_failed}
             if any(row['state'] == 'none' for row in rows):
                 return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail)}
             return None

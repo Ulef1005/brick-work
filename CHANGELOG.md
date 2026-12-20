@@ -19,6 +19,7 @@
 - **The set page stands in two columns on a computer** (#1607). From 1024 px wide a set page with the large picture box (a 3D model, or photos of the copy) puts the facts, the status, In the 3D model, Other models and Consists of (or, without a copy, the parts) on the left, and the model, its buttons, Can I build it? and the side boxes on the right. Narrower screens keep their layout.
 
 - **The set page boxes fold** (#1577). On an owned set copy, the status, Info, Part list, Links, Prices, Value, Sell, In the 3D model, Consists of and Other models boxes fold from their header; each box keeps its title and a key figure, and the state stays on this device.
+- **Folded key figures on the set page** (#1577, #1640). In the 3D model shows how far the copy builds: step 30 of 43, stuck at step 1, or all 43 steps when nothing is missing. Consists of shows 631 parts · 4 missing, or 631 parts when nothing is missing. A key figure in a box header shows only while the box is folded, so the open status header no longer repeats 518/631.
 
 - **The 3D models card finds and downloads in one tap** (#1589). One button checks the sets without a model and downloads what it finds. The card splits the rest into sets not in the model repository and sets with a page but no model yet. A set answered "no model" is not looked up again for 28 days.
 - **The set check can go by 3D model section in the backend** (#1463). A section session counts each part per section of the model; no screen yet.

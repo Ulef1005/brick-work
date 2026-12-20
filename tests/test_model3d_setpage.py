@@ -1143,3 +1143,28 @@ def test_a_sub_model_view_offers_no_build_until_stuck():
             _stuck_steps(0), {}, has_copy=True, raw_step=None, item_id=200, link_args={}, form_hidden=[], choice='2',
         )
     assert data['stuck'] is None
+
+
+def _fold_key_3d(html):
+    m = re.search(r'aria-controls="bw-box-model3d">In the 3D model.*?(?:<span class="bw-fold-key">([^<]*)</span>)?</button>', html, re.DOTALL)
+    assert m is not None
+    return m.group(1)
+
+
+_CHECKED = {"known": True, "total": 10, "missing_pieces": 2, "damaged_pieces": 0, "missing": 2, "lines": 3, "checked_lines": 3}
+
+
+def test_3d_fold_key_on_the_set_page(setpage_env, monkeypatch):      # #1577, frame 168
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 203, state='ready', tmp_path=tmp_path, triangles=42000)
+    monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: _stuck_steps(2))
+    assert _fold_key_3d(render(_set_detail(203, image=5, copy_id='7', progress=_CHECKED), query='?copy=7')) == 'step 2 of 3'
+    monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: _stuck_steps(0))
+    assert _fold_key_3d(render(_set_detail(203, image=5, copy_id='7', progress=_CHECKED), query='?copy=7')) == 'stuck at step 1'
+    monkeypatch.setattr(model_views.models3d, 'steps', lambda _db, model_id, copy_id=None, **kw: _stuck_steps(None))
+    whole = dict(_CHECKED, missing=0, missing_pieces=0)
+    assert _fold_key_3d(render(_set_detail(203, image=5, copy_id='7', progress=whole), query='?copy=7')) == 'all 3 steps'
+    unchecked = dict(whole, known=False)
+    assert _fold_key_3d(render(_set_detail(203, image=5, copy_id='7', progress=unchecked), query='?copy=7')) is None
+    partly = dict(whole, checked_lines=1)
+    assert _fold_key_3d(render(_set_detail(203, image=5, copy_id='7', progress=partly), query='?copy=7')) is None

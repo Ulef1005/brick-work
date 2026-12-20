@@ -266,6 +266,73 @@ def test_the_folded_value_header_key_is_never_empty():
     assert value_key(None, dict(state='value', text='', mark='')) == NO_WORTH   # an empty worth text never empties the header
 
 
+# ---- #1577 folded keys for In the 3D model and Consists of, #1640 keys only while folded
+
+def test_consists_of_folded_key_with_missing_parts(coll, client):
+    page = owned_copy_page(coll, client)
+    box = module_boxes(page, 'consists')[0]
+    key = box.select_one('h2 > button.bw-fold-toggle > .bw-fold-key')
+    assert key is not None
+    assert key.get_text() == '6 parts · 3 missing'      # 3001 x4 + 3023 x2; 2 and 1 marked missing
+
+
+def test_consists_of_shows_the_count_alone_when_nothing_is_missing(coll, client):
+    coll.setting('bricklink_region', 'eu')
+    keep = coll.item('sets', '1000-1')
+    copy = coll.add_copy('1000-1', condition='used', completeness='complete')
+    box = module_boxes(copy_page(client, keep, copy), 'consists')[0]
+    assert box.select_one('.bw-fold-key') is None      # not checked yet: no count to vouch for
+    coll.mark(copy, '3001', '4', checked=1)
+    box = module_boxes(copy_page(client, keep, copy), 'consists')[0]
+    assert box.select_one('.bw-fold-key') is None      # partly checked: no whole count yet
+    coll.mark(copy, '3023', '15', checked=1)
+    box = module_boxes(copy_page(client, keep, copy), 'consists')[0]
+    assert box.select_one('.bw-fold-key').get_text() == '6 parts'      # frame 168: nothing missing, the count alone
+
+
+def test_fold_key_helpers():
+    from brickwork.web.model_views import consists_fold_key, model_fold_key
+    assert model_fold_key(dict(number=31, last=30, total=43)) == 'step 30 of 43'      # the last step that can be built, as the open text
+    assert model_fold_key(dict(number=1, last=None, total=43)) == 'stuck at step 1'
+    assert model_fold_key(None, 43) == 'all 43 steps'
+    assert model_fold_key(None, 1) is None      # one step only: no count to give
+    assert model_fold_key(None) is None
+    K = dict(known=True, damaged_pieces=0, lines=3, checked_lines=3)
+    assert consists_fold_key(dict(K, total=631, missing=4, missing_pieces=4)) == '631 parts · 4 missing'
+    assert consists_fold_key(dict(K, total=1631, missing=4, missing_pieces=4)) == '1,631 parts · 4 missing'
+    assert consists_fold_key(dict(K, total=631, missing=0, missing_pieces=0)) == '631 parts'
+    assert consists_fold_key(dict(K, total=1, missing=0, missing_pieces=0)) == '1 part'
+    assert consists_fold_key(dict(K, total=1, missing=1, missing_pieces=1)) == '1 part · 1 missing'
+    assert consists_fold_key(dict(K, total=631, missing=5, missing_pieces=3, damaged_pieces=2)) == '631 parts · 3 missing'
+    assert consists_fold_key(dict(K, total=631, missing=2, missing_pieces=0, damaged_pieces=2)) == '631 parts'      # damaged counts as found (#1575)
+    assert consists_fold_key(dict(K, known=False, total=631, missing=0, missing_pieces=0)) is None      # not checked
+    assert consists_fold_key(dict(K, checked_lines=1, total=631, missing=0, missing_pieces=0)) is None      # partly checked: no whole count
+    assert consists_fold_key(dict(K, checked_lines=1, total=631, missing=4, missing_pieces=4)) == '631 parts · 4 missing'
+    assert consists_fold_key(None) is None
+
+
+def test_the_3d_model_header_carries_the_key_only_when_given(app4):
+    def render(key):
+        with app4.test_request_context('/'):
+            html = app4.jinja_env.from_string("{% from 'web/toni/brickwork/model_hero.html' import model_block with context %}"
+                                              "{% call model_block('3d', true, key) %}<div></div>{% endcall %}").render(key=key)
+        return BeautifulSoup(html, 'html.parser').select_one('[data-module="model3d"] > h2 > button.bw-fold-toggle > .bw-fold-key')
+    assert render('step 30 of 43').get_text() == 'step 30 of 43'
+    assert render(None) is None
+
+
+def test_fold_keys_are_hidden_while_the_box_is_open(coll, client):
+    css = (Path(__file__).parent.parent / 'static/web/toni/bw-setdetail-b.css').read_text()
+    assert '#bw-collection[data-b-copy] .bw-fold .bw-fold-toggle[aria-expanded=true] .bw-fold-key {display:none}' in css
+    assert '#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle[aria-expanded=true] .bw-fold-key {display:none}' in css
+    page = owned_copy_page(coll, client)
+    keys = page.select('.bw-fold-key')
+    assert keys
+    for key in keys:
+        toggle = key.find_parent('button', class_='bw-fold-toggle')
+        assert toggle is not None and toggle.has_attr('aria-expanded')
+
+
 FLEX_START = 'justify-content:flex-start'
 
 

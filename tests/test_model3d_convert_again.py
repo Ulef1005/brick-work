@@ -207,3 +207,47 @@ def test_convert_again_without_csrf_is_refused(app4, client, coll, world):
     assert r.status_code in (400, 403)
     assert _queued_jobs(coll, model['id']) == 0
     assert model['id'] in _cancelled_ids(coll)
+
+
+def test_a_partly_failed_queue_shows_the_error(app4, client, coll, world, monkeypatch):
+    first = _pending(coll, world.keep)
+    second = _pending(coll, world.keep)
+    _cancel(coll, first['id'])
+    _cancel(coll, second['id'])
+    real = model_convert.queue
+    monkeypatch.setattr(model_convert, 'queue', lambda db, model_id, **k: real(db, model_id, **k) if model_id == first['id'] else None)
+    r = _post(client, world, csrf_token=csrf(client))
+    assert f'{QUEUE_ERROR} · try again' in r.text and BUTTON in r.text
+    assert _queued_jobs(coll, first['id']) == 1
+    assert second['id'] in _cancelled_ids(coll)
+
+
+def test_a_rollback_after_one_queued_model_starts_no_worker(app4, client, coll, world, monkeypatch):
+    first = _pending(coll, world.keep)
+    second = _pending(coll, world.keep)
+    _cancel(coll, first['id'])
+    _cancel(coll, second['id'])
+    real = model_convert.queue
+    calls = []
+
+    def second_fails(db, model_id, **k):
+        if model_id == second['id']:
+            raise sqlite3.OperationalError('database is locked')
+        return real(db, model_id, **k)
+    monkeypatch.setattr(model_convert, 'queue', second_fails)
+    monkeypatch.setattr(model_views, '_start_worker', lambda: calls.append(1))
+    r = _post(client, world, csrf_token=csrf(client))
+    assert f'{QUEUE_ERROR} · try again' in r.text
+    assert calls == []
+    assert _queued_jobs(coll, first['id']) == 0
+
+
+def test_a_repeated_click_kicks_the_worker_again(app4, client, coll, world, monkeypatch):
+    model = _pending(coll, world.keep)
+    _cancel(coll, model['id'])
+    calls = []
+    monkeypatch.setattr(model_views, '_start_worker', lambda: calls.append(1))
+    _post(client, world, csrf_token=csrf(client))
+    _post(client, world, csrf_token=csrf(client))
+    assert calls == [1, 1]
+    assert _queued_jobs(coll, model['id']) == 1

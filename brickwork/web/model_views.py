@@ -629,11 +629,11 @@ def bw_model_convert_again(item_id):
                         queued += 1
         # Nothing to queue is not a failure when nothing was cancelled: a second click, or a resend after the first answer was lost,
         # finds the job already queued and the page is simply pending again. A cancelled model that did not queue is.
-        failed = bool(cancelled) and not queued
+        failed = queued < len(cancelled)      # every cancelled model must be queued again, else the page offers it again with the error
     except (ValueError, sqlite3.Error):
         queued, failed = 0, True      # the transaction rolled back whatever was counted
-    if queued:
-        _start_worker()
+    if queued or (pending and not failed):
+        _start_worker()      # a repeated click kicks the worker too, in case the first answer was lost before it started
     extra = {}
     if copy:
         extra['copy'] = copy

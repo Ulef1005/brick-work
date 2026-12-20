@@ -150,12 +150,28 @@ def copy(db, copy_id):
 
 def checked_flag(db, create=False):
     """The id of the status flag "Set is checked" (live), or None; with `create` it is made as a system flag and the creation is audited."""
-    row = db.execute("SELECT id FROM main.flag WHERE archived_at IS NULL AND kind='status' AND name=? ORDER BY id LIMIT 1", (CHECKED_FLAG,)).fetchone()
-    if row:
-        return row[0]
+    return status_flag(db, CHECKED_FLAG, create)
+
+
+SWITCH_FLAGS = (CHECKED_FLAG, 'Box present', 'Instructions present')      # #1607: the copy page's row of three switches
+
+
+def status_flag(db, name, create=False):
+    """The id of the live status flag `name`, or None; with `create` it is made as a system flag and the creation is audited.
+    The other names in `SWITCH_FLAGS` match case-insensitively (`collection.system_flag_rows`) and raise if more than one live flag matches."""
+    if name in SWITCH_FLAGS and name != CHECKED_FLAG:
+        found = collection.system_flag_rows(db, name)
+        if len(found) > 1:
+            raise ValueError(f'Two status flags are called {name} · keep one')
+        if found:
+            return found[0][0]
+    else:
+        row = db.execute("SELECT id FROM main.flag WHERE archived_at IS NULL AND kind='status' AND name=? ORDER BY id LIMIT 1", (name,)).fetchone()
+        if row:
+            return row[0]
     if not create:
         return None
-    flag = dict(id=uuid.uuid4().hex, name=CHECKED_FLAG, kind='status', shown_on_grid=1, system=1, created_at=now())
+    flag = dict(id=uuid.uuid4().hex, name=name, kind='status', shown_on_grid=1, system=1, created_at=now())
     db.execute('INSERT INTO main.flag(id,name,kind,shown_on_grid,system,created_at) VALUES(:id,:name,:kind,:shown_on_grid,:system,:created_at)', flag)
     audit(db, 'flag:' + flag['id'], 'record', None, flag)
     return flag['id']
@@ -419,6 +435,13 @@ def snapshot(db, copy_id, tokens=(), figure=None):
 
 
 def _restore(db, copy_id, value, figure=None):
+    for name, on in (value.get('flags') or {}).items():      # #1607: a Box or Instructions switch
+        if name in SWITCH_FLAGS:
+            flag = status_flag(db, name, create=bool(on))
+            if flag:
+                db.execute('DELETE FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag))
+                if on:
+                    db.execute('INSERT INTO main.copy_flag(copy_id,flag_id) VALUES(?,?)', (copy_id, flag))
     if 'checked_flag' in value:
         flag = checked_flag(db, create=bool(value['checked_flag']))
         if flag:
@@ -993,17 +1016,36 @@ def found_all(db, copy_id, token):
 def set_checked(db, copy_id, wanted):
     """Set or clear the status flag "Set is checked" on a live copy (made when it does not exist yet and is wanted) and let the derived
     completeness follow. One receipt, also when nothing changes. Returns the event id."""
+    return set_switch(db, copy_id, CHECKED_FLAG, wanted)
+
+
+def set_switch(db, copy_id, name, wanted):
+    """Set or clear one of the copy page's switch flags (`SWITCH_FLAGS`, #1607) on a live copy, the flag made when it does not exist yet
+    and is wanted; the derived completeness follows. One receipt, also when nothing changes. Returns the event id."""
+    if name not in SWITCH_FLAGS:
+        raise errors.ValidationFailed('Not a switch of the copy page')
     with transaction(db):
         copy(db, copy_id)
-        flag = checked_flag(db, create=bool(wanted))
-        old = snapshot(db, copy_id)
-        unlabel(db, copy_id)
+        flag = status_flag(db, name, create=bool(wanted))
+
+        def state():
+            value = snapshot(db, copy_id)
+            if name != CHECKED_FLAG:      # Box and Instructions are no check: the receipt keeps their own flag, so Undo brings it back
+                value['flags'] = {name: _flag_on(db, copy_id, flag)}
+            return value
+        old = state()
+        if name == CHECKED_FLAG:
+            unlabel(db, copy_id)
         if flag:
             db.execute('DELETE FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag))
             if wanted:
                 db.execute('INSERT INTO main.copy_flag(copy_id,flag_id) VALUES(?,?)', (copy_id, flag))
         recompute(db, copy_id)
-        return _record(db, copy_id, old, snapshot(db, copy_id))
+        return _record(db, copy_id, old, state())
+
+
+def _flag_on(db, copy_id, flag):
+    return bool(flag) and db.execute('SELECT 1 FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag)).fetchone() is not None
 
 
 def mark_stock_parts(db, stock_id, edits):
@@ -1040,7 +1082,10 @@ def _undo_save(db, event, via, actor):
     for state in (previous, following):
         if 'copy' in state:
             state['copy'].setdefault('checked_by', None)          # a receipt from before schema 4.7
-    if snapshot(db, copy_id, _tokens(following), figure) != following:
+    current = snapshot(db, copy_id, _tokens(following), figure)
+    if 'flags' in following:      # #1607: a Box or Instructions switch keeps its own flag
+        current['flags'] = {name: _flag_on(db, copy_id, status_flag(db, name)) for name in following['flags']}
+    if current != following:
         raise ValueError('This answer changed elsewhere. Reload before undoing.')
     _restore(db, copy_id, previous, figure)
     request = _REQUEST.get()

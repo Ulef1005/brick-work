@@ -37,27 +37,27 @@ let child=null,socket=null;
     const heads=boxes=>boxes.map(n=>n.querySelector('.bw-fold-toggle, h2, h3')).filter(Boolean).map(n=>n.getBoundingClientRect().left);
     const left=hero.querySelector(':scope > .bm-hero-left'),right=hero.querySelector(':scope > .bm-hero-right');
     const leftBoxes=[...left.querySelectorAll(':scope > .bm-hero-head > .bc-copy-head'),...left.querySelector(':scope > .bm-boxes').children].flatMap(n=>n.matches('.bc-detail-main')?[...n.children]:[n]).filter(shown);
-    const aside=right.querySelector(':scope > .bc-detail-aside');
+    const aside=right.querySelector(':scope > .bm-boxes-right > .bc-detail-aside');
     const asideBoxes=aside?[...aside.children].filter(shown):[];
     const theme=getComputedStyle(document.body).backgroundColor;
-    const models=left.querySelector('.bm-models'),pair=models?{others:box(models.querySelector(':scope > .bm-others')),picker:models.querySelector(':scope > .bm-picker')?box(models.querySelector(':scope > .bm-picker')):null}:null;
+    const models=right.querySelector('.bm-models'),pair=models?{others:box(models.querySelector(':scope > .bm-others')),picker:models.querySelector(':scope > .bm-picker')?box(models.querySelector(':scope > .bm-picker')):null}:null;
     const marks={back:'.bc-detail-back',stage:'.bm-stage',title:'.bm-block-title',controls:'[data-bm-controls]',setup:'.bm-setup3d',picker:'.bm-picker',credit:'.bm-hero-model .bm-group > .bm-credit',
-      open3d:'.bm-open-3d',rows:'.bm-boxes .bm-group[data-bm-group="model"]',build:'.bm-build',others:'.bm-others',text:'.bc-hero-text',copy:'.bc-copy-head',answer:'.bc-wish-answer',
+      open3d:'.bm-open-3d',rows:'.bm-boxes-right .bm-group[data-bm-group="model"]',build:'.bm-build',others:'.bm-others',text:'.bc-hero-text',copy:'.bc-copy-head',answer:'.bc-wish-answer',
       aside:'.bc-detail-aside',main:'.bc-detail-main'};
     const picture=hero.querySelector('.bm-stage > .bc-hero-picture:not([hidden])');
     const order=Object.entries(marks).flatMap(([k,s])=>[...hero.querySelectorAll(s)].filter(shown).map(n=>[k,n.getBoundingClientRect().top])).sort((a,b)=>a[1]-b[1]).map(([k])=>k);
     const at=Object.fromEntries(Object.entries(marks).map(([k,s])=>{const n=[...hero.querySelectorAll(s)].find(shown);return [k,n?box(n):null];}));
     return {at,scroll:document.documentElement.scrollWidth,body:theme,models:pair,order,stage:box(hero.querySelector('.bm-stage')),picture:picture?box(picture):null,
       left:{column:box(left),blocks:[...left.children].flatMap(n=>n.matches('.bm-hero-head')?[...n.children]:[n]).filter(shown).map(box),boxes:leftBoxes.map(box),heads:heads(leftBoxes)},
-      right:{column:box(right),blocks:[...right.children].filter(shown).map(box),boxes:asideBoxes.map(box),heads:heads(asideBoxes)}};})()`})).result.value;}catch{value=null;}
+      right:{column:box(right),blocks:[...right.children].flatMap(n=>n.matches('.bm-boxes-right')?[...n.children]:[n]).filter(shown).map(box),boxes:asideBoxes.map(box),heads:heads(asideBoxes)}};})()`})).result.value;}catch{value=null;}
   }
   assert.ok(value,'the set page did not show its 3D controls ('+theme+')');
   out[theme]=value;
   if(mode==='media'&&theme==='light'){
-   // The model's rows (left column) and the Model select beside Other models follow the chosen medium; `shown` counts those with a height.
+   // The model's rows (right column) and the Model select beside Other models follow the chosen medium; `shown` counts those with a height.
    const step=async action=>{await call('Runtime.evaluate',{expression:action});await delay(100);
     return (await call('Runtime.evaluate',{returnByValue:true,expression:`(()=>{const n=s=>[...document.querySelectorAll(s)].filter(e=>e.getBoundingClientRect().height>0).length;
-     return {rows:n('.bm-boxes [data-bm-group="model"]'),title:n('.bm-boxes .bm-block-title'),picker:n('.bm-models > .bm-picker'),entries:document.querySelectorAll('[data-bm-entry]').length};})()`})).result.value;};
+     return {rows:n('.bm-hero-right .bm-boxes-right [data-bm-group="model"]'),title:n('.bm-hero-right .bm-boxes-right .bm-block-title'),picker:n('.bm-models > .bm-picker'),entries:document.querySelectorAll('[data-bm-entry]').length};})()`})).result.value;};
    out.media={start:await step('0'),
     other:await step(`document.querySelector('[data-bm-entry]:not([data-bm-entry="3d"])').click()`),
     model:await step(`document.querySelector('[data-bm-entry="3d"]').click()`),

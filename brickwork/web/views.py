@@ -2389,6 +2389,13 @@ def bw_collection_write(action):
                 if type(wanted) is not bool: raise ValueError('Choose on or off')
                 event=checker.set_checked(db,data['copy_id'],wanted)
                 message='Set is checked · '+('on' if wanted else 'off')
+            elif action=='set-switch':                                         # #1607: Box present and Instructions present, the same one-tap switch
+                from ..core import checker
+                wanted=data.get('wanted');name=data.get('flag')
+                if type(wanted) is not bool: raise ValueError('Choose on or off')
+                if name not in checker.SWITCH_FLAGS: raise ValueError('Not a switch of the copy page')
+                event=checker.set_switch(db,data['copy_id'],name,wanted)
+                message=name+' · '+('on' if wanted else 'off')
             elif action=='undo':
                 event=int(data['event_id'])
                 collection.undo(db,event)

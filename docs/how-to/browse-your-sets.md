@@ -37,6 +37,10 @@ When no copy has a storage, the label and the index do not appear and the sets s
 
 **Drawers** shows the sets as tiles under their labels. **Ledger** shows the same sets as one row each. Your choice stays while the tab is open. The other lists under **Collection** (Minifigures, Parts, Instructions, Boxes) have the same switch: **Drawers** for tiles, **Ledger** for rows.
 
+## A copy's switches
+
+On the page of a set copy, three switches sit under the copy tabs: **Set is checked**, **Box present** and **Instructions present**. Each one saves as soon as you tap it. A copy stays Incomplete while parts are missing; it is Complete when **Set is checked** is on and nothing is missing or damaged, minifigures included. On a computer the page has two columns. On the left are the copy, its switches, its status with **Check parts**, and **Consists of**. On the right are the 3D model, **In the 3D model**, **Other models of this set** and the other boxes. On a phone each switch sits above its name, three across.
+
 ## Pictures of a set
 
 When the set page has two or more pictures, a row of small previews sits under the large picture. The pictures are the 3D model, if the set has one that shows in the page, and the set picture, if it has one. The photos of the copy you are looking at come after them. The row holds one preview for each of them, the 3D model first. Choose a preview to show it large; the page does not reload. The chosen preview has a thick frame and a bar under it. A photo shows whole, with its caption, or *Photo 2 of 3* when it has none. Tap the large picture to open the full view.

@@ -91,7 +91,7 @@ def test_the_page_carries_the_shapes_of_frame_12():
         assert head.select_one('h3').get_text().strip().split('\n')[0].strip() == '10 parts missing, 4 in loose stock'
         assert head.select_one('.bc-progress-present').get_text() == '365/375'
         assert [b.get_text(strip=True) for b in head.select('.bc-check-actions a, .bc-check-actions button')] == ['Check parts', 'Edit parts', 'Check missing only']
-        assert head.select_one('[data-bc-pl-checked]')['aria-checked'] == 'true'
+        assert root.select_one('[data-bc-copy-switches] [data-bc-pl-checked]')['aria-checked'] == 'true'
         assert not root.select_one('[data-module=consists] [data-bc-pl-progress]')
         assert [m['data-module'] for m in root.select('.bc-detail-aside > [data-module]')][:5] == ['info', 'part-list', 'links', 'prices', 'value']
         assert root.select_one('nav.bc-copy-seg [aria-current=page]')
@@ -102,6 +102,20 @@ def test_the_page_carries_the_shapes_of_frame_12():
         needs = {c.select_one('.bc-missing-meta .mono').get_text(): c.select_one('.bc-missing-need').get_text() for c in cards}
         assert needs['3008'] == 'needs 2 · 2 missing' and needs['3633'] == 'needs 4 · 3 missing'
         assert sorted(c.select_one('.bc-take-go').get_text() for c in cards if c.select_one('.bc-take-go')) == ['Take 1', 'Take 1', 'Take 2']
+
+
+def test_the_split_page_holds_the_switches_left_and_the_model_right(monkeypatch):
+    """#1607 review fix: at 1024 and up the copy's switch row is in the left column; the 3D model block is in the right column, before the aside boxes."""
+    with _world_with_models(monkeypatch, '7213-1', photo=True) as base:
+        page = fetch(base, '/collection/item/set/7213-1')
+    left, right = page.select_one('#bw-collection .bm-hero-left'), page.select_one('#bw-collection .bm-hero-right')
+    assert left and right
+    assert left.select_one('[data-bc-copy-switches]') is not None and right.select_one('[data-bc-copy-switches]') is None
+    model = right.select_one('[data-bm-block="3d"]')
+    aside = right.select_one('.bm-boxes-right > .bc-detail-aside')
+    assert model is not None and aside is not None and left.select_one('[data-bm-block="3d"]') is None
+    text = str(right)
+    assert text.index('data-bm-block="3d"') < text.index('bc-detail-aside')
 
 
 @rendered.group
@@ -189,9 +203,12 @@ def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
     _assert_media_follows_the_choice(shown.pop('media'))
     _assert_two_columns(shown)
     names = [b['name'] for b in shown['light']['left']['boxes']]
-    assert names[:3] == ['status', 'model3d', 'other-models'] and names[-1] == 'consists', names
+    assert names[:1] == ['status'] and names[-1] == 'consists' and 'model3d' not in names and 'other-models' not in names, names
     _assert_models_side_by_side(shown)
-    assert [b['name'] for b in shown['light']['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell']
+    for theme, page in shown.items():
+        right_blocks = [b['name'] for b in page['right']['blocks']]
+        assert right_blocks[:3] == ['bm-hero-model', 'model3d', 'other-models'], (theme, right_blocks)
+        assert [b['name'] for b in page['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell'], theme
     # The phone order of main stays, the In the 3D model header ('title') above the controls (main at 526960d8, measured at 390 with this fixture).
     assert phone['light']['order'] == ['back', 'stage', 'title', 'controls', 'setup', 'picker', 'credit', 'open3d', 'rows', 'others', 'text', 'copy',
                                        'aside', 'main'], phone['light']['order']

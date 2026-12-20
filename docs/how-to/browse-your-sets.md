@@ -39,7 +39,7 @@ When no copy has a storage, the label and the index do not appear and the sets s
 
 ## A copy's switches
 
-On the page of a set copy, three switches sit under the copy tabs: **Set is checked**, **Box present** and **Instructions present**. Each one saves as soon as you tap it. A copy stays Incomplete while parts are missing; it is Complete when **Set is checked** is on and nothing is missing. On a computer the page has two columns: on the left the copy, its switches, its status with **Check parts**, and **Consists of**; on the right the 3D model, **In the 3D model**, **Other models of this set** and the other boxes. On a phone each switch sits above its name, three across.
+On the page of a set copy, three switches sit under the copy tabs: **Set is checked**, **Box present** and **Instructions present**. Each one saves as soon as you tap it. A copy stays Incomplete while parts are missing; it is Complete when **Set is checked** is on and nothing is missing or damaged, minifigures included. On a computer the page has two columns. On the left are the copy, its switches, its status with **Check parts**, and **Consists of**. On the right are the 3D model, **In the 3D model**, **Other models of this set** and the other boxes. On a phone each switch sits above its name, three across.
 
 ## Pictures of a set
 

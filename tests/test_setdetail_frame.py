@@ -104,6 +104,20 @@ def test_the_page_carries_the_shapes_of_frame_12():
         assert sorted(c.select_one('.bc-take-go').get_text() for c in cards if c.select_one('.bc-take-go')) == ['Take 1', 'Take 1', 'Take 2']
 
 
+def test_the_split_page_holds_the_switches_left_and_the_model_right(monkeypatch):
+    """#1607 review fix: at 1024 and up the copy's switch row is in the left column; the 3D model block is in the right column, before the aside boxes."""
+    with _world_with_models(monkeypatch, '7213-1', photo=True) as base:
+        page = fetch(base, '/collection/item/set/7213-1')
+    left, right = page.select_one('#bw-collection .bm-hero-left'), page.select_one('#bw-collection .bm-hero-right')
+    assert left and right
+    assert left.select_one('[data-bc-copy-switches]') is not None and right.select_one('[data-bc-copy-switches]') is None
+    model = right.select_one('[data-bm-block="3d"]')
+    aside = right.select_one('.bm-boxes-right > .bc-detail-aside')
+    assert model is not None and aside is not None and left.select_one('[data-bm-block="3d"]') is None
+    text = str(right)
+    assert text.index('data-bm-block="3d"') < text.index('bc-detail-aside')
+
+
 @rendered.group
 def test_on_a_phone_the_parts_toolbar_shows_icons_and_the_cards_fill_the_page():
     """#1391: below 768 px Filters and Sort are their icons, from there on their words; the columns are as wide as the page however narrow their content."""

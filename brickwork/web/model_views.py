@@ -600,8 +600,8 @@ def _convert_again_url(item_id):
 
 def _start_worker():
     """Kick the background worker. The job is committed already: a failure here only delays it to the next start, so it never fails the request."""
-    from .views import bw_start_worker
     try:
+        from .views import bw_start_worker
         bw_start_worker()
     except Exception:      # noqa: BLE001 - the queued job stays queued; the worker picks it up when it next runs
         current_app.logger.exception('Convert again: the worker did not start')
@@ -621,17 +621,17 @@ def bw_model_convert_again(item_id):
     try:
         with open_collection() as db:
             pending = [row['id'] for row in models3d.for_item(db, item_id) if row['state'] == 'pending']
-            cancelled = _cancelled_converts(db)
+            cancelled = set(pending) & pipeline.cancelled_last(db, model_convert.STEP, model_convert._MODEL_SQL)      # a read failure is the error below
             batch = pipeline.new_batch('models')
             with transaction(db):
                 for model_id in pending:
                     if model_id in cancelled and model_convert.queue(db, model_id, batch=batch) is not None:
                         queued += 1
-        # Nothing to queue is a failure only when no model is pending either: a second click, or a resend after the first answer was lost,
-        # finds the job already queued and the page is simply pending again.
-        failed = not queued and not pending
+        # Nothing to queue is not a failure when nothing was cancelled: a second click, or a resend after the first answer was lost,
+        # finds the job already queued and the page is simply pending again. A cancelled model that did not queue is.
+        failed = bool(cancelled) and not queued
     except (ValueError, sqlite3.Error):
-        failed = True
+        queued, failed = 0, True      # the transaction rolled back whatever was counted
     if queued:
         _start_worker()
     extra = {}

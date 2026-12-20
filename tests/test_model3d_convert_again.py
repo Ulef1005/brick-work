@@ -112,6 +112,40 @@ def test_a_failed_queue_shows_the_error_and_keeps_the_offer(app4, client, coll, 
     assert model['id'] in _cancelled_ids(coll)
 
 
+def test_a_queue_that_queues_nothing_for_a_cancelled_model_shows_the_error(app4, client, coll, world, monkeypatch):
+    model = _pending(coll, world.keep)
+    _cancel(coll, model['id'])
+    monkeypatch.setattr(model_convert, 'queue', lambda *_a, **_k: None)
+    r = _post(client, world, csrf_token=csrf(client))
+    assert f'{QUEUE_ERROR} · try again' in r.text and BUTTON in r.text
+
+
+def test_a_jobs_read_failure_on_convert_again_shows_the_error(app4, client, coll, world, monkeypatch):
+    model = _pending(coll, world.keep)
+    _cancel(coll, model['id'])
+    calls = []
+    real = pipeline.cancelled_last
+
+    def flaky(*a, **k):      # the POST's read fails; the page's read afterwards works
+        calls.append(1)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError('database is locked')
+        return real(*a, **k)
+    monkeypatch.setattr(pipeline, 'cancelled_last', flaky)
+    r = _post(client, world, csrf_token=csrf(client))
+    assert r.status_code == 200 and f'{QUEUE_ERROR} · try again' in r.text
+
+
+def test_a_worker_whose_import_fails_does_not_fail_the_request(app4, client, coll, world, monkeypatch):
+    import brickwork.web.views as views_module
+    monkeypatch.delattr(views_module, 'bw_start_worker')
+    monkeypatch.setattr(model_views, '_start_worker', _REAL_START_WORKER)
+    model = _pending(coll, world.keep)
+    _cancel(coll, model['id'])
+    r = _post(client, world, csrf_token=csrf(client))
+    assert r.status_code == 200 and _queued_jobs(coll, model['id']) == 1
+
+
 def test_one_cancelled_model_among_pending_ones_is_offered_and_only_it_is_queued(app4, client, coll, world):
     cancelled = _pending(coll, world.keep)
     other = _pending(coll, world.keep)
@@ -120,7 +154,7 @@ def test_one_cancelled_model_among_pending_ones_is_offered_and_only_it_is_queued
         assert model_convert.queue(coll.db, other['id'], batch='models-other') is not None
     html = _page(client, world)
     assert CANCELLED_NOTE in html and BUTTON in html
-    _post(client, world, csrf_token=csrf(client))
+    assert _post(client, world, csrf_token=csrf(client)).status_code == 200
     assert _queued_jobs(coll, cancelled['id']) == 1
     assert _queued_jobs(coll, other['id']) == 1
 

@@ -157,10 +157,18 @@ SWITCH_FLAGS = (CHECKED_FLAG, 'Box present', 'Instructions present')      # #160
 
 
 def status_flag(db, name, create=False):
-    """The id of the live status flag `name`, or None; with `create` it is made as a system flag and the creation is audited."""
-    row = db.execute("SELECT id FROM main.flag WHERE archived_at IS NULL AND kind='status' AND name=? ORDER BY id LIMIT 1", (name,)).fetchone()
-    if row:
-        return row[0]
+    """The id of the live status flag `name`, or None; with `create` it is made as a system flag and the creation is audited.
+    The other names in `SWITCH_FLAGS` match case-insensitively (`collection.system_flag_rows`) and raise if more than one live flag matches."""
+    if name in SWITCH_FLAGS and name != CHECKED_FLAG:
+        found = collection.system_flag_rows(db, name)
+        if len(found) > 1:
+            raise ValueError(f'Two status flags are called {name} · keep one')
+        if found:
+            return found[0][0]
+    else:
+        row = db.execute("SELECT id FROM main.flag WHERE archived_at IS NULL AND kind='status' AND name=? ORDER BY id LIMIT 1", (name,)).fetchone()
+        if row:
+            return row[0]
     if not create:
         return None
     flag = dict(id=uuid.uuid4().hex, name=name, kind='status', shown_on_grid=1, system=1, created_at=now())

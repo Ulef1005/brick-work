@@ -364,3 +364,71 @@ def test_copy_switches_row_shows_three_switches_in_order_and_read_only_flags(col
     assert ro_row is not None and not ro_row.select('[role="switch"]')
     assert [f.get_text(' ', strip=True) for f in ro_row.select('.bc-pl-flag')] == [
         'Set is checked No', 'Box present Yes', 'Instructions present No']
+
+
+def test_an_initially_on_box_present_switch_turns_off_at_once_with_undo(coll, copy, client):
+    db = coll.db
+    token = csrf(client)
+
+    def on():
+        return db.execute("SELECT 1 FROM copy_flag cf JOIN flag f ON f.id=cf.flag_id WHERE cf.copy_id=? AND f.name=? AND f.archived_at IS NULL",
+                          (copy, 'Box present')).fetchone() is not None
+
+    assert client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Box present', wanted=True, csrf_token=token)).status_code == 200
+    assert on()
+    off = client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Box present', wanted=False, csrf_token=token))
+    assert off.status_code == 200 and off.json['message'] == 'Box present · off' and not on()
+    assert client.post(SAVE + 'undo', json=dict(event_id=off.json['event_id'], csrf_token=token)).status_code == 200
+    assert on()
+
+
+def test_set_switch_is_refused_on_a_read_only_instance(coll, copy, client, app4):
+    db = coll.db
+    token = csrf(client)
+    app4.config['BW_READ_ONLY'] = True
+    try:
+        refused = client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Box present', wanted=True, csrf_token=token))
+    finally:
+        app4.config['BW_READ_ONLY'] = False
+    assert refused.status_code == 403
+    assert db.execute("SELECT 1 FROM copy_flag cf JOIN flag f ON f.id=cf.flag_id WHERE cf.copy_id=? AND f.name=? AND f.archived_at IS NULL",
+                      (copy, 'Box present')).fetchone() is None
+
+
+def test_two_live_status_flags_named_like_a_switch_raise_and_are_not_guessed(coll, copy, client):
+    db = coll.db
+    db.executemany(
+        "INSERT INTO flag (id, name, kind, system, shown_on_grid, archived_at, created_at) VALUES (?, ?, 'status', 0, 1, NULL, ?)",
+        [(99001, 'Box present', '2026-01-01T00:00:00Z'), (99002, 'box present', '2026-01-01T00:00:00Z')],
+    )
+    db.commit()
+    before = [r[0] for r in db.execute('SELECT flag_id FROM copy_flag WHERE copy_id=? ORDER BY flag_id', (copy,)).fetchall()]
+    with pytest.raises(ValueError, match='Two status flags are called Box present · keep one'):
+        checker.set_switch(db, copy, 'Box present', True)
+    assert [r[0] for r in db.execute('SELECT flag_id FROM copy_flag WHERE copy_id=? ORDER BY flag_id', (copy,)).fetchall()] == before
+
+
+def test_a_lowercase_box_present_flag_is_reused_not_duplicated(coll, copy, client):
+    db = coll.db
+    db.execute(
+        "INSERT INTO flag (id, name, kind, system, shown_on_grid, archived_at, created_at) VALUES (?, ?, 'status', 0, 1, NULL, ?)",
+        (99001, 'box present', '2026-01-01T00:00:00Z'),
+    )
+    db.commit()
+    flag_id = db.execute("SELECT id FROM flag WHERE name='box present' AND kind='status' AND archived_at IS NULL").fetchone()[0]
+    token = csrf(client)
+    r = client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Box present', wanted=True, csrf_token=token))
+    assert r.status_code == 200
+    count = db.execute("SELECT count(*) FROM flag WHERE kind='status' AND archived_at IS NULL AND lower(name)='box present'").fetchone()[0]
+    assert count == 1
+    assert [r[0] for r in db.execute('SELECT flag_id FROM copy_flag WHERE copy_id=?', (copy,)).fetchall()] == [flag_id]
+
+
+def test_the_set_copy_page_links_the_switch_sheet_without_a_model(coll, copy, client):
+    page = soup(client, coll.db, copy)
+    assert page.select_one('[data-bm-block="3d"]') is None
+    sheets = [l['href'] for l in page.select('link[rel=stylesheet]')]
+    assert any('bw-setdetail-b.css' in href for href in sheets)
+    assert page.select_one('[data-bc-copy-switches]') is not None
+    css = (ROOT / 'static/web/toni/bw-setdetail-b.css').read_text()
+    assert '.bc-copy-switches' in css

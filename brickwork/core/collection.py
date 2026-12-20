@@ -82,6 +82,12 @@ def system_flags(flags):
     return found
 
 
+def system_flag_rows(db, name):
+    """The live status flags `[(id, name)]` matching system flag `name` (by `_same_system_name`), ordered by id."""
+    rows = db.execute("SELECT id, name FROM main.flag WHERE archived_at IS NULL AND kind='status' AND lower(name)=lower(?) ORDER BY id", (name,)).fetchall()
+    return [(r[0], r[1]) for r in rows if _same_system_name(name, r[1])]
+
+
 def priorities(db):
     """The whole `source_priority` setting (metadata, market price and picture orders), read once by a screen."""
     row = db.execute("SELECT value FROM setting WHERE key='source_priority'").fetchone()
@@ -1591,8 +1597,7 @@ def _system_flags_made(db, wanted):
             name = entry[len(SYSTEM_PREFIX):]
             if name not in SYSTEM_FLAGS:
                 raise ValueError('Unknown flag')
-            rows = db.execute("SELECT id, name FROM main.flag WHERE archived_at IS NULL AND kind='status' AND lower(name)=lower(?)", (name,)).fetchall()
-            rows = [r for r in rows if _same_system_name(name, r[1])]
+            rows = system_flag_rows(db, name)
             if len(rows) > 1:                                 # the workbench ignores an ambiguous name too: another flag would not help
                 raise ValueError(f'Two status flags are called {name} · keep one')
             if rows:

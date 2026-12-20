@@ -62,7 +62,7 @@ def _collection_modules_stub():
     for name in (
         'colour_chip', 'link', 'record', 'toolbar', 'feedback', 'info', 'wanted',
         'wish_tag', 'wish_answer', 'prices_card', 'matching', 'consists', 'edit',
-        'part_list', 'retired_note',
+        'part_list', 'retired_note', 'copy_switches',
     ):
         noop_macros.append(f'{{% macro {name}(a=none, b=none, c=none, d=none, fold=false) %}}{{% endmacro %}}')
     return match.group(0) + ''.join(noop_macros)

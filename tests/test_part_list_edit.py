@@ -315,3 +315,25 @@ def test_save_missing_rejects_invalid_quantity_under_write_lock(quantity, monkey
         assert not db.in_transaction
     finally:
         db.close()
+
+
+@pytest.mark.parametrize('name', ['Box present', 'Instructions present', 'Set is checked'])
+def test_each_switch_of_the_copy_page_saves_at_once_with_undo(coll, copy, client, name):      # #1607
+    db = coll.db
+    token = csrf(client)
+
+    def on():
+        return db.execute("SELECT 1 FROM copy_flag cf JOIN flag f ON f.id=cf.flag_id WHERE cf.copy_id=? AND f.name=? AND f.archived_at IS NULL",
+                          (copy, name)).fetchone() is not None
+    was = on()
+    r = client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag=name, wanted=not was, csrf_token=token))
+    assert r.status_code == 200 and r.json['message'] == f"{name} · {'off' if was else 'on'}" and on() is (not was)
+    assert client.post(SAVE + 'undo', json=dict(event_id=r.json['event_id'], csrf_token=token)).status_code == 200
+    assert on() is was
+
+
+def test_set_switch_refuses_other_flags_and_bad_values(coll, copy, client):
+    token = csrf(client)
+    assert client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Sold', wanted=True, csrf_token=token)).status_code == 400
+    assert client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Box present', wanted='yes', csrf_token=token)).status_code == 400
+    assert client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Box present', wanted=True)).status_code in (400, 403)

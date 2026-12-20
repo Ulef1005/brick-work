@@ -1151,7 +1151,7 @@ def _fold_key_3d(html):
     return m.group(1)
 
 
-_CHECKED = {"known": True, "total": 10, "missing_pieces": 2, "damaged_pieces": 0, "missing": 2}
+_CHECKED = {"known": True, "total": 10, "missing_pieces": 2, "damaged_pieces": 0, "missing": 2, "lines": 3, "checked_lines": 3}
 
 
 def test_3d_fold_key_on_the_set_page(setpage_env, monkeypatch):      # #1577, frame 168
@@ -1166,3 +1166,5 @@ def test_3d_fold_key_on_the_set_page(setpage_env, monkeypatch):      # #1577, fr
     assert _fold_key_3d(render(_set_detail(203, image=5, copy_id='7', progress=whole), query='?copy=7')) == 'all 3 steps'
     unchecked = dict(whole, known=False)
     assert _fold_key_3d(render(_set_detail(203, image=5, copy_id='7', progress=unchecked), query='?copy=7')) is None
+    partly = dict(whole, checked_lines=1)
+    assert _fold_key_3d(render(_set_detail(203, image=5, copy_id='7', progress=partly), query='?copy=7')) is None

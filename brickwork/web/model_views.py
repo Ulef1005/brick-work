@@ -579,18 +579,24 @@ def model_fold_key(stuck, steps_total=None):
 
 @web_page.app_template_global()
 def consists_fold_key(progress):
-    """The folded key of Consists of (#1577, frames 158 and 168): "P parts · M missing", or "P parts" when nothing is missing or damaged.
-    `None` while the parts are not checked, and when only damaged parts are short (no approved wording yet)."""
+    """The folded key of Consists of (#1577, frames 158 and 168): "P parts · M missing", or "P parts" when nothing is missing.
+    Damaged pieces count as found (#1575, D-01 to D-04), so a damaged-only gap reads "P parts". `None` while the parts are not
+    checked (derived, not approved: nothing vouches for a count)."""
     if not progress or not _detail_attr(progress, 'known'):
         return None
     total = _detail_attr(progress, 'total')
     missing = _detail_attr(progress, 'missing_pieces') or 0      # `missing` is the gap of missing and damaged together
-    damaged = _detail_attr(progress, 'damaged_pieces') or 0
     if not total:
         return None
     if missing:
         return f"{total:,} parts · {missing:,} missing"
-    return None if damaged else f"{total:,} parts"
+    return f"{total:,} parts" if _all_checked(progress) else None      # a partial check vouches for no whole count
+
+
+def _all_checked(progress):
+    """The page's own "all checked" (#1577): every line of the copy checked."""
+    lines = _detail_attr(progress, 'lines')
+    return bool(_detail_attr(progress, 'known') and lines and _detail_attr(progress, 'checked_lines') == lines)
 
 
 BUILDER_APP_FIRST_YEAR = 2020           # product's call, 15.12.; the hand check of about ten sets follows the build (#1366)
@@ -653,7 +659,7 @@ def set_page_model(detail, args):
             progress_now = _detail_attr(detail, 'progress')
             if shown and progress_now and _detail_attr(progress_now, 'missing'):      # a copy with nothing missing is never stuck: skip the steps read
                 stuck = _stuck_summary(models3d.steps(db, chosen['id'], copy_id=shown))
-            elif shown and progress_now and _detail_attr(progress_now, 'known'):      # checked, nothing missing: the folded key counts the steps ("all N steps", frame 168)
+            elif shown and progress_now and _all_checked(progress_now):      # all checked, nothing missing: the folded key counts the steps ("all N steps", frame 168)
                 steps_total = len((models3d.steps(db, chosen['id'], copy_id=shown) or {}).get('steps') or [])
             live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
             b = None if live is not None else models3d.buildable(db, chosen['id'])

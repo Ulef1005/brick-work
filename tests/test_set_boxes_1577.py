@@ -285,6 +285,9 @@ def test_consists_of_shows_the_count_alone_when_nothing_is_missing(coll, client)
     assert box.select_one('.bw-fold-key') is None      # not checked yet: no count to vouch for
     coll.mark(copy, '3001', '4', checked=1)
     box = module_boxes(copy_page(client, keep, copy), 'consists')[0]
+    assert box.select_one('.bw-fold-key') is None      # partly checked: no whole count yet
+    coll.mark(copy, '3023', '15', checked=1)
+    box = module_boxes(copy_page(client, keep, copy), 'consists')[0]
     assert box.select_one('.bw-fold-key').get_text() == '6 parts'      # frame 168: nothing missing, the count alone
 
 
@@ -295,13 +298,15 @@ def test_fold_key_helpers():
     assert model_fold_key(None, 43) == 'all 43 steps'
     assert model_fold_key(None, 1) is None      # one step only: no count to give
     assert model_fold_key(None) is None
-    K = dict(known=True, damaged_pieces=0)
+    K = dict(known=True, damaged_pieces=0, lines=3, checked_lines=3)
     assert consists_fold_key(dict(K, total=631, missing=4, missing_pieces=4)) == '631 parts · 4 missing'
     assert consists_fold_key(dict(K, total=1631, missing=4, missing_pieces=4)) == '1,631 parts · 4 missing'
     assert consists_fold_key(dict(K, total=631, missing=0, missing_pieces=0)) == '631 parts'
     assert consists_fold_key(dict(K, total=631, missing=5, missing_pieces=3, damaged_pieces=2)) == '631 parts · 3 missing'
-    assert consists_fold_key(dict(K, total=631, missing=2, missing_pieces=0, damaged_pieces=2)) is None      # damaged only: no wording yet
+    assert consists_fold_key(dict(K, total=631, missing=2, missing_pieces=0, damaged_pieces=2)) == '631 parts'      # damaged counts as found (#1575)
     assert consists_fold_key(dict(K, known=False, total=631, missing=0, missing_pieces=0)) is None      # not checked
+    assert consists_fold_key(dict(K, checked_lines=1, total=631, missing=0, missing_pieces=0)) is None      # partly checked: no whole count
+    assert consists_fold_key(dict(K, checked_lines=1, total=631, missing=4, missing_pieces=4)) == '631 parts · 4 missing'
     assert consists_fold_key(None) is None
 
 

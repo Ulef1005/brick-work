@@ -618,6 +618,7 @@ def bw_model_convert_again(item_id):
     _guard()
     copy = request.form.get('copy') or None
     queued, failed = 0, False
+    pending, cancelled = [], set()      # a failed first read leaves them empty for the checks below
     try:
         with open_collection() as db:
             pending = [row['id'] for row in models3d.for_item(db, item_id) if row['state'] == 'pending']
@@ -661,7 +662,7 @@ def set_page_model(detail, args):
         if not ready_rows:
             pending_ids = [row['id'] for row in rows if row['state'] == 'pending']
             if pending_ids:
-                queue_failed = bool(args.get('convert_failed')) if args else False
+                queue_failed = (args.get('convert_failed') == '1') if args else False
                 if set(pending_ids) & _cancelled_converts(db):      # any cancelled model offers Convert again; the others stay queued
                     return {
                         'state': 'cancelled',

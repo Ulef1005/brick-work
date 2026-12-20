@@ -251,3 +251,23 @@ def test_a_repeated_click_kicks_the_worker_again(app4, client, coll, world, monk
     _post(client, world, csrf_token=csrf(client))
     assert calls == [1, 1]
     assert _queued_jobs(coll, model['id']) == 1
+
+
+def test_a_failed_first_read_shows_the_error_not_a_500(app4, client, coll, world, monkeypatch):
+    model = _pending(coll, world.keep)
+    _cancel(coll, model['id'])
+
+    def locked(*_a, **_k):
+        raise sqlite3.OperationalError('database is locked')
+    monkeypatch.setattr(model_views.models3d, 'for_item', locked)
+    r = client.post(f'/collection/item/{world.keep}/3d/convert-again', data={'csrf_token': csrf(client)})
+    assert r.status_code == 302
+    assert 'convert_failed=1' in r.headers['Location']
+
+
+def test_only_convert_failed_1_shows_the_error(app4, client, coll, world):
+    model = _pending(coll, world.keep)
+    _cancel(coll, model['id'])
+    for value in ('0', 'false', 'yes'):
+        assert QUEUE_ERROR not in client.get(f'/collection/item/{world.keep}?convert_failed={value}').text
+    assert QUEUE_ERROR in client.get(f'/collection/item/{world.keep}?convert_failed=1').text

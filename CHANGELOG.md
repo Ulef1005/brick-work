@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Brick Owl: wishlist lots that are not sets are counted** (#1512). The sync preview's info line counts every wishlist lot that is not a set, Gear and books included, as read and not pulled, instead of leaving out everything but parts and minifigures.
+- **A cancelled 3D model conversion says so** (#1633). A set whose conversion was cancelled in Jobs no longer says it is still being converted: it says the conversion was cancelled and offers **Convert again**, which queues it and returns the page to the converting state.
 - **A cancelled 3D model batch stays cancelled** (#1499). Conversions and 28-day model checks cancelled in Jobs are no longer queued again when the app starts.
 - **Waiting for the LDraw parts library no longer uses up a 3D model's tries** (#1497). A conversion that waited for the library still gets its three tries when the model cannot be saved, instead of failing at the first disk error.
 - **Price missing instead of needs evidence** (#1614). A missing line with no fresh price says price missing on Sell this copy, and its count line reads 1 price missing or 2 prices missing, then the names, not counted. Figures in Complete sets group these under Price missing, in the heading, the filter and the figure's comparison card; Plan repairs calls the group Price missing or old. A saved link with the old filter value still filters.

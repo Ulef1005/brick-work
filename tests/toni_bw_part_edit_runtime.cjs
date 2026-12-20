@@ -22,9 +22,15 @@ function build({response, draft = null, checkedOn = false} = {}) {
   const root = new Node({saveUrl: '/collection/save/ACTION', csrf: 'token'}), module = new Node({copy: 'copy-1'});
   root.nodes['[data-bc-pl]'] = module;
   const named = {}, add = (key, node) => { named[key] = node; module.nodes[`[data-bc-pl-${key}]`] = node; return node; };
-  ['checked-row', 'progress', 'mode', 'bar', 'sum', 'save', 'warn', 'edit', 'cancel', 'receipt', 'rule', 'switch-note'].forEach(k => add(k, new Node()));
+  ['progress', 'mode', 'bar', 'sum', 'save', 'warn', 'edit', 'cancel', 'receipt', 'rule'].forEach(k => add(k, new Node()));
   add('warn-text', new Node());
-  const sw = add('checked', new Node({copy: 'copy-1'})); sw.attrs['aria-checked'] = String(checkedOn);
+  const sw = new Node({copy: 'copy-1'}); sw.attrs['aria-checked'] = String(checkedOn);
+  const switchNote = new Node(); named.checked = sw; named['switch-note'] = switchNote;
+  root.nodes['[data-bc-copy-switches] [data-bc-pl-checked]'] = sw;
+  root.nodes['[data-bc-copy-switches] [data-bc-pl-switch-note]'] = switchNote;
+  const box = new Node({copy: 'copy-1', bcSwitch: 'Box present'}); box.attrs['aria-checked'] = 'false';
+  const instructions = new Node({copy: 'copy-1', bcSwitch: 'Instructions present'}); instructions.attrs['aria-checked'] = 'false';
+  root.groups['[data-bc-switch]'] = [box, instructions];
   named.rule.dataset.gap = '3'; named.bar.hidden = true; named.mode.hidden = true; named.save.textContent = 'Save missing';
   const globalUndo = new Node(), globalMessage = new Node(); globalUndo.classList = {added: [], add(c) { this.added.push(c); }};
   root.nodes['[data-bc-undo]'] = globalUndo; root.nodes['[data-bc-message]'] = globalMessage;
@@ -50,7 +56,7 @@ function build({response, draft = null, checkedOn = false} = {}) {
     fetch: async (url, init) => { calls.push({url, body: JSON.parse(init.body)}); if (response instanceof Error) throw response; return typeof response === 'function' ? response(url) : response; },
   };
   vm.runInNewContext(source, context);
-  return {context, root, module, named, rows, sections, calls, store, reloads, globalUndo, globalMessage, sw, tag: i => sections[i].nodes['[data-bc-pl-ticked]']};
+  return {context, root, module, named, rows, sections, calls, store, reloads, globalUndo, globalMessage, sw, box, instructions, tag: i => sections[i].nodes['[data-bc-pl-ticked]']};
 }
 const plain = value => JSON.parse(JSON.stringify(value));   // results of the sandbox have another Object prototype
 const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked missing', event_id: 41})};
@@ -151,6 +157,15 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
   assert.equal(t.reloads.length, 1); assert.equal(t.store['bw-part-edit-draft:copy-1'], undefined);
   t = build({checkedOn: true, response: {ok: true, json: async () => ({message: 'Set is checked · off', event_id: 10})}});
   await t.sw.fire('click'); assert.equal(t.calls[0].body.wanted, false);
+  // Box present switch outside edit mode: posts set-switch with the flag, stores the receipt, and reloads.
+  t = build({response: {ok: true, json: async () => ({message: 'Box present · on', event_id: 11})}});
+  await t.box.fire('click');
+  assert.equal(t.calls.length, 1); assert.equal(t.calls[0].url, '/collection/save/set-switch');
+  assert.deepEqual(plain(t.calls[0].body), {copy_id: 'copy-1', flag: 'Box present', wanted: true, csrf_token: 'token'});
+  assert.deepEqual(JSON.parse(t.store['bw-collection-receipt']), {message: 'Box present · on', event_id: 11, screen: '/collection/item/7?copy=copy-1'});
+  assert.equal(t.reloads.length, 1);
+  t = build({response: {ok: false, json: async () => ({message: 'Nope'})}});
+  await t.box.fire('click'); assert.equal(t.named['switch-note'].textContent, 'Nope'); assert.equal(t.box.getAttribute('aria-checked'), 'false'); assert.equal(t.box.disabled, false); assert.equal(t.reloads.length, 0);
   // In edit mode the unsaved ticks go into a draft for that reload; the switch itself never sends them.
   t = build({response: {ok: true, json: async () => ({message: 'Set is checked · on', event_id: 9})}});
   t.named.edit.fire('click'); t.rows[1].box.fire('click'); t.rows[1].plus.fire('click'); t.rows[0].box.fire('click');
@@ -170,7 +185,6 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
   for (const inventory of ['figures', 'extras', 'parts']) {
     t.module.dataset.inventory = inventory; t.module.bcPartEditVisibility();
     assert.equal(t.named.progress.hidden, true);
-    assert.equal(t.named['checked-row'].hidden, inventory !== 'parts');
     assert.equal(t.named['switch-note'].hidden, inventory !== 'parts');
     assert.equal(t.named.mode.hidden, inventory !== 'parts');
     assert.equal(t.named.bar.hidden, inventory !== 'parts');
@@ -185,10 +199,10 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
 
   // #507: on a set copy the progress, the editing bar and the checked row sit in the copy head, outside the tabbed module:
   // on another tab while editing, the bar with Cancel stays (it is the only way out of the mode there); the module's save bar hides.
-  t = build(); const head = [t.named.progress, t.named.mode, t.named['checked-row']]; t.module.contains = n => !head.includes(n);
+  t = build(); const head = [t.named.progress, t.named.mode]; t.module.contains = n => !head.includes(n);
   t.named.edit.fire('click');
   t.module.dataset.inventory = 'figures'; t.module.bcPartEditVisibility();
-  assert.equal(t.named.mode.hidden, false); assert.equal(t.named.progress.hidden, true); assert.equal(t.named['checked-row'].hidden, false); assert.equal(t.named.bar.hidden, true);
+  assert.equal(t.named.mode.hidden, false); assert.equal(t.named.progress.hidden, true); assert.equal(t.named.bar.hidden, true);
   t.named.cancel.fire('click');
   assert.equal(t.named.mode.hidden, true); assert.equal(t.named.progress.hidden, false);
 

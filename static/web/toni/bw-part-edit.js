@@ -49,7 +49,7 @@
   const module = root.querySelector('[data-bc-pl]');
   if (!module) return;
   const receiptKey = 'bw-collection-receipt';
-  const find = selector => module.querySelector(selector) || root.querySelector('[data-bc-copy-head] ' + selector);
+  const find = selector => module.querySelector(selector) || root.querySelector('[data-bc-copy-head] ' + selector) || root.querySelector('[data-bc-copy-switches] ' + selector);
   const progress = find('[data-bc-pl-progress]'), mode = find('[data-bc-pl-mode]'), bar = find('[data-bc-pl-bar]'),
     sum = find('[data-bc-pl-sum]'), save = find('[data-bc-pl-save]'), warn = find('[data-bc-pl-warn]'), warnText = find('[data-bc-pl-warn-text]'),
     edit = find('[data-bc-pl-edit]'), cancel = find('[data-bc-pl-cancel]'), checked = find('[data-bc-pl-checked]'), switchNote = find('[data-bc-pl-switch-note]');
@@ -90,7 +90,7 @@
     const inModule = node => typeof module.contains !== 'function' || module.contains(node);   // #507: the copy head sits outside the tabbed module
     const parts = !module.dataset.inventory || module.dataset.inventory === 'parts';
     if (progress) progress.hidden = editing || (!parts && inModule(progress));
-    for (const selector of ['[data-bc-pl-checked-row]', '[data-bc-pl-switch-note]']) {
+    for (const selector of ['[data-bc-pl-switch-note]']) {
       const node = find(selector);
       if (node) node.hidden = !parts && inModule(node);
     }
@@ -192,5 +192,23 @@
       paint();
     }
   });
+  root.querySelectorAll('[data-bc-switch]').forEach(button => button.addEventListener('click', async () => {
+    if (busy) return;
+    const wanted = button.getAttribute('aria-checked') !== 'true';
+    busy = true;
+    button.disabled = true;
+    if (switchNote) switchNote.textContent = '';
+    try {
+      const result = await post('set-switch', {copy_id: button.dataset.copy, flag: button.dataset.bcSwitch, wanted});
+      module.bcPartEditKeepDraft();
+      remember(result);
+      location.reload();
+    } catch (error) {
+      if (switchNote) switchNote.textContent = error.message;
+      busy = false;
+      button.disabled = false;
+      paint();
+    }
+  }));
   paint();
 })();

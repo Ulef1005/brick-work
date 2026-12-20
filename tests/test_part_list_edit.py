@@ -40,7 +40,7 @@ def test_the_header_offers_edit_parts_beside_check_parts_and_the_switch(coll, co
     buttons = page.select_one('.bc-pl-buttons')
     assert [b.get_text(strip=True) for b in buttons.find_all(['a', 'button'])] == ['Check parts', 'Edit parts']
     assert 'primary' in buttons.select_one('a')['class'] and 'bc-outline' in buttons.select_one('button')['class']
-    switch = page.select_one('[data-bc-pl-checked]')
+    switch = page.select_one('[data-bc-copy-switches] [data-bc-pl-checked]')
     assert switch['role'] == 'switch' and switch['aria-checked'] == 'false' and switch['data-copy'] == copy
     assert page.select_one('[data-bc-pl-rule]').get_text(strip=True) == 'Complete needs Set is checked and nothing missing.'
     assert not page.select_one('.bc-pl-missing-only')                        # no parts missing, no link
@@ -73,7 +73,8 @@ def test_a_read_only_instance_has_no_controls(coll, copy, client, app4):
         assert not page.select_one(hidden), hidden
     assert 'Check parts' not in page.get_text()
     assert 'Editing is switched off on this instance' in page.get_text()
-    assert page.select_one('.bc-pl-flag').get_text(' ', strip=True) == 'Set is checked No'
+    assert [f.get_text(' ', strip=True) for f in page.select('[data-bc-copy-switches] .bc-pl-flag')] == [
+        'Set is checked No', 'Box present No', 'Instructions present No']
     assert not page.select_one('script[src*="bw-part-edit.js"]')
 
 
@@ -224,7 +225,7 @@ def test_the_switch_saves_at_once_with_a_receipt_and_undo_and_missing_parts_do_n
     assert saved.status_code == 200 and flag_on(db, copy)                      # saving missing never switches it, on or off
     assert db.execute('SELECT completeness FROM copy WHERE id=?', (copy,)).fetchone()[0] == 'incomplete'
     page = soup(client, db, copy)
-    assert page.select_one('[data-bc-pl-checked]')['aria-checked'] == 'true'
+    assert page.select_one('[data-bc-copy-switches] [data-bc-pl-checked]')['aria-checked'] == 'true'
     assert page.select_one('[data-bc-pl-rule]').get_text(strip=True).startswith('Stays Incomplete while 1 part is missing.')
     client.post(SAVE + 'undo', json=dict(event_id=saved.json['event_id'], csrf_token=token))
     off = client.post(SAVE + 'set-checked', json=dict(copy_id=copy, wanted=False, csrf_token=token))
@@ -337,3 +338,29 @@ def test_set_switch_refuses_other_flags_and_bad_values(coll, copy, client):
     assert client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Sold', wanted=True, csrf_token=token)).status_code == 400
     assert client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Box present', wanted='yes', csrf_token=token)).status_code == 400
     assert client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Box present', wanted=True)).status_code in (400, 403)
+
+
+def test_copy_switches_row_shows_three_switches_in_order_and_read_only_flags(coll, copy, client, app4):
+    token = csrf(client)
+    assert client.post(SAVE + 'set-switch', json=dict(copy_id=copy, flag='Box present', wanted=True, csrf_token=token)).status_code == 200
+    page = soup(client, coll.db, copy)
+    row = page.select_one('[data-bc-copy-switches]')
+    assert row is not None
+    assert row.find_parent(attrs={'data-bc-copy-head': True}) is None
+    switches = row.select('[role="switch"]')
+    assert [row.find(id=b['aria-labelledby']).get_text(strip=True) for b in switches] == [
+        'Set is checked', 'Box present', 'Instructions present']
+    assert [b['aria-checked'] for b in switches] == ['false', 'true', 'false']
+    assert [b['data-copy'] for b in switches] == [copy, copy, copy]
+    assert switches[0].has_attr('data-bc-pl-checked')
+    assert switches[1]['data-bc-switch'] == 'Box present'
+    assert switches[2]['data-bc-switch'] == 'Instructions present'
+    app4.config['BW_READ_ONLY'] = True
+    try:
+        readonly = soup(client, coll.db, copy)
+    finally:
+        app4.config['BW_READ_ONLY'] = False
+    ro_row = readonly.select_one('[data-bc-copy-switches]')
+    assert ro_row is not None and not ro_row.select('[role="switch"]')
+    assert [f.get_text(' ', strip=True) for f in ro_row.select('.bc-pl-flag')] == [
+        'Set is checked No', 'Box present Yes', 'Instructions present No']

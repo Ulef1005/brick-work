@@ -269,12 +269,11 @@ def test_the_folded_value_header_key_is_never_empty():
 # ---- #1577 folded keys for In the 3D model and Consists of, #1640 keys only while folded
 
 def test_consists_of_folded_key_with_missing_parts(coll, client):
-    import re
     page = owned_copy_page(coll, client)
     box = module_boxes(page, 'consists')[0]
     key = box.select_one('h2 > button.bw-fold-toggle > .bw-fold-key')
     assert key is not None
-    assert re.fullmatch(r'[\d,]+ parts · [\d,]+ missing', key.get_text())
+    assert key.get_text() == '6 parts · 3 missing'      # 3001 x4 + 3023 x2; 2 and 1 marked missing
 
 
 def test_consists_of_shows_the_count_alone_when_nothing_is_missing(coll, client):
@@ -302,6 +301,8 @@ def test_fold_key_helpers():
     assert consists_fold_key(dict(K, total=631, missing=4, missing_pieces=4)) == '631 parts · 4 missing'
     assert consists_fold_key(dict(K, total=1631, missing=4, missing_pieces=4)) == '1,631 parts · 4 missing'
     assert consists_fold_key(dict(K, total=631, missing=0, missing_pieces=0)) == '631 parts'
+    assert consists_fold_key(dict(K, total=1, missing=0, missing_pieces=0)) == '1 part'
+    assert consists_fold_key(dict(K, total=1, missing=1, missing_pieces=1)) == '1 part · 1 missing'
     assert consists_fold_key(dict(K, total=631, missing=5, missing_pieces=3, damaged_pieces=2)) == '631 parts · 3 missing'
     assert consists_fold_key(dict(K, total=631, missing=2, missing_pieces=0, damaged_pieces=2)) == '631 parts'      # damaged counts as found (#1575)
     assert consists_fold_key(dict(K, known=False, total=631, missing=0, missing_pieces=0)) is None      # not checked

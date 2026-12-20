@@ -588,9 +588,10 @@ def consists_fold_key(progress):
     missing = _detail_attr(progress, 'missing_pieces') or 0      # `missing` is the gap of missing and damaged together
     if not total:
         return None
+    count = f"{total:,} {'part' if total == 1 else 'parts'}"
     if missing:
-        return f"{total:,} parts · {missing:,} missing"
-    return f"{total:,} parts" if _all_checked(progress) else None      # a partial check vouches for no whole count
+        return f"{count} · {missing:,} missing"
+    return count if _all_checked(progress) else None      # a partial check vouches for no whole count
 
 
 def _all_checked(progress):

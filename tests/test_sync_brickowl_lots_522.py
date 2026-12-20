@@ -264,11 +264,22 @@ def test_wishlist_lots_of_parts_and_figures_are_counted_never_placed_or_written(
     remote.wishlist = [part_lot('9', '3001-55', 4), figure_lot('10', '771', 1), build_lot('11', '500-1', 1)]
     run, plans = lots_plan(db)
     plan = plans['parts']
-    assert plan['wishlist_lots'] == 2 and plan['rows'] == [] and plan['unmatched'] == []
+    assert plan['wishlist_lots'] == 3 and plan['rows'] == [] and plan['unmatched'] == []
     result = brickowl_lots.apply(db, plan['id'], [], placements={})
     assert result['counts']['pieces'] == 0
     assert db.execute('SELECT count(*) FROM main.stock').fetchone()[0] == 0
     assert db.execute("SELECT count(*) FROM main.item_link WHERE provider='brickowl' AND provider_kind IN ('P', 'M')").fetchone()[0] == 0
+
+
+def test_wishlist_lots_of_any_kind_but_sets_are_counted_and_only_the_set_is_planned(db, remote):      # #1512: Gear was read without a word
+    gear = dict(lot_id='12', boid='g-1', type='Gear', qty='2', con='used', full_con=None, price=None, note=None, ids=[])
+    wish_set = dict(lot_id='13', boid='92000', type='Set', qty='1', con='new', full_con=None, price=None, note=None, ids=[{'id': '2000', 'type': 'set_number'}])
+    remote.wishlist = [gear, part_lot('9', '3001-55', 4), build_lot('11', '500-1', 1), wish_set]
+    run, plans = lots_plan(db)
+    plan = plans['parts']
+    assert plan['wishlist_lots'] == 3 and plan['rows'] == [] and plan['unmatched'] == []      # the set is not counted here
+    assert '2000' in repr({k: v for k, v in plans.items() if k != 'parts'})      # the set lot is planned as a wish
+    assert db.execute("SELECT count(*) FROM main.item_link WHERE provider='brickowl' AND provider_kind NOT IN ('S')").fetchone()[0] == 0
 
 
 def test_wishlist_lots_do_not_disturb_the_collection_rows(db, remote):

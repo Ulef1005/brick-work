@@ -166,6 +166,24 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
   assert.equal(t.reloads.length, 1);
   t = build({response: {ok: false, json: async () => ({message: 'Nope'})}});
   await t.box.fire('click'); assert.equal(t.named['switch-note'].textContent, 'Nope'); assert.equal(t.box.getAttribute('aria-checked'), 'false'); assert.equal(t.box.disabled, false); assert.equal(t.reloads.length, 0);
+  // Instructions present switch outside edit mode: posts set-switch with the flag, stores the receipt, and reloads.
+  t = build({response: {ok: true, json: async () => ({message: 'Instructions present · on', event_id: 12})}});
+  await t.instructions.fire('click');
+  assert.equal(t.calls.length, 1); assert.equal(t.calls[0].url, '/collection/save/set-switch');
+  assert.deepEqual(plain(t.calls[0].body), {copy_id: 'copy-1', flag: 'Instructions present', wanted: true, csrf_token: 'token'});
+  assert.deepEqual(JSON.parse(t.store['bw-collection-receipt']), {message: 'Instructions present · on', event_id: 12, screen: '/collection/item/7?copy=copy-1'});
+  assert.equal(t.reloads.length, 1);
+  // While a switch save is in flight, all three switches are disabled; after an error, all three are enabled again.
+  let resolveSwitch;
+  t = build({response: {ok: false, json: () => new Promise(resolve => { resolveSwitch = resolve; })}});
+  const pendingSwitch = t.box.fire('click');
+  for (let i = 0; i < 20 && !resolveSwitch; i++) await Promise.resolve();
+  assert.equal(t.sw.disabled, true); assert.equal(t.box.disabled, true); assert.equal(t.instructions.disabled, true);
+  resolveSwitch({message: 'Nope'});
+  await pendingSwitch;
+  assert.equal(t.named['switch-note'].textContent, 'Nope');
+  assert.equal(t.sw.disabled, false); assert.equal(t.box.disabled, false); assert.equal(t.instructions.disabled, false);
+  assert.equal(t.reloads.length, 0);
   // In edit mode the unsaved ticks go into a draft for that reload; the switch itself never sends them.
   t = build({response: {ok: true, json: async () => ({message: 'Set is checked · on', event_id: 9})}});
   t.named.edit.fire('click'); t.rows[1].box.fire('click'); t.rows[1].plus.fire('click'); t.rows[0].box.fire('click');

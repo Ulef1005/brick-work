@@ -174,11 +174,13 @@
     if (editing && model.dirty()) store(s => s.setItem(draftKey, JSON.stringify({counts: model.counts()})));
   };
   module.bcPartEditVisibility();
+  const switches = () => [checked, ...root.querySelectorAll('[data-bc-switch]')].filter(Boolean);
+  const setSwitches = disabled => switches().forEach(s => { s.disabled = disabled; });
   checked?.addEventListener('click', async () => {
     if (busy) return;
     const wanted = checked.getAttribute('aria-checked') !== 'true';
     busy = true;
-    checked.disabled = true;
+    setSwitches(true);
     if (switchNote) switchNote.textContent = '';
     try {
       const result = await post('set-checked', {copy_id: checked.dataset.copy, wanted});
@@ -188,7 +190,7 @@
     } catch (error) {
       if (switchNote) switchNote.textContent = error.message;
       busy = false;
-      checked.disabled = false;
+      setSwitches(false);
       paint();
     }
   });
@@ -196,7 +198,7 @@
     if (busy) return;
     const wanted = button.getAttribute('aria-checked') !== 'true';
     busy = true;
-    button.disabled = true;
+    setSwitches(true);
     if (switchNote) switchNote.textContent = '';
     try {
       const result = await post('set-switch', {copy_id: button.dataset.copy, flag: button.dataset.bcSwitch, wanted});
@@ -206,7 +208,7 @@
     } catch (error) {
       if (switchNote) switchNote.textContent = error.message;
       busy = false;
-      button.disabled = false;
+      setSwitches(false);
       paint();
     }
   }));

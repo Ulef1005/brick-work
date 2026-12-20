@@ -91,6 +91,7 @@ PORTED |= {'web.bw_model_buildable_state'}   # #1486: a set's state against all 
 PORTED |= {'web.bw_model_full_view'}   # #1101 slice 5: the full 3D view of a set's model
 PORTED |= {'web.bw_model_part'}   # #1109: the part a tap on a 3D instance names
 PORTED |= {'web.bw_model_still_save', 'web.bw_model_still'}   # #1488 slice 1: a set model's still picture (POST it, GET it)
+PORTED |= {'web.bw_model_convert_again'}   # #1633: Convert again on a set page whose conversion was cancelled
 PORTED |= {'web.bw_model_stand_in'}   # #1560 slice 2: the Missing parts tab's take and give-back (POST)
 
 from . import model_views  # noqa: E402,F401 — the 3D model file of a set (#1101 slice 1)

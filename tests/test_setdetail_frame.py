@@ -91,7 +91,7 @@ def test_the_page_carries_the_shapes_of_frame_12():
         assert head.select_one('h3').get_text().strip().split('\n')[0].strip() == '10 parts missing, 4 in loose stock'
         assert head.select_one('.bc-progress-present').get_text() == '365/375'
         assert [b.get_text(strip=True) for b in head.select('.bc-check-actions a, .bc-check-actions button')] == ['Check parts', 'Edit parts', 'Check missing only']
-        assert head.select_one('[data-bc-pl-checked]')['aria-checked'] == 'true'
+        assert root.select_one('[data-bc-copy-switches] [data-bc-pl-checked]')['aria-checked'] == 'true'
         assert not root.select_one('[data-module=consists] [data-bc-pl-progress]')
         assert [m['data-module'] for m in root.select('.bc-detail-aside > [data-module]')][:5] == ['info', 'part-list', 'links', 'prices', 'value']
         assert root.select_one('nav.bc-copy-seg [aria-current=page]')
@@ -189,9 +189,12 @@ def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
     _assert_media_follows_the_choice(shown.pop('media'))
     _assert_two_columns(shown)
     names = [b['name'] for b in shown['light']['left']['boxes']]
-    assert names[:3] == ['status', 'model3d', 'other-models'] and names[-1] == 'consists', names
+    assert names[:1] == ['status'] and names[-1] == 'consists' and 'model3d' not in names and 'other-models' not in names, names
     _assert_models_side_by_side(shown)
-    assert [b['name'] for b in shown['light']['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell']
+    for theme, page in shown.items():
+        right_blocks = [b['name'] for b in page['right']['blocks']]
+        assert right_blocks[:3] == ['bm-hero-model', 'model3d', 'other-models'], (theme, right_blocks)
+        assert [b['name'] for b in page['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell'], theme
     # The phone order of main stays, the In the 3D model header ('title') above the controls (main at 526960d8, measured at 390 with this fixture).
     assert phone['light']['order'] == ['back', 'stage', 'title', 'controls', 'setup', 'picker', 'credit', 'open3d', 'rows', 'others', 'text', 'copy',
                                        'aside', 'main'], phone['light']['order']

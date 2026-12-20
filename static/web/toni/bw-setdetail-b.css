@@ -328,6 +328,7 @@
 #bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle svg {order:-1;flex:none;width:18px;height:18px;color:inherit;transition:transform .15s}
 #bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle[aria-expanded=false] svg {transform:rotate(-90deg)}
 #bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-key {margin-left:auto;padding-left:6px;font:500 14px var(--tw-font);letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;color:var(--tw-text-2);white-space:nowrap}
+#bw-collection[data-b-copy] .bc-detail-aside>.bc-module.bw-fold .bw-fold-toggle[aria-expanded=true] .bw-fold-key {display:none}
 #bw-collection[data-b-copy] .bw-fold-body {display:flex;flex-direction:column;gap:10px;padding:2px 0 14px}
 #bw-collection[data-b-copy] .bw-fold-body[hidden] {display:none}
 #bw-collection[data-b-copy] .bc-part-list .bw-fold-body>p.secondary {margin:0;font:400 12.5px var(--tw-mono),ui-monospace,monospace;color:var(--tw-text-2)}
@@ -342,6 +343,8 @@
 #bw-collection[data-b-copy] .bw-fold .bw-fold-toggle svg {order:-1;flex:none;width:18px;height:18px;color:inherit;transition:transform .15s}
 #bw-collection[data-b-copy] .bw-fold .bw-fold-toggle[aria-expanded=false] svg {transform:rotate(-90deg)}
 #bw-collection[data-b-copy] .bw-fold .bw-fold-key {margin-left:auto;padding-left:6px;font:500 14px var(--tw-font);letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;color:var(--tw-text-2);white-space:nowrap}
+/* #1640: a key figure shows only while its box is folded. */
+#bw-collection[data-b-copy] .bw-fold .bw-fold-toggle[aria-expanded=true] .bw-fold-key {display:none}
 #bw-collection[data-b-copy] [data-module="status"].bw-fold .bc-progress-heading h3,
 #bw-collection[data-b-copy] [data-module="model3d"].bw-fold>.bm-block-title,
 #bw-collection[data-b-copy] [data-module="other-models"].bw-fold>.bm-others-title {margin:0}

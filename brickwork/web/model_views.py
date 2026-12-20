@@ -567,6 +567,23 @@ def _stuck_summary(steps_result):
     }
 
 
+def model_fold_key(stuck):
+    """The folded key of In the 3D model (#1577): "step N of M" from the stuck summary, or `None` (stuck at step 1, not stuck: wording is open)."""
+    if not stuck or not stuck.get('number') or stuck['number'] < 2:
+        return None
+    return f"step {stuck['number']:,} of {stuck['total']:,}"
+
+
+@web_page.app_template_global()
+def consists_fold_key(progress):
+    """The folded key of Consists of (#1577): "P parts · M missing", or `None` when nothing is missing."""
+    total = _detail_attr(progress, 'total') if progress else None
+    missing = _detail_attr(progress, 'missing') if progress else None
+    if not total or not missing:
+        return None
+    return f"{total:,} parts · {missing:,} missing"
+
+
 BUILDER_APP_FIRST_YEAR = 2020           # product's call, 15.12.; the hand check of about ten sets follows the build (#1366)
 BUILDER_APP_URL = 'https://www.lego.com/en-us/builder-app'
 
@@ -666,6 +683,7 @@ def set_page_model(detail, args):
             'sentence': stuck['sentence'],
             'url': _full_view_url(item_id, chosen['id'], copy, tab='steps', step=stuck['last'] or 1),
         } if stuck is not None and shown else None,
+        'fold_key': model_fold_key(stuck) if shown else None,
         'card': {
             'name': _detail_attr(detail, 'name') or _detail_attr(detail, 'item_no'),
             'count': endcard.count_text(progress, figure_progress, consists, completeness),

@@ -3,9 +3,9 @@
 {% from 'web/toni/brickwork/catalogue_hint.html' import catalogue_hint as render_catalogue_hint with context %}
 {% from 'web/toni/brickwork/missing_colour_choice.html' import missing_colour_choice with context %}
 {#- model3d can be none (never checked): the picture row still works for a set with photos (#1437 slice 1). A ready model with a viewer gets the row too, with 3D first (#1437 slice 2). -#}
-{% macro model_block(media, fold=false) -%}
+{% macro model_block(media, fold=false, key=none) -%}
 {%- if fold -%}
-<section class="bm-block bw-fold" data-bm-block="3d" data-module="model3d" data-fold aria-label="In the 3D model"><h2 class="bm-block-title"><button type="button" class="bw-fold-toggle" aria-expanded="true" aria-controls="bw-box-model3d">In the 3D model{{ toni_icon('chevron-down') }}</button></h2><div class="bw-fold-body" id="bw-box-model3d">{{ caller() }}</div></section>
+<section class="bm-block bw-fold" data-bm-block="3d" data-module="model3d" data-fold aria-label="In the 3D model"><h2 class="bm-block-title"><button type="button" class="bw-fold-toggle" aria-expanded="true" aria-controls="bw-box-model3d">In the 3D model{{ toni_icon('chevron-down') }}{% if key %}<span class="bw-fold-key">{{ key }}</span>{% endif %}</button></h2><div class="bw-fold-body" id="bw-box-model3d">{{ caller() }}</div></section>
 {%- else -%}
 <section class="bm-block" data-bm-block="3d" aria-label="In the 3D model">{{ caller() }}</section>
 {%- endif -%}
@@ -22,7 +22,7 @@
     the In the 3D model box with its rows, and the Model select beside the other models (frame 110). The box stands whenever the viewer does:
     below 1024 px its header is the phone's In the 3D model header above the controls, as on main. -#}
 {% macro model_hero_left(detail, model3d, is_set_copy) -%}
-{%- if model3d is not none and model3d.state=='ready' and model3d.url -%}{% call model_block('3d', is_set_copy) %}{% if (model3d.stuck and model3d.stuck.url) or (model3d.sections and model3d.full_url) %}<div class="bm-group" data-bm-group="model">{{ model_rows(model3d) }}</div>{% endif %}{% endcall %}{%- endif -%}
+{%- if model3d is not none and model3d.state=='ready' and model3d.url -%}{% call model_block('3d', is_set_copy, model3d.fold_key) %}{% if (model3d.stuck and model3d.stuck.url) or (model3d.sections and model3d.full_url) %}<div class="bm-group" data-bm-group="model">{{ model_rows(model3d) }}</div>{% endif %}{% endcall %}{%- endif -%}
 {%- if model3d is not none and model3d.other_models -%}<div class="bm-models">{% if model3d.url and model3d.models|length>1 %}{{ model_picker(detail, model3d, group=true) }}{% endif %}{{ other_models_list(model3d, is_set_copy) }}</div>{%- endif -%}
 {%- endmacro %}
 

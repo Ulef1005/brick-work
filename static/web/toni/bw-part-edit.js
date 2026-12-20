@@ -139,9 +139,12 @@
   };
   const remember = result => store(s => s.setItem(receiptKey, JSON.stringify({...result, screen: screenOf(location)})));
 
+  const actions = () => [save, checked, ...root.querySelectorAll('[data-bc-switch]')].filter(Boolean);
+  const setBusy = on => { busy = on; actions().forEach(a => { a.disabled = on; }); if (!on) paint(); };
+
   save?.addEventListener('click', async () => {
     if (busy || !model.dirty()) return;
-    busy = true;
+    setBusy(true);
     if (warn) warn.hidden = true;
     paint();
     try {
@@ -149,7 +152,7 @@
       remember(result);
       location.reload();
     } catch (error) {
-      busy = false;
+      setBusy(false);
       if (warnText) warnText.textContent = error.message.replace(/\.?$/, '.') + ' Your ticks are kept; press Retry.';
       if (warn) warn.hidden = false;
       if (save) save.textContent = 'Retry';
@@ -174,13 +177,10 @@
     if (editing && model.dirty()) store(s => s.setItem(draftKey, JSON.stringify({counts: model.counts()})));
   };
   module.bcPartEditVisibility();
-  const switches = () => [checked, ...root.querySelectorAll('[data-bc-switch]')].filter(Boolean);
-  const setSwitches = disabled => switches().forEach(s => { s.disabled = disabled; });
   checked?.addEventListener('click', async () => {
     if (busy) return;
     const wanted = checked.getAttribute('aria-checked') !== 'true';
-    busy = true;
-    setSwitches(true);
+    setBusy(true);
     if (switchNote) switchNote.textContent = '';
     try {
       const result = await post('set-checked', {copy_id: checked.dataset.copy, wanted});
@@ -189,16 +189,13 @@
       location.reload();
     } catch (error) {
       if (switchNote) switchNote.textContent = error.message;
-      busy = false;
-      setSwitches(false);
-      paint();
+      setBusy(false);
     }
   });
   root.querySelectorAll('[data-bc-switch]').forEach(button => button.addEventListener('click', async () => {
     if (busy) return;
     const wanted = button.getAttribute('aria-checked') !== 'true';
-    busy = true;
-    setSwitches(true);
+    setBusy(true);
     if (switchNote) switchNote.textContent = '';
     try {
       const result = await post('set-switch', {copy_id: button.dataset.copy, flag: button.dataset.bcSwitch, wanted});
@@ -207,9 +204,7 @@
       location.reload();
     } catch (error) {
       if (switchNote) switchNote.textContent = error.message;
-      busy = false;
-      setSwitches(false);
-      paint();
+      setBusy(false);
     }
   }));
   paint();

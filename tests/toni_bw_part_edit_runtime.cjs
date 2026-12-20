@@ -270,5 +270,50 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
     assert.equal(restored.rows[1].count.textContent, '2');
     assert.equal(restored.named.mode.hidden, false);
   }
+  // #1607: Save and the copy switches share one busy lock while a request is in flight.
+  {
+    let resolveSave;
+    t = build({response: () => new Promise(resolve => { resolveSave = resolve; })});
+    t.named.edit.fire('click'); t.rows[1].box.fire('click');
+    const pendingSave = t.named.save.fire('click');
+    for (let i = 0; i < 20 && !resolveSave; i++) await Promise.resolve();
+    assert.equal(t.named.save.disabled, true);
+    assert.equal(t.box.disabled, true); assert.equal(t.instructions.disabled, true); assert.equal(t.sw.disabled, true);
+    t.box.fire('click');
+    assert.equal(t.calls.length, 1);
+    resolveSave(ok);
+    await pendingSave;
+    assert.equal(t.reloads.length, 1);
+
+    resolveSave = null;
+    t = build({response: () => new Promise(resolve => { resolveSave = resolve; })});
+    t.named.edit.fire('click'); t.rows[1].box.fire('click');
+    const pendingSaveErr = t.named.save.fire('click');
+    for (let i = 0; i < 20 && !resolveSave; i++) await Promise.resolve();
+    assert.equal(t.named.save.disabled, true);
+    assert.equal(t.box.disabled, true); assert.equal(t.instructions.disabled, true); assert.equal(t.sw.disabled, true);
+    t.box.fire('click');
+    assert.equal(t.calls.length, 1);
+    resolveSave({ok: false, json: async () => ({message: 'Nope'})});
+    await pendingSaveErr;
+    assert.equal(t.box.disabled, false); assert.equal(t.instructions.disabled, false); assert.equal(t.sw.disabled, false);
+    assert.equal(t.named.save.disabled, false); assert.equal(t.reloads.length, 0);
+
+    let resolveBox;
+    t = build({response: () => new Promise(resolve => { resolveBox = resolve; })});
+    t.named.edit.fire('click'); t.rows[1].box.fire('click');
+    const pendingBox = t.box.fire('click');
+    for (let i = 0; i < 20 && !resolveBox; i++) await Promise.resolve();
+    assert.equal(t.named.save.disabled, true);
+    assert.equal(t.box.disabled, true); assert.equal(t.instructions.disabled, true); assert.equal(t.sw.disabled, true);
+    t.named.save.fire('click');
+    assert.equal(t.calls.filter(c => c.url.endsWith('mark-missing')).length, 0);
+    resolveBox({ok: false, json: async () => ({message: 'Nope'})});
+    await pendingBox;
+    assert.equal(t.box.disabled, false); assert.equal(t.instructions.disabled, false); assert.equal(t.sw.disabled, false);
+    assert.equal(t.named['switch-note'].textContent, 'Nope');
+    assert.equal(t.named.save.disabled, false);
+    assert.equal(t.reloads.length, 0);
+  }
   console.log('part edit runtime ok');
 })().catch(error => { console.error(error); process.exit(1); });

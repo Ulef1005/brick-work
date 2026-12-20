@@ -48,7 +48,7 @@ def _sync():
 
 
 def switch(db):
-    """The "Everything else comes in as loose stock" switch of the link (frame 32): on by default."""
+    """The "Parts, minifigures and minibuilds come in as loose stock" switch of the link (frame 32): on by default."""
     return _sync()._setting(db, 'brickowl', 'link', {}).get('loose', True) is not False
 
 

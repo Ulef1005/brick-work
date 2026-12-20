@@ -567,21 +567,24 @@ def _stuck_summary(steps_result):
     }
 
 
-def model_fold_key(stuck):
-    """The folded key of In the 3D model (#1577): "step N of M" from the stuck summary, or `None` (stuck at step 1, not stuck: wording is open)."""
-    if not stuck or not stuck.get('number') or stuck['number'] < 2:
-        return None
-    return f"step {stuck['number']:,} of {stuck['total']:,}"
+def model_fold_key(stuck, steps_total=None):
+    """The folded key of In the 3D model (#1577, frames 158 and 168): "step S of N" for the last step a copy can build,
+    "stuck at step 1" when step 1 already lacks parts, "all N steps" when nothing is missing, else `None`."""
+    if stuck:
+        return 'stuck at step 1' if stuck.get('last') is None else f"step {stuck['last']:,} of {stuck['total']:,}"
+    if steps_total and steps_total > 1:
+        return f'all {steps_total:,} steps'
+    return None
 
 
 @web_page.app_template_global()
 def consists_fold_key(progress):
-    """The folded key of Consists of (#1577): "P parts · M missing", or `None` when nothing is missing."""
+    """The folded key of Consists of (#1577, frames 158 and 168): "P parts · M missing", or "P parts" when nothing is missing."""
     total = _detail_attr(progress, 'total') if progress else None
     missing = _detail_attr(progress, 'missing') if progress else None
-    if not total or not missing:
+    if not total:
         return None
-    return f"{total:,} parts · {missing:,} missing"
+    return f"{total:,} parts · {missing:,} missing" if missing else f"{total:,} parts"
 
 
 BUILDER_APP_FIRST_YEAR = 2020           # product's call, 15.12.; the hand check of about ten sets follows the build (#1366)
@@ -638,11 +641,14 @@ def set_page_model(detail, args):
         build = None
         secs = None
         stuck = None
+        steps_total = None
         if url is not None:
             secs = models3d.sections(db, chosen['id'], copy_id=shown)
             progress_now = _detail_attr(detail, 'progress')
             if shown and progress_now and _detail_attr(progress_now, 'missing'):      # a copy with nothing missing is never stuck: skip the steps read
                 stuck = _stuck_summary(models3d.steps(db, chosen['id'], copy_id=shown))
+            elif shown and progress_now:      # nothing missing: the folded key counts the steps ("all N steps", frame 168)
+                steps_total = len((models3d.steps(db, chosen['id'], copy_id=shown) or {}).get('steps') or [])
             live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
             b = None if live is not None else models3d.buildable(db, chosen['id'])
             if b is not None:
@@ -683,7 +689,7 @@ def set_page_model(detail, args):
             'sentence': stuck['sentence'],
             'url': _full_view_url(item_id, chosen['id'], copy, tab='steps', step=stuck['last'] or 1),
         } if stuck is not None and shown else None,
-        'fold_key': model_fold_key(stuck) if shown else None,
+        'fold_key': model_fold_key(stuck, steps_total) if shown else None,
         'card': {
             'name': _detail_attr(detail, 'name') or _detail_attr(detail, 'item_no'),
             'count': endcard.count_text(progress, figure_progress, consists, completeness),

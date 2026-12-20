@@ -277,22 +277,24 @@ def test_consists_of_folded_key_with_missing_parts(coll, client):
     assert re.fullmatch(r'[\d,]+ parts · [\d,]+ missing', key.get_text())
 
 
-def test_consists_of_has_no_key_when_nothing_is_missing(coll, client):
+def test_consists_of_shows_the_count_alone_when_nothing_is_missing(coll, client):
     coll.setting('bricklink_region', 'eu')
     keep = coll.item('sets', '1000-1')
     copy = coll.add_copy('1000-1', condition='used', completeness='complete')
     box = module_boxes(copy_page(client, keep, copy), 'consists')[0]
-    assert box.select_one('.bw-fold-key') is None
+    assert box.select_one('.bw-fold-key').get_text() == '6 parts'      # frame 168: nothing missing, the count alone
 
 
 def test_fold_key_helpers():
     from brickwork.web.model_views import consists_fold_key, model_fold_key
-    assert model_fold_key(dict(number=30, total=43)) == 'step 30 of 43'
-    assert model_fold_key(dict(number=1, total=43)) is None
+    assert model_fold_key(dict(number=31, last=30, total=43)) == 'step 30 of 43'      # the last step that can be built, as the open text
+    assert model_fold_key(dict(number=1, last=None, total=43)) == 'stuck at step 1'
+    assert model_fold_key(None, 43) == 'all 43 steps'
+    assert model_fold_key(None, 1) is None      # one step only: no count to give
     assert model_fold_key(None) is None
     assert consists_fold_key(dict(total=631, missing=4)) == '631 parts · 4 missing'
     assert consists_fold_key(dict(total=1631, missing=4)) == '1,631 parts · 4 missing'
-    assert consists_fold_key(dict(total=631, missing=0)) is None
+    assert consists_fold_key(dict(total=631, missing=0)) == '631 parts'
     assert consists_fold_key(None) is None
 
 

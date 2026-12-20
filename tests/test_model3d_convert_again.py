@@ -1,4 +1,6 @@
 """Tests for "Convert again" on the set page after a 3D model conversion was cancelled in Jobs (#1633)."""
+import sqlite3
+
 import pytest
 
 from brickwork.core import model_convert, pipeline
@@ -11,6 +13,9 @@ CANCELLED_NOTE = 'Converting this 3D model was cancelled.'
 PENDING_NOTE = 'This 3D model is still being converted.'
 QUEUE_ERROR = 'The 3D model could not be queued'
 BUTTON = 'Convert again'
+
+
+_REAL_START_WORKER = model_views._start_worker
 
 
 @pytest.fixture(autouse=True)
@@ -82,13 +87,69 @@ def test_convert_again_queues_a_job_and_the_page_is_pending_again(app4, client, 
     assert QUEUE_ERROR not in r.text
 
 
-def test_convert_again_with_nothing_cancelled_shows_the_error(app4, client, coll, world):
+def test_a_second_click_finds_the_job_queued_and_shows_no_error(app4, client, coll, world):
     model = _pending(coll, world.keep)
+    _cancel(coll, model['id'])
+    _post(client, world, csrf_token=csrf(client))
+    r = _post(client, world, csrf_token=csrf(client))      # a double click, or a resend after the first answer was lost
+    assert r.status_code == 200
+    assert _queued_jobs(coll, model['id']) == 1
+    assert QUEUE_ERROR not in r.text
+    assert PENDING_NOTE in r.text
+
+
+def test_a_failed_queue_shows_the_error_and_keeps_the_offer(app4, client, coll, world, monkeypatch):
+    model = _pending(coll, world.keep)
+    _cancel(coll, model['id'])
+
+    def locked(*_a, **_k):
+        raise sqlite3.OperationalError('database is locked')
+    monkeypatch.setattr(model_convert, 'queue', locked)
     r = _post(client, world, csrf_token=csrf(client))
     assert r.status_code == 200
-    assert _queued_jobs(coll, model['id']) == 0
     assert f'{QUEUE_ERROR} · try again' in r.text
-    assert PENDING_NOTE in r.text
+    assert CANCELLED_NOTE in r.text and BUTTON in r.text
+    assert model['id'] in _cancelled_ids(coll)
+
+
+def test_one_cancelled_model_among_pending_ones_is_offered_and_only_it_is_queued(app4, client, coll, world):
+    cancelled = _pending(coll, world.keep)
+    other = _pending(coll, world.keep)
+    _cancel(coll, cancelled['id'])
+    with transaction(coll.db):
+        assert model_convert.queue(coll.db, other['id'], batch='models-other') is not None
+    html = _page(client, world)
+    assert CANCELLED_NOTE in html and BUTTON in html
+    _post(client, world, csrf_token=csrf(client))
+    assert _queued_jobs(coll, cancelled['id']) == 1
+    assert _queued_jobs(coll, other['id']) == 1
+
+
+def test_the_worker_is_started_once_after_queueing(app4, client, coll, world, monkeypatch):
+    calls = []
+    monkeypatch.setattr('brickwork.web.views.bw_start_worker', lambda: calls.append(1))
+    monkeypatch.setattr(model_views, '_start_worker', _REAL_START_WORKER)
+    model = _pending(coll, world.keep)
+    _cancel(coll, model['id'])
+    assert _post(client, world, csrf_token=csrf(client)).status_code == 200
+    assert calls == [1]
+
+
+def test_a_worker_that_does_not_start_does_not_fail_the_request(app4, client, coll, world, monkeypatch):
+    def broken():
+        raise RuntimeError('no thread')
+    monkeypatch.setattr('brickwork.web.views.bw_start_worker', broken)
+    monkeypatch.setattr(model_views, '_start_worker', _REAL_START_WORKER)
+    model = _pending(coll, world.keep)
+    _cancel(coll, model['id'])
+    r = _post(client, world, csrf_token=csrf(client))
+    assert r.status_code == 200 and QUEUE_ERROR not in r.text
+    assert _queued_jobs(coll, model['id']) == 1
+
+
+def test_an_oversized_item_id_is_not_found(app4, client, world):
+    r = client.post('/collection/item/' + '9' * 30 + '/3d/convert-again', data={'csrf_token': csrf(client)})
+    assert r.status_code == 404
 
 
 def test_read_only_has_no_button_and_refuses_the_post(app4, client, coll, world, monkeypatch):

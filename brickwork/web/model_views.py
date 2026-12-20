@@ -6,7 +6,7 @@ import re
 import sqlite3
 from urllib.parse import quote
 
-from flask import abort, flash, get_flashed_messages, jsonify, redirect, request, send_file, url_for
+from flask import abort, current_app, flash, get_flashed_messages, jsonify, redirect, request, send_file, url_for
 from flask_login import login_required
 from werkzeug.routing import BuildError
 
@@ -599,25 +599,25 @@ def _convert_again_url(item_id):
 
 
 def _start_worker():
+    """Kick the background worker. The job is committed already: a failure here only delays it to the next start, so it never fails the request."""
+    from .views import bw_start_worker
     try:
-        from .views import bw_start_worker
-    except ImportError:
-        try:
-            from .sync_common import bw_start_worker
-        except ImportError:
-            return
-    bw_start_worker()
+        bw_start_worker()
+    except Exception:      # noqa: BLE001 - the queued job stays queued; the worker picks it up when it next runs
+        current_app.logger.exception('Convert again: the worker did not start')
 
 
 @web_page.post('/collection/item/<int:item_id>/3d/convert-again')
 @login_required
 def bw_model_convert_again(item_id):
     """Queue a new convert job for the set's pending models whose last convert was cancelled in Jobs (#1633)."""
+    if item_id > 2**63 - 1:
+        abort(404)
     if _is_read_only():
         abort(403)
     _guard()
     copy = request.form.get('copy') or None
-    queued = 0
+    queued, failed = 0, False
     try:
         with open_collection() as db:
             pending = [row['id'] for row in models3d.for_item(db, item_id) if row['state'] == 'pending']
@@ -627,14 +627,17 @@ def bw_model_convert_again(item_id):
                 for model_id in pending:
                     if model_id in cancelled and model_convert.queue(db, model_id, batch=batch) is not None:
                         queued += 1
-    except ValueError:
-        queued = 0
+        # Nothing to queue is a failure only when no model is pending either: a second click, or a resend after the first answer was lost,
+        # finds the job already queued and the page is simply pending again.
+        failed = not queued and not pending
+    except (ValueError, sqlite3.Error):
+        failed = True
     if queued:
         _start_worker()
     extra = {}
     if copy:
         extra['copy'] = copy
-    if not queued:
+    if failed:
         extra['convert_failed'] = 1
     return redirect(url_for('web.bw_collection_item', item_id=item_id, **extra))
 
@@ -659,7 +662,7 @@ def set_page_model(detail, args):
             pending_ids = [row['id'] for row in rows if row['state'] == 'pending']
             if pending_ids:
                 queue_failed = bool(args.get('convert_failed')) if args else False
-                if set(pending_ids) <= _cancelled_converts(db):
+                if set(pending_ids) & _cancelled_converts(db):      # any cancelled model offers Convert again; the others stay queued
                     return {
                         'state': 'cancelled',
                         'url': None,

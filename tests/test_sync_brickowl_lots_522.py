@@ -278,7 +278,17 @@ def test_wishlist_lots_of_any_kind_but_sets_are_counted_and_only_the_set_is_plan
     run, plans = lots_plan(db)
     plan = plans['parts']
     assert plan['wishlist_lots'] == 3 and plan['rows'] == [] and plan['unmatched'] == []      # the set is not counted here
-    assert '2000' in repr({k: v for k, v in plans.items() if k != 'parts'})      # the set lot is planned as a wish
+    wished = [r for r in plans['pull']['rows'] + plans['pull']['unmatched'] if r.get('remote_no') == '2000-1']
+    assert [(r['kind'], r.get('list_id') or r.get('wishlist_id')) for r in wished] == [('wanted', '8101')]      # the set lot is planned as a wish
+
+
+@pytest.mark.parametrize('kind', [None, '', '  ', 7])
+def test_a_wishlist_lot_without_a_readable_type_is_not_counted(db, remote, kind):
+    lot = dict(lot_id='14', boid='x-1', qty='1', con='used', full_con=None, price=None, note=None, ids=[])
+    if kind is not None:
+        lot['type'] = kind
+    remote.wishlist = [lot, part_lot('9', '3001-55', 4)]
+    assert lots_plan(db)[1]['parts']['wishlist_lots'] == 1
     assert db.execute("SELECT count(*) FROM main.item_link WHERE provider='brickowl' AND provider_kind NOT IN ('S')").fetchone()[0] == 0
 
 

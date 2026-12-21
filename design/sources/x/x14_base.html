@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en" data-web-ui="toni" data-theme-default="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Brick Work · Unresolved items</title>
+  <link rel="stylesheet" href="/static/web/toni/tokens-v2.css">
+  <link rel="stylesheet" href="/static/web/toni/toni.css">
+  <link rel="stylesheet" href="/static/web/toni/remaining.css">
+  <meta name="application-name" content="Brick Work">
+<!-- default: content runs under the status bar and takes the page colour; safe-area insets (env(safe-area-inset-*)) pad the app bars -->
+<meta name="color-scheme" content="light dark">
+
+<!-- iPad mini 5 (primary touch device) -->
+<!-- iPhone 16 (rare) -->
+<!-- Startup images. iPad mini 5: 768 x 1024 pt, ratio 2 -->
+<!-- iPhone 16: 393 x 852 pt, ratio 3 -->
+<link rel="stylesheet" href="/static/brickwork/brick-work.css">
+  <link rel="stylesheet" href="/static/web/toni/bw-touch-fields.css">
+
+  <link rel="stylesheet" href="/static/web/toni/bw-admin.css"><link rel="stylesheet" href="/static/web/toni/bw-admin-b.css"><link rel="stylesheet" href="/static/web/toni/bw-identity.css"><link rel="stylesheet" href="/static/web/toni/shell.css">
+  <link rel="stylesheet" href="/static/brickwork/b-prime.css">
+</head>
+<body>
+  
+  <a class="button skip" href="#content">Skip to content</a>
+  
+  
+  
+  
+  <div class="b-prime bp-shell">
+    <header class="top">
+      <a class="brand" href="/collection/sets" aria-label="Brick Work"><img class="lockup lockup-light" src="/static/brickwork/lockup-horizontal.svg" width="129" height="32" alt=""><img class="lockup lockup-dark" src="/static/brickwork/lockup-horizontal-dark.svg" width="129" height="32" alt=""></a>
+      <nav class="tabs" aria-label="Main"><a class="tab" href="/collection/sets">Collection</a><a class="tab" href="/workbench/sync">Workbench</a><a class="tab" href="/planning/wishlist">Planning</a><a class="tab on" href="/manage/add" aria-current="true">Manage</a></nav>
+      <button class="search jump-trigger" data-open="global-jump" aria-controls="global-jump" aria-expanded="false" aria-label="Jump to a set, copy, figure or part"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span>Jump to a set, copy, figure or part</span><kbd class="kbd">⌘K</kbd></button>
+      <a class="btn sm shell-add" href="/manage/add"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</a>
+    </header>
+    <nav class="sub" aria-label="Manage"><a href="/manage/add"><span class="nav-title">Add</span></a><a href="/manage/tools" class="on" aria-current="page"><span class="nav-title">Tools &amp; Admin</span></a><a href="/manage/appearance"><span class="nav-title">Appearance</span></a></nav>
+    <header class="ptop">
+      <a class="brand" href="/collection/sets" aria-label="Brick Work"><img class="lockup lockup-light" src="/static/brickwork/lockup-horizontal.svg" width="129" height="32" alt=""><img class="lockup lockup-dark" src="/static/brickwork/lockup-horizontal-dark.svg" width="129" height="32" alt=""></a>
+      <button class="jump-trigger jump-icon" data-open="global-jump" aria-controls="global-jump" aria-expanded="false" aria-label="Jump to a set, copy, figure or part"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button>
+      <a class="add-icon" href="/manage/add" aria-label="Add"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+    </header>
+    <nav class="psub" aria-label="Manage items"><a href="/manage/add"><span class="nav-title">Add</span></a><a href="/manage/tools" class="on" aria-current="page"><span class="nav-title">Tools &amp; Admin</span></a><a href="/manage/appearance"><span class="nav-title">Appearance</span></a></nav>
+  </div>
+  <div class="layout">
+    <main id="content" tabindex="-1" class="standard bw-admin-page">
+      
+      
+<header class="bw-page-head"><a class="bw-back" href="/manage/tools"><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+Tools &amp; Admin</a><h1>3 items to decide</h1></header>
+
+<p class="bk-lead">Decide which catalogue item a local item is, pick the right guess, or give an item a BrickLink number. Every decision has an Undo.</p>
+
+<div class="bu-list" data-bu-list data-guess-url="/manage/guess-pictures" data-csrf="csrf">
+<div class="bu-toolbar"><label class="bu-search"><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns:c2pa="http://c2pa.org/manifest"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.5-4.5"></path></svg><span class="sr">Search unresolved items</span><input type="search" data-bu-search placeholder="Name or number" autocomplete="off"></label><button type="button" class="bi-btn" data-bu-open="filters" aria-expanded="false" aria-controls="bu-filters"><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns:c2pa="http://c2pa.org/manifest"><path d="M4 6.5h16M7 12h10M10 17.5h4"></path></svg>Filters</button><button type="button" class="bi-btn" data-bu-open="sort" aria-expanded="false" aria-controls="bu-sort"><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V4M2 7l3-3 3 3M12 6h3M12 12h6M12 18h9"/></svg>
+Sort</button></div>
+<div class="bu-panel" id="bu-filters" data-bu-panel="filters" hidden><h3>Reason</h3><div class="bu-opts" role="radiogroup" aria-label="Reason"><label class="bu-opt"><input type="radio" name="reason" value="" data-bu-filter checked><span>All <b>3</b></span></label><label class="bu-opt"><input type="radio" name="reason" value="merge" data-bu-filter><span>Merge candidates <b>1</b></span></label><label class="bu-opt"><input type="radio" name="reason" value="link" data-bu-filter><span>Links to check <b>1</b></span></label><label class="bu-opt"><input type="radio" name="reason" value="unidentified" data-bu-filter><span>Unidentified <b>1</b></span></label></div></div>
+<div class="bu-panel" id="bu-sort" data-bu-panel="sort" hidden><h3>Sort by</h3><div class="bu-opts" role="radiogroup" aria-label="Sort by"><label class="bu-opt"><input type="radio" name="sort" value="name" data-bu-sort checked><span>Name</span></label><label class="bu-opt"><input type="radio" name="sort" value="kind" data-bu-sort ><span>Kind</span></label><label class="bu-opt"><input type="radio" name="sort" value="uses" data-bu-sort ><span>Used the most</span></label></div></div>
+<div class="bu-meta"><p class="bu-count" data-bu-count role="status">3 items</p><div class="bu-chips" data-bu-chips aria-label="Active filters"></div></div>
+<div class="bu-rows" data-bu-rows><article class="bu-row" id="item-1000000002" data-bu-row data-name="Mystery thing Mystery thing" data-kind="gear" data-uses="1" data-facets="unidentified">
+<div class="bu-ident"><div class="bu-head"><span class="bu-tile bu-tile-item"><span class="bi-noimg">No image</span></span><div class="bu-title"><span class="mono">Mystery thing · gear · local</span><a href="/collection/item/1000000002"><strong>Mystery thing</strong></a>
+<p class="bu-uses">Your collection holds it in 1 loose stock</p>
+<div class="bu-pills"><span class="bi-pill bi-to-check"><span class="bi-dot"></span>Unidentified</span></div>
+</div></div></div>
+<div class="bu-decide">
+
+
+
+<div class="bu-block"><h4>Link a number</h4><form method="post" class="bu-link-form"><input type="hidden" name="csrf_token" value="csrf"><input type="hidden" name="item" value="1000000002"><label class="bi-field">BrickLink number<input name="number" maxlength="40" placeholder="For example 3001" autocomplete="off"></label><button class="bi-btn" name="action" value="link">Link BrickLink number</button><button class="bi-btn" name="action" value="merge">Merge into the item with this number</button></form></div>
+
+</div></article><article class="bu-row" id="item-18" data-bu-row data-name="Man, White Torso, Black Legs, Brown Hair fig-000004 · BrickLink syn-fig-0004" data-kind="minifigure" data-uses="3" data-facets="link">
+<div class="bu-ident"><div class="bu-head"><span class="bu-tile bu-tile-item"><span class="bi-noimg">No image</span></span><div class="bu-title"><span class="mono">fig-000004 · BrickLink syn-fig-0004 · minifigure</span><a href="/collection/item/18"><strong>Man, White Torso, Black Legs, Brown Hair</strong></a>
+<p class="bu-uses">Your collection holds it in 1 loose stock</p>
+<div class="bu-pills"><span class="bi-pill bi-to-check"><span class="bi-dot"></span>2 guesses</span></div>
+</div></div></div>
+<div class="bu-decide">
+
+<div class="bu-block"><h4>Which BrickLink figure is it?</h4><div class="bu-grid"><form method="post" class="bu-guess"><input type="hidden" name="csrf_token" value="csrf"><input type="hidden" name="link" value="16"><span class="bu-tile" data-bu-pic data-letter="M" data-number="nex025" data-colour="0"><span class="bi-noimg">No image</span></span><span class="mono">nex025</span><span class="bi-tag">Found by external ids</span><button class="bi-btn bi-outline bi-btn-wide" name="action" value="choose" >This one</button></form><form method="post" class="bu-guess"><input type="hidden" name="csrf_token" value="csrf"><input type="hidden" name="link" value="17"><span class="bu-tile" data-bu-pic data-letter="M" data-number="nex064" data-colour="0"><span class="bi-noimg">No image</span></span><span class="mono">nex064</span><span class="bi-tag">Found by external ids</span><button class="bi-btn bi-outline bi-btn-wide" name="action" value="choose" >This one</button></form>
+<div class="bu-guess bu-neither"><span class="bi-note">Neither fits?</span><form method="post" class="bu-actions"><input type="hidden" name="csrf_token" value="csrf"><input type="hidden" name="item" value="18"><button class="bi-btn bi-quiet" name="action" value="reject_all">None of these</button></form>
+<details class="bu-more"><summary>Type a number</summary><form method="post" class="bu-link-form"><input type="hidden" name="csrf_token" value="csrf"><input type="hidden" name="item" value="18"><label class="bi-field">BrickLink number<input name="number" maxlength="40" autocomplete="off"></label><button class="bi-btn" name="action" value="link">Link BrickLink number</button></form></details></div></div></div>
+
+
+</div></article><article class="bu-row" id="item-1000000003" data-bu-row data-name="Brick, tied 3001 (BrickLink)" data-kind="part" data-uses="1" data-facets="merge">
+<div class="bu-ident"><div class="bu-head"><span class="bu-tile bu-tile-item"><span class="bi-noimg">No image</span></span><div class="bu-title"><span class="mono">3001 (BrickLink) · part · local</span><a href="/collection/item/1000000003"><strong>Brick, tied</strong></a>
+<p class="bu-uses">Your collection holds it in 1 loose stock</p>
+<div class="bu-pills"><span class="bi-pill bi-inferred"><span class="bi-dot"></span>Merge candidates</span></div>
+<div class="bu-colours" aria-label="Colours in your collection"><span class="bc-colour" style="background:#C91A09;color:#FAFAF8">Red</span></div></div></div></div>
+<div class="bu-decide">
+<div class="bu-block"><h4>May be this catalogue part</h4><div class="bu-grid"><form method="post" class="bu-guess"><span class="bu-tile"><span class="bi-noimg">No image</span></span><span class="mono">3001</span><strong>Brick 2 x 4</strong><div class="bu-cand-tags"><span class="bi-tag">Migration guess</span><span class="bi-tag bi-tag-ok">Your copies use this one · 2 part lines</span></div>
+<input type="hidden" name="csrf_token" value="csrf"><input type="hidden" name="item" value="1000000003"><input type="hidden" name="target" value="7"><button class="bi-btn bi-outline bi-btn-wide" name="action" value="merge">Merge into this</button></form>
+<div class="bu-guess bu-moves"><span class="bi-note">Merging moves the 1 row that name this item. Undo puts it back.</span><a class="bi-btn bi-quiet" href="/collection/item/1000000003/merge?target=7">See what moves</a></div></div></div>
+
+
+<details class="bu-more"><summary>Type a number</summary><form method="post" class="bu-link-form"><input type="hidden" name="csrf_token" value="csrf"><input type="hidden" name="item" value="1000000003"><label class="bi-field">BrickLink number<input name="number" maxlength="40" autocomplete="off"></label><button class="bi-btn" name="action" value="link">Link BrickLink number</button></form></details>
+</div></article></div>
+<p class="bu-empty" data-bu-empty hidden>No item matches. Remove a filter to see more.</p></div>
+
+
+    </main>
+  </div>
+  <footer class="footer">
+    <span>Brick Work (1.2.2)</span>
+    <a href="/logout">Authenticated · admin</a>
+    <span>Set and part data from Rebrickable · 686ms</span>
+  </footer>
+  <div class="b-prime bp-tabbar"><nav class="tabbar" aria-label="Navigation groups">
+    <a href="/collection/sets" data-nav-group="Collection"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16v10H4z"/><path d="M4 9l2-3h12l2 3"/></svg><span>Collection</span></a><a href="/workbench/sync" data-nav-group="Workbench"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Workbench</span></a><a href="/planning/wishlist" data-nav-group="Planning"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8" r="1.2"/></svg><span>Planning</span></a><a href="/manage/add" data-nav-group="Manage" class="on" aria-current="true"><svg class="ic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a4 4 0 105 5l-8 8-3-3 8-8z"/></svg><span>Manage</span><b></b></a>
+  </nav></div>
+  <dialog id="global-jump" class="dialog-wide" aria-label="Jump to a set, copy, figure or part" data-url="/collection/jump">
+    <div class="stack">
+      <div class="jump-search-row"><div class="jump-search-field"><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns:c2pa="http://c2pa.org/manifest"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.5-4.5"></path></svg><input id="jump-query" type="search" aria-label="Set number, name or item ID" placeholder="Jump to a set, copy, figure or part" maxlength="100" autocomplete="off" autofocus aria-controls="jump-results"></div><button data-close class="jump-cancel">Cancel</button></div>
+      <p id="jump-message" class="secondary" role="status"></p>
+      <a class="jump-whatis" href="/workbench/what-is-this"><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns:c2pa="http://c2pa.org/manifest"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 12h10"></path></svg>What is this? · identify a part by photo</a>
+      <div id="jump-results" class="stack"></div>
+    </div>
+  </dialog>
+  </body>
+</html>

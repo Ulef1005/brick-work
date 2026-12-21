@@ -116,6 +116,15 @@ def test_the_api_asks_sets_and_figures_for_their_own_record_and_a_part_without_c
     assert stored(coll, world.keep) == [(None, 'rebrickable_api', 'photo')]
 
 
+def test_a_no_matches_reply_for_a_part_colour_ends_the_job_not_found(coll, world, monkeypatch):
+    keyed(monkeypatch, 'rebrickable')
+    api = Router({'/parts/3001/colors/4/': {'detail': 'No PartColorStats matches the given query.'}})
+    with pytest.raises(StepFailed) as caught:
+        pictures.fetch(coll.db, job_of(world.brick), 'rebrickable_api', http=api, image_http=Pictures())
+    assert caught.value.code == 'not_found'
+    assert stored(coll, world.brick) == []
+
+
 def test_what_a_source_cannot_name_is_a_finding_for_the_next_source(coll, world, monkeypatch):
     # no dump url for 3001 in red; a local BrickLink-born part has no Rebrickable number; no key for the API
     for item, source, message in ((world.brick, 'rebrickable_dump', 'no picture for this colour'), (world.mystery, 'bricklink', 'no number'),

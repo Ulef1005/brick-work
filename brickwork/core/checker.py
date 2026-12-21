@@ -848,8 +848,7 @@ def write(db, copy_id, payload, figure=None):
                             new_gap = step_need - counted
                         missing = max(0, (r['missing'] or 0) + (new_gap - old_gap))
                         if r['quantity'] is not None:
-                            missing = min(missing, r['quantity'])
-                        new_gap = old_gap + (missing - (r['missing'] or 0))
+                            missing = min(missing, r['quantity'])     # #1686: clamp the written count only; the stored gap stays as requested
                         found = (r['quantity'] - missing) if r['quantity'] is not None else None
                     elif s.get('scope') == 'missing' and action != 'found_one' and token in need_map and token in before_map:
                         # #1682: in a missing-only walk, found counts within the step's missing pieces only.

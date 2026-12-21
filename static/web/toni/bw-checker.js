@@ -104,7 +104,7 @@
           const oldMissing = r.missing || 0;
           let newMissing = Math.max(0, oldMissing + (newGap - gap));
           if (r.quantity !== null) newMissing = Math.min(newMissing, r.quantity);
-          r.missing = newMissing; s.gap[step] = gap + (newMissing - oldMissing);   // #1682: move missing by the change in stored gap
+          r.missing = newMissing; s.gap[step] = newGap;   // #1682: move missing by the change in stored gap; #1686: only missing is clamped
           found = r.quantity === null ? null : r.quantity - r.missing;
         } else {
           found = payload.action === 'found_one' ? r.quantity - (r.missing || 0) + 1 : payload.found;
@@ -133,7 +133,16 @@
       s.order = (payload.tokens || skipped).slice().sort((a, b) => place.get(a) - place.get(b)); s.cursor = 0; if (s.scope !== 'missing') s.scope = 'skipped';
     } else if (payload.action === 'skip') {
       s.answers[step] = 'skipped'; s.cursor = Math.min(s.order.indexOf(step)+1, s.order.length);
-    } else if (payload.action === 'select') { if (!s.order.includes(step)) s.order.push(step); s.cursor = s.order.indexOf(step); }
+    } else if (payload.action === 'select') {
+      if (!s.order.includes(step)) {
+        s.order.push(step);
+        if (s.scope === 'missing' && !sec && r) {   // #1686: a plain line joining a missing-only walk gets need and gap, as on the server
+          s.need = s.need || {}; s.gap = s.gap || {};
+          s.need[step] = r.missing || 0; s.gap[step] = r.missing || 0;
+        }
+      }
+      s.cursor = s.order.indexOf(step);
+    }
     else if (payload.action === 'back') s.cursor = Math.max(0, s.cursor-1);
     else if (payload.action === 'next') s.cursor = Math.min(s.order.length, s.cursor+1);
     else if (payload.action === 'spares') {

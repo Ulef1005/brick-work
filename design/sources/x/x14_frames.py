@@ -122,13 +122,13 @@ def guess_row(mode='', pick=0):
                  [('2 guesses', 'bi-to-check')], local=False)
     cards = ''
     for i, (no, name) in enumerate(GUESSES):
-        on = mode == 'pending' and i == pick
+        on = mode in ('pending', 'refused') and i == pick
         cards += (f'<div class="bu-guess{" p-chosen" if on else ""}">{TILE.format(cls="")}<span class="mono">{no}</span><strong>{name}</strong>'
                   f'<span class="bi-tag">Found by external ids</span><button class="bi-btn bi-outline bi-btn-wide" aria-pressed="{"true" if on else "false"}">This one</button></div>')
     cards += ('<div class="bu-guess bu-neither"><span class="bi-note">Neither fits?</span><div class="bu-actions">'
               '<button class="bi-btn bi-quiet">None of these</button></div><details class="bu-more"><summary>Type a number</summary></details></div>')
     block = f'<div class="bu-block"><h4>Which BrickLink figure is it?</h4><div class="bu-grid">{cards}</div></div>'
-    return row(ident.replace('{state}', state(mode, 'this one, sp005')), block, mode)
+    return row(ident.replace('{state}', state(mode, f'this one, {GUESSES[pick][0]}')), block, mode)
 
 
 COLOURS = (('Light Bluish Gray', '#A0A5A9', '#1A1E1E'), ('Black', '#05131D', '#FAFAF8'), ('White', '#FFFFFF', '#1A1E1E'))
@@ -138,7 +138,7 @@ def colour_row(mode=''):
     ident = head('3069', 'part', 'Tile 1 x 2', 'Your collection holds it in 1 loose stock · 6 pieces',
                  [('Colour not known for this part', 'bi-to-check')],
                  '<div class="bu-colours">' + chip('[Unknown]', '', '') .replace(' style="background:;color:"', '') + '</div>', local=False)
-    btns = ''.join(f'<button class="bi-btn bi-outline{" p-chosen-btn" if mode == "pending" and i == 0 else ""}" aria-pressed="{"true" if mode == "pending" and i == 0 else "false"}">'
+    btns = ''.join(f'<button class="bi-btn bi-outline{" p-chosen-btn" if mode in ("pending", "refused") and i == 0 else ""}" aria-pressed="{"true" if mode in ("pending", "refused") and i == 0 else "false"}">'
                    f'Change to {n}</button>' for i, (n, _, _) in enumerate(COLOURS))
     pick = ('<label class="p-pick">Other colour<select><option>Pick a colour</option></select></label>')
     block = ('<div class="bu-block"><h4>Which colour is it?</h4><p class="bi-note" style="display:block">Its colour is not known yet. '

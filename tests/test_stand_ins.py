@@ -7,6 +7,7 @@ import sqlite3
 import pytest
 
 from brickwork.core import checker, own_export, own_import, set_scoring, stand_ins, workbench
+from brickwork.core import undo as undoing
 from brickwork.core.connect import connect as open_collection
 from brickwork.core.errors import StaleMatch
 from brickwork.store4 import merge as moves
@@ -35,7 +36,7 @@ def test_49_upgrade_adds_copy_part_substitute_matching_fresh_schema(tmp_path):
             closing(connect(tmp_path / 'fresh.db', tmp_path / 'catalogue.db')) as fresh:
         assert upgraded.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == SCHEMA_VERSION
         cols = [r[1] for r in upgraded.execute('PRAGMA main.table_xinfo(copy_part_substitute)')]
-        assert cols == ['id', 'copy_part_id', 'item_id', 'color_id', 'quantity']
+        assert cols == ['id', 'copy_part_id', 'item_id', 'color_id', 'quantity', 'source_stock_id']
 
         names = (
             'copy_part_substitute',
@@ -433,3 +434,75 @@ def test_alternates_of_reads_m_over_a_and_needs_a_catalogue(pair, coll, world):
     assert set_scoring.alternates_of(coll.db, world.plate) == {world.brick: 'M'}
     with closing(sqlite3.connect(':memory:')) as bare:
         assert set_scoring.alternates_of(bare, world.brick) == {}
+
+
+def test_found_all_gives_back_surplus_in_one_receipt(coll, world):
+    """Found all removes all stand-ins, returns them to loose stock, and writes one event that Undo reverses."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    coll.sql('UPDATE main.copy_part SET quantity=MAX(quantity, 5), missing=5 WHERE id=?', (line_id,))
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=3, condition='used')
+    workbench.take_substitute(db, world.copy_a, line_id, white_stock, 3)
+    loose_sql = (
+        "SELECT COALESCE(SUM(quantity), 0) FROM main.stock "
+        "WHERE kind='part' AND item_id=? AND color_id=? AND condition='used' AND archived_at IS NULL"
+    )
+    loose_after_take = db.execute(loose_sql, (world.brick, world.white)).fetchone()[0]
+    events_before = db.execute('SELECT COUNT(*) FROM main.event').fetchone()[0]
+    event_id = checker.found_all(db, world.copy_a, f'p:{line_id}')
+    assert stand_ins.count(db, world.copy_a) == 0
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_after_take + 3
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 0
+    assert db.execute('SELECT COUNT(*) FROM main.event').fetchone()[0] == events_before + 1
+    undoing.undo_event(db, event_id)
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 5
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
+        line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 3}],
+    }
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_after_take
+
+
+def test_save_missing_gives_back_only_the_surplus(coll, world):
+    """Lowering missing with save_missing returns only the stand-ins above the new gap."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    coll.sql('UPDATE main.copy_part SET quantity=MAX(quantity, 5), missing=5 WHERE id=?', (line_id,))
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=3, condition='used')
+    workbench.take_substitute(db, world.copy_a, line_id, white_stock, 3)
+    loose_sql = (
+        "SELECT COALESCE(SUM(quantity), 0) FROM main.stock "
+        "WHERE kind='part' AND item_id=? AND color_id=? AND condition='used' AND archived_at IS NULL"
+    )
+    loose_after_take = db.execute(loose_sql, (world.brick, world.white)).fetchone()[0]
+    checker.save_missing(db, world.copy_a, [{'id': line_id, 'missing': 2}])
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
+        line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 2}],
+    }
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_after_take + 1
+
+
+def test_found_one_in_session_gives_back_surplus_and_undo_restores_it(coll, world):
+    """A Found 1 answer in a check session gives back only the surplus stand-in, and session undo restores it."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=3)
+    white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=3, condition='used')
+    workbench.take_substitute(db, world.copy_a, line_id, white_stock, 3)
+    loose_sql = (
+        "SELECT COALESCE(SUM(quantity), 0) FROM main.stock "
+        "WHERE kind='part' AND item_id=? AND color_id=? AND condition='used' AND archived_at IS NULL"
+    )
+    loose_after_take = db.execute(loose_sql, (world.brick, world.white)).fetchone()[0]
+    started = checker.write(db, world.copy_a, {'operation': 'op-start', 'action': 'start'})
+    sid = started['session']['id']
+    checker.write(db, world.copy_a, {'operation': 'op-found-1', 'action': 'found_one', 'session': sid, 'token': f'p:{line_id}'})
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 2
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
+        line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 2}],
+    }
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_after_take + 1
+    checker.write(db, world.copy_a, {'operation': 'op-undo-1', 'action': 'undo', 'session': sid})
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 3
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
+        line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 3}],
+    }
+    assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == loose_after_take

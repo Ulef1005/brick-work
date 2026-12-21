@@ -313,9 +313,9 @@ def test_missing_tab_shows_stand_ins_no_longer_needed_when_missing_is_zero(app4,
     line_id = _brick_line(coll, world, missing=2)
     white_stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
     workbench.take_substitute(coll.db, world.copy_a, line_id, white_stock, 1)
-    checker.save_missing(coll.db, world.copy_a, [{'id': line_id, 'missing': 0}])
+    coll.db.execute('UPDATE main.copy_part SET missing=0 WHERE id=?', (line_id,))
     coll.db.commit()
-    line_name = coll.db.execute('SELECT name FROM main.item WHERE id=?', (world.brick,)).fetchone()[0]
+    line_name =coll.db.execute('SELECT name FROM main.item WHERE id=?', (world.brick,)).fetchone()[0]
     monkeypatch.setattr(models3d, 'placements', lambda db, model_id: [(world.brick, world.red)])
     monkeypatch.setattr(models3d, 'unplaced_lines', lambda db, model_id: [])
 

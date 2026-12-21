@@ -254,7 +254,7 @@ def test_a_stand_in_no_longer_needed_has_a_give_back_control(app4, pair, coll, w
     line_id = _brick_line(coll, world, missing=2)
     stock = coll.add_stock('part', world.brick, colour=world.white, quantity=2, condition='used')
     workbench.take_substitute(coll.db, world.copy_a, line_id, stock, 1)
-    checker.save_missing(coll.db, world.copy_a, [{'id': line_id, 'missing': 0}])
+    coll.db.execute('UPDATE main.copy_part SET missing=0 WHERE id=?', (line_id,))                   # a surplus left as it was before #1649 (save_missing gives it back)
     coll.db.commit()
     body = logged_in(app4).get(f'/collection/item/{world.keep}/3d?tab=missing&copy={world.copy_a}').get_data(as_text=True)
     assert 'Stand-ins no longer needed' in body

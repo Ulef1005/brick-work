@@ -33,6 +33,19 @@ Every row an import creates says **Added via** and its source. The sources are *
 
 A row for something you already have reads **already here** and is skipped. A wanted-list row is already here when the item is wished; any other row when it is owned. A file can list the same item and colour twice, for example a BrickLink wanted list with one part in two conditions. The second row then adds another copy or adds to the wished quantity. When the two rows ask for different conditions, the wish's condition becomes any.
 
+## Your own model file
+
+Brick Work has no screen for this. The API reads an LDraw file (`.ldr` or `.mpd`) or an open BrickLink Studio file (`.io`) of at most 5 MB. It returns the parts list: one line per part and colour, matched to the catalogue. Nothing is stored: no set is made and no 3D model is kept.
+
+It needs the LDraw parts library on the server (**Set up 3D models** fetches it) and a token with the **write** scope ([Create a token](connect-an-assistant.md#create-a-token)). A read-only instance refuses the call.
+
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: text/plain" \
+  --data-binary @castle.ldr "http://127.0.0.1:3333/api/v2/models/parts-list?name=castle.ldr"
+```
+
+For a Studio file, send `Content-Type: application/octet-stream` and a `name` ending in `.io`. A locked Studio file is refused: save it again in a current Studio or export it as LDraw. An assistant connected with write tools can use `read_model_parts_list`, which takes LDraw text only. The fields of the answer are under [API v2](../brickwork/api-v2.md).
+
 ## Undo
 
 **Undo this import** on the result takes back everything the import changed, in one step. Undo is offered for 30 days after an import.

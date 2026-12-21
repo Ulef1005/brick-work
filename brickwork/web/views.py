@@ -317,11 +317,12 @@ def bw_admin_write(page):
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
             from ..core import omr_source
-            batch, jobs = admin_ops.tools_write('models_check')
+            batch, jobs, reason = admin_ops.tools_write('models_check')
             if not jobs and omr_source.adapter() is None:
                 flash('No 3D model source is set up, so nothing was queued', 'warning')
             elif not jobs:
-                flash('Every set has a 3D model check already, or the collection has no sets: nothing was queued', 'info')
+                flash({'no_sets': 'There are no sets to look for 3D models.', 'live': '3D models are still being looked up.',
+                       'checked': 'All sets are checked. No new 3D models to download.'}[reason], 'info')
             else:
                 flash(f'Checking 3D models for {len(jobs)} sets', 'info')
                 bw_start_worker()

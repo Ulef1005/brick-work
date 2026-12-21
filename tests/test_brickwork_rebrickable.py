@@ -130,6 +130,14 @@ def test_a_no_matches_reply_for_a_part_colour_is_not_found_at_the_source(coll):
     assert not isinstance(server.value, base.NotFoundAtSource)
 
 
+def test_a_server_error_with_the_no_matches_detail_is_a_source_error(coll):
+    with pytest.raises(base.SourceError) as server:
+        Rebrickable(coll.db, http=Net((500, {'detail': 'No Part matches the given query.'}))).call('/parts/3001/')
+    assert not isinstance(server.value, base.NotFoundAtSource)
+    with pytest.raises(base.NotFoundAtSource):
+        Rebrickable(coll.db, http=Net({'detail': 'No Part matches the given query.'})).call('/parts/3001/')
+
+
 def test_endpoint_allowlist(coll):
     client = Rebrickable(coll.db, http=Net({}))
     for path in ('/parts/', '/users/token/', '/parts/3001/../x/', '/sets/1000-1/parts/', 'parts/3001/'):

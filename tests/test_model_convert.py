@@ -442,7 +442,7 @@ def test_long_child_stderr_line_is_cut_to_error_limit(db, pair, monkeypatch, cap
     assert model_convert._first_line(None) == ''
 
 
-def test_failed_reconvert_of_ready_model_records_versions_until_glb_missing(db, pair):
+def test_failed_reconvert_of_ready_model_keeps_its_old_versions(db, pair):
     _install_library(pair)
     item_id = _set(db)
     with transaction(db):
@@ -469,11 +469,8 @@ def test_failed_reconvert_of_ready_model_records_versions_until_glb_missing(db, 
     updated = models3d.get(db, model['id'])
     assert updated['state'] == 'ready'
     assert updated['converted_at'] == original_converted_at
-    assert str(updated['converter_version']) == str(ldraw3d.CONVERTER_VERSION)
-    assert updated['library_version'] == RELEASE
-    assert model_convert.queue_stale(db) == 0
-
-    (Path(media_root(db)) / updated['glb_path']).unlink()
+    assert str(updated['converter_version']) == '0'
+    assert updated['library_version'] == '2024-01'
     assert model_convert.queue_stale(db) == 1
 
     with transaction(db):
@@ -508,6 +505,32 @@ def test_failed_reconvert_of_ready_model_keeps_live_files(db, pair, monkeypatch)
         f"{model['id']}.glb.gz",
         f"{model['id']}.bw.json",
     }
+
+
+def test_a_timed_out_reconvert_of_ready_model_keeps_its_old_versions_and_is_queued_again(db, pair, monkeypatch):
+    _install_library(pair)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(
+            db,
+            item_id,
+            state='ready',
+            fixture='model3d',
+            converter_version='0',
+            library_version=RELEASE,
+        )
+    monkeypatch.setattr(model_convert, 'TIMEOUT', 0.001)
+    job = _queue(db, model['id'])
+    status, step = _run(db, job)
+
+    assert status['state'] == 'failed'
+    assert step['state'] == 'failed'
+    assert step['error'] == 'The 3D model conversion timed out'
+    updated = models3d.get(db, model['id'])
+    assert updated['state'] == 'ready'
+    assert str(updated['converter_version']) == '0'
+    assert updated['library_version'] == RELEASE
+    assert model_convert.queue_stale(db) == 1
 
 
 @pytest.mark.parametrize(

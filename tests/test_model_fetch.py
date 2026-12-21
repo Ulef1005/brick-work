@@ -252,6 +252,30 @@ def test_a_live_job_is_not_queued_twice_and_a_download_request_upgrades_it(db, m
     assert db.execute('SELECT count(*) FROM main.job WHERE item_id=?', (item,)).fetchone()[0] == 1
 
 
+def test_a_download_asked_while_the_lookup_runs_is_done_by_the_same_job(db, monkeypatch):
+    item = _set(db)
+    _adapter(monkeypatch, {})
+    [job] = _queue(db, [item], download=False)
+    upgraded = []
+
+    class UpgradingOmr(FakeOmr):
+        def fetch(self, url, limit):
+            if url == PAGE and not upgraded:
+                upgraded.append(_queue(db, [item], download=True))
+            return super().fetch(url, limit)
+
+    fake = UpgradingOmr({PAGE: ONE, MAIN: MODEL})
+    monkeypatch.setattr(omr_source, 'ADAPTER', fake)
+    status, step = _run(db, job)
+    assert upgraded == [[]]
+    assert (status['state'], step['state']) == ('done', 'done')
+    assert MAIN in fake.calls
+    [row] = models3d.for_item(db, item)
+    assert row['state'] == 'pending'
+    assert (Path(media_root(db)) / row['source_path']).read_bytes() == MODEL
+    assert [j['id'] for j in _omr_jobs(db, item)] == [job]
+
+
 def test_the_second_request_to_the_omr_waits_two_seconds(db, monkeypatch, clock):
     fake = _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
     item = _set(db)

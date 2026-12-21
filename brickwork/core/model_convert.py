@@ -273,14 +273,7 @@ def _mark_failed(db, model_id, release):
                     converter_version=CONVERTER_VERSION,
                     library_version=release,
                 )
-        elif row['state'] == 'ready':
-            with transaction(db):
-                models3d.set_ready_versions(
-                    db,
-                    model_id,
-                    converter_version=CONVERTER_VERSION,
-                    library_version=release,
-                )
+        # a ready row keeps its old versions so the next start tries again
     except Exception:
         logger.warning('Failed to record conversion failure for model %s', model_id, exc_info=True)
 

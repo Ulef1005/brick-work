@@ -155,7 +155,9 @@ def _run(db, job, source, number):
     with transaction(db):                                # fetched first, written after: no transaction across a request
         models3d.put_lookup(db, job['item_id'], _for_store(answer))
     notes = list(NOTES.get(answer['answer'], ()))
-    payload = _payload(job['payload'])
+    job_id = job.get('id')
+    current = db.execute('SELECT payload FROM main.job WHERE id=?', (job_id,)).fetchone() if job_id is not None else None
+    payload = _payload(current['payload'] if current is not None else job['payload'])
     if payload.get('download'):
         tried, missing = _download_all(db, source, job['item_id'], batch=payload.get('batch'))
         if missing:

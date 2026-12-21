@@ -124,8 +124,9 @@
       if (sec) sec.damaged = damaged; else if (r) r.damaged = damaged;
     } else if (payload.action === 'recheck') {
       // #214: walk the skipped parts (or the named ones) in the part view; the server's order replaces this one once the save returns.
-      const place = new Map(state.rows.map((x, i) => [x.token, i]));
-      const skipped = state.rows.filter(x => x.kind !== 'spare' && s.answers[x.token] === 'skipped').map(x => x.token);
+      const steps = stepRows(state);
+      const place = new Map(steps.map((x, i) => [x.token, i]));
+      const skipped = steps.filter(x => x.kind !== 'spare' && s.answers[x.token] === 'skipped').map(x => x.token);
       s.order = (payload.tokens || skipped).slice().sort((a, b) => place.get(a) - place.get(b)); s.cursor = 0; if (s.scope !== 'missing') s.scope = 'skipped';
     } else if (payload.action === 'skip') {
       s.answers[step] = 'skipped'; s.cursor = Math.min(s.order.indexOf(step)+1, s.order.length);

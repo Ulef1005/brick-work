@@ -512,6 +512,27 @@ for(const figureMode of [false,true]) {
   console.log('Brick Work by-section apply and step card passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
+// #1651: in a by-section session recheck walks skipped section steps instead of line tokens.
+{
+  const makeRecheck=()=>({
+    copy:{id:'copy',completeness_source:'derived'},
+    rows:[{token:'p:1',kind:'part',quantity:3,missing:0,name:'Brick',item_no:'3001',color_name:'Red'}],
+    session:{id:'sec-recheck',sort:'section',model:1,order:['p:1@a','p:1@b'],cursor:2,answers:{'p:1@a':'skipped','p:1@b':'answered'},misses:[],undo:[],spares:null,
+      sections:{'p:1@a':{q:2,missing:0,damaged:0},'p:1@b':{q:1,missing:0,damaged:0}}}
+  });
+  const state=makeRecheck();
+  apply(state,{action:'recheck',token:null});
+  assert.deepEqual(plain(state.session.order),['p:1@a']);
+  assert.equal(state.session.cursor,0);
+  assert.equal(state.session.scope,'skipped');
+  const named=makeRecheck();
+  apply(named,{action:'recheck',token:null,tokens:['p:1@a']});
+  assert.deepEqual(plain(named.session.order),['p:1@a']);
+  assert.equal(named.session.cursor,0);
+  assert.equal(named.session.scope,'skipped');
+  console.log('Brick Work by-section recheck passed');
+}
+
 // #1463: what a by-section step shows: heading, section need, the "asked there" line, the "Not in the model" group and the finished list.
 (async()=>{
   const fixture=(order,sections,labels,extra={})=>({

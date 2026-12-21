@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { STILL_IDLE_FALLBACK_MS, stillPlan, postStill } from '../static/web/toni/bw-model3d-still.js';
+import { STILL_IDLE_FALLBACK_MS, stillPlan, postStill, createStillScheduler } from '../static/web/toni/bw-model3d-still.js';
 
 function fakeResponse(status) {
   return { ok: status >= 200 && status < 300, status };
@@ -132,6 +132,98 @@ for (const status of [500, 403]) {
   assert.equal(await postStill(args), true);
   assert.equal(await postStill(args), true);
   assert.equal(calls.length, 2);
+}
+
+// createStillScheduler: load hidden, then visible
+{
+  let visible = false;
+  let disposed = false;
+  let posts = 0;
+  const queued = [];
+  const scheduler = createStillScheduler({
+    getPlan: () => ({ run: true, wait: 'idle' }),
+    isVisible: () => visible,
+    isDisposed: () => disposed,
+    capture: async () => new Blob(['png'], { type: 'image/png' }),
+    post: async () => { posts++; },
+    defer: (wait, fn) => {
+      assert.equal(wait, 'idle');
+      queued.push(fn);
+    },
+  });
+  const drain = async () => {
+    while (queued.length) await queued.shift()();
+  };
+  scheduler.schedule();
+  await drain();
+  assert.equal(posts, 0);
+  assert.equal(scheduler.tried, false);
+
+  visible = true;
+  scheduler.schedule();
+  await drain();
+  assert.equal(posts, 1);
+  assert.equal(scheduler.tried, true);
+
+  scheduler.schedule();
+  await drain();
+  assert.equal(posts, 1);
+}
+
+// createStillScheduler: two schedule() calls before the deferred fn runs
+{
+  let posts = 0;
+  const queued = [];
+  const scheduler = createStillScheduler({
+    getPlan: () => ({ run: true, wait: 'timer' }),
+    isVisible: () => true,
+    isDisposed: () => false,
+    capture: async () => new Blob(['png'], { type: 'image/png' }),
+    post: async () => { posts++; },
+    defer: (_wait, fn) => { queued.push(fn); },
+  });
+  scheduler.schedule();
+  scheduler.schedule();
+  assert.equal(queued.length, 1);
+  while (queued.length) await queued.shift()();
+  assert.equal(posts, 1);
+}
+
+// createStillScheduler: plan.run false defers nothing
+{
+  let deferred = 0;
+  const scheduler = createStillScheduler({
+    getPlan: () => ({ run: false, wait: null }),
+    isVisible: () => true,
+    isDisposed: () => false,
+    capture: async () => new Blob(['png'], { type: 'image/png' }),
+    post: async () => {},
+    defer: () => { deferred++; },
+  });
+  scheduler.schedule();
+  assert.equal(deferred, 0);
+  assert.equal(scheduler.tried, false);
+}
+
+// createStillScheduler: disposed after capture skips post
+{
+  let disposed = false;
+  let posts = 0;
+  const queued = [];
+  const scheduler = createStillScheduler({
+    getPlan: () => ({ run: true, wait: 'idle' }),
+    isVisible: () => true,
+    isDisposed: () => disposed,
+    capture: async () => {
+      disposed = true;
+      return new Blob(['png'], { type: 'image/png' });
+    },
+    post: async () => { posts++; },
+    defer: (_wait, fn) => { queued.push(fn); },
+  });
+  scheduler.schedule();
+  while (queued.length) await queued.shift()();
+  assert.equal(posts, 0);
 }
 
 console.log('model3d still runtime ok');

@@ -9,7 +9,7 @@ import { APART_LABEL_T, apartOffsets, placeLabels } from './bw-model3d-apart.js'
 import { outlineWidths, outlinePiece } from './bw-model3d-outline.js';
 import { BAND_PADDING, SHARE_CARD_WIDTH, shareCardFormats, shareCardFileName, shareCardLines, shareCardMoreText, shareCardLayout } from './bw-model3d-share.js';
 import { canShareFile, shareOrDownload, describeShareFailure } from './bw-model3d-save.js';
-import { stillPlan, postStill, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
+import { stillPlan, postStill, createStillScheduler, STILL_IDLE_FALLBACK_MS } from './bw-model3d-still.js';
 import { clampIndex, stripStates, holdSets, stepFromKey, holdRole, highlightPositions } from './bw-model3d-stepper.js';
 import { FULL_VIEW_MARGIN, fitCameraToBox } from './bw-model3d-fit.js';
 
@@ -440,8 +440,8 @@ async function drawShareCardBlob(format, data, setImage, dataLogo) {
     const setImg = await loadLogo(setImage);
     pictured = drawContainedImage(ctx, setImg, layout.model.x, layout.model.y, layout.model.w, layout.model.h);
   }
-  if (!pictured && captureErr) {
-    // the live picture failed and the set picture could not stand in: name the step instead of sharing an empty card
+  if (!pictured) {
+    // no live picture and no set picture: name the step instead of sharing an empty card
     const failure = new Error('Picture capture failed');
     failure.shareStep = 'picture';
     throw failure;
@@ -716,7 +716,7 @@ function start(stage) {
   const canFullscreen = Boolean(fullView && fullscreenEl.requestFullscreen && (document.fullscreenEnabled ?? true));
   const saveButtons = Array.from(document.querySelectorAll('[data-bm-save]'));
   const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  let disposed = false, shown = false, stillTried = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
+  let disposed = false, shown = false, rafId = 0, pauseTimer = 0, lastTs = 0, needsDraw = false;
   let holdBuilt = null, holdFocus = null;   // Sets of positions while a steps hold is set, else null
   let holdHighlight = null;
   let dragging = false, activePointerId = null, lastX = 0, pauseUntil = 0;
@@ -1811,25 +1811,26 @@ function start(stage) {
     }
   }
   function requestDraw() { needsDraw = true; syncLoop(); }
-  function scheduleStill() {
-    const plan = stillPlan({
+  const stillScheduler = createStillScheduler({
+    getPlan: () => stillPlan({
       stillUrl: stage.dataset.stillUrl,
       firstFrameDrawn: shown,
       idleSupported: typeof window.requestIdleCallback === 'function',
       disposed,
-    });
-    if (!plan.run || stillTried) return;
-    stillTried = true;
-    const go = async () => {
-      if (disposed || !tabVisible) return;
-      const blob = await capturePicture({ width: 1024, height: 1024, look: 'whole', card: null }).catch(() => null);
-      if (disposed) return;
-      await postStill({ blob, url: stage.dataset.stillUrl, token: stage.dataset.stillToken, fetchFn: (u, o) => fetch(u, o) });
-    };
-    if (plan.wait === 'idle') window.requestIdleCallback(go);
-    else setTimeout(go, STILL_IDLE_FALLBACK_MS);
+    }),
+    isVisible: () => tabVisible,
+    isDisposed: () => disposed,
+    capture: () => capturePicture({ width: 1024, height: 1024, look: 'whole', card: null }).catch(() => null),
+    post: blob => postStill({ blob, url: stage.dataset.stillUrl, token: stage.dataset.stillToken, fetchFn: (u, o) => fetch(u, o) }),
+    defer: (wait, fn) => {
+      if (wait === 'idle') window.requestIdleCallback(fn);
+      else setTimeout(fn, STILL_IDLE_FALLBACK_MS);
+    },
+  });
+  function scheduleStill() {
+    stillScheduler.schedule();
   }
-  function onVisibility() { tabVisible = document.visibilityState !== 'hidden'; syncLoop(); }
+  function onVisibility() { tabVisible = document.visibilityState !== 'hidden'; syncLoop(); if (tabVisible) scheduleStill(); }
   function onMotionChange(e) {
     reducedMotion = e.matches;
     if (playing) {

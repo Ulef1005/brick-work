@@ -312,6 +312,28 @@ def test_hub_check_models_with_a_live_download_says_so(client, coll, monkeypatch
     assert coll.db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 1
 
 
+def test_idle_reason_ignores_a_finished_job_of_a_candidate_set(client, coll, monkeypatch):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    coll.add_copy('1000-1')
+    s1 = coll.item('sets', '1000-1')
+    _tap_check_models(client)
+    job_id = coll.db.execute('SELECT id FROM main.job').fetchone()['id']
+    with transaction(coll.db):
+        coll.db.execute("UPDATE main.job SET state='done' WHERE id=?", (job_id,))
+        coll.db.execute("UPDATE main.job_step SET state='done' WHERE job_id=?", (job_id,))
+    assert s1 in models3d.unchecked_sets(coll.db)                       # no model row: the set is still a candidate
+    assert model_fetch.idle_reason(coll.db) == 'checked'
+
+
+def test_check_sets_gives_the_reason_it_queued_nothing(coll, db, monkeypatch):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    coll.add_copy('1000-1')
+    _batch, jobs, reason = model_fetch.check_sets(db, via='app', download=True, with_reason=True)
+    assert len(jobs) == 1 and reason is None
+    _batch, jobs, reason = model_fetch.check_sets(db, via='app', download=True, with_reason=True)
+    assert (jobs, reason) == ([], 'live')
+
+
 def test_hub_check_models_after_the_lookup_finished_says_all_checked(client, coll, monkeypatch):
     monkeypatch.setattr(omr_source, 'ADAPTER', object())
     coll.add_copy('1000-1')

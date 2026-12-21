@@ -562,7 +562,7 @@ def _tools_write(operation, **args):
             return queue(db, **args)
         if operation == 'models_check':
             from ..core import model_fetch
-            return model_fetch.check_sets(db, via='app', download=True)
+            return model_fetch.check_sets(db, via='app', download=True, with_reason=True)
         if operation == 'models_download':
             from ..core import model_fetch
             return model_fetch.download_found(db, args['batch'], via='app')

@@ -103,15 +103,18 @@ def idle_reason(db):
     return 'checked'
 
 
-def check_sets(db, *, via, actor=None, download=False):
+def check_sets(db, *, via, actor=None, download=False, with_reason=False):
     """One batch of lookups and downloads: `omr` jobs for every collection set without a model row or with only a `none` row.
 
     With `download`, the collection sets that have a `found` model are queued too, and every job downloads the files it finds.
-    An empty list of jobs means nothing was queued (no collection set to check, or no 3D model source set up)."""
+    Returns `(batch, jobs)`. An empty list of jobs means nothing was queued (no collection set to check, a live job already covers it,
+    all are checked, or no 3D model source is set up). With `with_reason`, returns `(batch, jobs, reason)`: `reason` is None when jobs were
+    queued, else `idle_reason`, read in the same transaction that queued nothing."""
     with transaction(db):
         batch = pipeline.new_batch('models-check')
         jobs = queue(db, _check_ids(db, download), download=download, batch=batch, via=via, actor=actor)
-    return batch, jobs
+        reason = idle_reason(db) if with_reason and not jobs else None
+    return (batch, jobs, reason) if with_reason else (batch, jobs)
 
 
 def download_found(db, batch, *, via, actor=None):

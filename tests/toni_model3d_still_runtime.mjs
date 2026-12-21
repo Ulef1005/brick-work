@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 
 import { STILL_IDLE_FALLBACK_MS, stillPlan, postStill, createStillScheduler } from '../static/web/toni/bw-model3d-still.js';
 
@@ -224,6 +226,58 @@ for (const status of [500, 403]) {
   scheduler.schedule();
   while (queued.length) await queued.shift()();
   assert.equal(posts, 0);
+}
+
+// bw-model3d.js wiring: onVisibility() re-schedules the still after loading hidden.
+{
+  const source = fs.readFileSync(new URL('../static/web/toni/bw-model3d.js', import.meta.url), 'utf8');
+  const start = source.indexOf('  const stillScheduler = createStillScheduler(');
+  assert.ok(start >= 0, 'stillScheduler declaration not found in bw-model3d.js');
+  const vis = source.indexOf('  function onVisibility()', start);
+  assert.ok(vis >= 0, 'onVisibility declaration not found in bw-model3d.js');
+  const nl = source.indexOf('\n', vis);
+  const snippet = source.slice(start, nl === -1 ? source.length : nl + 1);
+  const queue = [];
+  const posts = [];
+  const blob = new Blob(['png'], { type: 'image/png' });
+  const ctx = vm.createContext({
+    createStillScheduler,
+    stillPlan,
+    STILL_IDLE_FALLBACK_MS,
+    stage: { dataset: { stillUrl: '/collection/model/1/still', stillToken: 'tok' } },
+    shown: true,
+    disposed: false,
+    tabVisible: false,
+    document: { visibilityState: 'hidden' },
+    window: { requestIdleCallback(fn) { queue.push(fn); } },
+    setTimeout(fn) { queue.push(fn); },
+    syncLoop() {},
+    capturePicture: async () => blob,
+    postStill: async (args) => { posts.push(args); return true; },
+    fetch() {},
+  });
+  const drain = async () => {
+    while (queue.length) await queue.shift()();
+  };
+  vm.runInContext(snippet, ctx);
+
+  vm.runInContext('scheduleStill()', ctx);
+  await drain();
+  assert.equal(posts.length, 0);
+
+  ctx.document.visibilityState = 'visible';
+  vm.runInContext('onVisibility()', ctx);
+  await drain();
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, '/collection/model/1/still');
+  assert.equal(posts[0].token, 'tok');
+
+  ctx.document.visibilityState = 'hidden';
+  vm.runInContext('onVisibility()', ctx);
+  ctx.document.visibilityState = 'visible';
+  vm.runInContext('onVisibility()', ctx);
+  await drain();
+  assert.equal(posts.length, 1);
 }
 
 console.log('model3d still runtime ok');

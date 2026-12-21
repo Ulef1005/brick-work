@@ -525,9 +525,15 @@ for(const figureMode of [false,true]) {
   assert.deepEqual(plain(state.session.order),['p:1@a']);
   assert.equal(state.session.cursor,0);
   assert.equal(state.session.scope,'skipped');
+  const reordered=makeRecheck();
+  reordered.session.order=['p:1@b','p:1@a'];
+  reordered.session.answers={'p:1@a':'skipped','p:1@b':'skipped'};
+  apply(reordered,{action:'recheck',token:null});
+  assert.deepEqual(plain(reordered.session.order),['p:1@b','p:1@a']);
   const named=makeRecheck();
-  apply(named,{action:'recheck',token:null,tokens:['p:1@a']});
-  assert.deepEqual(plain(named.session.order),['p:1@a']);
+  named.session.answers={'p:1@a':'skipped','p:1@b':'skipped'};
+  apply(named,{action:'recheck',token:null,tokens:['p:1@b']});
+  assert.deepEqual(plain(named.session.order),['p:1@b']);
   assert.equal(named.session.cursor,0);
   assert.equal(named.session.scope,'skipped');
   console.log('Brick Work by-section recheck passed');

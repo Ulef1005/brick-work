@@ -276,6 +276,55 @@ def test_a_download_asked_while_the_lookup_runs_is_done_by_the_same_job(db, monk
     assert [j['id'] for j in _omr_jobs(db, item)] == [job]
 
 
+def test_a_download_asked_after_the_run_decided_is_queued_as_a_new_job(db, monkeypatch):
+    item = _set(db)
+    fake = _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
+    [job] = _queue(db, [item], download=False)
+    queued = []
+    real_finish = pipeline.Pipeline._finish
+
+    def finish(self, finished_job):
+        if finished_job == job and not queued:
+            queued.append(_queue(db, [item], download=True))
+        return real_finish(self, finished_job)
+
+    monkeypatch.setattr(pipeline.Pipeline, '_finish', finish)
+    status, step = _run(db, job)
+    assert len(queued) == 1 and len(queued[0]) == 1
+    [new_job] = queued[0]
+    assert new_job != job
+    assert (status['state'], step['state']) == ('done', 'done')
+    assert _payload(db, job)['download_closed'] is True
+    assert _payload(db, job)['download'] is False
+    assert MAIN not in fake.calls
+    assert models3d.for_item(db, item)[0]['state'] == 'found'
+    assert pipeline.Pipeline(db).status(new_job)['state'] in pipeline.LIVE_STATES
+    assert _payload(db, new_job)['download'] is True
+    assert [j['id'] for j in _omr_jobs(db, item)] == [job, new_job]
+
+    status2, step2 = _run(db, new_job)
+    assert (status2['state'], step2['state']) == ('done', 'done')
+    [row] = models3d.for_item(db, item)
+    assert row['state'] == 'pending'
+    assert (Path(media_root(db)) / row['source_path']).read_bytes() == MODEL
+
+
+def test_a_lookup_only_request_reuses_a_closed_live_job(db, monkeypatch):
+    _adapter(monkeypatch, {})
+    item = _set(db)
+    [job] = _queue(db, [item], download=False)
+    with transaction(db):
+        payload = {**_payload(db, job), 'download_closed': True}
+        db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job))
+    assert _queue(db, [item], download=False) == []
+    assert [j['id'] for j in _omr_jobs(db, item)] == [job]
+    assert _payload(db, job)['download'] is False
+    [second] = _queue(db, [item], download=True)
+    assert second != job
+    assert _queue(db, [item], download=True) == []
+    assert [j['id'] for j in _omr_jobs(db, item)] == [job, second]
+
+
 def test_the_second_request_to_the_omr_waits_two_seconds(db, monkeypatch, clock):
     fake = _adapter(monkeypatch, {PAGE: ONE, MAIN: MODEL})
     item = _set(db)

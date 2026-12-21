@@ -56,14 +56,20 @@ def queue(db, item_ids, *, download, batch=None, via, actor=None):
         row = db.execute('SELECT kind, merged_into FROM main.item WHERE id=?', (item_id,)).fetchone()
         if row is None or row['kind'] != 'set' or row['merged_into'] is not None:
             raise ValueError('Choose an existing set')
-        live = db.execute(f"""SELECT j.id, j.payload FROM main.job j WHERE j.kind=? AND j.item_id=? AND j.state IN {LIVE_STATES}
-            AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?) ORDER BY j.id LIMIT 1""",
-                          (KIND, item_id, STEP)).fetchone()
-        if live is not None:
+        live_rows = db.execute(f"""SELECT j.id, j.payload FROM main.job j WHERE j.kind=? AND j.item_id=? AND j.state IN {LIVE_STATES}
+            AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?) ORDER BY j.id""",
+                               (KIND, item_id, STEP)).fetchall()
+        matched = False
+        for live in live_rows:
             payload = _payload(live['payload'])
             if download and not payload.get('download'):
+                if payload.get('download_closed'):
+                    continue
                 payload['download'] = True
                 db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), live['id']))
+            matched = True
+            break
+        if matched:
             continue
         job = pipeline.queue_steps(item_id, [STEP], via=via, actor=actor, batch=batch)
         payload = {'steps': [STEP], 'download': bool(download), **({'batch': batch} if batch else {})}
@@ -156,8 +162,15 @@ def _run(db, job, source, number):
         models3d.put_lookup(db, job['item_id'], _for_store(answer))
     notes = list(NOTES.get(answer['answer'], ()))
     job_id = job.get('id')
-    current = db.execute('SELECT payload FROM main.job WHERE id=?', (job_id,)).fetchone() if job_id is not None else None
-    payload = _payload(current['payload'] if current is not None else job['payload'])
+    if job_id is not None:
+        with transaction(db):
+            current = db.execute('SELECT payload FROM main.job WHERE id=?', (job_id,)).fetchone()
+            payload = _payload(current['payload'] if current is not None else job['payload'])
+            if current is not None and not payload.get('download'):
+                payload['download_closed'] = True
+                db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
+    else:
+        payload = _payload(job['payload'])
     if payload.get('download'):
         tried, missing = _download_all(db, source, job['item_id'], batch=payload.get('batch'))
         if missing:

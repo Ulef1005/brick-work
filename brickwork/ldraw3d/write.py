@@ -10,6 +10,7 @@ batches already swapped) and the edges are `mesh.edges` (world space, deduplicat
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import fcntl
 import gzip
 import hashlib
 import io
@@ -675,8 +676,21 @@ def _temp_path(out: Path, name: str, suffix: str) -> Path:
 
 def _stale_temps(out: Path, name: str) -> list[Path]:
     """Temporary files in `out` left over from an earlier run for `name`."""
-    pattern = re.compile(re.escape(f".{name}.") + r"[a-z0-9_]{8}" + r"(?:\.glb|\.glb\.gz|\.bw\.json|\.bak)\.tmp")
+    pattern = re.compile(re.escape(f".{name}.") + r"[a-z0-9_]{8}" + r"(?:\.glb|\.glb\.gz|\.bw\.json)(?:\.bak)?\.tmp")
     return [p for p in out.iterdir() if pattern.fullmatch(p.name)]
+
+
+def _recover_backups(out: Path, name: str) -> None:
+    """Restore any missing target from the newest stale typed backup for it."""
+    for suffix in (".glb", ".glb.gz", ".bw.json"):
+        target = out / f"{name}{suffix}"
+        if os.path.lexists(target):
+            continue
+        pattern = re.compile(re.escape(f".{name}.") + r"[a-z0-9_]{8}" + re.escape(f"{suffix}.bak.tmp"))
+        backups = [p for p in out.iterdir() if pattern.fullmatch(p.name)]
+        if backups:
+            newest = max(backups, key=lambda p: p.lstat().st_mtime_ns)
+            os.replace(newest, target)
 
 
 def _write_temp(out: Path, name: str, suffix: str, data: bytes, temps: list[Path]) -> Path:
@@ -698,7 +712,8 @@ def _commit(pairs: list[tuple[Path, Path]], out: Path, name: str, temps: list[Pa
         for tmp, target in pairs:
             backup: Optional[Path] = None
             if os.path.lexists(target):
-                backup = _temp_path(out, name, ".bak")
+                suffix = target.name[len(name):]
+                backup = _temp_path(out, name, f"{suffix}.bak")
                 temps.append(backup)
                 os.replace(target, backup)
             done.append((target, backup))
@@ -728,8 +743,9 @@ def convert(
 
     The three files are written to temporary names first and moved into place only when all
     three are complete; on failure the temporary files are removed and `out_dir` is left as it
-    was. Stale temporary files left by an earlier interrupted run for `name` are removed before
-    committing, so the next successful run recovers `out_dir`. The output carries no date, host
+    was. Missing targets with a typed stale backup from an earlier interrupted run are restored
+    before committing, and stale temporary files are removed after committing, so the next
+    successful run recovers `out_dir`. The output carries no date, host
     or random value: converting twice gives equal bytes.
     """
     _check_name(name)
@@ -747,17 +763,26 @@ def convert(
     glb, bw, stats = build(model, library_dir, credit=bw_credit, source_sha256=source_sha256)
     sidecar = sidecar_bytes(bw)
     targets = [out / f"{name}.glb", out / f"{name}.glb.gz", out / f"{name}.bw.json"]
-    temps: list[Path] = []
+    lock_fd = os.open(out / f".{name}.lock", os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        tmp_glb = _write_temp(out, name, ".glb", glb, temps)
-        tmp_gz = _write_temp(out, name, ".glb.gz", gzip_bytes(glb), temps)
-        tmp_json = _write_temp(out, name, ".bw.json", sidecar, temps)
-        current = {tmp.name for tmp in temps}
-        for stale in _stale_temps(out, name):
-            if stale.name not in current:
-                _unlink_quiet(stale)
-        _commit(list(zip([tmp_glb, tmp_gz, tmp_json], targets)), out, name, temps)
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        try:
+            temps: list[Path] = []
+            try:
+                _recover_backups(out, name)
+                tmp_glb = _write_temp(out, name, ".glb", glb, temps)
+                tmp_gz = _write_temp(out, name, ".glb.gz", gzip_bytes(glb), temps)
+                tmp_json = _write_temp(out, name, ".bw.json", sidecar, temps)
+                _commit(list(zip([tmp_glb, tmp_gz, tmp_json], targets)), out, name, temps)
+                current = {tmp.name for tmp in temps}
+                for stale in _stale_temps(out, name):
+                    if stale.name not in current:
+                        _unlink_quiet(stale)
+            finally:
+                for tmp in temps:
+                    _unlink_quiet(tmp)
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
     finally:
-        for tmp in temps:
-            _unlink_quiet(tmp)
+        os.close(lock_fd)
     return stats

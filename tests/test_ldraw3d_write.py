@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import threading
 from types import SimpleNamespace
 
 import numpy as np
@@ -52,6 +53,10 @@ def _read(out: Path, name: str = "fixture") -> SimpleNamespace:
         js=glb.j,
         bw=glb.j["scenes"][glb.j["scene"]]["extras"]["bw"],
     )
+
+
+def _listed(path: Path) -> list[str]:
+    return [name for name in os.listdir(path) if not name.endswith(".lock")]
 
 
 @pytest.fixture(scope="module")
@@ -108,7 +113,7 @@ def test_fixture_converts_to_five_batches_one_mirrored_rule_1(converted: SimpleN
     assert (st.instances, st.batches, st.max_step) == (8, 5, 3)
     assert st.converter_version == CONVERTER_VERSION == 4
     assert isinstance(st.warnings, list)
-    assert sorted(os.listdir(converted.out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
+    assert sorted(_listed(converted.out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     bw = converted.bw
     assert len(bw["batches"]) == 5
     assert [b["mirrored"] for b in bw["batches"]].count(True) == 1
@@ -253,7 +258,7 @@ def test_failure_in_the_middle_leaves_out_dir_empty_rule_8(tmp_path: Path, monke
     monkeypatch.setattr(write_mod, "gzip_bytes", boom)
     with pytest.raises(RuntimeError, match="forced failure"):
         convert(MODEL, LDRAW, tmp_path, "fixture")
-    assert os.listdir(tmp_path) == []
+    assert _listed(tmp_path) == []
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
@@ -288,8 +293,8 @@ def test_failure_while_moving_restores_out_dir_rule_8(tmp_path: Path, monkeypatc
     for out in (empty, old):
         with pytest.raises(OSError, match="forced failure"):
             convert(MODEL, LDRAW, out, "fixture")
-    assert os.listdir(empty) == []
-    assert os.listdir(old) == ["fixture.glb"]
+    assert _listed(empty) == []
+    assert _listed(old) == ["fixture.glb"]
     assert (old / "fixture.glb").read_bytes() == b"old glb"
 
 
@@ -474,7 +479,7 @@ def test_an_interrupted_commit_is_recovered_by_the_next_convert(tmp_path: Path, 
     fresh = tmp_path / "fresh"
     fresh.mkdir()
     convert(MODEL, LDRAW, fresh, "fixture")
-    assert sorted(os.listdir(out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
+    assert sorted(_listed(out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     for suffix in SUFFIXES:
         assert (out / f"fixture{suffix}").read_bytes() == (fresh / f"fixture{suffix}").read_bytes()
 
@@ -582,3 +587,160 @@ def test_loose_edges_shared_with_a_part_keep_the_earliest_step(tmp_path: Path) -
         assert all(x <= y for x, y in zip(ends, ends[1:]))
     assert sum(ln["stepEnd"][0] for ln in res.bw["lines"]) == 4 * 2
     assert sum(ln["stepEnd"][-1] for ln in res.bw["lines"]) > 4 * 2
+
+
+def test_stale_typed_backup_survives_a_failed_next_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lines = [ln for ln in MODEL.read_text(encoding="utf-8").splitlines() if "bwt-quad.dat" not in ln]
+    other = tmp_path / "other.mpd"
+    other.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    convert(other, LDRAW, out, "fixture")
+    recorded = {suffix: (out / f"fixture{suffix}").read_bytes() for suffix in SUFFIXES}
+    (out / "fixture.glb").rename(out / ".fixture.abcd1234.glb.bak.tmp")
+    real_replace = os.replace
+
+    def failing_replace(src, dst, *args, **kwargs):
+        if Path(dst).name == "fixture.glb.gz" and not Path(src).name.endswith(".bak.tmp"):
+            raise OSError("forced failure")
+        return real_replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(write_mod.os, "replace", failing_replace)
+    with pytest.raises(OSError, match="forced failure"):
+        convert(MODEL, LDRAW, out, "fixture")
+    assert sorted(_listed(out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
+    for suffix, data in recorded.items():
+        assert (out / f"fixture{suffix}").read_bytes() == data
+    monkeypatch.setattr(write_mod.os, "replace", real_replace)
+    convert(MODEL, LDRAW, out, "fixture")
+    assert not any(name.endswith(".tmp") for name in os.listdir(out))
+
+
+def test_concurrent_converts_are_serialised_by_the_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lines = [ln for ln in MODEL.read_text(encoding="utf-8").splitlines() if "bwt-quad.dat" not in ln]
+    other = tmp_path / "other.mpd"
+    other.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    expected: dict[str, bytes] = {}
+    for i, src in enumerate((MODEL, other)):
+        ref = tmp_path / f"ref_{i}"
+        ref.mkdir()
+        convert(src, LDRAW, ref, "fixture")
+        expected[hashlib.sha256(src.read_bytes()).hexdigest()] = (ref / "fixture.glb").read_bytes()
+
+    real_commit = write_mod._commit
+    first_paused = threading.Event()
+    second_at_commit = threading.Event()
+    first_id: list[int] = []
+    guard = threading.Lock()
+
+    def paused_commit(*args, **kwargs):
+        tid = threading.get_ident()
+        with guard:
+            if not first_id:
+                first_id.append(tid)
+                is_first = True
+            else:
+                is_first = tid == first_id[0]
+        if is_first:
+            first_paused.set()
+            second_at_commit.wait(timeout=2.0)
+        else:
+            second_at_commit.set()
+        return real_commit(*args, **kwargs)
+
+    monkeypatch.setattr(write_mod, "_commit", paused_commit)
+    errors: list[BaseException] = []
+
+    def run(src: Path) -> None:
+        try:
+            convert(src, LDRAW, out, "fixture")
+        except BaseException as exc:
+            errors.append(exc)
+
+    t1 = threading.Thread(target=run, args=(MODEL,))
+    t2 = threading.Thread(target=run, args=(other,))
+    t1.start()
+    first_paused.wait(timeout=5.0)
+    t2.start()
+    t1.join(timeout=10.0)
+    t2.join(timeout=10.0)
+    assert not t1.is_alive() and not t2.is_alive()
+    if errors:
+        raise errors[0]
+    assert not any(name.endswith(".tmp") for name in os.listdir(out))
+    assert sorted(_listed(out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
+    res = _read(out, "fixture")
+    assert gzip.decompress(res.gz_bytes) == res.glb_bytes
+    sha = res.side["source_sha256"]
+    assert sha in expected
+    assert res.glb_bytes == expected[sha]
+
+
+def test_invertnext_part_flips_normals_and_winding(tmp_path: Path) -> None:
+    plain_ldr = tmp_path / "plain.ldr"
+    inv_ldr = tmp_path / "inv.ldr"
+    plain_ldr.write_text("1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n", encoding="utf-8")
+    inv_ldr.write_text("0 BFC INVERTNEXT\n1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat\n", encoding="utf-8")
+    plain_out = tmp_path / "plain"
+    inv_out = tmp_path / "inv"
+    plain_out.mkdir()
+    inv_out.mkdir()
+    convert(plain_ldr, LDRAW, plain_out, "plain")
+    convert(inv_ldr, LDRAW, inv_out, "inv")
+    plain = _read(plain_out, "plain")
+    inv = _read(inv_out, "inv")
+    assert plain.side["parts"] == inv.side["parts"] == ["bwt-box.dat"]
+    assert len(plain.side["batches"]) == len(inv.side["batches"]) == 1
+    pb, ib = plain.side["batches"][0], inv.side["batches"][0]
+    assert (ib["part"], ib["colour"]) == (pb["part"], pb["colour"]) == (0, 4)
+    (p_node,) = _batch_nodes(plain.js)
+    (i_node,) = _batch_nodes(inv.js)
+    p_prims = plain.js["meshes"][p_node["mesh"]]["primitives"]
+    i_prims = inv.js["meshes"][i_node["mesh"]]["primitives"]
+    assert len(p_prims) == len(i_prims) >= 1
+    for pp, ip in zip(p_prims, i_prims):
+        assert plain.js["materials"][pp["material"]]["extras"]["code"] == inv.js["materials"][ip["material"]]["extras"]["code"]
+        p_idx = plain.glb.acc(pp["indices"]).astype(np.int64)
+        p_pos = plain.glb.acc(pp["attributes"]["POSITION"]).astype(np.float64)
+        p_nor = plain.glb.acc(pp["attributes"]["NORMAL"]).astype(np.float64)
+        p_nor /= np.linalg.norm(p_nor, axis=1, keepdims=True)
+        i_idx = inv.glb.acc(ip["indices"]).astype(np.int64)
+        i_pos = inv.glb.acc(ip["attributes"]["POSITION"]).astype(np.float64)
+        i_nor = inv.glb.acc(ip["attributes"]["NORMAL"]).astype(np.float64)
+        i_nor /= np.linalg.norm(i_nor, axis=1, keepdims=True)
+        p_verts = p_pos[np.lexsort(p_pos.T[::-1])]
+        i_verts = i_pos[np.lexsort(i_pos.T[::-1])]
+        assert p_verts.shape == i_verts.shape
+        assert np.abs(p_verts - i_verts).max() <= POS_TOL
+        for label, pos, nor, idx in (("plain", p_pos, p_nor, p_idx), ("inverted", i_pos, i_nor, i_idx)):
+            tri = idx.reshape(-1, 3)
+            geo = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+            lengths = np.linalg.norm(geo, axis=1, keepdims=True)
+            assert (lengths > 0).all(), label
+            geo /= lengths
+            for corner in range(3):
+                assert np.einsum("ij,ij->i", geo, nor[tri[:, corner]]).min() >= 0.0, label
+        p_tri = p_idx.reshape(-1, 3)
+        i_tri = i_idx.reshape(-1, 3)
+        assert p_tri.shape == i_tri.shape
+        i_rev = i_tri[:, [0, 2, 1]]
+        used = np.zeros(len(i_rev), dtype=bool)
+        for k in range(len(p_tri)):
+            want_p = p_pos[p_tri[k]]
+            want_n = -p_nor[p_tri[k]]
+            found = False
+            for j in range(len(i_rev)):
+                if used[j]:
+                    continue
+                for r in range(3):
+                    cand = np.roll(i_rev[j], -r)
+                    if np.abs(i_pos[cand] - want_p).max() <= POS_TOL and np.einsum("ij,ij->i", i_nor[cand], want_n).min() >= 0.99:
+                        used[j] = True
+                        found = True
+                        break
+                if found:
+                    break
+            assert found, f"no reversed match for triangle {k}"
+        assert used.all()

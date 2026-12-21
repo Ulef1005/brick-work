@@ -566,7 +566,7 @@ def test_invertnext_before_a_part_mirrors_that_instance_only(tmp_path: Path) -> 
     assert [row[6] for row in model.inst] == [True, False, False]
 
 
-def test_invertnext_before_a_submodel_does_not_reach_its_parts(tmp_path: Path) -> None:
+def test_invertnext_before_a_submodel_inverts_its_parts(tmp_path: Path) -> None:
     mpd = tmp_path / "invertnext_sub.mpd"
     mpd.write_text(
         "\n".join(
@@ -574,6 +574,66 @@ def test_invertnext_before_a_submodel_does_not_reach_its_parts(tmp_path: Path) -
                 "0 FILE main.ldr",
                 "0 BFC INVERTNEXT",
                 "1 2 0 0 0 1 0 0 0 1 0 0 0 1 sub.ldr",
+                "1 2 0 -30 0 1 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert [row[6] for row in model.inst] == [True, False]
+
+
+def test_invertnext_double_inversion_cancels(tmp_path: Path) -> None:
+    mpd = tmp_path / "invertnext_double.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "0 BFC INVERTNEXT",
+                "1 2 0 0 0 1 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "0 BFC INVERTNEXT",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert len(model.inst) == 1
+    assert model.inst[0][6] is False
+
+
+def test_invertnext_reaches_nested_submodels(tmp_path: Path) -> None:
+    mpd = tmp_path / "invertnext_nested.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "0 BFC INVERTNEXT",
+                "1 2 0 0 0 1 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 sub2.ldr",
+                "0 FILE sub2.ldr",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert len(model.inst) == 1
+    assert model.inst[0][6] is True
+
+
+def test_invertnext_with_mirror_matrix_cancels(tmp_path: Path) -> None:
+    mpd = tmp_path / "invertnext_mirror.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "0 BFC INVERTNEXT",
+                "1 2 0 0 0 -1 0 0 0 1 0 0 0 1 sub.ldr",
                 "0 FILE sub.ldr",
                 "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
             ]

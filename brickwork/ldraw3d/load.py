@@ -828,6 +828,7 @@ def _walk_tree(
         place_i: int,
         mw: list[float],
         depth: int = 0,
+        inverted: bool = False,
     ) -> None:
         nonlocal nodes
         if depth > MAX_DEPTH:
@@ -841,7 +842,7 @@ def _walk_tree(
                 node_world = rowmajor(mw)
             mat = node_world @ sub_ref.M
             col = colour_to_int(_resolve_colour_from(node, sub_ref.code))
-            mirrored = bool((m4_det3(mat) < 0) != sub_ref.inverted)
+            mirrored = bool((m4_det3(mat) < 0) != (inverted != sub_ref.inverted))
             raw_loose.append((sub_ref.name, col, node.loose_steps[k], mat, mirrored, len(raw_loose)))
         for child in node.children:
             nodes += 1
@@ -861,7 +862,7 @@ def _walk_tree(
                 c_sub = sub_idx[sub_path]
                 c_place = len(places)
                 places.append(c_sub)
-                walk(child, child_chain, c_sub, c_place, mc, depth + 1)
+                walk(child, child_chain, c_sub, c_place, mc, depth + 1, inverted != child.inverted)
             elif child.type:
                 part_name = normalize_sub_name(child.name)
                 if part_name not in part_idx:
@@ -870,7 +871,7 @@ def _walk_tree(
                 p_i = part_idx[part_name]
                 col = colour_to_int(resolve_colour(child))
                 mat = rowmajor(mc)
-                mirrored = bool((m4_det3(mat) < 0) != child.inverted)
+                mirrored = bool((m4_det3(mat) < 0) != (inverted != child.inverted))
                 walk_ord = len(raw_insts)
                 raw_insts.append((p_i, col, child.step, sub_i, place_i, mat, mirrored, walk_ord))
 

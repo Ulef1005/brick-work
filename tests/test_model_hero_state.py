@@ -62,7 +62,7 @@ def _db_ctx(db):
     yield db
 
 
-def _render_detail(detail, model3d):
+def _render_detail(detail, model3d, url_for=None):
     stubs = {
         'web/toni/base.html': '{% block page_assets %}{% endblock %}{% block main %}{% endblock %}',
         'web/toni/web/bw_first_run.html': '{% macro needs_key(k, m=false) %}{% endmacro %}',
@@ -84,7 +84,7 @@ def _render_detail(detail, model3d):
         return f'/{endpoint}'
 
     env.globals.update(
-        url_for=_url_for,
+        url_for=url_for if url_for is not None else _url_for,
         bw_static=lambda p: f'/static/{p}',
         toni_part_name=lambda s: s or '',
         toni_nowrap_tail=lambda s: s or '',

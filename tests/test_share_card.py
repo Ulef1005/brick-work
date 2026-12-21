@@ -403,16 +403,30 @@ def test_share_card_set_web_route_requires_login_like_buildable(apps):
 def test_share_card_web_routes_are_open_when_login_is_disabled(coll, app4, monkeypatch):
     copy_id = coll.add_copy('1000-2', condition='used', completeness='incomplete')
     coll.mark(copy_id, '3001', '4', missing=1)
-    build_scout._SCOUTS.clear()
 
-    monkeypatch.delenv('BW_AUTHENTICATION_PASSWORD', raising=False)
+    monkeypatch.setenv('BW_AUTHENTICATION_PASSWORD', '')
+    monkeypatch.setenv('BW_ALLOW_NO_LOGIN', '1')
     open_app = Flask('app4-tests', template_folder=str(ROOT / 'templates'), static_folder=str(ROOT / 'static'))
     setup_app(open_app)
-    open_app.config.update(TESTING=True, SECRET_KEY='synthetic-session', LOGIN_DISABLED=True)
+    open_app.config.update(TESTING=True, SECRET_KEY='synthetic-session')
+    assert open_app.config['LOGIN_DISABLED'] is True
     anon = open_app.test_client()
 
-    assert anon.get(f'/models/copies/{copy_id}/share-card').status_code == 200
-    assert anon.get('/models/sets/1000-2/share-card').status_code == 200
+    copy_resp = anon.get(f'/models/copies/{copy_id}/share-card')
+    assert copy_resp.status_code == 200
+    assert copy_resp.headers.get('Cache-Control') == 'no-store'
+    with app4.test_request_context():
+        expected = share_card.for_copy(coll.db, copy_id)
+    assert copy_resp.get_json() == {'data': expected}
+
+    build_scout._SCOUTS.clear()
+    set_resp = anon.get('/models/sets/1000-2/share-card')
+    assert set_resp.status_code == 200
+    assert set_resp.headers.get('Cache-Control') == 'no-store'
+    build_scout._SCOUTS.clear()
+    with app4.test_request_context():
+        expected_set = share_card.for_buildable(coll.db, coll.item('sets', '1000-2'))
+    assert set_resp.get_json() == {'data': expected_set}
 
 
 def test_the_web_routes_redact_a_configured_secret(coll, client, app4, monkeypatch):

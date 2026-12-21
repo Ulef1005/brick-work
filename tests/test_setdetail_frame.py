@@ -219,7 +219,9 @@ def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
         assert phone[theme]['scroll'] <= 390, (theme, phone[theme]['scroll'])
         _assert_action_pair(shown[theme]['buttons'], ('1440', theme), '14px')
         _assert_action_pair(phone[theme]['buttons'], ('390', theme), '9px')
-        assert abs(phone[theme]['at']['controls']['y'] - phone[theme]['at']['picker']['bottom'] - 10) <= 1, (theme, phone[theme]['at']['picker'], phone[theme]['at']['controls'])
+        assert phone[theme]['mediaRow'], (theme, phone[theme]['mediaRow'])
+        above = phone[theme]['at']['picker'] or phone[theme]['mediaRow']
+        assert abs(phone[theme]['at']['controls']['y'] - above['bottom'] - 10) <= 1, (theme, above, phone[theme]['at']['controls'])
         assert shown[theme]['mediaRow'] and abs(shown[theme]['at']['controls']['y'] - shown[theme]['mediaRow']['bottom'] - 10) <= 1, (theme, shown[theme]['mediaRow'], shown[theme]['at']['controls'])
 
 

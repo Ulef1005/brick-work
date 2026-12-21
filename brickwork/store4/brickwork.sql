@@ -946,16 +946,18 @@ CREATE TRIGGER set_model_item_guard_insert BEFORE INSERT ON set_model WHEN new.i
 CREATE TRIGGER set_model_item_guard_update BEFORE UPDATE OF item_id ON set_model WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'set')
  BEGIN SELECT RAISE(ABORT,'set_model.item_id: unmerged item of the right kind needed'); END;
 
--- Stand-ins on a copy's part line, schema 4.11 (#1508): loose stock of the same part in another colour covering missing pieces. The stand-in's source stock row, schema 4.12 (#1649).
+-- Stand-ins on a copy's part line, schema 4.11 (#1508): loose stock of the same part in another colour covering missing pieces.
 CREATE TABLE copy_part_substitute(
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  copy_part_id INTEGER NOT NULL REFERENCES copy_part(id),
  item_id INTEGER NOT NULL REFERENCES item(id),
  color_id INTEGER NOT NULL REFERENCES color(id),
- quantity INTEGER NOT NULL CHECK(quantity>0), source_stock_id TEXT REFERENCES stock(id),
+ quantity INTEGER NOT NULL CHECK(quantity>0),
  UNIQUE(copy_part_id, item_id, color_id)) STRICT;
 CREATE INDEX copy_part_substitute_item ON copy_part_substitute(item_id, color_id);
 CREATE INDEX copy_part_substitute_color ON copy_part_substitute(color_id);
+-- The stand-in's source stock row, schema 4.12 (#1649): NULL for a row taken before this step. The same ALTER and index the 4.11 to 4.12 upgrade runs (brickwork/store4/connect.py UPGRADES).
+ALTER TABLE copy_part_substitute ADD COLUMN source_stock_id TEXT REFERENCES stock(id);
 CREATE INDEX copy_part_substitute_source ON copy_part_substitute(source_stock_id);
 CREATE TRIGGER copy_part_substitute_item_guard_insert BEFORE INSERT ON copy_part_substitute WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'part')
  BEGIN SELECT RAISE(ABORT,'copy_part_substitute.item_id: unmerged item of the right kind needed'); END;

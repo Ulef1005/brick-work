@@ -1400,8 +1400,7 @@ dialog.bm-share-dialog::backdrop {
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-credit { order: 8; }
   /* Frame 160: 12 px from the picture strip to the button row (the hero's gap). The controls box must not add the actions' own 10 px gap while
      it shows nothing: hidden, or unhidden by the viewer with every button and the note still hidden. */
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-controls[hidden],
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-controls:not(:has(.bm-controls-row > :not([hidden]))):not(:has(> .bm-choice-note:not([hidden]))) { display: none; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-controls[hidden] { display: none; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-open-row { order: 7; width: 100%; margin-top: 0; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block .bm-group { order: 9; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block.bw-fold .bm-group { margin-bottom: 14px; }
@@ -1425,6 +1424,9 @@ dialog.bm-share-dialog::backdrop {
 
 /* Phone, up to 760 px: one column in main's order. */
 @media (max-width: 760px) {
+  /* #1683: at phone width the viewer unhides the controls box with every button still hidden; it must not add the actions' 10 px gap
+     (761-1023 keeps its grid place). */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-controls:not(:has(.bm-controls-row > :not([hidden]))):not(:has(> .bm-choice-note:not([hidden]))) { display: none; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-head {
     display: contents;
   }

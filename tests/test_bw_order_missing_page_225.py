@@ -6,8 +6,9 @@ from urllib.parse import parse_qs, urlsplit
 from bs4 import BeautifulSoup
 
 from brickwork.core import order_missing
-from tests.app4 import app4, client, coll, csrf, pair  # noqa: F401 (fixtures)
-from tests.test_bw_order_missing_225 import SETTINGS, URL, page, scene, ticked
+from tests.app4 import app4, client, coll, csrf, pair, read  # noqa: F401 (fixtures)
+from tests.test_bw_order_missing_225 import SETTINGS, URL, page, rows, scene, ticked
+from tests.test_bw_planning import price
 
 
 # ---------- the page ----------
@@ -86,6 +87,18 @@ def test_only_gain_leaves_out_the_copies_without_a_price_and_says_so(coll, clien
     soup = page(client, gain='1')
     assert not ticked(soup) and 'no value gain' in soup.get_text()
     assert 'count as no gain' in soup.select_one('.oo-note').text
+
+
+def test_a_set_row_prints_its_gain_and_stays_empty_without_one(coll, client, read):
+    s = scene(coll)
+    price(coll, coll.item('sets', '1000-1'), '100')
+    price(coll, coll.item('parts', '3001'), '0.1', colour=coll.colour('4'))
+    by = {r['id']: r for r in rows(read)}
+    assert by[s['first']]['gain'] > 0 and by[s['gate']]['gain'] is None
+    soup = page(client)
+    priced, unpriced = (soup.find('input', value=s[n]).find_parent('label') for n in ('first', 'gate'))
+    assert priced.select_one('.oo-sub').text == f"gain +€{by[s['first']]['gain']:.2f}"
+    assert unpriced.select_one('.oo-sub').text == '' and 'gain +' not in unpriced.text
 
 
 def test_each_line_names_its_sources_and_the_rest_folds(coll, client):

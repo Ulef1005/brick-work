@@ -814,7 +814,7 @@ def set_page_model(detail, args):
         'read_only': _is_read_only(),
         **credit,
         'copy': copy,
-        'full_url': _full_view_url(item_id, chosen['id'], copy),
+        'full_url': None if _detail_attr(detail, 'wish') else _full_view_url(item_id, chosen['id'], copy),
         'sections': sections,
         'stuck': {
             'sentence': stuck['sentence'],
@@ -1467,6 +1467,8 @@ def _parse_plain_int(raw):
         return None
     stripped = str(raw).strip()
     if not _PLAIN_INT_RE.match(stripped):
+        return None
+    if len(stripped) > len(str(_SQLITE_MAX)):  # int() raises ValueError past 4300 digits
         return None
     return int(stripped)
 

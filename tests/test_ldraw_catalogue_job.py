@@ -651,3 +651,11 @@ def test_with_nothing_missing_a_run_still_queues_the_models(paths, monkeypatch):
     assert state['state'] == 'done', state['error']
     assert state['plan'][-1] == 'Queueing the 3D models'
     assert 'Downloading the Rebrickable files' not in state['plan']
+
+
+def test_an_interrupted_setup3d_job_says_finished_steps_are_kept(paths):
+    catalogue_jobs._write(paths, dict(kind='setup3d', state='running', pid=2 ** 22 + 12345, started_at='2026-12-07T08:00:00Z',
+                                      finished_at=None, plan=[STEP, 'Queueing the 3D models'], step=1, folder=None, error=None, result=None))
+    state = catalogue_jobs.read(paths)
+    assert state['state'] == 'interrupted'
+    assert state['error'] == 'Brick Work stopped while this was running. The steps that finished are kept. Run Set up 3D models again to continue.'

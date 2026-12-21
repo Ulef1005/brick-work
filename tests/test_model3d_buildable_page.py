@@ -103,3 +103,8 @@ def test_wish_set_gets_the_hero_and_build(app4, ties_env):
 def test_wish_set_that_is_also_owned_gets_no_build(app4, ties_env):
     _add_copy(ties_env['db'], 'live-copy-wish', ties_env['set_id'])
     assert _page(app4, ties_env['set_id'], wish=True)['build'] is None
+
+
+def test_wish_set_gets_no_full_view_link(app4, ties_env):
+    assert _page(app4, ties_env['set_id'], wish=True)['full_url'] is None
+    assert _page(app4, ties_env['set_id'], wish=False)['full_url'] is not None

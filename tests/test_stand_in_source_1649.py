@@ -1,5 +1,5 @@
 """Tests for returning a stand-in to its source stock row (#1649)."""
-from brickwork.core import stand_ins, workbench
+from brickwork.core import checker, models3d, stand_ins, workbench
 from brickwork.core import undo as undoing
 from tests.app4 import app4, client, coll, csrf, make_pair, pair, read, table_digest, world  # noqa: F401  (the fixtures)
 
@@ -178,3 +178,122 @@ def test_an_archived_source_with_a_live_row_for_its_key_falls_back_to_loose_stoc
     assert replacement_row['archived_at'] is None and replacement_row['quantity'] == 1
     assert db.execute(loose_sql, (world.brick, world.white)).fetchone()[0] == used_before + 3
     assert line_id not in stand_ins.for_copy(db, world.copy_a)
+
+
+def _other_storage_id(coll, exclude_id):
+    """Return a second live storage id distinct from exclude_id, creating a minimal row if needed."""
+    row = coll.db.execute(
+        'SELECT id FROM main.storage WHERE archived_at IS NULL AND id!=? ORDER BY id LIMIT 1',
+        (exclude_id,),
+    ).fetchone()
+    if row is not None:
+        return row[0]
+    info = coll.db.execute('PRAGMA main.table_info(storage)').fetchall()
+    cols, vals = [], []
+    stamp = workbench.stamp()
+    for _cid, name, col_type, notnull, dflt_value, pk in info:
+        if pk and 'INT' in (col_type or '').upper():
+            continue
+        if pk:
+            cols.append(name)
+            vals.append('00000000-0000-4000-8000-000000001650')
+        elif name == 'name' or (notnull and dflt_value is None):
+            cols.append(name)
+            if name == 'name':
+                vals.append('Drawer 1649 B')
+            elif name == 'short_id':
+                vals.append('D2')
+            elif name.endswith('_at'):
+                vals.append(stamp)
+            elif 'INT' in (col_type or '').upper():
+                vals.append(0)
+            else:
+                vals.append('x')
+    placeholders = ','.join('?' for _ in cols)
+    coll.sql(f'INSERT INTO main.storage({", ".join(cols)}) VALUES({placeholders})', tuple(vals))
+    return coll.db.execute(
+        'SELECT id FROM main.storage WHERE archived_at IS NULL AND id!=? ORDER BY id DESC LIMIT 1',
+        (exclude_id,),
+    ).fetchone()[0]
+
+
+def test_two_takes_of_the_same_part_and_colour_keep_the_first_source(coll, world):
+    """Two takes of the same part and colour merge onto one row keeping the first source stock row."""
+    db = coll.db
+    line_id = _brick_line(coll, world, missing=2)
+    storage_a = _storage_id(coll)
+    storage_b = _other_storage_id(coll, storage_a)
+    source_a = coll.add_stock('part', world.brick, colour=world.white, quantity=3, condition='new')
+    coll.sql('UPDATE main.stock SET storage_id=? WHERE id=?', (storage_a, source_a))
+    source_b = coll.add_stock('part', world.brick, colour=world.white, quantity=3, condition='used')
+    coll.sql('UPDATE main.stock SET storage_id=? WHERE id=?', (storage_b, source_b))
+    workbench.take_substitute(db, world.copy_a, line_id, source_a, 1)
+    workbench.take_substitute(db, world.copy_a, line_id, source_b, 1)
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (source_a,)).fetchone()[0] == 2
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (source_b,)).fetchone()[0] == 2
+    sub_rows = db.execute(
+        'SELECT item_id, color_id, quantity, source_stock_id FROM main.copy_part_substitute WHERE copy_part_id=?',
+        (line_id,),
+    ).fetchall()
+    assert [tuple(r) for r in sub_rows] == [(world.brick, world.white, 2, source_a)]
+    workbench.give_back_substitute(db, world.copy_a, line_id, world.brick, world.white, 1)
+    row_a = db.execute('SELECT id, quantity, condition, storage_id FROM main.stock WHERE id=?', (source_a,)).fetchone()
+    row_b = db.execute('SELECT id, quantity, condition, storage_id FROM main.stock WHERE id=?', (source_b,)).fetchone()
+    assert tuple(row_a) == (source_a, 3, 'new', storage_a)
+    assert tuple(row_b) == (source_b, 2, 'used', storage_b)
+    assert _plain(stand_ins.for_copy(db, world.copy_a)) == {
+        line_id: [{'item_id': world.brick, 'color_id': world.white, 'quantity': 1}],
+    }
+
+
+def test_a_sectioned_check_answer_gives_back_the_surplus_stand_ins(coll, world, monkeypatch):
+    """Answering a sectioned check returns surplus stand-ins to their source row, and undo restores them."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    coll.sql('UPDATE main.copy_part SET quantity=5, missing=5 WHERE id=?', (line_id,))
+    storage_id = _storage_id(coll)
+    source_id = coll.add_stock('part', world.brick, colour=world.white, quantity=3, condition='new')
+    coll.sql('UPDATE main.stock SET storage_id=? WHERE id=?', (storage_id, source_id))
+    workbench.take_substitute(db, world.copy_a, line_id, source_id, 3)
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (source_id,)).fetchone()[0] == 0
+    model_id = 1
+    sections = [{'section': {'sub': 'main', 'name': 'Main model', 'label': 'Main model'},
+                 'lines': {(world.brick, world.red): 5}}]
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'item_id': world.brick} if mid == model_id else None)
+    monkeypatch.setattr(models3d, 'section_counts', lambda _db, mid: sections if mid == model_id else None)
+    monkeypatch.setattr(checker, '_copy_item_id', lambda _db, cid: world.brick)
+    started = checker.write(db, world.copy_a, {
+        'operation': 'op-start',
+        'action': 'start',
+        'order': 'section',
+        'model': model_id,
+    })
+    sid = started['session']['id']
+    token = f'p:{line_id}@main'
+    sections_map = started['session'].get('sections')
+    assert sections_map and token in sections_map
+    events_before = db.execute('SELECT COUNT(*) FROM main.event').fetchone()[0]
+    checker.write(db, world.copy_a, {
+        'operation': 'op-answer-1',
+        'action': 'answer',
+        'session': sid,
+        'token': token,
+        'found': 3,
+    })
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 2
+    assert db.execute(
+        'SELECT COALESCE(SUM(quantity), 0) FROM main.copy_part_substitute WHERE copy_part_id=?',
+        (line_id,),
+    ).fetchone()[0] == 2
+    row = db.execute('SELECT id, quantity, condition, storage_id FROM main.stock WHERE id=?', (source_id,)).fetchone()
+    assert tuple(row) == (source_id, 1, 'new', storage_id)
+    assert db.execute('SELECT COUNT(*) FROM main.event').fetchone()[0] == events_before + 1
+    event_id = db.execute('SELECT id FROM main.event ORDER BY rowid DESC LIMIT 1').fetchone()[0]
+    undoing.undo_event(db, event_id)
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 5
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (source_id,)).fetchone()[0] == 0
+    sub_rows = db.execute(
+        'SELECT item_id, color_id, quantity, source_stock_id FROM main.copy_part_substitute WHERE copy_part_id=?',
+        (line_id,),
+    ).fetchall()
+    assert [tuple(r) for r in sub_rows] == [(world.brick, world.white, 3, source_id)]

@@ -510,19 +510,6 @@ def _credit_fields(chosen, set_number):
     }
 
 
-def _full_view_detail(db, item_id, copy):
-    """The detail the full view shows for `item_id` and `copy`, or None where it answers 404 (not a set, a wish, an unknown copy)."""
-    from ..core import collection
-
-    try:
-        detail = collection.detail(db, item_id, copy_id=copy)
-    except ValueError:
-        return None
-    if detail.get('item_type') != 'S' or detail.get('wish'):
-        return None
-    return detail
-
-
 def _full_view_url(item_id, model_id, copy, **extra):
     try:
         return url_for('web.bw_model_full_view', item_id=item_id, model=model_id, **({'copy': copy} if copy else {}), **extra)
@@ -530,12 +517,12 @@ def _full_view_url(item_id, model_id, copy, **extra):
         return None
 
 
-def _other_model_view(entry, item_id, copy, set_number, linked=True):
+def _other_model_view(entry, item_id, copy, set_number):
     line, notes = models3d.other_model_text(entry)
     return {
         'id': entry['model_id'],
         'title': entry.get('title'),
-        'url': _full_view_url(item_id, entry['model_id'], copy) if linked else None,
+        'url': _full_view_url(item_id, entry['model_id'], copy),
         'line': line,
         'notes': notes,
         **_credit_fields(entry, set_number),
@@ -766,10 +753,6 @@ def set_page_model(detail, args):
                 return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail)}
             return None
         chosen = _pick_ready_model(db, item_id, ready_rows, args.get('model') if args else None)
-        try:
-            linked = _full_view_detail(db, item_id, copy) is not None
-        except sqlite3.OperationalError:
-            linked = True      # a stub db without collection tables cannot answer the check; keep the links
         triangles = chosen.get('triangles')
         under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
         url = _display_url(chosen) if under_cap else None
@@ -831,11 +814,11 @@ def set_page_model(detail, args):
         'read_only': _is_read_only(),
         **credit,
         'copy': copy,
-        'full_url': _full_view_url(item_id, chosen['id'], copy) if linked else None,
+        'full_url': _full_view_url(item_id, chosen['id'], copy),
         'sections': sections,
         'stuck': {
             'sentence': stuck['sentence'],
-            'url': _full_view_url(item_id, chosen['id'], copy, tab='steps', step=stuck['last'] or 1) if linked else None,
+            'url': _full_view_url(item_id, chosen['id'], copy, tab='steps', step=stuck['last'] or 1),
         } if stuck is not None and shown else None,
         'fold_key': model_fold_key(stuck, steps_total) if shown else None,
         'card': {
@@ -851,7 +834,7 @@ def set_page_model(detail, args):
             }
             for row in ready_rows
         ],
-        'other_models': [_other_model_view(entry, item_id, copy, _detail_attr(detail, 'item_no'), linked=linked) for entry in others],
+        'other_models': [_other_model_view(entry, item_id, copy, _detail_attr(detail, 'item_no')) for entry in others],
     }
 
 
@@ -1134,8 +1117,11 @@ def bw_model_full_view(item_id):
         tab = 'steps'
 
     with open_collection(read_only=True) as db:
-        detail = _full_view_detail(db, item_id, copy)
-        if detail is None:
+        try:
+            detail = collection.detail(db, item_id, copy_id=copy)
+        except ValueError:
+            abort(404)
+        if detail.get('item_type') != 'S' or detail.get('wish'):
             abort(404)
         rows = models3d.for_item(db, item_id)
         ready_rows = [r for r in rows if r['state'] == 'ready']

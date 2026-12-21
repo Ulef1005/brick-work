@@ -5,7 +5,6 @@ import pytest
 from werkzeug.exceptions import NotFound
 
 from brickwork.core import build_scout, models3d
-from brickwork.web import model_views
 from brickwork.web.model_views import bw_model_buildable_state, set_page_model
 from tests.app4 import app4, coll, pair  # noqa: F401
 from tests.test_model_buildable import _stock_other_lines
@@ -104,9 +103,3 @@ def test_wish_set_gets_the_hero_and_build(app4, ties_env):
 def test_wish_set_that_is_also_owned_gets_no_build(app4, ties_env):
     _add_copy(ties_env['db'], 'live-copy-wish', ties_env['set_id'])
     assert _page(app4, ties_env['set_id'], wish=True)['build'] is None
-
-
-def test_1652_full_url_follows_the_full_view_route(app4, ties_env, monkeypatch):
-    assert _page(app4, ties_env['set_id'], wish=True)['full_url'] is not None
-    monkeypatch.setattr(model_views, '_full_view_detail', lambda db, item_id, copy: None)
-    assert _page(app4, ties_env['set_id'], wish=True)['full_url'] is None

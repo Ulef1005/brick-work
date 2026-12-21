@@ -430,6 +430,27 @@ def _catalogue_build_id(db):
     return row[0] if row is not None else None
 
 
+def _sidecar_shape_ok(data):
+    """True when `data` is a dict whose optional `parts` are str and `inst` are >=4-item int rows indexing `parts`."""
+    if not isinstance(data, dict):
+        return False
+    parts = data.get('parts', [])
+    inst = data.get('inst', [])
+    if not isinstance(parts, list) or not isinstance(inst, list):
+        return False
+    if not all(isinstance(part, str) for part in parts):
+        return False
+    n_parts = len(parts)
+    for entry in inst:
+        if not isinstance(entry, list) or len(entry) < 4:
+            return False
+        if not all(isinstance(v, int) and not isinstance(v, bool) for v in entry[:4]):
+            return False
+        if not 0 <= entry[0] < n_parts:
+            return False
+    return True
+
+
 def sidecar(db, model_id):
     """Return the parsed `<model_id>.bw.json` sidecar of a `ready` model, or `None`."""
     row = get(db, model_id)
@@ -440,8 +461,8 @@ def sidecar(db, model_id):
         data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):                       # missing or cut off: as a model without a sidecar
         return None
-    # wrong shape (not an object, or inst/parts present and not a list): as a model without a sidecar
-    if not isinstance(data, dict) or any(key in data and not isinstance(data[key], list) for key in ('inst', 'parts')):
+    # wrong shape (not a dict, parts not list of str, or inst not >=4-item non-bool int rows indexing parts): as a model without a sidecar
+    if not _sidecar_shape_ok(data):
         return None
     return data
 

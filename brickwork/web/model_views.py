@@ -517,12 +517,12 @@ def _full_view_url(item_id, model_id, copy, **extra):
         return None
 
 
-def _other_model_view(entry, item_id, copy, set_number):
+def _other_model_view(entry, item_id, copy, set_number, linked=True):
     line, notes = models3d.other_model_text(entry)
     return {
         'id': entry['model_id'],
         'title': entry.get('title'),
-        'url': _full_view_url(item_id, entry['model_id'], copy),
+        'url': _full_view_url(item_id, entry['model_id'], copy) if linked else None,
         'line': line,
         'notes': notes,
         **_credit_fields(entry, set_number),
@@ -753,6 +753,7 @@ def set_page_model(detail, args):
                 return {'state': 'none', 'url': None, 'builder_app': _builder_app_hint(detail)}
             return None
         chosen = _pick_ready_model(db, item_id, ready_rows, args.get('model') if args else None)
+        wish = bool(_detail_attr(detail, 'wish'))
         triangles = chosen.get('triangles')
         under_cap = triangles is None or triangles <= models3d.HERO_MAX_TRIANGLES
         url = _display_url(chosen) if under_cap else None
@@ -814,11 +815,11 @@ def set_page_model(detail, args):
         'read_only': _is_read_only(),
         **credit,
         'copy': copy,
-        'full_url': None if _detail_attr(detail, 'wish') else _full_view_url(item_id, chosen['id'], copy),
+        'full_url': None if wish else _full_view_url(item_id, chosen['id'], copy),
         'sections': sections,
         'stuck': {
             'sentence': stuck['sentence'],
-            'url': _full_view_url(item_id, chosen['id'], copy, tab='steps', step=stuck['last'] or 1),
+            'url': None if wish else _full_view_url(item_id, chosen['id'], copy, tab='steps', step=stuck['last'] or 1),
         } if stuck is not None and shown else None,
         'fold_key': model_fold_key(stuck, steps_total) if shown else None,
         'card': {
@@ -834,7 +835,7 @@ def set_page_model(detail, args):
             }
             for row in ready_rows
         ],
-        'other_models': [_other_model_view(entry, item_id, copy, _detail_attr(detail, 'item_no')) for entry in others],
+        'other_models': [_other_model_view(entry, item_id, copy, _detail_attr(detail, 'item_no'), linked=not wish) for entry in others],
     }
 
 

@@ -975,9 +975,28 @@ def test_slice5_a_part_listed_under_its_other_number_ties_to_that_line(ties_env,
     assert models3d.placements(db, model['id']) == [(items[on_list], colour)] * 2
 
 
-@pytest.mark.parametrize('payload', ['[]', '{"inst": null}', '{"inst": [], "parts": null}'])
+@pytest.mark.parametrize('payload', [
+    '[]',
+    '{"inst": null}',
+    '{"inst": [], "parts": null}',
+    '{"inst": [null], "parts": []}',
+    '{"inst": [[0, 4]], "parts": ["3001.dat"]}',
+    '{"inst": [[0, 4, 0, 0, 0]], "parts": [3001]}',
+    '{"inst": [[5, 4, 0, 0, 0]], "parts": ["3001.dat"]}',
+    '{"inst": [["0", 4, 0, 0, 0]], "parts": ["3001.dat"]}',
+])
 def test_1652_malformed_sidecar_shape_is_no_placement(ties_env, payload):
     db, model_id = ties_env['db'], ties_env['model_id']
     (Path(media_root(db)) / 'data' / 'models' / f'{model_id}.bw.json').write_text(payload, encoding='utf-8')
     assert models3d.sidecar(db, model_id) is None
     assert models3d.placements(db, model_id) is None
+
+
+def test_1652_well_formed_sidecar_still_reads(ties_env):
+    db, model_id = ties_env['db'], ties_env['model_id']
+    sc = models3d.sidecar(db, model_id)
+    assert isinstance(sc, dict) and len(sc['inst']) == 41
+    (Path(media_root(db)) / 'data' / 'models' / f'{model_id}.bw.json').write_text(
+        '{"inst": [[0, 4, 0, 0]], "parts": ["3001.dat"]}', encoding='utf-8',
+    )
+    assert isinstance(models3d.sidecar(db, model_id), dict)

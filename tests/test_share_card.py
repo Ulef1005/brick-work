@@ -9,8 +9,9 @@ import pytest
 from brickwork import api2
 from brickwork.core import build_scout, share_card
 from brickwork.web.views import web_page
-from tests.app4 import app4, coll, pair  # noqa: F401
+from tests.app4 import STAMP, app4, client, coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model
+from tests.web_fixtures import apps  # noqa: F401
 
 
 @pytest.fixture
@@ -226,6 +227,40 @@ def test_an_unknown_copy_has_no_card_and_the_api_says_not_found(coll, api2_clien
     assert api2_client.get('/api/v2/copies/no-such-copy/share-card').status_code == 404
 
 
+def test_the_web_route_answers_the_card_without_authorization_header(coll, client, app4):
+    copy_id = coll.add_copy('1000-2', condition='used', completeness='incomplete')
+    coll.mark(copy_id, '3001', '4', missing=1)
+
+    resp = client.get(f'/models/copies/{copy_id}/share-card')
+    assert 'Authorization' not in resp.request.headers
+    assert resp.status_code == 200
+    assert resp.headers.get('Cache-Control') == 'no-store'
+    with app4.test_request_context():
+        expected = share_card.for_copy(coll.db, copy_id)
+    assert resp.get_json() == {'data': expected}
+
+
+def test_an_archived_or_unknown_copy_is_not_found_on_the_web_route(coll, client):
+    archived_id = coll.add_copy('1000-2', condition='used', completeness='incomplete')
+    coll.sql('UPDATE copy SET archived_at=? WHERE id=?', (STAMP, archived_id))
+
+    assert client.get(f'/models/copies/{archived_id}/share-card').status_code == 404
+    assert client.get('/models/copies/no-such-copy/share-card').status_code == 404
+
+
+def test_share_card_web_route_requires_login_like_buildable(apps):
+    anon = apps().test_client()
+    share_resp = anon.get('/models/copies/1/share-card')
+    build_resp = anon.get('/models/buildable/1')
+
+    assert share_resp.status_code == build_resp.status_code
+    if share_resp.status_code == 302:
+        assert '/login' in share_resp.headers.get('Location', '')
+        assert '/login' in build_resp.headers.get('Location', '')
+    else:
+        assert share_resp.status_code == 401
+
+
 def test_buildable_partial_cover_lists_gaps_and_percent(coll, pair, app4):
     _setup_set_parts(coll, pair, '1000-2', [('3001', 3), ('3023', 2), ('sc-part-3', 2)])
     build_scout._SCOUTS.clear()
@@ -334,3 +369,28 @@ def test_a_set_build_scout_cannot_compare_is_not_found_on_the_api(coll, pair, ap
     build_scout._SCOUTS.clear()
     resp = api2_client.get('/api/v2/sets/by-number/1000-2/share-card')
     assert resp.status_code == 404
+
+
+def test_the_set_web_route_answers_the_card_without_authorization_header(coll, client, app4):
+    resp = client.get('/models/sets/1000-2/share-card')
+    assert resp.status_code == 200
+    assert resp.headers['Cache-Control'] == 'no-store'
+    with app4.test_request_context():
+        expected = share_card.for_buildable(coll.db, coll.item('sets', '1000-2'))
+    assert resp.get_json() == {'data': expected}
+
+
+def test_an_unknown_set_number_is_not_found_on_the_web_route(client):
+    assert client.get('/models/sets/no-such-set/share-card').status_code == 404
+
+
+def test_share_card_set_web_route_requires_login_like_buildable(apps):
+    anon = apps().test_client()
+    share_resp = anon.get('/models/sets/1000-2/share-card')
+    build_resp = anon.get('/models/buildable/1')
+
+    assert share_resp.status_code == build_resp.status_code
+    if share_resp.status_code == 302:
+        assert '/login' in share_resp.headers.get('Location', '')
+    else:
+        assert share_resp.status_code == 401

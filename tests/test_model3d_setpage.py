@@ -102,6 +102,8 @@ def _make_render_app():
     web_bp.add_url_rule('/collection/<kind>', 'bw_collection', lambda kind: '')
     web_bp.add_url_rule('/models/copy-state/<copy_id>', 'bw_model_copy_state', lambda copy_id: '')
     web_bp.add_url_rule('/models/buildable/<int:item_id>', 'bw_model_buildable_state', lambda item_id: '')
+    web_bp.add_url_rule('/models/copies/<copy_id>/share-card', 'bw_copy_share_card', lambda copy_id: '')
+    web_bp.add_url_rule('/models/sets/<no>/share-card', 'bw_set_share_card', lambda no: '')
     web_bp.add_url_rule('/collection/wishes', 'bw_collection_wishes', lambda: '')
     web_bp.add_url_rule('/collection/item/<int:item_id>', 'bw_collection_item', lambda item_id: '')
     web_bp.add_url_rule('/collection/write/<action>', 'bw_collection_write', lambda action: '')
@@ -761,7 +763,7 @@ def test_build_card_share_button_sits_beside_the_sentence_and_names_the_set_read
     model3d_helpers.add_model(db, 174, state='ready', tmp_path=tmp_path, triangles=42000)
     html = render(_set_detail(174, image=5, copy_id=None))
     button = re.search(r'<button[^>]*data-bm-build-share[^>]*>', html).group(0)
-    assert 'data-share-card="/api/v2/sets/by-number/6085-1/share-card"' in button
+    assert 'data-share-card="/models/sets/6085-1/share-card"' in button
     assert ' hidden' in button
     assert html.index('data-bm-build-note') < html.index('data-bm-build-share')
 

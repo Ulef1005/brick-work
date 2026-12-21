@@ -37,7 +37,8 @@ def test_copy_with_gaps_has_share_button_with_share_card_url(monkeypatch):
 
     buttons = _share_buttons(body)
     assert len(buttons) == 1
-    assert 'data-share-card="/api/v2/copies/c1/share-card"' in buttons[0]
+    assert 'data-share-card="/web.bw_copy_share_card"' in buttons[0]
+    assert '/api/v2/' not in buttons[0]
     assert 'class="bm-share-btn"' in buttons[0]
     assert 'data-logo-url="' in buttons[0] and 'lockup-horizontal-dark.svg' in buttons[0]
     assert 'Share picture</button>' in body
@@ -64,7 +65,7 @@ def test_set_without_model_has_button_and_share_card_answers_without_credit(monk
     buttons = _share_buttons(body)
     assert len(buttons) == 1
     url = re.search(r'data-share-card="([^"]+)"', buttons[0]).group(1)
-    assert url == '/api/v2/copies/c1/share-card'
+    assert url == '/web.bw_copy_share_card'
     # the read at that URL answers credit null for a set without a model: tests/test_share_card.py::test_credit_for_no_model_and_ready_model
 
 

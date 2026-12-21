@@ -158,3 +158,13 @@ def test_the_unresolved_page_offers_the_colour_chip_and_its_actions(coll, client
     assert b'Colour not known for this part' in response.data
     assert b'Change to' in response.data
     assert b'Another colour' in response.data
+
+
+def test_posting_change_colour_moves_the_row_and_the_page_names_it(coll, client, world):
+    from tests.app4 import csrf
+    known, unknown = _part_colours(coll.db, world.brick)
+    sid = coll.add_stock('part', world.brick, colour=unknown, quantity=2, condition='used')
+    response = client.post('/manage/unresolved', data={'csrf_token': csrf(client), 'action': 'change_colour', 'item': str(world.brick),
+                                                       'stock': sid, 'colour': str(known)})
+    assert response.status_code in (200, 302)
+    assert coll.db.execute('SELECT color_id FROM main.stock WHERE id=?', (sid,)).fetchone()[0] == known

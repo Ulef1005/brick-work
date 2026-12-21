@@ -239,7 +239,7 @@ def bw_admin_write(page):
         if page == 'unresolved':
             if not bw_collection_editable():
                 abort(403, 'Changes are switched off on this instance')
-            fields = ('item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge')
+            fields = ('item', 'target', 'number', 'link', 'kind', 'provider', 'reason', 'event', 'colour', 'merge', 'stock')
             try:
                 result = admin_ops.tools_write('identity', action=request.form.get('action', ''),
                                                **{k: request.form.get(k) or None for k in fields})

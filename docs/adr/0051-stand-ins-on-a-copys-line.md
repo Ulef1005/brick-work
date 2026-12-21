@@ -29,4 +29,12 @@ A copy's part line can be short of pieces, and the same part in another colour o
 - The table comes with the 4.10 to 4.11 step (#1547); a 4.10 file made before #1530 (a development file) has no table, and that step creates it.
 - The 4.11 to 4.12 step (#1649) adds the nullable `source_stock_id` column in place; rows from before it keep `NULL` and give back as before.
 - **Rollback:** no released file holds a row, so a later step may drop the table.
-- **Rollback of 4.12:** the step has no downgrade code. Run `DROP INDEX copy_part_substitute_source`, then `ALTER TABLE copy_part_substitute DROP COLUMN source_stock_id`, and `UPDATE meta SET value='4.11' WHERE key='schema_version'`; the 4.11 code then runs on the file. `tests/test_schema_412_1649.py` runs this round trip.
+- **Rollback of 4.12:** the step has no downgrade code. Stop the app first (no process may hold the file), then run this as one transaction in the sqlite3 CLI (or the same statements in one `BEGIN` ... `COMMIT`; the file is unchanged if it stops before `COMMIT`):
+  ```sql
+  BEGIN;
+  DROP INDEX IF EXISTS copy_part_substitute_source;
+  ALTER TABLE copy_part_substitute DROP COLUMN source_stock_id;
+  UPDATE meta SET value='4.11' WHERE key='schema_version';
+  COMMIT;
+  ```
+  The index goes first because SQLite refuses to drop an indexed column. Rows that hold a source keep their other columns. The 4.11 code then runs on the file. `tests/test_schema_412_1649.py` runs this block (`ROLLBACK_SQL`) and a rerun after an interrupted run.

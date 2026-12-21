@@ -37,6 +37,7 @@ def make_old_410(path):
 def make_between_1530_and_1547(path):
     """A 4.10 file with the table, its indexes and triggers and the guards with the stand-in lines: what #1530 made."""
     with closing(sqlite3.connect(path)) as db:
+        db.execute('DROP INDEX copy_part_substitute_source')
         db.execute('ALTER TABLE copy_part_substitute DROP COLUMN source_stock_id')
         db.execute("UPDATE meta SET value='4.10' WHERE key='schema_version'")
         db.commit()

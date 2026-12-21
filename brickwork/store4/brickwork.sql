@@ -956,6 +956,7 @@ CREATE TABLE copy_part_substitute(
  UNIQUE(copy_part_id, item_id, color_id)) STRICT;
 CREATE INDEX copy_part_substitute_item ON copy_part_substitute(item_id, color_id);
 CREATE INDEX copy_part_substitute_color ON copy_part_substitute(color_id);
+CREATE INDEX copy_part_substitute_source ON copy_part_substitute(source_stock_id);
 CREATE TRIGGER copy_part_substitute_item_guard_insert BEFORE INSERT ON copy_part_substitute WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'part')
  BEGIN SELECT RAISE(ABORT,'copy_part_substitute.item_id: unmerged item of the right kind needed'); END;
 CREATE TRIGGER copy_part_substitute_item_guard_update BEFORE UPDATE OF item_id ON copy_part_substitute WHEN new.item_id IS NOT NULL AND ((SELECT merged_into FROM item WHERE id=new.item_id) IS NOT NULL OR (SELECT kind FROM item WHERE id=new.item_id) IS NOT 'part')

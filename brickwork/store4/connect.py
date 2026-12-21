@@ -180,7 +180,8 @@ UPGRADES = {
  OR EXISTS(SELECT 1 FROM set_model AS t WHERE t.item_id=old.id AND new.kind != 'set'))
  BEGIN SELECT RAISE(ABORT,'kind change refused: the item is referenced as its current kind'); END""")),
     '4.11': ('4.12', (                                   # #1649: the stock row a stand-in was taken from; NULL for a row taken before this step (its give-back goes to loose stock as used)
-        'ALTER TABLE copy_part_substitute ADD COLUMN source_stock_id TEXT REFERENCES stock(id)',)),
+        'ALTER TABLE copy_part_substitute ADD COLUMN source_stock_id TEXT REFERENCES stock(id)',
+        'CREATE INDEX copy_part_substitute_source ON copy_part_substitute(source_stock_id)')),
 }
 # The columns the steps add, by table: a row recorded before its step (an Undo receipt, a RowLog) lacks them and reads them as NULL.
 ADDED_COLUMNS = {}

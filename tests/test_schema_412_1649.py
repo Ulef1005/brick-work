@@ -7,6 +7,7 @@ from brickwork.store4.connect import SCHEMA_VERSION, connect
 from tests.test_stand_ins_upgrade_1547 import columns, fresh_file, master, upgrade, version
 
 DOWNGRADE_SQL = (
+    'DROP INDEX copy_part_substitute_source',
     'ALTER TABLE copy_part_substitute DROP COLUMN source_stock_id',
     "UPDATE meta SET value='4.11' WHERE key='schema_version'",
 )
@@ -14,7 +15,7 @@ COLUMNS_411 = ['id', 'copy_part_id', 'item_id', 'color_id', 'quantity']
 
 
 def make_411(path):
-    """A 4.11 file: a fresh 4.12 file with source_stock_id dropped and schema_version set back to 4.11."""
+    """A 4.11 file: a fresh 4.12 file with DROP INDEX copy_part_substitute_source, source_stock_id dropped, and schema_version set back to 4.11."""
     with closing(sqlite3.connect(path)) as db:
         for statement in DOWNGRADE_SQL:
             db.execute(statement)
@@ -40,7 +41,9 @@ def test_412_fresh_file_has_the_nullable_source_column(tmp_path):
     assert 'source_stock_id' in cols and cols['source_stock_id'][3] == 0
     with closing(sqlite3.connect(fresh)) as db:
         fks = {r[3]: (r[2], r[4]) for r in db.execute('PRAGMA foreign_key_list(copy_part_substitute)')}
+        indexes = {r[1] for r in db.execute('PRAGMA index_list(copy_part_substitute)')}
     assert fks['source_stock_id'] == ('stock', 'id')
+    assert 'copy_part_substitute_source' in indexes
 
 
 def test_411_file_is_upgraded_in_place_and_its_rows_read_null(tmp_path):

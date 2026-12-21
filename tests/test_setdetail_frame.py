@@ -221,7 +221,8 @@ def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
         _assert_action_pair(phone[theme]['buttons'], ('390', theme), '9px')
         assert phone[theme]['mediaRow'], (theme, phone[theme]['mediaRow'])
         above = phone[theme]['at']['picker'] or phone[theme]['mediaRow']
-        assert abs(phone[theme]['at']['controls']['y'] - above['bottom'] - 10) <= 1, (theme, above, phone[theme]['at']['controls'])
+        # Frame 160 at 390: 12 px from the strip (or the Model select) to the button row (#1683).
+        assert abs(phone[theme]['at']['controls']['y'] - above['bottom'] - 12) <= 1, (theme, above, phone[theme]['at']['controls'])
         assert shown[theme]['mediaRow'] and abs(shown[theme]['at']['controls']['y'] - shown[theme]['mediaRow']['bottom'] - 10) <= 1, (theme, shown[theme]['mediaRow'], shown[theme]['at']['controls'])
 
 

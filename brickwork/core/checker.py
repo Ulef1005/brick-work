@@ -368,9 +368,14 @@ def _model(row):
         sort = row['order_mode']
     if sort not in ORDERS:
         sort = 'inventory'
-    return dict(id=row['session_id'], order=body['order'], cursor=body['cursor'], answers=body['answers'], misses=body['misses'], undo=body['undo'],
-                finished=bool(row['finished']), sort=sort, spares=row['spares'],
-                scope=body.get('scope'), members=body.get('members'), model=body.get('model'), sections=body.get('sections'))
+    result = dict(id=row['session_id'], order=body['order'], cursor=body['cursor'], answers=body['answers'], misses=body['misses'], undo=body['undo'],
+                  finished=bool(row['finished']), sort=sort, spares=row['spares'],
+                  scope=body.get('scope'), members=body.get('members'), model=body.get('model'), sections=body.get('sections'))
+    if 'need' in body:
+        result['need'] = body['need']                                # #1682: missing-only step targets
+    if 'before' in body:
+        result['before'] = body['before']                            # #1682: pieces already found before the missing-only run
+    return result
 
 
 def session(db, copy_id, figure=None):
@@ -396,6 +401,10 @@ def _put_session(db, copy_id, figure, s, started_at=None):
         body['sections'] = s['sections']
     if s.get('scope'):
         body['scope'] = s['scope']                                   # #222/#214: `missing` (the parts the last check left missing) or `skipped`; absent is the whole set
+    if s.get('need') is not None:
+        body['need'] = s['need']                                     # #1682: missing-only step targets
+    if s.get('before') is not None:
+        body['before'] = s['before']                                 # #1682: pieces already found before the missing-only run
     body = json.dumps(body, separators=(',', ':'))
     db.execute('''INSERT INTO main.part_check(copy_id,copy_figure_id,session_id,order_mode,spares,session_json,finished,started_at,updated_at)
                   VALUES(?,?,?,?,?,?,?,?,?)''', (copy_id, figure, s['id'], _legacy_order_mode(s['sort']), s['spares'], body, int(bool(s['finished'])), started_at or stamp, stamp))
@@ -737,6 +746,7 @@ def write(db, copy_id, payload, figure=None):
                             sections[t]['damaged'] = take
                             remaining -= take
                 ordered = [dict(token=t, kind='part', missing=v['missing']) for t, v in sections.items()] + [r for r in ordered if r['kind'] == 'figure']
+            need, before = None, None
             if scope == 'missing':
                 # #222: walk only the parts the last check left missing; every other part keeps its answer from the earlier session.
                 ordered_all = ordered
@@ -747,8 +757,20 @@ def write(db, copy_id, payload, figure=None):
                 valid = {r['token'] for r in ordered_all} if sections is not None else {t for t, r in by_token.items() if r['kind'] != 'spare'}
                 answers = {t: a for t, a in (s or {}).get('answers', {}).items() if t not in walked and t in valid}
                 spares, kept_scope, members = 'no', 'missing', [r['token'] for r in ordered]
+                # #1682: record each walked step's missing count and pieces found before.
+                need, before = {}, {}
+                for r in ordered:
+                    t = r['token']
+                    if sections is not None and t in sections:
+                        need[t] = sections[t]['missing']
+                        before[t] = sections[t]['q'] - need[t]
+                    else:
+                        need[t] = r['missing'] or 0
+                        before[t] = r['quantity'] - need[t]
             s = dict(id=uuid.uuid4().hex, order=[r['token'] for r in ordered], cursor=0, answers=answers, misses=[], undo=[], finished=False, sort=order_mode,
                      spares=spares, scope=kept_scope, members=members, model=model_id, sections=sections)
+            if kept_scope == 'missing':
+                s['need'], s['before'] = need, before
             started_at = None
         else:
             if not s or payload.get('session') != s['id']:
@@ -793,9 +815,20 @@ def write(db, copy_id, payload, figure=None):
                     section = s['sections'].get(token) if sectioned else None
                     quantity = section['q'] if section else r['quantity']
                     before = section['missing'] if section else (r['missing'] or 0)
-                    found = quantity - before + 1 if action == 'found_one' else payload.get('found')
-                    if isinstance(found, bool) or not isinstance(found, int) or not 0 <= found <= quantity:
-                        raise ValueError('Choose a count within the required quantity')
+                    need_map = s.get('need') or {}
+                    before_map = s.get('before') or {}
+                    if s.get('scope') == 'missing' and action != 'found_one' and token in need_map and token in before_map:
+                        # #1682: in a missing-only walk, found counts within the step's missing pieces only.
+                        step_need = need_map.get(token)
+                        step_before = before_map.get(token)
+                        counted = payload.get('found')
+                        if isinstance(counted, bool) or not isinstance(counted, int) or not 0 <= counted <= step_need:
+                            raise ValueError('Choose a count within the missing quantity')
+                        found = step_before + counted
+                    else:
+                        found = quantity - before + 1 if action == 'found_one' else payload.get('found')
+                        if isinstance(found, bool) or not isinstance(found, int) or not 0 <= found <= quantity:
+                            raise ValueError('Choose a count within the required quantity')
                     missing = quantity - found
                     if section:
                         # The line moves by this section's change, so a change made meanwhile (Found 1, Take, an API mark) is kept.

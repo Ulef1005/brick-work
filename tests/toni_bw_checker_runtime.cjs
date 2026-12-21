@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const context={window:{},document:{addEventListener(){}}};
 vm.runInNewContext((fs.readFileSync('static/web/toni/formatting.js','utf8')+fs.readFileSync(require('node:path').join(__dirname,'../static/web/toni/bw-checker.js'),'utf8')),context);
-const {progress,summary,cells,apply,merge,Queue,keyCommand}=context.window.BrickChecker;
+const {progress,summary,cells,apply,merge,Queue,keyCommand,stepNeed}=context.window.BrickChecker;
 const make=()=>({rows:[{token:'p:1',kind:'part',quantity:4,missing:0},{token:'p:2',kind:'part',quantity:2,missing:0},{token:'m:1',kind:'figure',quantity:1,missing:0},{token:'p:3',kind:'spare',quantity:1,missing:1,color_name:'Red',item_no:'b'},{token:'p:4',kind:'spare',quantity:3,missing:0,color_name:'Blue',item_no:'a'}],session:{id:'session',order:['p:1','p:2','m:1'],cursor:0,answers:{},misses:[],undo:[],spares:null,sort:'inventory'}});
 const plain=x=>JSON.parse(JSON.stringify(x));
 const state=make();
@@ -588,4 +588,50 @@ for(const figureMode of [false,true]) {
   screen.click('undo');assert(!screen.stage.text.includes('· 1 damaged'));
   await screen.settle();
   console.log('Brick Work damaged control in the missing-only run passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+
+// #1682: in a missing-only session with need/before maps, Need and Found count the missing pieces; scope all keeps whole-line counts.
+{
+  const missingState=()=>({
+    rows:[{token:'p:1',kind:'part',quantity:4,missing:1}],
+    session:{id:'m1',scope:'missing',need:{'p:1':1},before:{'p:1':3},order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:'no',sort:'inventory'}
+  });
+  const s1=missingState();
+  assert.equal(stepNeed(s1,s1.rows[0],'p:1'),1);
+  apply(s1,{action:'answer',token:'p:1',found:1});
+  assert.equal(s1.rows[0].missing,0);
+  const s0=missingState();
+  apply(s0,{action:'answer',token:'p:1',found:0});
+  assert.equal(s0.rows[0].missing,1);
+  const allState={rows:[{token:'p:1',kind:'part',quantity:4,missing:1}],session:{id:'a1',scope:'all',order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:null,sort:'inventory'}};
+  assert.equal(stepNeed(allState,allState.rows[0],'p:1'),4);
+}
+(async()=>{
+  const missingState=()=>({
+    copy:{id:'copy',completeness_source:'derived'},
+    rows:[{token:'p:1',kind:'part',quantity:4,missing:1,name:'Plate',item_no:'3020',color_name:'Tan'}],
+    session:{id:'m1',scope:'missing',need:{'p:1':1},before:{'p:1':3},order:['p:1'],cursor:0,answers:{},misses:[],undo:[],spares:'no',sort:'inventory'}
+  });
+  const opts={endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'};
+  const screen=boot(missingState(),opts);
+  assert(screen.stage.text.includes('Found ×0'));
+  assert.equal(screen.stage.children[0].children[0].children[2].children[0].children[1].textContent,'1');
+  screen.click('increase');
+  assert(screen.stage.text.includes('Found ×1'));
+  screen.click('answer');await screen.settle();
+  assert.equal(screen.sent[0].payload.found,1);
+  assert.equal(screen.server().rows[0].missing,0);
+  // Checked-so-far card and set_count also count within need.
+  const listed=missingState();listed.session.answers={'p:1':'answered'};listed.session.misses=['p:1'];listed.session.cursor=1;
+  const histScreen=boot(listed,opts);
+  const history=histScreen.root.querySelector('[data-history]');
+  assert(history.text.includes('need 1'));
+  assert(history.text.includes('1 missing'));
+  const steps=()=>history.querySelectorAll('[data-action]').filter(b=>b.dataset.action==='set_count');
+  assert.deepEqual(steps().map(b=>b.disabled),[true,false]);
+  assert.equal(history.querySelectorAll('SPAN').find(n=>n.className==='chk-found-n').text.replace(/\s+/g,' ').trim(),'0 found');
+  histScreen.root.handlers.click({target:steps()[1]});await histScreen.settle();
+  assert.equal(histScreen.sent[0].payload.found,1);
+  assert.equal(histScreen.server().rows[0].missing,0);
+  console.log('Brick Work missing-only need and found stepper passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

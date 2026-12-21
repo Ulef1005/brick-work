@@ -70,9 +70,9 @@ def test_damaged_in_a_missing_only_run_by_line(coll, copy, lines, client):
     assert (damaged(db, a), damaged(db, b)) == (0, 0)
     check.post('set_damaged', token=a['token'], damaged=2)
     assert damaged(db, a) == 2
-    check.post('answer', token=a['token'], found=1)
-    assert damaged(db, a) == 1
-    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (a['id'],)).fetchone()[0] == 3
+    check.post('answer', token=a['token'], found=0)
+    assert damaged(db, a) == 2
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (a['id'],)).fetchone()[0] == 1
 
 
 def test_damaged_in_a_missing_only_run_by_section(coll, copy, lines, client):
@@ -92,8 +92,8 @@ def test_damaged_in_a_missing_only_run_by_section(coll, copy, lines, client):
     assert stored_sections(db, copy)[tower] == 0 and damaged(db, a) == 0
     check.post('set_damaged', token=tower, damaged=1)
     assert stored_sections(db, copy)[tower] == 1 and damaged(db, a) == 1
-    check.post('answer', token=tower, found=0)   # a lower found: Tower's damaged follows it to 0, Main model is untouched
+    check.post('answer', token=tower, found=0)   # a missing-only found counts within the missing pieces, so the lower found is 0 more found and Tower keeps its earlier piece
     after = stored_sections(db, copy)
-    assert after[tower] == 0 and after[main] == 0
-    assert damaged(db, a) == 0
-    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (a['id'],)).fetchone()[0] == 2
+    assert after[tower] == 1 and after[main] == 0
+    assert damaged(db, a) == 1
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (a['id'],)).fetchone()[0] == 1

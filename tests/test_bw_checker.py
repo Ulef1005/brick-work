@@ -509,7 +509,7 @@ def test_a_missing_only_run_walks_the_missing_parts_and_keeps_every_other_answer
     assert s['order'] == [part['token']] and s['scope'] == 'missing' and s['spares'] == 'no' and s['misses'] == []
     assert s['answers'][other['token']] == 'answered' and part['token'] not in s['answers']        # the others keep theirs
     assert checker.view(db, copy)['session']['order'] == [part['token']]                          # nothing joins a chosen walk
-    saved = mutate(db, copy, 'answer', token=part['token'], found=3)
+    saved = mutate(db, copy, 'answer', token=part['token'], found=2)
     assert saved['progress'] == dict(found=0, missing=1, skipped=0, remaining=0)                  # counts are the walked parts only
     done = mutate(db, copy, 'finish', checked=False)
     assert done['session']['finished'] and done['session']['scope'] == 'missing'
@@ -567,7 +567,7 @@ def test_a_missing_only_run_stays_one_through_a_skipped_walk_and_counts_its_memb
     for r in parts:
         mark_missing(db, copy, r['token'], 1)
     mutate(db, copy, 'restart', scope='missing')
-    mutate(db, copy, 'answer', token=parts[0]['token'], found=parts[0]['quantity'] - 1)
+    mutate(db, copy, 'answer', token=parts[0]['token'], found=0)
     mutate(db, copy, 'skip', token=parts[1]['token'])
     saved = mutate(db, copy, 'recheck')
     assert saved['session']['scope'] == 'missing' and saved['session']['order'] == [parts[1]['token']]
@@ -985,3 +985,81 @@ def test_non_section_set_damaged_regression_on_line_and_figure_tokens(coll, copy
     assert tuple(row) == (1, 1)
     with pytest.raises(ValueError, match='Choose a part from this copy'):
         mutate(db, copy, 'set_damaged', token=figure['token'], damaged=1)
+
+
+def test_missing_only_plain_asks_for_the_missing_count_and_completes_the_line(coll, copy):
+    # #1682: Need is the missing count only; pieces found before stay found.
+    db = coll.db
+    state = start(db, copy)
+    answer_all(db, copy, state)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    other = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 2)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    s = checker.session(db, copy)
+    assert s['need'] == {part['token']: 1} and s['before'] == {part['token']: 3}
+    assert checker.view(db, copy)['session']['need'] == {part['token']: 1}
+    assert checker.view(db, copy)['session']['before'] == {part['token']: 3}
+    saved = mutate(db, copy, 'answer', token=part['token'], found=1)
+    row = next(r for r in saved['rows'] if r['token'] == part['token'])
+    assert row['missing'] == 0 and saved['progress'] == dict(found=1, missing=0, skipped=0, remaining=0)
+    assert saved['session']['answers'][other['token']] == 'answered'
+    assert saved['session']['misses'] == []
+
+
+def test_missing_only_sectioned_asks_for_the_section_missing_count(coll, copy, monkeypatch):
+    # #1682: a section step records its own missing count and found-before count.
+    from brickwork.core import models3d
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    other = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 2)
+    item_id = db.execute('SELECT item_id FROM copy WHERE id=?', (copy,)).fetchone()[0]
+    section_data = [
+        {'section': {'sub': 1, 'name': 'Base'}, 'lines': {(part['item_id'], part['color_id']): 2}},
+        {'section': {'sub': 2, 'name': 'Top'}, 'lines': {(part['item_id'], part['color_id']): 2}},
+    ]
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'id': 42, 'item_id': item_id, 'state': 'ready'} if mid == 42 else None)
+    monkeypatch.setattr(models3d, 'main', lambda _db, iid: {'id': 42, 'item_id': item_id, 'state': 'ready'} if iid == item_id else None)
+    monkeypatch.setattr(models3d, 'section_counts', lambda _db, mid: section_data if mid == 42 else [])
+    mutate(db, copy, 'restart', order='section', model=42)
+    mutate(db, copy, 'answer', token=other['token'] + '@n', found=2)
+    mark_missing(db, copy, part['token'], 3)
+    mutate(db, copy, 'restart', order='section', model=42, scope='missing')
+    sec1, sec2 = part['token'] + '@1', part['token'] + '@2'
+    s = checker.session(db, copy)
+    assert s['need'] == {sec1: 2, sec2: 1} and s['before'] == {sec1: 0, sec2: 1}
+    assert s['answers'][other['token'] + '@n'] == 'answered'
+    with pytest.raises(ValueError, match='missing quantity'):
+        mutate(db, copy, 'answer', token=sec2, found=2)
+    saved = mutate(db, copy, 'answer', token=sec2, found=1)
+    assert saved['session']['sections'][sec2]['missing'] == 0
+    assert saved['session']['sections'][sec1]['missing'] == 2
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 2
+
+
+def test_scope_all_has_no_need_or_before_and_keeps_whole_line_counts(coll, copy):
+    # #1682: whole-set checks do not gain need/before and answer against the full quantity.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    assert 'need' not in state['session'] and 'before' not in state['session']
+    body = json.loads(db.execute('SELECT session_json FROM part_check WHERE copy_id=?', (copy,)).fetchone()[0])
+    assert 'need' not in body and 'before' not in body
+    saved = mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert 'need' not in saved['session'] and 'before' not in saved['session']
+    assert next(r for r in saved['rows'] if r['token'] == part['token'])['missing'] == part['quantity'] - 1
+
+
+def test_missing_only_answer_above_need_is_refused(coll, copy):
+    # #1682: counts above the missing count (or non-int/negative/bool) are refused.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    for bad in (2, -1, True, 'one'):
+        with pytest.raises(ValueError, match='missing quantity'):
+            mutate(db, copy, 'answer', token=part['token'], found=bad)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1

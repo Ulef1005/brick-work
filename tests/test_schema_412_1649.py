@@ -72,7 +72,9 @@ def test_411_file_is_upgraded_in_place_and_its_rows_read_null(tmp_path):
 
 
 def test_rollback_412_to_411_leaves_a_file_the_411_statements_run_on(tmp_path):
-    path = make_411(shutil.copyfile(fresh_file(tmp_path), tmp_path / 'rolled_back.db'))
+    path = shutil.copyfile(fresh_file(tmp_path), tmp_path / 'rolled_back.db')
+    with closing(sqlite3.connect(path, isolation_level=None)) as db:
+        db.executescript(ROLLBACK_SQL)
     assert version(path) == '4.11'
     assert [r[1] for r in columns(path)] == COLUMNS_411
     with closing(sqlite3.connect(path)) as db:

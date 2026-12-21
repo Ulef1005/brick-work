@@ -552,6 +552,11 @@ dialog.bm-share-dialog::backdrop {
   display: none;
 }
 
+/* The Sections row belongs to the 3D model: hidden while a picture or photo is shown. */
+.bm-hero-right:has([data-bm-group="model"][hidden]) > a.bm-section-row {
+  display: none;
+}
+
 #bw-collection[data-bm-state="failed"] [data-bm-show-line],
 #bw-collection[data-bm-state="empty"] [data-bm-show-line] {
   display: none;

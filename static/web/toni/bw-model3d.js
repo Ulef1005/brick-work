@@ -329,14 +329,28 @@ let shareDialog = null;
 let shareDialogUrls = [];
 
 function showTemporaryError(btn, text = 'Saving failed') {
+  let label = btn.querySelector('[data-bm-label]');
+  if (!label) {
+    label = document.createElement('span');
+    label.setAttribute('data-bm-label', '');
+    let origText = '';
+    for (const node of Array.from(btn.childNodes)) {
+      if (node.nodeType === 3) {
+        origText += node.nodeValue ?? '';
+        btn.removeChild(node);
+      }
+    }
+    label.textContent = origText.trim();
+    btn.appendChild(label);
+  }
   if (btn.dataset.bmOrigLabel === undefined) {
-    btn.dataset.bmOrigLabel = btn.textContent;
+    btn.dataset.bmOrigLabel = label.textContent;
   }
   const orig = btn.dataset.bmOrigLabel;
-  btn.textContent = text;
+  label.textContent = text;
   clearTimeout(Number(btn.dataset.bmFailTimer || 0));
   btn.dataset.bmFailTimer = String(setTimeout(() => {
-    btn.textContent = orig;
+    label.textContent = orig;
     delete btn.dataset.bmOrigLabel;
     delete btn.dataset.bmFailTimer;
   }, SHARE_FAIL_RESET_MS));
@@ -1692,9 +1706,9 @@ function start(stage) {
     outlineThrough = [];
   }
   function stageClearColor() {
-    const raw = typeof getComputedStyle === 'function'
-      ? (getComputedStyle(stage)?.getPropertyValue('--tw-tile') || '').trim()
-      : '';
+    const styles = typeof getComputedStyle === 'function' ? getComputedStyle(stage) : null;
+    const raw = (styles?.getPropertyValue('--bw-tile') || '').trim()
+      || (styles?.getPropertyValue('--tw-tile') || '').trim();
     return new THREE.Color(raw || '#ffffff');
   }
   function renderStill(width, height, look, card, logoImg) {

@@ -50,6 +50,7 @@ let child=null,socket=null;
   const photo_hidden=!pane||pane.hidden;
   const photo_visible=Boolean(pane&&!pane.hidden&&photoImg&&photoImg.getBoundingClientRect().height>0);
   const picture_visible=Boolean(pic&&!pic.hidden&&pic.getBoundingClientRect().height>0);
+  const sections_visible=[...document.querySelectorAll('.bm-section-row')].some(el=>el.getBoundingClientRect().height>0);
   return {
    thumb_checked:entry?.getAttribute('aria-checked')==='true',
    stage_src:photoImg?photoImg.getAttribute('src'):null,
@@ -57,7 +58,8 @@ let child=null,socket=null;
    photo_visible,
    photo_hidden,
    lightbox_open:Boolean(document.querySelector('dialog[open]')),
-   picture_visible
+   picture_visible,
+   sections_visible
   };
  })()`})).result.value;
  await click('.bm-strip [data-bm-entry="photo"]');
@@ -78,7 +80,10 @@ let child=null,socket=null;
   stage_visible:photo.photo_visible,
   lightbox_open:photo.lightbox_open,
   after_3d:{stage_visible:threeD.stage_visible,photo_hidden:threeD.photo_hidden},
-  after_picture:pic?{stage_visible:pic.stage_visible,picture_visible:pic.picture_visible}:{stage_visible:null,picture_visible:null}
+  after_picture:pic?{stage_visible:pic.stage_visible,picture_visible:pic.picture_visible}:{stage_visible:null,picture_visible:null},
+  sections_after_photo:photo.sections_visible,
+  sections_after_3d:threeD.sections_visible,
+  sections_after_picture:pic?pic.sections_visible:null
  };
  process.stdout.write(JSON.stringify(out)+'\n');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{socket?.close();child?.kill();});

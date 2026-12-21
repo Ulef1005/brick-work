@@ -720,6 +720,7 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
             node.M = np.eye(4, dtype=np.float64)
         node.L = gt_local(node.M)
         node.is_model = is_model_type(parsed.type)
+        pending_step = False
         for sub_ref in parsed.subs:
             child_key = normalize_sub_name(sub_ref.name)
             if child_key in stack:
@@ -728,21 +729,28 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
                 raise ValueError(f"sub-model cycle: {cycle}")
             child_parsed = loader.get(sub_ref.name)
             if child_parsed is None:
+                pending_step = pending_step or sub_ref.step
                 continue
             if is_primitive_type(child_parsed.type):
                 if node.is_model:
                     nodes += 1                      # counted here too, so the stored references stay under the cap
                     if nodes > MAX_NODES:
                         raise ValueError(f"Model exceeds MAX_NODES cap ({MAX_NODES})")
+                    if pending_step and not sub_ref.step:
+                        sub_ref = Sub(sub_ref.code, sub_ref.M, sub_ref.name, True, sub_ref.inverted)
+                    pending_step = False
                     node.loose.append(sub_ref)
                     node.loose_at.append(len(node.children))
                 continue
             if _sheared(sub_ref.M):
                 loader.warnings.append(f"{sub_ref.name}: sheared matrix on type-1 line, skipping")
+                pending_step = pending_step or sub_ref.step
                 continue
-            node.children.append(
-                build(child_parsed, sub_ref.name, sub_ref, node, stack + [child_key], depth + 1)
-            )
+            child = build(child_parsed, sub_ref.name, sub_ref, node, stack + [child_key], depth + 1)
+            if pending_step:
+                child.start = True
+                pending_step = False
+            node.children.append(child)
         return node
 
     initial_stack = [root_key] if root_key is not None else []
@@ -801,6 +809,7 @@ def colour_to_int(code: str) -> int:
 def _walk_tree(
     root: Node,
     root_m: np.ndarray,
+    warnings: Optional[list[str]] = None,
 ) -> tuple[
     list[str],
     list[str],
@@ -841,6 +850,10 @@ def _walk_tree(
             if node_world is None:
                 node_world = rowmajor(mw)
             mat = node_world @ sub_ref.M
+            if _sheared(mat):
+                if warnings is not None:
+                    warnings.append(f"{sub_ref.name}: sheared matrix on type-1 line, skipping")
+                continue
             col = colour_to_int(_resolve_colour_from(node, sub_ref.code))
             mirrored = bool((m4_det3(mat) < 0) != (inverted != sub_ref.inverted))
             raw_loose.append((sub_ref.name, col, node.loose_steps[k], mat, mirrored, len(raw_loose)))
@@ -854,6 +867,10 @@ def _walk_tree(
                     idx = chain.index(child.name, 1)
                     cycle = " > ".join(chain[idx:] + [child.name])
                     raise ValueError(f"sub-model cycle: {cycle}")
+                if _sheared(rowmajor(mc)):
+                    if warnings is not None:
+                        warnings.append(f"{child.name}: sheared matrix on type-1 line, skipping")
+                    continue
                 child_chain = chain + [child.name]
                 sub_path = " > ".join(child_chain)
                 if sub_path not in sub_idx:
@@ -864,13 +881,17 @@ def _walk_tree(
                 places.append(c_sub)
                 walk(child, child_chain, c_sub, c_place, mc, depth + 1, inverted != child.inverted)
             elif child.type:
+                mat = rowmajor(mc)
+                if _sheared(mat):
+                    if warnings is not None:
+                        warnings.append(f"{child.name}: sheared matrix on type-1 line, skipping")
+                    continue
                 part_name = normalize_sub_name(child.name)
                 if part_name not in part_idx:
                     part_idx[part_name] = len(parts)
                     parts.append(part_name)
                 p_i = part_idx[part_name]
                 col = colour_to_int(resolve_colour(child))
-                mat = rowmajor(mc)
                 mirrored = bool((m4_det3(mat) < 0) != (inverted != child.inverted))
                 walk_ord = len(raw_insts)
                 raw_insts.append((p_i, col, child.step, sub_i, place_i, mat, mirrored, walk_ord))
@@ -888,7 +909,7 @@ def list_instances(
     root_m: np.ndarray,
 ) -> tuple[list[str], list[str], list[int], list[tuple[int, int, int, int, int, np.ndarray, bool]]]:
     """Walk the tree to collect parts, subs, places, and sorted instances."""
-    parts, subs, places, inst, _loose = _walk_tree(root, root_m)
+    parts, subs, places, inst, _loose = _walk_tree(root, root_m, None)
     return parts, subs, places, inst
 
 
@@ -923,7 +944,7 @@ def load(model_path: str | Path, library_dir: str | Path, *, data: Optional[byte
     main = loader.set_model_text(text, model_file.name)
     root = build_tree(loader, main)
     compute_steps(root)
-    parts, subs, places, inst, loose = _walk_tree(root, root_matrix())
+    parts, subs, places, inst, loose = _walk_tree(root, root_matrix(), loader.warnings)
     max_step = max(
         max((row[2] for row in inst), default=0),
         max((row[2] for row in loose), default=0),

@@ -133,27 +133,45 @@ def run(db, job):
     saying how many files were not available."""
     source = omr_source.adapter()
     if source is None:
+        _close_download(db, job)
         return 'done', NO_SOURCE, None, None
     item = db.execute('SELECT born_key FROM main.item WHERE id=?', (job['item_id'],)).fetchone()
     number = item['born_key'] if item is not None else None
     if not number:
+        _close_download(db, job)
         return 'done', NO_NUMBER, None, None
     try:
         return _run(db, job, source, number)
     except RetryAfter as wait:
         return 'waiting_for_budget', 'The OMR asked to wait', 'budget', _pause_until(getattr(wait, 'value', None))
     except omr.OmrError as error:
-        return 'failed', _clip(f'The OMR page could not be read: {error}'), 'invalid_reply', None
+        result = 'failed', _clip(f'The OMR page could not be read: {error}'), 'invalid_reply', None
     except NETWORK_ERRORS:
         if (job['attempts'] or 0) < MAX_ATTEMPTS:
             retry_at = _stamp(datetime.now(timezone.utc) + NETWORK_PAUSE)
             return 'waiting_for_budget', 'The OMR did not answer · trying again later', 'budget', retry_at
-        return 'failed', 'The OMR did not answer', 'source_error', None
+        result = 'failed', 'The OMR did not answer', 'source_error', None
     except ValueError as error:
-        return 'failed', _clip(str(error) or 'The model file could not be stored'), 'source_error', None
+        result = 'failed', _clip(str(error) or 'The model file could not be stored'), 'source_error', None
     except Exception:
         logger.warning('The model lookup failed for item %s', job['item_id'], exc_info=True)
-        return 'failed', 'The model lookup failed', 'source_error', None
+        result = 'failed', 'The model lookup failed', 'source_error', None
+    _close_download(db, job)
+    return result
+
+
+def _close_download(db, job):
+    """Re-read `job`'s payload and close a lookup-only job to late download upgrades; returns the payload."""
+    job_id = job.get('id')
+    if job_id is None:
+        return _payload(job['payload'])
+    with transaction(db):
+        current = db.execute('SELECT payload FROM main.job WHERE id=?', (job_id,)).fetchone()
+        payload = _payload(current['payload'] if current is not None else job['payload'])
+        if current is not None and not payload.get('download') and not payload.get('download_closed'):
+            payload['download_closed'] = True
+            db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
+    return payload
 
 
 def _run(db, job, source, number):
@@ -161,16 +179,7 @@ def _run(db, job, source, number):
     with transaction(db):                                # fetched first, written after: no transaction across a request
         models3d.put_lookup(db, job['item_id'], _for_store(answer))
     notes = list(NOTES.get(answer['answer'], ()))
-    job_id = job.get('id')
-    if job_id is not None:
-        with transaction(db):
-            current = db.execute('SELECT payload FROM main.job WHERE id=?', (job_id,)).fetchone()
-            payload = _payload(current['payload'] if current is not None else job['payload'])
-            if current is not None and not payload.get('download'):
-                payload['download_closed'] = True
-                db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
-    else:
-        payload = _payload(job['payload'])
+    payload = _close_download(db, job)
     if payload.get('download'):
         tried, missing = _download_all(db, source, job['item_id'], batch=payload.get('batch'))
         if missing:

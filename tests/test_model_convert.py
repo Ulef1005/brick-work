@@ -1,5 +1,7 @@
 """#1168 slice 6 part A: the `convert` step (LDraw-to-GLB child conversion, limits, dedup)."""
 from datetime import datetime, timedelta, timezone
+import gzip
+import hashlib
 import inspect
 import json
 import logging
@@ -16,6 +18,7 @@ import pytest
 
 from brickwork import ldraw3d
 import brickwork.ldraw3d.__main__ as ldraw3d_main
+from brickwork.ldraw3d import write as ldraw_write
 from brickwork.core import drainer, instruction_thumbnails, model_convert, model_fetch, models3d, omr_source, pipeline
 from brickwork.core.media import media_root
 from brickwork.core.transaction import transaction
@@ -84,6 +87,7 @@ def test_pending_model_converts_to_ready(db, pair):
         f"{model['id']}.glb",
         f"{model['id']}.glb.gz",
         f"{model['id']}.bw.json",
+        f".{model['id']}.lock",
     }
 
 
@@ -504,6 +508,7 @@ def test_failed_reconvert_of_ready_model_keeps_live_files(db, pair, monkeypatch)
         f"{model['id']}.glb",
         f"{model['id']}.glb.gz",
         f"{model['id']}.bw.json",
+        f".{model['id']}.lock",
     }
 
 
@@ -805,3 +810,82 @@ def test_a_retried_older_conversion_wins_over_a_newer_cancel(db, pair):
         db.execute("UPDATE main.job SET state='failed', error='The 3D model could not be converted' WHERE id=?", (older,))
     assert model_convert.queue_stale(db) == 1
     assert [j['id'] for j in _convert_jobs(db, model['id'])][:2] == [older, newer]
+
+
+def test_a_killed_install_is_recovered_by_the_next_run(db, pair, monkeypatch):
+    _install_library(pair, RELEASE)
+    item_id = _set(db)
+    with transaction(db):
+        model = add_model(db, item_id, state='pending', fixture='model3d')
+    first_job = _queue(db, model['id'])
+    status, step = _run(db, first_job)
+    assert status['state'] == 'done'
+    assert step['state'] == 'done'
+
+    stem = str(model['id'])
+    root = Path(media_root(db)).resolve()
+    models_dir = (root / model_convert.MODELS_DIR).resolve()
+    source_path = (root / model['source_path']).resolve()
+    glb_path = models_dir / f'{stem}.glb'
+    gz_path = models_dir / f'{stem}.glb.gz'
+    json_path = models_dir / f'{stem}.bw.json'
+    first_glb = glb_path.read_bytes()
+    first_json = json.loads(json_path.read_text(encoding='utf-8'))
+    assert first_json['credit']['library_release'] == RELEASE
+
+    updated_source = source_path.read_bytes() + b'\n0 second generation\n'
+    source_path.write_bytes(updated_source)
+    second_sha = hashlib.sha256(updated_source).hexdigest()
+    assert second_sha != first_json['source_sha256']
+
+    class Killed(BaseException):
+        pass
+
+    targets = {glb_path, gz_path, json_path}
+    real_replace = ldraw_write.os.replace
+    hit_target = False
+
+    def kill_after_first_live_replace(src, dst, *args, **kwargs):
+        nonlocal hit_target
+        if hit_target:
+            raise Killed('killed mid-install')
+        result = real_replace(src, dst, *args, **kwargs)
+        if Path(dst) in targets:
+            hit_target = True
+        return result
+
+    second_job = _queue(db, model['id'])
+    with monkeypatch.context() as mp:
+        mp.setattr(ldraw_write.os, 'replace', kill_after_first_live_replace)
+        mp.setattr(ldraw_write, '_unlink_quiet', lambda _path: None)
+        with pytest.raises(Killed):
+            pipeline.Pipeline(db).run(second_job)
+
+    assert hit_target
+    assert list(models_dir.glob(f'.{stem}.*.bak.tmp'))
+    assert glb_path.read_bytes() != first_glb
+    assert gzip.decompress(gz_path.read_bytes()) != glb_path.read_bytes()
+
+    status, step = _run(db, second_job)
+    assert status['state'] == 'done'
+    assert step['state'] == 'done'
+    assert models3d.get(db, model['id'])['state'] == 'ready'
+
+    second_glb = glb_path.read_bytes()
+    second_gz = gz_path.read_bytes()
+    second_json = json.loads(json_path.read_text(encoding='utf-8'))
+    assert second_glb != first_glb
+    assert gzip.decompress(second_gz) == second_glb
+    assert second_json['source_sha256'] == second_sha
+    assert second_json['credit']['library_release'] == RELEASE
+
+    related = {
+        p.name for p in models_dir.iterdir()
+        if (p.name.startswith(f'{stem}.') or p.name.startswith(f'.{stem}.')) and p.name != source_path.name
+    }
+    assert related == {
+        f'{stem}.glb',
+        f'{stem}.glb.gz',
+        f'{stem}.bw.json',
+        f'.{stem}.lock',
+    }

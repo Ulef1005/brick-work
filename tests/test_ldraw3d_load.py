@@ -701,3 +701,72 @@ def test_a_model_of_loose_primitives_only_loads_with_steps(tmp_path: Path) -> No
     assert model.inst == []
     assert [row[2] for row in model.loose] == [0, 1]
     assert model.max_step == 1
+
+
+def test_a_shear_composed_from_a_scaled_submodel_is_skipped(tmp_path: Path) -> None:
+    mpd = tmp_path / "composed_shear.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "1 16 0 0 0 2 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "1 4 0 0 0 0.7071 0 0.7071 0 1 0 -0.7071 0 0.7071 bwt-box.dat",
+                "1 2 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert len(model.inst) == 1
+    assert model.inst[0][1] == 2
+    assert any("sheared matrix on type-1 line, skipping" in w for w in model.warnings)
+
+    identity_ldr = tmp_path / "rotated_only.ldr"
+    identity_ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 0.7071 0 0.7071 0 1 0 -0.7071 0 0.7071 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    identity_model = load(identity_ldr, FIXTURE_LDRAW)
+    assert len(identity_model.inst) == 1
+    assert identity_model.warnings == []
+
+
+def test_a_skipped_sheared_reference_keeps_its_step_boundary(tmp_path: Path) -> None:
+    ldr = tmp_path / "sheared_step.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "0 STEP",
+                "1 4 0 -30 0 1 0.5 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 4 0 -60 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert len(model.inst) == 2
+    assert [row[2] for row in model.inst] == [0, 1]
+
+
+def test_a_missing_part_keeps_its_step_boundary(tmp_path: Path) -> None:
+    ldr = tmp_path / "missing_step.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "0 STEP",
+                "1 4 0 -30 0 1 0 0 0 1 0 0 0 1 nosuchpart.dat",
+                "1 4 0 -60 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert len(model.inst) == 2
+    assert [row[2] for row in model.inst] == [0, 1]

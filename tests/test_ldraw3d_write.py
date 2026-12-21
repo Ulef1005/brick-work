@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import sys
 import threading
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -53,10 +54,6 @@ def _read(out: Path, name: str = "fixture") -> SimpleNamespace:
         js=glb.j,
         bw=glb.j["scenes"][glb.j["scene"]]["extras"]["bw"],
     )
-
-
-def _listed(path: Path) -> list[str]:
-    return [name for name in os.listdir(path) if not name.endswith(".lock")]
 
 
 @pytest.fixture(scope="module")
@@ -113,7 +110,7 @@ def test_fixture_converts_to_five_batches_one_mirrored_rule_1(converted: SimpleN
     assert (st.instances, st.batches, st.max_step) == (8, 5, 3)
     assert st.converter_version == CONVERTER_VERSION == 4
     assert isinstance(st.warnings, list)
-    assert sorted(_listed(converted.out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
+    assert sorted(os.listdir(converted.out)) == [".fixture.lock", "fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     bw = converted.bw
     assert len(bw["batches"]) == 5
     assert [b["mirrored"] for b in bw["batches"]].count(True) == 1
@@ -258,7 +255,7 @@ def test_failure_in_the_middle_leaves_out_dir_empty_rule_8(tmp_path: Path, monke
     monkeypatch.setattr(write_mod, "gzip_bytes", boom)
     with pytest.raises(RuntimeError, match="forced failure"):
         convert(MODEL, LDRAW, tmp_path, "fixture")
-    assert _listed(tmp_path) == []
+    assert os.listdir(tmp_path) == [".fixture.lock"]
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
@@ -293,8 +290,8 @@ def test_failure_while_moving_restores_out_dir_rule_8(tmp_path: Path, monkeypatc
     for out in (empty, old):
         with pytest.raises(OSError, match="forced failure"):
             convert(MODEL, LDRAW, out, "fixture")
-    assert _listed(empty) == []
-    assert _listed(old) == ["fixture.glb"]
+    assert os.listdir(empty) == [".fixture.lock"]
+    assert sorted(os.listdir(old)) == [".fixture.lock", "fixture.glb"]
     assert (old / "fixture.glb").read_bytes() == b"old glb"
 
 
@@ -479,7 +476,7 @@ def test_an_interrupted_commit_is_recovered_by_the_next_convert(tmp_path: Path, 
     fresh = tmp_path / "fresh"
     fresh.mkdir()
     convert(MODEL, LDRAW, fresh, "fixture")
-    assert sorted(_listed(out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
+    assert sorted(os.listdir(out)) == [".fixture.lock", "fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     for suffix in SUFFIXES:
         assert (out / f"fixture{suffix}").read_bytes() == (fresh / f"fixture{suffix}").read_bytes()
 
@@ -608,7 +605,7 @@ def test_stale_typed_backup_survives_a_failed_next_commit(tmp_path: Path, monkey
     monkeypatch.setattr(write_mod.os, "replace", failing_replace)
     with pytest.raises(OSError, match="forced failure"):
         convert(MODEL, LDRAW, out, "fixture")
-    assert sorted(_listed(out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
+    assert sorted(os.listdir(out)) == [".fixture.lock", "fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     for suffix, data in recorded.items():
         assert (out / f"fixture{suffix}").read_bytes() == data
     monkeypatch.setattr(write_mod.os, "replace", real_replace)
@@ -629,28 +626,31 @@ def test_concurrent_converts_are_serialised_by_the_lock(tmp_path: Path, monkeypa
         convert(src, LDRAW, ref, "fixture")
         expected[hashlib.sha256(src.read_bytes()).hexdigest()] = (ref / "fixture.glb").read_bytes()
 
+    real_load = write_mod.load
     real_commit = write_mod._commit
-    first_paused = threading.Event()
-    second_at_commit = threading.Event()
-    first_id: list[int] = []
+    barrier = threading.Barrier(2)
     guard = threading.Lock()
+    active = 0
+    max_active = 0
 
-    def paused_commit(*args, **kwargs):
-        tid = threading.get_ident()
+    def synced_load(*args, **kwargs):
+        barrier.wait(timeout=10.0)
+        return real_load(*args, **kwargs)
+
+    def tracked_commit(*args, **kwargs):
+        nonlocal active, max_active
         with guard:
-            if not first_id:
-                first_id.append(tid)
-                is_first = True
-            else:
-                is_first = tid == first_id[0]
-        if is_first:
-            first_paused.set()
-            second_at_commit.wait(timeout=2.0)
-        else:
-            second_at_commit.set()
-        return real_commit(*args, **kwargs)
+            active += 1
+            max_active = max(max_active, active)
+        try:
+            time.sleep(0.2)
+            return real_commit(*args, **kwargs)
+        finally:
+            with guard:
+                active -= 1
 
-    monkeypatch.setattr(write_mod, "_commit", paused_commit)
+    monkeypatch.setattr(write_mod, "load", synced_load)
+    monkeypatch.setattr(write_mod, "_commit", tracked_commit)
     errors: list[BaseException] = []
 
     def run(src: Path) -> None:
@@ -662,15 +662,15 @@ def test_concurrent_converts_are_serialised_by_the_lock(tmp_path: Path, monkeypa
     t1 = threading.Thread(target=run, args=(MODEL,))
     t2 = threading.Thread(target=run, args=(other,))
     t1.start()
-    first_paused.wait(timeout=5.0)
     t2.start()
-    t1.join(timeout=10.0)
-    t2.join(timeout=10.0)
+    t1.join(timeout=30.0)
+    t2.join(timeout=30.0)
     assert not t1.is_alive() and not t2.is_alive()
     if errors:
         raise errors[0]
+    assert max_active == 1
     assert not any(name.endswith(".tmp") for name in os.listdir(out))
-    assert sorted(_listed(out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
+    assert sorted(os.listdir(out)) == [".fixture.lock", "fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     res = _read(out, "fixture")
     assert gzip.decompress(res.gz_bytes) == res.glb_bytes
     sha = res.side["source_sha256"]

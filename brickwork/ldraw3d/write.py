@@ -9,6 +9,7 @@ batches already swapped) and the edges are `mesh.edges` (world space, deduplicat
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import fcntl
 import gzip
@@ -20,7 +21,7 @@ from pathlib import Path
 import re
 import struct
 import tempfile
-from typing import Any, Optional
+from typing import Any, Iterator, Optional, Sequence
 
 import meshoptimizer as mo
 import numpy as np
@@ -730,6 +731,57 @@ def _commit(pairs: list[tuple[Path, Path]], out: Path, name: str, temps: list[Pa
         raise
 
 
+@contextmanager
+def _locked(out: Path, name: str) -> Iterator[None]:
+    """Hold an exclusive flock on `out/.{name}.lock` for the duration of the block."""
+    lock_fd = os.open(out / f".{name}.lock", os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+    finally:
+        os.close(lock_fd)
+
+
+def _install_locked(out: Path, name: str, staged: list[Path], temps: list[Path]) -> None:
+    """Recover missing targets, commit `staged` into place, and remove stale temps."""
+    targets = [out / f"{name}.glb", out / f"{name}.glb.gz", out / f"{name}.bw.json"]
+    _recover_backups(out, name)
+    _commit(list(zip(staged, targets)), out, name, temps)
+    current = {tmp.name for tmp in temps}
+    for stale in _stale_temps(out, name):
+        if stale.name not in current:
+            _unlink_quiet(stale)
+
+
+def install_outputs(out_dir: str | Path, name: str, staged: Sequence[Path]) -> None:
+    """Install staged `<name>.glb`, `<name>.glb.gz` and `<name>.bw.json` into `out_dir`.
+
+    `staged` must hold those three files in that order on the same filesystem as `out_dir`;
+    they are moved into place, not copied. Same guarantees as `convert`'s commit: runs under
+    an exclusive lock on `out/.{name}.lock`, restores missing targets from typed stale
+    backups before committing, rolls back with typed backups on failure, removes stale
+    temporary files after committing, and unlinks only the backups it created (leaving
+    `staged` in place on failure so the caller keeps ownership).
+    """
+    _check_name(name)
+    out = Path(out_dir)
+    if not out.is_dir():
+        raise NotADirectoryError(f"output folder does not exist: {out}")
+    staged_paths = [Path(p) for p in staged]
+    if len(staged_paths) != 3:
+        raise ValueError("staged must contain glb, glb.gz and bw.json")
+    with _locked(out, name):
+        temps: list[Path] = []
+        try:
+            _install_locked(out, name, staged_paths, temps)
+        finally:
+            for tmp in temps:
+                _unlink_quiet(tmp)
+
+
 def convert(
     model_path: str | Path,
     library_dir: str | Path,
@@ -762,27 +814,14 @@ def convert(
     model = load(model_path, library_dir, data=data)
     glb, bw, stats = build(model, library_dir, credit=bw_credit, source_sha256=source_sha256)
     sidecar = sidecar_bytes(bw)
-    targets = [out / f"{name}.glb", out / f"{name}.glb.gz", out / f"{name}.bw.json"]
-    lock_fd = os.open(out / f".{name}.lock", os.O_RDWR | os.O_CREAT, 0o644)
-    try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    with _locked(out, name):
+        temps: list[Path] = []
         try:
-            temps: list[Path] = []
-            try:
-                _recover_backups(out, name)
-                tmp_glb = _write_temp(out, name, ".glb", glb, temps)
-                tmp_gz = _write_temp(out, name, ".glb.gz", gzip_bytes(glb), temps)
-                tmp_json = _write_temp(out, name, ".bw.json", sidecar, temps)
-                _commit(list(zip([tmp_glb, tmp_gz, tmp_json], targets)), out, name, temps)
-                current = {tmp.name for tmp in temps}
-                for stale in _stale_temps(out, name):
-                    if stale.name not in current:
-                        _unlink_quiet(stale)
-            finally:
-                for tmp in temps:
-                    _unlink_quiet(tmp)
+            tmp_glb = _write_temp(out, name, ".glb", glb, temps)
+            tmp_gz = _write_temp(out, name, ".glb.gz", gzip_bytes(glb), temps)
+            tmp_json = _write_temp(out, name, ".bw.json", sidecar, temps)
+            _install_locked(out, name, [tmp_glb, tmp_gz, tmp_json], temps)
         finally:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
-    finally:
-        os.close(lock_fd)
+            for tmp in temps:
+                _unlink_quiet(tmp)
     return stats

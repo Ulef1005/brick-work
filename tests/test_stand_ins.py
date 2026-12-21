@@ -36,7 +36,7 @@ def test_49_upgrade_adds_copy_part_substitute_matching_fresh_schema(tmp_path):
             closing(connect(tmp_path / 'fresh.db', tmp_path / 'catalogue.db')) as fresh:
         assert upgraded.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == SCHEMA_VERSION
         cols = [r[1] for r in upgraded.execute('PRAGMA main.table_xinfo(copy_part_substitute)')]
-        assert cols == ['id', 'copy_part_id', 'item_id', 'color_id', 'quantity']
+        assert cols == ['id', 'copy_part_id', 'item_id', 'color_id', 'quantity', 'source_stock_id']
 
         names = (
             'copy_part_substitute',

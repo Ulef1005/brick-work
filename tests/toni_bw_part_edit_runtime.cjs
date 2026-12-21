@@ -315,5 +315,36 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
     assert.equal(t.named.save.disabled, false);
     assert.equal(t.reloads.length, 0);
   }
+  // #1646: while a Set is checked request is in flight, every control that ignores taps is disabled; a Save click sends nothing; after an error each control is as it was before the save.
+  {
+    let resolveChecked;
+    t = build({response: () => new Promise(resolve => { resolveChecked = resolve; })});
+    t.named.edit.fire('click'); t.rows[1].box.fire('click');
+    const controls = [t.named.save, t.named.cancel, t.sw, t.box, t.instructions, t.rows[0].box, t.rows[0].minus, t.rows[0].plus, t.rows[1].box, t.rows[1].minus, t.rows[1].plus];
+    const before = controls.map(c => c.disabled);
+    const pendingChecked = t.sw.fire('click');
+    for (let i = 0; i < 20 && !resolveChecked; i++) await Promise.resolve();
+    assert.deepEqual(controls.map(c => c.disabled), controls.map(() => true));
+    t.named.save.fire('click');
+    assert.equal(t.calls.length, 1);
+    resolveChecked({ok: false, json: async () => ({message: 'Nope'})});
+    await pendingChecked;
+    assert.equal(t.named['switch-note'].textContent, 'Nope');
+    assert.deepEqual(controls.map(c => c.disabled), before);
+    assert.equal(t.reloads.length, 0);
+  }
+  // #1646: a failed switch with a clean model leaves Save disabled; a control disabled before the save stays disabled after a failed save.
+  {
+    t = build({response: {ok: false, json: async () => ({message: 'Nope'})}});
+    t.named.edit.fire('click');
+    t.instructions.disabled = true;
+    await t.box.fire('click');
+    assert.equal(t.named.save.disabled, true); assert.equal(t.instructions.disabled, true); assert.equal(t.box.disabled, false);
+    t = build({response: {ok: false, json: async () => ({message: 'Nope'})}});
+    t.named.edit.fire('click'); t.rows[1].box.fire('click');
+    t.sw.disabled = true;
+    await t.named.save.fire('click');
+    assert.equal(t.sw.disabled, true); assert.equal(t.named.save.disabled, false); assert.equal(t.named.save.textContent, 'Retry');
+  }
   console.log('part edit runtime ok');
 })().catch(error => { console.error(error); process.exit(1); });

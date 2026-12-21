@@ -1,6 +1,6 @@
 ---
 audience: user
-verified: 1.2
+verified: 1.3
 ---
 
 # Take the demo tour

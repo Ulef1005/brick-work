@@ -1060,6 +1060,7 @@ main .key-need a:not(.button) { min-height:44px;display:inline-flex;align-items:
 #bw-collection .bc-pl-sum { font:400 13px/18px var(--tw-mono);color:var(--tw-text-2); }
 #bw-collection .bc-pl-save { flex:none;min-height:56px;height:56px;padding:0 24px;border-radius:10px;font:600 16px var(--tw-font);cursor:pointer; }
 #bw-collection .bc-pl-save:disabled { opacity:.4;cursor:default; }
+#bw-collection .bc-pl-cancel:disabled, #bw-collection .bc-pl-box:disabled, #bw-collection .bc-switch:disabled { opacity:.4;cursor:default; }
 #bw-collection .bc-pl-warn { margin:0;padding:10px 12px;border-radius:10px;background:var(--tw-danger-soft);color:var(--tw-text);font:400 13px/18px var(--tw-font); }
 @media(max-width:1023px) { #bw-collection .bc-pl-bar { bottom:var(--bw-bottom,0px);padding-bottom:12px; } }
 

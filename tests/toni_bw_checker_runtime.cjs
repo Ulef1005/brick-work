@@ -443,6 +443,31 @@ for(const figureMode of [false,true]) {
  console.log('Brick Work checker end steps and missing-only run passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
+// #1575: the damaged control on a part line: closed by default, D opens it, "+" posts set_damaged, the found button counts it, Undo takes it back; a figure line has none.
+(async()=>{
+ const initial=make();initial.copy={id:'copy',completeness_source:'derived'};
+ initial.rows.forEach(r=>{r.name='Part';r.item_no=r.token;r.color_name='Red';});
+ assert.deepEqual(plain(keyCommand('d',false,true,4)),{action:'toggle_damaged'});assert.equal(keyCommand('d',false,true,null),null);assert.equal(keyCommand('d',true,true,4),null);
+ const clamped=make();apply(clamped,{action:'set_damaged',token:'p:1',damaged:9});assert.equal(clamped.rows[0].damaged,4);
+ clamped.session.sections={'p:2@a':{q:3,missing:1,damaged:0}};apply(clamped,{action:'set_damaged',token:'p:2@a',damaged:5});assert.equal(clamped.session.sections['p:2@a'].damaged,2);
+ let screen=boot(initial,{endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'});
+ const actions=name=>screen.stage.querySelectorAll('[data-action]').filter(b=>b.dataset.action===name);
+ assert.equal(actions('toggle_damaged').length,1);assert(!screen.stage.text.includes('Damaged pieces are there'),'closed by default');
+ screen.key('d');assert(screen.stage.text.includes('Damaged pieces are there, so they count as found.'));assert(screen.stage.text.includes('of 4'));
+ assert.deepEqual(actions('set_damaged').map(b=>b.disabled),[true,false]);   // − stops at 0
+ screen.click('set_damaged');
+ assert(screen.stage.text.includes('Found ×4 · 1 damaged'));
+ const posted=screen.sent[0].payload;assert.deepEqual([posted.action,posted.token,posted.damaged],['set_damaged','p:1',1]);
+ await screen.settle();
+ screen.click('undo');assert(!screen.stage.text.includes('· 1 damaged'));assert(screen.stage.text.includes('Found ×4'));
+ await screen.settle();
+ const lined=make();lined.copy={id:'copy',completeness_source:'derived'};lined.session.cursor=2;lined.rows.forEach(r=>{r.name='Part';r.item_no=r.token;r.color_name='Red';});
+ screen=boot(lined,{endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'});
+ assert(screen.stage.text.includes('Figure review'));assert.equal(screen.stage.querySelectorAll('[data-action]').filter(b=>b.dataset.action==='toggle_damaged').length,0);
+ screen.key('d');assert.equal(screen.sent.length,0);assert(!screen.stage.text.includes('Damaged pieces are there'));
+ console.log('Brick Work damaged control passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+
 // Review of a part outside a narrowed walk joins the walk; a missing-only run stays one after a skipped walk and counts its own members.
 {
   const s=make();s.session.order=['p:1'];s.session.cursor=1;s.session.answers={'p:1':'answered'};
@@ -451,3 +476,116 @@ for(const figureMode of [false,true]) {
   apply(run,{action:'recheck'});assert.equal(run.session.scope,'missing');assert.deepEqual(plain(run.session.order),['p:2']);
   assert.deepEqual(plain(progress(run)),{found:1,missing:0,skipped:1,remaining:0});
 }
+
+// #1463 / #1601: section-step apply() updates section and line deltas, and step UI state tracks the step token.
+(async()=>{
+  const sectioned=()=>({
+    copy:{id:'copy',completeness_source:'derived'},
+    rows:[{token:'p:X',kind:'part',quantity:4,missing:0,name:'Brick',item_no:'3001',color_name:'Red'}],
+    session:{id:'sec-session',sort:'section',model:1,order:['p:X@main','p:X@1'],cursor:0,answers:{},misses:[],undo:[],spares:null,
+      sections:{'p:X@main':{q:2,missing:0,damaged:0},'p:X@1':{q:2,missing:0,damaged:0}}}
+  });
+  const s=sectioned();
+  apply(s,{action:'answer',token:'p:X@1',found:1});
+  assert.equal(s.session.sections['p:X@1'].missing,1);
+  assert.equal(s.rows[0].missing,1);
+  assert.equal(s.session.answers['p:X@1'],'answered');
+  assert.equal(s.session.answers['p:X'],undefined);
+  assert.deepEqual(plain(s.session.misses),['p:X@1']);   // Missing so far holds step tokens, as the server keeps them
+  apply(s,{action:'found_one',token:'p:X@1'});
+  assert.equal(s.session.sections['p:X@1'].missing,0);
+  assert.equal(s.rows[0].missing,0);
+  assert.deepEqual(plain(s.session.misses),[]);
+  apply(s,{action:'skip',token:'p:X@main'});
+  assert.equal(s.session.answers['p:X@main'],'skipped');
+  const screen=boot(sectioned(),{endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'});
+  assert(screen.stage.text.includes('Found ×2'));
+  screen.key('d');assert(screen.stage.text.includes('Damaged pieces are there'));
+  screen.click('answer');await screen.settle();
+  assert.equal(screen.sent[0].payload.token,'p:X@main');
+  assert(!screen.stage.text.includes('Damaged pieces are there'));
+  assert(screen.stage.text.includes('Found ×2'));
+  screen.click('decrease');screen.click('answer');await screen.settle();
+  assert.deepEqual([screen.sent[1].payload.token,screen.sent[1].payload.found],['p:X@1',1]);
+  screen.click('back');await screen.settle();
+  assert(screen.stage.text.includes('Recorded · 1 missing'));
+  console.log('Brick Work by-section apply and step card passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+
+// #1463: what a by-section step shows: heading, section need, the "asked there" line, the "Not in the model" group and the finished list.
+(async()=>{
+  const fixture=(order,sections,labels,extra={})=>({
+    copy:{id:'copy',completeness_source:'derived'},
+    rows:[{token:'p:X',kind:'part',quantity:4,missing:0,name:'Brick',item_no:'3001',color_name:'Red'}],
+    session:{id:'sec-ui',sort:'section',model:1,order,cursor:0,answers:{},misses:[],undo:[],spares:null,sections,section_labels:labels,...extra}
+  });
+  const opts={endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'};
+  const squash=t=>t.replace(/\s+/g,' ');
+  let screen=boot(fixture(['p:X@main','p:X@1'],{'p:X@main':{q:2,missing:0,damaged:0},'p:X@1':{q:2,missing:0,damaged:0}},{'p:X@main':'Castle','p:X@1':'Tower'}),opts);
+  let text=squash(screen.stage.text);
+  assert(text.includes('Castle · step 1 of 2'));assert(/Need 2\b/.test(text));
+  assert(text.includes('2 in Castle · 2 more in Tower, asked there'));
+  assert(!text.includes('Part line'));
+  assert(!text.includes('These lines are in the inventory'));
+  // the labels stay when a server result carries a session without them
+  const kept=merge(plain(fixture(['p:X@n'],{'p:X@n':{q:1,missing:0}},{'p:X@n':'Not in the model'})),{partial:true,session:{id:'sec-ui',order:['p:X@n']},rows:[]});
+  assert.equal(kept.session.section_labels['p:X@n'],'Not in the model');
+  screen=boot(fixture(['p:X@n'],{'p:X@n':{q:1,missing:0,damaged:0}},{'p:X@n':'Not in the model'}),opts);
+  text=squash(screen.stage.text);
+  assert(text.includes('These lines are in the inventory, but not in the 3D model. They are checked before the minifigures, so nothing in the inventory is left out.'));
+  assert(text.includes('Not in the model · step 1 of 1'));
+  assert(text.includes('In the inventory, but the 3D model does not use it.'));
+  assert(!text.includes('asked there'));
+  // the finished view: one row per section with missing parts, and the sentence for a line missing in two sections
+  const done=fixture(['p:X@main','p:X@1'],{'p:X@main':{q:4,missing:1,damaged:0},'p:X@1':{q:2,missing:1,damaged:0}},{'p:X@main':'Castle','p:X@1':'Drawbridge'},{cursor:2,spares:'no',misses:['p:X@main','p:X@1'],answers:{'p:X@main':'answered','p:X@1':'answered'}});
+  done.rows[0].quantity=6;done.rows[0].missing=2;
+  screen=boot(done,opts);
+  screen.click('finish_view');
+  text=squash(screen.stage.text);
+  assert(text.includes('Missing · one row per section'));assert(!text.includes('Missing so far'));
+  assert(text.includes('Castle'));assert(text.includes('1 of 4 missing'));assert(text.includes('Drawbridge'));assert(text.includes('1 of 2 missing'));
+  assert(text.includes('Brick is missing once in Castle and once in Drawbridge: the set misses 2 of its 6. The result is the same as a check in Inventory order.'));
+  // an undo of the start returns no session: the labels must not make an empty object of it
+  assert.equal(merge(plain(fixture(['p:X@main'],{'p:X@main':{q:2,missing:0}},{'p:X@main':'Castle'})),{partial:true,session:null,rows:[]}).session,null);
+  // the progress counts steps: one answered section of two leaves one to check
+  const half=fixture(['p:X@main','p:X@1'],{'p:X@main':{q:2,missing:0,damaged:0},'p:X@1':{q:2,missing:0,damaged:0}},{'p:X@main':'Castle','p:X@1':'Tower'},{cursor:1,answers:{'p:X@main':'answered'}});
+  assert.deepEqual(plain(progress(half)),{found:1,missing:0,skipped:0,remaining:1});
+  console.log('Brick Work by-section step card and finished list passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+
+// #1575 slice 4 (frame 156): the damaged control in a missing-only run, by line and by section: "Some are damaged", D opens it, "+" posts set_damaged, Undo takes it back, a lower found lowers damaged.
+(async()=>{
+  const opts={endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'};
+  const actions=(screen,name)=>screen.stage.querySelectorAll('[data-action]').filter(b=>b.dataset.action===name);
+  const run=make();run.copy={id:'copy',completeness_source:'derived'};run.rows.forEach(r=>{r.name='Part';r.item_no=r.token;r.color_name='Red';});
+  run.rows[1].quantity=3;run.rows[1].missing=1;run.session.scope='missing';run.session.members=['p:2'];run.session.order=['p:2'];run.session.answers={'p:1':'answered'};run.session.spares='no';
+  let screen=boot(run,opts);
+  assert(screen.stage.text.includes('Missing only'));assert.equal(actions(screen,'toggle_damaged').length,1);assert(!screen.stage.text.includes('Damaged pieces are there'),'closed by default');
+  screen.key('d');assert(screen.stage.text.includes('Damaged pieces are there, so they count as found.'));assert(screen.stage.text.includes('of 2'));
+  screen.click('set_damaged');
+  assert.deepEqual(plain([screen.sent[0].payload.action,screen.sent[0].payload.token,screen.sent[0].payload.damaged]),['set_damaged','p:2',1]);
+  assert(screen.stage.text.includes('Found ×3 · 1 damaged'));
+  screen.click('undo');assert(!screen.stage.text.includes('· 1 damaged'));assert(screen.stage.text.includes('Found ×3'));   // before the save lands: the stub server returns no rows
+  await screen.settle();assert.deepEqual(screen.sent.map(x=>x.payload.action),['set_damaged','undo']);
+  // damaged 2 of 2 found, then an answer of 1 found lowers it to 1, on the screen and on the server
+  const more=()=>actions(screen,'set_damaged').find(b=>b.dataset.delta==='1');
+  screen.root.handlers.click({target:more()});screen.root.handlers.click({target:more()});
+  assert(screen.stage.text.includes('Found ×3 · 2 damaged'));assert(more().disabled,'+ stops at the pieces found');
+  await screen.settle();assert.equal(screen.server().rows[1].damaged,2);
+  screen.key('1');screen.click('answer');await screen.settle();
+  assert.deepEqual(plain([screen.sent.at(-1).payload.action,screen.sent.at(-1).payload.found]),['answer',1]);assert.equal(screen.server().rows[1].damaged,1);
+  // by section: the step is the section token, bounded by that section's found
+  const sec={copy:{id:'copy',completeness_source:'derived'},rows:[{token:'p:X',kind:'part',quantity:4,missing:1,name:'Brick',item_no:'3001',color_name:'Red'}],
+    session:{id:'sec-missing',sort:'section',model:1,scope:'missing',members:['p:X@1'],order:['p:X@1'],cursor:0,answers:{'p:X@main':'answered'},misses:[],undo:[],spares:'no',
+      sections:{'p:X@main':{q:2,missing:0,damaged:0},'p:X@1':{q:2,missing:1,damaged:0}},section_labels:{'p:X@main':'Castle','p:X@1':'Tower'}}};
+  screen=boot(sec,opts);
+  assert(screen.stage.text.includes('Tower · step 1 of 1'));assert(screen.stage.text.includes('Missing only'));assert.equal(actions(screen,'toggle_damaged').length,1);
+  screen.key('d');assert(screen.stage.text.includes('of 1'));
+  screen.click('set_damaged');
+  assert.deepEqual(plain([screen.sent[0].payload.action,screen.sent[0].payload.token,screen.sent[0].payload.damaged]),['set_damaged','p:X@1',1]);
+  assert(screen.stage.text.includes('Found ×2 · 1 damaged'));
+  await screen.settle();assert.equal(screen.server().session.sections['p:X@1'].damaged,1);assert.equal(screen.server().session.sections['p:X@main'].damaged,0);
+  screen.click('undo');assert(!screen.stage.text.includes('· 1 damaged'));
+  await screen.settle();
+  console.log('Brick Work damaged control in the missing-only run passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});

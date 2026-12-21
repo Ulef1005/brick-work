@@ -150,12 +150,28 @@ def copy(db, copy_id):
 
 def checked_flag(db, create=False):
     """The id of the status flag "Set is checked" (live), or None; with `create` it is made as a system flag and the creation is audited."""
-    row = db.execute("SELECT id FROM main.flag WHERE archived_at IS NULL AND kind='status' AND name=? ORDER BY id LIMIT 1", (CHECKED_FLAG,)).fetchone()
-    if row:
-        return row[0]
+    return status_flag(db, CHECKED_FLAG, create)
+
+
+SWITCH_FLAGS = (CHECKED_FLAG, 'Box present', 'Instructions present')      # #1607: the copy page's row of three switches
+
+
+def status_flag(db, name, create=False):
+    """The id of the live status flag `name`, or None; with `create` it is made as a system flag and the creation is audited.
+    The other names in `SWITCH_FLAGS` match case-insensitively (`collection.system_flag_rows`) and raise if more than one live flag matches."""
+    if name in SWITCH_FLAGS and name != CHECKED_FLAG:
+        found = collection.system_flag_rows(db, name)
+        if len(found) > 1:
+            raise ValueError(f'Two status flags are called {name} · keep one')
+        if found:
+            return found[0][0]
+    else:
+        row = db.execute("SELECT id FROM main.flag WHERE archived_at IS NULL AND kind='status' AND name=? ORDER BY id LIMIT 1", (name,)).fetchone()
+        if row:
+            return row[0]
     if not create:
         return None
-    flag = dict(id=uuid.uuid4().hex, name=CHECKED_FLAG, kind='status', shown_on_grid=1, system=1, created_at=now())
+    flag = dict(id=uuid.uuid4().hex, name=name, kind='status', shown_on_grid=1, system=1, created_at=now())
     db.execute('INSERT INTO main.flag(id,name,kind,shown_on_grid,system,created_at) VALUES(:id,:name,:kind,:shown_on_grid,:system,:created_at)', flag)
     audit(db, 'flag:' + flag['id'], 'record', None, flag)
     return flag['id']
@@ -419,6 +435,13 @@ def snapshot(db, copy_id, tokens=(), figure=None):
 
 
 def _restore(db, copy_id, value, figure=None):
+    for name, on in (value.get('flags') or {}).items():      # #1607: a Box or Instructions switch
+        if name in SWITCH_FLAGS:
+            flag = status_flag(db, name, create=bool(on))
+            if flag:
+                db.execute('DELETE FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag))
+                if on:
+                    db.execute('INSERT INTO main.copy_flag(copy_id,flag_id) VALUES(?,?)', (copy_id, flag))
     if 'checked_flag' in value:
         flag = checked_flag(db, create=bool(value['checked_flag']))
         if flag:
@@ -463,7 +486,22 @@ def view(db, copy_id):
     s = normalise(s, _kinds(s, {r['token']: r for r in inventory}), _found_in_full(s, inventory))
     saved = db.execute("SELECT at FROM main.event WHERE entity_kind='part_check' AND entity_id=? AND field='save' AND via IN ('app','api','cli') ORDER BY id DESC LIMIT 1",
                        (entity_id(copy_id),)).fetchone() if s else None
-    return dict(copy=c, rows=inventory, session=s, saved_at=saved[0] if saved else None)
+    from . import models3d
+    if _sectioned(s):
+        s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))     # read-only: never stored
+    main = models3d.main(db, _copy_item_id(db, copy_id))
+    ready = bool(main) and main['state'] == 'ready' and bool(models3d.section_counts(db, main['id']))
+    return dict(copy=c, rows=inventory, session=s, saved_at=saved[0] if saved else None, section_model=dict(id=main['id']) if ready else None)
+
+
+def _section_labels(s, counts):
+    """`{token: name}` of the sections of a section session: 'n' is "Not in the model", the rest is named by the model's section list."""
+    names = {str(x['section']['sub']): x['section']['name'] for x in counts or []}
+    labels = {}
+    for token in s['sections']:
+        key = token.partition('@')[2]
+        labels[token] = 'Not in the model' if key == 'n' else names.get(key, key)
+    return labels
 
 
 def figure_view(db, copy_id, figure_id):
@@ -534,6 +572,9 @@ def saved_view(db, copy_id, tokens=(), figure=None):
         counts[category] += 1
     c = copy(db, copy_id)
     c['set_checked'] = checked(db, copy_id)
+    if _sectioned(s):
+        from . import models3d
+        s = dict(s, section_labels=_section_labels(s, models3d.section_counts(db, s.get('model'))))
     return dict(partial=True, copy=c, rows=rows(db, copy_id, images=False, tokens=set(tokens), figure=figure), progress=counts, session=s)
 
 
@@ -676,12 +717,22 @@ def write(db, copy_id, payload, figure=None):
                     if previous and all(t in previous and 0 <= previous[t]['missing'] <= steps[t] for t in mine) and sum(previous[t]['missing'] for t in mine) == line_missing:
                         for t in mine:
                             sections[t]['missing'] = previous[t]['missing']
-                        continue
-                    remaining = line_missing
-                    for t in mine:
-                        take = min(remaining, steps[t])
-                        sections[t]['missing'] = take
-                        remaining -= take
+                            if 'damaged' in previous[t]:
+                                sections[t]['damaged'] = max(0, min(previous[t].get('damaged', 0), steps[t] - previous[t]['missing']))
+                    else:
+                        remaining = line_missing
+                        for t in mine:
+                            take = min(remaining, steps[t])
+                            sections[t]['missing'] = take
+                            remaining -= take
+                    # The line's damaged pieces stay on the sections: when the carried counts do not add up to the line, hand them out in order, each within its section's found.
+                    line_damaged = max(0, min(by_token[line]['damaged'] or 0, sum(sections[t]['q'] - sections[t]['missing'] for t in mine)))
+                    if sum(sections[t].get('damaged', 0) for t in mine) != line_damaged:
+                        remaining = line_damaged
+                        for t in mine:
+                            take = min(remaining, sections[t]['q'] - sections[t]['missing'])
+                            sections[t]['damaged'] = take
+                            remaining -= take
                 ordered = [dict(token=t, kind='part', missing=v['missing']) for t, v in sections.items()] + [r for r in ordered if r['kind'] == 'figure']
             if scope == 'missing':
                 # #222: walk only the parts the last check left missing; every other part keeps its answer from the earlier session.
@@ -702,7 +753,7 @@ def write(db, copy_id, payload, figure=None):
             if action in ('answer', 'found_one', 'set_count', 'set_damaged', 'skip', 'select'):
                 if not tokens or (action not in ('found_one', 'set_count', 'set_damaged', 'select') and token not in s['order']):     # Found 1 and the stepper of Missing so far also reach a part outside a narrowed walk
                     raise ValueError('Choose a part from this copy')
-                if sectioned and action != 'set_damaged' and token not in kinds:      # a section session answers its section tokens, not the bare line
+                if sectioned and token not in kinds:                                 # a section session answers its section tokens, not the bare line
                     raise ValueError('Choose a part from this copy')
                 r = by_token[base]
                 if action == 'select':
@@ -718,12 +769,21 @@ def write(db, copy_id, payload, figure=None):
                 elif action == 'set_damaged':
                     if figure:                                              # damaged is tracked on set checks only
                         raise ValueError('Choose a part from this copy')
-                    r = _part_row(by_token, token)
-                    found = r['quantity'] - (r['missing'] or 0)
+                    section = s['sections'].get(token) if sectioned else None
+                    if sectioned and section is None and any(base_token(t) == token for t in s['sections']):
+                        raise ValueError('Choose a part from this copy')              # a split line is answered per section; a line added after the start is its own step
+                    r = _part_row(by_token, base if section else token)
+                    found = (section['q'] - section['missing']) if section else ((r['quantity'] or 0) - (r['missing'] or 0))
                     damaged = payload.get('damaged')
                     if isinstance(damaged, bool) or not isinstance(damaged, int) or not 0 <= damaged <= found:
                         raise ValueError('Choose a damaged count within the parts found')
-                    mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(damaged=damaged))
+                    if section:
+                        old_damaged = section.get('damaged', 0)
+                        new_line = max(0, min(r['quantity'] - (r['missing'] or 0), (r['damaged'] or 0) + (damaged - old_damaged)))
+                        mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(damaged=new_line))
+                        section['damaged'] = damaged
+                    else:
+                        mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, dict(damaged=damaged))
                     unlabel(db, copy_id)                                      # a hand-made change drops the "Checked on Rebrickable" label (#489)
                     settle()
                 else:
@@ -740,10 +800,15 @@ def write(db, copy_id, payload, figure=None):
                         fields = dict(missing=line_missing)
                         if all(s['answers'].get(t) == 'answered' for t in s['sections'] if base_token(t) == base and t != token):
                             fields['checked'] = True
-                        if (r['damaged'] or 0) > r['quantity'] - line_missing:
-                            fields['damaged'] = r['quantity'] - line_missing
+                        section_damaged_before = section.get('damaged', 0)
+                        section_damaged_after = min(section_damaged_before, found)
+                        line_damaged = max(0, min(r['quantity'] - line_missing, (r['damaged'] or 0) + (section_damaged_after - section_damaged_before)))
+                        if line_damaged != (r['damaged'] or 0):
+                            fields['damaged'] = line_damaged
                         mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
                         section['missing'] = missing
+                        if 'damaged' in section or section_damaged_after != section_damaged_before:
+                            section['damaged'] = section_damaged_after
                     elif token.startswith('p:'):
                         fields = dict(checked=True, missing=missing)
                         if (r['damaged'] or 0) > found:
@@ -951,17 +1016,36 @@ def found_all(db, copy_id, token):
 def set_checked(db, copy_id, wanted):
     """Set or clear the status flag "Set is checked" on a live copy (made when it does not exist yet and is wanted) and let the derived
     completeness follow. One receipt, also when nothing changes. Returns the event id."""
+    return set_switch(db, copy_id, CHECKED_FLAG, wanted)
+
+
+def set_switch(db, copy_id, name, wanted):
+    """Set or clear one of the copy page's switch flags (`SWITCH_FLAGS`, #1607) on a live copy, the flag made when it does not exist yet
+    and is wanted; the derived completeness follows. One receipt, also when nothing changes. Returns the event id."""
+    if name not in SWITCH_FLAGS:
+        raise errors.ValidationFailed('Not a switch of the copy page')
     with transaction(db):
         copy(db, copy_id)
-        flag = checked_flag(db, create=bool(wanted))
-        old = snapshot(db, copy_id)
-        unlabel(db, copy_id)
+        flag = status_flag(db, name, create=bool(wanted))
+
+        def state():
+            value = snapshot(db, copy_id)
+            if name != CHECKED_FLAG:      # Box and Instructions are no check: the receipt keeps their own flag, so Undo brings it back
+                value['flags'] = {name: _flag_on(db, copy_id, flag)}
+            return value
+        old = state()
+        if name == CHECKED_FLAG:
+            unlabel(db, copy_id)
         if flag:
             db.execute('DELETE FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag))
             if wanted:
                 db.execute('INSERT INTO main.copy_flag(copy_id,flag_id) VALUES(?,?)', (copy_id, flag))
         recompute(db, copy_id)
-        return _record(db, copy_id, old, snapshot(db, copy_id))
+        return _record(db, copy_id, old, state())
+
+
+def _flag_on(db, copy_id, flag):
+    return bool(flag) and db.execute('SELECT 1 FROM main.copy_flag WHERE copy_id=? AND flag_id=?', (copy_id, flag)).fetchone() is not None
 
 
 def mark_stock_parts(db, stock_id, edits):
@@ -998,7 +1082,10 @@ def _undo_save(db, event, via, actor):
     for state in (previous, following):
         if 'copy' in state:
             state['copy'].setdefault('checked_by', None)          # a receipt from before schema 4.7
-    if snapshot(db, copy_id, _tokens(following), figure) != following:
+    current = snapshot(db, copy_id, _tokens(following), figure)
+    if 'flags' in following:      # #1607: a Box or Instructions switch keeps its own flag
+        current['flags'] = {name: _flag_on(db, copy_id, status_flag(db, name)) for name in following['flags']}
+    if current != following:
         raise ValueError('This answer changed elsewhere. Reload before undoing.')
     _restore(db, copy_id, previous, figure)
     request = _REQUEST.get()

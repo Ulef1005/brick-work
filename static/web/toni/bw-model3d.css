@@ -380,6 +380,66 @@ dialog.bm-share-dialog::backdrop {
   color: var(--bw-text-2, var(--tw-text-2, inherit));
 }
 
+/* Can I build it? sits below the 3D block, its picture row, buttons and credit (#1581, frame 160). */
+.bm-build {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--bw-space-3, 12px);
+  padding-top: 4px;
+  border-top: 1.5px solid var(--tw-rule, currentColor);
+}
+
+/* The answer: sentence, coverage bar and count line (#1581 slice 3, frames 160 and 127). */
+.bm-build-answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bw-space-3, 12px);
+  align-self: stretch;
+}
+
+.bm-build-answer[hidden] {
+  display: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-note {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-bar {
+  display: flex;
+  width: 100%;
+  height: 8px;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-bar i {
+  display: block;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-fill {
+  background: var(--tw-accent);
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-rest {
+  flex: 1;
+  background: repeating-linear-gradient(45deg, var(--tw-text) 0 1.5px, transparent 1.5px 4px);
+  box-shadow: inset 0 0 0 1px var(--tw-text);
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-count {
+  margin: 4px 0 6px;
+  font: 400 12px var(--tw-mono);
+  color: var(--tw-text-2);
+}
+
+/* It belongs to the 3D model: hidden while a picture or photo is shown, as when it sat in the model group. */
+.bm-hero-right:has([data-bm-group="model"][hidden]) .bm-build {
+  display: none;
+}
+
 #bw-collection[data-bm-state="failed"] [data-bm-show-line],
 #bw-collection[data-bm-state="empty"] [data-bm-show-line] {
   display: none;
@@ -1014,4 +1074,248 @@ dialog.bm-share-dialog::backdrop {
 .bm-rest-choice input[type="radio"]:focus-visible {
   outline: 2px solid var(--bw-accent, var(--tw-accent, currentColor));
   outline-offset: 2px;
+}
+
+/* #1607 (frames 164, 165; numbers from design/sources/x/x12_frames.py): from 1024 px the set page stands in two columns.
+   Left 7 of 12: back, facts, then the boxes with no gap between them (status, In the 3D model, other models, Consists of).
+   Right 5 of 12: the model box (stage 16:10, row, one controls row, credit; 10 px apart), Can I build it?, the aside boxes (10 px apart).
+   Columns 32 px apart, the blocks of a column 24 px apart. Below 1024 px every wrapper is display:contents and `order` keeps the phone order. */
+@media (min-width: 1024px) {
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: 32px;
+    align-items: start;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > :is(.bm-hero-left, .bm-hero-right) {
+    gap: 24px;
+  }
+
+  /* Back, facts and status stand together at the top of the left column; a copy's status box meets the boxes below it. */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-head {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-width: 0;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-head > * {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  #bw-collection[data-b-copy]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-left {
+    gap: 0;
+  }
+
+  /* Without rows the In the 3D model box has nothing to show in the left column (below 1024 px its header still folds the model). */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block:not(:has(.bm-section-row)) {
+    display: none;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+  }
+
+  /* A wish or a set without a copy (frame 165): its boxes are cards, 24 px apart like the column's blocks. */
+  #bw-collection[data-b-detail]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes {
+    gap: 24px;
+  }
+
+  /* Right column boxes (frame 166): 24 px apart on every set page, with no extra margin on any item. */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bm-boxes.bm-boxes-right {
+    gap: 24px;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > *,
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bm-boxes.bm-boxes-right > *,
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bm-boxes.bm-boxes-right > .bc-detail-aside,
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bc-detail-aside {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-stage {
+    width: 100%;
+    height: auto;
+    box-sizing: border-box;
+    aspect-ratio: 16 / 10;
+  }
+
+  /* The catalogue picture fills the box and is fitted into it, never cropped (DESIGN-CHECK: set images uncropped, contained). */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-stage > .bc-hero-picture {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    aspect-ratio: auto;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-stage > canvas[data-bw-model3d] {
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    aspect-ratio: auto !important;
+  }
+}
+
+/* One controls row: Play build, Missing and Open 3D view (frame 164). Open 3D view is in the model's group, as on main: when the viewer fails it hides with the rest. */
+.bm-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bm-acts > .bm-controls {
+  min-width: 0;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-acts > .bm-open-3d {
+  margin: 0;
+}
+
+/* The Model select stands beside the other models (frame 110). */
+.bm-models {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px 24px;
+  min-width: 0;
+}
+
+.bm-models > .bm-others {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bm-models > .bm-picker {
+  flex: none;
+  order: 1;
+  max-width: 50%;
+}
+
+/* The Model select beside Other models goes with the model: a chosen photo hides it, as it hid inside the model group before the split. */
+#bw-collection[data-type]:not(#_):not(#_) .bm-models > .bm-picker[hidden] {
+  display: none;
+}
+
+/* Below 1024 px the split page stands as main's does: every wrapper of the two columns is display:contents and `order` puts the parts back.
+   The In the 3D model header stands above the controls and folds what it folded on main: the controls, the colour choice, the set-up note,
+   the Model select, the flags, the credit, Open 3D view and the rows. Spacing as on main: 12 px between the parts, 18 px under the header,
+   26 px after the open box. */
+@media (max-width: 1023.98px) {
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > :is(.bm-hero-left, .bm-hero-right),
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split :is(.bm-hero-model, .bm-boxes, .bm-acts, .bm-models),
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group[data-bm-group="model"]:not([hidden]),
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block,
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block > .bw-fold-body:not([hidden]) {
+    display: contents;
+  }
+
+  /* A photo or a failed viewer hides the model's group; its header goes with it, as the folded block does on main (bw-setdetail-b.css). */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split:has(.bm-hero-model > .bm-group[data-bm-group="model"][hidden]) .bm-boxes > .bm-block {
+    display: none;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-back { order: 1; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > * { order: 2; width: 100%; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block > .bm-block-title { order: 3; margin-bottom: 6px; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-controls { order: 4; width: 100%; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > * { order: 5; width: 100%; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-models > .bm-picker,
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-flags { order: 6; max-width: 100%; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-credit { order: 7; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-open-3d { order: 8; width: 100%; margin-top: 12px; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block .bm-group { order: 9; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block.bw-fold .bm-group { margin-bottom: 14px; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bm-build { order: 10; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-models > .bm-others { order: 11; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-photo-cap { order: 12; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-head { order: 13; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-wish-answer { order: 16; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-aside { order: 17; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { order: 18; }
+
+  /* The header folds the model's parts as it did on main. */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split:has(.bm-boxes > .bm-block .bw-fold-toggle[aria-expanded="false"]) :is(.bm-hero-model > .bm-group[data-bm-group="model"], .bm-models > .bm-picker) {
+    display: none;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split:has(.bm-boxes > .bm-block .bw-fold-toggle[aria-expanded="false"]) .bm-boxes > .bm-block > .bm-block-title {
+    margin-bottom: 0;
+  }
+}
+
+/* Phone, up to 760 px: one column in main's order. */
+@media (max-width: 760px) {
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-head {
+    display: contents;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-hero-text { order: 13; margin-top: var(--bw-space-2, 8px); }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-copy-head { order: 14; width: 100%; }
+
+  /* Main's spacing under the hero: its boxes stood 14 px (a copy) or 24 px (no copy) below it, 10 px or 0 apart. */
+  #bw-collection[data-b-copy]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-aside { margin-top: 2px; }
+  #bw-collection[data-b-copy]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { margin-top: -2px; }
+  #bw-collection[data-b-detail]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-aside { margin-top: 12px; }
+  #bw-collection[data-b-detail]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { margin-top: -12px; }
+  /* A wish's answer: 24 px under the text, its box 14 px below, the parts 10 px under that (main). */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split:has(.bc-wish-answer) .bc-wish-answer { margin: 12px 0 0; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split:has(.bc-wish-answer) .bc-detail-aside { margin-top: 2px; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split:has(.bc-wish-answer) .bc-detail-main { margin-top: -2px; }
+}
+
+/* 761 to 1023 px: main's two columns, the facts and the status on the left (5 of 12), the model and its box on the right (7 of 12),
+   then the wish answer and the aside and main boxes across. Row gaps are margins, so the rows the right column leaves empty take no room;
+   the last row of the left column's span takes what the facts need beyond the right column. */
+@media (min-width: 761px) and (max-width: 1023.98px) {
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-rows: repeat(24, auto) minmax(0, 1fr);
+    column-gap: var(--bw-space-6, 32px);
+    row-gap: 0;
+    align-items: start;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--bw-space-3, 12px);
+    min-width: 0;
+    grid-column: 1;
+    grid-row: 1 / span 25;
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split :is(.bm-hero-model > :not(.bm-stage, .bm-share), .bm-hero-model > .bm-group > *, .bm-acts > *, .bm-models > *, .bm-boxes > .bm-block > .bm-block-title, .bm-boxes > .bm-block .bm-group, .bm-hero-right > .bm-build) {
+    grid-column: 2;
+    margin-top: var(--bw-space-3, 12px);
+  }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > :is(.bm-stage, .bm-share) { grid-column: 2; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-share { margin-top: 20px; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-head > * { order: 0; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-right .bm-acts > .bm-open-3d { margin-top: 24px; }
+  /* Main's spacing under the hero, as in its own layout: a copy's boxes 14 px below it and 10 px apart, others' 32 px and 28 px. */
+  #bw-collection[data-b-copy]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-aside { margin-top: 14px; }
+  #bw-collection[data-b-copy]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { margin-top: 10px; }
+  #bw-collection[data-b-detail]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-aside { margin-top: 32px; }
+  #bw-collection[data-b-detail]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { margin-top: 28px; }
+
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split :is(.bc-wish-answer, .bc-detail-aside, .bc-detail-main) {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
 }

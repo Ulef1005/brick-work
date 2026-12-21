@@ -300,17 +300,32 @@ def test_the_card_leads_the_aside_with_the_arithmetic_and_the_preview(coll, clie
     copy = checked_copy(coll)
     page, node = sell_node(client, coll, copy)
     modules = [m['data-module'] for m in page.select('aside [data-module]')]
-    assert modules[:2] == ['sell', 'value'] and modules.index('prices') > modules.index('value')      # #507 (frame 12): Sell this copy and Value first
+    assert modules.index('prices') < modules.index('value') < modules.index('sell')      # #1577 (frames 157-159): Prices, Value, Sell this copy come after Info and Part list
     text = re.sub(r'\s+', ' ', node.get_text(' ', strip=True))
-    assert text.startswith('Sell this copy · Copy 1 Preview Used Incomplete Asking price €52.00')
+    assert text.startswith('Sell this copy · Copy 1 €52.00 Preview Used Incomplete Asking price €52.00')
     assert 'Used sold average · 14 sold · 6 months' in text and 'Missing parts · 3 pieces less €0.70' in text and 'Missing figures · 1 less €5.30' in text
-    assert 'Priced 2 of 3 missing lines · 1 needs evidence: White' in text and ', not counted' in text and 'needs evidence' in text
+    assert 'Priced 2 of 3 missing lines · 1 price missing: White' in text and ', not counted' in text
+    assert [p.get_text() for p in node.select('.bc-sell-evidence')] == ['price missing']
     assert node.select('.bc-sell-unpriced') and len(node.select('details.bc-sell-dis')) == 2 and not node.select('details[open]')
     sheet = node.select_one('dialog#bc-sell-preview.bc-sheet')
     assert sheet and node.select_one('[data-bw-open=bc-sell-preview]') and sheet.select_one('textarea').get_text().startswith('1000-1 Syn Castle Keep')
     outline = node.select_one('button.bc-sell-copy')
     assert 'bc-outline' in outline['class'] and 'primary' not in outline['class'] and sheet.select_one('button.primary')
     assert any('bw-sell.js' in s['src'] for s in page.select('script[src]')) and any('bw-sell.css' in l['href'] for l in page.select('link[href]'))
+
+
+def test_the_count_line_names_one_or_more_missing_prices(coll, client):
+    """#1614: the coverage line says "1 price missing" or "N prices missing"."""
+    def line(**prices):
+        setup(coll, **prices)
+        node = sell_node(client, coll, checked_copy(coll))[1]
+        fine = [re.sub(r'\s+', ' ', p.get_text(' ', strip=True)) for p in node.select('.bc-sell-fine')]
+        return next(t for t in fine if t.startswith('Priced'))
+    one = line(plate=None)
+    assert one.startswith('Priced 2 of 3 missing lines · 1 price missing: White') and one.endswith(', not counted') and 'prices' not in one
+    coll.sql('DELETE FROM price_current')
+    many = line(plate=None, figure=None)
+    assert many.startswith('Priced 1 of 3 missing lines · 2 prices missing: ') and many.endswith(', not counted')
 
 
 def test_a_read_only_viewer_sees_the_card_and_the_text(coll, client, app4):

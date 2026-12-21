@@ -66,9 +66,9 @@ def _render_detail(detail, model3d):
     stubs = {
         'web/toni/base.html': '{% block page_assets %}{% endblock %}{% block main %}{% endblock %}',
         'web/toni/web/bw_first_run.html': '{% macro needs_key(k, m=false) %}{% endmacro %}',
-        'web/toni/brickwork/value_module.html': '{% macro value_card(v) %}{% endmacro %}',
-        'web/toni/brickwork/sell_module.html': '{% macro sell_card(v) %}{% endmacro %}',
-        'web/toni/brickwork/identity_modules.html': '{% macro notice(d) %}{% endmacro %}{% macro unidentified(d) %}{% endmacro %}{% macro links_card(d) %}{% endmacro %}',
+        'web/toni/brickwork/value_module.html': '{% macro value_card(v, fold=false) %}{% endmacro %}',
+        'web/toni/brickwork/sell_module.html': '{% macro sell_card(v, fold=false) %}{% endmacro %}',
+        'web/toni/brickwork/identity_modules.html': '{% macro notice(d) %}{% endmacro %}{% macro unidentified(d) %}{% endmacro %}{% macro links_card(d, fold=false) %}{% endmacro %}',
         'web/toni/brickwork/figure_detail.html': '{% macro status_card(d) %}{% endmacro %}{% macro components(d) %}{% endmacro %}{% macro used_sets(d) %}{% endmacro %}{% macro figure_matching(d) %}{% endmacro %}{% macro figure_wanted(d) %}{% endmacro %}{% macro figure_info(d) %}{% endmacro %}',
         'web/toni/brickwork/figure_comparison.html': '{% macro card(d) %}{% endmacro %}',
     }

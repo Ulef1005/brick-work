@@ -1,15 +1,15 @@
 ---
 audience: user
-verified: 1.2
+verified: 1.3
 ---
 
 # See what a copy is missing, in 3D
 
-Do this after a check has found gaps in a copy and you want to see them in the model. You switch on the missing parts, go through them one by one, put a loose part in for one of them and share a picture of what is still missing. The pictures come from the demo collection: the set there is Black Monarch's Castle (6085-1), with a model by Stefan Frenz and four missing pieces.
+Do this after a check has found gaps in a copy and you want to see them in the model. You switch on the missing parts, go through them one by one, put a loose part in for one of them and share a picture of what is still missing. The examples come from the demo collection: the set there is Black Monarch's Castle (6085-1), with a model by Stefan Frenz and four missing pieces.
 
 ## Before you start
 
-You need a set with a 3D model ([View a set in 3D](../how-to/view-a-set-in-3d.md)). You also need a copy of it with missing parts, found with **Workbench → Set Inspector** ([Finish a half-built set](finish-a-half-built-set.md), steps 1 and 2).
+You need a set with a 3D model ([3D model in Browse your sets](../how-to/browse-your-sets.md#3d-model)). You also need a copy of it with missing parts, found with **Workbench → Set Inspector** ([Finish a half-built set](finish-a-half-built-set.md), steps 1 and 2).
 
 ## 1. Switch on the missing parts
 
@@ -19,8 +19,6 @@ You need a set with a 3D model ([View a set in 3D](../how-to/view-a-set-in-3d.md
 4. If a missing piece is hard to see, choose **Orange**, **Blue** or **Pink** under **Missing shown in**.
 
 <!-- pictures: tut-3d-missing (pending, scripts/site_shots.py) -->
-
-A copy often holds some pieces of a part and lacks others. Brick Work knows how many are missing, not which ones: the pieces you have go first.
 
 ## 2. Go through the missing parts
 
@@ -32,16 +30,16 @@ A copy often holds some pieces of a part and lacks others. Brick Work knows how 
 
 If your loose stock has the part in another colour, it can stand in until the real part arrives.
 
-1. On a missing line, choose **Use a stand-in**. The line lists the alternatives in your loose stock.
+1. On a missing line, choose **Use a stand-in**. The line shows the alternatives in loose stock ("Alternatives in loose stock · N colours").
 2. Choose **Preview** beside one to see where it would go.
-3. Choose **Take 1**. The line now says how many of its missing pieces a stand-in covers.
+3. Choose **Take 1**. The line shows a **Stand-ins** heading with the piece count and "N taken from loose stock".
 
 When the real part comes, **Give back 1** under **Stand-ins** returns the stand-in to loose stock.
 
 ## 4. Share what is still missing
 
 1. Choose **Share picture**.
-2. Choose a square or a portrait picture. Where your browser can share, the button opens the share sheet; elsewhere it saves a PNG.
+2. Choose a square or a portrait picture.
 
 The picture shows the set and the missing parts, without the copy's name, its storage place, a price or a note. Post it in a forum or send it to a seller who may have the parts.
 
@@ -49,6 +47,6 @@ The picture shows the set and the missing parts, without the copy's name, its st
 
 ## What next
 
-- Every switch, the damaged parts and the share picture in detail: [See missing parts in 3D](../how-to/see-missing-parts-in-3d.md).
+- Every switch, the damaged parts and the share picture in detail: [3D model in Browse your sets](../how-to/browse-your-sets.md#3d-model).
 - Order the missing parts: [Order missing parts](../how-to/order-missing-parts.md).
 - Build the set step by step and see how far your parts go: [Rebuild a set step by step in 3D](build-a-set-in-3d.md).

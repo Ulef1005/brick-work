@@ -5,10 +5,12 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from brickwork.core import build_scout, models3d
+from brickwork.web import model_views
 from tests.api2 import app4, call, v2, validate  # noqa: F401
 from tests.app4 import coll, pair  # noqa: F401
 from tests.model3d_helpers import add_model
 from tests.test_model_state import FIXTURE_FAMILIES, _set_inventory_lines, _writable, ties_env  # noqa: F401
+from tests.test_model_steps import _rewrite_stepless
 
 
 @pytest.fixture(autouse=True)
@@ -190,7 +192,7 @@ def test_rule_08_alternate_unused_pieces_take_gaps_first(ties_env, monkeypatch):
     state = models3d.buildable(db, model_id)
     assert state['missing'] == [2]
     assert state['missing_placed'] == 1
-    assert state['missing_not_placed'] == 2
+    assert state['missing_not_placed'] == 0      # #1584: an alternate's own part list, the set's 2 unused pieces are no gap of it
     assert state['first_stuck_step'] == 0
     assert state['instances_before_stuck'] == 0
 
@@ -246,3 +248,43 @@ def test_no_catalogue_means_not_found(ties_env, monkeypatch):
     assert models3d.buildable(ties_env['db'], ties_env['model_id']) is not None
     monkeypatch.setattr(connect, 'has_catalogue', lambda db: False)
     assert models3d.buildable(ties_env['db'], ties_env['model_id']) is None
+
+
+@pytest.mark.parametrize('alternate', [False, True])
+def test_stepless_model_with_heights_is_stuck_at_its_layer(ties_env, monkeypatch, alternate):
+    """#1563: a model without step markers names one first stuck step through buildable() and steps(): its layer index."""
+    db, model_id = ties_env['db'], ties_env['model_id']
+    if alternate:
+        _patch_alternate(monkeypatch, model_id)
+    inst = _rewrite_stepless(db, model_id, with_heights=True)['inst']
+    _stock_other_lines(ties_env, skip={(ties_env['wedge_id'], ties_env['c1'])})
+    state = models3d.buildable(db, model_id)
+    assert state['missing']
+    layer = min(inst[pos][5] // models3d.LAYER_HEIGHT for pos in state['missing'])      # the rewritten heights start at 0
+    assert layer > 0
+    assert state['first_stuck_step'] == layer
+    assert state['instances_before_stuck'] == sum(1 for row in inst if row[5] // models3d.LAYER_HEIGHT < layer)
+    result = models3d.steps(db, model_id, state=state)
+    assert result['kind'] == 'layers'
+    assert result['first_stuck_step'] == layer
+    stuck = model_views._stuck_summary(result)
+    assert stuck['number'] == [s['step'] for s in result['steps']].index(layer) + 1
+
+
+@pytest.mark.parametrize('alternate', [False, True])
+def test_stepless_model_without_heights_has_no_first_stuck_step(ties_env, monkeypatch, alternate):
+    """#1563: without step markers and heights there is no step to name: buildable() and steps() both say null, never step 0."""
+    db, model_id = ties_env['db'], ties_env['model_id']
+    if alternate:
+        _patch_alternate(monkeypatch, model_id)
+    _rewrite_stepless(db, model_id, with_heights=False)
+    _stock_other_lines(ties_env, skip={(ties_env['wedge_id'], ties_env['c1'])})
+    state = models3d.buildable(db, model_id)
+    assert state['missing']
+    assert state['first_stuck_step'] is None
+    assert state['instances_before_stuck'] == 0
+    result = models3d.steps(db, model_id, state=state)
+    assert result['kind'] == 'steps'
+    assert [s['step'] for s in result['steps']] == [0]
+    assert result['first_stuck_step'] is None
+    assert model_views._stuck_summary(result) is None

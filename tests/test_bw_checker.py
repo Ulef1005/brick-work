@@ -460,6 +460,18 @@ def test_saved_time_is_optional_on_the_start_card(coll, copy, client, monkeypatc
         assert (f'Saved {expected}' in text) if expected else ('Saved' not in text)
 
 
+def test_the_start_form_shows_by_section_only_with_section_model(coll, copy, client, monkeypatch):
+    state = checker.view(coll.db, copy)
+    monkeypatch.setattr(checker, 'view', lambda *args, **kw: dict(state, section_model=None))
+    without = page(client, f'/workbench/check-parts/{copy}')
+    assert [i['value'] for i in without.select('input[name=order]')] == ['inventory', 'colour', 'largest', 'group']
+    assert without.select_one('input[name=model]') is None
+    monkeypatch.setattr(checker, 'view', lambda *args, **kw: dict(state, section_model={'id': 42}))
+    with_model = page(client, f'/workbench/check-parts/{copy}')
+    assert [i['value'] for i in with_model.select('input[name=order]')] == ['inventory', 'colour', 'largest', 'group', 'section']
+    assert with_model.select_one('input[name=model]')['value'] == '42'
+
+
 def test_there_is_a_message_when_no_copies_are_left(coll, copy, client):
     coll.sql("UPDATE copy SET archived_at='2026-10-16T00:00:00.000Z'")
     soup = page(client, '/workbench/check-parts')
@@ -960,3 +972,16 @@ def test_a_damaged_answer_refuses_a_spare_line(coll, copy):
     mutate(db, copy, 'spares', include=True)
     with pytest.raises(ValueError, match='Choose a part'):
         mutate(db, copy, 'set_damaged', token=spare['token'], damaged=0)
+
+
+def test_non_section_set_damaged_regression_on_line_and_figure_tokens(coll, copy):
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    figure = next(r for r in state['rows'] if r['kind'] == 'figure')
+    mutate(db, copy, 'answer', token=part['token'], found=3)
+    mutate(db, copy, 'set_damaged', token=part['token'], damaged=1)
+    row = db.execute('SELECT damaged, missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()
+    assert tuple(row) == (1, 1)
+    with pytest.raises(ValueError, match='Choose a part from this copy'):
+        mutate(db, copy, 'set_damaged', token=figure['token'], damaged=1)

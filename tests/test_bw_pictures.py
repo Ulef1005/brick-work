@@ -294,6 +294,21 @@ def test_a_missing_run_leaves_out_an_item_whose_last_picture_job_found_nothing_a
         assert other in pictures.selection(coll.db, 'missing', ['part'])['item_ids']
 
 
+def test_a_not_found_reply_run_through_the_pipeline_leaves_the_item_out_of_a_missing_run(coll, world, monkeypatch):
+    keyed(monkeypatch, 'rebrickable')
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable_api']}}))
+    api = Router({'/parts/3001/colors/4/': {'detail': 'No PartColorStats matches the given query.'}})
+    assert world.brick in pictures.selection(coll.db, 'missing', ['part'])['item_ids']
+    job, step = run(coll, world.brick, http=api, image_http=Pictures())
+    assert api.urls == ['https://rebrickable.com/api/v3/lego/parts/3001/colors/4/']
+    assert (job['state'], job['error_code']) == ('failed', 'not_found')
+    assert (step['state'], step['error_code']) == ('failed', 'not_found')
+    assert stored(coll, world.brick) == []
+    missing = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick not in missing['item_ids'] and missing['left_out'] == 1
+    assert pictures.state(coll.db)['left_out'] == 1
+
+
 def test_a_later_cancelled_picture_job_does_not_hide_an_earlier_not_found(coll, world):
     job1 = queue(coll, world.brick)
     coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found' WHERE job_id=? AND name='pictures'", (job1,))

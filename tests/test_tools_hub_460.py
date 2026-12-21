@@ -1,11 +1,15 @@
 """#460 part 2: Tools & Admin leads with the two refreshes, the Get started card shows only while set-up is open, every hub entry sits in one
 group, and the picture dialog posts from the hub and comes back to it. Invented data only, no network."""
+import json
+
 from bs4 import BeautifulSoup
 import pytest
 
+from brickwork.core import pictures
+from brickwork.core.pipeline import Pipeline
 from brickwork.web import admin_ops
 from tests.app4 import app4, client, coll, csrf, pair, world  # noqa: F401  (the fixtures)
-from tests.sources4 import keyed, unkeyed
+from tests.sources4 import Pictures, Router, keyed, step_handlers, unkeyed
 
 
 def hub(client):
@@ -111,6 +115,21 @@ def test_the_pictures_card_counts_the_items_left_out_of_a_missing_run(client, wo
             assert right.select_one('[data-refresh-left-out]').get_text().strip() == '1 item left out: no picture at the source · Replace all tries it again'
         else:
             assert soup.select('[data-refresh-left-out]') == []
+
+
+def test_the_hub_shows_the_left_out_line_from_real_data(client, coll, world, monkeypatch):
+    keyed(monkeypatch, 'bricklink', 'rebrickable')
+    finish_setup(client)
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable_api']}}))
+    api = Router({'/parts/3001/colors/4/': {'detail': 'No PartColorStats matches the given query.'}})
+    coll.db.execute('BEGIN IMMEDIATE')
+    job_id = Pipeline(coll.db).queue_steps(world.brick, ['pictures'], via='app')
+    coll.db.commit()
+    job = Pipeline(coll.db, handlers=step_handlers(http=api, image_http=Pictures())).run(job_id)
+    assert (job['state'], job['error_code']) == ('failed', 'not_found')
+    assert pictures.state(coll.db)['left_out'] == 1
+    _, right = cells(hub(client))
+    assert right.select_one('[data-refresh-left-out]').get_text().strip() == '1 item left out: no picture at the source · Replace all tries it again'
 
 
 def test_refresh_without_a_bricklink_key_asks_for_one(client, world, monkeypatch):

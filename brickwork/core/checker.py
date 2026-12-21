@@ -598,7 +598,7 @@ def mark_row(db, table, key, row, fields):
         if field == 'checked':
             if type(value) is not bool:
                 raise errors.ValidationFailed('Choose whether the part is checked')
-        elif type(value) is not int or not 0 <= value <= row['quantity']:
+        elif type(value) is not int or value < 0 or (row['quantity'] is not None and value > row['quantity']):
             raise errors.ValidationFailed('Choose a count within the required quantity')
     values = {k: int(v) if k == 'checked' else v for k, v in fields.items()}
     if table == 'copy_figure':
@@ -757,7 +757,7 @@ def write(db, copy_id, payload, figure=None):
                 valid = {r['token'] for r in ordered_all} if sections is not None else {t for t, r in by_token.items() if r['kind'] != 'spare'}
                 answers = {t: a for t, a in (s or {}).get('answers', {}).items() if t not in walked and t in valid}
                 spares, kept_scope, members = 'no', 'missing', [r['token'] for r in ordered]
-                # #1682: record each walked step's missing count and pieces found before.
+                # #1682: record each walked step's missing count; section steps also keep pieces found before.
                 need, before = {}, {}
                 for r in ordered:
                     t = r['token']
@@ -766,11 +766,12 @@ def write(db, copy_id, payload, figure=None):
                         before[t] = sections[t]['q'] - need[t]
                     else:
                         need[t] = r['missing'] or 0
-                        before[t] = r['quantity'] - need[t]
             s = dict(id=uuid.uuid4().hex, order=[r['token'] for r in ordered], cursor=0, answers=answers, misses=[], undo=[], finished=False, sort=order_mode,
                      spares=spares, scope=kept_scope, members=members, model=model_id, sections=sections)
             if kept_scope == 'missing':
-                s['need'], s['before'] = need, before
+                s['need'] = need
+                if before:
+                    s['before'] = before
             started_at = None
         else:
             if not s or payload.get('session') != s['id']:
@@ -817,7 +818,15 @@ def write(db, copy_id, payload, figure=None):
                     before = section['missing'] if section else (r['missing'] or 0)
                     need_map = s.get('need') or {}
                     before_map = s.get('before') or {}
-                    if s.get('scope') == 'missing' and action != 'found_one' and token in need_map and token in before_map:
+                    if s.get('scope') == 'missing' and action != 'found_one' and not section and token.startswith('p:') and token in need_map:
+                        # #1682: plain missing-only step lowers the row's current missing by the pieces found now.
+                        step_need = need_map[token]
+                        counted = payload.get('found')
+                        if isinstance(counted, bool) or not isinstance(counted, int) or not 0 <= counted <= step_need:
+                            raise ValueError('Choose a count within the missing quantity')
+                        missing = max(0, (r['missing'] or 0) - counted)
+                        found = (r['quantity'] - missing) if r['quantity'] is not None else None
+                    elif s.get('scope') == 'missing' and action != 'found_one' and token in need_map and token in before_map:
                         # #1682: in a missing-only walk, found counts within the step's missing pieces only.
                         step_need = need_map.get(token)
                         step_before = before_map.get(token)
@@ -825,11 +834,12 @@ def write(db, copy_id, payload, figure=None):
                         if isinstance(counted, bool) or not isinstance(counted, int) or not 0 <= counted <= step_need:
                             raise ValueError('Choose a count within the missing quantity')
                         found = step_before + counted
+                        missing = quantity - found
                     else:
                         found = quantity - before + 1 if action == 'found_one' else payload.get('found')
                         if isinstance(found, bool) or not isinstance(found, int) or not 0 <= found <= quantity:
                             raise ValueError('Choose a count within the required quantity')
-                    missing = quantity - found
+                        missing = quantity - found
                     if section:
                         # The line moves by this section's change, so a change made meanwhile (Found 1, Take, an API mark) is kept.
                         line_missing = max(0, min(r['quantity'], (r['missing'] or 0) + missing - before))
@@ -849,7 +859,7 @@ def write(db, copy_id, payload, figure=None):
                             section['damaged'] = section_damaged_after
                     elif token.startswith('p:'):
                         fields = dict(checked=True, missing=missing)
-                        if (r['damaged'] or 0) > found:
+                        if found is not None and (r['damaged'] or 0) > found:
                             fields['damaged'] = found
                         mark_row(db, 'copy_part', dict(id=r['id'], copy_id=copy_id), r, fields)
                         if missing < (r['missing'] or 0):

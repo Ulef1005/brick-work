@@ -93,9 +93,16 @@
         r.checked = 1; s.answers[step] = 'answered';
         if ((sec.damaged || 0) > found) sec.damaged = Math.max(0, found);
       } else {
-        const found = payload.action === 'found_one' ? r.quantity - (r.missing || 0) + 1 : offset + payload.found;
-        r.missing = r.quantity - found; r.checked = 1; s.answers[r.token] = 'answered';
-        if ((r.damaged || 0) > found) r.damaged = found;   // the server lowers damaged with found (#1575)
+        let found;
+        if (payload.action !== 'found_one' && missNeed(state, step) !== null) {
+          r.missing = Math.max(0, (r.missing || 0) - payload.found);   // #1682: plain-line missing-only lowers current missing
+          found = r.quantity === null ? null : r.quantity - r.missing;
+        } else {
+          found = payload.action === 'found_one' ? r.quantity - (r.missing || 0) + 1 : payload.found;
+          r.missing = r.quantity - found;
+        }
+        r.checked = 1; s.answers[r.token] = 'answered';
+        if (found !== null && (r.damaged || 0) > found) r.damaged = Math.max(0, found);   // the server lowers damaged with found (#1575)
       }
       const missing = sec ? sec.missing : r.missing, mtok = sec ? step : r.token;   // #1463: Missing so far holds step tokens in a by-section session
       if (missing && !s.misses.includes(mtok)) s.misses = [mtok, ...s.misses];

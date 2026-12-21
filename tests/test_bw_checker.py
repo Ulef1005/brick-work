@@ -511,6 +511,7 @@ def test_a_missing_only_run_walks_the_missing_parts_and_keeps_every_other_answer
     assert checker.view(db, copy)['session']['order'] == [part['token']]                          # nothing joins a chosen walk
     saved = mutate(db, copy, 'answer', token=part['token'], found=2)
     assert saved['progress'] == dict(found=0, missing=1, skipped=0, remaining=0)                  # counts are the walked parts only
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1   # #1682: 3 missing minus 2 found
     done = mutate(db, copy, 'finish', checked=False)
     assert done['session']['finished'] and done['session']['scope'] == 'missing'
     # a plain start after it is a whole-set check again
@@ -572,6 +573,7 @@ def test_a_missing_only_run_stays_one_through_a_skipped_walk_and_counts_its_memb
     saved = mutate(db, copy, 'recheck')
     assert saved['session']['scope'] == 'missing' and saved['session']['order'] == [parts[1]['token']]
     assert saved['progress'] == dict(found=0, missing=1, skipped=1, remaining=0)                  # both walked parts still count
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (parts[0]['id'],)).fetchone()[0] == 1   # #1682: found 0 leaves missing at 1
     assert checker.view(db, copy)['session']['members'] == [parts[0]['token'], parts[1]['token']]
 
 
@@ -997,9 +999,9 @@ def test_missing_only_plain_asks_for_the_missing_count_and_completes_the_line(co
     mark_missing(db, copy, part['token'], 1)
     mutate(db, copy, 'restart', scope='missing')
     s = checker.session(db, copy)
-    assert s['need'] == {part['token']: 1} and s['before'] == {part['token']: 3}
+    assert s['need'] == {part['token']: 1} and 'before' not in s
     assert checker.view(db, copy)['session']['need'] == {part['token']: 1}
-    assert checker.view(db, copy)['session']['before'] == {part['token']: 3}
+    assert 'before' not in checker.view(db, copy)['session']
     saved = mutate(db, copy, 'answer', token=part['token'], found=1)
     row = next(r for r in saved['rows'] if r['token'] == part['token'])
     assert row['missing'] == 0 and saved['progress'] == dict(found=1, missing=0, skipped=0, remaining=0)
@@ -1063,3 +1065,47 @@ def test_missing_only_answer_above_need_is_refused(coll, copy):
         with pytest.raises(ValueError, match='missing quantity'):
             mutate(db, copy, 'answer', token=part['token'], found=bad)
     assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+
+
+def test_missing_only_plain_reads_current_missing_when_it_rises_during_the_run(coll, copy):
+    # #1682: F1: a plain-line answer subtracts from the row's current missing, not a frozen start value.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    checker.save_missing(db, copy, [{'id': part['id'], 'missing': 3}])
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 2
+
+
+def test_missing_only_with_unknown_quantity_starts_and_answers_found_zero(coll, copy, monkeypatch):
+    # #1682: F2: a missing-only walk on a line with quantity None must not crash on start or answer.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    real_rows = checker.rows
+    monkeypatch.setattr(checker, 'rows', lambda *args, **kw: [dict(r, quantity=None) if r['token'] == part['token'] else r for r in real_rows(*args, **kw)])
+    mutate(db, copy, 'restart', scope='missing')
+    s = checker.session(db, copy)
+    assert s['need'] == {part['token']: 1} and 'before' not in s
+    mutate(db, copy, 'answer', token=part['token'], found=0)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 1
+
+
+def test_missing_only_legacy_session_without_need_or_before_uses_whole_line_counts(coll, copy):
+    # #1682: F3: a session stored before need/before existed keeps whole-line absolute counts.
+    db = coll.db
+    state = start(db, copy)
+    part = next(r for r in state['rows'] if r['kind'] == 'part' and r['quantity'] == 4)
+    mark_missing(db, copy, part['token'], 1)
+    mutate(db, copy, 'restart', scope='missing')
+    raw = db.execute('SELECT session_json FROM part_check WHERE copy_id=?', (copy,)).fetchone()[0]
+    body = json.loads(raw)
+    body.pop('need', None)
+    body.pop('before', None)
+    db.execute('UPDATE part_check SET session_json=? WHERE copy_id=?', (json.dumps(body, separators=(',', ':')), copy))
+    db.commit()
+    mutate(db, copy, 'answer', token=part['token'], found=1)
+    assert db.execute('SELECT missing FROM copy_part WHERE id=?', (part['id'],)).fetchone()[0] == 3

@@ -780,18 +780,18 @@ def set_page_model(detail, args):
                 stuck = _stuck_summary(models3d.steps(db, chosen['id'], copy_id=shown))
             elif shown and progress_now and _all_checked(progress_now):      # all checked, nothing missing: the folded key counts the steps ("all N steps", frame 168)
                 steps_total = len((models3d.steps(db, chosen['id'], copy_id=shown) or {}).get('steps') or [])
-            live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
-            b = None if live is not None else models3d.buildable(db, chosen['id'])
-            if b is not None:
-                build = {
-                    'percent': b['percent'],
-                    'missing_lines': b['missing_lines'],
-                    'parts_available': b['parts_available'],
-                    'parts_total': b['parts_total'],
-                    'missing_parts': b['missing_parts'],
-                    'export_url': b['export_url'],
-                    'state_url': url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id']),
-                }
+        live = db.execute('SELECT 1 FROM copy WHERE item_id = ? AND archived_at IS NULL LIMIT 1', (item_id,)).fetchone()
+        b = None if live is not None else models3d.buildable(db, chosen['id'])
+        if b is not None:
+            build = {
+                'percent': b['percent'],
+                'missing_lines': b['missing_lines'],
+                'parts_available': b['parts_available'],
+                'parts_total': b['parts_total'],
+                'missing_parts': b['missing_parts'],
+                'export_url': b['export_url'],
+                'state_url': url_for('web.bw_model_buildable_state', item_id=item_id, model=chosen['id']),
+            }
 
     credit = _credit_fields(chosen, _detail_attr(detail, 'item_no'))
     progress = _detail_attr(detail, 'progress')

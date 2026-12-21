@@ -157,7 +157,8 @@ def test_the_unresolved_page_offers_the_colour_chip_and_its_actions(coll, client
     assert response.status_code == 200
     assert b'Colour not known for this part' in response.data
     assert b'Change to' in response.data
-    assert b'Another colour' in response.data
+    assert b'Other colour' in response.data
+    assert b'Another colour' not in response.data
 
 
 def test_posting_change_colour_moves_the_row_and_the_page_names_it(coll, client, world):

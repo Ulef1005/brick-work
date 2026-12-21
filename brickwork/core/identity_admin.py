@@ -608,6 +608,32 @@ for _entity, _field in (('item_link', 'confirm'), ('item_link', 'reject'), ('ite
     undoing.register(_entity, _field, _undo_logged)
 
 
+def undo_save(db, event_id, *, via='app', actor=None):
+    """Revert every identity decision saved in the same batch as `event_id` (one transaction; a single change outside a batch delegates to `undo_event`)."""
+    event = db.execute('SELECT * FROM event WHERE id=?', (event_id,)).fetchone()
+    if event is None:
+        raise errors.NotFound(f'No event {event_id}')
+    key = event['operation_key']
+    if key is None:
+        return undoing.undo_event(db, event_id, via=via, actor=actor)
+    with transaction(db):
+        rows = db.execute(
+            "SELECT id FROM event WHERE operation_key=? AND entity_kind IN ('item','item_link','item_provider_status') ORDER BY id DESC",
+            (key,),
+        ).fetchall()
+        undone_ids = []
+        undo_ids = []
+        for row in rows:
+            eid = row['id']
+            result = undoing.undo_event(db, eid, via=via, actor=actor)
+            if not result.get('already_undone'):
+                undone_ids.append(eid)
+            if result.get('undo_event_id') is not None:
+                undo_ids.append(result['undo_event_id'])
+    return dict(undone_event_id=event_id, undone_event_ids=undone_ids,
+                already_undone=not undone_ids, undo_event_ids=undo_ids)
+
+
 # ---------- reads for the item page (design 3.2, 3.6, 3.8; M.10 batch B) ----------
 
 PROVIDERS = (('bricklink', 'BrickLink'), ('rebrickable', 'Rebrickable'))      # LEGO numbers matter for colours only; item links of that provider stay in the data, not on the page

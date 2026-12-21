@@ -541,7 +541,7 @@ def identity_write(db, *, action, item=None, target=None, number=None, link=None
         if colour is None:
             raise errors.ValidationFailed('Choose a colour')
         if stock is None:
-            raise errors.ValidationFailed('Unknown row')
+            raise errors.Conflict('This row is no longer in the list')
         return identity.change_stock_colour(db, stock, colour)
     raise errors.ValidationFailed('Unknown action')
 

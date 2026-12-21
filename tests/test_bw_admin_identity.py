@@ -31,13 +31,13 @@ def rows(db):
 def test_the_list_holds_what_needs_a_decision_and_nothing_else(coll, world):
     db = coll.db
     found = rows(db)
-    assert set(found) == {world.mystery, world.local_part} and found[world.mystery]['reasons'] == ['unidentified'] and found[world.local_part]['reasons'] == ['colour']      # the local booklet is fine as it is
+    assert set(found) == {world.mystery} and found[world.mystery]['reasons'] == ['unidentified']      # the local part and booklet are fine as they are
     local = tie(coll, world)
     found = rows(db)
-    assert found[local]['reasons'] == ['merge', 'colour'] and [c['item_id'] for c in found[local]['candidates']] == [world.brick]
+    assert found[local]['reasons'] == ['merge'] and [c['item_id'] for c in found[local]['candidates']] == [world.brick]
     assert found[local]['candidates'][0]['how'] == 'to_check' and found[local]['links'] == []
-    assert identity_admin.count_unresolved(db) == len(found) == admin.count_unresolved(db) == 3
-    assert identity_admin.reason_counts(db) == {'merge': 1, 'link': 0, 'status': 0, 'unidentified': 1, 'colour': 2}
+    assert identity_admin.count_unresolved(db) == len(found) == admin.count_unresolved(db) == 2
+    assert identity_admin.reason_counts(db) == {'merge': 1, 'link': 0, 'status': 0, 'unidentified': 1, 'colour': 0}
 
 
 def test_a_rule_4_tie_without_a_migration_guess_still_names_the_catalogue_item(coll, world):
@@ -172,7 +172,7 @@ def test_the_screen_renders_every_kind_of_row_and_its_forms_carry_one_token(coll
     response = client.get('/manage/unresolved')
     assert response.status_code == 200
     soup = BeautifulSoup(response.data, 'html.parser')
-    assert soup.select_one('main h1').get_text() == '4 items to decide'
+    assert soup.select_one('main h1').get_text() == '3 items to decide'
     token = csrf(client)
     forms = soup.select('form[method=post]')
     assert len(forms) >= 6

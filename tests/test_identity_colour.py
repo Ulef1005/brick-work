@@ -122,7 +122,7 @@ def test_undo_change_stock_colour_and_merge(coll):
     assert undo.undo_event(db, merged['event_id'])['already_undone'] is True
 
     moved = identity_admin.change_stock_colour(db, loser, known)
-    db.execute('UPDATE main.stock SET archived_at=NULL WHERE id=?', (loser,))
+    undo.undo_event(db, moved['event_id'])
     # Undo the single-row case on a fresh row without a twin.
     solo = coll.add_stock('part', brick, colour=unknown, quantity=1, condition='new')
     solo_move = identity_admin.change_stock_colour(db, solo, known)
@@ -168,3 +168,35 @@ def test_posting_change_colour_moves_the_row_and_the_page_names_it(coll, client,
                                                        'stock': sid, 'colour': str(known)})
     assert response.status_code in (200, 302)
     assert coll.db.execute('SELECT color_id FROM main.stock WHERE id=?', (sid,)).fetchone()[0] == known
+
+
+def test_a_merged_row_keeps_the_new_colour_so_a_restore_finds_its_twin(coll):
+    db = coll.db
+    brick = coll.item('parts', '3001')
+    known, unknown = _part_colours(db, brick)
+    twin = coll.add_stock('part', brick, colour=known, quantity=3, condition='used')
+    moved = coll.add_stock('part', brick, colour=unknown, quantity=2, condition='used')
+    identity_admin.change_stock_colour(db, moved, known)
+    row = db.execute('SELECT color_id, archived_at FROM main.stock WHERE id=?', (moved,)).fetchone()
+    assert row['color_id'] == known and row['archived_at'] is not None
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (twin,)).fetchone()[0] == 5
+
+
+def test_no_color_is_refused_like_unknown(coll):
+    brick = coll.item('parts', '3001')
+    _, unknown = _part_colours(coll.db, brick)
+    sid = coll.add_stock('part', brick, colour=unknown, quantity=1, condition='used')
+    with pytest.raises(errors.ValidationFailed):
+        identity_admin.change_stock_colour(coll.db, sid, 1)
+
+
+def test_a_row_that_left_the_list_is_refused(coll):
+    brick = coll.item('parts', '3001')
+    known, _ = _part_colours(coll.db, brick)
+    sid = coll.add_stock('part', brick, colour=known, quantity=1, condition='used')
+    with pytest.raises(errors.Conflict):
+        identity_admin.change_stock_colour(coll.db, sid, _other(coll.db, brick, known))
+
+
+def _other(db, item_id, avoid):
+    return next(c['color_id'] for c in identity_admin.colour_choices(db) if c['color_id'] not in (1, 2, avoid))

@@ -103,10 +103,10 @@ def _scan(db):
         e = entry(item)
         e['reasons'].append('unidentified')
     unknown_pair = ('' if not has_catalogue(db) else
-                    ' OR NOT EXISTS(SELECT 1 FROM catalogue.inventory_part ip JOIN catalogue.inventory inv ON inv.id=ip.inventory_id'
-                    ' WHERE inv.retired_at IS NULL AND ip.item_id=s.item_id AND ip.color_id=s.color_id)')
+                    " OR (i.origin!='local' AND NOT EXISTS(SELECT 1 FROM catalogue.inventory_part ip JOIN catalogue.inventory inv ON inv.id=ip.inventory_id"
+                    " WHERE inv.retired_at IS NULL AND ip.item_id=s.item_id AND ip.color_id=s.color_id))")
     for stock in db.execute(f'''SELECT s.* FROM main.stock s JOIN main.item i ON i.id=s.item_id
-                                WHERE s.archived_at IS NULL AND s.color_id IS NOT NULL AND i.merged_into IS NULL
+                                WHERE s.archived_at IS NULL AND s.color_id IS NOT NULL AND s.kind!='minifigure' AND i.merged_into IS NULL
                                 AND (s.color_id=?{unknown_pair}) ORDER BY s.id''', (UNKNOWN_COLOUR,)):
         e = entry(db.execute('SELECT * FROM main.item WHERE id=?', (stock['item_id'],)).fetchone())
         e['stock_rows'].append(dict(stock))
@@ -529,8 +529,10 @@ def change_stock_colour(db, stock_id, color_id):
         if not rows or rows[0]['archived_at'] is not None or rows[0]['color_id'] is None:
             raise errors.Conflict('This row is no longer in the list')
         row = rows[0]
-        if color_id == UNKNOWN_COLOUR:
-            raise errors.ValidationFailed('Choose a colour that is not [Unknown]')
+        if color_id in (1, UNKNOWN_COLOUR):
+            raise errors.ValidationFailed('Choose a known colour')
+        if not any(r['id'] == stock_id for e in _scan(db).values() for r in e['stock_rows']):
+            raise errors.Conflict('This row is no longer in the list')
         if row['color_id'] == color_id:
             raise errors.Conflict('That row is in that colour already')
         if not _colours(db, [color_id]):
@@ -549,7 +551,7 @@ def change_stock_colour(db, stock_id, color_id):
                        missing=null_sum(target['missing'], row['missing']),
                        damaged=null_sum(target['damaged'], row['damaged']),
                        updated_at=stamp)
-            log.update('stock', row, archived_at=stamp, updated_at=stamp)
+            log.update('stock', row, color_id=color_id, archived_at=stamp, updated_at=stamp)
         else:
             log.update('stock', row, color_id=color_id, updated_at=stamp)
         event_id = _logged(db, 'item', row['item_id'], 'colour', str(row['color_id']),
@@ -590,7 +592,10 @@ def _undo_logged(db, event, via, actor):
     if changed is not None:
         raise errors.UndoBlocked(f'{changed["t"]} changed since this decision · undo the later change first')
     db.execute('PRAGMA defer_foreign_keys=ON')
-    log.restore()
+    try:
+        log.restore()
+    except sqlite3.IntegrityError:
+        raise errors.UndoBlocked('A matching row was added after this change. Undo that one first.') from None
     undo = moves._event(db, via, actor, OPERATION_KEY.get(), event['entity_kind'], event['entity_id'], event['field'] + '_undo', None, dict(undoes=event['id']))
     undoing.link_undone(db, event['id'], undo)
     return dict(event_id=undo)

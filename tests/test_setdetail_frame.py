@@ -276,6 +276,26 @@ def test_below_1024_the_model_header_hides_with_the_model(monkeypatch):
 
 
 @rendered.group
+def test_photo_thumb_picks_the_photo_into_the_stage(monkeypatch):
+    """#1678: clicking the copy's photo thumb in the picture picker shows the photo in the stage instead of opening the generic lightbox."""
+    node, chrome = rendered.need_node(), rendered.chrome()
+    with _world_with_models(monkeypatch, '7213-1', photo=True) as base:
+        page = fetch(base, '/collection/item/set/7213-1')
+        expected_src = page.select_one('.bm-strip [data-bm-entry="photo"] img')['src'].removesuffix('?w=320')
+        has_picture = page.select_one('.bm-strip [data-bm-entry="picture"]') is not None
+        result = subprocess.run([node, 'tests/toni_bw_hero_photo.cjs', str(chrome), base + '/collection/item/set/7213-1', '1440'],
+                                capture_output=True, text=True, timeout=240, cwd=screen_gate.ROOT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    shown = json.loads(result.stdout.splitlines()[0])
+    assert shown['thumb_checked'] is True, shown
+    assert shown['stage_src'] == expected_src and shown['stage_visible'] is True, (expected_src, shown)
+    assert shown['lightbox_open'] is False, shown
+    assert shown['after_3d']['stage_visible'] is True and shown['after_3d']['photo_hidden'] is True, shown
+    if has_picture:
+        assert shown['after_picture']['stage_visible'] is True and shown['after_picture']['picture_visible'] is True, shown
+
+
+@rendered.group
 def test_at_1440_a_set_picture_without_a_model_is_not_cropped(monkeypatch):
     """#1607 review: the split's 3D box is 16:10; the catalogue picture (16:11) of a set whose model is still pending is fitted into it, never
     cropped (DESIGN-CHECK, set images)."""

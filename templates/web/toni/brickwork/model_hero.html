@@ -96,7 +96,7 @@
 {%- endif -%}
 {%- for p in photos -%}
 {%- set chosen = (media=='photo' and loop.first) -%}
-<button type="button" role="radio" class="bm-t" data-bm-entry="photo" data-bm-index="{{ loop.index0 }}" data-bm-text="{{ p.caption or '' }}" data-bm-meta="{{ ('· photo ' ~ loop.index ~ ' of ' ~ photos|length) if p.caption else ('Photo ' ~ loop.index ~ ' of ' ~ photos|length) }}" aria-checked="{{ 'true' if chosen else 'false' }}" tabindex="{{ '0' if chosen else '-1' }}" aria-label="Photo {{ loop.index }}{% if p.caption %}: {{ p.caption }}{% endif %}"><span class="bm-t-box"><img src="{{ p.url }}?w=320" alt="" loading="lazy" decoding="async"></span></button>
+<button type="button" role="radio" class="bm-t" data-bm-entry="photo" data-bm-index="{{ loop.index0 }}" data-bm-text="{{ p.caption or '' }}" data-bm-meta="{{ ('· photo ' ~ loop.index ~ ' of ' ~ photos|length) if p.caption else ('Photo ' ~ loop.index ~ ' of ' ~ photos|length) }}" aria-checked="{{ 'true' if chosen else 'false' }}" tabindex="{{ '0' if chosen else '-1' }}" aria-label="Photo {{ loop.index }}{% if p.caption %}: {{ p.caption }}{% endif %}"><span class="bm-t-box"><img src="{{ p.url }}?w=320" alt="" loading="lazy" decoding="async" data-no-lightbox></span></button>
 {%- endfor -%}
 </div><button type="button" class="bm-row-go" data-bm-row-next aria-label="Show later pictures" tabindex="-1" hidden>{{ toni_icon('chevron-right') }}</button></div>
 {%- endif -%}

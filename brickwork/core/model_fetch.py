@@ -13,6 +13,7 @@ import logging
 import os
 from pathlib import Path
 import time
+from contextlib import suppress
 from urllib.parse import urlsplit
 
 from ..ldraw3d import CONVERTER_VERSION
@@ -56,14 +57,20 @@ def queue(db, item_ids, *, download, batch=None, via, actor=None):
         row = db.execute('SELECT kind, merged_into FROM main.item WHERE id=?', (item_id,)).fetchone()
         if row is None or row['kind'] != 'set' or row['merged_into'] is not None:
             raise ValueError('Choose an existing set')
-        live = db.execute(f"""SELECT j.id, j.payload FROM main.job j WHERE j.kind=? AND j.item_id=? AND j.state IN {LIVE_STATES}
-            AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?) ORDER BY j.id LIMIT 1""",
-                          (KIND, item_id, STEP)).fetchone()
-        if live is not None:
+        live_rows = db.execute(f"""SELECT j.id, j.payload FROM main.job j WHERE j.kind=? AND j.item_id=? AND j.state IN {LIVE_STATES}
+            AND EXISTS (SELECT 1 FROM main.job_step s WHERE s.job_id=j.id AND s.name=?) ORDER BY j.id""",
+                               (KIND, item_id, STEP)).fetchall()
+        matched = False
+        for live in live_rows:
             payload = _payload(live['payload'])
             if download and not payload.get('download'):
+                if payload.get('download_closed'):
+                    continue
                 payload['download'] = True
                 db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), live['id']))
+            matched = True
+            break
+        if matched:
             continue
         job = pipeline.queue_steps(item_id, [STEP], via=via, actor=actor, batch=batch)
         payload = {'steps': [STEP], 'download': bool(download), **({'batch': batch} if batch else {})}
@@ -127,27 +134,53 @@ def run(db, job):
     saying how many files were not available."""
     source = omr_source.adapter()
     if source is None:
+        _close_download(db, job, requeue=True)
         return 'done', NO_SOURCE, None, None
     item = db.execute('SELECT born_key FROM main.item WHERE id=?', (job['item_id'],)).fetchone()
     number = item['born_key'] if item is not None else None
     if not number:
+        _close_download(db, job, requeue=True)
         return 'done', NO_NUMBER, None, None
     try:
         return _run(db, job, source, number)
     except RetryAfter as wait:
         return 'waiting_for_budget', 'The OMR asked to wait', 'budget', _pause_until(getattr(wait, 'value', None))
     except omr.OmrError as error:
-        return 'failed', _clip(f'The OMR page could not be read: {error}'), 'invalid_reply', None
+        result = 'failed', _clip(f'The OMR page could not be read: {error}'), 'invalid_reply', None
     except NETWORK_ERRORS:
         if (job['attempts'] or 0) < MAX_ATTEMPTS:
             retry_at = _stamp(datetime.now(timezone.utc) + NETWORK_PAUSE)
             return 'waiting_for_budget', 'The OMR did not answer · trying again later', 'budget', retry_at
-        return 'failed', 'The OMR did not answer', 'source_error', None
+        result = 'failed', 'The OMR did not answer', 'source_error', None
     except ValueError as error:
-        return 'failed', _clip(str(error) or 'The model file could not be stored'), 'source_error', None
+        result = 'failed', _clip(str(error) or 'The model file could not be stored'), 'source_error', None
     except Exception:
         logger.warning('The model lookup failed for item %s', job['item_id'], exc_info=True)
-        return 'failed', 'The model lookup failed', 'source_error', None
+        result = 'failed', 'The model lookup failed', 'source_error', None
+    _close_download(db, job, requeue=True)
+    return result
+
+
+def _close_download(db, job, *, requeue=False):
+    """Re-read `job`'s payload and close a lookup-only job to late downloads, re-queueing a late upgrade when `requeue` is true; returns the payload."""
+    job_id = job.get('id')
+    snapshot = _payload(job['payload'])
+    if job_id is None:
+        return snapshot
+    with transaction(db):
+        current = db.execute('SELECT payload FROM main.job WHERE id=?', (job_id,)).fetchone()
+        payload = _payload(current['payload'] if current is not None else job['payload'])
+        if current is not None:
+            if requeue and payload.get('download') and not snapshot.get('download'):
+                payload['download'] = False
+                payload['download_closed'] = True
+                db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
+                with suppress(ValueError):                # the set was merged or removed meanwhile: nothing left to download
+                    queue(db, [job['item_id']], download=True, batch=payload.get('batch'), via=job.get('via') or 'app', actor=job.get('actor'))
+            elif not payload.get('download') and not payload.get('download_closed'):
+                payload['download_closed'] = True
+                db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
+    return payload
 
 
 def _run(db, job, source, number):
@@ -155,8 +188,9 @@ def _run(db, job, source, number):
     with transaction(db):                                # fetched first, written after: no transaction across a request
         models3d.put_lookup(db, job['item_id'], _for_store(answer))
     notes = list(NOTES.get(answer['answer'], ()))
-    payload = _payload(job['payload'])
+    payload = _close_download(db, job)
     if payload.get('download'):
+        job['payload'] = json.dumps(payload)              # this run takes the download: a failure below must not queue it again
         tried, missing = _download_all(db, source, job['item_id'], batch=payload.get('batch'))
         if missing:
             notes.append(f'{missing} of {tried} model files were not available on the OMR')

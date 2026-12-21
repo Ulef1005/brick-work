@@ -18,7 +18,11 @@ def test_missing_card_buttons_end_at_the_card_edge():
     for width in ('390', '1440'):
         page = shown[width]
         assert page['candidates'] >= 1, f"{width}px: the world has no card with Found 1 and Take and no Found all"
+        # The no-Take branch of the fix: Found buttons alone also end at the edge (the world has Found-1-only cards).
+        assert any(c['hasFoundOne'] and not c['hasTake'] for c in page['cards']), f"{width}px: the world has no card with Found 1 and no Take"
+        assert page['scroll'] <= page['innerWidth'], f"{width}px: the page scrolls sideways ({page['scroll']} px)"
         for card in page['cards']:
+            assert card['buttons'], f"{width}px: {card['name']!r} shows no action button"
             assert abs(card['gap']) <= 1, (
                 f"{width}px: {card['name']!r} buttons end {card['gap']}px from the card inner edge ({card['buttons']})"
             )

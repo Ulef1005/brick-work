@@ -76,8 +76,15 @@ def _render_detail(detail, model3d):
         loader=ChoiceLoader([DictLoader(stubs), FileSystemLoader(str(TEMPLATES_DIR))]),
         autoescape=True,
     )
+    def _url_for(endpoint, **kw):
+        if endpoint == 'web.bw_copy_share_card':
+            return f"/models/copies/{kw['copy_id']}/share-card"
+        if endpoint == 'web.bw_set_share_card':
+            return f"/models/sets/{kw['no']}/share-card"
+        return f'/{endpoint}'
+
     env.globals.update(
-        url_for=lambda endpoint, **kw: f'/{endpoint}',
+        url_for=_url_for,
         bw_static=lambda p: f'/static/{p}',
         toni_part_name=lambda s: s or '',
         toni_nowrap_tail=lambda s: s or '',

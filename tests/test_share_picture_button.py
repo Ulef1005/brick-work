@@ -37,7 +37,7 @@ def test_copy_with_gaps_has_share_button_with_share_card_url(monkeypatch):
 
     buttons = _share_buttons(body)
     assert len(buttons) == 1
-    assert 'data-share-card="/web.bw_copy_share_card"' in buttons[0]
+    assert 'data-share-card="/models/copies/c1/share-card"' in buttons[0]
     assert '/api/v2/' not in buttons[0]
     assert 'class="bm-share-btn"' in buttons[0]
     assert 'data-logo-url="' in buttons[0] and 'lockup-horizontal-dark.svg' in buttons[0]
@@ -65,8 +65,24 @@ def test_set_without_model_has_button_and_share_card_answers_without_credit(monk
     buttons = _share_buttons(body)
     assert len(buttons) == 1
     url = re.search(r'data-share-card="([^"]+)"', buttons[0]).group(1)
-    assert url == '/web.bw_copy_share_card'
+    assert url == '/models/copies/c1/share-card'
     # the read at that URL answers credit null for a set without a model: tests/test_share_card.py::test_credit_for_no_model_and_ready_model
+
+
+def test_set_without_item_number_renders_without_set_share_button(monkeypatch):
+    _stub_ready_model(monkeypatch)
+    detail = _set_detail(selected=None, missing_pieces=0)
+    detail['item_no'] = None
+    hero = _hero(detail, {})
+    hero['build'] = {
+        'percent': 82,
+        'missing_lines': 1,
+        'export_url': '/workbench/build-scout/10/export',
+        'state_url': '/models/build-state/10',
+    }
+    body = _render_detail(detail, hero)
+    assert 'data-bm-build-switch' in body
+    assert 'data-bm-build-share' not in body
 
 
 def test_share_button_styles_apply_in_full_view():

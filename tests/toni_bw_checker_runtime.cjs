@@ -631,7 +631,7 @@ for(const figureMode of [false,true]) {
   });
   const opts={endpoint:'/check/copy',imageUrl:'/images/0',unresolvedUrl:'/unresolved'};
   const screen=boot(missingState(),opts);
-  assert(screen.stage.text.includes('Found ×0'));
+  assert(screen.stage.text.includes('Found ×1'),'#1688: a missing-only step starts at Need');
   assert.equal(screen.stage.children[0].children[0].children[2].children[0].children[1].textContent,'1');
   screen.click('increase');
   assert(screen.stage.text.includes('Found ×1'));
@@ -694,7 +694,7 @@ for(const figureMode of [false,true]) {
   const selBtn=new Element('button');selBtn.dataset={action:'select',token:'p:2'};
   selScreen.root.handlers.click({target:selBtn});await selScreen.settle();
   assert.equal(selScreen.stage.children[0].children[0].children[2].children[0].children[1].textContent,'1');
-  assert(selScreen.stage.text.includes('Found ×0'));
+  assert(selScreen.stage.text.includes('Found ×1'));
   selScreen.click('increase');
   assert(selScreen.stage.text.includes('Found ×1'));
   selScreen.click('answer');await selScreen.settle();
@@ -746,7 +746,7 @@ for(const figureMode of [false,true]) {
   };
   const unkCardScreen=boot(unkCard,opts);
   assert.equal(unkCardScreen.stage.children[0].children[0].children[2].children[0].children[1].textContent,'1');
-  assert(unkCardScreen.stage.text.includes('Found ×0'));
+  assert(unkCardScreen.stage.text.includes('Found ×1'));
   assert.equal(unkCardScreen.stage.querySelectorAll('[data-action]').filter(b=>b.dataset.action==='toggle_damaged').length,0);
   unkCardScreen.key('d');
   assert(!unkCardScreen.stage.text.includes('Damaged pieces are there'));

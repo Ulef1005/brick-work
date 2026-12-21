@@ -478,6 +478,16 @@ dialog.bm-share-dialog::backdrop {
   background: var(--tw-on-accent);
 }
 
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-head {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  color: var(--tw-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
 /* The answer: sentence, coverage bar and count line (#1581 slice 3, frames 160 and 127). */
 .bm-build-answer {
   display: flex;

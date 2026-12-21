@@ -39,7 +39,10 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     const box=b=>({top:+b.top.toFixed(1),bottom:+b.bottom.toFixed(1),left:+b.left.toFixed(1),right:+b.right.toFixed(1)});
     const ink=n=>{const range=document.createRange();range.selectNodeContents(n);return [...range.getClientRects()].filter(b=>b.width>0&&b.height>0).map(box);};
     const panel=document.querySelector('#bw-add [data-review-panel]'),rows=[...panel.querySelectorAll('[data-review-rows] tr:not(.bw-add-sub)')];
-    return {panel:box(panel.getBoundingClientRect()),intro:box(panel.querySelector('h2+p.secondary').getBoundingClientRect()),first:box(rows[0].querySelector('.bw-add-item').getBoundingClientRect()),
+    return {panel:box(panel.getBoundingClientRect()),intro:box(panel.querySelector('h2+p.secondary').getBoundingClientRect()),table:box(panel.querySelector('.bw-add-table').getBoundingClientRect()),
+     rowGap:parseFloat(getComputedStyle(panel).rowGap),
+     zero:[...panel.children].filter(c=>getComputedStyle(c).display!=='none'&&c.getBoundingClientRect().height===0).map(c=>c.tagName+(c.className?'.'+c.className:'')),
+     first:box(rows[0].querySelector('.bw-add-item').getBoundingClientRect()),
      rows:rows.map(tr=>{const item=tr.querySelector('.bw-add-item'),identity=item.querySelector('.identity'),sub=tr.classList.contains('has-sub')?tr.nextElementSibling.querySelector('.bw-add-part-list'):null;
       return {number:identity.querySelector('.mono').textContent,identity:{...box(identity.getBoundingClientRect()),client:identity.clientWidth,scroll:identity.scrollWidth},
        text:ink(identity),notes:[...item.querySelectorAll(':scope>p')].map(p=>({text:p.textContent,box:box(p.getBoundingClientRect()),client:p.clientWidth,scroll:p.scrollWidth,ink:ink(p)})),item:box(item.getBoundingClientRect()),
@@ -64,11 +67,20 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     if(row.item.right>value.panel.right+0.5)failures.push(`${at} ${row.number}: the row ends at x ${row.item.right}, past the panel's ${value.panel.right}`);
     if(row.list&&row.item.bottom>row.list.top+0.5)failures.push(`${at} ${row.number}: the item (bottom ${row.item.bottom}) runs into the part list (top ${row.list.top})`);
    }
+   // #1643: an empty in-flow child (the chips row) adds a second row gap between the intro text and the table; keep one gap at every width.
+   const tableGap=+(value.table.top-value.intro.bottom).toFixed(1);
+   if(Math.abs((value.table.top-value.intro.bottom)-value.rowGap)>0.5)failures.push(`${at}: ${tableGap} px from the intro text to the table, not one gap of ${value.rowGap}`);
+   if(value.zero.length)failures.push(`${at}: zero-height children in the review panel: ${value.zero.join(', ')}`);
    // On the phone no empty band between the intro text and the first row (product, 16.12.: about 130 px in the simulator; 50 px here).
    const gap=value.first.top-value.intro.bottom;
    if(width<1280&&gap>64)failures.push(`${at}: ${gap} px between the intro text and the first row`);
    if(value.scroll>width)failures.push(`${at}: the page scrolls sideways (${value.scroll} px)`);
    if(value.message||value.alert)failures.push(`${at}: the page says '${value.message}'`);
+  }
+  const phone=out[theme+'-390'],wide=out[theme+'-1440'];
+  if(phone&&wide){
+   const phoneGap=+(phone.table.top-phone.intro.bottom).toFixed(1),wideGap=+(wide.table.top-wide.intro.bottom).toFixed(1);
+   if(Math.abs(phoneGap-wideGap)>0.5)failures.push(`theme=${theme}: ${phoneGap} px from the intro text to the table at 390, ${wideGap} px at 1440`);
   }
  }
  socket.close();child?.kill();

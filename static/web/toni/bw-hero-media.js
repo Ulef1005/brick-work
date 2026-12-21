@@ -33,7 +33,15 @@
       const img = pane.querySelector('img');
       if (!img) return;
       const state = pane.dataset.bmState;
-      if (state === 'loaded' || state === 'error') return;
+      if (state === 'loaded') return;
+      if (state === 'error') {
+        const url = img.getAttribute('src') || img.dataset.src;
+        if (!url) return;
+        img.removeAttribute('src');
+        img.setAttribute('src', url);
+        paneState(pane, 'loading');
+        return;
+      }
       if (!img.getAttribute('src') && img.dataset.src) img.setAttribute('src', img.dataset.src);
       if (img.complete && img.getAttribute('src')) {
         paneState(pane, img.naturalWidth > 0 ? 'loaded' : 'error');

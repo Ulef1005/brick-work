@@ -55,7 +55,7 @@
   <a class="bc-detail-back" href="{{ back_url }}">{{ toni_icon("chevron-left") }}<span>Back</span></a>
   <h1>{{ title }}</h1>
   <span class="mono">{{ set_number }}</span>
-  {% if not copy %}<a class="bm-missing-switch" data-bm-build-switch role="switch" aria-checked="{{ 'true' if build_on else 'false' }}" aria-pressed="{{ 'true' if build_on else 'false' }}" href="{{ build_url }}"><span class="bm-switch-dot" aria-hidden="true"></span><span>Can I build it?</span></a>{% endif %}
+  {% if not copy and shown_copy is none %}<a class="bm-missing-switch" data-bm-build-switch role="switch" aria-checked="{{ 'true' if build_on else 'false' }}" aria-pressed="{{ 'true' if build_on else 'false' }}" href="{{ build_url }}"><span class="bm-switch-dot" aria-hidden="true"></span><span>Can I build it?</span></a>{% endif %}
 </div>
 <nav class="bm-full-tabs" aria-label="Views">
   {% for link in tab_links %}

@@ -78,6 +78,13 @@ def test_review_notes_do_not_run_into_the_number_and_name(client, tmp_path):
     for view in shown.values():
         assert {row['number']: [note['text'] for note in row['notes']] for row in view['rows']} == NOTES
         assert view['message'] == '' and not view['alert']
+    for view in shown.values():
+        assert abs(view['table']['top'] - view['intro']['bottom'] - view['rowGap']) <= 0.5
+        assert view['zero'] == []
+    for theme in ('light', 'dark'):
+        gaps = [shown[f'{theme}-{width}']['table']['top'] - shown[f'{theme}-{width}']['intro']['bottom']
+                for width in (390, 1440)]
+        assert abs(gaps[0] - gaps[1]) <= 0.5
 
 
 def test_review_notes_wrap_below_the_identity():
@@ -91,3 +98,10 @@ def test_review_notes_wrap_below_the_identity():
     assert 'overflow-wrap:anywhere' in rule('#bw-add .bw-add-table .identity strong')
     # The 68 px follow the picture and the gap: change one, change the margin.
     assert 'width:56px' in rule('.bw-add-picture ') and 'gap:12px' in rule('.bw-add-item ')
+
+
+def test_review_chips_take_no_gap_when_empty():
+    """#1643 without Chrome: the empty review chips row is hidden so it does not add a second stack gap above the table."""
+    css = (ROOT / 'static/web/toni/bw-add.css').read_text(encoding='utf-8')
+    rule = lambda selector: re.search(re.escape(selector) + r'\{([^}]*)\}', css).group(1)
+    assert 'display:none' in rule('#bw-add [data-review-chips]:empty')

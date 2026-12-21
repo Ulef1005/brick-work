@@ -14,7 +14,7 @@ Do this when Brick Work holds an item it cannot yet name:
 - an item you added without a number
 - a local item that is a catalogue item under another number
 
-Open **Manage → Tools & Admin → Unresolved items**. The list holds only what needs a decision: the hub row says how many. The page title says how many items wait for a decision. Use the search box to find an item and **Filters** to show one reason (merge candidates, links to check, no candidate, kind differs, from the migration, unidentified). **Sort** orders the rows, and the chips remove a filter. The count above the rows follows.
+Open **Manage → Tools & Admin → Unresolved items**. The list holds only what needs a decision: the hub row says how many. The page title says how many items wait for a decision. Use the search box to find an item. Use **Filters** to show one reason (merge candidates, links to check, no candidate, kind differs, from the migration, unidentified, colour not known for this part). **Sort** orders the rows, and the chips remove a filter. The count above the rows follows.
 
 ## What each row asks
 
@@ -23,6 +23,7 @@ Open **Manage → Tools & Admin → Unresolved items**. The list holds only what
 - **Colours.** A part row shows the colours your collection holds the part in, each as a colour chip with its name. A guess for one colour only shows that colour on its card.
 - **A status to check.** **Keep as unmatched** records that you looked and the item stays as it is. When BrickLink and the catalogue disagree on an item's kind, **Move to …** changes the kind.
 - **No number at all** (an item added as unidentified). Type its BrickLink number and press **Link BrickLink number**, or merge it into the catalogue item that it is.
+- **Colour not known for this part** (a loose part held in a colour the catalogue does not know for that part, or in [Unknown]). The row names the colour it is held in and the quantity. Each colour the catalogue knows the part in, most common first, is a button **Change to <colour>**. **Another colour** lets you pick any other colour and press **Change colour**. A change moves the row to that colour. If a loose row with the same part, colour, condition, lot and storage already exists, the row merges into it. The quantities are added, and the other row is archived. The row leaves the list once it is in a colour the catalogue knows. The page offers **Undo** straight after the change, which puts the row back in its colour (and the merged row back as it was).
 
 The pictures of guesses come from BrickLink. The page shows the ones it already has and asks for the missing ones when a card comes into view, one at a time. It keeps what it fetches in the media folder, and a picture BrickLink does not have is not asked for again for a day. Every decision is saved as one event, and the page offers **Undo** straight after it ([Undo a change](undo-a-change.md)).
 

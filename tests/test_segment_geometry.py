@@ -1,6 +1,6 @@
 """The bordered segmented controls outside Add (#1491, slice 3 of #1462): each part fills its control to the border, top and bottom.
 Real renders of the pages that carry them (not fixtures), offline, no screenshots; Add has its own test (test_add_segment_geometry.py).
-`.bc-copy-seg` (the set page) is left out: it comes with #1406."""
+Includes `.bc-copy-seg` (the set page, #1406)."""
 import json
 from pathlib import Path
 import subprocess
@@ -30,6 +30,7 @@ PAGES = [
     dict(name='appearance', route='/manage/appearance', selector='#content .theme-segments', parts=[[3]] * 3),      # bw-admin-b.css
     dict(name='order', route='/planning/order-missing-parts?sel=1&copy={copy_a}&step=review', selector='.oo-tabs',     # All / BrickLink / Pick a Brick
          parts=[[3]] * 3),                                                                                           # (bw-order-b.css)
+    dict(name='set-copy', route='/collection/item/{keep}?copy={copy_a}', selector='nav.bc-copy-seg', parts=[[2]] * 3),   # copy tabs
 ]
 
 
@@ -37,7 +38,7 @@ PAGES = [
 def test_segmented_parts_reach_the_border(client, world, tmp_path):
     chrome = rendered.chrome()
     for page in PAGES:
-        response = client.get(page['route'].format(copy_a=world.copy_a))
+        response = client.get(page['route'].format(copy_a=world.copy_a, keep=world.keep))
         assert response.status_code == 200, page['route']
         soup = BeautifulSoup(response.data, 'html.parser')
         for link in soup.select('link[rel=stylesheet]'):

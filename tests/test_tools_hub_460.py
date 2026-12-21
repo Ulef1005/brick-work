@@ -108,7 +108,7 @@ def test_the_pictures_card_counts_the_items_left_out_of_a_missing_run(client, wo
         if count == 2:
             assert right.select_one('[data-refresh-left-out]').get_text().strip() == '2 items left out: no picture at the source · Replace all tries them again'
         elif count == 1:
-            assert right.select_one('[data-refresh-left-out]').get_text().strip().startswith('1 item left out')
+            assert right.select_one('[data-refresh-left-out]').get_text().strip() == '1 item left out: no picture at the source · Replace all tries it again'
         else:
             assert soup.select('[data-refresh-left-out]') == []
 

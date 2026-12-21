@@ -333,6 +333,18 @@ const ok = {ok: true, json: async () => ({message: 'Saved · 2 parts marked miss
     assert.deepEqual(controls.map(c => c.disabled), before);
     assert.equal(t.reloads.length, 0);
   }
+  // #1646: Save repaints while its request is in flight; that paint must not enable a stepper, Cancel or a row tick again.
+  {
+    let resolveSave;
+    t = build({response: () => new Promise(resolve => { resolveSave = resolve; })});
+    t.named.edit.fire('click'); t.rows[1].box.fire('click');
+    const controls = [t.named.cancel, t.rows[0].box, t.rows[0].minus, t.rows[0].plus, t.rows[1].box, t.rows[1].minus, t.rows[1].plus, t.sw, t.box];
+    const pendingSave = t.named.save.fire('click');
+    for (let i = 0; i < 20 && !resolveSave; i++) await Promise.resolve();
+    assert.deepEqual(controls.map(c => c.disabled), controls.map(() => true));
+    resolveSave({ok: false, json: async () => ({message: 'Nope'})});
+    await pendingSave;
+  }
   // #1646: a failed switch with a clean model leaves Save disabled; a control disabled before the save stays disabled after a failed save.
   {
     t = build({response: {ok: false, json: async () => ({message: 'Nope'})}});

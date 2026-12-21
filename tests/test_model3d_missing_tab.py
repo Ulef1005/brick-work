@@ -232,7 +232,7 @@ def test_missing_tab_renders_colour_choice_before_note(app4, pair, tmp_path, mon
     panel_html = body[panel_start:]
     assert panel_html.index('data-bm-colour-choice') < panel_html.index('class="bm-note"')
     assert panel_html.count('class="bm-share-btn"') == 1
-    assert 'data-share-card="/api/v2/copies/c1/share-card"' in panel_html
+    assert 'data-share-card="/models/copies/c1/share-card"' in panel_html
 
 
 def test_missing_tab_hides_colour_choice_without_gap_lines(app4, pair, tmp_path, monkeypatch):

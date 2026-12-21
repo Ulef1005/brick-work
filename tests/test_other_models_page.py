@@ -207,11 +207,14 @@ def test_the_main_model_is_not_listed_when_an_alternate_is_shown(page_env):
     # (from 1024 px the page's Open 3D view, which links the model in the picture, can follow the heading: #1607)
 
 
-def test_1652_a_wish_set_has_no_full_view_link(page_env):
+def test_1652_full_view_links_follow_the_full_view_route(page_env, monkeypatch):
     _alternates(page_env, 1)
     prefix = f'/collection/item/{page_env["set_id"]}/model/'
-    html = page_env['render'](_set_detail(item_id=page_env['set_id'], copy_id=None, wish=True))
+    wish_detail = _set_detail(item_id=page_env['set_id'], copy_id=None, wish=True)
+    html = page_env['render'](wish_detail)
+    assert 'Alt title 1' in _section(html) and prefix in _section(html)
+    monkeypatch.setattr(model_views, '_full_view_detail', lambda db, item_id, copy: None)
+    html = page_env['render'](wish_detail)
     section = _section(html)
     assert HEADING in section and 'Alt title 1' in section
     assert prefix not in html
-    assert prefix in page_env['render'](_set_detail(item_id=page_env['set_id'], copy_id=None, wish=False))

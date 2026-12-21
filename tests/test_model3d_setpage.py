@@ -816,8 +816,8 @@ def test_play_build_and_open_3d_share_one_row_above_credit(setpage_env, split):
     from flask import render_template_string
     db, tmp_path, _ = setpage_env
     model3d_helpers.add_model(db, 207, state='ready', tmp_path=tmp_path, triangles=42000)
-    detail = _set_detail(207, wish=False, image=5, copy_id=None, photos=[_photo(1)])
-    detail.selected = None
+    detail = _set_detail(207, wish=True, image=5, copy_id=None, photos=[_photo(1)])
+    detail.selected.entity = 'wish'
     app = _make_render_app()
     with app.test_request_context('/collection/item/207'):
         model3d = model_views.set_page_model(detail, request.args)
@@ -955,16 +955,9 @@ def test_sections_row_present_once_in_split_set_page(setpage_env, monkeypatch, s
         detail.selected.entity = 'wish'
     else:
         detail.selected = None
-    html = render(detail)
-    rows = _sections_rows(html)
-    if shape == 'wish':
-        soup = BeautifulSoup(html, 'html.parser')
-        opens = [a for a in soup.select('a.bm-ext-btn') if a.get_text(strip=True) == 'Open 3D view']
-        assert len(rows) == 0   # #1652: a wish has no full view
-        assert len(opens) == 0
-    else:
-        assert len(rows) == 1
-        assert rows[0].find_parent(attrs={'data-bm-block': '3d'}) is not None
+    rows = _sections_rows(render(detail))
+    assert len(rows) == 1
+    assert rows[0].find_parent(attrs={'data-bm-block': '3d'}) is not None
 
 
 @pytest.mark.parametrize('split', [False, True])
@@ -974,8 +967,8 @@ def test_sections_row_position_in_non_split_and_split(setpage_env, monkeypatch, 
     _real_buildable(monkeypatch)
     _stub_sections(monkeypatch)
     model3d_helpers.add_model(db, 206, state='ready', tmp_path=tmp_path, triangles=42000)
-    detail = _set_detail(206, wish=False, image=5, copy_id=None, photos=[_photo(1)])
-    detail.selected = None
+    detail = _set_detail(206, wish=True, image=5, copy_id=None, photos=[_photo(1)])
+    detail.selected.entity = 'wish'
     app = _make_render_app()
     with app.test_request_context('/collection/item/206'):
         model3d = model_views.set_page_model(detail, request.args)

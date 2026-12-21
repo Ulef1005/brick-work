@@ -210,7 +210,8 @@ def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
         assert right_blocks[:3] == ['bm-hero-model', 'model3d', 'other-models'], (theme, right_blocks)
         assert [b['name'] for b in page['right']['boxes']] == ['info', 'part-list', 'links', 'prices', 'value', 'sell'], theme
     # The phone order is frame 160's: the model, the picker, the one actions row (Play build, Open 3D view), the credit, the rows, then the text.
-    assert phone['light']['order'] == ['back', 'stage', 'title', 'setup', 'picker', 'controls', 'open3d', 'credit', 'rows', 'others', 'text', 'copy',
+    rows = [*(['stuck'] if phone['light']['at']['stuck'] else []), 'sections']
+    assert phone['light']['order'] == ['back', 'stage', 'title', 'setup', 'picker', 'controls', 'open3d', 'credit', *rows, 'others', 'text', 'copy',
                                        'aside', 'main'], phone['light']['order']
     assert phone['light']['scroll'] <= 390
 
@@ -219,8 +220,28 @@ def test_at_1440_the_copy_page_stands_in_two_columns(monkeypatch):
 def test_at_1440_a_set_without_a_copy_stands_in_two_columns(monkeypatch):
     """#1607 slice 4, frame 165: a set without a copy; the parts move up into the left column, the right column holds the model and the cards."""
     _buildable(monkeypatch)
+    monkeypatch.setattr(
+        model_views.models3d,
+        'sections',
+        lambda *_args, **_kwargs: {
+            'model_id': 'm1',
+            'copy_id': None,
+            'sections': [
+                {
+                    'id': 's1',
+                    'name': 'Section 1',
+                    'state': 'complete',
+                    'parts': 10,
+                    'missing': 0,
+                }
+            ],
+            'section_of': {},
+        },
+    )
     with _world_with_models(monkeypatch, '6085-1') as base:
-        shown, phone = _wide(base, '/collection/item/set/6085-1'), _wide(base, '/collection/item/set/6085-1', 390)
+        shown = _wide(base, '/collection/item/set/6085-1')
+        mid = _wide(base, '/collection/item/set/6085-1', 900)
+        phone = _wide(base, '/collection/item/set/6085-1', 390)
         page = fetch(base, '/collection/item/set/6085-1')
     # The Model select beside Other models goes with the model group: a chosen photo hides it, as it did inside the group before the split.
     assert page.select_one('.bm-models > .bm-picker').get('data-bm-group') == 'model'
@@ -228,9 +249,28 @@ def test_at_1440_a_set_without_a_copy_stands_in_two_columns(monkeypatch):
     _assert_build_under_the_model(shown)
     _assert_models_side_by_side(shown)
     assert 'consists' in [b['name'] for b in shown['light']['left']['boxes']], shown['light']['left']['boxes']
-    # The phone order is frame 160's: the model, the picker, the one actions row (Play build, Open 3D view), the credit, the rows, then the text.
-    assert phone['light']['order'] == ['back', 'stage', 'picker', 'controls', 'open3d', 'credit', 'rows', 'build', 'others', 'text', 'aside', 'main'], phone['light']['order']
+    # At 390 px, Sections (#1581 fix 5) sits right after Can I build it?, before Other models.
+    assert phone['light']['order'] == ['back', 'stage', 'picker', 'controls', 'open3d', 'credit', 'build', 'sections', 'others', 'text', 'aside', 'main'], phone['light']['order']
     assert phone['light']['scroll'] <= 390
+    # At 900 px and 1440 px, the Sections row stays in the model group with its unchanged column alignment and relative order.
+    for theme, view in mid.items():
+        right900 = [m for m in view['order'] if m in ('credit', 'rows', 'stuck', 'sections', 'build', 'others')]
+        assert right900 == ['credit', 'rows', 'sections', 'build', 'others'], (theme, right900)
+        at = view['at']
+        assert abs(at['sections']['x'] - at['stage']['x']) <= 1 and abs(at['sections']['w'] - at['stage']['w']) <= 1, (theme, at['sections'], at['stage'])
+        assert abs(at['sections']['x'] - at['rows']['x']) <= 1 and abs(at['sections']['w'] - at['rows']['w']) <= 1, (theme, at['sections'], at['rows'])
+        assert abs(at['rows']['y'] - at['credit']['bottom'] - 12) <= 1, (theme, at['rows'], at['credit'])
+        assert abs(at['sections']['y'] - at['rows']['y']) <= 1 and abs(at['sections']['bottom'] - at['rows']['bottom']) <= 1, (theme, at['sections'], at['rows'])
+        assert abs(at['build']['y'] - at['rows']['bottom'] - 12) <= 1, (theme, at['build'], at['rows'])
+    for theme, view in shown.items():
+        right1440 = [m for m in view['order'] if m in ('credit', 'build', 'rows', 'stuck', 'sections', 'others')]
+        assert right1440 == ['credit', 'build', 'rows', 'sections', 'others'], (theme, right1440)
+        at = view['at']
+        assert abs(at['sections']['x'] - at['stage']['x']) <= 1 and abs(at['sections']['w'] - at['stage']['w']) <= 1, (theme, at['sections'], at['stage'])
+        assert abs(at['sections']['x'] - at['rows']['x']) <= 1 and abs(at['sections']['w'] - at['rows']['w']) <= 1, (theme, at['sections'], at['rows'])
+        assert abs(at['rows']['y'] - at['build']['bottom'] - 24) <= 1, (theme, at['rows'], at['build'])
+        assert abs(at['sections']['y'] - at['rows']['y']) <= 1 and abs(at['sections']['bottom'] - at['rows']['bottom']) <= 1, (theme, at['sections'], at['rows'])
+        assert abs(at['others']['y'] - at['rows']['bottom'] - 24) <= 1, (theme, at['others'], at['rows'])
 
 
 @rendered.group
@@ -319,7 +359,7 @@ def test_at_1440_the_wish_page_stands_in_two_columns(monkeypatch):
     # No Can I build it? here: the wished set has a copy in this world, and the box shows only for a set without one (model_views).
     assert [b['name'] for b in shown['light']['left']['boxes']][-2:] == ['bc-wish-answer', 'consists'], shown['light']['left']['boxes']
     # The phone order is frame 160's: the model, the picker, the one actions row (Play build, Open 3D view), the credit, the rows, then the text.
-    assert phone['light']['order'] == ['back', 'stage', 'controls', 'open3d', 'credit', 'rows', 'text', 'answer', 'aside', 'main'], phone['light']['order']
+    assert phone['light']['order'] == ['back', 'stage', 'controls', 'open3d', 'credit', 'sections', 'text', 'answer', 'aside', 'main'], phone['light']['order']
     assert phone['light']['scroll'] <= 390
 
 

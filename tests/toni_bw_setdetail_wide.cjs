@@ -41,12 +41,15 @@ let child=null,socket=null;
     const asideBoxes=aside?[...aside.children].filter(shown):[];
     const theme=getComputedStyle(document.body).backgroundColor;
     const models=right.querySelector('.bm-models'),pair=models?{others:box(models.querySelector(':scope > .bm-others')),picker:models.querySelector(':scope > .bm-picker')?box(models.querySelector(':scope > .bm-picker')):null}:null;
+    const find=(s,label)=>[...hero.querySelectorAll(s)].filter(n=>!label||n.querySelector('.bm-section-row-t')?.textContent.trim()===label);
     const marks={back:'.bc-detail-back',stage:'.bm-stage',title:'.bm-block-title',controls:'.bm-open-row',setup:'.bm-setup3d',picker:'.bm-picker',credit:'.bm-hero-model .bm-group > .bm-credit',
-      open3d:'.bm-open-3d',rows:'.bm-boxes-right .bm-group[data-bm-group="model"]',build:'.bm-build',others:'.bm-others',text:'.bc-hero-text',copy:'.bc-copy-head',answer:'.bc-wish-answer',
+      open3d:'.bm-open-3d',rows:'.bm-boxes-right .bm-group[data-bm-group="model"]',stuck:['.bm-boxes-right .bm-group[data-bm-group="model"] > a.bm-section-row','Build until stuck'],
+      sections:['.bm-boxes-right .bm-group[data-bm-group="model"] > a.bm-section-row','Sections'],build:'.bm-build',others:'.bm-others',text:'.bc-hero-text',copy:'.bc-copy-head',answer:'.bc-wish-answer',
       aside:'.bc-detail-aside',main:'.bc-detail-main'};
+    const match=v=>Array.isArray(v)?find(v[0],v[1]):find(v);
     const picture=hero.querySelector('.bm-stage > .bc-hero-picture:not([hidden])');
-    const order=Object.entries(marks).flatMap(([k,s])=>[...hero.querySelectorAll(s)].filter(shown).map(n=>[k,n.getBoundingClientRect().top])).sort((a,b)=>a[1]-b[1]).map(([k])=>k);
-    const at=Object.fromEntries(Object.entries(marks).map(([k,s])=>{const n=[...hero.querySelectorAll(s)].find(shown);return [k,n?box(n):null];}));
+    const order=Object.entries(marks).flatMap(([k,s])=>match(s).filter(shown).map(n=>[k,n.getBoundingClientRect().top])).sort((a,b)=>a[1]-b[1]).map(([k])=>k);
+    const at=Object.fromEntries(Object.entries(marks).map(([k,s])=>{const n=match(s).find(shown);return [k,n?box(n):null];}));
     return {at,scroll:document.documentElement.scrollWidth,body:theme,models:pair,order,stage:box(hero.querySelector('.bm-stage')),picture:picture?box(picture):null,
       left:{column:box(left),blocks:[...left.children].flatMap(n=>n.matches('.bm-hero-head')?[...n.children]:[n]).filter(shown).map(box),boxes:leftBoxes.map(box),heads:heads(leftBoxes)},
       right:{column:box(right),blocks:[...right.children].flatMap(n=>n.matches('.bm-boxes-right')?[...n.children]:[n]).filter(shown).map(box),boxes:asideBoxes.map(box),heads:heads(asideBoxes)}};})()`})).result.value;}catch{value=null;}

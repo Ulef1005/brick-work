@@ -25,7 +25,7 @@ import meshoptimizer as mo
 import numpy as np
 
 from .colour import Library, Mat
-from .load import Model, load, m4_decompose
+from .load import Model, load, m4_decompose, m4_det3
 from .mesh import (
     MeshGroup,
     _collect_parts,
@@ -39,7 +39,7 @@ from .mesh import (
 )
 from .meshopt import encode_filter_oct
 
-CONVERTER_VERSION = 3
+CONVERTER_VERSION = 4
 """Bumped on any change of the written files; the golden test compares them byte for byte."""
 
 POSITION_BITS = 14
@@ -402,6 +402,10 @@ def _raw_edge_counts(model: Model, library_dir: str | Path) -> dict[int, int]:
             for raw_code, src in lgroups:
                 edge_col = _resolve_edge_colour(cache, raw_code, inherited_code, colour)
                 counts[edge_col] = counts.get(edge_col, 0) + len(src)
+    for prim_name, colour, *_rest in model.loose:
+        for raw_code, src in cache.line_groups(prim_name):
+            edge_col = _resolve_edge_colour(cache, raw_code, "16", colour)
+            counts[edge_col] = counts.get(edge_col, 0) + len(src)
     return counts
 
 
@@ -433,7 +437,7 @@ def build(
     source_sha256: str,
 ) -> tuple[bytes, dict[str, Any], Stats]:
     """Build the GLB bytes, the instance table (`extras.bw`) and the Stats of a loaded model."""
-    if not model.inst:
+    if not model.inst and not model.loose:
         raise ValueError("model has no part instances")
     part_meshes = meshes(model, library_dir)
     edge_groups = edges(model, library_dir)
@@ -447,9 +451,10 @@ def build(
     mats = _Materials(lib, model.warnings)
     max_step = model.max_step
 
-    batches: dict[tuple[str, int, bool], dict[str, Any]] = {}
-    for pos, (part_idx, colour, step, _sub, _place, _matrix, mirrored) in enumerate(model.inst):
-        key = (model.parts[part_idx], colour, mirrored)
+    batches: dict[tuple[str, int, bool, bool], dict[str, Any]] = {}
+    for pos, (part_idx, colour, step, _sub, _place, matrix, mirrored) in enumerate(model.inst):
+        inverted = mirrored != bool(m4_det3(matrix) < 0)
+        key = (model.parts[part_idx], colour, mirrored, inverted)
         if key not in part_meshes:
             continue
         b = batches.get(key)

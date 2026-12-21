@@ -15,6 +15,19 @@ from .colour import Library, clean_text, read_ldraw_text
 
 MAX_NODES = 5_000_000
 MAX_DEPTH = 64
+# Largest allowed |cos| of the angle between two columns of a type-1 matrix's 3x3: rotations rounded to 2 decimals reach 0.015, a shear of 0.02 or more is over it.
+SHEAR_TOLERANCE = 2e-2
+
+
+def _sheared(m: np.ndarray) -> bool:
+    """Return True when any pair of columns of m[:3, :3] exceeds SHEAR_TOLERANCE."""
+    cols = [m[:3, i] for i in range(3)]
+    norms = [float(np.linalg.norm(c)) for c in cols]
+    for i in range(3):
+        for j in range(i + 1, 3):
+            if abs(float(cols[i] @ cols[j])) > SHEAR_TOLERANCE * norms[i] * norms[j]:
+                return True
+    return False
 
 
 def m4_det3(m: np.ndarray) -> float:
@@ -632,6 +645,7 @@ class Node:
         "type",
         "code",
         "start",
+        "inverted",
         "M",
         "L",
         "children",
@@ -640,6 +654,8 @@ class Node:
         "step",
         "is_model",
         "loose",
+        "loose_at",
+        "loose_steps",
     )
 
     def __init__(self) -> None:
@@ -649,12 +665,15 @@ class Node:
         self.type = "Model"
         self.code: Optional[str] = None
         self.start = False
+        self.inverted = False
         self.M = np.eye(4, dtype=np.float64)
         self.L: list[float] = []
         self.file: Optional[str] = None
         self.step = 0
         self.is_model = True
         self.loose: list[Sub] = []
+        self.loose_at: list[int] = []
+        self.loose_steps: list[int] = []
 
 
 def _depth_error(chain: list[str]) -> ValueError:
@@ -693,6 +712,7 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
         node.name = sub.name if sub is not None else ""
         node.code = sub.code if sub is not None else None
         node.start = bool(sub.step) if sub is not None else False
+        node.inverted = bool(sub.inverted) if sub is not None else False
         if sub is not None:
             t, q, s = m4_decompose(sub.M)
             node.M = m4_compose(t, q, s)
@@ -715,6 +735,10 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
                     if nodes > MAX_NODES:
                         raise ValueError(f"Model exceeds MAX_NODES cap ({MAX_NODES})")
                     node.loose.append(sub_ref)
+                    node.loose_at.append(len(node.children))
+                continue
+            if _sheared(sub_ref.M):
+                loader.warnings.append(f"{sub_ref.name}: sheared matrix on type-1 line, skipping")
                 continue
             node.children.append(
                 build(child_parsed, sub_ref.name, sub_ref, node, stack + [child_key], depth + 1)
@@ -728,13 +752,30 @@ def build_tree(loader: Loader, main_parsed: Parsed) -> Node:
 def compute_steps(root: Node) -> int:
     """Assign global pre-order building step numbers and return total step count."""
     step = 0
-    stack = [root]
+    stack: list[Node | tuple[Node, int]] = [root]
     while stack:
-        node = stack.pop()
-        if node.start:
-            step += 1
-        node.step = step
-        stack.extend(reversed(node.children))
+        item = stack.pop()
+        if isinstance(item, Node):
+            if item.start:
+                step += 1
+            item.step = step
+            item.loose_steps = [0] * len(item.loose)
+            seq: list[Node | tuple[Node, int]] = []
+            k = 0
+            for i, child in enumerate(item.children):
+                while k < len(item.loose) and item.loose_at[k] <= i:
+                    seq.append((item, k))
+                    k += 1
+                seq.append(child)
+            while k < len(item.loose):
+                seq.append((item, k))
+                k += 1
+            stack.extend(reversed(seq))
+        else:
+            node, k = item
+            if node.loose[k].step:
+                step += 1
+            node.loose_steps[k] = step
     return step + 1
 
 
@@ -792,7 +833,7 @@ def _walk_tree(
         if depth > MAX_DEPTH:
             raise _depth_error(chain)
         node_world: Optional[np.ndarray] = None
-        for sub_ref in node.loose:
+        for k, sub_ref in enumerate(node.loose):
             nodes += 1
             if nodes > MAX_NODES:
                 raise ValueError(f"Model exceeds MAX_NODES cap ({MAX_NODES})")
@@ -801,7 +842,7 @@ def _walk_tree(
             mat = node_world @ sub_ref.M
             col = colour_to_int(_resolve_colour_from(node, sub_ref.code))
             mirrored = bool((m4_det3(mat) < 0) != sub_ref.inverted)
-            raw_loose.append((sub_ref.name, col, node.step, mat, mirrored, len(raw_loose)))
+            raw_loose.append((sub_ref.name, col, node.loose_steps[k], mat, mirrored, len(raw_loose)))
         for child in node.children:
             nodes += 1
             if nodes > MAX_NODES:
@@ -829,7 +870,7 @@ def _walk_tree(
                 p_i = part_idx[part_name]
                 col = colour_to_int(resolve_colour(child))
                 mat = rowmajor(mc)
-                mirrored = bool(m4_det3(mat) < 0)
+                mirrored = bool((m4_det3(mat) < 0) != child.inverted)
                 walk_ord = len(raw_insts)
                 raw_insts.append((p_i, col, child.step, sub_i, place_i, mat, mirrored, walk_ord))
 

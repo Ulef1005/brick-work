@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 from types import SimpleNamespace
 
@@ -105,7 +106,7 @@ def test_fixture_converts_to_five_batches_one_mirrored_rule_1(converted: SimpleN
     st = converted.stats
     assert isinstance(st, Stats)
     assert (st.instances, st.batches, st.max_step) == (8, 5, 3)
-    assert st.converter_version == CONVERTER_VERSION == 3
+    assert st.converter_version == CONVERTER_VERSION == 4
     assert isinstance(st.warnings, list)
     assert sorted(os.listdir(converted.out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     bw = converted.bw
@@ -161,7 +162,7 @@ def test_decoded_glb_matches_meshes_edges_and_matrices_rule_4(converted: SimpleN
     nodes = _batch_nodes(js)
     assert len(nodes) == len(bw["batches"]) == len(slice4.meshes)
     for b, node in zip(bw["batches"], nodes):
-        mesh = slice4.meshes[(bw["parts"][b["part"]], b["colour"], b["mirrored"])]
+        mesh = slice4.meshes[(bw["parts"][b["part"]], b["colour"], b["mirrored"], False)]  # the fixture has no INVERTNEXT
         groups = list(mesh.groups.items())
         prims = js["meshes"][node["mesh"]]["primitives"]
         assert len(prims) == len(groups)
@@ -370,7 +371,7 @@ def test_fixture_loose_quad_baked_at_step_0(converted: SimpleNamespace) -> None:
     node = loose_nodes[0]
     assert node["name"] == "loose-0"
     assert "extensions" not in node
-    assert converted.bw["loose"] == [{"colour": 16, "stepEnd": [6, 6, 6, 6]}]
+    assert converted.bw["loose"] == [{"colour": 16, "stepEnd": [0, 0, 0, 6]}]
     assert converted.side["loose"] == converted.bw["loose"]
     prim = converted.js["meshes"][node["mesh"]]["primitives"][0]
     assert prim["mode"] == 4
@@ -404,8 +405,8 @@ def test_loose_quad_in_submodel_placed_twice(tmp_path: Path) -> None:
     res = _read(out, "sub")
     loose_nodes = _loose_nodes(res.js)
     assert len(loose_nodes) == 1
-    assert res.bw["loose"] == [{"colour": 2, "stepEnd": [6, 6, 6, 12, 12]}]
-    assert res.bw["loose"][0]["stepEnd"][0] == 6 and res.bw["loose"][0]["stepEnd"][3] == 12
+    assert res.bw["loose"] == [{"colour": 2, "stepEnd": [0, 6, 6, 6, 12]}]
+    assert res.bw["loose"][0]["stepEnd"][0] == 0 and res.bw["loose"][0]["stepEnd"][4] == 12
     prim = res.js["meshes"][loose_nodes[0]["mesh"]]["primitives"][0]
     assert res.js["materials"][prim["material"]]["extras"]["code"] == "2"
     assert len(res.glb.acc(prim["indices"])) == 12
@@ -501,3 +502,83 @@ def test_the_source_hash_is_of_the_bytes_that_were_parsed(tmp_path: Path, monkey
     res = _read(out, "model")
     assert res.bw["source_sha256"] == hashlib.sha256(first).hexdigest()
     assert len(res.bw["inst"]) == 8
+
+
+_STUD_DAT = "\n".join(
+    [
+        "0 !LDRAW_ORG Primitive",
+        "0 BFC CERTIFY CCW",
+        "4 16 -5 0 -5 5 0 -5 5 0 5 -5 0 5",
+        "2 24 -5 0 -5 5 0 -5",
+        "2 24 5 0 -5 5 0 5",
+        "2 24 5 0 5 -5 0 5",
+        "2 24 -5 0 5 -5 0 -5",
+        "",
+    ]
+)
+
+
+def _stud_library(tmp_path: Path) -> Path:
+    lib = tmp_path / "ldraw"
+    shutil.copytree(LDRAW, lib)
+    (lib / "p" / "bwt-stud.dat").write_text(_STUD_DAT, encoding="utf-8")
+    return lib
+
+
+def test_a_model_of_loose_primitives_only_converts_with_steps_and_edges(tmp_path: Path) -> None:
+    lib = _stud_library(tmp_path)
+    model = tmp_path / "studs.ldr"
+    model.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-stud.dat",
+                "0 STEP",
+                "1 1 0 -20 0 1 0 0 0 1 0 0 0 1 bwt-stud.dat",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    out.mkdir()
+    convert(model, lib, out, "studs", library_release=RELEASE, credit=CREDIT)
+    res = _read(out, "studs")
+    assert res.bw["maxStep"] == 1
+    assert len(res.bw["loose"]) == 2
+    by_col = {e["colour"]: e for e in res.bw["loose"]}
+    assert set(by_col) == {4, 1}
+    assert by_col[4]["stepEnd"][0] > 0
+    assert by_col[4]["stepEnd"][1] == by_col[4]["stepEnd"][0]
+    assert by_col[1]["stepEnd"][0] == 0
+    assert by_col[1]["stepEnd"][1] > 0
+    assert len(_loose_nodes(res.js)) == 2
+    assert res.bw["lines"]
+    assert sum(ln["stepEnd"][-1] for ln in res.bw["lines"]) == 2 * 4 * 2
+    assert sum(ln["stepEnd"][0] for ln in res.bw["lines"]) == 4 * 2
+    assert all(ln["dups"] == 0 for ln in res.bw["lines"])
+
+
+def test_loose_edges_shared_with_a_part_keep_the_earliest_step(tmp_path: Path) -> None:
+    lib = _stud_library(tmp_path)
+    model = tmp_path / "stud_then_box.ldr"
+    model.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-stud.dat",
+                "0 STEP",
+                "1 4 0 -40 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    out.mkdir()
+    convert(model, lib, out, "stud_then_box", library_release=RELEASE, credit=CREDIT)
+    res = _read(out, "stud_then_box")
+    assert res.bw["maxStep"] == 1
+    for ln in res.bw["lines"]:
+        ends = ln["stepEnd"]
+        assert all(x <= y for x, y in zip(ends, ends[1:]))
+    assert sum(ln["stepEnd"][0] for ln in res.bw["lines"]) == 4 * 2
+    assert sum(ln["stepEnd"][-1] for ln in res.bw["lines"]) > 4 * 2

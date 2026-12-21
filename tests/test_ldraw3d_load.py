@@ -546,3 +546,98 @@ def test_rotstep_end_closes_step_like_step(tmp_path: Path) -> None:
     expected = _two_part_step_numbers(tmp_path / "step.ldr", "0 STEP")
     assert expected == [0, 1]
     assert _two_part_step_numbers(tmp_path / "rotstep_end.ldr", "0 ROTSTEP END") == expected
+
+
+def test_invertnext_before_a_part_mirrors_that_instance_only(tmp_path: Path) -> None:
+    ldr = tmp_path / "invertnext_part.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "0 BFC INVERTNEXT",
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 4 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "0 BFC INVERTNEXT",
+                "1 1 0 0 60 -1 0 0 0 1 0 0 0 1 bwt-wedge.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert [row[6] for row in model.inst] == [True, False, False]
+
+
+def test_invertnext_before_a_submodel_does_not_reach_its_parts(tmp_path: Path) -> None:
+    mpd = tmp_path / "invertnext_sub.mpd"
+    mpd.write_text(
+        "\n".join(
+            [
+                "0 FILE main.ldr",
+                "0 BFC INVERTNEXT",
+                "1 2 0 0 0 1 0 0 0 1 0 0 0 1 sub.ldr",
+                "0 FILE sub.ldr",
+                "1 16 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(mpd, FIXTURE_LDRAW)
+    assert len(model.inst) == 1
+    assert model.inst[0][6] is False
+
+
+def test_a_sheared_matrix_is_rejected_with_a_warning(tmp_path: Path) -> None:
+    ldr = tmp_path / "sheared.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0.5 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 4 0 -30 0 0.707 0 0.707 0 1 0 -0.707 0 0.708 bwt-box.dat",
+                "1 4 0 -60 0 2 0 0 0 1 0 0 0 3 bwt-box.dat",
+                "1 4 0 -90 0 0.65 0.76 0.11 0.54 -0.56 0.62 0.53 -0.34 -0.77 bwt-box.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert len(model.inst) == 3
+    assert sum("sheared matrix" in w for w in model.warnings) == 1
+
+
+def test_loose_primitives_take_their_own_step(tmp_path: Path) -> None:
+    ldr = tmp_path / "loose_steps.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 16 0 -10 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+                "0 STEP",
+                "1 1 0 -20 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+                "0 STEP",
+                "1 4 0 -30 0 1 0 0 0 1 0 0 0 1 bwt-box.dat",
+                "1 2 0 -40 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert [row[2] for row in model.loose] == [0, 1, 2]
+    assert [row[2] for row in model.inst] == [0, 2]
+    assert model.max_step == 2
+
+
+def test_a_model_of_loose_primitives_only_loads_with_steps(tmp_path: Path) -> None:
+    ldr = tmp_path / "loose_only.ldr"
+    ldr.write_text(
+        "\n".join(
+            [
+                "1 4 0 0 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+                "0 STEP",
+                "1 1 0 -20 0 1 0 0 0 1 0 0 0 1 bwt-quad.dat",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    model = load(ldr, FIXTURE_LDRAW)
+    assert model.inst == []
+    assert [row[2] for row in model.loose] == [0, 1]
+    assert model.max_step == 1

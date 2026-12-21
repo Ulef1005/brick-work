@@ -71,7 +71,7 @@
       if (line) line.hidden = !on;
       const output = el.querySelector('[data-bc-pl-count]');
       if (output) output.textContent = String(on ? count : 1);
-      el.querySelectorAll('[data-bc-pl-step]').forEach(b => { b.disabled = !on || (Number(b.dataset.bcPlStep) < 0 && count <= 1) || (Number(b.dataset.bcPlStep) > 0 && count >= need); });
+      el.querySelectorAll('[data-bc-pl-step]').forEach(b => { b.disabled = busy || !on || (Number(b.dataset.bcPlStep) < 0 && count <= 1) || (Number(b.dataset.bcPlStep) > 0 && count >= need); });
     });
     sectionEls.forEach(el => {
       const tag = el.querySelector('[data-bc-pl-ticked]');
@@ -139,8 +139,14 @@
   };
   const remember = result => store(s => s.setItem(receiptKey, JSON.stringify({...result, screen: screenOf(location)})));
 
-  const actions = () => [save, checked, ...root.querySelectorAll('[data-bc-switch]')].filter(Boolean);
-  const setBusy = on => { busy = on; actions().forEach(a => { a.disabled = on; }); if (!on) paint(); };
+  // #1646: while a request is in flight every control whose handler ignores taps is disabled; setBusy(false) gives each back the state it had before.
+  const actions = () => [...new Set([save, cancel, checked, ...rowEls.flatMap(el => [el.querySelector('[data-bc-pl-box]'), ...el.querySelectorAll('[data-bc-pl-step]')]), ...root.querySelectorAll('[data-bc-switch]')].filter(Boolean))];
+  let heldStates = new Map();
+  const setBusy = on => {
+    busy = on;
+    if (on) { heldStates = new Map(actions().map(a => [a, a.disabled])); actions().forEach(a => { a.disabled = true; }); }
+    else { heldStates.forEach((was, a) => { a.disabled = was; }); heldStates = new Map(); paint(); }
+  };
 
   save?.addEventListener('click', async () => {
     if (busy || !model.dirty()) return;

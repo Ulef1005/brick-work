@@ -360,6 +360,71 @@ def test_a_download_asked_after_a_skipped_run_is_queued_as_a_new_job(db, monkeyp
     assert [j['id'] for j in _omr_jobs(db, item)] == [job, new_job]
 
 
+def test_a_download_upgrade_racing_a_failed_lookup_is_requeued(db, monkeypatch):
+    item = _set(db)
+    _adapter(monkeypatch, {PAGE: CHANGED})
+    [job] = _queue(db, [item], download=False)
+    upgraded = []
+    real_close = model_fetch._close_download
+
+    def close(conn, current_job, *args, **kwargs):
+        if current_job.get('id') == job and not upgraded:
+            with transaction(db):
+                upgraded.append(model_fetch.queue(db, [item], download=True, via='app'))
+        return real_close(conn, current_job, *args, **kwargs)
+
+    monkeypatch.setattr(model_fetch, '_close_download', close)
+    status, step = _run(db, job)
+    assert upgraded == [[]]
+    assert (status['state'], step['state'], step['error_code']) == ('failed', 'failed', 'invalid_reply')
+    assert _payload(db, job)['download'] is False
+    assert _payload(db, job)['download_closed'] is True
+    rows = _omr_jobs(db, item)
+    assert len(rows) == 2 and rows[0]['id'] == job
+    new_job = rows[1]['id']
+    assert new_job != job
+    assert pipeline.Pipeline(db).status(new_job)['state'] in pipeline.LIVE_STATES
+    assert _payload(db, new_job)['download'] is True
+
+
+def test_a_download_upgrade_racing_a_skipped_run_is_requeued(db, monkeypatch):
+    fake = _adapter(monkeypatch, {})
+    item = _set(db, number=None)
+    [job] = _queue(db, [item], download=False)
+    upgraded = []
+    real_close = model_fetch._close_download
+
+    def close(conn, current_job, *args, **kwargs):
+        if current_job.get('id') == job and not upgraded:
+            with transaction(db):
+                upgraded.append(model_fetch.queue(db, [item], download=True, via='app'))
+        return real_close(conn, current_job, *args, **kwargs)
+
+    monkeypatch.setattr(model_fetch, '_close_download', close)
+    status, step = _run(db, job)
+    assert upgraded == [[]]
+    assert (status['state'], step['state'], step['error']) == ('done', 'done', model_fetch.NO_NUMBER)
+    assert fake.calls == []
+    assert _payload(db, job)['download'] is False
+    assert _payload(db, job)['download_closed'] is True
+    rows = _omr_jobs(db, item)
+    assert len(rows) == 2 and rows[0]['id'] == job
+    new_job = rows[1]['id']
+    assert new_job != job
+    assert pipeline.Pipeline(db).status(new_job)['state'] in pipeline.LIVE_STATES
+    assert _payload(db, new_job)['download'] is True
+
+
+def test_a_failing_download_job_is_not_requeued(db, monkeypatch):
+    item = _set(db)
+    _adapter(monkeypatch, {PAGE: CHANGED})
+    [job] = _queue(db, [item], download=True)
+    status, step = _run(db, job)
+    assert (status['state'], step['state'], step['error_code']) == ('failed', 'failed', 'invalid_reply')
+    assert [j['id'] for j in _omr_jobs(db, item)] == [job]
+    assert _payload(db, job)['download'] is True
+
+
 def test_a_lookup_only_request_reuses_a_closed_live_job(db, monkeypatch):
     _adapter(monkeypatch, {})
     item = _set(db)

@@ -763,8 +763,9 @@ def install_outputs(out_dir: str | Path, name: str, staged: Sequence[Path]) -> N
     they are moved into place, not copied. Same guarantees as `convert`'s commit: runs under
     an exclusive lock on `out/.{name}.lock`, restores missing targets from typed stale
     backups before committing, rolls back with typed backups on failure, removes stale
-    temporary files after committing, and unlinks only the backups it created (leaving
-    `staged` in place on failure so the caller keeps ownership).
+    temporary files after committing, and unlinks only the backups it created. On failure
+    `out_dir` is left as it was, but files in `staged` that were already moved may be gone,
+    so the caller must stage again.
     """
     _check_name(name)
     out = Path(out_dir)

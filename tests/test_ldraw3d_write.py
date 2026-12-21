@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import fcntl
 import gzip
 import hashlib
 import json
@@ -11,7 +12,6 @@ from pathlib import Path
 import shutil
 import sys
 import threading
-import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -628,28 +628,32 @@ def test_concurrent_converts_are_serialised_by_the_lock(tmp_path: Path, monkeypa
 
     real_load = write_mod.load
     real_commit = write_mod._commit
-    barrier = threading.Barrier(2)
+    first_in_commit = threading.Event()
+    release_first = threading.Event()
+    second_loaded = threading.Event()
+    second_in_commit = threading.Event()
     guard = threading.Lock()
-    active = 0
-    max_active = 0
+    commits = 0
 
-    def synced_load(*args, **kwargs):
-        barrier.wait(timeout=10.0)
-        return real_load(*args, **kwargs)
+    def tracked_load(model_path, *args, **kwargs):
+        model = real_load(model_path, *args, **kwargs)
+        if Path(model_path) == other:
+            second_loaded.set()
+        return model
 
     def tracked_commit(*args, **kwargs):
-        nonlocal active, max_active
+        nonlocal commits
         with guard:
-            active += 1
-            max_active = max(max_active, active)
-        try:
-            time.sleep(0.2)
-            return real_commit(*args, **kwargs)
-        finally:
-            with guard:
-                active -= 1
+            commits += 1
+            first = commits == 1
+        if first:
+            first_in_commit.set()
+            assert release_first.wait(timeout=30.0)
+        else:
+            second_in_commit.set()
+        return real_commit(*args, **kwargs)
 
-    monkeypatch.setattr(write_mod, "load", synced_load)
+    monkeypatch.setattr(write_mod, "load", tracked_load)
     monkeypatch.setattr(write_mod, "_commit", tracked_commit)
     errors: list[BaseException] = []
 
@@ -662,13 +666,26 @@ def test_concurrent_converts_are_serialised_by_the_lock(tmp_path: Path, monkeypa
     t1 = threading.Thread(target=run, args=(MODEL,))
     t2 = threading.Thread(target=run, args=(other,))
     t1.start()
-    t2.start()
-    t1.join(timeout=30.0)
-    t2.join(timeout=30.0)
+    try:
+        assert first_in_commit.wait(timeout=30.0)
+        t2.start()
+        assert second_loaded.wait(timeout=30.0)
+        fd = os.open(out / ".fixture.lock", os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(fd)
+        assert not second_in_commit.wait(0.5)
+    finally:
+        release_first.set()
+        t1.join(timeout=30.0)
+        if t2.ident is not None:
+            t2.join(timeout=30.0)
     assert not t1.is_alive() and not t2.is_alive()
     if errors:
         raise errors[0]
-    assert max_active == 1
+    assert second_in_commit.is_set()
     assert not any(name.endswith(".tmp") for name in os.listdir(out))
     assert sorted(os.listdir(out)) == [".fixture.lock", "fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
     res = _read(out, "fixture")

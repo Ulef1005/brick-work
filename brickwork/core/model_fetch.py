@@ -133,12 +133,12 @@ def run(db, job):
     saying how many files were not available."""
     source = omr_source.adapter()
     if source is None:
-        _close_download(db, job)
+        _close_download(db, job, requeue=True)
         return 'done', NO_SOURCE, None, None
     item = db.execute('SELECT born_key FROM main.item WHERE id=?', (job['item_id'],)).fetchone()
     number = item['born_key'] if item is not None else None
     if not number:
-        _close_download(db, job)
+        _close_download(db, job, requeue=True)
         return 'done', NO_NUMBER, None, None
     try:
         return _run(db, job, source, number)
@@ -156,21 +156,28 @@ def run(db, job):
     except Exception:
         logger.warning('The model lookup failed for item %s', job['item_id'], exc_info=True)
         result = 'failed', 'The model lookup failed', 'source_error', None
-    _close_download(db, job)
+    _close_download(db, job, requeue=True)
     return result
 
 
-def _close_download(db, job):
-    """Re-read `job`'s payload and close a lookup-only job to late download upgrades; returns the payload."""
+def _close_download(db, job, *, requeue=False):
+    """Re-read `job`'s payload and close a lookup-only job to late downloads, re-queueing a late upgrade when `requeue` is true; returns the payload."""
     job_id = job.get('id')
+    snapshot = _payload(job['payload'])
     if job_id is None:
-        return _payload(job['payload'])
+        return snapshot
     with transaction(db):
         current = db.execute('SELECT payload FROM main.job WHERE id=?', (job_id,)).fetchone()
         payload = _payload(current['payload'] if current is not None else job['payload'])
-        if current is not None and not payload.get('download') and not payload.get('download_closed'):
-            payload['download_closed'] = True
-            db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
+        if current is not None:
+            if requeue and payload.get('download') and not snapshot.get('download'):
+                payload['download'] = False
+                payload['download_closed'] = True
+                db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
+                queue(db, [job['item_id']], download=True, batch=payload.get('batch'), via=job.get('via') or 'app', actor=job.get('actor'))
+            elif not payload.get('download') and not payload.get('download_closed'):
+                payload['download_closed'] = True
+                db.execute('UPDATE main.job SET payload=?, updated_at=? WHERE id=?', (json.dumps(payload), now(), job_id))
     return payload
 
 

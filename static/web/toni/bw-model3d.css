@@ -160,24 +160,50 @@
   display: none;
 }
 
-#bw-collection[data-type]:not(#_):not(#_) .bm-play-build {
+#bw-collection[data-type]:not(#_):not(#_) .bm-play-build,
+#bw-collection[data-type]:not(#_):not(#_) .bm-open-3d .bm-ext-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--bw-text-muted, var(--tw-text-muted, currentColor));
-  border-radius: var(--bw-r-1, var(--tw-r-1, 3px));
-  background: var(--bw-field, var(--bw-surface, var(--tw-field, transparent)));
-  color: inherit;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--tw-r-1, var(--bw-r-1, 3px));
+  background: transparent;
+  color: var(--tw-text, inherit);
+  box-shadow: inset 0 0 0 1.5px var(--tw-text, currentColor);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
   cursor: pointer;
 }
 
+#bw-collection[data-type]:not(#_):not(#_) .bm-play-build .ic,
+#bw-collection[data-type]:not(#_):not(#_) .bm-open-3d .bm-ext-btn .ic,
+#bw-collection[data-type]:not(#_):not(#_) .bm-build .bm-ext-btn .ic {
+  flex: none;
+}
+
+@media (max-width: 600px) {
+  #bw-collection[data-type]:not(#_):not(#_) .bm-play-build,
+  #bw-collection[data-type]:not(#_):not(#_) .bm-open-3d .bm-ext-btn {
+    gap: 5px;
+    padding: 0 9px;
+  }
+
+  .bm-open-row {
+    gap: 6px;
+  }
+}
+
 #bw-collection[data-type]:not(#_):not(#_) .bm-play-build[aria-pressed="true"] {
-  border-color: var(--tw-text, #1b1f1e);
+  /* The pair draws its outline as an inset shadow (frame 160): pressed thickens it. */
+  box-shadow: inset 0 0 0 2.5px var(--tw-text, currentColor);
 }
 
 #bw-collection[data-type]:not(#_):not(#_) .bm-missing-switch {
@@ -500,6 +526,7 @@ dialog.bm-share-dialog::backdrop {
 #bw-collection[data-type]:not(#_):not(#_) .bm-build .bm-ext-btn {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   min-height: 44px;
   padding: 0 18px;
   border: 0;
@@ -775,11 +802,12 @@ dialog.bm-share-dialog::backdrop {
 }
 
 .bm-open-row > .bm-open-3d {
+  display: flex;
   margin: 0;
 }
 
 .bm-open-3d {
-  margin: 12px 0 0;
+  margin: 0;
 }
 
 .bm-section-row {
@@ -1370,7 +1398,8 @@ dialog.bm-share-dialog::backdrop {
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-models > .bm-picker,
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-flags { order: 6; max-width: 100%; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-credit { order: 8; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-open-row { order: 7; width: 100%; margin-top: 12px; }
+  /* frame 160 column gap 10px (parent flex gap is var(--bw-space-3, 12px)) */
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-open-row { order: 7; width: 100%; margin-top: calc(10px - var(--bw-space-3, 12px)); }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block .bm-group { order: 9; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block.bw-fold .bm-group { margin-bottom: 14px; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bm-build { order: 10; }

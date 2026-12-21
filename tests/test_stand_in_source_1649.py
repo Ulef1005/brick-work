@@ -1,4 +1,6 @@
 """Tests for returning a stand-in to its source stock row (#1649)."""
+import pytest
+
 from brickwork.core import checker, models3d, stand_ins, workbench
 from brickwork.core import undo as undoing
 from tests.app4 import app4, client, coll, csrf, make_pair, pair, read, table_digest, world  # noqa: F401  (the fixtures)
@@ -297,3 +299,71 @@ def test_a_sectioned_check_answer_gives_back_the_surplus_stand_ins(coll, world, 
         (line_id,),
     ).fetchall()
     assert [tuple(r) for r in sub_rows] == [(world.brick, world.white, 3, source_id)]
+
+
+def test_undo_of_a_save_refuses_when_a_deleted_stand_in_was_replaced_by_a_same_key_row(coll, world, monkeypatch):
+    """Undoing a save raises ValueError when a deleted stand-in was replaced by a new row with the same key."""
+    db = coll.db
+    line_id = _brick_line(coll, world)
+    coll.sql('UPDATE main.copy_part SET quantity=5, missing=5 WHERE id=?', (line_id,))
+    second_colour = db.execute(
+        'SELECT id FROM main.color WHERE id!=? AND id!=? ORDER BY id LIMIT 1',
+        (world.red, world.white),
+    ).fetchone()[0]
+    storage_a = _storage_id(coll)
+    storage_b = _other_storage_id(coll, storage_a)
+    white_source = coll.add_stock('part', world.brick, colour=world.white, quantity=1, condition='new')
+    coll.sql('UPDATE main.stock SET storage_id=? WHERE id=?', (storage_a, white_source))
+    second_source_a = coll.add_stock('part', world.brick, colour=second_colour, quantity=1, condition='new')
+    coll.sql('UPDATE main.stock SET storage_id=? WHERE id=?', (storage_a, second_source_a))
+    second_source_b = coll.add_stock('part', world.brick, colour=second_colour, quantity=1, condition='used')
+    coll.sql('UPDATE main.stock SET storage_id=? WHERE id=?', (storage_b, second_source_b))
+    workbench.take_substitute(db, world.copy_a, line_id, white_source, 1)
+    workbench.take_substitute(db, world.copy_a, line_id, second_source_a, 1)
+    old_id = db.execute(
+        'SELECT id FROM main.copy_part_substitute WHERE copy_part_id=? AND item_id=? AND color_id=?',
+        (line_id, world.brick, second_colour),
+    ).fetchone()[0]
+    model_id = 1
+    sections = [{'section': {'sub': 'main', 'name': 'Main model', 'label': 'Main model'},
+                 'lines': {(world.brick, world.red): 5}}]
+    monkeypatch.setattr(models3d, 'get', lambda _db, mid: {'item_id': world.brick} if mid == model_id else None)
+    monkeypatch.setattr(models3d, 'section_counts', lambda _db, mid: sections if mid == model_id else None)
+    monkeypatch.setattr(checker, '_copy_item_id', lambda _db, cid: world.brick)
+    started = checker.write(db, world.copy_a, {
+        'operation': 'op-start',
+        'action': 'start',
+        'order': 'section',
+        'model': model_id,
+    })
+    sid = started['session']['id']
+    token = f'p:{line_id}@main'
+    assert started['session'].get('sections') and token in started['session']['sections']
+    checker.write(db, world.copy_a, {
+        'operation': 'op-answer-1',
+        'action': 'answer',
+        'session': sid,
+        'token': token,
+        'found': 4,
+    })
+    assert db.execute('SELECT missing FROM main.copy_part WHERE id=?', (line_id,)).fetchone()[0] == 1
+    remaining = db.execute(
+        'SELECT color_id, quantity FROM main.copy_part_substitute WHERE copy_part_id=? ORDER BY id',
+        (line_id,),
+    ).fetchall()
+    assert [tuple(r) for r in remaining] == [(world.white, 1)]
+    assert db.execute('SELECT quantity FROM main.stock WHERE id=?', (second_source_a,)).fetchone()[0] == 1
+    save_event_id = db.execute(
+        "SELECT id FROM main.event WHERE entity_kind='part_check' AND entity_id=? AND field='save' "
+        'ORDER BY id DESC LIMIT 1',
+        (checker.entity_id(world.copy_a),),
+    ).fetchone()[0]
+    workbench.give_back_substitute(db, world.copy_a, line_id, world.brick, world.white, 1)
+    workbench.take_substitute(db, world.copy_a, line_id, second_source_b, 1)
+    new_id = db.execute(
+        'SELECT id FROM main.copy_part_substitute WHERE copy_part_id=? AND item_id=? AND color_id=?',
+        (line_id, world.brick, second_colour),
+    ).fetchone()[0]
+    assert new_id != old_id
+    with pytest.raises(ValueError):
+        undoing.undo_event(db, save_event_id)

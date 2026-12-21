@@ -15,6 +15,7 @@ from collections import defaultdict
 from contextvars import ContextVar
 import json
 import re
+import sqlite3
 import uuid
 
 from ..store4 import copies as store_copies
@@ -1112,7 +1113,10 @@ def _undo_save(db, event, via, actor):
         collection._refuse_if_changed(db, pairs)
     _restore(db, copy_id, previous, figure)
     if pairs:
-        collection._put_back(db, pairs, now())
+        try:
+            collection._put_back(db, pairs, now())
+        except sqlite3.IntegrityError:          # a deleted stand-in replaced by a same-key row since the save (#1649 finding 2)
+            raise ValueError(collection.UNDO_CHANGED) from None
     request = _REQUEST.get()
     note = dict(undoes=event['id'], **({'operation': request[0], 'tokens': request[1]} if request else {}))
     return undoing.mark_undone(db, event, 'part_check:' + event['entity_id'], note, via=via, actor=actor)

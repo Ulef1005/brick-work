@@ -104,7 +104,7 @@ def test_a_rebrickable_guess_on_a_local_item_cannot_be_chosen(coll, world):
 def test_the_guess_card_shows_the_number_the_name_the_reason_and_the_buttons(coll, client, world):
     guesses(coll, world)
     soup = page(client)
-    assert soup.select_one('main h1').get_text() == '2 items to decide'
+    assert soup.select_one('main h1').get_text() == '3 items to decide'
     row = soup.select_one(f'#item-{world.figure}')
     assert 'Which BrickLink figure is it?' in row.get_text()
     cards = row.select('.bu-grid form.bu-guess')

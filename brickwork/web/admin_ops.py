@@ -400,7 +400,8 @@ def tools_read(page, group=None):
         if page == 'jobs':
             return _jobs_page(db)
         if page == 'unresolved':
-            return dict(items=admin.unresolved(db, _media_root()))
+            from ..core import identity_admin
+            return dict(items=admin.unresolved(db, _media_root()), colours=identity_admin.colour_choices(db))
         if page == 'history':
             return admin.history(db)
         if page == 'instructions':
@@ -507,7 +508,7 @@ def catalogue_card(db):
     return card
 
 
-def identity_write(db, *, action, item=None, target=None, number=None, link=None, kind=None, provider=None, reason=None, event=None, colour=None, merge=None):
+def identity_write(db, *, action, item=None, target=None, number=None, link=None, kind=None, provider=None, reason=None, event=None, colour=None, merge=None, stock=None):
     """One decision of the Unresolved screen (`core/identity_admin`); returns the result, which carries the event id for Undo."""
     from ..core import errors, identity_admin as identity, undo
     if action == 'undo':
@@ -536,6 +537,12 @@ def identity_write(db, *, action, item=None, target=None, number=None, link=None
         return identity.settle_status(db, int(item), provider, reason)
     if action == 'move_kind':
         return identity.move_item_kind(db, int(item), kind)
+    if action == 'change_colour':
+        if colour is None:
+            raise errors.ValidationFailed('Choose a colour')
+        if stock is None:
+            raise errors.ValidationFailed('Unknown row')
+        return identity.change_stock_colour(db, stock, colour)
     raise errors.ValidationFailed('Unknown action')
 
 

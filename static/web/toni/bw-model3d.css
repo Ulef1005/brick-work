@@ -390,6 +390,68 @@ dialog.bm-share-dialog::backdrop {
   border-top: 1.5px solid var(--tw-rule, currentColor);
 }
 
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--tw-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-switch[aria-pressed="true"],
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-switch[aria-checked="true"] {
+  border: 0;
+  background: transparent;
+  color: var(--tw-text);
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-switch:focus-visible {
+  outline: 2px solid var(--tw-focus-color);
+  outline-offset: 2px;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-switch .bm-switch-dot {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--tw-text);
+  border-radius: 12px;
+  background: var(--tw-surface);
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-switch .bm-switch-dot::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--tw-text);
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-switch[aria-pressed="true"] .bm-switch-dot,
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-switch[aria-checked="true"] .bm-switch-dot {
+  background: var(--tw-accent);
+  border-color: var(--tw-accent);
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-switch[aria-pressed="true"] .bm-switch-dot::after,
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-switch[aria-checked="true"] .bm-switch-dot::after {
+  left: 19px;
+  background: var(--tw-on-accent);
+}
+
 /* The answer: sentence, coverage bar and count line (#1581 slice 3, frames 160 and 127). */
 .bm-build-answer {
   display: flex;
@@ -435,8 +497,68 @@ dialog.bm-share-dialog::backdrop {
   color: var(--tw-text-2);
 }
 
+#bw-collection[data-type]:not(#_):not(#_) .bm-build .bm-ext-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--tw-r-1);
+  background: var(--tw-accent);
+  color: var(--tw-on-accent);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build .bm-share-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--tw-r-1);
+  background: transparent;
+  color: var(--tw-text);
+  box-shadow: inset 0 0 0 1.5px var(--tw-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build .bm-share-btn[hidden] {
+  display: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-scout {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tw-accent-text);
+  text-decoration: none;
+}
+
+#bw-collection[data-type]:not(#_):not(#_) .bm-build-scout svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
 /* It belongs to the 3D model: hidden while a picture or photo is shown, as when it sat in the model group. */
 .bm-hero-right:has([data-bm-group="model"][hidden]) .bm-build {
+  display: none;
+}
+
+/* The Sections row belongs to the 3D model: hidden while a picture or photo is shown. */
+.bm-hero-right:has([data-bm-group="model"][hidden]) > a.bm-section-row {
+  display: none;
+}
+
+/* The Sections row goes with the 3D model: hidden while a photo is shown. */
+.bm-hero-right:has(.bm-stage[data-bm-media="photo"]) > a.bm-section-row {
   display: none;
 }
 
@@ -642,6 +764,18 @@ dialog.bm-share-dialog::backdrop {
 @media (max-width: 600px) {
   .bm-endcard { padding: 12px 14px; }
   .bm-endcard-head { column-gap: 12px; }
+}
+
+.bm-open-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.bm-open-row > .bm-open-3d {
+  margin: 0;
 }
 
 .bm-open-3d {
@@ -1182,7 +1316,7 @@ dialog.bm-share-dialog::backdrop {
   min-width: 0;
 }
 
-#bw-collection[data-type]:not(#_):not(#_) .bm-acts > .bm-open-3d {
+#bw-collection[data-type]:not(#_):not(#_) .bm-acts > .bm-open-row {
   margin: 0;
 }
 
@@ -1235,8 +1369,8 @@ dialog.bm-share-dialog::backdrop {
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > * { order: 5; width: 100%; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-models > .bm-picker,
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-flags { order: 6; max-width: 100%; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-credit { order: 7; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-open-3d { order: 8; width: 100%; margin-top: 12px; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-group > .bm-credit { order: 8; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-acts > .bm-open-row { order: 7; width: 100%; margin-top: 12px; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block .bm-group { order: 9; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-boxes > .bm-block.bw-fold .bm-group { margin-bottom: 14px; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split > .bm-hero-right > .bm-build { order: 10; }
@@ -1299,15 +1433,16 @@ dialog.bm-share-dialog::backdrop {
     grid-row: 1 / span 25;
   }
 
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split :is(.bm-hero-model > :not(.bm-stage, .bm-share), .bm-hero-model > .bm-group > *, .bm-acts > *, .bm-models > *, .bm-boxes > .bm-block > .bm-block-title, .bm-boxes > .bm-block .bm-group, .bm-hero-right > .bm-build) {
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split :is(.bm-hero-model > :not(.bm-stage, .bm-share), .bm-hero-model > .bm-group > *, .bm-acts > *, .bm-models > :not(.bm-picker), .bm-boxes > .bm-block > .bm-block-title, .bm-boxes > .bm-block .bm-group, .bm-hero-right > .bm-build) {
     grid-column: 2;
     margin-top: var(--bw-space-3, 12px);
   }
 
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-models > .bm-picker { grid-column: 2; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > :is(.bm-stage, .bm-share) { grid-column: 2; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-model > .bm-share { margin-top: 20px; }
   #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-head > * { order: 0; }
-  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-right .bm-acts > .bm-open-3d { margin-top: 24px; }
+  #bw-collection[data-type]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bm-hero-right .bm-acts > .bm-open-row { margin-top: 12px; }
   /* Main's spacing under the hero, as in its own layout: a copy's boxes 14 px below it and 10 px apart, others' 32 px and 28 px. */
   #bw-collection[data-b-copy]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-aside { margin-top: 14px; }
   #bw-collection[data-b-copy]:not(#_):not(#_) .bc-detail-hero.bm-hero.bm-split .bc-detail-main { margin-top: 10px; }

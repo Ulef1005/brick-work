@@ -10,7 +10,7 @@ Optional query parameters: `type=all|sets|minifigures`, `q`, `sort=newest|oldest
 
 The `data` rows carry item bodies, quantity, ownership, copy/stock identity, label, storage, year, theme and wishlist state. `counts` counts distinct catalogue sets and minifigures; `total` counts displayed rows after filtering. `catalogue=false` means only owned holders are available; `colour_unmatched=true` means unknown-colour catalogue membership cannot be assigned to the requested colour.
 
-The generated MCP tool `get_part_supersets` accepts a provider, kind, part number and provider colour number. It resolves item and colour before making the REST request. The full surface now has 204 implemented operations and 77 MCP tools.
+The generated MCP tool `get_part_supersets` accepts a provider, kind, part number and provider colour number. It resolves item and colour before making the REST request.
 
 ## All operations
 

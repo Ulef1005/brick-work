@@ -1,0 +1,45 @@
+---
+audience: developer
+verified: 1.3
+---
+
+# The pipeline for 3D models
+
+How a set gets its 3D model: lookup, download, conversion, and display. The decisions are [ADR 0047](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0047-3d-set-models-omr-python-glb.md) (source and converter) and [ADR 0050](https://github.com/Ulef1005/brick-work/blob/main/docs/adr/0050-three-js-importmap.md) (viewer). The jobs live in the same tables as the [import pipeline](pipeline.md), each with one step.
+
+## Lookup and download: the `omr` step
+
+`core.model_fetch` asks the LDraw Official Model Repository (OMR) about a set by its set number and downloads its model files. These queue a job: adding a set, **Find and download 3D models**, and **Set up 3D models**. So do `POST /jobs/models` and the download of found models that **Jobs** offers after a check. A set without a model is asked again 28 days after its last lookup.
+
+- Nothing is queued unless `BW_OMR_FETCH` is `1` (the released image sets it).
+- Requests go only to `https://library.ldraw.org`, without following redirects, at least 2 seconds apart.
+- A `Retry-After` answer makes the job wait, at most an hour at a time. A network error is tried again, and the job fails after three attempts.
+- A model file is stored as `data/models/<id>.mpd` under the media folder, where `<id>` is the `set_model` row. Author and licence are read from its header, the row becomes `pending` and a `convert` job is queued.
+
+## Conversion: the `convert` step
+
+`core.model_convert` converts one model at a time in a child process (`brickwork.core.model_convert_child`, the same options as [`python -m brickwork.ldraw3d`](../reference/cli.md#ldraw3d)).
+
+- Without the parts library the job waits and the model stays `pending`.
+- The child is limited to 3 GiB of address space and 180 seconds of CPU time where the system accepts the limits. macOS does not enforce the memory limit. The child is stopped after 240 seconds.
+- It writes `<id>.glb`, `<id>.glb.gz` and `<id>.bw.json` to `data/models/`, and the row becomes `ready`.
+- At start, models whose converter version or library release is out of date, or whose files are missing, are queued again. A conversion cancelled in **Jobs** stays cancelled until **Convert again** or **Set up 3D models**.
+
+## The parts library
+
+The LDraw parts library is kept in `data/catalogue-src/ldraw/<release>/`, about 620 MB unpacked. **Download LDraw parts library** fetches it, and so do **Set up 3D models** and the last step of a catalogue **Re-download**. Each takes the whole `complete.zip` from library.ldraw.org, only when a newer release is out than the one on disk, checks it, and removes the older releases. It is not fetched on a timer.
+
+## The `.bw.json` sidecar
+
+The sidecar holds the same data as `extras.bw` in the GLB, so the server can read it without opening the model. It is compact JSON with sorted keys and no date: the same model, library and converter version give the same bytes.
+
+- `inst[i]` is `[part, colour, step, sub, place]`, one entry per piece. Other data names a piece by its position in this list.
+- `subs` lists sub-model paths (`"main"`, `"main > tower.ldr"`), every ancestor before its child.
+- `places[p]` is the `subs` index of the `p`-th sub-model placement; `0` is the main model.
+- The credit (author, licence, OMR page, converter) and the sha256 of the model file are included.
+
+The full rules are in the amendment of 2026-12-06 in ADR 0047.
+
+## The viewer
+
+The set pages load `/models/<id>.glb` (login required; the `.gz` file is sent to a browser that accepts gzip, and the answer is cached until the model is converted again). The browser draws it with the vendored three.js (`GLTFLoader`, `OrbitControls`, `RoomEnvironment`, `meshopt_decoder`) in `static/web/toni/bw-model3d*.js`. Matching the pieces to the set's part list, the steps and the sections happens on the server and is readable through the [API](api-v2.md).

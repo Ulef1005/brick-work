@@ -43,3 +43,9 @@ Decided by the product session with the architect's advice, after the cold tests
 - **Instance table.** `inst[i]` is `[part, colour, step, sub, place]`. `subs` lists sub-model paths (`"main"`, `"main > tower.ldr"`, ...), every ancestor before its child. `places[p]` is the `subs` index of the `p`-th sub-model placement, numbered in the pre-order walk of the model tree over every sub-model line, with `p = 0` the main model. One sub-model file placed several times has one `subs` entry and several places, which is how a reader tells the minifigures of OMR sets apart. `places` holds no parent: a reader derives a placement's parent from the pre-order numbering and the paths (#1100 slice 3). A file name that contains `" > "` is a load error. The table holds no positions. A copy's state in the model names instances by their position in `inst`. In an alternate model, the pieces of a set line that the model does not use take the copy's gaps first.
 - **Steps** are the global pre-order counter of the spike's `compute_steps` (the same count three.js's LDrawLoader makes): a `0 STEP` line inside a sub-model advances the steps of everything after it, the main model's later groups included.
 - **Credit** (author, licence, OMR page, converter) and the sha256 of the model file are written into `extras.bw` and the sidecar; the OMR page is derived from the set number.
+
+## Amendment of 2026-12-21: as built (#1655)
+
+- **No pygltflib.** The GLB is written by `brickwork/ldraw3d/write.py`. The converter's dependencies are numpy and meshoptimizer.
+- **Parts library.** It is not part of the catalogue sync as such and no monthly update zips are applied. `store4.ldraw_library` downloads `complete.zip` when a newer release is out, from its own button, **Set up 3D models** or the last step of a catalogue re-download.
+- **Primitives referenced directly by a sub-model are drawn**, grouped by colour and step. This replaces the consequence above that says they are not.

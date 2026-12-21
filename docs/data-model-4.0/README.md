@@ -13,3 +13,5 @@ The approved design for Brick Work's schema 4.0, decided in [ADR 0016](../adr/00
 **Amended after this revision (2026-10-23, the maintainer):** decision F switches a copy to BrickLink's list automatically only while nothing on the copy is checked or marked; otherwise the copy offers "switch now?" and lists what would not carry over. The design text still describes the unconditional switch; ADR 0016 is authoritative.
 
 The design names files of its review folder (`../data-model-design.md`, `c101.md`, `c101b.md`, the review). They are not in the repository: the decisions they hold are in ADR 0016 and on [#101](https://github.com/Ulef1005/brick-work/issues/101).
+
+The schema has moved on since 4.0. The steps to 4.12 are listed under [Schema steps after 4.0](data-model-design.md#schema-steps-after-40).

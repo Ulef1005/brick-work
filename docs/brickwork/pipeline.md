@@ -87,3 +87,7 @@ An Add row that chose **Fetch from Rebrickable** queues a `rebrickable_set` job 
 
 `instruction_thumbnail` jobs render page one after attachment. Jobs retries and the API drain use the same bounded renderer as the worker.
 Preview status is browser presentation data; instruction file API bodies retain their existing fields.
+
+## How set models are made in 3D
+
+The `omr` and `convert` steps are not among the six: each is a job of its own. See [The pipeline for 3D models](3d-pipeline.md).

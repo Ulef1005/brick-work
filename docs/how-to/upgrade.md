@@ -31,7 +31,7 @@ The backup is also the way back. An upgrade that changes the schema is one-way.
 | 1.1.1 | 1.2.0 | 4.6 to 4.7 | In place, at the first read/write start. It is one way: an older version refuses a 4.7 file, so back up first. | Restore the backup. 1.1.1 and older cannot open a 4.7 file. |
 | 1.2.0 | 1.2.1 | 4.7 to 4.9 | In place, at the first read/write start, one step per version (4.8: where a row came from; 4.9: rating and priority). It is one way: an older version refuses a 4.8 or 4.9 file, so back up first. | Restore the backup. 1.2.0 and older cannot open a 4.8 or 4.9 file. |
 | 1.2.1 | 1.2.2 | none (stays 4.9) | Nothing. | Start the older version on the same file. |
-| 1.2.2 | 1.3.0 | 4.9 to 4.12 | In place, at the first read/write start, one step per version. 4.10 adds 3D models of sets. 4.11 adds stand-ins. 4.12 adds the stock row a stand-in was taken from. It is one way, so copy `brickwork.db` first. | Restore the copy and start 1.2.2 on it. 1.2.2 cannot open a 4.10, 4.11 or 4.12 file. |
+| 1.2.2 | 1.3.0 | 4.9 to 4.12 | In place, when the app or a command first opens the file for writing, one step per version. 4.10 adds 3D models of sets. 4.11 adds stand-ins. 4.12 adds the stock row a stand-in was taken from. It is one way, so copy `brickwork.db` first. | Restore the copy and start 1.2.2 on it. 1.2.2 cannot open a 4.10, 4.11 or 4.12 file. |
 
 **Moving to 1.3.0:** before you start the new version, export the database, or stop Brick Work and copy `brickwork.db`. Brick Work 1.2.2 cannot open the upgraded file. To go back, restore that copy and run it with the 1.2.2 image, as in [Go back](#go-back).
 

@@ -42,14 +42,14 @@ Not built for sealed-box investors who need market forecasts, BrickLink stores t
 
 ## Your data and what Brick Work contacts
 
-Brick Work is self-hosted, with your data in one folder you back up. There is no account and no telemetry. Everything that needs no source key works offline once the catalogue is loaded. Collection reads, part checks, manual prices, storage changes and order imports from e-mail or XML need no key.
+Brick Work is self-hosted, with your data in one folder you back up. There is no account and no telemetry. Once the catalogue is loaded, what needs no source key works offline, except the lookup and download of 3D models and of the LDraw parts library. Collection reads, part checks, manual prices, storage changes and order imports from e-mail or XML need no key.
 
 Brick Work contacts nothing until you ask:
 
 - **Download the catalogue** fetches Rebrickable's public files and needs no key.
 - Pictures of the items you add come from BrickLink and Rebrickable as plain downloads, with no key.
 - With your own keys it calls BrickLink, Rebrickable and Brickset for inventories, pictures and prices.
-- When you add a set, Brick Work looks for its 3D model in the LDraw Official Model Repository and downloads it, with no key; **Set up 3D models** fetches the LDraw parts library from library.ldraw.org.
+- With `BW_OMR_FETCH=1` (the released image sets it; it is off in a source or venv run), adding a set makes Brick Work look for its 3D model in the LDraw Official Model Repository and download it, with no key; **Set up 3D models** fetches the LDraw parts library from library.ldraw.org.
 - Photo identification sends the photo you choose to Brickognize.
 - There is no telemetry and no account with this project.
 

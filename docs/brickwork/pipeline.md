@@ -5,7 +5,7 @@ verified: 1.2
 
 # Brick Work import pipeline (4.0)
 
-*Checked in full against the 1.2 code on 2026-11-24 (#677). Every step, setting, default, table row, error code, claim rule, route and figure below was read in the code. The corrections of that pass are in the text.*
+*The import pipeline sections, up to [How set models are made in 3D](#how-set-models-are-made-in-3d), were checked in full against the 1.2 code on 2026-11-24 (#677). Every step, setting, default, table row, error code, claim rule, route and figure below was read in the code. The corrections of that pass are in the text.*
 
 One **job** per confirmed Add row, six **steps**, run in the background beside the fetch jobs. Everything lives in the collection file's
 `job`, `job_step` and `job_owner` tables, so a job survives a restart. The data model is in the

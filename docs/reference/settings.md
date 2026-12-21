@@ -75,7 +75,7 @@ services:
       - /mnt/nas/brickwork:/media/brickwork
 ```
 
-Stored paths are relative, so moving the media means moving the four folders. The database snapshot in **Tools & Admin** and the `brickwork` exports never include media. Back the media folder up on its own: see [Back up the media folder](../how-to/back-up-and-restore.md#back-up-the-media-folder).
+Stored paths are relative, so moving the media means moving the five folders. The database snapshot in **Tools & Admin** and the `brickwork` exports never include media. Back the media folder up on its own: see [Back up the media folder](../how-to/back-up-and-restore.md#back-up-the-media-folder).
 
 The LDraw parts library for the 3D models (about 620 MB unpacked) does not move with `BW_MEDIA_PATH`: it is in `catalogue-src/ldraw/` beside the database.
 

@@ -23,7 +23,8 @@ How a set gets its 3D model: lookup, download, conversion, and display. The deci
 - Without the parts library the job waits and the model stays `pending`.
 - The child is limited to 3 GiB of address space and 180 seconds of CPU time where the system accepts the limits. macOS does not enforce the memory limit. The child is stopped after 240 seconds.
 - It writes `<id>.glb`, `<id>.glb.gz` and `<id>.bw.json` to `data/models/`, and the row becomes `ready`.
-- At start, models whose converter version or library release is out of date, or whose files are missing, are queued again. A conversion cancelled in **Jobs** stays cancelled until **Convert again** or **Set up 3D models**.
+- At start, conversions are queued for `pending` rows, for `ready` rows whose GLB is missing, and for rows made with an older converter or library release. A `failed` row with no source file (a 404 on download) is not queued.
+- At start, what was cancelled in **Jobs** stays cancelled. A cancelled model lookup is not repeated after 28 days; **Find and download 3D models** asks again. A cancelled conversion waits for **Convert again** or **Set up 3D models**.
 
 ## The parts library
 

@@ -1,7 +1,7 @@
 # 0047. 3D set models: LDraw OMR by set number, converted in Python to an instanced GLB
 
 - **Status:** accepted
-- **Date:** 2026-12-03, last amended 2026-12-06
+- **Date:** 2026-12-03, last amended 2026-12-21
 - **Decided by:** product session, #1097 C1
 
 ## Context

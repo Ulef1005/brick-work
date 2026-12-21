@@ -42,7 +42,7 @@ Not built for sealed-box investors who need market forecasts, BrickLink stores t
 
 ## Your data and what Brick Work contacts
 
-Brick Work is self-hosted, with your data in one folder you back up. There is no account and no telemetry. Once the catalogue is loaded, what needs no source key works offline, except the lookup and download of 3D models and of the LDraw parts library. Collection reads, part checks, manual prices, storage changes and order imports from e-mail or XML need no key.
+Brick Work is self-hosted, with your data in one folder you back up. There is no account and no telemetry. Once the catalogue is loaded, your data and most of what needs no source key works offline; downloading pictures, identifying a photo, and fetching 3D models or the LDraw parts library need a connection. Collection reads, part checks, manual prices, storage changes and order imports from e-mail or XML need no key.
 
 Brick Work contacts nothing until you ask:
 

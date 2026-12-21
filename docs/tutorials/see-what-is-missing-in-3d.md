@@ -5,7 +5,7 @@ verified: 1.3
 
 # See what a copy is missing, in 3D
 
-Do this after a check has found gaps in a copy and you want to see them in the model. You switch on the missing parts, go through them one by one, put a loose part in for one of them and share a picture of what is still missing. The pictures come from the demo collection: the set there is Black Monarch's Castle (6085-1), with a model by Stefan Frenz and four missing pieces.
+Do this after a check has found gaps in a copy and you want to see them in the model. You switch on the missing parts, go through them one by one, put a loose part in for one of them and share a picture of what is still missing. The examples come from the demo collection: the set there is Black Monarch's Castle (6085-1), with a model by Stefan Frenz and four missing pieces.
 
 ## Before you start
 

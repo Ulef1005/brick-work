@@ -5,7 +5,7 @@ verified: 1.3
 
 # Rebuild a set step by step in 3D
 
-Do this when you want to build a set again without its paper instructions, or to know how far your copy gets before a part runs out. You open the set's 3D model, step through its building instructions, jump to the step where the copy gets stuck and find where a loose part goes. The pictures come from the demo collection: the set there is Black Monarch's Castle (6085-1), with a model by Stefan Frenz and four missing pieces.
+Do this when you want to build a set again without its paper instructions, or to know how far your copy gets before a part runs out. You open the set's 3D model, step through its building instructions, jump to the step where the copy gets stuck and find where a loose part goes. The examples come from the demo collection: the set there is Black Monarch's Castle (6085-1), with a model by Stefan Frenz and four missing pieces.
 
 ## Before you start
 
@@ -41,7 +41,7 @@ That part is the one to find or order. [Finish a half-built set](finish-a-half-b
 
 ## 5. Find where a loose part goes
 
-You found a loose part and want to know whether it belongs to this set.
+You found a loose part and want to know whether it belongs to this set. The part needs a page in Brick Work: if you never filed it, add it first with **Add to stock** (see [Identify a loose piece](identify-a-loose-piece.md)).
 
 1. Open the part's page, for example from **Collection → Parts**.
 2. Under **Used in sets**, choose **Show in the set** beside the copy's row.

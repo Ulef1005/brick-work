@@ -259,6 +259,29 @@ def test_hub_check_models_without_adapter_flashes_and_queues_nothing(client, col
     assert coll.db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 0
 
 
+def test_hub_check_models_with_all_sets_checked_says_so(client, coll, monkeypatch):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    coll.add_copy('1000-1')
+    with transaction(coll.db):
+        _none_row_at(coll.db, coll.item('sets', '1000-1'), datetime.now(timezone.utc))
+    response = client.post('/manage/hub', data={'csrf_token': csrf(client), 'action': 'check_models'}, follow_redirects=True)
+    assert response.status_code == 200
+    text = response.get_data(as_text=True)
+    assert 'All sets are checked. No new 3D models to download.' in text
+    assert 'There are no sets to look for 3D models.' not in text
+    assert coll.db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 0
+
+
+def test_hub_check_models_without_sets_says_so(client, coll, monkeypatch):
+    monkeypatch.setattr(omr_source, 'ADAPTER', object())
+    response = client.post('/manage/hub', data={'csrf_token': csrf(client), 'action': 'check_models'}, follow_redirects=True)
+    assert response.status_code == 200
+    text = response.get_data(as_text=True)
+    assert 'There are no sets to look for 3D models.' in text
+    assert 'All sets are checked. No new 3D models to download.' not in text
+    assert coll.db.execute('SELECT count(*) FROM main.job').fetchone()[0] == 0
+
+
 def test_hub_check_models_read_only_returns_403(app4, client, coll, monkeypatch):
     monkeypatch.setattr(omr_source, 'ADAPTER', object())
     coll.add_copy('1000-1')

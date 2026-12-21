@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Find and download 3D models says why nothing is new** (#1656). A tap that finds nothing new now says which case it is: **All sets are checked. No new 3D models to download.** or **There are no sets to look for 3D models.**
 - **Brick Owl: wishlist lots that are not sets are counted** (#1512). The sync preview's info line counts every wishlist lot that is not a set, Gear and books included, as read and not pulled, instead of leaving out everything but parts and minifigures.
 - **A cancelled 3D model conversion says so** (#1633). A set whose conversion was cancelled in Jobs no longer says it is still being converted: it says the conversion was cancelled and offers **Convert again**, which queues it and returns the page to the converting state.
 - **A cancelled 3D model batch stays cancelled** (#1499). Conversions and 28-day model checks cancelled in Jobs are no longer queued again when the app starts.

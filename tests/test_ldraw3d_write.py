@@ -444,3 +444,60 @@ def test_loose_references_count_against_the_node_cap(tmp_path: Path, monkeypatch
     monkeypatch.setattr(loading, "MAX_NODES", 100)
     with pytest.raises(ValueError, match="MAX_NODES"):
         loading.load(mpd, LDRAW)
+
+
+def test_an_interrupted_commit_is_recovered_by_the_next_convert(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lines = [ln for ln in MODEL.read_text(encoding="utf-8").splitlines() if "bwt-quad.dat" not in ln]
+    other = tmp_path / "other.mpd"
+    other.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    convert(other, LDRAW, out, "fixture")
+    real_replace = os.replace
+    calls = [0]
+    failing = [True]
+
+    def failing_replace(src, dst, *args, **kwargs):
+        if failing[0]:
+            calls[0] += 1
+            if calls[0] > 2:
+                raise OSError("killed")
+        return real_replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(write_mod.os, "replace", failing_replace)
+    with pytest.raises(OSError, match="killed"):
+        convert(MODEL, LDRAW, out, "fixture")
+    assert any(name.endswith(".tmp") for name in os.listdir(out))
+    failing[0] = False
+    convert(MODEL, LDRAW, out, "fixture")
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    convert(MODEL, LDRAW, fresh, "fixture")
+    assert sorted(os.listdir(out)) == ["fixture.bw.json", "fixture.glb", "fixture.glb.gz"]
+    for suffix in SUFFIXES:
+        assert (out / f"fixture{suffix}").read_bytes() == (fresh / f"fixture{suffix}").read_bytes()
+
+
+def test_the_source_hash_is_of_the_bytes_that_were_parsed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = MODEL.read_bytes()
+    target_line = "1 1 60 -60 0 1 0 0 0 1 0 0 0 1 bwt-combo.dat"
+    lines = [ln for ln in first.decode("utf-8").splitlines() if ln != target_line]
+    second = ("\n".join(lines) + "\n").encode("utf-8")
+    assert second != first
+    mpd = tmp_path / "model.mpd"
+    mpd.write_bytes(first)
+    real = Path.read_bytes
+
+    def fake(self: Path) -> bytes:
+        data = real(self)
+        if self == mpd:
+            mpd.write_bytes(second)
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", fake)
+    out = tmp_path / "out"
+    out.mkdir()
+    convert(mpd, LDRAW, out, "model")
+    res = _read(out, "model")
+    assert res.bw["source_sha256"] == hashlib.sha256(first).hexdigest()
+    assert len(res.bw["inst"]) == 8

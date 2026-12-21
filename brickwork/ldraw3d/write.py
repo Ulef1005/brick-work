@@ -16,6 +16,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import tempfile
 from typing import Any, Optional
@@ -667,6 +668,12 @@ def _temp_path(out: Path, name: str, suffix: str) -> Path:
     return Path(tmp)
 
 
+def _stale_temps(out: Path, name: str) -> list[Path]:
+    """Temporary files in `out` left over from an earlier run for `name`."""
+    pattern = re.compile(re.escape(f".{name}.") + r"[a-z0-9_]{8}" + r"(?:\.glb|\.glb\.gz|\.bw\.json|\.bak)\.tmp")
+    return [p for p in out.iterdir() if pattern.fullmatch(p.name)]
+
+
 def _write_temp(out: Path, name: str, suffix: str, data: bytes, temps: list[Path]) -> Path:
     """Write `data` to a new temporary file in `out`, recorded in `temps` for clean-up."""
     tmp = _temp_path(out, name, suffix)
@@ -716,7 +723,9 @@ def convert(
 
     The three files are written to temporary names first and moved into place only when all
     three are complete; on failure the temporary files are removed and `out_dir` is left as it
-    was. The output carries no date, host or random value: converting twice gives equal bytes.
+    was. Stale temporary files left by an earlier interrupted run for `name` are removed before
+    committing, so the next successful run recovers `out_dir`. The output carries no date, host
+    or random value: converting twice gives equal bytes.
     """
     _check_name(name)
     out = Path(out_dir)
@@ -724,11 +733,12 @@ def convert(
         raise NotADirectoryError(f"output folder does not exist: {out}")
     if credit is not None and not isinstance(credit, dict):
         raise TypeError("credit must be a dict")
-    source_sha256 = hashlib.sha256(Path(model_path).read_bytes()).hexdigest()
+    data = Path(model_path).read_bytes()
+    source_sha256 = hashlib.sha256(data).hexdigest()
     bw_credit: dict[str, Any] = dict(credit or {})
     if library_release is not None:
         bw_credit["library_release"] = library_release
-    model = load(model_path, library_dir)
+    model = load(model_path, library_dir, data=data)
     glb, bw, stats = build(model, library_dir, credit=bw_credit, source_sha256=source_sha256)
     sidecar = sidecar_bytes(bw)
     targets = [out / f"{name}.glb", out / f"{name}.glb.gz", out / f"{name}.bw.json"]
@@ -737,6 +747,10 @@ def convert(
         tmp_glb = _write_temp(out, name, ".glb", glb, temps)
         tmp_gz = _write_temp(out, name, ".glb.gz", gzip_bytes(glb), temps)
         tmp_json = _write_temp(out, name, ".bw.json", sidecar, temps)
+        current = {tmp.name for tmp in temps}
+        for stale in _stale_temps(out, name):
+            if stale.name not in current:
+                _unlink_quiet(stale)
         _commit(list(zip([tmp_glb, tmp_gz, tmp_json], targets)), out, name, temps)
     finally:
         for tmp in temps:

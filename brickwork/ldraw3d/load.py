@@ -868,14 +868,15 @@ class Model:
     loose: list[tuple[str, int, int, np.ndarray, bool]] = field(default_factory=list)
 
 
-def load(model_path: str | Path, library_dir: str | Path) -> Model:
+def load(model_path: str | Path, library_dir: str | Path, *, data: Optional[bytes] = None) -> Model:
     """Load an LDraw .ldr or .mpd model into its instance table.
 
+    If `data` is given, it is decoded instead of reading `model_path` from disk.
     `matrix` in each `Model.inst` entry is a `(4, 4)` `numpy.float64` array.
     """
     model_file = Path(model_path)
     _validate_file_name(model_file.name)
-    text = read_ldraw_text(model_file)
+    text = clean_text(data.decode("utf-8-sig", errors="replace")) if data is not None else read_ldraw_text(model_file)
     loader = Loader(library_dir)
     main = loader.set_model_text(text, model_file.name)
     root = build_tree(loader, main)

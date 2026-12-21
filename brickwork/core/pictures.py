@@ -337,14 +337,16 @@ def state(db):
 
 
 def _left_out(db):
-    """Items whose latest finished `pictures` job ended failed with error_code 'not_found'.
-    A job counts as finished when its `pictures` step is `done` or `failed` and the job is `done` or has a non-NULL `error_code`,
-    so queued, running, waiting and cancelled jobs (failed with NULL error_code) do not hide an earlier finished result."""
+    """Items whose latest finished `pictures` result ended failed with error_code 'not_found'.
+    A job counts when its `pictures` step is `done` or `failed` and the job is `done` or has a non-NULL `error_code` (a waiting
+    job whose `pictures` step finished and that carries an `error_code` from another step counts too; a cancelled job, failed
+    with NULL `error_code`, never hides an earlier result). The newest finish by step `updated_at` (ties by job id) decides."""
     return {int(r[0]) for r in db.execute("""SELECT j.item_id FROM main.job j JOIN main.job_step s ON s.job_id=j.id
         WHERE j.kind=? AND s.name='pictures' AND s.state='failed' AND s.error_code='not_found'
-        AND j.id=(SELECT max(j2.id) FROM main.job j2 JOIN main.job_step s2 ON s2.job_id=j2.id
+        AND j.id=(SELECT j2.id FROM main.job j2 JOIN main.job_step s2 ON s2.job_id=j2.id
                   WHERE j2.item_id=j.item_id AND j2.kind=j.kind AND s2.name='pictures'
-                  AND s2.state IN ('done', 'failed') AND (j2.state='done' OR j2.error_code IS NOT NULL))""", (pipeline.KIND,))}
+                  AND s2.state IN ('done', 'failed') AND (j2.state='done' OR j2.error_code IS NOT NULL)
+                  ORDER BY s2.updated_at DESC, j2.id DESC LIMIT 1)""", (pipeline.KIND,))}
 
 
 def _per_item(db, item_ids=None):

@@ -357,6 +357,35 @@ def test_a_later_finished_source_error_clears_an_earlier_not_found(coll, world):
     assert world.brick in retried['item_ids'] and retried['left_out'] == 0
 
 
+def test_a_retried_older_job_that_finishes_later_with_a_source_error_clears_a_newer_jobs_not_found(coll, world):
+    job1 = queue(coll, world.brick)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='source_error', updated_at='2026-12-01T10:00:00.000Z' WHERE job_id=? AND name='pictures'", (job1,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='source_error', updated_at='2026-12-01T10:00:00.000Z' WHERE id=?", (job1,))
+    job2 = queue(coll, world.brick)
+    assert job2 > job1
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found', updated_at='2026-12-01T11:00:00.000Z' WHERE job_id=? AND name='pictures'", (job2,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='not_found', updated_at='2026-12-01T11:00:00.000Z' WHERE id=?", (job2,))
+    missing = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick not in missing['item_ids'] and missing['left_out'] == 1
+    Pipeline(coll.db).queue_retry(job1)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='source_error', updated_at='2026-12-01T12:00:00.000Z' WHERE job_id=? AND name='pictures'", (job1,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='source_error', updated_at='2026-12-01T12:00:00.000Z' WHERE id=?", (job1,))
+    retried = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick in retried['item_ids'] and retried['left_out'] == 0
+
+
+def test_the_matrix_missing_count_leaves_out_an_item_whose_last_picture_job_was_not_found(coll, world):
+    before_ids = pictures.selection(coll.db, 'missing', ['part'])['item_ids']
+    before_count = pictures.matrix(coll.db)['part']['missing']['count']
+    assert world.brick in before_ids and before_count == len(before_ids)
+    job_id = queue(coll, world.brick)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found' WHERE job_id=? AND name='pictures'", (job_id,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='not_found' WHERE id=?", (job_id,))
+    after_ids = pictures.selection(coll.db, 'missing', ['part'])['item_ids']
+    after_count = pictures.matrix(coll.db)['part']['missing']['count']
+    assert world.brick not in after_ids and after_count == len(after_ids) == before_count - 1
+
+
 def test_a_confirmation_with_a_stale_count_is_refused_and_nothing_is_queued(coll, world):
     n = len(pictures.selection(coll.db, 'missing', ['part'])['item_ids'])
     with pytest.raises(ValueError, match='now match'):

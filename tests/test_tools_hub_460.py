@@ -92,6 +92,27 @@ def test_refresh_singular_wording(client, world, monkeypatch):
     assert [c.select_one('.bw-refresh-line').get_text() for c in cells(hub(client))] == ['price out of date', 'picture missing']
 
 
+def test_the_pictures_card_counts_the_items_left_out_of_a_missing_run(client, world, monkeypatch):
+    keyed(monkeypatch, 'bricklink')
+    finish_setup(client)
+    real = admin_ops.tools_read
+    for count in (2, 1, 0):
+        def done(page, group=None, n=count):
+            data = real(page, group)
+            if page == 'hub':
+                data = {**data, 'pictures': {**data['pictures'], 'left_out': n}}
+            return data
+        monkeypatch.setattr(admin_ops, 'tools_read', done)
+        soup = hub(client)
+        _, right = cells(soup)
+        if count == 2:
+            assert right.select_one('[data-refresh-left-out]').get_text().strip() == '2 items left out: no picture at the source · Replace all tries them again'
+        elif count == 1:
+            assert right.select_one('[data-refresh-left-out]').get_text().strip().startswith('1 item left out')
+        else:
+            assert soup.select('[data-refresh-left-out]') == []
+
+
 def test_refresh_without_a_bricklink_key_asks_for_one(client, world, monkeypatch):
     unkeyed(monkeypatch)
     finish_setup(client)

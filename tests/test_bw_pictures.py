@@ -268,6 +268,32 @@ def test_queue_makes_one_job_per_item_and_skips_what_is_pictured_busy_or_unident
     assert json.loads(pl.status(everything[0])['payload'])['refresh'] is True and world.keep in {pl.status(j)['item_id'] for j in everything}
 
 
+def test_a_missing_run_leaves_out_an_item_whose_last_picture_job_found_nothing_at_the_source(coll, world):
+    before = pictures.selection(coll.db, 'missing', ['part'])['item_ids']
+    assert world.brick in before
+    other = next((i for i in before if i != world.brick), None)
+    jobs, count = pictures.queue(coll.db, 'missing', ['part'])
+    assert count == len(jobs) == len(before)
+    pl = Pipeline(coll.db)
+    job_id = next(j for j in jobs if pl.status(j)['item_id'] == world.brick)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found' WHERE job_id=? AND name='pictures'", (job_id,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='not_found' WHERE id=?", (job_id,))
+    assert not coll.db.execute(f"SELECT 1 FROM main.job WHERE item_id=? AND state IN {pipeline.LIVE_STATES}", (world.brick,)).fetchone()
+    missing = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick not in missing['item_ids'] and missing['left_out'] == 1
+    assert world.brick in pictures.selection(coll.db, 'all', ['part'])['item_ids']
+    assert pictures.state(coll.db)['left_out'] == 1
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='source_error' WHERE job_id=? AND name='pictures'", (job_id,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='source_error' WHERE id=?", (job_id,))
+    retried = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick in retried['item_ids'] and retried['left_out'] == 0
+    if other is not None:
+        coll.sql('DELETE FROM main.job_step WHERE job_id IN (SELECT id FROM main.job WHERE item_id=?)', (other,))
+        coll.sql('DELETE FROM main.job WHERE item_id=?', (other,))
+        assert not coll.db.execute('SELECT 1 FROM main.job WHERE item_id=?', (other,)).fetchone()
+        assert other in pictures.selection(coll.db, 'missing', ['part'])['item_ids']
+
+
 def test_a_confirmation_with_a_stale_count_is_refused_and_nothing_is_queued(coll, world):
     n = len(pictures.selection(coll.db, 'missing', ['part'])['item_ids'])
     with pytest.raises(ValueError, match='now match'):

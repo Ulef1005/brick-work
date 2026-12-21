@@ -125,6 +125,28 @@ def test_a_no_matches_reply_for_a_part_colour_ends_the_job_not_found(coll, world
     assert stored(coll, world.brick) == []
 
 
+def test_a_multi_colour_fetch_with_a_source_error_is_a_source_error_not_not_found(coll, world, monkeypatch):
+    keyed(monkeypatch, 'rebrickable')
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable_api']}}))
+    api = Router({'/parts/3023/colors/4/': {'detail': 'No PartColorStats matches the given query.'},
+                  '/parts/3023/colors/15/': (500, {'detail': 'Server error.'})})
+    job, step = run(coll, world.plate, http=api, image_http=Pictures())
+    assert (job['state'], step['state'], step['error_code']) == ('failed', 'failed', 'source_error')
+    assert set(api.urls) == {'https://rebrickable.com/api/v3/lego/parts/3023/colors/4/',
+                             'https://rebrickable.com/api/v3/lego/parts/3023/colors/15/'}
+    assert stored(coll, world.plate) == []
+
+
+def test_a_multi_colour_fetch_where_every_colour_is_not_found_ends_not_found(coll, world, monkeypatch):
+    keyed(monkeypatch, 'rebrickable')
+    coll.setting('source_priority', json.dumps({'pictures': {'part': ['rebrickable_api']}}))
+    api = Router({'/parts/3023/colors/4/': {'detail': 'No PartColorStats matches the given query.'},
+                  '/parts/3023/colors/15/': {'detail': 'No PartColorStats matches the given query.'}})
+    job, step = run(coll, world.plate, http=api, image_http=Pictures())
+    assert (job['state'], step['state'], step['error_code']) == ('failed', 'failed', 'not_found')
+    assert stored(coll, world.plate) == []
+
+
 def test_what_a_source_cannot_name_is_a_finding_for_the_next_source(coll, world, monkeypatch):
     # no dump url for 3001 in red; a local BrickLink-born part has no Rebrickable number; no key for the API
     for item, source, message in ((world.brick, 'rebrickable_dump', 'no picture for this colour'), (world.mystery, 'bricklink', 'no number'),
@@ -137,7 +159,8 @@ def test_what_a_source_cannot_name_is_a_finding_for_the_next_source(coll, world,
     coll.add_stock('part', coll.item('parts', '3001'), colour=2, quantity=1)
     coll.sql("UPDATE copy_part SET retired_at='a' WHERE item_id=?", (coll.item('parts', '3001'),))
     with pytest.raises(StepFailed) as colour:                                          # an unknown colour has no Rebrickable number either
-        pictures.fetch(coll.db, job_of(coll.item('parts', '3001')), 'rebrickable_api', http=Router({}), image_http=Pictures())
+        pictures.fetch(coll.db, job_of(coll.item('parts', '3001')), 'rebrickable_api',
+                       http=Router({'/parts/3001/colors/4/': {'detail': 'No PartColorStats matches the given query.'}}), image_http=Pictures())
     assert colour.value.code == 'not_found'
 
 

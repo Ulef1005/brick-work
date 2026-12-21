@@ -232,7 +232,8 @@ def fetch(db, job, source, *, http=None, image_http=None, root=None):
         except (NoPicture, base.SourceError) as error:
             failed.append((color_id, error))
     if failed:
-        code, message = _failure(failed[0][1])
+        failures = [_failure(error) for _, error in failed]
+        code, message = next((f for f in failures if f[0] != 'not_found'), failures[0])
         raise StepFailed(code, message if len(todo) == 1 else f'{len(failed)} of {len(todo)} colours have no picture: {message}')
     return stored
 

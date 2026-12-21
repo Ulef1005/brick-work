@@ -199,3 +199,4 @@ main .bi-searchbox input,main .bu-search input{border:0!important;background:non
 main label.bi-searchbox,main label.bu-search{display:flex!important;flex-direction:row!important;align-items:center}
 .bi-sheet fieldset.bi-choices{border:0!important;padding:0!important;margin:0}
 .bi-sheet .bi-lead{margin-bottom:16px}
+#content.bw-admin-page:not(:has(.bw-hub,.bw-set-groups)) .bu-guess .bi-tag{height:auto;min-height:22px;max-width:100%;white-space:normal;overflow-wrap:anywhere}

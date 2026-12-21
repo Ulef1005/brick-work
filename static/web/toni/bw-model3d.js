@@ -329,14 +329,28 @@ let shareDialog = null;
 let shareDialogUrls = [];
 
 function showTemporaryError(btn, text = 'Saving failed') {
+  let label = btn.querySelector('[data-bm-label]');
+  if (!label) {
+    label = document.createElement('span');
+    label.setAttribute('data-bm-label', '');
+    let origText = '';
+    for (const node of Array.from(btn.childNodes)) {
+      if (node.nodeType === 3) {
+        origText += node.nodeValue ?? '';
+        btn.removeChild(node);
+      }
+    }
+    label.textContent = origText.trim();
+    btn.appendChild(label);
+  }
   if (btn.dataset.bmOrigLabel === undefined) {
-    btn.dataset.bmOrigLabel = btn.textContent;
+    btn.dataset.bmOrigLabel = label.textContent;
   }
   const orig = btn.dataset.bmOrigLabel;
-  btn.textContent = text;
+  label.textContent = text;
   clearTimeout(Number(btn.dataset.bmFailTimer || 0));
   btn.dataset.bmFailTimer = String(setTimeout(() => {
-    btn.textContent = orig;
+    label.textContent = orig;
     delete btn.dataset.bmOrigLabel;
     delete btn.dataset.bmFailTimer;
   }, SHARE_FAIL_RESET_MS));
@@ -1691,6 +1705,12 @@ function start(stage) {
     outlineMeshes = [];
     outlineThrough = [];
   }
+  function stageClearColor() {
+    const styles = typeof getComputedStyle === 'function' ? getComputedStyle(stage) : null;
+    const raw = (styles?.getPropertyValue('--bw-tile') || '').trim()
+      || (styles?.getPropertyValue('--tw-tile') || '').trim();
+    return new THREE.Color(raw || '#ffffff');
+  }
   function renderStill(width, height, look, card, logoImg) {
     if (disposed || !shown) throw new Error('Model viewer is not ready');
     const out = document.createElement('canvas');
@@ -1714,7 +1734,7 @@ function start(stage) {
       applyBatchVisuals();
       renderer.setPixelRatio(1);
       renderer.setSize(width, renderHeight, false);
-      renderer.setClearColor(0xffffff, 1);
+      renderer.setClearColor(stageClearColor(), 1);
       camera.aspect = width / renderHeight;
       if (savedFull) target.copy(centre);
       updateCamera(width);
@@ -2230,7 +2250,7 @@ function start(stage) {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h, false);
-    renderer.setClearColor(0xffffff, 1);
+    renderer.setClearColor(stageClearColor(), 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1;
@@ -2287,6 +2307,7 @@ function start(stage) {
     buildOn = on;
     ended = false;
     buildSwitch.setAttribute('aria-pressed', on ? 'true' : 'false');
+    buildSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
     if (buildNote) buildNote.hidden = !on;
     for (const shareBtn of document.querySelectorAll('[data-bm-build-share]')) shareBtn.hidden = !on;
     stateUrl = on ? buildSwitch.dataset.buildStateUrl || '' : stage.dataset.stateUrl || '';

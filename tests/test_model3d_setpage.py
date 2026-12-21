@@ -809,6 +809,34 @@ def test_build_box_sits_below_the_3d_block_and_above_the_next_box(setpage_env, m
     assert 'I can build 82 % of this from my loose parts' in html[box:]
 
 
+@pytest.mark.parametrize('split', [False, True])
+def test_play_build_and_open_3d_share_one_row_above_credit(setpage_env, split):
+    from flask import render_template_string
+    db, tmp_path, _ = setpage_env
+    model3d_helpers.add_model(db, 207, state='ready', tmp_path=tmp_path, triangles=42000)
+    detail = _set_detail(207, wish=True, image=5, copy_id=None, photos=[_photo(1)])
+    detail.selected.entity = 'wish'
+    app = _make_render_app()
+    with app.test_request_context('/collection/item/207'):
+        model3d = model_views.set_page_model(detail, request.args)
+        html = render_template_string(
+            "{% from 'web/toni/brickwork/model_hero.html' import model_hero_right with context %}"
+            "{{ model_hero_right(detail, detail.selected, model3d, false, split=split) }}",
+            detail=detail, model3d=model3d, split=split, csrf_token='csrf-test',
+        )
+    soup = BeautifulSoup(html, 'html.parser')
+    plays = soup.select('button[data-bm-play]')
+    assert len(plays) == 1
+    opens = [a for a in soup.select('a.bm-ext-btn') if a.get_text(strip=True) == 'Open 3D view']
+    assert len(opens) == 1
+    row = plays[0].find_parent(class_='bm-open-row')
+    assert row is not None
+    assert opens[0].find_parent(class_='bm-open-row') is row
+    credit = soup.select_one('.bm-credit')
+    assert credit is not None
+    assert any(el is credit for el in row.find_all_next(class_='bm-credit'))
+
+
 def _answer(html):
     start = html.index('data-bm-build-note hidden')
     return html[start:html.index('Open in Build Scout', start)]
@@ -848,6 +876,113 @@ def test_build_count_line_says_one_line_and_groups_thousands(setpage_env, monkey
     fill = float(re.search(r'class="bm-build-fill" style="width:([0-9.]+)%"', answer).group(1))
     assert fill < 100
     assert 'bm-build-rest' in answer
+
+
+def test_build_percent_is_a_whole_number_and_capped_at_99(setpage_env, monkeypatch):
+    db, tmp_path, render = setpage_env
+    model3d_helpers.add_model(db, 204, state='ready', tmp_path=tmp_path, triangles=42000)
+
+    def stub_build(percent, missing_parts, missing_lines, available, total):
+        monkeypatch.setattr(
+            model_views.models3d,
+            'buildable',
+            lambda db, model_id: {
+                'percent': percent, 'parts_available': available, 'parts_total': total,
+                'missing_parts': missing_parts, 'missing_lines': missing_lines,
+                'export_url': '/workbench/build-scout/x/export' if missing_lines else None,
+            },
+        )
+
+    def note_of(answer):
+        return BeautifulSoup(answer, 'html.parser').select_one('.bm-build-note').get_text()
+
+    stub_build(99.6, missing_parts=1, missing_lines=1, available=999, total=1000)
+    answer = _answer(render(_set_detail(204, wish=True, image=5, copy_id=None)))
+    note = note_of(answer)
+    assert 'I can build 99 % of this' in note
+    assert '99.6' not in note and '100' not in note and '0.0' not in note
+
+    stub_build(0.0, missing_parts=10, missing_lines=2, available=0, total=10)
+    answer = _answer(render(_set_detail(204, wish=True, image=5, copy_id=None)))
+    note = note_of(answer)
+    assert 'I can build 0 % of this' in note
+    assert '0.0' not in answer and '0.0' not in note
+
+    stub_build(81.9, missing_parts=114, missing_lines=13, available=517, total=631)
+    answer = _answer(render(_set_detail(204, wish=True, image=5, copy_id=None)))
+    note = note_of(answer)
+    assert 'I can build 82 % of this' in note
+    assert '81.9' not in note and '0.0' not in note
+
+    stub_build(100.0, missing_parts=0, missing_lines=0, available=631, total=631)
+    answer = _answer(render(_set_detail(204, wish=True, image=5, copy_id=None)))
+    note = note_of(answer)
+    assert note == 'I can build all of this from my loose parts'
+    assert '0.0' not in note
+
+
+def _stub_sections(monkeypatch):
+    monkeypatch.setattr(
+        model_views.models3d,
+        'sections',
+        lambda _db, model_id, copy_id=None: {
+            'model_id': model_id,
+            'copy_id': copy_id,
+            'sections': [{'sub': 1, 'status': 'complete', 'label': 'Tower'}],
+            'section_of': [None, 0],
+        },
+    )
+
+
+def _sections_rows(html):
+    soup = BeautifulSoup(html, 'html.parser')
+    return [
+        row for row in soup.select('a.bm-section-row')
+        if row.select_one('.bm-section-row-t') and row.select_one('.bm-section-row-t').get_text() == 'Sections'
+    ]
+
+
+@pytest.mark.parametrize('shape', ['wish', 'not_owned'])
+def test_sections_row_present_once_in_split_set_page(setpage_env, monkeypatch, shape):
+    db, tmp_path, render = setpage_env
+    _real_buildable(monkeypatch)
+    _stub_sections(monkeypatch)
+    model3d_helpers.add_model(db, 205, state='ready', tmp_path=tmp_path, triangles=42000)
+    detail = _set_detail(205, wish=shape == 'wish', image=5, copy_id=None, photos=[_photo(1)])
+    if shape == 'wish':
+        detail.selected.entity = 'wish'
+    else:
+        detail.selected = None
+    rows = _sections_rows(render(detail))
+    assert len(rows) == 1
+    assert rows[0].find_parent(attrs={'data-bm-block': '3d'}) is not None
+
+
+@pytest.mark.parametrize('split', [False, True])
+def test_sections_row_position_in_non_split_and_split(setpage_env, monkeypatch, split):
+    from flask import render_template_string
+    db, tmp_path, _ = setpage_env
+    _real_buildable(monkeypatch)
+    _stub_sections(monkeypatch)
+    model3d_helpers.add_model(db, 206, state='ready', tmp_path=tmp_path, triangles=42000)
+    detail = _set_detail(206, wish=True, image=5, copy_id=None, photos=[_photo(1)])
+    detail.selected.entity = 'wish'
+    app = _make_render_app()
+    with app.test_request_context('/collection/item/206'):
+        model3d = model_views.set_page_model(detail, request.args)
+        html = render_template_string(
+            "{% from 'web/toni/brickwork/model_hero.html' import model_hero_left, model_hero_right with context %}"
+            "{% if split %}{{ model_hero_left(detail, model3d, false) }}{% endif %}"
+            "{{ model_hero_right(detail, detail.selected, model3d, false, split=split) }}",
+            detail=detail, model3d=model3d, split=split, csrf_token='csrf-test',
+        )
+    rows = _sections_rows(html)
+    assert len(rows) == 1
+    if split:
+        assert rows[0].find_parent(attrs={'data-bm-block': '3d'}) is not None
+    else:
+        sections_pos = html.index('<span class="bm-section-row-t">Sections</span>')
+        assert html.index('class="bm-build"') < html.index('data-bm-build-share') < html.index('Open in Build Scout') < sections_pos
 
 
 def test_build_box_css_rule_and_its_hide_rule_exist():

@@ -814,3 +814,14 @@ def test_print_import_plan_caps_issues_at_twenty_with_remainder(capsys):
     exact_lines = capsys.readouterr().out.splitlines()
     assert len([line for line in exact_lines if line.startswith('  unresolved lot ')]) == 20
     assert not any(' more' in line for line in exact_lines)
+
+
+def test_1652_stand_in_list_rejects_falsy_non_lists():
+    for v in (False, 0, '', 'x', {}):
+        assert own_import._stand_in_list({'substitutes': v}) == ([], 1)
+    assert own_import._stand_in_list({}) == ([], 0)
+    assert own_import._stand_in_list({'substitutes': None}) == ([], 0)
+    assert own_import._stand_in_list({'substitutes': []}) == ([], 0)
+    subs = [{'quantity': 1}]
+    got, bad = own_import._stand_in_list({'substitutes': subs})
+    assert got is subs and bad == 0

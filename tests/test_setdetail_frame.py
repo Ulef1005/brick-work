@@ -2,8 +2,10 @@
 from contextlib import closing, contextmanager
 from decimal import Decimal
 import json
+import re
 import sqlite3
 import subprocess
+import urllib.request
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -463,6 +465,20 @@ def test_at_1440_the_wish_page_stands_in_two_columns(monkeypatch):
     for theme in ('light', 'dark'):
         assert phone[theme]['order'] == expected_phone, (theme, phone[theme]['order'])
         assert phone[theme]['scroll'] <= 390, (theme, phone[theme]['scroll'])
+
+
+@rendered.group
+def test_1652_the_wish_pages_full_view_link_opens(monkeypatch):
+    """#1652: a wish's full view opens (the route's detail has no wish_id), so the wish page keeps its Open 3D view link (frame 165)."""
+    with _world_with_models(monkeypatch, world='demo-wish-parts', items="SELECT item_id FROM wish WHERE id='wish-parts'", alternate=False) as base:
+        with urllib.request.urlopen(base + '/collection/wishes/wish-parts', timeout=30) as response:
+            assert response.status == 200
+            body = response.read().decode('utf-8')
+        links = [href.replace('&amp;', '&') for href in re.findall(r'href="(/collection/item/\d+/3d[^"]*)"', body)]
+        assert links
+        for href in links:
+            with urllib.request.urlopen(base + href, timeout=30) as response:
+                assert response.status == 200, href
 
 
 def _buildable(monkeypatch):

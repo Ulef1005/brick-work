@@ -1468,6 +1468,8 @@ def _parse_plain_int(raw):
     stripped = str(raw).strip()
     if not _PLAIN_INT_RE.match(stripped):
         return None
+    if len(stripped) > len(str(_SQLITE_MAX)):  # int() raises ValueError past 4300 digits
+        return None
     return int(stripped)
 
 

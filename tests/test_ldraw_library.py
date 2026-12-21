@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import email.message
 import hashlib
 import http.client
 import io
@@ -11,6 +12,7 @@ import logging
 from pathlib import Path
 import shutil
 import urllib.request
+import urllib.response
 import zipfile
 
 import pytest
@@ -316,8 +318,8 @@ def test_download_limit_stops_fetch_file(tmp_path, monkeypatch):
             return False
 
     monkeypatch.setattr(
-        urllib.request,
-        'urlopen',
+        ldraw_library,
+        '_urlopen',
         lambda req, timeout=None: FakeResponse(zip_bytes, req.full_url),
     )
     monkeypatch.setattr(ldraw_library, 'DOWNLOAD_LIMIT_BYTES', 20)
@@ -353,7 +355,7 @@ def test_default_fetch_file_stops_past_limit(tmp_path, monkeypatch):
         seen_headers['timeout'] = timeout
         return FakeResponse(b'x' * 50)
 
-    monkeypatch.setattr(urllib.request, 'urlopen', fake_urlopen)
+    monkeypatch.setattr(ldraw_library, '_urlopen', fake_urlopen)
     monkeypatch.setattr(ldraw_library, 'CHUNK_SIZE', 8)
 
     target = tmp_path / 'out.zip.part'
@@ -711,32 +713,32 @@ def test_fetch_text_limits_and_redirect_checks(tmp_path, monkeypatch):
             return False
 
     monkeypatch.setattr(
-        urllib.request,
-        'urlopen',
+        ldraw_library,
+        '_urlopen',
         lambda req, timeout=None: FakeResponse(b'x' * (ldraw_library.MAX_TEXT_BYTES + 1), LATEST_URL),
     )
     with pytest.raises(LdrawError):
         fetch_text(LATEST_URL)
 
     monkeypatch.setattr(
-        urllib.request,
-        'urlopen',
+        ldraw_library,
+        '_urlopen',
         lambda req, timeout=None: FakeResponse(b'hello', LATEST_URL, charset='no-such-charset'),
     )
     with pytest.raises(LdrawError):
         fetch_text(LATEST_URL)
 
     monkeypatch.setattr(
-        urllib.request,
-        'urlopen',
+        ldraw_library,
+        '_urlopen',
         lambda req, timeout=None: (_ for _ in ()).throw(http.client.HTTPException('conn reset')),
     )
     with pytest.raises(LdrawError):
         fetch_text(LATEST_URL)
 
     monkeypatch.setattr(
-        urllib.request,
-        'urlopen',
+        ldraw_library,
+        '_urlopen',
         lambda req, timeout=None: FakeResponse(b'', 'https://evil.example.com/p', fail_read=True),
     )
     with pytest.raises(LdrawError):
@@ -764,3 +766,57 @@ def test_unpack_real_byte_cap_stops_small_declared_member(tmp_path, monkeypatch)
         download(paths, fetch_text=fetch_txt, fetch_file=fetch_fl)
     assert 'Unpacked archive exceeds' in str(exc_info.value)
     assert not (paths.ldraw / '2026-11').exists()
+
+
+def test_redirect_off_host_refused_before_follow_1652(tmp_path, monkeypatch):
+    seen = []
+
+    def fake_https_open(self, req):
+        seen.append(req.full_url)
+        headers = email.message.Message()
+        if req.full_url.startswith('https://library.ldraw.org/'):
+            headers['Location'] = 'https://evil.example.com/complete.zip'
+            code = 302
+            msg = 'Found'
+        else:
+            code = 200
+            msg = 'OK'
+        resp = urllib.response.addinfourl(io.BytesIO(b'x'), headers, req.full_url, code)
+        resp.msg = msg
+        return resp
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, 'https_open', fake_https_open)
+
+    with pytest.raises(LdrawError):
+        fetch_text(LATEST_URL)
+    assert seen == [LATEST_URL]
+
+    seen.clear()
+    archive_url = 'https://library.ldraw.org/library/updates/complete.zip'
+    with pytest.raises(LdrawError):
+        ldraw_library.fetch_file(archive_url, tmp_path / 'out.zip.part', limit=100)
+    assert seen == [archive_url]
+
+
+def test_redirect_same_host_is_followed_1652(monkeypatch):
+    seen = []
+    moved_url = 'https://library.ldraw.org/moved'
+
+    def fake_https_open(self, req):
+        seen.append(req.full_url)
+        headers = email.message.Message()
+        if req.full_url == LATEST_URL:
+            headers['Location'] = moved_url
+            resp = urllib.response.addinfourl(io.BytesIO(b'x'), headers, req.full_url, 302)
+            resp.msg = 'Found'
+        elif req.full_url == moved_url:
+            resp = urllib.response.addinfourl(io.BytesIO(b'hello'), headers, req.full_url, 200)
+            resp.msg = 'OK'
+        else:
+            raise AssertionError(f'Unexpected URL: {req.full_url}')
+        return resp
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, 'https_open', fake_https_open)
+
+    assert fetch_text(LATEST_URL) == 'hello'
+    assert seen == [LATEST_URL, moved_url]

@@ -2,6 +2,13 @@
 import requests
 
 
+def _encode_text(text):
+    try:
+        return text.encode('utf-8'), None
+    except UnicodeEncodeError:
+        return None, (422, {'code': 'validation_failed', 'status': 422, 'detail': 'The text is not valid UTF-8 (a lone surrogate).'})
+
+
 class InProcessClient:
     def __init__(self, app, token, remote_addr=None):
         # The caller's address, so the token back-off counts each MCP client on its own (#59).
@@ -11,7 +18,10 @@ class InProcessClient:
         with self.app.test_client() as client:
             extra = {'environ_base': {'REMOTE_ADDR': self.remote_addr}} if self.remote_addr else {}
             if text is not None:
-                extra.update(data=text, content_type='text/plain; charset=utf-8')
+                encoded, error = _encode_text(text)
+                if error is not None:
+                    return error
+                extra.update(data=encoded, content_type='text/plain; charset=utf-8')
             else:
                 extra.update(json=body)
             response = client.open('/api/v2' + path, method=method,
@@ -31,10 +41,10 @@ class HTTPClient:
             head = {'Authorization': 'Bearer ' + self.token, 'X-Brickwork-Channel': 'mcp', **(headers or {})}
             if text is not None:
                 head['Content-Type'] = 'text/plain; charset=utf-8'
-                try:
-                    payload = {'data': text.encode('utf-8')}
-                except UnicodeEncodeError:
-                    return 422, {'code': 'validation_failed', 'status': 422, 'detail': 'The text is not valid UTF-8 (a lone surrogate).'}
+                encoded, error = _encode_text(text)
+                if error is not None:
+                    return error
+                payload = {'data': encoded}
             else:
                 payload = {'json': body}
             response = requests.request(method, self.base_url + path, params=query,

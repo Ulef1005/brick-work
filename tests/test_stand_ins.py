@@ -148,6 +148,39 @@ def test_import_never_writes_more_stand_ins_than_the_line_misses(coll, world, tm
     assert counts['lines_unmatched'] == 1 and rows == []
 
 
+def test_1652_import_plan_counts_false_substitutes_as_unmatched(coll, world, tmp_path):
+    """#1652: the import plan counts `substitutes: false` as one unmatched line and `substitutes: null` as empty."""
+    content = own_export.build(coll.db)['content']
+
+    def mutate_with(value):
+        changed = []
+
+        def mutate(name, data):
+            if name != 'data/copy.jsonl':
+                return data
+            def edit(rows):
+                for row in rows:
+                    parts = (row.get('lines') or {}).get('parts') or ()
+                    if parts:
+                        parts[0]['substitutes'] = value
+                        changed.append(True)
+                        return
+            return _edit_jsonl(data, edit)
+        return mutate, changed
+
+    directory = tmp_path / 'plan_1652'
+    directory.mkdir()
+    with closing(open_collection(make_pair(directory, rich=True))) as db:
+        base = own_import.plan(db, content, store=False)['counts']['copy']['lines_unmatched']
+        false_mutate, false_changed = mutate_with(False)
+        false_count = own_import.plan(db, _repack(content, mutate=false_mutate), store=False)['counts']['copy']['lines_unmatched']
+        none_mutate, none_changed = mutate_with(None)
+        none_count = own_import.plan(db, _repack(content, mutate=none_mutate), store=False)['counts']['copy']['lines_unmatched']
+    assert false_changed and none_changed
+    assert false_count == base + 1
+    assert none_count == base
+
+
 def _brick_line(coll, world, *, missing=None):
     """Return the live copy_part id for 3001 red on copy_a, optionally updating its missing count."""
     line_id = coll.db.execute(

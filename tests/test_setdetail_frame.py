@@ -238,6 +238,8 @@ def _assert_action_pair(buttons, label, padding_x):
         assert play[key] == open3d[key] == padding_x, (label, key, play[key], open3d[key])
     assert play['fontSize'] == open3d['fontSize'] == '14px', (label, play['fontSize'], open3d['fontSize'])
     assert play['fontWeight'] == open3d['fontWeight'] == '600', (label, play['fontWeight'], open3d['fontWeight'])
+    # The visible outline is the inset shadow, the same on both.
+    assert play['boxShadow'] == open3d['boxShadow'] and 'inset' in play['boxShadow'], (label, play['boxShadow'], open3d['boxShadow'])
 
 
 def test_action_and_build_buttons_render_frame_160_icons(monkeypatch):

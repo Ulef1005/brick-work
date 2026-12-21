@@ -202,7 +202,8 @@
 }
 
 #bw-collection[data-type]:not(#_):not(#_) .bm-play-build[aria-pressed="true"] {
-  border-color: var(--tw-text, #1b1f1e);
+  /* The pair draws its outline as an inset shadow (frame 160): pressed thickens it. */
+  box-shadow: inset 0 0 0 2.5px var(--tw-text, currentColor);
 }
 
 #bw-collection[data-type]:not(#_):not(#_) .bm-missing-switch {

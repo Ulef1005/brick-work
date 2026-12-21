@@ -336,11 +336,14 @@ def state(db):
 
 
 def _left_out(db):
-    """Items whose last `pictures` job ended failed with error_code 'not_found'."""
+    """Items whose latest finished `pictures` job ended failed with error_code 'not_found'.
+    A job counts as finished when its `pictures` step is `done` or `failed` and the job is `done` or has a non-NULL `error_code`,
+    so queued, running, waiting and cancelled jobs (failed with NULL error_code) do not hide an earlier finished result."""
     return {int(r[0]) for r in db.execute("""SELECT j.item_id FROM main.job j JOIN main.job_step s ON s.job_id=j.id
         WHERE j.kind=? AND s.name='pictures' AND s.state='failed' AND s.error_code='not_found'
         AND j.id=(SELECT max(j2.id) FROM main.job j2 JOIN main.job_step s2 ON s2.job_id=j2.id
-                  WHERE j2.item_id=j.item_id AND j2.kind=j.kind AND s2.name='pictures')""", (pipeline.KIND,))}
+                  WHERE j2.item_id=j.item_id AND j2.kind=j.kind AND s2.name='pictures'
+                  AND s2.state IN ('done', 'failed') AND (j2.state='done' OR j2.error_code IS NOT NULL))""", (pipeline.KIND,))}
 
 
 def _per_item(db, item_ids=None):

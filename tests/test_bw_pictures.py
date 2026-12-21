@@ -294,6 +294,31 @@ def test_a_missing_run_leaves_out_an_item_whose_last_picture_job_found_nothing_a
         assert other in pictures.selection(coll.db, 'missing', ['part'])['item_ids']
 
 
+def test_a_later_cancelled_picture_job_does_not_hide_an_earlier_not_found(coll, world):
+    job1 = queue(coll, world.brick)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found' WHERE job_id=? AND name='pictures'", (job1,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='not_found' WHERE id=?", (job1,))
+    job2 = queue(coll, world.brick, batch='pictures-test')
+    assert job2 > job1
+    queued = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick not in queued['item_ids'] and queued['left_out'] == 1
+    assert pipeline.cancel_batch(coll.db, 'pictures-test') == 1
+    missing = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick not in missing['item_ids'] and missing['left_out'] == 1
+
+
+def test_a_later_finished_source_error_clears_an_earlier_not_found(coll, world):
+    job1 = queue(coll, world.brick)
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='not_found' WHERE job_id=? AND name='pictures'", (job1,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='not_found' WHERE id=?", (job1,))
+    job2 = queue(coll, world.brick)
+    assert job2 > job1
+    coll.sql("UPDATE main.job_step SET state='failed', error_code='source_error' WHERE job_id=? AND name='pictures'", (job2,))
+    coll.sql("UPDATE main.job SET state='failed', error_code='source_error' WHERE id=?", (job2,))
+    retried = pictures.selection(coll.db, 'missing', ['part'])
+    assert world.brick in retried['item_ids'] and retried['left_out'] == 0
+
+
 def test_a_confirmation_with_a_stale_count_is_refused_and_nothing_is_queued(coll, world):
     n = len(pictures.selection(coll.db, 'missing', ['part'])['item_ids'])
     with pytest.raises(ValueError, match='now match'):
